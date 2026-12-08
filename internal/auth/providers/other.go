@@ -391,6 +391,7 @@ func (p *OpenCodeProvider) Harvest(userHome string) (*protocol.CredentialBundle,
 	bundle := &protocol.CredentialBundle{Files: map[string][]byte{}}
 	for _, ap := range []string{
 		filepath.Join(userHome, ".local", "share", "opencode", "auth.json"),
+		filepath.Join(userHome, "data", "opencode", "auth.json"), // a slot's XDG_DATA_HOME
 		filepath.Join(userHome, "opencode", "auth.json"),
 		filepath.Join(userHome, "auth.json"),
 	} {
@@ -401,6 +402,7 @@ func (p *OpenCodeProvider) Harvest(userHome string) (*protocol.CredentialBundle,
 	}
 	for _, cp := range []string{
 		filepath.Join(userHome, ".config", "opencode", "opencode.json"),
+		filepath.Join(userHome, "config", "opencode", "opencode.json"), // a slot's XDG_CONFIG_HOME
 		filepath.Join(userHome, "opencode", "opencode.json"),
 	} {
 		if data, ok, err := readFileIfExists(cp); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
@@ -444,24 +446,22 @@ func (p *OpenCodeProvider) Refresh(context.Context, *protocol.CredentialBundle) 
 }
 
 // KiroProvider implements CredentialProvider for Kiro CLI (`kiro-cli`).
+//
+// A Kiro subscription in the vault is an API key (KIRO_API_KEY, Kiro Pro and up). The
+// CLI's browser sign-in can't be harvested: kiro-cli 3.9 keeps it as rows of the auth_kv
+// table in data.sqlite3 under its XDG data folder, next to chat history and settings, and
+// refreshes it in place, so there is no credential file to copy. KIRO_HOME (sessions,
+// settings, agents, MCP config) still isolates a slot. Kiro documents that a machine's
+// own browser sign-in takes precedence over KIRO_API_KEY.
 type KiroProvider struct{}
 
 func (p *KiroProvider) ProviderID() string { return "kiro" }
 
-func (p *KiroProvider) Harvest(userHome string) (*protocol.CredentialBundle, *time.Time, error) {
-	bundle := &protocol.CredentialBundle{Files: map[string][]byte{}}
-	for _, name := range []string{"auth.json", "credentials.json", filepath.Join("settings", "cli.json")} {
-		for _, base := range []string{filepath.Join(userHome, ".kiro"), userHome} {
-			if data, ok, err := readFileIfExists(filepath.Join(base, name)); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
-				bundle.Files[name] = data
-				break
-			}
-		}
-	}
-	if len(bundle.Files) == 0 {
-		return nil, nil, errors.New("no kiro credentials found in " + userHome)
-	}
-	return bundle, nil, nil
+// kiroNoFileLogin is why a Kiro sign-in can't be put in the vault.
+const kiroNoFileLogin = "Kiro keeps its sign-in in its own database, not in a file Syre can copy; add a Kiro subscription with an API key (KIRO_API_KEY) instead"
+
+func (p *KiroProvider) Harvest(string) (*protocol.CredentialBundle, *time.Time, error) {
+	return nil, nil, errors.New(kiroNoFileLogin)
 }
 
 func (p *KiroProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {

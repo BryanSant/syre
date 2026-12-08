@@ -331,3 +331,115 @@ func TestEveryProviderRefreshesTheFilesItsSlotHolds(t *testing.T) {
 		})
 	}
 }
+
+func envOf(pairs []string) map[string]string {
+	m := map[string]string{}
+	for _, kv := range pairs {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			m[k] = v
+		}
+	}
+	return m
+}
+
+// TestNewAgentSignInRoundTrip: a sign-in run in a staging slot writes where that slot's
+// environment points the CLI; HarvestStage finds it, and a lease of the harvested bundle
+// puts it back where the CLI reads it. None of these logins is refreshed by the hub, and
+// none reports an expiry (opencode and pi keep their per-provider OAuth tokens fresh
+// themselves; an API key does not expire).
+func TestNewAgentSignInRoundTrip(t *testing.T) {
+	cases := []struct {
+		provider string
+		// authPath is where the CLI writes its login, given its slot environment.
+		authPath func(env map[string]string) string
+		login    string
+	}{
+		{"opencode", func(env map[string]string) string {
+			return filepath.Join(env["XDG_DATA_HOME"], "opencode", "auth.json")
+		}, `{"anthropic":{"type":"oauth","refresh":"r","access":"a","expires":1700000000000}}`},
+		{"pi", func(env map[string]string) string {
+			return filepath.Join(env["PI_CODING_AGENT_DIR"], "auth.json")
+		}, `{"openai":{"type":"api_key","key":"sk-test"}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.provider, func(t *testing.T) {
+			prov, ok := Get(tc.provider)
+			if !ok {
+				t.Fatalf("provider %s not registered", tc.provider)
+			}
+			stage := t.TempDir()
+			env, _, err := prov.PrepareSlot(stage, &protocol.CredentialBundle{}, SlotOptions{PersistentDir: true})
+			if err != nil {
+				t.Fatalf("PrepareSlot(stage): %v", err)
+			}
+			p := tc.authPath(envOf(env))
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(tc.login), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bundle, exp, err := HarvestStage(prov, stage)
+			if err != nil || bundle == nil {
+				t.Fatalf("HarvestStage = %v, %v; want the staged login", bundle, err)
+			}
+			if exp != nil {
+				t.Errorf("expiry = %v; want none", exp)
+			}
+			if CentralRefresh(tc.provider) {
+				t.Errorf("CentralRefresh(%s) = true; the hub has no refresh for it", tc.provider)
+			}
+			if _, _, err := prov.Refresh(context.Background(), bundle); !errors.Is(err, ErrUnsupported) {
+				t.Errorf("Refresh err = %v; want ErrUnsupported", err)
+			}
+			if why := SignInUnsupported(tc.provider); why != "" {
+				t.Errorf("SignInUnsupported = %q; want sign-in supported", why)
+			}
+
+			slot := t.TempDir()
+			leaseEnv, cleanup, err := prov.PrepareSlot(slot, prov.StripForLease(bundle), SlotOptions{})
+			if err != nil {
+				t.Fatalf("PrepareSlot(lease): %v", err)
+			}
+			defer cleanup()
+			raw, err := os.ReadFile(tc.authPath(envOf(leaseEnv)))
+			if err != nil || string(raw) != tc.login {
+				t.Fatalf("leased login = %q, %v; want the harvested one where the CLI reads it", raw, err)
+			}
+		})
+	}
+}
+
+// TestKiroSubscriptionsAreAPIKeys: kiro-cli keeps its browser sign-in in a database, so
+// the hub refuses a Kiro vault sign-in up front, and a Kiro subscription's API key reaches
+// the CLI as KIRO_API_KEY with KIRO_HOME isolated in the slot.
+func TestKiroSubscriptionsAreAPIKeys(t *testing.T) {
+	prov, _ := Get("kiro")
+	if why := SignInUnsupported("kiro"); !strings.Contains(why, "KIRO_API_KEY") {
+		t.Fatalf("SignInUnsupported(kiro) = %q; want it to point at an API key", why)
+	}
+	if _, _, err := HarvestStage(prov, t.TempDir()); err == nil || !strings.Contains(err.Error(), "API key") {
+		t.Fatalf("HarvestStage err = %v; want the API-key explanation", err)
+	}
+	slot := t.TempDir()
+	env, cleanup, err := prov.PrepareSlot(slot, &protocol.CredentialBundle{EnvVars: map[string]string{"KIRO_API_KEY": "ksk_test"}}, SlotOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	m := envOf(env)
+	if m["KIRO_API_KEY"] != "ksk_test" || m["KIRO_HOME"] != filepath.Join(slot, "kiro") {
+		t.Fatalf("env = %v; want KIRO_API_KEY and KIRO_HOME=<slot>/kiro", m)
+	}
+}
+
+// TestCentralRefreshIsTheHubsRefreshers: exactly the providers with a hub-side OAuth
+// refresh are marked refreshable when harvested.
+func TestCentralRefreshIsTheHubsRefreshers(t *testing.T) {
+	want := map[string]bool{"claude": true, "codex": true, "agy": true}
+	for _, id := range All() {
+		if got := CentralRefresh(id); got != want[id] {
+			t.Errorf("CentralRefresh(%s) = %v, want %v", id, got, want[id])
+		}
+	}
+}

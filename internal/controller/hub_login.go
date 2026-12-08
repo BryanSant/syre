@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -78,6 +79,16 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 			Kind:    protocol.LoginEventError,
 			Message: "unsupported provider: " + provider,
 			At:      time.Now().UTC(),
+		})
+		return
+	}
+	if why := providers.SignInUnsupported(provider); why != "" {
+		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
+			LoginID:   loginID,
+			AccountID: accountID,
+			Kind:      protocol.LoginEventError,
+			Message:   why,
+			At:        time.Now().UTC(),
 		})
 		return
 	}

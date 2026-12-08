@@ -14,6 +14,15 @@ export const VAULT_PROVIDERS: ReadonlyArray<{ id: CredentialProviderId; label: s
   { id: 'pi', label: 'Pi' },
 ];
 
+/**
+ * The providers whose browser sign-in the vault can harvest or import (the hub's
+ * providers.SignInUnsupported). Kiro keeps its sign-in in a database, so a Kiro
+ * subscription is added with an API key.
+ */
+export const SIGN_IN_VAULT_PROVIDERS: ReadonlyArray<{ id: CredentialProviderId; label: string }> = VAULT_PROVIDERS.filter(
+  (p) => p.id !== 'kiro',
+);
+
 export interface CredentialProfileMeta {
   id: string;
   name: string;

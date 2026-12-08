@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -188,20 +187,7 @@ func (d *Daemon) harvestAndShipVaultStage(st vaultStage) {
 		})
 		return
 	}
-	// Providers write into <stageDir>/<subdir>; try both stageDir/<provider> and stageDir.
-	var (
-		bundle *protocol.CredentialBundle
-		exp    *time.Time
-		err    error
-	)
-	for _, cand := range []string{filepath.Join(st.stageDir, st.provider), filepath.Join(st.stageDir, "xdg"), st.stageDir} {
-		if b, e, hErr := prov.Harvest(cand); hErr == nil && b != nil {
-			bundle, exp, err = b, e, nil
-			break
-		} else {
-			err = hErr
-		}
-	}
+	bundle, exp, err := providers.HarvestStage(prov, st.stageDir)
 	res := protocol.CredentialHarvestResult{
 		LoginID:          st.loginID,
 		ProfileName:      st.profileName,
@@ -209,7 +195,7 @@ func (d *Daemon) harvestAndShipVaultStage(st vaultStage) {
 		AuthType:         "oauth_bundle",
 		Bundle:           bundle,
 		ExpiresAt:        exp,
-		RefreshSupported: st.provider == "claude" || st.provider == "codex" || st.provider == "agy",
+		RefreshSupported: providers.CentralRefresh(st.provider),
 	}
 	if err != nil {
 		res.Error = err.Error()
@@ -368,7 +354,7 @@ func (d *Daemon) handleCredentialHarvestRequest(req protocol.CredentialHarvestRe
 		AuthType:         "oauth_bundle",
 		Bundle:           bundle,
 		ExpiresAt:        exp,
-		RefreshSupported: provName == "claude" || provName == "codex" || provName == "agy",
+		RefreshSupported: providers.CentralRefresh(provName),
 	}
 	if err != nil {
 		res.Error = err.Error()

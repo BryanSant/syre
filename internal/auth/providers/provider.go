@@ -74,6 +74,50 @@ func All() []string {
 	return []string{"claude", "codex", "copilot", "grok", "agy", "muse", "opencode", "kiro", "pi"}
 }
 
+// CentralRefresh reports whether the hub refreshes provider's logins itself (the
+// refresher's 45-minute window), so a lease carries no refresh token and the login never
+// expires while the vendor keeps honouring it. Any other login with a known expiry shows
+// as expiring a day ahead and sends a push, and is renewed by signing in again.
+func CentralRefresh(provider string) bool {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "claude", "codex", "agy":
+		return true
+	default:
+		return false
+	}
+}
+
+// HarvestStage harvests a sign-in that ran in stageDir, a staging slot prepared by
+// provider's own PrepareSlot: the CLI wrote its login where that slot's environment
+// pointed it (stageDir/<provider>, agy's xdg/, or the slot's top for providers whose
+// files sit there, such as opencode's data/ and config/).
+func HarvestStage(prov CredentialProvider, stageDir string) (*protocol.CredentialBundle, *time.Time, error) {
+	var lastErr error
+	for _, cand := range []string{filepath.Join(stageDir, prov.ProviderID()), filepath.Join(stageDir, "xdg"), stageDir} {
+		b, exp, err := prov.Harvest(cand)
+		if err == nil && b != nil {
+			return b, exp, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no " + prov.ProviderID() + " sign-in found")
+	}
+	return nil, nil, lastErr
+}
+
+// SignInUnsupported says why provider's browser sign-in can't be harvested into the
+// vault ("" when it can), so the hub refuses before the person signs in rather than after.
+// Such a provider's subscriptions are added with an API key.
+func SignInUnsupported(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "kiro":
+		return kiroNoFileLogin
+	default:
+		return ""
+	}
+}
+
 // materializeAuth writes bundle files into baseDir with 0600 permissions inside 0700 dirs.
 // It returns the absolute paths of all written files (so PersistentDir cleanup can wipe only them).
 func materializeAuth(baseDir string, files map[string][]byte) ([]string, error) {

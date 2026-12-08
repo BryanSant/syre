@@ -3,6 +3,7 @@ import { useApp } from '../core/app-context';
 import {
   type CredentialProfileMeta,
   type CredentialProviderId,
+  SIGN_IN_VAULT_PROVIDERS,
   VAULT_PROVIDERS,
 } from '../core/models/credential.models';
 
@@ -47,6 +48,10 @@ export function CredentialVaultSettings() {
   function toggleMode(next: 'api_key' | 'oauth' | 'import'): void {
     setErrorMsg(null);
     setMode((cur) => (cur === next ? 'none' : next));
+    // A provider picked for an API key may have no sign-in to harvest (Kiro).
+    if (next !== 'api_key' && !SIGN_IN_VAULT_PROVIDERS.some((p) => p.id === formProvider())) {
+      setFormProvider(SIGN_IN_VAULT_PROVIDERS[0].id);
+    }
   }
 
   async function saveApiKey(): Promise<void> {
@@ -277,7 +282,7 @@ export function CredentialVaultSettings() {
                 value={formProvider()}
                 onChange={(e) => setFormProvider(e.currentTarget.value as CredentialProviderId)}
               >
-                <For each={VAULT_PROVIDERS}>
+                <For each={SIGN_IN_VAULT_PROVIDERS}>
                   {(p) => <option value={p.id}>{p.label}</option>}
                 </For>
               </select>
@@ -349,7 +354,7 @@ export function CredentialVaultSettings() {
                 value={formProvider()}
                 onChange={(e) => setFormProvider(e.currentTarget.value as CredentialProviderId)}
               >
-                <For each={VAULT_PROVIDERS}>
+                <For each={SIGN_IN_VAULT_PROVIDERS}>
                   {(p) => <option value={p.id}>{p.label}</option>}
                 </For>
               </select>
