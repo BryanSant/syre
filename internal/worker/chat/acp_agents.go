@@ -506,8 +506,8 @@ var opencodeAdapter = &acpAdapter{
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	argv:            func(acpLaunch) []string { return []string{"acp"} },
-	launchEnv: opencodeLaunchEnv,
-	statusCheck: opencodeStatus,
+	launchEnv:       opencodeLaunchEnv,
+	statusCheck:     opencodeStatus,
 	// OpenCode keeps sessions in <data>/opencode/opencode.db (1.19.6), and session/new
 	// writes one before any prompt; `opencode session delete` removes it.
 	deleteSessionArgs: func(id string) []string { return []string{"session", "delete", id} },
@@ -581,8 +581,10 @@ var kiroAdapter = &acpAdapter{
 		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking.", 4, protocol.ApprovalIconShieldAlert), ACPMode: "kiro_default"},
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
-	argv:            func(acpLaunch) []string { return []string{"acp", "--agent-engine", "v3", "--workspace-trust", "trusted"} },
-	statusCheck:     kiroStatus,
+	argv: func(acpLaunch) []string {
+		return []string{"acp", "--agent-engine", "v3", "--workspace-trust", "trusted"}
+	},
+	statusCheck: kiroStatus,
 	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
 		root := env["KIRO_HOME"]
 		if root == "" {

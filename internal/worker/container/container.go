@@ -250,10 +250,10 @@ func agentBinary(bin string) (string, []Mount, error) {
 // directory. They are mounted read-write so the agent stays signed in and its sessions
 // (which Syre reads for transcripts) land where they do on the host.
 var loginDirs = map[string][]string{
-	"claude":  {".claude", ".claude.json"},
-	"codex":   {".codex"},
-	"grok":    {".grok"},
-	"copilot": {".copilot", ".config/github-copilot"},
+	"claude":   {".claude", ".claude.json"},
+	"codex":    {".codex"},
+	"grok":     {".grok"},
+	"copilot":  {".copilot", ".config/github-copilot"},
 	"agy":      {".gemini"},
 	"muse":     {".config/muse", ".local/share/muse"},
 	"opencode": {".config/opencode", ".local/share/opencode"},

@@ -3,8 +3,8 @@ package chat
 import (
 	"bufio"
 	"context"
-	"errors"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -210,7 +210,6 @@ func TestOpenCodeAndKiroStatusParsers(t *testing.T) {
 		t.Fatalf("parseKiroStatus(ok) = (%q, %q)", st, email)
 	}
 }
-
 
 // piEvents collects a session's events and signals each one.
 type piEvents struct {
