@@ -550,13 +550,20 @@ func parseOpenCodeStatus(out string) (state protocol.AuthState, email, detail st
 // V3 uses standard ACP capabilities (session/set_config_option for "model", standard
 // permission options[]). Full access is enforced deterministically by Syre's ACP client
 // auto-approving permission requests (acp.go).
+//
+// A V3 session mode is an agent config (Kiro's ACP docs: session/set_mode "switches agent
+// mode (e.g., different agent configs)"), so the modes are Kiro's built-in agents:
+// kiro_planner (read-only tools, its TUI's Shift+Tab plan mode) and kiro_default. The
+// names come from the 3.9.0 binary; the mode list a session reports could not be read
+// without a Kiro sign-in, so applyApproval refuses, naming the mode, if a session does
+// not offer one, rather than sending set_mode blind.
 var kiroAdapter = &acpAdapter{
 	Agent: "kiro", Label: "Kiro", DefaultBinary: "kiro-cli",
 	Approvals: []acpApproval{
-		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration.", 1, protocol.ApprovalIconEye), ACPMode: "plan"},
-		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, protocol.ApprovalIconShield), ACPMode: "default"},
-		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Kiro's built-in mode: follows Kiro permissions and asks on risky actions.", 3, protocol.ApprovalIconShieldCheck), ACPMode: "default"},
-		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking.", 4, protocol.ApprovalIconShieldAlert), ACPMode: "default"},
+		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration.", 1, protocol.ApprovalIconEye), ACPMode: "kiro_planner"},
+		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, protocol.ApprovalIconShield), ACPMode: "kiro_default"},
+		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Kiro's built-in mode: follows Kiro permissions and asks on risky actions.", 3, protocol.ApprovalIconShieldCheck), ACPMode: "kiro_default"},
+		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking.", 4, protocol.ApprovalIconShieldAlert), ACPMode: "kiro_default"},
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	argv:            func(acpLaunch) []string { return []string{"acp", "--agent-engine", "v3", "--workspace-trust", "trusted"} },

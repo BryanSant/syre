@@ -643,6 +643,23 @@ func (s *acpSession) setConfig(ctx context.Context, id, value string) ([]acpConf
 }
 
 // applyApproval applies the wanted approval mode. Requires opMu.
+// acpModeOffered reports whether the session lists mode among its modes (or its "mode"
+// config option's values). A session that lists none can't be checked, and is asked.
+func acpModeOffered(modes *acpModeState, opt acpConfigOption, hasOpt bool, mode string) bool {
+	if modes != nil && len(modes.AvailableModes) > 0 {
+		for _, m := range modes.AvailableModes {
+			if m.ID == mode {
+				return true
+			}
+		}
+		return false
+	}
+	if modes == nil && hasOpt && len(opt.Options) > 0 {
+		return opt.has(mode)
+	}
+	return true
+}
+
 func (s *acpSession) applyApproval(ctx context.Context) error {
 	s.mu.Lock()
 	ap, _ := s.ad.approval(s.approval)
@@ -654,8 +671,12 @@ func (s *acpSession) applyApproval(ctx context.Context) error {
 	if !hasModes && modeCfg {
 		cur = modeOpt.current()
 	}
+	offered := acpModeOffered(s.sess.Modes, modeOpt, modeCfg, ap.ACPMode)
 	s.mu.Unlock()
 	if ap.ACPMode != "" && cur != ap.ACPMode {
+		if !offered {
+			return fmt.Errorf("%s does not offer the %q mode Syre uses for %s", s.ad.Label, ap.ACPMode, ap.Mode.Label)
+		}
 		var err error
 		if !hasModes && modeCfg {
 			_, err = s.setConfig(ctx, "mode", ap.ACPMode)

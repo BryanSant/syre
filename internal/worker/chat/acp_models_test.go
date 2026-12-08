@@ -317,3 +317,48 @@ func TestLoginCommandArgsTable(t *testing.T) {
 		}
 	}
 }
+
+// TestACPModeOffered: Syre sends session/set_mode only for a mode the session lists (in
+// its modes, else its "mode" config option); a session listing none is asked anyway.
+func TestACPModeOffered(t *testing.T) {
+	listed := &acpModeState{}
+	listed.AvailableModes = append(listed.AvailableModes, struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}{ID: "kiro_default"}, struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}{ID: "kiro_planner"})
+	opt := acpConfigOption{Options: []acpConfigValue{{Value: "build"}, {Value: "plan"}}}
+	for _, tc := range []struct {
+		name   string
+		modes  *acpModeState
+		opt    acpConfigOption
+		hasOpt bool
+		mode   string
+		want   bool
+	}{
+		{"listed mode", listed, acpConfigOption{}, false, "kiro_planner", true},
+		{"unlisted mode", listed, acpConfigOption{}, false, "plan", false},
+		{"config option value", nil, opt, true, "plan", true},
+		{"config option lacks it", nil, opt, true, "kiro_planner", false},
+		{"nothing listed", nil, acpConfigOption{}, false, "default", true},
+		{"empty modes", &acpModeState{}, acpConfigOption{}, false, "default", true},
+	} {
+		if got := acpModeOffered(tc.modes, tc.opt, tc.hasOpt, tc.mode); got != tc.want {
+			t.Errorf("%s: acpModeOffered = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// Kiro's modes are its built-in agents; Plan is the read-only one.
+	for _, ap := range acpAdapters["kiro"].Approvals {
+		want := "kiro_default"
+		if ap.Mode.ID == protocol.ApprovalModePlan {
+			want = "kiro_planner"
+		}
+		if ap.ACPMode != want {
+			t.Errorf("kiro %s maps to %q, want %q", ap.Mode.ID, ap.ACPMode, want)
+		}
+	}
+}
