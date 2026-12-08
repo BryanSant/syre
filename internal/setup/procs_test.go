@@ -291,6 +291,78 @@ func TestUninstallPurgeSaysWhatHoldsTheHome(t *testing.T) {
 		"Run `syre uninstall --purge` again once nothing uses it")
 }
 
+// A process that holds a file in the home (the app window's WebView2 browser outlives
+// its window) is ended and the purge finishes; one whose working directory the home is
+// only (a terminal left in it) is not ended.
+func TestUninstallPurgeEndsWhatHoldsTheHome(t *testing.T) {
+	f, _, _ := trayingFixture(t, "windows")
+	home := f.s.Layout.ConfigDir
+	held := filepath.Join(home, "app", "WebView2", "EBWebView", "journal.baj")
+	if err := os.MkdirAll(filepath.Dir(held), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alive := map[int]bool{777: true, 778: true, 4242: true}
+	f.s.removeAllFn = func(dir string) error {
+		if dir == home && (alive[777] || alive[778]) {
+			return &fs.PathError{Op: "unlinkat", Path: held, Err: syscall.Errno(32)}
+		}
+		return os.RemoveAll(dir)
+	}
+	f.s.Holders = func(p string) []Holder {
+		var hs []Holder
+		if p == held && alive[777] {
+			hs = append(hs, Holder{PID: 777, Name: "msedgewebview2.exe"})
+		}
+		if p == held && !alive[777] && alive[778] {
+			hs = append(hs, Holder{PID: 778, Name: "msedgewebview2.exe"}) // the next one
+		}
+		return append(hs, Holder{PID: 4242, Name: "pwsh.exe", Cwd: true})
+	}
+	var endedPIDs []int
+	f.s.EndHolder = func(pid int) error {
+		endedPIDs = append(endedPIDs, pid)
+		alive[pid] = false
+		return nil
+	}
+	f.s.Opts = Options{Purge: true}
+	if err := f.s.Uninstall(context.Background()); err != nil {
+		t.Fatalf("purge failed: %v\n%s", err, f.out)
+	}
+	if fmt.Sprint(endedPIDs) != "[777 778]" {
+		t.Fatalf("ended %v, want the two WebView2 processes and not the terminal", endedPIDs)
+	}
+	contains(t, f.out.String(), "end      data      process  msedgewebview2.exe (pid 777) (it holds "+held+")")
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("home still there: %v", err)
+	}
+}
+
+// A holder that cannot be ended (another user's, or protected) still fails the purge,
+// boundedly, naming it.
+func TestUninstallPurgeFailsWhenAHolderCannotBeEnded(t *testing.T) {
+	f, _, _ := trayingFixture(t, "windows")
+	home := f.s.Layout.ConfigDir
+	held := filepath.Join(home, "app", "x.baj")
+	if err := os.MkdirAll(filepath.Dir(held), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.s.removeAllFn = func(dir string) error {
+		if dir == home {
+			return &fs.PathError{Op: "unlinkat", Path: held, Err: syscall.Errno(32)}
+		}
+		return os.RemoveAll(dir)
+	}
+	f.s.Holders = func(string) []Holder { return []Holder{{PID: 777, Name: "guarded.exe"}} }
+	f.s.EndHolder = func(int) error { return errors.New("access is denied") }
+	f.s.Opts = Options{Purge: true}
+	err := f.s.Uninstall(context.Background())
+	if err == nil {
+		t.Fatal("purge reported success")
+	}
+	contains(t, f.out.String(), "could not end pid 777: access is denied")
+	contains(t, err.Error(), "could not remove "+held, "(open in guarded.exe (pid 777))")
+}
+
 // purgeKeepsTheEmptyHome makes the purge of f's home remove everything in it but not
 // the directory itself, as Windows does while another process has it as its working
 // directory.

@@ -284,6 +284,55 @@ func (s *Setup) stillRunning() []string {
 	return out
 }
 
+// purgeDir removes dir, a home --purge removes. No running program keeps it: a process
+// that holds a file in it is ended and the removal tried again (the app window's
+// WebView2 browser, which outlives its window and keeps its cache open, is the usual
+// one; anything else with Syre's data open is in the way just the same). A process
+// whose working directory it is (a terminal left in it) is not ended: only the empty
+// directory stays then (heldEmpty).
+func (s *Setup) purgeDir(dir string) error {
+	if s.Holders == nil || s.EndHolder == nil {
+		return s.removeAll(dir)
+	}
+	remove := s.removeAllFn
+	if remove == nil {
+		remove = os.RemoveAll
+	}
+	err := remove(dir)
+	ended := map[int]bool{}
+	for round := 0; err != nil && round < purgeEndRounds; round++ {
+		var pe *fs.PathError
+		if !errors.As(err, &pe) {
+			break
+		}
+		endedNow := false
+		for _, h := range s.Holders(pe.Path) {
+			if h.Cwd || h.PID == os.Getpid() || ended[h.PID] {
+				continue
+			}
+			ended[h.PID] = true
+			endedNow = true
+			s.printf("  %-8s %-9s %-8s %s (it holds %s)\n", "end", "data", "process", h, pe.Path)
+			if kerr := s.EndHolder(h.PID); kerr != nil {
+				s.printf("      | could not end pid %d: %v\n", h.PID, kerr)
+			}
+		}
+		if !endedNow {
+			break
+		}
+		// Windows lets go of an ended process's handles a moment after it is gone.
+		err = s.removeAll(dir)
+	}
+	if err != nil && len(ended) == 0 {
+		err = s.removeAll(dir) // a process that just exited still lets go of its files
+	}
+	return err
+}
+
+// purgeEndRounds bounds the rounds of ending what holds a purged home: each round ends
+// what holds the file the removal stopped at, and a later file may be another's.
+const purgeEndRounds = 8
+
 // removeAll removes dir, retrying for up to 10 s while a process that just exited still
 // holds a file in it (Windows refuses to delete an open file, and lets go of a
 // process's handles a moment after it ends).

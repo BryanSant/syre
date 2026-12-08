@@ -221,6 +221,9 @@ type Setup struct {
 	// Holders names the processes that have path open or as their working directory
 	// (nil, or none: the OS cannot tell), for a --purge that could not remove it.
 	Holders func(path string) []Holder
+	// EndHolder ends a process that holds a file in a home --purge removes (nil: none
+	// is ended, and the purge fails naming it).
+	EndHolder func(pid int) error
 	// PreviousBuild lists the processes that still run a build of syre or syred this or
 	// an earlier setup replaced (nil: none can be found on this OS), one line each.
 	PreviousBuild func() []string
@@ -1305,7 +1308,7 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 				if s.Opts.DryRun {
 					continue
 				}
-				err := s.removeAll(d)
+				err := s.purgeDir(d)
 				if err == nil {
 					continue
 				}

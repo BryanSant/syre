@@ -198,6 +198,7 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 		Apps:           systemApps{home: layout.ConfigDir, appDir: layout.AppDir},
 		Procs:          running.OSProcs{},
 		Holders:        setup.FileHolders,
+		EndHolder:      endProcess,
 		PreviousBuild: func() []string {
 			exes := []string{bin.Syre, bin.Syred}
 			if !uninstall {
@@ -476,4 +477,13 @@ func loginShellPATH() string {
 		return ""
 	}
 	return s[i+len(mark) : j]
+}
+
+// endProcess ends pid (a process that holds a file in a home --purge removes).
+func endProcess(pid int) error {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	return p.Kill()
 }
