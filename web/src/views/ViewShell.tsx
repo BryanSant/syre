@@ -207,7 +207,7 @@ export function ViewShell(props: ViewShellProps) {
             aria-label="Syre home"
           >
             <Show when={!app.host.isDesktopApp || showTitleBarBrand()}>
-              <img src="logo.svg" width={22} height={22} alt="" />
+              <img src="/logo.svg" width={22} height={22} alt="" />
             </Show>
             {/* Below md the status bar is hidden, so the connection dot stays here. */}
             <span

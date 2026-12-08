@@ -50,7 +50,7 @@ describe('Shared UI primitives (Solid 2.0)', () => {
       </div>
     ));
     expect(container.querySelectorAll('svg').length).toBe(4);
-    expect(container.querySelector('img[src="agents/antigravity-c.svg"]')).not.toBeNull();
+    expect(container.querySelector('img[src="/agents/antigravity-c.svg"]')).not.toBeNull();
     expect(container.querySelector('img')?.getAttribute('draggable')).toBe('false');
     unmount();
   });
