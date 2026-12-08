@@ -433,12 +433,22 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	startStallDaemon(t, cs, "w-stall-decl", "")
-	// The second note waits until the session has answered the first (its waiting_on call
-	// can take seconds on a loaded machine); from the declaration on, the ladder's notes
-	// run in seconds, and none goes out during the declared wait.
-	runStallLadder(t, cs, StallTimings{Quiet: 2 * time.Second, SecondNote: time.Hour, ThirdNote: time.Hour})
+	// The first note is about the silent job, so the ladder runs in seconds only once the
+	// hub has the heartbeat that reports it: a note judged before that says the session
+	// runs nothing, and the job's report then restarts the ladder. The second note waits
+	// until the session has answered the first (its waiting_on call can take seconds on a
+	// loaded machine); from the declaration on, the ladder's notes run in seconds, and
+	// none goes out during the declared wait.
+	runStallLadder(t, cs, StallTimings{Quiet: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour})
 	chat := cs.createChat(t, map[string]any{"worker_id": "w-stall-decl", "agent": "mock", "account_id": mockAccountID(t, cs, "w-stall-decl"), "cwd": t.TempDir()})
 	cs.send(t, chat, "deploy and watch it LEAVE_SILENT_JOB DECLARE_ON_PROD")
+	waitFor(t, 30*time.Second, "the silent job reported", func() bool {
+		cs.h.stalls.mu.Lock()
+		defer cs.h.stalls.mu.Unlock()
+		r := cs.h.stalls.recs[chat.ID]
+		return r != nil && slices.ContainsFunc(r.progress.Jobs, unfinishedJob)
+	})
+	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, SecondNote: time.Hour, ThirdNote: time.Hour})
 	waitFor(t, 30*time.Second, "the declared wait", func() bool {
 		v := cs.stallView(chat.ID)
 		return v.State == protocol.StallDeclared && v.Wait != nil && v.Wait.Kind == protocol.WaitingOn
