@@ -260,7 +260,7 @@ func filterAccountsForApprovalMode(accts []protocol.AgentAccount, mode protocol.
 
 func exhaustedReason(a protocol.AgentAccount, u protocol.AgentRateLimit) string {
 	label := cmpOr(a.Label, a.ID)
-	if u.Window == "credits" {
+	if u.Window == protocol.RateLimitWindowCredits {
 		msg := label + " is out of API credits"
 		if u.BillingURL != "" {
 			msg += " (top up: " + u.BillingURL + ")"

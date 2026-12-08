@@ -107,7 +107,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 		}
 		// Prepaid / BYOK credits have no auto-reset timer (ResetsAt == nil) and stay
 		// latched until cleared; subscription windows expire at ResetsAt.
-		if u.ResetsAt == nil && u.Window != "credits" {
+		if u.ResetsAt == nil && u.Window != protocol.RateLimitWindowCredits {
 			continue
 		}
 		var untilPtr *time.Time

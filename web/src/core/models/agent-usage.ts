@@ -1,5 +1,5 @@
 /** Helpers for subscription usage windows, auth state and reset times (pure, testable). */
-import { AgentAccount, AgentRateLimit } from './agent-chat.models';
+import { AgentAccount, AgentRateLimit, RATE_LIMIT_WINDOW_CREDITS } from './agent-chat.models';
 
 /** Near-limit threshold for the amber state. */
 export const USAGE_WARN_PERCENT = 80;
@@ -119,7 +119,7 @@ export function formatCountdown(iso: string | undefined, now = new Date()): stri
 
 /** "Out of weekly usage until Tue 3:40 PM" (window name optional). */
 export function outOfUsageText(window: string | undefined, resetsAt: string | undefined, now = new Date()): string {
-  if (window === 'credits') return 'Out of API credits';
+  if (window === RATE_LIMIT_WINDOW_CREDITS) return 'Out of API credits';
   const name = windowName(window);
   const until = formatResetTime(resetsAt, now);
   const what = name ? `Out of ${name} usage` : 'Out of usage';

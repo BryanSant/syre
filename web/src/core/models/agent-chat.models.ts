@@ -213,9 +213,12 @@ export interface AgentRateLimit {
   window_minutes?: number;
   /** When the numbers were read (a fetch or a session's report). */
   observed_at?: string;
-  /** Direct link to the provider's billing/credit top-up page (BYOK / API-key). */
+  /** The provider's credit top-up page; set only on the RATE_LIMIT_WINDOW_CREDITS window. */
   billing_url?: string;
 }
+
+/** The window of prepaid API credits (Go protocol.RateLimitWindowCredits): no reset time. */
+export const RATE_LIMIT_WINDOW_CREDITS = 'credits';
 
 /** What kind of failure it was (ErrorKind in Go): a chat error's kind, an attempt's failure category. */
 export type ErrorKind =

@@ -1997,7 +1997,7 @@ func exhaustedWarning(a protocol.AgentAccount, u protocol.AgentRateLimit) string
 	if label == "" {
 		label = a.ID
 	}
-	if u.Window == "credits" {
+	if u.Window == protocol.RateLimitWindowCredits {
 		msg := fmt.Sprintf("%s is out of API credits", label)
 		if u.BillingURL != "" {
 			msg += " (top up: " + u.BillingURL + ")"

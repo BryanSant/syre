@@ -66,23 +66,19 @@ func isCreditExhaustedText(s string) bool {
 	return false
 }
 
-// enrichBillingError marks credit-exhaustion errors with Window="credits" and a provider
-// BillingURL when applicable.
+// enrichBillingError turns an error that says prepaid credits ran out into a usage limit
+// on the credits window (no reset time: credits come back only when topped up), with the
+// provider's top-up page when one is known. A subscription's time window (five_hour,
+// seven_day, ...) gets no billing link: buying credits does not reopen it.
 func enrichBillingError(ce *protocol.AgentChatError, agent, model, raw string) {
-	if ce == nil {
+	if ce == nil || !(isCreditExhaustedText(raw) || isCreditExhaustedText(ce.Message)) {
 		return
 	}
-	if ce.Kind == protocol.ErrKindUsageLimit || isCreditExhaustedText(raw) || isCreditExhaustedText(ce.Message) {
-		if isCreditExhaustedText(raw) || isCreditExhaustedText(ce.Message) {
-			ce.Kind = protocol.ErrKindUsageLimit
-			if ce.Window == "" {
-				ce.Window = "credits"
-			}
-			// Prepaid credits do not auto-reset on a timer.
-			ce.ResetsAt = nil
-		}
-		if ce.BillingURL == "" {
-			ce.BillingURL = BillingURLFor(agent, model)
-		}
+	ce.Kind = protocol.ErrKindUsageLimit
+	ce.Window = protocol.RateLimitWindowCredits
+	ce.ResetsAt = nil
+	ce.Retryable = false
+	if ce.BillingURL == "" {
+		ce.BillingURL = BillingURLFor(agent, model)
 	}
 }
