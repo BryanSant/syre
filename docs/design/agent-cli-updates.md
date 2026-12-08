@@ -71,6 +71,9 @@ is separate from Syre's own self-update (`self-update.md`).
 
 ## The machine (`internal/worker/daemon_agent_update.go`)
 
+0. **Not on a test machine.** A daemon with `SYRE_DISABLE_AGENT_DISCOVERY` set (the Go tests,
+   the e2e suite) runs none of the host's agent CLIs, so it updates none either: it replies
+   `unsupported` and changes nothing.
 1. **Known agents only.** `agentUpdateSpecs` lists the agents and, per agent, the npm
    packages that install it, its own update command, or that it keeps itself current.
    Anything else is refused. The packages come from each agent's releases, never a guess:
