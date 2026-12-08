@@ -206,6 +206,8 @@ type piSession struct {
 	mcpFile   string
 	// pendingUI holds the extension dialogs waiting for the user, by request id.
 	pendingUI map[string]piUIMethod
+	// steers are the steers Pi queued in the running turn and has not taken in yet.
+	steers []piSteer
 }
 
 func (s *piSession) buildArgs(sessionID string) []string {
@@ -444,7 +446,12 @@ func (s *piSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) erro
 	return nil
 }
 
-// Steer delivers a message into a running turn via Pi's native `streamingBehavior: "steer"`.
+// Steer delivers a message into the running turn (Steerer) with Pi's native `prompt`
+// `streamingBehavior: "steer"` (verified against Pi 1.8.0): Pi answers disposition
+// "queued" at once and takes the message in after the running tool calls finish, before
+// its next model request, when it emits the message as a user message_start/message_end.
+// EventSteerHeard is emitted then (handleEvent). A steer still queued when the run
+// settles was never heard.
 func (s *piSession) Steer(ctx context.Context, p protocol.AgentChatPrompt) error {
 	s.mu.Lock()
 	if s.closed || s.cli == nil {
@@ -455,25 +462,55 @@ func (s *piSession) Steer(ctx context.Context, p protocol.AgentChatPrompt) error
 		s.mu.Unlock()
 		return errors.New("pi: no running turn to steer")
 	}
-	tid := s.turnID
 	cli := s.cli
+	// Before the call: Pi may take the message in before its response is read.
+	s.steers = append(s.steers, piSteer{id: p.SteerID, text: strings.TrimSpace(p.Text)})
 	s.mu.Unlock()
 
 	params := map[string]any{
 		"message":           p.Text,
 		"streamingBehavior": "steer",
 	}
-	if err := cli.call(ctx, "prompt", params, nil); err != nil {
+	var resp struct {
+		Disposition string `json:"disposition"`
+	}
+	err := cli.call(ctx, "prompt", params, &resp)
+	if err == nil && resp.Disposition == "queued" {
+		return nil
+	}
+	s.mu.Lock()
+	for i, st := range s.steers {
+		if st.id == p.SteerID {
+			s.steers = append(s.steers[:i], s.steers[i+1:]...)
+			break
+		}
+	}
+	s.mu.Unlock()
+	if err != nil {
 		return err
 	}
-	if p.SteerID != "" {
-		s.emit(protocol.AgentChatEvent{
-			Kind:      protocol.EventSteerHeard,
-			TurnID:    tid,
-			MessageID: p.SteerID,
-		})
+	return fmt.Errorf("pi: steer not queued (disposition %q)", resp.Disposition)
+}
+
+// piSteer is a steer Pi queued and has not taken in yet.
+type piSteer struct{ id, text string }
+
+// steerHeard reports the queued steer a user message taken into the running turn is.
+func (s *piSession) steerHeard(tid, text string) {
+	text = strings.TrimSpace(text)
+	s.mu.Lock()
+	id, found := "", false
+	for i, st := range s.steers {
+		if st.text == text {
+			id, found = st.id, true
+			s.steers = append(s.steers[:i], s.steers[i+1:]...)
+			break
+		}
 	}
-	return nil
+	s.mu.Unlock()
+	if found && id != "" {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventSteerHeard, TurnID: tid, MessageID: id})
+	}
 }
 
 func (s *piSession) Respond(ctx context.Context, r protocol.AgentChatRespond) error {
@@ -527,6 +564,14 @@ func (s *piSession) Control(ctx context.Context, c protocol.AgentChatControl) er
 	s.mu.Unlock()
 
 	if c.Cancel {
+		// Steers still queued go first: Pi's abort runs queued messages as a run of their
+		// own, one no turn of the chat's would own.
+		if err := cli.call(ctx, "clear_queue", nil, nil); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.steers = nil
+		s.mu.Unlock()
 		return cli.call(ctx, "abort", nil, nil)
 	}
 	if c.Model != "" {
@@ -720,8 +765,9 @@ func (s *piSession) handleEvent(raw []byte) {
 	case "message_end":
 		var ev struct {
 			Message struct {
-				Role  string `json:"role"`
-				Usage *struct {
+				Role    string         `json:"role"`
+				Content jsontext.Value `json:"content"`
+				Usage   *struct {
 					Input      int64 `json:"input"`
 					Output     int64 `json:"output"`
 					CacheRead  int64 `json:"cacheRead"`
@@ -732,7 +778,13 @@ func (s *piSession) handleEvent(raw []byte) {
 				} `json:"usage"`
 			} `json:"message"`
 		}
-		if unmarshal(raw, &ev) == nil && ev.Message.Usage != nil {
+		if unmarshal(raw, &ev) != nil {
+			return
+		}
+		if ev.Message.Role == "user" {
+			s.steerHeard(tid, piMessageText(ev.Message.Content))
+		}
+		if ev.Message.Usage != nil {
 			u := ev.Message.Usage
 			s.mu.Lock()
 			s.turnUsage.InputTokens += u.Input
@@ -754,6 +806,7 @@ func (s *piSession) handleEvent(raw []byte) {
 		u := s.turnUsage
 		s.turnID = ""
 		s.turnUsage = protocol.AgentTokenUsage{}
+		s.steers = nil // never taken in: the run is over
 		s.mu.Unlock()
 		if u.InputTokens > 0 || u.OutputTokens > 0 || u.CostUSD > 0 {
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: tid, Usage: &u})
@@ -851,6 +904,7 @@ func (s *piSession) processExited(c *piRPCClient) {
 	s.turnID = ""
 	s.turnUsage = protocol.AgentTokenUsage{}
 	clear(s.pendingUI)
+	s.steers = nil
 	mdl := s.model
 	s.mu.Unlock()
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: piExitError(proc, mdl)})
@@ -916,6 +970,28 @@ func (s *piSession) classifyErr(err error) *protocol.AgentChatError {
 	s.mu.Unlock()
 	enrichBillingError(ce, "pi", mdl, msg)
 	return ce
+}
+
+// piMessageText is a message's text: its content string, or its text blocks joined.
+func piMessageText(raw jsontext.Value) string {
+	var s string
+	if unmarshal(raw, &s) == nil {
+		return s
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func splitProviderModel(v string) (provider, id string) {

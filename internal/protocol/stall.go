@@ -307,11 +307,12 @@ func QuoteCommand(s string) string { return quoteShort(s) }
 // --- what each engine can do (docs/design/stall-handling.md, engine capability table) ---
 
 // EngineCanSteer reports whether Syre can deliver a message to agent's session while a
-// turn runs, without interrupting it (codex app-server turn/steer; the mock). The agent
-// sees it at its next model request; the engine reports EventSteerHeard then.
+// turn runs, without interrupting it (codex app-server turn/steer; pi's RPC prompt with
+// streamingBehavior "steer"; the mock). The agent sees it at its next model request; the
+// engine reports EventSteerHeard then.
 func EngineCanSteer(agent string) bool {
 	switch agent {
-	case "codex", "mock":
+	case "codex", "pi", "mock":
 		return true
 	}
 	return false

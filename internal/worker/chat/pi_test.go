@@ -54,11 +54,24 @@ func TestHelperPiRPC(t *testing.T) {
 			fmt.Printf(`{"id":%q,"type":"response","command":"get_state","success":true,"data":{"sessionId":"pi-sess-1","model":{"id":"claude-sonnet-5","provider":"anthropic"},"thinkingLevel":"medium"}}`+"\n", cmd.ID)
 		case "prompt":
 			if cmd.StreamingBehavior == "steer" {
+				// As Pi 1.8.0 does: queued at once, taken in once the running command ends,
+				// as a user message of the same run.
+				fmt.Printf(`{"type":"queue_update","steering":[%q],"followUp":[]}`+"\n", cmd.Message)
 				fmt.Printf(`{"id":%q,"type":"response","command":"prompt","success":true,"data":{"disposition":"queued"}}`+"\n", cmd.ID)
+				fmt.Println(`{"type":"tool_execution_end","toolCallId":"tc-s","toolName":"bash","isError":false,"result":{"content":[{"type":"text","text":"slept"}]}}`)
+				fmt.Println(`{"type":"queue_update","steering":[],"followUp":[]}`)
+				fmt.Printf(`{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":%q}]}}`+"\n", cmd.Message)
+				fmt.Printf(`{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":%q}]}}`+"\n", cmd.Message)
+				fmt.Println(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"banana"}}`)
+				fmt.Println(`{"type":"agent_settled","aborted":false}`)
 				continue
 			}
 			fmt.Printf(`{"id":%q,"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}`+"\n", cmd.ID)
 			switch cmd.Message {
+			case "sleep":
+				fmt.Printf(`{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":%q}]}}`+"\n", cmd.Message)
+				fmt.Println(`{"type":"tool_execution_start","toolCallId":"tc-s","toolName":"bash","args":{"command":"sleep 6"}}`)
+				continue // runs until a steer arrives
 			case "ask":
 				fmt.Println(`{"type":"extension_ui_request","id":"st-1","method":"setStatus","statusKey":"k","statusText":"busy"}`)
 				fmt.Println(`{"type":"extension_ui_request","id":"n-1","method":"notify","message":"heads up"}`)
@@ -81,7 +94,7 @@ func TestHelperPiRPC(t *testing.T) {
 			}
 			fmt.Printf(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":%q}}`+"\n", got)
 			fmt.Println(`{"type":"agent_settled","aborted":false}`)
-		case "set_model", "set_thinking_level", "abort":
+		case "set_model", "set_thinking_level", "abort", "clear_queue":
 			fmt.Printf(`{"id":%q,"type":"response","command":%q,"success":true}`+"\n", cmd.ID, cmd.Type)
 		}
 	}
@@ -179,6 +192,66 @@ func TestPiEngine_ProbeAndSession(t *testing.T) {
 	}
 	if !sawText || !sawThought || !sawTool || !sawUsage {
 		t.Fatalf("missing events: text=%v thought=%v tool=%v usage=%v", sawText, sawThought, sawTool, sawUsage)
+	}
+}
+
+// A steer is heard when Pi takes it into the running turn (its user message), not when Pi
+// queues it; the turn goes on and ends once.
+func TestPiSteerHeardWhenTakenIn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var events []protocol.AgentChatEvent
+	ended := make(chan struct{}, 1)
+	sess, err := NewPiEngine().Open(ctx, fakePiAccount(t), protocol.AgentChatOpen{
+		ChatID: "c1", Agent: "pi", Cwd: t.TempDir(), ApprovalMode: protocol.ApprovalModeFullAccess,
+	}, func(ev protocol.AgentChatEvent) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+		if ev.Kind == protocol.EventTurnEnd {
+			ended <- struct{}{}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	if err := sess.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t1", Text: "sleep"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.(Steerer).Steer(ctx, protocol.AgentChatPrompt{SteerID: "st-1", Text: "Also say banana."}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-ctx.Done():
+		t.Fatal("turn never ended")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var kinds []string
+	for _, ev := range events {
+		switch ev.Kind {
+		case protocol.EventSteerHeard:
+			if ev.MessageID != "st-1" || ev.TurnID != "t1" {
+				t.Fatalf("steer heard: %+v", ev)
+			}
+			kinds = append(kinds, "steer_heard")
+		case protocol.EventToolCall:
+			kinds = append(kinds, "tool:"+string(ev.ToolCall.Status))
+		case protocol.EventMessageDelta, protocol.EventTurnEnd:
+			kinds = append(kinds, string(ev.Kind))
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessage, protocol.EventThoughtDelta,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
+			protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice,
+			protocol.EventMachineSwitched:
+		}
+	}
+	want := "tool:running tool:completed steer_heard message_delta turn_end"
+	if got := strings.Join(kinds, " "); got != want {
+		t.Fatalf("events: %s, want %s", got, want)
 	}
 }
 

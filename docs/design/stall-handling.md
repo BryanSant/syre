@@ -24,11 +24,12 @@ Determined from each engine's code and the CLI protocol as the engine uses it.
 |---|---|---|---|
 | claude (stream-json) | The CLI queues a `user` line written mid-turn and takes it in at its next tool-result boundary (with `--replay-user-messages` it echoes it with `isReplay`). Syre does **not** use it: an unconsumed queued message starts a turn of its own after the current one, which the engine (one turn at a time) cannot attribute. Notes mid-turn are held. | Yes: `control_request` `interrupt`; the next prompt continues the session (`--resume`). | Claude Code aborts the running Bash tool and ends its process tree; `run_in_background` shells survive. |
 | codex (app-server) | Yes: `turn/steer` (`expectedTurnId`, `clientUserMessageId`). codex takes it in at its next model request, i.e. after the running command returns; it then records a `userMessage` item with that `clientId`, which the engine reports as `steer_heard`. | Yes: `turn/interrupt`; the thread continues. | codex aborts the exec call and kills its process. Background terminals survive. |
+| pi (`--mode rpc`) | Yes: `prompt` with `streamingBehavior: "steer"` (Pi 1.8.0 answers disposition `queued`). Pi takes it in after the running tool calls finish, before its next model request, and emits it as a user `message_start`/`message_end` in the same run; the engine reports `steer_heard` then. A steer still queued when the run settles was never heard. | Yes: `abort`; the session continues on the next `prompt`. | Pi kills the running command (its result reads "Command aborted"). |
 | ACP (grok, agy, copilot, muse, opencode, kiro, gemini, …) | No: ACP has one `session/prompt` per turn. | Yes: `session/cancel`; the session stays and the next `session/prompt` continues it. | Up to the agent: the protocol says it should stop its tool calls. Syre does not advertise `terminal/*`, so the agent runs commands itself. |
 | mock | Yes (`Steer`), taken in at its next scripted step, never while blocked in a command. | Yes (cancels the turn). | The mock ends its helper's tree. |
 | PTY task (agent or shell in a terminal) | Typing into the terminal (`SteerTask`): the TUI reads it when it reads input; Syre cannot tell when. | No: what interrupts depends on the TUI's key bindings. | n/a |
 
-`protocol.EngineCanSteer` (codex, mock) and `protocol.EngineCanInterrupt` (every chat engine)
+`protocol.EngineCanSteer` (codex, pi, mock) and `protocol.EngineCanInterrupt` (every chat engine)
 encode the table. Where an engine cannot take a message mid-turn the note is held (shown on
 the card and in the transcript, not delivered) and the interrupt step decides.
 
@@ -139,7 +140,7 @@ Thresholds are minutes on the quiet clock (pauses left out). Defaults:
    command or job, when it started, how long it has shown no CPU, no I/O and no output (or that
    its process already exited and when), the wall time now and the elapsed quiet — asking the
    session to act or to declare its wait with `waiting_on` / `wait_for`. Between turns it is a
-   new message. Mid-turn it is steered in where the engine takes it (codex, mock) and Syre
+   new message. Mid-turn it is steered in where the engine takes it (codex, pi, mock) and Syre
    records whether the session heard it (`steer_heard`); elsewhere it is held.
 2. **Mid-turn, no note heard, automatic** (`stall_interrupt_minutes`, 30): while the
    foreground command shows I/O it is not interrupted (it is polling something remote). If it is
