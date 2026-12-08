@@ -114,6 +114,29 @@ func TestStallLadderAutomaticInertCommand(t *testing.T) {
 	}
 }
 
+// Between the interrupted turn's end and Syre's note turn, the session is briefly between
+// turns: that is the same quiet spell, not a wait for the user, so the ladder keeps its
+// interrupt and does not start over (a fresh ladder, already past every threshold, would
+// note and interrupt again at once).
+func TestStallInterruptGapIsNotANewSpell(t *testing.T) {
+	t.Parallel()
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
+	r.through(0, 30)
+	// The interrupted turn ended; Syre's note turn is queued (the hub claims its turn id
+	// with the note) but has not started.
+	r.doc.SyreTurn = "syre-note"
+	r.in.turnActive, r.in.progress.TurnActive, r.in.progress.Foreground = false, false, nil
+	r.at(31)
+	// Syre's turn runs; a heartbeat may still report the interrupted command.
+	r.in.turnActive, r.in.progress.TurnActive, r.in.progress.Foreground = true, true, inertCommand(stallT0)
+	r.through(32, 90)
+	sameKinds(t, r.kinds(), []string{"10m0s:note/held", "30m0s:interrupt"})
+	if r.doc.View.InterruptedAt.IsZero() {
+		t.Fatalf("the interrupt was forgotten: %+v", r.doc.View)
+	}
+}
+
 // A command that keeps doing I/O without CPU is polling something: notes, but never an
 // interrupt; three notes without progress wake the Orchestrator once, then it ends.
 func TestStallPollingCommandIsNeverInterrupted(t *testing.T) {

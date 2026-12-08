@@ -335,6 +335,11 @@ func stallDecide(d *stallDoc, in stallInput) []stallAction {
 		return acts
 	}
 	if !in.turnActive && len(jobs) == 0 {
+		if d.SyreTurn != "" {
+			// Syre's own turn (an interrupt's note) is on its way: the same quiet spell,
+			// not a wait for the user, so the ladder keeps where it is.
+			return acts
+		}
 		// Between turns with nothing left running: the session waits for its next message.
 		v.State, v.Subject, v.CommandState, v.Facts = protocol.StallWaitingUser, "", "", ""
 		d.resetLadder()
@@ -915,7 +920,7 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 	}
 	now := h.stallClock()
 	h.stalls.mu.Lock()
-	var send string
+	var send, sendTurn string
 	switch ev.Kind {
 	case protocol.EventUserMessage:
 		r := h.stallRecLocked(cs.ID)
@@ -961,12 +966,17 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 		if r.interruptTurn != "" && (ev.TurnID == r.interruptTurn || ev.TurnID == "") {
 			send = r.pendingNote
 			r.pendingNote = ""
+			if send != "" {
+				// Claimed now, with the note: the ladder sees Syre's turn coming, never a
+				// gap that looks like the session waiting for the user.
+				sendTurn = h.stallClaimTurnLocked(r)
+			}
 			// interruptTurn stays set until the event is handled (stallInterrupted).
 		}
 	}
 	h.stalls.mu.Unlock()
 	if send != "" {
-		h.goBackground(func(bctx context.Context) { h.stallSendNote(bctx, cs.ID, send) })
+		h.goBackground(func(bctx context.Context) { h.stallSendTurn(bctx, cs.ID, sendTurn, send) })
 	}
 }
 

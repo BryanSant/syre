@@ -70,27 +70,41 @@ func (h *Hub) stallAct(ctx context.Context, cs store.ChatSession, v protocol.Ses
 
 // stallSendNote sends text as a new turn Syre started (its answer is not progress).
 func (h *Hub) stallSendNote(ctx context.Context, chatID, text string) {
-	cs, err := h.store.GetChatSession(ctx, chatID)
-	if err != nil {
-		return
-	}
-	turnID := ids.UUID()
 	h.stalls.mu.Lock()
-	r := h.stallRecLocked(chatID)
-	// The span of Syre's turns in this quiet spell starts at the first one: a heartbeat
-	// may still report the previous answer's stream when the next note goes out.
+	turnID := h.stallClaimTurnLocked(h.stallRecLocked(chatID))
+	h.stalls.mu.Unlock()
+	h.stallSendTurn(ctx, chatID, turnID, text)
+}
+
+// stallClaimTurnLocked records a turn Syre is about to send, and returns its id. The span
+// of Syre's turns in this quiet spell starts at the first one: a heartbeat may still
+// report the previous answer's stream when the next note goes out. h.stalls.mu is held.
+func (h *Hub) stallClaimTurnLocked(r *stallRec) string {
+	turnID := ids.UUID()
 	if r.doc.SyreFrom.IsZero() {
 		r.doc.SyreFrom = h.stallClock()
 	}
 	r.doc.SyreTurn, r.doc.SyreUntil = turnID, time.Time{}
-	h.stalls.mu.Unlock()
-	if err := h.sendAgentChat(withCause(ctx, stallCause), cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: turnID}); err != nil {
-		h.logger.Info("stall note not delivered", "chat_id", chatID, "err", err)
+	return turnID
+}
+
+// stallSendTurn sends text as Syre's claimed turn turnID; one not delivered is unclaimed.
+func (h *Hub) stallSendTurn(ctx context.Context, chatID, turnID, text string) {
+	unclaim := func() {
 		h.stalls.mu.Lock()
-		if r.doc.SyreTurn == turnID {
+		defer h.stalls.mu.Unlock()
+		if r := h.stalls.recs[chatID]; r != nil && r.doc.SyreTurn == turnID {
 			r.doc.SyreTurn, r.doc.SyreFrom = "", time.Time{}
 		}
-		h.stalls.mu.Unlock()
+	}
+	cs, err := h.store.GetChatSession(ctx, chatID)
+	if err != nil {
+		unclaim()
+		return
+	}
+	if err := h.sendAgentChat(withCause(ctx, stallCause), cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: turnID}); err != nil {
+		h.logger.Info("stall note not delivered", "chat_id", chatID, "err", err)
+		unclaim()
 	}
 }
 
