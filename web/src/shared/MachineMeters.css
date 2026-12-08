@@ -1,0 +1,245 @@
+/* Machine meters (MachineMeters.tsx): one row of 20 separate cells per resource. */
+
+.sy-meters,
+.sy-meter-legend {
+  --sy-meter-outline: color-mix(in srgb, var(--sy-text) 26%, transparent);
+  --sy-meter-hatch: color-mix(in srgb, var(--sy-text) 36%, transparent);
+}
+
+.sy-meter[data-resource='cpu'] {
+  --sy-meter-hue: var(--sy-blue);
+}
+.sy-meter[data-resource='memory'] {
+  --sy-meter-hue: var(--sy-violet);
+}
+.sy-meter[data-resource='disk'] {
+  --sy-meter-hue: var(--sy-teal);
+}
+
+/* Full: label and percent · meter · room for new work. */
+.sy-meters-full {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sy-meter-row {
+  display: grid;
+  /* The meter stops growing on wide screens: its cells stay cells. */
+  grid-template-columns: 84px minmax(0, 520px) minmax(0, max-content);
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 3px;
+  width: 100%;
+  padding: 3px 4px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: var(--sy-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.sy-meter-row {
+  cursor: pointer;
+}
+
+button.sy-meter-row:hover {
+  background: var(--sy-raised);
+}
+
+button.sy-meter-row:focus-visible,
+button.sy-meters-compact:focus-visible {
+  outline: 2px solid var(--sy-blue);
+  outline-offset: 1px;
+}
+
+.sy-meter-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sy-text);
+  white-space: nowrap;
+}
+
+.sy-meter-pct {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--sy-text-code);
+}
+
+.sy-meter-room {
+  font-size: 11.5px;
+  color: var(--sy-text-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sy-meter-room[data-full] {
+  color: var(--sy-amber-fg);
+}
+
+/* Narrow (a phone, a side panel): the room goes under the meter. */
+@container (max-width: 400px) {
+  .sy-meter-row {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+  .sy-meter-room {
+    grid-column: 2;
+    text-align: left;
+  }
+}
+
+/* The cells and the admission limit. */
+.sy-meter-cells {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 3px;
+  height: 14px;
+}
+
+.sy-meter-cell {
+  border-radius: 3px;
+}
+
+.sy-meter-cell[data-cell='agents'] {
+  background: var(--sy-meter-hue);
+}
+.sy-meter-cell[data-cell='other'] {
+  background: color-mix(in srgb, var(--sy-meter-hue) 34%, transparent);
+}
+/* Usage whose agents' share is not reported yet: between the two. */
+.sy-meter-cell[data-cell='used'] {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sy-meter-hue) 62%, transparent) 0 2px,
+    color-mix(in srgb, var(--sy-meter-hue) 40%, transparent) 2px 4px
+  );
+}
+.sy-meter-cell[data-cell='free'] {
+  box-shadow: inset 0 0 0 1px var(--sy-meter-outline);
+}
+.sy-meter-cell[data-cell='held'] {
+  background: repeating-linear-gradient(-45deg, var(--sy-meter-hatch) 0 1.5px, transparent 1.5px 4.5px);
+  box-shadow: inset 0 0 0 1px var(--sy-meter-outline);
+}
+.sy-meter-cell[data-cell='none'] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sy-text) 12%, transparent);
+}
+
+.sy-meter-tick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--sy-text);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sy-bg-canvas) 70%, transparent);
+  pointer-events: none;
+}
+
+/* Compact: three thin stacked meters, short label and percent. */
+.sy-meters-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.sy-meters-compact {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.sy-meters-compact .sy-meter {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 6px;
+}
+
+.sy-meters-compact .sy-meter-short {
+  font-size: 10px;
+  line-height: 10px;
+  color: var(--sy-text-muted);
+}
+
+.sy-meters-compact .sy-meter-pct {
+  margin: 0;
+  font-size: 10px;
+  line-height: 10px;
+  text-align: right;
+}
+
+.sy-meters-compact .sy-meter-cells {
+  gap: 2px;
+  height: 5px;
+}
+
+.sy-meters-compact .sy-meter-cell {
+  border-radius: 1.5px;
+}
+
+.sy-meters-compact .sy-meter-tick {
+  top: -2px;
+  bottom: -2px;
+}
+
+/* The always-visible legend beside the full meters. */
+.sy-meter-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  color: var(--sy-text-secondary);
+}
+
+.sy-meter-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sy-meter-legend .sy-meter {
+  --sy-meter-hue: var(--sy-text-secondary);
+}
+
+.sy-meter-legend .sy-meter-cell {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+}
+
+.sy-meter-legend-tick {
+  display: inline-block;
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--sy-text);
+}
+
+.sy-meter-card {
+  margin: 0;
+  max-width: 300px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sy-text);
+}
+
+.sy-meter-card + .sy-meter-card {
+  margin-top: 6px;
+}

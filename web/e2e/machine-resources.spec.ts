@@ -64,10 +64,11 @@ test('machine details show the load split and history charts', async ({ page }) 
   const res = page.locator('[data-testid="machine-detail-modal"]').getByTestId('machine-resources');
   await expect(res).toBeVisible();
 
-  // Live: the real daemon's first load sample arrives with a heartbeat.
-  await expect(res.getByTestId('machine-split')).toBeVisible({ timeout: 30_000 });
-  await expect(res.getByTestId('machine-split')).toContainText(/Agents/);
-  await expect(res.getByTestId('machine-split')).toContainText(/Other/);
+  // Live: the real daemon's first load sample arrives with a heartbeat, and the meters
+  // split CPU and memory between agents and other programs.
+  const meters = res.getByTestId('machine-detail-meters');
+  await expect(meters.getByTestId('meter-cpu')).toHaveAttribute('aria-label', /^CPU: agents .* · other /, { timeout: 30_000 });
+  await expect(meters.getByTestId('meter-memory')).toHaveAttribute('aria-label', /^Memory: agents .* · other /);
 
   // History: two charts (CPU, memory), each with both series and direct labels.
   for (const i of [0, 1]) {

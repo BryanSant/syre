@@ -17,7 +17,8 @@ import { routeSid } from '../../core/routing/sid-links';
 import type { WorkItem } from '../../core/state/work-logic';
 import { ChatView, type ChatViewHandle } from '../../features/chat/ChatView';
 import { LoadAvatar } from '../../shared/ActivitySpinner';
-import { CapacityBar, formatGB } from '../../shared/CapacityBar';
+import { MachineMeters } from '../../shared/MachineMeters';
+import { metersSummary } from '../../shared/machine-meters';
 import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
 import { displayId } from '../../shared/DisplayId';
@@ -710,18 +711,13 @@ export function WorkView() {
     },
   );
 
-  const capTone = createMemo<'normal' | 'warn' | 'danger'>(() => {
-    const b = fleetCap().bottleneck;
-    if (b === 'ram' || b === 'cooldown') return 'danger';
-    return b !== 'none' ? 'warn' : 'normal';
-  });
-
   const capTooltip = createMemo(() => {
     const cap = fleetCap();
+    const meters = metersSummary(app.fleet.fleetMeters());
     if (cap.bottleneck !== 'none' && cap.bottleneck_summary) {
-      return `Fleet constrained: ${cap.bottleneck_summary}`;
+      return `Fleet constrained: ${cap.bottleneck_summary}${meters ? ` (${meters})` : ''}`;
     }
-    return `Fleet capacity: ${formatGB(cap.ram_allocatable_free_mb)} / ${formatGB(cap.ram_total_mb)} free`;
+    return meters ? `Fleet capacity: ${meters} used` : 'Fleet capacity';
   });
 
   return (
@@ -923,7 +919,7 @@ export function WorkView() {
               </button>
             </Show>
 
-            <Show when={fleetCap().ram_total_mb > 0 || fleetCap().active_sessions > 0}>
+            <Show when={app.fleet.fleetMeters() || fleetCap().active_sessions > 0}>
               <Tooltip text={capTooltip()}>
                 <a
                   href="/fleet"
@@ -941,17 +937,12 @@ export function WorkView() {
                       {fleetLoadPct()}%<span class="sy-sr-only"> load</span>
                     </span>
                   </Show>
-                  <Show when={fleetCap().ram_total_mb > 0}>
-                    <CapacityBar
-                      class="w-[48px]"
-                      compact={true}
-                      totalMB={fleetCap().ram_total_mb}
-                      usedMB={fleetCap().ram_used_mb}
-                      syreMB={fleetCap().ram_syre_mb}
-                      reservedMB={fleetCap().ram_reserved_mb}
-                      freeMB={fleetCap().ram_allocatable_free_mb}
-                      tone={capTone()}
-                    />
+                  <Show when={app.fleet.fleetMeters()}>
+                    {(mm) => (
+                      <span class="w-[128px]">
+                        <MachineMeters variant="compact" interactive={false} meters={mm()} testId="work-meters" />
+                      </span>
+                    )}
                   </Show>
                 </a>
               </Tooltip>

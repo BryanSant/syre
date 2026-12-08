@@ -1,11 +1,8 @@
 import { SyPopover } from './Popover';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { Worker } from '../core/models/syre.models';
-import { SHARE_PRESETS, type SharePreset, sharePillLabel, sharePresetName } from './capacity-logic';
+import { SHARE_PRESETS, sharePillLabel } from './share-logic';
 import { Tooltip } from './Tooltip';
-
-export { SHARE_PRESETS, sharePillLabel, sharePresetName };
-export type { SharePreset };
 
 export interface SharePatch {
   share_pct?: number;

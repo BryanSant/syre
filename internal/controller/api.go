@@ -274,6 +274,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PUT /api/workers/{id}/agents-use-git-bash", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleSetWorkerAgentsUseGitBash)))
 	s.mux.Handle("GET /api/workers/{id}/policy", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetWorkerPolicy)))
 	s.mux.Handle("PUT /api/workers/{id}/policy", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleSetWorkerPolicy)))
+	s.mux.Handle("POST /api/workers/{id}/meters/preview", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleMetersPreview)))
 	s.mux.Handle("PATCH /api/workers/{id}/share", s.requireBrowserAuth(s.byRef(ids.Machine, s.handlePatchWorkerShare)))
 	s.mux.Handle("POST /api/workers/local", s.requireBrowserAuth(s.handleAddLocalWorker))
 	s.mux.Handle("POST /api/workers/{id}/start", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleStartWorker)))

@@ -95,6 +95,7 @@ import type {
   TerminalScrollback,
   ShareResolution,
   FleetCapacity,
+  MachineMeters,
 } from '../models/syre.models';
 import type { LoadHistory, NodeDetail, ShellPolicySettings, ShellReminder } from '../models/activity.models';
 import type {
@@ -494,6 +495,14 @@ export class ApiClientService {
   /** Replaces a machine's policy (an empty one clears it). */
   setWorkerPolicy(id: string, policy: MachinePolicy): Promise<{ ok: boolean; policy: MachinePolicy }> {
     return this.request(`/api/workers/${encodeURIComponent(id)}/policy`, { method: 'PUT', body: JSON.stringify(policy) });
+  }
+
+  /** The machine's meters as they would be under a draft policy (the policy editor's preview). */
+  previewWorkerMeters(id: string, policy: MachinePolicy): Promise<MachineMeters> {
+    return this.request(`/api/workers/${encodeURIComponent(id)}/meters/preview`, {
+      method: 'POST',
+      body: JSON.stringify(policy),
+    });
   }
 
   /** Updates a machine's Syre Share dial and Boost-when-away settings live (SYR-6KKCC). */

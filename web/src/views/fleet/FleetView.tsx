@@ -14,7 +14,8 @@ import { taskTitle } from '../../core/state/activity-logic';
 import { admissionWord } from '../../core/state/work-logic';
 import { useApp } from '../../core/app-context';
 import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
-import { CapacityBar, formatGB } from '../../shared/CapacityBar';
+import { MachineMeters } from '../../shared/MachineMeters';
+import { formatGB } from '../../shared/machine-meters';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { Collapse } from '../../shared/motion/Collapse';
@@ -96,30 +97,6 @@ function roleHint(w: Worker): string {
 
 function subState(a: ActivityNode): SubagentState {
   return agentStateOfNode(a.state);
-}
-
-function machineRamTotal(w: Worker): number {
-  return w.metrics?.mem_total_mb ?? w.headroom?.total_ram_mb ?? w.facts?.ram_total_mb ?? 0;
-}
-
-function machineSyreRam(w: Worker): number {
-  let sum = 0;
-  for (const s of w.metrics?.load?.sessions ?? []) {
-    if (s.task_id || s.chat_id) sum += s.rss_mb ?? 0;
-  }
-  return sum;
-}
-
-function machineReservedRam(w: Worker): number {
-  if (!w.headroom) return 0;
-  return w.headroom.survival_reserve_mb + (w.headroom.policy_reserve_mb ?? 0);
-}
-
-function machineBarTone(w: Worker): 'normal' | 'warn' | 'danger' {
-  const st = w.admission?.state;
-  if (st === 'cooling_down' || st === 'full') return 'danger';
-  if (st === 'holding' || st === 'pacing' || st === 'paused') return 'warn';
-  return 'normal';
 }
 
 function admissionLabel(w: Worker): string {
@@ -492,61 +469,37 @@ export function FleetView() {
         <Show when={fleetCap()}>
           {(cap) => (
             <section
-              class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 fs-12"
+              class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] px-3.5 py-2.5 flex flex-col gap-2.5 fs-12"
               aria-label="Fleet capacity"
-              data-testid="fleet-capacity-bar"
+              data-testid="fleet-capacity"
             >
-              <div class="flex items-center gap-2.5 min-w-[240px] flex-1 max-w-[440px]">
+              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                 <span aria-hidden="true" class="inline-flex shrink-0">
                   <LoadAvatar machine={spinnerMachine('Fleet', cap().load)} size={22} />
                 </span>
                 <span class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)] shrink-0">
                   Fleet pool
                 </span>
-                <CapacityBar
-                  class="flex-1"
-                  totalMB={cap().ram_total_mb}
-                  usedMB={cap().ram_used_mb}
-                  syreMB={cap().ram_syre_mb}
-                  reservedMB={cap().ram_reserved_mb}
-                  freeMB={cap().ram_allocatable_free_mb}
-                  tone={
-                    cap().bottleneck === 'ram' || cap().bottleneck === 'cooldown'
-                      ? 'danger'
-                      : cap().bottleneck !== 'none'
-                        ? 'warn'
-                        : 'normal'
-                  }
-                />
-              </div>
-              <span class="font-mono-ide text-[var(--sy-text)]" data-testid="fleet-capacity-summary">
-                {cap().active_sessions} active
-                <Show when={cap().load}>
-                  {(fl) => (
-                    <>
-                      {' · '}
-                      <span style={{ color: loadTextColor(fl().score) }}>
-                        {fl().level} {Math.round(fl().score * 100)}%
-                      </span>
-                    </>
-                  )}
-                </Show>
-              </span>
-              <Show when={cap().ram_total_mb > 0}>
-                <span class="text-[var(--sy-text-secondary)] font-mono-ide fs-11.5">
-                  RAM {formatGB(cap().ram_allocatable_free_mb)} / {formatGB(cap().ram_total_mb)}{' '}
-                  free
-                  <Show when={cap().cpu_total_cores > 0}>
-                    {' '}
-                    · CPU {cap().cpu_free_cores} / {cap().cpu_total_cores}c free
+                <span class="font-mono-ide text-[var(--sy-text)]" data-testid="fleet-capacity-summary">
+                  {cap().active_sessions} active
+                  <Show when={cap().load}>
+                    {(fl) => (
+                      <>
+                        {' · '}
+                        <span style={{ color: loadTextColor(fl().score) }}>
+                          {fl().level} {Math.round(fl().score * 100)}%
+                        </span>
+                      </>
+                    )}
                   </Show>
                 </span>
-              </Show>
-              <Show when={cap().bottleneck !== 'none' && cap().bottleneck_summary}>
-                <span class="sy-badge" data-badge="DIRECTIVE" data-testid="fleet-bottleneck">
-                  {cap().bottleneck_summary}
-                </span>
-              </Show>
+                <Show when={cap().bottleneck !== 'none' && cap().bottleneck_summary}>
+                  <span class="sy-badge" data-badge="DIRECTIVE" data-testid="fleet-bottleneck">
+                    {cap().bottleneck_summary}
+                  </span>
+                </Show>
+              </div>
+              <MachineMeters variant="full" meters={app.fleet.fleetMeters()} testId="fleet-meters" />
             </section>
           )}
         </Show>
@@ -731,19 +684,11 @@ export function FleetView() {
                         />
                       </div>
 
-                      <Show when={r.w.status === 'online' && machineRamTotal(r.w) > 0}>
-                        <div class="flex items-center gap-2 mt-0.5">
-                          <CapacityBar
-                            class="flex-1 max-w-[200px]"
-                            compact={true}
-                            totalMB={machineRamTotal(r.w)}
-                            usedMB={r.w.metrics?.mem_used_mb ?? 0}
-                            syreMB={machineSyreRam(r.w)}
-                            reservedMB={machineReservedRam(r.w)}
-                            freeMB={r.w.headroom?.ram_mb}
-                            boostActive={!!r.w.share?.boost_active}
-                            tone={machineBarTone(r.w)}
-                          />
+                      <Show when={r.w.status === 'online'}>
+                        <div class="flex items-center gap-3 mt-0.5">
+                          <div class="flex-1 min-w-0 max-w-[240px]">
+                            <MachineMeters variant="compact" meters={r.w.meters} testId="machine-meters" />
+                          </div>
                           <Tooltip text={r.w.admission?.reason || 'Ready to admit new work'}>
                             <span
                               class={[

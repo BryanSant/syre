@@ -485,6 +485,13 @@ type WorkerMetrics struct {
 	// DiskFreeGB and DiskTotalGB report live root-volume space (0 when unknown).
 	DiskFreeGB  uint64 `json:"disk_free_gb,omitzero"`
 	DiskTotalGB uint64 `json:"disk_total_gb,omitzero"`
+	// SyreDiskMB is the root-volume space Syre's own files take: syred's state directory
+	// and each work root's .syre tree (checkouts, clones, pipeline runs). A background
+	// walk measures it every few minutes, never the heartbeat (worker/syredisk.go); nil
+	// until the first walk ends. SyreDiskPartial: that walk ran out of its time budget,
+	// so SyreDiskMB is a lower bound.
+	SyreDiskMB      *uint64 `json:"syre_disk_mb,omitzero"`
+	SyreDiskPartial bool    `json:"syre_disk_partial,omitzero"`
 	// LoadAvg is the 1-minute load average (0 on Windows, which has none).
 	LoadAvg float64 `json:"loadavg"`
 	// GPUPercent is GPU utilization 0-100 when the platform reports it (macOS

@@ -102,6 +102,11 @@ export interface WorkerMetrics {
   /** Live root-volume disk space from the heartbeat (0 when unknown). */
   disk_free_gb?: number;
   disk_total_gb?: number;
+  /** Root-volume space Syre's own files take (state dir, work roots' .syre trees), from a
+   * background walk; absent until the first walk ends. */
+  syre_disk_mb?: number;
+  /** The last walk ran out of its budget: syre_disk_mb is a lower bound. */
+  syre_disk_partial?: boolean;
   /** GPU utilization 0-100 where the platform reports it. */
   gpu_percent?: number;
   /** The machine's processes split by who runs them (latest sample). */
@@ -354,6 +359,8 @@ export interface Worker {
   policy?: MachinePolicy;
   /** Estimated room for new work (online machines). */
   headroom?: WorkerHeadroom;
+  /** CPU, memory and disk meters with the admission limits (online machines; Go MachineMeters). */
+  meters?: MachineMeters;
   /** Deterministic admission state (accepting, pacing, holding, cooling_down, full, paused). */
   admission?: WorkerAdmission;
   /** Resolved Syre Share & Boost-when-away state. */
@@ -374,6 +381,48 @@ export interface WorkerHeadroom {
   expected_growth_mb?: number;
   weight: number;
   shed_cooldown_until?: string;
+}
+
+/** How much of a meter is known (Go MeterState). */
+export type MeterState = 'ok' | 'unsplit' | 'no_data';
+
+/** The unit of a meter's amounts (Go MeterUnit). */
+export type MeterUnit = 'threads' | 'mb';
+
+/** The admission rule that sets a meter's limit (Go MeterRule). */
+export type MeterRule =
+  | 'hold_band'
+  | 'launch_reserve'
+  | 'max_loadavg'
+  | 'reserve_cpu'
+  | 'min_free_ram'
+  | 'disk_reserve';
+
+/**
+ * One resource's meter, computed by the hub from the admission gate's own inputs
+ * (Go ResourceMeter). agents + other is the usage; limit is the usage at which new
+ * automatic work waits (absent: no rule limits this resource); room is how much more
+ * usage new work has before it waits.
+ */
+export interface ResourceMeter {
+  state: MeterState;
+  unit: MeterUnit;
+  total: number;
+  agents: number;
+  other: number;
+  agents_partial?: boolean;
+  held_back: number;
+  limit?: number;
+  rule?: MeterRule;
+  room: number;
+  full?: boolean;
+}
+
+/** A machine's three meters (Go MachineMeters). */
+export interface MachineMeters {
+  cpu: ResourceMeter;
+  memory: ResourceMeter;
+  disk: ResourceMeter;
 }
 
 export type AdmissionState = 'accepting' | 'pacing' | 'holding' | 'cooling_down' | 'full' | 'paused' | 'offline';

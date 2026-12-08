@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer } from '../core/app-context';
 import type { Worker } from '../core/models/syre.models';
 import { ActivitySpinner, LoadAvatar } from './ActivitySpinner';
-import { CapacityBar } from './CapacityBar';
 import { ChipTrigger } from './ChipTrigger';
 import { DictateButton } from './DictateButton';
 import { displayId } from './DisplayId';
@@ -200,7 +199,7 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     unmount();
   });
 
-  it('renders CapacityBar, UsageRing, SessionTokenMeter, and ShareDial', async () => {
+  it('renders UsageRing, SessionTokenMeter, and ShareDial', async () => {
     const patchSpy = vi.fn().mockResolvedValue(undefined);
     const worker: Worker = {
       id: 'w-1',
@@ -221,14 +220,12 @@ describe('Shared UI primitives (Solid 2.0)', () => {
 
     const { unmount } = render(() => (
       <div>
-        <CapacityBar totalMB={16384} usedMB={8192} syreMB={4096} reservedMB={2048} />
         <UsageRing percent={75} tone="warning" />
         <SessionTokenMeter totals={{ input: 1200, output: 300 }} />
         <ShareDial worker={worker} onPatchShare={patchSpy} />
       </div>
     ));
 
-    expect(screen.getByTestId('capacity-bar')).toBeInTheDocument();
     expect(screen.getByTestId('session-token-meter')).toHaveTextContent('1.2k in · 300 out');
 
     fireEvent.click(screen.getByTestId('share-dial-trigger'));

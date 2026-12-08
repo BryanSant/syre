@@ -102,6 +102,9 @@ type WorkerStatusView struct {
 	// Headroom is the machine's estimated room for new work (online machines with a
 	// heartbeat; SYR-0AANJ).
 	Headroom *capacity.Headroom `json:"headroom,omitzero"`
+	// Meters are the machine's CPU, memory and disk meters with the admission limits the
+	// gate holds automatic work at (online machines; machine_meters.go).
+	Meters *MachineMeters `json:"meters,omitzero"`
 }
 
 // toWorkerView builds the API/WebSocket view of a worker row with its live
@@ -189,6 +192,7 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 		if st == store.WorkerOnline {
 			view.Load = s.hub.workerLoad(w.ID)
 			view.Headroom = s.hub.workerHeadroom(ctx, w)
+			view.Meters = s.hub.machineMeters(ctx, w)
 			_, adm := s.hub.machineAdmission(ctx, w)
 			view.Admission = &adm
 		}

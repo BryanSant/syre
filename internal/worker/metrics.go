@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -13,7 +14,8 @@ import (
 // subprocess (vitals_<os>.go): CPU %, load average, memory, swap, and root-volume disk
 // free/total GB. GPU utilization needs one (ioreg / nvidia-smi), so it is read for every
 // heartbeat only while sessions run and otherwise every gpuIdleEvery, the last reading
-// riding along in between. Listening ports (lsof / ss) are not in heartbeats: syred sends
+// riding along in between, and so does the last background walk of Syre's own files
+// (syredisk.go). Listening ports (lsof / ss) are not in heartbeats: syred sends
 // worker.ports every portsEvery and when the hub asks (a machine's Details is open).
 
 const (
@@ -29,6 +31,8 @@ type metricsSampler struct {
 	gpuFn func(context.Context) *float64 // collectGPUPercent; tests replace it
 	gpu   *float64
 	gpuAt time.Time
+	// syreDisk is the last walk of Syre's own files (syredisk.go); nil before the first.
+	syreDisk atomic.Pointer[syreDiskReading]
 }
 
 func newMetricsSampler() *metricsSampler {
@@ -51,6 +55,10 @@ func (s *metricsSampler) collect(ctx context.Context, active bool, now time.Time
 	if s.gpu != nil {
 		v := *s.gpu
 		m.GPUPercent = &v
+	}
+	if r := s.syreDisk.Load(); r != nil {
+		mb := r.mb
+		m.SyreDiskMB, m.SyreDiskPartial = &mb, r.partial
 	}
 	return m
 }

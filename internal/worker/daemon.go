@@ -538,6 +538,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.spoolDisconnectedLoop(bgCtx)
 	}()
 	d.bgWG.Go(func() { d.confirmUpdateLoop(bgCtx) })
+	// Syre's own disk use for the disk meter, off the heartbeat (syredisk.go).
+	d.bgWG.Go(func() { d.syreDiskLoop(bgCtx) })
 	// A deploy a stopped syred left half applied goes back to its previous release (and is
 	// reported) before the hub could take it for lost.
 	d.deploys.Start(ctx)

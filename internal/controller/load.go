@@ -136,6 +136,56 @@ func comfortableHeadroomMB(totalMB uint64) float64 {
 	return c
 }
 
+// memCurve is the exponent of memory pressure's curve over the comfort threshold, and
+// memSwapWeight how far swap in use (as a share of swap) pushes it while headroom is
+// below comfort.
+const (
+	memCurve      = 1.2
+	memSwapWeight = 0.5
+)
+
+// memPressure is the 0..1 memory component for headroomMB of RAM headroom on a machine
+// reporting m (total memory and swap).
+func memPressure(headroomMB float64, m *protocol.WorkerMetrics) float64 {
+	comfort := comfortableHeadroomMB(m.MemTotalMB)
+	var mem float64
+	switch {
+	case headroomMB <= 0:
+		mem = 1
+	case headroomMB >= comfort:
+		mem = 0
+	default:
+		mem = math.Pow(clamp01(1-headroomMB/comfort), memCurve)
+	}
+	if headroomMB < comfort {
+		// Swapping under tight headroom: push toward heavy by the share of swap in use.
+		mem += swapShare(m) * memSwapWeight
+	}
+	return clamp01(mem)
+}
+
+func swapShare(m *protocol.WorkerMetrics) float64 {
+	if m.SwapTotalMB == 0 || m.SwapUsedMB == 0 {
+		return 0
+	}
+	return float64(m.SwapUsedMB) / float64(m.SwapTotalMB)
+}
+
+// memHoldHeadroomMB is the RAM headroom at or below which memPressure reaches score on a
+// machine reporting m: memPressure's inverse, so the meters' memory limit is the hold
+// band's own line (machine_meters.go).
+func memHoldHeadroomMB(score float64, m *protocol.WorkerMetrics) float64 {
+	comfort := comfortableHeadroomMB(m.MemTotalMB)
+	need := score - swapShare(m)*memSwapWeight
+	if need <= 0 {
+		return comfort // any headroom below comfort is in the band
+	}
+	if need >= 1 {
+		return 0 // only exhausted headroom reaches it
+	}
+	return comfort * (1 - math.Pow(need, 1/memCurve))
+}
+
 // LoadComponents computes the 0..1 resource components of one sample without hub headroom
 // context (used by syred's tray and spool replay).
 func LoadComponents(m *protocol.WorkerMetrics, cores int) map[LoadCause]float64 {
@@ -149,27 +199,13 @@ func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom
 	if m != nil {
 		c[LoadCauseCPU] = clamp01(m.CPUPercent / 100)
 		if m.MemTotalMB > 0 {
-			comfort := comfortableHeadroomMB(m.MemTotalMB)
 			var headroomMB float64
 			if hr != nil {
 				headroomMB = float64(hr.RAMMB)
 			} else {
 				headroomMB = float64(m.MemTotalMB) - float64(m.MemUsedMB)
 			}
-			var mem float64
-			switch {
-			case headroomMB <= 0:
-				mem = 1
-			case headroomMB >= comfort:
-				mem = 0
-			default:
-				mem = math.Pow(clamp01(1-headroomMB/comfort), 1.2)
-			}
-			if m.SwapTotalMB > 0 && m.SwapUsedMB > 0 && headroomMB < comfort {
-				// Swapping under tight headroom: push toward heavy by the share of swap in use.
-				mem += float64(m.SwapUsedMB) / float64(m.SwapTotalMB) * 0.5
-			}
-			c[LoadCauseMem] = clamp01(mem)
+			c[LoadCauseMem] = memPressure(headroomMB, m)
 		}
 		if m.GPUPercent != nil {
 			c[LoadCauseGPU] = clamp01(*m.GPUPercent / 100)

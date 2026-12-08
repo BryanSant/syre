@@ -12,6 +12,7 @@ import type {
   AutopilotProjectState,
   AutopilotState,
   FleetCapacity,
+  MachineMeters,
   PolicyDirective,
   Project,
   Repo,
@@ -28,6 +29,7 @@ import type { ActivityStore } from './activity.store';
 import type { StallStore } from './stall.store';
 import type { ControlStore } from './control.store';
 import { fleetLoadOf } from './fleet-load';
+import { sumMeters } from '../../shared/machine-meters';
 
 /** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
 export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'muse', 'opencode', 'kiro', 'pi', 'mock'];
@@ -94,6 +96,8 @@ export class FleetStore {
    * worker updates while preserving server-side provider quota and bottleneck metadata.
    */
   readonly fleetCapacity: Accessor<FleetCapacity>;
+  /** The fleet pool's meters: the online machines' hub-computed meters added up (null: none yet). */
+  readonly fleetMeters: Accessor<MachineMeters | null>;
 
   /**
    * Live (WebSocket) mutations applied while a snapshot refresh is in flight. Each
@@ -218,6 +222,10 @@ export class FleetStore {
 
     this.onlineWorkersCount = createMemo(() =>
       this.workers().filter((w) => w.status === 'online').length,
+    );
+
+    this.fleetMeters = createMemo(() =>
+      sumMeters(this.workers().filter((w) => w.status === 'online').map((w) => w.meters)),
     );
 
     this.fleetCapacity = createMemo<FleetCapacity>(() => {

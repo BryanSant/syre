@@ -1,10 +1,10 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { AGENT_CLIS, type AgentCli, type AgentPinDraft } from '../../core/models/agent-update.models';
-import type { MachinePolicy, WorkClass, Worker } from '../../core/models/syre.models';
+import type { MachineMeters as Meters, MachinePolicy, WorkClass, Worker } from '../../core/models/syre.models';
 import { AgentPinPicker } from '../../shared/AgentPinPicker';
-import { CapacityBar, formatGB } from '../../shared/CapacityBar';
-import { SHARE_PRESETS } from '../../shared/ShareDial';
+import { MachineMeters } from '../../shared/MachineMeters';
+import { SHARE_PRESETS } from '../../shared/share-logic';
 import {
   DAYS,
   type PolicyDraft,
@@ -39,16 +39,32 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
 
   /** The role (edited on machine detail's own row): it sets the default work. */
   const role = createMemo(() => props.worker.policy?.role || 'dedicated');
-  const previewTotalMB = createMemo(
-    () => props.worker.metrics?.mem_total_mb ?? props.worker.facts?.ram_total_mb ?? 0,
+  /**
+   * The meters under the draft policy, from the hub (the same computation as the live
+   * meters, with the draft in place of the saved policy); null until the first answer.
+   * Asked again when the draft changes and with each heartbeat (the meters change).
+   */
+  const [preview, setPreview] = createSignal<Meters | null>(null);
+  const draftPolicy = createMemo(() => policyFromDraft(draft(), props.worker.policy).policy ?? null);
+  let previewSeq = 0;
+  createEffect(
+    () => ({ id: props.worker.id, policy: draftPolicy(), live: props.worker.meters }),
+    ({ id, policy }) => {
+      if (!policy) return;
+      const seq = ++previewSeq;
+      const timer = setTimeout(() => {
+        void app.api
+          .previewWorkerMeters(id, policy)
+          .then((m) => {
+            if (seq === previewSeq) setPreview(m);
+          })
+          .catch(() => {
+            // An invalid draft: the save shows the hub's error; keep the last preview.
+          });
+      }, 200);
+      return () => clearTimeout(timer);
+    },
   );
-  const previewReservedMB = createMemo(() => {
-    const total = previewTotalMB();
-    const surv =
-      props.worker.facts?.survival_reserve_mb ?? Math.min(2048, Math.round(total * 0.06));
-    const usable = Math.max(0, total - surv);
-    return surv + Math.round(usable * (1 - draft().sharePct / 100));
-  });
 
   // Seed from the machine's policy when it changes machine (not on every heartbeat).
   createEffect(
@@ -215,20 +231,11 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
             onInput={(e) => set('sharePct', Number(e.currentTarget.value))}
           />
 
-          <Show when={previewTotalMB() > 0}>
-            <div class="flex items-center gap-2.5">
-              <CapacityBar
-                class="flex-1"
-                totalMB={previewTotalMB()}
-                usedMB={props.worker.metrics?.mem_used_mb ?? 0}
-                syreMB={0}
-                reservedMB={previewReservedMB()}
-              />
-              <span class="fs-10.5 font-mono-ide text-[var(--sy-text-muted)] shrink-0">
-                {formatGB(previewReservedMB())} reserved
-              </span>
-            </div>
-          </Show>
+          <MachineMeters
+            variant="full"
+            meters={preview() ?? props.worker.meters}
+            testId="policy-meters-preview"
+          />
 
           <div class="border-t border-[var(--sy-hairline)] pt-2 flex flex-col gap-1.5">
             <label class="flex items-center justify-between gap-2 cursor-pointer">

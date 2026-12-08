@@ -1,28 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { capacityBarSegments, formatGB, sharePillLabel, sharePresetName } from './capacity-logic';
+import { sharePillLabel, sharePresetName } from './share-logic';
 
-describe('capacity bar & share dial helpers', () => {
-  it('computes non-overlapping RAM segments summing to 100%', () => {
-    const seg = capacityBarSegments(32768, 16384, 4096, 8192, 8192);
-    expect(seg.syrePct).toBeCloseTo(12.5, 1);
-    expect(seg.hostPct).toBeCloseTo(37.5, 1);
-    expect(seg.freePct).toBeCloseTo(25.0, 1);
-    expect(seg.reservedPct).toBeCloseTo(25.0, 1);
-    expect(seg.tooltip).toContain('Syre 4G');
-    expect(seg.tooltip).toContain('Free for Syre 8G');
-  });
-
-  it('handles zero total RAM gracefully', () => {
-    const seg = capacityBarSegments(0, 0, 0, 0);
-    expect(seg.syrePct).toBe(0);
-    expect(seg.tooltip).toBe('No memory data yet');
-  });
-
-  it('formats GB values cleanly', () => {
-    expect(formatGB(1536)).toBe('1.5G');
-    expect(formatGB(32768)).toBe('32G');
-  });
-
+describe('share dial helpers', () => {
   it('labels Syre Share presets and Boost-when-away states', () => {
     expect(sharePresetName(100)).toBe('Dedicated');
     expect(sharePresetName(75)).toBe('Generous');

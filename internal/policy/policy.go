@@ -216,27 +216,62 @@ func check(p *protocol.MachinePolicy, st State, v func(rule, format string, args
 			return vi
 		}
 	}
-	if p.MaxLoadAvg > 0 && st.LoadAvg > p.MaxLoadAvg {
-		if vi := v(RuleMaxLoadAvg, "load average %.1f is above %.1f", st.LoadAvg, p.MaxLoadAvg); vi != nil {
+	lim := resourceLimits(p, st)
+	if lim.MaxLoadAvg > 0 && st.LoadAvg > lim.MaxLoadAvg {
+		if vi := v(RuleMaxLoadAvg, "load average %.1f is above %.1f", st.LoadAvg, lim.MaxLoadAvg); vi != nil {
 			return vi
 		}
 	}
-	if p.ReserveCPU > 0 && st.CPUs > 0 && st.LoadAvg >= 0 {
-		if limit := float64(st.CPUs) - p.ReserveCPU; st.LoadAvg > limit {
-			if vi := v(RuleReserveCPU, "load average %.1f leaves less than %g of %d cores for the user", st.LoadAvg, p.ReserveCPU, st.CPUs); vi != nil {
-				return vi
-			}
+	if lim.ReservedCPU > 0 && st.LoadAvg >= 0 && st.LoadAvg > lim.LoadAvgCeiling {
+		if vi := v(RuleReserveCPU, "load average %.1f leaves less than %g of %d cores for the user", st.LoadAvg, lim.ReservedCPU, st.CPUs); vi != nil {
+			return vi
 		}
 	}
-	if keep := p.MinFreeRAMMB + p.ReserveRAMMB; keep > 0 && st.AvailRAMMB >= 0 {
-		if floor := st.SurvivalReserveMB + keep; st.AvailRAMMB < floor {
-			if vi := v(RuleFreeRAM, "%d MB available, below the %d MB kept free (%d survival reserve + %d policy)",
-				st.AvailRAMMB, floor, st.SurvivalReserveMB, keep); vi != nil {
-				return vi
-			}
+	if lim.RAMFloorMB > 0 && st.AvailRAMMB >= 0 && st.AvailRAMMB < lim.RAMFloorMB {
+		if vi := v(RuleFreeRAM, "%d MB available, below the %d MB kept free (%d survival reserve + %d policy)",
+			st.AvailRAMMB, lim.RAMFloorMB, st.SurvivalReserveMB, lim.RAMFloorMB-st.SurvivalReserveMB); vi != nil {
+			return vi
 		}
 	}
 	return nil
+}
+
+// ResourceLimits are the numeric limits Check holds new work at, with the rules an
+// override lifted (State.Lifted) left out. Zero means no such rule. The machine meters
+// draw them (controller/machine_meters.go), so what they show is what Check enforces.
+type ResourceLimits struct {
+	// MaxLoadAvg (RuleMaxLoadAvg): new work waits while the load average is above it.
+	MaxLoadAvg float64
+	// ReservedCPU (RuleReserveCPU) is the cores kept for the user: new work waits while
+	// the load average is above LoadAvgCeiling, the core count less them.
+	ReservedCPU    float64
+	LoadAvgCeiling float64
+	// RAMFloorMB (RuleFreeRAM) is the survival reserve plus the policy's min free and
+	// reserved RAM: new work waits while available memory is below it.
+	RAMFloorMB int
+}
+
+// Limits are the numeric limits Check holds new work at on a machine in st.
+func Limits(p *protocol.MachinePolicy, st State) ResourceLimits {
+	if p == nil {
+		return ResourceLimits{}
+	}
+	return resourceLimits(p, st)
+}
+
+func resourceLimits(p *protocol.MachinePolicy, st State) ResourceLimits {
+	var lim ResourceLimits
+	if p.MaxLoadAvg > 0 && !st.Lifted[RuleMaxLoadAvg] {
+		lim.MaxLoadAvg = p.MaxLoadAvg
+	}
+	if p.ReserveCPU > 0 && st.CPUs > 0 && !st.Lifted[RuleReserveCPU] {
+		lim.ReservedCPU = p.ReserveCPU
+		lim.LoadAvgCeiling = float64(st.CPUs) - p.ReserveCPU
+	}
+	if keep := p.MinFreeRAMMB + p.ReserveRAMMB; keep > 0 && !st.Lifted[RuleFreeRAM] {
+		lim.RAMFloorMB = st.SurvivalReserveMB + keep
+	}
+	return lim
 }
 
 // DefaultAllowedWork is the work a machine in role runs when its policy lists none:

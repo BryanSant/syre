@@ -111,6 +111,9 @@
   /* Suspended (frozen by the user / Pause everything) */
   --sy-violet: #b4a7f5;
   --sy-violet-soft: rgba(180, 167, 245, 0.14);
+  /* Disk (machine meters): 8.9:1 on the panels */
+  --sy-teal: #5cc8c0;
+  --sy-teal-soft: rgba(92, 200, 192, 0.14);
   --sy-thinking-pink: #f472b6;
   --sy-thinking-pink-soft: rgba(244, 114, 182, 0.14);
   --sy-thinking-glow: rgba(244, 114, 182, 0.55);
@@ -289,6 +292,9 @@
   --sy-orchestrator-tab-accent: var(--sy-accent-tab);
   --sy-violet: #553ec2;
   --sy-violet-soft: rgba(85, 62, 194, 0.12);
+  /* Disk (machine meters): 5.5:1 on white, 4.2:1 on the panels */
+  --sy-teal: #0f766e;
+  --sy-teal-soft: rgba(15, 118, 110, 0.12);
   --sy-thinking-pink: #be185d;
   --sy-thinking-pink-soft: rgba(190, 24, 93, 0.12);
   --sy-thinking-glow: rgba(190, 24, 93, 0.38);

@@ -3,7 +3,8 @@ import { useApp } from '../../core/app-context';
 import { countWorkerSlots, machineLoadLabel } from '../../core/state/work-logic';
 import { FooterUsage } from '../../layout/FooterUsage';
 import { LoadAvatar } from '../../shared/ActivitySpinner';
-import { CapacityBar, formatGB } from '../../shared/CapacityBar';
+import { MachineMeters } from '../../shared/MachineMeters';
+import { metersSummary } from '../../shared/machine-meters';
 import { ENTER_POP, createFlip } from '../../shared/motion/motion';
 import { ShareDial } from '../../shared/ShareDial';
 import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
@@ -62,16 +63,11 @@ export function FleetStrip() {
 
   const capacityTooltip = createMemo(() => {
     const cap = fleetCap();
+    const meters = metersSummary(app.fleet.fleetMeters());
     if (cap.bottleneck !== 'none' && cap.bottleneck_summary) {
-      return `Fleet constrained: ${cap.bottleneck_summary}`;
+      return `Fleet constrained: ${cap.bottleneck_summary}${meters ? ` (${meters})` : ''}`;
     }
-    return `Fleet pool: ${formatGB(cap.ram_allocatable_free_mb)} / ${formatGB(cap.ram_total_mb)} free`;
-  });
-
-  const capacityTone = createMemo<'normal' | 'warn' | 'danger'>(() => {
-    const b = fleetCap().bottleneck;
-    if (b === 'ram' || b === 'cooldown') return 'danger';
-    return b !== 'none' ? 'warn' : 'normal';
+    return meters ? `Fleet pool: ${meters} used` : 'Fleet pool';
   });
 
   let footerEl: HTMLElement | undefined;
@@ -131,17 +127,12 @@ export function FleetStrip() {
                   {fleetLoadPct()}%<span class="sy-sr-only"> load</span>
                 </span>
               </Show>
-              <Show when={fleetCap().ram_total_mb > 0}>
-                <CapacityBar
-                  class="w-[64px]"
-                  compact={true}
-                  totalMB={fleetCap().ram_total_mb}
-                  usedMB={fleetCap().ram_used_mb}
-                  syreMB={fleetCap().ram_syre_mb}
-                  reservedMB={fleetCap().ram_reserved_mb}
-                  freeMB={fleetCap().ram_allocatable_free_mb}
-                  tone={capacityTone()}
-                />
+              <Show when={app.fleet.fleetMeters()}>
+                {(mm) => (
+                  <span class="w-[156px]">
+                    <MachineMeters variant="compact" interactive={false} meters={mm()} testId="footer-meters" />
+                  </span>
+                )}
               </Show>
             </a>
           </Tooltip>

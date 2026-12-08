@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../core/app-context';
 import { displayId } from '../core/models/issue-label';
+import { MachineMeters } from '../shared/MachineMeters';
 import type {
   MachineLoad,
   MetricSeries,
@@ -115,36 +116,6 @@ export function MachineResources(props: MachineResourcesProps) {
   const idleText = createMemo(() =>
     formatIdle(load()?.user_idle_s, load()?.user_idle_source),
   );
-
-  const splits = createMemo(() => {
-    const l = load();
-    if (!l) return [];
-    const c = cores();
-    const totalCPU = c * 100;
-    const totalMem = Math.max(
-      1,
-      props.worker.metrics?.mem_total_mb ?? l.agent_rss_mb + l.other_rss_mb,
-    );
-    const pct = (v: number, total: number) => Math.min(100, (100 * v) / total);
-    return [
-      {
-        label: `CPU (${c} cores)`,
-        agentPct: pct(l.agent_cpu_percent, totalCPU),
-        otherPct: pct(l.other_cpu_percent, totalCPU),
-        agentText: `${(l.agent_cpu_percent / 100).toFixed(1)} cores`,
-        otherText: `${(l.other_cpu_percent / 100).toFixed(1)} cores`,
-        aria: `CPU: agents ${(l.agent_cpu_percent / 100).toFixed(1)} cores, other ${(l.other_cpu_percent / 100).toFixed(1)} of ${c}`,
-      },
-      {
-        label: `Memory (${formatMB(totalMem)})`,
-        agentPct: pct(l.agent_rss_mb, totalMem),
-        otherPct: pct(l.other_rss_mb, totalMem),
-        agentText: formatMB(l.agent_rss_mb),
-        otherText: formatMB(l.other_rss_mb),
-        aria: `Memory: agents ${formatMB(l.agent_rss_mb)}, other ${formatMB(l.other_rss_mb)} of ${formatMB(totalMem)}`,
-      },
-    ];
-  });
 
   const charts = createMemo<Chart[]>(() => {
     const id = props.worker.id;
@@ -340,6 +311,8 @@ export function MachineResources(props: MachineResourcesProps) {
         </span>
       </div>
 
+      <MachineMeters variant="full" meters={props.worker.meters} testId="machine-detail-meters" />
+
       <Show
         when={load()}
         fallback={
@@ -350,46 +323,6 @@ export function MachineResources(props: MachineResourcesProps) {
       >
         {(l) => (
           <>
-            <div class="grid grid-cols-2 gap-2" data-testid="machine-split">
-              <For each={splits()} keyed={(m) => m.label}>
-                {(m) => (
-                  <div class="space-y-1">
-                    <div class="text-[var(--sy-text-secondary)]">{m().label}</div>
-                    <div
-                      class="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--sy-raised)]"
-                      role="img"
-                      aria-label={m().aria}
-                    >
-                      <div
-                        class="h-full rounded-l-full"
-                        style={{ width: `${m().agentPct}%`, background: 'var(--series-agent)' }}
-                      />
-                      <div
-                        class="h-full rounded-r-full"
-                        style={{ width: `${m().otherPct}%`, background: 'var(--series-other)' }}
-                      />
-                    </div>
-                    <div class="flex justify-between fs-10.5 text-[var(--sy-text)]">
-                      <span>
-                        <span
-                          class="inline-block h-2 w-2 rounded-full align-middle"
-                          style={{ background: 'var(--series-agent)' }}
-                        />{' '}
-                        Agents {m().agentText}
-                      </span>
-                      <span>
-                        Other {m().otherText}{' '}
-                        <span
-                          class="inline-block h-2 w-2 rounded-full align-middle"
-                          style={{ background: 'var(--series-other)' }}
-                        />
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </For>
-            </div>
-
             <Show when={l().unreported}>
               <p class="m-0 fs-10.5 text-[var(--sy-text-muted)]">
                 {l().unreported} processes of other users aren&apos;t counted (macOS reports them
