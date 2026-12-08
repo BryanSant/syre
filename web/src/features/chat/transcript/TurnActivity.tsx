@@ -125,21 +125,8 @@ export function TurnActivity(props: TurnActivityProps) {
     return `${m}m ${String(s % 60).padStart(2, '0')}s`;
   });
 
-  const toggleAriaLabel = createMemo(() => {
-    if (active()) {
-      return expanded()
-        ? `Hide work trace: ${displayedLabel()}`
-        : `Show work trace: ${displayedLabel()}`;
-    }
-    const summary = settledSummary();
-    return expanded()
-      ? `Hide work trace${summary ? ` (${summary})` : ''}`
-      : `Show work trace${summary ? ` (${summary})` : ''}`;
-  });
-
-  const previewToggleAriaLabel = createMemo(() =>
-    previewOpen() ? 'Collapse live preview to compact view' : 'Expand live preview',
-  );
+  // The controls' names say what they toggle; aria-expanded and aria-pressed give the state.
+  const previewToggleAriaLabel = createMemo(() => `Live preview: ${displayedLabel()}`);
 
   const togglePreviewMode = () => {
     if (props.deduplicatePreview) {
@@ -259,7 +246,6 @@ export function TurnActivity(props: TurnActivityProps) {
                 class="sy-btn sy-btn-sm min-w-0 flex-1 justify-start gap-1.5 -ml-2 fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]"
                 data-testid="turn-work-summary"
                 aria-expanded={expanded() ? 'true' : 'false'}
-                aria-label={toggleAriaLabel()}
                 onClick={() => props.onInspect?.()}
               >
                 <span class="shrink-0">Worked</span>
@@ -344,7 +330,7 @@ export function TurnActivity(props: TurnActivityProps) {
               ]}
               data-testid="turn-work-toggle"
               aria-pressed={expanded() ? 'true' : 'false'}
-              aria-label={toggleAriaLabel()}
+              aria-label="Work trace"
               onClick={() => props.onInspect?.()}
             >
               <Icon name="list-todo" size={14} />

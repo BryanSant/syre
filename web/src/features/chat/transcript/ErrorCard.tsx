@@ -200,7 +200,7 @@ export function ErrorCard(props: ErrorCardProps) {
               expanded={showStderr()}
               onClick={() => setShowStderr((v) => !v)}
             >
-              {showStderr() ? 'Hide' : 'Show'} error output
+              Error output
             </DisclosureButton>
             <Show when={showStderr()}>
               <pre

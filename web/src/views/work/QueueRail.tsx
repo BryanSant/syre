@@ -212,7 +212,7 @@ function QueueChildLine(props: ChildLineProps) {
           <DisclosureButton
             class="sy-queue-chevron"
             expanded={!collapsed()}
-            aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
+            aria-label={childCount()}
             data-testid="children-toggle"
             onClick={(ev) => props.toggleChildren(props.line.key, ev)}
           />
@@ -381,7 +381,7 @@ function QueueLine(props: TopLineProps) {
             <DisclosureButton
               class="sy-queue-chevron"
               expanded={!collapsed()}
-              aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
+              aria-label={childCount()}
               data-testid="children-toggle"
               onClick={(ev) => props.toggleChildren(props.line.key, ev)}
             />

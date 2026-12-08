@@ -77,8 +77,8 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
       .filter({ has: page.getByTestId('tool-title').filter({ hasText: new RegExp(`^${verb}\\b`) }) });
   const write = card('Write');
   const edit = card('Edit');
-  // The turn's tool calls fold into its work details once it ends.
-  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
+  // The turn's tool calls fold into its work trace once it ends.
+  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: 'Work trace', exact: true }).click({ timeout: 20_000 });
   await expect(write).toHaveCount(1, { timeout: 20_000 });
   await expect(edit).toHaveCount(1, { timeout: 20_000 });
   const file = path.join(repo, 'mock-notes', 'plan.go');
@@ -144,7 +144,7 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
 
   // Opening the same call again selects the docked tab instead of a dialog.
   await tabs.locator(`[data-tab="${chat.sid}"] [role="tab"]`).click();
-  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: /^Show work details/ }).click();
+  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: 'Work trace', exact: true }).click();
   const editAgain = card('Edit');
   await editAgain.locator('button[aria-expanded]').click();
   await editAgain.getByTestId('tool-open-file').click();
@@ -226,8 +226,8 @@ test('README previews render linked media, charts, and other file types', async 
   const reply = page.locator('[data-testid="session-tab"]').getByTestId('composer-input');
   await reply.fill('Read the media guide');
   await reply.press('Enter');
-  // The turn's tool calls fold into its work details once it ends.
-  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
+  // The turn's tool calls fold into its work trace once it ends.
+  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: 'Work trace', exact: true }).click({ timeout: 20_000 });
   const read = page
     .locator('[data-testid="session-tab"] [data-testid="tool-call-card"]')
     .filter({

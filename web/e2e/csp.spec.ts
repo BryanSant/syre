@@ -161,7 +161,7 @@ test('the file viewer (shiki, mermaid, Graphviz, AsciiDoc) runs with no CSP viol
   const reply = page.locator('[data-testid="session-tab"]').getByTestId('composer-input');
   await reply.fill('Read the media guide');
   await reply.press('Enter');
-  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
+  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: 'Work trace', exact: true }).click({ timeout: 20_000 });
   const read = page
     .locator('[data-testid="session-tab"] [data-testid="tool-call-card"]')
     .filter({ has: page.locator('[data-tool-status="completed"]') })

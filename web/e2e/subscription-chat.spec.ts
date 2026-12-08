@@ -198,8 +198,8 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       .filter({ hasText: /Mock reply from mock-(smart|fast|mini)/ });
     // One delta per word: a loaded machine streams it slowly.
     await expect(reply).toContainText('so the stream lasts', { timeout: 30_000 });
-    // The steps before the answer fold into the turn's work details.
-    await chat.getByRole('button', { name: /^Show work details/ }).click();
+    // The steps before the answer fold into the turn's work trace.
+    await chat.getByRole('button', { name: 'Work trace', exact: true }).click();
     await expect(
       chat.getByTestId('assistant-message').filter({ hasText: 'Let me look at the files.' }),
     ).toBeVisible();
@@ -291,14 +291,11 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const card = chat.locator('[data-error-kind="exit"]');
     await expect(card.getByTestId('error-title')).toHaveText('mock exited with code 3');
     await expect(card.getByTestId('error-stderr')).toHaveCount(0);
-    const toggle = card.getByRole('button', { name: 'Show error output' });
+    const toggle = card.getByRole('button', { name: 'Error output' });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await toggle.click();
     await expect(card.getByTestId('error-stderr')).toContainText('fatal: simulated crash');
-    await expect(card.getByRole('button', { name: 'Hide error output' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'failed');
   });
 
