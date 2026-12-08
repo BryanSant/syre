@@ -206,6 +206,9 @@ var defaultToolProbes = []toolProbe{
 	{name: "grok", bin: "grok", args: []string{"--version"}},
 	{name: "copilot", bin: "copilot", args: []string{"--version"}},
 	{name: "muse", bin: "muse", args: []string{"--version"}},
+	{name: "opencode", bin: "opencode", args: []string{"--version"}},
+	{name: "kiro", bin: "kiro-cli", args: []string{"--version"}},
+	{name: "pi", bin: "pi", args: []string{"--version"}},
 }
 
 // collectToolAndAuthCapabilities runs the tool version probes and the auth readiness

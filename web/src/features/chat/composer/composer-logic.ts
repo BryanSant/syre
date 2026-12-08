@@ -142,7 +142,7 @@ export function pickDefaultAccount(
 }
 
 /** Default-choice order of agents when the user hasn't picked one yet. */
-export const PREFERRED_AGENTS = ['claude', 'codex', 'grok', 'copilot', 'agy', 'muse'];
+export const PREFERRED_AGENTS = ['claude', 'codex', 'grok', 'copilot', 'agy', 'muse', 'opencode', 'kiro', 'pi'];
 
 function agentRank(agent: string | undefined): number {
   const i = PREFERRED_AGENTS.indexOf((agent ?? '').toLowerCase());

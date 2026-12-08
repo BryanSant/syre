@@ -29,6 +29,9 @@ var agentBinaries = map[string]string{
 	"copilot":      "copilot",
 	"cursor-agent": "cursor",
 	"muse":         "muse",
+	"opencode":     "opencode",
+	"kiro-cli":     "kiro",
+	"pi":           "pi",
 }
 
 // scriptAgents finds agents that run as a script of a JavaScript runtime, by a marker in

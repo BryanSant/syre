@@ -656,6 +656,8 @@ type AgentRateLimit struct {
 	// ObservedAt is when the numbers were read (a fetch, or a session's in-stream
 	// report), so a stale snapshot says how old it is (SYR-BA6HV).
 	ObservedAt *time.Time `json:"observed_at,omitzero"`
+	// BillingURL links to the vendor's credit/billing top-up page when known (BYOK / API-key).
+	BillingURL string `json:"billing_url,omitempty"`
 }
 
 // ErrorKind classifies a failure: AgentChatError.Kind and RunDigest.Failure.Category
@@ -708,7 +710,9 @@ type AgentChatError struct {
 	ExitCode *int       `json:"exit_code,omitzero"`
 	Stderr   string     `json:"stderr,omitempty"`   // tail, secrets redacted
 	ResetsAt *time.Time `json:"resets_at,omitzero"` // usage_limit
-	Window   string     `json:"window,omitempty"`   // usage_limit: five_hour, seven_day, monthly...
+	Window   string     `json:"window,omitempty"`   // usage_limit: five_hour, seven_day, monthly, credits...
+	// BillingURL links to the provider's credit/billing top-up page when credits are exhausted.
+	BillingURL string `json:"billing_url,omitempty"`
 	// Retryable means sending the message again may succeed (transient errors).
 	Retryable bool `json:"retryable,omitzero"`
 	// Shed is set with ErrKindMemoryPressureShed.

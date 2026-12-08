@@ -117,6 +117,7 @@ export function ErrorCard(props: ErrorCardProps) {
     return (
       e.kind === 'timeout' ||
       !!e.retryable ||
+      !!e.billing_url ||
       ((e.kind === 'usage_limit' || e.kind === 'rate_limit') && alternatives().length > 0)
     );
   });
@@ -178,17 +179,26 @@ export function ErrorCard(props: ErrorCardProps) {
           }
         >
           {(a) => (
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                class="sy-btn sy-btn-sm sy-btn-soft"
-                data-testid="error-sign-in"
-                onClick={() => signIn(a())}
-              >
-                <Icon name="key" size={13} />
-                Sign in again
-              </button>
-            </div>
+            <Show
+              when={a().auth?.method !== 'api_key'}
+              fallback={
+                <p class="fs-11.5 text-[var(--sy-text-secondary)]">
+                  Update your API key in Settings → Credential Vault.
+                </p>
+              }
+            >
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm sy-btn-soft"
+                  data-testid="error-sign-in"
+                  onClick={() => signIn(a())}
+                >
+                  <Icon name="key" size={13} />
+                  Sign in again
+                </button>
+              </div>
+            </Show>
           )}
         </Show>
       </Show>
@@ -217,6 +227,19 @@ export function ErrorCard(props: ErrorCardProps) {
 
       <Show when={hasActions()}>
         <div class="flex flex-wrap items-center gap-1.5">
+          <Show when={props.error.billing_url}>
+            {(url) => (
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="sy-btn sy-btn-sm sy-btn-soft"
+                data-testid="error-top-up"
+              >
+                Top up credits →
+              </a>
+            )}
+          </Show>
           <Show when={props.error.kind === 'usage_limit' || props.error.kind === 'rate_limit'}>
             <For each={alternatives()} keyed={(alt) => alt.id}>
               {(alt) => (

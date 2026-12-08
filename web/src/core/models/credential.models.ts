@@ -1,4 +1,4 @@
-export type CredentialProviderId = 'claude' | 'codex' | 'copilot' | 'grok' | 'agy' | 'muse';
+export type CredentialProviderId = 'claude' | 'codex' | 'copilot' | 'grok' | 'agy' | 'muse' | 'opencode' | 'kiro' | 'pi';
 export type CredentialAuthType = 'oauth_bundle' | 'device_flow' | 'api_key';
 export type CredentialStatus = 'active' | 'cooling_down' | 'expired' | 'disabled';
 
@@ -9,6 +9,9 @@ export const VAULT_PROVIDERS: ReadonlyArray<{ id: CredentialProviderId; label: s
   { id: 'grok', label: 'Grok' },
   { id: 'agy', label: 'Antigravity' },
   { id: 'muse', label: 'Muse' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'kiro', label: 'Kiro' },
+  { id: 'pi', label: 'Pi' },
 ];
 
 export interface CredentialProfileMeta {

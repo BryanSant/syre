@@ -243,6 +243,12 @@ func providerAgentName(agent string) string {
 		return "Grok"
 	case "muse":
 		return "Muse"
+	case "opencode":
+		return "OpenCode"
+	case "kiro":
+		return "Kiro"
+	case "pi":
+		return "Pi"
 	case "claude":
 		return "Claude Code"
 	case "mock":

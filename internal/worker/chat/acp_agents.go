@@ -52,6 +52,9 @@ type acpAdapter struct {
 	DefaultApproval protocol.ApprovalMode
 	// argv builds the arguments after the binary.
 	argv func(l acpLaunch) []string
+	// launchEnv optionally returns extra environment overrides for one launch (e.g.
+	// opencode's OPENCODE_CONFIG_CONTENT for per-session permission overrides).
+	launchEnv func(l acpLaunch) map[string]string
 	// LaunchModel means model/effort are launch flags (no set_model over ACP).
 	LaunchModel bool
 	// VersionArgs reads the CLI version when initialize does not report it.
@@ -136,14 +139,16 @@ func mode(id protocol.ApprovalMode, label, desc string, risk int, icon protocol.
 
 // acpAdapters is the registry of ACP agents.
 var acpAdapters = map[string]*acpAdapter{
-	"grok":    grokAdapter,
-	"agy":     agyAdapter,
-	"copilot": copilotAdapter,
-	"muse":    museAdapter,
+	"grok":     grokAdapter,
+	"agy":      agyAdapter,
+	"copilot":  copilotAdapter,
+	"muse":     museAdapter,
+	"opencode": opencodeAdapter,
+	"kiro":     kiroAdapter,
 }
 
 // ACPAgents lists the agent names the ACP engine serves.
-func ACPAgents() []string { return []string{"grok", "agy", "copilot", "muse"} }
+func ACPAgents() []string { return []string{"grok", "agy", "copilot", "muse", "opencode", "kiro"} }
 
 // grok: `grok agent stdio` (`grok agent --always-approve stdio` for always-approve).
 //
@@ -457,6 +462,142 @@ func parseMuseStatus(out string, code int) (state protocol.AuthState, email, det
 		return protocol.AuthOK, "", ""
 	}
 	if low := strings.ToLower(out); code != 0 && (strings.Contains(low, "not logged in") || strings.Contains(low, "log in") || strings.Contains(low, "muse login")) {
+		return protocol.AuthLoggedOut, "", ""
+	}
+	return protocol.AuthUnknown, "", ""
+}
+
+// byokProviderEnvKeys lists standard BYOK / local provider env vars recognized by
+// multi-provider agents (opencode, pi).
+var byokProviderEnvKeys = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN",
+	"OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
+	"XAI_API_KEY", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "FIREWORKS_API_KEY",
+	"TOGETHER_API_KEY", "MISTRAL_API_KEY", "CEREBRAS_API_KEY", "AZURE_OPENAI_API_KEY",
+	"AWS_ACCESS_KEY_ID", "AWS_PROFILE", "OLLAMA_HOST", "OPENCODE_API_KEY",
+}
+
+// hasBYOKEnv reports whether acct.Env or the daemon environment sets any BYOK provider key.
+func hasBYOKEnv(env map[string]string) bool {
+	for _, k := range byokProviderEnvKeys {
+		if strings.TrimSpace(env[k]) != "" || strings.TrimSpace(os.Getenv(k)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// opencode: `opencode acp` (verified against OpenCode 1.19.6; ACP v1).
+//
+// session/new returns configOptions: "model" (provider/model) and "mode" ("build", "plan").
+// Approval policy is enforced via OPENCODE_CONFIG_CONTENT (highest config precedence) so
+// Syre never mutates ~/.config/opencode/opencode.json or the repo's opencode.json.
+var opencodeAdapter = &acpAdapter{
+	Agent: "opencode", Label: "OpenCode", DefaultBinary: "opencode",
+	Approvals: []acpApproval{
+		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; disallows all edit tools.", 1, protocol.ApprovalIconEye), ACPMode: "plan", Launch: true},
+		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, protocol.ApprovalIconShield), ACPMode: "build", Launch: true},
+		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "OpenCode's default permission rules: approves routine actions and asks on risky ones.", 3, protocol.ApprovalIconShieldCheck), ACPMode: "build", Launch: true},
+		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking.", 4, protocol.ApprovalIconShieldAlert), ACPMode: "build", Launch: true},
+	},
+	DefaultApproval: protocol.ApprovalModeAuto,
+	argv:            func(acpLaunch) []string { return []string{"acp"} },
+	launchEnv: func(l acpLaunch) map[string]string {
+		switch protocol.NormalizeApprovalMode(l.Approval) {
+		case protocol.ApprovalModeFullAccess:
+			return map[string]string{"OPENCODE_CONFIG_CONTENT": `{"permission":"allow"}`}
+		case protocol.ApprovalModeAsk:
+			return map[string]string{"OPENCODE_CONFIG_CONTENT": `{"permission":"ask"}`}
+		case protocol.ApprovalModePlan, protocol.ApprovalModeAuto:
+		}
+		return nil
+	},
+	statusCheck: opencodeStatus,
+	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
+		root := filepath.Join(home, ".local", "share", "opencode")
+		if x := env["XDG_DATA_HOME"]; x != "" {
+			root = filepath.Join(x, "opencode")
+		}
+		return []string{filepath.Join(root, "sessions", id)}
+	},
+}
+
+// opencodeStatus checks whether at least one provider credential or BYOK env var is configured.
+func opencodeStatus(ctx context.Context, acct Account) (state protocol.AuthState, email, detail string) {
+	if hasBYOKEnv(acct.Env) {
+		return protocol.AuthOK, "", "API key configured"
+	}
+	out, errOut, _, err := RunQuickBoth(ctx, "", cmpOrString(acct.Binary, "opencode"), append(append([]string{}, acct.ArgsPrefix...), "auth", "list"), acct.Env, 10*time.Second)
+	if err != nil {
+		return protocol.AuthUnknown, "", ""
+	}
+	return parseOpenCodeStatus(out + "\n" + errOut)
+}
+
+func parseOpenCodeStatus(out string) (state protocol.AuthState, email, detail string) {
+	low := strings.ToLower(out)
+	if strings.Contains(low, "0 credentials") {
+		return protocol.AuthLoggedOut, "", "No providers configured; run 'opencode auth login' or set a provider API key."
+	}
+	if strings.Contains(low, "credential") {
+		return protocol.AuthOK, "", ""
+	}
+	return protocol.AuthUnknown, "", ""
+}
+
+// kiro: `kiro-cli acp --agent-engine v3 --workspace-trust trusted` (verified against kiro-cli 3.9.0).
+//
+// V3 uses standard ACP capabilities (session/set_config_option for "model", standard
+// permission options[]). Full access is enforced deterministically by Syre's ACP client
+// auto-approving permission requests (acp.go).
+var kiroAdapter = &acpAdapter{
+	Agent: "kiro", Label: "Kiro", DefaultBinary: "kiro-cli",
+	Approvals: []acpApproval{
+		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration.", 1, protocol.ApprovalIconEye), ACPMode: "plan"},
+		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, protocol.ApprovalIconShield), ACPMode: "default"},
+		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Kiro's built-in mode: follows Kiro permissions and asks on risky actions.", 3, protocol.ApprovalIconShieldCheck), ACPMode: "default"},
+		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking.", 4, protocol.ApprovalIconShieldAlert), ACPMode: "default"},
+	},
+	DefaultApproval: protocol.ApprovalModeAuto,
+	argv:            func(acpLaunch) []string { return []string{"acp", "--agent-engine", "v3", "--workspace-trust", "trusted"} },
+	statusCheck:     kiroStatus,
+	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
+		root := env["KIRO_HOME"]
+		if root == "" {
+			root = filepath.Join(home, ".kiro")
+		}
+		return []string{filepath.Join(root, "sessions", "cli", id)}
+	},
+}
+
+// kiroStatus checks `kiro-cli whoami --format json` (exit 1 + {"account":null} when logged out)
+// and falls back to KIRO_API_KEY when set.
+func kiroStatus(ctx context.Context, acct Account) (state protocol.AuthState, email, detail string) {
+	if strings.TrimSpace(acct.Env["KIRO_API_KEY"]) != "" || strings.TrimSpace(os.Getenv("KIRO_API_KEY")) != "" {
+		return protocol.AuthOK, "", "KIRO_API_KEY configured"
+	}
+	out, errOut, code, err := RunQuickBoth(ctx, "", cmpOrString(acct.Binary, "kiro-cli"), append(append([]string{}, acct.ArgsPrefix...), "whoami", "--format", "json"), acct.Env, 10*time.Second)
+	if err != nil {
+		return protocol.AuthUnknown, "", ""
+	}
+	return parseKiroStatus(out+"\n"+errOut, code)
+}
+
+func parseKiroStatus(out string, code int) (state protocol.AuthState, email, detail string) {
+	var o struct {
+		Account *struct {
+			Email    string `json:"email"`
+			Username string `json:"username"`
+			Label    string `json:"label"`
+		} `json:"account"`
+	}
+	if i := strings.IndexByte(out, '{'); i >= 0 && unmarshal([]byte(out[i:]), &o) == nil {
+		if o.Account == nil {
+			return protocol.AuthLoggedOut, "", "Not logged in; run 'kiro-cli login' or set KIRO_API_KEY."
+		}
+		return protocol.AuthOK, cmpOrString(o.Account.Email, o.Account.Username), o.Account.Label
+	}
+	if code != 0 {
 		return protocol.AuthLoggedOut, "", ""
 	}
 	return protocol.AuthUnknown, "", ""

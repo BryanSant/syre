@@ -30,7 +30,7 @@ const SchedulingSkillPrompt = `Scheduling (Syre places work itself; step in only
 Operator policy (machine policy, placement rules, caps, quiet hours) is the user's; never work around it and never write rules. set_policy only tightens. Anything that loosens is request_override, which waits for the user's approval.`
 
 // skillAgents are the agent chat drivers syred installs skills for.
-var skillAgents = map[string]bool{"claude": true, "codex": true, "grok": true, "copilot": true, "agy": true, "muse": true}
+var skillAgents = map[string]bool{"claude": true, "codex": true, "grok": true, "copilot": true, "agy": true, "muse": true, "opencode": true, "kiro": true, "pi": true}
 
 // AgentLoadsSkills reports whether syred installs the orchestrator's skills for agent,
 // so its prompt can point at them instead of carrying them.

@@ -398,9 +398,10 @@ func (h *Hub) withAccounts(ctx context.Context, opts PlacementOpts, agent, accou
 		return opts
 	}
 	now := time.Now()
+	approvalMode := opts.ApprovalMode
 	opts.Account = func(w store.Worker) (string, float64, bool, string) {
-		id, q, known, why := h.placementAccount(ctx, w, agent, accountID, now)
-		if why != "" && !avoid {
+		id, q, known, why := h.placementAccountForMode(ctx, w, agent, accountID, approvalMode, now)
+		if why != "" && !avoid && !strings.Contains(why, "approval mode") {
 			return accountID, -1, true, "" // exhausted: last resort
 		}
 		return id, q, known, why

@@ -166,6 +166,12 @@ export function XtermPane(props: XtermPaneProps) {
         return 'GitHub Copilot';
       case 'muse':
         return 'Muse Code';
+      case 'opencode':
+        return 'OpenCode';
+      case 'kiro':
+        return 'Kiro';
+      case 'pi':
+        return 'Pi';
       case 'shell':
         return 'Shell';
       case 'mock':

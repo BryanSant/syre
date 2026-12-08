@@ -18,7 +18,7 @@ const AuditPlacementSubstitute = "placement.substitute"
 // knownProviderAgents are the agent names a provider.disable target can mean
 // as an agent-wide disable. Account ids that collide with these names are
 // agent-wide unless scope is explicitly account.
-var knownProviderAgents = []string{"claude", "codex", "grok", "agy", "copilot", "muse", "mock"}
+var knownProviderAgents = []string{"claude", "codex", "grok", "agy", "copilot", "muse", "opencode", "kiro", "pi", "mock"}
 
 func canonicalAgent(name string) (string, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
@@ -42,6 +42,12 @@ func providerAgentLabel(name string) string {
 		return "Copilot"
 	case "muse":
 		return "Muse"
+	case "opencode":
+		return "OpenCode"
+	case "kiro":
+		return "Kiro"
+	case "pi":
+		return "Pi"
 	case "mock":
 		return "Mock"
 	default:
@@ -96,16 +102,31 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 			continue
 		}
 		u, exhausted := exhaustedWindow(a, idx.now)
-		if !exhausted || u.ResetsAt == nil || !u.ResetsAt.After(idx.now) {
+		if !exhausted {
 			continue
 		}
-		until := u.ResetsAt.UTC()
+		// Prepaid / BYOK credits have no auto-reset timer (ResetsAt == nil) and stay
+		// latched until cleared; subscription windows expire at ResetsAt.
+		if u.ResetsAt == nil && u.Window != "credits" {
+			continue
+		}
+		var untilPtr *time.Time
+		reason := "usage window exhausted"
+		if u.ResetsAt != nil {
+			if !u.ResetsAt.After(idx.now) {
+				continue
+			}
+			until := u.ResetsAt.UTC()
+			untilPtr = &until
+		} else {
+			reason = "API credits exhausted"
+		}
 		idx.accounts[a.ID] = store.Directive{
 			Kind:       store.DirectiveProviderDisable,
 			Target:     a.ID,
-			Until:      &until,
+			Until:      untilPtr,
 			Provenance: store.ProvenanceSystem,
-			Reason:     "usage window exhausted",
+			Reason:     reason,
 			Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 		}
 	}

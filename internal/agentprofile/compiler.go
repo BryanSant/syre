@@ -154,7 +154,7 @@ func Compile(in CompileInput, existingDir string) (*CompiledSetup, error) {
 			out.Files["mcp.json"] = mcpJSON
 		}
 
-	case "muse":
+	case "muse", "pi":
 		if directives != "" {
 			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
 		}
@@ -165,6 +165,32 @@ func Compile(in CompileInput, existingDir string) (*CompiledSetup, error) {
 				return nil, err
 			}
 			out.Files["mcp.json"] = mcpJSON
+		}
+
+	case "opencode":
+		if directives != "" {
+			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
+		}
+		renderSkills(out.Files, "skills", skills)
+		if len(mcpServers) > 0 {
+			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "opencode.json"), mcpServers, in.MCPSecrets)
+			if err != nil {
+				return nil, err
+			}
+			out.Files["opencode.json"] = mcpJSON
+		}
+
+	case "kiro":
+		if directives != "" {
+			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
+		}
+		renderSkills(out.Files, "skills", skills)
+		if len(mcpServers) > 0 {
+			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "settings", "mcp.json"), mcpServers, in.MCPSecrets)
+			if err != nil {
+				return nil, err
+			}
+			out.Files["settings/mcp.json"] = mcpJSON
 		}
 	}
 

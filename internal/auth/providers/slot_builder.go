@@ -43,6 +43,12 @@ func ConfigDir(provider, slotDir string) string {
 		return filepath.Join(slotDir, "xdg", "agy")
 	case "muse":
 		return filepath.Join(slotDir, "muse")
+	case "opencode":
+		return filepath.Join(slotDir, "config", "opencode")
+	case "kiro":
+		return filepath.Join(slotDir, "kiro")
+	case "pi":
+		return filepath.Join(slotDir, "pi")
 	case "mock":
 		return filepath.Join(slotDir, "mock")
 	default:

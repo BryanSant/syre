@@ -74,6 +74,18 @@ var knownAgents = []agentInfo{
 	{Agent: "muse", Binary: "muse", Label: "Muse", ConfigEnv: []string{"MUSE_AUTH_PATH"},
 		TokenEnv: "META_API_KEY", KeychainBound: true,
 		LoginEntries: map[string][]string{"login": {"login"}}},
+	// opencode is multi-provider / BYOK (XDG config + data dirs).
+	{Agent: "opencode", Binary: "opencode", Label: "OpenCode", ConfigEnv: []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME"},
+		TokenEnv: "OPENROUTER_API_KEY",
+		LoginEntries: map[string][]string{"login": {"auth", "login"}}},
+	// kiro-cli isolates its state in KIRO_HOME; KIRO_API_KEY overrides interactive login.
+	{Agent: "kiro", Binary: "kiro-cli", Label: "Kiro", ConfigEnv: []string{"KIRO_HOME"},
+		TokenEnv: "KIRO_API_KEY",
+		LoginEntries: map[string][]string{"login": {"login"}}},
+	// pi isolates its agent config/auth in PI_CODING_AGENT_DIR (BYOK / multi-provider).
+	{Agent: "pi", Binary: "pi", Label: "Pi", ConfigEnv: []string{"PI_CODING_AGENT_DIR"},
+		TokenEnv: "OPENAI_API_KEY",
+		LoginEntries: map[string][]string{"login": {"auth", "login"}}},
 }
 
 // LoginCommandArgs returns the fixed CLI arguments for an agent's named login entry

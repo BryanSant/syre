@@ -91,6 +91,12 @@ export function providerAgentLabel(name: string): string {
       return 'Copilot';
     case 'muse':
       return 'Muse';
+    case 'opencode':
+      return 'OpenCode';
+    case 'kiro':
+      return 'Kiro';
+    case 'pi':
+      return 'Pi';
     case 'mock':
       return 'Mock';
     default: {

@@ -93,7 +93,20 @@ func (e *acpEngine) binary(acct Account) string {
 // start launches the agent and runs initialize. handler receives agent→client traffic.
 func (e *acpEngine) start(ctx context.Context, acct Account, cwd string, l acpLaunch, gs *launch.Spec, handler rpcHandler) (*acpConn, error) {
 	argv := append(append([]string{}, acct.ArgsPrefix...), e.ad.argv(l)...)
-	proc, err := StartProc(ProcSpec{Binary: e.binary(acct), Args: argv, Dir: cwd, Env: acct.Env, Guard: gs})
+	env := acct.Env
+	if e.ad.launchEnv != nil {
+		if extra := e.ad.launchEnv(l); len(extra) > 0 {
+			merged := make(map[string]string, len(acct.Env)+len(extra))
+			for k, v := range acct.Env {
+				merged[k] = v
+			}
+			for k, v := range extra {
+				merged[k] = v
+			}
+			env = merged
+		}
+	}
+	proc, err := StartProc(ProcSpec{Binary: e.binary(acct), Args: argv, Dir: cwd, Env: env, Guard: gs})
 	if err != nil {
 		return nil, err
 	}

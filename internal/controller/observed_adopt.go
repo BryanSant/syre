@@ -113,7 +113,7 @@ type pendingAdopt struct {
 // adoptEligibleAgent mirrors worker.AdoptEligibleAgent on the hub.
 func adoptEligibleAgent(agent string) (bool, string) {
 	switch strings.ToLower(strings.TrimSpace(agent)) {
-	case "claude", "codex", "grok", "agy", "copilot", "muse", "mock":
+	case "claude", "codex", "grok", "agy", "copilot", "muse", "opencode", "kiro", "pi", "mock":
 		return true, ""
 	default:
 		return false, fmt.Sprintf("%s does not support adopting observed sessions.", cmp.Or(agent, "This agent"))

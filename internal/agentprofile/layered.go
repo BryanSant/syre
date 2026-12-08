@@ -41,6 +41,18 @@ var layeredAllowlist = map[string]struct {
 		hostSubdir: filepath.Join(".config", "muse"),
 		items:      []string{"config.json", "AGENTS.md", "mcp.json", "skills"},
 	},
+	"opencode": {
+		hostSubdir: filepath.Join(".config", "opencode"),
+		items:      []string{"opencode.json", "AGENTS.md", "skills"},
+	},
+	"kiro": {
+		hostSubdir: ".kiro",
+		items:      []string{"AGENTS.md", "settings", "skills", "agents"},
+	},
+	"pi": {
+		hostSubdir: filepath.Join(".pi", "agent"),
+		items:      []string{"settings.json", "models.json", "mcp.json", "AGENTS.md", "skills"},
+	},
 }
 
 // SeedLayeredConfig copies only the allowlisted host config files for provider from

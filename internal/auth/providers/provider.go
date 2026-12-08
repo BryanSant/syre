@@ -54,6 +54,9 @@ func init() {
 		&GrokProvider{},
 		&AgyProvider{},
 		&MuseProvider{},
+		&OpenCodeProvider{},
+		&KiroProvider{},
+		&PiProvider{},
 		&MockProvider{},
 	} {
 		registry[p.ProviderID()] = p
@@ -68,7 +71,7 @@ func Get(providerID string) (CredentialProvider, bool) {
 
 // All returns all registered provider IDs.
 func All() []string {
-	return []string{"claude", "codex", "copilot", "grok", "agy", "muse"}
+	return []string{"claude", "codex", "copilot", "grok", "agy", "muse", "opencode", "kiro", "pi"}
 }
 
 // materializeAuth writes bundle files into baseDir with 0600 permissions inside 0700 dirs.

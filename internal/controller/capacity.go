@@ -160,8 +160,12 @@ func accountRemaining(a protocol.AgentAccount) (float64, bool) {
 // placementAccount picks the agent account work would use on a machine (SYR-NCEHE):
 // the one asked for, else the signed-in account of the agent with the most quota left,
 // skipping exhausted ones until their reset. why says when every usable account there
-// is exhausted.
+// is exhausted or cannot enforce approvalMode.
 func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accountID string, now time.Time) (string, float64, bool, string) {
+	return h.placementAccountForMode(ctx, w, agent, accountID, "", now)
+}
+
+func (h *Hub) placementAccountForMode(ctx context.Context, w store.Worker, agent, accountID string, approvalMode protocol.ApprovalMode, now time.Time) (string, float64, bool, string) {
 	if agent == "" || agent == "shell" {
 		return "", 0, false, ""
 	}
@@ -170,6 +174,9 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 		a, ok := findAccount(accts, agent, accountID)
 		if !ok {
 			return accountID, 0, false, ""
+		}
+		if !accountSupportsApprovalMode(a, approvalMode) {
+			return "", 0, false, cmpOr(a.Label, a.ID) + " does not support " + string(protocol.CanonicalApprovalMode(approvalMode)) + " approval mode"
 		}
 		if u, exhausted := exhaustedWindow(a, now); exhausted {
 			return "", 0, false, exhaustedReason(a, u)
@@ -180,8 +187,13 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 	var best *protocol.AgentAccount
 	bestQ, bestKnown := -1.0, false
 	var spent []string
+	var unsupported []string
 	for i, a := range accts {
 		if !strings.EqualFold(a.Agent, agent) || a.Auth.State == protocol.AuthLoggedOut {
+			continue
+		}
+		if !accountSupportsApprovalMode(a, approvalMode) {
+			unsupported = append(unsupported, cmpOr(a.Label, a.ID)+" does not support "+string(protocol.CanonicalApprovalMode(approvalMode))+" approval mode")
 			continue
 		}
 		if u, exhausted := exhaustedWindow(a, now); exhausted {
@@ -201,6 +213,9 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 		if len(spent) > 0 {
 			return "", 0, false, strings.Join(spent, "; ")
 		}
+		if len(unsupported) > 0 {
+			return "", 0, false, strings.Join(unsupported, "; ")
+		}
 		return "", 0, false, "" // no account reported: the worker decides
 	}
 	if !bestKnown {
@@ -209,8 +224,50 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 	return best.ID, bestQ, bestKnown, ""
 }
 
+// accountSupportsApprovalMode reports whether a natively supports the requested canonical
+// approval mode (e.g. Pi only supports Plan and Full access, so it is filtered out when
+// Ask or Auto is requested). Empty mode or an account with no reported approval catalog
+// is treated as eligible.
+func accountSupportsApprovalMode(a protocol.AgentAccount, mode protocol.ApprovalMode) bool {
+	norm := protocol.CanonicalApprovalMode(mode)
+	if norm == "" || len(a.Approvals) == 0 {
+		return true
+	}
+	for _, m := range a.Approvals {
+		if m.ID == norm && m.Disabled == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// filterAccountsForApprovalMode keeps only accounts that natively enforce mode.
+// Agents that cannot enforce mode (such as Pi under Ask or Auto) are excluded instead of
+// downgrading the rest of the fleet to least-common denominator.
+func filterAccountsForApprovalMode(accts []protocol.AgentAccount, mode protocol.ApprovalMode) []protocol.AgentAccount {
+	norm := protocol.CanonicalApprovalMode(mode)
+	if norm == "" {
+		return accts
+	}
+	out := make([]protocol.AgentAccount, 0, len(accts))
+	for _, a := range accts {
+		if accountSupportsApprovalMode(a, norm) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 func exhaustedReason(a protocol.AgentAccount, u protocol.AgentRateLimit) string {
-	msg := cmpOr(a.Label, a.ID) + " has used its " + u.Window + " window"
+	label := cmpOr(a.Label, a.ID)
+	if u.Window == "credits" {
+		msg := label + " is out of API credits"
+		if u.BillingURL != "" {
+			msg += " (top up: " + u.BillingURL + ")"
+		}
+		return msg
+	}
+	msg := label + " has used its " + u.Window + " window"
 	if u.ResetsAt != nil {
 		msg += " (resets " + u.ResetsAt.UTC().Format("15:04 MST") + ")"
 	}

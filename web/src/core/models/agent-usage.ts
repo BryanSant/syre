@@ -119,6 +119,7 @@ export function formatCountdown(iso: string | undefined, now = new Date()): stri
 
 /** "Out of weekly usage until Tue 3:40 PM" (window name optional). */
 export function outOfUsageText(window: string | undefined, resetsAt: string | undefined, now = new Date()): string {
+  if (window === 'credits') return 'Out of API credits';
   const name = windowName(window);
   const until = formatResetTime(resetsAt, now);
   const what = name ? `Out of ${name} usage` : 'Out of usage';

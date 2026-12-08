@@ -197,6 +197,7 @@ func (ec errContext) classify(err error) *protocol.AgentChatError {
 			out.Retryable = false
 		}
 	}
+	enrichBillingError(out, ec.ad.Agent, "", msg+"\n"+stderr)
 	switch out.Kind {
 	case protocol.ErrKindAuth:
 		out.Retryable = false

@@ -213,6 +213,8 @@ export interface AgentRateLimit {
   window_minutes?: number;
   /** When the numbers were read (a fetch or a session's report). */
   observed_at?: string;
+  /** Direct link to the provider's billing/credit top-up page (BYOK / API-key). */
+  billing_url?: string;
 }
 
 /** What kind of failure it was (ErrorKind in Go): a chat error's kind, an attempt's failure category. */
@@ -247,6 +249,7 @@ export interface AgentChatError {
   stderr?: string;
   resets_at?: string;
   window?: string;
+  billing_url?: string;
   retryable?: boolean;
 }
 

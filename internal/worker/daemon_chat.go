@@ -58,6 +58,7 @@ var BuiltinChatEngines = func(cfg config.WorkerConfig, logger *slog.Logger) map[
 	engines := map[string]chat.Engine{
 		"claude": chat.NewClaudeEngine(),
 		"codex":  chat.NewCodexEngine(),
+		"pi":     chat.NewPiEngine(),
 	}
 	registerACPEngines(engines)
 	if cfg.EnableMockDriver {

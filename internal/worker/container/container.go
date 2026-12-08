@@ -254,8 +254,11 @@ var loginDirs = map[string][]string{
 	"codex":   {".codex"},
 	"grok":    {".grok"},
 	"copilot": {".copilot", ".config/github-copilot"},
-	"agy":     {".gemini"},
-	"muse":    {".config/muse", ".local/share/muse"},
+	"agy":      {".gemini"},
+	"muse":     {".config/muse", ".local/share/muse"},
+	"opencode": {".config/opencode", ".local/share/opencode"},
+	"kiro":     {".kiro"},
+	"pi":       {".pi"},
 }
 
 func loginMounts(home, agent string, env []string) []Mount {

@@ -381,3 +381,158 @@ func (p *MuseProvider) StripForLease(bundle *protocol.CredentialBundle) *protoco
 func (p *MuseProvider) Refresh(context.Context, *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
 	return nil, nil, ErrUnsupported
 }
+
+// OpenCodeProvider implements CredentialProvider for OpenCode CLI (`opencode`).
+type OpenCodeProvider struct{}
+
+func (p *OpenCodeProvider) ProviderID() string { return "opencode" }
+
+func (p *OpenCodeProvider) Harvest(userHome string) (*protocol.CredentialBundle, *time.Time, error) {
+	bundle := &protocol.CredentialBundle{Files: map[string][]byte{}}
+	for _, ap := range []string{
+		filepath.Join(userHome, ".local", "share", "opencode", "auth.json"),
+		filepath.Join(userHome, "opencode", "auth.json"),
+		filepath.Join(userHome, "auth.json"),
+	} {
+		if data, ok, err := readFileIfExists(ap); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
+			bundle.Files["data/opencode/auth.json"] = data
+			break
+		}
+	}
+	for _, cp := range []string{
+		filepath.Join(userHome, ".config", "opencode", "opencode.json"),
+		filepath.Join(userHome, "opencode", "opencode.json"),
+	} {
+		if data, ok, err := readFileIfExists(cp); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
+			bundle.Files["config/opencode/opencode.json"] = data
+			break
+		}
+	}
+	if len(bundle.Files) == 0 {
+		return nil, nil, errors.New("no opencode credentials found in " + userHome)
+	}
+	return bundle, nil, nil
+}
+
+func (p *OpenCodeProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
+	authFiles, err := materializeAuth(slotDir, bundle.Files)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	cfgDir := filepath.Join(slotDir, "config", "opencode")
+	if err := materializeOverlay(cfgDir, opts.Overlay); err != nil {
+		makeCleanup(slotDir, authFiles, opts.PersistentDir)()
+		return nil, func() {}, err
+	}
+	env := buildEnvOverrides(
+		[]string{"XDG_CONFIG_HOME", "XDG_DATA_HOME"},
+		map[string]string{
+			"XDG_CONFIG_HOME": filepath.Join(slotDir, "config"),
+			"XDG_DATA_HOME":   filepath.Join(slotDir, "data"),
+		},
+		bundle.EnvVars,
+	)
+	return env, makeCleanup(slotDir, authFiles, opts.PersistentDir), nil
+}
+
+func (p *OpenCodeProvider) StripForLease(bundle *protocol.CredentialBundle) *protocol.CredentialBundle {
+	return cloneBundle(bundle)
+}
+
+func (p *OpenCodeProvider) Refresh(context.Context, *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
+	return nil, nil, ErrUnsupported
+}
+
+// KiroProvider implements CredentialProvider for Kiro CLI (`kiro-cli`).
+type KiroProvider struct{}
+
+func (p *KiroProvider) ProviderID() string { return "kiro" }
+
+func (p *KiroProvider) Harvest(userHome string) (*protocol.CredentialBundle, *time.Time, error) {
+	bundle := &protocol.CredentialBundle{Files: map[string][]byte{}}
+	for _, name := range []string{"auth.json", "credentials.json", filepath.Join("settings", "cli.json")} {
+		for _, base := range []string{filepath.Join(userHome, ".kiro"), userHome} {
+			if data, ok, err := readFileIfExists(filepath.Join(base, name)); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
+				bundle.Files[name] = data
+				break
+			}
+		}
+	}
+	if len(bundle.Files) == 0 {
+		return nil, nil, errors.New("no kiro credentials found in " + userHome)
+	}
+	return bundle, nil, nil
+}
+
+func (p *KiroProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
+	kiroDir := filepath.Join(slotDir, "kiro")
+	authFiles, err := materializeAuth(kiroDir, bundle.Files)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	if err := materializeOverlay(kiroDir, opts.Overlay); err != nil {
+		makeCleanup(slotDir, authFiles, opts.PersistentDir)()
+		return nil, func() {}, err
+	}
+	env := buildEnvOverrides(
+		[]string{"KIRO_API_KEY", "KIRO_HOME"},
+		map[string]string{"KIRO_HOME": kiroDir},
+		bundle.EnvVars,
+	)
+	return env, makeCleanup(slotDir, authFiles, opts.PersistentDir), nil
+}
+
+func (p *KiroProvider) StripForLease(bundle *protocol.CredentialBundle) *protocol.CredentialBundle {
+	return cloneBundle(bundle)
+}
+
+func (p *KiroProvider) Refresh(context.Context, *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
+	return nil, nil, ErrUnsupported
+}
+
+// PiProvider implements CredentialProvider for Pi CLI (`pi`).
+type PiProvider struct{}
+
+func (p *PiProvider) ProviderID() string { return "pi" }
+
+func (p *PiProvider) Harvest(userHome string) (*protocol.CredentialBundle, *time.Time, error) {
+	bundle := &protocol.CredentialBundle{Files: map[string][]byte{}}
+	for _, name := range []string{"auth.json", "models.json", "settings.json"} {
+		for _, base := range []string{filepath.Join(userHome, ".pi", "agent"), filepath.Join(userHome, "pi"), userHome} {
+			if data, ok, err := readFileIfExists(filepath.Join(base, name)); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
+				bundle.Files[name] = data
+				break
+			}
+		}
+	}
+	if len(bundle.Files) == 0 {
+		return nil, nil, errors.New("no pi credentials found in " + userHome)
+	}
+	return bundle, nil, nil
+}
+
+func (p *PiProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
+	piDir := filepath.Join(slotDir, "pi")
+	authFiles, err := materializeAuth(piDir, bundle.Files)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	if err := materializeOverlay(piDir, opts.Overlay); err != nil {
+		makeCleanup(slotDir, authFiles, opts.PersistentDir)()
+		return nil, func() {}, err
+	}
+	env := buildEnvOverrides(
+		[]string{"PI_CODING_AGENT_DIR"},
+		map[string]string{"PI_CODING_AGENT_DIR": piDir},
+		bundle.EnvVars,
+	)
+	return env, makeCleanup(slotDir, authFiles, opts.PersistentDir), nil
+}
+
+func (p *PiProvider) StripForLease(bundle *protocol.CredentialBundle) *protocol.CredentialBundle {
+	return cloneBundle(bundle)
+}
+
+func (p *PiProvider) Refresh(context.Context, *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
+	return nil, nil, ErrUnsupported
+}

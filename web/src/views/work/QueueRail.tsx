@@ -63,7 +63,7 @@ const VIEWS: ReadonlyArray<{ id: QueueView; label: string }> = [
   { id: 'project', label: 'Project' },
   { id: 'machine', label: 'Machine' },
 ];
-const STEER_AGENT_OPTIONS = ['claude', 'codex', 'agy', 'grok', 'copilot', 'muse'] as const;
+const STEER_AGENT_OPTIONS = ['claude', 'codex', 'agy', 'grok', 'copilot', 'muse', 'opencode', 'kiro', 'pi'] as const;
 
 function loadView(): QueueView {
   try {

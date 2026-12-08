@@ -30,7 +30,7 @@ import type { ControlStore } from './control.store';
 import { fleetLoadOf } from './fleet-load';
 
 /** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
-export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'muse', 'mock'];
+export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'muse', 'opencode', 'kiro', 'pi', 'mock'];
 
 export const DEFAULT_CHAT_FONT_SIZE = 14;
 export const MIN_CHAT_FONT_SIZE = 11;

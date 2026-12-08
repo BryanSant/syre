@@ -18,12 +18,15 @@ import (
 // knownVaultProviders maps each agent CLI a person can add a subscription for to its
 // primary API-key env var. (The mock engine's subscriptions are seeded by the hub.)
 var knownVaultProviders = map[string]string{
-	"claude":  "ANTHROPIC_API_KEY",
-	"codex":   "OPENAI_API_KEY",
-	"copilot": "COPILOT_GITHUB_TOKEN",
-	"grok":    "XAI_API_KEY",
-	"agy":     "GEMINI_API_KEY",
-	"muse":    "META_API_KEY",
+	"claude":   "ANTHROPIC_API_KEY",
+	"codex":    "OPENAI_API_KEY",
+	"copilot":  "COPILOT_GITHUB_TOKEN",
+	"grok":     "XAI_API_KEY",
+	"agy":      "GEMINI_API_KEY",
+	"muse":     "META_API_KEY",
+	"opencode": "OPENROUTER_API_KEY",
+	"kiro":     "KIRO_API_KEY",
+	"pi":       "OPENAI_API_KEY",
 }
 
 func isValidVaultProvider(p string) bool {
