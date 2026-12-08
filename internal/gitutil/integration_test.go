@@ -15,6 +15,8 @@ func TestMergeIntoTip(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()
 	mustRunGit(t, work, "init", "-q", "-b", "main")
+	mustRunGit(t, work, "config", "user.name", "Test")
+	mustRunGit(t, work, "config", "user.email", "test@example.invalid")
 	commit := func(name, body, msg string) string {
 		writeSnapFile(t, work, name, body)
 		mustRunGit(t, work, "add", "-A")
