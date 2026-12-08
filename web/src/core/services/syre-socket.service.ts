@@ -51,6 +51,7 @@ import type {
   Veto,
 } from '../models/control.models';
 import type { UpdateStatus } from '../models/update.models';
+import type { AgentUpdateFleetStatus } from '../models/agent-update.models';
 import { displayId } from '../models/issue-label';
 import type { PipelineRun } from '../../features/pipeline/pipeline.models';
 import type { DeployView, Environment } from '../../features/deploy/deploy.models';
@@ -85,6 +86,7 @@ import type { CredentialVaultStore } from '../state/credential-vault.store';
 import type { AgentProfilesStore } from '../state/agent-profiles.store';
 import type { PeopleStore, Person } from '../state/people.store';
 import type { UpdateStore } from '../state/update.store';
+import type { AgentUpdateStore } from '../state/agent-update.store';
 import type { ObservedEventsPush, ObservedTranscriptStore } from '../state/observed-transcript.store';
 import type { AuthService } from './auth.service';
 import type { HubNotification, NotificationService } from './notification.service';
@@ -130,6 +132,7 @@ export interface SyreSocketDeps {
   vault: CredentialVaultStore;
   agentProfiles: AgentProfilesStore;
   updates: UpdateStore;
+  agentUpdates: AgentUpdateStore;
   runbooks: RunbookStore;
   maintenance: MaintenanceStore;
   alerts: AlertStore;
@@ -556,6 +559,10 @@ export class SyreSocketService {
       }
       case 'update.status': {
         d.updates.apply(env.payload as UpdateStatus);
+        break;
+      }
+      case 'agent_update.status': {
+        d.agentUpdates.apply(env.payload as AgentUpdateFleetStatus);
         break;
       }
       case 'agent.login.event': {

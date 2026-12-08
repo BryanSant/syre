@@ -7,121 +7,196 @@ is separate from Syre's own self-update (`self-update.md`).
 
 ## Decisions
 
+- **Aggressive and automatic.** There is no "apply now" button and no gate: a release
+  reaches every machine as soon as a check finds it. The way to keep a version is to **pin**
+  the agent, ahead of time.
 - **Never under a running agent.** An update replaces files a running CLI has loaded:
   Windows refuses to replace a running executable, and elsewhere a running Node CLI ends up
   loading files of two versions. So an update runs only while nothing on the machine runs
   that agent, and it never stops a session to make room. No drain, no force.
 - **Only through the installer that owns the binary.** Syre upgrades the install that is on
-  `PATH`, through what put it there. It never installs a second copy elsewhere and never
+  `PATH`, through what put it there (its own update command, its official installer,
+  Homebrew, mise, npm, pnpm or bun). It never installs a second copy elsewhere and never
   installs a package it hasn't named for that agent.
-- **One machine at a time, stop at the first failure.** A broken release reaches one
-  machine, not the fleet.
-- **An admin can opt an agent out**, on every machine or on one machine. An opted-out pair
-  is never queued. This is an opt-out, not version pinning.
+- **One machine at a time.** At most one update of an agent runs in the fleet, and one
+  update runs per machine.
+- **Exactly one last known good (LKG) per agent, managed by syred.** Before an update the
+  machine keeps the install that works; when the new version fails its health check, it
+  puts that one back, pins the agent to it there, and says so (`rolled_back`). Versions
+  never stack up.
 
-## Settings and opt-out
+## Pins
 
-- The fleet-wide settings are in the hub's settings table and go through
-  `PUT /api/agent-updates/settings` (`{enabled, interval_hours, opt_out}`; the PUT takes
-  the whole object):
-  - `agent_update.enabled`: on unless it holds `false`.
-  - `agent_update.interval_hours`: 1 to 168, default 6.
-  - `agent_update.opt_out`: the agents never auto-updated on any machine, comma separated.
-- The per-machine opt-out is the machine policy's `agent_update_opt_out`
-  (`protocol.MachinePolicy.AgentUpdateOptOut`, `PUT /api/workers/{id}/policy`), next to
-  the machine's other standing rules, audited as `machine.policy` like them. It affects only
-  that machine.
-- Both are lists of `protocol.AgentCLI`, the typed set of agents Syre updates (claude,
-  codex, copilot, grok, agy, muse, opencode, kiro, pi). The hub refuses any other name
-  (400). Agents outside the set (mock, shell) are never queued and have no status entry.
-- In the web app, Settings → Agent updates has the fleet switch, the interval, and a
-  switch per agent, with each machine's state under its agent. A machine's policy editor
-  (Advanced overrides) has a checkbox per agent for that machine.
+A pin is per agent, `protocol.AgentPins` (`{"claude": "", "codex": "0.171.0"}`):
+
+- `""` holds whatever version is installed: the agent is never queued.
+- a version holds exactly that version: when the machine runs another one, it is queued
+  to install that version (the update request carries `version`). An install that can't
+  install a given version answers `unsupported` and changes nothing.
+- an agent absent is not pinned: it follows the latest release.
+
+Fleet-wide pins are the setting `agent_update.pin` (a JSON object), through
+`PUT /api/agent-updates/settings` (`{enabled, interval_hours, pin}`; the PUT takes the whole
+object). A machine's pins are its policy's `agent_update_pin`
+(`protocol.MachinePolicy.AgentUpdatePin`, `PUT /api/workers/{id}/policy`), audited as
+`machine.policy`. A machine's pin of an agent **replaces** the fleet's there. The hub refuses
+(400) an agent outside `protocol.AgentCLIs` and a version that isn't one
+(`protocol.ValidPinVersion`: `v?` then a digit, then letters, digits and `.+_-`, at most 64
+characters), so a pin can never carry shell text into an installer.
+
+**A pinned agent's own self-updater is off in the sessions syred launches.** The hub pushes
+the pins in force on a machine (fleet with the machine's over them) with its directives
+(`WorkerDirectivesPayload.AgentPins`); `internal/worker/agentpin` holds them, and every
+launch path (tasks in `runner.go`, chat engines in `chat.StartProc` and `ccExecLaunch`) adds
+the agent's switch while it is pinned:
+
+| Agent | Switch | Source |
+|---|---|---|
+| claude | `DISABLE_AUTOUPDATER=1` (keeps `claude update` / `claude install` working) | code.claude.com/docs/en/setup |
+| muse | `MUSE_NO_AUTO_UPDATE=1` | the launcher script |
+| grok | `GROK_DISABLE_AUTOUPDATER=1` | grok's bundled user guide, "Update Check Suppression" |
+| opencode | `OPENCODE_DISABLE_AUTOUPDATE=1` | opencode's environment variables |
+| copilot | `--no-auto-update` | `copilot --help` |
+| codex | `-c check_for_update_on_startup=false` | codex's config key, through its generic `-c` override |
+| agy, kiro | none trusted (only undocumented strings in their binaries) | |
+| pi | none needed (no self-updater) | |
+
+The env switches that don't change which version runs (claude, muse, grok, opencode) are
+also on every probe syred makes (`--version`, `--help`), pinned or not, so a probe never
+starts an update. copilot's flag also makes copilot run the version of its own binary
+instead of a newer one in its package cache, so it applies only while pinned; probes of a
+pinned agent use it too, so they see the version a session would run.
+
+## Settings
+
+- `agent_update.enabled`: on unless it holds `false`. Off stops queuing; pins still apply.
+- `agent_update.interval_hours`: 1 to 168, default 6.
+- `agent_update.pin`: the fleet-wide pins.
+- In the web app, Settings → Agent updates has the fleet switch, the interval, and a pin
+  picker per agent (Auto-update, Hold installed version, Pin to version), with each
+  machine's state under its agent. A machine's policy editor (Advanced overrides) has the
+  same picker per agent, where "Fleet setting" is unpinned.
 
 ## The hub (`internal/controller/agent_update.go`)
 
 - Every `interval_hours` (default 6, and 2 minutes after the hub starts) the hub queues each
-  connected (machine, agent) pair as `waiting`, unless the pair is opted out.
-  `POST /api/agent-updates/apply` queues now (optionally one machine or one agent). It also
-  skips opted-out pairs: the opt-out wins over an explicit apply.
-- A change to the settings or to a machine's policy broadcasts `agent_update.status` at
-  once. On its next run, `advance` drops waiting pairs that are now opted out, so they never
-  start. An update already running finishes.
-- `agent_update.status` (and `GET /api/agent-updates`) shows an opted-out pair as
-  `opted_out`, with a detail that says whether the opt-out is fleet-wide ("Auto-update is
-  off for claude") or for the machine ("… on this machine").
+  connected (machine, agent) pair as `waiting`, unless its pin holds it. The version it
+  checks against is the one the machine last reported in an update status, else its facts.
+- A change to the fleet pins or a machine's policy pushes the pins to the machines,
+  broadcasts `agent_update.status`, and queues at once just the pairs whose pin changed
+  (unpinned: it updates; pinned to a version: it installs it). `advance` drops waiting pairs
+  now held. An update already running finishes.
 - `advance` (every 5 s) starts a waiting pair when the hub sees no working or
   decision-blocked chat and no running task of that agent there, no other update of that
   agent runs anywhere in the fleet, and no other update runs on that machine. It sends
-  `worker.agent_update {agent}`.
+  `worker.agent_update {agent, version}` and marks the pair `checking`.
 - A waiting pair does not close placement: work keeps landing on the machine, and the
-  update waits for an idle moment. Only while an update runs does `schedulingWorkers` drop
-  that agent from that machine (other agents carry on).
-- Replies (`worker.agent_update.status`):
+  update waits for an idle moment. While a pair is `checking` or `updating`,
+  `schedulingWorkers` drops that agent from that machine (other agents carry on).
+- Replies (`worker.agent_update.status`), each broadcast live:
+  - `checking`, `updating`: progress.
   - `busy`: the machine saw the agent in use and changed nothing; the pair waits again and
     is not asked for 5 minutes.
-  - `updated` / `up_to_date`: done; facts refresh records the version.
-  - `unsupported`: the machine won't update this install (and says why).
-  - `failed`: the installer failed or the health check did. The agent's rollout is
-    **held**: the other machines' waiting entries say "Held: claude update failed on
-    devbox" and are not started. The scheduled check leaves the hold; only an explicit
-    apply lifts it.
-- An update with no reply within 6 minutes fails (and holds) if the machine is still
-  connected, and goes back to waiting if it disconnected.
+  - `updated` / `up_to_date` / `pinned` (at its pinned version): done; facts refresh records
+    the version.
+  - `unsupported`: the machine won't update this install, or can't install the pinned
+    version (and says why).
+  - `failed`: nothing to roll back to, or the rollback failed. Other machines carry on.
+  - `rolled_back`: the hub pins the agent on that machine to the restored version (in its
+    policy, audited, pushed to the machine), and the status keeps `rolled_back` in view
+    with the reason until someone changes that pin.
+- An update with no reply within 6 minutes fails if the machine is still connected, and
+  goes back to waiting if it disconnected.
+- `agent_update.status` and `GET /api/agent-updates` give each entry its `state`, `detail`,
+  `version`, and the pin in force there (`pin_scope`: `fleet` or `machine`; `pin_version`).
+  The web app's `AgentUpdateStore` follows the frames, so the status updates without a
+  reload.
 
-## The machine (`internal/worker/daemon_agent_update.go`)
+## The machine (`internal/worker/daemon_agent_update.go`, `agent_lkg.go`)
 
 0. **Not on a test machine.** A daemon with `SYRE_DISABLE_AGENT_DISCOVERY` set (the Go tests,
    the e2e suite) runs none of the host's agent CLIs, so it updates none either: it replies
-   `unsupported` and changes nothing.
-1. **Known agents only.** `agentUpdateSpecs` lists the agents and, per agent, the npm
-   packages that install it, its own update command, or that it keeps itself current.
-   Anything else is refused. The packages come from each agent's releases, never a guess:
-   opencode is npm `opencode-ai`, pi is `@earendil-works/pi-coding-agent`, and kiro-cli has
-   none (it isn't on npm; the npm package called `kiro-cli` is someone else's).
+   `checking`, then `unsupported`, and changes nothing.
+1. **Known agents only.** `agentUpdateSpecs` lists, per agent, the npm packages that install
+   it, its own update command, its own command installing a given version, its official
+   installer, and the pointer files beside it that select the version it runs. Anything else
+   is refused.
 2. **Detect the installer** from the binary on `PATH`, resolved through links:
-   | Install | Upgrade |
-   |---|---|
-   | Homebrew formula or cask (`…/Cellar/<f>/…`, `…/Caskroom/<c>/…`) | `brew upgrade [--cask] <name>` with that prefix's brew |
-   | mise (`…/mise/installs/<tool>/…`) | `mise upgrade <tool>` |
-   | npm (`<prefix>/lib/node_modules/<pkg>`, or a Windows shim `claude.cmd` naming `node_modules\<pkg>`) | `npm install -g --prefix <prefix> <pkg>@latest`, with the prefix's own npm when it has one; only when `<pkg>` is the agent's named package |
-   | pnpm / bun global | `pnpm add -g` / `bun add -g <pkg>@latest` |
-   | native claude, agy, muse, kiro | `<cli> update` (kiro: `kiro-cli update`, which says what to run when deb, rpm or the desktop app owns the install) |
-   | native opencode | `opencode upgrade` (it finds its own install method; one it can't tell asks interactively and fails with no terminal) |
-   | native pi | `pi update --self` |
-   | npm `@mariozechner/pi-coding-agent` (pi before 1.0, deprecated at 0.73) | left alone, reported with the package to install instead (`@earendil-works/pi-coding-agent`) |
-   | native copilot, grok | left alone: copilot updates itself on its next start; grok updates itself on its channel (stable, or 2.0 "unified"), which `@latest` of any package would not respect |
-   | a Windows install seen from WSL (`/mnt/<drive>/…`) | left alone: update it from Windows |
+
+   | Install | Update | Given version | LKG |
+   |---|---|---|---|
+   | Homebrew (`…/Cellar/<f>/…`, `…/Caskroom/<c>/…`) | `brew upgrade [--cask] <name>` | no | none |
+   | mise (`…/mise/installs/<tool>/…`) | `mise upgrade <tool>` | no | none |
+   | npm (`<prefix>/lib/node_modules/<pkg>`, or a Windows shim naming it) | `npm install -g --prefix <prefix> <pkg>@latest` | `<pkg>@<v>` | `npm pack <pkg>@<running>` tarball, reinstalled into the prefix |
+   | pnpm / bun global | `add -g <pkg>@latest` | `<pkg>@<v>` | reinstall `<pkg>@<running>` |
+   | native claude | `claude update` | `claude install <v>` | files |
+   | native codex | `codex update` | installer with `CODEX_RELEASE=<v>` | files (Windows: reinstall the running version through the installer, its links are junctions) |
+   | native copilot | `copilot update` | shell installer with `VERSION=<v>` (not on Windows: its installer defers to winget) | files |
+   | native grok | `grok update` | `grok update --version <v>` | files |
+   | native agy | `agy update` | no | files |
+   | native muse | the launcher with `MUSE_LAUNCHER_INSTALL=1` (muse has no update command) | no | files |
+   | native opencode | `opencode upgrade` | `opencode upgrade <v>` | files |
+   | native kiro | `kiro-cli update` | shell installer `--version <v> --force` | files |
+   | native pi | `pi update self` | no | files |
+   | npm `@mariozechner/pi-coding-agent` (pi before 1.0) | left alone, reported with the package to install instead | | |
+   | a Windows install seen from WSL (`/mnt/<drive>/…`) | left alone: update it from Windows | | |
+
+   An agent with no update command of its own falls back to its official installer
+   (`curl -fsSL <url> | bash`, the URL and arguments passed as positional parameters; on
+   Windows the PowerShell installer). Installers: claude `claude.ai/install.sh|ps1` (version
+   as its argument), codex `chatgpt.com/codex/install.sh|ps1` (`CODEX_RELEASE`,
+   `CODEX_NON_INTERACTIVE=1`), copilot `gh.io/copilot-install` (`VERSION`), kiro
+   `cli.kiro.dev/install` (`--version`).
 3. **Claim the agent.** `agentUpdater` refuses the update while a launch of the agent is
-   starting, and from then on refuses chat opens (`chat.ManagerOptions.LaunchGate`) and task
-   starts (`Runner.SetLaunchGate`) of that agent with a retryable "being updated" error. A
-   launch holds its claim until its session is registered, so the next check sees it.
+   starting, and from then on refuses chat opens and task starts of that agent with a
+   retryable "being updated" error.
 4. **Check in use**: an open chat or a turn of the agent, a task running it, or any process
-   of its CLI on the machine (Syre's or the user's own terminal). Any of them: reply `busy`.
-5. **Run the upgrade** (5-minute timeout), then the **health check**: the CLI must still
-   answer `--version`. No version is `failed`, not `up_to_date`.
+   of its CLI on the machine. Any of them: reply `busy`.
+5. **Pinned version already there**: reply `pinned`, change nothing.
+6. **Keep the LKG** under `<syre state>/agent-lkg/<agent>/` (built in `<agent>.new`, then
+   renamed over the previous one: exactly one per agent; `lkg.json` says what it holds). For
+   a native install (files):
+   - every symbolic link on the way from the binary on `PATH` to what it runs, in any path
+     component (claude `~/.local/bin/claude -> versions/<v>`; grok `~/.local/bin/grok ->
+     ~/.grok/bin/grok -> downloads/grok-<v>`; codex `~/.local/bin/codex` and
+     `standalone/current -> releases/<v>-<triple>`; pi `~/.local/bin/pi -> ~/.pi/agent/bin/pi`),
+     kept as its target;
+   - the file or directory each link names (or the binary itself when no link leads
+     anywhere): a release directory as a tree of hard links, a file whose name carries the
+     running version (claude's `versions/<v>`, grok's `grok-<v>`, muse's `muse-bin-<v>`) as a
+     hard link, anything else as a copy (hard links fall back to copies across volumes);
+   - the agent's pointer files: codex `selection-history`, muse `.muse-version`,
+     `.muse-release-info.json` and `muse-bin-<v>`, pi `install/current-version` and the
+     release it names.
+
+   Only paths under the user's home are kept: a system link (`/bin -> usr/bin`) is followed,
+   never kept. Syre never deletes the agent's own version directories; a hard link keeps the
+   old release alive when the agent's own pruning (claude keeps the two newest, codex the
+   current and previous, muse deletes every other `muse-bin-*`, pi every other release)
+   removes it. A failure to keep the LKG fails the update before anything changes.
+7. **Run the update** (5-minute timeout), then the **health check**: the CLI must report a
+   version (`--version`) and answer `--help`, a launch with no network, so a broken download
+   or a Node too old for the release fails here.
+   - Healthy: drop the LKG (the new version is the next one kept); reply `updated`,
+     `up_to_date` or `pinned` (a pin install that ends at another version is `failed`).
+   - The installer failed and the CLI still runs the version it did: `failed`, nothing to
+     roll back.
+   - Broken: restore the LKG (files first, then links, each by an atomic rename; npm
+     reinstalls the tarball), pin the agent locally at once, check health again, and reply
+     `rolled_back` with the restored version and the reason. A restore that fails, or a
+     restored install that fails its check, is `failed` with both reasons. An install with
+     no LKG (Homebrew, mise) is `failed` saying there is no rollback.
+8. On Windows nothing is swapped while the agent runs (step 4), and every replacement is a
+   rename in the destination's own directory.
 
 ## Supply chain
 
 The update trusts the same channel the user installed from: the npm registry over TLS,
-Homebrew's bottles and cask checksums, mise's backends, or the vendor's self-updater.
-Syre adds no verification of its own (npm global installs have no lockfile), so it narrows
-what can be installed instead: only the named package for the agent, only into the prefix
-that already holds it, never a guessed fallback. `brew upgrade` may also upgrade the
-formula's dependencies (node, for npm-installed agents sharing Homebrew's node).
-
-## Not yet decided
-
-- **Pinning.** Every method installs the latest release. The opt-out stops updates. It does
-  not hold a version or a channel. Pinning would need a version field per agent in the same
-  places (the settings and the machine policy).
-- **Rollback.** A failed health check holds the rollout but does not restore the previous
-  version; reinstalling one is manager-specific (`npm i -g pkg@<old>`, no general brew
-  equivalent).
-- **UI.** Settings → Agent updates reads `GET /api/agent-updates` when it opens and saves
-  through `PUT /api/agent-updates/settings`. The web app doesn't yet follow the
-  `agent_update.status` broadcast live, and it has no button for
-  `POST /api/agent-updates/apply`.
+Homebrew's bottles and cask checksums, mise's backends, the vendor's self-updater or the
+vendor's installer over HTTPS. Syre adds no verification of its own, so it narrows what can
+be installed instead: only the named package for the agent, only into the prefix that
+already holds it, only the vendor's own installer URL, never a guessed fallback, and a
+pinned version is validated before it reaches any command.
 
 ## Observed sessions
 

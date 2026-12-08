@@ -1,7 +1,8 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
-import { AGENT_CLIS, type AgentCli } from '../../core/models/agent-update.models';
+import { AGENT_CLIS, type AgentCli, type AgentPinDraft } from '../../core/models/agent-update.models';
 import type { MachinePolicy, WorkClass, Worker } from '../../core/models/syre.models';
+import { AgentPinPicker } from '../../shared/AgentPinPicker';
 import { CapacityBar, formatGB } from '../../shared/CapacityBar';
 import { SHARE_PRESETS } from '../../shared/ShareDial';
 import {
@@ -97,9 +98,8 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
     set('allowedWork', same ? [] : next);
   }
 
-  function toggleAgentUpdate(id: AgentCli, on: boolean): void {
-    const cur = draft().agentUpdateOptOut;
-    set('agentUpdateOptOut', on ? cur.filter((x) => x !== id) : [...cur, id]);
+  function setAgentPin(id: AgentCli, pin: AgentPinDraft): void {
+    set('agentUpdatePin', { ...draft().agentUpdatePin, [id]: pin });
   }
 
   function addWindow(): void {
@@ -511,28 +511,29 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
             </fieldset>
 
             <fieldset
-              class="flex flex-wrap items-center gap-3 m-0 p-0 border-0"
+              class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 m-0 p-0 border-0"
               data-testid="policy-agent-updates"
             >
               <legend class="text-[var(--sy-text-muted)] mb-1">
-                Agent CLI auto-updates on {props.worker.name}
+                Agent CLI pins on {props.worker.name}
               </legend>
               <For each={AGENT_CLIS}>
                 {(a) => (
-                  <label class="inline-flex items-center gap-1.5 text-[var(--sy-text)]">
-                    <input
-                      type="checkbox"
-                      data-testid={`policy-agent-update-${a.id}`}
-                      checked={!draft().agentUpdateOptOut.includes(a.id)}
-                      onChange={(e) => toggleAgentUpdate(a.id, e.currentTarget.checked)}
+                  <>
+                    <span class="text-[var(--sy-text)]">{a.label}</span>
+                    <AgentPinPicker
+                      label={a.label}
+                      value={draft().agentUpdatePin[a.id]}
+                      unpinnedLabel="Fleet setting"
+                      testId={`policy-agent-pin-${a.id}`}
+                      onChange={(p) => setAgentPin(a.id, p)}
                     />
-                    {a.label}
-                  </label>
+                  </>
                 )}
               </For>
-              <span class="basis-full fs-10.5 text-[var(--sy-text-muted)]">
-                Unchecked: Syre never updates that agent here. Settings → Agent updates turns one
-                off on every machine.
+              <span class="col-span-2 fs-10.5 text-[var(--sy-text-muted)]">
+                A pin here replaces the agent&apos;s pin in Settings → Agent updates on this
+                machine. Syre pins an agent here itself when it rolls one back.
               </span>
             </fieldset>
           </div>

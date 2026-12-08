@@ -30,19 +30,24 @@ describe('machine policy editor', () => {
     });
   });
 
-  it('saves the agents opted out of auto-updates in protocol order, and none as no field', () => {
-    const d = draftFromPolicy({ agent_update_opt_out: ['pi'] });
-    expect(d.agentUpdateOptOut).toEqual(['pi']);
-    d.agentUpdateOptOut = ['pi', 'claude'];
+  it('saves the agents pinned on this machine, a hold as "", and none as no field', () => {
+    const d = draftFromPolicy({ agent_update_pin: { pi: '0.80.1' } });
+    expect(d.agentUpdatePin.pi).toEqual({ mode: 'version', version: '0.80.1' });
+    expect(d.agentUpdatePin.claude).toEqual({ mode: 'unpinned', version: '' });
+    d.agentUpdatePin = { ...d.agentUpdatePin, claude: { mode: 'hold', version: '' } };
     expect(policyFromDraft(d, { role: 'interactive' }).policy).toEqual({
       role: 'interactive',
-      agent_update_opt_out: ['claude', 'pi'],
+      agent_update_pin: { claude: '', pi: '0.80.1' },
     });
-    d.agentUpdateOptOut = [];
-    expect(policyFromDraft(d, { agent_update_opt_out: ['pi'] }).policy).toEqual({});
+    d.agentUpdatePin = { ...d.agentUpdatePin, pi: { mode: 'version', version: 'latest' } };
+    expect(policyFromDraft(d, {}).error).toContain('Pi');
+    d.agentUpdatePin = draftFromPolicy({}).agentUpdatePin;
+    expect(policyFromDraft(d, { agent_update_pin: { pi: '' } }).policy).toEqual({});
     expect(
-      policyChangeLines(JSON.stringify({ before: {}, after: { agent_update_opt_out: ['claude'] } })),
-    ).toEqual(['Agent auto-update off: none → claude']);
+      policyChangeLines(
+        JSON.stringify({ before: {}, after: { agent_update_pin: { claude: '2.1.0', codex: '' } } }),
+      ),
+    ).toEqual(['Agent pins: none → claude 2.1.0, codex held']);
   });
 
   it('saves admission by limits only as admission: limits, and measured as no field', () => {

@@ -33,6 +33,7 @@ import { SetupStore } from './state/setup.store';
 import { StallStore } from './state/stall.store';
 import { TakenControlStore } from './state/taken-control.store';
 import { UpdateStore } from './state/update.store';
+import { AgentUpdateStore } from './state/agent-update.store';
 import { WorkStore } from './state/work.store';
 import { ReloginService } from '../features/chat/relogin.service';
 import { DeployApiService } from '../features/deploy/deploy-api.service';
@@ -102,6 +103,7 @@ export interface AppContainer {
   readonly setup: SetupStore;
   readonly takenControl: TakenControlStore;
   readonly updates: UpdateStore;
+  readonly agentUpdates: AgentUpdateStore;
   readonly orchestrator: OrchestratorStore;
   readonly agentChat: AgentChatStore;
   readonly observed: ObservedTranscriptStore;
@@ -209,6 +211,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
     const setup = new SetupStore(api);
     const takenControl = new TakenControlStore();
     const updates = new UpdateStore(api);
+    const agentUpdates = new AgentUpdateStore(api);
     const orchestrator = new OrchestratorStore(api);
     const observed = new ObservedTranscriptStore(api);
     const questions = new QuestionsStore(api);
@@ -272,6 +275,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       vault,
       agentProfiles,
       updates,
+      agentUpdates,
       runbooks,
       maintenance,
       alerts,
@@ -331,6 +335,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       setup,
       takenControl,
       updates,
+      agentUpdates,
       orchestrator,
       agentChat,
       observed,

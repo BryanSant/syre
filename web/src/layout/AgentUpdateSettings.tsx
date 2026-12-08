@@ -3,84 +3,92 @@ import { useApp } from '../core/app-context';
 import {
   AGENT_CLIS,
   type AgentCli,
+  type AgentPinDraft,
   type AgentUpdateEntry,
-  type AgentUpdateFleetStatus,
   type AgentUpdateSettings as AgentUpdateSettingsModel,
   agentUpdateStateLabel,
+  pinDrafts,
+  pinsFromDrafts,
 } from '../core/models/agent-update.models';
+import { AgentPinPicker } from '../shared/AgentPinPicker';
 
-/** The settings with the opt-out in AGENT_CLIS order, so a save sends a stable list. */
-function normalize(s: AgentUpdateSettingsModel): AgentUpdateSettingsModel {
-  const off = s.opt_out ?? [];
-  return {
-    enabled: s.enabled,
-    interval_hours: s.interval_hours || 6,
-    opt_out: AGENT_CLIS.map((a) => a.id).filter((id) => off.includes(id)),
-  };
+interface Draft {
+  enabled: boolean;
+  interval_hours: number;
+  pins: Record<AgentCli, AgentPinDraft>;
+}
+
+function draftOf(s: AgentUpdateSettingsModel): Draft {
+  return { enabled: s.enabled, interval_hours: s.interval_hours || 6, pins: pinDrafts(s.pin) };
+}
+
+/** A machine's line under its agent: its state, version and where a pin comes from. */
+export function entryLine(e: AgentUpdateEntry): string {
+  const who = e.worker_name || e.worker_id;
+  const ver = e.version ? ` (${e.version})` : '';
+  const here = e.pin_scope === 'machine' && e.state !== 'rolled_back' ? ', this machine' : '';
+  return `${who}: ${agentUpdateStateLabel(e.state)}${ver}${here}`;
 }
 
 /**
  * Settings → Agent CLI updates (docs/design/agent-cli-updates.md): the fleet-wide switch,
- * how often the hub checks, and the agents Syre never auto-updates. A machine's own
- * opt-out is in its policy (MachinePolicyEditor); each machine's state shows under its
- * agent.
+ * how often the hub checks, and each agent's pin on every machine. Updates are automatic;
+ * pinning is how a version is kept. A machine's own pins are in its policy
+ * (MachinePolicyEditor). Each machine's state shows under its agent and follows the hub's
+ * agent_update.status frames live.
  */
 export function AgentUpdateSettings() {
   const app = useApp();
+  const store = app.agentUpdates;
 
-  const [draft, setDraft] = createSignal<AgentUpdateSettingsModel | null>(null);
-  const [entries, setEntries] = createSignal<AgentUpdateEntry[]>([]);
+  const [draft, setDraft] = createSignal<Draft | null>(null);
   const [saving, setSaving] = createSignal(false);
   const [note, setNote] = createSignal('');
   const [error, setError] = createSignal('');
 
   const byAgent = createMemo(() => {
     const out = new Map<AgentCli, AgentUpdateEntry[]>();
-    for (const e of entries()) out.set(e.agent, [...(out.get(e.agent) ?? []), e]);
+    for (const e of store.status()?.entries ?? []) out.set(e.agent, [...(out.get(e.agent) ?? []), e]);
     return out;
   });
 
-  function load(st: AgentUpdateFleetStatus): void {
-    setDraft(normalize(st.settings));
-    setEntries(st.entries ?? []);
-  }
-
   onSettled(() => {
     let active = true;
-    void app.api
-      .getAgentUpdates()
-      .then((st) => {
-        if (active) load(st);
-      })
-      .catch((e) => {
-        if (active) setError(e instanceof Error ? e.message : 'Could not load agent CLI updates');
-      });
+    void store.load().then(() => {
+      if (!active) return;
+      const st = store.status();
+      if (st) setDraft(draftOf(st.settings));
+      else setError(store.error() || 'Could not load agent CLI updates');
+    });
     return () => {
       active = false;
     };
   });
 
-  function edit(next: Partial<AgentUpdateSettingsModel>): void {
+  function edit(next: Partial<Draft>): void {
     setDraft((d) => (d ? { ...d, ...next } : d));
     setNote('');
   }
 
-  function setAgent(id: AgentCli, on: boolean): void {
-    setDraft((d) => {
-      if (!d) return d;
-      const rest = d.opt_out.filter((x) => x !== id);
-      return { ...d, opt_out: on ? rest : [...rest, id] };
-    });
+  function setPin(id: AgentCli, pin: AgentPinDraft): void {
+    setDraft((d) => (d ? { ...d, pins: { ...d.pins, [id]: pin } } : d));
     setNote('');
   }
 
   async function save(): Promise<void> {
     const d = draft();
     if (!d) return;
+    const res = pinsFromDrafts(d.pins);
+    if ('error' in res) {
+      setError(res.error);
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      load(await app.api.putAgentUpdateSettings(normalize(d)));
+      await store.save({ enabled: d.enabled, interval_hours: d.interval_hours || 6, pin: res.pins });
+      const st = store.status();
+      if (st) setDraft(draftOf(st.settings));
       setNote('Saved');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save agent CLI updates');
@@ -103,8 +111,9 @@ export function AgentUpdateSettings() {
         Agent CLI updates
       </div>
       <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">
-        Syre updates the coding-agent CLIs on every machine while no session runs them, one
-        machine at a time, through the installer that put each one there.
+        Syre updates the coding-agent CLIs on every machine as soon as a release is out, while
+        no session runs them, one machine at a time. It keeps the version that worked and rolls
+        back to it when a new one fails its health check. Pin an agent to keep a version.
       </p>
 
       <Switch>
@@ -144,28 +153,23 @@ export function AgentUpdateSettings() {
                 </span>
               </div>
 
-              <fieldset
-                class="m-0 p-0 border-0 space-y-1.5"
-                data-testid="agent-updates-agents"
-                disabled={!d().enabled}
-              >
+              <fieldset class="m-0 p-0 border-0 space-y-2" data-testid="agent-updates-agents">
                 <legend class="mb-1 text-[var(--sy-text-secondary)]">
                   Per agent, on every machine
                 </legend>
                 <For each={AGENT_CLIS}>
                   {(a) => (
                     <div class="flex flex-col gap-0.5">
-                      <label class="flex items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="text-[var(--sy-text)]">{a.label}</span>
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          data-testid={`agent-updates-agent-${a.id}`}
-                          aria-label={`Auto-update ${a.label}`}
-                          checked={!d().opt_out.includes(a.id)}
-                          onChange={(e) => setAgent(a.id, e.currentTarget.checked)}
+                        <AgentPinPicker
+                          label={a.label}
+                          value={d().pins[a.id]}
+                          unpinnedLabel="Auto-update"
+                          testId={`agent-updates-pin-${a.id}`}
+                          onChange={(p) => setPin(a.id, p)}
                         />
-                      </label>
+                      </div>
                       <Show when={byAgent().get(a.id)}>
                         {(list) => (
                           <ul
@@ -174,10 +178,16 @@ export function AgentUpdateSettings() {
                           >
                             <For each={list()} keyed={(e) => e.worker_id}>
                               {(e) => (
-                                <li title={e().detail || undefined}>
-                                  {e().worker_name || e().worker_id}:{' '}
-                                  {agentUpdateStateLabel(e().state)}
-                                  {e().version ? ` (${e().version})` : ''}
+                                <li
+                                  title={e().detail || undefined}
+                                  data-testid={`agent-updates-entry-${e().worker_id}-${a.id}`}
+                                  data-state={e().state}
+                                  class={{
+                                    'text-[var(--sy-red)]': e().state === 'failed',
+                                    'text-[var(--sy-amber)]': e().state === 'rolled_back',
+                                  }}
+                                >
+                                  {entryLine(e())}
                                 </li>
                               )}
                             </For>
@@ -188,7 +198,8 @@ export function AgentUpdateSettings() {
                   )}
                 </For>
                 <p class="m-0 fs-10.5 text-[var(--sy-text-muted)]">
-                  To turn one agent off on one machine, edit that machine&apos;s policy.
+                  To pin an agent on one machine, edit that machine&apos;s policy. A machine
+                  that rolls back is pinned there to the version that works.
                 </p>
               </fieldset>
 

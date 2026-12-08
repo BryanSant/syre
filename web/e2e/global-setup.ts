@@ -231,7 +231,8 @@ function flagValue(args: string[], name: string): string {
  * credential stay out of the developer's ~/.syre, and it never runs (or reads the
  * logins of) the host's real agent CLIs: only mock accounts.
  * Workdir and checkout roots point at a temp directory so issue checkouts and clones
- * are not created under the developer's ~/src. Pass --allowed-roots to override.
+ * are not created under the developer's ~/src. Pass --allowed-roots to override. env adds
+ * to (or replaces in) the daemon's environment, e.g. a PATH with a stub agent CLI.
  */
 export function spawnJoin(
   syredBin: string,
@@ -240,6 +241,7 @@ export function spawnJoin(
   code: string,
   stateDir: string,
   extra: string[],
+  env: Record<string, string> = {},
 ): ChildProcess {
   const args = ['join', baseURL, code, '--foreground', ...extra];
   let allowed = flagValue(extra, '--allowed-roots');
@@ -262,6 +264,7 @@ export function spawnJoin(
       SYRE_DISABLE_AGENT_DISCOVERY: '1',
       SYRE_ALLOWED_ROOTS: allowed,
       SYRE_CHECKOUT_ROOTS: checkouts,
+      ...env,
     }),
   });
   return keepOutput(proc, `syred join ${flagValue(extra, '--name') || path.basename(stateDir)}`);
