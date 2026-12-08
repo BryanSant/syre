@@ -49,6 +49,7 @@ import { TranscriptHostContext } from '../../../shared/file-viewer/transcript-so
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { Contained } from '../../../shared/Contained';
+import { Collapse } from '../../../shared/motion/Collapse';
 import { createFlip } from '../../../shared/motion/motion';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { formatTokens } from '../../../shared/token-format';
@@ -1535,11 +1536,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                   </Show>
                   {th().streaming ? 'Thinking…' : 'Thought'}
                 </DisclosureButton>
-                <Show when={openThoughts().has(th().key)}>
+                <Collapse when={openThoughts().has(th().key)}>
                   <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
                     {stripTerminal(th().text)}
                   </div>
-                </Show>
+                </Collapse>
               </div>
             )}
           </Match>

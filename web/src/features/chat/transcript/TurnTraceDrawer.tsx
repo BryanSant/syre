@@ -8,6 +8,7 @@ import { useTranscriptHost } from '../../../shared/file-viewer/transcript-source
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { MarkdownView } from '../../../shared/MarkdownView';
+import { Collapse } from '../../../shared/motion/Collapse';
 import { Tooltip } from '../../../shared/Tooltip';
 import { ToolCallCard } from './ToolCallCard';
 
@@ -229,11 +230,11 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                               {th().streaming ? 'Thinking…' : 'Thought'}
                             </span>
                           </DisclosureButton>
-                          <Show when={isThoughtOpen(th().key, th().streaming)}>
+                          <Collapse when={isThoughtOpen(th().key, th().streaming)}>
                             <div class="mt-1.5 border-l-2 border-[var(--sy-hairline)] pl-2.5 fs-12 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
                               {stripTerminal(th().text)}
                             </div>
-                          </Show>
+                          </Collapse>
                         </div>
                       )}
                     </Match>

@@ -1,25 +1,3 @@
-.sy-activity-collapse {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--sy-dur-exit) var(--sy-ease-in-out),
-    opacity var(--sy-dur-exit) var(--sy-ease-in-out);
-}
-
-.sy-activity-collapse-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition:
-    grid-template-rows var(--sy-dur-base) var(--sy-ease-out),
-    opacity var(--sy-dur-base) var(--sy-ease-out);
-}
-
-.sy-activity-collapse > div {
-  overflow: hidden;
-  min-height: 0;
-}
-
 .sy-activity-preview-mask {
   max-height: 72px;
   overflow: hidden;
@@ -67,9 +45,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sy-activity-collapse {
-    transition: none;
-  }
   .sy-activity-shimmer {
     animation: none;
     background: none;

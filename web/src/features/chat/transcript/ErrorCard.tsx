@@ -4,6 +4,7 @@ import type { AgentAccount, AgentChatError } from '../../../core/models/agent-ch
 import { formatCountdown, formatResetTime, outOfUsageText } from '../../../core/models/agent-usage';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
+import { Collapse } from '../../../shared/motion/Collapse';
 import { reloginRequest } from '../relogin.service';
 
 export interface ErrorCardView {
@@ -202,14 +203,14 @@ export function ErrorCard(props: ErrorCardProps) {
             >
               Error output
             </DisclosureButton>
-            <Show when={showStderr()}>
+            <Collapse when={showStderr()}>
               <pre
                 class="mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 text-[var(--sy-text-code)] whitespace-pre-wrap break-words"
                 data-testid="error-stderr"
               >
                 {stderr()}
               </pre>
-            </Show>
+            </Collapse>
           </div>
         )}
       </Show>

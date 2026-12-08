@@ -6,6 +6,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   onSettled,
 } from 'solid-js';
 import { useApp } from '../../../core/app-context';
@@ -20,6 +21,7 @@ import {
 import type { TurnBlock } from '../../../core/state/chat-turns';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
+import { Collapse } from '../../../shared/motion/Collapse';
 import { Tooltip } from '../../../shared/Tooltip';
 import './TurnActivity.css';
 
@@ -95,8 +97,7 @@ export function TurnActivity(props: TurnActivityProps) {
       previewRows().length > 0,
   );
 
-  const [previewMounted, setPreviewMounted] = createSignal(false);
-  let collapseUnmountTimer: ReturnType<typeof setTimeout> | null = null;
+  const previewId = `sy-activity-preview-${createUniqueId()}`;
 
   const stepCountLabel = createMemo(() => activityCountLabel(props.turn.work));
   const settledSummary = createMemo(() => summarizeTurnActivity(props.turn));
@@ -193,33 +194,7 @@ export function TurnActivity(props: TurnActivityProps) {
     },
   );
 
-  createEffect(
-    () => ({ open: previewOpen(), isPreview: effectiveMode() === 'preview' }),
-    ({ open, isPreview }) => {
-      if (collapseUnmountTimer) {
-        clearTimeout(collapseUnmountTimer);
-        collapseUnmountTimer = null;
-      }
-      if (open) {
-        setPreviewMounted(true);
-      } else if (!isPreview) {
-        setPreviewMounted(false);
-      } else {
-        collapseUnmountTimer = setTimeout(() => {
-          collapseUnmountTimer = null;
-          if (!previewOpen()) setPreviewMounted(false);
-        }, 220);
-      }
-    },
-  );
-
-  onSettled(() => () => {
-    clearDwellTimer();
-    if (collapseUnmountTimer) {
-      clearTimeout(collapseUnmountTimer);
-      collapseUnmountTimer = null;
-    }
-  });
+  onSettled(() => () => clearDwellTimer());
 
   return (
     <div
@@ -271,6 +246,7 @@ export function TurnActivity(props: TurnActivityProps) {
               ]}
               data-testid="activity-mode-toggle"
               expanded={previewOpen()}
+              aria-controls={previewId}
               aria-label={previewToggleAriaLabel()}
               onClick={togglePreviewMode}
             >
@@ -338,67 +314,59 @@ export function TurnActivity(props: TurnActivityProps) {
           </Tooltip>
         </div>
 
-        <Show when={effectiveMode() === 'preview' && previewMounted()}>
-          <div
-            class={['sy-activity-collapse', { 'sy-activity-collapse-open': previewOpen() }]}
-            aria-hidden={!previewOpen() ? 'true' : 'false'}
-            data-testid="activity-preview-shell"
-          >
-            <div>
-              <Show when={previewRows().length > 0}>
-                <div
-                  class="sy-activity-preview-mask mt-1 pt-1 border-t border-[var(--sy-hairline)] space-y-0.5"
-                  data-testid="activity-preview"
-                >
-                  <For each={previewRows()} keyed={(step) => step.key}>
-                    {(step) => (
-                      <div
-                        class={[
-                          'flex items-center gap-1.5 h-[20px] leading-[20px] min-w-0 fs-11.5',
-                          {
-                            'text-[var(--sy-text-secondary)]': step().status === 'running',
-                            'text-[var(--sy-text-muted)]': step().status !== 'running',
-                            italic: step().kind === 'thinking',
-                          },
-                        ]}
-                        data-testid="activity-preview-row"
-                        data-step-kind={step().kind}
-                      >
-                        <span class={['shrink-0 inline-flex items-center opacity-85', stepIconTone(step())]}>
-                          <Icon name={step().icon} size={12} />
+        <div id={previewId}>
+          <Collapse when={previewOpen()}>
+            <div
+              class="sy-activity-preview-mask mt-1 pt-1 border-t border-[var(--sy-hairline)] space-y-0.5"
+              data-testid="activity-preview"
+            >
+              <For each={previewRows()} keyed={(step) => step.key}>
+                {(step) => (
+                  <div
+                    class={[
+                      'flex items-center gap-1.5 h-[20px] leading-[20px] min-w-0 fs-11.5',
+                      {
+                        'text-[var(--sy-text-secondary)]': step().status === 'running',
+                        'text-[var(--sy-text-muted)]': step().status !== 'running',
+                        italic: step().kind === 'thinking',
+                      },
+                    ]}
+                    data-testid="activity-preview-row"
+                    data-step-kind={step().kind}
+                  >
+                    <span class={['shrink-0 inline-flex items-center opacity-85', stepIconTone(step())]}>
+                      <Icon name={step().icon} size={12} />
+                    </span>
+                    <span class="min-w-0 flex-1 truncate">{step().label}</span>
+                    <Switch>
+                      <Match when={step().status === 'running'}>
+                        <span
+                          class="h-1.5 w-1.5 rounded-full bg-[var(--sy-blue)] sy-pulse shrink-0"
+                          aria-hidden="true"
+                        />
+                      </Match>
+                      <Match when={step().status === 'failed'}>
+                        <span class="text-[var(--sy-red)] shrink-0">
+                          <Icon name="x-circle" size={11} />
                         </span>
-                        <span class="min-w-0 flex-1 truncate">{step().label}</span>
-                        <Switch>
-                          <Match when={step().status === 'running'}>
-                            <span
-                              class="h-1.5 w-1.5 rounded-full bg-[var(--sy-blue)] sy-pulse shrink-0"
-                              aria-hidden="true"
-                            />
-                          </Match>
-                          <Match when={step().status === 'failed'}>
-                            <span class="text-[var(--sy-red)] shrink-0">
-                              <Icon name="x-circle" size={11} />
-                            </span>
-                          </Match>
-                          <Match when={step().status === 'nonzero'}>
-                            <span class="text-[var(--sy-amber-fg)] shrink-0">
-                              <Icon name="alert" size={11} />
-                            </span>
-                          </Match>
-                          <Match when={step().status === 'completed'}>
-                            <span class="text-[var(--sy-green)] opacity-75 shrink-0">
-                              <Icon name="check" size={11} />
-                            </span>
-                          </Match>
-                        </Switch>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </Show>
+                      </Match>
+                      <Match when={step().status === 'nonzero'}>
+                        <span class="text-[var(--sy-amber-fg)] shrink-0">
+                          <Icon name="alert" size={11} />
+                        </span>
+                      </Match>
+                      <Match when={step().status === 'completed'}>
+                        <span class="text-[var(--sy-green)] opacity-75 shrink-0">
+                          <Icon name="check" size={11} />
+                        </span>
+                      </Match>
+                    </Switch>
+                  </div>
+                )}
+              </For>
             </div>
-          </div>
-        </Show>
+          </Collapse>
+        </div>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { isWriteCall, viewerCall } from '../../../shared/file-viewer/file-view-m
 import { useTranscriptHost } from '../../../shared/file-viewer/transcript-source';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
+import { Collapse } from '../../../shared/motion/Collapse';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Tooltip } from '../../../shared/Tooltip';
 import { ChatImages } from './ChatImages';
@@ -427,7 +428,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
           </div>
         </Show>
 
-        <Show when={expanded()}>
+        <Collapse when={expanded()}>
           <div id={bodyId} class="px-3 pb-3 space-y-2">
             <Show when={!raw()} fallback={renderRawBody()}>
               <Switch fallback={renderRawBody()}>
@@ -894,7 +895,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
               </div>
             </Show>
           </div>
-        </Show>
+        </Collapse>
       </div>
     </div>
   );
