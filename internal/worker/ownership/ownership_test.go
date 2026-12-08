@@ -85,6 +85,12 @@ func TestAgentOf(t *testing.T) {
 		{"/usr/local/bin/codex", argv("codex", "app-server", "daemon", "pid-update-loop"), ""},
 		{"/usr/local/bin/codex", argv("codex", "mcp-server"), ""},
 		{"codex", argv("/home/u/.codex/packages/app-server-daemon/releases/0.173.0/bin/codex"), ""},
+		// claude's daemon and the pty host of a background session run no conversation;
+		// the session under them does.
+		{"claude", argv("claude", "daemon", "run", "--json-path", "/home/u/.claude/daemon.json"), ""},
+		{"claude", argv("claude", "--bg-pty-host", "/tmp/cc-daemon-pty", "243", "69", "--", "claude", "--session-id", "s"), ""},
+		{"claude", argv("claude", "--session-id", "s", "--fork-session", "--resume", "/p/old.jsonl"), "claude"},
+		{"2.1.339", argv("/Users/u/.local/bin/claude", "--bg-pty-host", "/tmp/pty", "--", "claude"), ""},
 		{"copilot", argv(), "copilot"},
 		{"grok", argv(), "grok"},
 		{"cursor-agent", argv(), "cursor"},

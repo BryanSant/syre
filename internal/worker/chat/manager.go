@@ -1527,7 +1527,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		}
 	case protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
-		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 	if ev.TurnID == "" && c.turnActive && ev.Kind != protocol.EventSessionReady {
 		ev.TurnID = c.turnID
@@ -1587,7 +1587,7 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 	c.recordSubagentEvent(ev, m.opts.Now())
 	if subagentChatter(ev) {
@@ -1705,7 +1705,7 @@ func (c *chatState) stampActivityTimingLocked(ev *protocol.AgentChatEvent, now, 
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit,
 		protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle,
-		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 }
 
@@ -1725,7 +1725,7 @@ func subagentChatter(ev protocol.AgentChatEvent) bool {
 		protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 		protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 	return false
 }

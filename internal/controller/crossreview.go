@@ -147,7 +147,7 @@ func (h *Hub) lastAssistantText(ctx context.Context, chatID string) string {
 			protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
 			protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
 			protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	if last == "" {

@@ -15,11 +15,14 @@ import (
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
-type obsProcs struct{ procs []shells.Proc }
+type obsProcs struct {
+	procs []shells.Proc
+	argv  map[int][]string
+}
 
 func (f *obsProcs) Snapshot() ([]shells.Proc, error) { return f.procs, nil }
 func (f *obsProcs) Details(*shells.Proc)             {}
-func (f *obsProcs) Argv(int) []string                { return nil }
+func (f *obsProcs) Argv(pid int) []string            { return f.argv[pid] }
 
 // obsHarness is a claude config dir, a fake process table and the payloads reported.
 type obsHarness struct {
@@ -219,6 +222,50 @@ func TestObservedNestedAgentIsNoRow(t *testing.T) {
 	info, ok := h.o.describe(ownership.Ref(5000, h.now.Add(-time.Hour)))
 	if !ok || info.Conversation != "kid" || info.State != protocol.NodeWorking {
 		t.Fatalf("nested agent: %+v %v", info, ok)
+	}
+}
+
+// TestObservedContinuedInBackground: claude moved an interactive conversation to a
+// background session. The background claude runs under claude's daemon and pty host,
+// which run no conversation: it is a row of its own, not an agent nested in them. The
+// old transcript ends with a continued-in record: once the new row is reported, the old
+// row names it.
+func TestObservedContinuedInBackground(t *testing.T) {
+	h := newObsHarness(t, nil)
+	h.write("projects/-work-demo/old.jsonl", fixture(t)+
+		`{"type":"continued-in","timestamp":"2026-01-01T00:10:00Z","sessionId":"old","continuedInSessionId":"new"}`+"\n", h.now)
+	h.write("projects/-work-demo/new.jsonl", fixture(t), h.now)
+	h.pidFile(4242, "old", "idle", "")
+	h.pidFile(5000, "new", "busy", "")
+	h.procs.procs = []shells.Proc{
+		{PID: 4242, PPID: 1, Start: h.now.Add(-3 * time.Hour), Name: "claude"},
+		{PID: 4800, PPID: 1, Start: h.now.Add(-3 * time.Hour), Name: "claude"},
+		{PID: 4900, PPID: 4800, Start: h.now.Add(-2 * time.Hour), Name: "claude"},
+		{PID: 5000, PPID: 4900, Start: h.now.Add(-time.Hour), Name: "claude"},
+	}
+	h.procs.argv = map[int][]string{
+		4242: {"claude"},
+		4800: {"claude", "daemon", "run", "--json-path", "/home/u/.claude/daemon.json"},
+		4900: {"claude", "--bg-pty-host", "/tmp/cc-daemon-pty-new", "243", "69", "--", "claude", "--session-id", "new"},
+		5000: {"claude", "--session-id", "new", "--fork-session", "--resume", "/home/u/.claude/projects/-work-demo/old.jsonl"},
+	}
+	rows := map[string]protocol.ExternalSessionPayload{}
+	for _, p := range h.poll() {
+		rows[p.ExternalID] = p
+	}
+	if len(rows) != 2 || rows["old"].ExternalID == "" || rows["new"].ExternalID == "" {
+		t.Fatalf("rows: %+v", rows)
+	}
+	if rows["old"].ContinuedIn != "" {
+		t.Fatalf("the old row names %q before the hub has the new one", rows["old"].ContinuedIn)
+	}
+	h.now = h.now.Add(time.Second)
+	got := h.poll()
+	if len(got) != 1 || got[0].ExternalID != "old" || got[0].ContinuedIn != "new" {
+		t.Fatalf("after the new row was reported: %+v", got)
+	}
+	if got := h.poll(); len(got) != 0 {
+		t.Fatalf("reported again with nothing new: %+v", got)
 	}
 }
 

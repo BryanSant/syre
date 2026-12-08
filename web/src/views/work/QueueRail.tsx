@@ -353,6 +353,8 @@ interface TopLineProps {
   isChildActive: (c: StoryLine) => boolean;
   onOpenLine: (l: StoryLine) => void;
   onOpenDecision: (l: StoryLine) => void;
+  /** Opens the session the line's conversation went on in (StoryLine.continuedIn). */
+  onOpenContinued: (l: StoryLine) => void;
   onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
 }
 
@@ -466,6 +468,17 @@ function QueueLine(props: TopLineProps) {
             onClick={() => props.onOpenDecision(props.line)}
           >
             → Decisions
+          </button>
+        </Show>
+        <Show when={props.line.continuedIn && (props.line.state === 'idle' || props.line.state === 'done')}>
+          <button
+            type="button"
+            class="sy-focusable sy-queue-ask"
+            data-testid="line-continued"
+            aria-label={`Open the session it continued in: ${props.line.continuedIn?.title ?? ''}`}
+            onClick={() => props.onOpenContinued(props.line)}
+          >
+            → Continued
           </button>
         </Show>
       </div>
@@ -681,6 +694,14 @@ export function QueueRail(props: QueueRailProps) {
         l.nodeKind === 'subagent' || l.nodeKind === 'agent' ? (l.nodeId ?? null) : null,
       );
       props.onOpen(l.item);
+    }
+  };
+
+  const openContinued = (l: StoryLine) => {
+    const next = l.continuedIn;
+    if (next) {
+      app.ui.focusSubagent(next.id, null);
+      props.onOpen(next);
     }
   };
 
@@ -1022,6 +1043,7 @@ export function QueueRail(props: QueueRailProps) {
                             isChildActive={isChildActive}
                             onOpenLine={openLine}
                             onOpenDecision={openDecision}
+                            onOpenContinued={openContinued}
                             onLineContextMenu={onLineContextMenu}
                           />
                         )}
@@ -1065,6 +1087,7 @@ export function QueueRail(props: QueueRailProps) {
                                     isChildActive={isChildActive}
                                     onOpenLine={openLine}
                                     onOpenDecision={openDecision}
+                                    onOpenContinued={openContinued}
                                     onLineContextMenu={onLineContextMenu}
                                   />
                                 )}
@@ -1097,6 +1120,7 @@ export function QueueRail(props: QueueRailProps) {
                               isChildActive={isChildActive}
                               onOpenLine={openLine}
                               onOpenDecision={openDecision}
+                              onOpenContinued={openContinued}
                               onLineContextMenu={onLineContextMenu}
                             />
                           </div>

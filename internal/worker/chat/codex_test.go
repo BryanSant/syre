@@ -293,7 +293,7 @@ func TestCodexTurnWithApproval(t *testing.T) {
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	if deltas != "Two files." || msg != "Two files." || thought != "Listing files." {

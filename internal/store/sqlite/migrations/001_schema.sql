@@ -359,6 +359,9 @@ CREATE TABLE tasks (
     -- copilot's client_name ("vscode-agent-host", "github/cli", ...). '' for Syre's own
     -- tasks or when unknown.
     client             TEXT NOT NULL DEFAULT '',
+    -- The observed session's row its conversation went on in (claude moving it to a
+    -- background session); '' when it didn't.
+    continued_in_task_id TEXT NOT NULL DEFAULT '',
     -- The status a direct session found its issue in when it moved it to running
     -- (SYR-80X5C), so the issue goes back there if the session ends with nothing to
     -- review. '' when the session didn't move its issue.

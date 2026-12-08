@@ -867,7 +867,7 @@ func writeChatMarkdown(w io.Writer, meta sessionSaveMeta, stream func(yield func
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan,
 			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 		return nil
 	}); err != nil {

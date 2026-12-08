@@ -156,7 +156,7 @@ func (c coreSnapshotChats) Transcript(ctx context.Context, chatID string) ([]sna
 			case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventThoughtDelta, protocol.EventPlan,
 				protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 				protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-				protocol.EventMachineSwitched:
+				protocol.EventMachineSwitched, protocol.EventContinued:
 				continue
 			}
 			out = append(out, e)

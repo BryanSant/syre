@@ -71,6 +71,9 @@ type sessionJobs struct {
 	dirty bool
 	// metasAt is when its sub-agents' own sub-agents were last listed.
 	metasAt time.Time
+	// continued: the conversation went on in another session (handOff); its sub-agent
+	// folder is a copy that never learns how they ended.
+	continued bool
 }
 
 // rowJobs is a row's processes (its agent's tree) and what was last sent for it.
@@ -142,6 +145,12 @@ func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.Agen
 		}
 	}
 	for _, ev := range evs {
+		if ev.Kind == protocol.EventContinued {
+			if sj != nil && sj.handOff() {
+				sj.dirty = true
+			}
+			continue
+		}
 		if ev.Kind != protocol.EventJob && (ev.Kind != protocol.EventToolCall || ev.ToolCall == nil) {
 			continue
 		}
@@ -193,6 +202,31 @@ func (sj *sessionJobs) hasJob(ev protocol.AgentChatEvent) bool {
 		return true
 	}
 	return e.TaskID != "" && (sj.byTask[e.TaskID] != "" || sj.jobs[e.TaskID] != nil)
+}
+
+// handOff drops the sub-agents still running when the conversation went on in
+// another session (protocol.EventContinued): that session carries a copy of their
+// launches, and its records and sub-agent folder end them; this one never hears of
+// them again. Shells stay: they are processes the old agent still runs, and the
+// process tree tells when they end. It reports whether a job went.
+func (sj *sessionJobs) handOff() bool {
+	sj.continued = true
+	keep := sj.order[:0]
+	for _, id := range sj.order {
+		j := sj.jobs[id]
+		if j.job.Kind != protocol.NodeSubagent || j.job.Finished() {
+			keep = append(keep, id)
+			continue
+		}
+		delete(sj.jobs, id)
+		if j.job.AgentTaskID != "" {
+			delete(sj.byTask, j.job.AgentTaskID)
+		}
+	}
+	gone := len(keep) < len(sj.order)
+	clear(sj.order[len(keep):])
+	sj.order = keep
+	return gone
 }
 
 // apply records one event; it reports whether a job changed.
@@ -344,7 +378,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionNodes)) {
 				polls = append(polls, poll{look{sj, j}, sj.agent, j.outputFile, j.job})
 			}
 		}
-		if runningAgent && now.Sub(sj.metasAt) >= subagentLookEvery {
+		if runningAgent && !sj.continued && now.Sub(sj.metasAt) >= subagentLookEvery {
 			sj.metasAt = now
 			metas = append(metas, sj)
 		}

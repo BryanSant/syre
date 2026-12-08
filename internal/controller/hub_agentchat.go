@@ -287,7 +287,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 }
 
@@ -391,7 +391,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 
 	before := cs
@@ -431,7 +431,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
@@ -577,7 +577,7 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 		}
 	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
 		protocol.EventPlan, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
-		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 }
 

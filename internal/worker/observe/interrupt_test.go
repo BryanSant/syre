@@ -79,7 +79,7 @@ func TestRecordedInterruptsEndTheTurn(t *testing.T) {
 					protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 					protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventTitle,
 					protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard,
-					protocol.EventSyreNote, protocol.EventMachineSwitched:
+					protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 				}
 			}
 			if cancels != rec.Cancels {

@@ -153,7 +153,7 @@ func (n *idleNet) note(ev protocol.AgentChatEvent) {
 	case protocol.EventSessionReady, protocol.EventMessage, protocol.EventMessageDelta, protocol.EventThoughtDelta,
 		protocol.EventStatus, protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTitle,
 		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 }
 

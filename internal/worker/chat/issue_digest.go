@@ -255,7 +255,7 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 	return nil
 }

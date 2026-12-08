@@ -659,6 +659,9 @@ type ExternalSessionPayload struct {
 	// Client is the app that started a transcript-observed session, when the agent
 	// records it (copilot: "vscode-agent-host", "github/cli", "github/acp", ...).
 	Client string `json:"client,omitempty"`
+	// ContinuedIn is the row (ExternalID) the row's conversation went on in: claude moved
+	// it to a background session. "" when it didn't.
+	ContinuedIn string `json:"continued_in,omitempty"`
 	// Reset is true when a row switched to a different conversation in the same agent
 	// process (/clear, /resume): the hub replaces conversation-scoped fields (title,
 	// summary, git summary, started_at) even when empty so old metadata does not linger.

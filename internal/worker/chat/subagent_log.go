@@ -75,7 +75,7 @@ func (c *chatState) recordSubagentEvent(ev protocol.AgentChatEvent, now time.Tim
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 		protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 
 	// Parent tool call starting a sub-agent: capture its prompt and agent type.
@@ -135,7 +135,7 @@ func (c *chatState) recordSubagentEvent(ev protocol.AgentChatEvent, now time.Tim
 		protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 		protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 }
 

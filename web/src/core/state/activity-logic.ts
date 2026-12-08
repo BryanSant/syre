@@ -559,6 +559,7 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
       activity: a,
       bucket: bucketOf(a, t.status),
       observed,
+      continuedInId: t.continued_in_task_id || undefined,
       alive: !TERMINAL_TASK.has(t.status),
       createdAt: t.created_at,
     });

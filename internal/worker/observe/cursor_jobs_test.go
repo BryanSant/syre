@@ -75,7 +75,7 @@ func TestCursorEventsJobs(t *testing.T) {
 			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 			protocol.EventSubagent, protocol.EventError, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	want := []string{

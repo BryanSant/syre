@@ -154,7 +154,7 @@ func TestCopilotPermissionShowsACard(t *testing.T) {
 				protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan,
 				protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
 				protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
-				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 			}
 		}
 		if len(asked) != 1 || len(resolved) != 1 {

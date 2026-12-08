@@ -66,7 +66,7 @@ func AgentOf(name string, argv func() []string) string {
 				return "" // the Claude desktop app
 			}
 		}
-		if agent == "codex" && isCodexServerArgv(argv()) {
+		if agent == "codex" && isCodexServerArgv(argv()) || agent == "claude" && isClaudeHostArgv(argv()) {
 			return ""
 		}
 		return agent
@@ -79,7 +79,7 @@ func AgentOf(name string, argv func() []string) string {
 		// ~/.local/share/claude/versions/2.1.332): the OS names the process by the file,
 		// argv[0] by the command the user typed.
 		if a := argv(); len(a) > 0 {
-			if agent, ok := agentBinaries[argv0Name(a)]; ok {
+			if agent, ok := agentBinaries[argv0Name(a)]; ok && !(agent == "claude" && isClaudeHostArgv(a)) {
 				return agent
 			}
 		}
@@ -126,6 +126,29 @@ func isCodexServerArgv(a []string) bool {
 	}
 	for _, arg := range a[1:] {
 		if arg == "app-server" || arg == "mcp-server" {
+			return true
+		}
+	}
+	return false
+}
+
+// isClaudeHostArgv reports claude's own helpers that run no conversation: its daemon
+// ("claude daemon run") and the pty host it starts each background session under
+// ("claude --bg-pty-host <pipe> ... -- claude --session-id ..."). A background
+// session's claude runs under both, and is a conversation of its own, not an agent
+// nested in another.
+func isClaudeHostArgv(a []string) bool {
+	if len(a) < 2 {
+		return false
+	}
+	if a[1] == "daemon" {
+		return true
+	}
+	for _, arg := range a[1:] {
+		if arg == "--" {
+			return false // what follows is the command the host runs
+		}
+		if arg == "--bg-pty-host" {
 			return true
 		}
 	}

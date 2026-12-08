@@ -280,6 +280,24 @@ describe('queue story', () => {
     expect([...other.inFlight, ...other.done].some((l) => l.id === 'gone')).toBe(false);
   });
 
+  it('says where an idle observed session went on, and links to it', () => {
+    const lastTurn = { since: iso(NOW - 12 * 60_000), at: iso(NOW - 12 * 60_000) };
+    const ext = { origin: 'external' as const, project_id: '', workdir: '/tmp/x' };
+    const tasks = [
+      task('old', 'idle', { ...ext, continued_in_task_id: 'new' }),
+      task('new', 'running', { ...ext, title: 'Session transcript recovery' }),
+      task('orphan', 'idle', { ...ext, continued_in_task_id: 'gone' }),
+    ];
+    const story = storyFor(tasks, [act('old', 'done', lastTurn), act('new', 'working'), act('orphan', 'done', lastTurn)]);
+    const lines = story.flatMap((p) => p.inFlight);
+    const old = lines.find((l) => l.id === 'old')!;
+    expect(old.now).toBe('continued in “Session transcript recovery”');
+    expect(old.continuedIn?.id).toBe('new');
+    const orphan = lines.find((l) => l.id === 'orphan')!;
+    expect(orphan.now).toBe('continued in a background session');
+    expect(orphan.continuedIn).toBeUndefined();
+  });
+
   it('keeps a chat listed while its engine is open on its machine', () => {
     const chat = (id: string, updatedAt = iso(NOW - DONE_FADE_MS - 60_000)): ChatSession =>
       ({ id, sid: `c${id}`, backend: 'agent', agent: 'claude', worker_id: 'w1', status: 'idle', title: `Chat ${id}`, created_at: iso(NOW - 3600_000), updated_at: updatedAt }) as ChatSession;

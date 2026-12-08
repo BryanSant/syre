@@ -348,3 +348,34 @@ func TestConversationChange(t *testing.T) {
 		}
 	}
 }
+
+// An observed session whose conversation went on in another row (claude moved it to a
+// background session) links to that row's task; a report without it clears the link.
+func TestObservedSessionContinuedIn(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
+	report := func(id, continuedIn string) store.Task {
+		t.Helper()
+		th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+			ExternalID: id, Agent: "claude", Cwd: "/w", Status: "idle", Source: protocol.ObservedSourceTranscript,
+			ContinuedIn: continuedIn,
+		})
+		task, err := th.st.GetExternalTask(ctx, "w-obs", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	if got := report("old", "new").ContinuedInTaskID; got != "" {
+		t.Fatalf("linked to a row the hub doesn't have: %q", got)
+	}
+	next := report("new", "")
+	if got := report("old", "new").ContinuedInTaskID; got != next.ID {
+		t.Fatalf("continued in %q, want %q", got, next.ID)
+	}
+	if got := report("old", "").ContinuedInTaskID; got != "" {
+		t.Fatalf("the link stayed: %q", got)
+	}
+}

@@ -240,7 +240,7 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 				protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 				protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 				protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle,
-				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 			}
 		}
 	}

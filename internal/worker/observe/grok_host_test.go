@@ -114,7 +114,7 @@ func TestGrokHostDiscoverAndRead(t *testing.T) {
 		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
-			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 		kinds = append(kinds, k)
 	}

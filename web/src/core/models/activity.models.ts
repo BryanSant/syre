@@ -329,6 +329,8 @@ export interface WorkItem {
   bucket: WorkBucket;
   /** A session started outside Syre (observed). */
   observed: boolean;
+  /** The task its conversation went on in (an observed session moved to a background session). */
+  continuedInId?: string;
   /** The session still exists (its task isn't finished, its chat engine is open),
    * whatever it is doing: it stays listed, idle when its activity is done. */
   alive: boolean;

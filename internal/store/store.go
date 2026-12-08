@@ -354,6 +354,9 @@ type Task struct {
 	// Client is the app that started an observed session, as its agent records it
 	// ("vscode-agent-host", "github/cli", ...); "" for Syre's own tasks or when unknown.
 	Client string `json:"client,omitempty"`
+	// ContinuedInTaskID is the observed session's row its conversation went on in
+	// (claude moving it to a background session); "" when it didn't.
+	ContinuedInTaskID string `json:"continued_in_task_id,omitempty"`
 
 	// IssueFrom is the status a direct session found its issue in when it moved the
 	// issue to running (SYR-80X5C); "" when it didn't move it.

@@ -227,7 +227,7 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.set(protocol.ActivityError, "", label)
 	case protocol.EventSessionReady, protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit,
 		protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle,
-		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched, protocol.EventContinued:
 		return false
 	}
 	if c.state == "" {
@@ -285,7 +285,7 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
-		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched:
+		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched, protocol.EventContinued:
 		return false
 	}
 	s := c.sub(ev.ParentToolCallID, now)
@@ -353,7 +353,7 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
-		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 	return true
 }

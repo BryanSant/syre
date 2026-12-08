@@ -246,7 +246,7 @@ func TestPiSteerHeardWhenTakenIn(t *testing.T) {
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
 			protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice,
-			protocol.EventMachineSwitched:
+			protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	want := "tool:running tool:completed steer_heard message_delta turn_end"

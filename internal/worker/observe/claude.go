@@ -586,6 +586,9 @@ type claudeRecord struct {
 	Message          jsontext.Value `json:"message"`
 	AITitle          string         `json:"aiTitle"`
 	CustomTitle      string         `json:"customTitle"`
+	// ContinuedInSessionID is a continued-in record's session: the conversation went
+	// on there (moved to a background session).
+	ContinuedInSessionID string `json:"continuedInSessionId"`
 	// ToolUseResult is the CLI's structured result of a tool call (a user record with
 	// one tool_result): backgroundTaskId for a background shell, agentId for an agent.
 	ToolUseResult jsontext.Value `json:"toolUseResult"`
@@ -914,6 +917,10 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 		case "custom-title":
 			if r.CustomTitle != "" {
 				add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.CustomTitle}, r.Timestamp)
+			}
+		case "continued-in":
+			if r.ContinuedInSessionID != "" && r.ContinuedInSessionID != sessionID {
+				add(protocol.AgentChatEvent{Kind: protocol.EventContinued, ContinuedIn: r.ContinuedInSessionID}, r.Timestamp)
 			}
 		case "system":
 			if r.Subtype == "turn_duration" || r.Subtype == "stop_hook_summary" {

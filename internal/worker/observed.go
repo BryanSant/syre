@@ -78,6 +78,8 @@ type observedState struct {
 	pid       int                 // its process, when known
 	ancestors []int               // parent PID chain, nearest first
 	lastWrite time.Time           // the transcript's mtime
+	// continuedIn is the conversation it went on in (protocol.EventContinued), "".
+	continuedIn string
 	// hadWork is set once a prompt, reply, tool call, turn end, title or busy status is
 	// seen (or an earlier run reported the session): until then an idle session is ready.
 	hadWork bool
@@ -353,6 +355,8 @@ func (o *observedSessions) handle(u observe.Update) {
 			}
 		case protocol.EventTurnEnd:
 			st.hadWork = true
+		case protocol.EventContinued:
+			st.continuedIn = ev.ContinuedIn
 		case protocol.EventToolCall:
 			st.hadWork = true
 			tc := ev.ToolCall

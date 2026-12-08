@@ -126,6 +126,16 @@ func (o *observedSessions) resolveRows() {
 		}
 	}
 
+	// A conversation that went on in another is linked to that one's row once the hub
+	// has it: a row reported in an earlier pass.
+	reported := map[string]string{}
+	for _, r := range rows {
+		if rs := o.out[r.Key]; rs != nil && rs.sent.ExternalID != "" {
+			for _, c := range r.Convs {
+				reported[c] = r.Key
+			}
+		}
+	}
 	var emit []protocol.ExternalSessionPayload
 	live := map[string]bool{}
 	clear(o.convRow)
@@ -148,6 +158,9 @@ func (o *observedSessions) resolveRows() {
 		rs.proc, rs.current, rs.convs = r.Proc, r.Current, r.Convs
 		out := st.p
 		out.ExternalID = r.Key
+		if key := reported[st.continuedIn]; key != r.Key {
+			out.ContinuedIn = key
+		}
 		out.ChangedFiles = st.changed
 		out.Activity = protocol.ActivityNone
 		if switched && !fresh {
@@ -183,7 +196,8 @@ func (o *observedSessions) resolveRows() {
 // sameRow reports whether a row's report shows what was sent.
 func sameRow(a, b protocol.ExternalSessionPayload) bool {
 	return a.Status == b.Status && a.Tool == b.Tool && a.Title == b.Title && a.Waiting == b.Waiting && a.Model == b.Model &&
-		a.Cwd == b.Cwd && a.Branch == b.Branch && a.Settlement == b.Settlement && len(b.ChangedFiles) == 0
+		a.Cwd == b.Cwd && a.Branch == b.Branch && a.Settlement == b.Settlement && a.ContinuedIn == b.ContinuedIn &&
+		len(b.ChangedFiles) == 0
 }
 
 func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {

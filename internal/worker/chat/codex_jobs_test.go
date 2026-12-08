@@ -37,7 +37,7 @@ func codexJobSteps(evs []protocol.AgentChatEvent) []string {
 			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventError,
 			protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-			protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	return out

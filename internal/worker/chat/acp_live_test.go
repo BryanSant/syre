@@ -67,7 +67,7 @@ func logEvents(t *testing.T, evs []protocol.AgentChatEvent) {
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote,
-			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched:
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched, protocol.EventContinued:
 			t.Logf("  %s", strings.TrimPrefix(dumpEvents([]protocol.AgentChatEvent{ev}), "\n  "))
 		}
 	}
@@ -134,7 +134,7 @@ func TestLiveACPPrompt(t *testing.T) {
 					protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 					protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
 					protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-					protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+					protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 				}
 			}
 			if deltas == 0 || !strings.Contains(msg, "OK") {

@@ -468,3 +468,78 @@ func TestObservedJobsPollFinishedMetaInCurrentConversation(t *testing.T) {
 		t.Fatalf("expected sub-agent finished via current conversation meta.json, got %q", got)
 	}
 }
+
+// TestObservedJobsHandOffToContinuedSession: claude moved the conversation to a
+// background session (a continued-in record ends the old transcript) while two
+// background sub-agents ran. The new session's transcript copies their launches and
+// gets their notifications; the old one never does, and its sub-agent folder's metas
+// never say finished. The old conversation lets them go; the new one ends them.
+func TestObservedJobsHandOffToContinuedSession(t *testing.T) {
+	f := newJobsFixture(t)
+	bgAgent2 := strings.NewReplacer(`"m2"`, `"m3"`, `"ta"`, `"tc"`, "Survey code", "Fix tests").Replace(bgAgent)
+	agentRes2 := strings.NewReplacer(`"ta"`, `"tc"`, `"a7"`, `"a9"`).Replace(agentRes)
+	launches := []string{bgAgent, agentRes, bgAgent2, agentRes2}
+	// The old session's sub-agent folder: metas claude never finishes there.
+	sub := filepath.Join(f.dir, "sess1", "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []struct{ id, tool string }{{"a7", "ta"}, {"a9", "tc"}} {
+		if err := os.WriteFile(filepath.Join(sub, "agent-"+a.id+".jsonl"), []byte(`{"type":"user","isSidechain":true,"message":{"role":"user","content":"go"},"timestamp":"2026-11-29T16:00:02Z"}`+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sub, "agent-"+a.id+".meta.json"), []byte(`{"agentType":"general-purpose","toolUseId":"`+a.tool+`","requestShape":"background"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.events(launches...)
+	if got := jobLines(f.tick()); got != "ta subagent thinking\ntc subagent thinking" && got != "ta subagent running\ntc subagent running" {
+		t.Fatalf("before the hand-off: %q", got)
+	}
+
+	// The new session, a row of its own.
+	s2 := observe.Session{Agent: "claude", ID: "sess2", Path: filepath.Join(f.dir, "sess2.jsonl"), Status: protocol.ChatStatusWorking}
+	f.o.st[s2.Key()] = &observedState{conv: "sess2", p: protocol.ExternalSessionPayload{ExternalID: "sess2"}, live: true}
+	apply := func(s observe.Session, lines ...string) {
+		evs := observe.ClaudeEvents(s.ID, []byte(strings.Join(lines, "\n")+"\n"))
+		f.o.mu.Lock()
+		f.o.applyJobEvents(s, evs)
+		f.o.mu.Unlock()
+	}
+	f.now = f.now.Add(10 * time.Second)
+	f.events(`{"type":"continued-in","timestamp":"2026-11-29T16:00:10Z","sessionId":"sess1","continuedInSessionId":"sess2"}`)
+	apply(s2, launches...)
+	byRow := func() map[string]string {
+		f.sent = nil
+		f.o.tickJobs(func(m protocol.ExternalSessionNodes) { f.sent = append(f.sent, m) })
+		out := map[string]string{}
+		for _, m := range f.sent {
+			out[m.ExternalID] = jobLines(m.Nodes)
+		}
+		return out
+	}
+	got := byRow()
+	if got["sess1"] != "" || got["sess2"] == "" {
+		t.Fatalf("after the hand-off: %q", got)
+	}
+
+	// Polls later, the old folder still says nothing (its metas never finish).
+	f.now = f.now.Add(subagentLookEvery)
+	if got := byRow(); got["sess1"] != "" {
+		t.Fatalf("the old conversation polled its folder again: %q", got)
+	}
+	// The new session hears both end (notifications at 16:00:30).
+	f.now = time.Date(2026, 11, 29, 16, 0, 35, 0, time.UTC)
+	apply(s2, notification("a7", "ta", "completed", "done"), notification("a9", "tc", "completed", "done"))
+	got = byRow()
+	if got["sess2"] != "ta subagent done\ntc subagent done" {
+		t.Fatalf("the new session's sub-agents: %q", got)
+	}
+
+	// syred started after the hand-off reads the old transcript whole: nothing runs.
+	f2 := newJobsFixture(t)
+	f2.events(append(launches, `{"type":"continued-in","timestamp":"2026-11-29T16:00:10Z","sessionId":"sess1","continuedInSessionId":"sess2"}`)...)
+	if got := f2.tick(); len(got) != 0 {
+		t.Fatalf("after a restart: %s", jobLines(got))
+	}
+}

@@ -55,25 +55,32 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 			projectID = pid
 		}
 	}
+	continuedIn := ""
+	if p.ContinuedIn != "" {
+		if next, err := h.store.GetExternalTask(ctx, workerID, p.ContinuedIn); err == nil {
+			continuedIn = next.ID
+		}
+	}
 	t := store.Task{
-		ExternalID:     p.ExternalID,
-		WorkerID:       workerID,
-		ProjectID:      projectID,
-		RepoID:         repoID,
-		Agent:          p.Agent,
-		Model:          p.Model,
-		SessionKind:    "chat",
-		Workdir:        p.Cwd,
-		EffectiveDir:   p.Cwd,
-		Branch:         p.Branch,
-		Client:         p.Client,
-		Mode:           protocol.TaskModeInteractive,
-		Origin:         protocol.TaskOriginExternal,
-		PermissionMode: store.PermissionFullAccess,
-		Status:         status,
-		Title:          p.Title,
-		Summary:        p.Summary,
-		GitSummaryJSON: gitJSON,
+		ContinuedInTaskID: continuedIn,
+		ExternalID:        p.ExternalID,
+		WorkerID:          workerID,
+		ProjectID:         projectID,
+		RepoID:            repoID,
+		Agent:             p.Agent,
+		Model:             p.Model,
+		SessionKind:       "chat",
+		Workdir:           p.Cwd,
+		EffectiveDir:      p.Cwd,
+		Branch:            p.Branch,
+		Client:            p.Client,
+		Mode:              protocol.TaskModeInteractive,
+		Origin:            protocol.TaskOriginExternal,
+		PermissionMode:    store.PermissionFullAccess,
+		Status:            status,
+		Title:             p.Title,
+		Summary:           p.Summary,
+		GitSummaryJSON:    gitJSON,
 		// Observed sessions change state on their own: the agent (or its user) drives them.
 		Cause: &store.Cause{Actor: store.ActorAgent, Source: "observed:" + string(p.Source), Confidence: store.ConfidenceLikely},
 	}

@@ -189,7 +189,7 @@ func TestACPBasicTurnMapsUpdates(t *testing.T) {
 		case protocol.EventSessionReady, protocol.EventElicitation, protocol.EventElicitationOK,
 			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	if strings.Join(deltas, "|") != "Hel|lo| world" {

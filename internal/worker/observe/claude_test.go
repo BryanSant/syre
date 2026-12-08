@@ -76,7 +76,7 @@ func TestClaudeEventsFixture(t *testing.T) {
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-			protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	if got := strings.Join(statuses, ","); got != "working,idle" {
@@ -116,7 +116,7 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 			protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
-			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 		got = append(got, s)
 	}
@@ -316,7 +316,7 @@ func TestClaudeEventsTaskNotification(t *testing.T) {
 			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 		}
 	}
 	want := []string{
@@ -490,6 +490,25 @@ func TestClaudeCustomTitle(t *testing.T) {
 	}
 	if strings.Join(titles, "|") != "Investigate queue rail|Ship the queue rail" {
 		t.Fatalf("titles = %q", titles)
+	}
+}
+
+// TestClaudeContinuedIn: claude moving a conversation to a background session ends the
+// old transcript with a continued-in record naming the new session.
+func TestClaudeContinuedIn(t *testing.T) {
+	lines := strings.Join([]string{
+		`{"type":"continued-in","timestamp":"2026-12-08T16:36:06.698Z","sessionId":"old","continuedInSessionId":"new"}`,
+		`{"type":"continued-in","timestamp":"2026-12-08T16:36:07Z","sessionId":"old","continuedInSessionId":"old"}`,
+		`{"type":"continued-in","timestamp":"2026-12-08T16:36:08Z","sessionId":"old"}`,
+	}, "\n") + "\n"
+	var got []string
+	for _, ev := range ClaudeEvents("old", []byte(lines)) {
+		if ev.Kind == protocol.EventContinued {
+			got = append(got, ev.ContinuedIn+"@"+ev.At.Format(time.RFC3339))
+		}
+	}
+	if strings.Join(got, "|") != "new@2026-12-08T16:36:06Z" {
+		t.Fatalf("continued = %q", got)
 	}
 }
 

@@ -320,7 +320,7 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice,
-		protocol.EventSteerHeard, protocol.EventMachineSwitched:
+		protocol.EventSteerHeard, protocol.EventMachineSwitched, protocol.EventContinued:
 		return
 	}
 	h.setActivity(a)

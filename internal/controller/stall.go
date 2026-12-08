@@ -912,7 +912,7 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 	case protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
-		protocol.EventJob, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice, protocol.EventMachineSwitched:
+		protocol.EventJob, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice, protocol.EventMachineSwitched, protocol.EventContinued:
 		return
 	}
 	if cs.QuestionID != "" {
@@ -944,6 +944,7 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 			r.startTurn = ""
 			r.doc.Floor = now
 		}
+	case protocol.EventContinued: // observed sessions only, returned above
 	case protocol.EventSteerHeard, protocol.EventMachineSwitched:
 		if r := h.stalls.recs[cs.ID]; r != nil && ev.MessageID != "" && ev.MessageID == r.doc.SteerID {
 			r.doc.View.NoteHeard = true

@@ -106,6 +106,8 @@ export interface StoryLine {
   untitled?: boolean;
   /** Creation timestamp (ISO), used to number multiple untitled "New session" rows deterministically. */
   createdAt?: string;
+  /** The session its conversation went on in, while it is listed (claude moved it to a background session). */
+  continuedIn?: WorkItem;
   now: string;
   /** True when the second line is a raw command line (renders in monospace). */
   nowMono?: boolean;
@@ -318,6 +320,12 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     const sinceMs = epochMs(it.activity.since);
     elapsed = sinceMs > 0 ? formatElapsed(inp.now - sinceMs) : '';
   }
+  // An idle session whose conversation went on elsewhere says where.
+  const continuedIn = it.continuedInId ? inp.items[it.continuedInId] : undefined;
+  if (it.continuedInId && (state === 'idle' || state === 'done')) {
+    now = continuedIn ? `continued in “${continuedIn.title}”` : 'continued in a background session';
+    nowTitle = undefined;
+  }
   // A quiet, waiting, interrupted or stalled session says so (the same line as the board).
   const stall = inp.stallOf?.(`${it.kind}:${it.id}`);
   const stallLine = sessionStallLine(stall, inp.now);
@@ -342,6 +350,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     title: it.title,
     untitled: !!it.untitled,
     createdAt: it.createdAt || mi?.createdAt || '',
+    continuedIn,
     now,
     nowTitle,
     nowTooltipTitle,

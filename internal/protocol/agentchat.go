@@ -227,6 +227,12 @@ const (
 	// (MachineSwitch, Text a one-line summary): its checkouts restored there from the
 	// hub's shadow repos, and its agent session moved along or replayed.
 	EventMachineSwitched ChatEventKind = "machine_switched"
+	// EventContinued says the agent carried an observed session on in another of its
+	// sessions (ContinuedIn): claude moving a conversation to a background session ends
+	// the old transcript with a continued-in record. What the old session started and
+	// had not finished is the new one's from then on. Observed sessions only; never part
+	// of the transcript.
+	EventContinued ChatEventKind = "continued"
 )
 
 // SwitchSession is how a chat's agent conversation followed it to another machine.
@@ -317,6 +323,8 @@ type AgentChatEvent struct {
 	RateLimit   *AgentRateLimit   `json:"rate_limit,omitzero"`
 	Error       *AgentChatError   `json:"error,omitzero"`
 	Switch      *MachineSwitch    `json:"switch,omitzero"`
+	// ContinuedIn is the agent's id of the session an EventContinued's carries on in.
+	ContinuedIn string `json:"continued_in,omitempty"`
 
 	// StopReason says why a turn ended (on turn_end).
 	StopReason StopReason `json:"stop_reason,omitempty"`
