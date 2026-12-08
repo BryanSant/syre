@@ -7,7 +7,7 @@ import type {
 } from '../models/control.models';
 import type { ApiClientService } from '../services/api-client.service';
 
-const ADOPT_ELIGIBLE_AGENTS = new Set(['claude', 'codex', 'grok', 'agy', 'copilot', 'muse', 'opencode', 'kiro', 'pi', 'mock']);
+const ADOPT_ELIGIBLE_AGENTS = new Set(['claude', 'codex', 'grok', 'agy', 'copilot', 'muse', 'mock']);
 
 /** Whether an observed task's agent supports Adopt into a managed Syre Agent Chat. */
 export function isAdoptEligibleAgent(agent: string | undefined): boolean {
