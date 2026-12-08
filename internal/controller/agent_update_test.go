@@ -37,7 +37,7 @@ func TestAgentUpdateMgrClosesOnlyTargetAgentAndReopensOnStatus(t *testing.T) {
 		h.mu.Unlock()
 	}()
 
-	if n := h.agentUpdates.enqueueFleet(ctx, w.ID, "claude"); n != 1 {
+	if n := h.agentUpdates.enqueueFleet(ctx, w.ID, "claude", true); n != 1 {
 		t.Fatalf("enqueueFleet = %d, want 1", n)
 	}
 	if h.agentUpdates.closed(w.ID, "claude") {
@@ -143,7 +143,7 @@ func TestAgentUpdateMgrWaitsOutABusyMachine(t *testing.T) {
 		}
 	}
 
-	h.agentUpdates.enqueueFleet(ctx, w.ID, "claude")
+	h.agentUpdates.enqueueFleet(ctx, w.ID, "claude", true)
 	h.agentUpdates.advance(ctx)
 	if n := sent(); n != 1 {
 		t.Fatalf("requests = %d, want 1", n)
@@ -162,5 +162,87 @@ func TestAgentUpdateMgrWaitsOutABusyMachine(t *testing.T) {
 	h.agentUpdates.advance(ctx)
 	if n := sent(); n != 1 {
 		t.Fatalf("requests after the busy retry = %d, want 1", n)
+	}
+}
+
+// TestAgentUpdateMgrRollsOutOneMachineAtATimeAndHoldsOnFailure: an agent's update runs
+// on one machine at a time; when it fails there, the other machines keep their version
+// (held) until the user applies again. Updates are off until the user turns them on.
+func TestAgentUpdateMgrRollsOutOneMachineAtATimeAndHoldsOnFailure(t *testing.T) {
+	ctx := context.Background()
+	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
+	h := srv.hub
+	if h.agentUpdates.settings(ctx).Enabled {
+		t.Fatal("agent CLI updates must be off until the user turns them on")
+	}
+
+	conns := map[string]*workerConn{}
+	for _, id := range []string{"w-a", "w-b"} {
+		if err := h.store.UpsertWorker(ctx, store.Worker{ID: id, Name: id, Status: store.WorkerOnline, Agents: []string{"claude"}}); err != nil {
+			t.Fatal(err)
+		}
+		conns[id] = &workerConn{id: id, sendCh: make(chan wsFrame, 8)}
+	}
+	h.mu.Lock()
+	for id, wc := range conns {
+		h.workers[id] = wc
+	}
+	h.mu.Unlock()
+	t.Cleanup(func() {
+		h.mu.Lock()
+		for id := range conns {
+			delete(h.workers, id)
+		}
+		h.mu.Unlock()
+	})
+	requested := func() []string {
+		var out []string
+		for id, wc := range conns {
+			for len(wc.sendCh) > 0 {
+				frame := <-wc.sendCh
+				var env protocol.Envelope
+				if err := json.Unmarshal(frame.data, &env); err != nil {
+					t.Fatal(err)
+				}
+				if env.Type == protocol.MsgWorkerAgentUpdate {
+					out = append(out, id)
+				}
+			}
+		}
+		return out
+	}
+	report := func(id string, st protocol.AgentUpdateState) {
+		raw, _ := json.Marshal(protocol.WorkerAgentUpdateStatus{Agent: "claude", State: st, Error: "boom"})
+		h.agentUpdates.onStatus(ctx, conns[id], protocol.Envelope{Type: protocol.MsgWorkerAgentUpdateStatus, Payload: raw})
+	}
+
+	if n := h.agentUpdates.enqueueFleet(ctx, "", "claude", false); n != 2 {
+		t.Fatalf("queued %d, want 2", n)
+	}
+	h.agentUpdates.advance(ctx)
+	first := requested()
+	if len(first) != 1 {
+		t.Fatalf("requests = %v, want exactly one machine at a time", first)
+	}
+	h.agentUpdates.advance(ctx)
+	if got := requested(); len(got) != 0 {
+		t.Fatalf("a second machine was asked while the first ran: %v", got)
+	}
+
+	report(first[0], protocol.AgentUpdateFailed)
+	h.agentUpdates.advance(ctx)
+	if got := requested(); len(got) != 0 {
+		t.Fatalf("the rollout went on after a failure: %v", got)
+	}
+	h.agentUpdates.enqueueFleet(ctx, "", "claude", false) // the scheduled check
+	h.agentUpdates.advance(ctx)
+	if got := requested(); len(got) != 0 {
+		t.Fatalf("the scheduled check lifted the hold: %v", got)
+	}
+
+	h.agentUpdates.enqueueFleet(ctx, "", "claude", true) // the user applies again
+	h.agentUpdates.advance(ctx)
+	if got := requested(); len(got) != 1 {
+		t.Fatalf("after an explicit apply: requests %v, want one", got)
 	}
 }

@@ -1,9 +1,11 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -97,14 +99,19 @@ type agentUpdateMgr struct {
 
 	mu      sync.Mutex
 	entries map[workerAgentKey]*agentUpdateRecord
-	now     func() time.Time
-	kick    chan struct{}
+	// held stops an agent's rollout after its update failed on a machine (the reason,
+	// naming the machine): a broken release reaches one machine, not the fleet. Only an
+	// explicit apply (POST /api/agent-updates/apply) lifts it.
+	held map[string]string
+	now  func() time.Time
+	kick chan struct{}
 }
 
 func newAgentUpdateMgr(h *Hub) *agentUpdateMgr {
 	return &agentUpdateMgr{
 		h:       h,
 		entries: map[workerAgentKey]*agentUpdateRecord{},
+		held:    map[string]string{},
 		now:     time.Now,
 		kick:    make(chan struct{}, 1),
 	}
@@ -112,12 +119,10 @@ func newAgentUpdateMgr(h *Hub) *agentUpdateMgr {
 
 func (m *agentUpdateMgr) settings(ctx context.Context) AgentUpdateSettings {
 	saved, _ := m.h.store.GetAllSettings(ctx)
+	// Off until the user turns it on: it runs installers on every machine.
 	st := AgentUpdateSettings{
-		Enabled:       true,
+		Enabled:       saved[agentUpdateEnabledSetting] == "true",
 		IntervalHours: defaultAgentUpdateIntervalHours,
-	}
-	if saved[agentUpdateEnabledSetting] == "false" {
-		st.Enabled = false
 	}
 	if n, err := strconv.Atoi(saved[agentUpdateIntervalSetting]); err == nil && n >= 1 && n <= maxAgentUpdateIntervalHours {
 		st.IntervalHours = n
@@ -176,13 +181,13 @@ func (m *agentUpdateMgr) loop(ctx context.Context) {
 		case <-first.C:
 			st := m.settings(ctx)
 			if st.Enabled {
-				m.enqueueFleet(ctx, "", "")
+				m.enqueueFleet(ctx, "", "", false)
 			}
 			next = time.After(time.Duration(st.IntervalHours) * time.Hour)
 		case <-next:
 			st := m.settings(ctx)
 			if st.Enabled {
-				m.enqueueFleet(ctx, "", "")
+				m.enqueueFleet(ctx, "", "", false)
 			}
 			next = time.After(time.Duration(st.IntervalHours) * time.Hour)
 		case <-m.kick:
@@ -193,8 +198,10 @@ func (m *agentUpdateMgr) loop(ctx context.Context) {
 	}
 }
 
-// enqueueFleet queues connected (worker, agent) pairs for a CLI update check.
-func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterAgent string) int {
+// enqueueFleet queues connected (worker, agent) pairs for a CLI update check. explicit
+// (the user asked, through the API) lifts the hold on the agents it queues; the
+// scheduled check leaves a held agent waiting.
+func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterAgent string, explicit bool) int {
 	workers, err := m.h.store.ListWorkers(ctx)
 	if err != nil {
 		return 0
@@ -219,6 +226,9 @@ func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterA
 			}
 			if filterAgent != "" && agent != filterAgent {
 				continue
+			}
+			if explicit {
+				delete(m.held, agent)
 			}
 			key := workerAgentKey{workerID: w.ID, agent: agent}
 			rec := m.entries[key]
@@ -277,81 +287,125 @@ func (m *agentUpdateMgr) busyByWorkerAgent(ctx context.Context) map[workerAgentK
 	return out
 }
 
+// advance starts the waiting updates it may: at most one running per agent across the
+// fleet and one per machine, so a release reaches machines one at a time (a failure
+// holds the rest, onStatus) and no machine runs two installers at once.
 func (m *agentUpdateMgr) advance(ctx context.Context) {
 	m.mu.Lock()
 	if len(m.entries) == 0 {
 		m.mu.Unlock()
 		return
 	}
-	keys := make([]workerAgentKey, 0, len(m.entries))
-	for k := range m.entries {
-		keys = append(keys, k)
-	}
 	m.mu.Unlock()
 
 	busy := m.busyByWorkerAgent(ctx)
 	now := m.now().UTC()
 	changed := false
+	// The connections and names are read before m.mu is taken: the hub's lock is never
+	// taken under m.mu.
+	conns := map[string]*workerConn{}
+	m.h.mu.RLock()
+	for id, wc := range m.h.workers {
+		conns[id] = wc
+	}
+	m.h.mu.RUnlock()
+	names := map[string]string{}
+	if workers, err := m.h.store.ListWorkers(ctx); err == nil {
+		for _, w := range workers {
+			names[w.ID] = cmp.Or(w.Name, w.ID)
+		}
+	}
 
+	m.mu.Lock()
+	keys := make([]workerAgentKey, 0, len(m.entries))
+	runningAgent := map[string]bool{}
+	runningWorker := map[string]bool{}
+	for k, rec := range m.entries {
+		keys = append(keys, k)
+		if rec.state == FleetAgentUpdateUpdating {
+			runningAgent[k.agent] = true
+			runningWorker[k.workerID] = true
+		}
+	}
+	m.mu.Unlock()
+	slices.SortFunc(keys, func(a, b workerAgentKey) int {
+		return cmp.Or(cmp.Compare(a.agent, b.agent), cmp.Compare(a.workerID, b.workerID))
+	})
+
+	type send struct {
+		wc *workerConn
+		k  workerAgentKey
+	}
+	var sends []send
+	m.mu.Lock()
 	for _, k := range keys {
-		m.mu.Lock()
 		rec := m.entries[k]
 		if rec == nil {
-			m.mu.Unlock()
 			continue
 		}
-		state, since, notBefore := rec.state, rec.since, rec.notBefore
-		m.mu.Unlock()
-
-		switch state {
+		switch rec.state {
 		case FleetAgentUpdateUpdating:
-			if now.Sub(since) > agentUpdateRunTimeout {
-				m.mu.Lock()
-				if cur := m.entries[k]; cur != nil && cur.state == FleetAgentUpdateUpdating {
-					cur.state = FleetAgentUpdateFailed
-					cur.detail = "agent CLI update timed out"
-					cur.since = now
+			if now.Sub(rec.since) <= agentUpdateRunTimeout {
+				continue
+			}
+			changed = true
+			runningAgent[k.agent], runningWorker[k.workerID] = false, false
+			if conns[k.workerID] == nil {
+				// The machine went away mid-update: not a verdict on the release.
+				rec.state, rec.detail, rec.since = FleetAgentUpdateWaiting, "The machine disconnected during the update", now
+				continue
+			}
+			rec.state, rec.detail, rec.since = FleetAgentUpdateFailed, "agent CLI update timed out", now
+			m.held[k.agent] = k.agent + " update timed out on " + cmp.Or(names[k.workerID], k.workerID)
+		case FleetAgentUpdateWaiting:
+			if reason := m.held[k.agent]; reason != "" {
+				if d := "Held: " + reason; rec.detail != d {
+					rec.detail = d
 					changed = true
 				}
-				m.mu.Unlock()
-			}
-		case FleetAgentUpdateWaiting:
-			if !m.h.IsWorkerConnected(k.workerID) {
 				continue
 			}
 			// The hub's view of the sessions is a first filter; the machine checks again
 			// (its own sessions and every process of the agent) before it changes anything.
-			if busy[k] > 0 || now.Before(notBefore) {
+			if runningAgent[k.agent] || runningWorker[k.workerID] || busy[k] > 0 || now.Before(rec.notBefore) {
 				continue
 			}
-			wc := m.h.workerConnFor(k.workerID)
+			wc := conns[k.workerID]
 			if wc == nil {
 				continue
 			}
-			m.mu.Lock()
-			if cur := m.entries[k]; cur != nil {
-				cur.state = FleetAgentUpdateUpdating
-				cur.detail = "Upgrading " + k.agent
-				cur.since = now
-			}
-			m.mu.Unlock()
-			if !m.h.sendWorkerJSON(wc, protocol.MsgWorkerAgentUpdate, protocol.WorkerAgentUpdate{Agent: k.agent}) {
-				m.mu.Lock()
-				if cur := m.entries[k]; cur != nil {
-					cur.state = FleetAgentUpdateFailed
-					cur.detail = "worker send queue full"
-					cur.since = now
-				}
-				m.mu.Unlock()
-			}
+			rec.state, rec.detail, rec.since = FleetAgentUpdateUpdating, "Upgrading "+k.agent, now
+			runningAgent[k.agent], runningWorker[k.workerID] = true, true
+			sends = append(sends, send{wc, k})
 			changed = true
 		case FleetAgentUpdateIdle, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
 			FleetAgentUpdateFailed, FleetAgentUpdateUnsupported:
 		}
 	}
+	m.mu.Unlock()
+
+	for _, sd := range sends {
+		if !m.h.sendWorkerJSON(sd.wc, protocol.MsgWorkerAgentUpdate, protocol.WorkerAgentUpdate{Agent: sd.k.agent}) {
+			m.mu.Lock()
+			if cur := m.entries[sd.k]; cur != nil && cur.state == FleetAgentUpdateUpdating {
+				// Nothing reached the machine: try again on a later tick.
+				cur.state, cur.detail, cur.since = FleetAgentUpdateWaiting, "The machine's send queue was full", now
+				cur.notBefore = now.Add(agentUpdateBusyRetry)
+			}
+			m.mu.Unlock()
+		}
+	}
 	if changed {
 		m.broadcast(ctx)
 	}
+}
+
+// workerName names a machine for a hold reason (its id when it has no name).
+func (m *agentUpdateMgr) workerName(ctx context.Context, workerID string) string {
+	if w, err := m.h.store.GetWorker(ctx, workerID); err == nil && w.Name != "" {
+		return w.Name
+	}
+	return workerID
 }
 
 func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env protocol.Envelope) {
@@ -365,6 +419,7 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 	}
 	now := m.now().UTC()
 	key := workerAgentKey{workerID: wc.id, agent: agent}
+	name := m.workerName(ctx, wc.id)
 
 	m.mu.Lock()
 	rec := m.entries[key]
@@ -402,6 +457,9 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 	case protocol.AgentUpdateFailed:
 		rec.state = FleetAgentUpdateFailed
 		rec.detail = st.Error
+		// Hold the rollout: the other machines keep the version that works until the
+		// user looks and applies again.
+		m.held[agent] = agent + " update failed on " + name
 	}
 	m.mu.Unlock()
 	m.broadcast(ctx)
@@ -489,7 +547,7 @@ func (s *Server) handleApplyAgentUpdates(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	queued := s.hub.agentUpdates.enqueueFleet(r.Context(), body.WorkerID, body.Agent)
+	queued := s.hub.agentUpdates.enqueueFleet(r.Context(), body.WorkerID, body.Agent, true)
 	st := s.hub.agentUpdates.Status(r.Context())
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"queued":   queued,
