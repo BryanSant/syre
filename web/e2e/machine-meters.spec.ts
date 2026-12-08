@@ -71,6 +71,40 @@ async function expectMeters(root: Locator): Promise<void> {
 }
 
 /** The agents' share of CPU and memory has arrived (the first process sample). */
+/**
+ * Work shows the fleet's meters once, as the Work Queue panel's last section: pinned to
+ * its foot (outside the list's scroll), with a card that opens upward. The tab bar has no
+ * meters, and the footer keeps the fleet's load circle and its text without a graph.
+ */
+async function expectQueueMeters(page: Page): Promise<void> {
+  const section = page.getByTestId('queue-fleet-meters');
+  await expectMeters(section);
+  await expect(page.getByTestId('work-tabs').locator('.sy-meters')).toHaveCount(0);
+  const footer = page.getByTestId('footer-fleet-capacity');
+  await expect(footer).toBeVisible();
+  await expect(footer).toContainText(/Fleet \d+ active/);
+  await expect(footer.locator('.sy-meters')).toHaveCount(0);
+  await expect(page.getByTestId('queue').getByTestId('queue-fleet-meters')).toHaveCount(0);
+  const panel = page.getByRole('complementary', { name: 'Work Queue' });
+  const [s, p] = await Promise.all([section.boundingBox(), panel.boundingBox()]);
+  expect(s && p && Math.abs(s.y + s.height - (p.y + p.height))).toBeLessThanOrEqual(1);
+  const trigger = section.getByTestId('queue-meters');
+  await trigger.click();
+  const card = page.getByTestId('machine-meters-card');
+  await expect(card).toContainText('Memory: ');
+  await expectInViewport(page, card);
+  await expect(page.getByRole('tooltip')).toHaveCount(0); // no hover card on top of it
+  const [c, t] = await Promise.all([card.boundingBox(), trigger.boundingBox()]);
+  expect(c && t && c.y + c.height).toBeLessThanOrEqual((t?.y ?? 0) + 1); // it opens upward
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0); // its close animation is over too
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.move(700, 300);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect(page.getByText(/Room for new work/).and(page.locator(':not(.sy-sr-only)'))).toHaveCount(0); // faded out, not fading
+  await expect(section.getByTestId('queue-fleet-link')).toBeVisible();
+}
+
 async function waitForSplit(root: Locator): Promise<void> {
   await expect(root.getByTestId('meter-cpu')).toHaveAttribute('aria-label', /^CPU: agents /, { timeout: 30_000 });
   await expect(root.getByTestId('meter-memory')).toHaveAttribute('aria-label', /^Memory: agents /);
@@ -151,8 +185,9 @@ test('the Fleet header and machine rows show cell meters with a legend and a car
     if (!isMobile) {
       await shot(page.getByTestId('fleet-strip'), `${prefix}-${theme}-footer`);
       await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="work"]').click();
-      await expect(page.getByTestId('work-fleet-capacity')).toBeVisible();
-      await shot(page.getByTestId('work-fleet-capacity'), `${prefix}-${theme}-work-chip`);
+      await expectQueueMeters(page);
+      await shot(page.getByTestId('queue-fleet-meters'), `${prefix}-${theme}-work-queue`);
+      await shot(page.getByRole('complementary', { name: 'Work Queue' }), `${prefix}-${theme}-work-queue-panel`);
       await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="fleet"]').click();
     }
   }

@@ -16,10 +16,6 @@ import { useApp } from '../../core/app-context';
 import { routeSid } from '../../core/routing/sid-links';
 import type { WorkItem } from '../../core/state/work-logic';
 import { ChatView, type ChatViewHandle } from '../../features/chat/ChatView';
-import { LoadAvatar } from '../../shared/ActivitySpinner';
-import { MachineMeters } from '../../shared/MachineMeters';
-import { metersSummary } from '../../shared/machine-meters';
-import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
 import { displayId } from '../../shared/DisplayId';
 import { pathParts } from '../../shared/file-path/path-display';
@@ -32,6 +28,7 @@ import { PaneSash } from '../PaneSash';
 import { MIN_MAIN_WIDTH, VIEW_PANELS, fitSidePanels } from '../view-ui.store';
 import { DecisionsRail } from './DecisionsRail';
 import { FirstRun } from './FirstRun';
+import { QueueFleetMeters } from './QueueFleetMeters';
 import { QueueRail } from './QueueRail';
 import { SessionTab, type SessionTabHandle } from './SessionTab';
 import { TerminalTab } from './TerminalTab';
@@ -126,13 +123,6 @@ export function WorkView() {
   const [canScrollTabsLeft, setCanScrollTabsLeft] = createSignal(false);
   const [canScrollTabsRight, setCanScrollTabsRight] = createSignal(false);
 
-  const fleetCap = createMemo(() => app.fleet.fleetCapacity());
-  const fleetMachine = createMemo(() => spinnerMachine('Fleet', fleetCap().load));
-  const fleetLoadPct = createMemo(() => {
-    const fl = fleetCap().load;
-    return fl ? Math.round(fl.score * 100) : null;
-  });
-  const fleetLoadColor = createMemo(() => loadTextColor(fleetCap().load?.score ?? null));
   const renameInputWidthCh = createMemo(() =>
     Math.min(34, Math.max(12, renameDraft().length + 2)),
   );
@@ -711,15 +701,6 @@ export function WorkView() {
     },
   );
 
-  const capTooltip = createMemo(() => {
-    const cap = fleetCap();
-    const meters = metersSummary(app.fleet.fleetMeters());
-    if (cap.bottleneck !== 'none' && cap.bottleneck_summary) {
-      return `Fleet constrained: ${cap.bottleneck_summary}${meters ? ` (${meters})` : ''}`;
-    }
-    return meters ? `Fleet capacity: ${meters} used` : 'Fleet capacity';
-  });
-
   return (
     <div class="flex flex-col h-full min-h-0">
       <div ref={splitRowEl} class="flex flex-1 min-h-0">
@@ -734,6 +715,7 @@ export function WorkView() {
               activeId={activeId() === ORCHESTRATOR ? app.orchestrator.activeSessionId() : activeId()}
               onOpen={(it) => select(it.id)}
             />
+            <QueueFleetMeters />
           </aside>
         </Show>
 
@@ -919,34 +901,6 @@ export function WorkView() {
               </button>
             </Show>
 
-            <Show when={app.fleet.fleetMeters() || fleetCap().active_sessions > 0}>
-              <Tooltip text={capTooltip()}>
-                <a
-                  href="/fleet"
-                  class="hidden sm:inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1 mr-2 mb-1 rounded-full bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] fs-11 text-[var(--sy-text-secondary)] no-underline hover:text-[var(--sy-text)]"
-                  data-testid="work-fleet-capacity"
-                >
-                  <span aria-hidden="true" class="inline-flex">
-                    <LoadAvatar machine={fleetMachine()} size={14} />
-                  </span>
-                  <span class="font-mono-ide">
-                    {fleetCap().active_sessions} active
-                  </span>
-                  <Show when={fleetLoadPct() !== null}>
-                    <span class="font-mono-ide" style={{ color: fleetLoadColor() }}>
-                      {fleetLoadPct()}%<span class="sy-sr-only"> load</span>
-                    </span>
-                  </Show>
-                  <Show when={app.fleet.fleetMeters()}>
-                    {(mm) => (
-                      <span class="w-[128px]">
-                        <MachineMeters variant="compact" interactive={false} meters={mm()} testId="work-meters" />
-                      </span>
-                    )}
-                  </Show>
-                </a>
-              </Tooltip>
-            </Show>
           </div>
 
           <div class="flex-1 min-h-0 relative">

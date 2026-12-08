@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { MachineMeters as Meters, ResourceMeter } from '../core/models/syre.models';
 import {
   METER_CELLS,
@@ -13,7 +13,7 @@ import {
   roomText,
   usedPercent,
 } from './machine-meters';
-import { SyPopover } from './Popover';
+import { type PopoverPlacement, SyPopover } from './Popover';
 import { Tooltip } from './Tooltip';
 import './MachineMeters.css';
 
@@ -28,6 +28,8 @@ export interface MachineMetersProps {
   interactive?: boolean;
   /** The always-visible legend under the full meters (default true). */
   legend?: boolean;
+  /** Where the compact meters' tap card opens (default below; above at a panel's foot). */
+  cardPlacement?: PopoverPlacement;
   class?: string;
   testId?: string;
 }
@@ -182,6 +184,8 @@ function CompactRows(props: { meters: Meters | null | undefined; brief?: boolean
  */
 export function MachineMeters(props: MachineMetersProps) {
   const interactive = () => props.interactive ?? true;
+  // The hover card would sit on top of the tap card: it stays shut while that is open.
+  const [cardOpen, setCardOpen] = createSignal(false);
   const cards = createMemo(() => METER_RESOURCES.map((r) => meterCard(r, props.meters?.[r])));
   return (
     <Show
@@ -195,8 +199,8 @@ export function MachineMeters(props: MachineMetersProps) {
             </span>
           }
         >
-          <SyPopover placement="bottom-start" gutter={6}>
-            <Tooltip text={cards().join('\n')} wrap triggerClass="block w-full min-w-0">
+          <SyPopover placement={props.cardPlacement ?? 'bottom-start'} gutter={6} onOpenChange={setCardOpen}>
+            <Tooltip text={cards().join('\n')} wrap disabled={cardOpen()} triggerClass="block w-full min-w-0">
               <SyPopover.Trigger
                 type="button"
                 class={['sy-meters sy-meters-compact', props.class]}

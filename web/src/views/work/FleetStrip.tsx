@@ -3,7 +3,6 @@ import { useApp } from '../../core/app-context';
 import { countWorkerSlots, machineLoadLabel } from '../../core/state/work-logic';
 import { FooterUsage } from '../../layout/FooterUsage';
 import { LoadAvatar } from '../../shared/ActivitySpinner';
-import { MachineMeters } from '../../shared/MachineMeters';
 import { metersSummary } from '../../shared/machine-meters';
 import { ENTER_POP, createFlip } from '../../shared/motion/motion';
 import { ShareDial } from '../../shared/ShareDial';
@@ -126,13 +125,6 @@ export function FleetStrip() {
                 <span class="font-mono-ide fs-11" style={{ color: fleetLoadColor() }}>
                   {fleetLoadPct()}%<span class="sy-sr-only"> load</span>
                 </span>
-              </Show>
-              <Show when={app.fleet.fleetMeters()}>
-                {(mm) => (
-                  <span class="w-[156px]">
-                    <MachineMeters variant="compact" interactive={false} meters={mm()} testId="footer-meters" />
-                  </span>
-                )}
               </Show>
             </a>
           </Tooltip>
