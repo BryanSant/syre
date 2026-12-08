@@ -1,10 +1,13 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +140,22 @@ func (cs *chatServer) audits(t *testing.T, action string) []store.AuditEvent {
 	return rows
 }
 
+// ladderTrail lists the stall steps taken so far, oldest first: a count that is off says
+// which step, on which task, at what time.
+func (cs *chatServer) ladderTrail(t *testing.T) string {
+	t.Helper()
+	var rows []store.AuditEvent
+	for _, a := range []string{AuditStallNote, AuditStallInterrupt, AuditStallOrchestrator, AuditStallEnd, AuditStallWait} {
+		rows = append(rows, cs.audits(t, a)...)
+	}
+	slices.SortFunc(rows, func(a, b store.AuditEvent) int { return cmp.Compare(a.ID, b.ID) })
+	var b strings.Builder
+	for _, r := range rows {
+		fmt.Fprintf(&b, "\n  %s %s task %s: %s", r.CreatedAt.Format("15:04:05.000"), r.Action, r.TaskSID, r.Message)
+	}
+	return b.String()
+}
+
 func mockAccountID(t *testing.T, cs *chatServer, workerID string) string {
 	t.Helper()
 	views, _ := cs.h.agentAccountViews(context.Background())
@@ -255,7 +274,7 @@ func TestStallE2EInertCommandIsInterrupted(t *testing.T) {
 		return cur.Status == store.IssueStatusReview
 	})
 	if n := len(cs.audits(t, AuditStallInterrupt)); n != 1 {
-		t.Fatalf("%d interrupts", n)
+		t.Fatalf("%d interrupts:%s", n, cs.ladderTrail(t))
 	}
 	if n := len(cs.audits(t, AuditStallEnd)); n != 0 {
 		t.Fatalf("%d stalled endings", n)
@@ -297,7 +316,7 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	// Quiet well past every threshold of the ladder: no note, no interrupt, the run open.
 	time.Sleep(6 * time.Second)
 	if n := len(cs.audits(t, AuditStallNote)) + len(cs.audits(t, AuditStallInterrupt)) + len(cs.audits(t, AuditStallOrchestrator)); n != 0 {
-		t.Fatalf("%d ladder actions during a declared wait", n)
+		t.Fatalf("%d ladder actions during a declared wait:%s", n, cs.ladderTrail(t))
 	}
 	cur, _ := cs.st.GetIssue(context.Background(), tk.ID)
 	if cur.Status != store.IssueStatusRunning || cur.Lease == nil {
@@ -347,13 +366,13 @@ func TestStallE2EAutomaticRunStalledAndRetriedWithLesson(t *testing.T) {
 		return len(rows) > 0 && rows[0].FailureCategory == protocol.ErrKindStalled
 	})
 	if n := len(cs.audits(t, AuditStallInterrupt)); n != 0 {
-		t.Fatalf("a polling command was interrupted (%d)", n)
+		t.Fatalf("a polling command was interrupted (%d):%s", n, cs.ladderTrail(t))
 	}
 	if n := len(cs.audits(t, AuditStallOrchestrator)); n != 1 {
-		t.Fatalf("Orchestrator woken %d times, want once", n)
+		t.Fatalf("Orchestrator woken %d times, want once:%s", n, cs.ladderTrail(t))
 	}
 	if n := len(cs.audits(t, AuditStallNote)); n != 3 {
-		t.Fatalf("%d notes, want 3", n)
+		t.Fatalf("%d notes, want 3:%s", n, cs.ladderTrail(t))
 	}
 	rows, _ := cs.st.ListAttempts(ctx, tk.ID, "")
 	if a := rows[0]; a.Status != store.AttemptFailed || !strings.Contains(a.Detail, "Stalled: no progress") || !strings.Contains(a.Detail, pollingCommand()) {
@@ -430,6 +449,6 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second})
 	time.Sleep(6 * time.Second)
 	if n := len(cs.audits(t, AuditStallNote)); n != 1 {
-		t.Fatalf("%d notes, want 1 (none during the declared wait)", n)
+		t.Fatalf("%d notes, want 1 (none during the declared wait):%s", n, cs.ladderTrail(t))
 	}
 }
