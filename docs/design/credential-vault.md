@@ -131,7 +131,7 @@ Extends `internal/worker/login` and `internal/controller/hub_login.go`:
 
 ### 5. Hub OAuth Refresh Loop, Pooling & Zero-Token `429` Failover
 
-- **Central refresh (`internal/auth/refresher.go`):** A hub background ticker checks active profiles with `refresh_supported = 1` and `expires_at` within 15 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle (sealed for the profile's id, applied to the row as it is after the network call). If refresh returns invalid/revoked, the profile transitions to `status = 'expired'`.
+- **Central refresh (`internal/auth/refresher.go`):** A hub background ticker (every 2 minutes) checks active profiles with `refresh_supported = 1` and `expires_at` within 45 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle (sealed for the profile's id, applied to the row as it is after the network call). It is the only place that refreshes: dispatch never calls a vendor. See "Automatic re-login" below for rejection, backoff and how running sessions get the new tokens.
 - **Least-loaded profile selection:** At dispatch, if an issue/chat names a `credential_profile`, the hub leases that profile (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` profile matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
 - **Chats take no slot:** the hub re-leases a chat's subscription on every turn, so chat leases don't count against `max_concurrent_slots`; slots count issue runs.
 - **Zero-token `429` / usage-cap failover:**
@@ -140,6 +140,46 @@ Extends `internal/worker/login` and `internal/controller/hub_login.go`:
   - When `cooldown_until` passes, the hub automatically transitions the profile back to `active`.
   - On `ErrKindAuth`, the hub marks the profile `expired` so it is not re-selected until re-authenticated.
 - **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/controller/policy_mcp.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a vaulted profile until `until`, and `directive: "end"` re-enables it.
+
+### 5a. Automatic re-login
+
+A subscription's login is kept alive by the hub and handed to running sessions without a
+model's help; only a login that can't be renewed comes back to the user.
+
+- **Renewal.** The refresher renews claude, codex and agy logins (those with a refresh
+  token; `RefreshSupported`) inside the 45-minute window above. The window absorbs clock
+  skew between the vendor's `expires_at` and the hub's clock, and the per-profile mutex
+  keeps two refreshes of one profile from racing a single-use refresh token.
+- **Rejected vs failed, typed.** A token endpoint answering 400, 401 or 403 returns
+  `providers.RefreshRejectedError`; anything else (network, 5xx, 429) a
+  `RefreshFailedError`. The refresher tells them apart with `errors.As`. A rejection marks
+  the profile `expired` with the OAuth error code and description as its reason (never the
+  response body, which may echo what was sent) and fires `OnProfileExpired`. A failure
+  leaves it `active` and waits before the next try: the tick interval, doubling up to 16
+  minutes, cleared by a success. So an outage costs a handful of calls, not one per tick.
+- **Running sessions get the new tokens (`credential.refresh`).** After a refresh, and
+  after a sign-in replaces a profile's bundle, the hub sends the stripped lease to the
+  machines running on that profile: those with a task that leased it, and those whose last
+  heartbeat lists an open chat on it. No other machine receives it. On the machine,
+  `providers.RefreshSlotFiles` rewrites, through a renamed temporary file, only the
+  credential files the slot still holds: it never creates one (a persistent chat slot's
+  cleanup removes only what `PrepareSlot` wrote, so a created file would outlive it) and
+  refuses a path that isn't a regular file. `AuthBaseDir` names the slot layout once, for
+  `PrepareSlot` and the refresh alike.
+- **Detecting a lost login at run time.** A task or chat failing with `ErrKindAuth` (each
+  agent's own auth error, classified in `internal/worker/digest` and `internal/worker/chat`)
+  marks its profile `expired` (`HandleVaultRunFailure`), pushes "needs reauthorization",
+  and the task requeues on a healthy sibling if there is one. An expired profile is never
+  leased again, so there is no retry loop on a dead login.
+- **Logins that can't be renewed** (copilot, grok, muse: no refresh token the hub owns)
+  are watched instead: within 24 hours of `expires_at` the fleet account shows `expiring`,
+  within 2 hours dispatch prefers a sibling that isn't close to expiry, and a push says the sign-in expires soon (once per
+  12 hours per profile; "expired" once the time has passed).
+- **Handing it to the user.** The footer alert, the chat's auth error card and the
+  Credential Vault's Reconnect button open the sign-in dialog (`ReloginDialog`), which runs
+  the agent's own login flow on a machine (device code, paste-back code, or browser link,
+  driven by `internal/worker/login/flows/`) and closes once the account reports signed in.
+  Nothing retries a login on its own: every attempt is the user's.
 
 ### 6. Subscriptions as fleet accounts (keepers, `SYR-2Q6YJ`)
 
