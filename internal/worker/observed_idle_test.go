@@ -111,8 +111,12 @@ func TestInferIdle(t *testing.T) {
 		{name: "an idle shell is no work", evs: working, ticks: 61,
 			procs: activity.Procs{node(10, protocol.NodeShell, "bash", false)}, want: protocol.ChatStatusIdle},
 		{name: "a dangling busy shell is no work", evs: working, ticks: 61,
-			procs: activity.Procs{func() ownership.Proc { p := node(10, protocol.NodeShell, "npm run dev", true); p.Dangling = true; return p }()},
-			want:  protocol.ChatStatusIdle},
+			procs: activity.Procs{func() ownership.Proc {
+				p := node(10, protocol.NodeShell, "npm run dev", true)
+				p.Dangling = true
+				return p
+			}()},
+			want: protocol.ChatStatusIdle},
 		{name: "MCP servers only, agent busy on the CPU", evs: working, ticks: 300, use: shells.AgentUse{CPU: 0.3, Known: true},
 			procs: activity.Procs{node(20, protocol.NodeServer, "npx @playwright/mcp", true), node(21, protocol.NodeServer, "gopls", true)},
 			want:  protocol.ChatStatusWorking},
