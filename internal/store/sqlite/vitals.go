@@ -84,7 +84,7 @@ func upsertRawVitals(ctx context.Context, tx *sql.Tx, samples []store.VitalsSamp
 
 // ListVitals returns every machine's raw samples in [since, until), oldest first.
 func (s *SQLiteStore) ListVitals(ctx context.Context, since, until time.Time) ([]store.VitalsSample, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT worker_id, t, n, cpu, loadavg, mem, mem_total, swap, gpu_n, gpu, load, load_max, cause
 		FROM machine_vitals WHERE t >= ? AND t < ? ORDER BY t, worker_id
 	`, since.Unix(), until.Unix())
@@ -113,7 +113,7 @@ func (s *SQLiteStore) ListVitals(ctx context.Context, since, until time.Time) ([
 // ListVitalsRollups returns every machine's roll-ups of period starting in [since, until),
 // oldest first.
 func (s *SQLiteStore) ListVitalsRollups(ctx context.Context, period time.Duration, since, until time.Time) ([]store.VitalsRollup, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT worker_id, t, n, cpu_min, cpu_avg, cpu_max, loadavg_min, loadavg_avg, loadavg_max,
 		       mem_min, mem_avg, mem_max, mem_total, swap_min, swap_avg, swap_max,
 		       gpu_n, gpu_min, gpu_avg, gpu_max, load_min, load_avg, load_max, cause

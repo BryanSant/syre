@@ -205,7 +205,7 @@ func (s *SQLiteStore) RenewExternalLease(ctx context.Context, sessionID string, 
 	}
 	nowStr := formatTime(now)
 	expiresStr := formatTime(now.Add(ttl))
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE issues
 		SET lease_expires_at = ?,
 		    lease_heartbeat_at = ?
@@ -359,7 +359,7 @@ func (s *SQLiteStore) RenewLeases(ctx context.Context, workerID string, issueIDs
 		args = append(args, id)
 	}
 
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE issues
 		SET lease_expires_at = ?,
 		    lease_heartbeat_at = ?
@@ -525,7 +525,7 @@ func (s *SQLiteStore) ListDispatchableIssues(ctx context.Context, projectID stri
 		args = append(args, limit)
 	}
 
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -547,7 +547,7 @@ func (s *SQLiteStore) ListLeasedIssuesByWorker(ctx context.Context, workerID str
 	if strings.TrimSpace(workerID) == "" {
 		return []store.Issue{}, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT `+issueColumns+`
 		FROM issues
 		WHERE lease_worker_id = ?

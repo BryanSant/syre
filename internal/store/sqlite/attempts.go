@@ -299,7 +299,7 @@ func (s *SQLiteStore) ListAttempts(ctx context.Context, issueID, taskID string) 
 	default:
 		return nil, fmt.Errorf("%w: issue_id or task_id is required", store.ErrInvalidWork)
 	}
-	rows, err := s.db.QueryContext(ctx, q, arg)
+	rows, err := s.query(ctx, q, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +317,7 @@ func (s *SQLiteStore) ListAttempts(ctx context.Context, issueID, taskID string) 
 
 // GetAttempt implements store.Store.
 func (s *SQLiteStore) GetAttempt(ctx context.Context, id string) (store.Attempt, error) {
-	a, err := scanAttempt(s.db.QueryRowContext(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE id = ?`, strings.TrimSpace(id)))
+	a, err := scanAttempt(s.queryRow(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE id = ?`, strings.TrimSpace(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Attempt{}, store.ErrNotFound
 	}
@@ -327,7 +327,7 @@ func (s *SQLiteStore) GetAttempt(ctx context.Context, id string) (store.Attempt,
 // ListAttemptsEndedSince returns attempts that ended at or after since, oldest end
 // first (ended_at is fixed-width UTC text, so it compares as a string).
 func (s *SQLiteStore) ListAttemptsEndedSince(ctx context.Context, since time.Time) ([]store.Attempt, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE ended_at >= ? ORDER BY ended_at ASC, id ASC`, formatTime(since))
+	rows, err := s.query(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE ended_at >= ? ORDER BY ended_at ASC, id ASC`, formatTime(since))
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +440,7 @@ func nullIntPtr(v sql.NullInt64) *int {
 // SetAttemptProfileFields stamps an ended attempt's work key, machine class and
 // resource use.
 func (s *SQLiteStore) SetAttemptProfileFields(ctx context.Context, attemptID, workKey, machineClass string, peakRSSMB uint64, cpuS float64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE attempts SET work_key = ?, machine_class = ?, peak_rss_mb = ?, cpu_s = ? WHERE id = ?`,
+	_, err := s.exec(ctx, `UPDATE attempts SET work_key = ?, machine_class = ?, peak_rss_mb = ?, cpu_s = ? WHERE id = ?`,
 		workKey, machineClass, peakRSSMB, cpuS, attemptID)
 	return err
 }
@@ -451,7 +451,7 @@ func (s *SQLiteStore) ListProfileAttempts(ctx context.Context, workKey, machineC
 	if limit <= 0 {
 		limit = store.ProfileWindow
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+attemptSelect+` FROM attempts
+	rows, err := s.query(ctx, `SELECT `+attemptSelect+` FROM attempts
 		WHERE work_key = ? AND machine_class = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT ?`,
 		workKey, machineClass, limit)
 	if err != nil {
@@ -475,7 +475,7 @@ func (s *SQLiteStore) UpsertWorkProfile(ctx context.Context, p store.WorkProfile
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO work_profiles (work_key, machine_class, profile_json, updated_at) VALUES (?, ?, ?, ?)
+	_, err = s.exec(ctx, `INSERT INTO work_profiles (work_key, machine_class, profile_json, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(work_key, machine_class) DO UPDATE SET profile_json = excluded.profile_json, updated_at = excluded.updated_at`,
 		p.WorkKey, p.MachineClass, string(b), formatTime(p.UpdatedAt))
 	return err
@@ -490,7 +490,7 @@ func (s *SQLiteStore) ListWorkProfiles(ctx context.Context, workKey string) ([]s
 		q += ` WHERE work_key = ?`
 		args = append(args, workKey)
 	}
-	rows, err := s.db.QueryContext(ctx, q+` LIMIT 1000`, args...)
+	rows, err := s.query(ctx, q+` LIMIT 1000`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +517,7 @@ func (s *SQLiteStore) ListWorkProfiles(ctx context.Context, workKey string) ([]s
 
 // SetWorkRequirements implements store.Store.
 func (s *SQLiteStore) SetWorkRequirements(ctx context.Context, workKey, requirementsJSON, setBy string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO work_requirements (work_key, requirements_json, set_by, updated_at) VALUES (?, ?, ?, ?)
+	_, err := s.exec(ctx, `INSERT INTO work_requirements (work_key, requirements_json, set_by, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(work_key) DO UPDATE SET requirements_json = excluded.requirements_json, set_by = excluded.set_by, updated_at = excluded.updated_at`,
 		workKey, requirementsJSON, setBy, formatTime(time.Now().UTC()))
 	return err
@@ -526,7 +526,7 @@ func (s *SQLiteStore) SetWorkRequirements(ctx context.Context, workKey, requirem
 // GetWorkRequirements implements store.Store.
 func (s *SQLiteStore) GetWorkRequirements(ctx context.Context, workKey string) (string, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT requirements_json FROM work_requirements WHERE work_key = ?`, workKey).Scan(&raw)
+	err := s.queryRow(ctx, `SELECT requirements_json FROM work_requirements WHERE work_key = ?`, workKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", store.ErrNotFound
 	}

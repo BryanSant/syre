@@ -8,7 +8,7 @@ import (
 // AgentUse implements store.Store: sessions started per agent (no shells, no scratch
 // sessions) plus the user's turns in agent chats, since a time (SYR-EJN4F).
 func (s *SQLiteStore) AgentUse(ctx context.Context, since time.Time) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT agent, COUNT(*) FROM tasks
 		 WHERE created_at >= ? AND agent NOT IN ('', 'shell') AND origin != 'scratch'
 		 GROUP BY agent

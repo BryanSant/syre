@@ -76,7 +76,7 @@ func (s *SQLiteStore) CreateDevice(ctx context.Context, d store.Device) (store.D
 
 // GetDevice returns a device by id.
 func (s *SQLiteStore) GetDevice(ctx context.Context, id string) (store.Device, error) {
-	return scanDevice(s.db.QueryRowContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = ?`, id))
+	return scanDevice(s.queryRow(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = ?`, id))
 }
 
 // GetDeviceBySecretHash returns the device holding a credential, revoked or not.
@@ -84,12 +84,12 @@ func (s *SQLiteStore) GetDeviceBySecretHash(ctx context.Context, hash string) (s
 	if hash == "" {
 		return store.Device{}, store.ErrNotFound
 	}
-	return scanDevice(s.db.QueryRowContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE secret_hash = ?`, hash))
+	return scanDevice(s.queryRow(ctx, `SELECT `+deviceCols+` FROM devices WHERE secret_hash = ?`, hash))
 }
 
 // ListDevices returns the devices that are not revoked, most recently used first.
 func (s *SQLiteStore) ListDevices(ctx context.Context) ([]store.Device, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE revoked_at IS NULL
+	rows, err := s.query(ctx, `SELECT `+deviceCols+` FROM devices WHERE revoked_at IS NULL
 		ORDER BY last_used_at DESC, id DESC`)
 	if err != nil {
 		return nil, err
@@ -108,14 +108,14 @@ func (s *SQLiteStore) ListDevices(ctx context.Context) ([]store.Device, error) {
 
 // TouchDevice records a use of an active device.
 func (s *SQLiteStore) TouchDevice(ctx context.Context, id string, at, expiresAt time.Time, ip, userAgent string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE devices SET last_used_at = ?, expires_at = ?, last_ip = ?, last_user_agent = ?
+	_, err := s.exec(ctx, `UPDATE devices SET last_used_at = ?, expires_at = ?, last_ip = ?, last_user_agent = ?
 		WHERE id = ? AND revoked_at IS NULL`, formatTime(at), formatTime(expiresAt), ip, userAgent, id)
 	return err
 }
 
 // RenameDevice renames an active device.
 func (s *SQLiteStore) RenameDevice(ctx context.Context, id, name string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE devices SET name = ? WHERE id = ? AND revoked_at IS NULL`, name, id)
+	res, err := s.exec(ctx, `UPDATE devices SET name = ? WHERE id = ? AND revoked_at IS NULL`, name, id)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func (s *SQLiteStore) RenameDevice(ctx context.Context, id, name string) error {
 
 // RevokeDevice revokes an active device.
 func (s *SQLiteStore) RevokeDevice(ctx context.Context, id string, at time.Time) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, formatTime(at), id)
+	res, err := s.exec(ctx, `UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, formatTime(at), id)
 	if err != nil {
 		return false, err
 	}
@@ -173,7 +173,7 @@ func (s *SQLiteStore) CreatePairingCode(ctx context.Context, p store.PairingCode
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO pairing_codes (`+pairingCols+`)
+	_, err := s.exec(ctx, `INSERT INTO pairing_codes (`+pairingCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.SID, p.Purpose, p.CodeHash, p.PollHash, p.Kind, p.DeviceName, p.CreatedBy, p.CreatedIP,
 		formatTime(p.CreatedAt), formatTime(p.ExpiresAt), nullTime(p.ApprovedAt), p.ApprovedBy,
@@ -186,7 +186,7 @@ func (s *SQLiteStore) GetPairingCodeByHash(ctx context.Context, codeHash string)
 	if codeHash == "" {
 		return store.PairingCode{}, store.ErrNotFound
 	}
-	return scanPairingCode(s.db.QueryRowContext(ctx, `SELECT `+pairingCols+` FROM pairing_codes WHERE code_hash = ?`, codeHash))
+	return scanPairingCode(s.queryRow(ctx, `SELECT `+pairingCols+` FROM pairing_codes WHERE code_hash = ?`, codeHash))
 }
 
 // GetPairingCodeByPollHash returns the login code with the given poll-secret hash.
@@ -194,7 +194,7 @@ func (s *SQLiteStore) GetPairingCodeByPollHash(ctx context.Context, pollHash str
 	if pollHash == "" {
 		return store.PairingCode{}, store.ErrNotFound
 	}
-	return scanPairingCode(s.db.QueryRowContext(ctx, `SELECT `+pairingCols+` FROM pairing_codes WHERE poll_hash = ?`, pollHash))
+	return scanPairingCode(s.queryRow(ctx, `SELECT `+pairingCols+` FROM pairing_codes WHERE poll_hash = ?`, pollHash))
 }
 
 // DecidePairingCode approves or denies a pending, unexpired login code.
@@ -203,7 +203,7 @@ func (s *SQLiteStore) DecidePairingCode(ctx context.Context, id string, approve 
 	if approve {
 		col = "approved_at"
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE pairing_codes SET `+col+` = ?, approved_by = ?
+	res, err := s.exec(ctx, `UPDATE pairing_codes SET `+col+` = ?, approved_by = ?
 		WHERE id = ? AND purpose = ? AND approved_at IS NULL AND denied_at IS NULL AND redeemed_at IS NULL
 		AND expires_at > ?`, formatTime(at), by, id, store.PairingPurposeLogin, formatTime(at))
 	if err != nil {
@@ -245,9 +245,9 @@ func (s *SQLiteStore) RedeemPairingCode(ctx context.Context, codeID string, d st
 // PruneAuth deletes stale pairing codes and dead devices.
 func (s *SQLiteStore) PruneAuth(ctx context.Context, cutoff time.Time) error {
 	c := formatTime(cutoff)
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM pairing_codes WHERE expires_at < ?`, c); err != nil {
+	if _, err := s.exec(ctx, `DELETE FROM pairing_codes WHERE expires_at < ?`, c); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM devices WHERE revoked_at < ?`, c)
+	_, err := s.exec(ctx, `DELETE FROM devices WHERE revoked_at < ?`, c)
 	return err
 }

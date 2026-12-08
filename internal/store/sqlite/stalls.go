@@ -8,7 +8,7 @@ import (
 // Stall records (docs/design/stall-handling.md): one JSON document per agent chat.
 
 func (s *SQLiteStore) PutSessionStall(ctx context.Context, chatID, stallJSON string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO session_stalls (chat_id, stall_json, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(chat_id) DO UPDATE SET stall_json = excluded.stall_json, updated_at = excluded.updated_at
 	`, chatID, stallJSON, formatTime(at))
@@ -16,7 +16,7 @@ func (s *SQLiteStore) PutSessionStall(ctx context.Context, chatID, stallJSON str
 }
 
 func (s *SQLiteStore) ListSessionStalls(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT chat_id, stall_json FROM session_stalls`)
+	rows, err := s.query(ctx, `SELECT chat_id, stall_json FROM session_stalls`)
 	if err != nil {
 		return nil, err
 	}
@@ -33,6 +33,6 @@ func (s *SQLiteStore) ListSessionStalls(ctx context.Context) (map[string]string,
 }
 
 func (s *SQLiteStore) DeleteSessionStall(ctx context.Context, chatID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM session_stalls WHERE chat_id = ?`, chatID)
+	_, err := s.exec(ctx, `DELETE FROM session_stalls WHERE chat_id = ?`, chatID)
 	return err
 }

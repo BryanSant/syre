@@ -56,7 +56,7 @@ func (s *SQLiteStore) CreatePolicyProposal(ctx context.Context, p store.PolicyPr
 	if err != nil {
 		return p, err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO policy_proposals (`+policyCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = s.exec(ctx, `INSERT INTO policy_proposals (`+policyCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.SID, p.ChatID, p.Kind, p.Target, nullTime(p.Until), string(b),
 		p.Reason, p.Summary, p.Status, p.ActorID, formatTime(p.CreatedAt), nullTime(p.DecidedAt), p.DecidedBy, p.AppliedID)
 	return p, err
@@ -64,7 +64,7 @@ func (s *SQLiteStore) CreatePolicyProposal(ctx context.Context, p store.PolicyPr
 
 // GetPolicyProposal returns a proposal by id.
 func (s *SQLiteStore) GetPolicyProposal(ctx context.Context, id string) (store.PolicyProposal, error) {
-	return scanPolicyProposal(s.db.QueryRowContext(ctx, `SELECT `+policyCols+` FROM policy_proposals WHERE id = ?`, id))
+	return scanPolicyProposal(s.queryRow(ctx, `SELECT `+policyCols+` FROM policy_proposals WHERE id = ?`, id))
 }
 
 // ListPolicyProposals returns proposals matching f, newest first.
@@ -81,7 +81,7 @@ func (s *SQLiteStore) ListPolicyProposals(ctx context.Context, f store.PolicyPro
 	}
 	q += ` ORDER BY created_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func (s *SQLiteStore) DecidePolicyProposal(ctx context.Context, id, status, by, 
 	if status != store.PolicyProposalApproved && status != store.PolicyProposalDenied {
 		return false, errors.New("policy proposal decision must be approved or denied")
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE policy_proposals
 		SET status = ?, decided_by = ?, decided_at = ?, applied_id = ?
 		WHERE id = ? AND status = ?

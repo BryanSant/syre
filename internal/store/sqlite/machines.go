@@ -14,7 +14,7 @@ import (
 
 // ListMachineLabels implements store.Store: machine ID to its labels, in the order added.
 func (s *SQLiteStore) ListMachineLabels(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT worker_id, label FROM machine_labels ORDER BY created_at, rowid, label`)
+	rows, err := s.query(ctx, `SELECT worker_id, label FROM machine_labels ORDER BY created_at, rowid, label`)
 	if err != nil {
 		return nil, err
 	}
@@ -34,13 +34,13 @@ func (s *SQLiteStore) ListMachineLabels(ctx context.Context) (map[string][]strin
 // changes nothing.
 func (s *SQLiteStore) AddMachineLabel(ctx context.Context, workerID, label string) error {
 	var have int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM machine_labels WHERE worker_id = ? AND label = ? COLLATE NOCASE`, workerID, label).Scan(&have); err != nil {
+	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM machine_labels WHERE worker_id = ? AND label = ? COLLATE NOCASE`, workerID, label).Scan(&have); err != nil {
 		return err
 	}
 	if have > 0 {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO machine_labels (worker_id, label, created_at) VALUES (?, ?, ?)`,
+	_, err := s.exec(ctx, `INSERT INTO machine_labels (worker_id, label, created_at) VALUES (?, ?, ?)`,
 		workerID, label, formatTime(time.Now().UTC()))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return store.ErrNotFound
@@ -50,13 +50,13 @@ func (s *SQLiteStore) AddMachineLabel(ctx context.Context, workerID, label strin
 
 // RemoveMachineLabel implements store.Store (case-insensitive).
 func (s *SQLiteStore) RemoveMachineLabel(ctx context.Context, workerID, label string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM machine_labels WHERE worker_id = ? AND label = ? COLLATE NOCASE`, workerID, label)
+	_, err := s.exec(ctx, `DELETE FROM machine_labels WHERE worker_id = ? AND label = ? COLLATE NOCASE`, workerID, label)
 	return err
 }
 
 // ListMachineGroups implements store.Store, by name.
 func (s *SQLiteStore) ListMachineGroups(ctx context.Context) ([]store.MachineGroup, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, created_by, created_at FROM machine_groups ORDER BY name COLLATE NOCASE`)
+	rows, err := s.query(ctx, `SELECT id, name, created_by, created_at FROM machine_groups ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *SQLiteStore) groupMembers(ctx context.Context, groupID string) (map[str
 		q += ` WHERE group_id = ?`
 		args = append(args, groupID)
 	}
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY rowid`, args...)
+	rows, err := s.query(ctx, q+` ORDER BY rowid`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (s *SQLiteStore) groupMembers(ctx context.Context, groupID string) (map[str
 func (s *SQLiteStore) GetMachineGroup(ctx context.Context, id string) (store.MachineGroup, error) {
 	var g store.MachineGroup
 	var created string
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, created_by, created_at FROM machine_groups WHERE id = ?`, id).
+	err := s.queryRow(ctx, `SELECT id, name, created_by, created_at FROM machine_groups WHERE id = ?`, id).
 		Scan(&g.ID, &g.Name, &g.CreatedBy, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return g, store.ErrNotFound
@@ -201,7 +201,7 @@ func setGroupMembers(ctx context.Context, tx *sql.Tx, groupID string, workerIDs 
 
 // DeleteMachineGroup implements store.Store.
 func (s *SQLiteStore) DeleteMachineGroup(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM machine_groups WHERE id = ?`, id)
+	res, err := s.exec(ctx, `DELETE FROM machine_groups WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
@@ -233,7 +233,7 @@ func (s *SQLiteStore) SetIssueScope(ctx context.Context, issueID string, t store
 
 func (s *SQLiteStore) getScope(ctx context.Context, q, id string) (store.MachineTarget, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, q, id).Scan(&raw)
+	err := s.queryRow(ctx, q, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.MachineTarget{Kind: store.TargetAll}, nil
 	}
@@ -250,14 +250,14 @@ func (s *SQLiteStore) getScope(ctx context.Context, q, id string) (store.Machine
 // setScope stores t for id in table (keyed by col); all machines deletes the row.
 func (s *SQLiteStore) setScope(ctx context.Context, table, col, id string, t store.MachineTarget) error {
 	if t.IsAll() {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE `+col+` = ?`, id)
+		_, err := s.exec(ctx, `DELETE FROM `+table+` WHERE `+col+` = ?`, id)
 		return err
 	}
 	raw, err := json.Marshal(t)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO `+table+` (`+col+`, scope_json, updated_at) VALUES (?, ?, ?)
+	_, err = s.exec(ctx, `INSERT INTO `+table+` (`+col+`, scope_json, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(`+col+`) DO UPDATE SET scope_json = excluded.scope_json, updated_at = excluded.updated_at`,
 		id, string(raw), formatTime(time.Now().UTC()))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
@@ -269,7 +269,7 @@ func (s *SQLiteStore) setScope(ctx context.Context, table, col, id string, t sto
 // GetChatWorkFolder implements store.Store.
 func (s *SQLiteStore) GetChatWorkFolder(ctx context.Context, chatID string) (string, error) {
 	var f string
-	err := s.db.QueryRowContext(ctx, `SELECT folder FROM chat_work_folders WHERE chat_id = ?`, chatID).Scan(&f)
+	err := s.queryRow(ctx, `SELECT folder FROM chat_work_folders WHERE chat_id = ?`, chatID).Scan(&f)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -279,10 +279,10 @@ func (s *SQLiteStore) GetChatWorkFolder(ctx context.Context, chatID string) (str
 // SetChatWorkFolder implements store.Store; "" goes back to the fleet default.
 func (s *SQLiteStore) SetChatWorkFolder(ctx context.Context, chatID, folder string) error {
 	if folder == "" {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM chat_work_folders WHERE chat_id = ?`, chatID)
+		_, err := s.exec(ctx, `DELETE FROM chat_work_folders WHERE chat_id = ?`, chatID)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_work_folders (chat_id, folder, updated_at) VALUES (?, ?, ?)
+	_, err := s.exec(ctx, `INSERT INTO chat_work_folders (chat_id, folder, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(chat_id) DO UPDATE SET folder = excluded.folder, updated_at = excluded.updated_at`,
 		chatID, folder, formatTime(time.Now().UTC()))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {

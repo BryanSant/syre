@@ -32,7 +32,7 @@ func (s *SQLiteStore) CreateAgentProfile(ctx context.Context, p store.AgentProfi
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = now
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO agent_profiles (
 			id, name, content_hash, directives_md, skills_json,
 			mcp_servers_json, mcp_secrets_encrypted, plugins_json, created_at, updated_at
@@ -68,7 +68,7 @@ func scanAgentProfile(row interface{ Scan(...any) error }) (store.AgentProfileRe
 }
 
 func (s *SQLiteStore) GetAgentProfile(ctx context.Context, idOrName string) (store.AgentProfileRecord, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.queryRow(ctx, `
 		SELECT id, name, content_hash, directives_md, skills_json,
 		       mcp_servers_json, mcp_secrets_encrypted, plugins_json, created_at, updated_at
 		FROM agent_profiles
@@ -85,7 +85,7 @@ func (s *SQLiteStore) GetAgentProfile(ctx context.Context, idOrName string) (sto
 }
 
 func (s *SQLiteStore) ListAgentProfiles(ctx context.Context) ([]store.AgentProfileRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT id, name, content_hash, directives_md, skills_json,
 		       mcp_servers_json, mcp_secrets_encrypted, plugins_json, created_at, updated_at
 		FROM agent_profiles
@@ -110,7 +110,7 @@ func (s *SQLiteStore) UpdateAgentProfile(ctx context.Context, p store.AgentProfi
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE agent_profiles SET
 			name = ?, content_hash = ?, directives_md = ?, skills_json = ?,
 			mcp_servers_json = ?, mcp_secrets_encrypted = ?, plugins_json = ?, updated_at = ?
@@ -133,7 +133,7 @@ func (s *SQLiteStore) UpdateAgentProfile(ctx context.Context, p store.AgentProfi
 }
 
 func (s *SQLiteStore) DeleteAgentProfile(ctx context.Context, idOrName string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM agent_profiles WHERE id = ? OR name = ?`, idOrName, idOrName)
+	res, err := s.exec(ctx, `DELETE FROM agent_profiles WHERE id = ? OR name = ?`, idOrName, idOrName)
 	if err != nil {
 		return fmt.Errorf("delete agent profile %q: %w", idOrName, err)
 	}
@@ -148,7 +148,7 @@ func (s *SQLiteStore) UpsertAgentSetupBinding(ctx context.Context, b store.Agent
 	if b.UpdatedAt.IsZero() {
 		b.UpdatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO agent_setup_bindings (scope_type, scope_id, setup_mode, profile_id, updated_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(scope_type, scope_id) DO UPDATE SET
@@ -169,7 +169,7 @@ func (s *SQLiteStore) GetAgentSetupBinding(ctx context.Context, scopeType store.
 		mode   string
 		updStr string
 	)
-	err := s.db.QueryRowContext(ctx, `
+	err := s.queryRow(ctx, `
 		SELECT scope_type, scope_id, setup_mode, profile_id, updated_at
 		FROM agent_setup_bindings
 		WHERE scope_type = ? AND scope_id = ?`, scopeType, scopeID).
@@ -186,7 +186,7 @@ func (s *SQLiteStore) GetAgentSetupBinding(ctx context.Context, scopeType store.
 }
 
 func (s *SQLiteStore) ListAgentSetupBindings(ctx context.Context) ([]store.AgentSetupBinding, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT scope_type, scope_id, setup_mode, profile_id, updated_at
 		FROM agent_setup_bindings
 		ORDER BY scope_type ASC, scope_id ASC`)
@@ -213,7 +213,7 @@ func (s *SQLiteStore) ListAgentSetupBindings(ctx context.Context) ([]store.Agent
 }
 
 func (s *SQLiteStore) DeleteAgentSetupBinding(ctx context.Context, scopeType store.SetupScope, scopeID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM agent_setup_bindings WHERE scope_type = ? AND scope_id = ?`, scopeType, scopeID)
+	_, err := s.exec(ctx, `DELETE FROM agent_setup_bindings WHERE scope_type = ? AND scope_id = ?`, scopeType, scopeID)
 	if err != nil {
 		return fmt.Errorf("delete agent setup binding (%s/%s): %w", scopeType, scopeID, err)
 	}

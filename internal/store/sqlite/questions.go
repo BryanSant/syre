@@ -127,20 +127,20 @@ func (s *SQLiteStore) CreateQuestion(ctx context.Context, q store.Question) (sto
 	}
 	args := append([]any{q.ID, q.SID}, questionArgs(q)...)
 	args = append(args, formatTime(q.CreatedAt), formatTime(q.UpdatedAt), nullTime(q.ClosedAt))
-	_, err := s.db.ExecContext(ctx, `INSERT INTO questions (`+questionCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+	_, err := s.exec(ctx, `INSERT INTO questions (`+questionCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
 	return q, err
 }
 
 // GetQuestion returns a question by id.
 func (s *SQLiteStore) GetQuestion(ctx context.Context, id string) (store.Question, error) {
-	return scanQuestion(s.db.QueryRowContext(ctx, `SELECT `+questionCols+` FROM questions WHERE id = ?`, id))
+	return scanQuestion(s.queryRow(ctx, `SELECT `+questionCols+` FROM questions WHERE id = ?`, id))
 }
 
 // UpdateQuestion writes every mutable column of an existing question.
 func (s *SQLiteStore) UpdateQuestion(ctx context.Context, q store.Question) error {
 	args := append(questionArgs(q), formatTime(time.Now().UTC()), nullTime(q.ClosedAt), q.ID)
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE questions SET chat_id = ?, task_id = ?, worker_id = ?, agent = ?, account_id = ?, kind = ?,
 			source = ?, elicitation_id = ?, hard_stop = ?, hard_stop_reason = ?, prompt = ?, context = ?, why_now = ?, permission_json = ?, options_json = ?,
 			allow_text = ?, recommendation = ?, rationale = ?, category = ?, impact = ?, reversibility = ?, blocks_json = ?, group_key = ?,
@@ -195,7 +195,7 @@ func (s *SQLiteStore) ListQuestions(ctx context.Context, f store.QuestionFilter)
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ func (s *SQLiteStore) AppendQuestionMessage(ctx context.Context, m store.Questio
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = time.Now().UTC()
 	}
-	err := s.db.QueryRowContext(ctx, `
+	err := s.queryRow(ctx, `
 		INSERT INTO question_messages (question_id, seq, role, text, turn_id, created_at)
 		VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM question_messages WHERE question_id = ?), ?, ?, ?, ?)
 		RETURNING seq`, m.QuestionID, m.QuestionID, m.Role, m.Text, m.TurnID, formatTime(m.CreatedAt)).Scan(&m.Seq)
@@ -225,7 +225,7 @@ func (s *SQLiteStore) AppendQuestionMessage(ctx context.Context, m store.Questio
 
 // ListQuestionMessages returns a question's side conversation in order.
 func (s *SQLiteStore) ListQuestionMessages(ctx context.Context, questionID string) ([]store.QuestionMessage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT question_id, seq, role, text, turn_id, created_at
+	rows, err := s.query(ctx, `SELECT question_id, seq, role, text, turn_id, created_at
 		FROM question_messages WHERE question_id = ? ORDER BY seq ASC`, questionID)
 	if err != nil {
 		return nil, err
@@ -249,14 +249,14 @@ func (s *SQLiteStore) AddQuestionReject(ctx context.Context, r store.QuestionRej
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO question_rejects (chat_id, agent, missing, created_at) VALUES (?, ?, ?, ?)`,
+	_, err := s.exec(ctx, `INSERT INTO question_rejects (chat_id, agent, missing, created_at) VALUES (?, ?, ?, ?)`,
 		r.ChatID, r.Agent, r.Missing, formatTime(r.CreatedAt))
 	return err
 }
 
 // ListQuestionRejects returns rejects since a time, newest first.
 func (s *SQLiteStore) ListQuestionRejects(ctx context.Context, since time.Time) ([]store.QuestionReject, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, chat_id, agent, missing, created_at FROM question_rejects
+	rows, err := s.query(ctx, `SELECT id, chat_id, agent, missing, created_at FROM question_rejects
 		WHERE created_at >= ? ORDER BY id DESC LIMIT 5000`, formatTime(since))
 	if err != nil {
 		return nil, err

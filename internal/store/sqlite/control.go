@@ -107,7 +107,7 @@ func (s *SQLiteStore) AppendFleetEvent(ctx context.Context, e store.FleetEvent) 
 	if e.Cause.Confidence == "" {
 		e.Cause.Confidence = store.ConfidenceUnknown
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		INSERT INTO fleet_events (created_at, kind, action, actor_kind, actor_source, actor_id, confidence,
 			request_id, command_id, hold_id, worker_id, task_id, chat_id, from_status, to_status, summary, meta_json)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -173,7 +173,7 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 	}
 	q += " ORDER BY id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +196,7 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 // MaxFleetEventID returns the newest fleet event id (0 when there is none).
 func (s *SQLiteStore) MaxFleetEventID(ctx context.Context) (int64, error) {
 	var n sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT MAX(id) FROM fleet_events`).Scan(&n)
+	err := s.queryRow(ctx, `SELECT MAX(id) FROM fleet_events`).Scan(&n)
 	return n.Int64, err
 }
 
@@ -235,7 +235,7 @@ func (s *SQLiteStore) CreateHold(ctx context.Context, h store.Hold) (store.Hold,
 	if h.CreatedAt.IsZero() {
 		h.CreatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO holds (`+holdCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.exec(ctx, `INSERT INTO holds (`+holdCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.ID, h.SID, h.ScopeKind, h.WorkerID, h.TaskID, h.ChatID, h.IssueID, resourceJSON(h.Resource), h.Summary, causeJSON(&h.Cause),
 		formatTime(h.CreatedAt), nullTime(h.ReleasedAt), h.ReleasedBy, h.ReleaseNote)
 	return h, err
@@ -243,7 +243,7 @@ func (s *SQLiteStore) CreateHold(ctx context.Context, h store.Hold) (store.Hold,
 
 // GetHold returns a hold by id.
 func (s *SQLiteStore) GetHold(ctx context.Context, id string) (store.Hold, error) {
-	return scanHold(s.db.QueryRowContext(ctx, `SELECT `+holdCols+` FROM holds WHERE id = ?`, id))
+	return scanHold(s.queryRow(ctx, `SELECT `+holdCols+` FROM holds WHERE id = ?`, id))
 }
 
 // ListHolds returns holds matching f, newest first.
@@ -279,7 +279,7 @@ func (s *SQLiteStore) ListHolds(ctx context.Context, f store.HoldFilter) ([]stor
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +300,7 @@ func (s *SQLiteStore) ReleaseHold(ctx context.Context, id, by, note string, at t
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE holds SET released_at = ?, released_by = ?, release_note = ? WHERE id = ? AND released_at IS NULL
 	`, formatTime(at), by, note, id)
 	if err != nil {
@@ -345,7 +345,7 @@ func (s *SQLiteStore) CreateUserRequest(ctx context.Context, r store.UserRequest
 	if r.Status == "" {
 		r.Status = store.RequestOpen
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO user_requests (`+requestCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.exec(ctx, `INSERT INTO user_requests (`+requestCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.SID, r.ChatID, r.TaskID, r.WorkerID, resourceJSON(r.Resource), r.Description, r.Status,
 		formatTime(r.CreatedAt), nullTime(r.ResolvedAt), r.ResolvedBy, r.Resolution, r.CommandID)
 	return r, err
@@ -353,7 +353,7 @@ func (s *SQLiteStore) CreateUserRequest(ctx context.Context, r store.UserRequest
 
 // GetUserRequest returns a request by id.
 func (s *SQLiteStore) GetUserRequest(ctx context.Context, id string) (store.UserRequest, error) {
-	return scanRequest(s.db.QueryRowContext(ctx, `SELECT `+requestCols+` FROM user_requests WHERE id = ?`, id))
+	return scanRequest(s.queryRow(ctx, `SELECT `+requestCols+` FROM user_requests WHERE id = ?`, id))
 }
 
 // ListUserRequests returns requests matching f, newest first.
@@ -382,7 +382,7 @@ func (s *SQLiteStore) ListUserRequests(ctx context.Context, f store.UserRequestF
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +403,7 @@ func (s *SQLiteStore) ResolveUserRequest(ctx context.Context, id, status, by, re
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE user_requests SET status = ?, resolved_at = ?, resolved_by = ?, resolution = ?, command_id = ?
 		WHERE id = ? AND status = ?
 	`, status, formatTime(at), by, resolution, commandID, id, store.RequestOpen)

@@ -78,7 +78,7 @@ func (s *SQLiteStore) ListMetricSamples(ctx context.Context, f store.MetricFilte
 		limit = 100000
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT subject, period, t, worker_id, n, cpu_avg, cpu_max, rss_avg, rss_max, procs_max
 		FROM metric_samples WHERE `+strings.Join(conds, " AND ")+` ORDER BY t, subject LIMIT ?`, args...)
 	if err != nil {
@@ -110,7 +110,7 @@ func (s *SQLiteStore) RollupMetrics(ctx context.Context, now time.Time, minuteKe
 	if hourStart.Before(minuteCut) {
 		hourStart = hourStart.Add(time.Hour)
 	}
-	r, err := s.db.ExecContext(ctx, `
+	r, err := s.exec(ctx, `
 		INSERT INTO metric_samples (subject, period, t, worker_id, n, cpu_avg, cpu_max, rss_avg, rss_max, procs_max)
 		SELECT subject, 3600, (t / 3600) * 3600, MAX(worker_id), SUM(n),
 		       SUM(cpu_avg * n) / SUM(n), MAX(cpu_max), SUM(rss_avg * n) / SUM(n), MAX(rss_max), MAX(procs_max)
@@ -129,7 +129,7 @@ func (s *SQLiteStore) RollupMetrics(ctx context.Context, now time.Time, minuteKe
 		period int
 		before time.Time
 	}{{store.MetricMinute, minuteCut}, {store.MetricHour, now.Add(-hourlyKeep)}} {
-		r, err := s.db.ExecContext(ctx, `DELETE FROM metric_samples WHERE period = ? AND t < ?`, p.period, p.before.Unix())
+		r, err := s.exec(ctx, `DELETE FROM metric_samples WHERE period = ? AND t < ?`, p.period, p.before.Unix())
 		if err != nil {
 			return res, fmt.Errorf("prune metrics: %w", err)
 		}
@@ -141,7 +141,7 @@ func (s *SQLiteStore) RollupMetrics(ctx context.Context, now time.Time, minuteKe
 
 // RaiseTaskPeaks raises a task's recorded peaks (never lowers them).
 func (s *SQLiteStore) RaiseTaskPeaks(ctx context.Context, taskID string, rssMB uint64, cpuPct float64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET peak_rss_mb = MAX(peak_rss_mb, ?), peak_cpu_pct = MAX(peak_cpu_pct, ?) WHERE id = ?`,
+	_, err := s.exec(ctx, `UPDATE tasks SET peak_rss_mb = MAX(peak_rss_mb, ?), peak_cpu_pct = MAX(peak_cpu_pct, ?) WHERE id = ?`,
 		rssMB, cpuPct, taskID)
 	return err
 }

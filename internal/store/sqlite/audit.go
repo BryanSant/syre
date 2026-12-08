@@ -31,7 +31,7 @@ func (s *SQLiteStore) AppendAudit(ctx context.Context, e store.AuditEvent) (int6
 	}
 	// The sids shown to users are recorded with the event (looked up unless given), so the
 	// log stays readable after the worker or task is deleted.
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		INSERT INTO audit_log (created_at, actor, source, action, worker_id, worker_sid, task_id, task_sid, message, meta_json, actor_kind, cause_json)
 		VALUES (?, ?, ?, ?,
 			?, COALESCE(NULLIF(?, ''), (SELECT sid FROM workers WHERE id = ?), ''),
@@ -100,7 +100,7 @@ func (s *SQLiteStore) ListAudit(ctx context.Context, f store.AuditFilter) ([]sto
 	q += " ORDER BY id DESC LIMIT ?"
 	args = append(args, limit)
 
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *SQLiteStore) ListAudit(ctx context.Context, f store.AuditFilter) ([]sto
 func (s *SQLiteStore) PruneAudit(ctx context.Context, olderThan time.Time, maxRows int) (int64, error) {
 	var total int64
 	if !olderThan.IsZero() {
-		res, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE created_at < ?`, formatTime(olderThan))
+		res, err := s.exec(ctx, `DELETE FROM audit_log WHERE created_at < ?`, formatTime(olderThan))
 		if err != nil {
 			return total, err
 		}
@@ -132,7 +132,7 @@ func (s *SQLiteStore) PruneAudit(ctx context.Context, olderThan time.Time, maxRo
 		total += n
 	}
 	if maxRows > 0 {
-		res, err := s.db.ExecContext(ctx, `
+		res, err := s.exec(ctx, `
 			DELETE FROM audit_log WHERE id <= (
 				SELECT id FROM audit_log ORDER BY id DESC LIMIT 1 OFFSET ?
 			)`, maxRows)

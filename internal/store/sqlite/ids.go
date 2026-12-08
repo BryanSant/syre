@@ -42,7 +42,7 @@ func (s *SQLiteStore) NewSID(ctx context.Context, kind ids.Kind) (string, error)
 	}
 	return ids.New(kind, func(sid string) (bool, error) {
 		var n int
-		err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM `+table+` WHERE sid = ?`, sid).Scan(&n)
+		err := s.queryRow(ctx, `SELECT COUNT(1) FROM `+table+` WHERE sid = ?`, sid).Scan(&n)
 		return n > 0, err
 	})
 }
@@ -74,7 +74,7 @@ func (s *SQLiteStore) ResolveID(ctx context.Context, kind ids.Kind, ref string) 
 		col = "sid"
 	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE `+col+` = ?`, ref).Scan(&id)
+	err := s.queryRow(ctx, `SELECT id FROM `+table+` WHERE `+col+` = ?`, ref).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", store.ErrNotFound
 	}

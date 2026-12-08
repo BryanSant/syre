@@ -17,7 +17,7 @@ func (s *SQLiteStore) UpsertPushSubscription(ctx context.Context, p store.PushSu
 	if p.PrefsJSON == "" {
 		p.PrefsJSON = "{}"
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO push_subscriptions (endpoint, device_id, p256dh, auth, prefs_json, user_agent, created_at)
+	_, err := s.exec(ctx, `INSERT INTO push_subscriptions (endpoint, device_id, p256dh, auth, prefs_json, user_agent, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, p256dh = excluded.p256dh, auth = excluded.auth,
 			prefs_json = excluded.prefs_json, user_agent = excluded.user_agent, last_error = ''`,
@@ -33,7 +33,7 @@ func (s *SQLiteStore) ListPushSubscriptions(ctx context.Context, deviceID string
 		q += ` WHERE device_id = ?`
 		args = append(args, deviceID)
 	}
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY created_at`, args...)
+	rows, err := s.query(ctx, q+` ORDER BY created_at`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -54,13 +54,13 @@ func (s *SQLiteStore) ListPushSubscriptions(ctx context.Context, deviceID string
 
 // DeletePushSubscription implements store.Store.
 func (s *SQLiteStore) DeletePushSubscription(ctx context.Context, endpoint string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint)
+	_, err := s.exec(ctx, `DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint)
 	return err
 }
 
 // DeletePushSubscriptionsForDevice implements store.Store.
 func (s *SQLiteStore) DeletePushSubscriptionsForDevice(ctx context.Context, deviceID string) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE device_id = ?`, deviceID)
+	res, err := s.exec(ctx, `DELETE FROM push_subscriptions WHERE device_id = ?`, deviceID)
 	if err != nil {
 		return 0, err
 	}
@@ -70,9 +70,9 @@ func (s *SQLiteStore) DeletePushSubscriptionsForDevice(ctx context.Context, devi
 // RecordPushResult implements store.Store.
 func (s *SQLiteStore) RecordPushResult(ctx context.Context, endpoint string, at time.Time, errText string) error {
 	if errText == "" {
-		_, err := s.db.ExecContext(ctx, `UPDATE push_subscriptions SET last_sent_at = ?, last_error = '' WHERE endpoint = ?`, formatTime(at), endpoint)
+		_, err := s.exec(ctx, `UPDATE push_subscriptions SET last_sent_at = ?, last_error = '' WHERE endpoint = ?`, formatTime(at), endpoint)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE push_subscriptions SET last_error = ? WHERE endpoint = ?`, errText, endpoint)
+	_, err := s.exec(ctx, `UPDATE push_subscriptions SET last_error = ? WHERE endpoint = ?`, errText, endpoint)
 	return err
 }

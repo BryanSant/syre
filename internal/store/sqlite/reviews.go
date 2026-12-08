@@ -51,9 +51,9 @@ func scanReview(sc interface{ Scan(...any) error }) (store.Review, error) {
 func (s *SQLiteStore) GetReview(ctx context.Context, taskID, chatID string) (store.Review, error) {
 	switch {
 	case taskID != "":
-		return scanReview(s.db.QueryRowContext(ctx, `SELECT `+reviewCols+` FROM reviews WHERE task_id = ?`, taskID))
+		return scanReview(s.queryRow(ctx, `SELECT `+reviewCols+` FROM reviews WHERE task_id = ?`, taskID))
 	case chatID != "":
-		return scanReview(s.db.QueryRowContext(ctx, `SELECT `+reviewCols+` FROM reviews WHERE chat_id = ?`, chatID))
+		return scanReview(s.queryRow(ctx, `SELECT `+reviewCols+` FROM reviews WHERE chat_id = ?`, chatID))
 	}
 	return store.Review{}, store.ErrNotFound
 }
@@ -76,7 +76,7 @@ func (s *SQLiteStore) SaveReview(ctx context.Context, r store.Review) (store.Rev
 		r.CreatedAt = now
 	}
 	r.UpdatedAt = now
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO reviews (`+reviewCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			decision = excluded.decision, note = excluded.note, decided_by = excluded.decided_by,
@@ -99,7 +99,7 @@ func (s *SQLiteStore) SaveReview(ctx context.Context, r store.Review) (store.Rev
 
 // ListReviews returns every review, oldest first.
 func (s *SQLiteStore) ListReviews(ctx context.Context) ([]store.Review, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+reviewCols+` FROM reviews ORDER BY created_at, id`)
+	rows, err := s.query(ctx, `SELECT `+reviewCols+` FROM reviews ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *SQLiteStore) MarkReviewCommentSeen(ctx context.Context, taskID, comment
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		INSERT OR IGNORE INTO review_seen_comments (task_id, comment_id, seen_at)
 		VALUES (?, ?, ?)
 	`, taskID, commentID, formatTime(at.UTC()))
@@ -151,7 +151,7 @@ func (s *SQLiteStore) AddReviewDecision(ctx context.Context, d store.ReviewDecis
 	if d.TaskID == "" || d.Subject == "" {
 		return d, errors.New("a review decision names its task and subject")
 	}
-	err := s.db.QueryRowContext(ctx, `
+	err := s.queryRow(ctx, `
 		INSERT INTO review_decisions (task_id, issue_id, project_id, subject, decision, round, decided_by, available_at, decided_at)
 		VALUES (?, ?, ?, ?, ?, (SELECT COUNT(1) + 1 FROM review_decisions WHERE subject = ?), ?, ?, ?)
 		RETURNING id, round`,
@@ -171,7 +171,7 @@ func (s *SQLiteStore) ListReviewDecisions(ctx context.Context, f store.ReviewDec
 	if f.Limit > 0 {
 		q, args = q+` LIMIT ?`, append(args, f.Limit)
 	}
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

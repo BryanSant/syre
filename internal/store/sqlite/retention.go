@@ -240,7 +240,7 @@ func (s *SQLiteStore) compactChats(ctx context.Context, now, cutoff time.Time, l
 // unfinished work are kept.
 func (s *SQLiteStore) compactFleet(ctx context.Context, fullBefore, summaryBefore time.Time, limit int) (store.CompactBatchResult, error) {
 	var res store.CompactBatchResult
-	r, err := s.db.ExecContext(ctx, `
+	r, err := s.exec(ctx, `
 		DELETE FROM fleet_events WHERE id IN (
 			SELECT f.id FROM fleet_events f
 			WHERE f.created_at < ?1 AND (f.created_at < ?2 OR NOT `+store.FleetEventKeepSQL+`)
@@ -310,7 +310,7 @@ func (s *SQLiteStore) IncrementalVacuum(ctx context.Context, pages int) (int64, 
 		pages = 256
 	}
 	var before, after, pageSize int64
-	if err := s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&before); err != nil {
+	if err := s.queryRow(ctx, `PRAGMA freelist_count`).Scan(&before); err != nil {
 		return 0, 0, err
 	}
 	if before == 0 {
@@ -319,10 +319,10 @@ func (s *SQLiteStore) IncrementalVacuum(ctx context.Context, pages int) (int64, 
 	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, pages)); err != nil {
 		return 0, 0, err
 	}
-	if err := s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&after); err != nil {
+	if err := s.queryRow(ctx, `PRAGMA freelist_count`).Scan(&after); err != nil {
 		return 0, 0, err
 	}
-	if err := s.db.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&pageSize); err != nil {
+	if err := s.queryRow(ctx, `PRAGMA page_size`).Scan(&pageSize); err != nil {
 		return 0, 0, err
 	}
 	return max(before-after, 0) * pageSize, after, nil
@@ -407,13 +407,13 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 		`PRAGMA page_size`: &st.PageSize, `PRAGMA page_count`: &pageCount,
 		`PRAGMA freelist_count`: &free, `PRAGMA auto_vacuum`: &av,
 	} {
-		if err := s.db.QueryRowContext(ctx, q).Scan(dst); err != nil {
+		if err := s.queryRow(ctx, q).Scan(dst); err != nil {
 			return st, err
 		}
 	}
 	st.FreeBytes = free * st.PageSize
 	st.AutoVacuum = map[int64]string{0: "none", 1: "full", 2: "incremental"}[av]
-	if rows, err := s.db.QueryContext(ctx, `PRAGMA database_list`); err == nil {
+	if rows, err := s.query(ctx, `PRAGMA database_list`); err == nil {
 		for rows.Next() {
 			var seq int
 			var name, file string
@@ -440,7 +440,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 	bytes := map[string]int64{}
 	rowsBy := map[string]int64{}
 	tableOf := map[string]string{}
-	if rows, err := s.db.QueryContext(ctx, `SELECT name, tbl_name FROM sqlite_schema WHERE type IN ('table', 'index')`); err == nil {
+	if rows, err := s.query(ctx, `SELECT name, tbl_name FROM sqlite_schema WHERE type IN ('table', 'index')`); err == nil {
 		for rows.Next() {
 			var name, tbl string
 			if rows.Scan(&name, &tbl) == nil {
@@ -450,7 +450,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 		_ = rows.Close()
 	}
 	st.Method = "dbstat"
-	rows, err := s.db.QueryContext(ctx, `SELECT name, pgsize, ncell FROM dbstat WHERE aggregate = TRUE`)
+	rows, err := s.query(ctx, `SELECT name, pgsize, ncell FROM dbstat WHERE aggregate = TRUE`)
 	if err == nil {
 		for rows.Next() {
 			var name string
@@ -481,7 +481,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 		clear(rowsBy)
 		for tbl, kind := range kindOf {
 			var n int64
-			if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM `+tbl).Scan(&n); err != nil {
+			if err := s.queryRow(ctx, `SELECT COUNT(1) FROM `+tbl).Scan(&n); err != nil {
 				return st, err
 			}
 			rowsBy[kind] += n
@@ -514,7 +514,7 @@ func (s *SQLiteStore) splitChatEvents(ctx context.Context, bytes, rowsBy map[str
 	total := bytes[storageChatEvents]
 	delete(bytes, storageChatEvents)
 	delete(rowsBy, storageChatEvents)
-	rows, err := s.db.QueryContext(ctx, `SELECT kind IN `+chatKeepKinds+` AS kept, COUNT(1), COALESCE(SUM(length(json)), 0)
+	rows, err := s.query(ctx, `SELECT kind IN `+chatKeepKinds+` AS kept, COUNT(1), COALESCE(SUM(length(json)), 0)
 		FROM chat_events GROUP BY kept`)
 	if err != nil {
 		return err

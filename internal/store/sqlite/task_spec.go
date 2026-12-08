@@ -18,7 +18,7 @@ func (s *SQLiteStore) GetTaskStartSpec(ctx context.Context, taskID string) (stor
 		spec   store.TaskStartSpec
 		pinned int
 	)
-	err := s.db.QueryRowContext(ctx, `
+	err := s.queryRow(ctx, `
 		SELECT selector_json, start_payload_json, worker_pinned FROM tasks WHERE id = ?
 	`, taskID).Scan(&spec.SelectorJSON, &spec.PayloadJSON, &pinned)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -34,7 +34,7 @@ func (s *SQLiteStore) GetTaskStartSpec(ctx context.Context, taskID string) (stor
 // ClaimQueuedTask atomically moves a queued task to assigned on workerID.
 // It reports false when another scheduler run already claimed the task.
 func (s *SQLiteStore) ClaimQueuedTask(ctx context.Context, taskID, workerID string, cause store.Cause) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE tasks SET status = ?, worker_id = ?, cause_json = ? WHERE id = ? AND status = ?
 	`, protocol.TaskStatusAssigned, workerID, causeJSON(&cause), taskID, protocol.TaskStatusQueued)
 	if err != nil {
@@ -48,7 +48,7 @@ func (s *SQLiteStore) ClaimQueuedTask(ctx context.Context, taskID, workerID stri
 // agent chat (mode "chat", started at at). It reports false when another scheduler run
 // already claimed the task.
 func (s *SQLiteStore) ClaimQueuedTaskAsChat(ctx context.Context, taskID, workerID string, at time.Time, cause store.Cause) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE tasks SET status = ?, mode = 'chat', worker_id = ?, started_at = COALESCE(started_at, ?), cause_json = ?
 		WHERE id = ? AND status = ?
 	`, protocol.TaskStatusRunning, workerID, formatTime(at), causeJSON(&cause), taskID, protocol.TaskStatusQueued)
@@ -67,7 +67,7 @@ func (s *SQLiteStore) RequeueTask(ctx context.Context, taskID, summary string, k
 	if keepWorker {
 		keep = 1
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE tasks
 		SET status = ?,
 		    worker_id = CASE WHEN ? = 1 THEN worker_id ELSE NULL END,

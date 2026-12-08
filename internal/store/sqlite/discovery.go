@@ -31,7 +31,7 @@ func (s *SQLiteStore) IgnoreRepo(ctx context.Context, r store.IgnoredRepo) error
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO ignored_repos (key, remote_url, path, created_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(key) DO UPDATE SET
@@ -49,16 +49,16 @@ func (s *SQLiteStore) UnignoreRepo(ctx context.Context, key string) error {
 	}
 	norm := gitutil.NormalizeRemoteURL(key)
 	if norm != "" && norm != key {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM ignored_repos WHERE key = ? OR key = ? OR remote_url = ?`, key, norm, norm)
+		_, err := s.exec(ctx, `DELETE FROM ignored_repos WHERE key = ? OR key = ? OR remote_url = ?`, key, norm, norm)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM ignored_repos WHERE key = ? OR remote_url = ?`, key, key)
+	_, err := s.exec(ctx, `DELETE FROM ignored_repos WHERE key = ? OR remote_url = ?`, key, key)
 	return err
 }
 
 // ListIgnoredRepos returns all dismissed discovered repositories, newest first.
 func (s *SQLiteStore) ListIgnoredRepos(ctx context.Context) ([]store.IgnoredRepo, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT key, remote_url, path, created_at
 		FROM ignored_repos
 		ORDER BY created_at DESC, key ASC

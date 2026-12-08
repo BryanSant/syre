@@ -46,7 +46,7 @@ func isExternalIDConflict(err error) bool {
 // EnsureDefaultProject guarantees that the built-in Ad-hoc (default) project always exists.
 func (s *SQLiteStore) EnsureDefaultProject(ctx context.Context) error {
 	now := formatTime(time.Now().UTC())
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT OR IGNORE INTO projects (id, sid, name, is_default, created_at)
 		VALUES (?, ?, 'Ad-hoc', 1, ?)
 	`, store.DefaultProjectID, ids.DefaultProjectSID, now)
@@ -198,7 +198,7 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.exec(ctx, `
 		INSERT INTO projects (id, sid, name, is_default, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, recovery_policy_json, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, formatTime(p.CreatedAt))
@@ -209,7 +209,7 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 }
 
 func (s *SQLiteStore) GetProject(ctx context.Context, id string) (store.Project, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE id = ?`, id)
+	row := s.queryRow(ctx, `SELECT `+projectColumns+` FROM projects WHERE id = ?`, id)
 	return scanProject(row)
 }
 
@@ -266,7 +266,7 @@ func (s *SQLiteStore) UpdateProjectDelivery(ctx context.Context, id, deliveryMod
 }
 
 func (s *SQLiteStore) ListProjects(ctx context.Context) ([]store.Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects ORDER BY is_default DESC, created_at ASC`)
+	rows, err := s.query(ctx, `SELECT `+projectColumns+` FROM projects ORDER BY is_default DESC, created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +371,7 @@ func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 }
 
 func (s *SQLiteStore) loadRepoProjects(ctx context.Context, repoID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT project_id FROM project_repos
 		WHERE repo_id = ?
 		ORDER BY created_at ASC, project_id ASC
@@ -395,7 +395,7 @@ func (s *SQLiteStore) attachRepoProjects(ctx context.Context, repos []store.Repo
 	if len(repos) == 0 {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT repo_id, project_id FROM project_repos
 		ORDER BY created_at ASC, project_id ASC
 	`)
@@ -492,7 +492,7 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 			if existing.HasProject(pid) {
 				continue
 			}
-			if _, err := s.db.ExecContext(ctx, `
+			if _, err := s.exec(ctx, `
 				INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
 				VALUES (?, ?, ?)
 			`, pid, existing.ID, now); err != nil {
@@ -539,7 +539,7 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 }
 
 func (s *SQLiteStore) GetRepo(ctx context.Context, id string) (store.Repo, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+repoColumns+` FROM repos r WHERE r.id = ?`, id)
+	row := s.queryRow(ctx, `SELECT `+repoColumns+` FROM repos r WHERE r.id = ?`, id)
 	r, err := scanRepo(row)
 	if err != nil {
 		return store.Repo{}, err
@@ -557,7 +557,7 @@ func (s *SQLiteStore) GetRepoByRemoteURL(ctx context.Context, remoteURL string) 
 	if want == "" {
 		return store.Repo{}, store.ErrNotFound
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+repoColumns+` FROM repos r ORDER BY r.created_at ASC`)
+	rows, err := s.query(ctx, `SELECT `+repoColumns+` FROM repos r ORDER BY r.created_at ASC`)
 	if err != nil {
 		return store.Repo{}, err
 	}
@@ -643,7 +643,7 @@ func (s *SQLiteStore) ListRepos(ctx context.Context, projectID string) ([]store.
 		err  error
 	)
 	if projectID != "" {
-		rows, err = s.db.QueryContext(ctx, `
+		rows, err = s.query(ctx, `
 			SELECT `+repoColumns+`
 			FROM repos r
 			JOIN project_repos pr ON pr.repo_id = r.id
@@ -651,7 +651,7 @@ func (s *SQLiteStore) ListRepos(ctx context.Context, projectID string) ([]store.
 			ORDER BY pr.created_at ASC, r.created_at ASC
 		`, projectID)
 	} else {
-		rows, err = s.db.QueryContext(ctx, `SELECT `+repoColumns+` FROM repos r ORDER BY r.created_at ASC`)
+		rows, err = s.query(ctx, `SELECT `+repoColumns+` FROM repos r ORDER BY r.created_at ASC`)
 	}
 	if err != nil {
 		return nil, err
@@ -681,19 +681,19 @@ func (s *SQLiteStore) ListProjectRepos(ctx context.Context, projectID string) ([
 
 func (s *SQLiteStore) LinkRepoToProject(ctx context.Context, projectID, repoID string) error {
 	var ok int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ?`, projectID).Scan(&ok); err != nil {
+	if err := s.queryRow(ctx, `SELECT 1 FROM projects WHERE id = ?`, projectID).Scan(&ok); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM repos WHERE id = ?`, repoID).Scan(&ok); err != nil {
+	if err := s.queryRow(ctx, `SELECT 1 FROM repos WHERE id = ?`, repoID).Scan(&ok); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
 		VALUES (?, ?, ?)
 	`, projectID, repoID, formatTime(time.Now().UTC()))
@@ -964,7 +964,7 @@ func (s *SQLiteStore) CreateIssue(ctx context.Context, t store.Issue) (store.Iss
 }
 
 func (s *SQLiteStore) GetIssue(ctx context.Context, id string) (store.Issue, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, id)
+	row := s.queryRow(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, id)
 	return scanIssue(row)
 }
 
@@ -1149,7 +1149,7 @@ func (s *SQLiteStore) ListIssues(ctx context.Context, f store.IssueFilter) ([]st
 		args = append(args, f.Limit)
 	}
 
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1237,7 +1237,7 @@ func (s *SQLiteStore) AddIssueEdge(ctx context.Context, issueID, blockedByID str
 }
 
 func (s *SQLiteStore) RemoveIssueEdge(ctx context.Context, issueID, blockedByID string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM issue_edges WHERE issue_id = ? AND blocked_by_id = ?`, issueID, blockedByID)
+	res, err := s.exec(ctx, `DELETE FROM issue_edges WHERE issue_id = ? AND blocked_by_id = ?`, issueID, blockedByID)
 	if err != nil {
 		return err
 	}
@@ -1276,7 +1276,7 @@ func (s *SQLiteStore) ListIssueEdgesByProject(ctx context.Context, projectID str
 		args = append(args, projectID)
 	}
 	q += ` ORDER BY e.created_at ASC, e.issue_id ASC`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1285,7 +1285,7 @@ func (s *SQLiteStore) ListIssueEdgesByProject(ctx context.Context, projectID str
 }
 
 func (s *SQLiteStore) ListLatestDigestJSON(ctx context.Context) ([]store.IssueDigestRaw, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT t.issue_id, t.digest_json
 		FROM tasks t
 		WHERE t.issue_id != '' AND t.digest_json != ''
@@ -1314,7 +1314,7 @@ func (s *SQLiteStore) ListLatestDigestJSON(ctx context.Context) ([]store.IssueDi
 
 func (s *SQLiteStore) LatestDigestJSON(ctx context.Context, issueID string) (string, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.queryRow(ctx, `
 		SELECT digest_json FROM tasks
 		WHERE issue_id = ? AND digest_json != ''
 		ORDER BY COALESCE(completed_at, started_at, created_at) DESC, id DESC
@@ -1330,7 +1330,7 @@ func (s *SQLiteStore) LatestDigestJSON(ctx context.Context, issueID string) (str
 }
 
 func (s *SQLiteStore) ListIssueEdges(ctx context.Context, issueID string) ([]store.IssueEdge, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT issue_id, blocked_by_id, created_at
 		FROM issue_edges WHERE issue_id = ? ORDER BY created_at ASC
 	`, issueID)
@@ -1342,7 +1342,7 @@ func (s *SQLiteStore) ListIssueEdges(ctx context.Context, issueID string) ([]sto
 }
 
 func (s *SQLiteStore) ListIssueBlocking(ctx context.Context, blockedByID string) ([]store.IssueEdge, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT issue_id, blocked_by_id, created_at
 		FROM issue_edges WHERE blocked_by_id = ? ORDER BY created_at ASC
 	`, blockedByID)
@@ -1360,27 +1360,27 @@ func (s *SQLiteStore) PutIssueRepoBinding(ctx context.Context, b store.IssueRepo
 		return fmt.Errorf("%w: issue_id and repo_id are required", store.ErrInvalidWork)
 	}
 	var issueProj string
-	if err := s.db.QueryRowContext(ctx, `SELECT project_id FROM issues WHERE id = ?`, b.IssueID).Scan(&issueProj); err != nil {
+	if err := s.queryRow(ctx, `SELECT project_id FROM issues WHERE id = ?`, b.IssueID).Scan(&issueProj); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM repos WHERE id = ?`, b.RepoID).Scan(&exists); err != nil {
+	if err := s.queryRow(ctx, `SELECT 1 FROM repos WHERE id = ?`, b.RepoID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
 	var linked int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM project_repos WHERE project_id = ? AND repo_id = ?`, issueProj, b.RepoID).Scan(&linked); err != nil {
+	if err := s.queryRow(ctx, `SELECT COUNT(1) FROM project_repos WHERE project_id = ? AND repo_id = ?`, issueProj, b.RepoID).Scan(&linked); err != nil {
 		return err
 	}
 	if linked == 0 {
 		return fmt.Errorf("%w: repo belongs to a different project than issue", store.ErrInvalidWork)
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO issue_repo_bindings (issue_id, repo_id, base_branch, target_branch)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(issue_id, repo_id) DO UPDATE SET
@@ -1391,7 +1391,7 @@ func (s *SQLiteStore) PutIssueRepoBinding(ctx context.Context, b store.IssueRepo
 }
 
 func (s *SQLiteStore) RemoveIssueRepoBinding(ctx context.Context, issueID, repoID string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM issue_repo_bindings WHERE issue_id = ? AND repo_id = ?`, issueID, repoID)
+	res, err := s.exec(ctx, `DELETE FROM issue_repo_bindings WHERE issue_id = ? AND repo_id = ?`, issueID, repoID)
 	if err != nil {
 		return err
 	}
@@ -1402,7 +1402,7 @@ func (s *SQLiteStore) RemoveIssueRepoBinding(ctx context.Context, issueID, repoI
 }
 
 func (s *SQLiteStore) ListIssueRepoBindings(ctx context.Context, issueID string) ([]store.IssueRepoBinding, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT issue_id, repo_id, base_branch, target_branch
 		FROM issue_repo_bindings WHERE issue_id = ? ORDER BY repo_id ASC
 	`, issueID)
@@ -1430,13 +1430,13 @@ func (s *SQLiteStore) PutExternalRef(ctx context.Context, ref store.ExternalRef)
 		return fmt.Errorf("%w: issue_id, tracker, and external_id are required", store.ErrInvalidWork)
 	}
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM issues WHERE id = ?`, ref.IssueID).Scan(&exists); err != nil {
+	if err := s.queryRow(ctx, `SELECT 1 FROM issues WHERE id = ?`, ref.IssueID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO external_refs (issue_id, tracker, external_id, url, version, synced_at)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(issue_id, tracker, external_id) DO UPDATE SET
@@ -1448,7 +1448,7 @@ func (s *SQLiteStore) PutExternalRef(ctx context.Context, ref store.ExternalRef)
 }
 
 func (s *SQLiteStore) RemoveExternalRef(ctx context.Context, issueID, tracker, externalID string) error {
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		DELETE FROM external_refs WHERE issue_id = ? AND tracker = ? AND external_id = ?
 	`, issueID, strings.TrimSpace(tracker), strings.TrimSpace(externalID))
 	if err != nil {
@@ -1461,7 +1461,7 @@ func (s *SQLiteStore) RemoveExternalRef(ctx context.Context, issueID, tracker, e
 }
 
 func (s *SQLiteStore) ListExternalRefs(ctx context.Context, issueID string) ([]store.ExternalRef, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT issue_id, tracker, external_id, url, version, synced_at
 		FROM external_refs WHERE issue_id = ? ORDER BY tracker ASC, external_id ASC
 	`, issueID)
@@ -1477,7 +1477,7 @@ func (s *SQLiteStore) ListExternalRefs(ctx context.Context, issueID string) ([]s
 // descendant issues of id (an initiative or epic).
 func (s *SQLiteStore) GetIssueRollup(ctx context.Context, id string) (store.IssueRollup, error) {
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM issues WHERE id = ?`, id).Scan(&exists); err != nil {
+	if err := s.queryRow(ctx, `SELECT 1 FROM issues WHERE id = ?`, id).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.IssueRollup{}, store.ErrNotFound
 		}
@@ -1485,7 +1485,7 @@ func (s *SQLiteStore) GetIssueRollup(ctx context.Context, id string) (store.Issu
 	}
 	var r store.IssueRollup
 	r.IssueID = id
-	err := s.db.QueryRowContext(ctx, `
+	err := s.queryRow(ctx, `
 		WITH RECURSIVE desc_issues(id, kind, status) AS (
 			SELECT id, kind, status FROM issues WHERE parent_id = ?
 			UNION ALL
@@ -1539,7 +1539,7 @@ func (s *SQLiteStore) CreateIssueComment(ctx context.Context, c store.IssueComme
 		return store.IssueComment{}, fmt.Errorf("%w: comment body exceeds %d characters", store.ErrInvalidWork, maxChars)
 	}
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM issues WHERE id = ?`, c.IssueID).Scan(&exists); err != nil {
+	if err := s.queryRow(ctx, `SELECT 1 FROM issues WHERE id = ?`, c.IssueID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.IssueComment{}, store.ErrNotFound
 		}
@@ -1551,7 +1551,7 @@ func (s *SQLiteStore) CreateIssueComment(ctx context.Context, c store.IssueComme
 	if c.CreatedAt.IsZero() {
 		c.CreatedAt = time.Now().UTC()
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := s.exec(ctx, `
 		INSERT INTO issue_comments (id, issue_id, kind, author, session_id, supersedes, body, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	`, c.ID, c.IssueID, c.Kind, c.Author, c.SessionID, c.Supersedes, c.Body, formatTime(c.CreatedAt)); err != nil {
@@ -1561,7 +1561,7 @@ func (s *SQLiteStore) CreateIssueComment(ctx context.Context, c store.IssueComme
 }
 
 func (s *SQLiteStore) ListIssueComments(ctx context.Context, issueID string) ([]store.IssueComment, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT id, issue_id, kind, author, session_id, supersedes, body, created_at
 		FROM issue_comments
 		WHERE issue_id = ?
@@ -1603,7 +1603,7 @@ func (s *SQLiteStore) AppendIssueEvent(ctx context.Context, ev store.IssueEvent)
 	if ev.CreatedAt.IsZero() {
 		ev.CreatedAt = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		INSERT INTO issue_events (issue_id, actor, session_id, kind, payload_json, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, ev.IssueID, ev.Actor, ev.SessionID, ev.Kind, ev.PayloadJSON, formatTime(ev.CreatedAt))
@@ -1626,7 +1626,7 @@ func (s *SQLiteStore) ListIssueEvents(ctx context.Context, issueID string, after
 		err  error
 	)
 	if strings.TrimSpace(issueID) != "" {
-		rows, err = s.db.QueryContext(ctx, `
+		rows, err = s.query(ctx, `
 			SELECT seq, issue_id, actor, session_id, kind, payload_json, created_at
 			FROM issue_events
 			WHERE issue_id = ? AND seq > ?
@@ -1634,7 +1634,7 @@ func (s *SQLiteStore) ListIssueEvents(ctx context.Context, issueID string, after
 			LIMIT ?
 		`, issueID, afterSeq, limit)
 	} else {
-		rows, err = s.db.QueryContext(ctx, `
+		rows, err = s.query(ctx, `
 			SELECT seq, issue_id, actor, session_id, kind, payload_json, created_at
 			FROM issue_events
 			WHERE seq > ?
@@ -1719,7 +1719,7 @@ func (s *SQLiteStore) GetIssueByRef(ctx context.Context, ref string) (store.Issu
 // oneIssueByRef runs an issue query for GetIssueByRef: the single issue it returns,
 // ErrNotFound for none, or ErrAmbiguousRef when ref names more than one issue.
 func (s *SQLiteStore) oneIssueByRef(ctx context.Context, ref, query string, args ...any) (store.Issue, error) {
-	rows, err := s.db.QueryContext(ctx, query+` LIMIT 2`, args...)
+	rows, err := s.query(ctx, query+` LIMIT 2`, args...)
 	if err != nil {
 		return store.Issue{}, err
 	}

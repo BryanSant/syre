@@ -45,7 +45,7 @@ func (s *SQLiteStore) CreateMachineCredential(ctx context.Context, c store.Machi
 		c.CreatedAt = time.Now().UTC()
 	}
 	c.LastUsedAt, c.RevokedAt, c.RevokedReason = nil, nil, ""
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO machine_credentials (id, sid, worker_id, secret_hash, source, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`,
 		c.ID, c.SID, c.WorkerID, secretHash, c.Source, formatTime(c.CreatedAt))
@@ -55,7 +55,7 @@ func (s *SQLiteStore) CreateMachineCredential(ctx context.Context, c store.Machi
 // GetMachineCredential returns the credential with id and its secret hash.
 func (s *SQLiteStore) GetMachineCredential(ctx context.Context, id string) (store.MachineCredential, string, error) {
 	var hash string
-	c, err := scanMachineCredential(s.db.QueryRowContext(ctx,
+	c, err := scanMachineCredential(s.queryRow(ctx,
 		`SELECT `+machineCredCols+`, secret_hash FROM machine_credentials WHERE id = ?`, id), &hash)
 	return c, hash, err
 }
@@ -68,7 +68,7 @@ func (s *SQLiteStore) ListMachineCredentials(ctx context.Context, workerID strin
 		q += ` WHERE worker_id = ?`
 		args = append(args, workerID)
 	}
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY created_at DESC, id DESC`, args...)
+	rows, err := s.query(ctx, q+` ORDER BY created_at DESC, id DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -86,13 +86,13 @@ func (s *SQLiteStore) ListMachineCredentials(ctx context.Context, workerID strin
 
 // TouchMachineCredential records a successful authentication at at.
 func (s *SQLiteStore) TouchMachineCredential(ctx context.Context, id string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE machine_credentials SET last_used_at = ? WHERE id = ?`, formatTime(at), id)
+	_, err := s.exec(ctx, `UPDATE machine_credentials SET last_used_at = ? WHERE id = ?`, formatTime(at), id)
 	return err
 }
 
 // RevokeMachineCredentials revokes workerID's active credentials except exceptID.
 func (s *SQLiteStore) RevokeMachineCredentials(ctx context.Context, workerID, exceptID, reason string, at time.Time) (int, error) {
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE machine_credentials SET revoked_at = ?, revoked_reason = ?
 		WHERE worker_id = ? AND revoked_at IS NULL AND id != ?`,
 		formatTime(at), reason, workerID, exceptID)
@@ -105,7 +105,7 @@ func (s *SQLiteStore) RevokeMachineCredentials(ctx context.Context, workerID, ex
 
 // RevokeMachineCredential revokes one credential.
 func (s *SQLiteStore) RevokeMachineCredential(ctx context.Context, id, reason string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		UPDATE machine_credentials SET revoked_at = ?, revoked_reason = ?
 		WHERE id = ? AND revoked_at IS NULL`, formatTime(at), reason, id)
 	return err
@@ -167,13 +167,13 @@ func (s *SQLiteStore) CreateMachineJoinCode(ctx context.Context, c store.Machine
 
 // GetMachineJoinCode returns the join code with id.
 func (s *SQLiteStore) GetMachineJoinCode(ctx context.Context, id string) (store.MachineJoinCode, error) {
-	return scanJoinCode(s.db.QueryRowContext(ctx, `SELECT `+joinCodeCols+` FROM machine_join_codes WHERE id = ?`, id))
+	return scanJoinCode(s.queryRow(ctx, `SELECT `+joinCodeCols+` FROM machine_join_codes WHERE id = ?`, id))
 }
 
 // RedeemMachineJoinCode marks the unused, unexpired code with codeHash as used by
 // workerID in one statement, so a code can be redeemed only once.
 func (s *SQLiteStore) RedeemMachineJoinCode(ctx context.Context, codeHash, workerID string, at time.Time) (store.MachineJoinCode, error) {
-	return scanJoinCode(s.db.QueryRowContext(ctx, `
+	return scanJoinCode(s.queryRow(ctx, `
 		UPDATE machine_join_codes SET used_at = ?, worker_id = ?
 		WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
 		RETURNING `+joinCodeCols,
@@ -183,7 +183,7 @@ func (s *SQLiteStore) RedeemMachineJoinCode(ctx context.Context, codeHash, worke
 // CountActiveMachineJoinCodes counts unused codes that have not expired at at.
 func (s *SQLiteStore) CountActiveMachineJoinCodes(ctx context.Context, at time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx,
+	err := s.queryRow(ctx,
 		`SELECT COUNT(1) FROM machine_join_codes WHERE used_at IS NULL AND expires_at > ?`, formatTime(at)).Scan(&n)
 	return n, err
 }

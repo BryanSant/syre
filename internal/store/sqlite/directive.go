@@ -50,14 +50,14 @@ func (s *SQLiteStore) CreateDirective(ctx context.Context, d store.Directive) (s
 	if err != nil {
 		return d, err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO directives (`+directiveCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = s.exec(ctx, `INSERT INTO directives (`+directiveCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		d.ID, d.SID, d.Kind, d.Target, string(b), nullTime(d.Until), d.Provenance, d.Actor, d.Reason, formatTime(d.CreatedAt), nullTime(d.EndedAt), d.EndedBy)
 	return d, err
 }
 
 // GetDirective returns a directive by id.
 func (s *SQLiteStore) GetDirective(ctx context.Context, id string) (store.Directive, error) {
-	return scanDirective(s.db.QueryRowContext(ctx, `SELECT `+directiveCols+` FROM directives WHERE id = ?`, id))
+	return scanDirective(s.queryRow(ctx, `SELECT `+directiveCols+` FROM directives WHERE id = ?`, id))
 }
 
 // ListDirectives returns directives matching f, newest first.
@@ -93,7 +93,7 @@ func (s *SQLiteStore) ListDirectives(ctx context.Context, f store.DirectiveFilte
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (s *SQLiteStore) EndDirective(ctx context.Context, id, by string, at time.T
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE directives SET ended_at = ?, ended_by = ? WHERE id = ? AND ended_at IS NULL`,
+	res, err := s.exec(ctx, `UPDATE directives SET ended_at = ?, ended_by = ? WHERE id = ? AND ended_at IS NULL`,
 		formatTime(at), by, id)
 	if err != nil {
 		return false, err

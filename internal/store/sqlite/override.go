@@ -58,7 +58,7 @@ func (s *SQLiteStore) CreateOverride(ctx context.Context, o store.Override) (sto
 	if o.Status == "" {
 		o.Status = store.OverridePending
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO override_requests (`+overrideCols+`)
+	_, err := s.exec(ctx, `INSERT INTO override_requests (`+overrideCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		o.ID, o.SID, o.ChatID, o.ScopeKind, o.WorkerID, o.TaskID, o.TargetChatID, o.HoldID,
 		o.DurationSeconds, o.Reason, o.Consequences, o.Status, formatTime(o.CreatedAt), nullTime(o.DecidedAt), o.DecidedBy, o.DecisionNote,
@@ -68,7 +68,7 @@ func (s *SQLiteStore) CreateOverride(ctx context.Context, o store.Override) (sto
 
 // GetOverride returns an override by id.
 func (s *SQLiteStore) GetOverride(ctx context.Context, id string) (store.Override, error) {
-	return scanOverride(s.db.QueryRowContext(ctx, `SELECT `+overrideCols+` FROM override_requests WHERE id = ?`, id))
+	return scanOverride(s.queryRow(ctx, `SELECT `+overrideCols+` FROM override_requests WHERE id = ?`, id))
 }
 
 // ListOverrides returns overrides matching f, newest first.
@@ -93,7 +93,7 @@ func (s *SQLiteStore) ListOverrides(ctx context.Context, f store.OverrideFilter)
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (s *SQLiteStore) DecideOverride(ctx context.Context, id, status, by, note s
 	if status == store.OverrideApproved {
 		approved = formatTime(at)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE override_requests SET status = ?, decided_at = ?, decided_by = ?, decision_note = ?, approved_at = ?, expires_at = ?
 		WHERE id = ? AND status = ?
 	`, status, formatTime(at), by, note, approved, nullTime(expiresAt), id, store.OverridePending)
@@ -131,7 +131,7 @@ func (s *SQLiteStore) DecideOverride(ctx context.Context, id, status, by, note s
 
 // ExpireOverride ends an approved override.
 func (s *SQLiteStore) ExpireOverride(ctx context.Context, id string, at time.Time) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE override_requests SET status = ?, ended_at = ? WHERE id = ? AND status = ?`,
+	res, err := s.exec(ctx, `UPDATE override_requests SET status = ?, ended_at = ? WHERE id = ? AND status = ?`,
 		store.OverrideExpired, formatTime(at), id, store.OverrideApproved)
 	if err != nil {
 		return false, err
@@ -143,7 +143,7 @@ func (s *SQLiteStore) ExpireOverride(ctx context.Context, id string, at time.Tim
 // MarkOverrideUsed counts one use of an override.
 func (s *SQLiteStore) MarkOverrideUsed(ctx context.Context, id string, at time.Time) error {
 	ts := formatTime(at)
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		UPDATE override_requests SET use_count = use_count + 1, first_used_at = COALESCE(first_used_at, ?), last_used_at = ?
 		WHERE id = ?
 	`, ts, ts, id)
@@ -184,7 +184,7 @@ func (s *SQLiteStore) CreateVeto(ctx context.Context, v store.Veto) (store.Veto,
 	if v.CreatedAt.IsZero() {
 		v.CreatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO vetoes (`+vetoCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.exec(ctx, `INSERT INTO vetoes (`+vetoCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		v.ID, v.SID, v.Reason, v.Note, v.Summary, v.WorkerID, v.TaskID, v.ChatID, v.FleetEventID, formatTime(v.CreatedAt),
 		nullTime(v.DeliveredAt), v.DeliveredChatID, v.DeliveredTurnID, nullTime(v.AckedAt), v.AckedChatID,
 		nullTime(v.EscalatedAt), nullTime(v.DismissedAt), v.DismissedBy)
@@ -193,11 +193,11 @@ func (s *SQLiteStore) CreateVeto(ctx context.Context, v store.Veto) (store.Veto,
 
 // GetVeto returns a veto by id.
 func (s *SQLiteStore) GetVeto(ctx context.Context, id string) (store.Veto, error) {
-	return scanVeto(s.db.QueryRowContext(ctx, `SELECT `+vetoCols+` FROM vetoes WHERE id = ?`, id))
+	return scanVeto(s.queryRow(ctx, `SELECT `+vetoCols+` FROM vetoes WHERE id = ?`, id))
 }
 
 func (s *SQLiteStore) queryVetoes(ctx context.Context, q string, args ...any) ([]store.Veto, error) {
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (s *SQLiteStore) MarkVetoesDelivered(ctx context.Context, fleetEventIDs []i
 		sel = append(sel, id)
 	}
 	args = append(args, sel...)
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := s.exec(ctx, `
 		UPDATE vetoes SET delivered_at = ?, delivered_chat_id = ?, delivered_turn_id = ?
 		WHERE fleet_event_id IN (`+ph+`) AND acked_at IS NULL AND dismissed_at IS NULL
 	`, args...); err != nil {
@@ -270,7 +270,7 @@ func (s *SQLiteStore) AckVetoes(ctx context.Context, chatID, turnID string, at t
 	}
 	var out []store.Veto
 	for _, v := range open {
-		res, err := s.db.ExecContext(ctx, `UPDATE vetoes SET acked_at = ?, acked_chat_id = ? WHERE id = ? AND acked_at IS NULL AND dismissed_at IS NULL`,
+		res, err := s.exec(ctx, `UPDATE vetoes SET acked_at = ?, acked_chat_id = ? WHERE id = ? AND acked_at IS NULL AND dismissed_at IS NULL`,
 			formatTime(at), chatID, v.ID)
 		if err != nil {
 			return out, err
@@ -286,7 +286,7 @@ func (s *SQLiteStore) AckVetoes(ctx context.Context, chatID, turnID string, at t
 
 // EscalateVeto marks an open veto escalated.
 func (s *SQLiteStore) EscalateVeto(ctx context.Context, id string, at time.Time) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE vetoes SET escalated_at = ?
+	res, err := s.exec(ctx, `UPDATE vetoes SET escalated_at = ?
 		WHERE id = ? AND escalated_at IS NULL AND acked_at IS NULL AND dismissed_at IS NULL`, formatTime(at), id)
 	if err != nil {
 		return false, err
@@ -297,7 +297,7 @@ func (s *SQLiteStore) EscalateVeto(ctx context.Context, id string, at time.Time)
 
 // DismissVeto closes an open veto without acknowledgement.
 func (s *SQLiteStore) DismissVeto(ctx context.Context, id, by string, at time.Time) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE vetoes SET dismissed_at = ?, dismissed_by = ?
+	res, err := s.exec(ctx, `UPDATE vetoes SET dismissed_at = ?, dismissed_by = ?
 		WHERE id = ? AND acked_at IS NULL AND dismissed_at IS NULL`, formatTime(at), by, id)
 	if err != nil {
 		return false, err
@@ -338,7 +338,7 @@ func (s *SQLiteStore) RecordPolicyBlocks(ctx context.Context, blocks []store.Pol
 
 // ListPolicyBlocks returns the block counters from since on, oldest first.
 func (s *SQLiteStore) ListPolicyBlocks(ctx context.Context, since time.Time) ([]store.PolicyBlock, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT hour, worker_id, rule, n, last_subject, last_message FROM policy_blocks
+	rows, err := s.query(ctx, `SELECT hour, worker_id, rule, n, last_subject, last_message FROM policy_blocks
 		WHERE hour >= ? ORDER BY hour, worker_id, rule`, since.UTC().Truncate(time.Hour).Unix())
 	if err != nil {
 		return nil, err
@@ -359,7 +359,7 @@ func (s *SQLiteStore) ListPolicyBlocks(ctx context.Context, since time.Time) ([]
 
 // PrunePolicyBlocks drops counters older than before.
 func (s *SQLiteStore) PrunePolicyBlocks(ctx context.Context, before time.Time) (int64, error) {
-	r, err := s.db.ExecContext(ctx, `DELETE FROM policy_blocks WHERE hour < ?`, before.Unix())
+	r, err := s.exec(ctx, `DELETE FROM policy_blocks WHERE hour < ?`, before.Unix())
 	if err != nil {
 		return 0, err
 	}

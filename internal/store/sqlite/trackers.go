@@ -36,14 +36,14 @@ func scanExternalRefs(rows *sql.Rows) ([]store.ExternalRef, error) {
 }
 
 func (s *SQLiteStore) IssueByExternalRef(ctx context.Context, tracker, externalID string) (store.Issue, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = (
+	row := s.queryRow(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = (
 		SELECT issue_id FROM external_refs WHERE tracker = ? AND external_id = ? LIMIT 1)`,
 		strings.TrimSpace(tracker), strings.TrimSpace(externalID))
 	return scanIssue(row)
 }
 
 func (s *SQLiteStore) ListExternalRefsByTracker(ctx context.Context, tracker string) ([]store.ExternalRef, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT issue_id, tracker, external_id, url, version, synced_at
 		FROM external_refs WHERE tracker = ? ORDER BY external_id ASC`, strings.TrimSpace(tracker))
 	if err != nil {
@@ -86,13 +86,13 @@ func (s *SQLiteStore) CreateTracker(ctx context.Context, t store.Tracker) error 
 	if t.CreatedAt.IsZero() {
 		t.CreatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO trackers (`+trackerColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.exec(ctx, `INSERT INTO trackers (`+trackerColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.ProjectID, t.Kind, t.ConfigJSON, t.Cursor, boolInt(t.Enabled), syncedAt(t.LastPullAt), syncedAt(t.LastPushAt), t.LastError, formatTime(t.CreatedAt))
 	return err
 }
 
 func (s *SQLiteStore) GetTracker(ctx context.Context, id string) (store.Tracker, error) {
-	return scanTracker(s.db.QueryRowContext(ctx, `SELECT `+trackerColumns+` FROM trackers WHERE id = ?`, id))
+	return scanTracker(s.queryRow(ctx, `SELECT `+trackerColumns+` FROM trackers WHERE id = ?`, id))
 }
 
 func (s *SQLiteStore) ListTrackers(ctx context.Context, projectID string) ([]store.Tracker, error) {
@@ -101,7 +101,7 @@ func (s *SQLiteStore) ListTrackers(ctx context.Context, projectID string) ([]sto
 		q += ` WHERE project_id = ?`
 		args = append(args, projectID)
 	}
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY created_at ASC`, args...)
+	rows, err := s.query(ctx, q+` ORDER BY created_at ASC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (s *SQLiteStore) ListTrackers(ctx context.Context, projectID string) ([]sto
 }
 
 func (s *SQLiteStore) UpdateTracker(ctx context.Context, t store.Tracker) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE trackers SET kind = ?, config_json = ?, cursor = ?, enabled = ?,
+	res, err := s.exec(ctx, `UPDATE trackers SET kind = ?, config_json = ?, cursor = ?, enabled = ?,
 		last_pull_at = ?, last_push_at = ?, last_error = ? WHERE id = ?`,
 		t.Kind, t.ConfigJSON, t.Cursor, boolInt(t.Enabled), syncedAt(t.LastPullAt), syncedAt(t.LastPushAt), t.LastError, t.ID)
 	if err != nil {
@@ -131,10 +131,10 @@ func (s *SQLiteStore) UpdateTracker(ctx context.Context, t store.Tracker) error 
 }
 
 func (s *SQLiteStore) DeleteTracker(ctx context.Context, id string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM external_refs WHERE tracker = ?`, id); err != nil {
+	if _, err := s.exec(ctx, `DELETE FROM external_refs WHERE tracker = ?`, id); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM trackers WHERE id = ?`, id)
+	res, err := s.exec(ctx, `DELETE FROM trackers WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}

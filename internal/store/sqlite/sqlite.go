@@ -24,6 +24,9 @@ type SQLiteStore struct {
 	// auditInserts counts AppendAudit calls so retention pruning runs on the
 	// first insert after Open and then every auditPruneEvery inserts.
 	auditInserts atomic.Uint64
+
+	// stmts keeps the store's read queries prepared (stmtcache.go).
+	stmts stmtCache
 }
 
 // connPragmas are applied by the driver to every new connection in the pool (via
@@ -74,7 +77,7 @@ func Open(ctx context.Context, path string) (*SQLiteStore, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
-	st := &SQLiteStore{db: db}
+	st := &SQLiteStore{db: db, stmts: stmtCache{db: db}}
 	if err := st.EnsureDefaultProject(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -83,6 +86,7 @@ func Open(ctx context.Context, path string) (*SQLiteStore, error) {
 }
 
 func (s *SQLiteStore) Close() error {
+	s.stmts.close()
 	return s.db.Close()
 }
 
@@ -148,7 +152,7 @@ func (s *SQLiteStore) UpsertWorker(ctx context.Context, w store.Worker) error {
 	}
 	if w.SID == "" {
 		// Keep the sid of a known machine; mint one the first time it is seen.
-		err := s.db.QueryRowContext(ctx, `SELECT sid FROM workers WHERE id = ?`, w.ID).Scan(&w.SID)
+		err := s.queryRow(ctx, `SELECT sid FROM workers WHERE id = ?`, w.ID).Scan(&w.SID)
 		if errors.Is(err, sql.ErrNoRows) {
 			w.SID, err = s.NewSID(ctx, ids.Machine)
 		}
@@ -157,7 +161,7 @@ func (s *SQLiteStore) UpsertWorker(ctx context.Context, w store.Worker) error {
 		}
 	}
 
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.exec(ctx, `
 		INSERT INTO workers (id, sid, name, host_group, os, arch, isolation, permission_mode, agents_json, tags_json, status, last_seen_at, facts_json, facts_updated_at, version)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
@@ -180,7 +184,7 @@ func (s *SQLiteStore) UpsertWorker(ctx context.Context, w store.Worker) error {
 }
 
 func (s *SQLiteStore) TouchWorker(ctx context.Context, id string, seenAt time.Time) error {
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE workers SET status = 'online', last_seen_at = ? WHERE id = ?
 	`, formatTime(seenAt), id)
 	if err != nil {
@@ -194,7 +198,7 @@ func (s *SQLiteStore) TouchWorker(ctx context.Context, id string, seenAt time.Ti
 
 // MarkWorkerOffline flips worker id from online to offline and reports whether it did.
 func (s *SQLiteStore) MarkWorkerOffline(ctx context.Context, id string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE workers SET status = 'offline' WHERE id = ? AND status = 'online'`, id)
+	res, err := s.exec(ctx, `UPDATE workers SET status = 'offline' WHERE id = ? AND status = 'online'`, id)
 	if err != nil {
 		return false, err
 	}
@@ -221,14 +225,14 @@ func (s *SQLiteStore) EnsureWorker(ctx context.Context, w store.Worker) (store.W
 	// Keep the sid of a known machine (the conflict clause never touches it); mint one
 	// for a new row.
 	sid := ""
-	err := s.db.QueryRowContext(ctx, `SELECT sid FROM workers WHERE id = ?`, w.ID).Scan(&sid)
+	err := s.queryRow(ctx, `SELECT sid FROM workers WHERE id = ?`, w.ID).Scan(&sid)
 	if errors.Is(err, sql.ErrNoRows) {
 		sid, err = s.NewSID(ctx, ids.Machine)
 	}
 	if err != nil {
 		return store.Worker{}, err
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := s.exec(ctx, `
 		INSERT INTO workers (id, sid, name, host_group, os, arch, isolation, permission_mode, agents_json, tags_json, status, last_seen_at,
 			launch, ssh_target, parent_worker_id, guest_kind, guest_target)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '{}', 'offline', ?, ?, ?, ?, ?, ?)
@@ -249,7 +253,7 @@ func (s *SQLiteStore) SetWorkerLaunchState(ctx context.Context, id, state, errMs
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE workers SET launch_state = ?, launch_error = ?, launch_at = ? WHERE id = ?
 	`, state, errMsg, formatTime(at), id)
 	if err != nil {
@@ -265,7 +269,7 @@ func (s *SQLiteStore) UpdateWorkerFacts(ctx context.Context, id, factsJSON strin
 	if updatedAt.IsZero() {
 		updatedAt = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE workers SET facts_json = ?, facts_updated_at = ? WHERE id = ?
 	`, factsJSON, formatTime(updatedAt), id)
 	if err != nil {
@@ -279,7 +283,7 @@ func (s *SQLiteStore) UpdateWorkerFacts(ctx context.Context, id, factsJSON strin
 }
 
 func (s *SQLiteStore) SetWorkerDefaultShell(ctx context.Context, id, shell string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE workers SET default_shell = ? WHERE id = ?`, shell, id)
+	res, err := s.exec(ctx, `UPDATE workers SET default_shell = ? WHERE id = ?`, shell, id)
 	if err != nil {
 		return err
 	}
@@ -294,7 +298,7 @@ func (s *SQLiteStore) SetWorkerAgentsUseGitBash(ctx context.Context, id string, 
 	if enabled {
 		val = 1
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE workers SET agents_use_git_bash = ? WHERE id = ?`, val, id)
+	res, err := s.exec(ctx, `UPDATE workers SET agents_use_git_bash = ? WHERE id = ?`, val, id)
 	if err != nil {
 		return err
 	}
@@ -306,7 +310,7 @@ func (s *SQLiteStore) SetWorkerAgentsUseGitBash(ctx context.Context, id string, 
 
 // SetWorkerPolicy stores a machine's policy JSON ("" clears it).
 func (s *SQLiteStore) SetWorkerPolicy(ctx context.Context, id, policyJSON string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE workers SET policy_json = ? WHERE id = ?`, policyJSON, id)
+	res, err := s.exec(ctx, `UPDATE workers SET policy_json = ? WHERE id = ?`, policyJSON, id)
 	if err != nil {
 		return err
 	}
@@ -375,7 +379,7 @@ func scanWorker(scanner interface{ Scan(...any) error }) (store.Worker, error) {
 }
 
 func (s *SQLiteStore) GetWorker(ctx context.Context, id string) (store.Worker, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.queryRow(ctx, `
 		SELECT `+workerColumns+`
 		FROM workers WHERE id = ?
 	`, id)
@@ -383,7 +387,7 @@ func (s *SQLiteStore) GetWorker(ctx context.Context, id string) (store.Worker, e
 }
 
 func (s *SQLiteStore) ListWorkers(ctx context.Context) ([]store.Worker, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT `+workerColumns+`
 		FROM workers ORDER BY host_group ASC, name ASC
 	`)
@@ -456,7 +460,7 @@ func (s *SQLiteStore) DeleteWorker(ctx context.Context, id string) error {
 // atomic UPDATE ... RETURNING, so a heartbeat that lands concurrently can never
 // cause a live worker's ID to be reported as reaped.
 func (s *SQLiteStore) MarkStaleWorkersOffline(ctx context.Context, cutoff time.Time) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		UPDATE workers SET status = 'offline'
 		WHERE status = 'online' AND last_seen_at < ?
 		RETURNING id
@@ -538,7 +542,7 @@ func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.T
 		pinned = 1
 	}
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO tasks (
 			id, sid, worker_id, project_id, repo_id,
 			agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
@@ -563,7 +567,7 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, chan
 	}
 	t.ID, t.SID = "", ""
 	prev := ""
-	err := s.db.QueryRowContext(ctx, `SELECT id, sid, status FROM tasks WHERE worker_id = ? AND external_id = ?`, t.WorkerID, t.ExternalID).Scan(&t.ID, &t.SID, &prev)
+	err := s.queryRow(ctx, `SELECT id, sid, status FROM tasks WHERE worker_id = ? AND external_id = ?`, t.WorkerID, t.ExternalID).Scan(&t.ID, &t.SID, &prev)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = s.assignIDs(ctx, ids.Task, &t.ID, &t.SID)
 	}
@@ -605,7 +609,7 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, chan
 	case store.ConversationSwitched:
 		replace, restart = true, true
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.exec(ctx, `
 		INSERT INTO tasks (
 			id, sid, external_id, worker_id, project_id, repo_id,
 			agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
@@ -649,7 +653,7 @@ func (s *SQLiteStore) UpdateTaskAssignment(ctx context.Context, id, workerID, ef
 	if workerID != "" {
 		wVal = workerID
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE tasks
 		SET worker_id = COALESCE(?, worker_id),
 		    effective_dir = CASE WHEN ? != '' THEN ? ELSE effective_dir END
@@ -748,7 +752,7 @@ func (s *SQLiteStore) SetTaskAgentActive(ctx context.Context, id string, at time
 
 // execOne runs an UPDATE that must touch exactly one row (else ErrNotFound).
 func (s *SQLiteStore) execOne(ctx context.Context, q string, args ...any) error {
-	res, err := s.db.ExecContext(ctx, q, args...)
+	res, err := s.exec(ctx, q, args...)
 	if err != nil {
 		return err
 	}
@@ -812,7 +816,7 @@ func (s *SQLiteStore) UpdateTaskCheckouts(ctx context.Context, id string, checko
 		}
 		raw = string(b)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET checkouts_json = ?, checkouts_cleaned_at = NULL WHERE id = ?`, raw, id)
+	res, err := s.exec(ctx, `UPDATE tasks SET checkouts_json = ?, checkouts_cleaned_at = NULL WHERE id = ?`, raw, id)
 	if err != nil {
 		return err
 	}
@@ -827,7 +831,7 @@ func (s *SQLiteStore) MarkTaskCheckoutsCleaned(ctx context.Context, id string, a
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET checkouts_cleaned_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
+	res, err := s.exec(ctx, `UPDATE tasks SET checkouts_cleaned_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
 	if err != nil {
 		return err
 	}
@@ -839,7 +843,7 @@ func (s *SQLiteStore) MarkTaskCheckoutsCleaned(ctx context.Context, id string, a
 }
 
 func (s *SQLiteStore) ListTasksByIssue(ctx context.Context, issueID string) ([]store.Task, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT `+taskSelectColumns+`
 		FROM tasks WHERE issue_id = ? ORDER BY created_at DESC
 	`, issueID)
@@ -862,7 +866,7 @@ func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, limit
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT `+taskSelectColumns+`
 		FROM tasks
 		WHERE issue_id != '' AND checkouts_json != '' AND checkouts_cleaned_at IS NULL
@@ -888,7 +892,7 @@ func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, limit
 // across managed work, direct agent chats mid-turn, and external/observed agents
 // (excluding idle sessions and Orchestrator chats).
 func (s *SQLiteStore) ListActiveSessionHolders(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT worker_id, id FROM tasks
 		WHERE mode = 'chat' AND origin != 'direct'
 		  AND worker_id IS NOT NULL AND worker_id != ''
@@ -999,12 +1003,12 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 }
 
 func (s *SQLiteStore) GetTask(ctx context.Context, id string) (store.Task, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE id = ?`, id)
+	row := s.queryRow(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE id = ?`, id)
 	return scanTask(row)
 }
 
 func (s *SQLiteStore) GetExternalTask(ctx context.Context, workerID, externalID string) (store.Task, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE worker_id = ? AND external_id = ?`, workerID, externalID)
+	row := s.queryRow(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE worker_id = ? AND external_id = ?`, workerID, externalID)
 	return scanTask(row)
 }
 
@@ -1030,7 +1034,7 @@ func (s *SQLiteStore) ListTasks(ctx context.Context, status, workerID string, li
 	query += " ORDER BY created_at DESC LIMIT ?"
 	args = append(args, limit)
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1065,7 +1069,7 @@ func (s *SQLiteStore) ListEvents(ctx context.Context, taskID string, afterID int
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT id, task_id, kind, message, meta_json, created_at
 		FROM task_events
 		WHERE task_id = ? AND id > ?
@@ -1150,7 +1154,7 @@ func (s *SQLiteStore) CreateChatSession(ctx context.Context, cs store.ChatSessio
 	if err := s.assignIDs(ctx, ids.Chat, &cs.ID, &cs.SID); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO chat_sessions (`+chatSessionCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, cs.ID, cs.SID, cs.Title, cs.TitleSource, cs.Provider, cs.Model, formatTime(cs.CreatedAt), formatTime(cs.UpdatedAt),
@@ -1162,7 +1166,7 @@ func (s *SQLiteStore) CreateChatSession(ctx context.Context, cs store.ChatSessio
 }
 
 func (s *SQLiteStore) GetChatSession(ctx context.Context, id string) (store.ChatSession, error) {
-	cs, err := scanChatSession(s.db.QueryRowContext(ctx, `SELECT `+chatSessionSelectCols+` FROM chat_sessions WHERE id = ?`, id))
+	cs, err := scanChatSession(s.queryRow(ctx, `SELECT `+chatSessionSelectCols+` FROM chat_sessions WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ChatSession{}, store.ErrNotFound
 	}
@@ -1185,7 +1189,7 @@ func (s *SQLiteStore) ListChatSessionsByWorker(ctx context.Context, workerID str
 
 // GetChatSessionByTaskID returns the agent chat session linked to taskID.
 func (s *SQLiteStore) GetChatSessionByTaskID(ctx context.Context, taskID string) (store.ChatSession, error) {
-	cs, err := scanChatSession(s.db.QueryRowContext(ctx, `SELECT `+chatSessionSelectCols+` FROM chat_sessions
+	cs, err := scanChatSession(s.queryRow(ctx, `SELECT `+chatSessionSelectCols+` FROM chat_sessions
 		WHERE task_id = ? ORDER BY updated_at DESC LIMIT 1`, taskID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ChatSession{}, store.ErrNotFound
@@ -1200,7 +1204,7 @@ func (s *SQLiteStore) ListChatSessionsByIssue(ctx context.Context, issueID strin
 }
 
 func (s *SQLiteStore) queryChatSessions(ctx context.Context, q string, args ...any) ([]store.ChatSession, error) {
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1224,7 +1228,7 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 	if cs.ProjectID == "" {
 		cs.ProjectID = store.DefaultProjectID
 	}
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE chat_sessions SET title = ?, title_source = ?, provider = ?, model = ?, updated_at = ?,
 			backend = ?, worker_id = ?, agent = ?, account_id = ?, effort = ?, approval_mode = ?,
 			cwd = ?, agent_session_id = ?, status = ?, fleet_tools = ?, last_error_json = ?,
@@ -1248,7 +1252,7 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 }
 
 func (s *SQLiteStore) RenameChatSession(ctx context.Context, id, title string) error {
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.exec(ctx, `
 		UPDATE chat_sessions SET title = ?, title_source = ?, updated_at = ? WHERE id = ?
 	`, strings.TrimSpace(title), store.ChatTitleSourceUser, formatTime(time.Now().UTC()), id)
 	if err != nil {
@@ -1326,7 +1330,7 @@ func (s *SQLiteStore) AppendChatMessage(ctx context.Context, m store.ChatMessage
 }
 
 func (s *SQLiteStore) ListChatMessages(ctx context.Context, sessionID string) ([]store.ChatMessage, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT id, session_id, role, content, tool_json, created_at
 		FROM chat_messages WHERE session_id = ? ORDER BY id ASC
 	`, sessionID)
@@ -1360,7 +1364,7 @@ func (s *SQLiteStore) RecordUsage(ctx context.Context, u store.UsageEvent) error
 }
 
 func (s *SQLiteStore) GetUsageSummary(ctx context.Context) (store.UsageSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT provider, model, COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(requests), 0)
 		FROM (
 			SELECT provider, model, input_tokens, output_tokens, 1 AS requests FROM usage_events
@@ -1412,7 +1416,7 @@ func (s *SQLiteStore) UpsertSubscriptionQuota(ctx context.Context, q store.Subsc
 	if q.ResetAt != nil {
 		resetAt = formatTime(*q.ResetAt)
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO subscription_quotas (id, provider, label, window_label, used_percent, reset_at, source, worker_id, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(provider, window_label) DO UPDATE SET
@@ -1427,7 +1431,7 @@ func (s *SQLiteStore) UpsertSubscriptionQuota(ctx context.Context, q store.Subsc
 }
 
 func (s *SQLiteStore) ListSubscriptionQuotas(ctx context.Context) ([]store.SubscriptionQuota, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.query(ctx, `
 		SELECT id, provider, label, window_label, used_percent, reset_at, source, worker_id, updated_at
 		FROM subscription_quotas
 		ORDER BY provider ASC, window_label ASC
@@ -1456,7 +1460,7 @@ func (s *SQLiteStore) ListSubscriptionQuotas(ctx context.Context) ([]store.Subsc
 }
 
 func (s *SQLiteStore) GetAllSettings(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
+	rows, err := s.query(ctx, `SELECT key, value FROM settings`)
 	if err != nil {
 		return nil, err
 	}
@@ -1507,7 +1511,7 @@ func (s *SQLiteStore) UpsertMemory(ctx context.Context, m store.MemoryEntry) err
 	if m.UpdatedAt.IsZero() {
 		m.UpdatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO orchestrator_memory (id, scope, mem_key, summary, meta_json, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(scope, mem_key) DO UPDATE SET
@@ -1527,13 +1531,13 @@ func (s *SQLiteStore) ListMemory(ctx context.Context, scope string, limit int) (
 		err  error
 	)
 	if scope != "" {
-		rows, err = s.db.QueryContext(ctx, `
+		rows, err = s.query(ctx, `
 			SELECT id, scope, mem_key, summary, meta_json, updated_at
 			FROM orchestrator_memory WHERE scope = ?
 			ORDER BY updated_at DESC LIMIT ?
 		`, scope, limit)
 	} else {
-		rows, err = s.db.QueryContext(ctx, `
+		rows, err = s.query(ctx, `
 			SELECT id, scope, mem_key, summary, meta_json, updated_at
 			FROM orchestrator_memory
 			ORDER BY updated_at DESC LIMIT ?
@@ -1558,7 +1562,7 @@ func (s *SQLiteStore) ListMemory(ctx context.Context, scope string, limit int) (
 }
 
 func (s *SQLiteStore) DeleteMemory(ctx context.Context, scope, key string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM orchestrator_memory WHERE scope = ? AND mem_key = ?`, scope, key)
+	res, err := s.exec(ctx, `DELETE FROM orchestrator_memory WHERE scope = ? AND mem_key = ?`, scope, key)
 	if err != nil {
 		return err
 	}

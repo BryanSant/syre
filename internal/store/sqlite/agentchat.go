@@ -95,7 +95,7 @@ func (s *SQLiteStore) ListChatEventsAt(ctx context.Context, chatID string, offse
 func (s *SQLiteStore) ChatEventSpan(ctx context.Context, chatID string) (store.ChatEventSpan, error) {
 	var first, last sql.NullInt64
 	var sp store.ChatEventSpan
-	err := s.db.QueryRowContext(ctx, `SELECT MIN(seq), MAX(seq), COUNT(*) FROM chat_events WHERE chat_id = ?`, chatID).
+	err := s.queryRow(ctx, `SELECT MIN(seq), MAX(seq), COUNT(*) FROM chat_events WHERE chat_id = ?`, chatID).
 		Scan(&first, &last, &sp.Total)
 	sp.FirstSeq, sp.LastSeq = first.Int64, last.Int64
 	return sp, err
@@ -104,7 +104,7 @@ func (s *SQLiteStore) ChatEventSpan(ctx context.Context, chatID string) (store.C
 // CountChatEventsBefore returns how many of a chat's events have seq < beforeSeq.
 func (s *SQLiteStore) CountChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64) (int64, error) {
 	var n int64
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_events WHERE chat_id = ? AND seq < ?`, chatID, beforeSeq).Scan(&n)
+	err := s.queryRow(ctx, `SELECT COUNT(*) FROM chat_events WHERE chat_id = ? AND seq < ?`, chatID, beforeSeq).Scan(&n)
 	return n, err
 }
 
@@ -132,7 +132,7 @@ func (s *SQLiteStore) SearchChatEvents(ctx context.Context, chatID, query string
 		`
 		args = []any{protocol.EventUserMessage, protocol.EventMessage, protocol.EventMessageDelta, protocol.EventToolCall, chatID}
 	}
-	rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
+	rows, err := s.query(ctx, sqlQuery, args...)
 	if err != nil {
 		return res, err
 	}
@@ -263,7 +263,7 @@ func clampChatEventLimit(limit int) int {
 }
 
 func (s *SQLiteStore) queryChatEvents(ctx context.Context, query string, args ...any) ([]store.ChatEvent, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func (s *SQLiteStore) queryChatEvents(ctx context.Context, query string, args ..
 // MaxChatEventSeq returns the highest stored seq of a chat (0 when it has none).
 func (s *SQLiteStore) MaxChatEventSeq(ctx context.Context, chatID string) (int64, error) {
 	var n sql.NullInt64
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM chat_events WHERE chat_id = ?`, chatID).Scan(&n); err != nil {
+	if err := s.queryRow(ctx, `SELECT MAX(seq) FROM chat_events WHERE chat_id = ?`, chatID).Scan(&n); err != nil {
 		return 0, err
 	}
 	return n.Int64, nil
@@ -390,7 +390,7 @@ func (s *SQLiteStore) UpsertAgentAccount(ctx context.Context, a store.AgentAccou
 	if a.UpdatedAt.IsZero() {
 		a.UpdatedAt = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO agent_accounts (account_id, worker_id, json, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(account_id) DO UPDATE SET worker_id = excluded.worker_id, json = excluded.json, updated_at = excluded.updated_at
 	`, a.AccountID, a.WorkerID, a.JSON, formatTime(a.UpdatedAt))
@@ -399,7 +399,7 @@ func (s *SQLiteStore) UpsertAgentAccount(ctx context.Context, a store.AgentAccou
 
 // ListAgentAccounts lists every subscription's last probe.
 func (s *SQLiteStore) ListAgentAccounts(ctx context.Context) ([]store.AgentAccountRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT worker_id, account_id, json, updated_at FROM agent_accounts ORDER BY account_id`)
+	rows, err := s.query(ctx, `SELECT worker_id, account_id, json, updated_at FROM agent_accounts ORDER BY account_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +475,7 @@ func (s *SQLiteStore) UpsertChatToolDetail(ctx context.Context, d store.ChatTool
 func (s *SQLiteStore) GetChatToolDetail(ctx context.Context, chatID, toolCallID string) (store.ChatToolDetail, error) {
 	d := store.ChatToolDetail{ChatID: chatID, ToolCallID: toolCallID}
 	var at string
-	err := s.db.QueryRowContext(ctx, `SELECT seq, input, input_truncated, files_json, updated_at FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`,
+	err := s.queryRow(ctx, `SELECT seq, input, input_truncated, files_json, updated_at FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`,
 		chatID, toolCallID).Scan(&d.Seq, &d.Input, &d.InputTruncated, &d.FilesJSON, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, store.ErrNotFound
@@ -490,7 +490,7 @@ func (s *SQLiteStore) GetChatToolDetail(ctx context.Context, chatID, toolCallID 
 // HasChatToolDetail reports whether a tool call has stored detail.
 func (s *SQLiteStore) HasChatToolDetail(ctx context.Context, chatID, toolCallID string) (bool, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`, chatID, toolCallID).Scan(&n)
+	err := s.queryRow(ctx, `SELECT 1 FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`, chatID, toolCallID).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -537,7 +537,7 @@ func (s *SQLiteStore) PutChatImage(ctx context.Context, img store.ChatImage, bud
 func (s *SQLiteStore) GetChatImage(ctx context.Context, chatID, imageID string) (store.ChatImage, error) {
 	img := store.ChatImage{ChatID: chatID, ImageID: imageID}
 	var at string
-	err := s.db.QueryRowContext(ctx, `SELECT seq, media_type, data, created_at FROM chat_images WHERE chat_id = ? AND image_id = ?`,
+	err := s.queryRow(ctx, `SELECT seq, media_type, data, created_at FROM chat_images WHERE chat_id = ? AND image_id = ?`,
 		chatID, imageID).Scan(&img.Seq, &img.MediaType, &img.Data, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return img, store.ErrNotFound

@@ -16,7 +16,7 @@ func (s *SQLiteStore) GetSpoolState(ctx context.Context, workerID string) (store
 	st := store.SpoolState{WorkerID: workerID}
 	var applied int64
 	var at string
-	err := s.db.QueryRowContext(ctx, `SELECT epoch, applied_seq, updated_at FROM worker_spool WHERE worker_id = ?`, workerID).Scan(&st.Epoch, &applied, &at)
+	err := s.queryRow(ctx, `SELECT epoch, applied_seq, updated_at FROM worker_spool WHERE worker_id = ?`, workerID).Scan(&st.Epoch, &applied, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, nil
 	}
@@ -29,7 +29,7 @@ func (s *SQLiteStore) GetSpoolState(ctx context.Context, workerID string) (store
 
 // ResetSpoolEpoch starts epoch for workerID with nothing applied.
 func (s *SQLiteStore) ResetSpoolEpoch(ctx context.Context, workerID, epoch string) error {
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.exec(ctx, `
 		INSERT INTO worker_spool (worker_id, epoch, applied_seq, updated_at)
 		SELECT ?1, ?2, 0, ?3 WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?1)
 		ON CONFLICT (worker_id) DO UPDATE SET epoch = excluded.epoch, applied_seq = 0, updated_at = excluded.updated_at
@@ -88,7 +88,7 @@ func spoolGuard(ctx context.Context, tx *sql.Tx) error {
 // there is one.
 func (s *SQLiteStore) guardedExec(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	if store.SpoolMarkFrom(ctx) == nil {
-		return s.db.ExecContext(ctx, query, args...)
+		return s.exec(ctx, query, args...)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
