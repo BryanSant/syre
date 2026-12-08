@@ -541,7 +541,11 @@ func TestLKGEntriesOfPi(t *testing.T) {
 	}
 	got := map[string]lkgEntryKind{}
 	for _, e := range entries {
-		rel, _ := filepath.Rel(real, e.Path)
+		p := e.Path
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+			p = filepath.Join(dir, filepath.Base(p)) // a link's path may be spelled short
+		}
+		rel, _ := filepath.Rel(real, p)
 		got[filepath.ToSlash(rel)] = e.Kind
 	}
 	want := map[string]lkgEntryKind{

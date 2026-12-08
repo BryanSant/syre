@@ -263,16 +263,24 @@ func (l *agentLKG) restore(ctx context.Context) error {
 // lkgFSEntries lists what keeps a native install: its links, then the files and
 // directories they name (or the binary), then the agent's extras.
 func lkgFSEntries(s lkgFS, version string) ([]lkgEntry, error) {
-	// A root as given and as resolved: link paths sit under the one, resolved paths under
-	// the other (a home that is an 8.3 short path, or reached through a link).
+	// Paths compare in one spelling: a link's path keeps its target as written, a
+	// resolved path has every link and 8.3 short name (a Windows runner's RUNNER~1)
+	// expanded. The leaf stays as is: it may be the link itself.
+	canon := func(p string) string {
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+			return filepath.Join(dir, filepath.Base(p))
+		}
+		return filepath.Clean(p)
+	}
 	var roots []string
 	for _, r := range lkgRoots() {
-		roots = append(roots, r)
-		if real, err := filepath.EvalSymlinks(r); err == nil && real != r {
-			roots = append(roots, real)
+		if real, err := filepath.EvalSymlinks(r); err == nil {
+			r = real
 		}
+		roots = append(roots, r)
 	}
 	within := func(p string) bool {
+		p = canon(p)
 		for _, r := range roots {
 			if rel, err := filepath.Rel(r, p); err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
 				return true
