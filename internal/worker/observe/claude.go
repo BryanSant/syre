@@ -133,7 +133,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				continue
 			}
 			emitted[key] = true
-			s := Session{Agent: "claude", Account: d.Account, ID: id, Path: path,
+			s := Session{Agent: "claude", Store: StoreClaude, Account: d.Account, ID: id, Path: path,
 				Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case isLive:
@@ -167,6 +167,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 			}
 			out = append(out, Session{
 				Agent:     "claude",
+				Store:     StoreClaude,
 				Account:   d.Account,
 				ID:        id,
 				PID:       pf.PID,
@@ -186,6 +187,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 			id := strings.TrimPrefix(key, prefix)
 			out = append(out, Session{
 				Agent:   "claude",
+				Store:   StoreClaude,
 				Account: d.Account,
 				ID:      id,
 				Status:  protocol.ChatStatusDone,

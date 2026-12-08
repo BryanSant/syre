@@ -521,9 +521,8 @@ func (o *observedSessions) SessionPath(agent, sessionID, cwd string) string {
 			if d.Dir == "" {
 				continue
 			}
-			p := filepath.Join(d.Dir, sessionID+".jsonl")
-			if _, err := os.Stat(p); err == nil {
-				return p
+			if m, _ := filepath.Glob(filepath.Join(d.Dir, "sessions", "*", sessionID, "messages.jsonl")); len(m) > 0 {
+				return m[0]
 			}
 		}
 	case "agy":
@@ -723,8 +722,8 @@ func opencodeHomes() []observe.OpencodeDir {
 // observedKiroDirs is replaced by tests, as observedClaudeDirs.
 var observedKiroDirs = kiroHomes
 
-// kiroHomes lists the host's kiro-cli sessions folders: syred's own
-// KIRO_HOME/sessions/cli and ~/.kiro/sessions/cli, each only when it exists.
+// kiroHomes lists the host's kiro-cli homes with sessions in them: syred's own KIRO_HOME
+// and ~/.kiro.
 func kiroHomes() []observe.KiroDir {
 	home, _ := os.UserHomeDir()
 	var out []observe.KiroDir
@@ -733,8 +732,8 @@ func kiroHomes() []observe.KiroDir {
 		if root == "" {
 			return
 		}
-		dir := filepath.Clean(filepath.Join(root, "sessions", "cli"))
-		if seen[dir] || !dirExists(dir) {
+		dir := filepath.Clean(root)
+		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) {
 			return
 		}
 		seen[dir] = true

@@ -107,7 +107,7 @@ func (m *MuseSource) Discover(_ context.Context, since time.Time) ([]Session, er
 			if info.ModTime().Before(since) && p == nil && !wasAlive {
 				continue
 			}
-			s := Session{Agent: "muse", Account: d.Account, ID: id, Path: path, Cwd: meta.cwd, Model: meta.model,
+			s := Session{Agent: "muse", Store: StoreMuse, Account: d.Account, ID: id, Path: path, Cwd: meta.cwd, Model: meta.model,
 				Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case p != nil:

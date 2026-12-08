@@ -13,8 +13,13 @@ import (
 // no end of turn syred recognises (an interrupt the agent's reader doesn't know yet). It
 // applies only to a working status derived from the records: never to one the agent
 // published itself (Session.Status: claude's status file, agy's run status, grok 2.0's
-// run file), nor while the records hold an open tool call (of any tool) or an open
-// question. It needs all three, held together for inferIdleQuiet:
+// run file, kiro's session.json), nor while the records hold an open tool call (of any
+// tool) or an open question, nor ever to an agent whose store records every interrupt
+// (observe.InterruptsRecorded: codex, grok 1.0, copilot, muse, pi, opencode and kiro,
+// as their recordings show). Such an agent's open turn is open: a model may think for
+// many minutes with the agent quiet, and only an end in its records, or its process
+// exiting, ends the turn. Otherwise it needs all three, held together for
+// inferIdleQuiet:
 //
 //   - the records are quiet: nothing new from the conversation's records or published
 //     status;
@@ -23,15 +28,22 @@ import (
 //   - the agent's own processes are near idle on the CPU at every observation.
 //
 // A silent ten-minute build keeps its shell busy and a long reply keeps the agent on the
-// CPU, so neither trips it.
+// CPU, so neither trips it. A long model request can: the agent waits on the network,
+// as quiet on the CPU and in its records as an interrupted one at its prompt. Nothing
+// the process table offers without elevation tells the two apart: the agent keeps its
+// provider connection open (pooled) at its prompt too, per-connection traffic counters
+// need elevation on Windows and private APIs on macOS, and a process's I/O counters
+// miss sockets on macOS and see only a trickle while the model reasons. So the net
+// waits longer than a model request runs.
 
 const (
-	// inferIdleQuiet is how long the three must hold. Agents write a record per message
-	// and per tool call, and a long model request still animates the agent on the CPU,
-	// so a minute with no record, nothing running under the agent and an idle agent
-	// process is far outside a working turn, while a row stuck in working is corrected
-	// within about a minute.
-	inferIdleQuiet = 60 * time.Second
+	// inferIdleQuiet is how long the three must hold. A model may reason for minutes
+	// before its first word with the agent quiet; ten minutes with no record, nothing
+	// running under the agent and an idle agent process is outside any single model
+	// request, while a row stuck in working is still corrected within the session. It
+	// only ever applies to an agent whose interrupts can go unrecorded, and only while
+	// it publishes no status (its own status ends its turns at once).
+	inferIdleQuiet = 10 * time.Minute
 	// inferIdleCPU is the share of one core under which the agent's own processes count
 	// as idle at an observation (the shell tracker samples every DefaultShellInterval).
 	// It is the share the passive scan (passiveActiveCPUThreshold) and the shell tracker
@@ -44,8 +56,9 @@ const (
 type inferStep int
 
 const (
-	// inferNone: the net doesn't apply (not working, working as the agent published,
-	// a tool call or question open, already inferred, no live process).
+	// inferNone: the net doesn't apply (an agent that records every interrupt, not
+	// working, working as the agent published, a tool call or question open, already
+	// inferred, no live process).
 	inferNone inferStep = iota
 	// inferBusy: something shows work (the tree, the CPU, or nothing to tell by).
 	inferBusy
@@ -57,6 +70,9 @@ const (
 
 // idleNet is one conversation's inferred-idle state (o.mu held for all of it).
 type idleNet struct {
+	// trace says whether the conversation's store records every interrupt: if it does,
+	// the net never applies.
+	trace observe.InterruptTrace
 	// heardAt is the last update its records or published status brought; pub the
 	// published status then.
 	heardAt time.Time
@@ -101,7 +117,7 @@ func (n *idleNet) heard(u observe.Update, now time.Time) {
 	if len(u.Events) > 0 || u.Session.Status != n.pub {
 		n.inferred = false
 	}
-	n.heardAt, n.pub = now, u.Session.Status
+	n.heardAt, n.pub, n.trace = now, u.Session.Status, u.Session.Store.Interrupts()
 	for _, ev := range u.Events {
 		n.note(ev)
 	}
@@ -162,9 +178,10 @@ func (n *idleNet) status(s protocol.ChatStatus) protocol.ChatStatus {
 
 // step takes one observation of a row showing status. A working status the agent
 // published (Session.Status: only an agent's own status file or store sets one other
-// than done, observe.Session) is the agent's word, never overridden.
+// than done, observe.Session) is the agent's word, never overridden; so is an open turn
+// in the records of an agent that records every interrupt.
 func (n *idleNet) step(now time.Time, status protocol.ChatStatus, f idleFacts) inferStep {
-	if n.inferred || status != protocol.ChatStatusWorking || n.pub == protocol.ChatStatusWorking || !f.alive || len(n.open) > 0 {
+	if n.trace == observe.InterruptsRecorded || n.inferred || status != protocol.ChatStatusWorking || n.pub == protocol.ChatStatusWorking || !f.alive || len(n.open) > 0 {
 		n.calmSince = time.Time{}
 		return inferNone
 	}

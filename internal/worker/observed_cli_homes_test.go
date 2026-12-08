@@ -22,7 +22,7 @@ func TestPiOpencodeKiroHomes(t *testing.T) {
 	for _, d := range []string{
 		filepath.Join(agent, "sessions"), filepath.Join(home, ".pi", "agent", "sessions"),
 		filepath.Join(xdg, "opencode"), filepath.Join(home, ".local", "share", "opencode"),
-		filepath.Join(kiro, "sessions", "cli"), filepath.Join(home, ".kiro", "sessions", "cli"),
+		filepath.Join(kiro, "sessions"), filepath.Join(home, ".kiro", "sessions"),
 	} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -39,7 +39,7 @@ func TestPiOpencodeKiroHomes(t *testing.T) {
 	if got := opencodeHomes(); len(got) != 2 || got[0].Dir != filepath.Join(xdg, "opencode") || got[1].Dir != filepath.Join(home, ".local", "share", "opencode") {
 		t.Fatalf("opencode homes: %+v", got)
 	}
-	if got := kiroHomes(); len(got) != 2 || got[0].Dir != filepath.Join(kiro, "sessions", "cli") || got[1].Dir != filepath.Join(home, ".kiro", "sessions", "cli") {
+	if got := kiroHomes(); len(got) != 2 || got[0].Dir != kiro || got[1].Dir != filepath.Join(home, ".kiro") {
 		t.Fatalf("kiro homes: %+v", got)
 	}
 }

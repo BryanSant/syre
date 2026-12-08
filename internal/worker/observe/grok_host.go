@@ -250,7 +250,7 @@ func (g *GrokSource) discoverHost(d GrokDir, since time.Time, finder *procFinder
 		if raw, err := os.ReadFile(filepath.Join(dir, "grok-session-model")); err == nil {
 			model = strings.TrimSpace(string(raw))
 		}
-		s := Session{Agent: "grok", Account: d.Account, ID: id, Path: db, Cwd: cwd, Model: model, Size: size, ModTime: mod}
+		s := Session{Agent: "grok", Store: StoreGrokHost, Account: d.Account, ID: id, Path: db, Cwd: cwd, Model: model, Size: size, ModTime: mod}
 		switch {
 		case p != nil:
 			nowAlive[key] = db

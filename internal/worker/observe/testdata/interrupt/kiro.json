@@ -1,0 +1,735 @@
+{
+ "session": {
+  "schemaVersion": "1.0.0",
+  "dataModelVersion": 1,
+  "id": "sess_9b5e755e-1552-4f0f-b4a5-a1f12a9e0127",
+  "title": "Respond To Ping Request",
+  "agentMode": "vibe",
+  "workspacePaths": [
+   "/work/proj"
+  ],
+  "rootPaths": [
+   "/work/proj"
+  ],
+  "createdAt": "2026-12-08T17:02:07.202Z",
+  "lastModifiedAt": "2026-12-08T17:04:50.460Z",
+  "modelId": "auto",
+  "status": "idle"
+ },
+ "messages": [
+  {
+   "id": "context_snapshot_218cd1b7-9d17-45bc-a738-7d8fc16bb567",
+   "timestamp": "2026-12-08T17:02:19.276Z",
+   "payload": {
+    "type": "agent_note",
+    "content": "<session_context>\nOnly the last <session_context> block is current; it remains current until a later block supersedes it.\nThe current model is Auto (model selected dynamically on the server).\n</session_context>"
+   }
+  },
+  {
+   "id": "bf4a914c-85fb-4afa-ab69-98135244dd10",
+   "timestamp": "2026-12-08T17:02:19.273Z",
+   "payload": {
+    "type": "user",
+    "content": "Reply with just the word pong.",
+    "documents": [],
+    "images": [],
+    "_meta": {
+     "kiro": {
+      "peerPromptGeneration": 1,
+      "userMessageTag": "prompt_c1c7d309-bf14-412a-b297-514bed00714c"
+     }
+    }
+   }
+  },
+  {
+   "id": "2d2ac2e7-1efb-4dac-a864-f2402851aa55-turn-start",
+   "timestamp": "2026-12-08T17:02:19.292Z",
+   "payload": {
+    "type": "turn_start",
+    "executionId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "turnId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "boundarySource": "observed",
+    "userMessageTag": "prompt_c1c7d309-bf14-412a-b297-514bed00714c"
+   }
+  },
+  {
+   "id": "aeda448b-804c-44e2-81bf-69c8200c4f08",
+   "timestamp": "2026-12-08T17:02:20.187Z",
+   "payload": {
+    "type": "session_metadata",
+    "key": "creditSplit",
+    "value": {
+     "main": 0,
+     "delegated": 0,
+     "auxiliary": 0.005799653266998341
+    },
+    "executionId": ""
+   }
+  },
+  {
+   "id": "9037d00a-6c06-4240-8312-517867299248",
+   "timestamp": "2026-12-08T17:02:20.620Z",
+   "payload": {
+    "type": "session_metadata",
+    "key": "creditSplit",
+    "value": {
+     "main": 0.023068820066334993,
+     "delegated": 0,
+     "auxiliary": 0.005799653266998341
+    },
+    "executionId": ""
+   }
+  },
+  {
+   "id": "00753bd7-355f-46b5-8803-24edeed42ed7-say",
+   "timestamp": "2026-12-08T17:02:20.622Z",
+   "payload": {
+    "type": "assistant",
+    "content": "pong",
+    "operationType": "Say",
+    "executionId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "turnId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe"
+     }
+    }
+   }
+  },
+  {
+   "id": "aa08821e-1db0-433f-beb6-7bc154e18df8-say",
+   "timestamp": "2026-12-08T17:02:20.622Z",
+   "payload": {
+    "type": "assistant",
+    "content": "...",
+    "operationType": "Reasoning",
+    "executionId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "turnId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "responseMessageId": "00753bd7-355f-46b5-8803-24edeed42ed7",
+    "reasoningSignature": "(redacted)",
+    "reasoningModelId": "qdev::auto",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe"
+     }
+    }
+   }
+  },
+  {
+   "id": "a4bc0f89-9f95-49a7-903f-9e5681738698",
+   "timestamp": "2026-12-08T17:02:20.622Z",
+   "payload": {
+    "type": "session_metadata",
+    "key": "contextUsage",
+    "value": {
+     "usagePercentage": 0.71510005
+    },
+    "executionId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55"
+   }
+  },
+  {
+   "id": "2d2ac2e7-1efb-4dac-a864-f2402851aa55-usage",
+   "timestamp": "2026-12-08T17:02:20.638Z",
+   "payload": {
+    "type": "usage_summary",
+    "promptTurnSummaries": [
+     {
+      "unit": "credit",
+      "unitPlural": "credits",
+      "usage": 0.023068820066334993
+     }
+    ],
+    "elapsedTime": 1341,
+    "status": "success",
+    "executionId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "turnId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "requestIds": [
+     "31d3a2e2-5ff7-460e-898b-43e215b4799a"
+    ]
+   }
+  },
+  {
+   "id": "2d2ac2e7-1efb-4dac-a864-f2402851aa55-complete",
+   "timestamp": "2026-12-08T17:02:20.638Z",
+   "payload": {
+    "type": "session_event",
+    "category": "session_pause",
+    "context": {
+     "executionId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+     "turnId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+     "status": "success"
+    }
+   }
+  },
+  {
+   "id": "2d2ac2e7-1efb-4dac-a864-f2402851aa55-turn-end",
+   "timestamp": "2026-12-08T17:02:20.633Z",
+   "payload": {
+    "type": "turn_end",
+    "stopReason": "end_turn",
+    "executionId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "turnId": "2d2ac2e7-1efb-4dac-a864-f2402851aa55",
+    "boundarySource": "observed"
+   }
+  },
+  {
+   "id": "session_start_sess_9b5e755e-1552-4f0f-b4a5-a1f12a9e0127_default-v2_ubt",
+   "timestamp": "2026-12-08T17:02:20.645Z",
+   "payload": {
+    "type": "session_start",
+    "agentType": "default-v2",
+    "backgroundExecution": false,
+    "universalBackgroundTool": true,
+    "content": "# Kiro - System Prompt (contd.)\n\n(trimmed)",
+    "composition": {
+     "schema": 1,
+     "contentChars": 42
+    },
+    "forcedRole": true,
+    "messageId": "69765587-2952-42a3-bd53-e831159b80fe"
+   }
+  },
+  {
+   "id": "6a8cf18e-2ed9-4f95-b19c-b397a343cd66",
+   "timestamp": "2026-12-08T17:03:20.889Z",
+   "payload": {
+    "type": "user",
+    "content": "Think very carefully, step by step, about whether 2^61-1 is prime, then write the numbers one to two thousand as English words, one per line. Do not use any tools.",
+    "documents": [],
+    "images": [],
+    "_meta": {
+     "kiro": {
+      "peerPromptGeneration": 2,
+      "userMessageTag": "prompt_d995ddbd-4329-4f4b-99fe-d942424ab4f5"
+     }
+    }
+   }
+  },
+  {
+   "id": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5-turn-start",
+   "timestamp": "2026-12-08T17:03:20.894Z",
+   "payload": {
+    "type": "turn_start",
+    "executionId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "turnId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "boundarySource": "observed",
+    "userMessageTag": "prompt_d995ddbd-4329-4f4b-99fe-d942424ab4f5"
+   }
+  },
+  {
+   "id": "77d6ecf3-6259-4413-8a3f-ca25082b9bb9-say",
+   "timestamp": "2026-12-08T17:03:24.908Z",
+   "payload": {
+    "type": "assistant",
+    "content": "**Is 2^61 − 1 prime?**\n\n2^61 − 1 = 2,305,843,009,213,693,951\n\nThis is a Mersenne number (of the form 2^p − 1 where p = 61 is prime). Mersenne numbers are not automatically prime, but this one is. It was proven prime by Ivan Pervushin in 1883, and it is the ninth Mersenne prime (M61). So yes, 2^61 − 1 is prime.\n\n---\n\none\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen\nf",
+    "operationType": "Say",
+    "executionId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "turnId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe"
+     }
+    }
+   }
+  },
+  {
+   "id": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5-usage",
+   "timestamp": "2026-12-08T17:03:24.910Z",
+   "payload": {
+    "type": "usage_summary",
+    "promptTurnSummaries": [],
+    "elapsedTime": 4014,
+    "status": "aborted",
+    "executionId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "turnId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "requestIds": [
+     "5de84b30-b74c-4033-9dde-587ec9616e20"
+    ]
+   }
+  },
+  {
+   "id": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5-complete",
+   "timestamp": "2026-12-08T17:03:24.910Z",
+   "payload": {
+    "type": "session_event",
+    "category": "session_pause",
+    "context": {
+     "executionId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+     "turnId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+     "status": "aborted"
+    }
+   }
+  },
+  {
+   "id": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5-turn-end",
+   "timestamp": "2026-12-08T17:03:24.908Z",
+   "payload": {
+    "type": "turn_end",
+    "stopReason": "cancelled",
+    "executionId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "turnId": "0208fbf7-0c1f-4bd6-84fa-318ce0281ee5",
+    "boundarySource": "observed"
+   }
+  },
+  {
+   "id": "180099aa-be6e-4d44-8404-76124fc36797",
+   "timestamp": "2026-12-08T17:03:44.493Z",
+   "payload": {
+    "type": "user",
+    "content": "Think very carefully about whether 2^89-1 is prime before answering, then answer yes or no.",
+    "documents": [],
+    "images": [],
+    "_meta": {
+     "kiro": {
+      "peerPromptGeneration": 3,
+      "userMessageTag": "prompt_0721d752-73a0-4754-afa3-8d3850f05b13"
+     }
+    }
+   }
+  },
+  {
+   "id": "a7041dec-238f-429d-aee1-0c8085b55388-turn-start",
+   "timestamp": "2026-12-08T17:03:44.497Z",
+   "payload": {
+    "type": "turn_start",
+    "executionId": "a7041dec-238f-429d-aee1-0c8085b55388",
+    "turnId": "a7041dec-238f-429d-aee1-0c8085b55388",
+    "boundarySource": "observed",
+    "userMessageTag": "prompt_0721d752-73a0-4754-afa3-8d3850f05b13"
+   }
+  },
+  {
+   "id": "a7041dec-238f-429d-aee1-0c8085b55388-usage",
+   "timestamp": "2026-12-08T17:03:45.308Z",
+   "payload": {
+    "type": "usage_summary",
+    "promptTurnSummaries": [],
+    "elapsedTime": 811,
+    "status": "aborted",
+    "executionId": "a7041dec-238f-429d-aee1-0c8085b55388",
+    "turnId": "a7041dec-238f-429d-aee1-0c8085b55388"
+   }
+  },
+  {
+   "id": "a7041dec-238f-429d-aee1-0c8085b55388-complete",
+   "timestamp": "2026-12-08T17:03:45.308Z",
+   "payload": {
+    "type": "session_event",
+    "category": "session_pause",
+    "context": {
+     "executionId": "a7041dec-238f-429d-aee1-0c8085b55388",
+     "turnId": "a7041dec-238f-429d-aee1-0c8085b55388",
+     "status": "aborted"
+    }
+   }
+  },
+  {
+   "id": "a7041dec-238f-429d-aee1-0c8085b55388-turn-end",
+   "timestamp": "2026-12-08T17:03:45.308Z",
+   "payload": {
+    "type": "turn_end",
+    "stopReason": "cancelled",
+    "executionId": "a7041dec-238f-429d-aee1-0c8085b55388",
+    "turnId": "a7041dec-238f-429d-aee1-0c8085b55388",
+    "boundarySource": "observed"
+   }
+  },
+  {
+   "id": "2bca737c-1d50-4140-8850-5e5a4cba99e8",
+   "timestamp": "2026-12-08T17:03:57.323Z",
+   "payload": {
+    "type": "user",
+    "content": "Think very carefully about whether 2^107-1 is prime before answering, then answer yes or no.",
+    "documents": [],
+    "images": [],
+    "_meta": {
+     "kiro": {
+      "peerPromptGeneration": 4,
+      "userMessageTag": "prompt_319ca516-53a2-4572-86ff-b0dcc23b6a1f"
+     }
+    }
+   }
+  },
+  {
+   "id": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac-turn-start",
+   "timestamp": "2026-12-08T17:03:57.326Z",
+   "payload": {
+    "type": "turn_start",
+    "executionId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac",
+    "turnId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac",
+    "boundarySource": "observed",
+    "userMessageTag": "prompt_319ca516-53a2-4572-86ff-b0dcc23b6a1f"
+   }
+  },
+  {
+   "id": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac-usage",
+   "timestamp": "2026-12-08T17:03:58.126Z",
+   "payload": {
+    "type": "usage_summary",
+    "promptTurnSummaries": [],
+    "elapsedTime": 800,
+    "status": "aborted",
+    "executionId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac",
+    "turnId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac"
+   }
+  },
+  {
+   "id": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac-complete",
+   "timestamp": "2026-12-08T17:03:58.126Z",
+   "payload": {
+    "type": "session_event",
+    "category": "session_pause",
+    "context": {
+     "executionId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac",
+     "turnId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac",
+     "status": "aborted"
+    }
+   }
+  },
+  {
+   "id": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac-turn-end",
+   "timestamp": "2026-12-08T17:03:58.126Z",
+   "payload": {
+    "type": "turn_end",
+    "stopReason": "cancelled",
+    "executionId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac",
+    "turnId": "14f9623e-6821-4ece-9a4b-5fc30a6bf2ac",
+    "boundarySource": "observed"
+   }
+  },
+  {
+   "id": "39c3c8a4-97e7-4e4e-90d0-63ef91ded00d",
+   "timestamp": "2026-12-08T17:04:15.845Z",
+   "payload": {
+    "type": "user",
+    "content": "Run this shell command and then tell me it finished: sleep 30",
+    "documents": [],
+    "images": [],
+    "_meta": {
+     "kiro": {
+      "peerPromptGeneration": 5,
+      "userMessageTag": "prompt_7728df0d-cd42-47bd-bbdf-a9705591bb87"
+     }
+    }
+   }
+  },
+  {
+   "id": "586a0b05-d98d-4d04-bb31-a8b22389f95f-turn-start",
+   "timestamp": "2026-12-08T17:04:15.848Z",
+   "payload": {
+    "type": "turn_start",
+    "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "turnId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "boundarySource": "observed",
+    "userMessageTag": "prompt_7728df0d-cd42-47bd-bbdf-a9705591bb87"
+   }
+  },
+  {
+   "id": "tooluse_J14sXNGGvjdoBwZL0PFsOp-call",
+   "timestamp": "2026-12-08T17:04:16.948Z",
+   "payload": {
+    "type": "tool_call",
+    "toolCallId": "tooluse_J14sXNGGvjdoBwZL0PFsOp",
+    "toolName": "execute_bash",
+    "args": {
+     "command": "sleep 30",
+     "description": "Sleep for 30 seconds"
+    },
+    "status": "pending",
+    "title": "Run Command",
+    "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "turnId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "responseMessageId": "5a896a83-15d4-457f-869e-df0fe42b84b0",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe",
+      "toolOrigin": "default"
+     }
+    }
+   }
+  },
+  {
+   "id": "3b4ec008-0264-4afd-be6c-bf098ac94e6f",
+   "timestamp": "2026-12-08T17:04:16.959Z",
+   "payload": {
+    "type": "session_metadata",
+    "key": "creditSplit",
+    "value": {
+     "main": 0.04635130199004975,
+     "delegated": 0,
+     "auxiliary": 0.005799653266998341
+    },
+    "executionId": ""
+   }
+  },
+  {
+   "id": "c8c4c6fb-ec3d-4627-83c6-cfef9359fc83-say",
+   "timestamp": "2026-12-08T17:04:16.960Z",
+   "payload": {
+    "type": "assistant",
+    "content": "...",
+    "operationType": "Reasoning",
+    "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "turnId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "responseMessageId": "5a896a83-15d4-457f-869e-df0fe42b84b0",
+    "reasoningSignature": "(redacted)",
+    "reasoningModelId": "qdev::auto",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe"
+     }
+    }
+   }
+  },
+  {
+   "id": "666e5bc6-9e26-4815-ae76-e93ddcda89c6",
+   "timestamp": "2026-12-08T17:04:16.960Z",
+   "payload": {
+    "type": "session_metadata",
+    "key": "contextUsage",
+    "value": {
+     "usagePercentage": 0.73910004
+    },
+    "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f"
+   }
+  },
+  {
+   "id": "tooluse_J14sXNGGvjdoBwZL0PFsOp-result",
+   "timestamp": "2026-12-08T17:04:25.915Z",
+   "payload": {
+    "type": "tool_result",
+    "toolCallId": "tooluse_J14sXNGGvjdoBwZL0PFsOp",
+    "content": "This tool was interrupted before it reported a result, so it may or may not have taken effect.",
+    "success": false,
+    "durationMs": 8963,
+    "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "turnId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe"
+     }
+    },
+    "status": "failed",
+    "title": "Run Command",
+    "kind": "execute",
+    "actionType": "run_command",
+    "operationId": "run_command_tooluse_J14sXNGGvjdoBwZL0PFsOp"
+   }
+  },
+  {
+   "id": "586a0b05-d98d-4d04-bb31-a8b22389f95f-usage",
+   "timestamp": "2026-12-08T17:04:25.915Z",
+   "payload": {
+    "type": "usage_summary",
+    "promptTurnSummaries": [
+     {
+      "unit": "credit",
+      "unitPlural": "credits",
+      "usage": 0.023282481923714758,
+      "usedTools": [
+       "execute_bash"
+      ]
+     }
+    ],
+    "elapsedTime": 10067,
+    "status": "aborted",
+    "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "turnId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "requestIds": [
+     "2077cd21-0c66-48e8-a73e-d5ca0770e8e3"
+    ]
+   }
+  },
+  {
+   "id": "586a0b05-d98d-4d04-bb31-a8b22389f95f-complete",
+   "timestamp": "2026-12-08T17:04:25.920Z",
+   "payload": {
+    "type": "session_event",
+    "category": "session_pause",
+    "context": {
+     "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+     "turnId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+     "status": "aborted"
+    }
+   }
+  },
+  {
+   "id": "586a0b05-d98d-4d04-bb31-a8b22389f95f-turn-end",
+   "timestamp": "2026-12-08T17:04:25.915Z",
+   "payload": {
+    "type": "turn_end",
+    "stopReason": "cancelled",
+    "executionId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "turnId": "586a0b05-d98d-4d04-bb31-a8b22389f95f",
+    "boundarySource": "observed"
+   }
+  },
+  {
+   "id": "2e11d4b3-da94-4749-b0c2-2a01b2d6a7e6",
+   "timestamp": "2026-12-08T17:04:40.448Z",
+   "payload": {
+    "type": "user",
+    "content": "Run this shell command again: sleep 30",
+    "documents": [],
+    "images": [],
+    "_meta": {
+     "kiro": {
+      "peerPromptGeneration": 6,
+      "userMessageTag": "prompt_579aa2cc-8f95-4c80-a212-592945601ee7"
+     }
+    }
+   }
+  },
+  {
+   "id": "4d3aad91-f455-4de4-b90d-88ef6fda4434-turn-start",
+   "timestamp": "2026-12-08T17:04:40.452Z",
+   "payload": {
+    "type": "turn_start",
+    "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "turnId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "boundarySource": "observed",
+    "userMessageTag": "prompt_579aa2cc-8f95-4c80-a212-592945601ee7"
+   }
+  },
+  {
+   "id": "tooluse_jPNgA7nHaeZuPcxxVS0Sv7-call",
+   "timestamp": "2026-12-08T17:04:41.664Z",
+   "payload": {
+    "type": "tool_call",
+    "toolCallId": "tooluse_jPNgA7nHaeZuPcxxVS0Sv7",
+    "toolName": "execute_bash",
+    "args": {
+     "command": "sleep 30",
+     "description": "Sleep for 30 seconds"
+    },
+    "status": "pending",
+    "title": "Run Command",
+    "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "turnId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "responseMessageId": "598016f6-0ea2-4f13-a091-d4855a40ec14",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe",
+      "toolOrigin": "default"
+     }
+    }
+   }
+  },
+  {
+   "id": "549dc0ce-e381-4635-bd40-5155d084f8b1",
+   "timestamp": "2026-12-08T17:04:41.677Z",
+   "payload": {
+    "type": "session_metadata",
+    "key": "creditSplit",
+    "value": {
+     "main": 0.07160724991708126,
+     "delegated": 0,
+     "auxiliary": 0.005799653266998341
+    },
+    "executionId": ""
+   }
+  },
+  {
+   "id": "15f26cac-c84d-4e85-8e5e-118667d2c2c6-say",
+   "timestamp": "2026-12-08T17:04:41.678Z",
+   "payload": {
+    "type": "assistant",
+    "content": "...",
+    "operationType": "Reasoning",
+    "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "turnId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "responseMessageId": "598016f6-0ea2-4f13-a091-d4855a40ec14",
+    "reasoningSignature": "(redacted)",
+    "reasoningModelId": "qdev::auto",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe"
+     }
+    }
+   }
+  },
+  {
+   "id": "36ff7b03-ee72-4ebf-87d6-65819733f5a8",
+   "timestamp": "2026-12-08T17:04:41.678Z",
+   "payload": {
+    "type": "session_metadata",
+    "key": "contextUsage",
+    "value": {
+     "usagePercentage": 0.751
+    },
+    "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434"
+   }
+  },
+  {
+   "id": "tooluse_jPNgA7nHaeZuPcxxVS0Sv7-result",
+   "timestamp": "2026-12-08T17:04:50.456Z",
+   "payload": {
+    "type": "tool_result",
+    "toolCallId": "tooluse_jPNgA7nHaeZuPcxxVS0Sv7",
+    "content": "This tool was interrupted before it reported a result, so it may or may not have taken effect.",
+    "success": false,
+    "durationMs": 8790,
+    "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "turnId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "_meta": {
+     "kiro": {
+      "agentMode": "vibe"
+     }
+    },
+    "status": "failed",
+    "title": "Run Command",
+    "kind": "execute",
+    "actionType": "run_command",
+    "operationId": "run_command_tooluse_jPNgA7nHaeZuPcxxVS0Sv7"
+   }
+  },
+  {
+   "id": "4d3aad91-f455-4de4-b90d-88ef6fda4434-usage",
+   "timestamp": "2026-12-08T17:04:50.455Z",
+   "payload": {
+    "type": "usage_summary",
+    "promptTurnSummaries": [
+     {
+      "unit": "credit",
+      "unitPlural": "credits",
+      "usage": 0.025255947927031508,
+      "usedTools": [
+       "execute_bash"
+      ]
+     }
+    ],
+    "elapsedTime": 10003,
+    "status": "aborted",
+    "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "turnId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "requestIds": [
+     "c80b6298-42b9-4dae-9d13-5fc9d3528d44"
+    ]
+   }
+  },
+  {
+   "id": "4d3aad91-f455-4de4-b90d-88ef6fda4434-complete",
+   "timestamp": "2026-12-08T17:04:50.458Z",
+   "payload": {
+    "type": "session_event",
+    "category": "session_pause",
+    "context": {
+     "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+     "turnId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+     "status": "aborted"
+    }
+   }
+  },
+  {
+   "id": "4d3aad91-f455-4de4-b90d-88ef6fda4434-turn-end",
+   "timestamp": "2026-12-08T17:04:50.455Z",
+   "payload": {
+    "type": "turn_end",
+    "stopReason": "cancelled",
+    "executionId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "turnId": "4d3aad91-f455-4de4-b90d-88ef6fda4434",
+    "boundarySource": "observed"
+   }
+  }
+ ]
+}

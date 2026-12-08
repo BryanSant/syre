@@ -224,7 +224,7 @@ GROK_HOME=<empty> grok -p "…" --output-format json →
 - `updates.jsonl` is the ACP update stream: `{timestamp, timestamp_us, method, params: {sessionId, update}}`. `session/update` carries `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan` and `current_mode_update`.
 - `_x.ai/session/update` carries `turn_completed` (`prompt_id`, `stop_reason` `end_turn`/`cancelled`/`error`, `usage` with `inputTokens` including `cachedReadTokens`), `hook_execution` (`event_name` `session_start`, `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `stop`, `session_end`, …), `retry_state`, `task_backgrounded`/`task_completed`, `subagent_spawned`/`subagent_finished`, `session_recap`, compaction and memory records.
 - `summary.json` holds `info.cwd`, `session_summary` (the generated title), `current_model_id` and timestamps. `active_sessions.json` stayed `[]` during a headless run.
-- Versions before about September 2026 wrote no `turn_completed`. Permission prompts are not written.
+- Every build whose store was seen writes `turn_completed` right after the turn's last record, a Ctrl-C included (`stop_reason: cancelled`): 272 sessions on two machines from 2026-08-16 (builds up to 1.0.30, Windows' installer build) to 1.0.106, checked 2026-12-08. The 0.2.112 build (July 2026) names the same `turn_completed` update. Builds before 0.2.112 were not seen. Older builds wrote no `timestamp_us` and no `hook_execution` records. Permission prompts are not written.
 
 ## 4b. grok 2.0 (Grok Build, the unified channel; checked 2026-11-30)
 
@@ -388,7 +388,7 @@ any of the user's machines, and no account was used: no prompt reached a model.
 | Skills | `skills.paths` in `OPENCODE_CONFIG_CONTENT` (seen in `opencode debug skill`) | No per-session option in `acp`; none given | `--skill <dir>` |
 | MCP tool wait | The server's `timeout`, else `experimental.mcp_timeout`, else the MCP SDK's 60 s; ACP servers carry none, so Syre sets `experimental.mcp_timeout` | Unknown | Per server, in the extension |
 | Sign-in storage | `<XDG_DATA_HOME>/opencode/auth.json`: per provider, `oauth` (`expires` in ms), `api` or `wellknown` | `data.sqlite3` (`auth_kv`, keys `kirocli:odic:token`, `social:token`) under `KIRO_DATA_DIR`. `KIRO_API_KEY` (Pro and up) is official, but a browser sign-in on the machine takes precedence over it | `<PI_CODING_AGENT_DIR>/auth.json` (pi writes it with `writeFileSync`, which follows a symlink) |
-| Sessions | `<XDG_DATA_HOME>/opencode/opencode.db` (SQLite). `session/new` writes a row before any prompt; `opencode session delete <id>` removes it | `KIRO_HOME/sessions/cli/<id>` (not checked) | Not checked |
+| Sessions | `<XDG_DATA_HOME>/opencode/opencode.db` (SQLite). `session/new` writes a row before any prompt; `opencode session delete <id>` removes it | v3 (the default engine): `KIRO_HOME/sessions/<workspace hash>/sess_<uuid>/` (`session.json` with `status`, `messages.jsonl`), `session-leases/sess_<uuid>.lease` while it runs, `session-index/<hash>.jsonl`; `sessions/cli/` holds only the TUI's prompt history | Not checked |
 | Signed-out error | Not seen: no prompt was sent | the `session/new` error above | "No API key found for the selected model." |
 
 **What Syre does with them.**
@@ -403,9 +403,8 @@ folder: one turn writing a long reply and one running a 45-second command, each
 interrupted the way a user would, while the store syred reads was snapshotted. The trimmed
 recordings are `internal/worker/observe/testdata/interrupt` (`manifest.json` lists them);
 `TestRecordedInterruptsEndTheTurn` reads each one through its source.
-opencode and pi were driven in tmux on Fedora with BYOK keys (claude-haiku-4-5). kiro could
-not be: without a Kiro account `kiro-cli chat` and ACP `session/new` stop at sign-in and no
-session is ever written, so its interrupt behaviour is still unknown.
+opencode and pi were driven in tmux on Fedora with BYOK keys (claude-haiku-4-5), kiro
+(signed in with Google, model auto, about 0.07 credits) the same way on 2026-12-08.
 
 | CLI (version, where) | Key | Mid-reply | Mid-tool |
 |---|---|---|---|
@@ -416,21 +415,27 @@ session is ever written, so its interrupt behaviour is still unknown.
 | copilot 1.0.114, WSL | Ctrl-C (Esc does nothing mid-turn) | `assistant.turn_end`, then `abort` (`reason: user_initiated`) | the same, and **no** `tool.execution_complete` for the running call |
 | agy 1.5.25, Windows | Esc (Ctrl-C only arms "press again to exit") | the model step ends `status` 6 (cancelled); the summary row goes `IDLE` over every step | **no step**: the command step stays `status` 2 for good, flagged async (field 148) like one sent to the background; the summary row goes `IDLE` with `step_count` covering every step. agy sends a command still running after about 15 s to the background on its own and ends the turn |
 | muse 1.4.25, WSL | Esc or Ctrl-C | task `cancelled` ("model task cancelled"), then run `terminal` `cancelled` ("cancelled during model step") | task output with `terminal_status: cancelled`, `tool_result_batch_committed`, then `terminal` `cancelled` ("cancelled after tool result reconciliation") |
-
 | pi 1.8.0, Fedora | Esc (Ctrl-C only clears the editor, or exits when pressed twice) | an empty assistant message, `stopReason: aborted` ("Operation aborted"), thinking or replying alike; Ctrl-C mid-reply changes nothing | the call's `toolResult` (`isError`, "Command aborted"; the command is killed), then the same aborted assistant message |
 | opencode 1.19.6, Fedora | Esc twice (one only arms "esc again to interrupt"); Ctrl-C quits opencode | the assistant message completes with `error: MessageAbortedError`; the text part keeps what was streamed. Ctrl-C writes the same before opencode exits | the bash part completes (`status: completed`) with "User aborted the command" in its output (the command is killed), then the same `MessageAbortedError` |
+| kiro-cli 3.9.0 (v3), Fedora | Esc or Ctrl-C | `usage_summary` `status: aborted`, `session_event` `session_pause` aborted, `turn_end` `stopReason: cancelled`; the same while still thinking, with nothing else written; a reply's streamed text is written as its `assistant` Say record | the `tool_result` (`success: false`, `status: failed`, "This tool was interrupted before it reported a result…"; the command is killed), then the same three records. In every case `session.json` `status` went `in_progress` → `idle` within 0.1 s |
 
 claude's `sessions/<pid>.json` `status` went `busy` → `idle` within 250–350 ms of each
 interrupt (sampled every 200 ms), including the Esc-while-thinking case that writes no
 record, so the published status never lagged the transcript by more than a poll.
 
-How syred reads them: claude, codex, grok 1.0, copilot, muse, pi and opencode end the turn
-cancelled from their records; copilot's abort also fails the calls still running. pi and
+How syred reads them: claude, codex, grok 1.0, copilot, muse, pi, opencode and kiro end the
+turn cancelled from their records; copilot's abort also fails the calls still running. pi and
 opencode publish no status and hold nothing of the session open: the session a process runs
 is the one last written in its cwd since it started. grok 2.0 publishes its
 status by its run file (working while it exists, idle once deleted), and agy by its summary
-row. An agy command interrupted mid-tool stays a running call in the transcript (the steps
-can't tell it from a backgrounded one), though the row goes idle.
+row, kiro by `session.json` while its lease names a running process under kiro-cli. An agy
+command interrupted mid-tool stays a running call in the transcript (the steps can't tell it
+from a backgrounded one), though the row goes idle.
+
+So codex, grok 1.0, copilot, muse, pi, opencode and kiro record every interrupt
+(`observe.InterruptsRecorded`): their open turn is never ended by the inferred-idle net, so a
+long model request stays working. claude (Esc while thinking), grok 2.0 and agy (Esc
+mid-tool) don't (`observe.InterruptsUnrecorded`) and publish their status instead.
 
 ---
 

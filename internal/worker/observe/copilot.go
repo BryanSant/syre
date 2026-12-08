@@ -97,7 +97,7 @@ func (c *CopilotSource) Discover(_ context.Context, since time.Time) ([]Session,
 				continue
 			}
 			ws := c.workspaceOf(dir)
-			s := Session{Agent: "copilot", Account: d.Account, ID: id, Path: path, Cwd: c.cwdOf(path),
+			s := Session{Agent: "copilot", Store: StoreCopilot, Account: d.Account, ID: id, Path: path, Cwd: c.cwdOf(path),
 				Client: ws.client, Title: ws.summary, Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case live:

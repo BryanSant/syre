@@ -18,28 +18,15 @@ import (
 // manifest.json lists them; the daemon's own test (observed_interrupt_test.go) checks
 // that every agent it observes has an entry, so a new agent comes with its recording.
 
-// interruptStore is the on-disk format a recording is in: it says how to read it.
-type interruptStore string
-
-const (
-	storeClaude      interruptStore = "claude"       // a transcript (projects/<cwd>/<id>.jsonl)
-	storeCodex       interruptStore = "codex"        // a rollout
-	storeGrokUpdates interruptStore = "grok-updates" // grok 1.0's updates.jsonl
-	storeGrokHost    interruptStore = "grok-host"    // grok 2.0's session store: its messages
-	storeCopilot     interruptStore = "copilot"      // events.jsonl
-	storeAgy         interruptStore = "agy"          // the steps and the summary row
-	storeMuse        interruptStore = "muse"         // session.jsonl
-	storePi          interruptStore = "pi"           // a session file
-	storeOpencode    interruptStore = "opencode"     // the session's rows of opencode.db
-)
-
 // interruptRecording is one manifest entry.
 type interruptRecording struct {
-	Agent    string         `json:"agent"`
-	Store    interruptStore `json:"store"`
-	File     string         `json:"file"`
-	Recorded string         `json:"recorded"`
-	Cases    string         `json:"cases"`
+	Agent    string `json:"agent"`
+	Store    Store  `json:"store"`
+	File     string `json:"file"`
+	Recorded string `json:"recorded"`
+	Cases    string `json:"cases"`
+	// Interrupts is how many times the user interrupted a turn in it.
+	Interrupts int `json:"interrupts"`
 	// Cancels is how many turns the records end as cancelled.
 	Cancels int `json:"cancels"`
 	// StatusFile is the status claude's sessions/<pid>.json held after the interrupt.
@@ -132,28 +119,30 @@ func readInterruptRecording(t *testing.T, rec interruptRecording) ([]protocol.Ag
 		t.Fatal(err)
 	}
 	switch rec.Store {
-	case storeClaude:
+	case StoreClaude:
 		var published protocol.ChatStatus
 		if rec.StatusFile != "" {
 			published = claudeLiveStatus(rec.StatusFile)
 		}
 		return ClaudeEvents("s", raw), published
-	case storeCodex:
+	case StoreCodex:
 		return CodexEvents("s", raw), ""
-	case storeGrokUpdates:
+	case StoreGrokUpdates:
 		return GrokEvents("s", raw), ""
-	case storeCopilot:
+	case StoreCopilot:
 		return CopilotEvents("s", raw), ""
-	case storeMuse:
+	case StoreMuse:
 		return MuseEvents("s", raw), ""
-	case storePi:
+	case StorePi:
 		return PiEvents("s", raw), ""
-	case storeOpencode:
+	case StoreOpencode:
 		return readOpencodeRecording(t, raw)
-	case storeGrokHost:
+	case StoreGrokHost:
 		return readGrokHostRecording(t, raw)
-	case storeAgy:
+	case StoreAgy:
 		return readAgyRecording(t, raw)
+	case StoreKiro:
+		return readKiroRecording(t, raw)
 	}
 	t.Fatalf("store %q: no reader", rec.Store)
 	return nil, ""

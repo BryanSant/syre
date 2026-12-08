@@ -133,7 +133,7 @@ func (g *GrokSource) Discover(_ context.Context, since time.Time) ([]Session, er
 			if info.ModTime().Before(since) && p == nil && !wasAlive {
 				continue
 			}
-			s := Session{Agent: "grok", Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
+			s := Session{Agent: "grok", Store: StoreGrokUpdates, Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
 				Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case p != nil:

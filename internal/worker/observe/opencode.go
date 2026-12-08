@@ -134,7 +134,7 @@ func (o *OpencodeSource) Discover(ctx context.Context, since time.Time) ([]Sessi
 			if r.updated.Before(since) && h == nil && !wasAlive {
 				continue
 			}
-			s := Session{Agent: "opencode", Account: d.Account, ID: r.id, Path: path, Cwd: r.cwd, Model: r.model,
+			s := Session{Agent: "opencode", Store: StoreOpencode, Account: d.Account, ID: r.id, Path: path, Cwd: r.cwd, Model: r.model,
 				Title: r.title, Size: size, ModTime: r.updated}
 			switch {
 			case h != nil:

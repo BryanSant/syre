@@ -15,32 +15,36 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
-// KiroDir is one kiro-cli sessions folder (<KIRO_HOME or ~/.kiro>/sessions/cli). Account
-// names it; "" for the default account.
+// KiroDir is one kiro-cli home (<KIRO_HOME or ~/.kiro>). Account names it; "" for the
+// default account.
 type KiroDir struct {
 	Account string
 	Dir     string
 }
 
-// KiroSource observes kiro-cli sessions in its sessions/cli folder (kiro-cli 3.9.0). No
-// kiro turn was ever recorded (no account: kiro-cli asks to log in before any session
-// exists, and its ACP session/new fails "Authentication required"), so this reads the
-// layout the 3.9.0 binary names, unverified against a real session:
+// KiroSource observes kiro-cli sessions run by its default engine (v3, Kiro's agent
+// server: kiro-cli starts a bun TUI, which starts a node agent server). Recorded from
+// kiro-cli 3.9.0 on Fedora (2026-12-08), the store under the home is:
 //
-//   - <id>.json, the session's metadata: session_id, cwd, created_at, updated_at,
-//     session_state (rts_model_state.model_info.model_id, conversation_metadata);
-//   - <id>.jsonl, its log, one LogEntryV1 per line, adjacently tagged {version, kind,
-//     data}: Prompt {message_id, content}, AssistantMessage {message_id, content: text and
-//     toolUse {toolUseId, name, input} items}, ToolResults {message_id, results by
-//     toolUseId}, CancelledPrompt (the turn the user interrupted), Compaction, ResetTo and
-//     Clear. A content item is {kind, data}.
+//   - sessions/<workspace hash>/sess_<uuid>/session.json: id, title, workspacePaths (the
+//     cwd), modelId and status, "in_progress" while a turn runs and "idle" once it ended
+//     (an interrupt included, within a tenth of a second): the session's live status;
+//   - sessions/<workspace hash>/sess_<uuid>/messages.jsonl: its records, one per line,
+//     {id, timestamp, payload: {type, ...}}: user (the prompt), turn_start, assistant
+//     (operationType Say: the reply; Reasoning: "..." with a signature), tool_call
+//     {toolCallId, toolName, args}, tool_result {toolCallId, success, status, content},
+//     usage_summary, session_event, session_metadata, and turn_end {stopReason end_turn or
+//     cancelled}: every interrupt (Esc or Ctrl-C, while thinking, mid-reply or mid-tool)
+//     ends its turn cancelled;
+//   - session-leases/sess_<uuid>.lease: {pid, parentPid, ...}, the agent server running
+//     the session, there while it runs and deleted when kiro-cli exits.
 //
-// The 3.9.0 default engine (v3, Kiro's agent server) keeps its sessions elsewhere, in a
-// store not seen: those sessions are not observed. kiro publishes no live status here,
-// so status comes from the records, and the session a kiro-cli process runs is the one
-// last written in its cwd (cwdHolders).
+// sessions/cli/ holds only the TUI's prompt history (sess_<uuid>.history). A session is
+// alive while its lease names a running process under a kiro-cli; its process is that
+// kiro-cli.
 type KiroSource struct {
 	Dirs  func() []KiroDir
 	Procs CodexProcs
@@ -49,15 +53,23 @@ type KiroSource struct {
 	ProcTTL time.Duration
 
 	mu      sync.Mutex
-	meta    map[string]kiroMeta // metadata file → its cwd and model, by mtime
-	alive   map[string]string   // sessions alive at the last discovery → log file
+	alive   map[string]string // sessions alive at the last discovery → messages file
 	finder  *procFinder
 	replays map[string]*kiroReplay
 }
 
-type kiroMeta struct {
-	mod        time.Time
-	cwd, model string
+// kiroSession is a session.json.
+type kiroSession struct {
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	WorkspacePaths []string `json:"workspacePaths"`
+	ModelID        string   `json:"modelId"`
+	Status         string   `json:"status"`
+}
+
+// kiroLease is a session-leases/<id>.lease.
+type kiroLease struct {
+	PID int `json:"pid"`
 }
 
 type kiroReplay struct {
@@ -66,6 +78,11 @@ type kiroReplay struct {
 	model  string
 	tools  map[string]*protocol.AgentToolCall
 }
+
+const (
+	kiroSessionFile  = "session.json"
+	kiroMessagesFile = "messages.jsonl"
+)
 
 // Agent implements Source.
 func (k *KiroSource) Agent() string { return "kiro" }
@@ -78,7 +95,19 @@ func (k *KiroSource) Discover(_ context.Context, since time.Time) ([]Session, er
 	k.mu.Lock()
 	prevAlive := k.alive
 	k.mu.Unlock()
-	procs := k.procFinder().running()
+	finder := k.procFinder()
+	var table map[int]shells.Proc // read once, when a lease needs it
+	procTable := func() map[int]shells.Proc {
+		if table == nil && k.Procs != nil {
+			table = map[int]shells.Proc{}
+			if snap, err := k.Procs.Snapshot(); err == nil {
+				for _, p := range snap {
+					table[p.PID] = p
+				}
+			}
+		}
+		return table
+	}
 	nowAlive := map[string]string{}
 	var out []Session
 	seen := map[string]bool{}
@@ -87,33 +116,43 @@ func (k *KiroSource) Discover(_ context.Context, since time.Time) ([]Session, er
 			continue
 		}
 		seen[d.Dir] = true
-		logs, _ := filepath.Glob(filepath.Join(d.Dir, "*.jsonl"))
-		var sessions []Session
-		var weigh []cwdSession
+		logs, _ := filepath.Glob(filepath.Join(d.Dir, "sessions", "*", "sess_*", kiroMessagesFile))
 		for _, path := range logs {
+			dir := filepath.Dir(path)
+			id := filepath.Base(dir)
 			info, err := os.Stat(path)
 			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
-			id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-			m := k.metaOf(strings.TrimSuffix(path, ".jsonl") + ".json")
-			s := Session{Agent: "kiro", Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
-				Size: info.Size(), ModTime: info.ModTime()}
-			sessions = append(sessions, s)
-			weigh = append(weigh, cwdSession{key: s.Key(), cwd: m.cwd, mod: info.ModTime()})
-		}
-		held := cwdHolders(procs, weigh)
-		for _, s := range sessions {
-			key := s.Key()
-			h := held[key]
+			size, mod := info.Size(), info.ModTime()
+			var meta kiroSession
+			if fi, err := os.Stat(filepath.Join(dir, kiroSessionFile)); err == nil {
+				if fi.ModTime().After(mod) {
+					mod = fi.ModTime() // a status change rewrites session.json alone
+				}
+				if raw, err := os.ReadFile(filepath.Join(dir, kiroSessionFile)); err == nil {
+					_ = json.Unmarshal(raw, &meta)
+				}
+			}
+			key := "kiro/" + d.Account + "/" + id
+			var p *agentProc
+			if lease, ok := readKiroLease(filepath.Join(d.Dir, "session-leases", id+".lease")); ok {
+				p = kiroLeaseHolder(finder.running(), procTable(), lease.PID)
+			}
 			_, wasAlive := prevAlive[key]
-			if s.ModTime.Before(since) && h == nil && !wasAlive {
+			if mod.Before(since) && p == nil && !wasAlive {
 				continue
 			}
+			s := Session{Agent: "kiro", Account: d.Account, ID: id, Path: path, Model: meta.ModelID,
+				Title: chat.Truncate(meta.Title, 200), Size: size, ModTime: mod, Store: StoreKiro}
+			if len(meta.WorkspacePaths) > 0 {
+				s.Cwd = meta.WorkspacePaths[0]
+			}
 			switch {
-			case h != nil:
-				nowAlive[key] = s.Path
-				s.Alive, s.PID, s.Ancestors = true, h.pid, h.ancestors
+			case p != nil:
+				nowAlive[key] = path
+				s.Alive, s.PID, s.Ancestors = true, p.pid, p.ancestors
+				s.Status = kiroLiveStatus(meta.Status)
 			case wasAlive:
 				s.Status = protocol.ChatStatusDone
 			}
@@ -126,43 +165,39 @@ func (k *KiroSource) Discover(_ context.Context, since time.Time) ([]Session, er
 	return out, nil
 }
 
-// metaOf reads a session's metadata file (again when it changed).
-func (k *KiroSource) metaOf(path string) kiroMeta {
-	info, err := os.Stat(path)
-	if err != nil {
-		return kiroMeta{}
+// kiroLiveStatus maps session.json's status to a chat status: "" (the records decide)
+// for one not seen.
+func kiroLiveStatus(s string) protocol.ChatStatus {
+	switch s {
+	case "in_progress":
+		return protocol.ChatStatusWorking
+	case "idle":
+		return protocol.ChatStatusIdle
 	}
-	k.mu.Lock()
-	m, ok := k.meta[path]
-	k.mu.Unlock()
-	if ok && m.mod.Equal(info.ModTime()) {
-		return m
-	}
+	return ""
+}
+
+func readKiroLease(path string) (kiroLease, bool) {
+	var l kiroLease
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		return kiroMeta{}
+	if err != nil || json.Unmarshal(raw, &l) != nil || l.PID <= 0 {
+		return l, false
 	}
-	var f struct {
-		Cwd          string `json:"cwd"`
-		SessionState struct {
-			RTSModelState struct {
-				ModelInfo struct {
-					ModelID string `json:"model_id"`
-				} `json:"model_info"`
-			} `json:"rts_model_state"`
-		} `json:"session_state"`
+	return l, true
+}
+
+// kiroLeaseHolder is the kiro-cli a lease's process runs under (the lease names kiro's
+// agent server, two levels down), when it runs; nil otherwise. A lease left behind by a
+// crash names a pid that is gone, or no longer under a kiro-cli.
+func kiroLeaseHolder(procs []agentProc, table map[int]shells.Proc, pid int) *agentProc {
+	for _, c := range append([]int{pid}, ancestors(table, pid)...) {
+		for i := range procs {
+			if procs[i].pid == c {
+				return &procs[i]
+			}
+		}
 	}
-	if json.Unmarshal(raw, &f) != nil {
-		return kiroMeta{}
-	}
-	m = kiroMeta{mod: info.ModTime(), cwd: f.Cwd, model: f.SessionState.RTSModelState.ModelInfo.ModelID}
-	k.mu.Lock()
-	if k.meta == nil || len(k.meta) > 4096 {
-		k.meta = map[string]kiroMeta{}
-	}
-	k.meta[path] = m
-	k.mu.Unlock()
-	return m
+	return nil
 }
 
 func (k *KiroSource) procFinder() *procFinder {
@@ -209,46 +244,41 @@ func (k *KiroSource) Read(_ context.Context, s Session, offset int64) ([]protoco
 		}
 	}
 	k.mu.Unlock()
-	at := s.ModTime
-	evs := kiroEvents(s.ID, chunk, st, at)
+	evs := kiroEvents(s.ID, chunk, st)
 	st.next = next
 	return evs, next, nil
 }
 
-// kiroEntry is one log line (LogEntryV1).
-type kiroEntry struct {
-	Kind string `json:"kind"`
-	Data struct {
-		MessageID string                    `json:"message_id"`
-		Content   []kiroItem                `json:"content"`
-		Results   map[string]jsontext.Value `json:"results"`
-		Meta      *struct {
-			Timestamp int64 `json:"timestamp"`
-		} `json:"meta"`
-	} `json:"data"`
+// kiroRecord is one messages.jsonl line.
+type kiroRecord struct {
+	Timestamp time.Time `json:"timestamp"`
+	Payload   struct {
+		Type          string         `json:"type"`
+		Content       jsontext.Value `json:"content"`
+		OperationType string         `json:"operationType"`
+		ToolCallID    string         `json:"toolCallId"`
+		ToolName      string         `json:"toolName"`
+		Args          jsontext.Value `json:"args"`
+		Success       *bool          `json:"success"`
+		Status        string         `json:"status"`
+		StopReason    string         `json:"stopReason"`
+		ExecutionID   string         `json:"executionId"`
+	} `json:"payload"`
 }
 
-// kiroItem is one content item ({kind, data}): text, or a toolUse.
-type kiroItem struct {
-	Kind string         `json:"kind"`
-	Data jsontext.Value `json:"data"`
+// KiroEvents turns messages.jsonl lines into normalized events (a fresh read state; see
+// kiroEvents).
+func KiroEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
+	return kiroEvents(sessionID, lines, &kiroReplay{})
 }
 
-// KiroEvents turns log lines into normalized events (a fresh read state; see kiroEvents).
-func KiroEvents(sessionID string, lines []byte, at time.Time) []protocol.AgentChatEvent {
-	return kiroEvents(sessionID, lines, &kiroReplay{}, at)
-}
-
-// kiroEvents turns log lines into normalized events:
+// kiroEvents turns messages.jsonl lines into normalized events:
 //
-//   - Prompt: user_message, status working;
-//   - AssistantMessage: its text (message) and tool calls (running); one with no tool
-//     call ends the turn (turn_end, status idle);
-//   - ToolResults: the calls it answers completed (failed when a result says so);
-//   - CancelledPrompt: the calls still open failed, turn_end cancelled, status idle.
-//
-// Events carry the entry's timestamp when it has one, else at (the log's mtime).
-func kiroEvents(sessionID string, lines []byte, st *kiroReplay, at time.Time) []protocol.AgentChatEvent {
+//   - user: user_message, status working (turn_start: status working);
+//   - assistant Say: message (a Reasoning record carries no text);
+//   - tool_call: the call running; tool_result: completed, or failed when unsuccessful;
+//   - turn_end: the calls still open failed, turn_end with its stop reason, status idle.
+func kiroEvents(sessionID string, lines []byte, st *kiroReplay) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
 	if st.tools == nil {
 		st.tools = map[string]*protocol.AgentToolCall{}
@@ -269,117 +299,85 @@ func kiroEvents(sessionID string, lines []byte, st *kiroReplay, at time.Time) []
 	status := func(s protocol.ChatStatus, at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at)
 	}
-	endTurn := func(reason protocol.StopReason, at time.Time) {
-		for _, id := range slices.Sorted(maps.Keys(st.tools)) {
-			tc := st.tools[id]
-			delete(st.tools, id)
-			tc.Status = protocol.ToolFailed
-			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
-		}
-		if st.status != protocol.ChatStatusIdle {
-			add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
-		}
-		status(protocol.ChatStatusIdle, at)
-	}
 	for line := range bytes.Lines(lines) {
-		var r kiroEntry
+		var r kiroRecord
 		if json.Unmarshal(line, &r) != nil {
 			continue
 		}
-		when := at
-		if r.Data.Meta != nil && r.Data.Meta.Timestamp > 0 {
-			when = time.Unix(r.Data.Meta.Timestamp, 0)
-		}
-		switch r.Kind {
-		case "Prompt":
-			if text := kiroText(r.Data.Content); text != "" {
-				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: r.Data.MessageID, Text: redactCut(text, claudePromptMax)}, when)
-				status(protocol.ChatStatusWorking, when)
+		p, at := r.Payload, r.Timestamp
+		switch p.Type {
+		case "user":
+			if text := kiroText(p.Content); text != "" {
+				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: redactCut(text, claudePromptMax)}, at)
+				status(protocol.ChatStatusWorking, at)
 			}
-		case "AssistantMessage":
-			if text := kiroText(r.Data.Content); text != "" {
-				status(protocol.ChatStatusWorking, when)
-				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: r.Data.MessageID, Text: redactCut(text, claudeMessageMax)}, when)
+		case "turn_start":
+			status(protocol.ChatStatusWorking, at)
+		case "assistant":
+			if p.OperationType != "Say" {
+				continue
 			}
-			calls := 0
-			for _, it := range r.Data.Content {
-				if it.Kind != "toolUse" {
-					continue
-				}
-				var u struct {
-					ToolUseID string         `json:"toolUseId"`
-					Name      string         `json:"name"`
-					Input     jsontext.Value `json:"input"`
-				}
-				if json.Unmarshal(it.Data, &u) != nil || u.ToolUseID == "" || u.Name == "" {
-					continue
-				}
-				calls++
-				status(protocol.ChatStatusWorking, when)
-				tc := cliToolCall(u.ToolUseID, u.Name, string(u.Input))
-				st.tools[u.ToolUseID] = tc
-				cp := *tc
-				tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
-				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, when)
+			if text := kiroText(p.Content); text != "" {
+				status(protocol.ChatStatusWorking, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: redactCut(text, claudeMessageMax)}, at)
 			}
-			if calls == 0 {
-				endTurn(protocol.StopEndTurn, when)
+		case "tool_call":
+			if p.ToolCallID == "" || p.ToolName == "" {
+				continue
 			}
-		case "ToolResults":
-			for _, id := range slices.Sorted(maps.Keys(r.Data.Results)) {
+			status(protocol.ChatStatusWorking, at)
+			tc := cliToolCall(p.ToolCallID, p.ToolName, string(p.Args))
+			st.tools[p.ToolCallID] = tc
+			cp := *tc
+			tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
+			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
+		case "tool_result":
+			tc := st.tools[p.ToolCallID]
+			if tc == nil {
+				continue
+			}
+			delete(st.tools, p.ToolCallID)
+			tc.Status = protocol.ToolCompleted
+			if p.Success != nil && !*p.Success || p.Status == "failed" {
+				tc.Status = protocol.ToolFailed
+			}
+			tc.Output = redactCut(kiroText(p.Content), chat.ClaudeOutputMax)
+			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+		case "turn_end":
+			for _, id := range slices.Sorted(maps.Keys(st.tools)) {
 				tc := st.tools[id]
-				if tc == nil {
-					continue
-				}
 				delete(st.tools, id)
-				res := string(r.Data.Results[id])
-				tc.Status = protocol.ToolCompleted
-				if strings.Contains(res, `"status":"error"`) || strings.Contains(res, `"isError":true`) {
-					tc.Status = protocol.ToolFailed
-				}
-				tc.Output = redactCut(kiroResultText(r.Data.Results[id]), chat.ClaudeOutputMax)
-				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, when)
+				tc.Status = protocol.ToolFailed
+				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
 			}
-		case "CancelledPrompt":
-			endTurn(protocol.StopCancelled, when)
+			if st.status != protocol.ChatStatusIdle {
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: chat.StopReasonOf(p.StopReason)}, at)
+			}
+			status(protocol.ChatStatusIdle, at)
 		}
 	}
 	return out
 }
 
-// kiroText joins the text items of a content list.
-func kiroText(items []kiroItem) string {
+// kiroText is a record's content as text: a string, or the text of a list of
+// {type: text, text} items.
+func kiroText(raw jsontext.Value) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return strings.TrimSpace(s)
+	}
+	var items []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &items) != nil {
+		return ""
+	}
 	var parts []string
 	for _, it := range items {
-		if it.Kind != "text" {
-			continue
-		}
-		var s string
-		if json.Unmarshal(it.Data, &s) == nil && strings.TrimSpace(s) != "" {
-			parts = append(parts, s)
+		if it.Type == "text" && strings.TrimSpace(it.Text) != "" {
+			parts = append(parts, it.Text)
 		}
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n"))
-}
-
-// kiroResultText is a tool result's text: its output, or its content's text items.
-func kiroResultText(raw jsontext.Value) string {
-	var r struct {
-		Output  jsontext.Value `json:"output"`
-		Content []kiroItem     `json:"content"`
-	}
-	if json.Unmarshal(raw, &r) != nil {
-		return ""
-	}
-	if t := kiroText(r.Content); t != "" {
-		return t
-	}
-	var s string
-	if json.Unmarshal(r.Output, &s) == nil {
-		return s
-	}
-	if len(r.Output) > 0 && string(r.Output) != "null" {
-		return string(r.Output)
-	}
-	return ""
 }

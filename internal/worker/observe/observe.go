@@ -20,6 +20,9 @@ import (
 // Session is one agent session found in an agent's own session store.
 type Session struct {
 	Agent string // "claude", "codex", ...
+	// Store is the format the session is kept in; it says whether an interrupt always
+	// reaches the records (Store.Interrupts).
+	Store Store
 	// Account names the agent account whose store holds it ("claude2" for
 	// CLAUDE_CONFIG_DIR=~/.claude2); "" for the default.
 	Account string

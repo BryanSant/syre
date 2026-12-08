@@ -122,7 +122,7 @@ func (p *PiSource) Discover(_ context.Context, since time.Time) ([]Session, erro
 			id := cmpOr(m.id, piSessionID(path))
 			key := "pi/" + d.Account + "/" + id
 			_, wasAlive := prevAlive[key]
-			s := Session{Agent: "pi", Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
+			s := Session{Agent: "pi", Store: StorePi, Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
 				Size: info.Size(), ModTime: info.ModTime()}
 			cands = append(cands, cand{s: s, key: key, alive: wasAlive})
 			weigh = append(weigh, cwdSession{key: key, cwd: m.cwd, mod: info.ModTime()})

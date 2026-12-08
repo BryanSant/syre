@@ -164,7 +164,9 @@ func (o *OpencodeSource) WatchDirs() []WatchDir {
 // ExpireProcs implements ProcExpirer.
 func (o *OpencodeSource) ExpireProcs() { o.procFinder().expire() }
 
-// WatchDirs implements Watched: sessions/cli/<id>.json and <id>.jsonl.
+// WatchDirs implements Watched: sessions/<hash>/sess_<id>/ (session.json, rewritten as
+// the status changes, and messages.jsonl) and session-leases/ (taken while kiro runs the
+// session).
 func (k *KiroSource) WatchDirs() []WatchDir {
 	if k.Dirs == nil {
 		return nil
@@ -172,7 +174,8 @@ func (k *KiroSource) WatchDirs() []WatchDir {
 	var out []WatchDir
 	for _, d := range k.Dirs() {
 		if d.Dir != "" {
-			out = append(out, WatchDir{Path: d.Dir, Files: true})
+			out = append(out, WatchDir{Path: filepath.Join(d.Dir, "sessions"), Depth: 2},
+				WatchDir{Path: filepath.Join(d.Dir, "session-leases"), Files: true})
 		}
 	}
 	return out

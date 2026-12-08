@@ -128,13 +128,14 @@ var storeCases = []storeCase{
 		}
 	}},
 	{"kiro", func(t *testing.T, cwd string) func() Source {
-		dir := t.TempDir()
-		const id = "f2946a26-3735-4b08-8d05-c928010302d5"
-		meta, _ := json.Marshal(map[string]any{"session_id": id, "cwd": cwd})
-		writeFile(t, filepath.Join(dir, id+".json"), string(meta), time.Now())
-		writeFile(t, filepath.Join(dir, id+".jsonl"), kiroHandLog, time.Now())
+		home := t.TempDir()
+		const id = "sess_9b5e755e-1552-4f0f-b4a5-a1f12a9e0127"
+		dir := filepath.Join(home, "sessions", "93bc8e889e017115", id)
+		meta, _ := json.Marshal(map[string]any{"id": id, "workspacePaths": []string{cwd}, "status": "idle"})
+		writeFile(t, filepath.Join(dir, kiroSessionFile), string(meta), time.Now())
+		writeFile(t, filepath.Join(dir, kiroMessagesFile), string(kiroRecordedLog(t)), time.Now())
 		return func() Source {
-			return &KiroSource{Dirs: func() []KiroDir { return []KiroDir{{Dir: dir}} }, Procs: noProcs(), ProcTTL: -1}
+			return &KiroSource{Dirs: func() []KiroDir { return []KiroDir{{Dir: home}} }, Procs: noProcs(), ProcTTL: -1}
 		}
 	}},
 }

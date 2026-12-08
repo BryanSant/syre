@@ -134,7 +134,7 @@ func (c *CodexSource) Discover(_ context.Context, since time.Time) ([]Session, e
 			if info.ModTime().Before(since) && p == nil && !wasAlive {
 				continue
 			}
-			s := Session{Agent: "codex", Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
+			s := Session{Agent: "codex", Store: StoreCodex, Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
 				Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case p != nil:

@@ -3,66 +3,67 @@
   "agent": "claude", "store": "claude", "file": "claude.jsonl",
   "recorded": "claude 2.1.339, Windows 11, 2026-12-07",
   "cases": "Esc while thinking (writes no record: the prompt stays the last line), Ctrl-C mid-tool, Esc mid-reply",
-  "cancels": 2, "statusFile": "idle"
+  "interrupts": 3, "cancels": 2, "statusFile": "idle"
  },
  {
   "agent": "codex", "store": "codex", "file": "codex-mid-reply.jsonl",
   "recorded": "codex-cli 0.171.0, Windows 11, 2026-12-07",
   "cases": "Esc mid-reply; Ctrl-C while the model answered two failed sandboxed commands",
-  "cancels": 2
+  "interrupts": 2, "cancels": 2
  },
  {
   "agent": "codex", "store": "codex", "file": "codex-mid-tool.jsonl",
   "recorded": "codex-cli 0.171.0, Windows 11, 2026-12-07",
   "cases": "Ctrl-C mid-tool (the command keeps running as a background terminal)",
-  "cancels": 1
+  "interrupts": 1, "cancels": 1
  },
  {
   "agent": "grok", "store": "grok-updates", "file": "grok-updates.jsonl",
   "recorded": "grok 1.0.104 stable, Windows 11, 2026-12-07",
   "cases": "Ctrl-C mid-reply, Ctrl-C mid-tool",
-  "cancels": 2
+  "interrupts": 2, "cancels": 2
  },
  {
   "agent": "grok", "store": "grok-host", "file": "grok-host.json",
   "recorded": "grok 2.0.5 unified (Grok Build), macOS, 2026-12-07",
   "cases": "the store right after a Ctrl-C mid-tool, which follows a Ctrl-C while thinking: grok wrote nothing for the second turn, and closed the first with an empty assistant message only when the second prompt started; grok-started-run is gone",
-  "cancels": 1
+  "interrupts": 2, "cancels": 1
  },
  {
   "agent": "copilot", "store": "copilot", "file": "copilot-events.jsonl",
   "recorded": "GitHub Copilot CLI 1.0.114, WSL Ubuntu, 2026-12-07",
   "cases": "Ctrl-C mid-reply (Esc does nothing there), Ctrl-C mid-tool (no completion of the running call)",
-  "cancels": 2
+  "interrupts": 2, "cancels": 2
  },
  {
   "agent": "agy", "store": "agy", "file": "agy.json",
   "recorded": "agy 1.5.25, Windows 11, 2026-12-07 (step types, statuses and the summary row as recorded; payloads rebuilt from the recorded text)",
   "cases": "Esc mid-reply (a cancelled step), Esc mid-tool (no step: the command step stays running, the summary says IDLE over every step)",
-  "cancels": 1,
+  "interrupts": 2, "cancels": 1,
   "openTools": "Esc mid-tool leaves agy's command step running for good, flagged async like a command sent to the background, which runs on as a job after its turn: the steps can't tell the two apart. agy publishes IDLE in its summaries, so the row leaves working all the same."
  },
  {
   "agent": "muse", "store": "muse", "file": "muse-session.jsonl",
   "recorded": "Muse Code 1.4.25, WSL Ubuntu, 2026-12-07",
   "cases": "Esc mid-reply, Ctrl-C mid-tool",
-  "cancels": 2
+  "interrupts": 2, "cancels": 2
  },
  {
   "agent": "pi", "store": "pi", "file": "pi-session.jsonl",
   "recorded": "pi 1.8.0 (claude-haiku-4-5, thinking low), Fedora 45, 2026-12-08",
   "cases": "a turn answered; Esc while thinking (an empty assistant message stopped aborted); Ctrl-C mid-reply (it only clears pi's editor: the turn ran on and ended stop); Esc mid-tool on sleep 30 (the toolResult isError 'Command aborted', the sleep killed, then an empty assistant message stopped aborted)",
-  "cancels": 2
+  "interrupts": 2, "cancels": 2
  },
  {
   "agent": "opencode", "store": "opencode", "file": "opencode.json",
   "recorded": "opencode 1.19.6 (anthropic/claude-haiku-4-5), Fedora 45, 2026-12-08",
   "cases": "a turn answered; Esc twice mid-reply (one Esc only arms the interrupt); Esc twice mid-tool on sleep 30 (the bash part completed with 'User aborted the command', the sleep killed); Ctrl-C mid-reply, which quits opencode after writing the abort. Each interrupt completes the assistant message with error MessageAbortedError",
-  "cancels": 3
+  "interrupts": 3, "cancels": 3
  },
  {
-  "agent": "kiro", "store": "", "file": "",
-  "recorded": "kiro-cli 3.9.0, Fedora 45, 2026-12-08",
-  "missing": "no Kiro account: kiro-cli chat asks to log in and, declined, exits 'Login is required to use chat'; ACP session/new fails 'Authentication required'. Neither writes a session, so no turn and no interrupt could be recorded. Recorded: the signed-out store is ~/.kiro/settings/cli.json and ~/.local/share/kiro-cli/data.sqlite3 (empty conversations and conversations_v2 tables), no sessions folder. KiroSource reads sessions/cli/<id>.json and <id>.jsonl as the 3.9.0 binary names them (LogEntryV1: Prompt, AssistantMessage, ToolResults, CancelledPrompt), unverified; the v3 engine's own session store was not seen"
+  "agent": "kiro", "store": "kiro", "file": "kiro.json",
+  "recorded": "kiro-cli 3.9.0 (v3 engine, model auto, signed in with Google), Fedora 45, 2026-12-08",
+  "cases": "a turn answered; Esc mid-reply; Esc while thinking; Ctrl-C while thinking; Esc mid-tool on sleep 30; Ctrl-C mid-tool on sleep 30 (the sleep killed, the tool_result failed 'interrupted before it reported a result'). Each interrupt wrote usage_summary aborted, then turn_end stopReason cancelled, and session.json's status went in_progress to idle within 0.1 s",
+  "interrupts": 5, "cancels": 5
  }
 ]

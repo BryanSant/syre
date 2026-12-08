@@ -167,7 +167,7 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			sum := sums[id]
 			c := &agyConv{key: key, wasAlive: wasAlive, candidate: !mod.Before(since) || wasAlive,
 				lockPath: filepath.Join(d.Dir, "presence", id+".lock"), sum: sum,
-				s: Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Title: chat.Truncate(sum.title, 200), Size: size, ModTime: mod}}
+				s: Session{Agent: "agy", Store: StoreAgy, Account: d.Account, ID: id, Path: path, Title: chat.Truncate(sum.title, 200), Size: size, ModTime: mod}}
 			a.mu.Lock()
 			c.s.Cwd = hist.cwd(id, time.Time{})
 			a.mu.Unlock()

@@ -368,9 +368,25 @@ An observed row's status comes from its conversation: the status the agent publi
 (`Session.Status`) wins, else the last status its records gave, else idle (`ready` before
 any work), and done once its process is gone (`observedSessions.handle`). An agent whose
 end of turn syred doesn't recognise (an interrupt its reader doesn't know yet) would leave
-the row working until its next prompt or exit. A safety net catches that
-(`internal/worker/observed_idle.go`): the row goes idle once its agent has clearly
-stopped working, which takes all three, held together for `inferIdleQuiet` (60 s):
+the row working until its next prompt or exit.
+
+Whether that can happen is a property of the agent's store, `observe.Store.Interrupts()`,
+decided from its interrupt recordings (`observe/testdata/interrupt`;
+`TestInterruptTraceMatchesTheRecordings` ties the two, and every store needs a recording):
+
+- **`InterruptsRecorded`** (codex, grok 1.0, copilot, muse, pi, opencode, kiro): every
+  recorded interrupt, while the model thinks, mid-reply or mid-tool, wrote the end of its
+  turn. An open turn in their records is a turn still running, however long the model is
+  silent: it ends only by its end in the records or by the process exiting. The net below
+  never applies to them, so a model reasoning for many minutes with a quiet process is
+  never mistaken for an interrupt.
+- **`InterruptsUnrecorded`** (claude: Esc while thinking; grok 2.0: Ctrl-C; agy: Esc
+  mid-tool): some interrupt writes nothing. Each of them publishes its status, which ends
+  such a turn at once; the net covers a working status derived from their records alone.
+
+A safety net catches that (`internal/worker/observed_idle.go`): the row goes idle once
+its agent has clearly stopped working, which takes all three, held together for
+`inferIdleQuiet` (10 minutes):
 
 - **The records are quiet**: no new record and no change of the published status.
 - **No live work in the row's tree** (the tree `tickJobs` just sent, from the shell
@@ -385,14 +401,19 @@ stopped working, which takes all three, held together for `inferIdleQuiet` (60 s
   counts as idle.
 
 A plain transcript timer would be wrong: a ten-minute build writes nothing to the
-transcript but keeps its shell busy, and a long model request keeps the agent on the CPU.
-The window restarts at any observation that shows work, so it counts from when the agent
-last did something, never from the last record alone.
+transcript but keeps its shell busy. A long model request is the hard case: the agent
+waits on the network, as quiet on the CPU and in its records as an interrupted one at its
+prompt, and nothing readable without elevation tells them apart (the provider connection
+stays open, pooled, at the prompt too; per-connection traffic counters need elevation on
+Windows and private APIs on macOS; process I/O counters miss sockets on macOS). Hence the
+window: longer than a single model request runs. The window restarts at any observation
+that shows work, so it counts from when the agent last did something, never from the last
+record alone.
 
 It is for a working status derived from the records that nothing ended, and never
 overrides the agent's own word: a working status the agent published (`Session.Status`:
 claude's `sessions/<pid>.json` busy or shell, agy's run status `RUNNING`/`BUSY`, grok 2.0's
-`grok-started-run`; no source
+`grok-started-run`, kiro's `session.json` `in_progress`; no source
 sets one other than done any other way) blocks it, which also covers those agents' long
 model requests. So does any tool call the records started and gave no result yet
 (pending, running or no status, until completed or failed), whatever the tool: a shell,
