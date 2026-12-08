@@ -58,10 +58,17 @@ func startStallDaemon(t *testing.T, cs *chatServer, workerID, root string) *work
 	return d
 }
 
+// setStallTimings sets the ladder (seconds), also while sweeps run.
+func (h *Hub) setStallTimings(tm StallTimings) {
+	h.stalls.mu.Lock()
+	h.stalls.timings = tm
+	h.stalls.mu.Unlock()
+}
+
 // runStallLadder sets a ladder in seconds and sweeps it until the test ends.
 func runStallLadder(t *testing.T, cs *chatServer, tm StallTimings) {
 	t.Helper()
-	cs.h.Stall = tm
+	cs.h.setStallTimings(tm)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -266,7 +273,10 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	cs.h.stallCIPoll = 200 * time.Millisecond
 	root := t.TempDir()
 	startStallDaemon(t, cs, "w-stall-ci", root)
-	runStallLadder(t, cs, StallTimings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second, Orchestrator: 2 * time.Second, End: 2 * time.Second})
+	// No step fires before the wait is declared, however long the run takes to get there
+	// (an MCP call on a loaded machine can take seconds): the claim is about the ladder
+	// during the declared wait, which runs in seconds from then on.
+	runStallLadder(t, cs, StallTimings{Quiet: time.Hour, Interrupt: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour, Orchestrator: time.Hour, End: time.Hour})
 	tk := stallIssue(t, cs, root, "Wait for CI", "Push and wait for CI. DECLARE_WAIT_CI")
 	cs.h.SchedulePending(context.Background())
 
@@ -283,6 +293,7 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	if v := cs.stallView(chat.ID); v.Wait.Label() != "CI checks of PR 12" || v.Wait.Until.Sub(v.Wait.DeclaredAt) != 2*time.Hour {
 		t.Fatalf("wait = %+v", v.Wait)
 	}
+	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second, Orchestrator: 2 * time.Second, End: 2 * time.Second})
 	// Quiet well past every threshold of the ladder: no note, no interrupt, the run open.
 	time.Sleep(6 * time.Second)
 	if n := len(cs.audits(t, AuditStallNote)) + len(cs.audits(t, AuditStallInterrupt)) + len(cs.audits(t, AuditStallOrchestrator)); n != 0 {
@@ -403,7 +414,10 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	startStallDaemon(t, cs, "w-stall-decl", "")
-	runStallLadder(t, cs, StallTimings{Quiet: 2 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second})
+	// The second note waits until the session has answered the first (its waiting_on call
+	// can take seconds on a loaded machine); from the declaration on, the ladder's notes
+	// run in seconds, and none goes out during the declared wait.
+	runStallLadder(t, cs, StallTimings{Quiet: 2 * time.Second, SecondNote: time.Hour, ThirdNote: time.Hour})
 	chat := cs.createChat(t, map[string]any{"worker_id": "w-stall-decl", "agent": "mock", "account_id": mockAccountID(t, cs, "w-stall-decl"), "cwd": t.TempDir()})
 	cs.send(t, chat, "deploy and watch it LEAVE_SILENT_JOB DECLARE_ON_PROD")
 	waitFor(t, 30*time.Second, "the declared wait", func() bool {
@@ -413,6 +427,7 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	if w := cs.stallView(chat.ID).Wait; w.Label() != "the release build" || w.Until.Sub(w.DeclaredAt) != time.Hour {
 		t.Fatalf("wait = %+v", w)
 	}
+	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second})
 	time.Sleep(6 * time.Second)
 	if n := len(cs.audits(t, AuditStallNote)); n != 1 {
 		t.Fatalf("%d notes, want 1 (none during the declared wait)", n)

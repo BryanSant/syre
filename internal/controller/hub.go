@@ -338,10 +338,9 @@ type Hub struct {
 	ShellPolicyEvery time.Duration
 	shellNow         func() time.Time
 
-	// Stall handling (stall.go): the record of every agent chat, the ladder override
-	// (tests; zero fields use the settings) and the clock (nil: time.Now).
+	// Stall handling (stall.go): the record of every agent chat (with the ladder's test
+	// override) and the clock (nil: time.Now).
 	stalls   stallMonitor
-	Stall    StallTimings
 	stallNow func() time.Time
 	// StallMinute, when set, is the length of one minute of the stall settings (the
 	// e2e suites run the ladder in seconds; StallMinuteEnv); the sweep runs four times

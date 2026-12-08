@@ -32,6 +32,9 @@ type stallMonitor struct {
 	mu     sync.Mutex
 	recs   map[string]*stallRec // chat id → record
 	loaded bool
+	// timings overrides the ladder (tests: seconds; zero fields use the settings). A
+	// test changes it while sweeps run, so it is read under mu.
+	timings StallTimings
 }
 
 // stallRec is one chat's record: the persisted document and what only memory holds.

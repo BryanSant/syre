@@ -47,8 +47,8 @@ type stallConfig struct {
 // end-to-end suites run the stall ladder in seconds. Unset in every real install.
 const StallMinuteEnv = "SYRE_STALL_MINUTE"
 
-// StallTimings overrides the stall settings (tests: seconds instead of minutes). Zero
-// fields keep the setting.
+// StallTimings overrides the stall settings (tests: seconds instead of minutes;
+// stallMonitor.timings). Zero fields keep the setting.
 type StallTimings struct {
 	Quiet, Interrupt, SecondNote, ThirdNote, Orchestrator, End, MaxWait time.Duration
 }
@@ -89,7 +89,9 @@ func (h *Hub) stallConfig(ctx context.Context) stallConfig {
 		orchestrator: m(stallOrchestratorSetting), end: m(stallEndSetting), maxWait: m(stallMaxWaitSetting),
 		noteUser: saved[stallNoteUserSetting] != "false",
 	}
-	o := h.Stall
+	h.stalls.mu.Lock()
+	o := h.stalls.timings
+	h.stalls.mu.Unlock()
 	for _, p := range []struct {
 		dst *time.Duration
 		v   time.Duration
