@@ -103,6 +103,21 @@ func TestAgentUpdateWaitsWhileTheAgentRuns(t *testing.T) {
 	}
 }
 
+// TestAgentUpdateRefusedWithoutAgentDiscovery: a daemon that runs none of the host's
+// agent CLIs (tests, the e2e suite) answers unsupported and runs no installer.
+func TestAgentUpdateRefusedWithoutAgentDiscovery(t *testing.T) {
+	t.Setenv(DisableAgentDiscoveryEnv, "1")
+	f := newFakeAgentUpdate(t)
+	f.versions = []string{"2.1.0", "2.2.0"}
+	f.d.runAgentUpdate("claude")
+	if f.upgrades != 0 {
+		t.Fatalf("the upgrade ran %d time(s) with agent discovery disabled", f.upgrades)
+	}
+	if got := lastState(f.statuses()); got != protocol.AgentUpdateUnsupported {
+		t.Fatalf("state = %q, want unsupported", got)
+	}
+}
+
 // TestAgentUpdateAndLaunchExcludeEachOther: no launch of an agent starts while its CLI
 // is being updated, and no update starts while a launch of it is starting.
 func TestAgentUpdateAndLaunchExcludeEachOther(t *testing.T) {

@@ -175,6 +175,16 @@ func (d *Daemon) agentInUse(agent string) string {
 // runAgentUpdate upgrades agent's CLI when nothing on this machine runs it; otherwise it
 // reports busy and changes nothing (the hub asks again later). It never stops a session.
 func (d *Daemon) runAgentUpdate(agent string) {
+	// A daemon that runs no agent CLI of the host (tests, the e2e suite) never updates one:
+	// updates are on by default, and a test hub would otherwise upgrade the developer's.
+	if agentDiscoveryDisabled() {
+		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
+			Agent: agent,
+			State: protocol.AgentUpdateUnsupported,
+			Error: DisableAgentDiscoveryEnv + " is set: this machine runs no agent CLI of its own",
+		})
+		return
+	}
 	bin, ok := findAgentBinary(agent)
 	if !ok {
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
