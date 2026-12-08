@@ -333,6 +333,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			d.enqueue(outboundMsg{msgType: websocket.MessageBinary, data: frame, droppable: frameType == protocol.FramePtyData})
 		},
 	}, logger)
+	d.runner.SetLaunchGate(d.agentUpd.beginLaunch)
 	d.runner.cloner = d.cloner()
 
 	d.runner.SetMachineName(cfg.Name)

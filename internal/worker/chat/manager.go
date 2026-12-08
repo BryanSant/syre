@@ -72,6 +72,10 @@ type ManagerOptions struct {
 	// state seen in a chat: every EventRateLimit, and an exhausted window derived from an
 	// ErrKindUsageLimit error. syred feeds it into the cached capabilities.
 	OnRateLimit func(accountID string, rl protocol.AgentRateLimit)
+	// LaunchGate, when set, is asked before an engine starts its agent and released once
+	// the engine is open (or failed to open): it refuses while that agent's CLI is being
+	// updated on this machine, and the turn fails with its error.
+	LaunchGate func(agent string) (release func(), err error)
 	// CheckApproval, when set, vets the requested approval mode before an engine starts
 	// (syred --sandbox refuses full-access modes). A non-nil error fails the turn.
 	CheckApproval func(agent, accountID string, mode protocol.ApprovalMode) error
@@ -996,6 +1000,16 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	if !ok {
 		m.emitError(c, turnID, errEvent(protocol.ErrKindNotFound, fmt.Sprintf("no chat engine for agent %q on this worker", o.Agent), false))
 		return false
+	}
+	if m.opts.LaunchGate != nil {
+		release, err := m.opts.LaunchGate(o.Agent)
+		if err != nil {
+			m.emitError(c, turnID, errEvent(protocol.ErrKindOther, err.Error(), true))
+			return false
+		}
+		// Held until c.sess is set (or the open failed), so an update that starts
+		// meanwhile sees the open chat.
+		defer release()
 	}
 	var (
 		acct        Account

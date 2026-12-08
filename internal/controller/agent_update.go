@@ -33,37 +33,36 @@ const (
 const (
 	agentUpdateEnabledSetting  = "agent_update.enabled"
 	agentUpdateIntervalSetting = "agent_update.interval_hours"
-	agentUpdateDrainSetting    = "agent_update.drain_minutes"
 )
 
 const (
 	defaultAgentUpdateIntervalHours = 6
 	maxAgentUpdateIntervalHours     = 168
-	defaultAgentUpdateDrainMinutes  = 30
-	maxAgentUpdateDrainMinutes      = 1440
 	agentUpdateFirstCheck           = 2 * time.Minute
 	agentUpdateTick                 = 5 * time.Second
 	agentUpdateRunTimeout           = 6 * time.Minute
+	// agentUpdateBusyRetry is how long a (machine, agent) the machine reported busy waits
+	// before it is asked again.
+	agentUpdateBusyRetry = 5 * time.Minute
 )
 
 // AgentUpdateSettings are the user-configurable fleet agent CLI auto-update settings.
 type AgentUpdateSettings struct {
 	Enabled       bool `json:"enabled"`
 	IntervalHours int  `json:"interval_hours"`
-	DrainMinutes  int  `json:"drain_minutes"`
 }
 
 // AgentUpdateEntry is the status of one (worker, agent) pair.
 type AgentUpdateEntry struct {
-	WorkerID   string                `json:"worker_id"`
-	WorkerName string                `json:"worker_name"`
-	Agent      string                `json:"agent"`
-	Version    string                `json:"version,omitempty"`
-	State      FleetAgentUpdateState `json:"state"`
-	Method     string                `json:"method,omitempty"`
-	Detail     string                `json:"detail,omitempty"`
-	Busy       int                   `json:"busy"`
-	UpdatedAt  *time.Time            `json:"updated_at,omitempty"`
+	WorkerID   string                     `json:"worker_id"`
+	WorkerName string                     `json:"worker_name"`
+	Agent      string                     `json:"agent"`
+	Version    string                     `json:"version,omitempty"`
+	State      FleetAgentUpdateState      `json:"state"`
+	Method     protocol.AgentUpdateMethod `json:"method,omitempty"`
+	Detail     string                     `json:"detail,omitempty"`
+	Busy       int                        `json:"busy"`
+	UpdatedAt  *time.Time                 `json:"updated_at,omitempty"`
 }
 
 // AgentUpdateFleetStatus is GET /api/agent-updates and MsgAgentUpdateStatus.
@@ -79,18 +78,20 @@ type workerAgentKey struct {
 
 type agentUpdateRecord struct {
 	state      FleetAgentUpdateState
-	method     string
+	method     protocol.AgentUpdateMethod
 	detail     string
 	oldVersion string
 	newVersion string
 	since      time.Time
 	updatedAt  *time.Time
-	forced     bool
+	// notBefore holds a waiting entry back after the machine reported it busy.
+	notBefore time.Time
 }
 
-// agentUpdateMgr schedules non-disruptive per-(worker, agent) coding-agent CLI upgrades
-// across the fleet. While a (worker, agent) is waiting or updating, new dispatches for
-// that agent avoid that worker while other agents on the same worker continue normally.
+// agentUpdateMgr schedules per-(worker, agent) coding-agent CLI upgrades across the
+// fleet. An upgrade never stops a session: it waits until nothing on the machine runs the
+// agent (the machine itself checks, and answers busy otherwise). While one runs, new
+// dispatches of that agent avoid that machine; other agents there carry on.
 type agentUpdateMgr struct {
 	h *Hub
 
@@ -114,16 +115,12 @@ func (m *agentUpdateMgr) settings(ctx context.Context) AgentUpdateSettings {
 	st := AgentUpdateSettings{
 		Enabled:       true,
 		IntervalHours: defaultAgentUpdateIntervalHours,
-		DrainMinutes:  defaultAgentUpdateDrainMinutes,
 	}
 	if saved[agentUpdateEnabledSetting] == "false" {
 		st.Enabled = false
 	}
 	if n, err := strconv.Atoi(saved[agentUpdateIntervalSetting]); err == nil && n >= 1 && n <= maxAgentUpdateIntervalHours {
 		st.IntervalHours = n
-	}
-	if n, err := strconv.Atoi(saved[agentUpdateDrainSetting]); err == nil && n >= 0 && n <= maxAgentUpdateDrainMinutes {
-		st.DrainMinutes = n
 	}
 	return st
 }
@@ -132,13 +129,9 @@ func (m *agentUpdateMgr) setSettings(ctx context.Context, st AgentUpdateSettings
 	if st.IntervalHours < 1 || st.IntervalHours > maxAgentUpdateIntervalHours {
 		return errBadParam("interval_hours must be between 1 and 168")
 	}
-	if st.DrainMinutes < 0 || st.DrainMinutes > maxAgentUpdateDrainMinutes {
-		return errBadParam("drain_minutes must be between 0 and 1440")
-	}
 	return m.h.store.SetSettings(ctx, map[string]string{
 		agentUpdateEnabledSetting:  strconv.FormatBool(st.Enabled),
 		agentUpdateIntervalSetting: strconv.Itoa(st.IntervalHours),
-		agentUpdateDrainSetting:    strconv.Itoa(st.DrainMinutes),
 	})
 }
 
@@ -146,8 +139,9 @@ type errBadParam string
 
 func (e errBadParam) Error() string { return string(e) }
 
-// closed reports whether (workerID, agent) should not accept new work because an upgrade
-// is waiting to run or currently running for that agent on that worker.
+// closed reports whether (workerID, agent) should not accept new work because its
+// upgrade is running there. A waiting upgrade doesn't close it: it waits for idle time,
+// never for a drain.
 func (m *agentUpdateMgr) closed(workerID, agent string) bool {
 	if m == nil || workerID == "" || agent == "" {
 		return false
@@ -160,24 +154,13 @@ func (m *agentUpdateMgr) closed(workerID, agent string) bool {
 		return false
 	}
 	switch rec.state {
-	case FleetAgentUpdateWaiting, FleetAgentUpdateUpdating:
+	case FleetAgentUpdateUpdating:
 		return true
-	case FleetAgentUpdateIdle, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
+	case FleetAgentUpdateIdle, FleetAgentUpdateWaiting, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
 		FleetAgentUpdateFailed, FleetAgentUpdateUnsupported:
 		return false
 	}
 	return false
-}
-
-// acceptsNewAgentWork reports whether new work for agent may be placed on workerID.
-func (h *Hub) acceptsNewAgentWork(workerID, agent string) bool {
-	if !h.acceptsNewWork(workerID) {
-		return false
-	}
-	if h.agentUpdates != nil && h.agentUpdates.closed(workerID, agent) {
-		return false
-	}
-	return true
 }
 
 func (m *agentUpdateMgr) loop(ctx context.Context) {
@@ -193,13 +176,13 @@ func (m *agentUpdateMgr) loop(ctx context.Context) {
 		case <-first.C:
 			st := m.settings(ctx)
 			if st.Enabled {
-				m.enqueueFleet(ctx, "", "", false)
+				m.enqueueFleet(ctx, "", "")
 			}
 			next = time.After(time.Duration(st.IntervalHours) * time.Hour)
 		case <-next:
 			st := m.settings(ctx)
 			if st.Enabled {
-				m.enqueueFleet(ctx, "", "", false)
+				m.enqueueFleet(ctx, "", "")
 			}
 			next = time.After(time.Duration(st.IntervalHours) * time.Hour)
 		case <-m.kick:
@@ -211,7 +194,7 @@ func (m *agentUpdateMgr) loop(ctx context.Context) {
 }
 
 // enqueueFleet queues connected (worker, agent) pairs for a CLI update check.
-func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterAgent string, force bool) int {
+func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterAgent string) int {
 	workers, err := m.h.store.ListWorkers(ctx)
 	if err != nil {
 		return 0
@@ -247,9 +230,9 @@ func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterA
 				m.entries[key] = rec
 			}
 			rec.state = FleetAgentUpdateWaiting
-			rec.detail = "Waiting for active sessions to finish"
+			rec.detail = "Waiting until no session runs " + agent
 			rec.since = now
-			rec.forced = force
+			rec.notBefore = time.Time{}
 			queued++
 		}
 	}
@@ -306,8 +289,6 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 	}
 	m.mu.Unlock()
 
-	st := m.settings(ctx)
-	drainDur := time.Duration(st.DrainMinutes) * time.Minute
 	busy := m.busyByWorkerAgent(ctx)
 	now := m.now().UTC()
 	changed := false
@@ -319,7 +300,7 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 			m.mu.Unlock()
 			continue
 		}
-		state, since, forced := rec.state, rec.since, rec.forced
+		state, since, notBefore := rec.state, rec.since, rec.notBefore
 		m.mu.Unlock()
 
 		switch state {
@@ -338,29 +319,23 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 			if !m.h.IsWorkerConnected(k.workerID) {
 				continue
 			}
-			nBusy := busy[k]
-			pastDrain := drainDur > 0 && now.Sub(since) >= drainDur
-			if nBusy > 0 && !forced && !pastDrain {
+			// The hub's view of the sessions is a first filter; the machine checks again
+			// (its own sessions and every process of the agent) before it changes anything.
+			if busy[k] > 0 || now.Before(notBefore) {
 				continue
 			}
 			wc := m.h.workerConnFor(k.workerID)
 			if wc == nil {
 				continue
 			}
-			forceDrain := nBusy > 0 && (forced || pastDrain)
 			m.mu.Lock()
 			if cur := m.entries[k]; cur != nil {
 				cur.state = FleetAgentUpdateUpdating
 				cur.detail = "Upgrading " + k.agent
 				cur.since = now
-				cur.forced = false
 			}
 			m.mu.Unlock()
-			if !m.h.sendWorkerJSON(wc, protocol.MsgWorkerAgentUpdate, protocol.WorkerAgentUpdate{
-				Agent:        k.agent,
-				Force:        forceDrain,
-				GraceSeconds: 10,
-			}) {
+			if !m.h.sendWorkerJSON(wc, protocol.MsgWorkerAgentUpdate, protocol.WorkerAgentUpdate{Agent: k.agent}) {
 				m.mu.Lock()
 				if cur := m.entries[k]; cur != nil {
 					cur.state = FleetAgentUpdateFailed
@@ -406,9 +381,13 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 	}
 	rec.since = now
 	switch st.State {
-	case protocol.AgentUpdateChecking, protocol.AgentUpdateUpdating:
+	case protocol.AgentUpdateUpdating:
 		rec.state = FleetAgentUpdateUpdating
-		rec.detail = "Upgrading via " + cmpOr(st.Method, "CLI")
+		rec.detail = "Upgrading via " + cmpOr(string(st.Method), "CLI")
+	case protocol.AgentUpdateBusy:
+		rec.state = FleetAgentUpdateWaiting
+		rec.detail = "Waiting: " + cmpOr(st.Error, "the machine is running "+agent)
+		rec.notBefore = now.Add(agentUpdateBusyRetry)
 	case protocol.AgentUpdateUpdated:
 		rec.state = FleetAgentUpdateUpdated
 		rec.detail = "Updated " + cmpOr(st.OldVersion, "?") + " -> " + cmpOr(st.NewVersion, "latest")
@@ -504,14 +483,13 @@ func (s *Server) handleApplyAgentUpdates(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		WorkerID string `json:"worker_id,omitempty"`
 		Agent    string `json:"agent,omitempty"`
-		Force    bool   `json:"force,omitempty"`
 	}
 	if r.ContentLength > 0 {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
 	}
-	queued := s.hub.agentUpdates.enqueueFleet(r.Context(), body.WorkerID, body.Agent, body.Force)
+	queued := s.hub.agentUpdates.enqueueFleet(r.Context(), body.WorkerID, body.Agent)
 	st := s.hub.agentUpdates.Status(r.Context())
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"queued":   queued,

@@ -109,6 +109,30 @@ type Runner struct {
 	scrollBytes int64
 	// machineName is the human-readable name of this worker machine (used in RunDigest).
 	machineName string
+	// launchGate, when set, is asked before an agent's task starts and released once the
+	// task is registered (or failed): it refuses while the agent's CLI is being updated
+	// (daemon_agent_update.go).
+	launchGate func(agent string) (release func(), err error)
+}
+
+// SetLaunchGate sets the gate a task start passes before it runs its agent.
+func (r *Runner) SetLaunchGate(gate func(agent string) (release func(), err error)) {
+	r.mu.Lock()
+	r.launchGate = gate
+	r.mu.Unlock()
+}
+
+// AgentTasks counts the tasks running the named agent.
+func (r *Runner) AgentTasks(agent string) int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	n := 0
+	for _, rt := range r.tasks {
+		if strings.EqualFold(rt.agent, agent) {
+			n++
+		}
+	}
+	return n
 }
 
 // SetMachineName sets the worker machine name included in post-run digests.
@@ -420,6 +444,19 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	if r.sandbox && permMode == protocol.PermissionFullAccess {
 		r.failTask(req.TaskID, "", "worker is in sandboxed mode and refuses full_access tasks")
 		return fmt.Errorf("sandboxed worker refuses full_access task %s", req.TaskID)
+	}
+	r.mu.RLock()
+	gate := r.launchGate
+	r.mu.RUnlock()
+	if gate != nil && req.Agent != "" {
+		release, err := gate(req.Agent)
+		if err != nil {
+			r.failTask(req.TaskID, "", err.Error())
+			return err
+		}
+		// Held until the task is registered (r.tasks) or failed, so an update that
+		// starts meanwhile sees it.
+		defer release()
 	}
 
 	if r.sandbox && drivers.ApprovalModeFullAccess(req.Agent, req.ApprovalMode) {
@@ -1415,24 +1452,10 @@ func (r *Runner) ResumeTask(taskID string) error {
 // wait for them to end: a task's last git summary and final status are taken after
 // its process exits, and must not outlive the daemon (its spool, its state dir).
 func (r *Runner) ShutdownAll(wait time.Duration) {
-	r.stopTasksMatching(func(*runningTask) bool { return true }, wait, true)
-}
-
-// StopAgentTasks cancels only active tasks running the named coding agent (leaving
-// other agents' tasks and shells untouched) and waits up to wait for them to exit.
-func (r *Runner) StopAgentTasks(agent string, wait time.Duration) {
-	r.stopTasksMatching(func(rt *runningTask) bool {
-		return strings.EqualFold(rt.agent, agent)
-	}, wait, false)
-}
-
-func (r *Runner) stopTasksMatching(match func(*runningTask) bool, wait time.Duration, cancelStarting bool) {
 	r.mu.RLock()
-	var list []*runningTask
+	list := make([]*runningTask, 0, len(r.tasks))
 	for _, rt := range r.tasks {
-		if match(rt) {
-			list = append(list, rt)
-		}
+		list = append(list, rt)
 	}
 	r.mu.RUnlock()
 	for _, rt := range list {
@@ -1442,17 +1465,12 @@ func (r *Runner) stopTasksMatching(match func(*runningTask) bool, wait time.Dura
 		_ = r.ResumeTask(rt.id) // a frozen tree can't handle the termination signals
 		rt.cancelFunc()
 	}
-	if cancelStarting {
-		r.mu.Lock()
-		for _, ps := range r.starting {
-			ps.canceled = true
-			ps.cancel()
-		}
-		r.mu.Unlock()
+	r.mu.Lock()
+	for _, ps := range r.starting {
+		ps.canceled = true
+		ps.cancel()
 	}
-	if len(list) == 0 {
-		return
-	}
+	r.mu.Unlock()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for _, rt := range list {

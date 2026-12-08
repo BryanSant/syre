@@ -2,10 +2,13 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,20 +16,73 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
+	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
 const agentUpdateTimeout = 5 * time.Minute
 
-// agentUpdater tracks in-flight coding-agent CLI upgrades on this daemon (at most one
-// concurrent upgrade per agent).
+// errAgentUpdating is a launch refused because the agent's CLI is being updated.
+var errAgentUpdating = errors.New("its CLI is being updated on this machine; try again in a minute")
+
+// agentUpdater serializes coding-agent CLI updates against launches of the same agent:
+// an update runs only while no session of the agent runs or is starting, and no session
+// of it starts until the update ends. So a binary is never replaced under a running
+// agent (which Windows refuses outright, and which on other systems leaves a running
+// agent loading files of two versions).
 type agentUpdater struct {
-	mu      sync.Mutex
-	running map[string]bool
+	mu        sync.Mutex
+	updating  map[string]bool
+	launching map[string]int
+}
+
+// beginLaunch admits a launch of agent, refusing it while agent is being updated. The
+// caller releases it once its session is registered where agentInUse sees it.
+func (u *agentUpdater) beginLaunch(agent string) (release func(), err error) {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.updating[agent] {
+		return func() {}, fmt.Errorf("%s can't start: %w", agent, errAgentUpdating)
+	}
+	if u.launching == nil {
+		u.launching = map[string]int{}
+	}
+	u.launching[agent]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			u.mu.Lock()
+			if u.launching[agent]--; u.launching[agent] <= 0 {
+				delete(u.launching, agent)
+			}
+			u.mu.Unlock()
+		})
+	}, nil
+}
+
+// beginUpdate claims agent for an update: false while one runs or a launch is starting.
+func (u *agentUpdater) beginUpdate(agent string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.updating[agent] || u.launching[agent] > 0 {
+		return false
+	}
+	if u.updating == nil {
+		u.updating = map[string]bool{}
+	}
+	u.updating[agent] = true
+	return true
+}
+
+func (u *agentUpdater) endUpdate(agent string) {
+	u.mu.Lock()
+	delete(u.updating, agent)
+	u.mu.Unlock()
 }
 
 // AgentUpgradePlan describes the deterministic command to upgrade one coding agent CLI.
 type AgentUpgradePlan struct {
-	Method string
+	Method protocol.AgentUpdateMethod
 	Binary string
 	Args   []string
 }
@@ -35,6 +91,9 @@ type AgentUpgradePlan struct {
 var runAgentUpgradeCmd = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	return executil.ProbeCombined(ctx, agentUpdateTimeout, bin, args...)
 }
+
+// findAgentBinary is replaced in unit tests.
+var findAgentBinary = drivers.FindBinary
 
 // probeAgentVersion is replaced in unit tests.
 var probeAgentVersion = func(ctx context.Context, bin string) string {
@@ -45,6 +104,22 @@ var probeAgentVersion = func(ctx context.Context, bin string) string {
 	return extractVersion(string(out))
 }
 
+// agentProcessCount counts the processes on this machine running agent's CLI, Syre's
+// own or not (a user's terminal session holds the binary too). Replaced in unit tests.
+var agentProcessCount = func(agent string) int {
+	snap, err := shells.OSSource().Snapshot()
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, p := range snap {
+		if !p.Zombie && strings.EqualFold(strings.TrimSuffix(strings.ToLower(p.Name), ".exe"), agent) {
+			n++
+		}
+	}
+	return n
+}
+
 func (d *Daemon) handleAgentUpdateMessage(env protocol.Envelope) bool {
 	if env.Type != protocol.MsgWorkerAgentUpdate {
 		return false
@@ -53,42 +128,41 @@ func (d *Daemon) handleAgentUpdateMessage(env protocol.Envelope) bool {
 	if err != nil {
 		return true
 	}
-	d.startAgentUpdate(req)
-	return true
-}
-
-func (d *Daemon) startAgentUpdate(req protocol.WorkerAgentUpdate) {
 	agent := strings.ToLower(strings.TrimSpace(req.Agent))
 	if agent == "" {
-		return
+		return true
 	}
-	d.agentUpd.mu.Lock()
-	if d.agentUpd.running == nil {
-		d.agentUpd.running = map[string]bool{}
-	}
-	if d.agentUpd.running[agent] {
-		d.agentUpd.mu.Unlock()
-		return
-	}
-	d.agentUpd.running[agent] = true
-	d.agentUpd.mu.Unlock()
-
-	go func() {
-		defer func() {
-			d.agentUpd.mu.Lock()
-			delete(d.agentUpd.running, agent)
-			d.agentUpd.mu.Unlock()
-		}()
-		d.runAgentUpdate(agent, req)
-	}()
+	go d.runAgentUpdate(agent)
+	return true
 }
 
 func (d *Daemon) sendAgentUpdateStatus(st protocol.WorkerAgentUpdateStatus) {
 	d.sendJSON(protocol.MsgWorkerAgentUpdateStatus, st)
 }
 
-func (d *Daemon) runAgentUpdate(agent string, req protocol.WorkerAgentUpdate) {
-	bin, ok := drivers.FindBinary(agent)
+// agentInUse says what runs agent on this machine ("" when nothing does): an open chat,
+// a task, or any process of its CLI.
+func (d *Daemon) agentInUse(agent string) string {
+	if d.chat != nil {
+		for _, c := range d.chat.Chats() {
+			if strings.EqualFold(c.Agent, agent) && (c.Open || c.TurnActive) {
+				return "a chat has " + agent + " open"
+			}
+		}
+	}
+	if d.runner != nil && d.runner.AgentTasks(agent) > 0 {
+		return "a task is running " + agent
+	}
+	if n := agentProcessCount(agent); n > 0 {
+		return fmt.Sprintf("%d %s process(es) are running on this machine", n, agent)
+	}
+	return ""
+}
+
+// runAgentUpdate upgrades agent's CLI when nothing on this machine runs it; otherwise it
+// reports busy and changes nothing (the hub asks again later). It never stops a session.
+func (d *Daemon) runAgentUpdate(agent string) {
+	bin, ok := findAgentBinary(agent)
 	if !ok {
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
 			Agent: agent,
@@ -111,6 +185,21 @@ func (d *Daemon) runAgentUpdate(agent string, req protocol.WorkerAgentUpdate) {
 		return
 	}
 
+	if !d.agentUpd.beginUpdate(agent) {
+		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
+			Agent: agent, State: protocol.AgentUpdateBusy, Method: plan.Method,
+			Error: "a session of " + agent + " is starting, or an update of it is running",
+		})
+		return
+	}
+	defer d.agentUpd.endUpdate(agent)
+	if use := d.agentInUse(agent); use != "" {
+		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
+			Agent: agent, State: protocol.AgentUpdateBusy, Method: plan.Method, Error: use,
+		})
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), agentUpdateTimeout)
 	defer cancel()
 
@@ -121,14 +210,6 @@ func (d *Daemon) runAgentUpdate(agent string, req protocol.WorkerAgentUpdate) {
 		OldVersion: oldVer,
 		Method:     plan.Method,
 	})
-
-	if req.Force {
-		grace := time.Duration(req.GraceSeconds) * time.Second
-		if grace <= 0 {
-			grace = defaultUpdateGrace
-		}
-		d.drainAgentSessions(agent, grace)
-	}
 
 	out, err := runAgentUpgradeCmd(ctx, plan.Binary, plan.Args...)
 	if err != nil {
@@ -151,9 +232,19 @@ func (d *Daemon) runAgentUpdate(agent string, req protocol.WorkerAgentUpdate) {
 		return
 	}
 
+	// Health check: the CLI must still run and report a version. One that doesn't is
+	// broken, and the hub holds the rollout of this agent to other machines.
 	newVer := probeAgentVersion(ctx, bin)
+	if newVer == "" {
+		errText := agent + " did not report a version after the update; it may be broken"
+		d.logger.Warn("agent CLI update failed its health check", "agent", agent, "method", plan.Method, "from", oldVer)
+		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
+			Agent: agent, State: protocol.AgentUpdateFailed, OldVersion: oldVer, Method: plan.Method, Error: errText,
+		})
+		return
+	}
 	state := protocol.AgentUpdateUpToDate
-	if newVer != "" && newVer != oldVer {
+	if newVer != oldVer {
 		state = protocol.AgentUpdateUpdated
 	}
 	d.logger.Info("agent CLI update finished", "agent", agent, "method", plan.Method, "from", oldVer, "to", newVer, "state", state)
@@ -174,36 +265,48 @@ func (d *Daemon) runAgentUpdate(agent string, req protocol.WorkerAgentUpdate) {
 	}()
 }
 
-// drainAgentSessions gracefully stops active chats and tasks belonging ONLY to agent.
-func (d *Daemon) drainAgentSessions(agent string, grace time.Duration) {
-	if d.chat != nil {
-		var wg sync.WaitGroup
-		for _, c := range d.chat.Chats() {
-			if !strings.EqualFold(c.Agent, agent) {
-				continue
-			}
-			if c.Open || c.TurnActive {
-				chatID := c.ChatID
-				wg.Go(func() {
-					ctx, cancel := context.WithTimeout(context.Background(), grace+10*time.Second)
-					defer cancel()
-					_ = d.chat.CloseChatWait(ctx, chatID, true, grace)
-				})
-			}
-		}
-		wg.Wait()
-	}
-	if d.runner != nil {
-		d.runner.StopAgentTasks(agent, grace)
-	}
+// agentUpdateSpec is how one coding agent's CLI is known to be installed and updated.
+type agentUpdateSpec struct {
+	// packages are the npm packages that install the CLI. A CLI found inside any other
+	// package is not updated: Syre never installs a package it has not named here.
+	packages []string
+	// native is the CLI's own update command (its args); nil when it has none.
+	native []string
+	// selfManaged, when set, says the CLI keeps its own native install current, so Syre
+	// leaves that install alone.
+	selfManaged string
 }
 
-// DetectAgentUpgrade inspects how agent's binary was installed and returns the command to
-// upgrade it (or a non-empty unsupported reason).
+// agentUpdateSpecs are the agents whose CLIs Syre updates. An agent not listed here is
+// never updated, whatever the hub asks.
+var agentUpdateSpecs = map[string]agentUpdateSpec{
+	"claude":  {packages: []string{"@anthropic-ai/claude-code"}, native: []string{"update"}},
+	"codex":   {packages: []string{"@openai/codex"}},
+	"copilot": {packages: []string{"@github/copilot"}, selfManaged: "copilot updates itself the next time it starts"},
+	"grok":    {selfManaged: "grok updates itself on its release channel (stable or 2.0)"},
+	"agy":     {native: []string{"update"}},
+	"muse":    {native: []string{"update"}},
+}
+
+// DetectAgentUpgrade works out how agent's CLI (bin on PATH, resolved through links) was
+// installed and returns the command that upgrades that same install, or a non-empty
+// reason it is left alone. It only ever upgrades through the installer that owns the
+// binary (Homebrew, mise, the npm prefix it lives in, or the CLI's own updater): it never
+// installs a second copy somewhere else.
 func DetectAgentUpgrade(agent, bin, resolved string) (AgentUpgradePlan, string) {
 	agent = strings.ToLower(strings.TrimSpace(agent))
+	spec, ok := agentUpdateSpecs[agent]
+	if !ok {
+		return AgentUpgradePlan{}, "Syre does not update " + agent
+	}
 	slash := filepath.ToSlash(resolved)
 	low := strings.ToLower(slash)
+
+	// WSL sees a Windows install under /mnt/<drive>: upgrading it from Linux would run
+	// Linux installers over Windows files. It is updated from the Windows side.
+	if runtime.GOOS == "linux" && strings.HasPrefix(low, "/mnt/") {
+		return AgentUpgradePlan{}, fmt.Sprintf("%s (%s) is a Windows install; update it from Windows", agent, resolved)
+	}
 
 	// 1. Homebrew formula or cask (macOS / Linuxbrew).
 	if runtime.GOOS != "windows" {
@@ -217,51 +320,108 @@ func DetectAgentUpgrade(agent, bin, resolved string) (AgentUpgradePlan, string) 
 		return plan, ""
 	}
 
-	// 3. Node package managers (npm / pnpm / bun) via node_modules/<pkg>.
-	if pkg := extractNodePackageName(slash); pkg != "" {
-		switch {
-		case strings.Contains(low, "/pnpm/") || strings.Contains(low, "/.pnpm/"):
-			if p, ok := drivers.FindBinary("pnpm"); ok {
-				return AgentUpgradePlan{Method: "pnpm", Binary: p, Args: []string{"add", "-g", pkg + "@latest"}}, ""
-			}
-		case strings.Contains(low, "/.bun/"):
-			if b, ok := drivers.FindBinary("bun"); ok {
-				return AgentUpgradePlan{Method: "bun", Binary: b, Args: []string{"add", "-g", pkg + "@latest"}}, ""
-			}
+	// 3. A Node package manager: the binary is inside node_modules/<pkg>, directly or
+	// behind a Windows npm shim (claude.cmd) that names it.
+	nodePath := slash
+	if extractNodePackageName(nodePath) == "" {
+		nodePath = npmShimTarget(bin)
+	}
+	if pkg := extractNodePackageName(nodePath); pkg != "" {
+		if !slices.Contains(spec.packages, pkg) {
+			return AgentUpgradePlan{}, fmt.Sprintf("%s comes from npm package %s, which Syre does not know as %s", agent, pkg, agent)
 		}
-		if n, ok := drivers.FindBinary("npm"); ok {
-			return AgentUpgradePlan{Method: "npm", Binary: n, Args: []string{"install", "-g", pkg + "@latest"}}, ""
-		}
+		return nodePackageUpgrade(nodePath, pkg)
 	}
 
-	// 4. Native self-updaters per agent CLI.
-	switch agent {
-	case "claude":
-		return AgentUpgradePlan{Method: "native", Binary: bin, Args: []string{"update"}}, ""
-	case "agy":
-		return AgentUpgradePlan{Method: "native", Binary: bin, Args: []string{"update"}}, ""
-	case "muse":
-		return AgentUpgradePlan{Method: "native", Binary: bin, Args: []string{"update"}}, ""
-	case "codex":
-		if n, ok := drivers.FindBinary("npm"); ok {
-			return AgentUpgradePlan{Method: "npm", Binary: n, Args: []string{"install", "-g", "@openai/codex@latest"}}, ""
-		}
-	case "copilot":
-		if strings.Contains(low, "gh-copilot") {
-			if gh, ok := drivers.FindBinary("gh"); ok {
-				return AgentUpgradePlan{Method: "gh", Binary: gh, Args: []string{"extension", "upgrade", "gh-copilot"}}, ""
-			}
-		}
-		if n, ok := drivers.FindBinary("npm"); ok {
-			return AgentUpgradePlan{Method: "npm", Binary: n, Args: []string{"install", "-g", "@github/copilot@latest"}}, ""
-		}
-	case "grok":
-		if n, ok := drivers.FindBinary("npm"); ok {
-			return AgentUpgradePlan{Method: "npm", Binary: n, Args: []string{"install", "-g", "@xai-org/grok-cli@latest"}}, ""
-		}
+	// 4. The CLI's own updater, for a native install.
+	if spec.selfManaged != "" {
+		return AgentUpgradePlan{}, spec.selfManaged
 	}
-
+	if spec.native != nil {
+		return AgentUpgradePlan{Method: protocol.AgentUpdateNative, Binary: bin, Args: slices.Clone(spec.native)}, ""
+	}
 	return AgentUpgradePlan{}, fmt.Sprintf("could not determine how %s (%s) is installed for automatic upgrades", agent, resolved)
+}
+
+// nodePackageUpgrade upgrades pkg in the package manager prefix that holds nodePath.
+func nodePackageUpgrade(nodePath, pkg string) (AgentUpgradePlan, string) {
+	low := strings.ToLower(nodePath)
+	switch {
+	case strings.Contains(low, "/pnpm/") || strings.Contains(low, "/.pnpm/"):
+		if p, ok := drivers.FindBinary("pnpm"); ok {
+			return AgentUpgradePlan{Method: protocol.AgentUpdatePNPM, Binary: p, Args: []string{"add", "-g", pkg + "@latest"}}, ""
+		}
+		return AgentUpgradePlan{}, pkg + " was installed with pnpm, which is not on PATH"
+	case strings.Contains(low, "/.bun/"):
+		if b, ok := drivers.FindBinary("bun"); ok {
+			return AgentUpgradePlan{Method: protocol.AgentUpdateBun, Binary: b, Args: []string{"add", "-g", pkg + "@latest"}}, ""
+		}
+		return AgentUpgradePlan{}, pkg + " was installed with bun, which is not on PATH"
+	}
+	// npm: install into the prefix the package lives in (with that prefix's own npm when
+	// it has one), not wherever the npm on PATH points (nvm and friends keep several).
+	prefix := npmPrefix(nodePath)
+	npm := ""
+	if prefix != "" {
+		for _, c := range []string{filepath.Join(prefix, "bin", "npm"), filepath.Join(prefix, "npm.cmd")} {
+			if info, err := os.Stat(c); err == nil && !info.IsDir() {
+				npm = c
+				break
+			}
+		}
+	}
+	if npm == "" {
+		n, ok := drivers.FindBinary("npm")
+		if !ok {
+			return AgentUpgradePlan{}, pkg + " was installed with npm, which is not on PATH"
+		}
+		npm = n
+	}
+	args := []string{"install", "-g"}
+	if prefix != "" {
+		args = append(args, "--prefix", prefix)
+	}
+	return AgentUpgradePlan{Method: protocol.AgentUpdateNPM, Binary: npm, Args: append(args, pkg+"@latest")}, ""
+}
+
+// npmPrefix is the npm global prefix holding a package path: <prefix>/lib/node_modules/…
+// on Unix, <prefix>/node_modules/… on Windows ("" when the path has neither shape).
+func npmPrefix(nodePath string) string {
+	slash := filepath.ToSlash(nodePath)
+	idx := strings.LastIndex(strings.ToLower(slash), "/node_modules/")
+	if idx < 0 {
+		return ""
+	}
+	prefix := slash[:idx]
+	if p, ok := strings.CutSuffix(prefix, "/lib"); ok {
+		prefix = p
+	}
+	if prefix == "" {
+		return ""
+	}
+	return filepath.FromSlash(prefix)
+}
+
+// npmShimRe finds the package path in an npm shim (claude.cmd, claude.ps1, or the sh
+// shim next to them): "%dp0%\node_modules\@anthropic-ai\claude-code\cli.js".
+var npmShimRe = regexp.MustCompile(`node_modules[\\/](@[^\\/"'\s]+[\\/][^\\/"'\s]+|[^@\\/"'\s][^\\/"'\s]*)`)
+
+// npmShimTarget returns the node_modules path an npm shim at bin launches, joined to the
+// shim's directory ("" when bin is not such a shim).
+func npmShimTarget(bin string) string {
+	info, err := os.Stat(bin)
+	if err != nil || info.IsDir() || info.Size() > 64<<10 {
+		return ""
+	}
+	raw, err := os.ReadFile(bin)
+	if err != nil {
+		return ""
+	}
+	m := npmShimRe.FindStringSubmatch(string(raw))
+	if m == nil {
+		return ""
+	}
+	return filepath.ToSlash(filepath.Join(filepath.Dir(bin), "node_modules", filepath.FromSlash(strings.ReplaceAll(m[1], `\`, "/"))))
 }
 
 func detectHomebrewAgentUpgrade(resolved string) (AgentUpgradePlan, bool) {
@@ -282,9 +442,9 @@ func detectHomebrewAgentUpgrade(resolved string) (AgentUpgradePlan, bool) {
 			}
 		}
 		if kind == "Caskroom" {
-			return AgentUpgradePlan{Method: "Homebrew", Binary: brew, Args: []string{"upgrade", "--cask", name}}, true
+			return AgentUpgradePlan{Method: protocol.AgentUpdateHomebrew, Binary: brew, Args: []string{"upgrade", "--cask", name}}, true
 		}
-		return AgentUpgradePlan{Method: "Homebrew", Binary: brew, Args: []string{"upgrade", name}}, true
+		return AgentUpgradePlan{Method: protocol.AgentUpdateHomebrew, Binary: brew, Args: []string{"upgrade", name}}, true
 	}
 	return AgentUpgradePlan{}, false
 }
@@ -317,7 +477,7 @@ func detectMiseAgentUpgrade(resolved string) (AgentUpgradePlan, bool) {
 			}
 		}
 	}
-	return AgentUpgradePlan{Method: "mise", Binary: mise, Args: []string{"upgrade", name}}, true
+	return AgentUpgradePlan{Method: protocol.AgentUpdateMise, Binary: mise, Args: []string{"upgrade", name}}, true
 }
 
 // extractNodePackageName finds "<pkg>" or "@<scope>/<pkg>" after the last "/node_modules/".

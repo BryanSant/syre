@@ -97,6 +97,7 @@ func (d *Daemon) initChat() {
 		OnActivity:        d.activity.UpdateWith,
 		OnOpenChatsChange: d.kickHeartbeat,
 		KeepOpen:          d.keepChatOpen,
+		LaunchGate:        d.agentUpd.beginLaunch,
 		MachineName:       d.cfg.Name,
 		StateDir:          d.stateDir(),
 		// Turn snapshots go to the hub through the snapshot module (spooled).
