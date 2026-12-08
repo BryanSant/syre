@@ -70,6 +70,9 @@ func ptr(s string) *string { return &s }
 // sessions from the database's directory, so a relative path (which would put them in
 // the working directory) is refused before anything is written.
 func TestNewServerRefusesRelativeDBPath(t *testing.T) {
+	// A fresh working directory: a signals.db left in the package directory by an older
+	// build must not fail the test, nor this test's mistake land there.
+	t.Chdir(t.TempDir())
 	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "syre.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -24,8 +24,14 @@ func TestNoBareExecCommand(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "node_modules", "vendor", "web":
+			name := d.Name()
+			// The go tool's own rule: directories starting with "." or "_" and testdata
+			// hold no package of this module (.git, .claude's agent worktrees, …).
+			if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata") {
+				return filepath.SkipDir
+			}
+			switch name {
+			case "node_modules", "vendor", "web":
 				return filepath.SkipDir
 			}
 			return nil

@@ -62,7 +62,10 @@ func TestCollectListeningPortsFindsOwnListener(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	exe, _ := os.Executable()
 	want := strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe))
-	for _, p := range CollectListeningPorts(context.Background()) {
+	// The platform list, before CollectListeningPorts keeps the lowest maxPorts: a busy
+	// machine (a full test run's hubs) has more listeners than that, and an ephemeral
+	// port sorts last.
+	for _, p := range collectPlatformPorts(context.Background()) {
 		if p.Port == port {
 			if p.Process != want || p.Address != "127.0.0.1" {
 				t.Fatalf("port %d = %+v, want process %q on 127.0.0.1", port, p, want)
