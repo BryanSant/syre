@@ -1,9 +1,9 @@
 # Agent CLI updates
 
 Syre keeps the coding-agent CLIs on its machines (claude, codex, copilot, grok, agy, muse,
-opencode, kiro, pi) current, deterministically and without interrupting work. It is **off until the user turns
-it on** (`agent_update.enabled`): it runs installers that fetch the latest release on every
-machine. This is separate from Syre's own self-update (`self-update.md`).
+opencode, kiro, pi) current, deterministically and without interrupting work. It is **on
+by default**: an unset `agent_update.enabled` means on, and only `false` turns it off. This
+is separate from Syre's own self-update (`self-update.md`).
 
 ## Decisions
 

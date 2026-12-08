@@ -167,14 +167,11 @@ func TestAgentUpdateMgrWaitsOutABusyMachine(t *testing.T) {
 
 // TestAgentUpdateMgrRollsOutOneMachineAtATimeAndHoldsOnFailure: an agent's update runs
 // on one machine at a time; when it fails there, the other machines keep their version
-// (held) until the user applies again. Updates are off until the user turns them on.
+// (held) until the user applies again.
 func TestAgentUpdateMgrRollsOutOneMachineAtATimeAndHoldsOnFailure(t *testing.T) {
 	ctx := context.Background()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
 	h := srv.hub
-	if h.agentUpdates.settings(ctx).Enabled {
-		t.Fatal("agent CLI updates must be off until the user turns them on")
-	}
 
 	conns := map[string]*workerConn{}
 	for _, id := range []string{"w-a", "w-b"} {
@@ -244,5 +241,25 @@ func TestAgentUpdateMgrRollsOutOneMachineAtATimeAndHoldsOnFailure(t *testing.T) 
 	h.agentUpdates.advance(ctx)
 	if got := requested(); len(got) != 1 {
 		t.Fatalf("after an explicit apply: requests %v, want one", got)
+	}
+}
+
+// TestAgentUpdatesAreOnByDefault: an unset setting means on; only a stored false is off.
+func TestAgentUpdatesAreOnByDefault(t *testing.T) {
+	ctx := context.Background()
+	srv, _ := newSecurityTestServer(t, nil)
+	h := srv.hub
+	st := h.agentUpdates.settings(ctx)
+	if !st.Enabled {
+		t.Fatal("agent CLI updates must be on when the setting was never stored")
+	}
+	if st.IntervalHours != defaultAgentUpdateIntervalHours {
+		t.Fatalf("defaults = %+v", st)
+	}
+	if err := h.store.SetSettings(ctx, map[string]string{agentUpdateEnabledSetting: "false"}); err != nil {
+		t.Fatal(err)
+	}
+	if h.agentUpdates.settings(ctx).Enabled {
+		t.Fatal(`a stored "false" must turn agent CLI updates off`)
 	}
 }

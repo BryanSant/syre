@@ -119,9 +119,9 @@ func newAgentUpdateMgr(h *Hub) *agentUpdateMgr {
 
 func (m *agentUpdateMgr) settings(ctx context.Context) AgentUpdateSettings {
 	saved, _ := m.h.store.GetAllSettings(ctx)
-	// Off until the user turns it on: it runs installers on every machine.
+	// On unless the user turned it off: only a stored "false" stops it.
 	st := AgentUpdateSettings{
-		Enabled:       saved[agentUpdateEnabledSetting] == "true",
+		Enabled:       saved[agentUpdateEnabledSetting] != "false",
 		IntervalHours: defaultAgentUpdateIntervalHours,
 	}
 	if n, err := strconv.Atoi(saved[agentUpdateIntervalSetting]); err == nil && n >= 1 && n <= maxAgentUpdateIntervalHours {
