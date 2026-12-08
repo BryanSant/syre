@@ -34,7 +34,12 @@ type fakeAgentUpdate struct {
 
 func newFakeAgentUpdate(t *testing.T) *fakeAgentUpdate {
 	t.Helper()
-	home := t.TempDir()
+	// The home is reached through a directory link, so resolved paths differ from the
+	// ones under home, as on a Windows runner whose home is an 8.3 short path.
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(t.TempDir(), home); err != nil {
+		t.Fatal(err)
+	}
 	f := &fakeAgentUpdate{t: t, d: &Daemon{logger: discardLogger()}, home: home}
 	f.d.queues = newConnQueues()
 	oldFind, oldProbe, oldProcs, oldRun, oldRoot, oldRoots := findAgentBinary, runAgentProbe, agentProcessCount, runAgentUpgradeCmd, agentLKGRoot, lkgRoots
@@ -509,6 +514,9 @@ func TestAgentUpdateRollsBackAnNpmInstall(t *testing.T) {
 		t.Fatalf("pack = %q", f.cmds[0].Args)
 	}
 	restore := f.cmds[2].Args
+	if real, err := filepath.EvalSymlinks(prefix); err == nil {
+		prefix = real
+	}
 	if !slices.Contains(restore, "--prefix") || !slices.Contains(restore, prefix) || !strings.HasSuffix(restore[len(restore)-1], "openai-codex-0.50.0.tgz") {
 		t.Fatalf("restore = %q, want npm install -g --prefix %s <tarball>", restore, prefix)
 	}
@@ -526,9 +534,14 @@ func TestLKGEntriesOfPi(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Entries are kept at their real paths (home itself is reached through a link).
+	real, err := filepath.EvalSymlinks(f.home)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := map[string]lkgEntryKind{}
 	for _, e := range entries {
-		rel, _ := filepath.Rel(f.home, e.Path)
+		rel, _ := filepath.Rel(real, e.Path)
 		got[filepath.ToSlash(rel)] = e.Kind
 	}
 	want := map[string]lkgEntryKind{
