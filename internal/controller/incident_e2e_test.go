@@ -125,15 +125,19 @@ func TestIncidentEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		passRun(t, cs, build, sha, body)
+		// The deploy that brought this commit's release: the environment's latest deploy
+		// may still be an earlier one (a rollback succeeds too) until this one is asked for.
 		var d deploy.Deploy
+		var rel deploy.Release
 		waitFor(t, 5*time.Second, "release "+sha[:4]+" in staging", func() bool {
 			d = waitDeploy(t, cs, staging.ID, protocol.DeploySucceeded)
-			return d.ID != d1.ID
+			r, err := cs.h.mods.deploys.Release(ctx, d.ReleaseID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel = r
+			return d.Trigger != deploy.TriggerRollback && len(rel.Repos) == 1 && rel.Repos[0].SHA == sha
 		})
-		rel, err := cs.h.mods.deploys.Release(ctx, d.ReleaseID)
-		if err != nil || rel.Repos[0].SHA != sha {
-			t.Fatalf("release %+v %v", rel, err)
-		}
 		return rel, d
 	}
 	rel1, err := cs.h.mods.deploys.Release(ctx, d1.ReleaseID)
@@ -292,6 +296,9 @@ func TestIncidentEndToEnd(t *testing.T) {
 	if tk.Status != store.IssueStatusReady || dispatchable() {
 		t.Fatalf("the held issue is %s, dispatchable %v", tk.Status, dispatchable())
 	}
+	// The reopening's pulse trigger is the subscriber's to the response, which the loop
+	// guard's wait saw recorded before its event was delivered.
+	flushEvents(t, cs.testHub)
 	heldPulse := cs.h.buildBoardPulse(ctx, pulseTriggers(t, cs, protocol.PulseTriggerIncidentOpened)[:1]).Text()
 	if !strings.Contains(heldPulse, "reopened; rolled back "+d3.SID+"; its release has the fix: "+inc.IssueRef+" held, a person decides") {
 		t.Fatalf("pulse:\n%s", heldPulse)
