@@ -72,7 +72,7 @@ function pctText(m: ResourceMeter | undefined): string {
 }
 
 /** The legend: what the four parts and the tick mean (always visible beside full meters). */
-export function MeterLegend(props: { class?: string }) {
+export function MeterLegend(props: { class?: string; unsplit?: boolean }) {
   return (
     <ul class={['sy-meter-legend', props.class]} aria-label="Meter legend" data-testid="meter-legend">
       <li class="sy-meter">
@@ -83,6 +83,12 @@ export function MeterLegend(props: { class?: string }) {
         <span class="sy-meter-cell" data-cell="other" aria-hidden="true" />
         Other programs
       </li>
+      <Show when={props.unsplit}>
+        <li class="sy-meter" data-testid="meter-legend-unsplit">
+          <span class="sy-meter-cell" data-cell="used" aria-hidden="true" />
+          In use (Syre's share not measured yet)
+        </li>
+      </Show>
       <li class="sy-meter">
         <span class="sy-meter-cell" data-cell="free" aria-hidden="true" />
         Free
@@ -220,7 +226,10 @@ export function MachineMeters(props: MachineMetersProps) {
           {(r) => <FullRow resource={r} meter={props.meters?.[r]} interactive={interactive()} />}
         </For>
         <Show when={props.legend ?? true}>
-          <MeterLegend class="mt-1" />
+          <MeterLegend
+            class="mt-1"
+            unsplit={METER_RESOURCES.some((r) => meterCells(props.meters?.[r]).includes('used'))}
+          />
         </Show>
       </div>
     </Show>

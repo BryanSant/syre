@@ -136,6 +136,17 @@ describe('MachineMeters', () => {
     unmount();
   });
 
+  it('names unsplit usage in the legend only while a meter shows it', () => {
+    const first = render(() => <MachineMeters variant="full" meters={meters} />);
+    expect(screen.getByTestId('meter-legend-unsplit')).toHaveTextContent("Syre's share not measured yet");
+    first.unmount();
+    const split = render(() => (
+      <MachineMeters variant="full" meters={{ ...meters, disk: { ...disk, state: 'ok', agents: 1024 } }} />
+    ));
+    expect(screen.queryByTestId('meter-legend-unsplit')).toBeNull();
+    split.unmount();
+  });
+
   it('opens the card on tap', () => {
     const { unmount } = render(() => <MachineMeters variant="full" meters={meters} />);
     fireEvent.click(screen.getByTestId('meter-cpu-trigger'));

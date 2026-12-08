@@ -110,13 +110,10 @@ button.sy-meters-compact:focus-visible {
 .sy-meter-cell[data-cell='other'] {
   background: color-mix(in srgb, var(--sy-meter-hue) 34%, transparent);
 }
-/* Usage whose agents' share is not reported yet: between the two. */
+/* Usage whose agents' share is not reported yet: one flat tone between the two (no
+   stripes, which would read as the held-back hatching). */
 .sy-meter-cell[data-cell='used'] {
-  background: repeating-linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--sy-meter-hue) 62%, transparent) 0 2px,
-    color-mix(in srgb, var(--sy-meter-hue) 40%, transparent) 2px 4px
-  );
+  background: color-mix(in srgb, var(--sy-meter-hue) 60%, transparent);
 }
 .sy-meter-cell[data-cell='free'] {
   box-shadow: inset 0 0 0 1px var(--sy-meter-outline);
