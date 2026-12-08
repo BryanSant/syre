@@ -1,5 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { api, loadEnv, makeOrigin, signIn } from './changes-fixture';
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+import { api, loadEnv, makeOrigin, signIn, type E2EEnv } from './changes-fixture';
 
 /**
  * The epic consolidator in Plan (docs/design/epic-consolidator.md), end to end: an epic's
@@ -17,10 +19,22 @@ interface Integration {
   syncs: { head: string; branch: string; state: string }[];
 }
 
-test('an open epic’s integration branch takes in main’s new head', async ({ page }) => {
-  test.setTimeout(300_000);
-  const env = loadEnv();
-  await signIn(page, env, '/plan');
+/** An epic whose child merged into its integration branch, and main's head merged in. */
+interface EpicRun {
+  epicSid: string;
+  childSid: string;
+  /** Main's head that the integration branch took in. */
+  head: string;
+}
+
+/**
+ * The desktop test's epic, for the phone test: the mobile project runs after the desktop
+ * one, whose usage-limit tests leave both mock subscriptions exhausted, so no issue run
+ * could start then (subscription-chat.spec.ts).
+ */
+const runFile = (env: E2EEnv) => path.join(env.tmpDir, 'epic-integration-run.json');
+
+async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
   const stamp = `epic-${Date.now().toString(36)}`;
   const origin = makeOrigin(env, 'epic');
   const project = await api<{ id: string; sid: string }>(page, 'POST', '/api/projects', { name: `E2E ${stamp}` });
@@ -93,22 +107,46 @@ test('an open epic’s integration branch takes in main’s new head', async ({ 
       })
       .toContain('main merged');
     const head = (await integration()).syncs.find((s) => s.state === 'merged')!.head;
-
-    // The epic's panel in Plan: the child's fan-in and main's head merged in.
-    await page.goto(`${env.baseURL}/plan/${epic.sid}`);
-    // The desktop side panel, or the phone's sheet (the hidden one is in the page too).
-    const panel = page.getByTestId('epic-integration').filter({ visible: true });
-    await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(panel.locator(`[data-testid="epic-child"][data-issue="${child.sid}"] [data-testid="epic-merge"]`)).toHaveAttribute(
-      'data-state',
-      'merged',
-    );
-    const sync = panel.locator(`[data-testid="epic-sync"][data-head="${head}"]`);
-    await expect(sync).toHaveAttribute('data-state', 'merged');
-    await expect(sync).toContainText(`main moved to ${head.slice(0, 8)}`);
-    await expect(sync.getByTestId('epic-sync-state')).toHaveText('merged');
+    return { epicSid: epic.sid, childSid: child.sid, head };
   } finally {
     // Paused, the held child waits for no one: the epic stays open, its gate never runs.
     await api(page, 'POST', `/api/projects/${project.id}/autopilot`, { play: false }).catch(() => undefined);
   }
+}
+
+/** The epic's panel in Plan: the child's fan-in and main's head merged in. */
+async function expectEpicPanel(page: Page, env: E2EEnv, run: EpicRun): Promise<void> {
+  await page.goto(`${env.baseURL}/plan/${run.epicSid}`);
+  // The desktop side panel, or the phone's sheet (the hidden one is in the page too).
+  const panel = page.getByTestId('epic-integration').filter({ visible: true });
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  await expect(panel.locator(`[data-testid="epic-child"][data-issue="${run.childSid}"] [data-testid="epic-merge"]`)).toHaveAttribute(
+    'data-state',
+    'merged',
+  );
+  const sync = panel.locator(`[data-testid="epic-sync"][data-head="${run.head}"]`);
+  await expect(sync).toHaveAttribute('data-state', 'merged');
+  await expect(sync).toContainText(`main moved to ${run.head.slice(0, 8)}`);
+  await expect(sync.getByTestId('epic-sync-state')).toHaveText('merged');
+}
+
+test('an open epic’s integration branch takes in main’s new head', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the phone test below opens this epic in the sheet');
+  test.setTimeout(300_000);
+  const env = loadEnv();
+  await signIn(page, env, '/plan');
+  const run = await runEpic(page, env);
+  fs.writeFileSync(runFile(env), JSON.stringify(run));
+  await expectEpicPanel(page, env, run);
+});
+
+test('on a phone the epic’s sheet shows its integration', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the phone layout');
+  test.setTimeout(300_000);
+  const env = loadEnv();
+  await signIn(page, env, '/plan');
+  const run: EpicRun = fs.existsSync(runFile(env))
+    ? (JSON.parse(fs.readFileSync(runFile(env), 'utf8')) as EpicRun)
+    : await runEpic(page, env);
+  await expectEpicPanel(page, env, run);
 });
