@@ -40,6 +40,7 @@ import (
 //     gate runs, and the epic goes to review with one delivery task. A child's Approve
 //     pushes nothing; the epic's Approve delivers everything to origin as one commit.
 func TestEpicConsolidatorEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {
@@ -202,8 +203,10 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		v = view()
 		return syncOf(v, main1).State == epic.SyncMerged
 	}, func() string { return fmt.Sprintf("%+v", v.Syncs) })
-	if s1 := syncOf(v, main1); s1.Branch != "main" || s1.Commit != v.Repos[0].Tip || v.Repos[0].Base != main1 ||
-		!gitutil.IsAncestor(ctx, shadow, main1, v.Repos[0].Tip) {
+	// The first conflict's resolution issue runs meanwhile, and may land on the branch
+	// right after the sync: the sync's merge is on the branch, not necessarily its tip.
+	if s1 := syncOf(v, main1); s1.Branch != "main" || s1.Commit == "" || !gitutil.IsAncestor(ctx, shadow, s1.Commit, v.Repos[0].Tip) ||
+		v.Repos[0].Base != main1 || !gitutil.IsAncestor(ctx, shadow, main1, s1.Commit) {
 		t.Fatalf("sync %+v, branch %+v", s1, v.Repos[0])
 	}
 	if _, found, err := gitutil.ShowFile(ctx, shadow, v.Repos[0].Tip, "main.txt"); err != nil || !found {
@@ -223,7 +226,10 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		}
 		return mergeOf(v, two.ID).State == epic.MergeMerged
 	}, func() string { return epicState(t, cs, ep.ID) })
-	if twoTask.WorkerID != "small" || len(twoTask.Checkouts) != 1 || twoTask.Checkouts[0].BaseSHA != tipAtStart {
+	// It starts from the integration branch: at tipAtStart, or at a later tip when the
+	// first conflict's resolution landed before it started.
+	if twoTask.WorkerID != "small" || len(twoTask.Checkouts) != 1 || !gitutil.IsAncestor(ctx, shadow, tipAtStart, twoTask.Checkouts[0].BaseSHA) ||
+		!gitutil.IsAncestor(ctx, shadow, twoTask.Checkouts[0].BaseSHA, v.Repos[0].Tip) {
 		t.Fatalf("the third child %+v (integration tip %s)", twoTask.Checkouts, tipAtStart)
 	}
 	firstFile := map[string]string{one.ID: "a.txt", three.ID: "shared.txt"}[first.ID]

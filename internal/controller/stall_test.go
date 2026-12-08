@@ -85,6 +85,7 @@ func sameKinds(t *testing.T, got, want []string) {
 // message during a turn: notes are held, the turn is interrupted at 30m and the note goes
 // as a new turn; then the widening notes, one Orchestrator wake and the stalled ending.
 func TestStallLadderAutomaticInertCommand(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.at(0)
@@ -116,6 +117,7 @@ func TestStallLadderAutomaticInertCommand(t *testing.T) {
 // A command that keeps doing I/O without CPU is polling something: notes, but never an
 // interrupt; three notes without progress wake the Orchestrator once, then it ends.
 func TestStallPollingCommandIsNeverInterrupted(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true, canSteer: true})
 	for m := 0; m <= 300; m++ {
 		fg := inertCommand(stallT0)
@@ -137,6 +139,7 @@ func TestStallPollingCommandIsNeverInterrupted(t *testing.T) {
 // A polling command is judged as of its report, not of the sweep: a report as old as the
 // window (the heartbeat's cadence) never turns it inert.
 func TestStallPollingJudgedAsOfItsReport(t *testing.T) {
+	t.Parallel()
 	fg := inertCommand(stallT0)
 	fg.IOAt = stallT0.Add(29 * time.Minute)
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
@@ -150,6 +153,7 @@ func TestStallPollingJudgedAsOfItsReport(t *testing.T) {
 
 // A note steered into the turn and heard: no interrupt (the session heard the facts).
 func TestStallHeardNoteIsNotInterrupted(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true, canSteer: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.through(0, 10)
@@ -165,6 +169,7 @@ func TestStallHeardNoteIsNotInterrupted(t *testing.T) {
 // A session the user drives: notes at 10m, 40m and 130m, never an interrupt, an
 // Orchestrator wake or an ending, however long it stays quiet.
 func TestStallUserSessionOnlyNotes(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: false, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.through(0, 24*60)
@@ -191,6 +196,7 @@ func TestStallUserSessionOnlyNotes(t *testing.T) {
 
 // Between turns with nothing left running, the session waits for the user: no ladder.
 func TestStallBetweenTurnsWithoutJobsWaitsForUser(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
 		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeIdle}}}})
 	r.through(0, 300)
@@ -202,6 +208,7 @@ func TestStallBetweenTurnsWithoutJobsWaitsForUser(t *testing.T) {
 // Progress (CPU, output, a job's state, the agent's own stream) restarts the clock and
 // the ladder; I/O alone and the agent's answer to a note do not.
 func TestStallProgressResetsTheLadder(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.through(0, 12)
@@ -240,6 +247,7 @@ func TestStallProgressResetsTheLadder(t *testing.T) {
 // The clock stops while suspended, while the machine is offline, while a question waits
 // for the user and while the turn's session starts; it resumes where it stopped.
 func TestStallClockStopsWhilePaused(t *testing.T) {
+	t.Parallel()
 	for _, pause := range []string{"suspended", "offline", "question", "starting"} {
 		r := newStallRun(t, stallInput{automatic: true, turnActive: true,
 			progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
@@ -267,6 +275,7 @@ func TestStallClockStopsWhilePaused(t *testing.T) {
 // A declared wait holds off every note and interrupt until its deadline. A waiting_on
 // deadline that passes with no progress wakes the Orchestrator (automatic work).
 func TestStallDeclaredWaitSuppressesTheLadder(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.at(0)
@@ -292,6 +301,7 @@ func TestStallDeclaredWaitSuppressesTheLadder(t *testing.T) {
 // A wait_for that resolves wakes the session with the facts; a waiting_on condition that
 // resolves while the session still waits is told at once.
 func TestStallWaitResolutionWakesOrTells(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
 	r.at(0)
 	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
@@ -320,6 +330,7 @@ func TestStallWaitResolutionWakesOrTells(t *testing.T) {
 
 // A silent agent with no command running counts as inert (nothing survives to wait on).
 func TestStallSilentAgentIsInterrupted(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
 	r.through(0, 31)
 	sameKinds(t, r.kinds(), []string{"10m0s:note/held", "30m0s:interrupt"})
@@ -337,6 +348,7 @@ func TestStallSilentAgentIsInterrupted(t *testing.T) {
 
 // A foreground command whose process already exited: inert, and the facts say when.
 func TestStallExitedCommandFacts(t *testing.T) {
+	t.Parallel()
 	fg := inertCommand(stallT0)
 	fg.ExitedAt = stallT0.Add(2 * time.Minute)
 	r := newStallRun(t, stallInput{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}})
@@ -348,6 +360,7 @@ func TestStallExitedCommandFacts(t *testing.T) {
 
 // The record and its view round-trip through JSON (the store and the browsers).
 func TestStallDocJSON(t *testing.T) {
+	t.Parallel()
 	d := stallDoc{View: protocol.SessionStall{ChatID: "c1", State: protocol.StallQuiet, Quiet: 3 * time.Second,
 		Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0}}, PausedFor: time.Second, NoteQ: time.Minute,
 		OrchQ: time.Minute, WaitedFor: time.Hour, WaitGrant: time.Hour}
@@ -370,6 +383,7 @@ func TestStallDocJSON(t *testing.T) {
 // Answers to successive notes between turns never count as progress, even when the
 // heartbeat at the next note still reports the previous answer's stream.
 func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
+	t.Parallel()
 	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
 		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "x"}}}})
 	answer := func(m int) {
@@ -394,6 +408,7 @@ func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
 // not the agent's silence. The ready can come before the turn's message is recorded (the
 // open goes out first); a turn that ends before its session is ready holds nothing.
 func TestStallTurnClockStartsWhenItsSessionIsReady(t *testing.T) {
+	t.Parallel()
 	now := stallT0
 	h := &Hub{stallNow: func() time.Time { return now }}
 	cs := store.ChatSession{ID: "c1", Backend: store.ChatBackendAgent}
@@ -436,6 +451,7 @@ func TestStallTurnClockStartsWhenItsSessionIsReady(t *testing.T) {
 // A heartbeat's times move onto the hub's clock by the machine's clock skew, never by
 // the heartbeat's own delay: a report that arrived late says nothing happened later.
 func TestStallProgressMovesBySkewNotDelay(t *testing.T) {
+	t.Parallel()
 	h := &Hub{}
 	stream := stallT0.Add(-time.Second)
 	report := func() []protocol.SessionProgress {

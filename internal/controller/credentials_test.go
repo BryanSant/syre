@@ -16,6 +16,7 @@ import (
 )
 
 func TestCredentialVaultAPIMetadataOnlyAndEncryption(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = true
 	})

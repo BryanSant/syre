@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -393,7 +394,12 @@ func TestQueueIssueHoldAndResume(t *testing.T) {
 		t.Fatalf("expected held item in the queue, got %+v", resp.Items)
 	}
 
-	// Release hold -> issue becomes dispatchable again.
+	// Release hold -> issue becomes dispatchable again. The release kicks the scheduler,
+	// which would claim the issue for the connected machine itself: it waits (on the
+	// placement lock) until the test has claimed it.
+	cs.h.schedMu.Lock()
+	unlockSched := sync.OnceFunc(cs.h.schedMu.Unlock)
+	defer unlockSched()
 	rr = doQueueJSON(t, cs.srv, http.MethodPost, "/api/holds/"+hd.ID+"/release", map[string]any{"note": "approved"})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("release hold status=%d body=%s", rr.Code, rr.Body.String())
@@ -406,6 +412,7 @@ func TestQueueIssueHoldAndResume(t *testing.T) {
 		t.Fatalf("expected unheld item after release, got %+v", resp.Items)
 	}
 	_, claimed, err = cs.st.ClaimIssue(ctx, tk.ID, wk.ID, "task-1", time.Now().UTC(), 10*time.Minute)
+	unlockSched()
 	if err != nil || !claimed {
 		t.Fatalf("ClaimIssue after release failed: claimed=%v err=%v", claimed, err)
 	}

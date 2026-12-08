@@ -66,6 +66,7 @@ func TestBlobStoreInABucket(t *testing.T) {
 // openBlobStore refuses a credential written in plain text, takes the environment's
 // when hub.toml has none, and says what is missing.
 func TestOpenBlobStoreCredentials(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "blobs")
 	key := make([]byte, 32)
 	box, err := secrets.New(key)

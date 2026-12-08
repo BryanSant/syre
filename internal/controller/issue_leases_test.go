@@ -13,7 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 func createProjectAndRepo(t *testing.T, st store.Store, name string, autopilot, optimistic bool) (store.Project, store.Repo) {
@@ -352,7 +352,7 @@ func TestIssueLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
 func TestIssueLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "lease-rest.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "lease-rest.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

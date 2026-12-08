@@ -14,7 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 type noopCredRunner struct{}
@@ -25,7 +25,7 @@ func (noopCredRunner) Run(context.Context, string, []string, []string, string) (
 
 func newForgeTestServer(t *testing.T, cfgMod func(*config.ControllerConfig)) (*Server, func()) {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), ":memory:")
+	st, err := sqlitetest.Open(context.Background(), ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}

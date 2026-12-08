@@ -20,6 +20,7 @@ func (th *testHub) socketCount() int {
 // answer (bounded by socketCloseGrace). A socket arriving during or after shutdown is
 // turned away the same way.
 func TestHubShutdownClosesEverySocket(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	worker := th.connectWorker(t, testWorkerInfo("w-live", "live"), nil, "w-live")
 	browser := th.dialBrowser(t)

@@ -16,14 +16,14 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 // newChatServerPolling is newChatServer with ref polling on, every interval.
 func newChatServerPolling(t *testing.T, seconds int) *chatServer {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "hub.db")
-	st, err := sqlite.Open(context.Background(), dbPath)
+	st, err := sqlitetest.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,12 +53,19 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 // pushCommit commits a file in work and pushes it to main.
 func pushCommit(t *testing.T, work, name string) string {
 	t.Helper()
+	sha := commitFile(t, work, name)
+	gitIn(t, work, "push", "-q", "origin", "HEAD:main")
+	return sha
+}
+
+// commitFile commits a file in work, without pushing it, and returns the commit.
+func commitFile(t *testing.T, work, name string) string {
+	t.Helper()
 	if err := os.WriteFile(filepath.Join(work, name), []byte(name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, work, "add", name)
 	gitIn(t, work, "commit", "-q", "-m", "add "+name)
-	gitIn(t, work, "push", "-q", "origin", "HEAD:main")
 	return gitIn(t, work, "rev-parse", "HEAD")
 }
 
@@ -98,6 +105,7 @@ func answerMergesTo(w *fakeWorker, remote, mergeSHA string) func() {
 // none; a merge Syre delivers itself runs once (by its delivery event), not again when a
 // poll sees it on the remote.
 func TestRefPollingEndToEnd(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
@@ -161,15 +169,22 @@ func TestRefPollingEndToEnd(t *testing.T) {
 		t.Fatalf("an unchanged remote started more runs: %+v", got)
 	}
 
-	// Syre delivers a merge (its push is the commit below): one run, by the merge.
-	merged := pushCommit(t, work, "b.txt")
+	// Syre delivers a merge (the commit below): one run, by the merge. The commit reaches
+	// the remote once the merge's run is queued: a poll that saw it before the hub heard
+	// of the merge would rightly take it for a push made outside Syre.
+	merged := commitFile(t, work, "b.txt")
 	stop := answerMergesTo(dev, remote, merged)
 	defer stop()
 	if code, raw := cs.api(t, http.MethodPost, "/api/tasks/"+f.task.ID+"/review", map[string]any{"decision": "approved"}); code != http.StatusOK {
 		t.Fatalf("approve review: %d %s", code, raw)
 	}
 	waitFor(t, 10*time.Second, "the merge's run", func() bool { return len(runs()) == 2 })
-	time.Sleep(2500 * time.Millisecond) // polls that see the merge on the remote
+	gitIn(t, work, "push", "-q", "origin", "HEAD:main")
+	waitFor(t, 10*time.Second, "a poll that sees the merge on the remote", func() bool {
+		heads, _ := cs.h.mods.githost.RemoteHeads(ctx)
+		return len(heads) == 1 && heads[0].SHA == merged
+	})
+	time.Sleep(1500 * time.Millisecond) // more polls of the merged remote
 	got := runs()
 	if len(got) != 2 || got[0].SHA != merged || got[0].Trigger != pipeline.TriggerMerge || got[1].SHA != pushed {
 		t.Fatalf("runs after Syre's own merge: %+v", got)

@@ -71,6 +71,7 @@ func linkUpload(t *testing.T, fw *fakeWorker, runID string, data []byte, chunk i
 // result records the artifact, it is found by (repo, commit, name), the run's detail
 // lists it, inspect names it, and GET /api/blobs/{digest} returns the same bytes.
 func TestPipelineArtifactsEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	devInfo := testWorkerInfo("w-dev", "dev")
@@ -167,6 +168,7 @@ func TestPipelineArtifactsEndToEnd(t *testing.T) {
 // kept; a link that drops mid-upload leaves nothing; a passed result naming a blob the
 // hub does not have ends the run in error.
 func TestBlobLinkUploadRefusals(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	build := cs.connectWorker(t, testWorkerInfo("w-build", "builder"), nil, "w-build")
@@ -231,6 +233,7 @@ func TestBlobLinkUploadRefusals(t *testing.T) {
 // Retention keeps the blobs artifacts (or a pinned Referrer, F3's releases) name, and
 // those a machine was just told are stored; it deletes the others once they are old.
 func TestRetentionSweepsUnusedBlobs(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	st := cs.h.mods.blobs.Store()
@@ -290,6 +293,7 @@ func (f digestsFunc) ReferencedDigests(ctx context.Context) ([]blob.Digest, erro
 // binary, syred uploads it over its link before removing the checkout, the hub records
 // the artifact with the passed run, and the blob is downloadable by digest.
 func TestPipelineArtifactsWithRealSyred(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh pipeline steps")
 	}

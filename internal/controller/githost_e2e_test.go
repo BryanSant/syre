@@ -73,6 +73,7 @@ func personGit(t *testing.T, dir string, args ...string) string {
 // that push starts the next run, which the builder fetches and passes. Only the hub is
 // involved: there is no other remote.
 func TestHostedRepoEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {

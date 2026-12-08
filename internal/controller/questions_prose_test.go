@@ -257,6 +257,7 @@ func TestDetectProseQuestion(t *testing.T) {
 }
 
 func TestProseQuestionLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "worker-prose", "prose-box", claudeAccount("claude", true))

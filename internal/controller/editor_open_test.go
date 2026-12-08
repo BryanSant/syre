@@ -320,6 +320,7 @@ func TestOpenInEditorRemoteMachine(t *testing.T) {
 }
 
 func TestRemoteCopyPath(t *testing.T) {
+	t.Parallel()
 	root := filepath.FromSlash("/cache/remote")
 	for _, c := range []struct {
 		machine, os, path string
@@ -343,6 +344,7 @@ func TestRemoteCopyPath(t *testing.T) {
 }
 
 func TestPruneRemoteCopies(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	old := filepath.Join(root, "box", "old", "a.go")
 	fresh := filepath.Join(root, "box", "new.go")

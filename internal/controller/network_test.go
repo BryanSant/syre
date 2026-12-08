@@ -8,6 +8,7 @@ import (
 )
 
 func TestNetworkAccessAPI(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.ListenAddr = "127.0.0.1:8420"
 		c.NoAuth = false
@@ -60,6 +61,7 @@ func TestNetworkAccessAPI(t *testing.T) {
 }
 
 func TestNetworkAccessRefusesNoAuth(t *testing.T) {
+	t.Parallel()
 	srv, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.ListenAddr = "127.0.0.1:8420"
 		c.NoAuth = true

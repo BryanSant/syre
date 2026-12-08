@@ -17,7 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -43,7 +43,7 @@ func newChatServerAt(t *testing.T, dbPath string) *chatServer {
 // newChatServerWith is newChatServerAt with its configuration changed by mut (nil: none).
 func newChatServerWith(t *testing.T, dbPath string, mut func(*config.ControllerConfig)) *chatServer {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), dbPath)
+	st, err := sqlitetest.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -998,6 +998,7 @@ func TestCreateChatWithNewTaskCreatesIssueAndHandlesRetry(t *testing.T) {
 }
 
 func TestAgentChatTokenUsageAccumulatesOnSession(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	chat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude", "title": "Token meter"})
@@ -1028,6 +1029,7 @@ func TestAgentChatTokenUsageAccumulatesOnSession(t *testing.T) {
 }
 
 func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
@@ -1156,6 +1158,7 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 }
 
 func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)

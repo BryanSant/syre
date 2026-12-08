@@ -21,6 +21,7 @@ import (
 // swapped in the database (a write by something that holds syre.db but not the key),
 // leasing either fails with a clear error, hands out neither bundle, and keeps no slot.
 func TestSwappedCredentialPayloadsDoNotLease(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	h := th.h
 	ctx := context.Background()
@@ -73,6 +74,7 @@ func TestSwappedCredentialPayloadsDoNotLease(t *testing.T) {
 // TestSwappedSealedSettingsDoNotOpen: a sealed setting copied under another key (the LLM
 // API key over an xAI management key and back) opens under neither key.
 func TestSwappedSealedSettingsDoNotOpen(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSecurityTestServer(t, nil)
 	ctx := context.Background()
 	llmKey := "sk-llm-secret-value"
@@ -116,6 +118,7 @@ func TestSwappedSealedSettingsDoNotOpen(t *testing.T) {
 // TestSwappedMCPSecretsDoNotOpen: agent profiles' MCP secrets swapped between profiles
 // open for neither, and a PATCH of either fails instead of silently dropping them.
 func TestSwappedMCPSecretsDoNotOpen(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSecurityTestServer(t, nil)
 	ctx := context.Background()
 	create := func(name, secret string) store.AgentProfileRecord {
@@ -160,6 +163,7 @@ func TestSwappedMCPSecretsDoNotOpen(t *testing.T) {
 // existing profile's bundle (upsert by name) is sealed for that profile's id, so it
 // leases; a new name gets a new profile whose bundle is sealed for the new id.
 func TestHarvestReplacingBundleSealsForThatProfile(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	h := th.h
 	ctx := context.Background()
@@ -187,6 +191,7 @@ func TestHarvestReplacingBundleSealsForThatProfile(t *testing.T) {
 // is when written, so a bundle rotated after the PATCH handler started is not
 // overwritten with the bundle it read (AUTH-11).
 func TestCredentialPatchKeepsConcurrentRefresh(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	p := addVaultProfile(t, th.h, "cred_r", "claude", "Claude R", time.Now().UTC())

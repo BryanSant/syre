@@ -67,6 +67,7 @@ func commitPipeline(t *testing.T, dir, pipeline string) {
 // escalate_on_blocker), release steps never run at the gate, and an agent that edits the
 // pipeline is still gated by the base commit's and must go through a person's review.
 func TestIssueVerifySelfRepairEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh verify commands")
 	}

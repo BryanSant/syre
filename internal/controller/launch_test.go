@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/coder/websocket"
 )
 
@@ -100,7 +101,7 @@ type launchTest struct {
 
 func newLaunchTest(t *testing.T) *launchTest {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "syre.db"))
+	st, err := sqlitetest.Open(context.Background(), filepath.Join(t.TempDir(), "syre.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 func readPacketGolden(t *testing.T, name string) string {
@@ -402,7 +402,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 func TestIssuePacketAndCommentsREST(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "rest.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "rest.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 // shadow repo lacks it; it is fetched from the child's machine, whose checkout fetches it
 // from origin).
 func TestEpicFollowsADeliveryIntoMain(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {

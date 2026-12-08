@@ -22,6 +22,7 @@ import (
 // recorded like any other); the commit names the release, its commit and the approver;
 // a rollback asked for commits the release before. No machine is involved.
 func TestGitOpsDeployEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {

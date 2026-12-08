@@ -14,6 +14,7 @@ import (
 )
 
 func TestPickCheapestModelAndEffort(t *testing.T) {
+	t.Parallel()
 	acct := protocol.AgentAccount{
 		Agent:        "claude",
 		DefaultModel: "claude-opus-4",
@@ -52,6 +53,7 @@ func TestPickCheapestModelAndEffort(t *testing.T) {
 }
 
 func TestDiscoveryClassifyAIMultiRepoGroupingAndNoMutation(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -116,6 +118,7 @@ func TestDiscoveryClassifyAIMultiRepoGroupingAndNoMutation(t *testing.T) {
 }
 
 func TestDiscoveryClassifyGracefulFallback(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -175,6 +178,7 @@ func TestDiscoveryClassifyGracefulFallback(t *testing.T) {
 }
 
 func TestDiscoveryDisambiguateSharedRepo(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC()

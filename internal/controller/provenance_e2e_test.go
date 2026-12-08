@@ -27,6 +27,7 @@ import (
 // history is squashed outside Syre, the same line still finds turn 2, by its
 // fingerprint, and says so.
 func TestProvenanceEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {

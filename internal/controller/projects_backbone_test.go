@@ -15,6 +15,7 @@ import (
 )
 
 func TestProjectsBackboneRESTAndMCP(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := newChatServer(t)
 
@@ -246,6 +247,7 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 }
 
 func TestProjectReposM2MRESTMCPAndDisambiguation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := newChatServer(t)
 

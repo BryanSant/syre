@@ -27,6 +27,7 @@ import (
 // a tag is deleted there; Settings → Storage carries the registry's size and the blob
 // collector's last run; deleting the project forgets its repositories.
 func TestRegistryOverTheHub(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, ts, _ := newMachineAuthServerWith(t, func(c *config.ControllerConfig) {
 		c.Blobs.Dir = filepath.Join(t.TempDir(), "blobs")

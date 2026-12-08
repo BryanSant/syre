@@ -13,6 +13,7 @@ import (
 // I7QK3M-<slug>) next to such a word still expires once that issue settles: a mention
 // that names no issue is ignored instead of keeping the question open forever.
 func TestSettledIssueExpiresProseQuestionDespiteSIDShapedWords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := newChatServer(t)
 	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Cache eviction", Status: store.IssueStatusReady})
@@ -66,6 +67,7 @@ func containsStr(list []string, s string) bool {
 // lower-case, and a sid-shaped word that names no record ("message", "inspect") is dropped
 // instead of becoming a ref card and an issue group key.
 func TestQuestionRefsFindShownSIDsAndDropSIDShapedWords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := newChatServer(t)
 	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Auth retry"})

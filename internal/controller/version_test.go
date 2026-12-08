@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -46,7 +46,7 @@ func TestWorkerVersionFlowsToFleetAPI(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "syre.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "syre.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

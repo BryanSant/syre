@@ -156,6 +156,7 @@ func longFailure(runSID, sha string) (string, *protocol.RunDigest) {
 // checkout); its steps are reported and stored; the failed run is a pulse trigger and
 // inspect shows its failing step's digest within the digest budget.
 func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -326,6 +327,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 // run goes back to the queue placed by them, stays queued while no machine meets them,
 // and starts when one appears. Its requires are what the repo's next runs are placed by.
 func TestPipelineRunRefusedIsPlacedByTheFilesRequires(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	amd := cs.connectWorker(t, testWorkerInfo("w-amd", "amd"), nil, "w-amd")
@@ -380,6 +382,7 @@ func TestPipelineRunRefusedIsPlacedByTheFilesRequires(t *testing.T) {
 // machine whose measured headroom holds automatic work, a merge's run waits and a run
 // started by hand starts.
 func TestPipelineRunByHandIsNotHeldByAdmission(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	w := cs.connectWorker(t, testWorkerInfo("w-box", "box"), nil, "w-box")
@@ -423,6 +426,7 @@ func TestPipelineRunByHandIsNotHeldByAdmission(t *testing.T) {
 // machine still runs is kept. Cancel ends a queued run at once and asks the machine to
 // stop a running one.
 func TestPipelineRunLostAndCanceled(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	w := cs.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")

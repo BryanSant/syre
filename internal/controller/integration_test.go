@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -91,7 +92,7 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 	defer cancel()
 
 	dbPath := filepath.Join(t.TempDir(), "syre.db")
-	st, err := sqlite.Open(ctx, dbPath)
+	st, err := sqlitetest.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 	defer cancel()
 
 	dbPath := filepath.Join(t.TempDir(), "syre.db")
-	st, err := sqlite.Open(ctx, dbPath)
+	st, err := sqlitetest.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +367,7 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	defer cancel()
 
 	dbPath := filepath.Join(t.TempDir(), "syre-restart.db")
-	st1, err := sqlite.Open(ctx, dbPath)
+	st1, err := sqlitetest.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +420,7 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	_ = st1.Close()
 
 	// Start Controller #2 on the exact same address & SQLite DB.
-	st2, err := sqlite.Open(ctx, dbPath)
+	st2, err := sqlitetest.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +486,7 @@ func (m *mockLLMProvider) Complete(_ context.Context, _, _ string, _ []orchestra
 func TestOrchestratorChatToolLoop(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "chat.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "chat.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +525,7 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "settings-git.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "settings-git.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +626,7 @@ func TestRemoteFSListAndDeleteWorkerAPI(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "fs-del.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "fs-del.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -731,7 +732,7 @@ func TestTaxonomyAPIAndUnifiedSessionCascade(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "tax-session.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "tax-session.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -906,7 +907,7 @@ func TestMachineFactsCachingDaemonFirstToolsAndOrchestratorMemory(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "facts-mem.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "facts-mem.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1005,7 +1006,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "wave3.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "wave3.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1113,7 +1114,7 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "mcp-full.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "mcp-full.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1194,7 +1195,7 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "chat-attach.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "chat-attach.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1285,7 +1286,7 @@ func TestDuplicateIdentityAndCleanRemoval(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "dedup-remove.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "dedup-remove.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1405,7 +1406,7 @@ func TestAuditLogEndToEndWithRealWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "syre-audit.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "syre-audit.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

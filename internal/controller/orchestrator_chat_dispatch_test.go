@@ -11,6 +11,7 @@ import (
 )
 
 func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
@@ -105,6 +106,7 @@ func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *te
 }
 
 func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 

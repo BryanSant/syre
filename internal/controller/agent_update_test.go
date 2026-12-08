@@ -12,6 +12,7 @@ import (
 )
 
 func TestAgentUpdateMgrClosesOnlyTargetAgentAndReopensOnStatus(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = true
@@ -99,6 +100,7 @@ func TestAgentUpdateMgrClosesOnlyTargetAgentAndReopensOnStatus(t *testing.T) {
 // process of the agent runs there) puts the update back to waiting, and the hub asks
 // again only after agentUpdateBusyRetry, never sooner and never with a force.
 func TestAgentUpdateMgrWaitsOutABusyMachine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
 	h := srv.hub
@@ -168,6 +170,7 @@ func TestAgentUpdateMgrWaitsOutABusyMachine(t *testing.T) {
 // TestAgentUpdateMgrRollsOutOneMachineAtATime: an agent's update runs on one machine at
 // a time; a failure there doesn't hold the others (updates are never gated).
 func TestAgentUpdateMgrRollsOutOneMachineAtATime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
 	h := srv.hub
@@ -209,6 +212,7 @@ func TestAgentUpdateMgrRollsOutOneMachineAtATime(t *testing.T) {
 
 // TestAgentUpdatesAreOnByDefault: an unset setting means on; only a stored false is off.
 func TestAgentUpdatesAreOnByDefault(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, _ := newSecurityTestServer(t, nil)
 	h := srv.hub

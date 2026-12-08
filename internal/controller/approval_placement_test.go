@@ -10,6 +10,7 @@ import (
 )
 
 func TestAccountSupportsApprovalMode(t *testing.T) {
+	t.Parallel()
 	pi := protocol.AgentAccount{ID: "pi-1", Agent: "pi", Approvals: []protocol.AgentApprovalMode{
 		{ID: protocol.ApprovalModePlan}, {ID: protocol.ApprovalModeFullAccess},
 	}}
@@ -89,6 +90,7 @@ func TestPlacementSkipsAccountsThatCantEnforceTheApprovalMode(t *testing.T) {
 }
 
 func TestCreditsExhaustedReason(t *testing.T) {
+	t.Parallel()
 	a := protocol.AgentAccount{ID: "oc-1", Agent: "opencode", Label: "OpenCode"}
 	u := protocol.AgentRateLimit{
 		Window:      protocol.RateLimitWindowCredits,

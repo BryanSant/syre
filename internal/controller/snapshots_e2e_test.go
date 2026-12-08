@@ -57,6 +57,7 @@ func startSnapshotDaemon(t *testing.T, cs *chatServer, id, root, state string) f
 // end there, starts with the history up to turn 1, and its own turns are snapshotted; a
 // revert puts the first machine's checkout back to turn 1.
 func TestTurnSnapshotsEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {

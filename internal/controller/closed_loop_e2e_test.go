@@ -80,6 +80,7 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 //
 // Every Review and deploy approval leaves a decision-timing row.
 func TestClosedLoopM1(t *testing.T) {
+	t.Parallel()
 	logs := &lockedBuffer{}
 	cs := newChatServerLogging(t, logs)
 	ctx := context.Background()

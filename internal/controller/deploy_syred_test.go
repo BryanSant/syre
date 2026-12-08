@@ -109,6 +109,7 @@ func systemdUserOrSkip(t *testing.T) {
 // the first release again), files a bug issue, and resolves the incident once the log
 // stays quiet.
 func TestDeployWithRealSyred(t *testing.T) {
+	t.Parallel()
 	systemdUserOrSkip(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

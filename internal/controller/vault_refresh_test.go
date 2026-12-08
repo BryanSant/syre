@@ -16,6 +16,7 @@ import (
 // running a task on the subscription and the one with an open chat on it, never to a
 // connected machine that isn't running on it, and never carries the refresh token.
 func TestRefreshedCredentialReachesOnlyItsHolders(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
 	h := srv.hub
 	ctx := context.Background()

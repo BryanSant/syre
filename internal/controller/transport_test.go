@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/coder/websocket"
 )
@@ -341,7 +342,7 @@ func TestSSHTransportSurvivesDroppedLinkAndHubRestart(t *testing.T) {
 	cfg.NoAuth = true
 	cfg.DBPath = dbPath
 	start := func() (*Server, *sqlite.SQLiteStore, *fakeSSHDialer) {
-		st, err := sqlite.Open(ctx, dbPath)
+		st, err := sqlitetest.Open(ctx, dbPath)
 		if err != nil {
 			t.Fatal(err)
 		}

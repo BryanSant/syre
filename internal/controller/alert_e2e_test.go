@@ -29,6 +29,7 @@ const amFiring = `[{"annotations":{"summary":"api answers 5xx to 7% of requests"
 // stops firing the incident goes green and resolves by the usual rule, and the issue gets
 // a note. The source's password is sealed and never shown.
 func TestAlertSourceEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServerLogging(t, &lockedBuffer{})
 	ctx := context.Background()
 	cs.connectWorker(t, testWorkerInfo("w-dev", "dev"), nil, "w-dev")

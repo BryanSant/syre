@@ -43,6 +43,7 @@ func doDiscoveryAPI(t *testing.T, cs *chatServer, method, path string, body any)
 }
 
 func TestProjectsDiscoveryLifecycle(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 

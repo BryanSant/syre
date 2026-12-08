@@ -11,6 +11,7 @@ import (
 // whose machine will carry it out (worker.AdoptEligibleAgent). An agent with no observer
 // (opencode, kiro, pi) has no observed session id to resume, so neither side offers it.
 func TestAdoptEligibleAgentMatchesTheWorker(t *testing.T) {
+	t.Parallel()
 	for _, agent := range append(providers.All(), "mock", "cursor", "shell") {
 		hub, _ := adoptEligibleAgent(agent)
 		machine, _ := worker.AdoptEligibleAgent(agent)

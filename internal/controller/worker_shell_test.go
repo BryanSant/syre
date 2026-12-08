@@ -13,14 +13,14 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	st, err := sqlite.Open(ctx, filepath.Join(dir, "hub.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(dir, "hub.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	st, err := sqlite.Open(ctx, filepath.Join(dir, "hub.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(dir, "hub.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

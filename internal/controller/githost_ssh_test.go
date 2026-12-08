@@ -100,6 +100,7 @@ func sshGit(t *testing.T, key sshKeyFile, known, dir string, args ...string) (st
 // is refused. The repo views carry the SSH URL on the hub's public host and the server's
 // port, and the host key's fingerprint is shown.
 func TestHostedRepoOverSSH(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}

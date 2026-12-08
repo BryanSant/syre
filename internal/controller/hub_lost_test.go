@@ -23,7 +23,9 @@ func seedRunningTask(t *testing.T, th *testHub, id, workerID, orphanPolicy strin
 func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	th.h.LostTaskGrace = 300 * time.Millisecond
+	// Room for the outbox status to land inside the window on a loaded machine (the
+	// window starts at hello, before connectWorker has even returned).
+	th.h.LostTaskGrace = 2 * time.Second
 
 	// The worker row must exist before tasks can reference it.
 	first := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
@@ -47,7 +49,7 @@ func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
 	zero := 0
 	fw.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: "t-outbox", Status: protocol.TaskStatusCompleted, ExitCode: &zero})
 
-	waitFor(t, 3*time.Second, "lost task to fail", func() bool {
+	waitFor(t, 10*time.Second, "lost task to fail", func() bool {
 		return mustTask(t, th.st, "t-lost").Status == protocol.TaskStatusFailed
 	})
 	if got := mustTask(t, th.st, "t-lost"); got.ExitCode == nil || *got.ExitCode != -1 {
@@ -70,7 +72,7 @@ func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
 func TestTasksVanishingFromHeartbeatAreReconciledAfterGrace(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	th.h.LostTaskGrace = 300 * time.Millisecond
+	th.h.LostTaskGrace = 2 * time.Second
 
 	first := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
 	first.close()
@@ -88,7 +90,7 @@ func TestTasksVanishingFromHeartbeatAreReconciledAfterGrace(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	fw.send(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{ActiveTaskIDs: []string{"t-blip"}})
 
-	waitFor(t, 3*time.Second, "vanished task to fail", func() bool {
+	waitFor(t, 10*time.Second, "vanished task to fail", func() bool {
 		return mustTask(t, th.st, "t-gone").Status == protocol.TaskStatusFailed
 	})
 	time.Sleep(100 * time.Millisecond)

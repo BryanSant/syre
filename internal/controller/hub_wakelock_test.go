@@ -12,7 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 func decodeWake(t *testing.T, env protocol.Envelope) protocol.HostWakeLockPayload {
@@ -140,7 +140,7 @@ func TestHubReappliesWakeLockOnReconnect(t *testing.T) {
 
 func TestWakeLockREST(t *testing.T) {
 	t.Parallel()
-	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "k.db"))
+	st, err := sqlitetest.Open(context.Background(), filepath.Join(t.TempDir(), "k.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

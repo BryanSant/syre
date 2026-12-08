@@ -13,6 +13,7 @@ import (
 )
 
 func TestTransportForWorkerGuest(t *testing.T) {
+	t.Parallel()
 	localGuest := store.Worker{ID: "w1", Launch: store.LaunchGuest, GuestKind: "wsl", GuestTarget: "Ubuntu"}
 	if got := transportForWorker(localGuest); got != TransportLocal {
 		t.Fatalf("local guest transport = %q, want %q", got, TransportLocal)
@@ -24,6 +25,7 @@ func TestTransportForWorkerGuest(t *testing.T) {
 }
 
 func TestGuestWorkerStoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	s := lt.srv
 	ctx := context.Background()
@@ -55,6 +57,7 @@ func TestGuestWorkerStoreRoundTrip(t *testing.T) {
 }
 
 func TestDiscoverGuestsAndBootstrapValidation(t *testing.T) {
+	t.Parallel()
 	lt := newLaunchTest(t)
 	s := lt.srv
 

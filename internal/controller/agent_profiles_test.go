@@ -16,6 +16,7 @@ import (
 )
 
 func TestAgentProfilesAPIAndSecretSealing(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = true
 	})
@@ -87,6 +88,7 @@ func TestAgentProfilesAPIAndSecretSealing(t *testing.T) {
 }
 
 func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = true
 	})

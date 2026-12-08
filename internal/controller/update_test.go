@@ -87,6 +87,7 @@ func TestUpdateCheckStagesAndAppliesHub(t *testing.T) {
 // A release with another database schema is not installed; the error tells the user to
 // set up a fresh home instead of being reported as a release that failed to start.
 func TestSchemaChangeErr(t *testing.T) {
+	t.Parallel()
 	if err := schemaChangeErr("0.7.0", "/h/.syre", "abc", "abc", nil); err != nil {
 		t.Fatalf("same schema: %v", err)
 	}
@@ -308,6 +309,7 @@ func TestUpdateHoldsPromptsForClosedMachine(t *testing.T) {
 }
 
 func TestInterruptNote(t *testing.T) {
+	t.Parallel()
 	a := protocol.SessionActivity{
 		ChatID: "c", State: "working", Label: "Run: npm test",
 		Nodes: []protocol.ActivityNode{

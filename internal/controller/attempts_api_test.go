@@ -14,13 +14,13 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 func TestListIssueAttemptsREST(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "attempts.db"))
+	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "attempts.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

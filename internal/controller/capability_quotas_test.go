@@ -8,6 +8,7 @@ import (
 )
 
 func TestQuotasFromAccounts(t *testing.T) {
+	t.Parallel()
 	reset := time.Date(2026, 11, 23, 18, 0, 0, 0, time.UTC)
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	accounts := []protocol.AgentAccount{
@@ -38,6 +39,7 @@ func TestQuotasFromAccounts(t *testing.T) {
 
 // A bucket's label names its quota (SYR-W1GXW).
 func TestQuotaWindowLabelPrefersBucketLabel(t *testing.T) {
+	t.Parallel()
 	accounts := []protocol.AgentAccount{{ID: "cursor", Agent: "cursor", Usage: []protocol.AgentRateLimit{
 		{Window: "monthly_cursor_models", Label: "Cursor Models", UsedPercent: 30},
 		{Window: "five_hour", UsedPercent: 10},

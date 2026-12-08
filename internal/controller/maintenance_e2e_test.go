@@ -49,6 +49,7 @@ func answerDisk(t *testing.T, w *fakeWorker, free uint64) protocol.MaintenanceCh
 // issue (a chore in the backlog, labelled maintenance) with a pulse trigger; a repeat
 // bumps the count and files nothing; recovery notes the issue and leaves it open.
 func TestMaintenanceEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServerLogging(t, &lockedBuffer{})
 	ctx := context.Background()
 	browser := cs.dialBrowser(t)

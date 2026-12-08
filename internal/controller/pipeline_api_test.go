@@ -17,6 +17,7 @@ import (
 // The REST surface of pipeline runs: a person runs a repo's pipeline at a ref or commit,
 // lists a project's runs (all or one repo's), reads one run and a step's output tail.
 func TestPipelineRunREST(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	if err := cs.st.UpsertWorker(ctx, store.Worker{ID: "w-off", Name: "off", Status: "offline", LastSeenAt: time.Now()}); err != nil {
@@ -95,6 +96,7 @@ func TestPipelineRunREST(t *testing.T) {
 // A PR the delivery poll sees merged into the default branch is a delivery event: a run
 // at its merge commit. One merged into a stacked syre/ branch is not.
 func TestPipelineRunAfterPRSeenMerged(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w-off", Name: "off", Status: "offline", LastSeenAt: time.Now()}); err != nil {

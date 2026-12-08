@@ -23,6 +23,7 @@ import (
 // unseen again; a guide of round 2 explains what changed since the verdict; Approve
 // delivers the work.
 func TestReviewEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {

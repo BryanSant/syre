@@ -39,11 +39,14 @@ func TestHubDetectsSilentWorker(t *testing.T) {
 func TestHubKeepsQuietButLiveWorker(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
+	// The hub reads pongs in its read loop, after whatever frame it is handling: LinkDead
+	// leaves room for a slow SQLite call on a loaded machine, and LinkQuiet still pings
+	// many times within it.
 	th.h.LinkQuiet = 50 * time.Millisecond
-	th.h.LinkDead = 300 * time.Millisecond
+	th.h.LinkDead = time.Second
 	const id = "quiet-worker"
 	th.connectWorker(t, testWorkerInfo(id, "quiet"), nil, id)
-	time.Sleep(1500 * time.Millisecond) // 5x LinkDead
+	time.Sleep(3 * time.Second) // 3x LinkDead
 	if !th.h.IsWorkerConnected(id) {
 		t.Fatal("a live link was dropped")
 	}

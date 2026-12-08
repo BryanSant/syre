@@ -10,7 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 // idleGateStore holds the first board-idle check at its first board query (it has read
@@ -36,7 +36,7 @@ func (s *idleGateStore) ListDispatchableIssues(ctx context.Context, projectID st
 // boardIdleRig is a hub with one playing autopilot project whose board is idle.
 func boardIdleRig(t *testing.T, wrap func(store.Store) store.Store) (*Hub, store.Store, store.Project) {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"))
+	st, err := sqlitetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

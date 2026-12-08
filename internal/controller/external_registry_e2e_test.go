@@ -13,6 +13,7 @@ import (
 // stores a registry's credential (sealed: never in an answer) and a push target of a
 // project's image; bad input is refused.
 func TestExternalRegistryREST(t *testing.T) {
+	t.Parallel()
 	cs := newChatServerLogging(t, &lockedBuffer{})
 	cs.connectWorker(t, testWorkerInfo("w-dev", "dev"), nil, "w-dev")
 	f := newPipelineFixture(t, cs.st, "w-dev")

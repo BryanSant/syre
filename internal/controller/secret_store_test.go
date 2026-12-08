@@ -10,12 +10,12 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/secrets"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 func secretTestServer(t *testing.T, dbPath string) (*Server, func()) {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), dbPath)
+	st, err := sqlitetest.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestNewServerRefusesRelativeDBPath(t *testing.T) {
 	// A fresh working directory: a signals.db left in the package directory by an older
 	// build must not fail the test, nor this test's mistake land there.
 	t.Chdir(t.TempDir())
-	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "syre.db"))
+	st, err := sqlitetest.Open(context.Background(), filepath.Join(t.TempDir(), "syre.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestNewServerRefusesUnloadableSecretKey(t *testing.T) {
 	t.Setenv(secrets.KeyEnv, "")
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "syre.db")
-	st, err := sqlite.Open(context.Background(), dbPath)
+	st, err := sqlitetest.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

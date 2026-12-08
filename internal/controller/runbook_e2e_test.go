@@ -112,6 +112,7 @@ func waitApplication(t *testing.T, cs *chatServer, sid string, state runbook.Sta
 // real applier over the link, then the Orchestrator asks for it in production, where it
 // waits again (a grant is per environment), and a person approves.
 func TestRunbookEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServerLogging(t, &lockedBuffer{})
 	ctx := context.Background()
 	browser := cs.dialBrowser(t)

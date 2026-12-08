@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/coder/websocket"
 )
 
@@ -66,7 +67,7 @@ func newTestHub(t *testing.T) *testHub {
 
 func newTestHubAt(t *testing.T, dbPath string) *testHub {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), dbPath)
+	st, err := sqlitetest.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

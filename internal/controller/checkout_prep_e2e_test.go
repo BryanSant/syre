@@ -47,6 +47,7 @@ func prepOrigin(t *testing.T, files map[string]string) string {
 // prepare script that fails fails the run with its digest: the agent never starts, the
 // checkout is removed, and the issue waits for a person's decision.
 func TestCheckoutPrepEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		if _, ok := drivers.DetectGitBash(); !ok {
 			t.Skip("no Git Bash to run a shell prepare script")

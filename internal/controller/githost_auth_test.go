@@ -37,6 +37,7 @@ func tryGit(t *testing.T, dir string, args ...string) (string, bool) {
 // to itself is minted a credential for git when it links (the one before is revoked);
 // a machine that joined with its own gets none.
 func TestHostedRepoCredentials(t *testing.T) {
+	t.Parallel()
 	srv, ts, _ := newMachineAuthServer(t)
 	ctx := context.Background()
 	admin := map[string]string{"Authorization": "Bearer " + machineAdminTok, "Content-Type": "application/json"}

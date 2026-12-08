@@ -132,9 +132,15 @@ func TestSpoolReplayIsIdempotent(t *testing.T) {
 	now := time.Now().UTC()
 	sendAllRecordTypes(fw, chatID, taskID, now)
 	waitFor(t, 5*time.Second, "all records applied", func() bool { return appliedSeq(th, wid) == 11 })
-	ack := fw.expect(protocol.MsgWorkerSpoolAck, 3*time.Second)
-	if p, _ := protocol.DecodePayload[protocol.SpoolAck](ack); p.Seq != 11 {
-		t.Fatalf("ack %d, want 11", p.Seq)
+	// Acks tick every spoolAckEvery, so one sent while the records were still being
+	// applied can be queued ahead of the one for seq 11: each ack only moves forward.
+	var acked uint64
+	for acked < 11 {
+		p, _ := protocol.DecodePayload[protocol.SpoolAck](fw.expect(protocol.MsgWorkerSpoolAck, 3*time.Second))
+		if p.Seq < acked || p.Seq > 11 {
+			t.Fatalf("ack %d after ack %d, want them rising to 11", p.Seq, acked)
+		}
+		acked = p.Seq
 	}
 	want := countSpoolEffects(t, th, chatID, taskID)
 	if want.chatEvents != 2 || want.taskEvents < 1 || want.usageIn != 100 || want.vitalsN != 2 || want.rollupN != 4 {

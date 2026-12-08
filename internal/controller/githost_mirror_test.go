@@ -50,6 +50,7 @@ func startMirrorDaemon(t *testing.T, cs *chatServer, id, stateDir string) func()
 // repo ref for ref; a push while the machine is offline leaves the mirror pending, and it
 // catches up when the machine links again. The repo views show the mirror.
 func TestHostedRepoMirror(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	rest := func(method, path string, body any, want int) []byte {

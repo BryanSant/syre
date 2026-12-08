@@ -43,6 +43,7 @@ func xaiView(t *testing.T, cs *chatServer, id string) AgentAccountView {
 // the database and no API returns it. With no key there is no balance and no error
 // (SYR-WKC7A).
 func TestGrokAccountShowsPrepaidBalance(t *testing.T) {
+	t.Parallel()
 	const secret = "xai-mgmt-SECRET-123"
 	var calls atomic.Int32
 	var gotPath, gotAuth string
@@ -117,6 +118,7 @@ func TestGrokAccountShowsPrepaidBalance(t *testing.T) {
 }
 
 func TestXAIBalanceFailureNotesWithoutLeakingKey(t *testing.T) {
+	t.Parallel()
 	const secret = "xai-mgmt-SECRET-456"
 	xai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad "+r.Header.Get("Authorization"), http.StatusUnauthorized)
@@ -143,6 +145,7 @@ func TestXAIBalanceFailureNotesWithoutLeakingKey(t *testing.T) {
 }
 
 func TestXAIManagementKeyValidation(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	cs.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
 	putGrokAccount(t, cs, "grok")
@@ -167,6 +170,7 @@ func TestXAIManagementKeyValidation(t *testing.T) {
 }
 
 func TestXAICentsText(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[int64]string{0: "0.00", 5: "0.05", 1234: "12.34", 100000: "1000.00", -250: "-2.50"} {
 		if got := xaiCentsText(in); got != want {
 			t.Errorf("xaiCentsText(%d) = %q, want %q", in, got, want)
@@ -175,6 +179,7 @@ func TestXAICentsText(t *testing.T) {
 }
 
 func TestXAIPrepaidCentsParsesNumberAndTimesOut(t *testing.T) {
+	t.Parallel()
 	xai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"total":{"val":75}}`)) // spent 75 cents past the credit
 	}))

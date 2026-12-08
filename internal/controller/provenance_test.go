@@ -13,6 +13,7 @@ import (
 // everything a merge can carry, dropping whole lines from the least telling up; the review
 // comment on the line and where the work landed stay.
 func TestRenderBlameStaysUnderItsTokenBudget(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a long sentence about the work ", 20)
 	m := &provenance.Merge{IssueSID: "I7QK3M", IssueTitle: long, ChatSID: "C9X2PA", Agent: "claude", Model: "opus", Summary: long,
 		Commit: strings.Repeat("1a2b3c4d", 5), Branch: "main", MergedAt: time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC),

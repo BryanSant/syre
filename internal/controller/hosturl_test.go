@@ -9,6 +9,7 @@ import (
 )
 
 func TestRankInterfaceCandidatesFiltersVirtualAdapters(t *testing.T) {
+	t.Parallel()
 	ifaces := []ifaceAddr{
 		{Name: "vEthernet (WSL (Hyper-V firewall))", Addr: netip.MustParseAddr("172.24.16.1")},
 		{Name: "docker0", Addr: netip.MustParseAddr("172.17.0.1")},
@@ -26,6 +27,7 @@ func TestRankInterfaceCandidatesFiltersVirtualAdapters(t *testing.T) {
 }
 
 func TestReachableCandidatesCases(t *testing.T) {
+	t.Parallel()
 	ifaces := []ifaceAddr{
 		{Name: "vEthernet (WSL)", Addr: netip.MustParseAddr("172.20.0.1")},
 		{Name: "eth0", Addr: netip.MustParseAddr("192.168.1.50")},
@@ -69,6 +71,7 @@ func TestReachableCandidatesCases(t *testing.T) {
 }
 
 func TestIsInsecurePublicURL(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		url  string
 		want bool

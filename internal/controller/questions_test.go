@@ -667,6 +667,7 @@ func TestDelegationFollowsTheCurrentOrchestratorChat(t *testing.T) {
 
 // Muse, agy and claude end an ask_user wait before their MCP clients cut the call.
 func TestAskWaitHoldsAgentsToTheirToolLimits(t *testing.T) {
+	t.Parallel()
 	h := &Hub{}
 	if got := h.askWait("muse"); got != 120*time.Second {
 		t.Errorf("muse ask wait = %v, want 120s", got)

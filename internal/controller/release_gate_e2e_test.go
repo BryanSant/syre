@@ -21,6 +21,7 @@ import (
 // checks hold the head, with why (and the failed job's digest), over REST; the gate asks
 // again and the release then reaches staging by itself.
 func TestReleaseGateOnExternalChecksEndToEnd(t *testing.T) {
+	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	devInfo := testWorkerInfo("w-dev", "dev")

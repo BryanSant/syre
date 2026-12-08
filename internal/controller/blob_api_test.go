@@ -17,6 +17,7 @@ import (
 // matches the digest; GET (and HEAD) serve it to a machine or a person. A mismatch is a
 // 400 and leaves nothing.
 func TestBlobAPI(t *testing.T) {
+	t.Parallel()
 	blobDir := filepath.Join(t.TempDir(), "blobs")
 	srv, ts, _ := newMachineAuthServerWith(t, func(c *config.ControllerConfig) {
 		c.Blobs.Dir = blobDir

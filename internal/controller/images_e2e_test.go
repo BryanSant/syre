@@ -115,6 +115,7 @@ func passImageRun(t *testing.T, cs *chatServer, build *fakeWorker, sha string, i
 // A released image survives the blob collector even once the registry and the pipeline
 // forgot it.
 func TestContainerServiceEndToEnd(t *testing.T) {
+	t.Parallel()
 	logs := &lockedBuffer{}
 	cs := newChatServerLogging(t, logs)
 	t.Cleanup(func() {

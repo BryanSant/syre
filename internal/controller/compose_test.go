@@ -72,6 +72,7 @@ var forbiddenDeps = []string{
 // Domains reach the hub only through the contracts they declare: none of their packages
 // imports, directly or not, the controller, the god store or the daemon.
 func TestDomainsDoNotDependOnTheHub(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs go list")
 	}

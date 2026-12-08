@@ -22,7 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/BryanSant/syre/internal/tokenbudget"
 )
 
@@ -49,7 +49,7 @@ func (l *lockedBuffer) String() string {
 func newChatServerLogging(t *testing.T, w io.Writer) *chatServer {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "hub.db")
-	st, err := sqlite.Open(context.Background(), dbPath)
+	st, err := sqlitetest.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +158,7 @@ func pulseTriggers(t *testing.T, cs *chatServer, kind string) []store.FleetEvent
 // back, a pulse trigger each time. Through all of it, no secret value reaches anything an
 // agent reads.
 func TestDeployEndToEnd(t *testing.T) {
+	t.Parallel()
 	logs := &lockedBuffer{}
 	cs := newChatServerLogging(t, logs)
 	ctx := context.Background()

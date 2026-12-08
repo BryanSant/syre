@@ -73,6 +73,7 @@ func waitIncident(t *testing.T, cs *chatServer, what string, ok func(incident.In
 // issue for a person instead of sending it back to Autopilot. No secret value reaches
 // anything an agent or the issue reads.
 func TestIncidentEndToEnd(t *testing.T) {
+	t.Parallel()
 	logs := &lockedBuffer{}
 	cs := newChatServerLogging(t, logs)
 	ctx := context.Background()

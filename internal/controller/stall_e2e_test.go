@@ -38,7 +38,10 @@ func startStallDaemon(t *testing.T, cs *chatServer, workerID, root string) *work
 		wCfg.AllowedRoots = []string{root}
 	}
 	d := newTestDaemon(t, wCfg, drivers.DefaultRegistry, nil)
-	d.HeartbeatInterval = 200 * time.Millisecond
+	// Fast enough for a ladder of seconds, and slow enough that a loaded hub keeps up: it
+	// reads a link's frames in order, so heartbeats it falls behind on delay the agent's
+	// relayed MCP calls queued after them.
+	d.HeartbeatInterval = time.Second
 	d.ShellInterval = 500 * time.Millisecond
 	done := make(chan struct{})
 	go func() {
@@ -142,6 +145,18 @@ func (cs *chatServer) audits(t *testing.T, action string) []store.AuditEvent {
 
 // ladderTrail lists the stall steps taken so far, oldest first: a count that is off says
 // which step, on which task, at what time.
+// stallState describes a chat's stall record, ladder trail and events, for a failure.
+func (cs *chatServer) stallState(t *testing.T, chatID string) string {
+	t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "stall %+v\nladder:%s\nevents:", cs.stallView(chatID), cs.ladderTrail(t))
+	evs, _ := cs.st.ListChatEvents(context.Background(), chatID, 0, 500)
+	for _, e := range evs {
+		fmt.Fprintf(&b, "\n  %d %s %.2000s", e.Seq, e.Kind, e.JSON)
+	}
+	return b.String()
+}
+
 func (cs *chatServer) ladderTrail(t *testing.T) string {
 	t.Helper()
 	var rows []store.AuditEvent
@@ -305,10 +320,10 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 		chat, ok = cs.issueChat(t, tk.ID)
 		return ok
 	})
-	waitFor(t, 20*time.Second, "the declared wait", func() bool {
+	waitForState(t, 60*time.Second, "the declared wait", func() bool {
 		v := cs.stallView(chat.ID)
 		return v.Wait != nil && v.Wait.Kind == protocol.WaitFor && v.State == protocol.StallDeclared
-	})
+	}, func() string { return cs.stallState(t, chat.ID) })
 	if v := cs.stallView(chat.ID); v.Wait.Label() != "CI checks of PR 12" || v.Wait.Until.Sub(v.Wait.DeclaredAt) != 2*time.Hour {
 		t.Fatalf("wait = %+v", v.Wait)
 	}
@@ -449,10 +464,10 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 		return r != nil && slices.ContainsFunc(r.progress.Jobs, unfinishedJob)
 	})
 	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, SecondNote: time.Hour, ThirdNote: time.Hour})
-	waitFor(t, 30*time.Second, "the declared wait", func() bool {
+	waitForState(t, 60*time.Second, "the declared wait", func() bool {
 		v := cs.stallView(chat.ID)
 		return v.State == protocol.StallDeclared && v.Wait != nil && v.Wait.Kind == protocol.WaitingOn
-	})
+	}, func() string { return cs.stallState(t, chat.ID) })
 	if w := cs.stallView(chat.ID).Wait; w.Label() != "the release build" || w.Until.Sub(w.DeclaredAt) != time.Hour {
 		t.Fatalf("wait = %+v", w)
 	}

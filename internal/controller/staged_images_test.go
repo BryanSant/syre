@@ -7,6 +7,7 @@ import (
 )
 
 func TestStagedImageCache(t *testing.T) {
+	t.Parallel()
 	var c stagedImageCache
 	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13}
 	mt, ok := c.Stage("/tmp/a.png", "a.png", png)

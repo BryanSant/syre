@@ -57,6 +57,7 @@ func podmanComposeOrSkip(t *testing.T) wdeploy.Containers {
 // its gate and the machine puts the first back by itself. No forge and no registry
 // outside the hub: the repo is a local one, the image lives in the hub.
 func TestContainerServiceWithRealSyred(t *testing.T) {
+	t.Parallel()
 	c := podmanComposeOrSkip(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

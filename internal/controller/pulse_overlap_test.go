@@ -9,7 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
 // pulseListStore holds a pulse delivery's listing of the undelivered triggers until a
@@ -51,7 +51,7 @@ func (s *pulseListStore) ListFleetEvents(ctx context.Context, f store.FleetEvent
 // same pulse twice otherwise.
 func TestOverlappingPulseDeliveriesSendEachTriggerOnce(t *testing.T) {
 	t.Parallel()
-	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"))
+	st, err := sqlitetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
