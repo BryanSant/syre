@@ -9,10 +9,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/BryanSant/syre/internal/executil"
-	"github.com/BryanSant/syre/internal/worker/guard"
-	"github.com/BryanSant/syre/internal/worker/launch"
-	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"io"
 	"os/exec"
 	"regexp"
@@ -20,6 +16,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/worker/agentpin"
+	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/launch"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
 // ccSpec describes one engine process launch.
@@ -64,6 +66,11 @@ type ccExecProcess struct {
 }
 
 func ccExecLaunch(_ context.Context, spec ccSpec) (ccProcess, error) {
+	if spec.Guard != nil && spec.Guard.Agent != "" {
+		// A pinned agent runs with its own self-updater off, so the pin holds.
+		spec.Args = append(agentpin.LaunchArgs(spec.Guard.Agent), spec.Args...)
+		spec.Env = agentpin.WithLaunchEnv(spec.Guard.Agent, spec.Env)
+	}
 	cmd, l, err := launch.Command(spec.Guard, spec.Binary, spec.Args, spec.Dir, spec.Env)
 	if err != nil {
 		return nil, err

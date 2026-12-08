@@ -5,6 +5,9 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -62,7 +65,22 @@ func OpenCodeConfigContent(permission, skillsDir string, mcpTimeoutMS int) strin
 func (d *OpenCodeDriver) Name() string { return "opencode" }
 
 func (d *OpenCodeDriver) Detect() (string, bool) {
-	return FindBinary("opencode")
+	if p, ok := FindBinary("opencode"); ok {
+		return p, true
+	}
+	// opencode.ai/install puts it in ~/.opencode/bin and adds that to the shell's rc,
+	// which a service's PATH may not read.
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		name := "opencode"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		p := filepath.Join(home, ".opencode", "bin", name)
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) {
+			return p, true
+		}
+	}
+	return "", false
 }
 
 func (d *OpenCodeDriver) BuildCommand(opts LaunchOptions) LaunchSpec {

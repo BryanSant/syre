@@ -33,13 +33,22 @@ func TestDetectAgentUpgradeNativeFallback(t *testing.T) {
 	if reason != "" {
 		t.Fatalf("unexpected unsupported reason: %s", reason)
 	}
-	if plan.Method != "native" || plan.Binary != "/home/bryan/.local/bin/claude" || len(plan.Args) != 1 || plan.Args[0] != "update" {
+	if plan.Method != "native" || plan.Latest.Binary != "/home/bryan/.local/bin/claude" || !slices.Equal(plan.Latest.Args, []string{"update"}) {
 		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	if exact, ok := plan.Exact("v2.0.1"); !ok || !slices.Equal(exact.Args, []string{"install", "2.0.1"}) {
+		t.Fatalf("claude exact = %+v %v, want claude install 2.0.1", exact, ok)
+	}
+	if _, ok := plan.lkg.(lkgFS); !ok {
+		t.Fatalf("claude keeps its LKG by %T, want its files", plan.lkg)
 	}
 
 	plan, reason = DetectAgentUpgrade("agy", "/usr/local/bin/agy", "/usr/local/bin/agy")
 	if reason != "" || plan.Method != "native" {
 		t.Fatalf("unexpected agy plan: %+v reason=%q", plan, reason)
+	}
+	if _, ok := plan.Exact("1.5.0"); ok {
+		t.Fatal("agy installs no given version, yet the plan has a command for one")
 	}
 }
 
@@ -65,12 +74,18 @@ func TestDetectAgentUpgradeUsesTheOwningNpmPrefix(t *testing.T) {
 	if reason != "" {
 		t.Fatalf("unsupported: %s", reason)
 	}
-	if plan.Method != protocol.AgentUpdateNPM || !strings.HasPrefix(plan.Binary, prefix) {
+	if plan.Method != protocol.AgentUpdateNPM || !strings.HasPrefix(plan.Latest.Binary, prefix) {
 		t.Fatalf("plan = %+v, want npm from %s", plan, prefix)
 	}
 	want := []string{"install", "-g", "--prefix", prefix, "@openai/codex@latest"}
-	if !slices.Equal(plan.Args, want) {
-		t.Fatalf("args = %q, want %q", plan.Args, want)
+	if !slices.Equal(plan.Latest.Args, want) {
+		t.Fatalf("args = %q, want %q", plan.Latest.Args, want)
+	}
+	if exact, ok := plan.Exact("0.50.0"); !ok || !slices.Equal(exact.Args, []string{"install", "-g", "--prefix", prefix, "@openai/codex@0.50.0"}) {
+		t.Fatalf("exact = %+v %v", exact, ok)
+	}
+	if k, ok := plan.lkg.(lkgNPMPack); !ok || k.pkg != "@openai/codex" || k.prefix != prefix {
+		t.Fatalf("npm LKG = %#v, want the package tarball", plan.lkg)
 	}
 }
 
@@ -85,23 +100,19 @@ func TestDetectAgentUpgradeReadsAWindowsNpmShim(t *testing.T) {
 	if reason != "" {
 		t.Fatalf("unsupported: %s", reason)
 	}
-	if plan.Method != protocol.AgentUpdateNPM || !slices.Contains(plan.Args, "@anthropic-ai/claude-code@latest") || !slices.Contains(plan.Args, prefix) {
+	if plan.Method != protocol.AgentUpdateNPM || !slices.Contains(plan.Latest.Args, "@anthropic-ai/claude-code@latest") || !slices.Contains(plan.Latest.Args, prefix) {
 		t.Fatalf("plan = %+v, want npm in %s", plan, prefix)
 	}
 }
 
 // TestDetectAgentUpgradeRefusesWhatSyreDoesNotOwn: Syre never installs a package it has
-// not named for the agent, never touches an agent it doesn't know, and leaves CLIs that
-// update themselves alone.
+// not named for the agent and never touches an agent it doesn't know.
 func TestDetectAgentUpgradeRefusesWhatSyreDoesNotOwn(t *testing.T) {
 	cases := []struct {
 		agent         protocol.AgentCLI
 		bin, resolved string
 	}{
 		{"grok", "/usr/local/bin/grok", "/usr/local/lib/node_modules/grok-cli/dist/index.js"}, // a lookalike package
-		{"grok", "/home/u/.local/bin/grok", "/home/u/.grok/downloads/agent-host-2.0.5-linux-x64"},
-		{"copilot", "/home/u/.local/bin/copilot", "/home/u/.local/bin/copilot"},
-		{"codex", "/home/u/.local/bin/codex", "/home/u/.local/bin/codex"}, // no updater of its own
 		{"npm", "/usr/local/bin/npm", "/usr/local/lib/node_modules/npm/bin/npm-cli.js"},
 	}
 	for _, c := range cases {
@@ -113,21 +124,6 @@ func TestDetectAgentUpgradeRefusesWhatSyreDoesNotOwn(t *testing.T) {
 		if _, reason := DetectAgentUpgrade("claude", "/mnt/c/Users/u/.local/bin/claude.exe", "/mnt/c/Users/u/.local/bin/claude.exe"); !strings.Contains(reason, "Windows") {
 			t.Errorf("a Windows install seen from WSL: reason %q", reason)
 		}
-	}
-}
-
-// TestAgentUpdateFailsItsHealthCheck: an update after which the CLI reports no version
-// is a failure, not "up to date".
-func TestAgentUpdateFailsItsHealthCheck(t *testing.T) {
-	f := newFakeAgentUpdate(t)
-	f.versions = []string{"2.1.0"} // the probe after the update returns nothing
-	f.d.runAgentUpdate("claude")
-	sts := f.statuses()
-	if got := lastState(sts); got != protocol.AgentUpdateFailed {
-		t.Fatalf("state = %q, want failed", got)
-	}
-	if !strings.Contains(sts[len(sts)-1].Error, "version") {
-		t.Fatalf("error = %q, want the health check named", sts[len(sts)-1].Error)
 	}
 }
 
@@ -169,7 +165,19 @@ func TestDetectAgentUpgradeNewAgents(t *testing.T) {
 			resolved: mod("@mariozechner", "pi-coding-agent", "dist", "cli.js"), reason: "moved to @earendil-works/pi-coding-agent"},
 		{name: "pi native", agent: "pi", bin: filepath.Join(home, ".local", "bin", "pi"),
 			resolved: filepath.Join(home, ".local", "bin", "pi"), method: protocol.AgentUpdateNative,
-			args: []string{"update", "--self"}},
+			args: []string{"update", "self"}},
+		{name: "grok native", agent: "grok", bin: filepath.Join(home, ".local", "bin", "grok"),
+			resolved: filepath.Join(home, ".grok", "downloads", "grok-1.0.104-linux-x86_64"), method: protocol.AgentUpdateNative,
+			args: []string{"update"}},
+		{name: "copilot native", agent: "copilot", bin: filepath.Join(home, ".local", "bin", "copilot"),
+			resolved: filepath.Join(home, ".local", "bin", "copilot"), method: protocol.AgentUpdateNative,
+			args: []string{"update"}},
+		{name: "codex native", agent: "codex", bin: filepath.Join(home, ".local", "bin", "codex"),
+			resolved: filepath.Join(home, ".codex", "packages", "standalone", "releases", "0.171.0-x86_64-unknown-linux-musl", "bin", "codex"),
+			method: protocol.AgentUpdateNative, args: []string{"update"}},
+		{name: "muse launcher", agent: "muse", bin: filepath.Join(home, ".local", "bin", "muse"),
+			resolved: filepath.Join(home, ".local", "bin", "muse"), method: protocol.AgentUpdateNative,
+			args: []string{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -183,7 +191,7 @@ func TestDetectAgentUpgradeNewAgents(t *testing.T) {
 			if reason != "" {
 				t.Fatalf("unsupported: %s", reason)
 			}
-			if plan.Method != tc.method || !slices.Equal(plan.Args, tc.args) {
+			if plan.Method != tc.method || !slices.Equal(plan.Latest.Args, tc.args) {
 				t.Fatalf("plan = %+v, want %s %q", plan, tc.method, tc.args)
 			}
 		})

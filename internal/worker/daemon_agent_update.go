@@ -15,12 +15,17 @@ import (
 
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
-const agentUpdateTimeout = 5 * time.Minute
+const (
+	agentUpdateTimeout = 5 * time.Minute
+	agentProbeTimeout  = 15 * time.Second
+)
 
 // errAgentUpdating is a launch refused because the agent's CLI is being updated.
 var errAgentUpdating = errors.New("its CLI is being updated on this machine; try again in a minute")
@@ -81,16 +86,56 @@ func (u *agentUpdater) endUpdate(agent string) {
 	u.mu.Unlock()
 }
 
-// AgentUpgradePlan describes the deterministic command to upgrade one coding agent CLI.
-type AgentUpgradePlan struct {
-	Method protocol.AgentUpdateMethod
+// AgentCommand is one deterministic command of an agent CLI update: Env is added to the
+// user's environment.
+type AgentCommand struct {
 	Binary string
 	Args   []string
+	Env    []string
 }
 
-// runAgentUpgradeCmd is replaced in unit tests.
-var runAgentUpgradeCmd = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
-	return executil.ProbeCombined(ctx, agentUpdateTimeout, bin, args...)
+// AgentUpgradePlan is how one install of an agent CLI is updated, pinned and kept.
+type AgentUpgradePlan struct {
+	Method protocol.AgentUpdateMethod
+	// Latest installs the latest release.
+	Latest AgentCommand
+	// exact installs exactly a version (nil when the install can't).
+	exact func(version string) AgentCommand
+	// lkg is how the running install is kept as the last known good one.
+	lkg lkgSource
+}
+
+// Exact is the command installing exactly version (false when this install can't).
+func (p AgentUpgradePlan) Exact(version string) (AgentCommand, bool) {
+	if p.exact == nil || version == "" || !protocol.ValidPinVersion(version) {
+		return AgentCommand{}, false
+	}
+	return p.exact(strings.TrimPrefix(version, "v")), true
+}
+
+// runAgentUpgradeCmd runs one update command. Replaced in unit tests.
+var runAgentUpgradeCmd = func(ctx context.Context, c AgentCommand) ([]byte, error) {
+	return executil.ProbeWith(ctx, agentUpdateTimeout, executil.ProbeOptions{Combined: true, Env: mergeEnv(shellenv.Environ(), c.Env)}, c.Binary, c.Args...)
+}
+
+// mergeEnv is base with add (KEY=VALUE) replacing the keys it sets.
+func mergeEnv(base, add []string) []string {
+	if len(add) == 0 {
+		return base
+	}
+	keys := map[string]bool{}
+	for _, kv := range add {
+		k, _, _ := strings.Cut(kv, "=")
+		keys[strings.ToUpper(k)] = true
+	}
+	out := make([]string, 0, len(base)+len(add))
+	for _, kv := range base {
+		k, _, _ := strings.Cut(kv, "=")
+		if !keys[strings.ToUpper(k)] {
+			out = append(out, kv)
+		}
+	}
+	return append(out, add...)
 }
 
 // findAgentBinary is replaced in unit tests.
@@ -105,12 +150,39 @@ func findAgentCLI(agent string) (string, bool) {
 	return drivers.FindBinary(agent)
 }
 
-// probeAgentVersion is replaced in unit tests.
-var probeAgentVersion = func(ctx context.Context, bin string) string {
-	out, err := executil.ProbeCombined(ctx, 15*time.Second, bin, "--version")
-	if err != nil && len(out) == 0 {
-		return ""
+// runAgentProbe runs agent's CLI read-only (--version, --help) the way a session of it
+// would run on this machine now, with its self-updater off. Replaced in unit tests.
+var runAgentProbe = func(ctx context.Context, agent protocol.AgentCLI, bin string, args ...string) ([]byte, error) {
+	env := make([]string, 0, 4)
+	for k, v := range agentpin.ProbeEnv(string(agent)) {
+		env = append(env, k+"="+v)
 	}
+	slices.Sort(env)
+	full := append(agentpin.LaunchArgs(string(agent)), args...)
+	return executil.ProbeWith(ctx, agentProbeTimeout, executil.ProbeOptions{Combined: true, Env: mergeEnv(shellenv.Environ(), env)}, bin, full...)
+}
+
+// agentHealth checks an agent's CLI after a change: it must report a version and answer
+// --help (a launch that needs no network), so a release that can't start (a broken
+// download, a Node too old for it) fails here and not in someone's session.
+func agentHealth(ctx context.Context, agent protocol.AgentCLI, bin string) (string, error) {
+	out, err := runAgentProbe(ctx, agent, bin, "--version")
+	ver := extractVersion(string(out))
+	if ver == "" {
+		if err == nil {
+			err = errors.New("printed no version")
+		}
+		return "", fmt.Errorf("%s --version: %w: %s", agent, err, clip(string(out)))
+	}
+	if out, err := runAgentProbe(ctx, agent, bin, "--help"); err != nil {
+		return ver, fmt.Errorf("%s --help: %w: %s", agent, err, clip(string(out)))
+	}
+	return ver, nil
+}
+
+// agentVersion is the running version ("" when the CLI prints none).
+func agentVersion(ctx context.Context, agent protocol.AgentCLI, bin string) string {
+	out, _ := runAgentProbe(ctx, agent, bin, "--version")
 	return extractVersion(string(out))
 }
 
@@ -145,7 +217,7 @@ func (d *Daemon) handleAgentUpdateMessage(env protocol.Envelope) bool {
 	if req.Agent == "" {
 		return true
 	}
-	go d.runAgentUpdate(req.Agent)
+	go d.runAgentUpdate(req)
 	return true
 }
 
@@ -172,27 +244,35 @@ func (d *Daemon) agentInUse(agent string) string {
 	return ""
 }
 
-// runAgentUpdate upgrades agent's CLI when nothing on this machine runs it; otherwise it
-// reports busy and changes nothing (the hub asks again later). It never stops a session.
-func (d *Daemon) runAgentUpdate(a protocol.AgentCLI) {
+// runAgentUpdate updates agent's CLI (to req.Version when the agent is pinned to one)
+// when nothing on this machine runs it; otherwise it reports busy and changes nothing
+// (the hub asks again later). It never stops a session. Before it changes anything it
+// keeps the running install as the agent's last known good one; a new version that
+// fails its health check is rolled back to it.
+func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
+	a := req.Agent
 	agent := string(a)
+	send := func(st protocol.WorkerAgentUpdateStatus) {
+		st.Agent = a
+		d.sendAgentUpdateStatus(st)
+	}
+	send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateChecking})
 	// A daemon that runs no agent CLI of the host (tests, the e2e suite) never updates one:
 	// updates are on by default, and a test hub would otherwise upgrade the developer's.
 	if agentDiscoveryDisabled() {
-		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: a,
+		send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateUnsupported,
 			Error: DisableAgentDiscoveryEnv + " is set: this machine runs no agent CLI of its own",
 		})
 		return
 	}
+	if !protocol.ValidPinVersion(req.Version) {
+		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateFailed, Error: fmt.Sprintf("%q is not a version", req.Version)})
+		return
+	}
 	bin, ok := findAgentBinary(agent)
 	if !ok {
-		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: a,
-			State: protocol.AgentUpdateUnsupported,
-			Error: agent + " is not installed on this machine",
-		})
+		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUnsupported, Error: agent + " is not installed on this machine"})
 		return
 	}
 	resolved := bin
@@ -201,86 +281,133 @@ func (d *Daemon) runAgentUpdate(a protocol.AgentCLI) {
 	}
 	plan, reason := DetectAgentUpgrade(a, bin, resolved)
 	if reason != "" {
-		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: a,
-			State: protocol.AgentUpdateUnsupported,
-			Error: reason,
-		})
+		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUnsupported, Error: reason})
 		return
 	}
 
 	if !d.agentUpd.beginUpdate(agent) {
-		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: a, State: protocol.AgentUpdateBusy, Method: plan.Method,
+		send(protocol.WorkerAgentUpdateStatus{
+			State: protocol.AgentUpdateBusy, Method: plan.Method,
 			Error: "a session of " + agent + " is starting, or an update of it is running",
 		})
 		return
 	}
 	defer d.agentUpd.endUpdate(agent)
 	if use := d.agentInUse(agent); use != "" {
-		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: a, State: protocol.AgentUpdateBusy, Method: plan.Method, Error: use,
-		})
+		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateBusy, Method: plan.Method, Error: use})
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), agentUpdateTimeout)
 	defer cancel()
 
-	oldVer := probeAgentVersion(ctx, bin)
-	d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-		Agent:      a,
-		State:      protocol.AgentUpdateUpdating,
-		OldVersion: oldVer,
-		Method:     plan.Method,
-	})
+	oldVer := agentVersion(ctx, a, bin)
+	cmd := plan.Latest
+	if req.Version != "" {
+		if protocol.SameVersion(oldVer, req.Version) {
+			send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdatePinned, OldVersion: oldVer, NewVersion: oldVer, Method: plan.Method})
+			return
+		}
+		exact, ok := plan.Exact(req.Version)
+		if !ok {
+			send(protocol.WorkerAgentUpdateStatus{
+				State: protocol.AgentUpdateUnsupported, OldVersion: oldVer, Method: plan.Method,
+				Error: fmt.Sprintf("%s can't install a given version through %s; it stays at %s", agent, plan.Method, cmpOr(oldVer, "the installed version")),
+			})
+			return
+		}
+		cmd = exact
+	}
 
-	out, err := runAgentUpgradeCmd(ctx, plan.Binary, plan.Args...)
+	lkg, err := snapshotAgent(ctx, plan.lkg, plan, a, oldVer)
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
-		if len(msg) > 300 {
-			msg = msg[:300]
+		d.logger.Warn("agent CLI update: could not keep the last known good install", "agent", agent, "err", err)
+		send(protocol.WorkerAgentUpdateStatus{
+			State: protocol.AgentUpdateFailed, OldVersion: oldVer, Method: plan.Method,
+			Error: "could not keep the running " + agent + " to roll back to, so nothing was changed: " + err.Error(),
+		})
+		return
+	}
+	send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUpdating, OldVersion: oldVer, Method: plan.Method})
+
+	out, runErr := runAgentUpgradeCmd(ctx, cmd)
+	newVer, healthErr := agentHealth(ctx, a, bin)
+	defer d.refreshFactsSoon()
+
+	switch {
+	case healthErr == nil && (runErr == nil || !protocol.SameVersion(newVer, oldVer)):
+		// Healthy (an installer that exits non-zero after installing still counts).
+		lkg.drop()
+		st := protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUpToDate, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method}
+		switch {
+		case req.Version != "" && protocol.SameVersion(newVer, req.Version):
+			st.State = protocol.AgentUpdatePinned
+		case req.Version != "":
+			st.State = protocol.AgentUpdateFailed
+			st.Error = fmt.Sprintf("installed %s, not the pinned %s", newVer, req.Version)
+		case newVer != oldVer:
+			st.State = protocol.AgentUpdateUpdated
 		}
-		errText := err.Error()
-		if msg != "" {
-			errText = fmt.Sprintf("%s: %s", errText, msg)
-		}
+		d.logger.Info("agent CLI update finished", "agent", agent, "method", plan.Method, "from", oldVer, "to", newVer, "state", st.State)
+		send(st)
+		return
+	case healthErr == nil:
+		// The installer failed and the CLI still runs the version it did: nothing changed.
+		lkg.drop()
+		errText := fmt.Sprintf("%v: %s", runErr, clip(string(out)))
 		d.logger.Warn("agent CLI update failed", "agent", agent, "method", plan.Method, "err", errText)
-		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent:      a,
-			State:      protocol.AgentUpdateFailed,
-			OldVersion: oldVer,
-			Method:     plan.Method,
-			Error:      errText,
-		})
+		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method, Error: errText})
 		return
 	}
 
-	// Health check: the CLI must still run and report a version. One that doesn't is
-	// broken, and the hub holds the rollout of this agent to other machines.
-	newVer := probeAgentVersion(ctx, bin)
-	if newVer == "" {
-		errText := agent + " did not report a version after the update; it may be broken"
-		d.logger.Warn("agent CLI update failed its health check", "agent", agent, "method", plan.Method, "from", oldVer)
-		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: a, State: protocol.AgentUpdateFailed, OldVersion: oldVer, Method: plan.Method, Error: errText,
+	// The CLI is broken: put the last known good install back.
+	why := "failed its health check: " + healthErr.Error()
+	if runErr != nil {
+		why = fmt.Sprintf("update failed (%v: %s) and the CLI %s", runErr, clip(string(out)), why)
+	}
+	d.logger.Warn("agent CLI update broke the CLI", "agent", agent, "method", plan.Method, "from", oldVer, "err", why)
+	if lkg == nil {
+		send(protocol.WorkerAgentUpdateStatus{
+			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
+			Error: why + "; " + noRollbackReason(plan.lkg),
 		})
 		return
 	}
-	state := protocol.AgentUpdateUpToDate
-	if newVer != oldVer {
-		state = protocol.AgentUpdateUpdated
+	if err := lkg.restore(ctx); err != nil {
+		send(protocol.WorkerAgentUpdateStatus{
+			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
+			Error: why + "; rolling back failed: " + err.Error(),
+		})
+		return
 	}
-	d.logger.Info("agent CLI update finished", "agent", agent, "method", plan.Method, "from", oldVer, "to", newVer, "state", state)
-	d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-		Agent:      a,
-		State:      state,
-		OldVersion: oldVer,
-		NewVersion: newVer,
-		Method:     plan.Method,
-	})
+	// Pinned from here on (the hub pins it in the machine's policy too), so the health
+	// check below and the next sessions run with the agent's self-updater off.
+	agentpin.Hold(a, oldVer)
+	restored, err := agentHealth(ctx, a, bin)
+	if err != nil {
+		send(protocol.WorkerAgentUpdateStatus{
+			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
+			Error: why + "; the restored " + cmpOr(oldVer, "install") + " fails too: " + err.Error(),
+		})
+		return
+	}
+	d.logger.Warn("agent CLI rolled back", "agent", agent, "to", restored, "bad", newVer)
+	send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateRolledBack, OldVersion: restored, NewVersion: newVer, Method: plan.Method, Error: why})
+}
 
-	// Refresh machine facts so the hub records the updated tool version immediately.
+// noRollbackReason says why an install had nothing to roll back to.
+func noRollbackReason(src lkgSource) string {
+	if n, ok := src.(lkgNone); ok {
+		return "no rollback: " + n.reason
+	}
+	return "no rollback"
+}
+
+// refreshFactsSoon refreshes machine facts so the hub records the agent's version now.
+func (d *Daemon) refreshFactsSoon() {
+	if d.queues == nil {
+		return
+	}
 	go func() {
 		fctx, fcancel := context.WithTimeout(context.Background(), factsRefreshBudget)
 		defer fcancel()
@@ -289,55 +416,208 @@ func (d *Daemon) runAgentUpdate(a protocol.AgentCLI) {
 	}()
 }
 
-// agentUpdateSpec is how one coding agent's CLI is known to be installed and updated.
+// agentInstaller is an agent's official install script.
+type agentInstaller struct {
+	// unix is the shell installer (run as curl -fsSL <url> | bash); windows the
+	// PowerShell one. "" when the agent has none there.
+	unix, windows string
+	// versionEnv is the variable the installer reads a version from ("" none).
+	versionEnv string
+	// unixVersionArgs are the script's arguments installing a version ("{version}"
+	// stands for it); windowsVersionArg passes the version as the PowerShell script's
+	// first argument.
+	unixVersionArgs   []string
+	windowsVersionArg bool
+	// env is always set for it (non-interactive switches).
+	env []string
+}
+
+// command is the installer's command for version ("" the latest), and whether there is
+// one on this OS.
+func (i agentInstaller) command(version string) (AgentCommand, bool) {
+	env := slices.Clone(i.env)
+	if runtime.GOOS == "windows" {
+		if i.windows == "" || (version != "" && i.versionEnv == "" && !i.windowsVersionArg) {
+			return AgentCommand{}, false
+		}
+		ps, ok := drivers.FindBinary("powershell")
+		if !ok {
+			return AgentCommand{}, false
+		}
+		script := "& ([scriptblock]::Create((Invoke-RestMethod '" + i.windows + "')))"
+		if version != "" {
+			env = append(env, "SYRE_AGENT_VERSION="+version)
+			if i.versionEnv != "" {
+				env = append(env, i.versionEnv+"="+version)
+			}
+			if i.windowsVersionArg {
+				script += " $env:SYRE_AGENT_VERSION"
+			}
+		}
+		return AgentCommand{Binary: ps, Args: []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script}, Env: env}, true
+	}
+	if i.unix == "" || (version != "" && i.versionEnv == "" && i.unixVersionArgs == nil) {
+		return AgentCommand{}, false
+	}
+	bash, ok := drivers.FindBinary("bash")
+	if !ok {
+		return AgentCommand{}, false
+	}
+	if _, ok := drivers.FindBinary("curl"); !ok {
+		return AgentCommand{}, false
+	}
+	// The URL and arguments reach the script as positional parameters, never as shell text.
+	args := []string{"-c", `curl -fsSL "$1" | bash -s -- "${@:2}"`, "syre-agent-installer", i.unix}
+	if version != "" {
+		if i.versionEnv != "" {
+			env = append(env, i.versionEnv+"="+version)
+		}
+		for _, a := range i.unixVersionArgs {
+			args = append(args, strings.ReplaceAll(a, "{version}", version))
+		}
+	}
+	return AgentCommand{Binary: bash, Args: args, Env: env}, true
+}
+
+// agentUpdateSpec is how one coding agent's CLI is known to be installed, updated and
+// kept.
 type agentUpdateSpec struct {
 	// packages are the npm packages that install the CLI. A CLI found inside any other
 	// package is not updated: Syre never installs a package it has not named here.
 	packages []string
-	// native is the CLI's own update command (its args); nil when it has none.
-	native []string
-	// selfManaged, when set, says the CLI keeps its own native install current, so Syre
-	// leaves that install alone.
-	selfManaged string
+	// native is the CLI's own update command (nil Args and Env when it has none).
+	native *AgentCommand
+	// nativeExact is its own command installing a given version ("{version}" stands
+	// for it); nil when it has none.
+	nativeExact []string
+	// installer is the official install script: the update when there's no native
+	// command, and the exact-version install when the native one can't.
+	installer agentInstaller
 	// pkgMoved maps a package the CLI was published as before to the one it moved to:
 	// the old one gets no new releases, so its install is reported, never upgraded.
 	pkgMoved map[string]string
+	// lkgExtras are the agent's own files beside the binary that select the version
+	// it runs (pointer files, the versioned binary a launcher runs).
+	lkgExtras func(resolved, version string) []string
 }
 
 // agentUpdateSpecs are the agents whose CLIs Syre updates. An agent not listed here is
-// never updated, whatever the hub asks.
-//
-// The packages and updaters of opencode, kiro and pi were read from their releases:
-//   - opencode: npm opencode-ai (its bin is the platform binary, copied to
-//     bin/opencode.exe), and `opencode upgrade`, which finds its own install method (curl,
-//     npm, pnpm, bun, brew, choco or scoop).
-//   - kiro: `kiro-cli update` (kiro.dev's CLI reference), which installs nothing and says
-//     what to run when deb or rpm owns the install. kiro-cli is not on npm: the npm
-//     package named kiro-cli is someone else's (its bin is kirox), so none is listed.
-//   - pi: npm @earendil-works/pi-coding-agent, and `pi update --self`. Its name before 1.0,
-//     @mariozechner/pi-coding-agent, is deprecated and stays at 0.73, so an install of it
-//     is not updated (pkgMoved says what to install instead).
+// never updated, whatever the hub asks. Each was read from the CLI's --help, its
+// installer scripts and its docs (docs/design/agent-cli-updates.md has the table).
 var agentUpdateSpecs = map[protocol.AgentCLI]agentUpdateSpec{
-	protocol.AgentCLIClaude:   {packages: []string{"@anthropic-ai/claude-code"}, native: []string{"update"}},
-	protocol.AgentCLICodex:    {packages: []string{"@openai/codex"}},
-	protocol.AgentCLICopilot:  {packages: []string{"@github/copilot"}, selfManaged: "copilot updates itself the next time it starts"},
-	protocol.AgentCLIGrok:     {selfManaged: "grok updates itself on its release channel (stable or 2.0)"},
-	protocol.AgentCLIAgy:      {native: []string{"update"}},
-	protocol.AgentCLIMuse:     {native: []string{"update"}},
-	protocol.AgentCLIOpenCode: {packages: []string{"opencode-ai"}, native: []string{"upgrade"}},
-	protocol.AgentCLIKiro:     {native: []string{"update"}},
+	protocol.AgentCLIClaude: {
+		packages:    []string{"@anthropic-ai/claude-code"},
+		native:      &AgentCommand{Args: []string{"update"}},
+		nativeExact: []string{"install", "{version}"},
+		installer:   agentInstaller{unix: "https://claude.ai/install.sh", windows: "https://claude.ai/install.ps1", unixVersionArgs: []string{"{version}"}, windowsVersionArg: true},
+	},
+	protocol.AgentCLICodex: {
+		packages:  []string{"@openai/codex"},
+		native:    &AgentCommand{Args: []string{"update"}},
+		installer: agentInstaller{unix: "https://chatgpt.com/codex/install.sh", windows: "https://chatgpt.com/codex/install.ps1", versionEnv: "CODEX_RELEASE", env: []string{"CODEX_NON_INTERACTIVE=1"}},
+		lkgExtras: codexLKGExtras,
+	},
+	protocol.AgentCLICopilot: {
+		packages: []string{"@github/copilot"},
+		native:   &AgentCommand{Args: []string{"update"}},
+		// The shell installer takes VERSION; on Windows it defers to winget, which Syre
+		// doesn't drive.
+		installer: agentInstaller{unix: "https://gh.io/copilot-install", versionEnv: "VERSION"},
+	},
+	protocol.AgentCLIGrok: {
+		native:      &AgentCommand{Args: []string{"update"}},
+		nativeExact: []string{"update", "--version", "{version}"},
+	},
+	protocol.AgentCLIAgy: {
+		native: &AgentCommand{Args: []string{"update"}},
+	},
+	// muse has no update command: its launcher is its installer, and with
+	// MUSE_LAUNCHER_INSTALL=1 it installs the latest binary and exits. It installs no
+	// given version.
+	protocol.AgentCLIMuse: {
+		native:    &AgentCommand{Env: []string{"MUSE_LAUNCHER_INSTALL=1"}},
+		lkgExtras: museLKGExtras,
+	},
+	protocol.AgentCLIOpenCode: {
+		packages:    []string{"opencode-ai"},
+		native:      &AgentCommand{Args: []string{"upgrade"}},
+		nativeExact: []string{"upgrade", "{version}"},
+	},
+	protocol.AgentCLIKiro: {
+		native:    &AgentCommand{Args: []string{"update"}},
+		installer: agentInstaller{unix: "https://cli.kiro.dev/install", unixVersionArgs: []string{"--version", "{version}", "--force"}},
+	},
 	protocol.AgentCLIPi: {
-		packages: []string{"@earendil-works/pi-coding-agent"},
-		native:   []string{"update", "--self"},
-		pkgMoved: map[string]string{"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent"},
+		packages:  []string{"@earendil-works/pi-coding-agent"},
+		native:    &AgentCommand{Args: []string{"update", "self"}},
+		pkgMoved:  map[string]string{"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent"},
+		lkgExtras: piLKGExtras,
 	},
 }
 
+// codexLKGExtras keeps codex's selection-history (current and previous release, which
+// its pruning spares) with the release.
+func codexLKGExtras(resolved, _ string) []string {
+	for dir := filepath.Dir(resolved); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "standalone" {
+			if p := filepath.Join(dir, "selection-history"); regularFileExists(p) {
+				return []string{p}
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// museLKGExtras keeps what muse's launcher runs: .muse-version names muse-bin-<v>
+// beside it (which the launcher deletes after an update).
+func museLKGExtras(resolved, _ string) []string {
+	dir := filepath.Dir(resolved)
+	var out []string
+	for _, name := range []string{".muse-version", ".muse-release-info.json", ".muse-launcher.ps1"} {
+		if p := filepath.Join(dir, name); regularFileExists(p) {
+			out = append(out, p)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, ".muse-version")); err == nil {
+		v := strings.TrimSpace(string(raw))
+		for _, name := range []string{"muse-bin-" + v, "muse-bin-" + v + ".exe"} {
+			if p := filepath.Join(dir, name); v != "" && regularFileExists(p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// piLKGExtras keeps pi's install/current-version and the release it names (pi's
+// launcher, bin/pi, reads one to run the other).
+func piLKGExtras(resolved, _ string) []string {
+	install := filepath.Join(filepath.Dir(filepath.Dir(resolved)), "install")
+	cur := filepath.Join(install, "current-version")
+	raw, err := os.ReadFile(cur)
+	if err != nil {
+		return nil
+	}
+	out := []string{cur}
+	if v := strings.TrimSpace(string(raw)); v != "" && !strings.ContainsAny(v, `/\`) {
+		if rel := filepath.Join(install, "releases", v); dirExists(rel) {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+func regularFileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
+}
+
 // DetectAgentUpgrade works out how agent's CLI (bin on PATH, resolved through links) was
-// installed and returns the command that upgrades that same install, or a non-empty
-// reason it is left alone. It only ever upgrades through the installer that owns the
-// binary (Homebrew, mise, the npm prefix it lives in, or the CLI's own updater): it never
-// installs a second copy somewhere else.
+// installed and returns how that same install is updated, pinned and kept, or a
+// non-empty reason it is left alone. It only ever upgrades through the installer that
+// owns the binary (Homebrew, mise, the npm prefix it lives in, the CLI's own updater or
+// its official installer): it never installs a second copy somewhere else.
 func DetectAgentUpgrade(agent protocol.AgentCLI, bin, resolved string) (AgentUpgradePlan, string) {
 	spec, ok := agentUpdateSpecs[agent]
 	if !ok {
@@ -380,14 +660,43 @@ func DetectAgentUpgrade(agent protocol.AgentCLI, bin, resolved string) (AgentUpg
 		return nodePackageUpgrade(nodePath, pkg)
 	}
 
-	// 4. The CLI's own updater, for a native install.
-	if spec.selfManaged != "" {
-		return AgentUpgradePlan{}, spec.selfManaged
+	// 4. A native install: the CLI's own updater, else its official installer.
+	plan := AgentUpgradePlan{Method: protocol.AgentUpdateNative, lkg: lkgFS{bin: bin, extras: spec.lkgExtras}}
+	installerExact := func(v string) (AgentCommand, bool) { return spec.installer.command(v) }
+	switch {
+	case spec.native != nil:
+		plan.Latest = AgentCommand{Binary: bin, Args: slices.Clone(spec.native.Args), Env: slices.Clone(spec.native.Env)}
+	default:
+		cmd, ok := spec.installer.command("")
+		if !ok {
+			return AgentUpgradePlan{}, fmt.Sprintf("%s (%s) has no update command and no installer Syre can run here", agent, resolved)
+		}
+		plan.Method, plan.Latest = protocol.AgentUpdateInstaller, cmd
 	}
-	if spec.native != nil {
-		return AgentUpgradePlan{Method: protocol.AgentUpdateNative, Binary: bin, Args: slices.Clone(spec.native)}, ""
+	switch {
+	case spec.nativeExact != nil:
+		tmpl := slices.Clone(spec.nativeExact)
+		plan.exact = func(v string) AgentCommand {
+			args := make([]string, len(tmpl))
+			for i, a := range tmpl {
+				args[i] = strings.ReplaceAll(a, "{version}", v)
+			}
+			return AgentCommand{Binary: bin, Args: args}
+		}
+	default:
+		if _, ok := installerExact("0.0.0"); ok {
+			plan.exact = func(v string) AgentCommand {
+				cmd, _ := installerExact(v)
+				return cmd
+			}
+		}
 	}
-	return AgentUpgradePlan{}, fmt.Sprintf("could not determine how %s (%s) is installed for automatic upgrades", agent, resolved)
+	// codex on Windows links its release through junctions, which Syre can't recreate
+	// atomically: it rolls back by installing the version it ran again.
+	if agent == protocol.AgentCLICodex && runtime.GOOS == "windows" {
+		plan.lkg = lkgReinstall{}
+	}
+	return plan, ""
 }
 
 // nodePackageUpgrade upgrades pkg in the package manager prefix that holds nodePath.
@@ -396,12 +705,12 @@ func nodePackageUpgrade(nodePath, pkg string) (AgentUpgradePlan, string) {
 	switch {
 	case strings.Contains(low, "/pnpm/") || strings.Contains(low, "/.pnpm/"):
 		if p, ok := drivers.FindBinary("pnpm"); ok {
-			return AgentUpgradePlan{Method: protocol.AgentUpdatePNPM, Binary: p, Args: []string{"add", "-g", pkg + "@latest"}}, ""
+			return globalAddPlan(protocol.AgentUpdatePNPM, p, pkg), ""
 		}
 		return AgentUpgradePlan{}, pkg + " was installed with pnpm, which is not on PATH"
 	case strings.Contains(low, "/.bun/"):
 		if b, ok := drivers.FindBinary("bun"); ok {
-			return AgentUpgradePlan{Method: protocol.AgentUpdateBun, Binary: b, Args: []string{"add", "-g", pkg + "@latest"}}, ""
+			return globalAddPlan(protocol.AgentUpdateBun, b, pkg), ""
 		}
 		return AgentUpgradePlan{}, pkg + " was installed with bun, which is not on PATH"
 	}
@@ -428,7 +737,23 @@ func nodePackageUpgrade(nodePath, pkg string) (AgentUpgradePlan, string) {
 	if prefix != "" {
 		args = append(args, "--prefix", prefix)
 	}
-	return AgentUpgradePlan{Method: protocol.AgentUpdateNPM, Binary: npm, Args: append(args, pkg+"@latest")}, ""
+	return AgentUpgradePlan{
+		Method: protocol.AgentUpdateNPM,
+		Latest: AgentCommand{Binary: npm, Args: append(slices.Clone(args), pkg+"@latest")},
+		exact:  func(v string) AgentCommand { return AgentCommand{Binary: npm, Args: append(slices.Clone(args), pkg+"@"+v)} },
+		lkg:    lkgNPMPack{npm: npm, prefix: prefix, pkg: pkg},
+	}, ""
+}
+
+// globalAddPlan updates a pnpm or bun global install of pkg (bin is the manager): a
+// rollback installs the version it ran again.
+func globalAddPlan(method protocol.AgentUpdateMethod, bin, pkg string) AgentUpgradePlan {
+	return AgentUpgradePlan{
+		Method: method,
+		Latest: AgentCommand{Binary: bin, Args: []string{"add", "-g", pkg + "@latest"}},
+		exact:  func(v string) AgentCommand { return AgentCommand{Binary: bin, Args: []string{"add", "-g", pkg + "@" + v}} },
+		lkg:    lkgReinstall{},
+	}
 }
 
 // npmPrefix is the npm global prefix holding a package path: <prefix>/lib/node_modules/…
@@ -488,10 +813,11 @@ func detectHomebrewAgentUpgrade(resolved string) (AgentUpgradePlan, bool) {
 				return AgentUpgradePlan{}, false
 			}
 		}
+		none := lkgNone{reason: "Homebrew keeps no previous version Syre can put back"}
 		if kind == "Caskroom" {
-			return AgentUpgradePlan{Method: protocol.AgentUpdateHomebrew, Binary: brew, Args: []string{"upgrade", "--cask", name}}, true
+			return AgentUpgradePlan{Method: protocol.AgentUpdateHomebrew, Latest: AgentCommand{Binary: brew, Args: []string{"upgrade", "--cask", name}}, lkg: none}, true
 		}
-		return AgentUpgradePlan{Method: protocol.AgentUpdateHomebrew, Binary: brew, Args: []string{"upgrade", name}}, true
+		return AgentUpgradePlan{Method: protocol.AgentUpdateHomebrew, Latest: AgentCommand{Binary: brew, Args: []string{"upgrade", name}}, lkg: none}, true
 	}
 	return AgentUpgradePlan{}, false
 }
@@ -524,7 +850,11 @@ func detectMiseAgentUpgrade(resolved string) (AgentUpgradePlan, bool) {
 			}
 		}
 	}
-	return AgentUpgradePlan{Method: protocol.AgentUpdateMise, Binary: mise, Args: []string{"upgrade", name}}, true
+	return AgentUpgradePlan{
+		Method: protocol.AgentUpdateMise,
+		Latest: AgentCommand{Binary: mise, Args: []string{"upgrade", name}},
+		lkg:    lkgNone{reason: "mise keeps no previous version Syre can put back"},
+	}, true
 }
 
 // extractNodePackageName finds "<pkg>" or "@<scope>/<pkg>" after the last "/node_modules/".

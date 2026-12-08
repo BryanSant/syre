@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/checkout"
 	"github.com/BryanSant/syre/internal/worker/container"
@@ -655,6 +656,11 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	if len(cliExtraArgs) > 0 {
 		spec.Args = append(spec.Args, cliExtraArgs...)
 	}
+	// A pinned agent runs with its own self-updater off, so the pin holds.
+	if pre := agentpin.LaunchArgs(req.Agent); len(pre) > 0 {
+		spec.Args = append(pre, spec.Args...)
+	}
+	spec.Env = agentpin.WithLaunchEnv(req.Agent, spec.Env)
 
 	// Exactly one task context. The timeout is a pausable deadline (it stops while the
 	// user has the task suspended) that cancels the context with errTaskTimeout.

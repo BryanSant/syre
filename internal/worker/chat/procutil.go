@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/redact"
@@ -58,6 +60,7 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 	if spec.Binary == "" {
 		return nil, &NotInstalledError{Binary: "(empty)"}
 	}
+	spec = pinnedProcSpec(spec)
 	cmd, l, err := launch.Command(spec.Guard, spec.Binary, spec.Args, spec.Dir, envPairs(spec.Env))
 	if err != nil {
 		return nil, err
@@ -318,4 +321,25 @@ func (e *eofCloser) Close() error {
 	var err error
 	e.once.Do(func() { err = e.f.Close() })
 	return err
+}
+
+// pinnedProcSpec is spec with the self-updater of a pinned agent turned off (its args
+// before the agent's own, its env over the rest), so the pin holds in the session.
+func pinnedProcSpec(spec ProcSpec) ProcSpec {
+	if spec.Guard == nil || spec.Guard.Agent == "" {
+		return spec
+	}
+	agent := spec.Guard.Agent
+	if pre := agentpin.LaunchArgs(agent); len(pre) > 0 {
+		spec.Args = append(pre, spec.Args...)
+	}
+	if add := agentpin.LaunchEnv(agent); len(add) > 0 {
+		env := maps.Clone(spec.Env)
+		if env == nil {
+			env = map[string]string{}
+		}
+		maps.Copy(env, add)
+		spec.Env = env
+	}
+	return spec
 }

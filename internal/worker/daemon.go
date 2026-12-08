@@ -29,6 +29,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/worker/activity"
+	"github.com/BryanSant/syre/internal/worker/agentpin"
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	wcheck "github.com/BryanSant/syre/internal/worker/check"
@@ -1199,6 +1200,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		d.setDirectives(p.Directives)
 		d.setPolicy(p.Policy)
 		d.setPolicyLifts(p.PolicyLifts)
+		agentpin.Set(p.AgentPins)
 
 	case protocol.MsgTaskStart:
 		p, err := protocol.DecodePayload[protocol.TaskStartPayload](env)
