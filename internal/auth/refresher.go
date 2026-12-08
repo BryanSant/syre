@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -24,16 +23,25 @@ const (
 	DefaultRefreshWindow = 45 * time.Minute
 	// DefaultExpiringAlertWindow warns about non-refreshable credentials expiring within 24h.
 	DefaultExpiringAlertWindow = 24 * time.Hour
+	// maxRefreshBackoff caps the wait between tries of a refresh that failed for a
+	// transient reason (network, 5xx, 429). The waits double from the tick interval.
+	maxRefreshBackoff = 16 * time.Minute
 )
+
+// refreshBackoff is a profile's run of transient refresh failures.
+type refreshBackoff struct {
+	failures int
+	next     time.Time // no try before this
+}
 
 // Refresher owns the hub's single-threaded / per-profile-locked OAuth token refresh loop
 // and cooldown expiration recovery so worker nodes never race on single-use refresh tokens.
 type Refresher struct {
-	store     store.Store
-	box       *secrets.Box
-	logger    *slog.Logger
-	interval  time.Duration
-	window    time.Duration
+	store              store.Store
+	box                *secrets.Box
+	logger             *slog.Logger
+	interval           time.Duration
+	window             time.Duration
 	now                func() time.Time
 	onUpdated          func(ctx context.Context)
 	onProfileRefreshed func(ctx context.Context, profileID string)
@@ -45,15 +53,17 @@ type Refresher struct {
 
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex
+	// backoff holds each profile's transient failures (guarded by locksMu).
+	backoff map[string]refreshBackoff
 }
 
 // RefresherOptions configures a Refresher.
 type RefresherOptions struct {
-	Store            store.Store
-	Box              *secrets.Box
-	Logger           *slog.Logger
-	Interval         time.Duration
-	Window           time.Duration
+	Store              store.Store
+	Box                *secrets.Box
+	Logger             *slog.Logger
+	Interval           time.Duration
+	Window             time.Duration
 	Now                func() time.Time
 	OnUpdated          func(ctx context.Context)
 	OnProfileRefreshed func(ctx context.Context, profileID string)
@@ -77,18 +87,19 @@ func NewRefresher(opts RefresherOptions) *Refresher {
 		opts.Now = func() time.Time { return time.Now().UTC() }
 	}
 	return &Refresher{
-		store:            opts.Store,
-		box:              opts.Box,
-		logger:           opts.Logger,
-		interval:         opts.Interval,
-		window:           opts.Window,
+		store:              opts.Store,
+		box:                opts.Box,
+		logger:             opts.Logger,
+		interval:           opts.Interval,
+		window:             opts.Window,
 		now:                opts.Now,
 		onUpdated:          opts.OnUpdated,
 		onProfileRefreshed: opts.OnProfileRefreshed,
 		onProfileExpired:   opts.OnProfileExpired,
 		onProfileExpiring:  opts.OnProfileExpiring,
 		providerOverride:   opts.ProviderOverride,
-		locks:            map[string]*sync.Mutex{},
+		locks:              map[string]*sync.Mutex{},
+		backoff:            map[string]refreshBackoff{},
 	}
 }
 
@@ -101,6 +112,35 @@ func (r *Refresher) profileLock(id string) *sync.Mutex {
 		r.locks[id] = mu
 	}
 	return mu
+}
+
+// backingOff reports whether profileID's last transient failure asks to wait past now.
+func (r *Refresher) backingOff(profileID string, now time.Time) bool {
+	r.locksMu.Lock()
+	defer r.locksMu.Unlock()
+	b, ok := r.backoff[profileID]
+	return ok && now.Before(b.next)
+}
+
+// noteFailure doubles profileID's wait after a transient refresh failure, from the tick
+// interval up to maxRefreshBackoff.
+func (r *Refresher) noteFailure(profileID string) {
+	r.locksMu.Lock()
+	defer r.locksMu.Unlock()
+	b := r.backoff[profileID]
+	b.failures++
+	wait := r.interval
+	for i := 1; i < b.failures && wait < maxRefreshBackoff; i++ {
+		wait *= 2
+	}
+	b.next = r.now().Add(min(wait, maxRefreshBackoff))
+	r.backoff[profileID] = b
+}
+
+func (r *Refresher) clearBackoff(profileID string) {
+	r.locksMu.Lock()
+	delete(r.backoff, profileID)
+	r.locksMu.Unlock()
 }
 
 func (r *Refresher) providerFor(name string) (providers.CredentialProvider, bool) {
@@ -155,7 +195,7 @@ func (r *Refresher) Tick(ctx context.Context) {
 			}
 			continue
 		}
-		if p.ExpiresAt.After(cutoff) {
+		if p.ExpiresAt.After(cutoff) || r.backingOff(p.ID, now) {
 			continue
 		}
 		if updated, err := r.RefreshProfile(ctx, p.ID); err != nil {
@@ -210,26 +250,29 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 		return false, nil
 	}
 	if err != nil {
-		// If the vendor rejected the refresh token (400/401/403), mark expired so
-		// the scheduler stops dispatching onto it until the user re-authenticates.
-		msg := strings.ToLower(err.Error())
-		if strings.Contains(msg, "(400)") || strings.Contains(msg, "(401)") || strings.Contains(msg, "(403)") || strings.Contains(msg, "invalid_grant") {
+		// The vendor rejected the refresh token (400/401/403): the login is gone, so mark
+		// the profile expired and the scheduler stops dispatching onto it until the user
+		// signs in again. Any other failure is retried with a doubling wait.
+		if rejected, ok := errors.AsType[*providers.RefreshRejectedError](err); ok {
+			r.clearBackoff(p.ID)
 			_, merr := store.MutateCredentialProfile(ctx, r.store, p.ID, func(cur *store.CredentialProfile) (bool, error) {
 				if !sameBundle(cur) || cur.Status == store.CredStatusExpired {
 					return false, nil
 				}
 				cur.Status = store.CredStatusExpired
-				cur.CooldownReason = err.Error()
+				cur.CooldownReason = rejected.Error()
 				cur.UpdatedAt = r.now()
 				return true, nil
 			})
 			if merr == nil && r.onProfileExpired != nil {
-				r.onProfileExpired(ctx, p.ID, p.Provider, p.Name, err.Error())
+				r.onProfileExpired(ctx, p.ID, p.Provider, p.Name, rejected.Error())
 			}
 			return merr == nil, err
 		}
+		r.noteFailure(p.ID)
 		return false, err
 	}
+	r.clearBackoff(p.ID)
 
 	raw, err := json.Marshal(refreshed)
 	if err != nil {

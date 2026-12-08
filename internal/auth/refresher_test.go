@@ -117,7 +117,7 @@ func TestRefresherRotatesExpiringAndRecoversCooldown(t *testing.T) {
 	}
 
 	// Simulate 401 revoked refresh -> transitions to expired.
-	stub.err = errors.New("claude oauth refresh failed (401): invalid_grant")
+	stub.err = &providers.RefreshRejectedError{Provider: "claude", Status: 401, Code: "invalid_grant"}
 	got1.ExpiresAt = &soon
 	if err := st.UpdateCredentialProfile(ctx, got1); err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestRefresherDropsResultWhenBundleReplaced(t *testing.T) {
 		st, box, p := refresherFixture(t)
 		stub := &stubRefreshProvider{id: "claude", newToken: "rotated-old"}
 		if fail {
-			stub.err = errors.New("claude oauth refresh failed (401): invalid_grant")
+			stub.err = &providers.RefreshRejectedError{Provider: "claude", Status: 401, Code: "invalid_grant"}
 		}
 		stub.during = func() {
 			cur, _ := st.GetCredentialProfile(ctx, p.ID)
@@ -291,9 +291,54 @@ func TestRefresherCallbacksRefreshedExpiredAndExpiring(t *testing.T) {
 	}
 
 	// Now force an auth failure to verify OnProfileExpired fires.
-	stub.err = errors.New("claude oauth refresh failed (401): invalid_grant")
+	stub.err = &providers.RefreshRejectedError{Provider: "claude", Status: 401, Code: "invalid_grant"}
 	_, _ = ref.RefreshProfile(ctx, p.ID)
 	if len(expiredIDs) != 1 || expiredIDs[0] != p.ID {
 		t.Fatalf("expiredIDs = %v, want [%s]", expiredIDs, p.ID)
+	}
+}
+
+// TestRefresherBacksOffTransientFailures: a refresh that fails for a transient reason
+// (not a rejected token) leaves the profile active and waits a doubling interval before
+// the next try, instead of calling the vendor on every tick.
+func TestRefresherBacksOffTransientFailures(t *testing.T) {
+	ctx := context.Background()
+	st, box, p := refresherFixture(t)
+	now := time.Now().UTC()
+	clock := func() time.Time { return now }
+	stub := &stubRefreshProvider{id: "claude", newToken: "fresh", err: &providers.RefreshFailedError{Provider: "claude", Status: 503}}
+	ref := NewRefresher(RefresherOptions{
+		Store: st, Box: box, Now: clock, Interval: time.Minute,
+		ProviderOverride: map[string]providers.CredentialProvider{"claude": stub},
+	})
+	ref.Tick(ctx)
+	if stub.calls != 1 {
+		t.Fatalf("calls after first tick = %d, want 1", stub.calls)
+	}
+	if got, _ := st.GetCredentialProfile(ctx, p.ID); got.Status != store.CredStatusActive {
+		t.Fatalf("status after a 503 = %q, want active", got.Status)
+	}
+	ref.Tick(ctx) // inside the 1 min wait
+	if stub.calls != 1 {
+		t.Fatalf("calls inside the backoff = %d, want 1", stub.calls)
+	}
+	now = now.Add(61 * time.Second)
+	ref.Tick(ctx) // second try; the next wait is 2 min
+	now = now.Add(90 * time.Second)
+	ref.Tick(ctx)
+	if stub.calls != 2 {
+		t.Fatalf("calls after 2.5 min = %d, want 2 (the second wait doubles)", stub.calls)
+	}
+	stub.err = nil
+	now = now.Add(31 * time.Second)
+	ref.Tick(ctx)
+	if stub.calls != 3 {
+		t.Fatalf("calls after the second wait = %d, want 3", stub.calls)
+	}
+	if got, _ := st.GetCredentialProfile(ctx, p.ID); openToken(t, box, got) != "fresh" {
+		t.Fatal("the retry after the backoff did not store the refreshed bundle")
+	}
+	if ref.backingOff(p.ID, now) {
+		t.Fatal("a successful refresh must clear the backoff")
 	}
 }

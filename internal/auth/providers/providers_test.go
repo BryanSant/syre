@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -205,5 +206,37 @@ func TestRefreshSlotFilesRewritesAtomically(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"new"`) {
 		t.Fatalf("got %s, want refreshed token", raw)
+	}
+}
+
+// TestRefreshErrorsCarryNoResponseBody: a refused refresh is a typed rejection whose
+// message names only the OAuth error code and description, never other body content
+// (the message reaches the vault's status reason and push notifications).
+func TestRefreshErrorsCarryNoResponseBody(t *testing.T) {
+	const secret = "sk-ant-ort01-SECRET"
+	body := `{"error":"invalid_grant","error_description":"Refresh token revoked","echo":"` + secret + `"}`
+	p := &ClaudeProvider{TokenURL: "https://oauth.test/token", HTTPClient: mockJSONClient(http.StatusBadRequest, body)}
+	bundle := &protocol.CredentialBundle{Files: map[string][]byte{
+		".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"a","refreshToken":"` + secret + `"}}`),
+	}}
+	_, _, err := p.Refresh(context.Background(), bundle)
+	rejected, ok := errors.AsType[*RefreshRejectedError](err)
+	if !ok {
+		t.Fatalf("err = %v (%T), want *RefreshRejectedError", err, err)
+	}
+	if rejected.Code != "invalid_grant" || rejected.Status != http.StatusBadRequest {
+		t.Fatalf("rejection = %+v", rejected)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("error leaks the response body: %v", err)
+	}
+
+	p.HTTPClient = mockJSONClient(http.StatusServiceUnavailable, `{"detail":"`+secret+`"}`)
+	_, _, err = p.Refresh(context.Background(), bundle)
+	if _, ok := errors.AsType[*RefreshFailedError](err); !ok {
+		t.Fatalf("a 503 = %v (%T), want *RefreshFailedError", err, err)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("error leaks the response body: %v", err)
 	}
 }

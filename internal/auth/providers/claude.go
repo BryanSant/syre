@@ -162,7 +162,7 @@ func (p *ClaudeProvider) Refresh(ctx context.Context, bundle *protocol.Credentia
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, fmt.Errorf("claude oauth refresh failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return nil, nil, refreshStatusError("claude", resp.StatusCode, respBody)
 	}
 
 	var tokenResp struct {
