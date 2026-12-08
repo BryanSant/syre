@@ -438,6 +438,44 @@ type DispatchResult struct {
 	Placement *PlacementExplanation `json:"placement,omitzero"`
 }
 
+// dispatchParentChat is the chat a dispatch belongs to: the one named, else the chat it
+// came from, else the orchestrator or agent chat that asked.
+func (s *FleetService) dispatchParentChat(ctx context.Context, named string, cause store.Cause) string {
+	if id := strings.TrimSpace(named); id != "" {
+		return id
+	}
+	if o, fromChat := chatOriginFrom(ctx); fromChat {
+		return o.id
+	}
+	if (cause.Actor == store.ActorOrchestrator || cause.Actor == store.ActorAgent) && cause.ActorID != "" {
+		if _, err := s.store.GetChatSession(ctx, cause.ActorID); err == nil {
+			return cause.ActorID
+		}
+	}
+	return ""
+}
+
+// requestedApproval is the approval mode a dispatch asks for, before any machine is
+// chosen: the one named, else its parent chat's (a Full access orchestrator's children
+// are Full access), else the permission mode's (full_access is full-access, else auto).
+// Placement needs it to skip accounts that can't enforce it.
+func (s *FleetService) requestedApproval(ctx context.Context, named protocol.ApprovalMode, parentChatID string, permMode store.PermissionMode) protocol.ApprovalMode {
+	mode := protocol.CanonicalApprovalMode(named)
+	if mode == "" && parentChatID != "" {
+		if parent, err := s.store.GetChatSession(ctx, parentChatID); err == nil {
+			mode = protocol.CanonicalApprovalMode(parent.ApprovalMode)
+		}
+	}
+	if mode == "" {
+		if permMode == store.PermissionFullAccess {
+			mode = protocol.ApprovalModeFullAccess
+		} else {
+			mode = protocol.ApprovalModeAuto
+		}
+	}
+	return protocol.NormalizeApprovalMode(mode)
+}
+
 func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
 	if req.DryRun {
 		ctx = withDryRun(ctx)
@@ -713,8 +751,10 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	dispatchUnit := s.hub.effectiveDispatchUnit(ctx, req.ProjectID)
 	affPlan, affFn := s.hub.epicAffinityForIssue(ctx, req.ProjectID, issueID)
 	popts.EpicAffinity = affFn
+	parentChatID := s.dispatchParentChat(ctx, req.ParentChatID, cause)
+	approval := s.requestedApproval(ctx, req.ApprovalMode, parentChatID, permMode)
 	if sessionKind != "terminal" {
-		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, automatic)
+		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, approval, automatic)
 	}
 	// The placement gate (placement_gate.go) asks the same as for the scheduler's work,
 	// as whoever dispatched it: a person's work is held only by the machine policy and an
@@ -887,16 +927,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		WorkKey:        workKey,
 		WorkKind:       kind,
 	}
-	task.ParentChatID = strings.TrimSpace(req.ParentChatID)
-	if task.ParentChatID == "" {
-		if o, fromChat := chatOriginFrom(ctx); fromChat {
-			task.ParentChatID = o.id
-		} else if (cause.Actor == store.ActorOrchestrator || cause.Actor == store.ActorAgent) && cause.ActorID != "" {
-			if _, err := s.store.GetChatSession(ctx, cause.ActorID); err == nil {
-				task.ParentChatID = cause.ActorID
-			}
-		}
-	}
+	task.ParentChatID = parentChatID
 	useAgentChat := ok && s.hub.runsAsChat(selected.ID, origin, mode, sessionKind, req.Agent, req.Prompt)
 	if ok {
 		task.WorkerID = selected.ID
@@ -922,25 +953,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		useGitBash = selected.AgentsUseGitBash
 	}
 
-	// Resolve approval mode for dispatched agent chats and tasks:
-	// 1. Explicit req.ApprovalMode (normalized)
-	// 2. Inherit from ParentChatID (e.g. Full access Orchestrator chat -> Full access child chats)
-	// 3. Fall back to permMode (full_access -> full-access, else auto)
-	// Always capped to auto on sandboxed workers.
-	resolvedApproval := protocol.CanonicalApprovalMode(req.ApprovalMode)
-	if resolvedApproval == "" && task.ParentChatID != "" {
-		if parent, pErr := s.store.GetChatSession(ctx, task.ParentChatID); pErr == nil {
-			resolvedApproval = protocol.CanonicalApprovalMode(parent.ApprovalMode)
-		}
-	}
-	if resolvedApproval == "" {
-		if permMode == store.PermissionFullAccess {
-			resolvedApproval = protocol.ApprovalModeFullAccess
-		} else {
-			resolvedApproval = protocol.ApprovalModeAuto
-		}
-	}
-	resolvedApproval = protocol.NormalizeApprovalMode(resolvedApproval)
+	// The approval mode placement used, capped to auto on a sandboxed machine.
+	resolvedApproval := approval
 	if ok && selected.PermissionMode == store.PermissionSandboxed && protocol.IsFullAccessApproval(resolvedApproval) {
 		resolvedApproval = protocol.ApprovalModeAuto
 	}

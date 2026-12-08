@@ -392,17 +392,22 @@ func (s *Server) handleExplainPlacement(w http.ResponseWriter, r *http.Request) 
 // withAccounts makes the scorer pick, on each machine, the agent account the work would
 // use there (SYR-NCEHE). Shell work has none. Automatic placement (avoid) rules out a
 // machine whose usable accounts are all exhausted until a reset; work the user started
-// runs anyway, last, with the warning it already gets.
-func (h *Hub) withAccounts(ctx context.Context, opts PlacementOpts, agent, accountID string, avoid bool) PlacementOpts {
+// runs anyway, last, with the warning it already gets. A machine with no account able to
+// enforce approval ("" when the work's mode is decided later) is ruled out either way:
+// running there would change what the agent may do.
+func (h *Hub) withAccounts(ctx context.Context, opts PlacementOpts, agent, accountID string, approval protocol.ApprovalMode, avoid bool) PlacementOpts {
 	if agent == "" || agent == "shell" {
 		return opts
 	}
 	now := time.Now()
-	approvalMode := opts.ApprovalMode
 	opts.Account = func(w store.Worker) (string, float64, bool, string) {
-		id, q, known, why := h.placementAccountForMode(ctx, w, agent, accountID, approvalMode, now)
-		if why != "" && !avoid && !strings.Contains(why, "approval mode") {
-			return accountID, -1, true, "" // exhausted: last resort
+		id, q, known, why, miss := h.placementAccount(ctx, w, agent, accountID, approval, now)
+		switch miss {
+		case accountMissExhausted:
+			if !avoid {
+				return accountID, -1, true, "" // exhausted: last resort
+			}
+		case accountMissApproval, accountMissNone:
 		}
 		return id, q, known, why
 	}

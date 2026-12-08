@@ -948,7 +948,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 			return StageRoutingResult{Decision: rd}
 		}
 		if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-			popts := h.withAccounts(ctx, PlacementOpts{}, rd.Selected.Agent, rd.Selected.AccountID, true)
+			popts := h.withAccounts(ctx, PlacementOpts{}, rd.Selected.Agent, rd.Selected.AccountID, "", true)
 			if w, _, ok := SelectWorkerScored(matching, counts, req.WorkerSelector, rd.Selected.Agent, "", popts); ok {
 				if h.checkAccountLoggedIn(ctx, w.ID, rd.Selected.Agent, rd.Selected.AccountID) == nil {
 					return StageRoutingResult{Decision: rd, WorkerID: w.ID}

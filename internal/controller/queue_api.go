@@ -351,7 +351,8 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
 		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
 		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
-		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, true)
+		// The approval mode is the task's, checked again when it dispatches.
+		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, "", true)
 		popts.EpicAffinity = affFn
 		popts.Gate = h.newGateRun(gctx, &fleet, placementAsk{
 			automatic: true, work: protocol.WorkIssue, subject: "issues",

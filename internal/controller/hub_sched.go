@@ -257,7 +257,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 			dispatchUnit = h.effectiveDispatchUnit(ctx, t.ProjectID)
 		}
 		if payload.SessionKind != "terminal" {
-			popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, automatic)
+			popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, payload.ApprovalMode, automatic)
 		}
 		w, pout, ok := SelectWorkerScored(eligible, fleet.occupied, sel, payload.Agent, t.PermissionMode, popts)
 		pout.Rejected = append(scopeRejected, pout.Rejected...)

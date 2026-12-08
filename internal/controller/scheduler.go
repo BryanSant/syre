@@ -88,9 +88,6 @@ type PlacementOpts struct {
 	// EpicAffinity returns 0..1 when the machine is already running or recently hosted
 	// a sibling issue of the same epic (SYR-RMP1P).
 	EpicAffinity func(w store.Worker) float64
-	// ApprovalMode, when set, filters candidate accounts to those that natively enforce
-	// this approval mode (e.g. Pi is excluded when Ask or Auto is requested).
-	ApprovalMode protocol.ApprovalMode
 }
 
 // Rejection is a machine the hard filters or a require rule ruled out, and why.
