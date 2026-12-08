@@ -5,6 +5,7 @@ import { sidUrl } from '../../core/routing/sid-links';
 import { type WorkItem, isManagedChatItem } from '../../core/state/work-logic';
 import { SessionChat, type SessionChatHandle } from '../../features/chat/SessionChat';
 import { MachineSwitchPill } from '../../features/chat/switch/MachineSwitchPill';
+import { TimestampsToggle } from '../../features/chat/transcript/TimestampsToggle';
 import { AdoptButton } from '../../features/control/AdoptButton';
 import { EndSessionButton } from '../../features/control/EndSessionButton';
 import { KeepToggle } from '../../features/control/KeepToggle';
@@ -147,6 +148,9 @@ export function SessionTab(props: SessionTabProps) {
       </Show>
       <Show when={props.item.kind === 'chat'}>
         <EndSessionButton chatId={props.item.id} />
+      </Show>
+      <Show when={managedChat()}>
+        <TimestampsToggle size={13} class="sy-icon-btn-sm" />
       </Show>
       <Show when={props.item.kind === 'chat' && !props.item.observed}>
         <Tooltip text="The chat's changes, from the hub's turn snapshots">

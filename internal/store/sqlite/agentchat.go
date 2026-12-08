@@ -357,18 +357,28 @@ func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID string, deltaKin
 	}
 	var text strings.Builder
 	var imgs []protocol.AgentImage
+	var lastAt string
 	for _, r := range all {
 		var ev struct {
+			At     string                `json:"at"`
 			Text   string                `json:"text"`
 			Images []protocol.AgentImage `json:"images"`
 		}
 		if json.Unmarshal([]byte(r.raw), &ev) == nil {
 			text.WriteString(ev.Text)
 			imgs = append(imgs, ev.Images...)
+			if ev.At != "" {
+				lastAt = ev.At
+			}
 		}
 	}
 	first["kind"] = intoKind
 	first["text"] = text.String()
+	if lastAt != "" {
+		if firstAt, _ := first["at"].(string); firstAt != "" && lastAt != firstAt {
+			first["ended_at"] = lastAt
+		}
+	}
 	if len(imgs) > 0 {
 		first["images"] = imgs
 	}

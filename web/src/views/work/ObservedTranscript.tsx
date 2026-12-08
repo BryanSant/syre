@@ -7,6 +7,7 @@ import { createSubagentTabs } from '../../features/chat/background-jobs/subagent
 import { SubagentTranscript } from '../../features/chat/background-jobs/SubagentTranscript';
 import { activityTranscriptSubtitle } from '../../features/chat/StatusPill';
 import { ChatTranscript } from '../../features/chat/transcript/ChatTranscript';
+import { TimestampsToggle } from '../../features/chat/transcript/TimestampsToggle';
 
 export interface ObservedTranscriptProps {
   taskId: string;
@@ -84,11 +85,14 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
               }
             >
               <div class="h-full flex flex-col min-h-0" data-testid="observed-transcript">
-                <p class="m-0 shrink-0 px-4 py-1.5 fs-11 text-[var(--sy-text-muted)] border-b border-[var(--sy-hairline)]">
-                  Read-only: relayed from the agent&apos;s own session file
-                  {v().truncated ? ' (latest part only)' : ''}. Steer it from its own app or
-                  terminal, or Adopt it into Syre.
-                </p>
+                <div class="shrink-0 flex items-center gap-2 px-4 py-1.5 fs-11 text-[var(--sy-text-muted)] border-b border-[var(--sy-hairline)]">
+                  <p class="m-0 flex-1 min-w-0">
+                    Read-only: relayed from the agent&apos;s own session file
+                    {v().truncated ? ' (latest part only)' : ''}. Steer it from its own app or
+                    terminal, or Adopt it into Syre.
+                  </p>
+                  <TimestampsToggle size={15} />
+                </div>
                 <SubagentTabStrip
                   tabs={subTabs.tabs()}
                   activeId={focusedJobId()}

@@ -6,7 +6,7 @@
 import { ShownToolCall, type ToolCallKind } from '../models/agent-chat.models';
 import { cleanProse, stripTerminal } from './agent-text';
 import { TranscriptItem } from './chat-transcript';
-import { TurnBlock, duration } from './chat-turns';
+import { TurnBlock, turnDuration } from './chat-turns';
 import { shortCommand, toolView } from '../../features/chat/transcript/tool-view';
 
 export type ActivityStepKind = 'waiting' | 'thinking' | 'tool' | 'narration' | 'plan' | 'notice';
@@ -448,7 +448,7 @@ export function summarizeTurnActivity(t: TurnBlock): string {
     summary = `${t.foldable} ${t.foldable === 1 ? 'step' : 'steps'}`;
   }
 
-  const d = duration(t.startedAt, t.endedAt);
+  const d = turnDuration(t);
   return [summary, d].filter(Boolean).join(' · ');
 }
 

@@ -334,6 +334,8 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	if ev.At.IsZero() {
 		ev.At = time.Now().UTC()
+	} else if o.fromWorker != nil {
+		ev = normalizeWorkerEventTimes(ev, o.fromWorker)
 	}
 	ev.ChatID = chatID
 	ev.Seq = rt.seq + 1

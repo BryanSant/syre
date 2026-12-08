@@ -257,6 +257,67 @@ describe('transcript reducer', () => {
     expect(endsWithQuestion('Should I **commit?**')).toBe(true);
     expect(endsWithQuestion('Done.')).toBe(false);
   });
+
+  it('tracks start, end, and duration across spanned activities', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('thought_delta', { text: 'plan', at: '2026-12-08T18:00:00Z' }),
+      ev('thought_delta', { text: 'ning', at: '2026-12-08T18:00:03Z' }),
+      ev('tool_call', {
+        at: '2026-12-08T18:00:04Z',
+        tool_call: { id: 'tc1', name: 'Bash', status: 'running', started_at: '2026-12-08T18:00:04Z' },
+      }),
+      ev('tool_call', {
+        at: '2026-12-08T18:00:09Z',
+        tool_call: {
+          id: 'tc1',
+          name: 'Bash',
+          status: 'completed',
+          started_at: '2026-12-08T18:00:04Z',
+          ended_at: '2026-12-08T18:00:09Z',
+          duration_ms: 5000,
+        },
+      }),
+      ev('elicitation', {
+        at: '2026-12-08T18:00:10Z',
+        elicitation: { id: 'el1', kind: 'permission', title: 'Run test' },
+      }),
+      ev('elicitation_resolved', {
+        at: '2026-12-08T18:00:25Z',
+        duration_ms: 15_000,
+        elicitation: { id: 'el1', kind: 'permission', title: '' },
+      }),
+      ev('message_delta', { message_id: 'm1', text: 'All ', at: '2026-12-08T18:00:26Z' }),
+      ev('message', { message_id: 'm1', text: 'All good.', at: '2026-12-08T18:00:28Z' }),
+      ev('turn_end', {
+        stop_reason: 'end_turn',
+        at: '2026-12-08T18:00:29Z',
+        duration_ms: 29_000,
+        wait_duration_ms: 15_000,
+      }),
+    ]);
+
+    const thought = ofType<ThoughtItem>(s, 'thought')[0];
+    expect(thought.at).toBe('2026-12-08T18:00:00Z');
+    expect(thought.endedAt).toBe('2026-12-08T18:00:03Z');
+
+    const tool = ofType<ToolItem>(s, 'tool')[0];
+    expect(tool.at).toBe('2026-12-08T18:00:04Z');
+    expect(tool.endedAt).toBe('2026-12-08T18:00:09Z');
+    expect(tool.durationMs).toBe(5000);
+
+    const el = ofType<ElicitationItem>(s, 'elicitation')[0];
+    expect(el.at).toBe('2026-12-08T18:00:10Z');
+    expect(el.endedAt).toBe('2026-12-08T18:00:25Z');
+    expect(el.durationMs).toBe(15_000);
+
+    const msg = ofType<AssistantItem>(s, 'assistant')[0];
+    expect(msg.at).toBe('2026-12-08T18:00:26Z');
+    expect(msg.endedAt).toBe('2026-12-08T18:00:28Z');
+
+    const end = ofType<TurnEndItem>(s, 'turn_end')[0];
+    expect(end.durationMs).toBe(29_000);
+    expect(end.waitDurationMs).toBe(15_000);
+  });
 });
 
 describe('refolding a moved window (SYR-HXACJ)', () => {

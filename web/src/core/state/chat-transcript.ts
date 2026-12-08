@@ -42,6 +42,7 @@ export interface AssistantItem {
   images?: AgentImage[];
   streaming: boolean;
   at: string;
+  endedAt?: string;
   seqs?: number[];
 }
 export interface ThoughtItem {
@@ -51,6 +52,7 @@ export interface ThoughtItem {
   text: string;
   streaming: boolean;
   at: string;
+  endedAt?: string;
 }
 export interface ToolItem {
   type: 'tool';
@@ -60,6 +62,8 @@ export interface ToolItem {
   /** Sub-agent tool calls nested under this call (parent_tool_call_id === call.id). */
   children?: ToolItem[];
   at: string;
+  endedAt?: string;
+  durationMs?: number;
   seqs?: number[];
 }
 export interface PlanItem {
@@ -79,6 +83,8 @@ export interface ElicitationItem {
   /** What the user chose / typed (label), once answered. */
   answer?: string;
   at: string;
+  endedAt?: string;
+  durationMs?: number;
 }
 export interface ErrorItem {
   type: 'error';
@@ -98,6 +104,8 @@ export interface TurnEndItem {
   /** The turn's last assistant message ends with a question. */
   repliedWithQuestion: boolean;
   at: string;
+  durationMs?: number;
+  waitDurationMs?: number;
 }
 
 /** A muted line: something about the chat that isn't the agent's words or a failure. */
@@ -228,7 +236,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
 
     case AGENT_EVENT.messageDelta: {
       if (ev.parent_tool_call_id) return s;
-      const items = closeThoughts(s.items, turnId);
+      const items = closeThoughts(s.items, turnId, at);
       const idx = findAssistant(items, turnId, ev.message_id);
       if (idx >= 0) {
         const cur = items[idx] as AssistantItem;
@@ -237,6 +245,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
           text: cur.text + (ev.text ?? ''),
           images: mergeImages(cur.images, ev.images),
           streaming: true,
+          endedAt: ev.ended_at || at || cur.endedAt,
           seqs: withSeq(cur.seqs, ev.seq),
         };
       } else {
@@ -250,6 +259,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
           images: mergeImages(undefined, ev.images),
           streaming: true,
           at,
+          endedAt: ev.ended_at,
           seqs: withSeq(undefined, ev.seq),
         });
       }
@@ -258,7 +268,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
 
     case AGENT_EVENT.message: {
       if (ev.parent_tool_call_id) return s;
-      const items = closeThoughts(s.items, turnId);
+      const items = closeThoughts(s.items, turnId, at);
       const idx = findAssistant(items, turnId, ev.message_id, true);
       if (idx >= 0) {
         const cur = items[idx] as AssistantItem;
@@ -267,6 +277,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
           text: ev.text ?? '',
           images: mergeImages(cur.images, ev.images),
           streaming: false,
+          endedAt: ev.ended_at || at || cur.endedAt,
           seqs: withSeq(cur.seqs, ev.seq),
         };
       } else {
@@ -280,6 +291,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
           images: mergeImages(undefined, ev.images),
           streaming: false,
           at,
+          endedAt: ev.ended_at,
           seqs: withSeq(undefined, ev.seq),
         });
       }
@@ -291,9 +303,21 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const items = [...s.items];
       const last = items[items.length - 1];
       if (last && last.type === 'thought' && last.streaming && last.turnId === turnId) {
-        items[items.length - 1] = { ...last, text: last.text + (ev.text ?? '') };
+        items[items.length - 1] = {
+          ...last,
+          text: last.text + (ev.text ?? ''),
+          endedAt: ev.ended_at || at || last.endedAt,
+        };
       } else {
-        items.push({ type: 'thought', key: `th:${turnId}:${ev.seq || items.length}`, turnId, text: ev.text ?? '', streaming: true, at });
+        items.push({
+          type: 'thought',
+          key: `th:${turnId}:${ev.seq || items.length}`,
+          turnId,
+          text: ev.text ?? '',
+          streaming: true,
+          at,
+          endedAt: ev.ended_at,
+        });
       }
       return working({ ...s, items, currentTurnId: turnId || s.currentTurnId, subtitle: '' });
     }
@@ -326,19 +350,37 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         const nested = upsertNestedTool(s.items, parentId, call, turnId, at);
         if (nested) return applyRunning(nested.items, nested.merged);
       }
-      const existing = updateExistingNestedTool(s.items, call);
+      const existing = updateExistingNestedTool(s.items, call, at);
       if (existing) return applyRunning(existing.items, existing.merged);
 
-      const items = closeThoughts(s.items, turnId);
+      const items = closeThoughts(s.items, turnId, at);
       const idx = items.findIndex((i) => i.type === 'tool' && i.call.id === call.id);
       let merged: ShownToolCall;
       if (idx >= 0) {
         const cur = items[idx] as ToolItem;
         merged = mergeToolCall(cur.call, call);
-        items[idx] = { ...cur, call: merged, seqs: withSeq(cur.seqs, ev.seq) };
+        const terminal = merged.status === 'completed' || merged.status === 'failed';
+        items[idx] = {
+          ...cur,
+          at: merged.started_at || cur.at,
+          endedAt: merged.ended_at || (terminal ? at : cur.endedAt),
+          durationMs: merged.duration_ms ?? cur.durationMs,
+          call: merged,
+          seqs: withSeq(cur.seqs, ev.seq),
+        };
       } else {
         merged = { ...call, status: call.status || 'pending' };
-        items.push({ type: 'tool', key: `tc:${call.id}`, turnId, call: merged, at, seqs: withSeq(undefined, ev.seq) });
+        const terminal = merged.status === 'completed' || merged.status === 'failed';
+        items.push({
+          type: 'tool',
+          key: `tc:${call.id}`,
+          turnId,
+          call: merged,
+          at: merged.started_at || at,
+          endedAt: merged.ended_at || (terminal ? at : undefined),
+          durationMs: merged.duration_ms,
+          seqs: withSeq(undefined, ev.seq),
+        });
       }
       return applyRunning(items, merged);
     }
@@ -355,7 +397,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     case AGENT_EVENT.elicitation: {
       const e = ev.elicitation;
       if (!e?.id) return s;
-      const items = closeThoughts(s.items, turnId);
+      const items = closeThoughts(s.items, turnId, at);
       const idx = items.findIndex((i) => i.type === 'elicitation' && i.elicitation.id === e.id);
       const item: ElicitationItem = { type: 'elicitation', key: `el:${e.id}`, turnId, elicitation: e, state: 'pending', at };
       if (idx >= 0) items[idx] = item;
@@ -367,7 +409,14 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const id = ev.elicitation?.id;
       if (!id) return s;
       const items = s.items.map((i) =>
-        i.type === 'elicitation' && i.elicitation.id === id ? { ...i, state: 'resolved' as const } : i,
+        i.type === 'elicitation' && i.elicitation.id === id
+          ? {
+              ...i,
+              state: 'resolved' as const,
+              endedAt: at || i.endedAt,
+              durationMs: ev.duration_ms ?? i.durationMs,
+            }
+          : i,
       );
       const stillPending = items.some((i) => i.type === 'elicitation' && (i.state === 'pending' || i.state === 'answering'));
       const status: ChatStatus = s.status === 'awaiting_decision' && !stillPending ? 'working' : s.status;
@@ -390,7 +439,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
 
     case AGENT_EVENT.turnEnd: {
       const stop: StopReason = ev.stop_reason || 'end_turn';
-      const items = finishTurn(s.items, turnId);
+      const items = finishTurn(s.items, turnId, at);
       const lastAssistant = findLastIndex(items, (i) => i.type === 'assistant' && i.turnId === turnId);
       const text = lastAssistant >= 0 ? (items[lastAssistant] as AssistantItem).text : '';
       const { [turnId]: usage, ...restUsage } = s.pendingUsage;
@@ -402,6 +451,8 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         usage,
         repliedWithQuestion: stop === 'end_turn' && endsWithQuestion(text),
         at,
+        durationMs: ev.duration_ms,
+        waitDurationMs: ev.wait_duration_ms,
       });
       let status: ChatStatus = 'done';
       if (stop === 'cancelled') status = 'cancelled';
@@ -422,7 +473,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const err = ev.error;
       // A watchdog timeout leaves the engine running: the turn may still finish.
       const terminal = err.kind !== 'timeout';
-      const items = terminal ? finishTurn(s.items, turnId) : [...s.items];
+      const items = terminal ? finishTurn(s.items, turnId, at) : [...s.items];
       items.push({ type: 'error', key: `err:${turnId}:${ev.seq || items.length}`, turnId, error: err, at });
       return terminal ? { ...s, items, status: 'failed', subtitle: '' } : { ...s, items };
     }
@@ -578,31 +629,37 @@ function findAssistant(items: TranscriptItem[], turnId: string, messageId?: stri
   );
 }
 
-function closeThoughts(items: TranscriptItem[], turnId: string): TranscriptItem[] {
-  return items.map((i) => (i.type === 'thought' && i.streaming && i.turnId === turnId ? { ...i, streaming: false } : i));
+function closeThoughts(items: TranscriptItem[], turnId: string, at?: string): TranscriptItem[] {
+  return items.map((i) =>
+    i.type === 'thought' && i.streaming && i.turnId === turnId
+      ? { ...i, streaming: false, endedAt: i.endedAt || at }
+      : i,
+  );
 }
 
-function finishTurn(items: TranscriptItem[], turnId: string): TranscriptItem[] {
+function finishTurn(items: TranscriptItem[], turnId: string, at?: string): TranscriptItem[] {
   return items.map((i) => {
-    if ((i.type === 'assistant' || i.type === 'thought') && i.streaming) return { ...i, streaming: false };
-    if (i.type === 'tool') return finishToolItem(i, turnId);
+    if ((i.type === 'assistant' || i.type === 'thought') && i.streaming) {
+      return { ...i, streaming: false, endedAt: i.endedAt || at };
+    }
+    if (i.type === 'tool') return finishToolItem(i, turnId, at);
     // A Syre question stays open after the agent's turn ends (the answer is delivered
     // as a note); the hub resolves its card when it is answered or cancelled.
     if (i.type === 'elicitation' && (i.state === 'pending' || i.state === 'answering') && i.turnId === turnId && !i.elicitation.question_id) {
-      return { ...i, state: 'expired' as const };
+      return { ...i, state: 'expired' as const, endedAt: i.endedAt || at };
     }
     return i;
   });
 }
 
-function finishToolItem(item: ToolItem, turnId: string): ToolItem {
+function finishToolItem(item: ToolItem, turnId: string, at?: string): ToolItem {
   const cancelSelf = item.turnId === turnId && (item.call.status === 'running' || item.call.status === 'pending');
-  const nextChildren = item.children?.map((c) => finishToolItem(c, turnId));
+  const nextChildren = item.children?.map((c) => finishToolItem(c, turnId, at));
   const childrenChanged = nextChildren ? nextChildren.some((c, n) => c !== item.children![n]) : false;
   if (!cancelSelf && !childrenChanged) return item;
   return {
     ...item,
-    ...(cancelSelf ? { call: { ...item.call, status: 'cancelled' } } : {}),
+    ...(cancelSelf ? { call: { ...item.call, status: 'cancelled' }, endedAt: item.endedAt || at } : {}),
     ...(childrenChanged ? { children: nextChildren } : {}),
   };
 }
@@ -624,10 +681,26 @@ function upsertNestedTool(
       let merged: ShownToolCall;
       if (ci >= 0) {
         merged = mergeToolCall(children[ci].call, call);
-        children[ci] = { ...children[ci], call: merged };
+        const terminal = merged.status === 'completed' || merged.status === 'failed';
+        children[ci] = {
+          ...children[ci],
+          at: merged.started_at || children[ci].at,
+          endedAt: merged.ended_at || (terminal ? at : children[ci].endedAt),
+          durationMs: merged.duration_ms ?? children[ci].durationMs,
+          call: merged,
+        };
       } else {
         merged = { ...call, status: call.status || 'pending' };
-        children.push({ type: 'tool', key: `tc:${call.id}`, turnId, call: merged, at });
+        const terminal = merged.status === 'completed' || merged.status === 'failed';
+        children.push({
+          type: 'tool',
+          key: `tc:${call.id}`,
+          turnId,
+          call: merged,
+          at: merged.started_at || at,
+          endedAt: merged.ended_at || (terminal ? at : undefined),
+          durationMs: merged.duration_ms,
+        });
       }
       const next = [...items];
       next[n] = { ...it, children };
@@ -649,6 +722,7 @@ function upsertNestedTool(
 function updateExistingNestedTool(
   items: TranscriptItem[],
   call: AgentToolCall,
+  at: string,
   inChild = false,
 ): { items: TranscriptItem[]; merged: ShownToolCall } | null {
   for (let n = 0; n < items.length; n++) {
@@ -656,12 +730,19 @@ function updateExistingNestedTool(
     if (it.type !== 'tool') continue;
     if (inChild && it.call.id === call.id) {
       const merged = mergeToolCall(it.call, call);
+      const terminal = merged.status === 'completed' || merged.status === 'failed';
       const next = [...items];
-      next[n] = { ...it, call: merged };
+      next[n] = {
+        ...it,
+        at: merged.started_at || it.at,
+        endedAt: merged.ended_at || (terminal ? at : it.endedAt),
+        durationMs: merged.duration_ms ?? it.durationMs,
+        call: merged,
+      };
       return { items: next, merged };
     }
     if (it.children?.length) {
-      const sub = updateExistingNestedTool(it.children, call, true);
+      const sub = updateExistingNestedTool(it.children, call, at, true);
       if (sub) {
         const next = [...items];
         next[n] = { ...it, children: sub.items as ToolItem[] };
@@ -685,6 +766,9 @@ function mergeToolCall(cur: ShownToolCall, upd: AgentToolCall): ShownToolCall {
     exit_code: upd.exit_code ?? cur.exit_code,
     paths: upd.paths?.length ? upd.paths : cur.paths,
     images: mergeImages(cur.images, upd.images),
+    started_at: upd.started_at || cur.started_at,
+    ended_at: upd.ended_at || cur.ended_at,
+    duration_ms: upd.duration_ms ?? cur.duration_ms,
     // Detail (full input, snapshots) may arrive with any of the call's events (SYR-3K9GB).
     has_detail: upd.has_detail || cur.has_detail,
   };

@@ -49,6 +49,7 @@ import { ReleasedBanner } from './ReleasedBanner';
 import { reloginRequest } from './relogin.service';
 import { StatusPill, activityTranscriptSubtitle } from './StatusPill';
 import { ChatTranscript, type ChatTranscriptHandle } from './transcript/ChatTranscript';
+import { TimestampsToggle } from './transcript/TimestampsToggle';
 import type { ElicitationAnswer } from './transcript/ElicitationCard';
 
 const LAST_SELECTION_KEY = 'syre.composer.last';
@@ -1226,6 +1227,7 @@ export function ChatView(props: ChatViewProps) {
               </>
             )}
           </Show>
+          <TimestampsToggle size={18} />
           <Show when={canRename()}>
             <Tooltip text="Rename chat">
               <button

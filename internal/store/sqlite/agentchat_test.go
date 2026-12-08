@@ -58,15 +58,17 @@ func TestChatEventsPersistAndCoalesce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Turn 1 streams deltas and then sends the complete message.
-	appendEv(t, st, 1, "t1", protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: "hm"})
-	appendEv(t, st, 2, "t1", protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: "m"})
-	appendEv(t, st, 3, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "Hel"})
-	appendEv(t, st, 4, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "lo"})
-	appendEv(t, st, 5, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "Hello"})
-	appendEv(t, st, 6, "t1", protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"})
+	t0 := time.Date(2026, 12, 8, 18, 0, 0, 0, time.UTC)
+	t1 := t0.Add(4 * time.Second)
+	appendEv(t, st, 1, "t1", protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: "hm", At: t0})
+	appendEv(t, st, 2, "t1", protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: "m", At: t1})
+	appendEv(t, st, 3, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "Hel", At: t1})
+	appendEv(t, st, 4, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "lo", At: t1.Add(time.Second)})
+	appendEv(t, st, 5, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "Hello", At: t1.Add(time.Second)})
+	appendEv(t, st, 6, "t1", protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn", At: t1.Add(2 * time.Second)})
 	// Turn 2 has only deltas.
-	appendEv(t, st, 7, "t2", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "a"})
-	appendEv(t, st, 8, "t2", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "b"})
+	appendEv(t, st, 7, "t2", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "a", At: t0})
+	appendEv(t, st, 8, "t2", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "b", At: t1})
 
 	// Duplicate seq is ignored.
 	if ok, err := st.AppendChatEvent(ctx, store.ChatEvent{ChatID: "c1", Seq: 8, Kind: "x", JSON: "{}"}); ok || err != nil {
@@ -103,6 +105,12 @@ func TestChatEventsPersistAndCoalesce(t *testing.T) {
 	_ = json.Unmarshal([]byte(evs[3].JSON), &folded)
 	if thought.Text != "hmm" || folded.Text != "ab" || folded.Kind != protocol.EventMessage || evs[3].Seq != 7 {
 		t.Fatalf("folded thought=%+v message=%+v", thought, folded)
+	}
+	if thought.EndedAt == nil || !thought.EndedAt.Equal(t1) {
+		t.Fatalf("folded thought EndedAt = %v, want %v", thought.EndedAt, t1)
+	}
+	if folded.EndedAt == nil || !folded.EndedAt.Equal(t1) {
+		t.Fatalf("folded message EndedAt = %v, want %v", folded.EndedAt, t1)
 	}
 
 	// after_seq catch-up.

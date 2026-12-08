@@ -13,6 +13,7 @@ import { Collapse } from '../../../shared/motion/Collapse';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Tooltip } from '../../../shared/Tooltip';
 import { ChatImages } from './ChatImages';
+import { ActivityStamp } from './ActivityStamp';
 import {
   type AnsiSpan,
   type DiffLine,
@@ -81,6 +82,12 @@ function AnsiSpansView(props: { text: string }) {
 
 export interface ToolCallCardProps {
   call: ShownToolCall;
+  /** UTC start time of the tool call (falls back to call.started_at). */
+  startedAt?: string;
+  /** UTC end time of the tool call (falls back to call.ended_at). */
+  endedAt?: string;
+  /** Monotonic duration in ms (falls back to call.duration_ms). */
+  durationMs?: number;
   /** Sub-agent tool calls nested under this call (parent_tool_call_id === call.id). */
   children?: readonly ToolItem[];
   /** Rendered inside a parent tool card. */
@@ -105,6 +112,10 @@ export function ToolCallCard(props: ToolCallCardProps) {
   const bodyId = `sy-tool-${createUniqueId()}`;
 
   const childItems = () => props.children ?? [];
+  const startedAt = () => props.call.started_at || props.startedAt;
+  const endedAt = () => props.call.ended_at || props.endedAt;
+  const durationMs = () => props.call.duration_ms ?? props.durationMs;
+  const showTimestamps = () => app.chatActivityPref.showTimestamps();
   const roots = createMemo(() => app.pathRoots.peek(host?.source()));
   const view = createMemo<ToolView>(() => toolView(props.call));
   const tone = createMemo(() => toolCallTone(props.call.kind, props.call.name));
@@ -235,7 +246,14 @@ export function ToolCallCard(props: ToolCallCardProps) {
       <div class="border-l-2 border-[var(--sy-hairline)] pl-2.5 space-y-1.5">
         <For each={childItems()} keyed={(ch) => ch.key}>
           {(ch) => (
-            <ToolCallCard call={ch().call} children={ch().children ?? []} nested={true} />
+            <ToolCallCard
+              call={ch().call}
+              startedAt={ch().at}
+              endedAt={ch().endedAt}
+              durationMs={ch().durationMs}
+              children={ch().children ?? []}
+              nested={true}
+            />
           )}
         </For>
       </div>
@@ -390,6 +408,13 @@ export function ToolCallCard(props: ToolCallCardProps) {
               </Switch>
             )}
           </Show>
+          <ActivityStamp
+            at={startedAt()}
+            endedAt={endedAt()}
+            durationMs={durationMs()}
+            showTime={showTimestamps()}
+            showDuration={true}
+          />
           <Show when={props.call.title && props.call.name}>
             <span class="hidden sm:inline font-mono-ide fs-10.5 text-[var(--sy-text-muted)] shrink-0">
               {props.call.name}

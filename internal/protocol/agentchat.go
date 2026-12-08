@@ -287,6 +287,16 @@ type AgentChatEvent struct {
 	Seq    int64         `json:"seq"` // per-chat, monotonically increasing (worker-assigned)
 	Kind   ChatEventKind `json:"kind"`
 	At     time.Time     `json:"at"`
+	// EndedAt is the UTC end time for an event that spans a range (e.g. a coalesced
+	// thought or message stream). Zero for instantaneous events.
+	EndedAt *time.Time `json:"ended_at,omitzero"`
+	// DurationMS is the monotonic elapsed milliseconds for a completed span (e.g. a
+	// turn_end, error, or elicitation_resolved), computed on the worker so NTP steps
+	// cannot skew it.
+	DurationMS *int64 `json:"duration_ms,omitzero"`
+	// WaitDurationMS is the monotonic milliseconds spent waiting on user elicitations
+	// during the turn (on turn_end/error), so UIs can split working vs. waiting time.
+	WaitDurationMS *int64 `json:"wait_duration_ms,omitzero"`
 
 	Status ChatStatus `json:"status,omitempty"`
 	// ParentToolCallID marks an event of a sub-agent: the parent's tool call that
@@ -367,16 +377,19 @@ const (
 
 // AgentToolCall is a tool invocation shown as a card in the transcript.
 type AgentToolCall struct {
-	ID       string         `json:"id"`
-	Name     string         `json:"name"` // e.g. Bash, Edit, read_file
-	Kind     ToolCallKind   `json:"kind,omitempty"`
-	Title    string         `json:"title,omitempty"` // human summary, e.g. "Run: go test ./..."
-	Status   ToolCallStatus `json:"status,omitempty"`
-	Input    string         `json:"input,omitempty"`  // truncated JSON/text
-	Output   string         `json:"output,omitempty"` // truncated text
-	ExitCode *int           `json:"exit_code,omitzero"`
-	Paths    []string       `json:"paths,omitempty"`
-	Images   []AgentImage   `json:"images,omitempty"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"` // e.g. Bash, Edit, read_file
+	Kind       ToolCallKind   `json:"kind,omitempty"`
+	Title      string         `json:"title,omitempty"` // human summary, e.g. "Run: go test ./..."
+	Status     ToolCallStatus `json:"status,omitempty"`
+	Input      string         `json:"input,omitempty"`  // truncated JSON/text
+	Output     string         `json:"output,omitempty"` // truncated text
+	ExitCode   *int           `json:"exit_code,omitzero"`
+	Paths      []string       `json:"paths,omitempty"`
+	Images     []AgentImage   `json:"images,omitempty"`
+	StartedAt  *time.Time     `json:"started_at,omitzero"`
+	EndedAt    *time.Time     `json:"ended_at,omitzero"`
+	DurationMS *int64         `json:"duration_ms,omitzero"`
 	// HasDetail: the hub (or, for an observed session, its machine) holds the call's
 	// full input or file snapshots, served by the tool call's detail route (SYR-3K9GB).
 	HasDetail bool `json:"has_detail,omitzero"`

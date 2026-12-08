@@ -57,6 +57,12 @@ export interface AgentChatEvent {
   seq: number;
   kind: ChatEventKind;
   at: string;
+  /** UTC end time for a coalesced event that spans a range (e.g. folded deltas). */
+  ended_at?: string;
+  /** Monotonic elapsed milliseconds for a completed span (worker-computed). */
+  duration_ms?: number;
+  /** Monotonic milliseconds spent waiting on user elicitations during a turn. */
+  wait_duration_ms?: number;
 
   /** Parent tool call that started this sub-agent's event, when any. */
   parent_tool_call_id?: string;
@@ -122,6 +128,9 @@ export interface AgentToolCall {
   exit_code?: number;
   paths?: string[];
   images?: AgentImage[];
+  started_at?: string;
+  ended_at?: string;
+  duration_ms?: number;
   /** The hub holds this call's full input or file snapshots (GET .../tool-calls/{id}/detail). */
   has_detail?: boolean;
 }

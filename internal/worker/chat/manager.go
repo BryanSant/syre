@@ -196,6 +196,9 @@ type chatState struct {
 	checkoutBaseSHAs map[string]string
 	turnAttempt      int
 	turnStartedAt    time.Time
+	turnWait         time.Duration
+	toolStarts       map[string]time.Time
+	elicitStarts     map[string]time.Time
 	turnMessageBuf   strings.Builder
 	turnLastMessage  string
 	turnToolOutput   strings.Builder
@@ -1182,6 +1185,9 @@ func (m *Manager) doPrompt(c *chatState, p protocol.AgentChatPrompt) {
 	c.turnID = p.TurnID
 	c.turnAttempt++
 	c.turnStartedAt = now
+	c.turnWait = 0
+	c.toolStarts = nil
+	c.elicitStarts = nil
 	c.turnMessageBuf.Reset()
 	c.turnLastMessage = ""
 	c.turnToolOutput.Reset()
@@ -1603,12 +1609,103 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 	c.seq++
 	ev.Seq = c.seq
 	ev.ChatID = c.id
-	ev.At = m.opts.Now().UTC()
+	now := m.opts.Now()
+	utc := now.UTC()
+	ev.At = utc
+	c.stampActivityTimingLocked(&ev, now, utc)
 	m.opts.Sink(ev)
 	if m.opts.OnActivity != nil && c.act != nil {
-		if now := m.opts.Now(); c.act.Observe(ev, now) {
+		if c.act.Observe(ev, now) {
 			m.opts.OnActivity(c.act.Activity(now), c.act.Calls())
 		}
+	}
+}
+
+// stampActivityTimingLocked attaches UTC start/end timestamps and monotonic durations to
+// spanned chat events (tool calls, elicitations, turns). c.mu must be held.
+func (c *chatState) stampActivityTimingLocked(ev *protocol.AgentChatEvent, now, utc time.Time) {
+	switch ev.Kind {
+	case protocol.EventToolCall:
+		if ev.ToolCall == nil || ev.ToolCall.ID == "" {
+			return
+		}
+		tc := *ev.ToolCall
+		if c.toolStarts == nil {
+			c.toolStarts = make(map[string]time.Time)
+		}
+		start, seen := c.toolStarts[tc.ID]
+		if !seen {
+			start = now
+			c.toolStarts[tc.ID] = start
+		}
+		if tc.StartedAt == nil {
+			startUTC := start.UTC()
+			tc.StartedAt = &startUTC
+		}
+		if tc.Status == protocol.ToolCompleted || tc.Status == protocol.ToolFailed {
+			if tc.EndedAt == nil {
+				endUTC := utc
+				tc.EndedAt = &endUTC
+			}
+			if tc.DurationMS == nil {
+				ms := max(int64(0), now.Sub(start).Milliseconds())
+				tc.DurationMS = &ms
+			}
+			delete(c.toolStarts, tc.ID)
+		}
+		ev.ToolCall = &tc
+	case protocol.EventElicitation:
+		if ev.Elicitation == nil || ev.Elicitation.ID == "" {
+			return
+		}
+		if c.elicitStarts == nil {
+			c.elicitStarts = make(map[string]time.Time)
+		}
+		if _, seen := c.elicitStarts[ev.Elicitation.ID]; !seen {
+			c.elicitStarts[ev.Elicitation.ID] = now
+		}
+	case protocol.EventElicitationOK:
+		if ev.Elicitation == nil || ev.Elicitation.ID == "" {
+			return
+		}
+		if start, ok := c.elicitStarts[ev.Elicitation.ID]; ok {
+			wait := max(time.Duration(0), now.Sub(start))
+			c.turnWait += wait
+			if ev.DurationMS == nil {
+				ms := wait.Milliseconds()
+				ev.DurationMS = &ms
+			}
+			delete(c.elicitStarts, ev.Elicitation.ID)
+		}
+	case protocol.EventTurnEnd, protocol.EventError:
+		terminal := ev.Kind == protocol.EventTurnEnd || ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout
+		if !terminal {
+			return
+		}
+		// Fold any still-open elicitation wait time into the turn wait total.
+		for id, start := range c.elicitStarts {
+			c.turnWait += max(time.Duration(0), now.Sub(start))
+			delete(c.elicitStarts, id)
+		}
+		if !c.turnStartedAt.IsZero() {
+			total := max(time.Duration(0), now.Sub(c.turnStartedAt))
+			if ev.DurationMS == nil {
+				ms := total.Milliseconds()
+				ev.DurationMS = &ms
+			}
+			if c.turnWait > 0 && ev.WaitDurationMS == nil {
+				wms := min(c.turnWait, total).Milliseconds()
+				ev.WaitDurationMS = &wms
+			}
+		}
+		c.toolStarts = nil
+		c.elicitStarts = nil
+		c.turnWait = 0
+		c.turnStartedAt = time.Time{}
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit,
+		protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 

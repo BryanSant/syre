@@ -10,6 +10,7 @@ import { Icon } from '../../../shared/Icon';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Collapse } from '../../../shared/motion/Collapse';
 import { Tooltip } from '../../../shared/Tooltip';
+import { ActivityStamp } from './ActivityStamp';
 import { ToolCallCard } from './ToolCallCard';
 
 export interface TurnTraceDrawerProps {
@@ -208,7 +209,13 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                       }
                     >
                       {(t) => (
-                        <ToolCallCard call={t().call} children={t().children ?? []} />
+                        <ToolCallCard
+                          call={t().call}
+                          startedAt={t().at}
+                          endedAt={t().endedAt}
+                          durationMs={t().durationMs}
+                          children={t().children ?? []}
+                        />
                       )}
                     </Match>
                     <Match
@@ -229,6 +236,12 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                             <span class="flex-1 font-medium">
                               {th().streaming ? 'Thinking…' : 'Thought'}
                             </span>
+                            <ActivityStamp
+                              at={th().at}
+                              endedAt={th().endedAt}
+                              showTime={prefs.showTimestamps()}
+                              showDuration={true}
+                            />
                           </DisclosureButton>
                           <Collapse when={isThoughtOpen(th().key, th().streaming)}>
                             <div class="mt-1.5 border-l-2 border-[var(--sy-hairline)] pl-2.5 fs-12 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
@@ -249,7 +262,14 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                         <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2.5">
                           <div class="mb-1.5 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
                             <Icon name="list-todo" size={14} />
-                            Plan
+                            <span>Plan</span>
+                            <Show when={prefs.showTimestamps()}>
+                              <ActivityStamp
+                                at={pl().at}
+                                showTime={true}
+                                class="ml-auto normal-case font-normal tracking-normal"
+                              />
+                            </Show>
                           </div>
                           <ul class="m-0 p-0 list-none space-y-1">
                             <For each={pl().items} keyed={false}>

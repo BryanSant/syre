@@ -3,7 +3,8 @@
  * thinking, plans, notes) and its answer, closed by the turn's end. Pure; no Angular.
  */
 import { cleanProse } from './agent-text';
-import { AssistantItem, TranscriptItem, TurnEndItem, UserItem } from './chat-transcript';
+import { AssistantItem, ElicitationItem, TranscriptItem, TurnEndItem, UserItem } from './chat-transcript';
+import { durationMsBetween, formatDurationMs, formatTurnDuration } from '../../shared/activity-time';
 
 /** Items a finished turn can fold into its one-line work summary. */
 const FOLDABLE = new Set<TranscriptItem['type']>(['tool', 'thought', 'plan', 'assistant', 'notice']);
@@ -29,6 +30,10 @@ export interface TurnBlock {
   foldable: number;
   startedAt: string;
   endedAt: string;
+  /** Worker monotonic duration (or fallback wall-clock span) in ms. */
+  durationMs?: number;
+  /** Time spent waiting on user elicitations during this turn in ms. */
+  waitDurationMs?: number;
   /** A finished turn with an answer and a long run of work folds by default. */
   foldByDefault: boolean;
 }
@@ -99,6 +104,25 @@ function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
   const first = group[0];
   const turnId = group.find((i) => i.turnId)?.turnId ?? '';
   const clean = !end || end.stopReason === 'end_turn';
+  const startedAt = first.at;
+  const lastItem = end ?? group[group.length - 1];
+  const endedAt =
+    'endedAt' in lastItem && typeof lastItem.endedAt === 'string' && lastItem.endedAt
+      ? lastItem.endedAt
+      : lastItem.at;
+  const durationMs = end?.durationMs ?? durationMsBetween(startedAt, endedAt);
+  let waitDurationMs = end?.waitDurationMs;
+  if (waitDurationMs === undefined) {
+    let summed = 0;
+    for (const it of group) {
+      if (it.type === 'elicitation') {
+        const el = it as ElicitationItem;
+        const ms = el.durationMs ?? durationMsBetween(el.at, el.endedAt);
+        if (ms !== undefined && ms > 0) summed += ms;
+      }
+    }
+    if (summed > 0) waitDurationMs = summed;
+  }
   return {
     key: `turn:${turnId || first.key}`,
     turnId,
@@ -111,8 +135,10 @@ function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
     answerStarted: !!answer,
     toolCount,
     foldable,
-    startedAt: first.at,
-    endedAt: (end ?? group[group.length - 1]).at,
+    startedAt,
+    endedAt,
+    durationMs,
+    waitDurationMs,
     foldByDefault: done && !!answer && clean && (toolCount >= FOLD_MIN_TOOLS || foldable >= FOLD_MIN_ITEMS),
   };
 }
@@ -137,18 +163,18 @@ export function workSummary(t: TurnBlock): string {
   if (t.toolCount) parts.push(`${t.toolCount} tool ${t.toolCount === 1 ? 'call' : 'calls'}`);
   const steps = t.foldable - t.toolCount;
   if (steps > 0 && !t.toolCount) parts.push(`${steps} ${steps === 1 ? 'step' : 'steps'}`);
-  const d = duration(t.startedAt, t.endedAt);
+  const d = turnDuration(t);
   if (d) parts.push(d);
   return parts.join(' · ');
 }
 
+/** Formats a turn's duration, splitting working vs. waiting time when elicitations occurred. */
+export function turnDuration(t: TurnBlock): string {
+  const ms = t.durationMs ?? durationMsBetween(t.startedAt, t.endedAt);
+  return formatTurnDuration(ms, t.waitDurationMs);
+}
+
 /** A short duration between two times ("" when unknown or under a second). */
 export function duration(from: string, to: string): string {
-  const ms = Date.parse(to) - Date.parse(from);
-  if (!Number.isFinite(ms) || ms < 1000) return '';
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  return formatDurationMs(durationMsBetween(from, to));
 }

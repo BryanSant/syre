@@ -68,6 +68,38 @@ func (wc *workerConn) hubTime(t time.Time) time.Time {
 	return t
 }
 
+// normalizeWorkerEventTimes converts worker-stamped UTC timestamps on an AgentChatEvent
+// into the hub's UTC timeline using the worker's estimated clock offset. Monotonic
+// durations (DurationMS, WaitDurationMS) are unaffected.
+func normalizeWorkerEventTimes(ev protocol.AgentChatEvent, wc *workerConn) protocol.AgentChatEvent {
+	if wc == nil {
+		return ev
+	}
+	if _, ok := wc.skew.Offset(); !ok {
+		return ev
+	}
+	if !ev.At.IsZero() {
+		ev.At = wc.hubTime(ev.At).UTC()
+	}
+	if ev.EndedAt != nil && !ev.EndedAt.IsZero() {
+		t := wc.hubTime(*ev.EndedAt).UTC()
+		ev.EndedAt = &t
+	}
+	if ev.ToolCall != nil && (ev.ToolCall.StartedAt != nil || ev.ToolCall.EndedAt != nil) {
+		tc := *ev.ToolCall
+		if tc.StartedAt != nil && !tc.StartedAt.IsZero() {
+			t := wc.hubTime(*tc.StartedAt).UTC()
+			tc.StartedAt = &t
+		}
+		if tc.EndedAt != nil && !tc.EndedAt.IsZero() {
+			t := wc.hubTime(*tc.EndedAt).UTC()
+			tc.EndedAt = &t
+		}
+		ev.ToolCall = &tc
+	}
+	return ev
+}
+
 // decorateSkew adds the machine's clock skew to its fleet view.
 func (h *Hub) decorateSkew(v *WorkerStatusView) {
 	off, ok := h.workerSkew(v.ID)

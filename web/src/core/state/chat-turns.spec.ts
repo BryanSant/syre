@@ -100,4 +100,34 @@ describe('groupTurns', () => {
     expect(duration('2026-01-01T00:00:00Z', '2026-01-01T01:02:03Z')).toBe('1h 02m');
     expect(duration('2026-01-01T00:00:00Z', '2026-01-01T00:00:00.5Z')).toBe('');
   });
+
+  it('prefers worker duration_ms and splits working vs waiting time on turns', () => {
+    const [t] = groupTurns(
+      items([
+        ev('user_message', { turn_id: 'tw', text: 'run', at: '2026-12-08T18:00:00Z' }),
+        ev('tool_call', {
+          turn_id: 'tw',
+          at: '2026-12-08T18:00:01Z',
+          tool_call: {
+            id: 'tc1',
+            name: 'Bash',
+            status: 'completed',
+            started_at: '2026-12-08T18:00:01Z',
+            ended_at: '2026-12-08T18:00:06Z',
+            duration_ms: 5000,
+          },
+        }),
+        ev('message', { turn_id: 'tw', message_id: 'm1', text: 'done', at: '2026-12-08T18:01:00Z' }),
+        ev('turn_end', {
+          turn_id: 'tw',
+          at: '2026-12-08T18:01:00Z',
+          duration_ms: 60_000,
+          wait_duration_ms: 20_000,
+        }),
+      ]),
+    );
+    expect(t.durationMs).toBe(60_000);
+    expect(t.waitDurationMs).toBe(20_000);
+    expect(workSummary(t)).toBe('1 tool call · 40s working · 20s waiting');
+  });
 });

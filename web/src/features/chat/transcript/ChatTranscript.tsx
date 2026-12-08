@@ -30,7 +30,13 @@ import type {
   TranscriptItem,
   UserItem,
 } from '../../../core/state/chat-transcript';
-import { type TurnBlock, groupTurns, isFoldable, turnMarkdown } from '../../../core/state/chat-turns';
+import { type TurnBlock, groupTurns, isFoldable, turnDuration, turnMarkdown } from '../../../core/state/chat-turns';
+import {
+  formatDayDivider,
+  formatLocalTime,
+  formatSpanTooltip,
+  localDayKey,
+} from '../../../shared/activity-time';
 import {
   DEFAULT_EVENT_PX,
   type ScrollState,
@@ -56,6 +62,7 @@ import { formatTokens } from '../../../shared/token-format';
 import { Tooltip } from '../../../shared/Tooltip';
 import { hasMarkdownTable } from '../composer/paste-utils';
 import { ChatImages } from './ChatImages';
+import { ActivityStamp } from './ActivityStamp';
 import { type ElicitationAnswer, ElicitationCard } from './ElicitationCard';
 import { ErrorCard } from './ErrorCard';
 import { ToolCallCard } from './ToolCallCard';
@@ -126,13 +133,30 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((s, i) => s === b[i]);
 }
 
-function turnTimeOf(t: TurnBlock): { text: string; full: string } | null {
-  const d = new Date(t.endedAt);
-  if (Number.isNaN(d.getTime())) return null;
+function turnTimeOf(t: TurnBlock, withSeconds = false): { text: string; full: string } | null {
+  const ref = t.endedAt || t.startedAt;
+  const text = formatLocalTime(ref, withSeconds);
+  if (!text) return null;
   return {
-    text: d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
-    full: d.toLocaleString(),
+    text,
+    full: formatSpanTooltip({
+      startedAt: t.startedAt,
+      endedAt: t.endedAt,
+      durationMs: t.durationMs,
+      waitDurationMs: t.waitDurationMs,
+    }),
   };
+}
+
+function dayDividerLabelFor(turnsList: readonly TurnBlock[], idx: number): string {
+  const cur = turnsList[idx];
+  const curAt = cur?.startedAt || cur?.endedAt;
+  const curDay = localDayKey(curAt);
+  if (!curDay || idx === 0) return '';
+  const prev = turnsList[idx - 1];
+  const prevDay = localDayKey(prev?.startedAt || prev?.endedAt);
+  if (!prevDay || prevDay === curDay) return '';
+  return formatDayDivider(curAt);
 }
 
 function turnLabelOf(t: TurnBlock): string {
@@ -1430,7 +1454,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
             }
           >
             {(u) => (
-              <div class="flex justify-end">
+              <div class="flex flex-col items-end gap-1">
                 <div
                   class={[
                     'max-w-[85%] rounded-[18px] rounded-br-[6px] bg-[#25272d] px-4 py-2.5 fs-13.5 leading-relaxed text-[#f4f4f5]',
@@ -1473,6 +1497,9 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     </div>
                   </Show>
                 </div>
+                <Show when={app.chatActivityPref.showTimestamps()}>
+                  <ActivityStamp at={u().at} showTime={true} class="pr-1" />
+                </Show>
               </div>
             )}
           </Match>
@@ -1515,6 +1542,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     aria-hidden="true"
                   />
                 </Show>
+                <Show when={app.chatActivityPref.showTimestamps() && !a().streaming}>
+                  <div class="mt-1">
+                    <ActivityStamp at={a().at} endedAt={a().endedAt} showTime={true} showDuration={true} />
+                  </div>
+                </Show>
               </div>
             )}
           </Match>
@@ -1542,6 +1574,13 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     </span>
                   </Show>
                   {th().streaming ? 'Thinking…' : 'Thought'}
+                  <ActivityStamp
+                    at={th().at}
+                    endedAt={th().endedAt}
+                    showTime={app.chatActivityPref.showTimestamps()}
+                    showDuration={true}
+                    class="ml-1"
+                  />
                 </DisclosureButton>
                 <Collapse when={openThoughts().has(th().key)}>
                   <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
@@ -1559,7 +1598,15 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 : undefined
             }
           >
-            {(t) => <ToolCallCard call={t().call} children={t().children ?? []} />}
+            {(t) => (
+              <ToolCallCard
+                call={t().call}
+                startedAt={t().at}
+                endedAt={t().endedAt}
+                durationMs={t().durationMs}
+                children={t().children ?? []}
+              />
+            )}
           </Match>
 
           <Match
@@ -1576,7 +1623,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
               >
                 <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
                   <Icon name="list-todo" size={16} />
-                  Plan
+                  <span>Plan</span>
+                  <Show when={app.chatActivityPref.showTimestamps()}>
+                    <ActivityStamp at={pl().at} showTime={true} class="ml-auto normal-case font-normal tracking-normal" />
+                  </Show>
                 </div>
                 <ul class="space-y-1.5">
                   <For each={pl().items} keyed={false}>
@@ -1634,7 +1684,20 @@ export function ChatTranscript(props: ChatTranscriptProps) {
             }
           >
             {(el) => (
-              <ElicitationCard item={el()} onAnswer={(ans) => props.onAnswer?.(ans)} />
+              <div class="space-y-1">
+                <ElicitationCard item={el()} onAnswer={(ans) => props.onAnswer?.(ans)} />
+                <Show when={app.chatActivityPref.showTimestamps() || el().endedAt || el().durationMs !== undefined}>
+                  <div class="pl-1">
+                    <ActivityStamp
+                      at={el().at}
+                      endedAt={el().endedAt}
+                      durationMs={el().durationMs}
+                      showTime={app.chatActivityPref.showTimestamps()}
+                      showDuration={true}
+                    />
+                  </div>
+                </Show>
+              </div>
             )}
           </Match>
 
@@ -1677,7 +1740,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     data-testid="chat-notice"
                   >
                     <Icon name="info" size={16} class="mt-[2px] shrink-0" />
-                    <span class="min-w-0 break-words">{n().text}</span>
+                    <span class="min-w-0 flex-1 break-words">{n().text}</span>
+                    <Show when={app.chatActivityPref.showTimestamps()}>
+                      <ActivityStamp at={n().at} showTime={true} class="mt-[2px]" />
+                    </Show>
                   </div>
                 }
               >
@@ -1781,6 +1847,19 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                       data-turn-id={t().turnId || undefined}
                       aria-label={turnLabelOf(t())}
                     >
+                      <Show when={dayDividerLabelFor(turns(), idx())}>
+                        {(dayLabel) => (
+                          <div
+                            class="flex items-center gap-3 py-1 fs-11 font-medium text-[var(--sy-text-muted)]"
+                            role="separator"
+                            data-testid="day-divider"
+                          >
+                            <span class="h-px flex-1 bg-[var(--sy-hairline)]" aria-hidden="true" />
+                            <span>{dayLabel()}</span>
+                            <span class="h-px flex-1 bg-[var(--sy-hairline)]" aria-hidden="true" />
+                          </div>
+                        )}
+                      </Show>
                       <Show when={t().prompt}>
                         {(pr) => renderItem(() => pr())}
                       </Show>
@@ -1903,15 +1982,23 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                             </Contained>
                           </Show>
 
-                          <Show when={turnTimeOf(t())}>
+                          <Show when={!hasActivityInTurn(t()) && turnDuration(t())}>
+                            <span class="font-mono-ide tabular-nums" data-testid="turn-duration">
+                              {turnDuration(t())}
+                            </span>
+                          </Show>
+
+                          <Show when={turnTimeOf(t(), app.chatActivityPref.showTimestamps())}>
                             {(tt) => (
-                              <time
-                                class="tabular-nums"
-                                datetime={t().endedAt}
-                                title={tt().full}
-                              >
-                                {tt().text}
-                              </time>
+                              <Tooltip text={tt().full} wrap>
+                                <time
+                                  class="font-mono-ide tabular-nums"
+                                  datetime={t().endedAt || t().startedAt}
+                                  title={tt().full}
+                                >
+                                  {tt().text}
+                                </time>
+                              </Tooltip>
                             )}
                           </Show>
 

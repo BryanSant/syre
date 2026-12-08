@@ -10,6 +10,7 @@ export type ActivityDisplayMode = 'preview' | 'compact';
 
 export const ACTIVITY_DISPLAY_STORAGE_KEY = 'syre.chat.activityDisplay';
 export const TRACE_PINNED_STORAGE_KEY = 'syre.chat.tracePinned';
+export const SHOW_TIMESTAMPS_STORAGE_KEY = 'syre.chat.showTimestamps';
 
 function readStoredMode(): ActivityDisplayMode {
   try {
@@ -29,6 +30,14 @@ function readStoredPinned(): boolean {
   }
 }
 
+function readStoredShowTimestamps(): boolean {
+  try {
+    return localStorage.getItem(SHOW_TIMESTAMPS_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export class ChatActivityPreferenceService {
   /** User's chosen activity display density; defaults to 'preview' and persists on this device. */
   readonly mode: Accessor<ActivityDisplayMode>;
@@ -40,21 +49,31 @@ export class ChatActivityPreferenceService {
   private readonly setTracePinnedSignal: Setter<boolean>;
   private currentTracePinned: boolean;
 
+  /** Whether local wall-clock timestamps are shown on transcript entries. */
+  readonly showTimestamps: Accessor<boolean>;
+  private readonly setShowTimestampsSignal: Setter<boolean>;
+  private currentShowTimestamps: boolean;
+
   readonly isCompact: Accessor<boolean>;
   readonly isPreview: Accessor<boolean>;
 
   constructor() {
     const initialMode = readStoredMode();
     const initialPinned = readStoredPinned();
+    const initialTimestamps = readStoredShowTimestamps();
     this.currentMode = initialMode;
     this.currentTracePinned = initialPinned;
+    this.currentShowTimestamps = initialTimestamps;
 
     const [mode, setModeSignal] = createSignal<ActivityDisplayMode>(initialMode);
     const [tracePinned, setTracePinnedSignal] = createSignal<boolean>(initialPinned);
+    const [showTimestamps, setShowTimestampsSignal] = createSignal<boolean>(initialTimestamps);
     this.mode = mode;
     this.setModeSignal = setModeSignal;
     this.tracePinned = tracePinned;
     this.setTracePinnedSignal = setTracePinnedSignal;
+    this.showTimestamps = showTimestamps;
+    this.setShowTimestampsSignal = setShowTimestampsSignal;
 
     this.isCompact = createMemo(() => this.mode() === 'compact');
     this.isPreview = createMemo(() => this.mode() === 'preview');
@@ -88,5 +107,20 @@ export class ChatActivityPreferenceService {
 
   toggleTracePinned(): void {
     this.setTracePinned(!this.currentTracePinned);
+  }
+
+  setShowTimestamps(show: boolean): void {
+    if (this.currentShowTimestamps === show) return;
+    this.currentShowTimestamps = show;
+    this.setShowTimestampsSignal(show);
+    try {
+      localStorage.setItem(SHOW_TIMESTAMPS_STORAGE_KEY, show ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  toggleTimestamps(): void {
+    this.setShowTimestamps(!this.currentShowTimestamps);
   }
 }
