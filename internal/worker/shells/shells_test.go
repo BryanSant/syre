@@ -427,6 +427,35 @@ func TestCleanCommand(t *testing.T) {
 		{[]string{"/bin/zsh"}, "/bin/zsh"},
 		{[]string{"/usr/local/bin/node", "server.js", "--port", "3000"}, "node server.js --port 3000"},
 		{nil, ""},
+		// Windows, split the way the C runtime splits a command line.
+		{[]string{`C:\WINDOWS\system32\cmd.exe`, "/d", "/s", "/c", "go test ./..."}, "go test ./..."},
+		{[]string{`C:\WINDOWS\system32\cmd.exe`, "/d", "/s", "/c", `C:\Program`, `Files\nodejs\npx.cmd -y @playwright/mcp@latest`}, `C:\Program Files\nodejs\npx.cmd -y @playwright/mcp@latest`},
+		{[]string{"CMD.EXE", "/C", "echo", "a^&b"}, "echo a&b"},
+		{[]string{`C:\Program Files\PowerShell\7\pwsh.exe`, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "Get-ChildItem -Recurse | Select-Object -First 3"}, "Get-ChildItem -Recurse | Select-Object -First 3"},
+		{[]string{"pwsh", "-c", "Get-ChildItem", "-Recurse"}, "Get-ChildItem -Recurse"},
+		{[]string{"pwsh", "-com", "Invoke-Pester"}, "Invoke-Pester"},
+		// -EncodedCommand is base64 of UTF-16LE: "dotnet test" and "Write-Host 'héllo 世界'".
+		{[]string{"powershell.exe", "-NoLogo", "-EncodedCommand", "ZABvAHQAbgBlAHQAIAB0AGUAcwB0AA=="}, "dotnet test"},
+		{[]string{"powershell.exe", "-enc", "VwByAGkAdABlAC0ASABvAHMAdAAgACcAaADpAGwAbABvACAAFk5MdScA"}, "Write-Host 'héllo 世界'"},
+		{[]string{"pwsh", "-e", "not base64!"}, "pwsh -e not base64!"},
+		{[]string{"pwsh.exe", "-NoProfile", "-File", `C:\x\build.ps1`}, `pwsh.exe -NoProfile -File C:\x\build.ps1`},
+		// wsl.exe runs a command in a distro: its options go, the command stays.
+		{[]string{`C:\WINDOWS\system32\wsl.exe`, "-d", "Ubuntu", "--", "bash", "-lc", "cd ~/src && make test"}, "cd ~/src && make test"},
+		{[]string{"wsl.exe", "--distribution", "Debian", "--user", "root", "--cd", "/srv", "-e", "go", "test", "./..."}, "go test ./..."},
+		{[]string{"wsl", "ls", "-la"}, "ls -la"},
+		{[]string{"wsl.exe", "-d", "Ubuntu"}, "wsl.exe -d Ubuntu"},
+		{[]string{"wsl.exe", "--list", "--verbose"}, "wsl.exe --list --verbose"},
+		// Nested wrappers.
+		{[]string{"cmd.exe", "/c", `C:\Program Files\Git\bin\bash.exe`, "-lc", "npm run build"}, "npm run build"},
+		{[]string{"cmd.exe", "/c", "wsl.exe", "-d", "Ubuntu", "--", "bash", "-c", "pytest -q"}, "pytest -q"},
+		{[]string{"bash", "-lc", `zsh -c "sh -c 'cargo test --workspace'"`}, "cargo test --workspace"},
+		{[]string{"bash", "-c", "bash -c 'npm test' && echo done"}, "bash -c 'npm test' && echo done"},
+		{[]string{"bash", "-c", `bash -c "$CMD"`}, `bash -c "$CMD"`},
+		{[]string{"bash", "-c", "bash ./ci.sh"}, "bash ./ci.sh"},
+		// Commands under login-shell init keep only the command.
+		{[]string{"/bin/bash", "--login", "-c", "go vet ./..."}, "go vet ./..."},
+		{[]string{"zsh", "-l", "-i", "-c", "pnpm dev"}, "pnpm dev"},
+		{[]string{"bash", "-lc", "echo héllo 世界 && ./build.sh"}, "echo héllo 世界 && ./build.sh"},
 	}
 	for _, c := range cases {
 		if got := CleanCommand(c.argv); got != c.want {

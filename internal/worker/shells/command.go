@@ -1,8 +1,11 @@
 package shells
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"path/filepath"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/worker/ownership"
@@ -11,11 +14,13 @@ import (
 // maxCommand caps a cleaned command line (runes).
 const maxCommand = 300
 
-// CleanCommand turns a shell's argv into the command a human would recognise: the script
-// of `sh -c …` / `bash -lc …` / `pwsh -Command …` / `cmd /c …`, with the wrappers agents
-// add around it removed (claude sources a shell snapshot, sets options, runs the command
-// through eval '…' and records the working directory afterwards). Anything else is the
-// argv joined. Capped at maxCommand runes.
+// CleanCommand turns a process's argv into the command a human would recognise: the
+// script of `sh -c …` / `bash -lc …` / `pwsh -Command …` / `pwsh -EncodedCommand …` /
+// `cmd /c …`, through `wsl.exe [-d distro] -- …` and nested wrappers (`cmd /c bash -lc
+// …`, `bash -c "zsh -c '…'"`), with the steps agents add around it removed (claude
+// sources a shell snapshot, sets options, runs the command through eval '…' and records
+// the working directory afterwards). Anything else is the argv joined, its program by
+// base name. Capped at maxCommand runes.
 func CleanCommand(argv []string) string {
 	for len(argv) > 0 && argv[len(argv)-1] == "" {
 		argv = argv[:len(argv)-1]
@@ -23,18 +28,7 @@ func CleanCommand(argv []string) string {
 	if len(argv) == 0 {
 		return ""
 	}
-	cmd := strings.Join(argv, " ")
-	if ownership.IsShell(argv[0]) {
-		if script, ok := shellScript(argv); ok {
-			if isCmdExe(argv[0]) {
-				script = unescapeCmdCaret(script)
-			}
-			cmd = cleanScript(script)
-		}
-	} else {
-		args := append([]string{filepath.Base(argv[0])}, argv[1:]...)
-		cmd = strings.Join(args, " ")
-	}
+	cmd, _ := cleanArgv(argv, 0)
 	cmd = strings.Join(strings.Fields(cmd), " ")
 	if utf8.RuneCountInString(cmd) > maxCommand {
 		r := []rune(cmd)
@@ -43,21 +37,88 @@ func CleanCommand(argv []string) string {
 	return cmd
 }
 
-// shellScript returns the script a shell runs with -c (or the PowerShell / cmd.exe
+// maxWrappers bounds how many nested wrappers CleanCommand looks through.
+const maxWrappers = 4
+
+// cleanArgv is CleanCommand's command for argv, and whether argv was a wrapper (a shell
+// running a script, wsl.exe running a command) that it looked through.
+func cleanArgv(argv []string, depth int) (string, bool) {
+	if depth < maxWrappers {
+		if inner, ok := wslArgv(argv); ok {
+			cmd, _ := cleanArgv(inner, depth+1)
+			return cmd, true
+		}
+	}
+	if !ownership.IsShell(argv[0]) {
+		if isWSL(argv[0]) {
+			return strings.Join(argv, " "), false // wsl.exe --list, a bare wsl.exe
+		}
+		return strings.Join(append([]string{filepath.Base(argv[0])}, argv[1:]...), " "), false
+	}
+	run, ok := shellScript(argv)
+	if !ok {
+		return strings.Join(argv, " "), false
+	}
+	// cmd /c and pwsh -Command run the words that follow: a wrapper among them is still
+	// an argv (Windows splits the command line before cmd.exe sees it).
+	if depth < maxWrappers && len(run.words) > 1 && isWrapper(run.words[0]) {
+		if cmd, unwrapped := cleanArgv(run.words, depth+1); unwrapped {
+			return cmd, true
+		}
+	}
+	script := run.text
+	if isCmdExe(argv[0]) {
+		script = unescapeCmdCaret(script)
+	}
+	script = cleanScript(script)
+	// A POSIX script that is one wrapper command: bash -c "zsh -lc 'make'".
+	if depth < maxWrappers {
+		if words, ok := simpleWords(script); ok && len(words) > 1 && isWrapper(words[0]) {
+			if cmd, unwrapped := cleanArgv(words, depth+1); unwrapped {
+				return cmd, true
+			}
+		}
+	}
+	return script, true
+}
+
+// shellRun is what a shell runs: its script, and for cmd /c and pwsh -Command the words
+// the script was joined from.
+type shellRun struct {
+	text  string
+	words []string
+}
+
+// shellScript returns what a shell runs with -c (or the PowerShell / cmd.exe
 // equivalents).
-func shellScript(argv []string) (string, bool) {
+func shellScript(argv []string) (shellRun, bool) {
+	ps, cmd := isPowerShell(argv[0]), isCmdExe(argv[0])
 	for i := 1; i < len(argv); i++ {
 		a := argv[i]
 		la := strings.ToLower(a)
+		rest := argv[i+1:]
 		switch {
-		case la == "-c" || la == "/c" || la == "/k" || la == "-command" || la == "-commandwithargs":
-			rest := argv[i+1:]
-			// sh -c 'script' name args…: only the script matters; cmd /c and pwsh
-			// -Command join every remaining word.
-			if strings.HasPrefix(la, "/") || strings.HasPrefix(la, "-command") {
-				return strings.Join(rest, " "), len(rest) > 0
+		case cmd:
+			// cmd /d /s /c script: /c (and /k, /r) take every remaining word.
+			if la == "/c" || la == "/k" || la == "/r" {
+				return shellRun{text: strings.Join(rest, " "), words: rest}, len(rest) > 0
 			}
-			// Options may follow -c (claude runs `zsh -c -l 'script'`).
+		case ps:
+			switch {
+			case psParam(la, "-command", 2) || la == "-commandwithargs" || la == "-cwa":
+				return shellRun{text: strings.Join(rest, " "), words: rest}, len(rest) > 0
+			case la == "-e" || la == "-ec" || psParam(la, "-encodedcommand", 4):
+				if len(rest) == 0 {
+					return shellRun{}, false
+				}
+				script, ok := decodePowerShell(rest[0])
+				return shellRun{text: script}, ok
+			case la == "-file" || la == "-f":
+				return shellRun{}, false // a script file, shown as the argv
+			}
+		case la == "-c":
+			// sh -c 'script' name args…: only the script matters. Options may follow -c
+			// (claude runs `zsh -c -l 'script'`).
 			for len(rest) > 0 && (strings.HasPrefix(rest[0], "-") || strings.HasPrefix(rest[0], "+")) {
 				done := rest[0] == "--"
 				rest = rest[1:]
@@ -66,18 +127,139 @@ func shellScript(argv []string) (string, bool) {
 				}
 			}
 			if len(rest) > 0 {
-				return rest[0], true
+				return shellRun{text: rest[0]}, true
 			}
-			return "", false
+			return shellRun{}, false
 		case strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "c") && len(a) <= 5:
 			// Combined flags: -lc, -ic, -lic.
-			if i+1 < len(argv) {
-				return argv[i+1], true
+			if len(rest) > 0 {
+				return shellRun{text: rest[0]}, true
 			}
 		}
 	}
-	return "", false
+	return shellRun{}, false
 }
+
+// psParam reports whether a lower-case argument names PowerShell's parameter full: the
+// parameter or an abbreviation of it at least minLen characters long ("-c", "-com").
+func psParam(a, full string, minLen int) bool {
+	return len(a) >= minLen && strings.HasPrefix(full, a)
+}
+
+// decodePowerShell decodes -EncodedCommand's argument: base64 of UTF-16LE text.
+func decodePowerShell(s string) (string, bool) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b)%2 != 0 {
+		return "", false
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(u)), true
+}
+
+// wslArgv returns the command `wsl.exe` runs in a distro: the words after its options
+// (-d/--distribution, -u/--user, --cd, --shell-type, --system), after -e/--exec or --,
+// or the first word that isn't an option. A management call (wsl --list, a bare wsl.exe)
+// runs no command.
+func wslArgv(argv []string) ([]string, bool) {
+	if !isWSL(argv[0]) {
+		return nil, false
+	}
+	for i := 1; i < len(argv); i++ {
+		switch strings.ToLower(argv[i]) {
+		case "-d", "--distribution", "-u", "--user", "--cd", "--shell-type":
+			i++ // and its value
+		case "--system":
+		case "-e", "--exec", "--":
+			return argv[i+1:], i+1 < len(argv)
+		default:
+			if strings.HasPrefix(argv[i], "-") {
+				return nil, false
+			}
+			return argv[i:], true
+		}
+	}
+	return nil, false
+}
+
+// simpleWords splits a POSIX script into its words when it is one simple command: no
+// unquoted operator, redirection, substitution or variable. Quotes and backslashes are
+// removed as the shell would.
+func simpleWords(s string) ([]string, bool) {
+	var words []string
+	var cur strings.Builder
+	has := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\'':
+			j := strings.IndexByte(s[i+1:], '\'')
+			if j < 0 {
+				return nil, false
+			}
+			cur.WriteString(s[i+1 : i+1+j])
+			i += j + 1
+			has = true
+		case c == '"':
+			i++
+			for ; i < len(s) && s[i] != '"'; i++ {
+				switch {
+				case s[i] == '$' || s[i] == '`':
+					return nil, false
+				case s[i] == '\\' && i+1 < len(s) && strings.IndexByte(`"\$`+"`", s[i+1]) >= 0:
+					i++
+				}
+				cur.WriteByte(s[i])
+			}
+			if i >= len(s) {
+				return nil, false
+			}
+			has = true
+		case c == '\\':
+			if i+1 >= len(s) {
+				return nil, false
+			}
+			i++
+			cur.WriteByte(s[i])
+			has = true
+		case c == ' ' || c == '\t':
+			if has {
+				words = append(words, cur.String())
+				cur.Reset()
+				has = false
+			}
+		case strings.IndexByte("|&;<>()$`\n*?[]{}~#", c) >= 0:
+			return nil, false
+		default:
+			cur.WriteByte(c)
+			has = true
+		}
+	}
+	if has {
+		words = append(words, cur.String())
+	}
+	return words, true
+}
+
+// isWrapper reports a program CleanCommand looks through.
+func isWrapper(arg0 string) bool { return ownership.IsShell(arg0) || isWSL(arg0) }
+
+// progBase is an argv[0]'s lower-case base name without .exe, on either path separator.
+func progBase(arg0 string) string {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(strings.TrimSpace(arg0), `\`, "/")))
+	return strings.TrimSuffix(base, ".exe")
+}
+
+func isWSL(arg0 string) bool { return progBase(arg0) == "wsl" }
+
+func isPowerShell(arg0 string) bool {
+	b := progBase(arg0)
+	return b == "pwsh" || b == "powershell"
+}
+
+func isCmdExe(arg0 string) bool { return progBase(arg0) == "cmd" }
 
 // cleanScript removes agent wrapper steps from a shell script. claude runs every Bash call
 // as
@@ -126,11 +308,6 @@ func cleanScript(s string) string {
 		return s
 	}
 	return strings.Join(keep, " && ")
-}
-
-func isCmdExe(arg0 string) bool {
-	base := strings.ToLower(filepath.Base(strings.ReplaceAll(strings.TrimSpace(arg0), `\`, "/")))
-	return base == "cmd" || base == "cmd.exe"
 }
 
 // unescapeCmdCaret removes cmd.exe's ^ escape characters (e.g. "npx ^@playwright/mcp@latest^").
