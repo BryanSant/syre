@@ -21,6 +21,7 @@ import type {
   TranscriptSource,
 } from '../models/file-view.models';
 import type { UpdateSettings, UpdateStatus } from '../models/update.models';
+import type { AgentUpdateFleetStatus, AgentUpdateSettings } from '../models/agent-update.models';
 import type { WorkspaceFolders } from '../../shared/machines/workspace-folder';
 import type {
   DiscoveredRepoProposal,
@@ -357,6 +358,18 @@ export class ApiClientService {
 
   putUpdateSettings(settings: UpdateSettings): Promise<UpdateStatus> {
     return this.request<UpdateStatus>('/api/update/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  /** Agent CLI auto-updates: each (machine, agent) pair's state and the fleet settings. */
+  getAgentUpdates(): Promise<AgentUpdateFleetStatus> {
+    return this.request<AgentUpdateFleetStatus>('/api/agent-updates');
+  }
+
+  putAgentUpdateSettings(settings: AgentUpdateSettings): Promise<AgentUpdateFleetStatus> {
+    return this.request<AgentUpdateFleetStatus>('/api/agent-updates/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    });
   }
 
   listDevices(): Promise<DevicesResponse> {

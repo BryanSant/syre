@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
+import { AGENT_CLIS, type AgentCli } from '../../core/models/agent-update.models';
 import type { MachinePolicy, WorkClass, Worker } from '../../core/models/syre.models';
 import { CapacityBar, formatGB } from '../../shared/CapacityBar';
 import { SHARE_PRESETS } from '../../shared/ShareDial';
@@ -94,6 +95,11 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
     );
     const same = next.length === defaults.length && next.every((x) => defaults.includes(x));
     set('allowedWork', same ? [] : next);
+  }
+
+  function toggleAgentUpdate(id: AgentCli, on: boolean): void {
+    const cur = draft().agentUpdateOptOut;
+    set('agentUpdateOptOut', on ? cur.filter((x) => x !== id) : [...cur, id]);
   }
 
   function addWindow(): void {
@@ -277,7 +283,7 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
           data-testid="policy-advanced"
         >
           <summary class="select-none font-medium text-[var(--sy-text-secondary)]">
-            Advanced overrides (RAM, CPU, load, sessions, quiet hours)
+            Advanced overrides (RAM, CPU, load, sessions, quiet hours, agent updates)
           </summary>
           <div class="flex flex-col gap-2.5 pt-2.5">
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -487,6 +493,32 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
                   <span class="text-[var(--sy-text-muted)]">No days picked: every day.</span>
                 </Show>
               </div>
+            </fieldset>
+
+            <fieldset
+              class="flex flex-wrap items-center gap-3 m-0 p-0 border-0"
+              data-testid="policy-agent-updates"
+            >
+              <legend class="text-[var(--sy-text-muted)] mb-1">
+                Agent CLI auto-updates on {props.worker.name}
+              </legend>
+              <For each={AGENT_CLIS}>
+                {(a) => (
+                  <label class="inline-flex items-center gap-1.5 text-[var(--sy-text)]">
+                    <input
+                      type="checkbox"
+                      data-testid={`policy-agent-update-${a.id}`}
+                      checked={!draft().agentUpdateOptOut.includes(a.id)}
+                      onChange={(e) => toggleAgentUpdate(a.id, e.currentTarget.checked)}
+                    />
+                    {a.label}
+                  </label>
+                )}
+              </For>
+              <span class="basis-full fs-10.5 text-[var(--sy-text-muted)]">
+                Unchecked: Syre never updates that agent here. Settings → Agent updates turns one
+                off on every machine.
+              </span>
             </fieldset>
           </div>
         </details>

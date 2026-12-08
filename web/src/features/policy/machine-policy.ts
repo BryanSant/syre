@@ -1,3 +1,4 @@
+import { AGENT_CLIS, type AgentCli } from '../../core/models/agent-update.models';
 import { MachinePolicy, MachineRole, WorkClass } from '../../core/models/syre.models';
 
 /** Machine policy in the PWA (SYR-V4RER): pure helpers for the editor and the audit log. */
@@ -66,6 +67,8 @@ export interface PolicyDraft {
   timeZone: string;
   /** Empty: the role's defaults. */
   allowedWork: WorkClass[];
+  /** Agents never auto-updated on this machine. */
+  agentUpdateOptOut: AgentCli[];
 }
 
 export function browserTimeZone(): string {
@@ -111,6 +114,7 @@ export function draftFromPolicy(p: MachinePolicy | undefined | null): PolicyDraf
     })),
     timeZone: p?.time_zone || browserTimeZone(),
     allowedWork: [...(p?.allowed_work ?? [])],
+    agentUpdateOptOut: [...(p?.agent_update_opt_out ?? [])],
   };
 }
 
@@ -180,6 +184,9 @@ export function policyFromDraft(
   const same = work.length === defaults.length && work.every((w) => defaults.includes(w));
   if (work.length && !same) out.allowed_work = work;
   else delete out.allowed_work;
+  const optOut = AGENT_CLIS.map((a) => a.id).filter((id) => d.agentUpdateOptOut.includes(id));
+  if (optOut.length) out.agent_update_opt_out = optOut;
+  else delete out.agent_update_opt_out;
   return { policy: out };
 }
 
@@ -202,6 +209,10 @@ const LABELS: [string, (p: MachinePolicy) => string][] = [
   ['Quiet hours', quietText],
   ['Allowed work', (p) => (p.allowed_work?.length ? p.allowed_work.join(', ') : 'role defaults')],
   ['Workspace roots', (p) => (p.workspace_roots?.length ? p.workspace_roots.join(', ') : 'auto-detected')],
+  [
+    'Agent auto-update off',
+    (p) => (p.agent_update_opt_out?.length ? p.agent_update_opt_out.join(', ') : 'none'),
+  ],
 ];
 
 /**

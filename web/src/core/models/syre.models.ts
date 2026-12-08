@@ -1,4 +1,5 @@
 import type { MachineGroup } from '../../shared/machines/machine-target';
+import type { AgentCli } from './agent-update.models';
 import type { Device } from './device.models';
 import type { SessionActivity, SessionStall, WorkerLoad } from './activity.models';
 import type { ApprovalMode, ChatStatus, ErrorKind } from './agent-chat.models';
@@ -476,6 +477,8 @@ export interface MachinePolicy {
   away_after_s?: number;
   /** Per-machine workspace root overrides for Auto-mode sandbox guard (SYR-QMZXW). */
   workspace_roots?: string[];
+  /** Agents whose CLIs Syre never auto-updates on this machine. */
+  agent_update_opt_out?: AgentCli[];
 }
 
 /** One graphics processor (machine facts). */

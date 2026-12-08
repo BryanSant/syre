@@ -30,6 +30,21 @@ describe('machine policy editor', () => {
     });
   });
 
+  it('saves the agents opted out of auto-updates in protocol order, and none as no field', () => {
+    const d = draftFromPolicy({ agent_update_opt_out: ['pi'] });
+    expect(d.agentUpdateOptOut).toEqual(['pi']);
+    d.agentUpdateOptOut = ['pi', 'claude'];
+    expect(policyFromDraft(d, { role: 'interactive' }).policy).toEqual({
+      role: 'interactive',
+      agent_update_opt_out: ['claude', 'pi'],
+    });
+    d.agentUpdateOptOut = [];
+    expect(policyFromDraft(d, { agent_update_opt_out: ['pi'] }).policy).toEqual({});
+    expect(
+      policyChangeLines(JSON.stringify({ before: {}, after: { agent_update_opt_out: ['claude'] } })),
+    ).toEqual(['Agent auto-update off: none → claude']);
+  });
+
   it('defaults each role to the work it runs (internal/policy.DefaultAllowedWork)', () => {
     expect(roleWork(undefined)).toEqual(['chat', 'task', 'issue', 'pipeline', 'deploy']);
     expect(roleWork('dedicated')).toEqual(['chat', 'task', 'issue', 'pipeline', 'deploy']);

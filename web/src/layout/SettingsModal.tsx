@@ -23,6 +23,7 @@ import { ModalDialog } from '../shared/ModalDialog';
 import { SegmentedRadio } from '../shared/SegmentedRadio';
 import { BranchTemplateInput } from '../shared/work-context/BranchTemplateInput';
 import { AgentProfilesSettings } from './AgentProfilesSettings';
+import { AgentUpdateSettings } from './AgentUpdateSettings';
 import { CredentialVaultSettings } from './CredentialVaultSettings';
 import { EditorSettings } from './EditorSettings';
 import { ForgeSettings } from './ForgeSettings';
@@ -84,7 +85,8 @@ export interface SettingsModalProps {
 /**
  * Hub Settings modal: Appearance, Session defaults, Delivery, Forges, Credential Vault,
  * Agent Profiles, Devices, Orchestrator, Your name, Fleet, Autopilot, Stalls, Policy,
- * Environments, Shells, Editor, Storage, API-key LLM, Questions, Security, and Updates.
+ * Environments, Shells, Editor, Storage, API-key LLM, Questions, Security, Updates, and
+ * Agent updates.
  */
 export function SettingsModal(props: SettingsModalProps) {
   const app = useApp();
@@ -152,6 +154,7 @@ export function SettingsModal(props: SettingsModalProps) {
     { id: 'questions', label: 'Questions' },
     { id: 'security', label: 'Security' },
     { id: 'updates', label: 'Updates' },
+    { id: 'agent-updates', label: 'Agent updates' },
   ]);
 
   const accountOptions = createMemo(() =>
@@ -1195,6 +1198,9 @@ export function SettingsModal(props: SettingsModalProps) {
                 Check for Updates…
               </button>
             </div>
+
+            {/* Agent CLI updates */}
+            <AgentUpdateSettings />
           </div>
         </div>
 
