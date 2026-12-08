@@ -1,6 +1,16 @@
-import { Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import {
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  createSignal,
+  onSettled,
+  untrack,
+} from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { AgentLoginEvent } from '../../core/models/agent-chat.models';
+import { VAULT_PROVIDERS } from '../../core/models/credential.models';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { openSafeUrl, safeHttpUrl } from '../../shared/safe-url';
@@ -8,17 +18,9 @@ import type { ReloginRequest } from './relogin.service';
 
 type LoginPhase = 'starting' | 'active' | 'finishing' | 'success' | 'fallback';
 
-const PROVIDER_LABELS: Record<string, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  copilot: 'GitHub Copilot',
-  grok: 'Grok',
-  agy: 'Antigravity',
-  muse: 'Muse',
-};
-
 function providerDisplayName(provider: string): string {
-  return PROVIDER_LABELS[provider.toLowerCase()] ?? provider;
+  const id = provider.toLowerCase();
+  return VAULT_PROVIDERS.find((p) => p.id === id)?.label ?? provider;
 }
 
 function urlHost(raw: string): string {
@@ -73,7 +75,6 @@ export function ReloginDialog() {
 
   let activeLoginId = '';
   let activeReq: ReloginRequest | null = null;
-  let watchedReq: ReloginRequest | null = null;
   let seenSignedOut = false;
   let copyCodeTimer: ReturnType<typeof setTimeout> | null = null;
   let copyUrlTimer: ReturnType<typeof setTimeout> | null = null;
@@ -124,6 +125,8 @@ export function ReloginDialog() {
   };
 
   const completeWithSuccess = (req: ReloginRequest) => {
+    // The login's done event and the account probe can both report success: finish once.
+    if (phase() === 'success') return;
     activeLoginId = '';
     clearSensitiveState();
     setPhase('success');
@@ -271,33 +274,31 @@ export function ReloginDialog() {
       if (activeReq === req) return;
       cancelActiveLogin();
       activeReq = req;
+      seenSignedOut = false;
       startLogin(req);
     },
   );
 
-  // Close automatically once the status probe reports the account signed in again.
-  createEffect(
-    () => {
-      const req = app.relogin.request();
-      if (!req || req.mode === 'add' || !req.accountId) return null;
-      const state = app.agentAccounts.find(req.accountId)?.auth?.state;
-      return { req, state };
-    },
-    (info) => {
-      if (!info) return;
-      const { req, state } = info;
-      if (watchedReq !== req) {
-        watchedReq = req;
-        seenSignedOut = false;
-      }
-      if (state === 'logged_out') {
-        seenSignedOut = true;
-        return;
-      }
-      if (!seenSignedOut || state === undefined || phase() === 'success') return;
-      completeWithSuccess(req);
-    },
-  );
+  // The reconnecting account's auth state. A memo, so the effect below runs when the
+  // state changes, not on every account-list update (an effect's apply reruns whenever
+  // its compute does, even with an equal value).
+  const watchedAuthState = createMemo(() => {
+    const req = app.relogin.request();
+    if (!req || req.mode === 'add' || !req.accountId) return null;
+    return app.agentAccounts.find(req.accountId)?.auth?.state ?? null;
+  });
+
+  // Close automatically once the status probe reports the account signed in again
+  // (after it was seen signed out, so a stale "ok" doesn't close it at once).
+  createEffect(watchedAuthState, (state) => {
+    const req = untrack(() => app.relogin.request());
+    if (!req || state === null) return;
+    if (state === 'logged_out') {
+      seenSignedOut = true;
+      return;
+    }
+    if (seenSignedOut) completeWithSuccess(req);
+  });
 
   const submitCode = () => {
     const req = app.relogin.request();
@@ -434,7 +435,7 @@ export function ReloginDialog() {
                 <p class="fs-13 text-[var(--sy-text-secondary)] m-0 leading-relaxed">
                   {isAdd()
                     ? `Sign in to authorize ${req().label} and store its credentials in your Credential Vault.`
-                    : `Your ${req().label} subscription requires reauthorization. Follow the steps below — chats and runs will resume automatically once connected.`}
+                    : `Sign in again to renew ${req().label}'s login. Once connected, new chats and runs use it, and the sessions running on it get it in place.`}
                 </p>
               </div>
               <button
@@ -782,7 +783,7 @@ export function ReloginDialog() {
               {/* Brief success confirmation */}
               <Match when={phase() === 'success'}>
                 <div
-                  class="flex items-center gap-3 rounded-[var(--sy-radius-lg)] bg-emerald-500/10 px-4 py-5 text-emerald-400"
+                  class="flex items-center gap-3 rounded-[var(--sy-radius-lg)] bg-[var(--sy-green-soft)] px-4 py-5 text-[var(--sy-green)]"
                   role="status"
                   data-testid="relogin-success"
                 >

@@ -278,7 +278,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     // (no per-machine command any more, SYR-2Q6YJ).
     await expect(card.getByTestId('relogin-command')).toHaveCount(0);
     await card.getByTestId('error-sign-in').click();
-    const dialog = page.getByRole('dialog', { name: 'Mock 2 needs you to sign in again' });
+    const dialog = page.getByRole('dialog', { name: 'Reconnect Mock 2' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Close' }).first().click();
     await expect(dialog).toBeHidden();
