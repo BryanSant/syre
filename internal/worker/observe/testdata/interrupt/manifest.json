@@ -25,9 +25,15 @@
  },
  {
   "agent": "grok", "store": "grok-host", "file": "grok-host.json",
-  "recorded": "grok 2.0.5 unified (Grok Build), macOS, 2026-12-07",
-  "cases": "the store right after a Ctrl-C mid-tool, which follows a Ctrl-C while thinking: grok wrote nothing for the second turn, and closed the first with an empty assistant message only when the second prompt started; grok-started-run is gone",
-  "interrupts": 2, "cancels": 1
+  "recorded": "grok 2.0.15 unified (Grok Build), macOS, 2026-12-08",
+  "cases": "the store right after a Ctrl-C mid-tool, which follows a Ctrl-C while thinking and two mid-reply (Esc does nothing mid-turn): grok wrote nothing for the last turn, and closed each earlier one only when the next prompt started, with the step it was in marked pendingToolCallStartedAtMs (empty, or the streamed text); grok-started-run is gone",
+  "interrupts": 4, "cancels": 3
+ },
+ {
+  "agent": "grok", "store": "grok-host", "file": "grok-host-next-prompt.json",
+  "recorded": "grok 2.0.15 unified (Grok Build), macOS, 2026-12-08",
+  "cases": "the same session after its next prompt: grok closed the mid-tool turn with its marked step, the shell call and its result (\"Shell command was interrupted by the user…\", an error in its providerOptions only)",
+  "interrupts": 4, "cancels": 4
  },
  {
   "agent": "copilot", "store": "copilot", "file": "copilot-events.jsonl",

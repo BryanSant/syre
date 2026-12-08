@@ -266,10 +266,11 @@ func (g *GrokSource) discoverHost(d GrokDir, since time.Time, finder *procFinder
 
 // grokHostRunFile is the file grok 2.0 keeps in a session's dir while a run is in
 // progress: it writes the run's request id there when a prompt starts a run and deletes
-// the file when the run ends, finished or cancelled (grok 2.0.5, 2026-12-07: gone within
-// half a second of a Ctrl-C, mid-reply and mid-tool alike). A Ctrl-C writes nothing to
-// the session's store or its transcript: the cancelled turn's messages reach the store
-// only with the next prompt. So the run file is how a live session's status is told.
+// the file when the run ends, finished or cancelled (grok 2.0.15, 2026-12-08: gone within
+// a 0.2 s poll of a Ctrl-C, while thinking, mid-reply and mid-tool alike). A Ctrl-C adds
+// no message to the session's conversation: the cancelled turn's messages reach it only
+// with the next prompt (cursorInterrupted). So the run file is how a live session's
+// status is told.
 const grokHostRunFile = "grok-started-run"
 
 // grokHostRunStatus is a live grok 2.0 session's status by its run file: working while

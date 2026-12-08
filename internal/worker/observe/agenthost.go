@@ -215,7 +215,9 @@ func cursorTimestamp(s string) time.Time {
 //   - a user message with a <user_query>: user_message (the query), status working; other
 //     user messages (rules, environment, reminders) and system ones are skipped;
 //   - assistant text: message; tool-call parts: tool_call running; a step without tool
-//     calls ends the turn (turn_end, status idle; cancelled when the message is empty);
+//     calls ends the turn (turn_end, status idle);
+//   - a step the user interrupted (cursorInterrupted) ends the turn cancelled: right
+//     there without tool calls, after their results with them (or at the next prompt);
 //   - tool-result parts: tool_call completed (failed when marked an error);
 //   - background shells and sub-agents: job events (cursor_jobs.go); a user message that
 //     tells the model a background job ended ends that job and is no prompt.
@@ -235,6 +237,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 	var status protocol.ChatStatus
 	tools := map[string]*protocol.AgentToolCall{}
 	made := map[string]cursorToolUse{} // tool calls of this batch, for their results' jobs
+	var cut map[string]bool            // an interrupted step's calls still without a result
 	add := func(ev protocol.AgentChatEvent) {
 		ev.At, ev.AgentSessionID = at, sessionID
 		if ev.Kind == protocol.EventStatus {
@@ -246,6 +249,11 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		out = append(out, ev)
 	}
 	set := func(s protocol.ChatStatus) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}) }
+	end := func(reason protocol.StopReason) {
+		cut = nil
+		add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason})
+		set(protocol.ChatStatusIdle)
+	}
 	if title != "" {
 		add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: chat.Truncate(title, 200)})
 	}
@@ -282,6 +290,9 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 			if q == nil {
 				continue
 			}
+			if cut != nil {
+				end(protocol.StopCancelled) // the interrupted step's calls got no result
+			}
 			at = mod
 			if i != last {
 				if ts := cursorTimestampRe.FindStringSubmatch(all.String()); ts != nil {
@@ -296,6 +307,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 			}
 		case "assistant":
 			calls := 0
+			var ids []string
 			var b strings.Builder
 			for _, p := range parts {
 				switch p.Type {
@@ -303,6 +315,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 					b.WriteString(p.Text)
 				case "tool-call":
 					calls++
+					ids = append(ids, p.ToolCallID)
 					var call cursorToolUse
 					call.name, call.args = cursorUnwrap(p.ToolName, p.Args)
 					made[p.ToolCallID] = call
@@ -322,15 +335,19 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 			}
 			// A batch that continues a turn starts with no status: its final step still
 			// ends the turn.
-			if calls == 0 && status != protocol.ChatStatusIdle {
-				reason := protocol.StopEndTurn
-				if len(parts) == 0 {
-					// grok 2.0 closes a turn a Ctrl-C cancelled before any reply with an empty
-					// assistant message (written when the next prompt starts a run).
-					reason = protocol.StopCancelled
+			interrupted := cursorInterrupted(m.ProviderOptions)
+			switch {
+			case calls == 0 && status != protocol.ChatStatusIdle:
+				if interrupted {
+					end(protocol.StopCancelled)
+				} else {
+					end(protocol.StopEndTurn)
 				}
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason})
-				set(protocol.ChatStatusIdle)
+			case calls > 0 && interrupted:
+				cut = make(map[string]bool, len(ids))
+				for _, id := range ids {
+					cut[id] = true
+				}
 			}
 		case "tool":
 			results := 0
@@ -353,9 +370,13 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 				}
 				delete(tools, p.ToolCallID)
 				delete(made, p.ToolCallID)
+				var opts jsontext.Value
+				if results == 1 { // the message's options describe its only result
+					opts = m.ProviderOptions
+				}
 				done := *tc
 				done.Status = protocol.ToolCompleted
-				if p.IsError {
+				if p.IsError || cursorResultFailed(opts) {
 					done.Status = protocol.ToolFailed
 				}
 				var res string
@@ -371,18 +392,39 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 					}
 				}
 				done.Output = chat.Redact(chat.Truncate(res, 4000))
-				var opts jsontext.Value
-				if results == 1 { // the message's options describe its only result
-					opts = m.ProviderOptions
-				}
 				if j := cursorResultJob(p, call, opts, res); j != nil {
 					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
 				}
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &done})
+				if cut != nil {
+					delete(cut, p.ToolCallID)
+					if len(cut) == 0 {
+						end(protocol.StopCancelled)
+					}
+				}
 			}
 		}
 	}
 	return out
+}
+
+// cursorInterrupted reports a step the user interrupted, from its message's providerOptions:
+// grok 2.0 marks the step it was in when a Ctrl-C cancelled the run with
+// cursor.pendingToolCallStartedAtMs (and the calls it was running under
+// pendingToolExecutionContracts), and writes it only when the next prompt starts a run
+// (grok 2.0.15, 2026-12-08): empty while the model still thought, the streamed text
+// mid-reply, its tool calls mid-tool (then their results: "Shell command was interrupted by
+// the user…"). A step that finished carries neither.
+func cursorInterrupted(opts jsontext.Value) bool {
+	if len(opts) == 0 {
+		return false
+	}
+	var o struct {
+		Cursor struct {
+			PendingSince int64 `json:"pendingToolCallStartedAtMs"`
+		} `json:"cursor"`
+	}
+	return json.Unmarshal(opts, &o) == nil && o.Cursor.PendingSince != 0
 }
 
 var cursorExitCodeRe = regexp.MustCompile(`(?i)^Exit code:\s*(-?\d+)$`)

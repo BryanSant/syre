@@ -2,8 +2,14 @@ package observe
 
 import (
 	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Message builders for the agent-host conversation format (agenthost.go).
@@ -74,5 +80,102 @@ func TestCursorRootMessageIDsStopsAtGarbage(t *testing.T) {
 	}
 	if got := cursorRootMessageIDs([]byte{0xff, 0xff}); len(got) != 0 {
 		t.Fatalf("garbage: %v", got)
+	}
+}
+
+// readCursorRecording reads a recorded grok 2.0 conversation (testdata/interrupt).
+func readCursorRecording(t *testing.T, file string) []cursorMessage {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "interrupt", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fix struct {
+		Messages []cursorMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &fix); err != nil {
+		t.Fatal(err)
+	}
+	return fix.Messages
+}
+
+// grok 2.0.15 closes each turn a Ctrl-C cancelled when the next prompt starts, marking the
+// step it was in: empty (thinking), the streamed text (mid-reply), or the running shell
+// call (mid-tool), whose result is an error only in its providerOptions. Each ends its turn
+// cancelled; finished turns end as usual.
+func TestCursorEventsEndInterruptedStepsCancelled(t *testing.T) {
+	msgs := readCursorRecording(t, "grok-host-next-prompt.json")
+	var ends []protocol.StopReason
+	var shell *protocol.AgentToolCall
+	for _, ev := range CursorEvents("s", "", msgs, time.Now()) {
+		switch {
+		case ev.Kind == protocol.EventTurnEnd:
+			ends = append(ends, ev.StopReason)
+		case ev.Kind == protocol.EventToolCall && strings.HasPrefix(ev.ToolCall.ID, "call-4b497623"):
+			shell = ev.ToolCall
+		}
+	}
+	want := []protocol.StopReason{protocol.StopEndTurn, protocol.StopCancelled, protocol.StopEndTurn, protocol.StopCancelled,
+		protocol.StopCancelled, protocol.StopEndTurn, protocol.StopEndTurn, protocol.StopCancelled, protocol.StopEndTurn}
+	if !slices.Equal(ends, want) {
+		t.Errorf("turn ends = %v, want %v", ends, want)
+	}
+	if shell == nil || shell.Status != protocol.ToolFailed {
+		t.Errorf("interrupted shell call = %+v, want failed", shell)
+	}
+}
+
+// An interrupted step whose call got no result still ends its turn cancelled, at the next
+// prompt.
+func TestCursorEventsInterruptedCallWithoutResultEndsAtTheNextPrompt(t *testing.T) {
+	msgs := readCursorRecording(t, "grok-host-next-prompt.json")
+	i := slices.IndexFunc(msgs, func(m cursorMessage) bool {
+		return m.Role == "tool" && strings.Contains(string(m.Content), "interrupted by the user")
+	})
+	if i < 0 {
+		t.Fatal("no interrupted shell result in the recording")
+	}
+	msgs = slices.Delete(slices.Clone(msgs), i, i+1)
+	evs := CursorEvents("s", "", msgs, time.Now())
+	last := -1
+	for j, ev := range evs {
+		if ev.Kind == protocol.EventUserMessage {
+			last = j
+		}
+	}
+	if last < 2 || evs[last-2].Kind != protocol.EventTurnEnd || evs[last-2].StopReason != protocol.StopCancelled ||
+		evs[last-1].Kind != protocol.EventStatus || evs[last-1].Status != protocol.ChatStatusIdle {
+		t.Fatalf("events before the last prompt: %+v", evs[max(0, last-3):last+1])
+	}
+}
+
+// grok 2.0.15 moves a shell still running after its wait to the background (its result's
+// outputDigest: backgroundReason, shellId) and tells the model it ended with a
+// <system-reminder>, no prompt of the user's: the shell is a job from start to end.
+func TestCursorEventsGrokBackgroundedShell(t *testing.T) {
+	var jobs []protocol.AgentJob
+	prompts := 0
+	for _, ev := range CursorEvents("s", "", readCursorRecording(t, "grok-host-next-prompt.json"), time.Now()) {
+		if ev.Kind == protocol.EventJob {
+			jobs = append(jobs, *ev.Job)
+		}
+		if ev.Kind == protocol.EventUserMessage {
+			prompts++
+		}
+	}
+	if prompts != 8 {
+		t.Errorf("prompts = %d, want 8 (the reminder is none)", prompts)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("jobs = %+v, want the shell's start and end", jobs)
+	}
+	start, end := jobs[0], jobs[1]
+	if start.Kind != protocol.JobShell || start.TaskID != "810837" || !start.Background || start.Status != protocol.JobRunning ||
+		start.Command != "python3 check.py" || start.PID != 4242 ||
+		start.OutputFile != "/Users/user/.grok/agent-host/projects/work-proj/terminals/810837.txt" {
+		t.Errorf("start = %+v", start)
+	}
+	if end.TaskID != "810837" || end.Status != protocol.JobDone || end.ExitCode == nil || *end.ExitCode != 0 {
+		t.Errorf("end = %+v", end)
 	}
 }

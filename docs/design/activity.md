@@ -347,13 +347,16 @@ otherwise the steps decide. `RUNNING`, `CANCELING` and `BUSY` are working, `IDLE
 anything else tells nothing. `not_fully_idle` (background work still running after the
 turn) is not read: the tree shows that work as jobs.
 
-**grok 2.0's run file.** grok 2.0 (Grok Build) writes nothing to a session's store or its
-transcript on a Ctrl-C: the cancelled turn's messages reach `session.sqlite` only when the
-next prompt starts a run (an empty assistant message closes a turn cancelled before any
-reply, `turn_end` cancelled). What it does is delete `sessions/<id>/grok-started-run`,
-which it writes when a run starts and deletes when the run ends, finished or cancelled
-(grok 2.0.5, within half a second). So a live grok 2.0 session publishes its status by
-that file (`observe.grokHostRunStatus`): working while it exists, idle once it is gone.
+**grok 2.0's run file.** grok 2.0 (Grok Build) adds no message to a session's
+conversation on a Ctrl-C: the cancelled turn's messages reach `session.sqlite` only when
+the next prompt starts a run. Then the step it was in carries
+`providerOptions.cursor.pendingToolCallStartedAtMs` (empty while it still thought, the
+streamed text mid-reply, its calls and their "interrupted by the user" results mid-tool),
+which ends that turn cancelled (`observe.cursorInterrupted`). What a Ctrl-C does at once
+is delete `sessions/<id>/grok-started-run`, which grok writes when a run starts and
+deletes when the run ends, finished or cancelled (grok 2.0.15, within a 0.2 s poll). So a
+live grok 2.0 session publishes its status by that file (`observe.grokHostRunStatus`):
+working while it exists, idle once it is gone.
 
 **Recorded interrupts.** `internal/worker/observe/testdata/interrupt` holds a real
 recording of a user interrupting each observed agent CLI, mid-reply and mid-tool, with

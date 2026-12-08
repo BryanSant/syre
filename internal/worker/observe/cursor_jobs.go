@@ -20,7 +20,11 @@ import (
 //   - a background shell: the Shell call's result message carries
 //     providerOptions.cursor.highLevelToolCallResult.output {isBackground, terminalsFolder,
 //     success {shellId, pid, command, backgroundReason}} (its text says the same: "Shell
-//     ID: N", "Output will be written to <terminals>/<N>.txt"). The shell writes to that
+//     ID: N", "Output will be written to <terminals>/<N>.txt"). grok 2.0.15 also moves a
+//     shell still running after its wait (block_until_ms) to the background: its result
+//     has the same under outputDigest, isBackground false and success.backgroundReason
+//     SHELL_BACKGROUND_REASON_TIMEOUT, and its text <task-id>N</task-id>,
+//     <output-file>…</output-file>, <status>running</status>. The shell writes to that
 //     terminal file: a "---" header (pid, cwd, command, title, status), its output, and
 //     once it ends a "---" footer with exit_code. The chat records the end only when
 //     cursor-agent tells the model (below), so the file is polled too (RegisterJobPoller);
@@ -31,7 +35,9 @@ import (
 //   - cursor-agent tells the model a background job ended with a user message holding a
 //     <system_notification> with a <task> block of "key: value" lines (kind shell or
 //     subagent, status, task_id: the shell id or agent id, detail: exit_code=N), followed
-//     by a <user_query> asking it to report. That message is no prompt of the user's.
+//     by a <user_query> asking it to report; grok 2.0.15 with a <system-reminder>
+//     'Background task "N" completed (exit code: 0).' and no query (the model still takes
+//     a turn on it). That message is no prompt of the user's.
 //
 // A sub-agent's chat is a chat dir without meta.json, so it never shows as a session of
 // its own (Discover skips it).
@@ -57,6 +63,10 @@ var (
 	cursorAgentIDText   = regexp.MustCompile(`Agent ID: ([0-9A-Za-z-]+)`)
 	cursorNotifyExit    = regexp.MustCompile(`exit_code=(-?[0-9]+)`)
 	cursorNotifyTaskTag = regexp.MustCompile(`(?s)<task>(.*?)</task>`)
+	// grok 2.0.15's backgrounded shell (its result's text) and the reminder of its end.
+	cursorTaskIDText   = regexp.MustCompile(`<task-id>([0-9]+)</task-id>`)
+	cursorTaskFileText = regexp.MustCompile(`<output-file>([^<\r\n]+)</output-file>`)
+	cursorReminderEnd  = regexp.MustCompile(`Background task "([^"]+)" ([A-Za-z]+)(?: \(exit code: (-?[0-9]+)\))?`)
 )
 
 // cursorToolUse is a tool call as the model made it, kept until its result.
@@ -116,23 +126,57 @@ func cursorStartJob(id string, call cursorToolUse) *protocol.AgentJob {
 		AgentType: a.SubagentType, Background: a.background(), Status: protocol.JobRunning}
 }
 
-// cursorResultOptions is the part of a tool message's providerOptions read here.
+// cursorResultOptions is the part of a tool message's providerOptions read here. Its
+// output is an object for a success and a list of strings for an error (grok 2.0.15), so
+// it is decoded on its own (cursorResultOutput).
 type cursorResultOptions struct {
 	Cursor struct {
 		Result struct {
-			Output struct {
-				Success struct {
-					Command string         `json:"command"`
-					ShellID jsontext.Value `json:"shellId"`
-					PID     int            `json:"pid"`
-					AgentID string         `json:"agentId"`
-				} `json:"success"`
-				IsBackground    bool   `json:"isBackground"`
-				TerminalsFolder string `json:"terminalsFolder"`
-			} `json:"output"`
-			IsError bool `json:"isError"`
+			Output       jsontext.Value `json:"output"`
+			OutputDigest jsontext.Value `json:"outputDigest"`
+			IsError      bool           `json:"isError"`
 		} `json:"highLevelToolCallResult"`
 	} `json:"cursor"`
+}
+
+// cursorResultOutput is a result's output: what a shell or a sub-agent started.
+type cursorResultOutput struct {
+	Success struct {
+		Command          string         `json:"command"`
+		ShellID          jsontext.Value `json:"shellId"`
+		PID              int            `json:"pid"`
+		AgentID          string         `json:"agentId"`
+		BackgroundReason string         `json:"backgroundReason"`
+	} `json:"success"`
+	IsBackground    bool   `json:"isBackground"`
+	TerminalsFolder string `json:"terminalsFolder"`
+}
+
+// background reports a shell that runs on in the background: sent there (isBackground),
+// or moved there when it outlived its wait (a backgroundReason).
+func (o cursorResultOutput) background() bool {
+	r := o.Success.BackgroundReason
+	return o.IsBackground || (r != "" && !strings.HasSuffix(r, "_UNSPECIFIED"))
+}
+
+func readCursorResultOptions(opts jsontext.Value) (cursorResultOptions, cursorResultOutput) {
+	var o cursorResultOptions
+	var out cursorResultOutput
+	if len(opts) == 0 || json.Unmarshal(opts, &o) != nil {
+		return o, out
+	}
+	if json.Unmarshal(o.Cursor.Result.Output, &out) != nil || (out.Success.ShellID == nil && out.Success.AgentID == "") {
+		out = cursorResultOutput{}
+		_ = json.Unmarshal(o.Cursor.Result.OutputDigest, &out)
+	}
+	return o, out
+}
+
+// cursorResultFailed reports a result its message's providerOptions mark an error (grok
+// 2.0.15 marks it there only, as for an interrupted shell).
+func cursorResultFailed(opts jsontext.Value) bool {
+	o, _ := readCursorResultOptions(opts)
+	return o.Cursor.Result.IsError
 }
 
 // cursorResultJob is what a tool result adds to a job: a background shell's start (with
@@ -148,11 +192,7 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 	if name == "" {
 		name, _ = cursorUnwrap(p.ToolName, nil)
 	}
-	var o cursorResultOptions
-	if len(opts) > 0 {
-		_ = json.Unmarshal(opts, &o)
-	}
-	out := o.Cursor.Result.Output
+	o, out := readCursorResultOptions(opts)
 	var a cursorJobArgs
 	_ = json.Unmarshal(call.args, &a)
 	switch {
@@ -162,23 +202,19 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 		}
 		shellID := strings.Trim(string(out.Success.ShellID), `" `)
 		file := ""
-		if out.IsBackground && validShellID(shellID) && isAbsAgentPath(out.TerminalsFolder) {
+		if out.background() && validShellID(shellID) && isAbsAgentPath(out.TerminalsFolder) {
 			sep := "/"
 			if strings.Contains(out.TerminalsFolder, `\`) {
 				sep = `\`
 			}
 			file = strings.TrimRight(out.TerminalsFolder, `/\`) + sep + shellID + ".txt"
 		}
-		if !out.IsBackground || !validShellID(shellID) {
+		if !out.background() || !validShellID(shellID) {
 			// No options (an older cursor-agent, or several results in one message): the
 			// result's text.
-			m := cursorShellIDText.FindStringSubmatch(text)
-			if m == nil || !strings.HasPrefix(text, "Background command started") {
+			var ok bool
+			if shellID, file, ok = cursorBackgroundText(text); !ok {
 				return nil
-			}
-			shellID, file = m[1], ""
-			if f := cursorShellOutText.FindStringSubmatch(text); f != nil {
-				file = f[1]
 			}
 		}
 		cmd := cmpOr(a.Command, out.Success.Command)
@@ -206,6 +242,26 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 	return nil
 }
 
+// cursorBackgroundText reads a background shell's id and terminal file from its result's
+// text: cursor-agent's "Background command started… Shell ID: N… Output will be written
+// to <file>", or grok 2.0.15's <task-id>N</task-id> <output-file>…</output-file>
+// <status>running</status>.
+func cursorBackgroundText(text string) (id, file string, ok bool) {
+	if m := cursorShellIDText.FindStringSubmatch(text); m != nil && strings.HasPrefix(text, "Background command started") {
+		if f := cursorShellOutText.FindStringSubmatch(text); f != nil {
+			file = f[1]
+		}
+		return m[1], file, true
+	}
+	if m := cursorTaskIDText.FindStringSubmatch(text); m != nil && strings.Contains(text, "<status>running</status>") {
+		if f := cursorTaskFileText.FindStringSubmatch(text); f != nil && isAbsAgentPath(f[1]) {
+			file = f[1]
+		}
+		return m[1], file, true
+	}
+	return "", "", false
+}
+
 func validShellID(s string) bool {
 	if s == "" || len(s) > 20 {
 		return false
@@ -222,6 +278,9 @@ func validShellID(s string) bool {
 // its shell or agent id: the tool call id is cut across lines). ok reports that text is
 // such a notification.
 func cursorNotificationJobs(text string) (jobs []*protocol.AgentJob, ok bool) {
+	if strings.Contains(text, "<system-reminder>") {
+		return cursorReminderJobs(text)
+	}
 	if !strings.Contains(text, "<system_notification>") {
 		return nil, false
 	}
@@ -249,6 +308,22 @@ func cursorNotificationJobs(text string) (jobs []*protocol.AgentJob, ok bool) {
 		jobs = append(jobs, j)
 	}
 	return jobs, true
+}
+
+// cursorReminderJobs is how grok 2.0.15's <system-reminder> ends background tasks:
+// 'Background task "N" completed (exit code: 0).' ok reports that it names one.
+func cursorReminderJobs(text string) (jobs []*protocol.AgentJob, ok bool) {
+	for _, m := range cursorReminderEnd.FindAllStringSubmatch(text, -1) {
+		ok = true
+		j := &protocol.AgentJob{TaskID: m[1]}
+		if n, err := strconv.Atoi(m[3]); err == nil && m[3] != "" {
+			j.ExitCode = &n
+		}
+		if j.Status = cursorEndState(m[2], j.ExitCode); j.Status != "" {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs, ok
 }
 
 // cursorEndState maps how cursor-agent says a job ended to a job state ("" for a state

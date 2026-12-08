@@ -259,6 +259,19 @@ process `agent-host-2.0.5` (argv[0] stays `grok`).
 - **Processes.** The TUI starts its agent host under a `/bin/sh -c` supervisor (`$0`
   `grok-agent-host-supervisor`) with a watcher subshell, then a node daemon that runs the
   tool shells.
+- **2.0.15 (checked 2026-12-08, macOS).** `grok --version`: `2.0.15 (…, public 1.0.106)
+  [unified]`; the lease's pid is a process named `grok`. The session dir gains
+  `grok-session-effort` (model, effort), `grok-sandbox-profile`, `grok-system-prompt`,
+  `grok-title-refresh`, `grok-last-active-at`, `grok-session-tally`, `memory-notice` and
+  `grok-last-turn-summary` (a one-line summary written a few seconds after a turn ends);
+  `grok-started-run` and the store are as before. A Shell call still running after its
+  wait (`block_until_ms`, 30 s) moves to the background on its own: its result says
+  `<task-id>N</task-id>`, `<output-file>…/terminals/N.txt</output-file>`,
+  `<status>running</status>`, and its `providerOptions` carry
+  `highLevelToolCallResult.outputDigest` (`isBackground: false`, `success.backgroundReason:
+  SHELL_BACKGROUND_REASON_TIMEOUT`, `shellId`, `pid`). Its end reaches the model as a user
+  message `<system-reminder>Background task "N" completed (exit code: 0).…`, with no
+  `<user_query>`; the model takes a turn on it all the same.
 - **MCP tool-call deadline:** not cursor-agent's fixed 60 s. Measured over ACP with an HTTP
   MCP tool that sleeps: 90 s and 200 s calls both completed (grok 1.x: 6000 s default), so
   Syre sets no ask_user limit for grok.
@@ -405,13 +418,15 @@ recordings are `internal/worker/observe/testdata/interrupt` (`manifest.json` lis
 `TestRecordedInterruptsEndTheTurn` reads each one through its source.
 opencode and pi were driven in tmux on Fedora with BYOK keys (claude-haiku-4-5), kiro
 (signed in with Google, model auto, about 0.07 credits) the same way on 2026-12-08.
+grok 2.0.15 was re-recorded in tmux on macOS on 2026-12-08 (a 0.2 s poll of the session
+dir; Ctrl-C while thinking, two mid-reply, one mid-tool, and Esc mid-turn, which did nothing).
 
 | CLI (version, where) | Key | Mid-reply | Mid-tool |
 |---|---|---|---|
 | claude 2.1.339, Windows | Esc or Ctrl-C | the partial text, then a user text `[Request interrupted by user]`. Esc while still thinking (no block finished) writes **nothing**: the prompt stays the transcript's last record and the TUI puts it back in the input | a `tool_result` (`is_error`, "The user doesn't want to proceed…"), then `[Request interrupted by user for tool use]` |
 | codex-cli 0.171.0, Windows | Esc or Ctrl-C | a developer message `<turn_aborted>…`, then `event_msg` `turn_aborted` (`reason: interrupted`); the streamed text is not written | the call's `custom_tool_call_output` ("aborted by user after 2.7s"), then the same `turn_aborted`; the command runs on as a background terminal |
 | grok 1.0.104 stable, Windows | Ctrl-C | `turn_completed` with `stop_reason: cancelled` | a `tool_call_update` with no status, then the same `turn_completed` |
-| grok 2.0.5 unified, macOS | Ctrl-C | **nothing** in `session.sqlite` or the agent transcript; the next prompt adds an empty assistant message (`content: []`, `pendingToolCallStartedAtMs`) to close it | **nothing** either: the next prompt writes the turn's tool call and its result ("Shell command was interrupted by the user after 30716ms"). In both, `sessions/<id>/grok-started-run` (the run's request id, there while a run is in progress, normal ends included) is deleted within half a second |
+| grok 2.0.15 unified, macOS | Ctrl-C (Esc does nothing mid-turn) | **no message** in the conversation (the root `meta.json` names still ends at the prompt; the transcript gets only the prompt line); the next prompt adds the step it was in, marked `pendingToolCallStartedAtMs`: empty while the model still thought, the streamed text mid-reply | **no message** either: the next prompt writes the marked step with its tool call (`pendingToolExecutionContracts`) and the call's result ("Shell command was interrupted by the user after 25785ms…", `isError` only in its `providerOptions`; the command is killed). In every case `sessions/<id>/grok-started-run` (the run's request id, there while a run is in progress, normal ends included) is deleted within a 0.2 s poll |
 | copilot 1.0.114, WSL | Ctrl-C (Esc does nothing mid-turn) | `assistant.turn_end`, then `abort` (`reason: user_initiated`) | the same, and **no** `tool.execution_complete` for the running call |
 | agy 1.5.25, Windows | Esc (Ctrl-C only arms "press again to exit") | the model step ends `status` 6 (cancelled); the summary row goes `IDLE` over every step | **no step**: the command step stays `status` 2 for good, flagged async (field 148) like one sent to the background; the summary row goes `IDLE` with `step_count` covering every step. agy sends a command still running after about 15 s to the background on its own and ends the turn |
 | muse 1.4.25, WSL | Esc or Ctrl-C | task `cancelled` ("model task cancelled"), then run `terminal` `cancelled` ("cancelled during model step") | task output with `terminal_status: cancelled`, `tool_result_batch_committed`, then `terminal` `cancelled` ("cancelled after tool result reconciliation") |
