@@ -5,6 +5,9 @@ import type { HostService } from './host.service';
 /** How often to ask the service worker (or hub health) to look for a new build. */
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
+/** How often a failed chunk's reload asks whether the hub answers again. */
+const HUB_RETRY_MS = 1000;
+
 /** Dispatched on window when the socket opens again after it was connected. */
 export const RECONNECTED_EVENT = 'syre:reconnected';
 
@@ -30,6 +33,9 @@ export class AppUpdateService {
   private readonly setUnrecoverable: Setter<boolean>;
 
   private started = false;
+
+  /** A failed chunk's reload is waiting for the hub to answer (chunkFailed). */
+  private awaitingHub = false;
 
   constructor(
     private readonly host: HostService,
@@ -210,12 +216,20 @@ export class AppUpdateService {
 
   /**
    * A lazy part of this build could not be loaded: the hub was upgraded under the page
-   * (its old chunks are gone). The page reloads into the new build at once (at most once
-   * a minute; else the "can no longer run" prompt stays up).
+   * (its old chunks are gone), or it is down for a moment (restarting) and the chunk is
+   * not gone at all. The page reloads into the hub's build as soon as the hub answers:
+   * reloading while it is down would put the browser's error page where the app was (at
+   * most once a minute; else the "can no longer run" prompt stays up).
    */
   chunkFailed(): void {
     this.markUnrecoverable();
-    this.reloadNow();
+    if (this.awaitingHub) return;
+    this.awaitingHub = true;
+    void (async () => {
+      while (!(await hubIdentity())) await new Promise((r) => setTimeout(r, HUB_RETRY_MS));
+      this.awaitingHub = false;
+      this.reloadNow();
+    })();
   }
 
   /**

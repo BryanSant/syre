@@ -160,12 +160,20 @@ describe('Core services (Solid 2.0)', () => {
     }
   });
 
-  it('AppUpdateService reloads into the new build when a lazy chunk of the old one fails', () => {
+  it('AppUpdateService reloads into the new build when a lazy chunk of the old one fails, once the hub answers', async () => {
     expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: /assets/WorkView-AbCdEf12.js'))).toBe(true);
     expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
     expect(isChunkLoadError(new Error('error loading dynamically imported module'))).toBe(true);
     expect(isChunkLoadError(new Error('boom'))).toBe(false);
 
+    // The hub is down (restarting) for the first two health checks.
+    let hubUp = false;
+    let healthChecks = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      healthChecks++;
+      if (!hubUp) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ version: '0.1.0', instance: 'inst-b' }), { status: 200 });
+    });
     const { update, host, dispose } = createRoot((d) => {
       const hostSvc = new HostService(() => {}, null);
       return { update: new AppUpdateService(hostSvc), host: hostSvc, dispose: d };
@@ -179,9 +187,16 @@ describe('Core services (Solid 2.0)', () => {
       flush();
       expect(ev.defaultPrevented).toBe(true);
       expect(update.unrecoverable()).toBe(true);
-      expect(reloaded).toHaveBeenCalledTimes(1);
-      // A second failure within a minute does not loop: the prompt stays up instead.
+      // No reload while the hub does not answer: that would load the browser's error page.
+      await vi.waitFor(() => expect(healthChecks).toBeGreaterThanOrEqual(2), { timeout: 3000 });
+      expect(reloaded).not.toHaveBeenCalled();
+      // A second failure while it waits asks nothing more.
       window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+      hubUp = true;
+      await vi.waitFor(() => expect(reloaded).toHaveBeenCalledTimes(1), { timeout: 3000 });
+      // A failure within a minute of that reload does not loop: the prompt stays up instead.
+      window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+      await vi.waitFor(() => expect(update.updateReady()).toBe(true));
       expect(reloaded).toHaveBeenCalledTimes(1);
       stop();
     } finally {
