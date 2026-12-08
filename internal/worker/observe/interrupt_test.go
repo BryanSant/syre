@@ -29,6 +29,8 @@ const (
 	storeCopilot     interruptStore = "copilot"      // events.jsonl
 	storeAgy         interruptStore = "agy"          // the steps and the summary row
 	storeMuse        interruptStore = "muse"         // session.jsonl
+	storePi          interruptStore = "pi"           // a session file
+	storeOpencode    interruptStore = "opencode"     // the session's rows of opencode.db
 )
 
 // interruptRecording is one manifest entry.
@@ -144,6 +146,10 @@ func readInterruptRecording(t *testing.T, rec interruptRecording) ([]protocol.Ag
 		return CopilotEvents("s", raw), ""
 	case storeMuse:
 		return MuseEvents("s", raw), ""
+	case storePi:
+		return PiEvents("s", raw), ""
+	case storeOpencode:
+		return readOpencodeRecording(t, raw)
 	case storeGrokHost:
 		return readGrokHostRecording(t, raw)
 	case storeAgy:

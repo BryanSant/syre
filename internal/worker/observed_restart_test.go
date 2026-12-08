@@ -19,7 +19,7 @@ import (
 // it is new activity. (observe's TestRestartReportsFinishedSessionsAsCarried checks that
 // every real source reports such a session this way.)
 func TestObservedRestartKeepsEndedSessionsEnded(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "copilot", "cursor", "grok", "agy", "muse"} {
+	for _, agent := range []string{"claude", "codex", "copilot", "cursor", "grok", "agy", "muse", "pi", "opencode", "kiro"} {
 		t.Run(agent, func(t *testing.T) {
 			var got []protocol.ExternalSessionPayload
 			o := newObservedSessions(observedConfig{}, func(p protocol.ExternalSessionPayload) { got = append(got, p) })

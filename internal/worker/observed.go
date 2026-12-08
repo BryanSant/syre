@@ -45,12 +45,15 @@ type observedSessions struct {
 	procs observe.CodexProcs
 	// claudeDirs lists claude's config dirs (sourcedAgents: claude has a source when any
 	// exists).
-	claudeDirs  func() []observe.ClaudeDir
-	codexDirs   func() []observe.CodexDir
-	grokDirs    func() []observe.GrokDir
-	copilotDirs func() []observe.CopilotDir
-	agyDirs     func() []observe.AgyDir
-	museDirs    func() []observe.MuseDir
+	claudeDirs   func() []observe.ClaudeDir
+	codexDirs    func() []observe.CodexDir
+	grokDirs     func() []observe.GrokDir
+	copilotDirs  func() []observe.CopilotDir
+	agyDirs      func() []observe.AgyDir
+	museDirs     func() []observe.MuseDir
+	piDirs       func() []observe.PiDir
+	opencodeDirs func() []observe.OpencodeDir
+	kiroDirs     func() []observe.KiroDir
 
 	mu sync.Mutex
 	st map[string]*observedState // live conversations, by Session.Key
@@ -97,13 +100,16 @@ type observedState struct {
 
 // observedConfig wires observedSessions into a daemon.
 type observedConfig struct {
-	ClaudeDirs  func() []observe.ClaudeDir
-	CodexDirs   func() []observe.CodexDir
-	GrokDirs    func() []observe.GrokDir
-	CopilotDirs func() []observe.CopilotDir
-	AgyDirs     func() []observe.AgyDir
-	MuseDirs    func() []observe.MuseDir
-	Procs       observe.CodexProcs
+	ClaudeDirs   func() []observe.ClaudeDir
+	CodexDirs    func() []observe.CodexDir
+	GrokDirs     func() []observe.GrokDir
+	CopilotDirs  func() []observe.CopilotDir
+	AgyDirs      func() []observe.AgyDir
+	MuseDirs     func() []observe.MuseDir
+	PiDirs       func() []observe.PiDir
+	OpencodeDirs func() []observe.OpencodeDir
+	KiroDirs     func() []observe.KiroDir
+	Procs        observe.CodexProcs
 	// Fresh snapshots processes and lists transcripts on every poll (tests).
 	Fresh bool
 	// IsManaged reports a process Syre runs (a task's agent, syred itself).
@@ -158,10 +164,18 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 		copilot.ProcTTL, agy.ProcTTL = -1, -1
 		muse.ProcTTL, muse.ListEvery = -1, -1
 	}
-	o.sources = []observe.Source{claude, codex, grok, copilot, agy, muse}
+	pi := &observe.PiSource{Dirs: cfg.PiDirs, Procs: cfg.Procs, Cwd: procCwd}
+	opencode := &observe.OpencodeSource{Dirs: cfg.OpencodeDirs, Procs: cfg.Procs, Cwd: procCwd}
+	kiro := &observe.KiroSource{Dirs: cfg.KiroDirs, Procs: cfg.Procs, Cwd: procCwd}
+	if cfg.Fresh {
+		pi.ProcTTL, pi.ListEvery = -1, -1
+		opencode.ProcTTL, kiro.ProcTTL = -1, -1
+	}
+	o.sources = []observe.Source{claude, codex, grok, copilot, agy, muse, pi, opencode, kiro}
 	o.procs = cfg.Procs
 	o.claudeDirs, o.codexDirs, o.grokDirs, o.copilotDirs = cfg.ClaudeDirs, cfg.CodexDirs, cfg.GrokDirs, cfg.CopilotDirs
 	o.agyDirs, o.museDirs = cfg.AgyDirs, cfg.MuseDirs
+	o.piDirs, o.opencodeDirs, o.kiroDirs = cfg.PiDirs, cfg.OpencodeDirs, cfg.KiroDirs
 	o.reg = observe.New(observe.Config{
 		Sources: o.sources,
 		Managed: func(s observe.Session) bool {
@@ -215,6 +229,15 @@ func (o *observedSessions) sourcedAgents() map[string]bool {
 	}
 	if o.museDirs != nil && len(o.museDirs()) > 0 {
 		out["muse"] = true
+	}
+	if o.piDirs != nil && len(o.piDirs()) > 0 {
+		out["pi"] = true
+	}
+	if o.opencodeDirs != nil && len(o.opencodeDirs()) > 0 {
+		out["opencode"] = true
+	}
+	if o.kiroDirs != nil && len(o.kiroDirs()) > 0 {
+		out["kiro"] = true
 	}
 	return out
 }
@@ -478,6 +501,31 @@ func (o *observedSessions) SessionPath(agent, sessionID, cwd string) string {
 				return m[0]
 			}
 		}
+	case "pi":
+		if o.piDirs == nil {
+			return ""
+		}
+		for _, d := range o.piDirs() {
+			if d.Dir == "" {
+				continue
+			}
+			if m, _ := filepath.Glob(filepath.Join(d.Dir, "*", "*_"+sessionID+".jsonl")); len(m) > 0 {
+				return m[0]
+			}
+		}
+	case "kiro":
+		if o.kiroDirs == nil {
+			return ""
+		}
+		for _, d := range o.kiroDirs() {
+			if d.Dir == "" {
+				continue
+			}
+			p := filepath.Join(d.Dir, sessionID+".jsonl")
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
 	case "agy":
 		if o.agyDirs == nil {
 			return ""
@@ -612,6 +660,89 @@ func museHomes() []observe.MuseDir {
 	add("", data(os.Getenv("XDG_DATA_HOME")))
 	if home != "" {
 		add("", filepath.Join(home, ".local", "share", "muse"))
+	}
+	return out
+}
+
+// observedPiDirs is replaced by tests, as observedClaudeDirs.
+var observedPiDirs = piHomes
+
+// piHomes lists the host's pi sessions folders: syred's own PI_CODING_AGENT_SESSION_DIR,
+// PI_CODING_AGENT_DIR/sessions and ~/.pi/agent/sessions, each only when it exists.
+func piHomes() []observe.PiDir {
+	home, _ := os.UserHomeDir()
+	var out []observe.PiDir
+	seen := map[string]bool{}
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+		dir = filepath.Clean(dir)
+		if seen[dir] || !dirExists(dir) {
+			return
+		}
+		seen[dir] = true
+		out = append(out, observe.PiDir{Dir: dir})
+	}
+	add(os.Getenv("PI_CODING_AGENT_SESSION_DIR"))
+	if d := os.Getenv("PI_CODING_AGENT_DIR"); d != "" {
+		add(filepath.Join(d, "sessions"))
+	}
+	if home != "" {
+		add(filepath.Join(home, ".pi", "agent", "sessions"))
+	}
+	return out
+}
+
+// observedOpencodeDirs is replaced by tests, as observedClaudeDirs.
+var observedOpencodeDirs = opencodeHomes
+
+// opencodeHomes lists the host's opencode data folders holding its database: syred's own
+// XDG_DATA_HOME/opencode and ~/.local/share/opencode.
+func opencodeHomes() []observe.OpencodeDir {
+	home, _ := os.UserHomeDir()
+	var out []observe.OpencodeDir
+	seen := map[string]bool{}
+	add := func(dir string) {
+		dir = filepath.Clean(dir)
+		if info, err := os.Stat(filepath.Join(dir, "opencode.db")); seen[dir] || err != nil || !info.Mode().IsRegular() {
+			return
+		}
+		seen[dir] = true
+		out = append(out, observe.OpencodeDir{Dir: dir})
+	}
+	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
+		add(filepath.Join(x, "opencode"))
+	}
+	if home != "" {
+		add(filepath.Join(home, ".local", "share", "opencode"))
+	}
+	return out
+}
+
+// observedKiroDirs is replaced by tests, as observedClaudeDirs.
+var observedKiroDirs = kiroHomes
+
+// kiroHomes lists the host's kiro-cli sessions folders: syred's own
+// KIRO_HOME/sessions/cli and ~/.kiro/sessions/cli, each only when it exists.
+func kiroHomes() []observe.KiroDir {
+	home, _ := os.UserHomeDir()
+	var out []observe.KiroDir
+	seen := map[string]bool{}
+	add := func(root string) {
+		if root == "" {
+			return
+		}
+		dir := filepath.Clean(filepath.Join(root, "sessions", "cli"))
+		if seen[dir] || !dirExists(dir) {
+			return
+		}
+		seen[dir] = true
+		out = append(out, observe.KiroDir{Dir: dir})
+	}
+	add(os.Getenv("KIRO_HOME"))
+	if home != "" {
+		add(filepath.Join(home, ".kiro"))
 	}
 	return out
 }

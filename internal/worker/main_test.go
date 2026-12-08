@@ -70,6 +70,9 @@ func TestMain(m *testing.M) {
 	observedCopilotDirs = func() []observe.CopilotDir { return nil }
 	observedAgyDirs = func() []observe.AgyDir { return nil }
 	observedMuseDirs = func() []observe.MuseDir { return nil }
+	observedPiDirs = func() []observe.PiDir { return nil }
+	observedOpencodeDirs = func() []observe.OpencodeDir { return nil }
+	observedKiroDirs = func() []observe.KiroDir { return nil }
 	// A removed test daemon records the removal instead of uninstalling anything.
 	defaultSelfRemove = func(*Daemon) func(context.Context, string) (bool, error) {
 		return func(context.Context, string) (bool, error) { return false, nil }

@@ -361,14 +361,17 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 		// Sessions in the agents' own stores (claude's transcripts), whoever started them.
 		self := os.Getpid()
 		d.discovery.observed = newObservedSessions(observedConfig{
-			ClaudeDirs:  func() []observe.ClaudeDir { return observedClaudeDirs() },
-			CodexDirs:   func() []observe.CodexDir { return observedCodexDirs() },
-			GrokDirs:    func() []observe.GrokDir { return observedGrokDirs() },
-			CopilotDirs: func() []observe.CopilotDir { return observedCopilotDirs() },
-			AgyDirs:     func() []observe.AgyDir { return observedAgyDirs() },
-			MuseDirs:    func() []observe.MuseDir { return observedMuseDirs() },
-			Procs:       osProcTable(),
-			IsManaged:   func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) },
+			ClaudeDirs:   func() []observe.ClaudeDir { return observedClaudeDirs() },
+			CodexDirs:    func() []observe.CodexDir { return observedCodexDirs() },
+			GrokDirs:     func() []observe.GrokDir { return observedGrokDirs() },
+			CopilotDirs:  func() []observe.CopilotDir { return observedCopilotDirs() },
+			AgyDirs:      func() []observe.AgyDir { return observedAgyDirs() },
+			MuseDirs:     func() []observe.MuseDir { return observedMuseDirs() },
+			PiDirs:       func() []observe.PiDir { return observedPiDirs() },
+			OpencodeDirs: func() []observe.OpencodeDir { return observedOpencodeDirs() },
+			KiroDirs:     func() []observe.KiroDir { return observedKiroDirs() },
+			Procs:        osProcTable(),
+			IsManaged:    func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) },
 			MayManage: func() bool {
 				return len(d.runner.ActiveTaskIDs()) > 0 || len(d.activeChatIDs()) > 0 || d.caps != nil && d.caps.Probing()
 			},

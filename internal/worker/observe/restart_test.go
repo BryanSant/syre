@@ -104,6 +104,39 @@ var storeCases = []storeCase{
 				OpenFiles: func(int) []string { return nil }, ProbeDir: chat.IsProbeDir}
 		}
 	}},
+	{"pi", func(t *testing.T, cwd string) func() Source {
+		dir := t.TempDir()
+		raw, err := os.ReadFile("testdata/interrupt/pi-session.jsonl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, piCwdDirName(cwd), "2026-12-08T16-12-23-322Z_01a2566d-7399-7068-95f3-af81088c1d1d.jsonl"),
+			strings.ReplaceAll(string(raw), "/work/proj", cwd), time.Now())
+		return func() Source {
+			return &PiSource{Dirs: func() []PiDir { return []PiDir{{Dir: dir}} }, Procs: noProcs(), ListEvery: -1, ProcTTL: -1}
+		}
+	}},
+	{"opencode", func(t *testing.T, cwd string) func() Source {
+		dir := t.TempDir()
+		raw, err := os.ReadFile("testdata/opencode/tool-turn.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeOpencodeDB(t, dir, opencodeNow(t, raw, cwd))
+		return func() Source {
+			return &OpencodeSource{Dirs: func() []OpencodeDir { return []OpencodeDir{{Dir: dir}} }, Procs: noProcs(), ProcTTL: -1}
+		}
+	}},
+	{"kiro", func(t *testing.T, cwd string) func() Source {
+		dir := t.TempDir()
+		const id = "f2946a26-3735-4b08-8d05-c928010302d5"
+		meta, _ := json.Marshal(map[string]any{"session_id": id, "cwd": cwd})
+		writeFile(t, filepath.Join(dir, id+".json"), string(meta), time.Now())
+		writeFile(t, filepath.Join(dir, id+".jsonl"), kiroHandLog, time.Now())
+		return func() Source {
+			return &KiroSource{Dirs: func() []KiroDir { return []KiroDir{{Dir: dir}} }, Procs: noProcs(), ProcTTL: -1}
+		}
+	}},
 }
 
 // newWork reports events that start new work: a prompt, or the agent working again.

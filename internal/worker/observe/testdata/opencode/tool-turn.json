@@ -1,0 +1,229 @@
+{
+ "session": {
+  "id": "ses_da9886514ffesJno6c5O1qqUyq",
+  "parent_id": null,
+  "slug": "proud-squid",
+  "directory": "/work/proj",
+  "title": "Running echo hi command",
+  "version": "1.19.6",
+  "agent": "build",
+  "model": {
+   "id": "claude-haiku-4-5",
+   "providerID": "anthropic"
+  },
+  "time_created": 1796747008747,
+  "time_updated": 1796747010753
+ },
+ "messages": [
+  {
+   "id": "msg_256779afd00142ahEZ0CeDmY6c",
+   "time_created": 1796747008765,
+   "time_updated": 1796747010758,
+   "data": {
+    "role": "user",
+    "time": {
+     "created": 1796747008765
+    },
+    "agent": "build",
+    "model": {
+     "providerID": "anthropic",
+     "modelID": "claude-haiku-4-5"
+    },
+    "summary": {
+     "diffs": []
+    }
+   }
+  },
+  {
+   "id": "msg_256779b26001hLKDLQYFwuNhND",
+   "time_created": 1796747008806,
+   "time_updated": 1796747010272,
+   "data": {
+    "parentID": "msg_256779afd00142ahEZ0CeDmY6c",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "/work/proj",
+     "root": "/work/proj"
+    },
+    "cost": 0.0014911,
+    "tokens": {
+     "total": 8400,
+     "input": 3,
+     "output": 53,
+     "reasoning": 0,
+     "cache": {
+      "write": 338,
+      "read": 8006
+     }
+    },
+    "modelID": "claude-haiku-4-5",
+    "providerID": "anthropic",
+    "time": {
+     "created": 1796747008806,
+     "completed": 1796747010272
+    },
+    "finish": "tool-calls"
+   }
+  },
+  {
+   "id": "msg_25677a0e1001W61QlUHzwO2Otw",
+   "time_created": 1796747010273,
+   "time_updated": 1796747010750,
+   "data": {
+    "parentID": "msg_256779afd00142ahEZ0CeDmY6c",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "/work/proj",
+     "root": "/work/proj"
+    },
+    "cost": 0.0009404,
+    "tokens": {
+     "total": 8418,
+     "input": 6,
+     "output": 4,
+     "reasoning": 0,
+     "cache": {
+      "write": 64,
+      "read": 8344
+     }
+    },
+    "modelID": "claude-haiku-4-5",
+    "providerID": "anthropic",
+    "time": {
+     "created": 1796747010273,
+     "completed": 1796747010750
+    },
+    "finish": "stop"
+   }
+  }
+ ],
+ "parts": [
+  {
+   "id": "prt_256779afe001rmWLaXVme7j8dF",
+   "message_id": "msg_256779afd00142ahEZ0CeDmY6c",
+   "time_created": 1796747008768,
+   "time_updated": 1796747008769,
+   "data": {
+    "type": "text",
+    "text": "Use the bash tool to run exactly: echo hi. Then reply with the word done."
+   }
+  },
+  {
+   "id": "prt_256779fe60017E5lwZ0sJEZ1L5",
+   "message_id": "msg_256779b26001hLKDLQYFwuNhND",
+   "time_created": 1796747010022,
+   "time_updated": 1796747010023,
+   "data": {
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-start"
+   }
+  },
+  {
+   "id": "prt_256779fe8001R6wFGmKFrFinaH",
+   "message_id": "msg_256779b26001hLKDLQYFwuNhND",
+   "time_created": 1796747010024,
+   "time_updated": 1796747010258,
+   "data": {
+    "type": "tool",
+    "tool": "bash",
+    "callID": "toolu_016aQBUj45Wyvj9mCpU7qucb",
+    "state": {
+     "status": "completed",
+     "input": {
+      "command": "echo hi"
+     },
+     "output": "hi\n",
+     "metadata": {
+      "output": "hi\n",
+      "exit": 0,
+      "truncated": false
+     },
+     "title": "echo hi",
+     "time": {
+      "start": 1796747010228,
+      "end": 1796747010258
+     }
+    },
+    "metadata": {
+     "anthropic": {
+      "caller": {
+       "type": "direct"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "prt_25677a0d8001OMPTFDttbdopf2",
+   "message_id": "msg_256779b26001hLKDLQYFwuNhND",
+   "time_created": 1796747010265,
+   "time_updated": 1796747010265,
+   "data": {
+    "reason": "tool-calls",
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-finish",
+    "tokens": {
+     "total": 8400,
+     "input": 3,
+     "output": 53,
+     "reasoning": 0,
+     "cache": {
+      "write": 338,
+      "read": 8006
+     }
+    },
+    "cost": 0.0014911
+   }
+  },
+  {
+   "id": "prt_25677a292001Z2XybrFl2lAc47",
+   "message_id": "msg_25677a0e1001W61QlUHzwO2Otw",
+   "time_created": 1796747010706,
+   "time_updated": 1796747010706,
+   "data": {
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-start"
+   }
+  },
+  {
+   "id": "prt_25677a293001Z89yrFTuXZYMbm",
+   "message_id": "msg_25677a0e1001W61QlUHzwO2Otw",
+   "time_created": 1796747010707,
+   "time_updated": 1796747010736,
+   "data": {
+    "type": "text",
+    "text": "done",
+    "time": {
+     "start": 1796747010707,
+     "end": 1796747010735
+    }
+   }
+  },
+  {
+   "id": "prt_25677a2b5001siHv13lvKj4jn5",
+   "message_id": "msg_25677a0e1001W61QlUHzwO2Otw",
+   "time_created": 1796747010741,
+   "time_updated": 1796747010742,
+   "data": {
+    "reason": "stop",
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-finish",
+    "tokens": {
+     "total": 8418,
+     "input": 6,
+     "output": 4,
+     "reasoning": 0,
+     "cache": {
+      "write": 64,
+      "read": 8344
+     }
+    },
+    "cost": 0.0009404
+   }
+  }
+ ]
+}

@@ -129,3 +129,54 @@ func (m *MuseSource) WatchDirs() []WatchDir {
 
 // ExpireProcs implements ProcExpirer.
 func (m *MuseSource) ExpireProcs() { m.procFinder().expire() }
+
+// WatchDirs implements Watched: <sessions>/--<cwd>--/<time>_<id>.jsonl.
+func (p *PiSource) WatchDirs() []WatchDir {
+	if p.Dirs == nil {
+		return nil
+	}
+	var out []WatchDir
+	for _, d := range p.Dirs() {
+		if d.Dir != "" {
+			out = append(out, WatchDir{Path: d.Dir, Depth: 1})
+		}
+	}
+	return out
+}
+
+// ExpireProcs implements ProcExpirer.
+func (p *PiSource) ExpireProcs() { p.procFinder().expire() }
+
+// WatchDirs implements Watched: the data folder's opencode.db and its WAL.
+func (o *OpencodeSource) WatchDirs() []WatchDir {
+	if o.Dirs == nil {
+		return nil
+	}
+	var out []WatchDir
+	for _, d := range o.Dirs() {
+		if d.Dir != "" {
+			out = append(out, WatchDir{Path: d.Dir, Files: true})
+		}
+	}
+	return out
+}
+
+// ExpireProcs implements ProcExpirer.
+func (o *OpencodeSource) ExpireProcs() { o.procFinder().expire() }
+
+// WatchDirs implements Watched: sessions/cli/<id>.json and <id>.jsonl.
+func (k *KiroSource) WatchDirs() []WatchDir {
+	if k.Dirs == nil {
+		return nil
+	}
+	var out []WatchDir
+	for _, d := range k.Dirs() {
+		if d.Dir != "" {
+			out = append(out, WatchDir{Path: d.Dir, Files: true})
+		}
+	}
+	return out
+}
+
+// ExpireProcs implements ProcExpirer.
+func (k *KiroSource) ExpireProcs() { k.procFinder().expire() }

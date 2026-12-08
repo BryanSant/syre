@@ -47,5 +47,22 @@
   "recorded": "Muse Code 1.4.25, WSL Ubuntu, 2026-12-07",
   "cases": "Esc mid-reply, Ctrl-C mid-tool",
   "cancels": 2
+ },
+ {
+  "agent": "pi", "store": "pi", "file": "pi-session.jsonl",
+  "recorded": "pi 1.8.0 (claude-haiku-4-5, thinking low), Fedora 45, 2026-12-08",
+  "cases": "a turn answered; Esc while thinking (an empty assistant message stopped aborted); Ctrl-C mid-reply (it only clears pi's editor: the turn ran on and ended stop); Esc mid-tool on sleep 30 (the toolResult isError 'Command aborted', the sleep killed, then an empty assistant message stopped aborted)",
+  "cancels": 2
+ },
+ {
+  "agent": "opencode", "store": "opencode", "file": "opencode.json",
+  "recorded": "opencode 1.19.6 (anthropic/claude-haiku-4-5), Fedora 45, 2026-12-08",
+  "cases": "a turn answered; Esc twice mid-reply (one Esc only arms the interrupt); Esc twice mid-tool on sleep 30 (the bash part completed with 'User aborted the command', the sleep killed); Ctrl-C mid-reply, which quits opencode after writing the abort. Each interrupt completes the assistant message with error MessageAbortedError",
+  "cancels": 3
+ },
+ {
+  "agent": "kiro", "store": "", "file": "",
+  "recorded": "kiro-cli 3.9.0, Fedora 45, 2026-12-08",
+  "missing": "no Kiro account: kiro-cli chat asks to log in and, declined, exits 'Login is required to use chat'; ACP session/new fails 'Authentication required'. Neither writes a session, so no turn and no interrupt could be recorded. Recorded: the signed-out store is ~/.kiro/settings/cli.json and ~/.local/share/kiro-cli/data.sqlite3 (empty conversations and conversations_v2 tables), no sessions folder. KiroSource reads sessions/cli/<id>.json and <id>.jsonl as the 3.9.0 binary names them (LogEntryV1: Prompt, AssistantMessage, ToolResults, CancelledPrompt), unverified; the v3 engine's own session store was not seen"
  }
 ]

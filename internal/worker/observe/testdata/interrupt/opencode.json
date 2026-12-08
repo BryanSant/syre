@@ -1,0 +1,420 @@
+{
+ "session": {
+  "id": "ses_da98e1118ffev13FAcJY0LbQQa",
+  "parent_id": null,
+  "slug": "happy-falcon",
+  "directory": "/work/proj",
+  "title": "Single-word reply request",
+  "version": "1.19.6",
+  "agent": "build",
+  "model": {
+   "id": "claude-haiku-4-5",
+   "providerID": "anthropic"
+  },
+  "time_created": 1796746637031,
+  "time_updated": 1796746737427
+ },
+ "messages": [
+  {
+   "id": "msg_25671eeef001YbduGKTdxcRshh",
+   "time_created": 1796746637039,
+   "time_updated": 1796746638145,
+   "data": {
+    "role": "user",
+    "time": {
+     "created": 1796746637039
+    },
+    "agent": "build",
+    "model": {
+     "providerID": "anthropic",
+     "modelID": "claude-haiku-4-5"
+    },
+    "summary": {
+     "diffs": []
+    }
+   }
+  },
+  {
+   "id": "msg_25671eef80018VtZp4sjcwXafC",
+   "time_created": 1796746637048,
+   "time_updated": 1796746638137,
+   "data": {
+    "parentID": "msg_25671eeef001YbduGKTdxcRshh",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "/work/proj",
+     "root": "/work/proj"
+    },
+    "cost": 0.01043925,
+    "tokens": {
+     "total": 8340,
+     "input": 3,
+     "output": 4,
+     "reasoning": 0,
+     "cache": {
+      "write": 8333,
+      "read": 0
+     }
+    },
+    "modelID": "claude-haiku-4-5",
+    "providerID": "anthropic",
+    "time": {
+     "created": 1796746637048,
+     "completed": 1796746638137
+    },
+    "finish": "stop"
+   }
+  },
+  {
+   "id": "msg_25672ba26001soLdyHIKz2ay38",
+   "time_created": 1796746689062,
+   "time_updated": 1796746689074,
+   "data": {
+    "role": "user",
+    "time": {
+     "created": 1796746689062
+    },
+    "agent": "build",
+    "model": {
+     "providerID": "anthropic",
+     "modelID": "claude-haiku-4-5"
+    },
+    "summary": {
+     "diffs": []
+    }
+   }
+  },
+  {
+   "id": "msg_25672ba2a001rC2VWi6TRII1RV",
+   "time_created": 1796746689066,
+   "time_updated": 1796746709337,
+   "data": {
+    "parentID": "msg_25672ba26001soLdyHIKz2ay38",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "/work/proj",
+     "root": "/work/proj"
+    },
+    "cost": 0,
+    "tokens": {
+     "input": 0,
+     "output": 0,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "modelID": "claude-haiku-4-5",
+    "providerID": "anthropic",
+    "time": {
+     "created": 1796746689066,
+     "completed": 1796746709336
+    },
+    "error": {
+     "name": "MessageAbortedError",
+     "data": {
+      "message": "Aborted"
+     }
+    }
+   }
+  },
+  {
+   "id": "msg_256732ec2001CcS0dfv7cnMfV9",
+   "time_created": 1796746718914,
+   "time_updated": 1796746718929,
+   "data": {
+    "role": "user",
+    "time": {
+     "created": 1796746718914
+    },
+    "agent": "build",
+    "model": {
+     "providerID": "anthropic",
+     "modelID": "claude-haiku-4-5"
+    },
+    "summary": {
+     "diffs": []
+    }
+   }
+  },
+  {
+   "id": "msg_256732ec9001mPhLCF3I95QFJu",
+   "time_created": 1796746718921,
+   "time_updated": 1796746728288,
+   "data": {
+    "parentID": "msg_256732ec2001CcS0dfv7cnMfV9",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "/work/proj",
+     "root": "/work/proj"
+    },
+    "cost": 0,
+    "tokens": {
+     "input": 0,
+     "output": 0,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "modelID": "claude-haiku-4-5",
+    "providerID": "anthropic",
+    "time": {
+     "created": 1796746718921,
+     "completed": 1796746728287
+    },
+    "error": {
+     "name": "MessageAbortedError",
+     "data": {
+      "message": "Aborted"
+     }
+    }
+   }
+  },
+  {
+   "id": "msg_256737709001V6B364SDYYIaJi",
+   "time_created": 1796746737417,
+   "time_updated": 1796746737429,
+   "data": {
+    "role": "user",
+    "time": {
+     "created": 1796746737417
+    },
+    "agent": "build",
+    "model": {
+     "providerID": "anthropic",
+     "modelID": "claude-haiku-4-5"
+    },
+    "summary": {
+     "diffs": []
+    }
+   }
+  },
+  {
+   "id": "msg_25673770c0011Gf5ZuVziabDeo",
+   "time_created": 1796746737420,
+   "time_updated": 1796746743462,
+   "data": {
+    "parentID": "msg_256737709001V6B364SDYYIaJi",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "/work/proj",
+     "root": "/work/proj"
+    },
+    "cost": 0,
+    "tokens": {
+     "input": 0,
+     "output": 0,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "modelID": "claude-haiku-4-5",
+    "providerID": "anthropic",
+    "time": {
+     "created": 1796746737420,
+     "completed": 1796746743462
+    },
+    "error": {
+     "name": "MessageAbortedError",
+     "data": {
+      "message": "Aborted"
+     }
+    }
+   }
+  }
+ ],
+ "parts": [
+  {
+   "id": "prt_25671eef0001Vw5Te4smorWiJL",
+   "message_id": "msg_25671eeef001YbduGKTdxcRshh",
+   "time_created": 1796746637042,
+   "time_updated": 1796746637043,
+   "data": {
+    "type": "text",
+    "text": "Reply with the single word ok."
+   }
+  },
+  {
+   "id": "prt_25671f311001qBeK89zWJuXsx2",
+   "message_id": "msg_25671eef80018VtZp4sjcwXafC",
+   "time_created": 1796746638097,
+   "time_updated": 1796746638097,
+   "data": {
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-start"
+   }
+  },
+  {
+   "id": "prt_25671f3120011RRoj7IkB0zjXq",
+   "message_id": "msg_25671eef80018VtZp4sjcwXafC",
+   "time_created": 1796746638098,
+   "time_updated": 1796746638123,
+   "data": {
+    "type": "text",
+    "text": "ok",
+    "time": {
+     "start": 1796746638098,
+     "end": 1796746638122
+    }
+   }
+  },
+  {
+   "id": "prt_25671f332001CRNkG6MquT4L37",
+   "message_id": "msg_25671eef80018VtZp4sjcwXafC",
+   "time_created": 1796746638130,
+   "time_updated": 1796746638130,
+   "data": {
+    "reason": "stop",
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-finish",
+    "tokens": {
+     "total": 8340,
+     "input": 3,
+     "output": 4,
+     "reasoning": 0,
+     "cache": {
+      "write": 8333,
+      "read": 0
+     }
+    },
+    "cost": 0.01043925
+   }
+  },
+  {
+   "id": "prt_25672ba26002RbONzSphYQmQLQ",
+   "message_id": "msg_25672ba26001soLdyHIKz2ay38",
+   "time_created": 1796746689063,
+   "time_updated": 1796746689063,
+   "data": {
+    "type": "text",
+    "text": "Write the numbers one through two thousand in English words, one per line. Do not use tools."
+   }
+  },
+  {
+   "id": "prt_25672bc31001JVsM8SBiN0sf7i",
+   "message_id": "msg_25672ba2a001rC2VWi6TRII1RV",
+   "time_created": 1796746689585,
+   "time_updated": 1796746689586,
+   "data": {
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-start"
+   }
+  },
+  {
+   "id": "prt_25672bc32001d68rNTMHcIBiEQ",
+   "message_id": "msg_25672ba2a001rC2VWi6TRII1RV",
+   "time_created": 1796746689587,
+   "time_updated": 1796746709336,
+   "data": {
+    "type": "text",
+    "text": "one\ntwo\nthree\nfour\nfive\nsix\n...",
+    "time": {
+     "start": 1796746689586,
+     "end": 1796746709335
+    }
+   }
+  },
+  {
+   "id": "prt_256732ec2002eGR5M62GWa2Fl4",
+   "message_id": "msg_256732ec2001CcS0dfv7cnMfV9",
+   "time_created": 1796746718915,
+   "time_updated": 1796746718915,
+   "data": {
+    "type": "text",
+    "text": "Use the bash tool to run exactly: sleep 30 && echo slept. Then reply with one short sentence."
+   }
+  },
+  {
+   "id": "prt_25673317b001l0SlkcJH47XnxO",
+   "message_id": "msg_256732ec9001mPhLCF3I95QFJu",
+   "time_created": 1796746719611,
+   "time_updated": 1796746719612,
+   "data": {
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-start"
+   }
+  },
+  {
+   "id": "prt_25673317c001C39rbJaY1pmoNG",
+   "message_id": "msg_256732ec9001mPhLCF3I95QFJu",
+   "time_created": 1796746719612,
+   "time_updated": 1796746728282,
+   "data": {
+    "type": "tool",
+    "tool": "bash",
+    "callID": "toolu_01CXa1XirYJ5EXjd55twNnRK",
+    "state": {
+     "status": "completed",
+     "input": {
+      "command": "sleep 30 && echo slept"
+     },
+     "output": "(no output)\n\n<shell_metadata>\nUser aborted the command\n</shell_metadata>",
+     "metadata": {
+      "output": "(no output)\n\n<shell_metadata>\nUser aborted the command\n</shell_metadata>",
+      "exit": null,
+      "truncated": false
+     },
+     "title": "sleep 30 && echo slept",
+     "time": {
+      "start": 1796746719904,
+      "end": 1796746728282
+     }
+    },
+    "metadata": {
+     "anthropic": {
+      "caller": {
+       "type": "direct"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "prt_256737709002MJBT6ikXGx59u7",
+   "message_id": "msg_256737709001V6B364SDYYIaJi",
+   "time_created": 1796746737418,
+   "time_updated": 1796746737418,
+   "data": {
+    "type": "text",
+    "text": "Write the numbers one through two thousand in English words, one per line. Do not use tools."
+   }
+  },
+  {
+   "id": "prt_2567378b2001k4GiJPAFc0HABT",
+   "message_id": "msg_25673770c0011Gf5ZuVziabDeo",
+   "time_created": 1796746737842,
+   "time_updated": 1796746737843,
+   "data": {
+    "snapshot": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "type": "step-start"
+   }
+  },
+  {
+   "id": "prt_2567378b3001dRAM3rIBIlRF6m",
+   "message_id": "msg_25673770c0011Gf5ZuVziabDeo",
+   "time_created": 1796746737843,
+   "time_updated": 1796746743461,
+   "data": {
+    "type": "text",
+    "text": "one\ntwo\nthree\nfour\nfive\nsix\n...",
+    "time": {
+     "start": 1796746737843,
+     "end": 1796746743461
+    }
+   }
+  }
+ ]
+}

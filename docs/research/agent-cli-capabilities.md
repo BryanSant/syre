@@ -403,8 +403,9 @@ folder: one turn writing a long reply and one running a 45-second command, each
 interrupted the way a user would, while the store syred reads was snapshotted. The trimmed
 recordings are `internal/worker/observe/testdata/interrupt` (`manifest.json` lists them);
 `TestRecordedInterruptsEndTheTurn` reads each one through its source.
-opencode, kiro and pi have no observer, so there is nothing to record for them yet: their
-interrupt behaviour is unknown.
+opencode and pi were driven in tmux on Fedora with BYOK keys (claude-haiku-4-5). kiro could
+not be: without a Kiro account `kiro-cli chat` and ACP `session/new` stop at sign-in and no
+session is ever written, so its interrupt behaviour is still unknown.
 
 | CLI (version, where) | Key | Mid-reply | Mid-tool |
 |---|---|---|---|
@@ -416,12 +417,17 @@ interrupt behaviour is unknown.
 | agy 1.5.25, Windows | Esc (Ctrl-C only arms "press again to exit") | the model step ends `status` 6 (cancelled); the summary row goes `IDLE` over every step | **no step**: the command step stays `status` 2 for good, flagged async (field 148) like one sent to the background; the summary row goes `IDLE` with `step_count` covering every step. agy sends a command still running after about 15 s to the background on its own and ends the turn |
 | muse 1.4.25, WSL | Esc or Ctrl-C | task `cancelled` ("model task cancelled"), then run `terminal` `cancelled` ("cancelled during model step") | task output with `terminal_status: cancelled`, `tool_result_batch_committed`, then `terminal` `cancelled` ("cancelled after tool result reconciliation") |
 
+| pi 1.8.0, Fedora | Esc (Ctrl-C only clears the editor, or exits when pressed twice) | an empty assistant message, `stopReason: aborted` ("Operation aborted"), thinking or replying alike; Ctrl-C mid-reply changes nothing | the call's `toolResult` (`isError`, "Command aborted"; the command is killed), then the same aborted assistant message |
+| opencode 1.19.6, Fedora | Esc twice (one only arms "esc again to interrupt"); Ctrl-C quits opencode | the assistant message completes with `error: MessageAbortedError`; the text part keeps what was streamed. Ctrl-C writes the same before opencode exits | the bash part completes (`status: completed`) with "User aborted the command" in its output (the command is killed), then the same `MessageAbortedError` |
+
 claude's `sessions/<pid>.json` `status` went `busy` → `idle` within 250–350 ms of each
 interrupt (sampled every 200 ms), including the Esc-while-thinking case that writes no
 record, so the published status never lagged the transcript by more than a poll.
 
-How syred reads them: claude, codex, grok 1.0, copilot and muse end the turn cancelled from
-their records; copilot's abort also fails the calls still running. grok 2.0 publishes its
+How syred reads them: claude, codex, grok 1.0, copilot, muse, pi and opencode end the turn
+cancelled from their records; copilot's abort also fails the calls still running. pi and
+opencode publish no status and hold nothing of the session open: the session a process runs
+is the one last written in its cwd since it started. grok 2.0 publishes its
 status by its run file (working while it exists, idle once deleted), and agy by its summary
 row. An agy command interrupted mid-tool stays a running call in the transcript (the steps
 can't tell it from a backgrounded one), though the row goes idle.
