@@ -174,7 +174,7 @@ func TestDetectAgentUpgradeNewAgents(t *testing.T) {
 			args: []string{"update"}},
 		{name: "codex native", agent: "codex", bin: filepath.Join(home, ".local", "bin", "codex"),
 			resolved: filepath.Join(home, ".codex", "packages", "standalone", "releases", "0.171.0-x86_64-unknown-linux-musl", "bin", "codex"),
-			method: protocol.AgentUpdateNative, args: []string{"update"}},
+			method:   protocol.AgentUpdateNative, args: []string{"update"}},
 		{name: "muse launcher", agent: "muse", bin: filepath.Join(home, ".local", "bin", "muse"),
 			resolved: filepath.Join(home, ".local", "bin", "muse"), method: protocol.AgentUpdateNative,
 			args: []string{}},

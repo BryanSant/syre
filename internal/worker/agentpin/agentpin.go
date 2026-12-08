@@ -34,7 +34,7 @@ var agentSwitches = map[protocol.AgentCLI]switches{
 	// set, and runs the binary .muse-version names either way.
 	protocol.AgentCLIMuse: {env: map[string]string{"MUSE_NO_AUTO_UPDATE": "1"}},
 	// grok's bundled user guide (headless mode, "Update Check Suppression").
-	protocol.AgentCLIGrok: {env: map[string]string{"GROK_DISABLE_AUTOUPDATER": "1"}},
+	protocol.AgentCLIGrok:     {env: map[string]string{"GROK_DISABLE_AUTOUPDATER": "1"}},
 	protocol.AgentCLIOpenCode: {env: map[string]string{"OPENCODE_DISABLE_AUTOUPDATE": "1"}},
 	// copilot --help: --no-auto-update stops the download, and it also makes copilot run
 	// the version of its own binary instead of a newer one in its package cache. That

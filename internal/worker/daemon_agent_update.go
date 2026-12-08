@@ -18,8 +18,8 @@ import (
 	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/ownership"
-	"github.com/BryanSant/syre/internal/worker/shells"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
+	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
 const (
@@ -740,8 +740,10 @@ func nodePackageUpgrade(nodePath, pkg string) (AgentUpgradePlan, string) {
 	return AgentUpgradePlan{
 		Method: protocol.AgentUpdateNPM,
 		Latest: AgentCommand{Binary: npm, Args: append(slices.Clone(args), pkg+"@latest")},
-		exact:  func(v string) AgentCommand { return AgentCommand{Binary: npm, Args: append(slices.Clone(args), pkg+"@"+v)} },
-		lkg:    lkgNPMPack{npm: npm, prefix: prefix, pkg: pkg},
+		exact: func(v string) AgentCommand {
+			return AgentCommand{Binary: npm, Args: append(slices.Clone(args), pkg+"@"+v)}
+		},
+		lkg: lkgNPMPack{npm: npm, prefix: prefix, pkg: pkg},
 	}, ""
 }
 
@@ -751,8 +753,10 @@ func globalAddPlan(method protocol.AgentUpdateMethod, bin, pkg string) AgentUpgr
 	return AgentUpgradePlan{
 		Method: method,
 		Latest: AgentCommand{Binary: bin, Args: []string{"add", "-g", pkg + "@latest"}},
-		exact:  func(v string) AgentCommand { return AgentCommand{Binary: bin, Args: []string{"add", "-g", pkg + "@" + v}} },
-		lkg:    lkgReinstall{},
+		exact: func(v string) AgentCommand {
+			return AgentCommand{Binary: bin, Args: []string{"add", "-g", pkg + "@" + v}}
+		},
+		lkg: lkgReinstall{},
 	}
 }
 
