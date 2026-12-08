@@ -124,10 +124,12 @@ jobs:
           name: webdist
           path: internal/controller/webdist/
 
-      # internal/controller takes over 10 minutes under -race on a hosted runner (it hit the
-      # old 10m limit on 2026-12-08), so the limit is 20m until SYR-9M88Q makes it faster.
+      # internal/controller is the slowest package under -race. Measured on a 20-thread
+      # host (SYR-W2QQ5), it takes about 2.7 minutes pinned to 4 CPUs and 4.4 minutes
+      # pinned to 2. Its tests copy a template database and run in parallel; keep new
+      # ones that way.
       - name: Run Go race test suite
-        run: go test -race -count=1 -timeout 20m ./...
+        run: go test -race -count=1 -timeout 10m ./...
 
       # Self-update (SYR-2KH66): builds real syre and syred binaries, which update
       # themselves from a signed file:// release site, then roll back a broken release.
