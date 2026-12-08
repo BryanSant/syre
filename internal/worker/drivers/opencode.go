@@ -17,9 +17,20 @@ func init() {
 // Flags:
 //   - oneshot:     `opencode run [--auto] [--agent plan] [--model provider/model] [--variant effort] -- <prompt>`
 //   - interactive: `opencode [--auto] [--agent plan] [--model provider/model] [--prompt <prompt>]`
-//   - approval:    Full access passes `--auto` (and OPENCODE_CONFIG_CONTENT={"permission":"allow"});
-//     Plan passes `--agent plan`; Ask passes OPENCODE_CONFIG_CONTENT={"permission":"ask"}.
+//   - approval:    Full access passes `--auto` and OpenCodeFullAccessConfig;
+//     Plan passes `--agent plan`; Ask passes OpenCodeAskConfig.
 type OpenCodeDriver struct{}
+
+// OpenCodeAskConfig and OpenCodeFullAccessConfig are the OPENCODE_CONFIG_CONTENT Syre
+// sets for Ask and Full access (here and in the chat engine). OpenCode merges that
+// variable after every config file and evaluates permission rules last-match-wins
+// (permission.evaluate's findLast, 1.19.6), so these beat a repo's or a user's
+// opencode.json. Ask asks before edits and shell commands, as other agents' Ask does,
+// and leaves reads to OpenCode's own rules; Full access allows everything.
+const (
+	OpenCodeAskConfig        = `{"permission":{"edit":"ask","bash":"ask"}}`
+	OpenCodeFullAccessConfig = `{"permission":"allow"}`
+)
 
 func (d *OpenCodeDriver) Name() string { return "opencode" }
 
@@ -44,15 +55,15 @@ func (d *OpenCodeDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	case known && norm == protocol.ApprovalModePlan:
 		args = append(args, "--agent", "plan")
 	case known && norm == protocol.ApprovalModeAsk:
-		env = append(env, `OPENCODE_CONFIG_CONTENT={"permission":"ask"}`)
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeAskConfig)
 	case known && norm == protocol.ApprovalModeFullAccess:
 		args = append(args, "--auto")
-		env = append(env, `OPENCODE_CONFIG_CONTENT={"permission":"allow"}`)
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeFullAccessConfig)
 	case known && norm == protocol.ApprovalModeAuto:
 		// Default OpenCode permission rules.
 	case IsFullAccess(opts.PermissionMode):
 		args = append(args, "--auto")
-		env = append(env, `OPENCODE_CONFIG_CONTENT={"permission":"allow"}`)
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeFullAccessConfig)
 	}
 	if m := strings.TrimSpace(opts.Model); m != "" {
 		args = append(args, "--model", m)

@@ -2,6 +2,7 @@ package drivers
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -60,5 +61,29 @@ func TestPiDriver_BuildCommand(t *testing.T) {
 	full := d.BuildCommand(LaunchOptions{Mode: "interactive", ApprovalMode: protocol.ApprovalModeFullAccess})
 	if slices.Contains(full.Args, "--tools") {
 		t.Fatalf("full access pi should not restrict --tools: %v", full.Args)
+	}
+}
+
+// TestOpenCodeApprovalEnv: each approval mode sets the config OpenCode merges last.
+func TestOpenCodeApprovalEnv(t *testing.T) {
+	for _, tc := range []struct {
+		mode protocol.ApprovalMode
+		want string
+	}{
+		{protocol.ApprovalModeAsk, "OPENCODE_CONFIG_CONTENT=" + OpenCodeAskConfig},
+		{protocol.ApprovalModeFullAccess, "OPENCODE_CONFIG_CONTENT=" + OpenCodeFullAccessConfig},
+		{protocol.ApprovalModeAuto, ""},
+		{protocol.ApprovalModePlan, ""},
+	} {
+		spec := (&OpenCodeDriver{}).BuildCommand(LaunchOptions{Prompt: "x", ApprovalMode: tc.mode})
+		var got string
+		for _, e := range spec.Env {
+			if strings.HasPrefix(e, "OPENCODE_CONFIG_CONTENT=") {
+				got = e
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: env %q, want %q", tc.mode, got, tc.want)
+		}
 	}
 }

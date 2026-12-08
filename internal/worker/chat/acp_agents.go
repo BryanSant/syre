@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
 // acpApproval maps one Syre approval mode to the agent's own controls.
@@ -505,9 +506,9 @@ var opencodeAdapter = &acpAdapter{
 	launchEnv: func(l acpLaunch) map[string]string {
 		switch protocol.NormalizeApprovalMode(l.Approval) {
 		case protocol.ApprovalModeFullAccess:
-			return map[string]string{"OPENCODE_CONFIG_CONTENT": `{"permission":"allow"}`}
+			return map[string]string{"OPENCODE_CONFIG_CONTENT": drivers.OpenCodeFullAccessConfig}
 		case protocol.ApprovalModeAsk:
-			return map[string]string{"OPENCODE_CONFIG_CONTENT": `{"permission":"ask"}`}
+			return map[string]string{"OPENCODE_CONFIG_CONTENT": drivers.OpenCodeAskConfig}
 		case protocol.ApprovalModePlan, protocol.ApprovalModeAuto:
 		}
 		return nil
