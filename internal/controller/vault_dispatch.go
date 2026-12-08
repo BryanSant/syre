@@ -106,8 +106,19 @@ func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerK
 			})
 			candidates = cooling[:1]
 		}
-		// Least-loaded first, then oldest updated_at, then name.
+		// Prefer healthy (not imminently expiring non-refreshable) profiles, then least-loaded,
+		// then oldest updated_at, then name.
+		soonExp := time.Now().UTC().Add(2 * time.Hour)
+		expiringSoon := func(p store.CredentialProfile) int {
+			if !p.RefreshSupported && p.ExpiresAt != nil && p.ExpiresAt.Before(soonExp) {
+				return 1
+			}
+			return 0
+		}
 		slices.SortFunc(candidates, func(a, b store.CredentialProfile) int {
+			if c := cmp.Compare(expiringSoon(a), expiringSoon(b)); c != 0 {
+				return c
+			}
 			if c := cmp.Compare(a.ActiveSlots, b.ActiveSlots); c != 0 {
 				return c
 			}
@@ -135,6 +146,21 @@ func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerK
 	}
 	if chosen == nil {
 		return nil, fmt.Errorf("%w for %s", ErrNoHealthyCredentialProfile, providerAgentName(provider))
+	}
+
+	// Preemptively refresh an OAuth token that is close to expiring before handing out a
+	// fresh lease so newly launched runs start with a full token lifetime.
+	if chosen.RefreshSupported && chosen.ExpiresAt != nil && chosen.ExpiresAt.Before(time.Now().UTC().Add(30*time.Minute)) {
+		h.mu.RLock()
+		ref := h.credRefresher
+		h.mu.RUnlock()
+		if ref != nil {
+			if updated, rerr := ref.RefreshProfile(ctx, chosen.ID); rerr == nil && updated {
+				if reloaded, gerr := h.store.GetCredentialProfile(ctx, chosen.ID); gerr == nil {
+					chosen = &reloaded
+				}
+			}
+		}
 	}
 
 	lease, err := h.probeLease(*chosen)
@@ -238,11 +264,15 @@ func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey string, failur
 		p.UpdatedAt = now
 		return true, nil
 	})
-	if err != nil || failureCategory == protocol.ErrKindAuth {
+	if err != nil {
 		return false
 	}
+	if failureCategory == protocol.ErrKindAuth {
+		h.pushCredentialExpired(p.ID, p.Provider, p.Name, p.CooldownReason)
+	}
 
-	// Check whether a healthy sibling profile exists for immediate zero-token requeue.
+	// Check whether a healthy sibling profile exists for immediate zero-token requeue
+	// (for rate limits, usage limits, AND auth failures alike).
 	siblings, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{
 		Provider: p.Provider,
 		Status:   store.CredStatusActive,
@@ -273,11 +303,50 @@ func (h *Hub) startCredentialRefresher() {
 				h.broadcastCredentialsChanged(ctx)
 				h.kickScheduler()
 			},
+			OnProfileRefreshed: func(ctx context.Context, profileID string) {
+				h.pushRefreshedCredential(ctx, profileID)
+			},
+			OnProfileExpired: func(_ context.Context, profileID, provider, name, reason string) {
+				h.pushCredentialExpired(profileID, provider, name, reason)
+			},
+			OnProfileExpiring: func(_ context.Context, profileID, provider, name string, expiresAt time.Time) {
+				h.pushCredentialExpiring(profileID, provider, name, expiresAt)
+			},
 		})
+		h.mu.Lock()
+		h.credRefresher = ref
+		h.mu.Unlock()
 		h.goBackground(func(ctx context.Context) {
 			ref.Run(ctx)
 		})
 	})
+}
+
+// pushRefreshedCredential sends a freshly stripped CredentialLease for profileID to every
+// connected worker so running chats and tasks using that subscription atomically rewrite
+// their materialized auth files in place.
+func (h *Hub) pushRefreshedCredential(ctx context.Context, profileID string) {
+	if h == nil || h.store == nil || h.secretBox == nil || strings.TrimSpace(profileID) == "" {
+		return
+	}
+	p, err := h.store.GetCredentialProfile(ctx, profileID)
+	if err != nil || p.Status == store.CredStatusDisabled {
+		return
+	}
+	lease, err := h.probeLease(p)
+	if err != nil || len(lease.Files) == 0 {
+		return
+	}
+	h.mu.RLock()
+	workers := make([]*workerConn, 0, len(h.workers))
+	for _, wc := range h.workers {
+		workers = append(workers, wc)
+	}
+	h.mu.RUnlock()
+	payload := protocol.CredentialRefresh{Lease: lease}
+	for _, wc := range workers {
+		h.sendWorkerJSON(wc, protocol.MsgCredentialRefresh, payload)
+	}
 }
 
 // applyCredentialDirective mirrors a provider.disable directive onto a matching vaulted

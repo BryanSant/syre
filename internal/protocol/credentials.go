@@ -69,6 +69,16 @@ type CredentialKeep struct {
 	Leases []CredentialLease `json:"leases"`
 }
 
+// MsgCredentialRefresh (hub -> worker) pushes a rotated credential lease to workers so
+// already-running chat and task slots atomically rewrite their auth files in place without
+// interrupting active sessions.
+const MsgCredentialRefresh = "credential.refresh"
+
+// CredentialRefresh carries an updated CredentialLease for active worker slots.
+type CredentialRefresh struct {
+	Lease CredentialLease `json:"lease"`
+}
+
 // CredentialHarvestRequest asks a worker to harvest credentials for Provider from host home.
 type CredentialHarvestRequest struct {
 	RequestID string `json:"request_id"`

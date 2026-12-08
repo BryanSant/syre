@@ -1,12 +1,10 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onSettled, untrack } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../core/app-context';
-import type { AgentLoginEvent } from '../core/models/agent-chat.models';
 import {
   type CredentialProfileMeta,
   type CredentialProviderId,
   VAULT_PROVIDERS,
 } from '../core/models/credential.models';
-import { openSafeUrl, safeHttpUrl } from '../shared/safe-url';
 
 function statusClass(status: string): string {
   switch (status) {
@@ -38,48 +36,12 @@ export function CredentialVaultSettings() {
   const [formSlots, setFormSlots] = createSignal(2);
   const [formWorkerId, setFormWorkerId] = createSignal('');
 
-  const [activeLoginId, setActiveLoginId] = createSignal<string | null>(null);
-  const [loginUrl, setLoginUrl] = createSignal<string | null>(null);
-  const [loginUserCode, setLoginUserCode] = createSignal<string | null>(null);
-  const [loginNeedsCode, setLoginNeedsCode] = createSignal(false);
-  const [pastedCode, setPastedCode] = createSignal('');
-  const [pastedCallbackUrl, setPastedCallbackUrl] = createSignal('');
-
   const onlineWorkers = createMemo(() =>
     app.fleet.workers().filter((w) => w.status === 'online'),
   );
 
-  function resetLoginState(): void {
-    setActiveLoginId(null);
-    setLoginUrl(null);
-    setLoginUserCode(null);
-    setLoginNeedsCode(false);
-    setPastedCode('');
-    setPastedCallbackUrl('');
-  }
-
-  function onLoginEvent(ev: AgentLoginEvent): void {
-    const curId = untrack(activeLoginId);
-    if (!curId || ev.login_id !== curId) return;
-    if (ev.url) setLoginUrl(ev.url);
-    if (ev.user_code) setLoginUserCode(ev.user_code);
-    if (ev.needs_code || ev.kind === 'needs_code') setLoginNeedsCode(true);
-    if (ev.kind === 'done') {
-      resetLoginState();
-      setMode('none');
-      void app.vault.refresh();
-    } else if (ev.kind === 'error') {
-      setErrorMsg(ev.message || 'Sign-in failed');
-      resetLoginState();
-    }
-  }
-
   onSettled(() => {
     void app.vault.refresh();
-    const unsub = app.socket.onAgentLoginEvent(onLoginEvent);
-    return () => {
-      unsub();
-    };
   });
 
   function toggleMode(next: 'api_key' | 'oauth' | 'import'): void {
@@ -145,48 +107,32 @@ export function CredentialVaultSettings() {
       setErrorMsg('Profile name is required.');
       return;
     }
-    const loginId = `vault-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setActiveLoginId(loginId);
-    setLoginUrl(null);
-    setLoginUserCode(null);
-    setLoginNeedsCode(false);
-    app.socket.startAgentLogin({
-      login_id: loginId,
-      worker_id: formWorkerId() || undefined,
+    app.relogin.show({
+      accountId: '',
       provider: formProvider(),
-      profile_name: name,
+      profileName: name,
+      label: name,
+      mode: 'add',
+      workerId: formWorkerId() || undefined,
+      onDone: () => {
+        setFormName('');
+        setMode('none');
+        void app.vault.refresh();
+      },
     });
   }
 
-  function copyCodeAndOpen(): void {
-    const code = loginUserCode();
-    if (code && navigator.clipboard) {
-      void navigator.clipboard.writeText(code);
-    }
-    const url = loginUrl();
-    openSafeUrl(url);
-  }
-
-  function submitCode(): void {
-    const id = activeLoginId();
-    const code = pastedCode().trim();
-    if (!id || !code) return;
-    app.socket.submitAgentLoginCode({ login_id: id, code });
-    setPastedCode('');
-  }
-
-  function submitCallbackUrl(): void {
-    const id = activeLoginId();
-    const cb = pastedCallbackUrl().trim();
-    if (!id || !cb) return;
-    app.socket.submitAgentLoginCallback({ login_id: id, callback_url: cb });
-    setPastedCallbackUrl('');
-  }
-
-  function cancelRelayedLogin(): void {
-    const id = activeLoginId();
-    if (id) app.socket.cancelAgentLogin({ login_id: id });
-    resetLoginState();
+  function reconnectProfile(p: CredentialProfileMeta): void {
+    app.relogin.show({
+      accountId: p.id,
+      provider: p.provider,
+      profileName: p.name,
+      label: p.name,
+      mode: 'reauth',
+      onDone: () => {
+        void app.vault.refresh();
+      },
+    });
   }
 
   async function clearCooldown(p: CredentialProfileMeta): Promise<void> {
@@ -370,97 +316,11 @@ export function CredentialVaultSettings() {
             <button
               type="button"
               class="sy-btn sy-btn-primary fs-12 shrink-0"
-              disabled={!!activeLoginId()}
               onClick={startRelayedLogin}
             >
               Start Sign-In
             </button>
           </div>
-
-          <Show when={activeLoginId()}>
-            <div class="rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] p-3 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <span class="fs-12 font-medium text-[var(--sy-text)]">Sign-in in progress…</span>
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm sy-btn-soft fs-11"
-                  onClick={cancelRelayedLogin}
-                >
-                  Cancel
-                </button>
-              </div>
-              <Switch>
-                <Match when={loginUserCode()}>
-                  {(code) => (
-                    <div class="flex items-center gap-2">
-                      <code class="px-2 py-1 rounded bg-[var(--sy-surface-well)] fs-13 font-semibold tracking-widest">
-                        {code()}
-                      </code>
-                      <button
-                        type="button"
-                        class="sy-btn sy-btn-primary fs-11.5"
-                        onClick={copyCodeAndOpen}
-                      >
-                        Copy Code &amp; Open Login
-                      </button>
-                    </div>
-                  )}
-                </Match>
-                <Match when={safeHttpUrl(loginUrl())}>
-                  {(url) => (
-                    <a
-                      class="sy-btn sy-btn-primary fs-11.5 inline-flex"
-                      href={url()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Open Login Page
-                    </a>
-                  )}
-                </Match>
-              </Switch>
-              <Show when={loginNeedsCode()}>
-                <div class="flex gap-2">
-                  <input
-                    class="sy-field flex-1 font-mono-ide"
-                    type="text"
-                    placeholder="Paste authorization code"
-                    aria-label="Authorization code"
-                    name="vault_paste_code"
-                    value={pastedCode()}
-                    onInput={(e) => setPastedCode(e.currentTarget.value)}
-                  />
-                  <button
-                    type="button"
-                    class="sy-btn sy-btn-primary fs-11.5"
-                    onClick={submitCode}
-                  >
-                    Submit Code
-                  </button>
-                </div>
-              </Show>
-              <Show when={loginUrl()}>
-                <div class="flex gap-2">
-                  <input
-                    class="sy-field flex-1 font-mono-ide fs-11.5"
-                    type="text"
-                    placeholder="Remote browser? Paste http://localhost:.../callback?code=... URL here"
-                    name="vault_paste_cb"
-                    aria-label="Callback URL from a remote browser"
-                    value={pastedCallbackUrl()}
-                    onInput={(e) => setPastedCallbackUrl(e.currentTarget.value)}
-                  />
-                  <button
-                    type="button"
-                    class="sy-btn sy-btn-soft fs-11.5"
-                    onClick={submitCallbackUrl}
-                  >
-                    Relay Callback
-                  </button>
-                </div>
-              </Show>
-            </div>
-          </Show>
         </div>
       </Show>
 
@@ -557,6 +417,18 @@ export function CredentialVaultSettings() {
                   </Show>
                 </div>
                 <div class="flex items-center gap-1.5">
+                  <Show when={p().auth_type !== 'api_key'}>
+                    <button
+                      type="button"
+                      class={[
+                        'sy-btn sy-btn-sm fs-11',
+                        p().status === 'expired' ? 'sy-btn-primary' : 'sy-btn-soft',
+                      ]}
+                      onClick={() => reconnectProfile(p())}
+                    >
+                      {p().status === 'expired' ? 'Reconnect' : 'Reauthorize'}
+                    </button>
+                  </Show>
                   <Show when={p().status === 'cooling_down'}>
                     <button
                       type="button"

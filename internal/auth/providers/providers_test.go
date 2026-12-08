@@ -155,3 +155,55 @@ func hasEnv(env []string, want string) bool {
 	}
 	return false
 }
+
+func TestAgyRefreshRotatesGoogleOAuthToken(t *testing.T) {
+	p := &AgyProvider{
+		TokenURL:   "https://oauth2.test/token",
+		HTTPClient: mockJSONClient(http.StatusOK, `{"access_token":"ya29.fresh","expires_in":3600}`),
+	}
+	bundle := &protocol.CredentialBundle{
+		Files: map[string][]byte{
+			"gcloud/application_default_credentials.json": []byte(`{"type":"authorized_user","client_id":"cid","client_secret":"csec","refresh_token":"1//rt"}`),
+		},
+	}
+	refreshed, exp, err := p.Refresh(context.Background(), bundle)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if exp == nil || time.Until(*exp) < 50*time.Minute {
+		t.Fatalf("unexpected exp: %v", exp)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(refreshed.Files["gcloud/application_default_credentials.json"], &doc); err != nil {
+		t.Fatalf("unmarshal refreshed ADC: %v", err)
+	}
+	if got, _ := doc["access_token"].(string); got != "ya29.fresh" {
+		t.Fatalf("access_token = %q, want ya29.fresh", got)
+	}
+}
+
+func TestRefreshSlotFilesRewritesAtomically(t *testing.T) {
+	slotDir := t.TempDir()
+	claude := &ClaudeProvider{}
+	initial := &protocol.CredentialBundle{
+		Files: map[string][]byte{".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"old"}}`)},
+	}
+	_, cleanup, err := claude.PrepareSlot(slotDir, initial, SlotOptions{PersistentDir: true})
+	if err != nil {
+		t.Fatalf("PrepareSlot: %v", err)
+	}
+	defer cleanup()
+
+	if err := RefreshSlotFiles("claude", slotDir, map[string][]byte{
+		".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"new"}}`),
+	}); err != nil {
+		t.Fatalf("RefreshSlotFiles: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(slotDir, "claude", ".credentials.json"))
+	if err != nil {
+		t.Fatalf("read refreshed file: %v", err)
+	}
+	if !strings.Contains(string(raw), `"new"`) {
+		t.Fatalf("got %s, want refreshed token", raw)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -151,6 +152,53 @@ func buildEnvOverrides(clearVars []string, baseOverrides map[string]string, bund
 		out = append(out, k+"="+v)
 	}
 	return out
+}
+
+// AuthBaseDir returns the directory inside slotDir where provider's credential bundle
+// files are materialized by PrepareSlot.
+func AuthBaseDir(provider, slotDir string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "claude":
+		return filepath.Join(slotDir, "claude")
+	case "codex":
+		return filepath.Join(slotDir, "codex")
+	case "copilot":
+		return slotDir
+	case "grok":
+		return filepath.Join(slotDir, "grok")
+	case "agy":
+		return filepath.Join(slotDir, "xdg")
+	case "muse":
+		return filepath.Join(slotDir, "muse")
+	case "mock":
+		return filepath.Join(slotDir, "mock")
+	default:
+		return slotDir
+	}
+}
+
+// RefreshSlotFiles atomically rewrites credential files inside an already-materialized
+// slot directory so a running agent process picks up rotated access tokens without seeing
+// a partially written file.
+func RefreshSlotFiles(provider, slotDir string, files map[string][]byte) error {
+	if strings.TrimSpace(slotDir) == "" || len(files) == 0 {
+		return nil
+	}
+	baseDir := AuthBaseDir(provider, slotDir)
+	for rel, data := range files {
+		cleanRel := filepath.Clean(rel)
+		if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) || filepath.IsAbs(cleanRel) {
+			return fmt.Errorf("invalid relative credential file path %q", rel)
+		}
+		dst := filepath.Join(baseDir, cleanRel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return fmt.Errorf("mkdir for %s: %w", cleanRel, err)
+		}
+		if err := atomicfile.Write(dst, data, 0o600); err != nil {
+			return fmt.Errorf("refresh credential file %s: %w", cleanRel, err)
+		}
+	}
+	return nil
 }
 
 // SweepOrphanedSlotDirs removes any leftover .syre-auth-* directories under roots

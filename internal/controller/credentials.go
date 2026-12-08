@@ -461,6 +461,7 @@ func (h *Hub) saveHarvestedCredential(ctx context.Context, name, provider, authT
 			return store.CredentialProfile{}, err
 		}
 		h.broadcastCredentialsChanged(ctx)
+		h.pushRefreshedCredential(ctx, updated.ID)
 		return updated, nil
 	}
 

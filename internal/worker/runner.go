@@ -61,8 +61,11 @@ type runningTask struct {
 	done chan struct{}
 	// deadline is the task timeout; it does not run while the task is suspended.
 	deadline     *taskDeadline
-	cleanupFiles []string
-	credCleanup  func()
+	cleanupFiles  []string
+	credCleanup   func()
+	credProfileID string
+	credProvider  string
+	credSlotDir   string
 
 	// Shell integration (Syre terminals): marks are parsed out of the PTY stream.
 	shellParser  *shellint.Parser
@@ -113,6 +116,41 @@ func (r *Runner) SetMachineName(name string) {
 	r.mu.Lock()
 	r.machineName = strings.TrimSpace(name)
 	r.mu.Unlock()
+}
+
+// RefreshCredential atomically rewrites credential files inside every running task's slot
+// directory that was launched with lease.ProfileID so long-running tasks pick up rotated
+// access tokens without interruption.
+func (r *Runner) RefreshCredential(lease protocol.CredentialLease) int {
+	if r == nil || strings.TrimSpace(lease.ProfileID) == "" || len(lease.Files) == 0 {
+		return 0
+	}
+	type target struct {
+		taskID   string
+		provider string
+		slotDir  string
+	}
+	r.mu.RLock()
+	var targets []target
+	for _, rt := range r.tasks {
+		if rt.credProfileID == lease.ProfileID && rt.credSlotDir != "" {
+			targets = append(targets, target{
+				taskID:   rt.id,
+				provider: cmp.Or(rt.credProvider, lease.Provider),
+				slotDir:  rt.credSlotDir,
+			})
+		}
+	}
+	r.mu.RUnlock()
+	updated := 0
+	for _, t := range targets {
+		if err := providers.RefreshSlotFiles(t.provider, t.slotDir, lease.Files); err != nil {
+			r.logger.Warn("refresh task credential slot failed", "task_id", t.taskID, "profile_id", lease.ProfileID, "err", err)
+			continue
+		}
+		updated++
+	}
+	return updated
 }
 
 func (r *Runner) getMachineName() string {
@@ -482,9 +520,12 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	// Ephemeral Credential Vault lease + Agent Profile slot builder (SYR-N1YZ4, SYR-8WRQY):
 	// materialize into an isolated 0700 directory and guarantee removal on exit or early failure.
 	var (
-		acctEnv      []string
-		cliExtraArgs []string
-		credCleanup  func()
+		acctEnv       []string
+		cliExtraArgs  []string
+		credCleanup   func()
+		credProfileID string
+		credProvider  string
+		credSlotDir   string
 	)
 	cleanupCred := func() {
 		if credCleanup != nil {
@@ -536,6 +577,11 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		credCleanup = cleanup
 		acctEnv = leaseEnv
 		cliExtraArgs = extraArgs
+		if req.CredentialLease != nil {
+			credProfileID = req.CredentialLease.ProfileID
+			credProvider = provName
+			credSlotDir = slotDir
+		}
 	}
 
 	// Syre terminals (interactive shell tasks) get shell integration so the daemon
@@ -647,6 +693,9 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		deadline:         deadline,
 		cleanupFiles:     spec.CleanupFiles,
 		credCleanup:      credCleanup,
+		credProfileID:    credProfileID,
+		credProvider:     credProvider,
+		credSlotDir:      credSlotDir,
 		status:           protocol.TaskStatusRunning,
 	}
 	if spec.ShellIntegration && integ != nil {
@@ -1363,10 +1412,24 @@ func (r *Runner) ResumeTask(taskID string) error {
 // wait for them to end: a task's last git summary and final status are taken after
 // its process exits, and must not outlive the daemon (its spool, its state dir).
 func (r *Runner) ShutdownAll(wait time.Duration) {
+	r.stopTasksMatching(func(*runningTask) bool { return true }, wait, true)
+}
+
+// StopAgentTasks cancels only active tasks running the named coding agent (leaving
+// other agents' tasks and shells untouched) and waits up to wait for them to exit.
+func (r *Runner) StopAgentTasks(agent string, wait time.Duration) {
+	r.stopTasksMatching(func(rt *runningTask) bool {
+		return strings.EqualFold(rt.agent, agent)
+	}, wait, false)
+}
+
+func (r *Runner) stopTasksMatching(match func(*runningTask) bool, wait time.Duration, cancelStarting bool) {
 	r.mu.RLock()
-	list := make([]*runningTask, 0, len(r.tasks))
+	var list []*runningTask
 	for _, rt := range r.tasks {
-		list = append(list, rt)
+		if match(rt) {
+			list = append(list, rt)
+		}
 	}
 	r.mu.RUnlock()
 	for _, rt := range list {
@@ -1376,12 +1439,17 @@ func (r *Runner) ShutdownAll(wait time.Duration) {
 		_ = r.ResumeTask(rt.id) // a frozen tree can't handle the termination signals
 		rt.cancelFunc()
 	}
-	r.mu.Lock()
-	for _, ps := range r.starting {
-		ps.canceled = true
-		ps.cancel()
+	if cancelStarting {
+		r.mu.Lock()
+		for _, ps := range r.starting {
+			ps.canceled = true
+			ps.cancel()
+		}
+		r.mu.Unlock()
 	}
-	r.mu.Unlock()
+	if len(list) == 0 {
+		return
+	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for _, rt := range list {

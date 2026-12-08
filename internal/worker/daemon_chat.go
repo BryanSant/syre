@@ -439,6 +439,22 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 		} else {
 			d.logger.Warn("decode credential.keep failed", "err", err)
 		}
+	case protocol.MsgCredentialRefresh:
+		if p, err := protocol.DecodePayload[protocol.CredentialRefresh](env); err == nil {
+			chats := 0
+			if d.chat != nil {
+				chats = d.chat.RefreshCredential(p.Lease)
+			}
+			tasks := 0
+			if d.runner != nil {
+				tasks = d.runner.RefreshCredential(p.Lease)
+			}
+			if chats > 0 || tasks > 0 {
+				d.logger.Debug("refreshed active credential slots", "profile_id", p.Lease.ProfileID, "chats", chats, "tasks", tasks)
+			}
+		} else {
+			d.logger.Warn("decode credential.refresh failed", "err", err)
+		}
 	case protocol.MsgAgentUsageShared:
 		if p, err := protocol.DecodePayload[protocol.AgentUsageShared](env); err == nil {
 			d.onSharedUsage(p)

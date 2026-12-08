@@ -19,8 +19,11 @@ const (
 	// DefaultRefreshInterval is how often the hub checks for expiring OAuth credentials
 	// and expired cooldowns.
 	DefaultRefreshInterval = 2 * time.Minute
-	// DefaultRefreshWindow refreshes tokens expiring within 15 minutes.
-	DefaultRefreshWindow = 15 * time.Minute
+	// DefaultRefreshWindow refreshes tokens expiring within 45 minutes so long-running
+	// turns never race an imminent access-token expiry.
+	DefaultRefreshWindow = 45 * time.Minute
+	// DefaultExpiringAlertWindow warns about non-refreshable credentials expiring within 24h.
+	DefaultExpiringAlertWindow = 24 * time.Hour
 )
 
 // Refresher owns the hub's single-threaded / per-profile-locked OAuth token refresh loop
@@ -31,8 +34,11 @@ type Refresher struct {
 	logger    *slog.Logger
 	interval  time.Duration
 	window    time.Duration
-	now       func() time.Time
-	onUpdated func(ctx context.Context)
+	now                func() time.Time
+	onUpdated          func(ctx context.Context)
+	onProfileRefreshed func(ctx context.Context, profileID string)
+	onProfileExpired   func(ctx context.Context, profileID, provider, name, reason string)
+	onProfileExpiring  func(ctx context.Context, profileID, provider, name string, expiresAt time.Time)
 
 	// providerOverride allows tests to inject mock CredentialProvider implementations.
 	providerOverride map[string]providers.CredentialProvider
@@ -48,9 +54,12 @@ type RefresherOptions struct {
 	Logger           *slog.Logger
 	Interval         time.Duration
 	Window           time.Duration
-	Now              func() time.Time
-	OnUpdated        func(ctx context.Context)
-	ProviderOverride map[string]providers.CredentialProvider
+	Now                func() time.Time
+	OnUpdated          func(ctx context.Context)
+	OnProfileRefreshed func(ctx context.Context, profileID string)
+	OnProfileExpired   func(ctx context.Context, profileID, provider, name, reason string)
+	OnProfileExpiring  func(ctx context.Context, profileID, provider, name string, expiresAt time.Time)
+	ProviderOverride   map[string]providers.CredentialProvider
 }
 
 // NewRefresher creates a Refresher.
@@ -73,9 +82,12 @@ func NewRefresher(opts RefresherOptions) *Refresher {
 		logger:           opts.Logger,
 		interval:         opts.Interval,
 		window:           opts.Window,
-		now:              opts.Now,
-		onUpdated:        opts.OnUpdated,
-		providerOverride: opts.ProviderOverride,
+		now:                opts.Now,
+		onUpdated:          opts.OnUpdated,
+		onProfileRefreshed: opts.OnProfileRefreshed,
+		onProfileExpired:   opts.OnProfileExpired,
+		onProfileExpiring:  opts.OnProfileExpiring,
+		providerOverride:   opts.ProviderOverride,
 		locks:            map[string]*sync.Mutex{},
 	}
 }
@@ -132,8 +144,18 @@ func (r *Refresher) Tick(ctx context.Context) {
 		return
 	}
 	cutoff := now.Add(r.window)
+	expiringCutoff := now.Add(DefaultExpiringAlertWindow)
 	for _, p := range profiles {
-		if !p.RefreshSupported || p.ExpiresAt == nil || p.ExpiresAt.After(cutoff) {
+		if p.ExpiresAt == nil {
+			continue
+		}
+		if !p.RefreshSupported {
+			if !p.ExpiresAt.After(expiringCutoff) && r.onProfileExpiring != nil {
+				r.onProfileExpiring(ctx, p.ID, p.Provider, p.Name, *p.ExpiresAt)
+			}
+			continue
+		}
+		if p.ExpiresAt.After(cutoff) {
 			continue
 		}
 		if updated, err := r.RefreshProfile(ctx, p.ID); err != nil {
@@ -197,9 +219,13 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 					return false, nil
 				}
 				cur.Status = store.CredStatusExpired
+				cur.CooldownReason = err.Error()
 				cur.UpdatedAt = r.now()
 				return true, nil
 			})
+			if merr == nil && r.onProfileExpired != nil {
+				r.onProfileExpired(ctx, p.ID, p.Provider, p.Name, err.Error())
+			}
 			return merr == nil, err
 		}
 		return false, err
@@ -227,6 +253,9 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 	})
 	if err != nil {
 		return false, err
+	}
+	if changed && r.onProfileRefreshed != nil {
+		r.onProfileRefreshed(ctx, p.ID)
 	}
 	return changed, nil
 }

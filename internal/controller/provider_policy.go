@@ -586,6 +586,15 @@ func (h *Hub) schedulingWorkers(ctx context.Context) []store.Worker {
 	out := make([]store.Worker, 0, len(all))
 	for _, w := range all {
 		if h.acceptsNewWork(w.ID) && !w.Drained {
+			if h.agentUpdates != nil && len(w.Agents) > 0 {
+				filtered := make([]string, 0, len(w.Agents))
+				for _, a := range w.Agents {
+					if !h.agentUpdates.closed(w.ID, a) {
+						filtered = append(filtered, a)
+					}
+				}
+				w.Agents = filtered
+			}
 			out = append(out, w)
 		}
 	}

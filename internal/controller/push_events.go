@@ -173,3 +173,50 @@ func (h *Hub) questionIsP1(ctx context.Context, q store.Question) bool {
 	tk, err := h.store.GetIssue(ctx, issueID)
 	return err == nil && strings.EqualFold(tk.Priority, "P1")
 }
+
+// pushCredentialExpired notifies devices when a vaulted subscription's auth expires or
+// its OAuth refresh token is rejected, so the user can reconnect before sessions stall.
+func (h *Hub) pushCredentialExpired(profileID, provider, name, reason string) {
+	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
+	body := cmpOr(pushFirstLine(reason), "Sign in again so chats and runs can continue.")
+	h.notifyDevices(pushMessage{
+		Category: PushWaiting,
+		Title:    label + " needs reauthorization",
+		Body:     body,
+		URL:      "/settings#settings-credentials",
+		Tag:      "cred:" + profileID,
+		Urgency:  webpush.UrgencyHigh,
+	})
+}
+
+// pushCredentialExpiring notifies devices at most once every 12 hours when a
+// non-refreshable vaulted subscription is approaching expiry.
+func (h *Hub) pushCredentialExpiring(profileID, provider, name string, expiresAt time.Time) {
+	key := "cred-expiring:" + profileID
+	now := time.Now().UTC()
+	h.pushedQuestions.mu.Lock()
+	if h.pushedQuestions.sent == nil {
+		h.pushedQuestions.sent = map[string]time.Time{}
+	}
+	if last, ok := h.pushedQuestions.sent[key]; ok && now.Sub(last) < 12*time.Hour {
+		h.pushedQuestions.mu.Unlock()
+		return
+	}
+	h.pushedQuestions.sent[key] = now
+	h.pushedQuestions.mu.Unlock()
+
+	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
+	rem := time.Until(expiresAt).Round(time.Minute)
+	body := "Reconnect soon to avoid interrupting sessions."
+	if rem > 0 {
+		body = "Expires in " + rem.String() + ". Reconnect soon to avoid interrupting sessions."
+	}
+	h.notifyDevices(pushMessage{
+		Category: PushWaiting,
+		Title:    label + " sign-in expires soon",
+		Body:     body,
+		URL:      "/settings#settings-credentials",
+		Tag:      "cred:" + profileID,
+		Urgency:  webpush.UrgencyNormal,
+	})
+}

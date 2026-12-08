@@ -14,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/tracker"
 
+	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
@@ -183,6 +184,7 @@ type Hub struct {
 	harvestWaiters    map[string]chan protocol.CredentialHarvestResult
 	vaultLeases       map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> credential profile ID
 	credRefresherOnce sync.Once
+	credRefresher     *auth.Refresher
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause
@@ -299,7 +301,8 @@ type Hub struct {
 	// version is reported by per-chat MCP servers (and is what machines update to).
 	version string
 	// updates is the self-update state (update.go).
-	updates *updateMgr
+	updates      *updateMgr
+	agentUpdates *agentUpdateMgr
 	// guests holds guest discovery cache and active guest bootstrap streams (guests.go).
 	guests *guestMgr
 
@@ -458,6 +461,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	}
 	h.goBackground(h.trackers.Run)
 	h.updates = newUpdateMgr(h)
+	h.agentUpdates = newAgentUpdateMgr(h)
 	h.guests = newGuestMgr(h)
 	return h
 }

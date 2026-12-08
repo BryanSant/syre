@@ -3,12 +3,31 @@ import { useApp } from '../../core/app-context';
 import type { AgentLoginEvent } from '../../core/models/agent-chat.models';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
-import { Tooltip } from '../../shared/Tooltip';
+import { openSafeUrl, safeHttpUrl } from '../../shared/safe-url';
 import type { ReloginRequest } from './relogin.service';
-import { safeHttpUrl } from '../../shared/safe-url';
 
-type LoginPhase = 'starting' | 'active' | 'finishing' | 'fallback';
+type LoginPhase = 'starting' | 'active' | 'finishing' | 'success' | 'fallback';
 
+const PROVIDER_LABELS: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  copilot: 'GitHub Copilot',
+  grok: 'Grok',
+  agy: 'Antigravity',
+  muse: 'Muse',
+};
+
+function providerDisplayName(provider: string): string {
+  return PROVIDER_LABELS[provider.toLowerCase()] ?? provider;
+}
+
+function urlHost(raw: string): string {
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return '';
+  }
+}
 
 function makeLoginId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -18,10 +37,11 @@ function makeLoginId(): string {
 }
 
 /**
- * Sign-in dialog for a signed-out subscription (from the footer alert, account picker or
- * composer warning). Runs the vault's sign-in for the subscription's credential profile
- * (agent.login.* over the socket) on a machine with its CLI; the new login replaces the
- * profile's sealed bundle across machines (SYR-2Q6YJ).
+ * Guided, self-documenting sign-in and reauthorization dialog for vaulted subscriptions.
+ * Adapts its steps automatically to the agent's real login flow:
+ *   - OAuth + paste-back code (Claude, Antigravity): Step 1 open link, Step 2 paste code + Authorize
+ *   - Device code (Codex, Copilot, Grok): Step 1 copy code, Step 2 approve in browser
+ *   - Direct browser link (Grok browser flow): Step 1 open link (auto-completes)
  */
 export function ReloginDialog() {
   const app = useApp();
@@ -33,20 +53,46 @@ export function ReloginDialog() {
   const [codeInput, setCodeInput] = createSignal('');
   const [submittingCode, setSubmittingCode] = createSignal(false);
   const [copiedCode, setCopiedCode] = createSignal(false);
+  const [copiedUrl, setCopiedUrl] = createSignal(false);
   const [codeError, setCodeError] = createSignal('');
   const [errorMessage, setErrorMessage] = createSignal('');
   const [workerId, setWorkerId] = createSignal('');
+  const [showCallbackHelper, setShowCallbackHelper] = createSignal(false);
+  const [callbackInput, setCallbackInput] = createSignal('');
+  const [submittingCallback, setSubmittingCallback] = createSignal(false);
+  const [openedLink, setOpenedLink] = createSignal(false);
+
+  let codeInputRef: HTMLInputElement | undefined;
 
   const hostName = createMemo(() => {
     const id = workerId();
     return (id && app.fleet.workersById()[id]?.name) || '';
   });
 
+  const targetHost = createMemo(() => urlHost(url()));
+
   let activeLoginId = '';
   let activeReq: ReloginRequest | null = null;
   let watchedReq: ReloginRequest | null = null;
   let seenSignedOut = false;
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyCodeTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyUrlTimer: ReturnType<typeof setTimeout> | null = null;
+  let successTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimers = () => {
+    if (copyCodeTimer) {
+      clearTimeout(copyCodeTimer);
+      copyCodeTimer = null;
+    }
+    if (copyUrlTimer) {
+      clearTimeout(copyUrlTimer);
+      copyUrlTimer = null;
+    }
+    if (successTimer) {
+      clearTimeout(successTimer);
+      successTimer = null;
+    }
+  };
 
   const clearSensitiveState = () => {
     setUrl('');
@@ -55,11 +101,13 @@ export function ReloginDialog() {
     setCodeInput('');
     setSubmittingCode(false);
     setCopiedCode(false);
+    setCopiedUrl(false);
     setCodeError('');
-    if (copyTimer) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
+    setShowCallbackHelper(false);
+    setCallbackInput('');
+    setSubmittingCallback(false);
+    setOpenedLink(false);
+    clearTimers();
   };
 
   const cancelActiveLogin = () => {
@@ -75,16 +123,32 @@ export function ReloginDialog() {
     setPhase('fallback');
   };
 
+  const completeWithSuccess = (req: ReloginRequest) => {
+    activeLoginId = '';
+    clearSensitiveState();
+    setPhase('success');
+    void app.vault.refresh();
+    req.onDone?.();
+    successTimer = setTimeout(() => {
+      successTimer = null;
+      if (app.relogin.request() === req) {
+        activeReq = null;
+        app.relogin.request.set(null);
+      }
+    }, 900);
+  };
+
   const startLogin = (req: ReloginRequest) => {
     clearSensitiveState();
     setErrorMessage('');
     setPhase('starting');
-    setWorkerId('');
+    setWorkerId(req.workerId || '');
 
     const loginId = makeLoginId();
     const sent = app.socket.startAgentLogin({
       login_id: loginId,
-      account_id: req.accountId,
+      worker_id: req.workerId || undefined,
+      account_id: req.accountId || undefined,
       provider: req.provider,
       profile_name: req.profileName,
     });
@@ -96,12 +160,15 @@ export function ReloginDialog() {
   };
 
   const verifySignedIn = async (req: ReloginRequest) => {
+    if (req.mode === 'add' || !req.accountId) {
+      completeWithSuccess(req);
+      return;
+    }
     await app.agentAccounts.refresh(req.accountId);
     if (app.relogin.request() !== req) return;
     const acct = app.agentAccounts.find(req.accountId);
     if (acct && acct.auth?.state !== 'logged_out') {
-      activeReq = null;
-      app.relogin.request.set(null);
+      completeWithSuccess(req);
       return;
     }
     enterFallback('Sign-in finished, but the subscription still appears signed out.');
@@ -154,13 +221,16 @@ export function ReloginDialog() {
       }
       case 'done': {
         activeLoginId = '';
-        clearSensitiveState();
-        const acct = app.agentAccounts.find(req.accountId);
-        if (acct && acct.auth?.state !== 'logged_out') {
-          activeReq = null;
-          app.relogin.request.set(null);
+        if (req.mode === 'add' || !req.accountId) {
+          completeWithSuccess(req);
           return;
         }
+        const acct = app.agentAccounts.find(req.accountId);
+        if (acct && acct.auth?.state !== 'logged_out') {
+          completeWithSuccess(req);
+          return;
+        }
+        clearSensitiveState();
         setPhase('finishing');
         void verifySignedIn(req);
         break;
@@ -174,8 +244,15 @@ export function ReloginDialog() {
 
   onSettled(() => {
     const unsub = app.socket.onAgentLoginEvent(onEvent);
+    const onWindowFocus = () => {
+      if (phase() === 'active' && needsCode() && openedLink() && !submittingCode()) {
+        codeInputRef?.focus();
+      }
+    };
+    window.addEventListener('focus', onWindowFocus);
     return () => {
       unsub();
+      window.removeEventListener('focus', onWindowFocus);
       cancelActiveLogin();
       clearSensitiveState();
     };
@@ -202,7 +279,7 @@ export function ReloginDialog() {
   createEffect(
     () => {
       const req = app.relogin.request();
-      if (!req) return null;
+      if (!req || req.mode === 'add' || !req.accountId) return null;
       const state = app.agentAccounts.find(req.accountId)?.auth?.state;
       return { req, state };
     },
@@ -217,11 +294,8 @@ export function ReloginDialog() {
         seenSignedOut = true;
         return;
       }
-      if (!seenSignedOut || state === undefined) return;
-      activeLoginId = '';
-      activeReq = null;
-      clearSensitiveState();
-      app.relogin.request.set(null);
+      if (!seenSignedOut || state === undefined || phase() === 'success') return;
+      completeWithSuccess(req);
     },
   );
 
@@ -242,19 +316,74 @@ export function ReloginDialog() {
     }
   };
 
+  const submitCallback = () => {
+    const cb = callbackInput().trim();
+    if (!activeLoginId || !cb) return;
+    setSubmittingCallback(true);
+    setCodeError('');
+    const sent = app.socket.submitAgentLoginCallback({
+      login_id: activeLoginId,
+      callback_url: cb,
+    });
+    setCallbackInput('');
+    if (!sent) {
+      setSubmittingCallback(false);
+      setCodeError('Connection lost. Try again or cancel.');
+    }
+  };
+
   const copyUserCode = async () => {
     const code = userCode();
     if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
       setCopiedCode(true);
-      if (copyTimer) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyTimer = null;
+      if (copyCodeTimer) clearTimeout(copyCodeTimer);
+      copyCodeTimer = setTimeout(() => {
+        copyCodeTimer = null;
         setCopiedCode(false);
-      }, 1500);
+      }, 1800);
     } catch {
       setCodeError('Copy failed: select the code and copy it manually.');
+    }
+  };
+
+  const copyCodeAndOpen = async () => {
+    const code = userCode();
+    if (code) {
+      try {
+        await navigator.clipboard.writeText(code);
+        setCopiedCode(true);
+        if (copyCodeTimer) clearTimeout(copyCodeTimer);
+        copyCodeTimer = setTimeout(() => {
+          copyCodeTimer = null;
+          setCopiedCode(false);
+        }, 1800);
+      } catch {
+        // Still open the link even if clipboard permission was denied.
+      }
+    }
+    const loginUrl = url();
+    if (loginUrl) {
+      setOpenedLink(true);
+      openSafeUrl(loginUrl);
+    }
+  };
+
+  const copyLoginUrl = async () => {
+    const loginUrl = url();
+    if (!loginUrl) return;
+    try {
+      await navigator.clipboard.writeText(loginUrl);
+      setCopiedUrl(true);
+      setOpenedLink(true);
+      if (copyUrlTimer) clearTimeout(copyUrlTimer);
+      copyUrlTimer = setTimeout(() => {
+        copyUrlTimer = null;
+        setCopiedUrl(false);
+      }, 1800);
+    } catch {
+      setCodeError('Could not copy the link. Click Open instead.');
     }
   };
 
@@ -275,233 +404,446 @@ export function ReloginDialog() {
 
   return (
     <Show when={app.relogin.request()}>
-      {(req) => (
-        <ModalDialog
-          open={true}
-          onOpenChange={(open) => {
-            if (!open) cancel();
-          }}
-          labelledBy="sy-relogin-title"
-          panelClass="w-full max-w-md rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 space-y-4 shadow-[var(--sy-shadow-popover)]"
-        >
-          <div data-dialog-header="" class="flex items-start gap-3">
-            <span class="mt-0.5 text-[var(--sy-red)]">
-              <Icon name="key" size={16} />
-            </span>
-            <div class="flex-1 min-w-0">
-              <h2 id="sy-relogin-title" class="fs-14 font-semibold text-[var(--sy-text)]">
-                {req().label} needs you to sign in again
-              </h2>
-              <p class="fs-12 text-[var(--sy-text-secondary)]">
-                Chats and runs with this subscription are blocked until it is signed in.
-              </p>
-            </div>
-            <button
-              type="button"
-              class="sy-icon-btn sy-icon-btn-sm"
-              aria-label="Close"
-              onClick={cancel}
-            >
-              <Icon name="close" size={13} />
-            </button>
-          </div>
+      {(req) => {
+        const isAdd = () => req().mode === 'add';
+        const providerName = () => providerDisplayName(req().provider);
 
-          <Switch>
-            <Match when={phase() === 'starting'}>
-              <div
-                class="flex items-center gap-2.5 py-2 fs-12.5 text-[var(--sy-text-secondary)]"
-                role="status"
-                data-testid="relogin-starting"
+        return (
+          <ModalDialog
+            open={true}
+            onOpenChange={(open) => {
+              if (!open) cancel();
+            }}
+            labelledBy="sy-relogin-title"
+            panelClass="w-full max-w-xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-6 space-y-5 shadow-[var(--sy-shadow-popover)]"
+          >
+            {/* Header */}
+            <div data-dialog-header="" class="flex items-start gap-3.5">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-well)] text-[var(--sy-accent)]">
+                <Icon name="key" size={18} />
+              </div>
+              <div class="flex-1 min-w-0 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 id="sy-relogin-title" class="fs-16 font-semibold text-[var(--sy-text)] m-0">
+                    {isAdd() ? `Sign in to ${req().label}` : `Reconnect ${req().label}`}
+                  </h2>
+                  <span class="rounded-full bg-[var(--sy-surface-well)] px-2.5 py-0.5 fs-11 font-medium text-[var(--sy-text-secondary)]">
+                    {providerName()}
+                  </span>
+                </div>
+                <p class="fs-13 text-[var(--sy-text-secondary)] m-0 leading-relaxed">
+                  {isAdd()
+                    ? `Sign in to authorize ${req().label} and store its credentials in your Credential Vault.`
+                    : `Your ${req().label} subscription requires reauthorization. Follow the steps below — chats and runs will resume automatically once connected.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                class="sy-icon-btn sy-icon-btn-sm shrink-0"
+                aria-label="Close"
+                onClick={cancel}
               >
-                <span class="sy-spinner" style={{ width: '13px', height: '13px' }} />
-                <span>Starting sign-in{hostName() ? ` on ${hostName()}` : ''}…</span>
-              </div>
-              <div class="flex justify-end gap-1.5 pt-1">
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm"
-                  data-testid="relogin-cancel"
-                  onClick={cancel}
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+
+            <Switch>
+              {/* Starting */}
+              <Match when={phase() === 'starting'}>
+                <div
+                  class="flex items-center gap-3 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-well)] px-4 py-5 fs-13 text-[var(--sy-text-secondary)]"
+                  role="status"
+                  data-testid="relogin-starting"
                 >
-                  Cancel
-                </button>
-              </div>
-            </Match>
-
-            <Match when={phase() === 'active'}>
-              <div class="space-y-3" data-testid="relogin-flow">
-                <Show when={url()}>
-                  {(loginUrl) => (
-                    <div class="space-y-1.5">
-                      <div class="fs-11.5 text-[var(--sy-text-secondary)]">
-                        1. Open the sign-in page in your browser:
-                      </div>
-                      <a
-                        class="sy-btn sy-btn-sm sy-btn-primary inline-flex items-center gap-1.5"
-                        data-testid="relogin-open-url"
-                        href={loginUrl()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <Icon name="globe" size={13} />
-                        Open sign-in page
-                      </a>
-                    </div>
-                  )}
-                </Show>
-
-                <Show when={userCode()}>
-                  {(code) => (
-                    <div class="space-y-1.5">
-                      <div class="fs-11.5 text-[var(--sy-text-secondary)]">
-                        {url()
-                          ? '2. Enter this code on the sign-in page:'
-                          : 'Enter this code on the sign-in page:'}
-                      </div>
-                      <div class="flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] pl-3 pr-1 py-1.5">
-                        <code
-                          class="flex-1 min-w-0 truncate font-mono-ide fs-14 font-semibold tracking-wider text-[var(--sy-text)]"
-                          data-testid="relogin-user-code"
-                        >
-                          {code()}
-                        </code>
-                        <Tooltip text={copiedCode() ? 'Copied' : 'Copy code'}>
-                          <button
-                            type="button"
-                            class="sy-icon-btn sy-icon-btn-sm"
-                            data-testid="relogin-copy-code"
-                            aria-label={copiedCode() ? 'Copied' : 'Copy code'}
-                            onClick={() => void copyUserCode()}
-                          >
-                            <Icon name={copiedCode() ? 'check' : 'copy'} size={13} />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    </div>
-                  )}
-                </Show>
-
-                <Show when={needsCode()}>
-                  <form
-                    class="space-y-1.5"
-                    data-testid="relogin-code-form"
-                    onSubmit={(ev) => {
-                      ev.preventDefault();
-                      submitCode();
-                    }}
+                  <span class="sy-spinner" style={{ width: '15px', height: '15px' }} />
+                  <span>
+                    Preparing {providerName()} sign-in{hostName() ? ` on ${hostName()}` : ''}…
+                  </span>
+                </div>
+                <div class="flex justify-end pt-2 border-t border-[var(--sy-hairline)]">
+                  <button
+                    type="button"
+                    class="sy-btn"
+                    data-testid="relogin-cancel"
+                    onClick={cancel}
                   >
-                    <label
-                      class="block fs-11.5 text-[var(--sy-text-secondary)]"
-                      for="sy-relogin-code-input"
+                    Cancel
+                  </button>
+                </div>
+              </Match>
+
+              {/* Active guided flow */}
+              <Match when={phase() === 'active'}>
+                <div class="space-y-4" data-testid="relogin-flow">
+                  {/* Device-code flow (Codex, Copilot, Grok device) */}
+                  <Show when={userCode() && !needsCode()}>
+                    <div class="rounded-[var(--sy-radius-lg)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] divide-y divide-[var(--sy-hairline)]">
+                      {/* Step 1: Copy one-time code */}
+                      <div class="p-4 flex items-start gap-3.5">
+                        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--sy-accent-soft,var(--sy-surface-well))] fs-12 font-semibold text-[var(--sy-accent)] mt-0.5">
+                          1
+                        </span>
+                        <div class="flex-1 min-w-0 space-y-2.5">
+                          <div>
+                            <div class="fs-13.5 font-medium text-[var(--sy-text)]">
+                              Copy your one-time code
+                            </div>
+                            <p class="m-0 mt-0.5 fs-12.5 text-[var(--sy-text-secondary)]">
+                              You&apos;ll enter this code on {targetHost() || 'the sign-in page'} to
+                              confirm your session.
+                            </p>
+                          </div>
+                          <div class="flex items-center justify-between gap-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] px-4 py-3">
+                            <code
+                              class="font-mono-ide fs-18 font-semibold tracking-[0.18em] text-[var(--sy-text)] select-all"
+                              data-testid="relogin-user-code"
+                            >
+                              {userCode()}
+                            </code>
+                            <button
+                              type="button"
+                              class="sy-btn sy-btn-sm sy-btn-soft inline-flex items-center gap-1.5 shrink-0"
+                              data-testid="relogin-copy-code"
+                              onClick={() => void copyUserCode()}
+                            >
+                              <Icon name={copiedCode() ? 'check' : 'copy'} size={13} />
+                              {copiedCode() ? 'Copied' : 'Copy code'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Step 2: Open sign-in page */}
+                      <Show when={url()}>
+                        {(loginUrl) => (
+                          <div class="p-4 flex items-start gap-3.5">
+                            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--sy-accent-soft,var(--sy-surface-well))] fs-12 font-semibold text-[var(--sy-accent)] mt-0.5">
+                              2
+                            </span>
+                            <div class="flex-1 min-w-0 space-y-2.5">
+                              <div>
+                                <div class="fs-13.5 font-medium text-[var(--sy-text)]">
+                                  Approve on {targetHost() || providerName()}
+                                </div>
+                                <p class="m-0 mt-0.5 fs-12.5 text-[var(--sy-text-secondary)]">
+                                  Paste the code when prompted, complete sign-in, and return here.
+                                  This window updates automatically.
+                                </p>
+                              </div>
+                              <div class="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  class="sy-btn sy-btn-primary inline-flex items-center gap-2"
+                                  data-testid="relogin-open-url"
+                                  onClick={() => void copyCodeAndOpen()}
+                                >
+                                  <Icon name="globe" size={14} />
+                                  Copy code &amp; open {targetHost() || 'sign-in page'}
+                                </button>
+                                <button
+                                  type="button"
+                                  class="sy-btn sy-btn-soft inline-flex items-center gap-1.5"
+                                  data-testid="relogin-copy-url"
+                                  onClick={() => void copyLoginUrl()}
+                                >
+                                  <Icon name={copiedUrl() ? 'check' : 'copy'} size={13} />
+                                  {copiedUrl() ? 'Link copied' : 'Copy link'}
+                                </button>
+                              </div>
+                              <div class="fs-11.5 text-[var(--sy-text-muted)]">
+                                Using another browser profile for {req().label}? Copy the link and
+                                open it there.
+                              </div>
+                              <a
+                                class="sr-only"
+                                href={loginUrl()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {loginUrl()}
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                      </Show>
+                    </div>
+                  </Show>
+
+                  {/* OAuth paste-back flow (Claude, Antigravity) OR direct browser link (Grok) */}
+                  <Show when={!userCode() || needsCode()}>
+                    <div class="rounded-[var(--sy-radius-lg)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] divide-y divide-[var(--sy-hairline)]">
+                      {/* Step 1: Open sign-in link */}
+                      <Show when={url()}>
+                        {(loginUrl) => (
+                          <div class="p-4 flex items-start gap-3.5">
+                            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--sy-accent-soft,var(--sy-surface-well))] fs-12 font-semibold text-[var(--sy-accent)] mt-0.5">
+                              1
+                            </span>
+                            <div class="flex-1 min-w-0 space-y-2.5">
+                              <div>
+                                <div class="fs-13.5 font-medium text-[var(--sy-text)]">
+                                  Open {targetHost() || 'the sign-in page'}
+                                </div>
+                                <p class="m-0 mt-0.5 fs-12.5 text-[var(--sy-text-secondary)]">
+                                  {needsCode()
+                                    ? `Sign in to the account for ${req().label}, then copy the authorization code shown at the end.`
+                                    : `Sign in to the account for ${req().label} in your browser. This window will close automatically once connected.`}
+                                </p>
+                              </div>
+                              <div class="flex flex-wrap items-center gap-2">
+                                <a
+                                  class="sy-btn sy-btn-primary inline-flex items-center gap-2"
+                                  data-testid="relogin-open-url"
+                                  href={loginUrl()}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => setOpenedLink(true)}
+                                >
+                                  <Icon name="globe" size={14} />
+                                  Open {targetHost() || 'sign-in page'}
+                                </a>
+                                <button
+                                  type="button"
+                                  class="sy-btn sy-btn-soft inline-flex items-center gap-1.5"
+                                  data-testid="relogin-copy-url"
+                                  onClick={() => void copyLoginUrl()}
+                                >
+                                  <Icon name={copiedUrl() ? 'check' : 'copy'} size={13} />
+                                  {copiedUrl() ? 'Link copied' : 'Copy link'}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </Show>
+
+                      {/* Step 2: Paste authorization code (ONLY when agent requires it) */}
+                      <Show when={needsCode()}>
+                        <form
+                          id="sy-relogin-code-form"
+                          class="p-4 flex items-start gap-3.5"
+                          data-testid="relogin-code-form"
+                          onSubmit={(ev) => {
+                            ev.preventDefault();
+                            submitCode();
+                          }}
+                        >
+                          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--sy-accent-soft,var(--sy-surface-well))] fs-12 font-semibold text-[var(--sy-accent)] mt-0.5">
+                            {url() ? '2' : '1'}
+                          </span>
+                          <div class="flex-1 min-w-0 space-y-2.5">
+                            <div>
+                              <label
+                                class="block fs-13.5 font-medium text-[var(--sy-text)]"
+                                for="sy-relogin-code-input"
+                              >
+                                Paste the authorization code
+                              </label>
+                              <p class="m-0 mt-0.5 fs-12.5 text-[var(--sy-text-secondary)]">
+                                Paste the code from {targetHost() || providerName()} below and click
+                                Authorize.
+                              </p>
+                            </div>
+                            <input
+                              ref={codeInputRef}
+                              id="sy-relogin-code-input"
+                              type="text"
+                              autocomplete="off"
+                              autocapitalize="off"
+                              spellcheck="false"
+                              data-testid="relogin-code-input"
+                              class="w-full h-10 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-well)] px-3.5 font-mono-ide fs-13 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] outline-none focus-visible:border-[var(--sy-accent)] focus-visible:bg-[var(--sy-focus-bg)]"
+                              placeholder="Paste authorization code…"
+                              value={codeInput()}
+                              onInput={(ev) => setCodeInput(ev.currentTarget.value)}
+                              disabled={submittingCode()}
+                            />
+                          </div>
+                        </form>
+                      </Show>
+                    </div>
+                  </Show>
+
+                  {/* Collapsible loopback callback helper for direct-link flows on remote machines */}
+                  <Show when={url() && !needsCode() && !userCode()}>
+                    <div class="space-y-2">
+                      <button
+                        type="button"
+                        class="fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text-secondary)] underline underline-offset-2 bg-transparent border-0 p-0 cursor-pointer"
+                        onClick={() => setShowCallbackHelper((v) => !v)}
+                      >
+                        {showCallbackHelper()
+                          ? 'Hide localhost callback relay'
+                          : 'Browser redirected to a localhost page that failed to load?'}
+                      </button>
+                      <Show when={showCallbackHelper()}>
+                        <form
+                          class="rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-well)] p-3 space-y-2"
+                          onSubmit={(ev) => {
+                            ev.preventDefault();
+                            submitCallback();
+                          }}
+                        >
+                          <div class="fs-12 text-[var(--sy-text-secondary)]">
+                            Copy the <code class="font-mono-ide">http://localhost:…</code> URL from
+                            your browser&apos;s address bar and paste it here so Syre can complete
+                            sign-in on {hostName() || 'the remote machine'}:
+                          </div>
+                          <div class="flex items-center gap-2">
+                            <input
+                              type="text"
+                              autocomplete="off"
+                              spellcheck="false"
+                              class="flex-1 min-w-0 h-9 rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] px-3 font-mono-ide fs-12 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] outline-none focus-visible:border-[var(--sy-accent)]"
+                              placeholder="http://localhost:.../callback?code=..."
+                              value={callbackInput()}
+                              onInput={(ev) => setCallbackInput(ev.currentTarget.value)}
+                              disabled={submittingCallback()}
+                            />
+                            <button
+                              type="submit"
+                              class="sy-btn sy-btn-sm sy-btn-soft shrink-0"
+                              disabled={!callbackInput().trim() || submittingCallback()}
+                            >
+                              {submittingCallback() ? 'Relaying…' : 'Relay'}
+                            </button>
+                          </div>
+                        </form>
+                      </Show>
+                    </div>
+                  </Show>
+
+                  <Show when={codeError()}>
+                    {(err) => (
+                      <div
+                        role="alert"
+                        class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3.5 py-2.5 fs-12.5 text-[var(--sy-red)]"
+                      >
+                        {err()}
+                      </div>
+                    )}
+                  </Show>
+                </div>
+
+                {/* Footer bar */}
+                <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--sy-hairline)]">
+                  <div
+                    class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]"
+                    role="status"
+                  >
+                    <Show
+                      when={!needsCode() || submittingCode()}
+                      fallback={<span>Paste the code above and click Authorize.</span>}
                     >
-                      Paste the authorization code shown after signing in:
-                    </label>
-                    <div class="flex items-center gap-1.5">
-                      <input
-                        id="sy-relogin-code-input"
-                        type="text"
-                        autocomplete="off"
-                        autocapitalize="off"
-                        spellcheck="false"
-                        data-testid="relogin-code-input"
-                        class="flex-1 min-w-0 h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] px-3 font-mono-ide fs-12.5 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] outline-none focus-visible:bg-[var(--sy-focus-bg)]"
-                        placeholder="Paste code…"
-                        value={codeInput()}
-                        onInput={(ev) => setCodeInput(ev.currentTarget.value)}
-                        disabled={submittingCode()}
-                      />
+                      <span class="sy-spinner" style={{ width: '12px', height: '12px' }} />
+                      <span>
+                        {submittingCode()
+                          ? 'Verifying authorization code…'
+                          : 'Waiting for browser sign-in…'}
+                      </span>
+                    </Show>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      class="sy-btn"
+                      data-testid="relogin-cancel"
+                      onClick={cancel}
+                    >
+                      Cancel
+                    </button>
+                    <Show when={needsCode()}>
                       <button
                         type="submit"
-                        class="sy-btn sy-btn-sm sy-btn-primary"
+                        form="sy-relogin-code-form"
+                        class="sy-btn sy-btn-primary"
                         data-testid="relogin-code-submit"
                         disabled={!codeInput().trim() || submittingCode()}
                       >
-                        {submittingCode() ? 'Submitting…' : 'Submit'}
+                        {submittingCode() ? 'Authorizing…' : 'Authorize'}
                       </button>
-                    </div>
-                  </form>
-                </Show>
-
-                <Show when={codeError()}>
-                  {(err) => (
-                    <div role="alert" class="fs-11.5 text-[var(--sy-red)]">
-                      {err()}
-                    </div>
-                  )}
-                </Show>
-
-                <div
-                  class="flex items-center gap-2 fs-11.5 text-[var(--sy-text-muted)]"
-                  role="status"
-                >
-                  <span class="sy-spinner" style={{ width: '10px', height: '10px' }} />
-                  <span>
-                    {submittingCode() ? 'Completing sign-in…' : 'Waiting for sign-in to finish…'}
-                  </span>
-                </div>
-              </div>
-
-              <div class="flex justify-end gap-1.5 pt-1">
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm"
-                  data-testid="relogin-cancel"
-                  onClick={cancel}
-                >
-                  Cancel
-                </button>
-              </div>
-            </Match>
-
-            <Match when={phase() === 'finishing'}>
-              <div
-                class="flex items-center gap-2.5 py-2 fs-12.5 text-[var(--sy-text-secondary)]"
-                role="status"
-                data-testid="relogin-finishing"
-              >
-                <span class="sy-spinner" style={{ width: '13px', height: '13px' }} />
-                <span>Verifying sign-in…</span>
-              </div>
-            </Match>
-
-            <Match when={phase() === 'fallback'}>
-              <Show when={errorMessage()}>
-                {(err) => (
-                  <div
-                    role="alert"
-                    class="fs-11.5 text-[var(--sy-text-muted)]"
-                    data-testid="relogin-fallback-reason"
-                  >
-                    {err()}
+                    </Show>
                   </div>
-                )}
-              </Show>
-              <p class="fs-11.5 text-[var(--sy-text-secondary)]" data-testid="relogin-vault-hint">
-                You can also replace this subscription&apos;s login in Settings → Credential Vault,
-                for example by importing it from a machine that is signed in.
-              </p>
-              <div class="flex justify-end gap-1.5 pt-1">
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm"
-                  data-testid="relogin-cancel"
-                  onClick={cancel}
+                </div>
+              </Match>
+
+              {/* Finishing */}
+              <Match when={phase() === 'finishing'}>
+                <div
+                  class="flex items-center gap-3 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-well)] px-4 py-5 fs-13 text-[var(--sy-text-secondary)]"
+                  role="status"
+                  data-testid="relogin-finishing"
                 >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm sy-btn-primary"
-                  data-testid="relogin-retry"
-                  onClick={retry}
+                  <span class="sy-spinner" style={{ width: '15px', height: '15px' }} />
+                  <span>Verifying {req().label} credentials…</span>
+                </div>
+              </Match>
+
+              {/* Brief success confirmation */}
+              <Match when={phase() === 'success'}>
+                <div
+                  class="flex items-center gap-3 rounded-[var(--sy-radius-lg)] bg-emerald-500/10 px-4 py-5 text-emerald-400"
+                  role="status"
+                  data-testid="relogin-success"
                 >
-                  Try again
-                </button>
-              </div>
-            </Match>
-          </Switch>
-        </ModalDialog>
-      )}
+                  <Icon name="check" size={18} />
+                  <div>
+                    <div class="fs-13.5 font-semibold">{req().label} is connected</div>
+                    <div class="fs-12 text-[var(--sy-text-secondary)]">
+                      Credentials saved to the vault. Closing…
+                    </div>
+                  </div>
+                </div>
+              </Match>
+
+              {/* Fallback / error */}
+              <Match when={phase() === 'fallback'}>
+                <div class="space-y-3">
+                  <Show when={errorMessage()}>
+                    {(err) => (
+                      <div
+                        role="alert"
+                        class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3.5 py-2.5 fs-12.5 text-[var(--sy-red)]"
+                        data-testid="relogin-fallback-reason"
+                      >
+                        {err()}
+                      </div>
+                    )}
+                  </Show>
+                  <p
+                    class="m-0 fs-12.5 text-[var(--sy-text-secondary)] leading-relaxed"
+                    data-testid="relogin-vault-hint"
+                  >
+                    You can also replace this subscription&apos;s login in{' '}
+                    <span class="font-medium text-[var(--sy-text)]">
+                      Settings → Credential Vault
+                    </span>
+                    , or import an active login from a connected machine.
+                  </p>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-[var(--sy-hairline)]">
+                  <button
+                    type="button"
+                    class="sy-btn"
+                    data-testid="relogin-cancel"
+                    onClick={cancel}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    class="sy-btn sy-btn-primary"
+                    data-testid="relogin-retry"
+                    onClick={retry}
+                  >
+                    Try again
+                  </button>
+                </div>
+              </Match>
+            </Switch>
+          </ModalDialog>
+        );
+      }}
     </Show>
   );
 }

@@ -1741,6 +1741,46 @@ func (m *Manager) stateRoot() string {
 	return cmp.Or(m.opts.StateDir, syrehome.StateDir(), os.TempDir())
 }
 
+// RefreshCredential atomically rewrites credential files inside every open chat's slot
+// directory whose leased subscription matches lease.ProfileID so long-lived chats pick up
+// hub-refreshed access tokens without hitting mid-session 401s.
+func (m *Manager) RefreshCredential(lease protocol.CredentialLease) int {
+	if m == nil || strings.TrimSpace(lease.ProfileID) == "" || len(lease.Files) == 0 {
+		return 0
+	}
+	stateRoot := m.stateRoot()
+	type target struct {
+		chatID   string
+		provider string
+		slotDir  string
+	}
+	m.mu.Lock()
+	var targets []target
+	for _, c := range m.chats {
+		c.mu.Lock()
+		match := c.acct.ID == lease.ProfileID
+		agent := c.acct.Agent
+		c.mu.Unlock()
+		if match {
+			targets = append(targets, target{
+				chatID:   c.id,
+				provider: cmp.Or(strings.TrimSpace(lease.Provider), agent),
+				slotDir:  SlotDir(stateRoot, c.id),
+			})
+		}
+	}
+	m.mu.Unlock()
+	updated := 0
+	for _, t := range targets {
+		if err := providers.RefreshSlotFiles(t.provider, t.slotDir, lease.Files); err != nil {
+			m.log.Warn("refresh chat credential slot failed", "chat_id", t.chatID, "profile_id", lease.ProfileID, "err", err)
+			continue
+		}
+		updated++
+	}
+	return updated
+}
+
 // SlotDir is a chat's slot under syred's state folder: its agent's config folder, its
 // credentials and the conversations the agent keeps.
 func SlotDir(stateRoot, chatID string) string { return filepath.Join(stateRoot, "sessions", chatID) }

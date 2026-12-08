@@ -250,3 +250,50 @@ func TestRefresherRefusesMovedPayload(t *testing.T) {
 		t.Fatalf("error leaks the other bundle: %v", err)
 	}
 }
+
+func TestRefresherCallbacksRefreshedExpiredAndExpiring(t *testing.T) {
+	ctx := context.Background()
+	st, box, p := refresherFixture(t)
+
+	// Add a non-refreshable profile expiring in 2 hours.
+	expSoon := time.Now().UTC().Add(2 * time.Hour)
+	_, err := st.CreateCredentialProfile(ctx, store.CredentialProfile{
+		ID:               "cred_nonref",
+		Name:             "copilot-personal",
+		Provider:         "copilot",
+		AuthType:         store.CredAuthOAuthBundle,
+		EncryptedPayload: sealBundle(t, box, "cred_nonref", "ghu_1"),
+		ExpiresAt:        &expSoon,
+		RefreshSupported: false,
+		Status:           store.CredStatusActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var refreshedIDs, expiringIDs, expiredIDs []string
+	stub := &stubRefreshProvider{id: "claude", newToken: "fresh"}
+	ref := NewRefresher(RefresherOptions{
+		Store:              st,
+		Box:                box,
+		ProviderOverride:   map[string]providers.CredentialProvider{"claude": stub},
+		OnProfileRefreshed: func(_ context.Context, id string) { refreshedIDs = append(refreshedIDs, id) },
+		OnProfileExpiring:  func(_ context.Context, id, _, _ string, _ time.Time) { expiringIDs = append(expiringIDs, id) },
+		OnProfileExpired:   func(_ context.Context, id, _, _, _ string) { expiredIDs = append(expiredIDs, id) },
+	})
+	ref.Tick(ctx)
+
+	if len(refreshedIDs) != 1 || refreshedIDs[0] != p.ID {
+		t.Fatalf("refreshedIDs = %v, want [%s]", refreshedIDs, p.ID)
+	}
+	if len(expiringIDs) != 1 || expiringIDs[0] != "cred_nonref" {
+		t.Fatalf("expiringIDs = %v, want [cred_nonref]", expiringIDs)
+	}
+
+	// Now force an auth failure to verify OnProfileExpired fires.
+	stub.err = errors.New("claude oauth refresh failed (401): invalid_grant")
+	_, _ = ref.RefreshProfile(ctx, p.ID)
+	if len(expiredIDs) != 1 || expiredIDs[0] != p.ID {
+		t.Fatalf("expiredIDs = %v, want [%s]", expiredIDs, p.ID)
+	}
+}

@@ -209,7 +209,7 @@ func (d *Daemon) harvestAndShipVaultStage(st vaultStage) {
 		AuthType:         "oauth_bundle",
 		Bundle:           bundle,
 		ExpiresAt:        exp,
-		RefreshSupported: st.provider == "claude" || st.provider == "codex",
+		RefreshSupported: st.provider == "claude" || st.provider == "codex" || st.provider == "agy",
 	}
 	if err != nil {
 		res.Error = err.Error()
@@ -368,7 +368,7 @@ func (d *Daemon) handleCredentialHarvestRequest(req protocol.CredentialHarvestRe
 		AuthType:         "oauth_bundle",
 		Bundle:           bundle,
 		ExpiresAt:        exp,
-		RefreshSupported: provName == "claude" || provName == "codex",
+		RefreshSupported: provName == "claude" || provName == "codex" || provName == "agy",
 	}
 	if err != nil {
 		res.Error = err.Error()

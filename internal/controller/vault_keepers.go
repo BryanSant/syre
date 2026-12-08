@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -214,6 +215,15 @@ func (h *Hub) fleetAccounts(ctx context.Context) []protocol.AgentAccount {
 		if p.Status == store.CredStatusExpired {
 			a.Auth.State = protocol.AuthLoggedOut
 			a.Auth.Detail = cmp.Or(p.CooldownReason, "The vault's login expired.")
+		} else if p.ExpiresAt != nil {
+			if a.Auth.ExpiresAt == nil {
+				exp := p.ExpiresAt.UTC()
+				a.Auth.ExpiresAt = &exp
+			}
+			if a.Auth.State == protocol.AuthOK && !p.RefreshSupported && time.Until(*p.ExpiresAt) < 24*time.Hour {
+				a.Auth.State = protocol.AuthExpiring
+				a.Auth.Detail = "Sign-in expires soon; reconnect to avoid interrupting sessions."
+			}
 		}
 		out = append(out, a)
 	}

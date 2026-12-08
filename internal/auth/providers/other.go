@@ -3,8 +3,14 @@ package providers
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -147,7 +153,14 @@ func (p *MockProvider) Refresh(context.Context, *protocol.CredentialBundle) (*pr
 }
 
 // AgyProvider implements CredentialProvider for Antigravity CLI (`agy`).
-type AgyProvider struct{}
+type AgyProvider struct {
+	// TokenURL overrides Google's OAuth2 token endpoint in tests.
+	TokenURL string
+	// HTTPClient overrides http.DefaultClient in tests.
+	HTTPClient *http.Client
+}
+
+const defaultGoogleTokenURL = "https://oauth2.googleapis.com/token"
 
 func (p *AgyProvider) ProviderID() string { return "agy" }
 
@@ -173,7 +186,8 @@ func (p *AgyProvider) Harvest(userHome string) (*protocol.CredentialBundle, *tim
 	if len(bundle.Files) == 0 {
 		return nil, nil, errors.New("no agy credentials found in " + userHome)
 	}
-	return bundle, nil, nil
+	exp := parseAgyExpiresAt(bundle)
+	return bundle, exp, nil
 }
 
 func (p *AgyProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
@@ -202,8 +216,121 @@ func (p *AgyProvider) StripForLease(bundle *protocol.CredentialBundle) *protocol
 	return cloneBundle(bundle)
 }
 
-func (p *AgyProvider) Refresh(context.Context, *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
-	return nil, nil, ErrUnsupported
+func (p *AgyProvider) Refresh(ctx context.Context, bundle *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
+	if bundle == nil {
+		return nil, nil, ErrUnsupported
+	}
+	// Locate a Google OAuth2 authorized_user document (gcloud ADC or agy/credentials.json).
+	var (
+		fileKey string
+		doc     map[string]any
+	)
+	for _, k := range []string{"gcloud/application_default_credentials.json", filepath.Join("agy", "credentials.json"), "agy/credentials.json", filepath.Join("agy", "auth.json"), "agy/auth.json"} {
+		raw, ok := bundle.Files[k]
+		if !ok || len(bytes.TrimSpace(raw)) == 0 {
+			continue
+		}
+		var candidate map[string]any
+		if err := json.Unmarshal(raw, &candidate); err != nil {
+			continue
+		}
+		rt, _ := candidate["refresh_token"].(string)
+		cid, _ := candidate["client_id"].(string)
+		if strings.TrimSpace(rt) != "" && strings.TrimSpace(cid) != "" {
+			fileKey = k
+			doc = candidate
+			break
+		}
+	}
+	if fileKey == "" || doc == nil {
+		return nil, nil, ErrUnsupported
+	}
+	refreshToken, _ := doc["refresh_token"].(string)
+	clientID, _ := doc["client_id"].(string)
+	clientSecret, _ := doc["client_secret"].(string)
+
+	tokenURL := p.TokenURL
+	if tokenURL == "" {
+		tokenURL = defaultGoogleTokenURL
+	}
+	form := url.Values{}
+	form.Set("grant_type", "refresh_token")
+	form.Set("refresh_token", refreshToken)
+	form.Set("client_id", clientID)
+	if clientSecret != "" {
+		form.Set("client_secret", clientSecret)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	client := p.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("agy oauth refresh request: %w", err)
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, nil, fmt.Errorf("agy oauth refresh failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+
+	var tokenResp struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int64  `json:"expires_in"`
+	}
+	if err := json.Unmarshal(respBody, &tokenResp); err != nil || tokenResp.AccessToken == "" {
+		return nil, nil, fmt.Errorf("agy oauth refresh: invalid response")
+	}
+	doc["access_token"] = tokenResp.AccessToken
+	if tokenResp.RefreshToken != "" {
+		doc["refresh_token"] = tokenResp.RefreshToken
+	}
+	var exp *time.Time
+	if tokenResp.ExpiresIn > 0 {
+		t := time.Now().UTC().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
+		exp = &t
+		doc["expiry"] = t.Format(time.RFC3339)
+	}
+	updatedRaw, err := json.Marshal(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := cloneBundle(bundle)
+	out.Files[fileKey] = updatedRaw
+	return out, exp, nil
+}
+
+func parseAgyExpiresAt(bundle *protocol.CredentialBundle) *time.Time {
+	if bundle == nil {
+		return nil
+	}
+	for _, raw := range bundle.Files {
+		var doc struct {
+			Expiry    string `json:"expiry"`
+			ExpiresAt int64  `json:"expires_at"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			continue
+		}
+		if doc.Expiry != "" {
+			if t, err := time.Parse(time.RFC3339, doc.Expiry); err == nil {
+				u := t.UTC()
+				return &u
+			}
+		}
+		if doc.ExpiresAt > 0 {
+			u := time.Unix(doc.ExpiresAt, 0).UTC()
+			return &u
+		}
+	}
+	return nil
 }
 
 // MuseProvider implements CredentialProvider for Muse CLI (`muse`).

@@ -20,21 +20,27 @@ function defaultCurrentUrl(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+export type ReloginMode = 'reauth' | 'add';
+
 /**
- * What the footer alert / chip asks the shell to show (the sign-in dialog): a vaulted
- * subscription to sign in again. Its id is the credential profile's, its label the profile's
- * name, and its agent the profile's provider.
+ * What the footer alert / chip / Credential Vault asks the shell to show (the sign-in
+ * dialog): a vaulted subscription to sign in or reconnect. Its id is the credential
+ * profile's (empty when creating a new profile), its label the profile's name, and its
+ * provider the agent CLI.
  */
 export interface ReloginRequest {
   accountId: string;
   provider: string;
   profileName: string;
   label: string;
+  mode?: ReloginMode;
+  workerId?: string;
+  onDone?: () => void;
 }
 
 /** The sign-in request for a subscription. */
 export function reloginRequest(a: Pick<AgentAccount, 'id' | 'agent' | 'label'>): ReloginRequest {
-  return { accountId: a.id, provider: a.agent, profileName: a.label, label: a.label };
+  return { accountId: a.id, provider: a.agent, profileName: a.label, label: a.label, mode: 'reauth' };
 }
 
 /** A live login PTY handed over from the sign-in dialog to the terminal view (memory-only). */
