@@ -68,6 +68,9 @@ type acpAdapter struct {
 	UsageNote      string
 	// sessionPaths lists the files a session with this id/cwd leaves in the CLI's home.
 	sessionPaths func(home string, env map[string]string, sessionID, cwd string) []string
+	// deleteSessionArgs is the CLI command that deletes a stored session, for a CLI that
+	// keeps sessions in a database rather than files (opencode: `session delete <id>`).
+	deleteSessionArgs func(sessionID string) []string
 	// probePaths lists the folders a probe in cwd leaves in the CLI's home whatever its
 	// session id (nil: none).
 	probePaths func(home string, env map[string]string, cwd string) []string
@@ -514,13 +517,9 @@ var opencodeAdapter = &acpAdapter{
 		return nil
 	},
 	statusCheck: opencodeStatus,
-	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
-		root := filepath.Join(home, ".local", "share", "opencode")
-		if x := env["XDG_DATA_HOME"]; x != "" {
-			root = filepath.Join(x, "opencode")
-		}
-		return []string{filepath.Join(root, "sessions", id)}
-	},
+	// OpenCode keeps sessions in <data>/opencode/opencode.db (1.19.6), and session/new
+	// writes one before any prompt; `opencode session delete` removes it.
+	deleteSessionArgs: func(id string) []string { return []string{"session", "delete", id} },
 }
 
 // opencodeStatus checks whether at least one provider credential or BYOK env var is configured.
@@ -672,6 +671,22 @@ func (a *acpAdapter) removeSessionFiles(acct Account, sessionID, cwd string) []s
 		}
 	}
 	return removed
+}
+
+// deleteSession runs the CLI's own delete for a (probe) session it keeps in a database.
+func (a *acpAdapter) deleteSession(ctx context.Context, acct Account, sessionID, cwd string) error {
+	if a.deleteSessionArgs == nil || !safeSessionID.MatchString(sessionID) || strings.Contains(sessionID, "..") {
+		return nil
+	}
+	args := append(append([]string{}, acct.ArgsPrefix...), a.deleteSessionArgs(sessionID)...)
+	_, errOut, code, err := RunQuickBoth(ctx, cwd, cmpOrString(acct.Binary, a.DefaultBinary), args, acct.Env, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("%s session delete exited %d: %s", a.Agent, code, strings.TrimSpace(errOut))
+	}
+	return nil
 }
 
 func (a *acpAdapter) String() string { return fmt.Sprintf("acp(%s)", a.Agent) }

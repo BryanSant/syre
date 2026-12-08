@@ -262,6 +262,7 @@ func (e *acpEngine) probeACP(ctx context.Context, acct Account) (*acpSessionResu
 		}
 		conn.kill()
 		e.ad.removeSessionFiles(acct, res.SessionID, dir)
+		_ = e.ad.deleteSession(ctx, acct, res.SessionID, dir) // best effort, as removeSessionFiles is
 	}
 	return &res, &conn.init, nil
 }
