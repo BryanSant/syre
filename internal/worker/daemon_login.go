@@ -13,7 +13,6 @@ import (
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
-	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/login"
 	"github.com/coder/websocket"
 )
@@ -152,7 +151,7 @@ func (d *Daemon) prepareVaultOnboarding(p *protocol.AgentLoginStart) error {
 			envMap[k] = v
 		}
 	}
-	bin, ok := drivers.FindBinary(provName)
+	bin, ok := findAgentCLI(provName)
 	if !ok {
 		bin = provName
 	}

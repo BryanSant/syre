@@ -127,3 +127,77 @@ func TestAgentUpdateFailsItsHealthCheck(t *testing.T) {
 		t.Fatalf("error = %q, want the health check named", sts[len(sts)-1].Error)
 	}
 }
+
+// TestDetectAgentUpgradeNewAgents: opencode, kiro and pi upgrade only through their real
+// packages and updaters (read from their releases), in the prefix that owns an npm
+// install; a lookalike package, a moved one, or an unknown native install is left alone.
+func TestDetectAgentUpgradeNewAgents(t *testing.T) {
+	prefix := t.TempDir()
+	touch(t, filepath.Join(prefix, "bin", "npm"), "")
+	touch(t, filepath.Join(prefix, "npm.cmd"), "")
+	mod := func(parts ...string) string {
+		return filepath.Join(append([]string{prefix, "lib", "node_modules"}, parts...)...)
+	}
+	home := filepath.Join(t.TempDir(), "home")
+	cases := []struct {
+		name, agent, bin, resolved string
+		method                     protocol.AgentUpdateMethod
+		args                       []string // the plan's args, in full
+		reason                     string   // a refusal containing this
+	}{
+		{name: "opencode npm", agent: "opencode", bin: filepath.Join(prefix, "bin", "opencode"),
+			resolved: mod("opencode-ai", "bin", "opencode.exe"), method: protocol.AgentUpdateNPM,
+			args: []string{"install", "-g", "--prefix", prefix, "opencode-ai@latest"}},
+		{name: "opencode native", agent: "opencode", bin: filepath.Join(home, ".opencode", "bin", "opencode"),
+			resolved: filepath.Join(home, ".opencode", "bin", "opencode"), method: protocol.AgentUpdateNative,
+			args: []string{"upgrade"}},
+		{name: "opencode platform package", agent: "opencode", bin: filepath.Join(prefix, "bin", "opencode"),
+			resolved: mod("opencode-linux-x64", "bin", "opencode"), reason: "which Syre does not know"},
+		{name: "kiro native", agent: "kiro", bin: filepath.Join(home, ".local", "bin", "kiro-cli"),
+			resolved: filepath.Join(home, ".local", "bin", "kiro-cli"), method: protocol.AgentUpdateNative,
+			args: []string{"update"}},
+		{name: "kiro lookalike npm package", agent: "kiro", bin: filepath.Join(prefix, "bin", "kiro-cli"),
+			resolved: mod("kiro-cli", "dist", "index.js"), reason: "which Syre does not know"},
+		{name: "pi npm", agent: "pi", bin: filepath.Join(prefix, "bin", "pi"),
+			resolved: mod("@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js"), method: protocol.AgentUpdateNPM,
+			args: []string{"install", "-g", "--prefix", prefix, "@earendil-works/pi-coding-agent@latest"}},
+		{name: "pi moved package", agent: "pi", bin: filepath.Join(prefix, "bin", "pi"),
+			resolved: mod("@mariozechner", "pi-coding-agent", "dist", "cli.js"), reason: "moved to @earendil-works/pi-coding-agent"},
+		{name: "pi native", agent: "pi", bin: filepath.Join(home, ".local", "bin", "pi"),
+			resolved: filepath.Join(home, ".local", "bin", "pi"), method: protocol.AgentUpdateNative,
+			args: []string{"update", "--self"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, reason := DetectAgentUpgrade(tc.agent, tc.bin, tc.resolved)
+			if tc.reason != "" {
+				if !strings.Contains(reason, tc.reason) {
+					t.Fatalf("reason = %q (plan %+v), want one containing %q", reason, plan, tc.reason)
+				}
+				return
+			}
+			if reason != "" {
+				t.Fatalf("unsupported: %s", reason)
+			}
+			if plan.Method != tc.method || !slices.Equal(plan.Args, tc.args) {
+				t.Fatalf("plan = %+v, want %s %q", plan, tc.method, tc.args)
+			}
+		})
+	}
+}
+
+// TestFindAgentCLIUsesTheDriversBinary: an agent whose executable is named otherwise
+// (kiro runs kiro-cli) is found under that name, for updates and vault sign-ins alike.
+func TestFindAgentCLIUsesTheDriversBinary(t *testing.T) {
+	dir := t.TempDir()
+	name := "kiro-cli"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	touch(t, filepath.Join(dir, name), "#!/bin/sh\n")
+	t.Setenv("PATH", dir)
+	got, ok := findAgentCLI("kiro")
+	if !ok || !strings.EqualFold(filepath.Base(got), name) {
+		t.Fatalf("findAgentCLI(kiro) = %q, %v; want %s", got, ok, name)
+	}
+}

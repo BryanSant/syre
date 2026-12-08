@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
@@ -93,7 +94,16 @@ var runAgentUpgradeCmd = func(ctx context.Context, bin string, args ...string) (
 }
 
 // findAgentBinary is replaced in unit tests.
-var findAgentBinary = drivers.FindBinary
+var findAgentBinary = findAgentCLI
+
+// findAgentCLI finds agent's CLI by its driver, which knows the executable's name when
+// it is not the agent's (kiro runs kiro-cli).
+func findAgentCLI(agent string) (string, bool) {
+	if d, ok := drivers.DefaultRegistry.Get(agent); ok {
+		return d.Detect()
+	}
+	return drivers.FindBinary(agent)
+}
 
 // probeAgentVersion is replaced in unit tests.
 var probeAgentVersion = func(ctx context.Context, bin string) string {
@@ -107,13 +117,16 @@ var probeAgentVersion = func(ctx context.Context, bin string) string {
 // agentProcessCount counts the processes on this machine running agent's CLI, Syre's
 // own or not (a user's terminal session holds the binary too). Replaced in unit tests.
 var agentProcessCount = func(agent string) int {
-	snap, err := shells.OSSource().Snapshot()
+	src := shells.OSSource()
+	snap, err := src.Snapshot()
 	if err != nil {
 		return 0
 	}
 	n := 0
 	for _, p := range snap {
-		if !p.Zombie && strings.EqualFold(strings.TrimSuffix(strings.ToLower(p.Name), ".exe"), agent) {
+		// By what the process runs, as the activity tree tells it: kiro's binary is
+		// kiro-cli, and pi is a node process.
+		if !p.Zombie && ownership.AgentOf(p.Name, func() []string { return src.Argv(p.PID) }) == agent {
 			n++
 		}
 	}
@@ -275,17 +288,38 @@ type agentUpdateSpec struct {
 	// selfManaged, when set, says the CLI keeps its own native install current, so Syre
 	// leaves that install alone.
 	selfManaged string
+	// pkgMoved maps a package the CLI was published as before to the one it moved to:
+	// the old one gets no new releases, so its install is reported, never upgraded.
+	pkgMoved map[string]string
 }
 
 // agentUpdateSpecs are the agents whose CLIs Syre updates. An agent not listed here is
 // never updated, whatever the hub asks.
+//
+// The packages and updaters of opencode, kiro and pi were read from their releases:
+//   - opencode: npm opencode-ai (its bin is the platform binary, copied to
+//     bin/opencode.exe), and `opencode upgrade`, which finds its own install method (curl,
+//     npm, pnpm, bun, brew, choco or scoop).
+//   - kiro: `kiro-cli update` (kiro.dev's CLI reference), which installs nothing and says
+//     what to run when deb or rpm owns the install. kiro-cli is not on npm: the npm
+//     package named kiro-cli is someone else's (its bin is kirox), so none is listed.
+//   - pi: npm @earendil-works/pi-coding-agent, and `pi update --self`. Its name before 1.0,
+//     @mariozechner/pi-coding-agent, is deprecated and stays at 0.73, so an install of it
+//     is not updated (pkgMoved says what to install instead).
 var agentUpdateSpecs = map[string]agentUpdateSpec{
-	"claude":  {packages: []string{"@anthropic-ai/claude-code"}, native: []string{"update"}},
-	"codex":   {packages: []string{"@openai/codex"}},
-	"copilot": {packages: []string{"@github/copilot"}, selfManaged: "copilot updates itself the next time it starts"},
-	"grok":    {selfManaged: "grok updates itself on its release channel (stable or 2.0)"},
-	"agy":     {native: []string{"update"}},
-	"muse":    {native: []string{"update"}},
+	"claude":   {packages: []string{"@anthropic-ai/claude-code"}, native: []string{"update"}},
+	"codex":    {packages: []string{"@openai/codex"}},
+	"copilot":  {packages: []string{"@github/copilot"}, selfManaged: "copilot updates itself the next time it starts"},
+	"grok":     {selfManaged: "grok updates itself on its release channel (stable or 2.0)"},
+	"agy":      {native: []string{"update"}},
+	"muse":     {native: []string{"update"}},
+	"opencode": {packages: []string{"opencode-ai"}, native: []string{"upgrade"}},
+	"kiro":     {native: []string{"update"}},
+	"pi": {
+		packages: []string{"@earendil-works/pi-coding-agent"},
+		native:   []string{"update", "--self"},
+		pkgMoved: map[string]string{"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent"},
+	},
 }
 
 // DetectAgentUpgrade works out how agent's CLI (bin on PATH, resolved through links) was
@@ -327,6 +361,9 @@ func DetectAgentUpgrade(agent, bin, resolved string) (AgentUpgradePlan, string) 
 		nodePath = npmShimTarget(bin)
 	}
 	if pkg := extractNodePackageName(nodePath); pkg != "" {
+		if to, ok := spec.pkgMoved[pkg]; ok {
+			return AgentUpgradePlan{}, fmt.Sprintf("%s comes from npm package %s, which moved to %s; install %s to get updates", agent, pkg, to, to)
+		}
 		if !slices.Contains(spec.packages, pkg) {
 			return AgentUpgradePlan{}, fmt.Sprintf("%s comes from npm package %s, which Syre does not know as %s", agent, pkg, agent)
 		}
