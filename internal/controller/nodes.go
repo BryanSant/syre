@@ -9,6 +9,7 @@ import (
 	"github.com/BryanSant/syre/internal/nowline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/worker/shellint"
 )
 
 // The ownership tree (docs/design/activity.md): an observed session's tree arrives apart
@@ -54,13 +55,16 @@ func keepsDetail(source protocol.ActivitySource) bool {
 	return false
 }
 
-// summarizeNodes sets each process node's readable line (internal/nowline) and caps
-// the lines a browser shows. The tree itself is syred's: no node moves.
+// summarizeNodes makes each node's lines ready for a browser: a command has its secrets
+// redacted (shellint.Redact: TOKEN=… prefixes, --password, -p, Authorization headers,
+// credentials in URLs, token-shaped values) before anything reads it, a process gets its
+// readable line (internal/nowline), and every line is capped. The tree itself is syred's:
+// no node moves.
 func summarizeNodes(nodes []protocol.ActivityNode, dir string) []protocol.ActivityNode {
 	out := make([]protocol.ActivityNode, len(nodes))
 	for i, n := range nodes {
 		if n.Command != "" {
-			n.Command = oneLine(n.Command, 300)
+			n.Command = oneLine(shellint.Redact(n.Command), 300)
 			if n.Kind != protocol.NodeServer {
 				n.Summary = nowline.CommandSummary(n.Command, nowline.Context{Dir: dir})
 			}

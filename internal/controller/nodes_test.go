@@ -60,3 +60,29 @@ func TestObservedSessionTreeStaysOnItsActivity(t *testing.T) {
 		t.Fatalf("a status report dropped the tree: %+v", a)
 	}
 }
+
+// A node's command reaches a browser with its secrets redacted, whichever source sent it
+// (a process's argv is never redacted on the worker: ownership matches it raw), and its
+// summary is read from the redacted command.
+func TestSummarizeNodesRedactsCommands(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		cmd, want, summary string
+	}{
+		{"GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123 gh pr list", "GITHUB_TOKEN=… gh pr list", "gh pr list"},
+		{"export NPM_TOKEN=s3cr3t && npm publish", "export NPM_TOKEN=… && npm publish", ""},
+		{"mysql -u root -phunter2 shop", "mysql -u root -p… shop", ""},
+		{"docker login -u me -p hunter2 ghcr.io", "docker login -u me -p … ghcr.io", ""},
+		{"psql --password=hunter2 -h db", "psql --password=… -h db", ""},
+		{`curl -H "Authorization: Bearer abc.def" https://api.example.com/v1`, "curl -H 'Authorization: …' https://api.example.com/v1", "fetching api.example.com"},
+		{"git clone https://me:hunter2@github.com/o/r.git", "git clone https://me:…@github.com/o/r.git", "git clone"},
+		{"$env:GITHUB_TOKEN = 'ghp_abcdefghijklmnopqrstuvwxyz0123'; gh auth status", "$env:GITHUB_TOKEN = …; gh auth status", "gh auth status"},
+		{"go test ./... -run TestÜnïcode", "go test ./... -run TestÜnïcode", "running tests"},
+	}
+	for _, tc := range cases {
+		got := summarizeNodes([]protocol.ActivityNode{{ID: "s", Kind: protocol.NodeShell, Command: tc.cmd}}, "/w")[0]
+		if got.Command != tc.want || got.Summary != tc.summary {
+			t.Errorf("summarizeNodes(%q) = %q / %q, want %q / %q", tc.cmd, got.Command, got.Summary, tc.want, tc.summary)
+		}
+	}
+}
