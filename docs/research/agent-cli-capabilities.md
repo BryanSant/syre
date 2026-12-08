@@ -373,6 +373,29 @@ logged-out -p: "Error: Authentication required. Please run 'agent login' first, 
 
 Not installed (`which gemini` → not found). `~/.gemini` is now used by agy; the legacy `oauth_creds.json` there is stale (expired 2026-03).
 
+## 9. opencode, kiro and pi (added 2026-12-07)
+
+Checked from their releases on Windows (opencode, pi) and in WSL (kiro-cli, a Linux
+binary), each run in a scratch home with no sign-in. None of the three was installed on
+any of the user's machines, and no account was used: no prompt reached a model.
+
+| | opencode 1.19.6 | kiro-cli 3.9.0 | pi 1.8.0 |
+|---|---|---|---|
+| Release | npm `opencode-ai` (its bin is the platform binary from `opencode-<os>-<arch>`, copied to `bin/opencode.exe` on Windows); also curl, brew, scoop | prod.download.cli.kiro.dev manifest (zip with `kirocli/bin/kiro-cli`); deb, rpm and the desktop app. Not on npm: the npm `kiro-cli` package is someone else's (its bin is `kirox`) | npm `@earendil-works/pi-coding-agent`. Before 1.0 it was `@mariozechner/pi-coding-agent`, deprecated and frozen at 0.73.1 |
+| Updater | `opencode upgrade [target] [--method]`; it finds its install method, and asks interactively when it can't | `kiro-cli update [--check] [--force]`; no confirmation prompt; when deb, rpm or the desktop app owns the install it says what to run instead. `KIRO_NO_AUTO_UPDATE` | `pi update [--self]` (pi only, the default); `--all` adds extensions |
+| Chat protocol | ACP v1, `opencode acp`. `initialize`: `loadSession`, `mcpCapabilities.http/sse`, `sessionCapabilities.close/fork/list/resume`. `session/new` lists no modes; `configOptions` are `model` (`provider/model`) and `mode` (`build`, `plan`) | ACP v1, `kiro-cli acp --agent-engine v3 --workspace-trust trusted`. `initialize` (signed out): `loadSession:false`, `mcpCapabilities.http:false` (Syre's tools go through `syred mcp-bridge`), one auth method `kiro-login`. `session/new` signed out: `-32000 "Authentication required. Not logged in. Set the KIRO_API_KEY environment variable or run kiro-cli login first…"`. V3 modes are agent configs (Kiro's ACP docs); the built-in agents are `kiro_default` and `kiro_planner` (read-only tools). A signed-in session's mode list was not seen | JSONL RPC, `pi --mode rpc`. MCP servers through a generated extension calling `pi.registerMcpServer` (pi reads `mcp.json` only from its agent dir or a trusted project). `notify` arrives as an `extension_ui_request` |
+| Approval | Permissions in config; `OPENCODE_CONFIG_CONTENT` is merged after every config file and rules are last-match-wins (`permission.evaluate`: `findLast`), so Syre's Ask (`{"edit":"ask","bash":"ask"}`) and Full access (`"allow"`) beat a repo's `opencode.json`. Plan is the `plan` mode | Plan = `kiro_planner`, the rest `kiro_default`; Full access is Syre answering every permission request | Plan and Full access only, so placement keeps Ask and Auto work off pi accounts |
+| Skills | `skills.paths` in `OPENCODE_CONFIG_CONTENT` (seen in `opencode debug skill`) | No per-session option in `acp`; none given | `--skill <dir>` |
+| MCP tool wait | The server's `timeout`, else `experimental.mcp_timeout`, else the MCP SDK's 60 s; ACP servers carry none, so Syre sets `experimental.mcp_timeout` | Unknown | Per server, in the extension |
+| Sign-in storage | `<XDG_DATA_HOME>/opencode/auth.json`: per provider, `oauth` (`expires` in ms), `api` or `wellknown` | `data.sqlite3` (`auth_kv`, keys `kirocli:odic:token`, `social:token`) under `KIRO_DATA_DIR`. `KIRO_API_KEY` (Pro and up) is official, but a browser sign-in on the machine takes precedence over it | `<PI_CODING_AGENT_DIR>/auth.json` (pi writes it with `writeFileSync`, which follows a symlink) |
+| Sessions | `<XDG_DATA_HOME>/opencode/opencode.db` (SQLite). `session/new` writes a row before any prompt; `opencode session delete <id>` removes it | `KIRO_HOME/sessions/cli/<id>` (not checked) | Not checked |
+| Signed-out error | Not seen: no prompt was sent | the `session/new` error above | "No API key found for the selected model." |
+
+**What Syre does with them.**
+- **Vault.** opencode and pi slots hold their files (`auth.json`, plus `opencode.json`, or `models.json` and `settings.json`), and the hub doesn't refresh them: each CLI refreshes its providers' OAuth itself, so there is no login expiry Syre can know or push about. A token a CLI rotates inside its slot is not written back to the vault (as for grok and muse). Kiro takes an API key only: its browser sign-in lives in its SQLite database, so Syre refuses a Kiro sign-in (`providers.SignInUnsupported`) and the web offers Kiro only as an API key. `KIRO_DATA_DIR` is not set in the slot (its effect wasn't checked), so a machine's own Kiro browser sign-in still wins over the vault's key there.
+- **Updates.** opencode: npm `opencode-ai`, else `opencode upgrade`. kiro: `kiro-cli update`. pi: npm `@earendil-works/pi-coding-agent`, else `pi update --self`; an install of the old `@mariozechner` package is reported, with what to install instead, and not updated.
+- **Observed sessions.** None of the three has an observer yet, so they are not in the interrupt manifest, and Adopt is not offered for them.
+
 ## Interrupts (Ctrl-C / Esc), recorded 2026-12-07
 
 Each CLI was driven in a pseudo-terminal (ConPTY on Windows, a pty on macOS) in a scratch
@@ -380,6 +403,8 @@ folder: one turn writing a long reply and one running a 45-second command, each
 interrupted the way a user would, while the store syred reads was snapshotted. The trimmed
 recordings are `internal/worker/observe/testdata/interrupt` (`manifest.json` lists them);
 `TestRecordedInterruptsEndTheTurn` reads each one through its source.
+opencode, kiro and pi have no observer, so there is nothing to record for them yet: their
+interrupt behaviour is unknown.
 
 | CLI (version, where) | Key | Mid-reply | Mid-tool |
 |---|---|---|---|

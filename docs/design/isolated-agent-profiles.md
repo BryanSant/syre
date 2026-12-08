@@ -62,6 +62,9 @@ Write directives, skills, and MCP definitions **once** on the hub; `syred` cache
 | **`agy`** | `XDG_CONFIG_HOME=<slotDir>/xdg` | `AGENTS.md` / `GEMINI.md`, skills, and MCP settings under `<slotDir>/xdg/agy/` |
 | **`grok`** | `GROK_HOME=<slotDir>/grok` | Native config under `<slotDir>/grok/` + directives via `cliExtraArgs` when global markdown isn't supported |
 | **`muse`** | `MUSE_AUTH_PATH=<slotDir>/muse/auth.json` | Native config under `<slotDir>/muse/` + directives/MCP config |
+| **`opencode`** | `XDG_DATA_HOME=<slotDir>/data`, `XDG_CONFIG_HOME=<slotDir>/config` | Per chat, `OPENCODE_CONFIG_CONTENT` carries the approval mode's permission rules, Syre's skill folder (`skills.paths`) and its MCP tool wait |
+| **`kiro`** | `KIRO_HOME=<slotDir>/kiro`, `KIRO_API_KEY` | None: no per-session skill option; Syre's MCP servers go in ACP `session/new` through `syred mcp-bridge` |
+| **`pi`** | `PI_CODING_AGENT_DIR=<slotDir>/pi` | Per chat, a generated extension registers Syre's MCP servers and `--skill` loads Syre's skill folder |
 
 #### Key Design Rules
 - **Tag-filtered skills (`IssueTags`):** Only materialize `SKILL.md` packages whose `tags` match the issue or project (e.g., `golang`, `angular`, `terraform`) so worker context stays lean.

@@ -34,7 +34,8 @@ syred decides it, deterministically (`internal/worker/ownership`); the hub and t
 render the tree they get and have no path that moves a node, least of all to the top.
 
 - **A row is a root agent process**: an agent CLI the observe registry recognises
-  (`ownership.AgentOf`: claude, codex, copilot, grok, agy, cursor-agent, muse) with no other
+  (`ownership.AgentOf`: claude, codex, copilot, grok, agy, cursor-agent, muse, opencode,
+  kiro-cli, pi) with no other
   agent process among its ancestors. One root process is one row for its whole life. Syre's
   own chats and tasks are rooted at the process Syre started.
 - **The process tree is authoritative** (`ownership.Walk`): under the agent process, the

@@ -5,7 +5,7 @@ Follow-on (implemented): [Isolated Agent Profiles & Canonical Agent Setup Compil
 
 ## Problem
 
-Running coding agent CLIs (`claude`, `codex`, `copilot`, `grok`, `agy`, `muse`) across a multi-machine Syre fleet today requires per-machine local logins and host-local account configuration. That creates four operational problems:
+Running coding agent CLIs (`claude`, `codex`, `copilot`, `grok`, `agy`, `muse`, `opencode`, `kiro`, `pi`) across a multi-machine Syre fleet today requires per-machine local logins and host-local account configuration. That creates four operational problems:
 
 1. **Per-machine login toil:** Adding a worker node or a new subscription account requires SSHing in or running interactive logins on every machine.
 2. **No fleet-wide credential pooling or failover:** When one subscription hits a 5-hour/weekly usage cap or `429` rate limit, the hub cannot automatically lease a healthy sibling subscription onto any worker.
@@ -35,7 +35,7 @@ Add a `credential_profiles` table directly to the base SQLite schema (`internal/
 CREATE TABLE IF NOT EXISTS credential_profiles (
     id TEXT PRIMARY KEY,                  -- "cred_<uuid>", assigned before the bundle is sealed; never changes
     name TEXT NOT NULL UNIQUE,            -- Human-readable label, e.g., "claude-personal"
-    provider TEXT NOT NULL,               -- "claude" | "codex" | "copilot" | "grok" | "agy" | "muse"
+    provider TEXT NOT NULL,               -- "claude" | "codex" | "copilot" | "grok" | "agy" | "muse" | "opencode" | "kiro" | "pi"
     auth_type TEXT NOT NULL,              -- "oauth_bundle" | "device_flow" | "api_key"
     encrypted_payload TEXT NOT NULL,      -- secrets.Box value sealed for this row's id (see below) of JSON CredentialBundle
     expires_at TEXT,                      -- RFC3339 access token expiration (NULL for static API keys)
@@ -97,6 +97,9 @@ type CredentialProvider interface {
 | **`grok`** | `~/.grok/` auth/config files | Write files under `<slotDir>/grok/`; set `GROK_HOME=<slotDir>/grok` (or `XAI_API_KEY`). | `XAI_API_KEY`, `GROK_HOME` |
 | **`agy`** | `~/.config/agy/`, `~/.config/gcloud/application_default_credentials.json` | Write files under `<slotDir>/xdg/`; set `XDG_CONFIG_HOME=<slotDir>/xdg` and `GEMINI_API_KEY` / `GOOGLE_APPLICATION_CREDENTIALS` when present. | `GEMINI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` |
 | **`muse`** | `~/.config/muse/auth.json` | Write `auth.json` (`0600`) under `<slotDir>/muse/`; set `MUSE_AUTH_PATH=<slotDir>/muse/auth.json` (or `META_API_KEY`). | `META_API_KEY`, `MUSE_AUTH_PATH` |
+| **`opencode`** | `~/.local/share/opencode/auth.json` (per provider: `oauth`, `api` or `wellknown`), `~/.config/opencode/opencode.json` | Write them under `<slotDir>/data/opencode/` and `<slotDir>/config/opencode/`; set `XDG_DATA_HOME=<slotDir>/data`, `XDG_CONFIG_HOME=<slotDir>/config`. | `XDG_DATA_HOME`, `XDG_CONFIG_HOME` |
+| **`kiro`** | None: Kiro keeps a browser sign-in in its own SQLite database (`data.sqlite3`), so it can't be harvested and the hub refuses a Kiro sign-in. API key only. | Set `KIRO_API_KEY` and `KIRO_HOME=<slotDir>/kiro`. `KIRO_DATA_DIR` is not set (unchecked), so a machine's own Kiro browser sign-in, which Kiro prefers to `KIRO_API_KEY`, still wins there. | `KIRO_API_KEY`, `KIRO_HOME` |
+| **`pi`** | `~/.pi/agent/auth.json`, `models.json`, `settings.json` | Write them under `<slotDir>/pi/`; set `PI_CODING_AGENT_DIR=<slotDir>/pi`. | `PI_CODING_AGENT_DIR` |
 
 ### 3. Ephemeral Slot Injection & Durable Chat State (`syred`)
 
@@ -171,6 +174,10 @@ model's help; only a login that can't be renewed comes back to the user.
   marks its profile `expired` (`HandleVaultRunFailure`), pushes "needs reauthorization",
   and the task requeues on a healthy sibling if there is one. An expired profile is never
   leased again, so there is no retry loop on a dead login.
+- **Logins the hub doesn't renew.** opencode and pi refresh each provider's OAuth
+  themselves inside the slot, so the hub neither refreshes them nor knows an expiry to warn
+  about; a token they rotate there is not written back to the vault (nor is grok's or
+  muse's). Kiro is an API key.
 - **Logins that can't be renewed** (copilot, grok, muse: no refresh token the hub owns)
   are watched instead: within 24 hours of `expires_at` the fleet account shows `expiring`,
   within 2 hours dispatch prefers a sibling that isn't close to expiry, and a push says the sign-in expires soon (once per

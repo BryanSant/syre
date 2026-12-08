@@ -11,7 +11,7 @@ Allow about 30 minutes. Keep prompts tiny: every one of them uses real subscript
 ## 0. Setup
 
 - [ ] Use a real machine where the agent CLIs are installed (`claude`, `codex`, `grok`,
-      `agy`, `copilot`, `muse`). Note which ones are installed; every installed one is
+      `agy`, `copilot`, `muse`, `opencode`, `kiro-cli`, `pi`). Note which ones are installed; every installed one is
       tested below.
 - [ ] Put a subscription for each in Settings → Credential Vault (sign in, or **Import from
       machine** where the CLI is already signed in). The footer shows one entry per

@@ -1,7 +1,7 @@
 # Agent CLI updates
 
-Syre keeps the coding-agent CLIs on its machines (claude, codex, copilot, grok, agy, muse)
-current, deterministically and without interrupting work. It is **off until the user turns
+Syre keeps the coding-agent CLIs on its machines (claude, codex, copilot, grok, agy, muse,
+opencode, kiro, pi) current, deterministically and without interrupting work. It is **off until the user turns
 it on** (`agent_update.enabled`): it runs installers that fetch the latest release on every
 machine. This is separate from Syre's own self-update (`self-update.md`).
 
@@ -45,7 +45,9 @@ machine. This is separate from Syre's own self-update (`self-update.md`).
 
 1. **Known agents only.** `agentUpdateSpecs` lists the agents and, per agent, the npm
    packages that install it, its own update command, or that it keeps itself current.
-   Anything else is refused.
+   Anything else is refused. The packages come from each agent's releases, never a guess:
+   opencode is npm `opencode-ai`, pi is `@earendil-works/pi-coding-agent`, and kiro-cli has
+   none (it isn't on npm; the npm package called `kiro-cli` is someone else's).
 2. **Detect the installer** from the binary on `PATH`, resolved through links:
    | Install | Upgrade |
    |---|---|
@@ -53,7 +55,10 @@ machine. This is separate from Syre's own self-update (`self-update.md`).
    | mise (`…/mise/installs/<tool>/…`) | `mise upgrade <tool>` |
    | npm (`<prefix>/lib/node_modules/<pkg>`, or a Windows shim `claude.cmd` naming `node_modules\<pkg>`) | `npm install -g --prefix <prefix> <pkg>@latest`, with the prefix's own npm when it has one; only when `<pkg>` is the agent's named package |
    | pnpm / bun global | `pnpm add -g` / `bun add -g <pkg>@latest` |
-   | native claude, agy, muse | `<cli> update` |
+   | native claude, agy, muse, kiro | `<cli> update` (kiro: `kiro-cli update`, which says what to run when deb, rpm or the desktop app owns the install) |
+   | native opencode | `opencode upgrade` (it finds its own install method; one it can't tell asks interactively and fails with no terminal) |
+   | native pi | `pi update --self` |
+   | npm `@mariozechner/pi-coding-agent` (pi before 1.0, deprecated at 0.73) | left alone, reported with the package to install instead (`@earendil-works/pi-coding-agent`) |
    | native copilot, grok | left alone: copilot updates itself on its next start; grok updates itself on its channel (stable, or 2.0 "unified"), which `@latest` of any package would not respect |
    | a Windows install seen from WSL (`/mnt/<drive>/…`) | left alone: update it from Windows |
 3. **Claim the agent.** `agentUpdater` refuses the update while a launch of the agent is
