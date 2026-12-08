@@ -164,6 +164,9 @@ type Hub struct {
 	workers       map[string]*workerConn
 	workerMetrics map[string]*protocol.WorkerMetrics
 	clients       map[*browserClient]struct{}
+	// revokedDevices are the devices DisconnectDevice closed: a socket that passed its
+	// auth check before the revoke but registers after it is closed at registration.
+	revokedDevices map[string]struct{}
 	// push is the Web Push state (VAPID keys; push.go). publicURL is the hub's public
 	// URL, the VAPID contact.
 	push            pushState

@@ -41,8 +41,15 @@ func (h *Hub) ServeBrowserConn(ctx context.Context, conn *websocket.Conn, netCon
 	}
 
 	h.mu.Lock()
-	h.clients[client] = struct{}{}
+	_, revoked := h.revokedDevices[client.deviceID]
+	if !revoked {
+		h.clients[client] = struct{}{}
+	}
 	h.mu.Unlock()
+	if revoked {
+		_ = conn.Close(websocket.StatusPolicyViolation, "signed out") // dropping the link: a failed close handshake changes nothing
+		return
+	}
 
 	defer func() {
 		h.cleanupBrowserClient(client)
@@ -346,14 +353,18 @@ func (h *Hub) DisconnectDevice(deviceID string) int {
 	if deviceID == "" {
 		return 0
 	}
-	h.mu.RLock()
+	h.mu.Lock()
+	if h.revokedDevices == nil {
+		h.revokedDevices = map[string]struct{}{}
+	}
+	h.revokedDevices[deviceID] = struct{}{}
 	var victims []*browserClient
 	for c := range h.clients {
 		if c.deviceID == deviceID {
 			victims = append(victims, c)
 		}
 	}
-	h.mu.RUnlock()
+	h.mu.Unlock()
 	for _, c := range victims {
 		c := c
 		if !h.goBackground(func(context.Context) {

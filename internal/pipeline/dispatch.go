@@ -163,12 +163,14 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	}
 	if p.State == protocol.PipelineRefused {
 		if run.Refusals+1 < maxRefusals {
-			if _, err := s.store.RequeueRun(ctx, run.ID, requires, s.machineLabel(ctx, from.Machine)+" refused it: "+p.Error, 1); err == nil {
-				if p.SHA != "" {
-					if err := s.store.SetRunSHA(ctx, run.ID, p.SHA); err != nil {
-						s.logger.Warn("store pipeline run commit failed", "run", run.SID, "sha", p.SHA, "err", err)
-					}
+			// The commit first: a queued run is placed (and read) at once, and is placed
+			// with the commit whose requires it now carries.
+			if p.SHA != "" {
+				if err := s.store.SetRunSHA(ctx, run.ID, p.SHA); err != nil {
+					s.logger.Warn("store pipeline run commit failed", "run", run.SID, "sha", p.SHA, "err", err)
 				}
+			}
+			if _, err := s.store.RequeueRun(ctx, run.ID, requires, s.machineLabel(ctx, from.Machine)+" refused it: "+p.Error, 1); err == nil {
 				if cur, err := s.store.GetRun(ctx, run.ID); err == nil {
 					s.broadcast(ctx, cur)
 				}
