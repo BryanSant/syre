@@ -106,6 +106,9 @@ describe('background jobs from activity.nodes', () => {
       ['job:tf', 'make e2e', '', 'ended', 'failed (exit 2)'],
       ['job:pid:42:1', 'npx ng serve', '', 'idle', 'idle'],
     ]);
+    expect(rows[0].titleMono).toBeUndefined();
+    expect(rows[2].titleMono).toBe(true);
+    expect(rows[3].titleMono).toBe(true);
     expect(rows[2].failed).toBe(true);
     expect(procOf(rows[0])).toEqual({ pid: 41, startedAt: iso(NOW - 59_000), command: 'go test ./...' });
     expect(procOf(rows[1])).toBeNull();

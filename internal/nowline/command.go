@@ -29,6 +29,23 @@ const (
 
 // Command summarises a shell command line.
 func Command(cmd string, c Context) summary {
+	s, _ := command(cmd, c)
+	return s
+}
+
+// CommandSummary returns a high-confidence human summary for a shell command line
+// ("running tests", "building", "installing dependencies"), or "" when the command only
+// hits a low-confidence fallback ("running <token>") so callers can show the raw command
+// line on its own without a redundant or noisy title.
+func CommandSummary(cmd string, c Context) string {
+	s, prio := command(cmd, c)
+	if prio < prioFS {
+		return ""
+	}
+	return clip(s.text)
+}
+
+func command(cmd string, c Context) (summary, int) {
 	if c.Home == "" {
 		c.Home = guessHome(c.Dir)
 	}
@@ -52,11 +69,11 @@ func Command(cmd string, c Context) summary {
 	}
 	if bestPrio < 0 {
 		if last == nil {
-			return bare("shell")
+			return bare("shell"), prioNone
 		}
-		_, best.text = classify(last, c)
+		bestPrio, best.text = classify(last, c)
 	}
-	return best
+	return best, bestPrio
 }
 
 // segments splits a command line into its pipeline heads: the first command of every
@@ -188,6 +205,8 @@ func strip(t []string) []string {
 	for len(t) > 0 {
 		p := prog(t[0])
 		switch {
+		case t[0] == "{" || t[0] == "}" || t[0] == "(" || t[0] == ")" || t[0] == "!":
+			t = t[1:]
 		case isAssignment(t[0]):
 			t = t[1:]
 		case p == "env":
@@ -802,10 +821,23 @@ func classify(t []string, c Context) (int, string) {
 		return prioRun, "opening " + ShortPath(at(pos, 0), c)
 	}
 	// ./script.sh, bin/tool, /usr/local/bin/x
-	if strings.ContainsAny(t[0], "/\\") {
-		return prioRun, "running " + ShortPath(t[0], c)
+	if strings.ContainsAny(t[0], "/\\") && !strings.HasPrefix(t[0], "@") {
+		return prioOther, "running " + ShortPath(t[0], c)
+	}
+	if !isCommandWord(p) {
+		return prioNone, "running a command"
 	}
 	return prioOther, "running " + p
+}
+
+func isCommandWord(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			return true
+		}
+	}
+	return false
 }
 
 func classifyNode(p string, rest, pos []string, c Context) (int, string) {

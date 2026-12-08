@@ -413,6 +413,12 @@ func TestCleanCommand(t *testing.T) {
 		// claude 2.1.33x, as seen in ps (zsh -c, no -l; the snapshot may be absent).
 		{[]string{"/bin/zsh", "-c", `source /Users/u/.claude/shell-snapshots/snapshot-zsh-1795407075142-ma2t8r.sh 2>/dev/null || true && \builtin setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL NO_BRACE_CCL NO_MAGIC_EQUAL_SUBST NO_EQUALS 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval 'cd /repo && npm run dev -- --port 5173' < /dev/null && pwd -P >| /var/tmp/claude-ce03-cwd`}, "cd /repo && npm run dev -- --port 5173"},
 		{[]string{"/bin/zsh", "-c", `\builtin setopt NO_EXTENDED_GLOB 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && eval 'sleep 25 && echo it'"'"'s done | wc -c' < /dev/null && pwd -P >| /var/tmp/claude-f54a-cwd`}, "sleep 25 && echo it's done | wc -c"},
+		// claude Git Bash wrapper on Windows: TEMP/TMP export + parenthesized eval.
+		{[]string{"bash.exe", "-c", `export TEMP=/var/tmp TMP=/var/tmp && ( eval 'go test ./...' < /dev/null ) && pwd -P >| /tmp/claude-cwd`}, "go test ./..."},
+		{[]string{"bash.exe", "-c", `{ export TEMP=/var/tmp TMP=/var/tmp && ( eval 'npm run dev' < /dev/null ); } && pwd -P >| /tmp/claude-cwd`}, "npm run dev"},
+		// cmd.exe caret escaping around MCP server package names.
+		{[]string{"cmd.exe", "/c", "npx", "^@playwright/mcp@latest^"}, "npx @playwright/mcp@latest"},
+		{[]string{"cmd.exe", "/c", "npx ^chrome-devtools-mcp@1.11.0^"}, "npx chrome-devtools-mcp@1.11.0"},
 		{[]string{"/bin/zsh", "-c", `SNAPSHOT_FILE=/Users/u/.claude/shell-snapshots/snapshot-zsh-1.sh source "/Users/u/.zshrc" < /dev/null # First, create/clear the snapshot file`}, "claude: shell snapshot"},
 		{[]string{"bash", "-lc", "npm run dev"}, "npm run dev"},
 		{[]string{"sh", "-c", "--", "make -j8", "sh"}, "make -j8"},

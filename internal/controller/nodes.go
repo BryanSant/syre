@@ -61,7 +61,9 @@ func summarizeNodes(nodes []protocol.ActivityNode, dir string) []protocol.Activi
 	for i, n := range nodes {
 		if n.Command != "" {
 			n.Command = oneLine(n.Command, 300)
-			n.Summary = nowline.Summarize("Bash", "Run: "+n.Command, nowline.Context{Dir: dir})
+			if n.Kind != protocol.NodeServer {
+				n.Summary = nowline.CommandSummary(n.Command, nowline.Context{Dir: dir})
+			}
 		}
 		n.Title, n.Label = oneLine(n.Title, 160), oneLine(n.Label, 160)
 		out[i] = n

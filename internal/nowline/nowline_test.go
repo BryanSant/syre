@@ -261,6 +261,10 @@ func TestCommand(t *testing.T) {
 		{`cd C:\work\proj && go test ./...`, "running tests"},
 		{"Get-Content README.md", "reading README.md"},
 		{"Select-String -Pattern TODO -Path *.cs", "searching for TODO"},
+		// Shell grouping / punctuation never produces "running {" or "running ("
+		{"{", "running a command"},
+		{"{ go test ./...; }", "running tests"},
+		{"( npm run build )", "building"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.cmd, func(t *testing.T) {
@@ -316,5 +320,32 @@ func TestSummarizeCapsLength(t *testing.T) {
 	unknown := "Doing " + strings.Repeat("b", 120)
 	if got := Summarize("", unknown, Context{}); len([]rune(got)) != maxLen {
 		t.Errorf("Summarize(unknown long) has %d runes, want %d", len([]rune(got)), maxLen)
+	}
+}
+
+func TestCommandSummary(t *testing.T) {
+	ctx := Context{Dir: "/home/dev/proj", Home: "/home/dev"}
+	cases := []struct {
+		cmd  string
+		want string
+	}{
+		{"go test ./...", "running tests"},
+		{"npm run build", "building"},
+		{"npm ci", "installing deps"},
+		{"git push origin main", "git push"},
+		// Low-confidence / fallback commands return "" so the UI shows only the command line.
+		{"npx @playwright/mcp@latest", ""},
+		{"./scripts/release.sh v1", ""},
+		{"jqx --flag", ""},
+		{"sleep 5", ""},
+		{"{", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			if got := CommandSummary(tc.cmd, ctx); got != tc.want {
+				t.Errorf("CommandSummary(%q) = %q, want %q", tc.cmd, got, tc.want)
+			}
+		})
 	}
 }

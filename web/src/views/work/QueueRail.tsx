@@ -241,26 +241,37 @@ function QueueChildLine(props: ChildLineProps) {
           <span class="flex-1 min-w-0 flex flex-col">
             <Tooltip text={props.line.title} triggerClass="block min-w-0">
               <span
-                class={['block truncate fs-12 text-[var(--sy-text-secondary)]', { italic: props.line.untitled }]}
+                class={[
+                  'block truncate fs-12 text-[var(--sy-text-secondary)]',
+                  { italic: props.line.untitled, 'font-mono-ide': !!props.line.titleMono },
+                ]}
               >
                 {props.line.title}
               </span>
             </Tooltip>
-            <Tooltip
-              title={props.line.nowTooltipTitle}
-              text={props.line.nowTitle}
-              wrap={!!props.line.nowWrap}
-              triggerClass="block min-w-0"
-            >
-              <span
-                class={['sy-queue-now block truncate fs-11', { 'sy-queue-now-fading': !!props.line.doneFading }]}
-                style={{ color: SPINNER_LABEL_COLORS[props.line.state] }}
-                data-testid="child-now"
+            <Show when={subtitle()}>
+              <Tooltip
+                title={props.line.nowTooltipTitle}
+                text={props.line.nowTitle}
+                wrap={!!props.line.nowWrap}
+                triggerClass="block min-w-0"
               >
-                <span class="sy-sr-only">{SPINNER_WORDS[props.line.state]}: </span>
-                {subtitle()}
-              </span>
-            </Tooltip>
+                <span
+                  class={[
+                    'sy-queue-now block truncate fs-11',
+                    {
+                      'sy-queue-now-fading': !!props.line.doneFading,
+                      'font-mono-ide': !!props.line.nowMono,
+                    },
+                  ]}
+                  style={{ color: SPINNER_LABEL_COLORS[props.line.state] }}
+                  data-testid="child-now"
+                >
+                  <span class="sy-sr-only">{SPINNER_WORDS[props.line.state]}: </span>
+                  {subtitle()}
+                </span>
+              </Tooltip>
+            </Show>
           </span>
           <Show when={props.line.elapsed}>
             {(el) => (

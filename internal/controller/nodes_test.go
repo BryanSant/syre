@@ -49,8 +49,11 @@ func TestObservedSessionTreeStaysOnItsActivity(t *testing.T) {
 	if !ok || len(a.Nodes) != 3 || shellsOf(a) != 1 {
 		t.Fatalf("tree not on the activity: %+v", a)
 	}
-	if a.Nodes[1].ParentID != "ta" || a.Nodes[1].Summary == "" {
-		t.Fatalf("the sub-agent's shell moved or has no readable summary: %+v", a.Nodes[1])
+	if a.Nodes[1].ParentID != "ta" || a.Nodes[1].Summary != "running tests" {
+		t.Fatalf("the sub-agent's shell moved or has wrong summary: %+v", a.Nodes[1])
+	}
+	if a.Nodes[2].Summary != "" {
+		t.Fatalf("server node should not get a synthetic nowline summary: %+v", a.Nodes[2])
 	}
 	status("awaiting_decision")
 	if a, _ = th.h.sessionActivity("task:" + task.ID); a.State != protocol.ActivityAsking || len(a.Nodes) != 3 {

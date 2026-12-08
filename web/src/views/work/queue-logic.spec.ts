@@ -1009,6 +1009,29 @@ describe('the ownership tree in the Work Queue', () => {
     expect(sub.children![0].elapsed).toBeUndefined(); // no age from Go's zero time
   });
 
+  it('shows 2 lines (description + mono command) when a shell has a title or summary, else 1 mono line', () => {
+    const t = task('w', 'running', { origin: 'external', title: 'Shell display' });
+    const a = act('w', 'working', {
+      nodes: [
+        { id: 'sh-titled', kind: 'shell', title: 'Run E2E suite', command: 'npx playwright test', summary: 'running tests', state: 'running' },
+        { id: 'sh-summary', kind: 'shell', command: 'go test ./...', summary: 'running tests', state: 'running' },
+        { id: 'sh-bare', kind: 'shell', command: './scripts/release.sh v1', state: 'running' },
+        { id: 'sh-idle', kind: 'shell', command: 'bash', state: 'idle' },
+        { id: 'sh-left', kind: 'shell', command: 'npm run dev', state: 'running', dangling: true },
+        { id: 'srv', kind: 'server', command: 'npx @playwright/mcp@latest', state: 'running' },
+      ],
+    });
+    const kids = storyFor([t], [a]).flatMap((p) => p.inFlight).find((l) => l.id === 'w')!.children!;
+    expect(kids.map((c) => [c.nodeId, c.title, !!c.titleMono, c.now, !!c.nowMono])).toEqual([
+      ['sh-titled', 'Run E2E suite', false, 'npx playwright test', true],
+      ['sh-summary', 'running tests', false, 'go test ./...', true],
+      ['sh-bare', './scripts/release.sh v1', true, '', false],
+      ['sh-idle', 'bash', true, 'idle', false],
+      ['sh-left', 'npm run dev', true, 'left running', false],
+      ['srv', 'npx @playwright/mcp@latest', true, '', false],
+    ]);
+  });
+
   it('groups the children of a row under Sub-agents, Tasks, Shells and Servers, each in order', () => {
     const l = (key: string, nodeKind?: NodeKind) => ({ key, nodeKind }) as StoryLine;
     const kids = [l('s1', 'server'), l('a1', 'subagent'), l('sh1', 'shell'), l('t1'), l('a2', 'agent'), l('s2', 'server')];

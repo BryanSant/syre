@@ -284,7 +284,12 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                           size={12}
                         />
                         <span class="sy-sr-only">{kindLabel(r())}:</span>
-                        <span class={['sy-job-title', { 'sy-job-grow': !r().line }]}>
+                        <span
+                          class={[
+                            'sy-job-title',
+                            { 'sy-job-grow': !r().line, 'sy-job-mono': !!r().titleMono },
+                          ]}
+                        >
                           {r().title}
                         </span>
                         <Show when={r().line}>

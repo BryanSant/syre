@@ -28,9 +28,11 @@ export interface JobRow {
   /** Stable across updates: "job:<id>". */
   key: string;
   kind: JobKind;
-  /** The readable line: the process's summary (else its command), the agent's title. */
+  /** The readable line: the process's title/summary (else its command), the agent's title. */
   title: string;
-  /** Under the title: the command when the title is a summary, what the agent does. */
+  /** True when the title itself is a raw command line (renders in monospace). */
+  titleMono?: boolean;
+  /** Under/beside the title: the command when the title is a description/summary, what the agent does. */
   line: string;
   state: JobState;
   /** The state in words ("running", "idle", "thinking", "finished"); never colour alone. */
@@ -102,9 +104,12 @@ export function rowOfJob(j: ActivityNode, now = Date.now(), depth = 0): JobRow {
   switch (j.kind) {
     case 'shell':
     case 'server': {
-      const summary = j.summary && j.summary !== j.command ? j.summary : '';
-      row.title = j.title || summary || j.command || (j.kind === 'server' ? 'Server' : 'Shell');
-      row.line = row.title === j.command ? '' : (j.command ?? '');
+      const title = j.title?.trim() ?? '';
+      const summary = j.summary?.trim() ?? '';
+      const desc = (title && title !== j.command ? title : '') || (summary && summary !== j.command ? summary : '');
+      row.title = desc || j.command || (j.kind === 'server' ? 'Server' : 'Shell');
+      row.titleMono = !desc && !!j.command ? true : undefined;
+      row.line = desc ? (j.command ?? '') : '';
       break;
     }
     case 'subagent':
