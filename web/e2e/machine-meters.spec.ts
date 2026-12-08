@@ -81,6 +81,15 @@ test.use({ serviceWorkers: 'block' });
 test('the Fleet header and machine rows show cell meters with a legend and a card', async ({ page, isMobile }) => {
   test.setTimeout(90_000);
   const env = loadEnv();
+  // Fleet updates about the suite machine, to check its row outlives them.
+  let machineUpdates = 0;
+  page.on('websocket', (ws) => {
+    ws.on('framereceived', (f) => {
+      if (typeof f.payload === 'string' && f.payload.includes('"fleet.update"') && f.payload.includes(env.workerId)) {
+        machineUpdates++;
+      }
+    });
+  });
   await signIn(page, env);
   const header = page.getByTestId('fleet-capacity');
   const pool = header.getByTestId('fleet-meters');
@@ -103,6 +112,13 @@ test('the Fleet header and machine rows show cell meters with a legend and a car
   await expect(compact).toContainText(/CPU\s*\d+%/);
   await expect(compact).toContainText(/Mem\s*\d+%/);
   await expect(compact).toContainText(/Disk\s*\d+%/);
+
+  // The row is the same element after the machine reports again: an open meter card
+  // or hover is not torn down by each update.
+  await row.evaluate((el) => Object.assign(el, { syreMark: true }));
+  const seen = machineUpdates;
+  await expect.poll(() => machineUpdates, { timeout: 45_000 }).toBeGreaterThan(seen);
+  expect(await row.evaluate((el) => (el as HTMLElement & { syreMark?: boolean }).syreMark === true)).toBe(true);
 
   // The short card for one resource: hover on desktop, tap on a phone; never cut off.
   if (isMobile) {

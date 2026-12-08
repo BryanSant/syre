@@ -560,23 +560,23 @@ export function FleetView() {
             aria-labelledby="sy-fleet-machines"
             data-testid="fleet-machines"
           >
-            <For each={rows()}>
+            <For each={rows()} keyed={(r) => r.w.id}>
               {(r) => (
                 <section
                   role="listitem"
                   class={[
                     'sy-machine',
                     {
-                      'sy-machine-selected': selectedWorker()?.id === r.w.id,
-                      'sy-machine-off': r.w.status !== 'online',
+                      'sy-machine-selected': selectedWorker()?.id === r().w.id,
+                      'sy-machine-off': r().w.status !== 'online',
                     },
                   ]}
-                  aria-labelledby={`sy-m-${r.w.id}`}
-                  data-machine={r.w.sid}
+                  aria-labelledby={`sy-m-${r().w.id}`}
+                  data-machine={r().w.sid}
                 >
                   <div class="flex gap-3 items-start min-w-0">
                     <LoadAvatar
-                      machine={machineOf(r)}
+                      machine={machineOf(r())}
                       size={44}
                       shape="square"
                       osMark={true}
@@ -586,36 +586,36 @@ export function FleetView() {
                       <div class="sy-mtitle">
                         <h3
                           class="sy-mname m-0 min-w-0 max-w-full fs-14 font-semibold"
-                          id={`sy-m-${r.w.id}`}
+                          id={`sy-m-${r().w.id}`}
                         >
                           <button
                             type="button"
                             class="sy-focusable rounded-sm text-left"
-                            aria-current={selectedWorker()?.id === r.w.id ? 'true' : undefined}
-                            onClick={() => select(r.w)}
+                            aria-current={selectedWorker()?.id === r().w.id ? 'true' : undefined}
+                            onClick={() => select(r().w)}
                           >
-                            {r.w.name}
+                            {r().w.name}
                           </button>
                         </h3>
                         <span class="sy-mbadges">
-                          <span class="sy-badge" data-badge={r.badge}>
-                            {r.badge}
+                          <span class="sy-badge" data-badge={r().badge}>
+                            {r().badge}
                           </span>
-                          <Tooltip text={`${transportLabel(r.w)}: ${transportHint(r.w)}`}>
+                          <Tooltip text={`${transportLabel(r().w)}: ${transportHint(r().w)}`}>
                             <span
                               class="sy-badge sy-transport"
                               role="img"
                               data-testid="machine-transport"
-                              data-transport={transportLabel(r.w)}
-                              aria-label={`transport ${transportLabel(r.w)}`}
+                              data-transport={transportLabel(r().w)}
+                              aria-label={`transport ${transportLabel(r().w)}`}
                             >
-                              <Icon name={transportIcon(r.w)} size={10} />
+                              <Icon name={transportIcon(r().w)} size={10} />
                               <span class="sy-transport-label" data-testid="transport-label">
-                                {transportLabel(r.w)}
+                                {transportLabel(r().w)}
                               </span>
                             </span>
                           </Tooltip>
-                          <Show when={versionMismatch(r.w)}>
+                          <Show when={versionMismatch(r().w)}>
                             {(noteText) => (
                               <Tooltip text={noteText()}>
                                 <span
@@ -630,7 +630,7 @@ export function FleetView() {
                               </Tooltip>
                             )}
                           </Show>
-                          <Show when={r.w.policy_refusing}>
+                          <Show when={r().w.policy_refusing}>
                             {(pr) => (
                               <Tooltip text={`Policy refuses new work: ${pr().message}`}>
                                 <span
@@ -643,16 +643,16 @@ export function FleetView() {
                               </Tooltip>
                             )}
                           </Show>
-                          <Show when={roleBadge(r.w)}>
+                          <Show when={roleBadge(r().w)}>
                             {(rb) => (
-                              <Tooltip text={roleHint(r.w)}>
+                              <Tooltip text={roleHint(r().w)}>
                                 <span class="sy-badge" data-badge="ROLE" data-testid="role-badge">
                                   {rb()}
                                 </span>
                               </Tooltip>
                             )}
                           </Show>
-                          <For each={r.directiveBadges}>
+                          <For each={r().directiveBadges}>
                             {(b) => (
                               <span
                                 class="sy-badge"
@@ -666,60 +666,60 @@ export function FleetView() {
                         </span>
                       </div>
 
-                      <div class="fs-12 text-[var(--sy-text-secondary)] truncate">{r.spec}</div>
+                      <div class="fs-12 text-[var(--sy-text-secondary)] truncate">{r().spec}</div>
 
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span
                           class="fs-12"
-                          style={{ color: loadColor(r) }}
+                          style={{ color: loadColor(r()) }}
                           data-testid="machine-load"
                         >
-                          {r.loadText}
+                          {r().loadText}
                         </span>
                         <ShareDial
-                          worker={r.w}
+                          worker={r().w}
                           onPatchShare={(id, patch) =>
                             app.api.patchWorkerShare(id, patch).then(() => undefined)
                           }
                         />
                       </div>
 
-                      <Show when={r.w.status === 'online'}>
+                      <Show when={r().w.status === 'online'}>
                         <div class="flex items-center gap-3 mt-0.5">
                           <div class="flex-1 min-w-0 max-w-[240px]">
-                            <MachineMeters variant="compact" meters={r.w.meters} testId="machine-meters" />
+                            <MachineMeters variant="compact" meters={r().w.meters} testId="machine-meters" />
                           </div>
-                          <Tooltip text={r.w.admission?.reason || 'Ready to admit new work'}>
+                          <Tooltip text={r().w.admission?.reason || 'Ready to admit new work'}>
                             <span
                               class={[
                                 'fs-11 font-mono-ide',
                                 {
-                                  'text-[var(--sy-green)]': r.w.admission?.state === 'accepting',
+                                  'text-[var(--sy-green)]': r().w.admission?.state === 'accepting',
                                   'text-[var(--sy-amber)]':
-                                    r.w.admission?.state === 'pacing' ||
-                                    r.w.admission?.state === 'holding' ||
-                                    r.w.admission?.state === 'paused',
+                                    r().w.admission?.state === 'pacing' ||
+                                    r().w.admission?.state === 'holding' ||
+                                    r().w.admission?.state === 'paused',
                                   'text-[var(--sy-red)]':
-                                    r.w.admission?.state === 'cooling_down' ||
-                                    r.w.admission?.state === 'full',
+                                    r().w.admission?.state === 'cooling_down' ||
+                                    r().w.admission?.state === 'full',
                                 },
                               ]}
                               data-testid="machine-admission-badge"
                             >
-                              {admissionLabel(r.w)}
+                              {admissionLabel(r().w)}
                             </span>
                           </Tooltip>
                         </div>
                       </Show>
 
                       <div class="flex flex-wrap gap-1 mt-1">
-                        <Show when={r.w.status === 'online'}>
-                          <Tooltip text={`Open a shell on ${r.w.name}`}>
+                        <Show when={r().w.status === 'online'}>
+                          <Tooltip text={`Open a shell on ${r().w.name}`}>
                             <button
                               type="button"
                               class="sy-btn sy-btn-sm"
-                              data-testid={`machine-terminal-${r.w.sid}`}
-                              onClick={() => app.ui.openTerminal(r.w.id)}
+                              data-testid={`machine-terminal-${r().w.sid}`}
+                              onClick={() => app.ui.openTerminal(r().w.id)}
                             >
                               <Icon name="shell" size={11} />
                               Terminal
@@ -727,7 +727,7 @@ export function FleetView() {
                           </Tooltip>
                           <Tooltip
                             text={
-                              r.w.drained
+                              r().w.drained
                                 ? 'Accept new work again'
                                 : 'Finish what runs, accept no new work'
                             }
@@ -735,22 +735,22 @@ export function FleetView() {
                             <button
                               type="button"
                               class="sy-btn sy-btn-sm"
-                              disabled={app.control.isBusy(r.w.id)}
-                              onClick={() => void app.control.setDrained(r.w.id, !r.w.drained)}
+                              disabled={app.control.isBusy(r().w.id)}
+                              onClick={() => void app.control.setDrained(r().w.id, !r().w.drained)}
                             >
-                              {r.w.drained ? 'Undrain' : 'Drain'}
+                              {r().w.drained ? 'Undrain' : 'Drain'}
                             </button>
                           </Tooltip>
                           <Show
-                            when={r.suspended && !r.running}
+                            when={r().suspended && !r().running}
                             fallback={
                               <Tooltip text="Freeze every session on this machine (nothing is lost)">
                                 <button
                                   type="button"
                                   class="sy-btn sy-btn-sm"
-                                  disabled={app.control.isBusy(r.w.id) || !r.running}
+                                  disabled={app.control.isBusy(r().w.id) || !r().running}
                                   onClick={() =>
-                                    void app.control.workerBulk(r.w.id, 'suspend-all')
+                                    void app.control.workerBulk(r().w.id, 'suspend-all')
                                   }
                                 >
                                   Suspend
@@ -762,39 +762,39 @@ export function FleetView() {
                               <button
                                 type="button"
                                 class="sy-btn sy-btn-sm"
-                                disabled={app.control.isBusy(r.w.id)}
-                                onClick={() => void app.control.workerBulk(r.w.id, 'resume-all')}
+                                disabled={app.control.isBusy(r().w.id)}
+                                onClick={() => void app.control.workerBulk(r().w.id, 'resume-all')}
                               >
                                 Resume
                               </button>
                             </Tooltip>
                           </Show>
-                          <Tooltip text={wakeTip(r.w)}>
+                          <Tooltip text={wakeTip(r().w)}>
                             <button
                               type="button"
                               class={[
                                 'sy-btn sy-btn-sm',
-                                { 'text-[var(--sy-amber)]': wakeOn(r.w) },
+                                { 'text-[var(--sy-amber)]': wakeOn(r().w) },
                               ]}
-                              aria-pressed={wakeOn(r.w) ? 'true' : 'false'}
-                              data-testid={`keep-awake-${r.w.sid}`}
-                              onClick={() => void setWake(r.w, !wakeOn(r.w))}
+                              aria-pressed={wakeOn(r().w) ? 'true' : 'false'}
+                              data-testid={`keep-awake-${r().w.sid}`}
+                              onClick={() => void setWake(r().w, !wakeOn(r().w))}
                             >
                               <Icon name="coffee" size={11} />
-                              {wakeOn(r.w)
-                                ? r.w.wake_lock?.active
+                              {wakeOn(r().w)
+                                ? r().w.wake_lock?.active
                                   ? 'Awake'
                                   : 'Waking…'
                                 : 'Keep awake'}
                             </button>
                           </Tooltip>
                         </Show>
-                        <Show when={r.w.launch_state === 'failed'}>
-                          <Tooltip text={`Start syred on ${r.w.name} again`}>
+                        <Show when={r().w.launch_state === 'failed'}>
+                          <Tooltip text={`Start syred on ${r().w.name} again`}>
                             <button
                               type="button"
                               class="sy-btn sy-btn-sm"
-                              onClick={() => void app.fleet.retryStart(r.w.id)}
+                              onClick={() => void app.fleet.retryStart(r().w.id)}
                             >
                               Retry start
                             </button>
@@ -803,8 +803,8 @@ export function FleetView() {
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm"
-                          data-testid={`machine-details-${r.w.sid}`}
-                          onClick={() => app.ui.inspectedWorkerId.set(r.w.id)}
+                          data-testid={`machine-details-${r().w.sid}`}
+                          onClick={() => app.ui.inspectedWorkerId.set(r().w.id)}
                         >
                           Details
                         </button>
@@ -815,9 +815,9 @@ export function FleetView() {
                   <div class="flex flex-col gap-2 min-w-0">
                     <ul
                       class="m-0 p-0 list-none flex flex-wrap items-start gap-2"
-                      aria-label={`Sessions on ${r.w.name}`}
+                      aria-label={`Sessions on ${r().w.name}`}
                     >
-                      <For each={r.sessions}>
+                      <For each={r().sessions}>
                         {(s) => (
                           <li
                             class={[
@@ -842,7 +842,7 @@ export function FleetView() {
                             >
                               <ActivitySpinner
                                 state={s.state}
-                                machines={[machineOf(r)]}
+                                machines={[machineOf(r())]}
                                 glyph={true}
                                 agent={s.agent}
                                 coarse={s.coarse}
@@ -1078,30 +1078,30 @@ export function FleetView() {
                         )}
                       </For>
 
-                      <Show when={r.next}>
-                        <li class="sy-extra sy-extra-next">next: {r.next} (queued)</li>
+                      <Show when={r().next}>
+                        <li class="sy-extra sy-extra-next">next: {r().next} (queued)</li>
                       </Show>
 
-                      <Show when={r.usage}>
-                        <li class="sy-extra" aria-label={`Machine usage: ${r.usage}`}>
+                      <Show when={r().usage}>
+                        <li class="sy-extra" aria-label={`Machine usage: ${r().usage}`}>
                           <Tooltip text="The whole machine: agents and everything else running on it">
-                            <span>machine · {r.usage}</span>
+                            <span>machine · {r().usage}</span>
                           </Tooltip>
                         </li>
                       </Show>
 
-                      <Show when={r.w.status === 'online'}>
+                      <Show when={r().w.status === 'online'}>
                         <li class="sy-extra sy-extra-free" data-testid="machine-capacity-chip">
-                          <Tooltip text={r.w.admission?.reason || 'Live headroom and load'}>
-                            <span>{machineCapacityChip(r.w, r.running)}</span>
+                          <Tooltip text={r().w.admission?.reason || 'Live headroom and load'}>
+                            <span>{machineCapacityChip(r().w, r().running)}</span>
                           </Tooltip>
                         </li>
                       </Show>
 
-                      <Show when={spoolNote(r.w, clock())}>
+                      <Show when={spoolNote(r().w, clock())}>
                         {(sNote) => (
                           <li
-                            class={['sy-extra', { 'sy-extra-alert': !!r.w.spool?.full }]}
+                            class={['sy-extra', { 'sy-extra-alert': !!r().w.spool?.full }]}
                             data-testid="machine-spool"
                           >
                             {sNote()}
@@ -1109,7 +1109,7 @@ export function FleetView() {
                         )}
                       </Show>
 
-                      <Show when={clockSkewNote(r.w)}>
+                      <Show when={clockSkewNote(r().w)}>
                         {(cNote) => (
                           <li class="sy-extra sy-extra-alert" data-testid="machine-clock-skew">
                             <Tooltip text="This machine's clock is off from the hub's. Deadlines the hub sets (transfer grants) are corrected for it, but fix its time sync.">
@@ -1120,17 +1120,17 @@ export function FleetView() {
                       </Show>
 
                       <Show
-                        when={r.w.reconnecting_after_sleep}
+                        when={r().w.reconnecting_after_sleep}
                         fallback={
                           <Show
-                            when={r.w.status !== 'online'}
+                            when={r().w.status !== 'online'}
                             fallback={
-                              <Show when={!r.sessions.length && !r.usage}>
+                              <Show when={!r().sessions.length && !r().usage}>
                                 <li class="sy-extra">nothing running</li>
                               </Show>
                             }
                           >
-                            <li class="sy-extra">{offlineText(r.w, clock())}</li>
+                            <li class="sy-extra">{offlineText(r().w, clock())}</li>
                           </Show>
                         }
                       >
@@ -1144,10 +1144,10 @@ export function FleetView() {
                       <span
                         class="sy-strip"
                         role="img"
-                        aria-label={strips()[r.w.id]?.label}
+                        aria-label={strips()[r().w.id]?.label}
                         data-testid="load-strip"
                       >
-                        <For each={strips()[r.w.id]?.cells ?? []} keyed={false}>
+                        <For each={strips()[r().w.id]?.cells ?? []} keyed={false}>
                           {(c) => (
                             <span
                               class={{ 'sy-nodata': !c().color }}
