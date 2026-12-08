@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,25 +23,39 @@ const MsgAgentUpdateStatus = "agent_update.status"
 type FleetAgentUpdateState string
 
 const (
-	FleetAgentUpdateIdle        FleetAgentUpdateState = "idle"
-	FleetAgentUpdateWaiting     FleetAgentUpdateState = "waiting"
+	FleetAgentUpdateIdle    FleetAgentUpdateState = "idle"
+	FleetAgentUpdateWaiting FleetAgentUpdateState = "waiting"
+	// FleetAgentUpdateChecking: the machine took the request and works out what to do.
+	FleetAgentUpdateChecking    FleetAgentUpdateState = "checking"
 	FleetAgentUpdateUpdating    FleetAgentUpdateState = "updating"
 	FleetAgentUpdateUpdated     FleetAgentUpdateState = "updated"
 	FleetAgentUpdateUpToDate    FleetAgentUpdateState = "up_to_date"
 	FleetAgentUpdateFailed      FleetAgentUpdateState = "failed"
 	FleetAgentUpdateUnsupported FleetAgentUpdateState = "unsupported"
-	// FleetAgentUpdateOptedOut: the admin opted the agent out of auto-updates, fleet-wide
-	// or on this machine. The pair is never queued.
-	FleetAgentUpdateOptedOut FleetAgentUpdateState = "opted_out"
+	// FleetAgentUpdateRolledBack: the new version failed its health check there, the
+	// machine restored the last known good one, and the hub pinned the agent to it on
+	// that machine.
+	FleetAgentUpdateRolledBack FleetAgentUpdateState = "rolled_back"
+	// FleetAgentUpdatePinned: the agent is pinned (fleet-wide or on this machine) and is
+	// at its pin: the installed version, or the version the pin names.
+	FleetAgentUpdatePinned FleetAgentUpdateState = "pinned"
+)
+
+// AgentPinScope is where an agent's pin in force on a machine comes from.
+type AgentPinScope string
+
+const (
+	AgentPinFleet   AgentPinScope = "fleet"
+	AgentPinMachine AgentPinScope = "machine"
 )
 
 // Agent update settings (settings table).
 const (
 	agentUpdateEnabledSetting  = "agent_update.enabled"
 	agentUpdateIntervalSetting = "agent_update.interval_hours"
-	// agentUpdateOptOutSetting lists the agents never auto-updated on any machine, comma
-	// separated. Per machine, MachinePolicy.AgentUpdateOptOut adds to it.
-	agentUpdateOptOutSetting = "agent_update.opt_out"
+	// agentUpdatePinSetting holds the fleet-wide pins, a JSON object (protocol.AgentPins).
+	// Per machine, MachinePolicy.AgentUpdatePin replaces an agent's pin.
+	agentUpdatePinSetting = "agent_update.pin"
 )
 
 const (
@@ -59,8 +73,8 @@ const (
 type AgentUpdateSettings struct {
 	Enabled       bool `json:"enabled"`
 	IntervalHours int  `json:"interval_hours"`
-	// OptOut are the agents never auto-updated on any machine.
-	OptOut []protocol.AgentCLI `json:"opt_out"`
+	// Pin are the agents pinned on every machine ("" holds the installed version).
+	Pin protocol.AgentPins `json:"pin"`
 }
 
 // AgentUpdateEntry is the status of one (worker, agent) pair.
@@ -74,6 +88,10 @@ type AgentUpdateEntry struct {
 	Detail     string                     `json:"detail,omitempty"`
 	Busy       int                        `json:"busy"`
 	UpdatedAt  *time.Time                 `json:"updated_at,omitempty"`
+	// PinScope says where the agent's pin on this machine comes from ("" when unpinned);
+	// PinVersion is the version it names ("" holds the installed one).
+	PinScope   AgentPinScope `json:"pin_scope,omitempty"`
+	PinVersion string        `json:"pin_version,omitempty"`
 }
 
 // AgentUpdateFleetStatus is GET /api/agent-updates and MsgAgentUpdateStatus.
@@ -93,25 +111,80 @@ type agentUpdateRecord struct {
 	detail     string
 	oldVersion string
 	newVersion string
-	since      time.Time
-	updatedAt  *time.Time
+	// version is the pinned version the machine is asked to install ("" the latest).
+	version   string
+	since     time.Time
+	updatedAt *time.Time
 	// notBefore holds a waiting entry back after the machine reported it busy.
 	notBefore time.Time
 }
 
+// agentPin is an agent's pin in force on one machine. The zero value is unpinned.
+type agentPin struct {
+	scope   AgentPinScope
+	version string
+}
+
+func (p agentPin) pinned() bool { return p.scope != "" }
+
+// holds reports whether the pin keeps an agent at installed: a pin with no version
+// holds whatever is there, and one with a version holds it once it is installed.
+func (p agentPin) holds(installed string) bool {
+	return p.pinned() && (p.version == "" || protocol.SameVersion(p.version, installed))
+}
+
+// detail says what the pin does, for the status line.
+func (p agentPin) detail() string {
+	where := " on every machine"
+	if p.scope == AgentPinMachine {
+		where = " on this machine"
+	}
+	if p.version == "" {
+		return "Pinned at the installed version" + where
+	}
+	return "Pinned to " + p.version + where
+}
+
+// agentPins are the pins in force: the fleet's (the settings) with each machine's own
+// (its policy) over them.
+type agentPins struct {
+	fleet   protocol.AgentPins
+	machine map[string]protocol.AgentPins
+}
+
+func newAgentPins(st AgentUpdateSettings, workers []store.Worker) agentPins {
+	p := agentPins{fleet: st.Pin, machine: map[string]protocol.AgentPins{}}
+	for _, w := range workers {
+		if pol := workerPolicy(w); pol != nil && len(pol.AgentUpdatePin) > 0 {
+			p.machine[w.ID] = pol.AgentUpdatePin
+		}
+	}
+	return p
+}
+
+func (p agentPins) pin(workerID string, agent protocol.AgentCLI) agentPin {
+	if v, ok := p.machine[workerID][agent]; ok {
+		return agentPin{scope: AgentPinMachine, version: v}
+	}
+	if v, ok := p.fleet[agent]; ok {
+		return agentPin{scope: AgentPinFleet, version: v}
+	}
+	return agentPin{}
+}
+
 // agentUpdateMgr schedules per-(worker, agent) coding-agent CLI upgrades across the
-// fleet. An upgrade never stops a session: it waits until nothing on the machine runs the
-// agent (the machine itself checks, and answers busy otherwise). While one runs, new
-// dispatches of that agent avoid that machine; other agents there carry on.
+// fleet. Updates are automatic: the only way to keep a version is to pin it. An upgrade
+// never stops a session: it waits until nothing on the machine runs the agent (the
+// machine itself checks, and answers busy otherwise). While one runs, new dispatches of
+// that agent avoid that machine; other agents there carry on.
 type agentUpdateMgr struct {
 	h *Hub
 
 	mu      sync.Mutex
 	entries map[workerAgentKey]*agentUpdateRecord
-	// held stops an agent's rollout after its update failed on a machine (the reason,
-	// naming the machine): a broken release reaches one machine, not the fleet. Only an
-	// explicit apply (POST /api/agent-updates/apply) lifts it.
-	held map[protocol.AgentCLI]string
+	// pins are the pins last seen per pair, so a pin change queues just the pairs it
+	// changed (pinsChanged).
+	pins map[workerAgentKey]agentPin
 	now  func() time.Time
 	kick chan struct{}
 }
@@ -120,7 +193,7 @@ func newAgentUpdateMgr(h *Hub) *agentUpdateMgr {
 	return &agentUpdateMgr{
 		h:       h,
 		entries: map[workerAgentKey]*agentUpdateRecord{},
-		held:    map[protocol.AgentCLI]string{},
+		pins:    map[workerAgentKey]agentPin{},
 		now:     time.Now,
 		kick:    make(chan struct{}, 1),
 	}
@@ -132,14 +205,19 @@ func (m *agentUpdateMgr) settings(ctx context.Context) AgentUpdateSettings {
 	st := AgentUpdateSettings{
 		Enabled:       saved[agentUpdateEnabledSetting] != "false",
 		IntervalHours: defaultAgentUpdateIntervalHours,
-		OptOut:        []protocol.AgentCLI{},
+		Pin:           protocol.AgentPins{},
 	}
 	if n, err := strconv.Atoi(saved[agentUpdateIntervalSetting]); err == nil && n >= 1 && n <= maxAgentUpdateIntervalHours {
 		st.IntervalHours = n
 	}
-	for name := range strings.SplitSeq(saved[agentUpdateOptOutSetting], ",") {
-		if a, ok := protocol.ParseAgentCLI(name); ok && !slices.Contains(st.OptOut, a) {
-			st.OptOut = append(st.OptOut, a)
+	if raw := saved[agentUpdatePinSetting]; raw != "" {
+		var pins protocol.AgentPins
+		if err := json.Unmarshal([]byte(raw), &pins); err == nil {
+			for a, v := range pins {
+				if a.Valid() && protocol.ValidPinVersion(v) {
+					st.Pin[a] = v
+				}
+			}
 		}
 	}
 	return st
@@ -149,49 +227,36 @@ func (m *agentUpdateMgr) setSettings(ctx context.Context, st AgentUpdateSettings
 	if st.IntervalHours < 1 || st.IntervalHours > maxAgentUpdateIntervalHours {
 		return errBadParam("interval_hours must be between 1 and 168")
 	}
-	names := make([]string, 0, len(st.OptOut))
-	for _, a := range st.OptOut {
-		if !a.Valid() {
-			return errBadParam("opt_out: " + strconv.Quote(string(a)) + " is not an agent Syre updates")
-		}
-		if !slices.Contains(names, string(a)) {
-			names = append(names, string(a))
-		}
+	if err := st.Pin.Validate(); err != nil {
+		return errBadParam("pin: " + err.Error())
 	}
-	slices.Sort(names)
+	pins := st.Pin
+	if pins == nil {
+		pins = protocol.AgentPins{}
+	}
+	raw, err := json.Marshal(pins, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
 	return m.h.store.SetSettings(ctx, map[string]string{
 		agentUpdateEnabledSetting:  strconv.FormatBool(st.Enabled),
 		agentUpdateIntervalSetting: strconv.Itoa(st.IntervalHours),
-		agentUpdateOptOutSetting:   strings.Join(names, ","),
+		agentUpdatePinSetting:      string(raw),
 	})
 }
 
-// agentUpdateOptOut is what the admin opted out of auto-updates: agents on every machine
-// (the settings) and agents on one machine (that machine's policy).
-type agentUpdateOptOut struct {
-	fleet   []protocol.AgentCLI
-	machine map[string][]protocol.AgentCLI
-}
-
-func newAgentUpdateOptOut(st AgentUpdateSettings, workers []store.Worker) agentUpdateOptOut {
-	o := agentUpdateOptOut{fleet: st.OptOut, machine: map[string][]protocol.AgentCLI{}}
-	for _, w := range workers {
-		if p := workerPolicy(w); p != nil && len(p.AgentUpdateOptOut) > 0 {
-			o.machine[w.ID] = p.AgentUpdateOptOut
-		}
+// machinePins are the pins in force on w (pushed to it with its directives, so its
+// sessions run pinned agents with their own self-updaters off).
+func (m *agentUpdateMgr) machinePins(ctx context.Context, w store.Worker) protocol.AgentPins {
+	var own protocol.AgentPins
+	if pol := workerPolicy(w); pol != nil {
+		own = pol.AgentUpdatePin
 	}
-	return o
-}
-
-// reason says why (workerID, agent) is never auto-updated ("" when it is updated).
-func (o agentUpdateOptOut) reason(workerID string, agent protocol.AgentCLI) string {
-	if slices.Contains(o.fleet, agent) {
-		return "Auto-update is off for " + string(agent)
+	out := m.settings(ctx).Pin.Over(own)
+	if len(out) == 0 {
+		return nil
 	}
-	if slices.Contains(o.machine[workerID], agent) {
-		return "Auto-update is off for " + string(agent) + " on this machine"
-	}
-	return ""
+	return out
 }
 
 // updatableAgents are w's agents that Syre updates (AgentCLIs), each once.
@@ -205,12 +270,34 @@ func updatableAgents(w store.Worker) []protocol.AgentCLI {
 	return out
 }
 
+// workerTools are the tool versions w last reported in its facts.
+func workerTools(w store.Worker) map[string]string {
+	if w.FactsJSON == "" {
+		return nil
+	}
+	var mf protocol.MachineFacts
+	if err := json.Unmarshal([]byte(w.FactsJSON), &mf); err != nil {
+		return nil
+	}
+	return mf.Tools
+}
+
+// installedLocked is the version of the pair's agent as last known: what the machine
+// reported in an update status (newer than its facts, which refresh after it), else its
+// facts. m.mu is held.
+func (m *agentUpdateMgr) installedLocked(k workerAgentKey, tools map[string]string) string {
+	if rec := m.entries[k]; rec != nil && rec.newVersion != "" {
+		return rec.newVersion
+	}
+	return tools[string(k.agent)]
+}
+
 type errBadParam string
 
 func (e errBadParam) Error() string { return string(e) }
 
 // closed reports whether (workerID, agent) should not accept new work because its
-// upgrade is running there. A waiting upgrade doesn't close it: it waits for idle time,
+// upgrade is running there (the machine is checking, snapshotting or installing). A waiting upgrade doesn't close it: it waits for idle time,
 // never for a drain.
 func (m *agentUpdateMgr) closed(workerID, agent string) bool {
 	a, ok := protocol.ParseAgentCLI(agent)
@@ -225,10 +312,11 @@ func (m *agentUpdateMgr) closed(workerID, agent string) bool {
 		return false
 	}
 	switch rec.state {
-	case FleetAgentUpdateUpdating:
+	case FleetAgentUpdateChecking, FleetAgentUpdateUpdating:
 		return true
-	case FleetAgentUpdateIdle, FleetAgentUpdateWaiting, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
-		FleetAgentUpdateFailed, FleetAgentUpdateUnsupported, FleetAgentUpdateOptedOut:
+	case FleetAgentUpdateIdle, FleetAgentUpdateWaiting, FleetAgentUpdateUpdated,
+		FleetAgentUpdateUpToDate, FleetAgentUpdateFailed, FleetAgentUpdateUnsupported,
+		FleetAgentUpdateRolledBack, FleetAgentUpdatePinned:
 		return false
 	}
 	return false
@@ -247,13 +335,13 @@ func (m *agentUpdateMgr) loop(ctx context.Context) {
 		case <-first.C:
 			st := m.settings(ctx)
 			if st.Enabled {
-				m.enqueueFleet(ctx, "", "", false)
+				m.enqueueFleet(ctx, nil)
 			}
 			next = time.After(time.Duration(st.IntervalHours) * time.Hour)
 		case <-next:
 			st := m.settings(ctx)
 			if st.Enabled {
-				m.enqueueFleet(ctx, "", "", false)
+				m.enqueueFleet(ctx, nil)
 			}
 			next = time.After(time.Duration(st.IntervalHours) * time.Hour)
 		case <-m.kick:
@@ -264,49 +352,31 @@ func (m *agentUpdateMgr) loop(ctx context.Context) {
 	}
 }
 
-// enqueueFleet queues connected (worker, agent) pairs for a CLI update check. explicit
-// (the user asked, through the API) lifts the hold on the agents it queues; the
-// scheduled check leaves a held agent waiting. A pair the admin opted out is never
-// queued, explicit or not.
-func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterAgent string, explicit bool) int {
+// enqueueFleet queues connected (worker, agent) pairs for a CLI update check (only the
+// pairs only accepts, when set). A pair pinned at its installed version is never queued;
+// one pinned to another version is queued to install that version.
+func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, only func(workerAgentKey) bool) int {
 	workers, err := m.h.store.ListWorkers(ctx)
 	if err != nil {
 		return 0
 	}
-	filterWorker = strings.TrimSpace(filterWorker)
-	var onlyAgent protocol.AgentCLI
-	if strings.TrimSpace(filterAgent) != "" {
-		a, ok := protocol.ParseAgentCLI(filterAgent)
-		if !ok {
-			return 0
-		}
-		onlyAgent = a
-	}
-	optOut := newAgentUpdateOptOut(m.settings(ctx), workers)
+	pins := newAgentPins(m.settings(ctx), workers)
 	now := m.now().UTC()
 	queued := 0
 
 	m.mu.Lock()
 	for _, w := range workers {
-		if !m.h.IsWorkerConnected(w.ID) {
-			continue
-		}
-		if filterWorker != "" && w.ID != filterWorker && w.Name != filterWorker && w.SID != filterWorker {
-			continue
-		}
+		connected := m.h.IsWorkerConnected(w.ID)
+		tools := workerTools(w)
 		for _, agent := range updatableAgents(w) {
-			if onlyAgent != "" && agent != onlyAgent {
-				continue
-			}
-			if optOut.reason(w.ID, agent) != "" {
-				continue
-			}
-			if explicit {
-				delete(m.held, agent)
-			}
 			key := workerAgentKey{workerID: w.ID, agent: agent}
+			pin := pins.pin(w.ID, agent)
+			m.pins[key] = pin
+			if !connected || (only != nil && !only(key)) || pin.holds(m.installedLocked(key, tools)) {
+				continue
+			}
 			rec := m.entries[key]
-			if rec != nil && rec.state == FleetAgentUpdateUpdating {
+			if rec != nil && (rec.state == FleetAgentUpdateUpdating || rec.state == FleetAgentUpdateChecking) {
 				continue
 			}
 			if rec == nil {
@@ -314,6 +384,7 @@ func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterA
 				m.entries[key] = rec
 			}
 			rec.state = FleetAgentUpdateWaiting
+			rec.version = pin.version
 			rec.detail = "Waiting until no session runs " + string(agent)
 			rec.since = now
 			rec.notBefore = time.Time{}
@@ -324,12 +395,16 @@ func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterA
 
 	if queued > 0 {
 		m.broadcast(ctx)
-		select {
-		case m.kick <- struct{}{}:
-		default:
-		}
+		m.wake()
 	}
 	return queued
+}
+
+func (m *agentUpdateMgr) wake() {
+	select {
+	case m.kick <- struct{}{}:
+	default:
+	}
 }
 
 // busyByWorkerAgent counts active chats and running tasks per (worker, agent).
@@ -362,8 +437,9 @@ func (m *agentUpdateMgr) busyByWorkerAgent(ctx context.Context) map[workerAgentK
 }
 
 // advance starts the waiting updates it may: at most one running per agent across the
-// fleet and one per machine, so a release reaches machines one at a time (a failure
-// holds the rest, onStatus) and no machine runs two installers at once.
+// fleet and one per machine, so a release reaches machines one at a time and no machine
+// runs two installers at once. A machine whose new version fails its health check rolls
+// back and is pinned to its last known good version there; the others carry on.
 func (m *agentUpdateMgr) advance(ctx context.Context) {
 	m.mu.Lock()
 	if len(m.entries) == 0 {
@@ -375,20 +451,20 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 	busy := m.busyByWorkerAgent(ctx)
 	now := m.now().UTC()
 	changed := false
-	// The connections and names are read before m.mu is taken: the hub's lock is never
-	// taken under m.mu.
+	// The connections are read before m.mu is taken: the hub's lock is never taken under
+	// m.mu.
 	conns := map[string]*workerConn{}
 	m.h.mu.RLock()
 	for id, wc := range m.h.workers {
 		conns[id] = wc
 	}
 	m.h.mu.RUnlock()
-	names := map[string]string{}
 	workers, _ := m.h.store.ListWorkers(ctx)
+	tools := map[string]map[string]string{}
 	for _, w := range workers {
-		names[w.ID] = cmp.Or(w.Name, w.ID)
+		tools[w.ID] = workerTools(w)
 	}
-	optOut := newAgentUpdateOptOut(m.settings(ctx), workers)
+	pins := newAgentPins(m.settings(ctx), workers)
 
 	m.mu.Lock()
 	keys := make([]workerAgentKey, 0, len(m.entries))
@@ -396,7 +472,7 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 	runningWorker := map[string]bool{}
 	for k, rec := range m.entries {
 		keys = append(keys, k)
-		if rec.state == FleetAgentUpdateUpdating {
+		if rec.state == FleetAgentUpdateUpdating || rec.state == FleetAgentUpdateChecking {
 			runningAgent[k.agent] = true
 			runningWorker[k.workerID] = true
 		}
@@ -407,8 +483,9 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 	})
 
 	type send struct {
-		wc *workerConn
-		k  workerAgentKey
+		wc      *workerConn
+		k       workerAgentKey
+		version string
 	}
 	var sends []send
 	m.mu.Lock()
@@ -418,7 +495,7 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 			continue
 		}
 		switch rec.state {
-		case FleetAgentUpdateUpdating:
+		case FleetAgentUpdateUpdating, FleetAgentUpdateChecking:
 			if now.Sub(rec.since) <= agentUpdateRunTimeout {
 				continue
 			}
@@ -430,21 +507,15 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 				continue
 			}
 			rec.state, rec.detail, rec.since = FleetAgentUpdateFailed, "agent CLI update timed out", now
-			m.held[k.agent] = string(k.agent) + " update timed out on " + cmp.Or(names[k.workerID], k.workerID)
 		case FleetAgentUpdateWaiting:
-			// Opted out after it was queued: it leaves the queue and never starts.
-			if optOut.reason(k.workerID, k.agent) != "" {
+			// Pinned after it was queued: it leaves the queue and never starts.
+			pin := pins.pin(k.workerID, k.agent)
+			if pin.holds(m.installedLocked(k, tools[k.workerID])) {
 				delete(m.entries, k)
 				changed = true
 				continue
 			}
-			if reason := m.held[k.agent]; reason != "" {
-				if d := "Held: " + reason; rec.detail != d {
-					rec.detail = d
-					changed = true
-				}
-				continue
-			}
+			rec.version = pin.version
 			// The hub's view of the sessions is a first filter; the machine checks again
 			// (its own sessions and every process of the agent) before it changes anything.
 			if runningAgent[k.agent] || runningWorker[k.workerID] || busy[k] > 0 || now.Before(rec.notBefore) {
@@ -454,20 +525,21 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 			if wc == nil {
 				continue
 			}
-			rec.state, rec.detail, rec.since = FleetAgentUpdateUpdating, "Upgrading "+string(k.agent), now
+			rec.state, rec.detail, rec.since = FleetAgentUpdateChecking, "Asking the machine to update "+string(k.agent), now
 			runningAgent[k.agent], runningWorker[k.workerID] = true, true
-			sends = append(sends, send{wc, k})
+			sends = append(sends, send{wc, k, rec.version})
 			changed = true
 		case FleetAgentUpdateIdle, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
-			FleetAgentUpdateFailed, FleetAgentUpdateUnsupported, FleetAgentUpdateOptedOut:
+			FleetAgentUpdateFailed, FleetAgentUpdateUnsupported, FleetAgentUpdateRolledBack,
+			FleetAgentUpdatePinned:
 		}
 	}
 	m.mu.Unlock()
 
 	for _, sd := range sends {
-		if !m.h.sendWorkerJSON(sd.wc, protocol.MsgWorkerAgentUpdate, protocol.WorkerAgentUpdate{Agent: sd.k.agent}) {
+		if !m.h.sendWorkerJSON(sd.wc, protocol.MsgWorkerAgentUpdate, protocol.WorkerAgentUpdate{Agent: sd.k.agent, Version: sd.version}) {
 			m.mu.Lock()
-			if cur := m.entries[sd.k]; cur != nil && cur.state == FleetAgentUpdateUpdating {
+			if cur := m.entries[sd.k]; cur != nil && cur.state == FleetAgentUpdateChecking {
 				// Nothing reached the machine: try again on a later tick.
 				cur.state, cur.detail, cur.since = FleetAgentUpdateWaiting, "The machine's send queue was full", now
 				cur.notBefore = now.Add(agentUpdateBusyRetry)
@@ -478,14 +550,6 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 	if changed {
 		m.broadcast(ctx)
 	}
-}
-
-// workerName names a machine for a hold reason (its id when it has no name).
-func (m *agentUpdateMgr) workerName(ctx context.Context, workerID string) string {
-	if w, err := m.h.store.GetWorker(ctx, workerID); err == nil && w.Name != "" {
-		return w.Name
-	}
-	return workerID
 }
 
 func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env protocol.Envelope) {
@@ -499,7 +563,6 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 	}
 	now := m.now().UTC()
 	key := workerAgentKey{workerID: wc.id, agent: agent}
-	name := m.workerName(ctx, wc.id)
 
 	m.mu.Lock()
 	rec := m.entries[key]
@@ -507,7 +570,9 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec = &agentUpdateRecord{}
 		m.entries[key] = rec
 	}
-	rec.method = st.Method
+	if st.Method != "" {
+		rec.method = st.Method
+	}
 	if st.OldVersion != "" {
 		rec.oldVersion = st.OldVersion
 	}
@@ -515,10 +580,17 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec.newVersion = st.NewVersion
 	}
 	rec.since = now
+	autoPin := false
 	switch st.State {
+	case protocol.AgentUpdateChecking:
+		rec.state = FleetAgentUpdateChecking
+		rec.detail = "Checking for an update"
 	case protocol.AgentUpdateUpdating:
 		rec.state = FleetAgentUpdateUpdating
-		rec.detail = "Upgrading via " + cmpOr(string(st.Method), "CLI")
+		rec.detail = "Updating via " + cmpOr(string(st.Method), "CLI")
+		if rec.version != "" {
+			rec.detail = "Installing " + rec.version + " via " + cmpOr(string(st.Method), "CLI")
+		}
 	case protocol.AgentUpdateBusy:
 		rec.state = FleetAgentUpdateWaiting
 		rec.detail = "Waiting: " + cmpOr(st.Error, "the machine is running "+string(agent))
@@ -531,24 +603,66 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec.state = FleetAgentUpdateUpToDate
 		rec.detail = "Up to date"
 		rec.updatedAt = &now
+	case protocol.AgentUpdatePinned:
+		rec.state = FleetAgentUpdatePinned
+		rec.detail = "Pinned to " + cmpOr(st.NewVersion, st.OldVersion)
+		rec.updatedAt = &now
 	case protocol.AgentUpdateUnsupported:
 		rec.state = FleetAgentUpdateUnsupported
 		rec.detail = st.Error
 	case protocol.AgentUpdateFailed:
 		rec.state = FleetAgentUpdateFailed
 		rec.detail = st.Error
-		// Hold the rollout: the other machines keep the version that works until the
-		// user looks and applies again.
-		m.held[agent] = string(agent) + " update failed on " + name
+	case protocol.AgentUpdateRolledBack:
+		rec.state = FleetAgentUpdateRolledBack
+		rec.detail = "Rolled back to " + cmpOr(st.OldVersion, "the last known good version") +
+			" and pinned it on this machine: " + cmpOr(st.NewVersion, "the new version") + " " + cmpOr(st.Error, "failed its health check")
+		rec.newVersion = st.OldVersion
+		rec.updatedAt = &now
+		autoPin = true
 	}
 	m.mu.Unlock()
+	if autoPin {
+		// The machine keeps the version that works until someone changes the pin.
+		m.autoPin(ctx, wc.id, agent, st.OldVersion)
+	}
 	m.broadcast(ctx)
+}
+
+// autoPin pins agent on one machine to version, the last known good one it rolled back
+// to ("" holds whatever is installed), in the machine's policy, where the user sees and
+// lifts it like any other pin.
+func (m *agentUpdateMgr) autoPin(ctx context.Context, workerID string, agent protocol.AgentCLI, version string) {
+	wk, err := m.h.store.GetWorker(ctx, workerID)
+	if err != nil {
+		m.h.logger.Warn("agent rollback: pin failed", "worker_id", workerID, "agent", agent, "err", err)
+		return
+	}
+	prev := policyOrEmpty(workerPolicy(wk))
+	next := prev
+	next.AgentUpdatePin = maps.Clone(prev.AgentUpdatePin)
+	if next.AgentUpdatePin == nil {
+		next.AgentUpdatePin = protocol.AgentPins{}
+	}
+	if !protocol.ValidPinVersion(version) {
+		version = ""
+	}
+	next.AgentUpdatePin[agent] = version
+	b, err := json.Marshal(next, protocol.JSONOptions)
+	if err == nil {
+		err = m.h.store.SetWorkerPolicy(ctx, workerID, string(b))
+	}
+	if err != nil {
+		m.h.logger.Warn("agent rollback: pin failed", "worker_id", workerID, "agent", agent, "err", err)
+		return
+	}
+	m.h.afterPolicyChanged(ctx, wk, prev, next)
 }
 
 func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 	st := m.settings(ctx)
 	workers, _ := m.h.store.ListWorkers(ctx)
-	optOut := newAgentUpdateOptOut(st, workers)
+	pins := newAgentPins(st, workers)
 	busy := m.busyByWorkerAgent(ctx)
 	out := AgentUpdateFleetStatus{
 		Entries:  []AgentUpdateEntry{},
@@ -558,23 +672,19 @@ func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, w := range workers {
-		var tools map[string]string
-		if w.FactsJSON != "" {
-			var mf protocol.MachineFacts
-			if err := json.Unmarshal([]byte(w.FactsJSON), &mf); err == nil {
-				tools = mf.Tools
-			}
-		}
+		tools := workerTools(w)
 		for _, agent := range updatableAgents(w) {
 			k := workerAgentKey{workerID: w.ID, agent: agent}
-			ver := tools[string(agent)]
+			pin := pins.pin(w.ID, agent)
 			entry := AgentUpdateEntry{
 				WorkerID:   w.ID,
 				WorkerName: w.Name,
 				Agent:      agent,
-				Version:    ver,
+				Version:    tools[string(agent)],
 				State:      FleetAgentUpdateIdle,
 				Busy:       busy[k],
+				PinScope:   pin.scope,
+				PinVersion: pin.version,
 			}
 			if rec := m.entries[k]; rec != nil {
 				entry.State = rec.state
@@ -585,9 +695,15 @@ func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 					entry.Version = rec.newVersion
 				}
 			}
-			// An update already running finishes; otherwise the opt-out is what shows.
-			if reason := optOut.reason(w.ID, agent); reason != "" && entry.State != FleetAgentUpdateUpdating {
-				entry.State, entry.Detail = FleetAgentUpdateOptedOut, reason
+			// A running update finishes and a rollback stays in view; otherwise a pin
+			// the agent is at is what shows.
+			switch entry.State {
+			case FleetAgentUpdateChecking, FleetAgentUpdateUpdating, FleetAgentUpdateRolledBack:
+			case FleetAgentUpdateIdle, FleetAgentUpdateWaiting, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
+				FleetAgentUpdateFailed, FleetAgentUpdateUnsupported, FleetAgentUpdatePinned:
+				if pin.holds(entry.Version) {
+					entry.State, entry.Detail = FleetAgentUpdatePinned, pin.detail()
+				}
 			}
 			out.Entries = append(out.Entries, entry)
 		}
@@ -601,14 +717,31 @@ func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 	return out
 }
 
-// optOutChanged follows a change to the settings or a machine's policy: the status shows
-// it now, and advance drops waiting pairs it opted out.
-func (m *agentUpdateMgr) optOutChanged(ctx context.Context) {
-	m.broadcast(ctx)
-	select {
-	case m.kick <- struct{}{}:
-	default:
+// pinsChanged follows a change to the fleet pins or a machine's policy: the status shows
+// it now, a pair whose pin changed is queued at once (unpinned, it updates; pinned to a
+// version, it installs it), and advance drops waiting pairs now held.
+func (m *agentUpdateMgr) pinsChanged(ctx context.Context) {
+	st := m.settings(ctx)
+	workers, err := m.h.store.ListWorkers(ctx)
+	if err == nil && st.Enabled {
+		pins := newAgentPins(st, workers)
+		m.mu.Lock()
+		changed := map[workerAgentKey]bool{}
+		for _, w := range workers {
+			for _, agent := range updatableAgents(w) {
+				k := workerAgentKey{workerID: w.ID, agent: agent}
+				if pins.pin(w.ID, agent) != m.pins[k] {
+					changed[k] = true
+				}
+			}
+		}
+		m.mu.Unlock()
+		if len(changed) > 0 {
+			m.enqueueFleet(ctx, func(k workerAgentKey) bool { return changed[k] })
+		}
 	}
+	m.broadcast(ctx)
+	m.wake()
 }
 
 func (m *agentUpdateMgr) broadcast(ctx context.Context) {
@@ -620,31 +753,11 @@ func (m *agentUpdateMgr) broadcast(ctx context.Context) {
 // REST API routes for fleet coding-agent CLI updates.
 func (s *Server) registerAgentUpdateRoutes() {
 	s.mux.Handle("GET /api/agent-updates", s.requireBrowserAuth(s.handleGetAgentUpdates))
-	s.mux.Handle("POST /api/agent-updates/apply", s.requireBrowserAuth(s.handleApplyAgentUpdates))
 	s.mux.Handle("PUT /api/agent-updates/settings", s.requireBrowserAuth(s.handlePutAgentUpdateSettings))
 }
 
 func (s *Server) handleGetAgentUpdates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
-}
-
-func (s *Server) handleApplyAgentUpdates(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		WorkerID string `json:"worker_id,omitempty"`
-		Agent    string `json:"agent,omitempty"`
-	}
-	if r.ContentLength > 0 {
-		if !decodeJSON(w, r, &body) {
-			return
-		}
-	}
-	queued := s.hub.agentUpdates.enqueueFleet(r.Context(), body.WorkerID, body.Agent, true)
-	st := s.hub.agentUpdates.Status(r.Context())
-	writeJSON(w, http.StatusAccepted, map[string]any{
-		"queued":   queued,
-		"entries":  st.Entries,
-		"settings": st.Settings,
-	})
 }
 
 func (s *Server) handlePutAgentUpdateSettings(w http.ResponseWriter, r *http.Request) {
@@ -656,6 +769,12 @@ func (s *Server) handlePutAgentUpdateSettings(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	s.hub.agentUpdates.optOutChanged(r.Context())
+	// Every machine learns the pins now in force there (its sessions' self-updaters).
+	if workers, err := s.store.ListWorkers(r.Context()); err == nil {
+		for _, wk := range workers {
+			s.hub.pushMachineDirectives(r.Context(), wk.ID)
+		}
+	}
+	s.hub.agentUpdates.pinsChanged(r.Context())
 	writeJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
 }

@@ -756,6 +756,9 @@ func (h *Hub) pushWorkerDirectives(ctx context.Context, wc *workerConn) {
 	}
 	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
 		payload.Policy = workerPolicy(w)
+		if h.agentUpdates != nil {
+			payload.AgentPins = h.agentUpdates.machinePins(ctx, w)
+		}
 	}
 	payload.PolicyLifts = h.workerPolicyLifts(ctx, wc.id)
 	h.sendWorkerJSON(wc, protocol.MsgWorkerDirectives, payload)

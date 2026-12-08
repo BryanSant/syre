@@ -1194,6 +1194,10 @@ type WorkerDirectivesPayload struct {
 	Policy     *MachinePolicy    `json:"policy,omitzero"`
 	// PolicyLifts are policy rules approved break-glass overrides suspend until Until.
 	PolicyLifts []PolicyLift `json:"policy_lifts,omitempty"`
+	// AgentPins are the agent CLI pins in force on the machine (the fleet's with the
+	// machine's own over them): syred turns a pinned agent's own self-updater off in the
+	// sessions it launches.
+	AgentPins AgentPins `json:"agent_pins,omitempty"`
 }
 
 // PolicyLift suspends machine policy rules until Until (an approved override).
@@ -1292,9 +1296,9 @@ type MachinePolicy struct {
 	// (e.g. "~/Projects", "D:\code") used by syred's Auto-mode workspace-root sandbox
 	// guard on this host (SYR-QMZXW). Never allows $HOME, /, or drive roots.
 	WorkspaceRoots []string `json:"workspace_roots,omitempty"`
-	// AgentUpdateOptOut are the agents whose CLIs Syre never auto-updates on this machine
-	// (agent CLI updates, on top of the fleet-wide opt-out).
-	AgentUpdateOptOut []AgentCLI `json:"agent_update_opt_out,omitempty"`
+	// AgentUpdatePin pins agents' CLIs on this machine (agent CLI updates); an agent's pin
+	// here replaces the fleet-wide one.
+	AgentUpdatePin AgentPins `json:"agent_update_pin,omitempty"`
 }
 
 // QuietWindow is a daily window, "22:00" to "07:00" (an end before the start runs past
