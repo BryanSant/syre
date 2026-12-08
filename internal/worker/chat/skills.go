@@ -28,11 +28,15 @@ import (
 //	agy      ~/.gemini/config/skills/<name>    (no per-session skill option)
 //	muse     ~/.config/muse/skills/<name>      (no per-session skill option; `muse skills list`
 //	                                            shows it as a user skill, verified on 1.4.25)
+//	opencode OPENCODE_CONFIG_CONTENT skills.paths (<folder>/skills; `opencode debug skill`, 1.19.6)
+//	pi       --skill <folder>/skills           (pi 1.8.0)
 //
-// The first four are per session: nothing outside syred's folder changes and only the
-// orchestrator chat sees the skill. cursor, agy and muse only read skills from the user's own
-// folder, so there the skill is copied in (and visible to the user's other sessions of
-// that agent; its description scopes it to Syre Orchestrator). Every write happens only
+// kiro gets none (orchestrator.AgentLoadsSkills): its `acp` has no per-session skill
+// option and no skill folder was verified. claude, copilot, grok, codex, opencode and pi
+// load it per session: nothing outside syred's folder changes and only the orchestrator
+// chat sees the skill. cursor, agy and muse only read skills from the user's own folder,
+// so there the skill is copied in (and visible to the user's other sessions of that
+// agent; its description scopes it to Syre Orchestrator). Every write happens only
 // when the content differs, so installing again is a no-op and a hub with newer content
 // updates it in place. RemoveSkillCopies takes the user-folder copies out again.
 

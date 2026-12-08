@@ -2,10 +2,13 @@ package chat
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 func init() {
@@ -52,5 +55,30 @@ func TestACPDeleteSession(t *testing.T) {
 				t.Fatalf("ran %q, want %q", got, tc.wantArgs)
 			}
 		})
+	}
+}
+
+// TestOpenCodeLaunchEnv: an OpenCode chat gets its approval mode's permission rules and
+// syred's skill folder in one OPENCODE_CONFIG_CONTENT.
+func TestOpenCodeLaunchEnv(t *testing.T) {
+	plugin := t.TempDir()
+	if err := os.MkdirAll(plugin+"/skills/syre-scheduler", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	skills, _ := json.Marshal(plugin + string(os.PathSeparator) + "skills")
+	for _, tc := range []struct {
+		name string
+		l    acpLaunch
+		want string
+	}{
+		{"auto, no skills", acpLaunch{Approval: protocol.ApprovalModeAuto}, ""},
+		{"full access", acpLaunch{Approval: protocol.ApprovalModeFullAccess}, `{"permission":"allow"}`},
+		{"ask with skills", acpLaunch{Approval: protocol.ApprovalModeAsk, PluginDir: plugin}, `{"permission":{"edit":"ask","bash":"ask"},"skills":{"paths":[` + string(skills) + `]}}`},
+		{"plan with skills", acpLaunch{Approval: protocol.ApprovalModePlan, PluginDir: plugin}, `{"skills":{"paths":[` + string(skills) + `]}}`},
+		{"a plugin folder without skills", acpLaunch{Approval: protocol.ApprovalModeAuto, PluginDir: t.TempDir()}, ""},
+	} {
+		if got := opencodeLaunchEnv(tc.l)["OPENCODE_CONFIG_CONTENT"]; got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
 	}
 }

@@ -506,20 +506,35 @@ var opencodeAdapter = &acpAdapter{
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	argv:            func(acpLaunch) []string { return []string{"acp"} },
-	launchEnv: func(l acpLaunch) map[string]string {
-		switch protocol.NormalizeApprovalMode(l.Approval) {
-		case protocol.ApprovalModeFullAccess:
-			return map[string]string{"OPENCODE_CONFIG_CONTENT": drivers.OpenCodeFullAccessConfig}
-		case protocol.ApprovalModeAsk:
-			return map[string]string{"OPENCODE_CONFIG_CONTENT": drivers.OpenCodeAskConfig}
-		case protocol.ApprovalModePlan, protocol.ApprovalModeAuto:
-		}
-		return nil
-	},
+	launchEnv: opencodeLaunchEnv,
 	statusCheck: opencodeStatus,
 	// OpenCode keeps sessions in <data>/opencode/opencode.db (1.19.6), and session/new
 	// writes one before any prompt; `opencode session delete` removes it.
 	deleteSessionArgs: func(id string) []string { return []string{"session", "delete", id} },
+}
+
+// opencodeLaunchEnv is the OPENCODE_CONFIG_CONTENT for one chat: the approval mode's
+// permission rules and syred's skill folder as a skills.paths entry, so Syre's skills
+// reach this session only (verified on 1.19.6 with `opencode debug skill`).
+func opencodeLaunchEnv(l acpLaunch) map[string]string {
+	var perm, skills string
+	switch protocol.NormalizeApprovalMode(l.Approval) {
+	case protocol.ApprovalModeFullAccess:
+		perm = drivers.OpenCodeFullAccessPermission
+	case protocol.ApprovalModeAsk:
+		perm = drivers.OpenCodeAskPermission
+	case protocol.ApprovalModePlan, protocol.ApprovalModeAuto:
+	}
+	if l.PluginDir != "" {
+		dir := filepath.Join(l.PluginDir, "skills")
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			skills = dir
+		}
+	}
+	if c := drivers.OpenCodeConfigContent(perm, skills); c != "" {
+		return map[string]string{"OPENCODE_CONFIG_CONTENT": c}
+	}
+	return nil
 }
 
 // opencodeStatus checks whether at least one provider credential or BYOK env var is configured.

@@ -2,6 +2,8 @@ package drivers
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 
@@ -17,20 +19,41 @@ func init() {
 // Flags:
 //   - oneshot:     `opencode run [--auto] [--agent plan] [--model provider/model] [--variant effort] -- <prompt>`
 //   - interactive: `opencode [--auto] [--agent plan] [--model provider/model] [--prompt <prompt>]`
-//   - approval:    Full access passes `--auto` and OpenCodeFullAccessConfig;
-//     Plan passes `--agent plan`; Ask passes OpenCodeAskConfig.
+//   - approval:    Full access passes `--auto` and OpenCodeFullAccessPermission;
+//     Plan passes `--agent plan`; Ask passes OpenCodeAskPermission.
 type OpenCodeDriver struct{}
 
-// OpenCodeAskConfig and OpenCodeFullAccessConfig are the OPENCODE_CONFIG_CONTENT Syre
-// sets for Ask and Full access (here and in the chat engine). OpenCode merges that
-// variable after every config file and evaluates permission rules last-match-wins
-// (permission.evaluate's findLast, 1.19.6), so these beat a repo's or a user's
-// opencode.json. Ask asks before edits and shell commands, as other agents' Ask does,
-// and leaves reads to OpenCode's own rules; Full access allows everything.
+// OpenCodeAskPermission and OpenCodeFullAccessPermission are the "permission" Syre puts
+// in OPENCODE_CONFIG_CONTENT for Ask and Full access (here and in the chat engine).
+// OpenCode merges that variable after every config file and evaluates permission rules
+// last-match-wins (permission.evaluate's findLast, 1.19.6), so these beat a repo's or a
+// user's opencode.json. Ask asks before edits and shell commands, as other agents' Ask
+// does, and leaves reads to OpenCode's own rules; Full access allows everything.
 const (
-	OpenCodeAskConfig        = `{"permission":{"edit":"ask","bash":"ask"}}`
-	OpenCodeFullAccessConfig = `{"permission":"allow"}`
+	OpenCodeAskPermission        = `{"edit":"ask","bash":"ask"}`
+	OpenCodeFullAccessPermission = `"allow"`
 )
+
+// OpenCodeConfigContent is an OPENCODE_CONFIG_CONTENT value: permission (one of the
+// constants above, "" for OpenCode's own rules) and a skills folder for skills.paths (""
+// for none). It is "" when there is nothing to set.
+func OpenCodeConfigContent(permission, skillsDir string) string {
+	cfg := map[string]any{}
+	if permission != "" {
+		cfg["permission"] = jsontext.Value(permission)
+	}
+	if skillsDir != "" {
+		cfg["skills"] = map[string][]string{"paths": {skillsDir}}
+	}
+	if len(cfg) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(cfg, json.Deterministic(true))
+	if err != nil {
+		return "" // unreachable: the permission constants are JSON (TestOpenCodeApprovalEnv)
+	}
+	return string(b)
+}
 
 func (d *OpenCodeDriver) Name() string { return "opencode" }
 
@@ -55,15 +78,15 @@ func (d *OpenCodeDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	case known && norm == protocol.ApprovalModePlan:
 		args = append(args, "--agent", "plan")
 	case known && norm == protocol.ApprovalModeAsk:
-		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeAskConfig)
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeAskPermission, ""))
 	case known && norm == protocol.ApprovalModeFullAccess:
 		args = append(args, "--auto")
-		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeFullAccessConfig)
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeFullAccessPermission, ""))
 	case known && norm == protocol.ApprovalModeAuto:
 		// Default OpenCode permission rules.
 	case IsFullAccess(opts.PermissionMode):
 		args = append(args, "--auto")
-		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeFullAccessConfig)
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeFullAccessPermission, ""))
 	}
 	if m := strings.TrimSpace(opts.Model); m != "" {
 		args = append(args, "--model", m)

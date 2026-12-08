@@ -70,8 +70,8 @@ func TestOpenCodeApprovalEnv(t *testing.T) {
 		mode protocol.ApprovalMode
 		want string
 	}{
-		{protocol.ApprovalModeAsk, "OPENCODE_CONFIG_CONTENT=" + OpenCodeAskConfig},
-		{protocol.ApprovalModeFullAccess, "OPENCODE_CONFIG_CONTENT=" + OpenCodeFullAccessConfig},
+		{protocol.ApprovalModeAsk, `OPENCODE_CONFIG_CONTENT={"permission":{"edit":"ask","bash":"ask"}}`},
+		{protocol.ApprovalModeFullAccess, `OPENCODE_CONFIG_CONTENT={"permission":"allow"}`},
 		{protocol.ApprovalModeAuto, ""},
 		{protocol.ApprovalModePlan, ""},
 	} {

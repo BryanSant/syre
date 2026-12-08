@@ -11,7 +11,8 @@ import (
 // orchestrator chat's agent.chat.open (protocol.AgentChatOpen.Skills) and syred installs
 // it for the agent (internal/worker/chat/skills.go): as a plugin skill for claude,
 // copilot and grok (shown as syre:syre-scheduler in claude, copilot and codex), as an extra
-// skill root for codex, and in the user skill folder for agy and muse. The chat's
+// skill root for codex, as a skills.paths entry in OPENCODE_CONFIG_CONTENT for opencode, as
+// --skill for pi, and in the user skill folder for agy and muse. The chat's
 // prompt then carries only SchedulingSkillPrompt. Agents without skills (and the
 // API-key backend) get SchedulingPrompt instead.
 
@@ -30,7 +31,9 @@ const SchedulingSkillPrompt = `Scheduling (Syre places work itself; step in only
 Operator policy (machine policy, placement rules, caps, quiet hours) is the user's; never work around it and never write rules. set_policy only tightens. Anything that loosens is request_override, which waits for the user's approval.`
 
 // skillAgents are the agent chat drivers syred installs skills for.
-var skillAgents = map[string]bool{"claude": true, "codex": true, "grok": true, "copilot": true, "agy": true, "muse": true, "opencode": true, "kiro": true, "pi": true}
+// kiro is not one: kiro-cli 3.9.0's `acp` has no per-session skill option and Syre has no
+// verified skill folder for it, so its orchestrator prompt carries SchedulingPrompt.
+var skillAgents = map[string]bool{"claude": true, "codex": true, "grok": true, "copilot": true, "agy": true, "muse": true, "opencode": true, "pi": true}
 
 // AgentLoadsSkills reports whether syred installs the orchestrator's skills for agent,
 // so its prompt can point at them instead of carrying them.
