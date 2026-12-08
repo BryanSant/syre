@@ -234,3 +234,31 @@ func TestEmbeddingArgs(t *testing.T) {
 		}
 	}
 }
+
+// The app of a home is found through its WebView2 browser, window or not; another
+// home's app, another program's WebView2 and the browser's own child processes are not.
+func TestWebViewHostsFindsTheHomesApp(t *testing.T) {
+	t.Parallel()
+	home := `C:\Users\me\.syre`
+	browser := func(pid, parent int, dir string) Proc {
+		return Proc{PID: pid, Parent: parent, Name: "msedgewebview2.exe", Argv: []string{
+			`C:\EdgeWebView\msedgewebview2.exe`, "--embedded-browser-webview=1", "--webview-exe-name=syre.exe",
+			"--user-data-dir=" + dir, "--noerrdialogs"}}
+	}
+	procs := []Proc{
+		{PID: 10, Parent: 1, Name: "syre.exe", Argv: []string{`C:\Programs\Syre\syre.exe`, "app"}},
+		browser(11, 10, `c:\users\ME\.syre\app\WebView2\EBWebView`), // this home, other case
+		{PID: 12, Parent: 11, Name: "msedgewebview2.exe", Argv: []string{"x", "--type=renderer", `--user-data-dir=C:\Users\me\.syre\app\WebView2\EBWebView`}},
+		{PID: 20, Parent: 1, Name: "syre.exe", Argv: []string{"syre.exe", "app"}},
+		browser(21, 20, `C:\Users\me\.syre-other\app\WebView2\EBWebView`), // another home
+		{PID: 30, Parent: 1, Name: "olk.exe"},
+		browser(31, 30, `C:\Users\me\.syre\app\WebView2\EBWebView`), // not syre.exe's
+		browser(41, 99, `C:\Users\me\.syre\app\WebView2\EBWebView`), // its parent is gone
+	}
+	if got := WebViewHosts(procs, home); len(got) != 1 || got[0] != 10 {
+		t.Fatalf("hosts = %v, want [10]", got)
+	}
+	if got := WebViewHosts(procs, `C:\Users\me\.syre-other`); len(got) != 1 || got[0] != 20 {
+		t.Fatalf("other home's hosts = %v, want [20]", got)
+	}
+}

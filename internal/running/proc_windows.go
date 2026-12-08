@@ -237,3 +237,39 @@ func listedProcessStart(pid int) (string, error) {
 		}
 	}
 }
+
+// ProcessArgv is pid's command line, read with NtQueryInformationProcess
+// (ProcessCommandLineInformation, Windows 8.1+) and split the way the C runtime does
+// (nil when it cannot be read: another user's process, or a protected one).
+func ProcessArgv(pid int) []string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]byte, 4096)
+	for range 3 {
+		var n uint32
+		err = windows.NtQueryInformationProcess(h, windows.ProcessCommandLineInformation, unsafe.Pointer(&buf[0]), uint32(len(buf)), &n)
+		if err == nil {
+			break
+		}
+		if int(n) <= len(buf) {
+			return nil
+		}
+		buf = make([]byte, n)
+	}
+	if err != nil {
+		return nil
+	}
+	us := (*windows.NTUnicodeString)(unsafe.Pointer(&buf[0]))
+	if us.Buffer == nil || us.Length == 0 {
+		return nil
+	}
+	line := windows.UTF16ToString(unsafe.Slice(us.Buffer, us.Length/2))
+	argv, err := windows.DecomposeCommandLine(line)
+	if err != nil {
+		return []string{line}
+	}
+	return argv
+}

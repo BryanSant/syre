@@ -2,31 +2,71 @@ package main
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/winapp"
 )
 
-// appProcesses is the open app window of home (`syre app`): one per home and desktop
-// session, found by its window class (hidden windows too), so another home's window
-// and another user's are never found.
+// appProcesses are the app processes of home (`syre app`): the one that owns its window
+// (found by its window class, hidden windows too, so another home's window and another
+// user's are never found), and any whose WebView2 browser keeps its profile in home
+// (winapp.WebViewHosts): an app whose window is gone still runs, restarts WebView2 when
+// it ends, and holds the home's files and the app's single-instance mutex.
 func appProcesses(home, _ string) []setup.Proc {
-	h := findWindow(winapp.InstanceFor(home).Class)
-	if h == 0 {
-		return nil
+	var pids []int
+	if h := findWindow(winapp.InstanceFor(home).Class); h != 0 {
+		var pid uint32
+		procGetWindowThreadProcessId.Call(uintptr(h), uintptr(unsafe.Pointer(&pid)))
+		if pid != 0 {
+			pids = append(pids, int(pid))
+		}
 	}
-	var pid uint32
-	procGetWindowThreadProcessId.Call(uintptr(h), uintptr(unsafe.Pointer(&pid)))
-	if pid == 0 {
-		return nil
+	windowed := len(pids)
+	for _, pid := range winapp.WebViewHosts(processTable(), home) {
+		if !slices.Contains(pids, pid) {
+			pids = append(pids, pid)
+		}
 	}
-	start, err := running.ProcessStart(int(pid))
+	var out []setup.Proc
+	for i, pid := range pids {
+		start, err := running.ProcessStart(pid)
+		if err != nil {
+			continue
+		}
+		what := "the Syre app window (syre.exe app)"
+		if i >= windowed {
+			what = "the Syre app (syre.exe app, its window gone)"
+		}
+		out = append(out, setup.Proc{PID: pid, Start: start, What: what})
+	}
+	return out
+}
+
+// processTable is this machine's processes, with the command lines of the WebView2
+// ones (all winapp.WebViewHosts reads).
+func processTable() []winapp.Proc {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil
 	}
-	return []setup.Proc{{PID: int(pid), Start: start, What: "the Syre app window (syre.exe app)"}}
+	defer windows.CloseHandle(snap)
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	var out []winapp.Proc
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		p := winapp.Proc{PID: int(e.ProcessID), Parent: int(e.ParentProcessID), Name: windows.UTF16ToString(e.ExeFile[:])}
+		if strings.EqualFold(p.Name, "msedgewebview2.exe") {
+			p.Argv = running.ProcessArgv(p.PID)
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // quitAppProcess posts the window the quit the tray's Quit Syre posts (winapp.MsgQuit):
