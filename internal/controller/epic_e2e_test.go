@@ -276,10 +276,13 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	if err := cs.h.mods.epics.Process(ctx, ep.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 120*time.Second, "the epic in review", func() bool {
+	waitForState(t, 120*time.Second, "the epic in review", func() bool {
 		v = view()
 		cur, _ := cs.st.GetIssue(ctx, ep.ID)
 		return v.Final != nil && v.Final.State == epic.FinalReview && cur.Status == store.IssueStatusReview
+	}, func() string {
+		cur, _ := cs.st.GetIssue(ctx, ep.ID)
+		return epicState(t, cs, ep.ID) + fmt.Sprintf("\nepic %s; final %+v\nmerges %+v\nsyncs %+v", cur.Status, v.Final, v.Merges, v.Syncs)
 	})
 	tip := v.Repos[0].Tip
 	for _, f := range []string{"a.txt", "b.txt", "shared.txt", "main.txt"} {
