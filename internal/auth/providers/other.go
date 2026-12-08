@@ -461,7 +461,7 @@ func (p *KiroProvider) ProviderID() string { return "kiro" }
 const kiroNoFileLogin = "Kiro keeps its sign-in in its own database, not in a file Syre can copy; add a Kiro subscription with an API key (KIRO_API_KEY) instead"
 
 func (p *KiroProvider) Harvest(string) (*protocol.CredentialBundle, *time.Time, error) {
-	return nil, nil, errors.New(kiroNoFileLogin)
+	return nil, nil, fmt.Errorf("kiro sign-in not harvested: %s", kiroNoFileLogin)
 }
 
 func (p *KiroProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {

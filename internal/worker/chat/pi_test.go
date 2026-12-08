@@ -172,24 +172,10 @@ func TestPiEngine_ProbeAndSession(t *testing.T) {
 	defer mu.Unlock()
 	var sawText, sawThought, sawTool, sawUsage bool
 	for _, ev := range events {
-		switch ev.Kind {
-		case protocol.EventMessageDelta:
-			if ev.Text == "hello from pi" {
-				sawText = true
-			}
-		case protocol.EventThoughtDelta:
-			if ev.Text == "hmm" {
-				sawThought = true
-			}
-		case protocol.EventToolCall:
-			if ev.ToolCall != nil && ev.ToolCall.ID == "tc-1" && ev.ToolCall.Status == protocol.ToolCompleted {
-				sawTool = true
-			}
-		case protocol.EventUsage:
-			if ev.Usage != nil && ev.Usage.InputTokens == 10 && ev.Usage.OutputTokens == 5 {
-				sawUsage = true
-			}
-		}
+		sawText = sawText || (ev.Kind == protocol.EventMessageDelta && ev.Text == "hello from pi")
+		sawThought = sawThought || (ev.Kind == protocol.EventThoughtDelta && ev.Text == "hmm")
+		sawTool = sawTool || (ev.Kind == protocol.EventToolCall && ev.ToolCall != nil && ev.ToolCall.ID == "tc-1" && ev.ToolCall.Status == protocol.ToolCompleted)
+		sawUsage = sawUsage || (ev.Kind == protocol.EventUsage && ev.Usage != nil && ev.Usage.InputTokens == 10 && ev.Usage.OutputTokens == 5)
 	}
 	if !sawText || !sawThought || !sawTool || !sawUsage {
 		t.Fatalf("missing events: text=%v thought=%v tool=%v usage=%v", sawText, sawThought, sawTool, sawUsage)
