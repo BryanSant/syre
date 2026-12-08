@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"path/filepath"
 	"strconv"
@@ -132,8 +133,14 @@ func ValidateWorkdir(workdir string, allowedRoots []string) (string, error) {
 	return "", fmt.Errorf("%w: %s", ErrWorkdirNotAllowed, resolved)
 }
 
+// quietGit keeps git from starting its own maintenance (gc, repack, prune) in the
+// background after a command: a detached job rewriting objects/ while Syre clones
+// or reads the same repository makes those fail at random. Syre's repositories are
+// short-lived or kept by the hub, and nothing needs git to tidy them on its own.
+var quietGit = []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}
+
 func runGitRaw(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := executil.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := executil.CommandContext(ctx, "git", slices.Concat(quietGit, []string{"-C", dir}, args)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
