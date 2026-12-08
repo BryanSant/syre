@@ -33,7 +33,7 @@ import {
 
 /**
  * One entry in the footer: an account with its usage, or a muted one that says why it has
- * no number ("no usage data", "no subscription").
+ * no number ("no usage data", "not signed in").
  */
 export interface FooterEntry {
   key: string;
@@ -105,7 +105,7 @@ export function footerEntries(
       key: 'agent/' + a,
       agent: a,
       label: providerAgentLabel(a),
-      reason: 'no subscription',
+      reason: 'not signed in',
     }));
   const all = [...accounts, ...missing];
   const rank = agentRanks(
@@ -460,7 +460,7 @@ export function FooterUsage(props: FooterUsageProps) {
             each={rows()}
             fallback={
               <div class="px-2 py-3 fs-12 text-[var(--sy-text-muted)]">
-                No subscriptions yet. Add one in Settings → Credential Vault.
+                No agent is signed in on any machine yet. Syre adds each one it finds there.
               </div>
             }
           >
@@ -798,7 +798,7 @@ export function FooterUsage(props: FooterUsageProps) {
                     class="block truncate fs-11.5 text-[var(--sy-text-muted)]"
                     data-testid="usage-state"
                   >
-                    Installed; no subscription in the Credential Vault
+                    Installed, but not signed in on any machine
                   </span>
                 </span>
               </div>

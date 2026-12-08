@@ -403,6 +403,10 @@ func (h *Hub) onCredentialHarvestResult(ctx context.Context, _ *workerConn, env 
 	if err != nil {
 		return
 	}
+	if a, ok := h.takeAutoHarvest(res.RequestID); ok && res.RequestID != "" {
+		h.onDetectedSignIn(ctx, a, res)
+		return
+	}
 	if res.RequestID != "" {
 		h.mu.Lock()
 		ch := h.harvestWaiters[res.RequestID]

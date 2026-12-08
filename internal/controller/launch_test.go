@@ -237,7 +237,15 @@ func TestSetupStatus(t *testing.T) {
 		t.Fatalf("no syred: %v", body)
 	}
 
-	// A machine row (any daemon that connected) means the hub is set up.
+	// The hub's own daemon (connected by `syre setup` before the app opens) is no other
+	// machine: first run still asks for the fleet.
+	lt4 := newLaunchTest(t)
+	lt4.connect(t, testWorkerInfo(localID, "hubhost"))
+	if _, body := lt4.do(t, http.MethodGet, "/api/setup"); body["needs_setup"] != true {
+		t.Fatalf("with only the hub's own machine: %v", body)
+	}
+
+	// Another machine means the hub is set up.
 	lt3 := newLaunchTest(t)
 	lt3.connect(t, testWorkerInfo(remoteID, "elsewhere"))
 	if _, body := lt3.do(t, http.MethodGet, "/api/setup"); body["needs_setup"] != false {

@@ -174,16 +174,18 @@ type Hub struct {
 	publicURL       string
 	// listenAddr is the address the hub's HTTP server is bound to (nil: unknown, a test
 	// hub); the git host's URL for its own machine is on it.
-	listenAddr        func() string
-	taskWorker        map[string]string                  // taskID -> workerID
-	ptySubs           map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
-	waiters           map[string][]chan store.Task
-	rpcWaiters        map[string]chan protocol.Envelope
-	chatSessions      map[string]*chatSession  // per-session turn serialization
-	agentChats        map[string]*agentChatRT  // agent chat runtime state (seq, MCP token, ask_user)
-	loginSessions     map[string]*loginSession // active agent login sessions (loginID -> owner)
-	loginPtys         map[string]*loginSession // handover login PTYs (ptyID -> owner)
-	harvestWaiters    map[string]chan protocol.CredentialHarvestResult
+	listenAddr     func() string
+	taskWorker     map[string]string                  // taskID -> workerID
+	ptySubs        map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
+	waiters        map[string][]chan store.Task
+	rpcWaiters     map[string]chan protocol.Envelope
+	chatSessions   map[string]*chatSession  // per-session turn serialization
+	agentChats     map[string]*agentChatRT  // agent chat runtime state (seq, MCP token, ask_user)
+	loginSessions  map[string]*loginSession // active agent login sessions (loginID -> owner)
+	loginPtys      map[string]*loginSession // handover login PTYs (ptyID -> owner)
+	harvestWaiters map[string]chan protocol.CredentialHarvestResult
+	// autoHarvests are the sign-in detections asked of machines (vault_detect.go).
+	autoHarvests      map[string]autoHarvest
 	vaultLeases       map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> credential profile ID
 	credRefresherOnce sync.Once
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,

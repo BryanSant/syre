@@ -285,6 +285,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	// The subscriptions this machine keeps (a new connection is a new syred state).
 	h.keepers.forget(wc.id)
 	h.ensureMockProfiles(ctx, wModel.Agents)
+	h.detectSubscriptions(wc, wModel.Agents)
 	h.assignKeepersSoon()
 	helloView := toWorkerView(wModel, h.slotUse(ctx)[wc.id], nil)
 	helloView.Facts = hello.Worker.Facts

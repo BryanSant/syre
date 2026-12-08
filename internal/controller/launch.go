@@ -322,7 +322,8 @@ type LocalWSLInfo struct {
 
 // SetupStatus is GET /api/setup.
 type SetupStatus struct {
-	// NeedsSetup: first run (setup neither completed nor dismissed, and no machines).
+	// NeedsSetup: first run (setup neither completed nor dismissed, and no machine but the
+	// hub's own).
 	NeedsSetup      bool          `json:"needs_setup"`
 	Local           LocalHost     `json:"local"`
 	LocalWSLDefault *LocalWSLInfo `json:"local_wsl_default,omitempty"`
@@ -340,11 +341,24 @@ func (s *Server) handleGetSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	local := s.detectLocal(ctx)
 	writeJSON(w, http.StatusOK, SetupStatus{
-		NeedsSetup:      saved[setupCompletedSetting] != "true" && len(workers) == 0,
-		Local:           s.detectLocal(ctx),
+		NeedsSetup:      saved[setupCompletedSetting] != "true" && !hasOtherMachine(workers, local.WorkerID),
+		Local:           local,
 		LocalWSLDefault: s.detectLocalWSL(ctx, workers),
 	})
+}
+
+// hasOtherMachine reports whether the fleet has a machine besides the hub's own (local,
+// connected by `syre setup` before the app first opens): first run is over once one
+// joined.
+func hasOtherMachine(workers []store.Worker, localID string) bool {
+	for _, w := range workers {
+		if w.ID != localID && w.Launch != store.LaunchLocal {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) markSetupCompleted(ctx context.Context) {
