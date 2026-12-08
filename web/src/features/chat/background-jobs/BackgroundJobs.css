@@ -176,16 +176,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sy-job-chev {
-  flex: none;
-  color: var(--sy-text-muted);
-  transition: transform var(--sy-dur-fast) var(--sy-ease-out);
-}
-
-.sy-job-head[aria-expanded='true'] .sy-job-chev {
-  transform: rotate(90deg);
-}
-
 .sy-job[data-state='ended'] .sy-job-title,
 .sy-job[data-state='idle'] .sy-job-title {
   color: var(--sy-text-secondary);
@@ -273,7 +263,6 @@
 }
 
 .sy-job-prompt summary {
-  cursor: pointer;
   color: var(--sy-text-secondary);
 }
 
@@ -491,9 +480,6 @@
   .sy-job-ind,
   .sy-sub-dot {
     animation: none !important;
-  }
-  .sy-job-chev {
-    transition: none;
   }
 }
 

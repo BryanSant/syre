@@ -705,7 +705,7 @@ export function MachineResources(props: MachineResourcesProps) {
               )}
             </For>
             <details class="fs-10.5">
-              <summary class="cursor-pointer text-[var(--sy-text-secondary)]">
+              <summary class="text-[var(--sy-text-secondary)]">
                 Show as a table
               </summary>
               <table class="mt-1 w-full text-left font-mono-ide" data-testid="load-table">

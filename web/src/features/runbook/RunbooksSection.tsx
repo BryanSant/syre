@@ -122,7 +122,7 @@ function RunbookCardRow(props: {
       </Show>
       <Show when={rev().steps.length > 0}>
         <details class="fs-11.5">
-          <summary class="cursor-pointer text-[var(--sy-text-secondary)]">Steps</summary>
+          <summary class="text-[var(--sy-text-secondary)]">Steps</summary>
           <ol class="m-0 mt-1 pl-5 space-y-0.5">
             <For each={rev().steps} keyed={(s) => s.name}>
               {(s) => (

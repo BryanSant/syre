@@ -18,6 +18,7 @@ import {
   toolToneClass,
 } from '../../../core/state/chat-activity';
 import type { TurnBlock } from '../../../core/state/chat-turns';
+import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { Tooltip } from '../../../shared/Tooltip';
 import './TurnActivity.css';
@@ -277,23 +278,16 @@ export function TurnActivity(props: TurnActivityProps) {
               </button>
             }
           >
-            <button
-              type="button"
+            <DisclosureButton
               class={[
                 'sy-btn sy-btn-sm min-w-0 flex-1 justify-start gap-1.5 fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]',
                 { '-ml-2': !previewOpen() },
               ]}
               data-testid="activity-mode-toggle"
-              aria-expanded={previewOpen() ? 'true' : 'false'}
+              expanded={previewOpen()}
               aria-label={previewToggleAriaLabel()}
               onClick={togglePreviewMode}
             >
-              <span
-                class={['shrink-0 inline-flex transition-transform', { 'rotate-90': previewOpen() }]}
-                aria-hidden="true"
-              >
-                <Icon name="chevron-right" size={13} />
-              </span>
               <Switch
                 fallback={
                   <span class="sy-working-wrench shrink-0" data-testid="working-wrench">
@@ -338,7 +332,7 @@ export function TurnActivity(props: TurnActivityProps) {
                   </span>
                 )}
               </Show>
-            </button>
+            </DisclosureButton>
           </Show>
 
           <Tooltip text={expanded() ? 'Hide work trace' : 'Show work trace'}>

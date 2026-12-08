@@ -46,6 +46,7 @@ import {
 import { isApplePlatform, shortcutLabel } from '../../../layout/hotkey.service';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { TranscriptHostContext } from '../../../shared/file-viewer/transcript-source';
+import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { Contained } from '../../../shared/Contained';
 import { createFlip } from '../../../shared/motion/motion';
@@ -1519,20 +1520,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
           >
             {(th) => (
               <div class="fs-12">
-                <button
-                  type="button"
+                <DisclosureButton
                   class="sy-btn sy-btn-sm -ml-2 gap-1.5 text-[var(--sy-text-muted)]"
-                  aria-expanded={openThoughts().has(th().key) ? 'true' : 'false'}
+                  expanded={openThoughts().has(th().key)}
                   onClick={() => toggleThought(th().key)}
                 >
-                  <span
-                    class={[
-                      'shrink-0 inline-flex transition-transform',
-                      { 'rotate-90': openThoughts().has(th().key) },
-                    ]}
-                  >
-                    <Icon name="chevron-right" size={13} />
-                  </span>
                   <Show
                     when={th().streaming}
                     fallback={<Icon name="brain" size={16} />}
@@ -1542,7 +1534,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     </span>
                   </Show>
                   {th().streaming ? 'Thinking…' : 'Thought'}
-                </button>
+                </DisclosureButton>
                 <Show when={openThoughts().has(th().key)}>
                   <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
                     {stripTerminal(th().text)}

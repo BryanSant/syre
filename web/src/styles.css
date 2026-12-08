@@ -204,6 +204,11 @@
   --sy-ctl-send: 32px;
   /* The smallest hit area a control may have (0: no floor on desktop). */
   --sy-hit: 0px;
+  /* The smallest target a small inline control (a disclosure chevron) may have anywhere:
+     WCAG 2.5.8's 24px. --sy-hit raises it on touch screens. */
+  --sy-target-min: 24px;
+  /* The disclosure chevron's shape (Icon.tsx's chevron-right), a mask in its colour. */
+  --sy-disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.2 4.5 3.6 3.5-3.6 3.5'/%3E%3C/svg%3E");
 }
 
 :root[data-theme='light'] {
@@ -727,6 +732,54 @@ body.sy-resizing-col * {
   .sy-menu-item,
   .sy-hit {
     min-height: var(--sy-hit);
+  }
+}
+/* The disclosure chevron, the one every expand/collapse control has: a DisclosureButton's
+   (shared/disclosure) and a <summary>'s. Chevron-right from Icon.tsx, 13px scaled like an
+   icon, in the muted text colour (the text colour while its control is hovered or
+   focused); it turns down when open on --sy-dur-fast, which reduced motion zeroes. */
+.sy-disclosure-chevron,
+summary::before {
+  flex: none;
+  display: inline-block;
+  width: calc(var(--sy-fs, 1px) * 13);
+  height: calc(var(--sy-fs, 1px) * 13);
+  background-color: var(--sy-text-muted);
+  -webkit-mask: var(--sy-disclosure-chevron) center / contain no-repeat;
+  mask: var(--sy-disclosure-chevron) center / contain no-repeat;
+  transition:
+    transform var(--sy-dur-fast) var(--sy-ease-out),
+    background-color var(--sy-dur-fast) var(--sy-ease-out);
+}
+.sy-disclosure-chevron[data-open],
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+:is(button:hover, button:focus-visible) > .sy-disclosure-chevron,
+:is(summary:hover, summary:focus-visible)::before {
+  background-color: var(--sy-text);
+}
+/* A DisclosureButton is at least the 24px target, more on touch screens. */
+.sy-disclosure {
+  min-height: max(var(--sy-target-min), var(--sy-hit));
+  cursor: pointer;
+}
+@layer base {
+  /* A <summary> drops the browser's triangle for the chevron above, before its content,
+     with the same target. In the base layer, so a summary's utilities still win. */
+  summary {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1.5);
+    min-height: max(var(--sy-target-min), var(--sy-hit));
+    list-style: none;
+    cursor: pointer;
+  }
+  summary::before {
+    content: '';
+  }
+  summary::-webkit-details-marker {
+    display: none;
   }
 }
 /* Quiet filled button for secondary actions inside cards. */

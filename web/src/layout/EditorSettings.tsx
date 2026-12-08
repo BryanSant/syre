@@ -272,7 +272,7 @@ export function EditorSettings() {
                   class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]"
                   data-testid="editor-machines"
                 >
-                  <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
+                  <summary class="px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
                     SSH hosts for remote opens
                   </summary>
                   <div class="px-3 pb-3 space-y-2">
@@ -396,7 +396,7 @@ export function EditorSettings() {
                   </div>
                   <Show when={device().app && device().app !== 'download'}>
                     <details class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]">
-                      <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
+                      <summary class="px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
                         SSH hosts as this device knows them
                       </summary>
                       <div class="px-3 pb-3 space-y-1.5">

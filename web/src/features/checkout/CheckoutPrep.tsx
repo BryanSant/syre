@@ -67,7 +67,7 @@ export function CheckoutPrepSection(props: { checkouts: readonly TaskCheckout[] 
             <Show when={w().prep?.prepare}>
               {(p) => (
                 <details class="fs-11.5" open={p().exit !== 0 || !!p().timed_out}>
-                  <summary class="cursor-pointer flex flex-wrap items-center gap-2">
+                  <summary class="flex-wrap gap-2">
                     <span class="font-mono-ide text-[var(--sy-text)]">{p().script}</span>
                     <ToneChip tone={p().exit === 0 && !p().timed_out ? 'ok' : 'bad'}>{prepareRunText(p())}</ToneChip>
                     <Show when={p().timed_out}>

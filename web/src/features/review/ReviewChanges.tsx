@@ -509,7 +509,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
         </For>
         <Show when={(v()?.rounds.length ?? 0) > 0}>
           <details class="relative fs-11.5" data-testid="review-rounds">
-            <summary class="cursor-pointer text-[var(--sy-text-secondary)]">
+            <summary class="text-[var(--sy-text-secondary)]">
               {v()!.rounds.length} {v()!.rounds.length === 1 ? 'round' : 'rounds'}
               {v()?.last_verdict ? ` · last: ${verdictLabel(v()!.last_verdict!.verdict)}` : ''}
             </summary>

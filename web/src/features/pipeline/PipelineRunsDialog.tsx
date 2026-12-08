@@ -477,7 +477,7 @@ export function PipelineRunsDialog(props: PipelineRunsDialogProps) {
                   <Show when={run().digest_text}>
                     {(digest) => (
                       <details class="mt-2 fs-11.5" open>
-                        <summary class="cursor-pointer text-[var(--sy-text-secondary)]">
+                        <summary class="text-[var(--sy-text-secondary)]">
                           Digest (what the Orchestrator reads)
                         </summary>
                         <pre

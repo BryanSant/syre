@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../../core/app-context';
 import type { AgentAccount, AgentChatError } from '../../../core/models/agent-chat.models';
 import { formatCountdown, formatResetTime, outOfUsageText } from '../../../core/models/agent-usage';
+import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { reloginRequest } from '../relogin.service';
 
@@ -194,17 +195,13 @@ export function ErrorCard(props: ErrorCardProps) {
       <Show when={props.error.kind === 'exit' && props.error.stderr}>
         {(stderr) => (
           <div>
-            <button
-              type="button"
-              class="sy-btn sy-btn-sm"
-              aria-expanded={showStderr() ? 'true' : 'false'}
+            <DisclosureButton
+              class="sy-btn sy-btn-sm gap-1.5"
+              expanded={showStderr()}
               onClick={() => setShowStderr((v) => !v)}
             >
-              <span class={['transition-transform', { 'rotate-90': showStderr() }]}>
-                <Icon name="chevron-right" size={13} />
-              </span>
               {showStderr() ? 'Hide' : 'Show'} error output
-            </button>
+            </DisclosureButton>
             <Show when={showStderr()}>
               <pre
                 class="mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-2.5 font-mono-ide fs-11 text-[var(--sy-text-code)] whitespace-pre-wrap break-words"

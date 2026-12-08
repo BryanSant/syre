@@ -911,7 +911,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
         </Show>
 
         <details class="rounded-md bg-white/[0.02] px-2.5 py-2" data-testid="machine-policy-section">
-          <summary class="cursor-pointer text-[var(--sy-text)]">
+          <summary class="text-[var(--sy-text)]">
             Policy: limits, quiet hours, allowed work
           </summary>
           <div class="pt-2">

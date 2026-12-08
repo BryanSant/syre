@@ -18,6 +18,7 @@ import { type WorkItem, countWorkerSlots, startOfToday } from '../../core/state/
 import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
+import { DisclosureButton } from '../../shared/disclosure/Disclosure';
 import { Icon } from '../../shared/Icon';
 import { IssueId } from '../../shared/IssueId';
 import { Collapse } from '../../shared/motion/Collapse';
@@ -208,21 +209,13 @@ function QueueChildLine(props: ChildLineProps) {
           when={children().length > 0}
           fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
         >
-          <button
-            type="button"
-            class="sy-focusable sy-queue-chevron"
-            aria-expanded={!collapsed() ? 'true' : 'false'}
+          <DisclosureButton
+            class="sy-queue-chevron"
+            expanded={!collapsed()}
             aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
             data-testid="children-toggle"
             onClick={(ev) => props.toggleChildren(props.line.key, ev)}
-          >
-            <span
-              class={['sy-queue-chevron-icon', { 'rotate-90': !collapsed() }]}
-              aria-hidden="true"
-            >
-              <Icon name="chevron-right" size={13} />
-            </span>
-          </button>
+          />
         </Show>
         <button
           type="button"
@@ -385,21 +378,13 @@ function QueueLine(props: TopLineProps) {
           fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
         >
           <Tooltip text={`${collapsed() ? 'Show ' : 'Hide '}${childCount()}`}>
-            <button
-              type="button"
-              class="sy-focusable sy-queue-chevron"
-              aria-expanded={!collapsed() ? 'true' : 'false'}
+            <DisclosureButton
+              class="sy-queue-chevron"
+              expanded={!collapsed()}
               aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
               data-testid="children-toggle"
               onClick={(ev) => props.toggleChildren(props.line.key, ev)}
-            >
-              <span
-              class={['sy-queue-chevron-icon', { 'rotate-90': !collapsed() }]}
-              aria-hidden="true"
-            >
-              <Icon name="chevron-right" size={13} />
-            </span>
-            </button>
+            />
           </Tooltip>
         </Show>
         <button
@@ -1044,24 +1029,17 @@ export function QueueRail(props: QueueRailProps) {
 
                       <Show when={p().queued.length > 0}>
                         <li>
-                          <button
-                            type="button"
-                            class="sy-focusable sy-queue-more"
-                            aria-expanded={isExpanded(p().key) ? 'true' : 'false'}
+                          <DisclosureButton
+                            class="sy-queue-more"
+                            expanded={isExpanded(p().key)}
                             aria-controls={`sy-queue-q-${p().key}`}
                             data-testid="queued-toggle"
                             onClick={() => toggleExpanded(p().key)}
                           >
-                            <span
-                              class={['sy-queue-chevron-icon', { 'rotate-90': isExpanded(p().key) }]}
-                              aria-hidden="true"
-                            >
-                              <Icon name="chevron-right" size={13} />
-                            </span>
                             <span class="truncate">
                               {isExpanded(p().key) ? 'hide queued' : queuedLabel(p())}
                             </span>
-                          </button>
+                          </DisclosureButton>
                         </li>
                         <li id={`sy-queue-q-${p().key}`}>
                           <Collapse when={isExpanded(p().key)}>
@@ -1136,27 +1114,20 @@ export function QueueRail(props: QueueRailProps) {
                 aria-labelledby="sy-queue-upnext-heading"
                 data-testid="queue-up-next-section"
               >
-                <button
-                  type="button"
-                  class="sy-focusable sy-queue-upnext-toggle"
-                  aria-expanded={upNextOpen() ? 'true' : 'false'}
+                <DisclosureButton
+                  class="sy-queue-upnext-toggle"
+                  expanded={upNextOpen()}
                   aria-controls="sy-queue-upnext-list"
                   data-testid="up-next-toggle"
                   onClick={() => setUpNextOpen((v) => !v)}
                 >
-                  <span
-                    class={['sy-queue-chevron-icon', { 'rotate-90': upNextOpen() }]}
-                    aria-hidden="true"
-                  >
-                    <Icon name="chevron-right" size={13} />
-                  </span>
                   <span id="sy-queue-upnext-heading" class="sy-queue-band-title">
                     Up next
                   </span>
                   <span class="sy-queue-upnext-count font-mono-ide" data-testid="up-next-count">
                     {upNext().length}
                   </span>
-                </button>
+                </DisclosureButton>
 
                 <Collapse when={upNextOpen()}>
                   <ul

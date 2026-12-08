@@ -7,6 +7,7 @@ import type { ToolItem } from '../../../core/state/chat-transcript';
 import { PathChip } from '../../../shared/file-path/PathChip';
 import { isWriteCall, viewerCall } from '../../../shared/file-viewer/file-view-model';
 import { useTranscriptHost } from '../../../shared/file-viewer/transcript-source';
+import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Tooltip } from '../../../shared/Tooltip';
@@ -306,21 +307,12 @@ export function ToolCallCard(props: ToolCallCardProps) {
         data-tool-status={props.call.status}
         data-tool-shape={view().shape}
       >
-        <button
-          type="button"
-          class="sy-hit flex w-full items-center gap-2.5 rounded-[var(--sy-radius-lg)] px-3 py-2 text-left cursor-pointer hover:bg-[var(--sy-raised)] transition-colors sy-focusable"
-          aria-expanded={expanded() ? 'true' : 'false'}
+        <DisclosureButton
+          class="sy-hit flex w-full items-center gap-2.5 rounded-[var(--sy-radius-lg)] px-3 py-2 text-left hover:bg-[var(--sy-raised)] transition-colors"
+          expanded={expanded()}
           aria-controls={bodyId}
           onClick={() => setExpanded((v) => !v)}
         >
-          <span
-            class={[
-              'text-[var(--sy-text-muted)] shrink-0 inline-flex transition-transform',
-              { 'rotate-90': expanded() },
-            ]}
-          >
-            <Icon name="chevron-right" size={13} />
-          </span>
           <span class={['shrink-0', toolToneClass(tone()) ?? 'text-[var(--sy-text-secondary)]']}>
             <Icon name={icon()} size={16} />
           </span>
@@ -427,7 +419,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
               </Match>
             </Switch>
           </span>
-        </button>
+        </DisclosureButton>
 
         <Show when={props.call.images?.length && !raw()}>
           <div class={['px-3 pb-2.5', { 'pt-0.5': !expanded() }]}>

@@ -96,7 +96,7 @@ export function ReleaseGatePanel(props: { projectId: string; repo: Repo }) {
             <Show when={h().external?.digest}>
               {(d) => (
                 <details>
-                  <summary class="cursor-pointer">The failed job&apos;s log digest</summary>
+                  <summary>The failed job&apos;s log digest</summary>
                   <pre class="m-0 mt-1 max-h-48 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] p-2 font-mono-ide fs-10.5 whitespace-pre-wrap break-words">
                     {d()}
                   </pre>
@@ -204,7 +204,7 @@ export function CommitChecks(props: { projectId: string; repo: string; sha: stri
       <Show when={status()?.digest_text}>
         {(d) => (
           <details open>
-            <summary class="cursor-pointer text-[var(--sy-text-secondary)]">
+            <summary class="text-[var(--sy-text-secondary)]">
               Failed job {status()?.failure?.job ?? ''}
             </summary>
             <pre

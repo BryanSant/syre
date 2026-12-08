@@ -145,7 +145,7 @@ export function RunbookApprovalCard(props: RunbookApprovalCardProps) {
               <ProofLine proof={p()} />
               <Show when={(p().first?.length ?? 0) > 0 || (p().second?.length ?? 0) > 0}>
                 <details class="fs-11.5">
-                  <summary class="cursor-pointer text-[var(--sy-text-secondary)]">Both passes on the guest</summary>
+                  <summary class="text-[var(--sy-text-secondary)]">Both passes on the guest</summary>
                   <div class="mt-1 space-y-1.5">
                     <div class="text-[var(--sy-text-muted)]">First pass</div>
                     <StepChips steps={p().first ?? []} label={`First pass on ${imageLabel(p().image)}`} />

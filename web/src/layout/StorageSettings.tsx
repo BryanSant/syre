@@ -414,7 +414,7 @@ export function StorageSettings() {
                 class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]"
                 data-testid="storage-retention-edit"
               >
-                <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
+                <summary class="px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
                   Change retention periods
                 </summary>
                 <div class="px-3 pb-3 space-y-2">

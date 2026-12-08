@@ -27,7 +27,7 @@ export function IssueCheckoutPrep(props: { issueId: string; digest: RunDigest | 
       </Show>
       <Show when={prepared().length > 0}>
         <details class="mt-1.5 fs-12">
-          <summary class="cursor-pointer text-[var(--sy-text-secondary)]">Checkout prep</summary>
+          <summary class="text-[var(--sy-text-secondary)]">Checkout prep</summary>
           <div class="mt-1">
             <CheckoutPrepSection checkouts={prepared()} />
           </div>

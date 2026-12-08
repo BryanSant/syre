@@ -10,6 +10,7 @@ import {
 import { useApp } from '../../../core/app-context';
 import type { NodeDetail, SessionActivity } from '../../../core/models/activity.models';
 import { Icon } from '../../../shared/Icon';
+import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Collapse } from '../../../shared/motion/Collapse';
 import { PresenceList } from '../../../shared/motion/PresenceList';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
@@ -261,14 +262,12 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                     data-key={r().key}
                   >
                     <div class="sy-job-row-wrap">
-                      <button
-                        type="button"
+                      <DisclosureButton
                         class="sy-job-head"
-                        aria-expanded={open() === r().key ? 'true' : 'false'}
+                        expanded={open() === r().key}
                         aria-controls={detailId(r())}
                         onClick={() => toggle(r().key)}
                       >
-                        <Icon class="sy-job-chev" name="chevron-right" size={13} />
                         <span
                           class="sy-job-ind"
                           data-state={r().state}
@@ -304,7 +303,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                             {age(r())}
                           </span>
                         </Show>
-                      </button>
+                      </DisclosureButton>
 
                       <Show when={isAgentRow(r()) && sessionId() && props.canInspectTranscript}>
                         <Tooltip

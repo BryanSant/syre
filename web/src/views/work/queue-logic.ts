@@ -995,7 +995,7 @@ export function nextStoryTransitionAt(groups: readonly StoryGroup[]): number | n
   return next;
 }
 
-/** "▸ 7 queued · next: Eviction policy" */
+/** "7 queued · next: Eviction policy", after the queued toggle's chevron. */
 export function queuedLabel(p: Pick<StoryGroup, 'queued'>): string {
   const next = p.queued[0];
   return `${p.queued.length} queued${next ? ` · next: ${next.title}` : ''}`;

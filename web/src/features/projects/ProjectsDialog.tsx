@@ -1069,7 +1069,7 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                               data-testid={`repo-pipeline-${r().sid}`}
                               open={!!r().pipeline}
                             >
-                              <summary class="cursor-pointer">
+                              <summary>
                                 Pipeline:{' '}
                                 {r().pipeline
                                   ? 'stored in Syre'
@@ -1122,7 +1122,7 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
             class="mt-3 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2"
             data-testid="ignored-repos-section"
           >
-            <summary class="cursor-pointer fs-12 text-[var(--sy-text-secondary)]">
+            <summary class="fs-12 text-[var(--sy-text-secondary)]">
               Ignored repositories ({app.projectDiscovery.ignored().length})
             </summary>
             <ul class="m-0 mt-2 p-0 list-none flex flex-col gap-1">

@@ -1055,11 +1055,11 @@ export function SettingsModal(props: SettingsModalProps) {
               class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] group"
               open={apiKeySet()}
             >
-              <summary class="cursor-pointer list-none px-3.5 py-3 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] flex items-center justify-between">
+              <summary class="px-3.5 py-3 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
                 <span>
                   <span class="font-semibold">Advanced:</span> API-key orchestrator (optional)
                 </span>
-                <span class="fs-10.5 text-[var(--sy-text-muted)]">
+                <span class="ml-auto fs-10.5 text-[var(--sy-text-muted)]">
                   {apiKeySet() ? 'Configured' : 'Not needed for subscription agents'}
                 </span>
               </summary>

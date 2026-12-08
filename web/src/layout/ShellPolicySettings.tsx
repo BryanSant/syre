@@ -192,7 +192,7 @@ export function ShellPolicySettings() {
                   data-testid="shells-projects"
                   open={overrides() > 0}
                 >
-                  <summary class="cursor-pointer list-none px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
+                  <summary class="px-3 py-2 fs-12 text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)]">
                     Per project{overrides() ? ` (${overrides()} set)` : ''}
                   </summary>
                   <div class="px-3 pb-3 space-y-1.5">

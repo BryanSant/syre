@@ -244,7 +244,7 @@ export function EpicIntegrationPanel(props: { epic: string }) {
                         </span>
                         <Show when={f().output}>
                           <details>
-                            <summary class="cursor-pointer fs-11.5 text-[var(--sy-text-secondary)]">Output</summary>
+                            <summary class="fs-11.5 text-[var(--sy-text-secondary)]">Output</summary>
                             <pre class="m-0 mt-1 max-h-48 overflow-auto rounded bg-[var(--sy-surface-well)] p-2 font-mono-ide fs-11 whitespace-pre-wrap">{f().output}</pre>
                           </details>
                         </Show>

@@ -143,7 +143,7 @@ export function PolicyReport() {
               class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)]"
               data-testid="policy-report-overrides"
             >
-              <summary class="cursor-pointer list-none px-3 py-2 fs-11.5 text-[var(--sy-text-secondary)]">
+              <summary class="px-3 py-2 fs-11.5 text-[var(--sy-text-secondary)]">
                 Override requests ({overrides().length})
               </summary>
               <ul class="m-0 list-none space-y-1.5 px-3 pb-3">

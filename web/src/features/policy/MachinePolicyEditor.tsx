@@ -276,7 +276,7 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
           class="rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)] px-3 py-2"
           data-testid="policy-advanced"
         >
-          <summary class="cursor-pointer select-none font-medium text-[var(--sy-text-secondary)]">
+          <summary class="select-none font-medium text-[var(--sy-text-secondary)]">
             Advanced overrides (RAM, CPU, load, sessions, quiet hours)
           </summary>
           <div class="flex flex-col gap-2.5 pt-2.5">

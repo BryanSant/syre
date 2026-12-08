@@ -140,7 +140,7 @@ export function FileChangeView(props: { file: FileChange; firstApply: boolean })
       data-path={props.file.path}
       data-change={props.file.change}
     >
-      <summary class="cursor-pointer flex flex-wrap items-center gap-2 px-3 py-2 fs-12">
+      <summary class="flex-wrap gap-2 px-3 py-2 fs-12">
         <span class="font-mono-ide text-[var(--sy-text)] break-all">{props.file.path}</span>
         <ToneChip tone={tone()}>{props.firstApply ? 'whole file' : CHANGE_WORDS[props.file.change]}</ToneChip>
         <Show when={props.file.privileged}>
