@@ -4,6 +4,7 @@ import type { AgentAccount, AgentChatError } from '../../../core/models/agent-ch
 import { formatCountdown, formatResetTime, outOfUsageText } from '../../../core/models/agent-usage';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
+import { safeHttpUrl } from '../../../shared/safe-url';
 import { Collapse } from '../../../shared/motion/Collapse';
 import { reloginRequest } from '../relogin.service';
 
@@ -117,7 +118,7 @@ export function ErrorCard(props: ErrorCardProps) {
     return (
       e.kind === 'timeout' ||
       !!e.retryable ||
-      !!e.billing_url ||
+      !!safeHttpUrl(e.billing_url) ||
       ((e.kind === 'usage_limit' || e.kind === 'rate_limit') && alternatives().length > 0)
     );
   });
@@ -227,7 +228,7 @@ export function ErrorCard(props: ErrorCardProps) {
 
       <Show when={hasActions()}>
         <div class="flex flex-wrap items-center gap-1.5">
-          <Show when={props.error.billing_url}>
+          <Show when={safeHttpUrl(props.error.billing_url)}>
             {(url) => (
               <a
                 href={url()}
