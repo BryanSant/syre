@@ -100,117 +100,142 @@ export function DecisionsRail(props: DecisionsRailProps) {
             </p>
           </Show>
 
-          <Collapse open={app.decisions.autoDecidingEntries().length > 0}>
-            <section class="mb-3" data-testid="decisions-segment-auto">
-              <h3 class="m-0 pt-1 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-amber)]">
-                {app.decisions.autoSegmentLabel()} · {app.decisions.autoDecidingCount()}
-              </h3>
-              <ul class="m-0 p-0 list-none">
-                <PresenceList
-                  gap={1.5}
-                  each={app.decisions.autoDecidingEntries()}
-                  keyOf={(it) => it.key}
-                  flipId={(it) => `d:${it.key}`}
-                >
-                  {(item) => (
-                    <Show
-                      when={item().kind === 'group' ? item() : undefined}
-                      fallback={
-                        <DecisionItem
-                          entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
-                        />
-                      }
-                    >
-                      {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
-                    </Show>
-                  )}
-                </PresenceList>
-              </ul>
-            </section>
-          </Collapse>
-
-          <Collapse open={app.decisions.waitingEntries().length > 0}>
-            <section class="mb-2" data-testid="decisions-segment-waiting">
-              <h3 class="m-0 pt-1 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
-                Waiting on you · {app.decisions.waitingCount()}
-              </h3>
-              <ul class="m-0 p-0 list-none">
-                <PresenceList
-                  gap={1.5}
-                  each={app.decisions.waitingEntries()}
-                  keyOf={(it) => it.key}
-                  flipId={(it) => `d:${it.key}`}
-                >
-                  {(item) => (
-                    <Show
-                      when={item().kind === 'group' ? item() : undefined}
-                      fallback={
-                        <DecisionItem
-                          entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
-                        />
-                      }
-                    >
-                      {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
-                    </Show>
-                  )}
-                </PresenceList>
-              </ul>
-            </section>
-          </Collapse>
-
-          <Collapse open={app.decisions.recentDecided().length > 0}>
-            <section class="pt-2" data-testid="decisions-segment-decided">
-              <h3 class="m-0 pt-2 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-green)]">
-                Decided · {app.decisions.recentDecided().length}
-              </h3>
-              <ul class="m-0 p-0 list-none">
-                <PresenceList
-                  gap={1.5}
-                  each={app.decisions.recentDecided()}
-                  keyOf={(e) => e.key}
-                  flipId={(e) => `d:${e.key}`}
-                >
-                  {(entry) => <DecisionItem entry={entry()} />}
-                </PresenceList>
-              </ul>
-            </section>
-          </Collapse>
-
-          <Collapse open={app.decisions.holds().length > 0}>
-            <h3 class="m-0 pt-4 pb-1.5 px-1 fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
-              Your holds · {app.decisions.holds().length}
-            </h3>
-            <ul class="m-0 p-0 list-none">
-              <PresenceList
-                gap={1.5}
-                each={app.decisions.holds()}
-                keyOf={(h) => h.id}
-                flipId={(h) => `hold:${h.sid}`}
-              >
-                {(h) => (
-                  <div
-                    data-hold={h().sid}
-                    class="flex items-start gap-2 rounded-[var(--sy-radius-md)] px-2.5 py-2 fs-12 bg-[var(--sy-raised)]"
+          <Collapse
+            when={
+              app.decisions.autoDecidingEntries().length > 0 && {
+                label: app.decisions.autoSegmentLabel(),
+                count: app.decisions.autoDecidingCount(),
+                entries: app.decisions.autoDecidingEntries(),
+              }
+            }
+          >
+            {(seg) => (
+              <section class="mb-3" data-testid="decisions-segment-auto">
+                <h3 class="m-0 pt-1 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-amber)]">
+                  {seg().label} · {seg().count}
+                </h3>
+                <ul class="m-0 p-0 list-none">
+                  <PresenceList
+                    gap={1.5}
+                    each={seg().entries}
+                    keyOf={(it) => it.key}
+                    flipId={(it) => `d:${it.key}`}
                   >
-                    <Icon name="lock" size={12} />
-                    <span class="flex-1 min-w-0 break-words text-[var(--sy-text-secondary)]">
-                      {h().summary}
-                    </span>
-                    <Tooltip text="Allow automatic actions here again">
-                      <button
-                        type="button"
-                        class="sy-btn sy-btn-sm shrink-0"
-                        data-testid={`hold-release-${h().sid}`}
-                        disabled={app.control.isBusy(h().id)}
-                        onClick={() => void app.control.releaseHold(h())}
+                    {(item) => (
+                      <Show
+                        when={item().kind === 'group' ? item() : undefined}
+                        fallback={
+                          <DecisionItem
+                            entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
+                          />
+                        }
                       >
-                        Release
-                      </button>
-                    </Tooltip>
-                  </div>
-                )}
-              </PresenceList>
-            </ul>
+                        {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
+                      </Show>
+                    )}
+                  </PresenceList>
+                </ul>
+              </section>
+            )}
+          </Collapse>
+
+          <Collapse
+            when={
+              app.decisions.waitingEntries().length > 0 && {
+                count: app.decisions.waitingCount(),
+                entries: app.decisions.waitingEntries(),
+              }
+            }
+          >
+            {(seg) => (
+              <section class="mb-2" data-testid="decisions-segment-waiting">
+                <h3 class="m-0 pt-1 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
+                  Waiting on you · {seg().count}
+                </h3>
+                <ul class="m-0 p-0 list-none">
+                  <PresenceList
+                    gap={1.5}
+                    each={seg().entries}
+                    keyOf={(it) => it.key}
+                    flipId={(it) => `d:${it.key}`}
+                  >
+                    {(item) => (
+                      <Show
+                        when={item().kind === 'group' ? item() : undefined}
+                        fallback={
+                          <DecisionItem
+                            entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
+                          />
+                        }
+                      >
+                        {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
+                      </Show>
+                    )}
+                  </PresenceList>
+                </ul>
+              </section>
+            )}
+          </Collapse>
+
+          <Collapse when={app.decisions.recentDecided().length > 0 && app.decisions.recentDecided()}>
+            {(decided) => (
+              <section class="pt-2" data-testid="decisions-segment-decided">
+                <h3 class="m-0 pt-2 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-green)]">
+                  Decided · {decided().length}
+                </h3>
+                <ul class="m-0 p-0 list-none">
+                  <PresenceList
+                    gap={1.5}
+                    each={decided()}
+                    keyOf={(e) => e.key}
+                    flipId={(e) => `d:${e.key}`}
+                  >
+                    {(entry) => <DecisionItem entry={entry()} />}
+                  </PresenceList>
+                </ul>
+              </section>
+            )}
+          </Collapse>
+
+          <Collapse when={app.decisions.holds().length > 0 && app.decisions.holds()}>
+            {(holds) => (
+              <>
+                <h3 class="m-0 pt-4 pb-1.5 px-1 fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
+                  Your holds · {holds().length}
+                </h3>
+                <ul class="m-0 p-0 list-none">
+                  <PresenceList
+                    gap={1.5}
+                    each={holds()}
+                    keyOf={(h) => h.id}
+                    flipId={(h) => `hold:${h.sid}`}
+                  >
+                    {(h) => (
+                      <div
+                        data-hold={h().sid}
+                        class="flex items-start gap-2 rounded-[var(--sy-radius-md)] px-2.5 py-2 fs-12 bg-[var(--sy-raised)]"
+                      >
+                        <Icon name="lock" size={12} />
+                        <span class="flex-1 min-w-0 break-words text-[var(--sy-text-secondary)]">
+                          {h().summary}
+                        </span>
+                        <Tooltip text="Allow automatic actions here again">
+                          <button
+                            type="button"
+                            class="sy-btn sy-btn-sm shrink-0"
+                            data-testid={`hold-release-${h().sid}`}
+                            disabled={app.control.isBusy(h().id)}
+                            onClick={() => void app.control.releaseHold(h())}
+                          >
+                            Release
+                          </button>
+                        </Tooltip>
+                      </div>
+                    )}
+                  </PresenceList>
+                </ul>
+              </>
+            )}
           </Collapse>
 
           <div class="pt-4 px-1">

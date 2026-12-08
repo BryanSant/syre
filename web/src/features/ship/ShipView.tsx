@@ -273,45 +273,47 @@ export function ShipView(props: ShipViewProps) {
                 {p().project.name}
               </h2>
 
-              <Collapse open={p().awaiting.length > 0}>
-                <div class="flex flex-col gap-1">
-                  <h3 class="sy-ship-h3 m-0 fs-11.5 font-semibold uppercase tracking-[0.05em] text-[var(--sy-text-secondary)]">
-                    Waiting for approval · {p().awaiting.length}
-                  </h3>
-                  <ul class="m-0 p-0 list-none" data-testid="ship-awaiting">
-                    <PresenceList each={p().awaiting} keyOf={(d) => d.id} gap={1}>
-                      {(d) => (
-                        <div
-                          class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12.5"
-                          data-deploy={d().sid}
-                        >
-                          <span class="font-semibold text-[var(--sy-text)]">
-                            {deployTitle(d())}
-                          </span>{' '}
-                          <span class="text-[var(--sy-text-secondary)]">
-                            {d().requester === 'syre' ? 'by Syre' : `asked by ${d().requester}`}
-                          </span>{' '}
-                          <time
-                            class="text-[var(--sy-text-muted)]"
-                            datetime={d().created_at}
-                            title={absoluteTime(d().created_at)}
+              <Collapse when={p().awaiting.length > 0 && p().awaiting}>
+                {(awaiting) => (
+                  <div class="flex flex-col gap-1">
+                    <h3 class="sy-ship-h3 m-0 fs-11.5 font-semibold uppercase tracking-[0.05em] text-[var(--sy-text-secondary)]">
+                      Waiting for approval · {awaiting().length}
+                    </h3>
+                    <ul class="m-0 p-0 list-none" data-testid="ship-awaiting">
+                      <PresenceList each={awaiting()} keyOf={(d) => d.id} gap={1}>
+                        {(d) => (
+                          <div
+                            class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12.5"
+                            data-deploy={d().sid}
                           >
-                            {when(d().created_at)}
-                          </time>
-                          <span class="flex-1" />
-                          <button
-                            type="button"
-                            class="sy-btn sy-btn-sm sy-btn-soft"
-                            aria-label={`Open the approval of deploy ${displayId(d().sid)} in Decisions`}
-                            onClick={() => openApproval(d())}
-                          >
-                            Open in Decisions
-                          </button>
-                        </div>
-                      )}
-                    </PresenceList>
-                  </ul>
-                </div>
+                            <span class="font-semibold text-[var(--sy-text)]">
+                              {deployTitle(d())}
+                            </span>{' '}
+                            <span class="text-[var(--sy-text-secondary)]">
+                              {d().requester === 'syre' ? 'by Syre' : `asked by ${d().requester}`}
+                            </span>{' '}
+                            <time
+                              class="text-[var(--sy-text-muted)]"
+                              datetime={d().created_at}
+                              title={absoluteTime(d().created_at)}
+                            >
+                              {when(d().created_at)}
+                            </time>
+                            <span class="flex-1" />
+                            <button
+                              type="button"
+                              class="sy-btn sy-btn-sm sy-btn-soft"
+                              aria-label={`Open the approval of deploy ${displayId(d().sid)} in Decisions`}
+                              onClick={() => openApproval(d())}
+                            >
+                              Open in Decisions
+                            </button>
+                          </div>
+                        )}
+                      </PresenceList>
+                    </ul>
+                  </div>
+                )}
               </Collapse>
 
               <Show when={p().incidents.length > 0}>

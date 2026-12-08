@@ -67,7 +67,7 @@ export function SubagentTabStrip(props: SubagentTabStripProps) {
   };
 
   return (
-    <Collapse open={props.tabs.length > 0} class="shrink-0">
+    <Collapse when={props.tabs.length > 0} class="shrink-0">
       <div
         ref={(el) => {
           stripEl = el;

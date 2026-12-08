@@ -315,7 +315,6 @@ export function FleetView() {
     if (s.item) app.ui.openInWork(s.item);
   };
 
-  const rowsOf = (s: MachineSession): ShellRow[] => shellRows(s.shellList, clock());
   const ageOf = (since: string): string => {
     const t = epochMs(since);
     return t ? shortAge(clock() - t) : ''; // never an age from an unknown start
@@ -961,119 +960,128 @@ export function FleetView() {
                                     </Show>
                                   </div>
 
-                                  <Collapse open={s.shellList.length > 0 || s.subagents.length > 0}>
-                                    <ul
-                                      class="m-0 p-0 list-none"
-                                      aria-label={`Shells and sub-agents of ${s.title}`}
-                                    >
-                                      <PresenceList
-                                        each={rowsOf(s)}
-                                        keyOf={(sh) => `${sh.pid}:${sh.startedAt}`}
-                                        gap={1}
+                                  <Collapse
+                                    when={
+                                      (s.shellList.length > 0 || s.subagents.length > 0) && {
+                                        shells: [...s.shellList],
+                                        subagents: [...s.subagents],
+                                      }
+                                    }
+                                  >
+                                    {(nodes) => (
+                                      <ul
+                                        class="m-0 p-0 list-none"
+                                        aria-label={`Shells and sub-agents of ${s.title}`}
                                       >
-                                        {(sh) => (
-                                          <div
-                                            class="sy-row"
-                                            data-testid="shell-row"
-                                            data-pid={sh().pid}
-                                          >
-                                            <span
-                                              class={[
-                                                'sy-row-dot sy-row-shell',
-                                                { 'sy-row-busy': sh().busy },
-                                              ]}
-                                              aria-hidden="true"
-                                            />
-                                            <span class="sy-row-kind">shell</span>
-                                            <Tooltip
-                                              text={sh().title}
-                                              triggerClass="flex-1 min-w-0"
-                                            >
-                                              <span class="sy-row-text">{sh().text}</span>
-                                            </Tooltip>
-                                            <span class="sy-row-age">
-                                              <span class="sy-sr-only">
-                                                {sh().busy ? 'busy for' : ''}{' '}
-                                              </span>
-                                              {sh().age}
-                                            </span>
-                                            <span class="flex gap-1 shrink-0">
-                                              <Tooltip text={askAvailability(s).why}>
-                                                <button
-                                                  type="button"
-                                                  class="sy-btn sy-btn-sm sy-row-btn"
-                                                  data-testid="shell-ask"
-                                                  disabled={
-                                                    !askAvailability(s).ok || isBusy(s.key)
-                                                  }
-                                                  aria-label={`Ask the agent to stop ${sh().text}`}
-                                                  onClick={() => void ask(s, [sh()])}
-                                                >
-                                                  Ask to stop
-                                                </button>
-                                              </Tooltip>
-                                              <Tooltip
-                                                text={`Kill pid ${sh().pid} and everything it started`}
-                                              >
-                                                <button
-                                                  type="button"
-                                                  class="sy-btn sy-btn-sm sy-row-btn sy-row-kill"
-                                                  data-testid="shell-kill"
-                                                  disabled={isBusy(s.key)}
-                                                  aria-label={`Kill ${sh().text}`}
-                                                  onClick={() => void kill(s, [sh()])}
-                                                >
-                                                  Kill
-                                                </button>
-                                              </Tooltip>
-                                            </span>
-                                          </div>
-                                        )}
-                                      </PresenceList>
-
-                                      <PresenceList
-                                        each={s.subagents}
-                                        keyOf={(a) => a.id}
-                                        gap={1}
-                                      >
-                                        {(a) => {
-                                          const st = () => subState(a());
-                                          return (
+                                        <PresenceList
+                                          each={shellRows(nodes().shells, clock())}
+                                          keyOf={(sh) => `${sh.pid}:${sh.startedAt}`}
+                                          gap={1}
+                                        >
+                                          {(sh) => (
                                             <div
                                               class="sy-row"
-                                              data-testid="subagent-row"
-                                              data-subagent={a().id}
+                                              data-testid="shell-row"
+                                              data-pid={sh().pid}
                                             >
                                               <span
-                                                class="sy-row-dot sy-row-sub"
-                                                data-dot={st()}
+                                                class={[
+                                                  'sy-row-dot sy-row-shell',
+                                                  { 'sy-row-busy': sh().busy },
+                                                ]}
                                                 aria-hidden="true"
                                               />
-                                              <span
-                                                class="sy-row-kind"
-                                                style={{ color: SPINNER_LABEL_COLORS[st()] }}
-                                              >
-                                                {a().kind === 'agent' ? a().agent || 'agent' : 'sub-agent'}
-                                              </span>
+                                              <span class="sy-row-kind">shell</span>
                                               <Tooltip
-                                                text={subagentText(a())}
+                                                text={sh().title}
                                                 triggerClass="flex-1 min-w-0"
                                               >
-                                                <span class="sy-row-text">
-                                                  <span class="sy-sr-only">
-                                                    {SPINNER_WORDS[st()]}:{' '}
-                                                  </span>
-                                                  {subagentText(a())}
-                                                </span>
+                                                <span class="sy-row-text">{sh().text}</span>
                                               </Tooltip>
                                               <span class="sy-row-age">
-                                                {ageOf(a().started_at || a().since || '')}
+                                                <span class="sy-sr-only">
+                                                  {sh().busy ? 'busy for' : ''}{' '}
+                                                </span>
+                                                {sh().age}
+                                              </span>
+                                              <span class="flex gap-1 shrink-0">
+                                                <Tooltip text={askAvailability(s).why}>
+                                                  <button
+                                                    type="button"
+                                                    class="sy-btn sy-btn-sm sy-row-btn"
+                                                    data-testid="shell-ask"
+                                                    disabled={
+                                                      !askAvailability(s).ok || isBusy(s.key)
+                                                    }
+                                                    aria-label={`Ask the agent to stop ${sh().text}`}
+                                                    onClick={() => void ask(s, [sh()])}
+                                                  >
+                                                    Ask to stop
+                                                  </button>
+                                                </Tooltip>
+                                                <Tooltip
+                                                  text={`Kill pid ${sh().pid} and everything it started`}
+                                                >
+                                                  <button
+                                                    type="button"
+                                                    class="sy-btn sy-btn-sm sy-row-btn sy-row-kill"
+                                                    data-testid="shell-kill"
+                                                    disabled={isBusy(s.key)}
+                                                    aria-label={`Kill ${sh().text}`}
+                                                    onClick={() => void kill(s, [sh()])}
+                                                  >
+                                                    Kill
+                                                  </button>
+                                                </Tooltip>
                                               </span>
                                             </div>
-                                          );
-                                        }}
-                                      </PresenceList>
-                                    </ul>
+                                          )}
+                                        </PresenceList>
+
+                                        <PresenceList
+                                          each={nodes().subagents}
+                                          keyOf={(a) => a.id}
+                                          gap={1}
+                                        >
+                                          {(a) => {
+                                            const st = () => subState(a());
+                                            return (
+                                              <div
+                                                class="sy-row"
+                                                data-testid="subagent-row"
+                                                data-subagent={a().id}
+                                              >
+                                                <span
+                                                  class="sy-row-dot sy-row-sub"
+                                                  data-dot={st()}
+                                                  aria-hidden="true"
+                                                />
+                                                <span
+                                                  class="sy-row-kind"
+                                                  style={{ color: SPINNER_LABEL_COLORS[st()] }}
+                                                >
+                                                  {a().kind === 'agent' ? a().agent || 'agent' : 'sub-agent'}
+                                                </span>
+                                                <Tooltip
+                                                  text={subagentText(a())}
+                                                  triggerClass="flex-1 min-w-0"
+                                                >
+                                                  <span class="sy-row-text">
+                                                    <span class="sy-sr-only">
+                                                      {SPINNER_WORDS[st()]}:{' '}
+                                                    </span>
+                                                    {subagentText(a())}
+                                                  </span>
+                                                </Tooltip>
+                                                <span class="sy-row-age">
+                                                  {ageOf(a().started_at || a().since || '')}
+                                                </span>
+                                              </div>
+                                            );
+                                          }}
+                                        </PresenceList>
+                                      </ul>
+                                    )}
                                   </Collapse>
 
                                   <Show when={(det().shells ?? 0) > 1}>

@@ -336,8 +336,8 @@ describe('Collapse', () => {
     const [open, setOpen] = createSignal(initial);
     const [label, setLabel] = createSignal('Hello');
     const view = render(() => (
-      <Collapse open={open() && label().length > 0} class="shrink-0">
-        <div data-testid="panel">{label()}</div>
+      <Collapse when={open() && label()} class="shrink-0">
+        {(text) => <div data-testid="panel">{text()}</div>}
       </Collapse>
     ));
     const region = () => view.container.querySelector<HTMLElement>('.sy-presence-item');
@@ -445,6 +445,70 @@ describe('Collapse', () => {
     expect(region()).toBe(el);
     expect(el.textContent).toBe('And again');
     unmount();
+  });
+
+  it('takes plain children too', () => {
+    const [open, setOpen] = createSignal(true);
+    const view = render(() => (
+      <Collapse when={open()}>
+        <p>Plain</p>
+      </Collapse>
+    ));
+    expect(view.container.textContent).toBe('Plain');
+    setOpen(false);
+    flush();
+    expect(view.container.textContent).toBe('');
+    view.unmount();
+  });
+
+  it('shuts showing the value it was open with, not an emptied box', () => {
+    const { setLabel, region, state, unmount } = mount(true);
+    tick(PAINT);
+    setLabel('');
+    flush();
+    expect(state()).toBe('leaving');
+    expect(region()!.textContent).toBe('Hello');
+    tick(exitFallbackMs());
+    expect(state()).toBe('gone');
+    unmount();
+  });
+
+  it('shuts once, with its rows, when the list it shows empties: the rows do not shrink out inside it first', () => {
+    const [rows, setRows] = createSignal<Row[]>(rowsOf('a', 'b'));
+    const view = render(() => (
+      <Collapse when={rows().length > 0 && rows()}>
+        {(shown) => (
+          <ul>
+            <PresenceList each={shown()} keyOf={(r) => r.id}>
+              {(r) => <span>{r().label}</span>}
+            </PresenceList>
+          </ul>
+        )}
+      </Collapse>
+    ));
+    const region = () => view.container.querySelector<HTMLElement>('div.sy-presence-item');
+    const rowStates = () =>
+      [...view.container.querySelectorAll<HTMLElement>('li.sy-presence-item')].map(
+        (li) => `${li.textContent}:${li.dataset['presence']}`,
+      );
+    tick(PAINT);
+
+    // One row goes while others stay: it shrinks out inside the open region.
+    setRows(rowsOf('a'));
+    flush();
+    expect(region()!.dataset['presence']).toBe('present');
+    expect(rowStates()).toEqual(['A:present', 'B:leaving']);
+    tick(exitFallbackMs());
+    expect(rowStates()).toEqual(['A:present']);
+
+    // The last row goes: the region shuts around it, and the row stays as it was.
+    setRows([]);
+    flush();
+    expect(region()!.dataset['presence']).toBe('leaving');
+    expect(rowStates()).toEqual(['A:present']);
+    tick(exitFallbackMs());
+    expect(region()).toBeNull();
+    view.unmount();
   });
 
   it('is instant under reduced motion', () => {

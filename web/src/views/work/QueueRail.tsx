@@ -282,18 +282,22 @@ function QueueChildLine(props: ChildLineProps) {
           </button>
         </Show>
       </div>
-      <Collapse open={children().length > 0 && !collapsed()}>
-        <QueueChildrenTree
-          lines={children()}
-          activeId={props.activeId}
-          isChildrenCollapsed={props.isChildrenCollapsed}
-          toggleChildren={props.toggleChildren}
-          spinnerDetailFor={props.spinnerDetailFor}
-          isChildActive={props.isChildActive}
-          onOpenLine={props.onOpenLine}
-          onOpenDecision={props.onOpenDecision}
-          onLineContextMenu={props.onLineContextMenu}
-        />
+      {/* The children it shuts with stay showing while it shuts: the last child to go, or
+          all of them when the row is collapsed, shrink out with the region, once. */}
+      <Collapse when={!collapsed() && children().length > 0 && children()}>
+        {(shown) => (
+          <QueueChildrenTree
+            lines={shown()}
+            activeId={props.activeId}
+            isChildrenCollapsed={props.isChildrenCollapsed}
+            toggleChildren={props.toggleChildren}
+            spinnerDetailFor={props.spinnerDetailFor}
+            isChildActive={props.isChildActive}
+            onOpenLine={props.onOpenLine}
+            onOpenDecision={props.onOpenDecision}
+            onLineContextMenu={props.onLineContextMenu}
+          />
+        )}
       </Collapse>
     </>
   );
@@ -431,18 +435,22 @@ function QueueLine(props: TopLineProps) {
           </button>
         </Show>
       </div>
-      <Collapse open={children().length > 0 && !collapsed()}>
-        <QueueChildrenTree
-          lines={children()}
-          activeId={props.activeId}
-          isChildrenCollapsed={props.isChildrenCollapsed}
-          toggleChildren={props.toggleChildren}
-          spinnerDetailFor={props.spinnerDetailFor}
-          isChildActive={props.isChildActive}
-          onOpenLine={props.onOpenLine}
-          onOpenDecision={props.onOpenDecision}
-          onLineContextMenu={props.onLineContextMenu}
-        />
+      {/* The children it shuts with stay showing while it shuts: the last child to go, or
+          all of them when the row is collapsed, shrink out with the region, once. */}
+      <Collapse when={!collapsed() && children().length > 0 && children()}>
+        {(shown) => (
+          <QueueChildrenTree
+            lines={shown()}
+            activeId={props.activeId}
+            isChildrenCollapsed={props.isChildrenCollapsed}
+            toggleChildren={props.toggleChildren}
+            spinnerDetailFor={props.spinnerDetailFor}
+            isChildActive={props.isChildActive}
+            onOpenLine={props.onOpenLine}
+            onOpenDecision={props.onOpenDecision}
+            onLineContextMenu={props.onLineContextMenu}
+          />
+        )}
       </Collapse>
     </>
   );
@@ -990,7 +998,7 @@ export function QueueRail(props: QueueRailProps) {
                           </button>
                         </li>
                         <li id={`sy-queue-q-${p().key}`}>
-                          <Collapse open={isExpanded(p().key)}>
+                          <Collapse when={isExpanded(p().key)}>
                             <ul class="m-0 p-0 list-none">
                               <PresenceList
                                 each={p().queued}
@@ -1079,7 +1087,7 @@ export function QueueRail(props: QueueRailProps) {
                   </span>
                 </button>
 
-                <Collapse open={upNextOpen()}>
+                <Collapse when={upNextOpen()}>
                   <ul
                     id="sy-queue-upnext-list"
                     class="m-0 mt-1 p-0 list-none"
