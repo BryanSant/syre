@@ -153,7 +153,9 @@ func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 	initTestGitRepo(t, repoOrigin, "main")
 	daemon, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
-	cs.h.shedCooldown.period = time.Second // doubles per shed: 1, 2, 4, 8 s
+	// A cooldown no test run outlasts, so the check that the issue stays off the machine
+	// while it cools holds however slow the machine; each round ends it by hand.
+	cs.h.shedCooldown.period = time.Hour
 
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "ShedE2E", Autopilot: true}); err != nil {
 		t.Fatal(err)
@@ -189,10 +191,11 @@ func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 		return ""
 	}
 	shedAs := func(bystander bool, wantCount int) {
+		cs.h.shedCooldown.expire("worker-issue-e2e")
 		cs.h.SchedulePending(ctx)
 		var chatID string
-		// After a shed the issue waits out the cooldown, then the admission hold band
-		// until the machine's (real) memory load cools: an issue run is automatic work.
+		// After a shed the issue waits out the admission hold band until the machine's
+		// (real) memory load cools: an issue run is automatic work.
 		waitFor(t, 60*time.Second, "issue running a turn", func() bool {
 			chatID = runningChat()
 			return chatID != ""
@@ -275,6 +278,15 @@ func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 		cur, _ := cs.st.GetIssue(ctx, tk.ID)
 		return cur.Status == store.IssueStatusAwaitingDecision && cur.Lease == nil
 	})
+}
+
+// expire ends the machine's cooldown now, keeping its streak (tests).
+func (c *shedCooldowns) expire(workerID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if st := c.m[workerID]; st != nil {
+		st.until = time.Now()
+	}
 }
 
 // A hub restart rebuilds shed cooldowns from the attempts table: a machine that shed
