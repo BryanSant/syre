@@ -101,8 +101,9 @@ type stallInput struct {
 	canSteer     bool
 	canInterrupt bool
 	progress     protocol.SessionProgress
-	// reportedAt is when that report arrived: a command's activity is judged as of then,
-	// so a heartbeat's age never makes a polling command look inert.
+	// reportedAt is when that report was sampled (on the hub's clock): a command's
+	// activity is judged as of then, so neither a heartbeat's age nor its delay on the
+	// way makes a polling command look inert.
 	reportedAt time.Time
 	// lastTurnEnd is when its last turn ended (between turns).
 	lastTurnEnd time.Time
@@ -572,18 +573,28 @@ func (h *Hub) stallRecLocked(chatID string) *stallRec {
 	return r
 }
 
-// stallOnProgress records what a heartbeat says of its machine's chats. sampled is when
-// the machine took it (its clock); its times are moved onto the hub's clock.
-func (h *Hub) stallOnProgress(ctx context.Context, workerID string, list []protocol.SessionProgress, sampled, at time.Time) {
+// stallOnProgress records what a heartbeat says of its machine's chats: sampled when the
+// machine took it (its clock), received at at. skew is the machine's clock minus the
+// hub's (the connection's estimate, which a slow delivery does not move: hub_skew.go);
+// the report's times are moved onto the hub's clock by it, and its commands are judged
+// as of when it was sampled. The heartbeat's own delay is not skew: a report that took
+// two seconds to arrive says neither that something happened two seconds later nor that
+// a command stopped doing I/O two seconds earlier.
+func (h *Hub) stallOnProgress(ctx context.Context, list []protocol.SessionProgress, skew time.Duration, sampled, at time.Time) {
 	if len(list) == 0 {
 		return
 	}
-	if !sampled.IsZero() {
-		if off := at.Sub(sampled); off > time.Second || off < -time.Second {
-			for i := range list {
-				shiftProgress(&list[i], off)
-			}
+	if skew <= time.Second && skew >= -time.Second {
+		skew = 0
+	}
+	if skew != 0 {
+		for i := range list {
+			shiftProgress(&list[i], -skew)
 		}
+	}
+	reported := at
+	if s := sampled.Add(-skew); !sampled.IsZero() && s.Before(at) {
+		reported = s
 	}
 	h.stallLoad(ctx)
 	h.stalls.mu.Lock()
@@ -593,7 +604,7 @@ func (h *Hub) stallOnProgress(ctx context.Context, workerID string, list []proto
 			continue
 		}
 		r := h.stallRecLocked(p.ChatID)
-		r.progress, r.progressAt = p, at
+		r.progress, r.progressAt = p, reported
 		if c := r.doc.View.Wait; c != nil && c.Condition != nil && c.Condition.Kind == protocol.ConditionJob {
 			for _, j := range p.Jobs {
 				if j.ID == c.Condition.JobID {

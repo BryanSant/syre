@@ -64,7 +64,9 @@ are read only for processes in a session's tree:
 | macOS | `proc_pid_rusage` (V4) user+system | `proc_pid_rusage` `ri_diskio_bytesread/written`: disk only. Network and pipe I/O are not visible, so a command polling a remote service looks inert there. Other users' processes are unknown unless syred runs as root. |
 
 The heartbeat goes every 10 s while a session runs a turn or a chat's commands still run,
-and once more when that stops. The hub moves the report's times onto its own clock.
+and once more when that stops. The hub moves the report's times onto its own clock by the
+machine's estimated clock skew, never by the heartbeat's own delay: a late report is not
+later progress.
 
 ## Session states
 

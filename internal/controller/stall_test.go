@@ -385,3 +385,24 @@ func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
 	}
 	sameKinds(t, r.kinds(), []string{"10m0s:note/new_turn", "40m0s:note/new_turn", "2h10m0s:note/new_turn"})
 }
+
+// A heartbeat's times move onto the hub's clock by the machine's clock skew, never by
+// the heartbeat's own delay: a report that arrived late says nothing happened later.
+func TestStallProgressMovesBySkewNotDelay(t *testing.T) {
+	h := &Hub{}
+	stream := stallT0.Add(-time.Second)
+	report := func() []protocol.SessionProgress {
+		return []protocol.SessionProgress{{ChatID: "c1", StreamAt: stream}}
+	}
+	// Same clock, sampled at T0 and delivered three seconds later: its times stay, and
+	// its commands are judged as of T0.
+	h.stallOnProgress(t.Context(), report(), 0, stallT0, stallT0.Add(3*time.Second))
+	if r := h.stalls.recs["c1"]; !r.progress.StreamAt.Equal(stream) || !r.progressAt.Equal(stallT0) {
+		t.Fatalf("a late heartbeat: stream %v judged as of %v, want %v as of %v", r.progress.StreamAt, r.progressAt, stream, stallT0)
+	}
+	// A machine ten minutes fast, its heartbeat sampled at T0 on the hub's clock.
+	h.stallOnProgress(t.Context(), report(), 10*time.Minute, stallT0.Add(10*time.Minute), stallT0.Add(time.Second))
+	if r := h.stalls.recs["c1"]; !r.progress.StreamAt.Equal(stream.Add(-10*time.Minute)) || !r.progressAt.Equal(stallT0) {
+		t.Fatalf("a fast machine: stream %v judged as of %v, want %v as of %v", r.progress.StreamAt, r.progressAt, stream.Add(-10*time.Minute), stallT0)
+	}
+}
