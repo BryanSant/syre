@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,7 +87,9 @@ func materializeAuth(baseDir string, files map[string][]byte) ([]string, error) 
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return written, fmt.Errorf("mkdir for %s: %w", cleanRel, err)
 		}
-		if err := os.WriteFile(dst, data, 0o600); err != nil {
+		// Through a fresh temporary file renamed over dst: a link left at dst is replaced,
+		// never written through, and the agent never reads a partly written file.
+		if err := atomicfile.Write(dst, data, 0o600); err != nil {
 			return written, fmt.Errorf("write credential file %s: %w", cleanRel, err)
 		}
 		written = append(written, dst)
@@ -154,16 +157,15 @@ func buildEnvOverrides(clearVars []string, baseOverrides map[string]string, bund
 	return out
 }
 
-// AuthBaseDir returns the directory inside slotDir where provider's credential bundle
-// files are materialized by PrepareSlot.
+// AuthBaseDir is the directory inside slotDir where provider's PrepareSlot writes the
+// credential bundle's files: the one place that layout is named, so a refresh rewrites
+// the files the agent reads.
 func AuthBaseDir(provider, slotDir string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "claude":
 		return filepath.Join(slotDir, "claude")
 	case "codex":
 		return filepath.Join(slotDir, "codex")
-	case "copilot":
-		return slotDir
 	case "grok":
 		return filepath.Join(slotDir, "grok")
 	case "agy":
@@ -172,33 +174,46 @@ func AuthBaseDir(provider, slotDir string) string {
 		return filepath.Join(slotDir, "muse")
 	case "mock":
 		return filepath.Join(slotDir, "mock")
-	default:
+	default: // copilot keeps gh/ and copilot/ at the slot's top
 		return slotDir
 	}
 }
 
-// RefreshSlotFiles atomically rewrites credential files inside an already-materialized
-// slot directory so a running agent process picks up rotated access tokens without seeing
-// a partially written file.
-func RefreshSlotFiles(provider, slotDir string, files map[string][]byte) error {
+// RefreshSlotFiles atomically rewrites the credential files a slot already holds, so a
+// running agent picks up rotated tokens without ever reading a partly written file. It
+// writes only files PrepareSlot materialized and the slot still has: a file the bundle
+// gained since, or one a closed chat's cleanup removed, is not created (it would outlive
+// the slot's cleanup, which removes only what PrepareSlot wrote), and a path that is not
+// a regular file (a link planted in its place) is refused. It returns how many files it
+// rewrote.
+func RefreshSlotFiles(provider, slotDir string, files map[string][]byte) (int, error) {
 	if strings.TrimSpace(slotDir) == "" || len(files) == 0 {
-		return nil
+		return 0, nil
 	}
 	baseDir := AuthBaseDir(provider, slotDir)
+	written := 0
 	for rel, data := range files {
 		cleanRel := filepath.Clean(rel)
 		if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) || filepath.IsAbs(cleanRel) {
-			return fmt.Errorf("invalid relative credential file path %q", rel)
+			return written, fmt.Errorf("invalid relative credential file path %q", rel)
 		}
 		dst := filepath.Join(baseDir, cleanRel)
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return fmt.Errorf("mkdir for %s: %w", cleanRel, err)
+		info, err := os.Lstat(dst)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return written, fmt.Errorf("stat credential file %s: %w", cleanRel, err)
+		}
+		if !info.Mode().IsRegular() {
+			return written, fmt.Errorf("credential file %s is not a regular file", cleanRel)
 		}
 		if err := atomicfile.Write(dst, data, 0o600); err != nil {
-			return fmt.Errorf("refresh credential file %s: %w", cleanRel, err)
+			return written, fmt.Errorf("refresh credential file %s: %w", cleanRel, err)
 		}
+		written++
 	}
-	return nil
+	return written, nil
 }
 
 // SweepOrphanedSlotDirs removes any leftover .syre-auth-* directories under roots

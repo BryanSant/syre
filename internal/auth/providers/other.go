@@ -50,7 +50,7 @@ func (p *CopilotProvider) Harvest(userHome string) (*protocol.CredentialBundle, 
 }
 
 func (p *CopilotProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	authFiles, err := materializeAuth(slotDir, bundle.Files)
+	authFiles, err := materializeAuth(AuthBaseDir(p.ProviderID(), slotDir), bundle.Files)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -100,7 +100,7 @@ func (p *GrokProvider) Harvest(userHome string) (*protocol.CredentialBundle, *ti
 }
 
 func (p *GrokProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	grokDir := filepath.Join(slotDir, "grok")
+	grokDir := AuthBaseDir(p.ProviderID(), slotDir)
 	authFiles, err := materializeAuth(grokDir, bundle.Files)
 	if err != nil {
 		return nil, func() {}, err
@@ -191,7 +191,7 @@ func (p *AgyProvider) Harvest(userHome string) (*protocol.CredentialBundle, *tim
 }
 
 func (p *AgyProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	xdgDir := filepath.Join(slotDir, "xdg")
+	xdgDir := AuthBaseDir(p.ProviderID(), slotDir)
 	authFiles, err := materializeAuth(xdgDir, bundle.Files)
 	if err != nil {
 		return nil, func() {}, err
@@ -357,7 +357,7 @@ func (p *MuseProvider) Harvest(userHome string) (*protocol.CredentialBundle, *ti
 }
 
 func (p *MuseProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	museDir := filepath.Join(slotDir, "muse")
+	museDir := AuthBaseDir(p.ProviderID(), slotDir)
 	authFiles, err := materializeAuth(museDir, bundle.Files)
 	if err != nil {
 		return nil, func() {}, err

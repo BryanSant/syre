@@ -195,10 +195,17 @@ func TestRefreshSlotFilesRewritesAtomically(t *testing.T) {
 	}
 	defer cleanup()
 
-	if err := RefreshSlotFiles("claude", slotDir, map[string][]byte{
+	n, err := RefreshSlotFiles("claude", slotDir, map[string][]byte{
 		".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"new"}}`),
-	}); err != nil {
-		t.Fatalf("RefreshSlotFiles: %v", err)
+		// A file the bundle gained since the slot was prepared: never created, since the
+		// slot's cleanup would not know to remove it.
+		".claude.json": []byte(`{"oauthAccount":{}}`),
+	})
+	if err != nil || n != 1 {
+		t.Fatalf("RefreshSlotFiles = %d, %v; want 1 file rewritten", n, err)
+	}
+	if _, err := os.Stat(filepath.Join(slotDir, "claude", ".claude.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a file the slot never held was created (stat err %v)", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(slotDir, "claude", ".credentials.json"))
 	if err != nil {
@@ -238,5 +245,40 @@ func TestRefreshErrorsCarryNoResponseBody(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), secret) {
 		t.Fatalf("error leaks the response body: %v", err)
+	}
+}
+
+// TestRefreshSlotFilesSkipsCleanedSlotAndRefusesLinks: after a chat's cleanup removed its
+// credential files, a refresh writes nothing; a link planted where a credential file was
+// is refused rather than followed or replaced.
+func TestRefreshSlotFilesSkipsCleanedSlotAndRefusesLinks(t *testing.T) {
+	slotDir := t.TempDir()
+	claude := &ClaudeProvider{}
+	bundle := &protocol.CredentialBundle{Files: map[string][]byte{".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"old"}}`)}}
+	_, cleanup, err := claude.PrepareSlot(slotDir, bundle, SlotOptions{PersistentDir: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup()
+	files := map[string][]byte{".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"new"}}`)}
+	if n, err := RefreshSlotFiles("claude", slotDir, files); err != nil || n != 0 {
+		t.Fatalf("refresh of a cleaned slot = %d, %v; want 0, nil", n, err)
+	}
+	if _, err := os.Stat(filepath.Join(slotDir, "claude", ".credentials.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a refresh recreated a credential file the slot's cleanup removed")
+	}
+
+	target := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.WriteFile(target, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(slotDir, "claude", ".credentials.json")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := RefreshSlotFiles("claude", slotDir, files); err == nil {
+		t.Fatal("a link in place of a credential file was not refused")
+	}
+	if raw, _ := os.ReadFile(target); string(raw) != "x" {
+		t.Fatalf("the link's target was written: %q", raw)
 	}
 }

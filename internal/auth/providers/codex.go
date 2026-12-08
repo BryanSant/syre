@@ -57,7 +57,7 @@ func (p *CodexProvider) Harvest(userHome string) (*protocol.CredentialBundle, *t
 }
 
 func (p *CodexProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	codexDir := filepath.Join(slotDir, "codex")
+	codexDir := AuthBaseDir(p.ProviderID(), slotDir)
 	authFiles, err := materializeAuth(codexDir, bundle.Files)
 	if err != nil {
 		return nil, func() {}, err

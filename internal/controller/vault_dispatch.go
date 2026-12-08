@@ -148,21 +148,6 @@ func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerK
 		return nil, fmt.Errorf("%w for %s", ErrNoHealthyCredentialProfile, providerAgentName(provider))
 	}
 
-	// Preemptively refresh an OAuth token that is close to expiring before handing out a
-	// fresh lease so newly launched runs start with a full token lifetime.
-	if chosen.RefreshSupported && chosen.ExpiresAt != nil && chosen.ExpiresAt.Before(time.Now().UTC().Add(30*time.Minute)) {
-		h.mu.RLock()
-		ref := h.credRefresher
-		h.mu.RUnlock()
-		if ref != nil {
-			if updated, rerr := ref.RefreshProfile(ctx, chosen.ID); rerr == nil && updated {
-				if reloaded, gerr := h.store.GetCredentialProfile(ctx, chosen.ID); gerr == nil {
-					chosen = &reloaded
-				}
-			}
-		}
-	}
-
 	lease, err := h.probeLease(*chosen)
 	if err != nil {
 		if takeSlot {
@@ -313,18 +298,16 @@ func (h *Hub) startCredentialRefresher() {
 				h.pushCredentialExpiring(profileID, provider, name, expiresAt)
 			},
 		})
-		h.mu.Lock()
-		h.credRefresher = ref
-		h.mu.Unlock()
 		h.goBackground(func(ctx context.Context) {
 			ref.Run(ctx)
 		})
 	})
 }
 
-// pushRefreshedCredential sends a freshly stripped CredentialLease for profileID to every
-// connected worker so running chats and tasks using that subscription atomically rewrite
-// their materialized auth files in place.
+// pushRefreshedCredential sends profileID's freshly stripped lease to the machines
+// running a task or an open chat on it, so those sessions rewrite their materialized
+// auth files in place (credential.refresh). No other machine gets it: a machine that
+// isn't running on the subscription gets its credentials with its next lease.
 func (h *Hub) pushRefreshedCredential(ctx context.Context, profileID string) {
 	if h == nil || h.store == nil || h.secretBox == nil || strings.TrimSpace(profileID) == "" {
 		return
@@ -333,20 +316,64 @@ func (h *Hub) pushRefreshedCredential(ctx context.Context, profileID string) {
 	if err != nil || p.Status == store.CredStatusDisabled {
 		return
 	}
+	holders := h.credentialHolders(ctx, p)
+	if len(holders) == 0 {
+		return
+	}
 	lease, err := h.probeLease(p)
 	if err != nil || len(lease.Files) == 0 {
 		return
 	}
-	h.mu.RLock()
-	workers := make([]*workerConn, 0, len(h.workers))
-	for _, wc := range h.workers {
-		workers = append(workers, wc)
-	}
-	h.mu.RUnlock()
 	payload := protocol.CredentialRefresh{Lease: lease}
-	for _, wc := range workers {
+	for _, wc := range holders {
 		h.sendWorkerJSON(wc, protocol.MsgCredentialRefresh, payload)
 	}
+}
+
+// credentialHolders lists the connected machines running on profile p: those running a
+// task that leased it, and those whose last heartbeat lists an open chat on it (a chat
+// with no account chosen runs on its agent's subscriptions, so it counts for each).
+func (h *Hub) credentialHolders(ctx context.Context, p store.CredentialProfile) []*workerConn {
+	var taskIDs []string
+	open := map[string][]string{} // worker id -> open chat ids
+	h.mu.RLock()
+	for owner, id := range h.vaultLeases {
+		if taskID, ok := strings.CutPrefix(owner, "task:"); ok && id == p.ID {
+			taskIDs = append(taskIDs, taskID)
+		}
+	}
+	for workerID, m := range h.workerMetrics {
+		if m != nil && len(m.OpenChats) > 0 {
+			open[workerID] = slices.Clone(m.OpenChats)
+		}
+	}
+	h.mu.RUnlock()
+
+	holding := map[string]bool{}
+	for _, id := range taskIDs {
+		if t, err := h.store.GetTask(ctx, id); err == nil && t.WorkerID != "" {
+			holding[t.WorkerID] = true
+		}
+	}
+	for workerID, chatIDs := range open {
+		for _, id := range chatIDs {
+			cs, err := h.store.GetChatSession(ctx, id)
+			if err != nil || cs.WorkerID != workerID {
+				continue
+			}
+			if cs.AccountID == p.ID || (cs.AccountID == "" && strings.EqualFold(cs.Agent, p.Provider)) {
+				holding[workerID] = true
+				break
+			}
+		}
+	}
+	out := make([]*workerConn, 0, len(holding))
+	for workerID := range holding {
+		if wc := h.workerConnFor(workerID); wc != nil {
+			out = append(out, wc)
+		}
+	}
+	return out
 }
 
 // applyCredentialDirective mirrors a provider.disable directive onto a matching vaulted

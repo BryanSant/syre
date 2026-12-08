@@ -14,7 +14,6 @@ import (
 
 	"github.com/BryanSant/syre/internal/tracker"
 
-	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
@@ -184,7 +183,6 @@ type Hub struct {
 	harvestWaiters    map[string]chan protocol.CredentialHarvestResult
 	vaultLeases       map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> credential profile ID
 	credRefresherOnce sync.Once
-	credRefresher     *auth.Refresher
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause

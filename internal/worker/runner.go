@@ -118,9 +118,9 @@ func (r *Runner) SetMachineName(name string) {
 	r.mu.Unlock()
 }
 
-// RefreshCredential atomically rewrites credential files inside every running task's slot
-// directory that was launched with lease.ProfileID so long-running tasks pick up rotated
-// access tokens without interruption.
+// RefreshCredential rewrites, in each running task's slot leased lease.ProfileID, the
+// credential files the slot holds (providers.RefreshSlotFiles), so a long run picks up
+// rotated tokens without interruption. It returns how many tasks it refreshed.
 func (r *Runner) RefreshCredential(lease protocol.CredentialLease) int {
 	if r == nil || strings.TrimSpace(lease.ProfileID) == "" || len(lease.Files) == 0 {
 		return 0
@@ -144,11 +144,14 @@ func (r *Runner) RefreshCredential(lease protocol.CredentialLease) int {
 	r.mu.RUnlock()
 	updated := 0
 	for _, t := range targets {
-		if err := providers.RefreshSlotFiles(t.provider, t.slotDir, lease.Files); err != nil {
+		n, err := providers.RefreshSlotFiles(t.provider, t.slotDir, lease.Files)
+		if err != nil {
 			r.logger.Warn("refresh task credential slot failed", "task_id", t.taskID, "profile_id", lease.ProfileID, "err", err)
 			continue
 		}
-		updated++
+		if n > 0 {
+			updated++
+		}
 	}
 	return updated
 }

@@ -76,7 +76,7 @@ func (p *ClaudeProvider) Harvest(userHome string) (*protocol.CredentialBundle, *
 }
 
 func (p *ClaudeProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	claudeDir := filepath.Join(slotDir, "claude")
+	claudeDir := AuthBaseDir(p.ProviderID(), slotDir)
 	authFiles, err := materializeAuth(claudeDir, bundle.Files)
 	if err != nil {
 		return nil, func() {}, err
