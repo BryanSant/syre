@@ -396,3 +396,75 @@ func TestObservedClaudeAsyncAgentWithoutRunInBackground(t *testing.T) {
 		t.Fatalf("expected done after notification, got %q", got)
 	}
 }
+
+// When a Claude process switches conversations within the same row (e.g. /clear or fork),
+// a background sub-agent started in the earlier conversation reports its <task-notification>
+// in the current conversation's transcript. The earlier conversation's job must finish too.
+func TestObservedJobsFinishAcrossRowConversationSwitch(t *testing.T) {
+	f := newJobsFixture(t)
+	s2 := observe.Session{Agent: "claude", ID: "sess2", Path: filepath.Join(f.dir, "sess2.jsonl"), Status: protocol.ChatStatusWorking}
+	f.o.out = map[string]*rowState{
+		"row1": {current: "sess2", convs: []string{"sess1", "sess2"}},
+	}
+	f.o.convRow = map[string]string{"sess1": "row1", "sess2": "row1"}
+	f.o.known = map[string]observe.Session{"sess1": f.s, "sess2": s2}
+
+	f.events(bgAgent, agentRes)
+	if got := jobLines(f.tick()); got != "ta subagent running" {
+		t.Fatalf("expected running sub-agent, got %q", got)
+	}
+
+	// Notification arrives in sess2 (without tool-use-id, matching by task-id a7).
+	f.now = f.now.Add(10 * time.Second)
+	evs := observe.ClaudeEvents(s2.ID, []byte(notification("a7", "", "completed", `Agent \"Implement F4a\" finished`)+"\n"))
+	f.o.mu.Lock()
+	f.o.applyJobEvents(s2, evs)
+	f.o.mu.Unlock()
+
+	if got := jobLines(f.tick()); got != "ta subagent done" {
+		t.Fatalf("expected sub-agent finished via sibling conversation notification, got %q", got)
+	}
+}
+
+// When Claude writes "finished":true to the current conversation's subagents/*.meta.json
+// after a conversation switch while leaving the earlier conversation's meta.json unchanged,
+// tickJobs must still observe the finished state by polling the row's current conversation.
+func TestObservedJobsPollFinishedMetaInCurrentConversation(t *testing.T) {
+	f := newJobsFixture(t)
+	s2 := observe.Session{Agent: "claude", ID: "sess2", Path: filepath.Join(f.dir, "sess2.jsonl"), Status: protocol.ChatStatusWorking}
+	f.o.out = map[string]*rowState{
+		"row1": {current: "sess2", convs: []string{"sess1", "sess2"}},
+	}
+	f.o.convRow = map[string]string{"sess1": "row1", "sess2": "row1"}
+	f.o.known = map[string]observe.Session{"sess1": f.s, "sess2": s2}
+
+	sub1 := filepath.Join(f.dir, "sess1", "subagents")
+	sub2 := filepath.Join(f.dir, "sess2", "subagents")
+	if err := os.MkdirAll(sub1, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	finalMsg := `{"type":"assistant","isSidechain":true,"message":{"id":"s1","content":[{"type":"text","text":"All done."}],"stop_reason":"end_turn"},"timestamp":"2026-11-29T16:00:05Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(sub1, "agent-a7.jsonl"), []byte(finalMsg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// sess1's meta.json is stale (no "finished":true).
+	if err := os.WriteFile(filepath.Join(sub1, "agent-a7.meta.json"), []byte(`{"agentType":"general-purpose","toolUseId":"ta","requestShape":"background"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// sess2's meta.json has "finished":true.
+	if err := os.WriteFile(filepath.Join(sub2, "agent-a7.jsonl"), []byte(finalMsg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub2, "agent-a7.meta.json"), []byte(`{"agentType":"general-purpose","toolUseId":"ta","requestShape":"background","finished":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	f.events(bgAgent, agentRes)
+	f.now = f.now.Add(5 * time.Second)
+	if got := jobLines(f.tick()); got != "ta subagent done" {
+		t.Fatalf("expected sub-agent finished via current conversation meta.json, got %q", got)
+	}
+}

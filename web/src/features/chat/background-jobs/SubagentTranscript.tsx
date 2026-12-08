@@ -265,6 +265,7 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
                 status={chatStatus()}
                 subtitle={liveSubtitle()}
                 thinking={liveState() === 'thinking'}
+                speaking={liveState() === 'speaking'}
                 agent={props.agent ?? ''}
                 source={{
                   scope: props.sessionKind === 'chat' ? 'chats' : 'tasks',

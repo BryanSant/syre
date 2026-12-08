@@ -133,8 +133,29 @@ func (o *observedSessions) rowJobsFor(key string) *rowJobs {
 // applyJobEvents records what events say about s's background jobs (o.mu held).
 func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.AgentChatEvent) {
 	sj := o.jobs[s.ID]
+	var siblings []*sessionJobs
+	for _, conv := range o.rowConvs(o.rowKeyOf(s.ID)) {
+		if conv != s.ID {
+			if sib := o.jobs[conv]; sib != nil {
+				siblings = append(siblings, sib)
+			}
+		}
+	}
 	for _, ev := range evs {
-		if ev.Kind != protocol.EventJob && (ev.Kind != protocol.EventToolCall || sj == nil && ev.ToolCall.Name != "Bash") {
+		if ev.Kind != protocol.EventJob && (ev.Kind != protocol.EventToolCall || ev.ToolCall == nil) {
+			continue
+		}
+		// A background job started before a /clear or fork in the same row reports its
+		// end in the current conversation's transcript (and a fork copies its start):
+		// the conversation that already tracks the job takes the event, so the row has
+		// one job, not a copy that never starts or never ends.
+		if sib := ownerOf(siblings, ev); sib != nil && (sj == nil || !sj.hasJob(ev)) {
+			if sib.apply(ev) {
+				sib.dirty = true
+			}
+			continue
+		}
+		if ev.Kind == protocol.EventToolCall && sj == nil && ev.ToolCall.Name != "Bash" {
 			continue
 		}
 		if sj == nil {
@@ -147,6 +168,31 @@ func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.Agen
 	if sj != nil {
 		sj.path, sj.live, sj.agent = s.Path, s.Live(), s.Agent
 	}
+}
+
+// ownerOf is the conversation among convs that already tracks ev's job, or nil.
+func ownerOf(convs []*sessionJobs, ev protocol.AgentChatEvent) *sessionJobs {
+	for _, sj := range convs {
+		if sj.hasJob(ev) {
+			return sj
+		}
+	}
+	return nil
+}
+
+// hasJob reports whether sj already tracks the job referenced by ev.
+func (sj *sessionJobs) hasJob(ev protocol.AgentChatEvent) bool {
+	if ev.Kind == protocol.EventToolCall {
+		return ev.ToolCall != nil && sj.jobs[ev.ToolCall.ID] != nil
+	}
+	if ev.Kind != protocol.EventJob || ev.Job == nil {
+		return false
+	}
+	e := ev.Job
+	if e.ToolCallID != "" && sj.jobs[e.ToolCallID] != nil {
+		return true
+	}
+	return e.TaskID != "" && (sj.byTask[e.TaskID] != "" || sj.jobs[e.TaskID] != nil)
 }
 
 // apply records one event; it reports whether a job changed.
@@ -362,16 +408,25 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionNodes)) {
 
 	// Sub-agents: poll each agent's SubagentReader outside the lock, apply under it.
 	type subPoll struct {
-		agent, sessionPath, sessionID string
-		job                           protocol.ActivityNode
-		prevVersion                   int64
+		agent, sessionPath, altPath, sessionID string
+		job                                    protocol.ActivityNode
+		prevVersion                            int64
 	}
 	subPolls := make([]subPoll, len(looks))
 	o.mu.Lock()
 	for i, l := range looks {
+		var altPath string
+		if rs := o.out[o.rowKeyOf(l.sj.conv)]; rs != nil && rs.current != "" && rs.current != l.sj.conv {
+			if curSJ := o.jobs[rs.current]; curSJ != nil && curSJ.path != "" {
+				altPath = curSJ.path
+			} else if curSess, ok := o.known[rs.current]; ok && curSess.Path != "" {
+				altPath = curSess.Path
+			}
+		}
 		subPolls[i] = subPoll{
 			agent:       l.sj.agent,
 			sessionPath: paths[i],
+			altPath:     altPath,
 			sessionID:   l.sj.conv,
 			job:         l.j.job,
 			prevVersion: l.j.version,
@@ -380,6 +435,12 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionNodes)) {
 	o.mu.Unlock()
 	results := make([]observe.SubagentSnap, len(looks))
 	for i, sp := range subPolls {
+		if sp.altPath != "" && sp.altPath != sp.sessionPath {
+			if snap := observe.PollSubagent(context.Background(), sp.agent, sp.altPath, sp.sessionID, sp.job, sp.prevVersion); snap.Found {
+				results[i] = snap
+				continue
+			}
+		}
 		results[i] = observe.PollSubagent(context.Background(), sp.agent, sp.sessionPath, sp.sessionID, sp.job, sp.prevVersion)
 	}
 
@@ -461,6 +522,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionNodes)) {
 		convs := o.rowConvs(key)
 		dirty := rj.dirty
 		var reported []protocol.ActivityNode
+		reportedAt := map[string]int{}
 		var calls []ownership.Call
 		for i := len(convs) - 1; i >= 0; i-- { // oldest conversation first
 			sj := o.jobs[convs[i]]
@@ -472,7 +534,12 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionNodes)) {
 			calls = append(calls, sj.calls()...)
 			for _, id := range sj.order {
 				j := sj.jobs[id]
-				reported = append(reported, j.job)
+				if idx, dup := reportedAt[j.job.ID]; dup {
+					reported[idx] = j.job
+				} else {
+					reportedAt[j.job.ID] = len(reported)
+					reported = append(reported, j.job)
+				}
 				for _, c := range j.calls {
 					c.Owner = j.job.ID
 					calls = append(calls, c)

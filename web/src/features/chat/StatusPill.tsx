@@ -6,7 +6,7 @@ import { Icon } from '../../shared/Icon';
 export interface PillLook {
   label: string;
   cls: string;
-  dot: 'spin' | 'pulse' | 'solid' | 'hollow' | 'pause' | 'brain' | 'wrench' | 'check';
+  dot: 'spin' | 'pulse' | 'solid' | 'hollow' | 'pause' | 'brain' | 'wrench' | 'pen' | 'check';
 }
 
 export function statusLook(status: ChatStatus | string): PillLook {
@@ -60,7 +60,7 @@ export function activityPillLook(
           look: {
             label: 'Outputting',
             cls: 'text-[var(--sy-green)] bg-[var(--sy-green-soft)]',
-            dot: 'pulse',
+            dot: 'pen',
           },
           detail: activity.tokens_per_sec ? `${Math.round(activity.tokens_per_sec)} tok/s` : '',
         };
@@ -155,6 +155,11 @@ export function StatusPill(props: StatusPillProps) {
           <Match when={resolved().look.dot === 'wrench'}>
             <span class="sy-working-wrench" data-testid="pill-wrench">
               <Icon name="wrench" size={compact() ? 11 : 13} />
+            </span>
+          </Match>
+          <Match when={resolved().look.dot === 'pen'}>
+            <span class="sy-writing-pen" data-testid="pill-pen">
+              <Icon name="edit" size={compact() ? 11 : 13} />
             </span>
           </Match>
           <Match when={resolved().look.dot === 'check'}>

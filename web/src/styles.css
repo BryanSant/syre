@@ -115,6 +115,7 @@
   --sy-thinking-pink-soft: rgba(244, 114, 182, 0.14);
   --sy-thinking-glow: rgba(244, 114, 182, 0.55);
   --sy-working-glow: rgba(106, 174, 250, 0.52);
+  --sy-writing-glow: rgba(105, 184, 121, 0.52);
   --sy-load-light: #9ec5ff;
   --sy-load-medium: #e9c27f;
   --sy-load-heavy: #f3a3a3;
@@ -292,6 +293,7 @@
   --sy-thinking-pink-soft: rgba(190, 24, 93, 0.12);
   --sy-thinking-glow: rgba(190, 24, 93, 0.38);
   --sy-working-glow: rgba(21, 88, 173, 0.36);
+  --sy-writing-glow: rgba(27, 107, 51, 0.36);
   --sy-load-light: #1558ad;
   --sy-load-medium: #7a4400;
   --sy-load-heavy: #b82626;
@@ -1240,6 +1242,46 @@ select.sy-field option {
   animation: sy-wrench-turn 1.6s ease-in-out infinite;
 }
 
+/* Writing pen indicator: soft pulsing green glow + nib-pivoted writing strokes. */
+@keyframes sy-pen-write {
+  0%, 100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate(1px, -0.5px) rotate(-10deg);
+  }
+  40% {
+    transform: translate(1.8px, 0.3px) rotate(6deg);
+  }
+  60% {
+    transform: translate(2.2px, -0.4px) rotate(-8deg);
+  }
+  80% {
+    transform: translate(0.8px, 0.2px) rotate(4deg);
+  }
+}
+.sy-writing-pen {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sy-green);
+  isolation: isolate;
+}
+.sy-writing-pen::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--sy-writing-glow) 0%, transparent 70%);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: -1;
+  will-change: opacity, transform;
+  animation: sy-brain-puff 1.8s ease-in-out infinite;
+}
+
 /* Mic button while dictating: red, with a soft pulsing ring. */
 @keyframes sy-mic-ring {
   0% { box-shadow: 0 0 0 0 rgba(232, 107, 107, 0.45); }
@@ -1392,6 +1434,7 @@ select.sy-field option {
   .sy-thinking-brain > app-icon > svg,
   .sy-working-wrench::before,
   .sy-working-wrench > app-icon > svg,
+  .sy-writing-pen::before,
   .sy-mic-recording,
   .sy-dec-arrived,
   .sy-dec-escalated,

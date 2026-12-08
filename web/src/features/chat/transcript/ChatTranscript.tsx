@@ -169,6 +169,7 @@ export interface ChatTranscriptProps {
   status?: ChatStatus;
   subtitle?: string;
   thinking?: boolean;
+  speaking?: boolean;
   agent?: string;
   accountLabel?: string;
   accountId?: string;
@@ -207,6 +208,12 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   const status = (): ChatStatus => props.status ?? 'idle';
   const subtitle = () => props.subtitle ?? '';
   const isThinking = createMemo(() => !!props.thinking || subtitle() === 'Thinking…');
+  const isSpeaking = createMemo(
+    () =>
+      !!props.speaking ||
+      subtitle() === 'Writing reply…' ||
+      subtitle().startsWith('Outputting'),
+  );
 
   const compactedText = createMemo(() => compactedNote(props.compactedAt, props.compactedBefore));
   const paging = createMemo<ChatPaging>(() => props.pager?.state() ?? UNPAGED);
@@ -1959,6 +1966,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                         <Match when={isThinking()}>
                           <span class="sy-thinking-brain" data-testid="thinking-brain">
                             <Icon name="brain" size={16} />
+                          </span>
+                        </Match>
+                        <Match when={isSpeaking()}>
+                          <span class="sy-writing-pen" data-testid="writing-pen">
+                            <Icon name="edit" size={15} />
                           </span>
                         </Match>
                         <Match when={subtitle() === 'Waiting on sub-agents'}>

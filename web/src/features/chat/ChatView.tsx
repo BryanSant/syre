@@ -1319,6 +1319,7 @@ export function ChatView(props: ChatViewProps) {
             status={status()}
             subtitle={displaySubtitle()}
             thinking={activity()?.state === 'thinking'}
+            speaking={activity()?.state === 'speaking'}
             source={{ scope: 'chats', id: s().id }}
             agent={s().agent || ''}
             accountLabel={activeAccount()?.label || s().account_id || ''}

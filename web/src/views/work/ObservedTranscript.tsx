@@ -113,6 +113,7 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
                         status={v().transcript.status}
                         subtitle={activityTranscriptSubtitle(activity())}
                         thinking={activity()?.state === 'thinking'}
+                        speaking={activity()?.state === 'speaking'}
                         agent={props.agent ?? ''}
                         source={{ scope: 'tasks', id: props.taskId }}
                       />

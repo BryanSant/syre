@@ -1,7 +1,7 @@
 import {  describe, expect, it } from 'vitest';
 import {  AgentChatError } from '../../../core/models/agent-chat.models';
 import { toolCallTone, toolToneClass } from '../../../core/state/chat-activity';
-import { statusLook } from '../StatusPill';
+import { activityPillLook, statusLook } from '../StatusPill';
 import { errorCardView } from './ErrorCard';
 import { toolIcon } from './ToolCallCard';
 
@@ -48,6 +48,16 @@ describe('status pill', () => {
     expect(statusLook('idle').label).toBe('Ready');
   });
 
+  it('uses the green pen for outputting (speaking)', () => {
+    const out = activityPillLook('working', {
+      state: 'speaking',
+      since: '2026-12-08T10:00:00Z',
+      at: '2026-12-08T10:00:00Z',
+    });
+    expect(out.look.label).toBe('Outputting');
+    expect(out.look.dot).toBe('pen');
+    expect(out.look.cls).toContain('green');
+  });
 });
 
 describe('tool icon tones', () => {
