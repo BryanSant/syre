@@ -252,6 +252,26 @@ func strip(t []string) []string {
 			t = t[2:]
 		case isPython(p) && len(t) > 2 && t[1] == "-m":
 			t = t[2:]
+		case p == "wsl":
+			// wsl.exe [-d distro] [-u user] [--cd dir] [-e | --] command…
+			t = t[1:]
+		wsl:
+			for len(t) > 0 {
+				switch strings.ToLower(t[0]) {
+				case "-d", "--distribution", "-u", "--user", "--cd", "--shell-type":
+					t = t[min(2, len(t)):]
+				case "--system":
+					t = t[1:]
+				case "-e", "--exec", "--":
+					t = t[1:]
+					break wsl
+				default:
+					if strings.HasPrefix(t[0], "-") {
+						return nil // wsl --list, --install: no command in a distro
+					}
+					break wsl
+				}
+			}
 		case isShell(p):
 			if inner, ok := shellScript(t); ok {
 				// Summarise the script's own steps.

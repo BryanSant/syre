@@ -340,6 +340,22 @@ func TestCommandSummary(t *testing.T) {
 		{"sleep 5", ""},
 		{"{", ""},
 		{"", ""},
+		// Wrappers: Windows shells, WSL, login shells, nesting.
+		{`cmd /d /s /c "npm run lint"`, "linting"},
+		{`pwsh -NoProfile -Command "dotnet test"`, "running tests"},
+		{`& 'C:\Program Files\Go\bin\go.exe' build ./...`, "building"},
+		{`cd 'C:\My Projects\app' && go.exe test ./...`, "running tests"},
+		{"wsl -d Ubuntu -- npm ci", "installing deps"},
+		{"wsl.exe --cd /srv -e cargo build", "building"},
+		{"wsl --list --verbose", ""},
+		{`bash -lc "cd /repo && pytest -q"`, "running tests"},
+		{`bash -lc "zsh -c 'make test'"`, "running tests"},
+		// Commands as the hub has them, redacted: the summary keeps the redaction.
+		{"GITHUB_TOKEN=… gh pr list", "gh pr list"},
+		{"export TOKEN=… && npm test", "running tests"},
+		// Unicode and very long commands stay within the cap.
+		{"echo héllo 世界 && go test ./...", "running tests"},
+		{"go test ./... -run '" + strings.Repeat("TestÜnïcode|", 200) + "'", "running tests"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.cmd, func(t *testing.T) {
