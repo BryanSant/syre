@@ -138,8 +138,8 @@ func (o OrchestratorConfig) Validate() error {
 }
 
 // ValidateProvider reports whether p names a supported LLM provider (case-insensitive;
-// empty means openai). It mirrors orchestrator.ValidateProvider, which config cannot
-// import (orchestrator imports config); a controller test keeps the lists in sync.
+// empty means openai). SupportedProviders is the one list; orchestrator.ValidateProvider
+// checks against it too.
 func ValidateProvider(p string) error {
 	norm := strings.ToLower(strings.TrimSpace(p))
 	if norm == "" {

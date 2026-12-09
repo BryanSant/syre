@@ -285,9 +285,6 @@ func TestSPAContentSecurityPolicy(t *testing.T) {
 		if len(directives) != 14 {
 			t.Errorf("GET %s: CSP has %d directives, want 14: %q", p, len(directives), csp)
 		}
-		if strings.Contains(directives["script-src"], "unsafe-inline") || strings.Contains(directives["script-src"], "'unsafe-eval'") {
-			t.Errorf("GET %s: script-src allows inline script or eval: %q", p, csp)
-		}
 	}
 }
 

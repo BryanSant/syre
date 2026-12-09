@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -93,24 +94,17 @@ type Service struct {
 	providerErr error
 }
 
-// SupportedProviders lists the provider names the orchestrator accepts.
-// An empty provider name means "openai".
-var SupportedProviders = []string{"openai", "anthropic", "gemini"}
-
 // ErrUnknownProvider is returned (wrapped) for a provider name the orchestrator
 // does not support.
 var ErrUnknownProvider = errors.New("unknown LLM provider")
 
-// ValidateProvider reports whether name is a supported provider ("" is allowed
-// and means openai). Use it to reject bad config before it is applied.
+// ValidateProvider reports whether name is one of config.SupportedProviders ("" is
+// allowed and means openai). Use it to reject bad config before it is applied.
 func ValidateProvider(name string) error {
-	n := normalizeProvider(name)
-	for _, p := range SupportedProviders {
-		if n == p {
-			return nil
-		}
+	if slices.Contains(config.SupportedProviders, normalizeProvider(name)) {
+		return nil
 	}
-	return fmt.Errorf("%w %q (supported: %s)", ErrUnknownProvider, strings.TrimSpace(name), strings.Join(SupportedProviders, ", "))
+	return fmt.Errorf("%w %q (supported: %s)", ErrUnknownProvider, strings.TrimSpace(name), strings.Join(config.SupportedProviders, ", "))
 }
 
 // buildProvider constructs the configured provider. An unknown provider name is

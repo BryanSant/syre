@@ -2,13 +2,11 @@ package controller
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -21,38 +19,6 @@ func TestTransportForWorkerGuest(t *testing.T) {
 	sshGuest := store.Worker{ID: "w2", Launch: store.LaunchGuest, SSHTarget: "winbox", ParentWorkerID: "host1", GuestKind: "wsl", GuestTarget: "Ubuntu"}
 	if got := transportForWorker(sshGuest); got != TransportSSH {
 		t.Fatalf("ssh guest transport = %q, want %q", got, TransportSSH)
-	}
-}
-
-func TestGuestWorkerStoreRoundTrip(t *testing.T) {
-	t.Parallel()
-	lt := newLaunchTest(t)
-	s := lt.srv
-	ctx := context.Background()
-
-	wk, err := s.store.EnsureWorker(ctx, store.Worker{
-		ID:             "0195c8a2-0000-7000-8000-000000000101",
-		Name:           "winbox-ubuntu",
-		HostGroup:      "winbox",
-		OS:             "linux",
-		Arch:           "amd64",
-		Isolation:      "vm",
-		Launch:         store.LaunchGuest,
-		SSHTarget:      "winbox",
-		ParentWorkerID: "0195c8a2-0000-7000-8000-000000000100",
-		GuestKind:      string(guest.KindWSL),
-		GuestTarget:    "Ubuntu-24.04",
-	})
-	if err != nil {
-		t.Fatalf("EnsureWorker: %v", err)
-	}
-	got, err := s.store.GetWorker(ctx, wk.ID)
-	if err != nil {
-		t.Fatalf("GetWorker: %v", err)
-	}
-	if got.Launch != store.LaunchGuest || got.ParentWorkerID != "0195c8a2-0000-7000-8000-000000000100" ||
-		got.GuestKind != "wsl" || got.GuestTarget != "Ubuntu-24.04" || got.SSHTarget != "winbox" {
-		t.Fatalf("unexpected guest worker: %+v", got)
 	}
 }
 

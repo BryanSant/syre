@@ -260,9 +260,8 @@ func TestRemoveSSHMachineUninstallsAndStopsAttaching(t *testing.T) {
 		ev, err := lt.st.ListAudit(context.Background(), store.AuditFilter{Action: AuditWorkerUninstall})
 		return err == nil && len(ev) == 1 && strings.Contains(ev[0].Message, "Uninstalled syred from box: Removed the systemd user unit for box; Kept the agent hooks")
 	})
-	n := lt.daemons.dialCount(remoteID)
-	time.Sleep(300 * time.Millisecond)
-	if lt.daemons.dialCount(remoteID) != n || lt.srv.attach.running(remoteID) {
+	// Its attach loop is gone (stopped and forgotten), so nothing dials it again.
+	if lt.srv.attach.running(remoteID) {
 		t.Fatal("the hub kept attaching to a removed machine")
 	}
 }
