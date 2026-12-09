@@ -14,13 +14,13 @@ package blobhttp
 
 import (
 	"errors"
-	"fmt"
 	"mime"
 	"net/http"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Handler serves the blob routes.
@@ -68,7 +68,7 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if max := h.svc.MaxSize(); max > 0 && r.ContentLength > max {
-		hubapi.WriteError(w, http.StatusRequestEntityTooLarge, "the blob is larger than this hub accepts ("+humanBytes(max)+")")
+		hubapi.WriteError(w, http.StatusRequestEntityTooLarge, "the blob is larger than this hub accepts ("+textutil.HumanBytes(max)+")")
 		return
 	}
 	status := http.StatusCreated
@@ -126,18 +126,4 @@ func downloadName(n string) string {
 		return ""
 	}
 	return n
-}
-
-// humanBytes renders a size for a message ("2.0 GiB").
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
