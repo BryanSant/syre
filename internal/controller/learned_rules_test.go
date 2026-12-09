@@ -268,27 +268,3 @@ func TestLearnedRuleMachineTargetForDiskFull(t *testing.T) {
 		t.Fatalf("placed on %s", got.WorkerID)
 	}
 }
-
-func TestClassMatchesAtLeastTier(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		class, target string
-		want          bool
-	}{
-		{"linux/amd64/64g", "linux/amd64/64g+", true},
-		{"linux/amd64/128g/container", "linux/amd64/64g+", true},
-		{"linux/amd64/32g", "linux/amd64/64g+", false},
-		{"linux/arm64/128g", "linux/amd64/64g+", false},
-		{"linux/amd64", "linux/amd64/64g+", false},
-		{"linux/amd64/64g", "linux/amd64", true},
-		{"linux/amd64/64g", "linux/amd64/", true},
-		{"linux/amd64/64g", "linux/amd64/6", false}, // whole segments only
-		{"linux/arm64/16g", "linux/arm", false},
-		{"linux/arm/16g", "linux/arm", true},
-		{"linux/amd64/64g", "", false},
-	} {
-		if got := classMatches(c.class, c.target); got != c.want {
-			t.Errorf("classMatches(%q, %q) = %v", c.class, c.target, got)
-		}
-	}
-}

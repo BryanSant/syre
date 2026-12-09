@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -133,7 +134,7 @@ func rejectReason(t *testing.T, cs *chatServer, id string, sel fleetapi.WorkerSe
 	if err != nil {
 		t.Fatal(err)
 	}
-	return selectorMismatch(w, sel, "mock", store.PermissionFullAccess)
+	return routing.SelectorMismatch(w, sel, "mock", store.PermissionFullAccess)
 }
 
 func TestHermeticGuardrailsDirective(t *testing.T) {

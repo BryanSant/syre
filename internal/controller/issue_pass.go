@@ -9,6 +9,7 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -265,8 +266,8 @@ func (p *issuePass) place(ctx context.Context, tk store.Issue, r *issueRoute, re
 	// The approval mode is the task's, checked again when it dispatches.
 	popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, pl.peak, tk.ID, p.locality(ctx, resolved)), r.agent, r.account, "", true)
 	popts.EpicAffinity = affFn
-	popts.Gate = pl.gate.check
-	pl.worker, pl.outcome, pl.ok = SelectWorkerScored(eligible, p.fleet.occupied, sel, r.agent, p.permMode, popts)
+	popts.Gate = pl.gate.admit
+	pl.worker, pl.outcome, pl.ok = routing.SelectWorkerScored(eligible, p.fleet.occupied, sel, r.agent, p.permMode, popts)
 	if !p.preview {
 		pl.outcome.Rejected = append(scopeRejected, pl.outcome.Rejected...)
 	}
@@ -275,7 +276,7 @@ func (p *issuePass) place(ctx context.Context, tk store.Issue, r *issueRoute, re
 
 // locality scores a machine by the bound repos it has checkouts of; a machine missing a
 // repo that cannot be cloned there is not eligible.
-func (p *issuePass) locality(ctx context.Context, resolved []resolvedBinding) LocalityScoreFn {
+func (p *issuePass) locality(ctx context.Context, resolved []resolvedBinding) routing.LocalityScoreFn {
 	return func(w store.Worker) (int, bool, bool) {
 		matched := 0
 		for _, rb := range resolved {

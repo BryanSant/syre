@@ -70,29 +70,6 @@ func TestWorkRequirementsKeepTheSelectorsOwn(t *testing.T) {
 	_ = protocol.TaskStatusQueued
 }
 
-// A capability a machine declares with a probe is selectable like any tool (SYR-M7F13).
-func TestDeclaredProbeIsSelectable(t *testing.T) {
-	t.Parallel()
-	facts := func(tools map[string]string) string {
-		raw, _ := json.Marshal(protocol.MachineFacts{Tools: tools})
-		return string(raw)
-	}
-	workers := []store.Worker{
-		{ID: "plain", Status: store.WorkerOnline, Agents: []string{"mock"}, FactsJSON: facts(map[string]string{"git": "2.50"})},
-		{ID: "mac", Status: store.WorkerOnline, Agents: []string{"mock"}, FactsJSON: facts(map[string]string{"git": "2.50", "xcode": "26.1", "android-sdk": "installed"})},
-	}
-	var sel fleetapi.WorkerSelector
-	fleetapi.WorkRequirements{Tools: map[string]string{"xcode": "26", "android-sdk": ""}}.Apply(&sel)
-	if w, ok := SelectWorker(workers, nil, sel, "mock", ""); !ok || w.ID != "mac" {
-		t.Fatalf("picked %+v %v", w, ok)
-	}
-	sel = fleetapi.WorkerSelector{}
-	fleetapi.WorkRequirements{Tools: map[string]string{"xcode": "27"}}.Apply(&sel)
-	if w, ok := SelectWorker(workers, nil, sel, "mock", ""); ok {
-		t.Fatalf("xcode 27 placed on %s", w.ID)
-	}
-}
-
 // A task's work key and a placement rule's scope name a directory's repo alike, a
 // Windows path included, whatever OS the hub runs on.
 func TestWorkKeyAndRuleScopeNameTheRepoAlike(t *testing.T) {

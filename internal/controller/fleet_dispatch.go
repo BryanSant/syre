@@ -9,6 +9,7 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -361,7 +362,7 @@ func (p *passPlacer) Place(ctx context.Context, ask fleet.Ask, start func(fleet.
 		automatic: !ask.ByPerson, work: ask.Work, subject: ask.Subject,
 		hold: holdCheck{text: ask.Hold}, reserveMB: reserve,
 	})
-	var locality LocalityScoreFn
+	var locality routing.LocalityScoreFn
 	var repo store.Repo
 	if ask.Checkout != nil {
 		r, err := h.store.GetRepo(ctx, ask.Checkout.RepoID)
@@ -377,9 +378,9 @@ func (p *passPlacer) Place(ctx context.Context, ask fleet.Ask, start func(fleet.
 		}
 	}
 	popts := h.placementOpts(ctx, h.placementScopeOf(ctx, ask.ProjectID, ask.RepoID, "", ask.Ref, ""), ask.PeakMB, ask.Seed, locality)
-	popts.Gate = gate.check
+	popts.Gate = gate.admit
 	// Domain work runs commands, not an agent: any permission mode will do.
-	w, pout, ok := SelectWorkerScored(p.fleet.workers, p.fleet.occupied, sel, "", store.PermissionSandboxed, popts)
+	w, pout, ok := routing.SelectWorkerScored(p.fleet.workers, p.fleet.occupied, sel, "", store.PermissionSandboxed, popts)
 	if !ok {
 		*p.waits = append(*p.waits, gate.waits()...)
 		h.noteWaiting(ctx, ask.Subject, "", pout, placementWorkInfo{})

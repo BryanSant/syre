@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -295,7 +296,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 			hold:      holdCheck{taskID: t.ID, chatID: t.ParentChatID, text: t.Prompt},
 			reserveMB: int(workPeak),
 		})
-		popts.Gate = gate.check
+		popts.Gate = gate.admit
 		var affPlan epicAffinityPlan
 		var dispatchUnit string
 		if t.IssueID != "" {
@@ -319,7 +320,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		if payload.SessionKind != "terminal" {
 			popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, payload.ApprovalMode, automatic)
 		}
-		w, pout, ok := SelectWorkerScored(eligible, fleet.occupied, sel, payload.Agent, t.PermissionMode, popts)
+		w, pout, ok := routing.SelectWorkerScored(eligible, fleet.occupied, sel, payload.Agent, t.PermissionMode, popts)
 		pout.Rejected = append(scopeRejected, pout.Rejected...)
 		pinfo := placementWorkInfo{peak: peak, dispatchUnit: dispatchUnit}
 		if !ok {

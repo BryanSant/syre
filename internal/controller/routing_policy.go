@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -870,7 +871,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 			}
 		}
 		if hasWorkerSelectorConstraints(req.WorkerSelector) {
-			if why := selectorMismatch(w, req.WorkerSelector, "", ""); why != "" {
+			if why := routing.SelectorMismatch(w, req.WorkerSelector, "", ""); why != "" {
 				return StageRoutingResult{
 					Decision: fleetapi.RoutingDecision{
 						Matched:      true,
@@ -902,7 +903,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		}
 		matching := make([]store.Worker, 0, len(workers))
 		for _, w := range workers {
-			if selectorMismatch(w, req.WorkerSelector, "", "") == "" {
+			if routing.SelectorMismatch(w, req.WorkerSelector, "", "") == "" {
 				matching = append(matching, w)
 			}
 		}
@@ -921,7 +922,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		}
 		counts := h.slotUse(ctx)
 		if rule.Strategy == store.RoutingStrategyBestOnMachine {
-			w, _, ok := SelectWorkerScored(matching, counts, req.WorkerSelector, "", "", PlacementOpts{})
+			w, _, ok := routing.SelectWorkerScored(matching, counts, req.WorkerSelector, "", "", routing.PlacementOpts{})
 			if !ok {
 				w = matching[0]
 			}
@@ -949,8 +950,8 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 			return StageRoutingResult{Decision: rd}
 		}
 		if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-			popts := h.withAccounts(ctx, PlacementOpts{}, rd.Selected.Agent, rd.Selected.AccountID, "", true)
-			if w, _, ok := SelectWorkerScored(matching, counts, req.WorkerSelector, rd.Selected.Agent, "", popts); ok {
+			popts := h.withAccounts(ctx, routing.PlacementOpts{}, rd.Selected.Agent, rd.Selected.AccountID, "", true)
+			if w, _, ok := routing.SelectWorkerScored(matching, counts, req.WorkerSelector, rd.Selected.Agent, "", popts); ok {
 				if h.checkAccountLoggedIn(ctx, w.ID, rd.Selected.Agent, rd.Selected.AccountID) == nil {
 					return StageRoutingResult{Decision: rd, WorkerID: w.ID}
 				}

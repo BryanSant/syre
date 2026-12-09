@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -71,7 +72,7 @@ type dispatchRun struct {
 	inherited    bool
 	container    *protocol.ContainerSpec
 	peak         uint64
-	popts        PlacementOpts
+	popts        routing.PlacementOpts
 	dispatchUnit string
 	affinity     epicAffinityPlan
 	parentChatID string
@@ -420,7 +421,7 @@ func (d *dispatchRun) placementOpts(ctx context.Context) error {
 		automatic: d.automatic, work: taskWork(req.IssueID), subject: "dispatch",
 		hold: holdCheck{text: req.Prompt}, reserveMB: int(reserve),
 	})
-	d.popts.Gate = d.gate.check
+	d.popts.Gate = d.gate.admit
 	// Work pinned to a machine that a hold or its policy refuses says why instead of
 	// waiting: those end on the user's say, not on the machine's next report.
 	if d.pinnedID != "" {
@@ -443,7 +444,7 @@ func (d *dispatchRun) placementOpts(ctx context.Context) error {
 func (d *dispatchRun) selectMachine(ctx context.Context) error {
 	h, req := d.h, &d.req
 	counts := d.fleet.occupied
-	d.selected, d.outcome, d.ok = SelectWorkerScored(d.workers, counts, req.WorkerSelector, req.Agent, d.permMode, d.popts)
+	d.selected, d.outcome, d.ok = routing.SelectWorkerScored(d.workers, counts, req.WorkerSelector, req.Agent, d.permMode, d.popts)
 	if d.ok && d.bestOnMachine && d.routingPolicy != nil {
 		d.routeOnMachine(ctx)
 	}
@@ -466,7 +467,7 @@ func (d *dispatchRun) selectMachine(ctx context.Context) error {
 			eligible = append(eligible, w)
 		}
 	}
-	if d.selected, d.outcome, d.ok = SelectWorkerScored(eligible, counts, req.WorkerSelector, req.Agent, d.permMode, d.popts); !d.ok {
+	if d.selected, d.outcome, d.ok = routing.SelectWorkerScored(eligible, counts, req.WorkerSelector, req.Agent, d.permMode, d.popts); !d.ok {
 		return loggedOut
 	}
 	if d.requestedAccount == "" {

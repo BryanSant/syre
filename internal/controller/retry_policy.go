@@ -8,6 +8,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -265,7 +266,7 @@ func (h *Hub) largerMachineExists(ctx context.Context, sel fleetapi.WorkerSelect
 	}
 	for _, w := range workers {
 		w.Status = store.WorkerOnline
-		if selectorMismatch(w, sel, "", "") == "" {
+		if routing.SelectorMismatch(w, sel, "", "") == "" {
 			return true
 		}
 	}

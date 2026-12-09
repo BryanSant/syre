@@ -11,58 +11,6 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Work whose requirements no machine meets is never placed (SYR-FSQP8).
-func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
-	t.Parallel()
-	facts := func(f protocol.MachineFacts) string { raw, _ := json.Marshal(f); return string(raw) }
-	workers := []store.Worker{
-		{ID: "mac", OS: "darwin", Arch: "arm64", Status: store.WorkerOnline, Agents: []string{"mock"},
-			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 16384, GPUs: []protocol.GPU{{Vendor: "apple", Model: "Apple M4", VRAMMB: 16384, Unified: true}},
-				Tools: map[string]string{"xcode": "26.1"}})},
-		{ID: "amd", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, Agents: []string{"mock"},
-			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 32768, GPUs: []protocol.GPU{
-				{Vendor: "amd", Model: "Radeon RX 9060 XT", VRAMMB: 8144}, {Vendor: "amd", Model: "Radeon 610M", VRAMMB: 512, Integrated: true}}})},
-		{ID: "igpu", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, Agents: []string{"mock"},
-			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 16384, GPUs: []protocol.GPU{{Vendor: "intel", VRAMMB: 256, Integrated: true}}})},
-	}
-	pick := func(r fleetapi.WorkRequirements) string {
-		var sel fleetapi.WorkerSelector
-		r.Apply(&sel)
-		w, ok := SelectWorker(workers, nil, sel, "mock", "")
-		if !ok {
-			return "-"
-		}
-		return w.ID
-	}
-	for _, c := range []struct {
-		name string
-		r    fleetapi.WorkRequirements
-		want string // "-": never placed; "*": any machine
-	}{
-		{"arm64", fleetapi.WorkRequirements{Arch: "arm64"}, "mac"},
-		{"riscv", fleetapi.WorkRequirements{Arch: "riscv64"}, "-"},
-		{"windows", fleetapi.WorkRequirements{OS: "windows"}, "-"},
-		{"a gpu (an iGPU doesn't count)", fleetapi.WorkRequirements{GPU: true}, "*gpu"},
-		{"nvidia", fleetapi.WorkRequirements{GPU: true, GPUVendor: "nvidia"}, "-"},
-		{"amd", fleetapi.WorkRequirements{GPUVendor: "AMD"}, "amd"},
-		{"12 GB of VRAM", fleetapi.WorkRequirements{MinVRAMGB: 12}, "mac"},
-		{"32 GB of VRAM", fleetapi.WorkRequirements{MinVRAMGB: 32}, "-"},
-		{"xcode 26", fleetapi.WorkRequirements{Tools: map[string]string{"xcode": "26"}}, "mac"},
-		{"cuda", fleetapi.WorkRequirements{Tools: map[string]string{"cuda": ""}}, "-"},
-		{"48 GB of RAM", fleetapi.WorkRequirements{MinRAMGB: 48}, "-"},
-	} {
-		got := pick(c.r)
-		switch {
-		case c.want == "*gpu":
-			if got != "mac" && got != "amd" {
-				t.Errorf("%s: placed on %s", c.name, got)
-			}
-		case got != c.want:
-			t.Errorf("%s: placed on %s, want %s", c.name, got, c.want)
-		}
-	}
-}
-
 // An issue's gpu hint is a requirement.
 func TestIssueGPUHintIsRequired(t *testing.T) {
 	t.Parallel()

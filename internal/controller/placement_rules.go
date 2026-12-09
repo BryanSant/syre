@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -93,11 +94,11 @@ func (h *Hub) placementRulesFor(ctx context.Context, sc placementScope) []store.
 }
 
 // placementOpts are the scorer inputs for work of scope sc expected to peak at peak.
-func (h *Hub) placementOpts(ctx context.Context, sc placementScope, peak uint64, seed string, locality LocalityScoreFn) PlacementOpts {
-	return PlacementOpts{
+func (h *Hub) placementOpts(ctx context.Context, sc placementScope, peak uint64, seed string, locality routing.LocalityScoreFn) routing.PlacementOpts {
+	return routing.PlacementOpts{
 		Locality: locality,
 		Headroom: h.headroomFn(ctx),
-		Work:     placementWork(peak, seed),
+		Work:     routing.WorkFor(peak, seed),
 		Rules:    h.placementRulesFor(ctx, sc),
 		ClassOf:  machineClass,
 	}
@@ -379,7 +380,7 @@ func (s *Server) handleExplainPlacement(w http.ResponseWriter, r *http.Request) 
 // runs anyway, last, with the warning it already gets. A machine with no account able to
 // enforce approval ("" when the work's mode is decided later) is ruled out either way:
 // running there would change what the agent may do.
-func (h *Hub) withAccounts(ctx context.Context, opts PlacementOpts, agent, accountID string, approval protocol.ApprovalMode, avoid bool) PlacementOpts {
+func (h *Hub) withAccounts(ctx context.Context, opts routing.PlacementOpts, agent, accountID string, approval protocol.ApprovalMode, avoid bool) routing.PlacementOpts {
 	if agent == "" || agent == "shell" {
 		return opts
 	}

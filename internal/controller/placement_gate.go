@@ -326,7 +326,7 @@ func (h *Hub) newGateRun(ctx context.Context, f *placementFleet, ask placementAs
 	return &gateRun{h: h, ctx: ctx, fleet: f, ask: ask, verdicts: map[string]gateVerdict{}}
 }
 
-// check is the gate's verdict for w (PlacementOpts.Gate).
+// check is the gate's verdict for w.
 func (g *gateRun) check(w store.Worker) gateVerdict {
 	if v, ok := g.verdicts[w.ID]; ok {
 		return v
@@ -334,6 +334,13 @@ func (g *gateRun) check(w store.Worker) gateVerdict {
 	v := g.h.gate(g.ctx, g.fleet, w, g.ask)
 	g.verdicts[w.ID] = v
 	return v
+}
+
+// admit is check as the scorer asks it (routing.PlacementOpts.Gate): why w is refused
+// ("" admits it) and the ceiling its use is weighed against.
+func (g *gateRun) admit(w store.Worker) (reason string, slots int) {
+	v := g.check(w)
+	return v.reason, v.slots
 }
 
 // started books the work as started on workerID: the overrides that let it through

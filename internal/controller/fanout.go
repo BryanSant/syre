@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -171,7 +172,7 @@ func (f *fanOut) targets(ctx context.Context) (targets []store.Worker, skipped [
 		}
 		// Whether each machine may take its task now is the placement gate's answer
 		// when the task is dispatched to it (DispatchTask): a full one queues it.
-		if workerMatchesSelector(w, req.WorkerSelector, agentReq, f.permMode) {
+		if routing.MatchesSelector(w, req.WorkerSelector, agentReq, f.permMode) {
 			targets = append(targets, w)
 		}
 	}

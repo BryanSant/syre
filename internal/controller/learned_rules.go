@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -115,10 +116,10 @@ func learnedTarget(category protocol.ErrorKind, target, sc, tc string) (kind, va
 	if _, ram := learnableFailure(category); ram {
 		ts, ss := strings.Split(tc, "/"), strings.Split(sc, "/")
 		if len(ts) >= 3 {
-			have, ok := ramTierGB(ts[2])
+			have, ok := routing.RAMTierGB(ts[2])
 			had, okSrc := 0, false
 			if len(ss) >= 3 {
-				had, okSrc = ramTierGB(ss[2])
+				had, okSrc = routing.RAMTierGB(ss[2])
 			}
 			// Unknown source RAM: the target's tier is still the evidence.
 			if ok && (!okSrc || have > had) {
@@ -206,7 +207,7 @@ func (h *Hub) weakenLearnedRules(ctx context.Context, a store.Attempt, workKey s
 			}
 			w = &got
 		}
-		if ruleTargets(r, *w, func(w store.Worker) string { return h.machineClassFor(ctx, w.ID) }) {
+		if routing.RuleTargets(r, *w, func(w store.Worker) string { return h.machineClassFor(ctx, w.ID) }) {
 			h.endLearnedRule(ctx, r, fmt.Sprintf("%s failed with %s on %s (attempt %s)", workKey, a.FailureCategory, w.Name, a.ID))
 		}
 	}

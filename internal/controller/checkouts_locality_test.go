@@ -6,48 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
-
-// Locality is preferred until the machine with the checkout is saturated: then work
-// spills to the other machines, least loaded first (SYR-WCH0N).
-func TestLocalityPreferredUntilSaturated(t *testing.T) {
-	t.Parallel()
-	local := store.Worker{ID: "w-local", Name: "local", Status: store.WorkerOnline, Agents: []string{"mock"}}
-	remote := store.Worker{ID: "w-remote", Name: "remote", Status: store.WorkerOnline, Agents: []string{"mock"}}
-	far := store.Worker{ID: "w-far", Name: "far", Status: store.WorkerOnline, Agents: []string{"mock"}}
-	workers := []store.Worker{remote, far, local}
-	locality := func(w store.Worker) (int, bool, bool) {
-		if w.ID == "w-local" {
-			return 1, true, true
-		}
-		return 0, false, true // the repo has a remote: others can clone it
-	}
-	counts := map[string]int{}
-	// The placement gate's concurrency ceiling, alone.
-	const ceiling = 2
-	slots := func(w store.Worker) gateVerdict {
-		if counts[w.ID] >= ceiling {
-			return gateVerdict{reason: "at concurrency ceiling"}
-		}
-		return gateVerdict{slots: ceiling}
-	}
-	var got []string
-	for range 6 {
-		w, _, ok := SelectWorkerScored(workers, counts, fleetapi.WorkerSelector{}, "mock", "", PlacementOpts{Locality: locality, Gate: slots})
-		if !ok {
-			got = append(got, "-")
-			continue
-		}
-		counts[w.ID]++
-		got = append(got, w.Name)
-	}
-	if got[0] != "local" || got[1] != "local" || counts["w-local"] != 2 || counts["w-far"] != 2 || counts["w-remote"] != 2 {
-		t.Fatalf("placements %v (%v): want local twice, then the others", got, counts)
-	}
-}
 
 // A machine with the checkout but no memory headroom for the work's expected peak is
 // saturated too: the issue goes to the machine that has room.
