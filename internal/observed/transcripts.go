@@ -69,7 +69,7 @@ func (s *Service) Transcript(ctx context.Context, taskID string) (protocol.Obser
 	if fresh {
 		return cached, nil
 	}
-	res, err := s.fetchTranscript(ctx, t)
+	res, err := s.fetchTranscript(ctx, t, true)
 	if err != nil {
 		if e != nil && cached.Available {
 			return cached, nil // keep showing what we have; the next view retries
@@ -85,14 +85,35 @@ func (s *Service) Transcript(ctx context.Context, taskID string) (protocol.Obser
 	return res, nil
 }
 
-// fetchTranscript asks t's machine for its transcript and starts (or renews) its watch.
-func (s *Service) fetchTranscript(ctx context.Context, t store.Task) (protocol.ObservedTranscript, error) {
+// transcriptSnapshot is t's transcript as it stands, for a session about to be adopted:
+// the cached copy while its watch is fresh, else read from its machine without starting
+// a watch (and not cached), else a stale cached copy. ok is false when none is available.
+func (s *Service) transcriptSnapshot(ctx context.Context, t store.Task) (protocol.ObservedTranscript, bool) {
+	s.transcripts.mu.Lock()
+	var cached protocol.ObservedTranscript
+	fresh := false
+	if e := s.transcripts.byTask[t.ID]; e != nil {
+		cached = e.res
+		fresh = time.Since(e.renewedAt) < transcriptRenewEvery
+	}
+	s.transcripts.mu.Unlock()
+	if fresh && cached.Available {
+		return cached, true
+	}
+	if res, err := s.fetchTranscript(ctx, t, false); err == nil && res.Available {
+		return res, true
+	}
+	return cached, cached.Available
+}
+
+// fetchTranscript asks t's machine for its transcript; watch starts (or renews) its watch.
+func (s *Service) fetchTranscript(ctx context.Context, t store.Task, watch bool) (protocol.ObservedTranscript, error) {
 	if !s.d.Links.Linked(t.WorkerID) {
 		return protocol.ObservedTranscript{}, errors.New(s.d.Links.Label(ctx, t.WorkerID) + " isn't connected, so its sessions' transcripts can't be read now")
 	}
 	rctx, cancel := context.WithTimeout(ctx, transcriptFetchTimeout)
 	defer cancel()
-	env, err := s.d.Links.Request(rctx, t.WorkerID, protocol.MsgObservedTranscript, protocol.ObservedTranscriptRequest{ExternalID: t.ExternalID, Watch: true})
+	env, err := s.d.Links.Request(rctx, t.WorkerID, protocol.MsgObservedTranscript, protocol.ObservedTranscriptRequest{ExternalID: t.ExternalID, Watch: watch})
 	if err != nil {
 		return protocol.ObservedTranscript{}, err
 	}

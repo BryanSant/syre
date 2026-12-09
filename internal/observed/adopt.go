@@ -270,7 +270,7 @@ func (s *Service) finishAdopt(ctx context.Context, t store.Task, res protocol.Ob
 	// Snapshot any prior observed transcript before retiring the external task so the
 	// adopted chat opens with full conversation context instead of a blank screen.
 	var priorEvents []protocol.AgentChatEvent
-	if tr, err := s.Transcript(ctx, t.ID); err == nil && tr.Available {
+	if tr, ok := s.transcriptSnapshot(ctx, t); ok {
 		priorEvents = tr.Events
 	}
 
