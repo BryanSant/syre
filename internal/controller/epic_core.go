@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -323,7 +324,7 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 	}
 	workdir := wts[0].Path
 	if len(wts) > 1 {
-		workdir = parentDirOf(workdir)
+		workdir = pathutil.ParentOf(workdir)
 	}
 	repoID := ""
 	if len(d.Repos) == 1 {
@@ -355,13 +356,4 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 	}
 	h.pulseIssueTransition(ctx, updated, &t, nil, "")
 	return t.ID, nil
-}
-
-// parentDirOf is a machine's path's folder (a machine's paths use its own separators).
-func parentDirOf(p string) string {
-	i := strings.LastIndexAny(p, `/\`)
-	if i <= 0 {
-		return p
-	}
-	return p[:i]
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -233,7 +234,7 @@ func CheckoutsCwd(repos []RestoredRepo) string {
 	if len(repos) == 1 {
 		return repos[0].Path
 	}
-	return parentDir(repos[0].Path)
+	return pathutil.ParentOf(repos[0].Path)
 }
 
 // RevertResult is a revert's checkouts.
@@ -460,13 +461,4 @@ func (s *Service) AcceptsDownload(_ context.Context, machine, scope string, d bl
 	defer s.mu.Unlock()
 	op := s.ops[scope]
 	return op != nil && op.machine == machine && op.digests[string(d)]
-}
-
-// parentDir is a machine's path's folder (a machine's paths use its own separators).
-func parentDir(p string) string {
-	i := strings.LastIndexAny(p, `/\`)
-	if i <= 0 {
-		return p
-	}
-	return p[:i]
 }

@@ -50,3 +50,14 @@ func equalClean(a, b string) bool {
 }
 
 const foldsCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
+// ParentOf is the directory holding p, a path on some machine of the fleet: either
+// separator ends a segment, whatever this OS uses (filepath.Dir would not split a
+// Windows path on Linux). A path with no parent is returned as it is.
+func ParentOf(p string) string {
+	i := strings.LastIndexAny(p, `/\`)
+	if i <= 0 {
+		return p
+	}
+	return p[:i]
+}

@@ -13,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -418,15 +417,6 @@ func (s *Service) machineSID(ctx context.Context, id string) string {
 		return w.SID
 	}
 	return ""
-}
-
-// parentDir is a machine's path's folder (a machine's paths use its own separators).
-func parentDir(p string) string {
-	i := strings.LastIndexAny(p, `/\`)
-	if i <= 0 {
-		return p
-	}
-	return p[:i]
 }
 
 // request sends msgType to machine and decodes its answer as T, waiting up to timeout.

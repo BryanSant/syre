@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
@@ -381,7 +382,7 @@ func (sw *chatSwitch) cwd() string {
 		return "~"
 	}
 	if sw.issue != nil {
-		return parentDir(sw.placed[0].Path) // the issue's folder, as its bindings make it
+		return pathutil.ParentOf(sw.placed[0].Path) // the issue's folder, as its bindings make it
 	}
 	return snapshot.CheckoutsCwd(sw.placed)
 }

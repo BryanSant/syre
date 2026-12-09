@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
@@ -481,7 +482,7 @@ func (m *migration) place(ctx context.Context) error {
 	m.res.Checkout = placed[0].Path
 	m.res.Workdir = m.res.Checkout
 	if m.chat != nil || len(m.repos) > 1 {
-		m.res.Workdir = parentDir(placed[0].Path) // the issue's (or task's) folder of checkouts
+		m.res.Workdir = pathutil.ParentOf(placed[0].Path) // the issue's (or task's) folder of checkouts
 	}
 	return nil
 }

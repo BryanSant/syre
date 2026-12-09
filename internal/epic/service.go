@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
@@ -638,7 +639,7 @@ func (s *Service) final(ctx context.Context, epicID string) {
 			failed("restore the integration branch: " + err.Error())
 			return
 		}
-		gate := protocol.PipelineGate{OpID: ids.UUID(), Dir: parentDir(placed[0].Path), VerifyCmd: epic.VerifyCmd}
+		gate := protocol.PipelineGate{OpID: ids.UUID(), Dir: pathutil.ParentOf(placed[0].Path), VerifyCmd: epic.VerifyCmd}
 		var out []Placed
 		for i, p := range placed {
 			b := branches[i]
@@ -773,15 +774,6 @@ func (s *Service) onGated(_ context.Context, from fleet.Link, env protocol.Envel
 	case op.done <- p:
 	default:
 	}
-}
-
-// parentDir is a machine's path's folder.
-func parentDir(p string) string {
-	i := strings.LastIndexAny(p, `/\`)
-	if i <= 0 {
-		return p
-	}
-	return p[:i]
 }
 
 // --- views and retention -----------------------------------------------------------------
