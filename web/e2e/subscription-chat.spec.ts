@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, newChat, test } from './fixtures';
+import { type Api, expect, newChat, test } from './fixtures';
 
 /**
  * Subscription-only acceptance flow (SYR-8Y5PS): chat with a logged-in agent CLI account and
@@ -11,8 +11,8 @@ import { expect, newChat, test } from './fixtures';
  * All tests share one hub and one syred. The HIT_LIMIT directive marks the mock account's
  * weekly window exhausted for later probes, so every test picks its account explicitly and
  * the usage-limit test copes with "mock" already being exhausted (CI retries). A used-up
- * window is only a warning (the turn still runs). Each usage-limit test ends by sending
- * RESET_LIMITS on both accounts, so no later spec finds them used up.
+ * window is only a warning (the turn still runs). Each usage-limit test ends by resetting
+ * both accounts (resetMockLimits), so no later test or spec finds them used up.
  */
 
 /** The visible status pill (header on desktop, under the header on mobile). */
@@ -63,16 +63,52 @@ async function send(chat: Locator, text: string): Promise<void> {
   await expect(chat.getByTestId('user-bubble').filter({ hasText: text })).toBeVisible();
 }
 
-/** Undoes HIT_LIMIT on both mock accounts (the mock engine's RESET_LIMITS directive). */
-async function resetMockLimits(page: Page): Promise<void> {
+const MOCK_ACCOUNTS = ['mock', 'mock2'] as const;
+
+/**
+ * Undoes HIT_LIMIT on both mock accounts (the mock engine's RESET_LIMITS directive) and waits
+ * until the hub has both usable again. A chat aimed at a used-up account runs on its healthy
+ * sibling instead (provider substitution), which would send the reset to the wrong account,
+ * so the sibling is paused (an account provider.disable) while each account is reset: with no
+ * sibling to move to, the chat keeps the account it names.
+ */
+async function resetMockLimits(page: Page, api: Api): Promise<void> {
   await page.goto('/work');
-  for (const accountId of ['mock', 'mock2'] as const) {
-    const chat = await newChat(page, accountId);
-    await send(chat, 'RESET_LIMITS');
-    await expect(
-      chat.getByTestId('assistant-message').filter({ hasText: 'Mock usage limits reset.' }),
-    ).toBeVisible();
+  for (const accountId of MOCK_ACCOUNTS) {
+    const sibling = MOCK_ACCOUNTS.find((id) => id !== accountId)!;
+    const pause = await api<{ id: string }>('POST', '/api/directives', {
+      kind: 'provider.disable',
+      target: sibling,
+      reason: `e2e: reset ${accountId}`,
+      params: { scope: 'account' },
+    });
+    try {
+      const chat = await newChat(page, accountId);
+      await send(chat, 'RESET_LIMITS');
+      await expect(
+        chat.getByTestId('assistant-message').filter({ hasText: 'Mock usage limits reset.' }),
+      ).toBeVisible();
+      // Still on the account it names (a substitution would show the sibling here).
+      await expect(chat.getByTestId('account-chip')).toContainText(
+        accountId === 'mock' ? /Mock(?! 2)/ : /Mock 2/,
+      );
+    } finally {
+      await api('POST', `/api/directives/${pause.id}/end`);
+    }
   }
+  await expect
+    .poll(async () => {
+      const [{ accounts }, { subscriptions }] = await Promise.all([
+        api<{ accounts: Array<{ id: string; exhausted?: boolean }> }>('GET', '/api/agents/accounts'),
+        api<{ subscriptions: Array<{ id: string; status: string }> }>('GET', '/api/subscriptions'),
+      ]);
+      return MOCK_ACCOUNTS.map((id) => ({
+        id,
+        exhausted: accounts.find((a) => a.id === id)?.exhausted ?? false,
+        status: subscriptions.find((s) => s.id === id)?.status,
+      }));
+    })
+    .toEqual(MOCK_ACCOUNTS.map((id) => ({ id, exhausted: false, status: 'active' })));
 }
 
 test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
@@ -81,9 +117,9 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
 
-  test.afterEach(async ({ page }, testInfo) => {
+  test.afterEach(async ({ page, api }, testInfo) => {
     if (testInfo.title.startsWith('usage limit:') && testInfo.status !== 'skipped') {
-      await resetMockLimits(page);
+      await resetMockLimits(page, api);
     }
   });
 
