@@ -228,7 +228,9 @@ export function XtermPane(props: XtermPaneProps) {
         setRowPx(pager.rowHeight());
         pager.refresh();
       }
-      if (cols > 0 && rows > 0) {
+      // Only the viewer in control sizes the agent's terminal: read-only, Wall-tile and
+      // phone viewers fit their own view and leave the PTY alone.
+      if (cols > 0 && rows > 0 && currentInteractive) {
         app.socket.sendPtyResize(props.taskId, cols, rows);
       }
     } catch {
@@ -435,8 +437,11 @@ export function XtermPane(props: XtermPaneProps) {
   createEffect(
     () => ({ id: props.taskId, interactive: interactiveMode() }),
     ({ id, interactive }) => {
+      const tookControl = interactive && !currentInteractive;
       currentTaskId = id;
       currentInteractive = interactive;
+      // Taking control sizes the agent's terminal to this view.
+      if (tookControl) fitAndNotify();
     },
   );
 
