@@ -211,6 +211,19 @@ func cursorTimestamp(s string) time.Time {
 	return t
 }
 
+// cursorConv is the state CursorEvents carries across a chat's messages.
+type cursorConv struct {
+	sessionID string
+	mod       time.Time
+	last      int // index of the batch's last prompt, -1 if none
+	at        time.Time
+	status    protocol.ChatStatus
+	tools     map[string]*protocol.AgentToolCall
+	made      map[string]cursorToolUse // tool calls of this batch, for their results' jobs
+	cut       map[string]bool          // an interrupted step's calls still without a result
+	out       []protocol.AgentChatEvent
+}
+
 // CursorEvents turns a chat's messages (in order) into normalized events:
 //
 //   - a user message with a <user_query>: user_message (the query), status working; other
@@ -227,36 +240,22 @@ func cursorTimestamp(s string) time.Time {
 // after the batch's last prompt take mod (the store's last write). A non-empty title
 // (cursor-agent named the chat) comes first.
 func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) []protocol.AgentChatEvent {
-	var out []protocol.AgentChatEvent
 	last := -1
 	for i, m := range msgs {
 		if m.Role == "user" && cursorQueryRe.Match(m.Content) {
 			last = i
 		}
 	}
-	at := mod
-	var status protocol.ChatStatus
-	tools := map[string]*protocol.AgentToolCall{}
-	made := map[string]cursorToolUse{} // tool calls of this batch, for their results' jobs
-	var cut map[string]bool            // an interrupted step's calls still without a result
-	add := func(ev protocol.AgentChatEvent) {
-		ev.At, ev.AgentSessionID = at, sessionID
-		if ev.Kind == protocol.EventStatus {
-			if ev.Status == status {
-				return
-			}
-			status = ev.Status
-		}
-		out = append(out, ev)
-	}
-	set := func(s protocol.ChatStatus) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}) }
-	end := func(reason protocol.StopReason) {
-		cut = nil
-		add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason})
-		set(protocol.ChatStatusIdle)
+	c := &cursorConv{
+		sessionID: sessionID,
+		mod:       mod,
+		last:      last,
+		at:        mod,
+		tools:     map[string]*protocol.AgentToolCall{},
+		made:      map[string]cursorToolUse{},
 	}
 	if title != "" {
-		add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: textutil.EllipsizeBytes(title, 200)})
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: textutil.EllipsizeBytes(title, 200)})
 	}
 	for i, m := range msgs {
 		var parts []cursorPart
@@ -268,145 +267,195 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		}
 		switch m.Role {
 		case "user":
-			var all strings.Builder
-			for _, p := range parts {
-				if p.Type == "text" {
-					all.WriteString(p.Text)
-				}
-			}
-			// cursor-agent telling the model background jobs ended: their end, no prompt.
-			if jobs, ok := cursorNotificationJobs(all.String()); ok {
-				if i == last {
-					at = mod
-				}
-				for _, j := range jobs {
-					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
-				}
-				if cursorQueryRe.MatchString(all.String()) {
-					set(protocol.ChatStatusWorking) // the model takes a turn to report it
-				}
-				continue
-			}
-			q := cursorQueryRe.FindStringSubmatch(all.String())
-			if q == nil {
-				continue
-			}
-			if cut != nil {
-				end(protocol.StopCancelled) // the interrupted step's calls got no result
-			}
-			at = mod
-			if i != last {
-				if ts := cursorTimestampRe.FindStringSubmatch(all.String()); ts != nil {
-					if t := cursorTimestamp(ts[1]); !t.IsZero() {
-						at = t
-					}
-				}
-			}
-			if prompt := strings.TrimSpace(q[1]); prompt != "" {
-				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: m.BlobID, Text: redactCut(prompt, claudePromptMax)})
-				set(protocol.ChatStatusWorking)
-			}
+			c.user(i, m, parts)
 		case "assistant":
-			calls := 0
-			var ids []string
-			var b strings.Builder
-			for _, p := range parts {
-				switch p.Type {
-				case "text":
-					b.WriteString(p.Text)
-				case "tool-call":
-					calls++
-					ids = append(ids, p.ToolCallID)
-					var call cursorToolUse
-					call.name, call.args = cursorUnwrap(p.ToolName, p.Args)
-					made[p.ToolCallID] = call
-					tc := cursorToolCall(p.ToolCallID, call.name, call.args)
-					tools[p.ToolCallID] = tc
-					cp := *tc
-					set(protocol.ChatStatusWorking)
-					add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
-					if j := cursorStartJob(p.ToolCallID, call); j != nil {
-						add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
-					}
-				}
-			}
-			if t := strings.TrimSpace(b.String()); t != "" {
-				set(protocol.ChatStatusWorking)
-				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmp.Or(m.ID, m.BlobID), Text: redactCut(t, claudeMessageMax)})
-			}
-			// A batch that continues a turn starts with no status: its final step still
-			// ends the turn.
-			interrupted := cursorInterrupted(m.ProviderOptions)
-			switch {
-			case calls == 0 && status != protocol.ChatStatusIdle:
-				if interrupted {
-					end(protocol.StopCancelled)
-				} else {
-					end(protocol.StopEndTurn)
-				}
-			case calls > 0 && interrupted:
-				cut = make(map[string]bool, len(ids))
-				for _, id := range ids {
-					cut[id] = true
-				}
-			}
+			c.assistant(m, parts)
 		case "tool":
-			results := 0
-			for _, p := range parts {
-				if p.Type == "tool-result" {
-					results++
-				}
-			}
-			for _, p := range parts {
-				if p.Type != "tool-result" {
-					continue
-				}
-				call, ok := made[p.ToolCallID]
-				if !ok {
-					call.name, _ = cursorUnwrap(p.ToolName, nil)
-				}
-				tc := tools[p.ToolCallID]
-				if tc == nil {
-					tc = cursorToolCall(p.ToolCallID, call.name, nil)
-				}
-				delete(tools, p.ToolCallID)
-				delete(made, p.ToolCallID)
-				var opts jsontext.Value
-				if results == 1 { // the message's options describe its only result
-					opts = m.ProviderOptions
-				}
-				done := *tc
-				done.Status = protocol.ToolCompleted
-				if p.IsError || cursorResultFailed(opts) {
-					done.Status = protocol.ToolFailed
-				}
-				var res string
-				if unmarshal(p.Result, &res) != nil {
-					res = string(p.Result)
-				}
-				if done.Kind == protocol.ToolExecute {
-					if code, ok := cursorOutputExitCode(res); ok {
-						done.ExitCode = &code
-						if code != 0 {
-							done.Status = protocol.ToolFailed
-						}
-					}
-				}
-				done.Output = chat.Redact(textutil.EllipsizeBytes(res, 4000))
-				if j := cursorResultJob(p, call, opts, res); j != nil {
-					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
-				}
-				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &done})
-				if cut != nil {
-					delete(cut, p.ToolCallID)
-					if len(cut) == 0 {
-						end(protocol.StopCancelled)
-					}
-				}
+			c.toolResults(m, parts)
+		}
+	}
+	return c.out
+}
+
+// add stamps ev with the current time and session and appends it, dropping a
+// status event that repeats the current status.
+func (c *cursorConv) add(ev protocol.AgentChatEvent) {
+	ev.At, ev.AgentSessionID = c.at, c.sessionID
+	if ev.Kind == protocol.EventStatus {
+		if ev.Status == c.status {
+			return
+		}
+		c.status = ev.Status
+	}
+	c.out = append(c.out, ev)
+}
+
+// set adds a status event.
+func (c *cursorConv) set(s protocol.ChatStatus) {
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s})
+}
+
+// end ends the turn with reason and goes idle, forgetting any interrupted step.
+func (c *cursorConv) end(reason protocol.StopReason) {
+	c.cut = nil
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason})
+	c.set(protocol.ChatStatusIdle)
+}
+
+// user handles user message i: a background-job notification ends those jobs;
+// a <user_query> starts a turn at its prompt's timestamp; anything else is skipped.
+func (c *cursorConv) user(i int, m cursorMessage, parts []cursorPart) {
+	var all strings.Builder
+	for _, p := range parts {
+		if p.Type == "text" {
+			all.WriteString(p.Text)
+		}
+	}
+	// cursor-agent telling the model background jobs ended: their end, no prompt.
+	if jobs, ok := cursorNotificationJobs(all.String()); ok {
+		if i == c.last {
+			c.at = c.mod
+		}
+		for _, j := range jobs {
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+		}
+		if cursorQueryRe.MatchString(all.String()) {
+			c.set(protocol.ChatStatusWorking) // the model takes a turn to report it
+		}
+		return
+	}
+	q := cursorQueryRe.FindStringSubmatch(all.String())
+	if q == nil {
+		return
+	}
+	if c.cut != nil {
+		c.end(protocol.StopCancelled) // the interrupted step's calls got no result
+	}
+	c.at = c.mod
+	if i != c.last {
+		if ts := cursorTimestampRe.FindStringSubmatch(all.String()); ts != nil {
+			if t := cursorTimestamp(ts[1]); !t.IsZero() {
+				c.at = t
 			}
 		}
 	}
-	return out
+	if prompt := strings.TrimSpace(q[1]); prompt != "" {
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: m.BlobID, Text: redactCut(prompt, claudePromptMax)})
+		c.set(protocol.ChatStatusWorking)
+	}
+}
+
+// assistant handles an assistant step: its tool calls (and the jobs they start)
+// and its text; a step without tool calls ends the turn, and an interrupted step
+// with tool calls is remembered until their results.
+func (c *cursorConv) assistant(m cursorMessage, parts []cursorPart) {
+	calls := 0
+	var ids []string
+	var b strings.Builder
+	for _, p := range parts {
+		switch p.Type {
+		case "text":
+			b.WriteString(p.Text)
+		case "tool-call":
+			calls++
+			ids = append(ids, p.ToolCallID)
+			var call cursorToolUse
+			call.name, call.args = cursorUnwrap(p.ToolName, p.Args)
+			c.made[p.ToolCallID] = call
+			tc := cursorToolCall(p.ToolCallID, call.name, call.args)
+			c.tools[p.ToolCallID] = tc
+			cp := *tc
+			c.set(protocol.ChatStatusWorking)
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
+			if j := cursorStartJob(p.ToolCallID, call); j != nil {
+				c.add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+			}
+		}
+	}
+	if t := strings.TrimSpace(b.String()); t != "" {
+		c.set(protocol.ChatStatusWorking)
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmp.Or(m.ID, m.BlobID), Text: redactCut(t, claudeMessageMax)})
+	}
+	// A batch that continues a turn starts with no status: its final step still
+	// ends the turn.
+	interrupted := cursorInterrupted(m.ProviderOptions)
+	switch {
+	case calls == 0 && c.status != protocol.ChatStatusIdle:
+		if interrupted {
+			c.end(protocol.StopCancelled)
+		} else {
+			c.end(protocol.StopEndTurn)
+		}
+	case calls > 0 && interrupted:
+		c.cut = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			c.cut[id] = true
+		}
+	}
+}
+
+// toolResults handles a tool message: each tool-result part completes its call.
+func (c *cursorConv) toolResults(m cursorMessage, parts []cursorPart) {
+	results := 0
+	for _, p := range parts {
+		if p.Type == "tool-result" {
+			results++
+		}
+	}
+	for _, p := range parts {
+		if p.Type != "tool-result" {
+			continue
+		}
+		var opts jsontext.Value
+		if results == 1 { // the message's options describe its only result
+			opts = m.ProviderOptions
+		}
+		c.toolResult(p, opts)
+	}
+}
+
+// toolResult completes the call a tool-result part answers (failed when marked
+// an error or exiting non-zero), adds the job it ends, and ends an interrupted
+// turn once its last call has a result.
+func (c *cursorConv) toolResult(p cursorPart, opts jsontext.Value) {
+	call, ok := c.made[p.ToolCallID]
+	if !ok {
+		call.name, _ = cursorUnwrap(p.ToolName, nil)
+	}
+	tc := c.tools[p.ToolCallID]
+	if tc == nil {
+		tc = cursorToolCall(p.ToolCallID, call.name, nil)
+	}
+	delete(c.tools, p.ToolCallID)
+	delete(c.made, p.ToolCallID)
+	done := *tc
+	done.Status = protocol.ToolCompleted
+	if p.IsError || cursorResultFailed(opts) {
+		done.Status = protocol.ToolFailed
+	}
+	var res string
+	if unmarshal(p.Result, &res) != nil {
+		res = string(p.Result)
+	}
+	if done.Kind == protocol.ToolExecute {
+		if code, ok := cursorOutputExitCode(res); ok {
+			done.ExitCode = &code
+			if code != 0 {
+				done.Status = protocol.ToolFailed
+			}
+		}
+	}
+	done.Output = chat.Redact(textutil.EllipsizeBytes(res, 4000))
+	if j := cursorResultJob(p, call, opts, res); j != nil {
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+	}
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &done})
+	if c.cut != nil {
+		delete(c.cut, p.ToolCallID)
+		if len(c.cut) == 0 {
+			c.end(protocol.StopCancelled)
+		}
+	}
 }
 
 // cursorInterrupted reports a step the user interrupted, from its message's providerOptions:
