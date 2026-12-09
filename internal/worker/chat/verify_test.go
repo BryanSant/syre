@@ -320,3 +320,53 @@ func sameDir(t *testing.T, got, want string) {
 		t.Fatalf("dir %q (%v) != %q (%v)", got, err1, want, err2)
 	}
 }
+
+// gateProbeEngine ends every turn at once, then emits a notice, timing how long the
+// manager held its turn-end emit.
+type gateProbeEngine struct{ emitTook chan time.Duration }
+
+func (e *gateProbeEngine) Agent() string { return "gateprobe" }
+func (e *gateProbeEngine) Probe(context.Context, Account) protocol.AgentAccount {
+	return protocol.AgentAccount{}
+}
+func (e *gateProbeEngine) Open(_ context.Context, _ Account, _ protocol.AgentChatOpen, emit Emit) (Session, error) {
+	emit(protocol.AgentChatEvent{Kind: protocol.EventSessionReady, AgentSessionID: "s1"})
+	return &gateProbeSession{e: e, emit: emit}, nil
+}
+
+type gateProbeSession struct {
+	e    *gateProbeEngine
+	emit Emit
+}
+
+func (s *gateProbeSession) Prompt(_ context.Context, p protocol.AgentChatPrompt) error {
+	go func() {
+		start := time.Now()
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: p.TurnID, StopReason: protocol.StopEndTurn})
+		s.e.emitTook <- time.Since(start)
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: "after the turn"})
+	}()
+	return nil
+}
+func (s *gateProbeSession) Respond(context.Context, protocol.AgentChatRespond) error { return nil }
+func (s *gateProbeSession) Control(context.Context, protocol.AgentChatControl) error { return nil }
+func (s *gateProbeSession) AgentSessionID() string                                   { return "s1" }
+func (s *gateProbeSession) Close() error                                             { return nil }
+
+// An issue turn's gate runs off the engine's reader: the engine's turn-end emit returns
+// at once (the reader keeps draining the agent), and its later events still follow the
+// turn end.
+func TestManagerIssueGateRunsOffTheEngineReader(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh syntax")
+	}
+	eng := &gateProbeEngine{emitTook: make(chan time.Duration, 1)}
+	tm := newTestManager(t, func(o *ManagerOptions) { o.Engines = map[string]Engine{"gateprobe": eng} })
+	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: "gateprobe", Cwd: t.TempDir(), IssueSID: "SYR-GATE1", VerifyCmd: "sleep 2"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "go"})
+	if took := <-eng.emitTook; took > time.Second {
+		t.Fatalf("the turn-end emit was held %v, while the gate ran", took)
+	}
+	_, i := tm.col.waitFor(t, 0, "turn end", kind(protocol.EventTurnEnd))
+	tm.col.waitFor(t, i, "the notice after it", kind(protocol.EventNotice))
+}

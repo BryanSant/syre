@@ -177,6 +177,10 @@ type chatState struct {
 	commands   map[string]*runningCommand
 	pending    map[string]bool // open elicitations
 	errorSeen  bool            // an EventError was emitted by the current open attempt
+	// held is non-nil while an issue turn's end is processed off the engine's reader
+	// (its git capture and gate can take many minutes): the engine's later events wait
+	// here, in order, so the reader keeps draining the agent's output meanwhile.
+	held []heldEvent
 	// suspended: the user froze this chat's engine process tree. No idle close or new
 	// turns until Resume.
 	suspended bool
@@ -1411,8 +1415,58 @@ func (m *Manager) notifyOpenChatsChange() {
 
 // --- events ---------------------------------------------------------------------------
 
-// onEngineEvent stamps and forwards an engine event, tracking turn and session state.
+// heldEvent is an engine event waiting behind an issue turn's end (chatState.held).
+type heldEvent struct {
+	gen int
+	ev  protocol.AgentChatEvent
+}
+
+// onEngineEvent stamps and forwards an engine event, tracking turn and session state. It
+// runs on the engine's reader, so the end of an issue turn, whose checkout capture and
+// gate can run for many minutes, is finished on a goroutine of its own, with the
+// engine's later events held until it is done.
 func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEvent) {
+	c.mu.Lock()
+	if c.held != nil {
+		c.held = append(c.held, heldEvent{gen, ev})
+		c.mu.Unlock()
+		return
+	}
+	offReader := (ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError) &&
+		c.gen == gen && strings.TrimSpace(c.opts.IssueSID) != ""
+	if offReader {
+		c.held = []heldEvent{}
+		if ev.Kind == protocol.EventError {
+			c.errorSeen = true // a failed open reads it as soon as the engine's Open returns
+		}
+	}
+	c.mu.Unlock()
+	if !offReader {
+		m.processEngineEvent(c, gen, ev)
+		return
+	}
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		m.processEngineEvent(c, gen, ev)
+		for {
+			c.mu.Lock()
+			batch := c.held
+			if len(batch) == 0 {
+				c.held = nil
+				c.mu.Unlock()
+				return
+			}
+			c.held = []heldEvent{}
+			c.mu.Unlock()
+			for _, h := range batch {
+				m.processEngineEvent(c, h.gen, h.ev)
+			}
+		}
+	}()
+}
+
+func (m *Manager) processEngineEvent(c *chatState, gen int, ev protocol.AgentChatEvent) {
 	var (
 		gitByRepo map[string]*protocol.GitSummary
 		gateRes   *gateOutcome
