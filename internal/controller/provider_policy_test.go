@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -545,5 +546,27 @@ func TestRetargetChatResetsModelOnAgentSwitch(t *testing.T) {
 	}
 	if cs2.Agent != "claude" || cs2.Model != "claude-sonnet-4-6" || cs2.Effort != "medium" || cs2.AgentSessionID != "" {
 		t.Fatalf("implicit fallback leaked old model/session: %+v", cs2)
+	}
+}
+
+// Approving one proposal twice at once applies it once.
+func TestApprovePolicyProposalTwiceCreatesOneDirective(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	if err := th.st.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesConfirm}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Target: "codex", Directive: store.DirectiveProviderDisable})
+	if err != nil || res.Pending == nil {
+		t.Fatalf("propose: %+v %v", res, err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { _, _ = th.h.ApprovePolicyProposal(userCtx(), res.Pending.ID) })
+	}
+	wg.Wait()
+	if list := providerDirectives(t, th.st); len(list) != 1 {
+		t.Fatalf("directives after concurrent approvals = %d, want 1", len(list))
 	}
 }

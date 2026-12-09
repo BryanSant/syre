@@ -382,6 +382,7 @@ type Hub struct {
 	directiveKick    chan struct{}
 	directiveWarned  map[string]struct{}
 	directiveMu      sync.Mutex
+	proposalMu       sync.Mutex // serializes deciding policy proposals: one decision, one directive
 	signals          *signals.Store
 	issuePresence    *IssuePresence
 	progressMu       sync.Mutex

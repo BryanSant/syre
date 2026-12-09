@@ -357,6 +357,8 @@ func policyProposalSummary(d store.Directive, loc *time.Location) string {
 // ApprovePolicyProposal applies a pending confirm-mode change with the cause
 // captured when the Orchestrator asked.
 func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Directive, error) {
+	h.proposalMu.Lock()
+	defer h.proposalMu.Unlock()
 	p, err := h.policyProposal(ctx, id)
 	if err != nil {
 		return store.Directive{}, err
@@ -388,6 +390,8 @@ func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Direc
 
 // DenyPolicyProposal drops a pending confirm-mode change.
 func (h *Hub) DenyPolicyProposal(ctx context.Context, id string) (store.PolicyProposal, error) {
+	h.proposalMu.Lock()
+	defer h.proposalMu.Unlock()
 	p, err := h.policyProposal(ctx, id)
 	if err != nil {
 		return store.PolicyProposal{}, err
