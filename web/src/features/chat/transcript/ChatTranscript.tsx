@@ -14,7 +14,6 @@ import { useApp } from '../../../core/app-context';
 import { displayId } from '../../../shared/DisplayId';
 import { safeHttpUrl } from '../../../shared/safe-url';
 import { TurnChanges } from '../../snapshot/TurnChanges';
-import { MachineSwitchDivider } from '../switch/MachineSwitchDivider';
 import type {
   AgentAccount,
   AgentTokenUsage,
@@ -68,6 +67,7 @@ import { ErrorCard } from './ErrorCard';
 import { ToolCallCard } from './ToolCallCard';
 import { TurnActivity } from './TurnActivity';
 import { TurnTraceDrawer } from './TurnTraceDrawer';
+import { NoticeLine, PlanCard } from './TranscriptParts';
 import './ChatTranscript.css';
 
 /** Distance from the bottom (px) past which scrolling up unsticks from the feed (SYR-CMCX9). */
@@ -1618,64 +1618,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 : undefined
             }
           >
-            {(pl) => (
-              <div
-                class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3"
-                data-testid="plan"
-              >
-                <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
-                  <Icon name="list-todo" size={16} />
-                  <span>Plan</span>
-                  <Show when={app.chatActivityPref.showTimestamps()}>
-                    <ActivityStamp at={pl().at} showTime={true} class="ml-auto normal-case font-normal tracking-normal" />
-                  </Show>
-                </div>
-                <ul class="space-y-1.5">
-                  <For each={pl().items} keyed={false}>
-                    {(p) => (
-                      <li class="flex items-start gap-2 fs-12.5">
-                        <span class="mt-0.5 shrink-0">
-                          <Switch
-                            fallback={
-                              <span
-                                class="mt-[3px] block h-2.5 w-2.5 rounded-full border border-[var(--sy-text-muted)]"
-                                role="img"
-                                aria-label="To do"
-                              />
-                            }
-                          >
-                            <Match when={p().status === 'completed'}>
-                              <span class="text-[var(--sy-green)]" role="img" aria-label="Done">
-                                <Icon name="check-circle" size={16} />
-                              </span>
-                            </Match>
-                            <Match when={p().status === 'in_progress'}>
-                              <span
-                                class="sy-spinner text-[var(--sy-blue)] mt-0.5"
-                                style={{ width: '11px', height: '11px' }}
-                                role="img"
-                                aria-label="In progress"
-                              />
-                            </Match>
-                          </Switch>
-                        </span>
-                        <span
-                          class={[
-                            'min-w-0 break-words',
-                            {
-                              'text-[var(--sy-text-muted)] line-through':
-                                p().status === 'completed',
-                            },
-                          ]}
-                        >
-                          {p().text}
-                        </span>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </div>
-            )}
+            {(pl) => <PlanCard plan={pl()} />}
           </Match>
 
           <Match
@@ -1732,26 +1675,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 : undefined
             }
           >
-            {(n) => (
-              <Show
-                when={n().switched}
-                fallback={
-                  <div
-                    class="flex min-w-0 items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]"
-                    role="note"
-                    data-testid="chat-notice"
-                  >
-                    <Icon name="info" size={16} class="mt-[2px] shrink-0" />
-                    <span class="min-w-0 flex-1 break-words">{n().text}</span>
-                    <Show when={app.chatActivityPref.showTimestamps()}>
-                      <ActivityStamp at={n().at} showTime={true} class="mt-[2px]" />
-                    </Show>
-                  </div>
-                }
-              >
-                {(sw) => <MachineSwitchDivider detail={sw()} text={n().text} />}
-              </Show>
-            )}
+            {(n) => <NoticeLine notice={n()} />}
           </Match>
         </Switch>
       </Contained>

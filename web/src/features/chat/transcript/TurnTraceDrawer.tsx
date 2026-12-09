@@ -12,6 +12,7 @@ import { Collapse } from '../../../shared/motion/Collapse';
 import { Tooltip } from '../../../shared/Tooltip';
 import { ActivityStamp } from './ActivityStamp';
 import { ToolCallCard } from './ToolCallCard';
+import { NoticeLine, PlanCard } from './TranscriptParts';
 
 export interface TurnTraceDrawerProps {
   turn: TurnBlock;
@@ -258,59 +259,7 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                           : undefined
                       }
                     >
-                      {(pl) => (
-                        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2.5">
-                          <div class="mb-1.5 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
-                            <Icon name="list-todo" size={14} />
-                            <span>Plan</span>
-                            <Show when={prefs.showTimestamps()}>
-                              <ActivityStamp
-                                at={pl().at}
-                                showTime={true}
-                                class="ml-auto normal-case font-normal tracking-normal"
-                              />
-                            </Show>
-                          </div>
-                          <ul class="m-0 p-0 list-none space-y-1">
-                            <For each={pl().items} keyed={false}>
-                              {(p) => (
-                                <li class="flex items-start gap-2 fs-12">
-                                  <span class="mt-0.5 shrink-0">
-                                    <Switch
-                                      fallback={
-                                        <span class="mt-[3px] block h-2 w-2 rounded-full border border-[var(--sy-text-muted)]" />
-                                      }
-                                    >
-                                      <Match when={p().status === 'completed'}>
-                                        <span class="text-[var(--sy-green)]">
-                                          <Icon name="check-circle" size={14} />
-                                        </span>
-                                      </Match>
-                                      <Match when={p().status === 'in_progress'}>
-                                        <span
-                                          class="sy-spinner text-[var(--sy-blue)] mt-0.5"
-                                          style={{ width: '10px', height: '10px' }}
-                                        />
-                                      </Match>
-                                    </Switch>
-                                  </span>
-                                  <span
-                                    class={[
-                                      'min-w-0 break-words',
-                                      {
-                                        'text-[var(--sy-text-muted)] line-through':
-                                          p().status === 'completed',
-                                      },
-                                    ]}
-                                  >
-                                    {p().text}
-                                  </span>
-                                </li>
-                              )}
-                            </For>
-                          </ul>
-                        </div>
-                      )}
+                      {(pl) => <PlanCard dense plan={pl()} />}
                     </Match>
                     <Match
                       when={
@@ -337,15 +286,7 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                           : undefined
                       }
                     >
-                      {(n) => (
-                        <div
-                          class="flex min-w-0 items-start gap-1.5 px-1 fs-11.5 text-[var(--sy-text-muted)]"
-                          role="note"
-                        >
-                          <Icon name="info" size={14} class="mt-[2px] shrink-0" />
-                          <span class="min-w-0 break-words">{n().text}</span>
-                        </div>
-                      )}
+                      {(n) => <NoticeLine dense notice={n()} />}
                     </Match>
                   </Switch>
                 </div>
