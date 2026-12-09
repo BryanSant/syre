@@ -49,7 +49,7 @@ type ExecRunner struct {
 // Run implements Runner.
 func (r ExecRunner) Run(ctx context.Context, stdin string, name string, args ...string) (string, error) {
 	cmd := executil.CommandContext(ctx, name, args...)
-	hideWindow(cmd)
+	executil.HideWindow(cmd)
 	if r.Env != nil {
 		cmd.Env = r.Env()
 	}

@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -121,7 +120,7 @@ func (r Restarter) Prepare() (exit bool, err error) {
 	plan := PlanFor(r.Service, runtime.GOOS)
 	sp := r.Spawn
 	if sp == nil {
-		sp = spawnDetached
+		sp = executil.SpawnDetached
 	}
 	if r.Watch != nil && (plan == PlanExit || plan == PlanExec) {
 		// Nothing else starts a helper on these paths: start one that only watches.
@@ -211,7 +210,7 @@ func ParseService(s string) (*running.Service, error) {
 func (h Helper) Run(ctx context.Context) error {
 	alive := h.Alive
 	if alive == nil {
-		alive = processAlive
+		alive = executil.ProcessAlive
 	}
 	wait := h.Wait
 	if wait <= 0 {
@@ -263,7 +262,7 @@ func (h Helper) start(ctx context.Context) error {
 	if h.Watch != nil && h.Watch.Target != "" {
 		exe = h.Watch.Target
 	}
-	return spawnDetached(exe, h.Args...)
+	return executil.SpawnDetached(exe, h.Args...)
 }
 
 // watch waits for the new binary to confirm; otherwise it rolls the swap back.
@@ -325,11 +324,5 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 	if h.Service != nil && h.Services != nil {
 		return h.start(ctx)
 	}
-	return spawnDetached(w.Target, h.Args...)
-}
-
-func spawnPlain(name string, args ...string) *exec.Cmd {
-	cmd := executil.Command(name, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
-	return cmd
+	return executil.SpawnDetached(w.Target, h.Args...)
 }

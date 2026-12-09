@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/running"
 )
 
@@ -56,7 +57,7 @@ func (in *Installer) spawn(name string, args ...string) error {
 	if in.Spawn != nil {
 		return in.Spawn(name, args...)
 	}
-	return spawnDetached(name, args...)
+	return executil.SpawnDetached(name, args...)
 }
 
 // launchd: the plist goes first, then `launchctl bootout` runs detached. bootout stops

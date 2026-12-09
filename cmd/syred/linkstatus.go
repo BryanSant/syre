@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker"
 )
@@ -38,7 +39,7 @@ func printLinkStatus(w io.Writer, configPath, name string) {
 		fmt.Fprintf(w, "  Link       : unknown (no link state from the daemon)\n")
 		return
 	}
-	writeLinkStatus(w, ls, time.Now(), processAlive(ls.PID))
+	writeLinkStatus(w, ls, time.Now(), executil.ProcessAlive(ls.PID))
 }
 
 // daemonAnswering reports whether the instance's daemon is up whatever its start
@@ -72,7 +73,7 @@ func daemonAnswering(ctx context.Context, configPath, name string) bool {
 		}
 	}
 	ls, err := worker.ReadLinkStatus("", id)
-	return err == nil && processAlive(ls.PID)
+	return err == nil && executil.ProcessAlive(ls.PID)
 }
 
 func writeLinkStatus(w io.Writer, ls worker.LinkStatus, now time.Time, alive bool) {
