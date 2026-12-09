@@ -197,6 +197,41 @@ func TestPushThatFailsAfterCreateEditsTheCreatedItem(t *testing.T) {
 	}
 }
 
+// failingCreate fails CreateIssue for one title until cleared.
+type failingCreate struct {
+	store.Store
+	title string
+}
+
+func (f *failingCreate) CreateIssue(ctx context.Context, tk store.Issue) (store.Issue, error) {
+	if f.title != "" && tk.Title == f.title {
+		return store.Issue{}, errors.New("disk full")
+	}
+	return f.Store.CreateIssue(ctx, tk)
+}
+
+func TestPullRetriesItemsThatFailedToApply(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	fs := &failingCreate{Store: e.st, title: "Flaky"}
+	e.sy.Store = fs
+	e.fake.Put(Item{ExternalID: "EXT-A", Title: "Fine", Status: store.IssueStatusReady})
+	e.fake.Put(Item{ExternalID: "EXT-B", Title: "Flaky", Status: store.IssueStatusReady})
+	trk, err := e.st.GetTracker(ctx, e.trk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sy.SyncOne(ctx, trk); err == nil {
+		t.Fatal("a pull with an item that failed to apply reported no error")
+	}
+	e.issue(t, "EXT-A")
+	fs.title = ""
+	e.sync(t)
+	if tk := e.issue(t, "EXT-B"); tk.Title != "Flaky" {
+		t.Fatalf("retried item = %+v", tk)
+	}
+}
+
 func (e *env) extOf(t *testing.T, issueID string) string {
 	t.Helper()
 	refs, _ := e.st.ListExternalRefs(context.Background(), issueID)

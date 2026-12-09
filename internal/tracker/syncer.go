@@ -177,9 +177,11 @@ func (s *Syncer) SyncOne(ctx context.Context, t store.Tracker) error {
 	a, err := s.adapter(ctx, t)
 	if err == nil {
 		err = s.pull(ctx, &t, a)
-	}
-	if err == nil {
-		err = s.push(ctx, &t, a)
+		// Items that failed to apply leave the rest of the cycle to run.
+		var partial *partialPullError
+		if err == nil || errors.As(err, &partial) {
+			err = errors.Join(err, s.push(ctx, &t, a))
+		}
 	}
 	// A rate limit holds the tracker's cycles until it ends (SyncAll skips it); a person's
 	// sync now (REST) still asks and reports the limit.
@@ -201,10 +203,12 @@ func (s *Syncer) pull(ctx context.Context, t *store.Tracker, a Tracker) error {
 	}
 	caps := a.Capabilities()
 	byExt := map[string]store.Issue{}
+	var failed []string
 	for _, it := range items {
 		tk, err := s.applyPulled(ctx, t, it, caps)
 		if err != nil {
 			s.logger().Warn("apply pulled item failed", "tracker", t.ID, "external_id", it.ExternalID, "err", err)
+			failed = append(failed, it.ExternalID+": "+err.Error())
 			continue
 		}
 		if tk.ID != "" {
@@ -236,10 +240,20 @@ func (s *Syncer) pull(ctx context.Context, t *store.Tracker, a Tracker) error {
 			}
 		}
 	}
-	t.Cursor = next
 	t.LastPullAt = s.now()
+	if len(failed) > 0 {
+		// The cursor stays put so the failed items are pulled again next cycle (the
+		// applied ones match their stored version and are skipped).
+		return &partialPullError{failed: failed}
+	}
+	t.Cursor = next
 	return nil
 }
+
+// partialPullError is a pull that applied some items but not all.
+type partialPullError struct{ failed []string }
+
+func (e *partialPullError) Error() string { return "pull: " + strings.Join(e.failed, "; ") }
 
 func (s *Syncer) lookup(ctx context.Context, trackerID, ext string, byExt map[string]store.Issue) (store.Issue, error) {
 	if tk, ok := byExt[ext]; ok {
