@@ -6,6 +6,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/tokenbudget"
 )
 
 // issueDetailOptions tunes compact token-budgeted text rendering for issues.
@@ -14,11 +15,6 @@ type issueDetailOptions struct {
 	MinBody   int  // minimum body bytes preserved when clipping
 	Untrusted bool // frame issue/comment text as data, not instructions
 	clip      int  // max comment body bytes in digest mode
-}
-
-func estimateTokens(s string) int {
-	// Conservative ~3.5 chars/token estimate matching ka's budget math.
-	return (len(s) + 3) / 4
 }
 
 func clipBytes(s string, maxBytes int) string {
@@ -121,14 +117,14 @@ func renderIssueDetail(d *IssueDetail, o issueDetailOptions) string {
 	if o.MaxTokens > 0 {
 		o.clip = 240
 		full := renderIssueDetailWithLimit(d, o, 0)
-		if estimateTokens(full) <= o.MaxTokens {
+		if tokenbudget.Estimate(full) <= o.MaxTokens {
 			return full
 		}
-		fixed := estimateTokens(renderIssueDetailHead(d)) + estimateTokens(renderIssueDetailTail(d, o))
+		fixed := tokenbudget.Estimate(renderIssueDetailHead(d)) + tokenbudget.Estimate(renderIssueDetailTail(d, o))
 		lo, hi := min(o.MinBody, len(d.Issue.Body)), len(d.Issue.Body)
 		for lo < hi {
 			mid := (lo + hi + 1) / 2
-			if fixed+estimateTokens(renderIssueDetailBody(d, o, mid)) <= o.MaxTokens {
+			if fixed+tokenbudget.Estimate(renderIssueDetailBody(d, o, mid)) <= o.MaxTokens {
 				lo = mid
 			} else {
 				hi = mid - 1

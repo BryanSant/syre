@@ -1939,7 +1939,7 @@ func matchesIssueQuery(tk store.Issue, pq parsedIssueQuery, blocked bool, byID m
 	kind := func(want string) bool { return strings.EqualFold(want, tk.Kind) }
 	status := func(want string) bool { return strings.EqualFold(want, tk.Status) }
 	priority := func(want string) bool { return strings.EqualFold(want, tk.Priority) }
-	label := func(want string) bool { return sliceContainsFold(tk.Labels, want) }
+	label := func(want string) bool { return containsFold(tk.Labels, want) }
 	assignee := func(want string) bool {
 		if prefix, ok := strings.CutSuffix(want, "*"); ok {
 			return strings.HasPrefix(strings.ToLower(tk.Assignee), strings.ToLower(prefix))
@@ -2010,15 +2010,6 @@ func issueHasFlag(tk store.Issue, f string, blocked bool) (has, known bool) {
 		return tk.Kind == store.IssueKindInitiative, true
 	}
 	return true, false
-}
-
-func sliceContainsFold(list []string, target string) bool {
-	for _, s := range list {
-		if strings.EqualFold(s, target) {
-			return true
-		}
-	}
-	return false
 }
 
 func hasAncestorRef(tk store.Issue, ref string, byID map[string]store.Issue) bool {

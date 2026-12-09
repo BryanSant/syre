@@ -1169,8 +1169,6 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 						h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 						h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 						h.kickScheduler()
-					} else if tk.Lease == nil {
-						h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusAwaitingDecision, task, mergedDig, protocol.ErrKindVerify)
 					}
 					if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 						_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, summary, "", &exitCode, causeScheduler)
@@ -1181,8 +1179,6 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 					h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 					h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 					h.kickScheduler()
-				} else if tk.Lease == nil {
-					h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusFailed, task, mergedDig, protocol.ErrKindVerify)
 				}
 				if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 					_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &exitCode, causeScheduler)
@@ -1208,8 +1204,6 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 				h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
 				h.kickScheduler()
-			} else if tk.Lease == nil {
-				h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusAwaitingDecision, task, mergedDig, protocol.ErrKindConflict)
 			}
 			if task != nil {
 				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, ev.Error.Message, "", &errCode, causeScheduler)
@@ -1247,13 +1241,6 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 			if next != store.IssueStatusReady {
 				h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
-			}
-		} else if tk.Lease == nil {
-			if updated, wrote, uErr := h.mutateUnleasedIssue(ctx, tk.ID, next); uErr == nil && wrote {
-				h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-				if next != store.IssueStatusReady {
-					h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
-				}
 			}
 		}
 		if next == store.IssueStatusReady {
@@ -1625,11 +1612,6 @@ func (h *Hub) completeIssueRun(ctx context.Context, tk store.Issue, cs store.Cha
 		h.pulseIssueTransition(ctx, updated, task, mergedDig, "")
 		h.kickScheduler()
 		h.publishReviewReady(ctx, updated, cs)
-	} else if tk.Lease == nil {
-		// Follow-up turn from review (no active lease): transition back to review.
-		if updated, ok := h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusReview, task, mergedDig, ""); ok {
-			h.publishReviewReady(ctx, updated, cs)
-		}
 	}
 	if task != nil {
 		code := 0
