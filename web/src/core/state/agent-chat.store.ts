@@ -129,6 +129,11 @@ export class AgentChatStore {
   /** In-flight jumpToEnd promises so concurrent callers share one tail fetch. */
   private readonly tailLoading = new Map<string, Promise<void>>();
   private readonly pagers = new Map<string, TranscriptPager>();
+  /**
+   * The chat createForDraft made whose first message has not gone out yet, with the
+   * request it was made from (title aside): the draft's retry sends it there.
+   */
+  private unsentDraft: { key: string; id: string } | undefined;
 
   constructor(
     private readonly api: ApiClientService,
@@ -615,6 +620,7 @@ export class AgentChatStore {
       this.setError(chat.id, CHAT_NOT_CONNECTED_ERROR);
       return false;
     }
+    if (this.unsentDraft?.id === chat.id) this.unsentDraft = undefined;
     const w = this.windows.get(chat.id);
     if (w && w.after > 0) {
       void this.jumpToEnd(chat.id);
@@ -718,6 +724,24 @@ export class AgentChatStore {
     if (opts?.select ?? true) {
       await this.orch.selectSession(session.id);
     }
+    return session;
+  }
+
+  /**
+   * The chat for the new-chat draft's first message, not selected: the one an earlier
+   * attempt created when its first message never went out (and the request is the same
+   * but for the title), else a new one.
+   */
+  async createForDraft(req: AgentChatCreateRequest): Promise<ChatSession> {
+    const { title: _title, title_source: _source, ...rest } = req;
+    const key = JSON.stringify(rest);
+    const unsent = this.unsentDraft;
+    if (unsent?.key === key) {
+      const existing = this.orch.sessions().find((s) => s.id === unsent.id);
+      if (existing) return existing;
+    }
+    const session = await this.create(req, { select: false });
+    this.unsentDraft = { key, id: session.id };
     return session;
   }
 }

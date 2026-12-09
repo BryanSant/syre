@@ -4,7 +4,11 @@ import { FIXTURE_CHAT_ID, ev, resetSeq } from '../../testing/agent-chat.fixtures
 import { createAppContainer, type AppContainer } from '../app-context';
 import { AGENT_EVENT, type AgentChatEvent } from '../models/agent-chat.models';
 import type { ChatSession } from '../models/syre.models';
+import type { ApiClientService } from '../services/api-client.service';
+import type { ChatTransportService } from '../services/chat-transport.service';
+import { AgentChatStore } from './agent-chat.store';
 import type { ChatEventsPage } from './chat-window';
+import { OrchestratorStore } from './orchestrator.store';
 import { applyEvents, emptyTranscript } from './chat-transcript';
 
 function page(events: AgentChatEvent[], total = events.length): ChatEventsPage {
@@ -198,5 +202,40 @@ describe('AgentChatStore catch-up and the streaming fast path', () => {
     app.agentChat.setError('chat-a', '');
     flush();
     expect(app.agentChat.errorOf('chat-a')).toBe('');
+  });
+});
+
+describe('AgentChatStore.createForDraft', () => {
+  it('reuses the chat a failed first send created instead of creating a second one', async () => {
+    let n = 0;
+    const api = {
+      createAgentChat: vi.fn(async () => ({ id: `chat-${++n}`, status: 'ready' }) as ChatSession),
+    } as unknown as ApiClientService;
+    let open = false;
+    const transport = {
+      get isOpen() {
+        return open;
+      },
+      send: () => open,
+    } as unknown as ChatTransportService;
+    const store = new AgentChatStore(api, transport, new OrchestratorStore(api));
+    const req = { title: 'first', agent: 'claude', account_id: 'claude', cwd: '~' };
+
+    const first = await store.createForDraft(req);
+    flush();
+    expect(store.send(first, 'hello')).toBe(false);
+    const retry = await store.createForDraft({ ...req, title: 'first again' });
+    expect(retry.id).toBe(first.id);
+    expect(api.createAgentChat).toHaveBeenCalledTimes(1);
+
+    open = true;
+    expect(store.send(retry, 'hello')).toBe(true);
+    // Once its first message went out the chat is no draft's any more.
+    const next = await store.createForDraft(req);
+    expect(next.id).not.toBe(first.id);
+    // A draft for another account gets its own chat.
+    open = false;
+    const other = await store.createForDraft({ ...req, account_id: 'claude2' });
+    expect(other.id).not.toBe(next.id);
   });
 });
