@@ -207,7 +207,9 @@ On the chat's own machine, which must be linked, while no turn runs: `snapshot.r
 (mode `revert`) brings turn N's objects (bundle as above) and runs
 `gitutil.RevertToSnapshot` in the chat's current checkout of each repo: HEAD back to the
 turn's HEAD, the working tree to its tree, the index to HEAD, later untracked files
-removed. The merged-branch guard (`checkCheckpointNotMerged`) refuses a branch whose
+removed. The files the snapshot skipped (named in its commit's message, so a snapshot
+whose only changes were skipped is a commit too) are left as they are: the snapshot has
+no copy of them. The merged-branch guard (`checkCheckpointNotMerged`) refuses a branch whose
 commits are already merged into the default branch. The next turn's before snapshot
 records the reverted state.
 

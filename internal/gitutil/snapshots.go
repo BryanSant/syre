@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,6 +63,10 @@ const (
 // snapshotCommitPrefix starts the message of every snapshot commit (a dirty tree's): a
 // revert tells a snapshot commit from a real one by it.
 const snapshotCommitPrefix = "syre-snapshot:"
+
+// skippedTrailer starts a snapshot commit's message line naming a file the snapshot
+// skipped (its path Go-quoted, so any byte survives).
+const skippedTrailer = "Syre-Skipped: "
 
 // TurnSnapshotRefPrefix is the private ref namespace of chat turn snapshots.
 const TurnSnapshotRefPrefix = "refs/syre/turns/"
@@ -124,7 +129,7 @@ type Snapshot struct {
 	Ref  string
 	Kind SnapshotKind
 	// Commit is what Ref points at: Head for a clean tree, else a snapshot commit whose
-	// parent is Head.
+	// parent is Head (also when every change was skipped).
 	Commit string
 	Head   string
 	Tree   string
@@ -139,10 +144,11 @@ type Snapshot struct {
 func (s Snapshot) Dirty() bool { return s.Commit != s.Head }
 
 // CreateCheckoutSnapshot records dir's working tree under ref and returns the snapshot.
-// A clean tree (or one whose only changes were skipped) points ref at HEAD; anything
-// else is staged into a temporary index (git read-tree HEAD; git add -A, without the
-// files over the limits), written as a tree and committed on top of HEAD with Syre's
-// identity. Nothing of the user's (index, working tree, HEAD, other refs) changes.
+// A clean tree points ref at HEAD; anything else is staged into a temporary index (git
+// read-tree HEAD; git add -A, without the files over the limits), written as a tree and
+// committed on top of HEAD with Syre's identity, the skipped files named in its message
+// (a revert leaves them as they are, having no copy of them). Nothing of the user's
+// (index, working tree, HEAD, other refs) changes.
 func CreateCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOptions) (Snapshot, error) {
 	if o.Budget > 0 {
 		var cancel context.CancelFunc
@@ -234,14 +240,23 @@ func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 		return Snapshot{}, err
 	}
 	switch {
-	case snap.Tree == headTree:
-		// Only skipped files (or nothing git records) changed: HEAD is the snapshot.
-	case o.Prev != nil && o.Prev.Head == head && o.Prev.Tree == snap.Tree && o.Prev.Commit != "":
+	case snap.Tree == headTree && len(snap.Skipped) == 0:
+		// Nothing git records changed: HEAD is the snapshot.
+	case o.Prev != nil && o.Prev.Head == head && o.Prev.Tree == snap.Tree && o.Prev.Commit != "" &&
+		slices.EqualFunc(o.Prev.Skipped, snap.Skipped, func(a, b SkippedFile) bool { return a.Path == b.Path }):
 		snap.Commit, snap.Reused = o.Prev.Commit, true
 	default:
+		// A snapshot with skipped files is a commit even when its tree is HEAD's: its
+		// message names them, so a revert leaves them alone.
 		msg := snapshotCommitPrefix + string(o.Kind)
 		if o.Label != "" {
 			msg += " " + o.Label
+		}
+		if len(snap.Skipped) > 0 {
+			msg += "\n"
+			for _, f := range snap.Skipped {
+				msg += "\n" + skippedTrailer + strconv.Quote(f.Path)
+			}
 		}
 		if snap.Commit, err = gitIn(ctx, dir, snapshotIdentity, nil, "commit-tree", snap.Tree, "-p", head, "-m", msg); err != nil {
 			return Snapshot{}, fmt.Errorf("commit the snapshot: %w", err)
@@ -677,12 +692,13 @@ func RevertToSnapshot(ctx context.Context, dir, target string) error {
 	if err != nil || targetSHA == "" {
 		return fmt.Errorf("%w: snapshot %s", ErrSnapshotMissing, target)
 	}
-	snapshot, err := IsSnapshotCommit(ctx, dir, targetSHA)
+	msg, err := runGit(ctx, dir, "log", "-1", "--format=%B", targetSHA)
 	if err != nil {
 		// Without the message a snapshot reads as a plain commit, and HEAD would be reset
 		// onto the synthetic snapshot commit.
 		return fmt.Errorf("read snapshot %s: %w", target, err)
 	}
+	snapshot := isSnapshotMessage(msg)
 	baseHead := targetSHA
 	if snapshot {
 		if baseHead, err = runGit(ctx, dir, "rev-parse", "--verify", "--quiet", targetSHA+"^"); err != nil || baseHead == "" {
@@ -692,6 +708,22 @@ func RevertToSnapshot(ctx context.Context, dir, target string) error {
 	if err := checkCheckpointNotMerged(ctx, dir, baseHead); err != nil {
 		return err
 	}
+	// The snapshot has no copy of the files it skipped: they stay as they are now
+	// rather than be reset to HEAD's version or cleaned away.
+	var kept *keptFiles
+	if skipped := snapshotSkipped(msg); len(skipped) > 0 {
+		if kept, err = setAside(ctx, dir, skipped); err != nil {
+			return err
+		}
+	}
+	err = revertTo(ctx, dir, targetSHA, baseHead, snapshot)
+	if kept != nil {
+		err = errors.Join(err, kept.restore())
+	}
+	return err
+}
+
+func revertTo(ctx context.Context, dir, targetSHA, baseHead string, snapshot bool) error {
 	if _, err := runGit(ctx, dir, "reset", "--hard", baseHead); err != nil {
 		return fmt.Errorf("reset to the snapshot's HEAD: %w", err)
 	}
@@ -711,6 +743,80 @@ func RevertToSnapshot(ctx context.Context, dir, target string) error {
 	return nil
 }
 
+// snapshotSkipped are the paths a snapshot commit's message names as skipped; a line
+// that is not a quoted local path is ignored (a bundle may come from another machine).
+func snapshotSkipped(msg string) []string {
+	var paths []string
+	for line := range strings.SplitSeq(msg, "\n") {
+		q, ok := strings.CutPrefix(line, skippedTrailer)
+		if !ok {
+			continue
+		}
+		p, err := strconv.Unquote(q)
+		if err != nil || p == "" || !filepath.IsLocal(filepath.FromSlash(p)) {
+			continue
+		}
+		paths = append(paths, p)
+	}
+	return paths
+}
+
+// keptFiles are files moved out of a checkout's working tree for a revert, to be put
+// back after it.
+type keptFiles struct {
+	root, stash string
+	paths       []string // relative to root, slash-separated; each one moved into stash
+}
+
+// setAside moves the files at paths (relative to dir's top level) that exist into a
+// directory in the repository's git dir, on the same filesystem, so a reset and a clean
+// cannot touch them.
+func setAside(ctx context.Context, dir string, paths []string) (*keptFiles, error) {
+	root, err := runGit(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+	gitDir, err := runGit(ctx, dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, err
+	}
+	stash, err := os.MkdirTemp(gitDir, "syre-revert-keep-")
+	if err != nil {
+		return nil, fmt.Errorf("make room for the files the snapshot skipped: %w", err)
+	}
+	k := &keptFiles{root: root, stash: stash}
+	for i, p := range paths {
+		src := filepath.Join(root, filepath.FromSlash(p))
+		if st, err := os.Lstat(src); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Rename(src, filepath.Join(stash, strconv.Itoa(i))); err != nil {
+			return nil, errors.Join(fmt.Errorf("set aside %s: %w", p, err), k.restore())
+		}
+		k.paths = append(k.paths, p)
+	}
+	return k, nil
+}
+
+// restore puts the set-aside files back over whatever the revert left at their paths.
+func (k *keptFiles) restore() error {
+	var errs []error
+	for i, p := range k.paths {
+		dst := filepath.Join(k.root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := os.Rename(filepath.Join(k.stash, strconv.Itoa(i)), dst); err != nil {
+			errs = append(errs, fmt.Errorf("put back %s (it is in %s): %w", p, k.stash, err))
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	return os.RemoveAll(k.stash)
+}
+
 // ErrSnapshotMissing: the repository does not have the snapshot's commit.
 var ErrSnapshotMissing = errors.New("the snapshot is not in this repository")
 
@@ -721,7 +827,11 @@ func IsSnapshotCommit(ctx context.Context, dir, commit string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return strings.HasPrefix(strings.TrimSpace(msg), snapshotCommitPrefix), nil
+	return isSnapshotMessage(msg), nil
+}
+
+func isSnapshotMessage(msg string) bool {
+	return strings.HasPrefix(strings.TrimSpace(msg), snapshotCommitPrefix)
 }
 
 // CheckoutSnapshot makes a new checkout of the repository repoRoot at path

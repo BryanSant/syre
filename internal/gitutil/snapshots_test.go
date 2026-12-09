@@ -200,12 +200,58 @@ func TestSnapshotCaps(t *testing.T) {
 		t.Fatalf("a skipped tracked file kept %q", got)
 	}
 
-	// Only skipped files changed: HEAD is the snapshot.
+	// Only skipped files changed: a commit of HEAD's tree that names them.
 	dir2 := initCheckpointTestRepo(t)
 	writeSnapFile(t, dir2, "big.bin", strings.Repeat("x", 2000))
 	only, err := CreateCheckoutSnapshot(ctx, dir2, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Limits: SnapshotLimits{MaxFileBytes: 1000}})
-	if err != nil || only.Dirty() || len(only.Skipped) != 1 {
+	if err != nil || !only.Dirty() || only.Tree != mustRunGit(t, dir2, "rev-parse", "HEAD^{tree}") || len(only.Skipped) != 1 {
 		t.Fatalf("only skipped: %+v %v", only, err)
+	}
+}
+
+// Reverting leaves the files a snapshot skipped as they are: it has no copy of them.
+func TestRevertKeepsSkippedFiles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, onlySkipped := range []bool{false, true} {
+		dir := initCheckpointTestRepo(t)
+		writeSnapFile(t, dir, "data/big.bin", strings.Repeat("x", 2000))
+		writeSnapFile(t, dir, "base.txt", strings.Repeat("c", 2000)) // tracked, changed, skipped
+		if !onlySkipped {
+			writeSnapFile(t, dir, "small.txt", "small\n")
+		}
+		snap, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter,
+			Limits: SnapshotLimits{MaxFileBytes: 1000}})
+		if err != nil || len(snap.Skipped) != 2 {
+			t.Fatalf("snapshot %+v %v", snap, err)
+		}
+		writeSnapFile(t, dir, "later.txt", "later\n")
+		if err := RevertToSnapshot(ctx, dir, snap.Ref); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "later.txt")); !os.IsNotExist(err) {
+			t.Fatalf("later.txt survived: %v", err)
+		}
+		big, _ := os.ReadFile(filepath.Join(dir, "data", "big.bin"))
+		base, _ := os.ReadFile(filepath.Join(dir, "base.txt"))
+		if len(big) != 2000 || len(base) != 2000 {
+			t.Fatalf("only skipped %v: big.bin %d bytes, base.txt %d bytes", onlySkipped, len(big), len(base))
+		}
+		if gitDir := mustRunGit(t, dir, "rev-parse", "--absolute-git-dir"); func() bool {
+			m, _ := filepath.Glob(filepath.Join(gitDir, "syre-revert-keep-*"))
+			return len(m) > 0
+		}() {
+			t.Fatal("the set-aside directory was left behind")
+		}
+	}
+}
+
+func TestSnapshotSkippedIgnoresPathsOutsideTheCheckout(t *testing.T) {
+	t.Parallel()
+	msg := "syre-snapshot:turn_after\n\n" + skippedTrailer + `"a/b.bin"` + "\n" + skippedTrailer + `"../../etc/passwd"` +
+		"\n" + skippedTrailer + `"/etc/passwd"` + "\n" + skippedTrailer + "unquoted"
+	if got := snapshotSkipped(msg); !slices.Equal(got, []string{"a/b.bin"}) {
+		t.Fatalf("skipped = %q", got)
 	}
 }
 
