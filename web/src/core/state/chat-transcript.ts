@@ -794,9 +794,8 @@ function linkKey(link: AgentLink): string {
 }
 
 function mergeLinks(cur?: AgentLink[], next?: AgentLink[]): AgentLink[] | undefined {
-  if (!cur?.length) return next?.length ? [...next] : undefined;
   if (!next?.length) return cur;
-  const out = [...cur];
+  const out = [...(cur ?? [])];
   for (const link of next) {
     if (!link.url && !link.path) continue;
     const key = linkKey(link);
@@ -817,7 +816,7 @@ function mergeLinks(cur?: AgentLink[], next?: AgentLink[]): AgentLink[] | undefi
         id: link.id || out[idx].id,
       };
     } else {
-      out.push(link);
+      out.push({ ...link });
     }
   }
   return out;
@@ -828,41 +827,13 @@ function mergeLinks(cur?: AgentLink[], next?: AgentLink[]): AgentLink[] | undefi
  * deduplicated by resource id / url / path while keeping the richest title seen.
  */
 export function collectSessionLinks(items: readonly TranscriptItem[]): AgentLink[] {
-  const out: AgentLink[] = [];
-  const visit = (call: ShownToolCall) => {
-    if (!call.links?.length) return;
-    for (const link of call.links) {
-      if (!link.url && !link.path) continue;
-      const key = linkKey(link);
-      const idx = out.findIndex(
-        (x) =>
-          linkKey(x) === key ||
-          (!!link.url && x.url === link.url) ||
-          (!!link.path && x.path === link.path),
-      );
-      if (idx >= 0) {
-        out[idx] = {
-          ...out[idx],
-          ...link,
-          url: link.url || out[idx].url,
-          path: link.path || out[idx].path,
-          title: link.title || out[idx].title,
-          kind: link.kind || out[idx].kind,
-          id: link.id || out[idx].id,
-        };
-      } else {
-        out.push({ ...link });
-      }
-    }
-  };
+  let out: AgentLink[] | undefined;
   for (const item of items) {
     if (item.type !== 'tool') continue;
-    visit(item.call);
-    if (item.children?.length) {
-      for (const child of item.children) visit(child.call);
-    }
+    out = mergeLinks(out, item.call.links);
+    for (const child of item.children ?? []) out = mergeLinks(out, child.call.links);
   }
-  return out;
+  return out ?? [];
 }
 
 function findLastIndex<T>(arr: T[], pred: (v: T) => boolean): number {
