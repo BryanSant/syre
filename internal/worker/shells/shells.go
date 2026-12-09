@@ -385,19 +385,7 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 	tr.lastTick = now
 	t := newTable(tr.opts.Source, procs)
 
-	for key, pid := range roots {
-		s := tr.sessions[key]
-		if s == nil {
-			s = &session{shells: map[procID]*shell{}}
-			tr.sessions[key] = s
-		}
-		if s.root != pid {
-			s.root, s.rootStart, s.own = pid, time.Time{}, nil
-			if p := t.get(pid); p != nil {
-				s.rootStart = p.Start
-			}
-		}
-	}
+	tr.adoptRootsLocked(t, roots)
 	changed := map[string]activity.Procs{}
 	usedArgv := map[procID]bool{}
 	// A nested agent that is another session's root is a link: its tree is that
@@ -406,66 +394,16 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 	for _, pid := range roots {
 		rootPIDs[pid] = true
 	}
-	isRoot := func(pid int) bool { return rootPIDs[pid] }
+	tk := tickScan{t: t, now: now, dt: dt, isRoot: func(pid int) bool { return rootPIDs[pid] }}
 	for key, s := range tr.sessions {
 		if _, hosted := roots[key]; !hosted {
 			s.root = 0
 		}
-		found := map[procID]bool{}
-		rootAlive := false
-		if s.root > 0 {
-			if root := t.get(s.root); root != nil && !root.Zombie && (s.rootStart.IsZero() || root.Start.Equal(s.rootStart)) {
-				rootAlive = true
-				nodes := ownership.Walk(t, root.PID, isRoot)
-				s.sampleAgent(t.agentOwn(root, nodes), dt)
-				parentOf := map[int]procID{}
-				for _, n := range nodes {
-					if p := t.get(n.PID); p != nil {
-						parentOf[n.PID] = procID{p.PID, startKey(p.Start)}
-					}
-				}
-				for _, n := range nodes {
-					p := t.get(n.PID)
-					if p == nil {
-						continue
-					}
-					id := procID{p.PID, startKey(p.Start)}
-					found[id] = true
-					sh := s.shells[id]
-					if sh == nil {
-						sh = &shell{id: id, start: p.Start, since: now}
-						s.shells[id] = sh
-					}
-					sh.kind, sh.agent, sh.orphan, sh.parent = n.Kind, n.Agent, n.Orphan, procID{}
-					if n.Parent != 0 {
-						sh.parent = parentOf[n.Parent]
-					}
-					if !sh.cmdFinal {
-						sh.cmd, sh.cmdFinal = tr.command(t, p, now)
-					}
-					sh.dangling = false
-					tr.update(t, p, sh, now, dt)
-				}
-			}
-		}
+		found, rootAlive := tr.walkSessionLocked(s, tk)
 		if !rootAlive {
 			s.own, s.use = nil, AgentUse{}
 		}
-		for id, sh := range s.shells {
-			if found[id] {
-				continue
-			}
-			p, ok := t.alive(id)
-			if !ok {
-				if sh.kind == protocol.NodeShell {
-					tr.exited[key] = append(tr.exited[key], ExitedShell{PID: id.pid, StartedAt: sh.start.UTC(), Command: sh.cmd, At: now.UTC()})
-				}
-				delete(s.shells, id)
-				continue
-			}
-			sh.dangling = true // still runs, no longer under the agent
-			tr.update(t, p, sh, now, dt)
-		}
+		tr.sweepShellsLocked(key, s, found, tk)
 		for id := range s.shells {
 			usedArgv[id] = true
 		}
@@ -487,6 +425,99 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 		}
 	}
 	return changed
+}
+
+// tickScan is what one Tick's per-session phases share: the snapshot's table, the time
+// and the time since the previous tick, and whether a pid is a hosted session's root.
+type tickScan struct {
+	t      *table
+	now    time.Time
+	dt     time.Duration
+	isRoot func(pid int) bool
+}
+
+// adoptRootsLocked makes a session for every hosted key and records its agent process
+// (and that process's start time) when it changed.
+func (tr *Tracker) adoptRootsLocked(t *table, roots map[string]int) {
+	for key, pid := range roots {
+		s := tr.sessions[key]
+		if s == nil {
+			s = &session{shells: map[procID]*shell{}}
+			tr.sessions[key] = s
+		}
+		if s.root != pid {
+			s.root, s.rootStart, s.own = pid, time.Time{}, nil
+			if p := t.get(pid); p != nil {
+				s.rootStart = p.Start
+			}
+		}
+	}
+}
+
+// walkSessionLocked walks a session's live agent process: it samples the agent's own
+// processes and tracks every node under it. found is the nodes' ids; rootAlive is false
+// when the session has no live agent process.
+func (tr *Tracker) walkSessionLocked(s *session, tk tickScan) (found map[procID]bool, rootAlive bool) {
+	found = map[procID]bool{}
+	if s.root <= 0 {
+		return found, false
+	}
+	t := tk.t
+	root := t.get(s.root)
+	if root == nil || root.Zombie || (!s.rootStart.IsZero() && !root.Start.Equal(s.rootStart)) {
+		return found, false
+	}
+	nodes := ownership.Walk(t, root.PID, tk.isRoot)
+	s.sampleAgent(t.agentOwn(root, nodes), tk.dt)
+	parentOf := map[int]procID{}
+	for _, n := range nodes {
+		if p := t.get(n.PID); p != nil {
+			parentOf[n.PID] = procID{p.PID, startKey(p.Start)}
+		}
+	}
+	for _, n := range nodes {
+		p := t.get(n.PID)
+		if p == nil {
+			continue
+		}
+		id := procID{p.PID, startKey(p.Start)}
+		found[id] = true
+		sh := s.shells[id]
+		if sh == nil {
+			sh = &shell{id: id, start: p.Start, since: tk.now}
+			s.shells[id] = sh
+		}
+		sh.kind, sh.agent, sh.orphan, sh.parent = n.Kind, n.Agent, n.Orphan, procID{}
+		if n.Parent != 0 {
+			sh.parent = parentOf[n.Parent]
+		}
+		if !sh.cmdFinal {
+			sh.cmd, sh.cmdFinal = tr.command(t, p, tk.now)
+		}
+		sh.dangling = false
+		tr.update(t, p, sh, tk.now, tk.dt)
+	}
+	return found, true
+}
+
+// sweepShellsLocked handles a session's shells not found under its agent: one that
+// exited is dropped (a shell is recorded as exited), one that still runs is dangling.
+func (tr *Tracker) sweepShellsLocked(key string, s *session, found map[procID]bool, tk tickScan) {
+	for id, sh := range s.shells {
+		if found[id] {
+			continue
+		}
+		p, ok := tk.t.alive(id)
+		if !ok {
+			if sh.kind == protocol.NodeShell {
+				tr.exited[key] = append(tr.exited[key], ExitedShell{PID: id.pid, StartedAt: sh.start.UTC(), Command: sh.cmd, At: tk.now.UTC()})
+			}
+			delete(s.shells, id)
+			continue
+		}
+		sh.dangling = true // still runs, no longer under the agent
+		tr.update(tk.t, p, sh, tk.now, tk.dt)
+	}
 }
 
 // agentOwn lists the agent's own processes: root and the processes under it that Walk
