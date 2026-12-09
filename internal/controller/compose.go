@@ -523,10 +523,15 @@ type domainErr struct{ err, kind error }
 func (e domainErr) Error() string   { return e.err.Error() }
 func (e domainErr) Unwrap() []error { return []error{e.err, e.kind} }
 
-// pipelineErr makes a store error the pipeline domain's.
-func pipelineErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
-		return domainErr{err: err, kind: pipeline.ErrNotFound}
+// notFoundAs makes a not-found err (store.ErrNotFound, or one of also) match the
+// domain's not-found kind too. Any other error passes through unchanged, so a
+// failing read is never reported as a missing record.
+func notFoundAs(kind, err error, also ...error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, store.ErrNotFound) || slices.ContainsFunc(also, func(a error) bool { return errors.Is(err, a) }) {
+		return domainErr{err: err, kind: kind}
 	}
 	return err
 }
@@ -546,7 +551,7 @@ func pipelineProject(p store.Project) pipeline.Project {
 func (c coreRepos) Repo(ctx context.Context, id string) (pipeline.Repo, error) {
 	r, err := c.h.store.GetRepo(ctx, id)
 	if err != nil {
-		return pipeline.Repo{}, pipelineErr(err)
+		return pipeline.Repo{}, notFoundAs(pipeline.ErrNotFound, err)
 	}
 	return pipelineRepo(r), nil
 }
@@ -554,7 +559,7 @@ func (c coreRepos) Repo(ctx context.Context, id string) (pipeline.Repo, error) {
 func (c coreRepos) Project(ctx context.Context, id string) (pipeline.Project, error) {
 	p, err := c.h.store.GetProject(ctx, id)
 	if err != nil {
-		return pipeline.Project{}, pipelineErr(err)
+		return pipeline.Project{}, notFoundAs(pipeline.ErrNotFound, err)
 	}
 	return pipelineProject(p), nil
 }
@@ -562,7 +567,7 @@ func (c coreRepos) Project(ctx context.Context, id string) (pipeline.Project, er
 func (c coreRepos) FindProject(ctx context.Context, ref string) (pipeline.Project, error) {
 	p, err := c.h.resolveProject(ctx, ref)
 	if err != nil {
-		return pipeline.Project{}, pipelineErr(err)
+		return pipeline.Project{}, notFoundAs(pipeline.ErrNotFound, err)
 	}
 	return pipelineProject(p), nil
 }
@@ -570,7 +575,7 @@ func (c coreRepos) FindProject(ctx context.Context, ref string) (pipeline.Projec
 func (c coreRepos) FindRepo(ctx context.Context, projectID, ref string) (pipeline.Repo, error) {
 	r, err := resolveRepoIn(ctx, c.h.store, projectID, ref)
 	if err != nil {
-		return pipeline.Repo{}, pipelineErr(err)
+		return pipeline.Repo{}, notFoundAs(pipeline.ErrNotFound, err)
 	}
 	return pipelineRepo(r), nil
 }
@@ -713,21 +718,13 @@ func (b browserUpdates) Broadcast(kind protocol.FleetKind, item any) {
 	b.h.broadcastFleetUpdate(kind, item)
 }
 
-// deployErr makes a store error the deploy domain's.
-func deployErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
-		return domainErr{err: err, kind: deploy.ErrNotFound}
-	}
-	return err
-}
-
 // coreProjects is deploy.Projects over the hub's projects and repos.
 type coreProjects struct{ h *Hub }
 
 func (c coreProjects) Project(ctx context.Context, id string) (deploy.Project, error) {
 	p, err := c.h.store.GetProject(ctx, id)
 	if err != nil {
-		return deploy.Project{}, deployErr(err)
+		return deploy.Project{}, notFoundAs(deploy.ErrNotFound, err)
 	}
 	return deploy.Project{ID: p.ID, Name: p.Name}, nil
 }
@@ -735,7 +732,7 @@ func (c coreProjects) Project(ctx context.Context, id string) (deploy.Project, e
 func (c coreProjects) FindProject(ctx context.Context, ref string) (deploy.Project, error) {
 	p, err := c.h.resolveProject(ctx, ref)
 	if err != nil {
-		return deploy.Project{}, deployErr(err)
+		return deploy.Project{}, notFoundAs(deploy.ErrNotFound, err)
 	}
 	return deploy.Project{ID: p.ID, Name: p.Name}, nil
 }
@@ -743,7 +740,7 @@ func (c coreProjects) FindProject(ctx context.Context, ref string) (deploy.Proje
 func (c coreProjects) Repos(ctx context.Context, projectID string) ([]deploy.Repo, error) {
 	repos, err := c.h.store.ListRepos(ctx, projectID)
 	if err != nil {
-		return nil, deployErr(err)
+		return nil, notFoundAs(deploy.ErrNotFound, err)
 	}
 	out := make([]deploy.Repo, 0, len(repos))
 	for _, r := range repos {
@@ -818,13 +815,6 @@ func incidentIssue(tk store.Issue) incident.Issue {
 	return incident.Issue{ID: tk.ID, Ref: store.IssueDisplayID(tk), Status: st}
 }
 
-func incidentErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
-		return domainErr{err: err, kind: incident.ErrNotFound}
-	}
-	return err
-}
-
 // File files a bug issue, ready for Autopilot, with the service's repo bound. An issue
 // holding bug.Marker was filed by an earlier try of the same response: it is returned.
 func (c coreIssues) File(ctx context.Context, bug incident.Bug) (incident.Issue, error) {
@@ -835,7 +825,7 @@ func (c coreIssues) File(ctx context.Context, bug incident.Bug) (incident.Issue,
 	tk, err := c.h.fileSystemIssue(ctx, store.Issue{ProjectID: bug.ProjectID, Kind: store.IssueKindBug, Title: bug.Title, Body: bug.Body,
 		Acceptance: acc, Labels: []string{incident.Label}, Priority: "P1", Status: store.IssueStatusReady}, bug.Marker, bug.RepoID)
 	if err != nil {
-		return incident.Issue{}, incidentErr(err)
+		return incident.Issue{}, notFoundAs(incident.ErrNotFound, err)
 	}
 	return incidentIssue(tk), nil
 }
@@ -902,13 +892,13 @@ func (h *Hub) openLabelledIssues(ctx context.Context, projectID, kind, label str
 func (c coreIssues) Issue(ctx context.Context, id string) (incident.Issue, error) {
 	tk, err := c.h.store.GetIssue(ctx, id)
 	if err != nil {
-		return incident.Issue{}, incidentErr(err)
+		return incident.Issue{}, notFoundAs(incident.ErrNotFound, err)
 	}
 	return incidentIssue(tk), nil
 }
 
 func (c coreIssues) Comment(ctx context.Context, issueID, body string) error {
-	return incidentErr(c.h.commentAsSyre(ctx, issueID, body))
+	return notFoundAs(incident.ErrNotFound, c.h.commentAsSyre(ctx, issueID, body))
 }
 
 // Reopen puts a finished issue back in the queue with a note.
@@ -925,7 +915,7 @@ func (c coreIssues) requeue(ctx context.Context, issueID string) error {
 	ctx = context.WithoutCancel(ctx)
 	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
-		return incidentErr(err)
+		return notFoundAs(incident.ErrNotFound, err)
 	}
 	switch tk.Status {
 	case store.IssueStatusDone, store.IssueStatusCanceled, store.IssueStatusFailed:
@@ -936,7 +926,7 @@ func (c coreIssues) requeue(ctx context.Context, issueID string) error {
 	tk.Status = store.IssueStatusReady
 	updated, err := h.store.UpdateIssue(ctx, tk)
 	if err != nil {
-		return incidentErr(err)
+		return notFoundAs(incident.ErrNotFound, err)
 	}
 	h.appendIssueEvent(ctx, tk.ID, incidentCaller, store.IssueEventTransitioned, map[string]any{"from": prev, "to": updated.Status})
 	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
@@ -954,7 +944,7 @@ func (c coreIssues) Hold(ctx context.Context, issueID, summary string) error {
 		cause := store.Cause{Actor: store.ActorSystem, Source: "incident", Confidence: store.ConfidenceCertain}
 		hd, err := h.store.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeIssue, IssueID: issueID, Summary: summary, Cause: cause})
 		if err != nil {
-			return incidentErr(err)
+			return notFoundAs(incident.ErrNotFound, err)
 		}
 		h.broadcastFleetUpdate(protocol.FleetKindHold, hd)
 		ec := cause

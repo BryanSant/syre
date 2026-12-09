@@ -36,13 +36,6 @@ import (
 // coreHostedRepos is githost.Repos over the hub's projects and repos.
 type coreHostedRepos struct{ h *Hub }
 
-func githostErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
-		return domainErr{err: err, kind: githost.ErrNotFound}
-	}
-	return err
-}
-
 func (c coreHostedRepos) coreRepo(ctx context.Context, r store.Repo) (githost.CoreRepo, error) {
 	out := githost.CoreRepo{ID: r.ID, SID: r.SID, Name: r.Name, DefaultBranch: r.DefaultBranch, Hosted: r.Hosted()}
 	for _, pid := range r.ProjectIDs {
@@ -61,7 +54,7 @@ func (c coreHostedRepos) coreRepo(ctx context.Context, r store.Repo) (githost.Co
 func (c coreHostedRepos) Repo(ctx context.Context, id string) (githost.CoreRepo, error) {
 	r, err := c.h.store.GetRepo(ctx, id)
 	if err != nil {
-		return githost.CoreRepo{}, githostErr(err)
+		return githost.CoreRepo{}, notFoundAs(githost.ErrNotFound, err)
 	}
 	return c.coreRepo(ctx, r)
 }
@@ -69,11 +62,11 @@ func (c coreHostedRepos) Repo(ctx context.Context, id string) (githost.CoreRepo,
 func (c coreHostedRepos) Find(ctx context.Context, projectRef, repoRef string) (githost.CoreRepo, error) {
 	p, err := c.h.resolveProject(ctx, projectRef)
 	if err != nil {
-		return githost.CoreRepo{}, githostErr(err)
+		return githost.CoreRepo{}, notFoundAs(githost.ErrNotFound, err)
 	}
 	r, err := resolveRepoIn(ctx, c.h.store, p.ID, repoRef)
 	if err != nil {
-		return githost.CoreRepo{}, githostErr(err)
+		return githost.CoreRepo{}, notFoundAs(githost.ErrNotFound, err)
 	}
 	if !r.HasProject(p.ID) {
 		return githost.CoreRepo{}, fmt.Errorf("%w: repo %s is not in project %s", githost.ErrNotFound, repoRef, p.Name)

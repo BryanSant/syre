@@ -17,21 +17,13 @@ import (
 // Orchestrator's surface of it: inspect kind=runbook. Applying one is REST and the web
 // app's (docs/design/runbooks.md); approving one is a person's only.
 
-// runbookErr makes an error the runbook domain's not-found when it is one.
-func runbookErr(err error, kind error) error {
-	if err == nil {
-		return nil
-	}
-	return domainErr{err: err, kind: kind}
-}
-
 // coreRunbookProjects is runbook.Projects over the hub's projects and repos.
 type coreRunbookProjects struct{ h *Hub }
 
 func (c coreRunbookProjects) Project(ctx context.Context, id string) (runbook.Project, error) {
 	p, err := c.h.store.GetProject(ctx, id)
 	if err != nil {
-		return runbook.Project{}, runbookErr(err, runbook.ErrNotFound)
+		return runbook.Project{}, notFoundAs(runbook.ErrNotFound, err)
 	}
 	return runbook.Project{ID: p.ID, Name: p.Name}, nil
 }
@@ -39,7 +31,7 @@ func (c coreRunbookProjects) Project(ctx context.Context, id string) (runbook.Pr
 func (c coreRunbookProjects) FindProject(ctx context.Context, ref string) (runbook.Project, error) {
 	p, err := c.h.resolveProject(ctx, ref)
 	if err != nil {
-		return runbook.Project{}, runbookErr(err, runbook.ErrNotFound)
+		return runbook.Project{}, notFoundAs(runbook.ErrNotFound, err)
 	}
 	return runbook.Project{ID: p.ID, Name: p.Name}, nil
 }
@@ -47,7 +39,7 @@ func (c coreRunbookProjects) FindProject(ctx context.Context, ref string) (runbo
 func (c coreRunbookProjects) FindRepo(ctx context.Context, projectID, ref string) (runbook.Repo, error) {
 	r, err := resolveRepoIn(ctx, c.h.store, projectID, ref)
 	if err != nil {
-		return runbook.Repo{}, runbookErr(fmt.Errorf("no repo %s in the project: %w", ref, err), runbook.ErrNotFound)
+		return runbook.Repo{}, notFoundAs(runbook.ErrNotFound, fmt.Errorf("no repo %s in the project: %w", ref, err))
 	}
 	return runbook.Repo{ID: r.ID, Name: r.Name}, nil
 }
@@ -58,7 +50,7 @@ type deployEnvironments struct{ d *deploy.Service }
 func (e deployEnvironments) Environment(ctx context.Context, projectID, ref string) (runbook.Environment, error) {
 	env, err := e.d.Environment(ctx, projectID, ref)
 	if err != nil {
-		return runbook.Environment{}, runbookErr(err, runbook.ErrNotFound)
+		return runbook.Environment{}, notFoundAs(runbook.ErrNotFound, err, deploy.ErrNotFound)
 	}
 	return runbook.Environment{ID: env.ID, SID: env.SID, ProjectID: env.ProjectID, Name: env.Name, Production: env.Kind == deploy.KindProduction,
 		RequiresApproval: env.RequiresApproval, Targets: slices.Clone(env.Targets)}, nil
@@ -67,7 +59,7 @@ func (e deployEnvironments) Environment(ctx context.Context, projectID, ref stri
 func (e deployEnvironments) SecretValues(ctx context.Context, envID, name string) (map[string]string, error) {
 	v, err := e.d.SecretValues(ctx, envID, name)
 	if err != nil {
-		return nil, runbookErr(err, runbook.ErrNotFound)
+		return nil, notFoundAs(runbook.ErrNotFound, err, deploy.ErrNotFound)
 	}
 	return v, nil
 }
@@ -87,7 +79,7 @@ func (c coreRunbookMachines) machine(id, name, goos, arch, facts string) runbook
 func (c coreRunbookMachines) Machine(ctx context.Context, id string) (runbook.Machine, error) {
 	w, err := c.h.store.GetWorker(ctx, id)
 	if err != nil {
-		return runbook.Machine{}, runbookErr(err, runbook.ErrNotFound)
+		return runbook.Machine{}, notFoundAs(runbook.ErrNotFound, err)
 	}
 	return c.machine(w.ID, w.Name, w.OS, w.Arch, w.FactsJSON), nil
 }

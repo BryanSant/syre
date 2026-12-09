@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -19,21 +18,13 @@ import (
 // trigger. Schedules are a person's (REST, the web app); the MCP schema has no room and
 // needs none (docs/design/maintenance.md).
 
-// maintenanceErr makes a store error the maintenance domain's not-found when it is one.
-func maintenanceErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) || errors.Is(err, runbook.ErrNotFound) || errors.Is(err, githost.ErrNotFound) {
-		return domainErr{err: err, kind: maintenance.ErrNotFound}
-	}
-	return err
-}
-
 // coreMaintenanceProjects is maintenance.Projects over the hub's projects.
 type coreMaintenanceProjects struct{ h *Hub }
 
 func (c coreMaintenanceProjects) Project(ctx context.Context, id string) (maintenance.Project, error) {
 	p, err := c.h.store.GetProject(ctx, id)
 	if err != nil {
-		return maintenance.Project{}, maintenanceErr(err)
+		return maintenance.Project{}, notFoundAs(maintenance.ErrNotFound, err, runbook.ErrNotFound, githost.ErrNotFound)
 	}
 	return maintenance.Project{ID: p.ID, Name: p.Name}, nil
 }
@@ -41,7 +32,7 @@ func (c coreMaintenanceProjects) Project(ctx context.Context, id string) (mainte
 func (c coreMaintenanceProjects) FindProject(ctx context.Context, ref string) (maintenance.Project, error) {
 	p, err := c.h.resolveProject(ctx, ref)
 	if err != nil {
-		return maintenance.Project{}, maintenanceErr(err)
+		return maintenance.Project{}, notFoundAs(maintenance.ErrNotFound, err, runbook.ErrNotFound, githost.ErrNotFound)
 	}
 	return maintenance.Project{ID: p.ID, Name: p.Name}, nil
 }
@@ -81,7 +72,7 @@ func (c coreMaintenanceIssues) File(ctx context.Context, ch maintenance.Chore) (
 	tk, err := c.h.fileSystemIssue(ctx, store.Issue{ProjectID: ch.ProjectID, Kind: store.IssueKindChore, Title: ch.Title, Body: ch.Body,
 		Labels: []string{maintenance.Label}, Priority: priority, Status: store.IssueStatusBacklog}, ch.Marker, "")
 	if err != nil {
-		return maintenance.Issue{}, maintenanceErr(err)
+		return maintenance.Issue{}, notFoundAs(maintenance.ErrNotFound, err, runbook.ErrNotFound, githost.ErrNotFound)
 	}
 	return maintenanceIssue(tk), nil
 }
@@ -89,13 +80,13 @@ func (c coreMaintenanceIssues) File(ctx context.Context, ch maintenance.Chore) (
 func (c coreMaintenanceIssues) Issue(ctx context.Context, id string) (maintenance.Issue, error) {
 	tk, err := c.h.store.GetIssue(ctx, id)
 	if err != nil {
-		return maintenance.Issue{}, maintenanceErr(err)
+		return maintenance.Issue{}, notFoundAs(maintenance.ErrNotFound, err, runbook.ErrNotFound, githost.ErrNotFound)
 	}
 	return maintenanceIssue(tk), nil
 }
 
 func (c coreMaintenanceIssues) Comment(ctx context.Context, issueID, body string) error {
-	return maintenanceErr(c.h.commentAsSyre(ctx, issueID, body))
+	return notFoundAs(maintenance.ErrNotFound, c.h.commentAsSyre(ctx, issueID, body), runbook.ErrNotFound, githost.ErrNotFound)
 }
 
 func (c coreMaintenanceIssues) OpenIssues(ctx context.Context, projectID string) (int, error) {
@@ -108,7 +99,7 @@ type runbookApplied struct{ books *runbook.Service }
 func (r runbookApplied) Applied(ctx context.Context, projectID, repoRef, envRef string) (maintenance.Runbook, error) {
 	rev, env, err := r.books.LastApplied(ctx, projectID, repoRef, envRef)
 	if err != nil {
-		return maintenance.Runbook{}, maintenanceErr(err)
+		return maintenance.Runbook{}, notFoundAs(maintenance.ErrNotFound, err, runbook.ErrNotFound, githost.ErrNotFound)
 	}
 	return maintenance.Runbook{Repo: rev.Repo, SHA: rev.SHA, Digest: rev.Digest, Environment: env.Name, Steps: rev.Steps}, nil
 }
@@ -122,14 +113,14 @@ type hostedMirrors struct {
 func (m hostedMirrors) Mirror(ctx context.Context, projectID, repoRef string) (maintenance.MirrorStatus, error) {
 	r, err := resolveRepoIn(ctx, m.h.store, projectID, repoRef)
 	if err != nil {
-		return maintenance.MirrorStatus{}, maintenanceErr(fmt.Errorf("no repo %s in the project: %w", repoRef, err))
+		return maintenance.MirrorStatus{}, notFoundAs(maintenance.ErrNotFound, fmt.Errorf("no repo %s in the project: %w", repoRef, err), runbook.ErrNotFound, githost.ErrNotFound)
 	}
 	if !r.Hosted() {
 		return maintenance.MirrorStatus{}, fmt.Errorf("%w: %s is not hosted by this hub, so it has no mirror", maintenance.ErrNotFound, r.Name)
 	}
 	v, ok, err := m.git.Mirror(ctx, r.ID)
 	if err != nil {
-		return maintenance.MirrorStatus{}, maintenanceErr(err)
+		return maintenance.MirrorStatus{}, notFoundAs(maintenance.ErrNotFound, err, runbook.ErrNotFound, githost.ErrNotFound)
 	}
 	if !ok {
 		return maintenance.MirrorStatus{}, fmt.Errorf("%w: %s has no mirror (Projects and repos → Mirror on)", maintenance.ErrNotFound, r.Name)

@@ -22,14 +22,6 @@ import (
 // first prompt, and the adapters the snapshot domain declares (its chats, repos and
 // machines). Everything else is the domain's (internal/snapshot).
 
-// snapshotErr makes a store error the snapshot domain's.
-func snapshotErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
-		return domainErr{err: err, kind: snapshot.ErrNotFound}
-	}
-	return err
-}
-
 // chatSnapshots is the snapshot spec of an agent chat's open (nil: none): its managed
 // checkouts (bindings), a fork's restored checkouts, or a person's own checkout of a repo
 // that opted in.
@@ -104,7 +96,7 @@ func (c coreSnapshotChats) chat(ctx context.Context, ref string) (store.ChatSess
 	id := resolveRef(ctx, c.h.store, ids.Chat, strings.TrimSpace(ref))
 	cs, err := c.h.store.GetChatSession(ctx, id)
 	if err != nil {
-		return store.ChatSession{}, snapshotErr(fmt.Errorf("chat %s: %w", ref, err))
+		return store.ChatSession{}, notFoundAs(snapshot.ErrNotFound, fmt.Errorf("chat %s: %w", ref, err))
 	}
 	return cs, nil
 }
@@ -205,7 +197,7 @@ type coreSnapshotRepos struct{ h *Hub }
 func (c coreSnapshotRepos) Source(ctx context.Context, repoID, machine string) (protocol.TaskRepoBinding, error) {
 	repo, err := c.h.store.GetRepo(ctx, repoID)
 	if err != nil {
-		return protocol.TaskRepoBinding{}, snapshotErr(err)
+		return protocol.TaskRepoBinding{}, notFoundAs(snapshot.ErrNotFound, err)
 	}
 	b := protocol.TaskRepoBinding{RepoID: repo.ID, RepoName: repo.Name, Hosted: repo.Hosted(), RemoteURL: c.h.repoRemote(ctx, repo, machine)}
 	b.CheckoutPath, _ = c.h.repoCheckoutPath(ctx, machine, repo)
@@ -223,7 +215,7 @@ func (c coreSnapshotRepos) Machine(ctx context.Context, ref string) (string, err
 func (c coreSnapshotRepos) RepoID(ctx context.Context, ref string) (string, error) {
 	id := resolveRef(ctx, c.h.store, ids.Repo, ref)
 	if _, err := c.h.store.GetRepo(ctx, id); err != nil {
-		return "", snapshotErr(fmt.Errorf("repo %s: %w", ref, err))
+		return "", notFoundAs(snapshot.ErrNotFound, fmt.Errorf("repo %s: %w", ref, err))
 	}
 	return id, nil
 }

@@ -25,14 +25,6 @@ import (
 // trailers Syre's commits carry, and the agents' and the Orchestrator's blame lookups
 // (code_blame, inspect kind=blame), which format what the domain answers.
 
-// provenanceErr makes a store error the provenance domain's.
-func provenanceErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
-		return domainErr{err: err, kind: provenance.ErrNotFound}
-	}
-	return err
-}
-
 // coreProvenanceIssues is provenance.Issues over the hub's issues, tasks and chats.
 type coreProvenanceIssues struct{ h *Hub }
 
@@ -89,7 +81,7 @@ type coreProvenanceChats struct{ h *Hub }
 func (c coreProvenanceChats) Chat(ctx context.Context, ref string) (provenance.ChatInfo, error) {
 	cs, err := c.h.store.GetChatSession(ctx, resolveRef(ctx, c.h.store, ids.Chat, strings.TrimSpace(ref)))
 	if err != nil {
-		return provenance.ChatInfo{}, provenanceErr(fmt.Errorf("chat %s: %w", ref, err))
+		return provenance.ChatInfo{}, notFoundAs(provenance.ErrNotFound, fmt.Errorf("chat %s: %w", ref, err))
 	}
 	return provenance.ChatInfo{ID: cs.ID, SID: cs.SID, Agent: cs.Agent, Model: cs.Model}, nil
 }
@@ -126,7 +118,7 @@ type coreProvenanceRepos struct{ h *Hub }
 func (c coreProvenanceRepos) Repo(ctx context.Context, ref string) (provenance.Repo, error) {
 	r, err := c.h.store.GetRepo(ctx, resolveRef(ctx, c.h.store, ids.Repo, ref))
 	if err != nil {
-		return provenance.Repo{}, provenanceErr(fmt.Errorf("repo %s: %w", ref, err))
+		return provenance.Repo{}, notFoundAs(provenance.ErrNotFound, fmt.Errorf("repo %s: %w", ref, err))
 	}
 	return provenance.Repo{ID: r.ID, Name: r.Name}, nil
 }
