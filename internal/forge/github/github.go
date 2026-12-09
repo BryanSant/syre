@@ -655,11 +655,46 @@ func (c *Client) enableAutoMerge(ctx context.Context, nodeID string, method forg
 }
 
 func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, since time.Time) ([]forge.ReviewComment, error) {
-	var out []forge.ReviewComment
 	changesRequestedReviews := make(map[int64]bool)
 
 	// 1. Reviews (paginated)
-	nextURL := fmt.Sprintf("%s%s/pulls/%d/reviews?per_page=100", c.apiBase, repoPath(r), number)
+	out, err := c.reviewBodies(ctx, fmt.Sprintf("%s%s/pulls/%d/reviews?per_page=100", c.apiBase, repoPath(r), number), since, changesRequestedReviews)
+	if err != nil {
+		return nil, err
+	}
+
+	// 2. Inline pull review comments (paginated)
+	q := url.Values{"per_page": {"100"}}
+	if !since.IsZero() {
+		q.Set("since", since.UTC().Format(time.RFC3339))
+	}
+	inline, err := c.inlineReviewComments(ctx, fmt.Sprintf("%s%s/pulls/%d/comments?%s", c.apiBase, repoPath(r), number, q.Encode()), since, changesRequestedReviews)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, inline...)
+
+	// 3. Issue comments on the PR (paginated)
+	issue, err := c.prIssueComments(ctx, fmt.Sprintf("%s%s/issues/%d/comments?%s", c.apiBase, repoPath(r), number, q.Encode()), since)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, issue...)
+
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+// reviewBodies pages through a PR's reviews from nextURL, answering those
+// submitted after since with a body or requesting changes, and marks every
+// changes-requested review's id in changesRequestedReviews.
+func (c *Client) reviewBodies(ctx context.Context, nextURL string, since time.Time, changesRequestedReviews map[int64]bool) ([]forge.ReviewComment, error) {
+	var out []forge.ReviewComment
 	for nextURL != "" {
 		data, hdr, status, err := c.do(ctx, http.MethodGet, nextURL, nil)
 		if err != nil {
@@ -701,13 +736,14 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 		}
 		nextURL = apiclient.NextLink(hdr)
 	}
+	return out, nil
+}
 
-	// 2. Inline pull review comments (paginated)
-	q := url.Values{"per_page": {"100"}}
-	if !since.IsZero() {
-		q.Set("since", since.UTC().Format(time.RFC3339))
-	}
-	nextURL = fmt.Sprintf("%s%s/pulls/%d/comments?%s", c.apiBase, repoPath(r), number, q.Encode())
+// inlineReviewComments pages through a PR's inline review comments from
+// nextURL, answering those created after since; a comment requests changes
+// when its review did.
+func (c *Client) inlineReviewComments(ctx context.Context, nextURL string, since time.Time, changesRequestedReviews map[int64]bool) ([]forge.ReviewComment, error) {
+	var out []forge.ReviewComment
 	for nextURL != "" {
 		data, hdr, status, err := c.do(ctx, http.MethodGet, nextURL, nil)
 		if err != nil {
@@ -751,9 +787,13 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 		}
 		nextURL = apiclient.NextLink(hdr)
 	}
+	return out, nil
+}
 
-	// 3. Issue comments on the PR (paginated)
-	nextURL = fmt.Sprintf("%s%s/issues/%d/comments?%s", c.apiBase, repoPath(r), number, q.Encode())
+// prIssueComments pages through a PR's issue comments from nextURL, answering
+// those created after since.
+func (c *Client) prIssueComments(ctx context.Context, nextURL string, since time.Time) ([]forge.ReviewComment, error) {
+	var out []forge.ReviewComment
 	for nextURL != "" {
 		data, hdr, status, err := c.do(ctx, http.MethodGet, nextURL, nil)
 		if err != nil {
@@ -786,13 +826,6 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 		}
 		nextURL = apiclient.NextLink(hdr)
 	}
-
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
-			return out[i].ID < out[j].ID
-		}
-		return out[i].CreatedAt.Before(out[j].CreatedAt)
-	})
 	return out, nil
 }
 
