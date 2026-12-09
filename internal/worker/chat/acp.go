@@ -802,42 +802,7 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		}
 		return
 	}
-	switch u.SessionUpdate {
-	case "current_mode_update":
-		if s.sess.Modes == nil {
-			s.sess.Modes = &acpModeState{}
-		}
-		s.sess.Modes.CurrentModeID = u.CurrentModeID
-		if a := s.ad.approvalForACPMode(u.CurrentModeID, s.approval); a != "" {
-			s.approval = a
-		}
-		s.mu.Unlock()
-		return
-	case "config_option_update":
-		if len(u.ConfigOptions) > 0 {
-			s.sess.ConfigOptions = u.ConfigOptions
-		}
-		s.mu.Unlock()
-		return
-	case "available_commands_update":
-		s.commands = s.commands[:0]
-		for _, c := range u.AvailableCommands {
-			s.commands = append(s.commands, c.Name)
-		}
-		s.mu.Unlock()
-		return
-	case "session_info_update":
-		loading := s.loading
-		turnID := ""
-		if s.turn != nil {
-			turnID = s.turn.id
-		}
-		s.mu.Unlock()
-		if !loading && u.Title != nil {
-			if title := strings.TrimSpace(*u.Title); title != "" {
-				s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: turnID, Text: textutil.EllipsizeBytes(title, 200)})
-			}
-		}
+	if s.onSessionStateUpdateLocked(u) {
 		return
 	}
 	t := s.turn
@@ -856,28 +821,69 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		return
 	}
 	turnID := t.id
+	evs := t.applyUpdate(u)
+	s.mu.Unlock()
+	for _, ev := range append(evs, jobEvs...) {
+		ev.TurnID = turnID
+		s.emitEv(ev)
+	}
+}
+
+// onSessionStateUpdateLocked applies an update to the session's own state (its
+// mode, config options, commands or title) rather than to a turn. It is called
+// with s.mu held and, when it handles u, releases s.mu and returns true.
+func (s *acpSession) onSessionStateUpdateLocked(u *acpUpdate) bool {
+	switch u.SessionUpdate {
+	case "current_mode_update":
+		if s.sess.Modes == nil {
+			s.sess.Modes = &acpModeState{}
+		}
+		s.sess.Modes.CurrentModeID = u.CurrentModeID
+		if a := s.ad.approvalForACPMode(u.CurrentModeID, s.approval); a != "" {
+			s.approval = a
+		}
+		s.mu.Unlock()
+		return true
+	case "config_option_update":
+		if len(u.ConfigOptions) > 0 {
+			s.sess.ConfigOptions = u.ConfigOptions
+		}
+		s.mu.Unlock()
+		return true
+	case "available_commands_update":
+		s.commands = s.commands[:0]
+		for _, c := range u.AvailableCommands {
+			s.commands = append(s.commands, c.Name)
+		}
+		s.mu.Unlock()
+		return true
+	case "session_info_update":
+		loading := s.loading
+		turnID := ""
+		if s.turn != nil {
+			turnID = s.turn.id
+		}
+		s.mu.Unlock()
+		if !loading && u.Title != nil {
+			if title := strings.TrimSpace(*u.Title); title != "" {
+				s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: turnID, Text: textutil.EllipsizeBytes(title, 200)})
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// applyUpdate applies a turn's session/update (message and thought chunks, tool
+// calls, the plan, usage) and returns the events it produces, without turn ids.
+// The session's mu is held.
+func (t *acpTurn) applyUpdate(u *acpUpdate) []protocol.AgentChatEvent {
 	var evs []protocol.AgentChatEvent
 	switch u.SessionUpdate {
 	case "agent_message_chunk":
-		text, img := blockContent(u.Content, true)
-		if text == "" && img == nil {
-			break
+		if ev, ok := t.messageChunk(u); ok {
+			evs = append(evs, ev)
 		}
-		if t.msgID == "" {
-			t.msgN++
-			t.msgID = fmt.Sprintf("%s-m%d", t.id, t.msgN)
-		}
-		ev := protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: t.msgID, Text: text}
-		if text != "" {
-			t.text.WriteString(text)
-		}
-		if img != nil {
-			ev.Images = []protocol.AgentImage{*img}
-			ref := *img
-			ref.Data = nil // sent once on the delta; final EventMessage carries the ref
-			t.images = mergeImages(t.images, ref)
-		}
-		evs = append(evs, ev)
 	case "agent_thought_chunk":
 		if text := blockText(u.Content); text != "" {
 			evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: text})
@@ -908,11 +914,31 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 			t.usage = pu
 		}
 	}
-	s.mu.Unlock()
-	for _, ev := range append(evs, jobEvs...) {
-		ev.TurnID = turnID
-		s.emitEv(ev)
+	return evs
+}
+
+// messageChunk adds an agent_message_chunk to the turn's current message (opening
+// one if none is) and returns its delta event; ok is false for an empty chunk.
+func (t *acpTurn) messageChunk(u *acpUpdate) (protocol.AgentChatEvent, bool) {
+	text, img := blockContent(u.Content, true)
+	if text == "" && img == nil {
+		return protocol.AgentChatEvent{}, false
 	}
+	if t.msgID == "" {
+		t.msgN++
+		t.msgID = fmt.Sprintf("%s-m%d", t.id, t.msgN)
+	}
+	ev := protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: t.msgID, Text: text}
+	if text != "" {
+		t.text.WriteString(text)
+	}
+	if img != nil {
+		ev.Images = []protocol.AgentImage{*img}
+		ref := *img
+		ref.Data = nil // sent once on the delta; final EventMessage carries the ref
+		t.images = mergeImages(t.images, ref)
+	}
+	return ev, true
 }
 
 // flushMessage closes the current assistant message (coalesced deltas → EventMessage).
