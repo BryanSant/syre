@@ -90,26 +90,19 @@ func (c coreProvenanceChats) Chat(ctx context.Context, ref string) (provenance.C
 // compaction keeps).
 func (c coreProvenanceChats) Prompts(ctx context.Context, chatID string) (map[string]string, error) {
 	out := map[string]string{}
-	var after int64
-	for {
-		page, err := c.h.store.ListChatEvents(ctx, chatID, after, 1000)
-		if err != nil {
-			return nil, err
+	err := eachChatEvent(ctx, c.h.store, chatID, func(ce store.ChatEvent) {
+		if ce.Kind != protocol.EventUserMessage || ce.TurnID == "" || out[ce.TurnID] != "" {
+			return
 		}
-		for _, ce := range page {
-			after = ce.Seq
-			if ce.Kind != protocol.EventUserMessage || ce.TurnID == "" || out[ce.TurnID] != "" {
-				continue
-			}
-			var ev protocol.AgentChatEvent
-			if json.Unmarshal([]byte(ce.JSON), &ev) == nil && strings.TrimSpace(ev.Text) != "" {
-				out[ce.TurnID] = ev.Text
-			}
+		var ev protocol.AgentChatEvent
+		if json.Unmarshal([]byte(ce.JSON), &ev) == nil && strings.TrimSpace(ev.Text) != "" {
+			out[ce.TurnID] = ev.Text
 		}
-		if len(page) < 1000 {
-			return out, nil
-		}
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // coreProvenanceRepos is provenance.Repos over the hub's repos.

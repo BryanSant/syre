@@ -20,8 +20,26 @@ import (
 // inspectToolDescription is the shared MCP and orchestrator description of inspect.
 const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of a record; offset=next_offset pages on. target: an issue or task (placement, attempts; profile: or a work key); events, audit: a machine, task or none; rules: optional; pipeline, deploy, incident, runbook: a project or one of its records; blame: repo= and path=file:line."
 
-// transcriptBatch is how many chat events a transcript page reads at a time.
-const transcriptBatch = 500
+// chatEventBatch is how many chat events a reader fetches at a time.
+const chatEventBatch = 500
+
+// eachChatEvent calls fn with every event of chatID in seq order, a batch at a time.
+func eachChatEvent(ctx context.Context, st store.Store, chatID string, fn func(store.ChatEvent)) error {
+	var after int64
+	for {
+		batch, err := st.ListChatEvents(ctx, chatID, after, chatEventBatch)
+		if err != nil {
+			return err
+		}
+		for _, e := range batch {
+			after = e.Seq
+			fn(e)
+		}
+		if len(batch) < chatEventBatch {
+			return nil
+		}
+	}
+}
 
 // InspectRequest is one page of an issue/task artifact, task result, recent events, or audit log.
 type InspectRequest struct {
@@ -399,12 +417,12 @@ func (r *transcriptReader) Read(p []byte) (int, error) {
 		if r.done {
 			return 0, io.EOF
 		}
-		batch, err := r.store.ListChatEvents(r.ctx, r.chatID, r.after, transcriptBatch)
+		batch, err := r.store.ListChatEvents(r.ctx, r.chatID, r.after, chatEventBatch)
 		if err != nil {
 			r.err = err
 			continue
 		}
-		r.done = len(batch) < transcriptBatch
+		r.done = len(batch) < chatEventBatch
 		for _, e := range batch {
 			r.after = e.Seq
 			line := renderTranscriptEvent(e)

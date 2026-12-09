@@ -119,44 +119,37 @@ func (c coreSnapshotChats) Chat(ctx context.Context, ref string) (snapshot.ChatI
 func (c coreSnapshotChats) Transcript(ctx context.Context, chatID string) ([]snapshot.TranscriptEntry, error) {
 	var out []snapshot.TranscriptEntry
 	seenTool := map[string]bool{}
-	var after int64
-	for {
-		page, err := c.h.store.ListChatEvents(ctx, chatID, after, 1000)
-		if err != nil {
-			return nil, err
+	err := eachChatEvent(ctx, c.h.store, chatID, func(ce store.ChatEvent) {
+		var ev protocol.AgentChatEvent
+		if json.Unmarshal([]byte(ce.JSON), &ev) != nil || ev.ParentToolCallID != "" {
+			return
 		}
-		for _, ce := range page {
-			after = ce.Seq
-			var ev protocol.AgentChatEvent
-			if json.Unmarshal([]byte(ce.JSON), &ev) != nil || ev.ParentToolCallID != "" {
-				continue
+		e := snapshot.TranscriptEntry{TurnID: ce.TurnID, At: ce.CreatedAt}
+		switch ev.Kind {
+		case protocol.EventUserMessage:
+			e.Kind, e.Text = snapshot.TranscriptUser, ev.Text
+		case protocol.EventMessage:
+			e.Kind, e.Text = snapshot.TranscriptAssistant, ev.Text
+		case protocol.EventSyreNote:
+			e.Kind, e.Text = snapshot.TranscriptNote, ev.Text
+		case protocol.EventToolCall:
+			if ev.ToolCall == nil || seenTool[ev.ToolCall.ID] {
+				return
 			}
-			e := snapshot.TranscriptEntry{TurnID: ce.TurnID, At: ce.CreatedAt}
-			switch ev.Kind {
-			case protocol.EventUserMessage:
-				e.Kind, e.Text = snapshot.TranscriptUser, ev.Text
-			case protocol.EventMessage:
-				e.Kind, e.Text = snapshot.TranscriptAssistant, ev.Text
-			case protocol.EventSyreNote:
-				e.Kind, e.Text = snapshot.TranscriptNote, ev.Text
-			case protocol.EventToolCall:
-				if ev.ToolCall == nil || seenTool[ev.ToolCall.ID] {
-					continue
-				}
-				seenTool[ev.ToolCall.ID] = true
-				e.Kind, e.Text = snapshot.TranscriptTool, strings.TrimSpace(ev.ToolCall.Title+" "+strings.Join(ev.ToolCall.Paths, " "))
-			case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventThoughtDelta, protocol.EventPlan,
-				protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
-				protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-				protocol.EventMachineSwitched, protocol.EventContinued:
-				continue
-			}
-			out = append(out, e)
+			seenTool[ev.ToolCall.ID] = true
+			e.Kind, e.Text = snapshot.TranscriptTool, strings.TrimSpace(ev.ToolCall.Title+" "+strings.Join(ev.ToolCall.Paths, " "))
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventThoughtDelta, protocol.EventPlan,
+			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+			protocol.EventMachineSwitched, protocol.EventContinued:
+			return
 		}
-		if len(page) < 1000 {
-			return out, nil
-		}
+		out = append(out, e)
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // Create makes a fork's chat: idle, the source's agent, account, model and settings, on
