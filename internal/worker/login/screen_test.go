@@ -97,3 +97,50 @@ func TestBrowserShimCapturesURLAndCleansUp(t *testing.T) {
 		t.Fatalf("expected shim dir %s to be removed on Close", dir)
 	}
 }
+
+// Watch hands on each complete line once, as the Windows shim writes it (quoted, CRLF),
+// and waits for a line still being written.
+func TestBrowserShimWatchReadsEachCompleteLineOnce(t *testing.T) {
+	shim, err := newBrowserShim()
+	if err != nil {
+		t.Fatalf("newBrowserShim: %v", err)
+	}
+	defer shim.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch := make(chan string, 4)
+	go shim.Watch(ctx, ch)
+
+	appendURL := func(s string) {
+		f, err := os.OpenFile(shim.urlFile, os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+	}
+	next := func() string {
+		select {
+		case u := <-ch:
+			return u
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for a URL")
+			return ""
+		}
+	}
+	appendURL("\"https://a.example.test/1?x=1&y=2\"\r\n\"https://a.example.test/")
+	if got := next(); got != "https://a.example.test/1?x=1&y=2" {
+		t.Fatalf("first = %q", got)
+	}
+	appendURL("2\"\r\n")
+	if got := next(); got != "https://a.example.test/2" {
+		t.Fatalf("second = %q", got)
+	}
+	select {
+	case u := <-ch:
+		t.Fatalf("a URL was sent twice: %q", u)
+	case <-time.After(200 * time.Millisecond):
+	}
+}

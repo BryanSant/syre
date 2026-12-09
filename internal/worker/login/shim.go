@@ -1,8 +1,11 @@
 package login
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -65,26 +68,28 @@ func (s *browserShim) Path() string {
 }
 
 // Watch polls the shim's URL file until ctx ends and sends each newly captured URL
-// to ch (never logging the URL).
+// to ch (never logging the URL). A poll stats the file and reads only the complete
+// lines appended since the last one.
 func (s *browserShim) Watch(ctx context.Context, ch chan<- string) {
 	if s == nil {
 		return
 	}
 	t := time.NewTicker(50 * time.Millisecond)
 	defer t.Stop()
-	var seenLines int
+	var off int64 // bytes of complete lines handled
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			raw, err := os.ReadFile(s.urlFile)
-			if err != nil || len(raw) == 0 {
+			fresh, err := readFrom(s.urlFile, off)
+			end := bytes.LastIndexByte(fresh, '\n')
+			if err != nil || end < 0 {
 				continue
 			}
-			lines := strings.Split(strings.TrimRight(string(raw), "\r\n"), "\n")
-			for i := seenLines; i < len(lines); i++ {
-				u := strings.Trim(strings.TrimSpace(lines[i]), `"`)
+			off += int64(end + 1)
+			for line := range strings.SplitSeq(string(fresh[:end]), "\n") {
+				u := strings.Trim(strings.TrimSpace(line), `"`)
 				if u == "" {
 					continue
 				}
@@ -94,9 +99,27 @@ func (s *browserShim) Watch(ctx context.Context, ch chan<- string) {
 					return
 				}
 			}
-			seenLines = len(lines)
 		}
 	}
+}
+
+// readFrom returns what path holds past off (nothing when it has not grown).
+func readFrom(path string, off int64) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil || fi.Size() <= off {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }() // read-only
+	buf := make([]byte, fi.Size()-off)
+	n, err := f.ReadAt(buf, off)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return buf[:n], nil
 }
 
 // Close removes the temporary shim directory and captured URL file.
