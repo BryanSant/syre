@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/BryanSant/syre/internal/audit"
-	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -15,25 +14,13 @@ import (
 // the narrow interface it needs; its wire_<name>.go file hands it one of these. None of
 // them adds behaviour: each method is one hub call.
 
-// The contracts the core packages declare for these adapters; the assertions keep each
-// adapter whole while no package uses it yet.
-var (
-	_ interface {
-		fleet.Links
-		Send(machine, msgType string, payload any) error
-		Disconnect(machine string)
-	} = hubLinks{}
-	_ interface {
-		Send(ctx context.Context, req hubchat.SendRequest) error
-		Emit(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o hubchat.EmitOpts) (protocol.AgentChatEvent, bool)
-	} = hubChats{}
-	_ interface {
-		Record(ctx context.Context, e store.FleetEvent) store.FleetEvent
-	} = hubTimeline{}
-	_ interface {
-		Go(fn func(ctx context.Context)) bool
-	} = hubBackground{}
-)
+// Who takes them: hubLinks goes to agentupdate, directive, fleetupdate, observed,
+// question, sessionmove, stall, subscription and transfer; hubChats to observed and
+// fleetupdate; hubTimeline to directive, question, sessionmove and subscription;
+// hubBackground to fleetupdate, machineauth, observed, question, stall, subscription
+// and transfer; browserUpdates to most of them and the factory domains (compose.go);
+// hubAudit to the deploy domain. Each package's own interface checks its adapter where
+// the wire_<name>.go file passes it.
 
 // hubLinks is the machines' links as a core package asks for them: fleet.Links and Send
 // (the dispatcher's), and Disconnect.
