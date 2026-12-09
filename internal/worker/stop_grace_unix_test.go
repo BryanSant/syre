@@ -7,6 +7,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func waitForPtyOutput(t *testing.T, p PtyProcess, needle string, timeout time.Duration) {
@@ -61,6 +63,34 @@ func TestUnixPtyStopGraceHonouredThenKill(t *testing.T) {
 	}
 	if elapsed > 3*time.Second {
 		t.Fatalf("process took too long to die after grace (%v): elapsed=%v", grace, elapsed)
+	}
+}
+
+// Hangup leaves the PTY master non-blocking, so a Close still unblocks a pending Read
+// (File.Fd() would have put it back into blocking mode).
+func TestUnixPtyHangupKeepsMasterNonBlocking(t *testing.T) {
+	p, err := StartPty(context.Background(), PtyStartOptions{
+		Binary: "sh",
+		Args:   []string{"-c", `echo READY; sleep 30`},
+		Dir:    t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("StartPty: %v", err)
+	}
+	defer p.Close()
+	waitForPtyOutput(t, p, "READY", 5*time.Second)
+	if err := p.Hangup(time.Second); err != nil {
+		t.Fatalf("Hangup: %v", err)
+	}
+	var flags int
+	if err := p.(*unixPtyProcess).ioctl(func(fd int) (err error) {
+		flags, err = unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if flags&unix.O_NONBLOCK == 0 {
+		t.Fatal("the PTY master is blocking after Hangup")
 	}
 }
 

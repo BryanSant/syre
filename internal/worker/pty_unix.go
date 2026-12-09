@@ -105,16 +105,21 @@ func (p *unixPtyProcess) Resize(cols, rows uint16) error {
 	if cols == 0 || rows == 0 {
 		return nil
 	}
-	// Use SyscallConn rather than pty.Setsize: Setsize calls File.Fd(), which would put the
-	// master back into blocking mode and stop Close from unblocking a pending Read.
+	return p.ioctl(func(fd int) error {
+		return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols})
+	})
+}
+
+// ioctl runs fn on the PTY master's descriptor through SyscallConn. Never File.Fd() (nor
+// pty.Setsize, which calls it): that puts the master back into blocking mode and stops
+// Close from unblocking a pending Read.
+func (p *unixPtyProcess) ioctl(fn func(fd int) error) error {
 	sc, err := p.ptmx.SyscallConn()
 	if err != nil {
 		return err
 	}
 	var ioErr error
-	if err := sc.Control(func(fd uintptr) {
-		ioErr = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols})
-	}); err != nil {
+	if err := sc.Control(func(fd uintptr) { ioErr = fn(int(fd)) }); err != nil {
 		return err
 	}
 	return ioErr
@@ -175,7 +180,11 @@ func (p *unixPtyProcess) Hangup(grace time.Duration) error {
 	}
 	groups := []int{p.pgid}
 	if p.ptmx != nil {
-		if fg, err := unix.IoctlGetInt(int(p.ptmx.Fd()), unix.TIOCGPGRP); err == nil && fg > 0 && fg != p.pgid {
+		var fg int
+		if err := p.ioctl(func(fd int) (err error) {
+			fg, err = unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+			return err
+		}); err == nil && fg > 0 && fg != p.pgid {
 			groups = append(groups, fg)
 		}
 	}
