@@ -178,7 +178,7 @@ func (s *Service) blameAt(ctx context.Context, lk lookup, q LineQuery, out *Line
 		return false, err
 	}
 	if !file.Exists {
-		return false, fmt.Errorf("%w: %s has no %s", ErrNotFound, short(out.Commit), q.Path)
+		return false, fmt.Errorf("%w: %s has no %s", ErrNotFound, gitutil.ShortSHA(out.Commit), q.Path)
 	}
 	if file.Binary || file.Truncated || !utf8.Valid(file.Data) {
 		return false, fmt.Errorf("%w: %s is binary or too large to blame", ErrInvalid, q.Path)
@@ -314,8 +314,6 @@ func (s *Service) origin(ctx context.Context, lk lookup, commit string) (originI
 	return originInfo{confidence: ConfidenceTrailer, merges: merges}, nil
 }
 
-func short(sha string) string { return sha[:min(len(sha), 12)] }
-
 // --- a whole file ------------------------------------------------------------------------
 
 // Range is a run of lines of a file one turn of one merge wrote, as a gutter shows it.
@@ -390,7 +388,7 @@ func (s *Service) BlameFile(ctx context.Context, repo, path, commit string) (Fil
 		return FileBlame{}, err
 	}
 	if !file.Exists {
-		return FileBlame{}, fmt.Errorf("%w: %s has no %s", ErrNotFound, short(commit), path)
+		return FileBlame{}, fmt.Errorf("%w: %s has no %s", ErrNotFound, gitutil.ShortSHA(commit), path)
 	}
 	if file.Binary || file.Truncated || !utf8.Valid(file.Data) {
 		return FileBlame{}, fmt.Errorf("%w: %s is binary or too large to blame", ErrInvalid, path)

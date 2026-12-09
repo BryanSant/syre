@@ -297,7 +297,7 @@ func Compile(round int, summary string, comments []Comment, quotes map[string][]
 		case SideFile:
 			b.WriteString("\nThe whole file:\n")
 		case SideOld:
-			fmt.Fprintf(&b, "\n%s (removed, as of %s):\n", lineLabel(c), short(c.Commit))
+			fmt.Fprintf(&b, "\n%s (removed, as of %s):\n", lineLabel(c), gitutil.ShortSHA(c.Commit))
 		case SideNew:
 			fmt.Fprintf(&b, "\n%s:\n", lineLabel(c))
 		}
@@ -319,8 +319,6 @@ func lineLabel(c Comment) string {
 	}
 	return fmt.Sprintf("Line %d", c.LineStart)
 }
-
-func short(sha string) string { return sha[:min(len(sha), 12)] }
 
 // codeFence is a fence longer than any run of backticks in lines.
 func codeFence(lines []string) string {

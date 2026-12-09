@@ -926,7 +926,7 @@ func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migr
 	}
 	if len(repos) == 1 {
 		r := repos[0]
-		fmt.Fprintf(&b, "\nYour work tree is on branch %s at %s%s.\n", r.branch, shortSHA(r.state.Head), restored(r))
+		fmt.Fprintf(&b, "\nYour work tree is on branch %s at %s%s.\n", r.branch, gitutil.ShortSHA(r.state.Head), restored(r))
 		if len(r.committed) > 0 || len(r.uncommitted) > 0 {
 			b.WriteString("\nFiles changed so far:\n")
 			writeFiles(&b, "committed", r.committed)
@@ -936,7 +936,7 @@ func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migr
 	} else {
 		fmt.Fprintf(&b, "\nYour work is in %d repos, each a checkout in its own directory:\n", len(repos))
 		for _, r := range repos {
-			fmt.Fprintf(&b, "- %s: branch %s at %s%s\n", r.name, r.branch, shortSHA(r.state.Head), restored(r))
+			fmt.Fprintf(&b, "- %s: branch %s at %s%s\n", r.name, r.branch, gitutil.ShortSHA(r.state.Head), restored(r))
 		}
 		for _, r := range repos {
 			if len(r.committed) > 0 || len(r.uncommitted) > 0 {
@@ -1038,13 +1038,6 @@ func (m *migration) lastUpdates(ctx context.Context, t store.Task) []string {
 		out = out[len(out)-migrateNoteUpdates:]
 	}
 	return out
-}
-
-func shortSHA(s string) string {
-	if len(s) > 12 {
-		return s[:12]
-	}
-	return s
 }
 
 // checkoutsOnTarget are the new task's checkouts on B.

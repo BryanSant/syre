@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -436,7 +437,7 @@ func answerNoteText(q store.Question) string {
 			}
 		}
 		s := fmt.Sprintf("Checkout reverted to pre-decision checkpoint (%s) for question %s (%q).%s The user now answers %s.",
-			textutil.FirstNonBlank(shortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, textutil.Clip(q.Prompt, 200), prev, answerChoiceText(a))
+			textutil.FirstNonBlank(gitutil.ShortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, textutil.Clip(q.Prompt, 200), prev, answerChoiceText(a))
 		if a.Summary != "" {
 			s += " Side conversation: " + a.Summary
 		}

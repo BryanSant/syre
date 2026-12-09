@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/gitutil"
 )
 
 // Ref polling: pushes made outside Syre. The hub adds no public endpoint (no webhook), so
@@ -177,7 +178,7 @@ func (s *Service) pollOne(ctx context.Context, r RemoteRepo, interval time.Durat
 		return nil
 	}
 	if len(evs) > 0 {
-		s.logger.Info("a push outside Syre moved a repo's default branch", "repo", r.Name, "branch", branch, "old", short(prev.SHA), "new", short(sha))
+		s.logger.Info("a push outside Syre moved a repo's default branch", "repo", r.Name, "branch", branch, "old", gitutil.ShortSHA(prev.SHA), "new", gitutil.ShortSHA(sha))
 		if s.bus != nil {
 			s.bus.Kick()
 		}
@@ -275,11 +276,4 @@ func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.Me
 // RemoteHeads are what the hub last read of each polled repo.
 func (s *Service) RemoteHeads(ctx context.Context) ([]RemoteHead, error) {
 	return s.store.ListRemoteHeads(ctx)
-}
-
-func short(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -224,7 +225,7 @@ func fixLabel(f Fix) string {
 	if f.SHA == "" {
 		return "merged " + f.LandedAt.UTC().Format("2006-01-02 15:04")
 	}
-	return "commit " + shortSHA(f.SHA)
+	return "commit " + gitutil.ShortSHA(f.SHA)
 }
 
 // fileIssue files the incident's bug issue, unless the project is at its cap of open
@@ -332,7 +333,7 @@ func (s *Service) issueBody(ctx context.Context, inc Incident) string {
 			} else {
 				parts := make([]string, 0, len(rel.Repos))
 				for _, r := range rel.Repos {
-					parts = append(parts, r.Repo+"@"+shortSHA(r.SHA))
+					parts = append(parts, r.Repo+"@"+gitutil.ShortSHA(r.SHA))
 				}
 				fmt.Fprintf(&b, "%s (%s)", rel.SID, strings.Join(parts, ", "))
 			}
@@ -397,7 +398,7 @@ func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.Me
 		}
 		note := "merged into " + ev.Branch
 		if ev.SHA != "" {
-			note += " at " + shortSHA(ev.SHA)
+			note += " at " + gitutil.ShortSHA(ev.SHA)
 		}
 		inc.UpdatedAt = at
 		if err := s.store.Update(ctx, inc, nil, []TimelineEntry{{At: at, Kind: TimelineFixLanded, Note: note}}); err != nil {
@@ -414,11 +415,4 @@ func (s *Service) OnProjectDeleted(ctx context.Context, _ events.Meta, ev events
 		return nil
 	}
 	return s.store.DeleteProject(ctx, ev.ProjectID)
-}
-
-func shortSHA(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }

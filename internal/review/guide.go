@@ -75,7 +75,7 @@ func (s *Service) brief(ctx context.Context, sub Subject, last *Round) (brief, e
 		if err != nil {
 			return brief{}, reviewErr(err)
 		}
-		fmt.Fprintf(&b, "\nRepo %s (%s, %s..%s): %d files +%d -%d\n", c.Repo, label, short(cmp.Or(from, "empty")), short(c.End),
+		fmt.Fprintf(&b, "\nRepo %s (%s, %s..%s): %d files +%d -%d\n", c.Repo, label, gitutil.ShortSHA(cmp.Or(from, "empty")), gitutil.ShortSHA(c.End),
 			d.Stats.FilesChanged, d.Stats.Insertions, d.Stats.Deletions)
 		files := slices.Clone(d.Files)
 		slices.SortFunc(files, func(a, b gitutil.FileChange) int { return strings.Compare(a.Path, b.Path) })
@@ -829,11 +829,11 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (string, error) {
 				return "", fmt.Errorf("%w: %s has no %s at the change's end", ErrNotFound, c.Repo, req.Path)
 			}
 			if f.Binary {
-				return fmt.Sprintf("%s/%s at %s: binary, %d bytes", c.Repo, req.Path, short(c.End), f.Size), nil
+				return fmt.Sprintf("%s/%s at %s: binary, %d bytes", c.Repo, req.Path, gitutil.ShortSHA(c.End), f.Size), nil
 			}
 			lines := strings.Split(strings.TrimRight(string(f.Data), "\n"), "\n")
 			width := len(fmt.Sprint(len(lines)))
-			fmt.Fprintf(&b, "%s/%s at %s (%d bytes)\n", c.Repo, req.Path, short(c.End), f.Size)
+			fmt.Fprintf(&b, "%s/%s at %s (%d bytes)\n", c.Repo, req.Path, gitutil.ShortSHA(c.End), f.Size)
 			for i, l := range lines {
 				fmt.Fprintf(&b, "%*d  %s\n", width, i+1, l)
 			}
@@ -850,7 +850,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (string, error) {
 		if req.Path != "" {
 			paths = []string{req.Path}
 		}
-		fmt.Fprintf(&b, "%s %s..%s (%s)\n", c.Repo, short(cmp.Or(from, "empty")), short(c.End), label)
+		fmt.Fprintf(&b, "%s %s..%s (%s)\n", c.Repo, gitutil.ShortSHA(cmp.Or(from, "empty")), gitutil.ShortSHA(c.End), label)
 		if from == c.End {
 			b.WriteString("(no change)\n")
 			continue

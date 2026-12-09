@@ -152,7 +152,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 		return end(protocol.PipelineError, fmt.Sprintf("%s: %v", src, err))
 	}
 	if !found {
-		return end(protocol.PipelineSkipped, fmt.Sprintf("no %s at %s", spec.Path, short(sha)))
+		return end(protocol.PipelineSkipped, fmt.Sprintf("no %s at %s", spec.Path, gitutil.ShortSHA(sha)))
 	}
 	req := p.Requires()
 	res.Requires = RequiresOf(req)
@@ -338,7 +338,7 @@ func readPipeline(ctx context.Context, repoRoot, sha, hubStored string) (spec.Pi
 		p, err := spec.Parse([]byte(hubStored))
 		return p, err == nil, "the hub's pipeline for the repo", err
 	}
-	src := fmt.Sprintf("%s at %s", spec.Path, short(sha))
+	src := fmt.Sprintf("%s at %s", spec.Path, gitutil.ShortSHA(sha))
 	data, found, err := gitutil.ShowFile(ctx, repoRoot, sha, spec.Path)
 	if err != nil || !found {
 		return spec.Pipeline{}, false, src, err
@@ -444,7 +444,7 @@ func commitDigest(cr CommitRun, sha string, r Result) *protocol.RunDigest {
 		Verify:     r.Digest(),
 	}
 	run := cr.Run
-	where := run.RepoName + " at " + short(sha)
+	where := run.RepoName + " at " + gitutil.ShortSHA(sha)
 	if run.Ref != "" {
 		where += " (" + run.Ref + ")"
 	}
@@ -471,11 +471,4 @@ func commitDigest(cr CommitRun, sha string, r Result) *protocol.RunDigest {
 		d.Failure.Tests = fail.Tests
 	}
 	return &d
-}
-
-func short(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }

@@ -67,7 +67,7 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("preparing the checkout of %s (%s at %s) failed: %v", e.Repo, Path, shortSHA(e.Prep.Base), e.Err)
+	return fmt.Sprintf("preparing the checkout of %s (%s at %s) failed: %v", e.Repo, Path, gitutil.ShortSHA(e.Prep.Base), e.Err)
 }
 
 func (e *Error) Unwrap() error { return e.Err }
@@ -252,11 +252,4 @@ func tailLines(s string, n int) []string {
 		lines = lines[len(lines)-n:]
 	}
 	return lines
-}
-
-func shortSHA(s string) string {
-	if len(s) > 12 {
-		return s[:12]
-	}
-	return s
 }

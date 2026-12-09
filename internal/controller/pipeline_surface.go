@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -35,7 +36,7 @@ func (h *Hub) onPipelineRunFinished(ctx context.Context, _ events.Meta, ev pipel
 func pipelineFailureSummary(ev pipeline.RunFinished) string {
 	s := ev.Repo
 	if ev.SHA != "" {
-		s += "@" + shortSHA(ev.SHA)
+		s += "@" + gitutil.ShortSHA(ev.SHA)
 	}
 	if ev.FailedStep != "" {
 		s += " " + ev.FailedStep
@@ -133,9 +134,9 @@ func pipelineRunLine(r pipeline.Run, ix pipelineNameIndex) string {
 func pipelineAt(r pipeline.Run) string {
 	switch {
 	case r.Ref != "" && r.SHA != "":
-		return r.Ref + "@" + shortSHA(r.SHA)
+		return r.Ref + "@" + gitutil.ShortSHA(r.SHA)
 	case r.SHA != "":
-		return shortSHA(r.SHA)
+		return gitutil.ShortSHA(r.SHA)
 	}
 	return r.Ref
 }

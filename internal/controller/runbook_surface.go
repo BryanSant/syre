@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/deploy"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -174,7 +175,7 @@ func runbookListText(list []runbook.RunbookView) string {
 	b.WriteString("runbooks:")
 	for _, v := range list {
 		rev := v.Revision
-		fmt.Fprintf(&b, "\n%s@%s %d steps", v.Repo, shortHash(rev.SHA), len(rev.Steps))
+		fmt.Fprintf(&b, "\n%s@%s %d steps", v.Repo, gitutil.ShortSHA(rev.SHA), len(rev.Steps))
 		if rev.Privileged {
 			b.WriteString(" (privileged)")
 		}
@@ -219,11 +220,4 @@ func runbookApplicationText(v runbook.ApplicationView) string {
 		}
 	}
 	return b.String()
-}
-
-func shortHash(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -213,7 +214,7 @@ func (s *Service) startTarget(ctx context.Context, a Application, machine string
 		}
 		return false
 	}
-	s.logger.Info("runbook sent", "application", a.SID, "machine", machine, "repo", rev.Repo, "sha", shortSHA(rev.SHA))
+	s.logger.Info("runbook sent", "application", a.SID, "machine", machine, "repo", rev.Repo, "sha", gitutil.ShortSHA(rev.SHA))
 	s.broadcast(ctx, a.ID)
 	return true
 }

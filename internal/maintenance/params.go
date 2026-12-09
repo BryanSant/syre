@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/maintenance/probe"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -383,7 +384,7 @@ func judge(s Schedule, m protocol.MaintenanceMeasure, errMsg string, now time.Ti
 			case protocol.RunbookStepSkipped, protocol.RunbookStepPending, protocol.RunbookStepRunning:
 			}
 		}
-		of := fmt.Sprintf("the runbook of %s at %s last applied to %s", d.Repo, shortSHA(d.SHA), d.Environment)
+		of := fmt.Sprintf("the runbook of %s at %s last applied to %s", d.Repo, gitutil.ShortSHA(d.SHA), d.Environment)
 		if len(off) == 0 {
 			return VerdictOK, fmt.Sprintf("all %d steps of %s still hold", checked, of)
 		}
@@ -400,11 +401,4 @@ func roundHours(d time.Duration) string {
 		return d.Round(time.Minute).String()
 	}
 	return strconv.Itoa(int(d.Hours())) + "h"
-}
-
-func shortSHA(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }

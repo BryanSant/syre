@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook/spec"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -285,7 +286,7 @@ func stripContent(in []Script) []Script {
 // Summary is one line of an application for the Orchestrator's inspect.
 func (v ApplicationView) Summary() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s@%s → %s %s", v.SID, v.Repo, shortSHA(v.SHA), v.Environment, v.State)
+	fmt.Fprintf(&b, "%s %s@%s → %s %s", v.SID, v.Repo, gitutil.ShortSHA(v.SHA), v.Environment, v.State)
 	if len(v.Reasons) > 0 && v.State == StateAwaitingApproval {
 		parts := make([]string, len(v.Reasons))
 		for i, r := range v.Reasons {

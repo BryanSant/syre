@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -172,7 +173,7 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 		b.WriteString("\ngitops: ")
 		switch {
 		case g.Commit != "":
-			b.WriteString("commit " + shortSHA(g.Commit))
+			b.WriteString("commit " + gitutil.ShortSHA(g.Commit))
 			if g.Unchanged {
 				b.WriteString(" (already pinned)")
 			}
@@ -180,10 +181,10 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 			fmt.Fprintf(&b, "try %d failed: %s", g.Attempts, textutil.Clip(g.Error, 120))
 		}
 		if a := g.Argo; a != nil {
-			fmt.Fprintf(&b, "; argo %s %s at %s", a.Sync, a.Health, shortSHA(a.Revision))
+			fmt.Fprintf(&b, "; argo %s %s at %s", a.Sync, a.Health, gitutil.ShortSHA(a.Revision))
 		}
 		if g.RollbackCommit != "" {
-			b.WriteString("; rolled back by " + shortSHA(g.RollbackCommit))
+			b.WriteString("; rolled back by " + gitutil.ShortSHA(g.RollbackCommit))
 		}
 	}
 	if len(v.Commits) > 0 {
@@ -191,9 +192,9 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 		for _, c := range v.Commits {
 			p := c.Repo + " "
 			if c.From != "" && c.From != c.To {
-				p += shortSHA(c.From) + ".."
+				p += gitutil.ShortSHA(c.From) + ".."
 			}
-			p += shortSHA(c.To) + " (" + c.RunSID + " passed)"
+			p += gitutil.ShortSHA(c.To) + " (" + c.RunSID + " passed)"
 			if c.From == c.To {
 				p += " unchanged"
 			}
@@ -233,7 +234,7 @@ func releaseText(rel deploy.Release) string {
 	fmt.Fprintf(&b, "release: %s %s", rel.SID, rel.CreatedAt.Local().Format("01-02 15:04"))
 	parts := make([]string, 0, len(rel.Repos))
 	for _, r := range rel.Repos {
-		parts = append(parts, r.Repo+"@"+shortSHA(r.SHA)+" ("+r.RunSID+")")
+		parts = append(parts, r.Repo+"@"+gitutil.ShortSHA(r.SHA)+" ("+r.RunSID+")")
 	}
 	b.WriteString("\nrepos: " + strings.Join(parts, "; "))
 	parts = parts[:0]
@@ -301,7 +302,7 @@ func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj 
 			if hd.Passed {
 				state = protocol.PipelinePassed
 			}
-			fmt.Fprintf(&b, "head %s@%s %s (%s)", hd.Repo, shortSHA(hd.SHA), state, hd.RunSID)
+			fmt.Fprintf(&b, "head %s@%s %s (%s)", hd.Repo, gitutil.ShortSHA(hd.SHA), state, hd.RunSID)
 			if hd.Problem != "" {
 				b.WriteString(": " + textutil.Clip(hd.Problem, 160))
 			}

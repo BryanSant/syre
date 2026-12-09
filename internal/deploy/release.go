@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -178,7 +179,7 @@ func (s *Service) setProblem(ctx context.Context, projectID, repoID, problem str
 func (s *Service) pin(ctx context.Context, h Head) ([]protocol.DeployService, string) {
 	f, err := spec.Parse([]byte(h.DeployFile))
 	if err != nil {
-		return nil, fmt.Sprintf("%s at %s: %s", spec.Path, short(h.SHA), oneLine(err.Error()))
+		return nil, fmt.Sprintf("%s at %s: %s", spec.Path, gitutil.ShortSHA(h.SHA), oneLine(err.Error()))
 	}
 	out := make([]protocol.DeployService, 0, len(f.Services))
 	for _, sv := range f.Services {
@@ -187,7 +188,7 @@ func (s *Service) pin(ctx context.Context, h Head) ([]protocol.DeployService, st
 		case protocol.ServiceBinary:
 			art, err := s.artifacts.FindArtifact(ctx, h.RepoID, h.SHA, sv.Artifact)
 			if errors.Is(err, pipeline.ErrNotFound) {
-				return nil, fmt.Sprintf("service %s names artifact %s, which no passed run of %s at %s produced", sv.Name, sv.Artifact, h.Repo, short(h.SHA))
+				return nil, fmt.Sprintf("service %s names artifact %s, which no passed run of %s at %s produced", sv.Name, sv.Artifact, h.Repo, gitutil.ShortSHA(h.SHA))
 			}
 			if err != nil {
 				return nil, err.Error()
@@ -222,7 +223,7 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 	text, ok := h.ComposeFiles[sv.Compose]
 	switch {
 	case !ok:
-		return fmt.Sprintf("service %s: its compose file %s is not at %s", sv.Name, sv.Compose, short(h.SHA))
+		return fmt.Sprintf("service %s: its compose file %s is not at %s", sv.Name, sv.Compose, gitutil.ShortSHA(h.SHA))
 	case len(text) > protocol.DeployFileMax:
 		return fmt.Sprintf("service %s: its compose file %s is larger than %d bytes", sv.Name, sv.Compose, protocol.DeployFileMax)
 	}
@@ -240,7 +241,7 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 		}
 		img, err := s.artifacts.FindImage(ctx, h.RepoID, h.SHA, name)
 		if errors.Is(err, pipeline.ErrNotFound) {
-			return fmt.Sprintf("service %s runs image %s (compose service %s), which no passed run of %s at %s built", sv.Name, name, svc, h.Repo, short(h.SHA))
+			return fmt.Sprintf("service %s runs image %s (compose service %s), which no passed run of %s at %s built", sv.Name, name, svc, h.Repo, gitutil.ShortSHA(h.SHA))
 		}
 		if err != nil {
 			return err.Error()
@@ -251,7 +252,7 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 	}
 	pinned, err := pinCompose(text, refs)
 	if err != nil {
-		return fmt.Sprintf("service %s: compose file %s at %s %s", sv.Name, sv.Compose, short(h.SHA), oneLine(err.Error()))
+		return fmt.Sprintf("service %s: compose file %s at %s %s", sv.Name, sv.Compose, gitutil.ShortSHA(h.SHA), oneLine(err.Error()))
 	}
 	ds.Compose = pinned
 	return ""
@@ -270,7 +271,7 @@ func (s *Service) pinImage(ctx context.Context, h Head, service, name string) (p
 	}
 	img, err := s.artifacts.FindImage(ctx, h.RepoID, h.SHA, name)
 	if errors.Is(err, pipeline.ErrNotFound) {
-		return protocol.DeployImage{}, fmt.Sprintf("image %s was built by no passed run of %s at %s", name, h.Repo, short(h.SHA))
+		return protocol.DeployImage{}, fmt.Sprintf("image %s was built by no passed run of %s at %s", name, h.Repo, gitutil.ShortSHA(h.SHA))
 	}
 	if err != nil {
 		return protocol.DeployImage{}, err.Error()
@@ -406,7 +407,7 @@ func (s *Service) recordExternal(ctx context.Context, h Head, ext ExternalCheck)
 
 // gateProblem says why the gate holds a head.
 func gateProblem(h Head, ext ExternalCheck) string {
-	at := short(h.SHA)
+	at := gitutil.ShortSHA(h.SHA)
 	detail := ""
 	if ext.Summary != "" {
 		detail = ": " + ext.Summary
@@ -519,13 +520,6 @@ func (s *Service) WatchExternal(ctx context.Context, interval time.Duration) {
 			}
 		}
 	}
-}
-
-func short(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }
 
 // oneLine joins a multi-line message.

@@ -5,6 +5,7 @@ import (
 	"io"
 	"regexp"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/digest"
 )
@@ -49,10 +50,9 @@ var (
 // lines. Its Text stays within the 250-token digest budget.
 func FailureDigest(system, job, sha string, log []byte) protocol.RunDigest {
 	clean := gitlabSection.ReplaceAll(actionsStamp.ReplaceAll(log, nil), nil)
-	if len(sha) > 12 {
-		sha = sha[:12]
-	}
+	sha = gitutil.ShortSHA(sha)
 	return digest.Build(digest.Input{
+
 		TaskStatus:      protocol.TaskStatusFailed,
 		FailureCategory: protocol.ErrKindVerify,
 		Summary:         fmt.Sprintf("%s job %s failed on %s.", system, job, sha),

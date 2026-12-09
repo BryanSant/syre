@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -175,7 +176,7 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 	h.broadcastQuestion(ctx, cur)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "reverted", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
-		Summary: fmt.Sprintf("%s reverted %s to checkpoint %s and answered %s", capitalize(describeActor(cause)), cur.SID, textutil.FirstNonBlank(shortSHA(checkpointSHA), checkpointRef), answerChoiceText(a)),
+		Summary: fmt.Sprintf("%s reverted %s to checkpoint %s and answered %s", capitalize(describeActor(cause)), cur.SID, textutil.FirstNonBlank(gitutil.ShortSHA(checkpointSHA), checkpointRef), answerChoiceText(a)),
 		MetaJSON: auditMeta(map[string]any{
 			"question_sid":   cur.SID,
 			"option_id":      a.OptionID,

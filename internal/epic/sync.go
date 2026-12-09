@@ -213,9 +213,9 @@ func (s *Service) fetchHead(ctx context.Context, epicID string, sy Sync) bool {
 	case err == nil:
 		return true
 	case errors.Is(err, snapshot.ErrConflict):
-		sy.Error = "waiting for a machine that has " + short(sy.Head) + ": " + err.Error()
+		sy.Error = "waiting for a machine that has " + gitutil.ShortSHA(sy.Head) + ": " + err.Error()
 	default:
-		sy.State, sy.Error = SyncFailed, "fetch "+sy.Branch+"'s head "+short(sy.Head)+": "+err.Error()
+		sy.State, sy.Error = SyncFailed, "fetch "+sy.Branch+"'s head "+gitutil.ShortSHA(sy.Head)+": "+err.Error()
 	}
 	unlock := s.lock("epic:" + epicID)
 	defer unlock()
@@ -228,7 +228,7 @@ func (s *Service) fetchHead(ctx context.Context, epicID string, sy Sync) bool {
 	}
 	s.broadcast(protocol.FleetKindEpicSync, sy)
 	if sy.State == SyncFailed {
-		s.work.Note(ctx, epicID, fmt.Sprintf("%s's new head %s could not be fetched to merge it into %s: %s", sy.Branch, short(sy.Head),
+		s.work.Note(ctx, epicID, fmt.Sprintf("%s's new head %s could not be fetched to merge it into %s: %s", sy.Branch, gitutil.ShortSHA(sy.Head),
 			IntegrationBranch(ep.SID), err.Error()))
 	}
 	return false
@@ -279,7 +279,7 @@ func (s *Service) syncOne(ctx context.Context, epic Issue, sy Sync) error {
 		return nil
 	}
 	tip := cmp.Or(br.Tip, br.Base)
-	msg := s.work.CommitMessage(ctx, epic.ID, sy.RepoID, fmt.Sprintf("Merge %s (%s) into epic %s", sy.Branch, short(sy.Head), epic.SID))
+	msg := s.work.CommitMessage(ctx, epic.ID, sy.RepoID, fmt.Sprintf("Merge %s (%s) into epic %s", sy.Branch, gitutil.ShortSHA(sy.Head), epic.SID))
 	res, merr := gitutil.MergeIntoTip(ctx, dir, tip, sy.Head, msg)
 	if errors.Is(merr, gitutil.ErrMergeConflict) {
 		repo, err := s.work.Repo(ctx, sy.RepoID)
@@ -292,7 +292,7 @@ func (s *Service) syncOne(ctx context.Context, epic Issue, sy Sync) error {
 			return put()
 		}
 		sy.State, sy.Files, sy.Resolution, sy.Error = SyncConflict, res.Conflicts, fix.ID, ""
-		s.work.Note(ctx, epic.ID, fmt.Sprintf("Merging %s's new head %s into %s conflicts in %s: %s resolves it.", sy.Branch, short(sy.Head),
+		s.work.Note(ctx, epic.ID, fmt.Sprintf("Merging %s's new head %s into %s conflicts in %s: %s resolves it.", sy.Branch, gitutil.ShortSHA(sy.Head),
 			br.Name, strings.Join(res.Conflicts, ", "), fix.Ref))
 		return put()
 	}
@@ -316,7 +316,7 @@ func (s *Service) syncOne(ctx context.Context, epic Issue, sy Sync) error {
 	}
 	sy.State, sy.Commit, sy.Error, sy.Files = SyncMerged, res.Commit, "", nil
 	if moved {
-		s.work.Note(ctx, epic.ID, fmt.Sprintf("Merged %s's new head %s into %s.", sy.Branch, short(sy.Head), br.Name))
+		s.work.Note(ctx, epic.ID, fmt.Sprintf("Merged %s's new head %s into %s.", sy.Branch, gitutil.ShortSHA(sy.Head), br.Name))
 	}
 	s.logger.Info("merged the default branch into an epic's integration branch", "epic", epic.SID, "repo", sy.Repo, "head", sy.Head,
 		"tip", res.Commit, "fast_forward", res.FastForward)
@@ -345,8 +345,6 @@ func (s *Service) resolveSyncs(ctx context.Context, epicID, issueID, repoID, dir
 	}
 	return nil
 }
-
-func short(sha string) string { return sha[:min(len(sha), 12)] }
 
 func nonEmpty(xs ...string) []string {
 	var out []string

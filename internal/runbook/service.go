@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -301,7 +302,7 @@ func (s *Service) Apply(ctx context.Context, r Request) (Application, error) {
 		return Application{}, err
 	}
 	if rev.Problem != "" {
-		return Application{}, fmt.Errorf("%w: %s's runbook at %s cannot be applied: %s", ErrInvalid, repo.Name, shortSHA(rev.SHA), rev.Problem)
+		return Application{}, fmt.Errorf("%w: %s's runbook at %s cannot be applied: %s", ErrInvalid, repo.Name, gitutil.ShortSHA(rev.SHA), rev.Problem)
 	}
 	if len(env.Targets) == 0 {
 		return Application{}, fmt.Errorf("%w: %s has no target machines (Settings → Environments)", ErrInvalid, env.Name)
@@ -488,13 +489,6 @@ func imageLabel(image string) string {
 		return "(unknown OS)"
 	}
 	return strings.TrimPrefix(image, "docker.io/library/")
-}
-
-func shortSHA(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }
 
 // Approve approves an application that awaits a person, as person, and grants its

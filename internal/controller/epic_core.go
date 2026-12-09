@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/epic"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -234,7 +235,7 @@ func (c coreEpicWork) CommitMessage(ctx context.Context, issueID, repoID, subjec
 func (c coreEpicWork) OpenResolution(ctx context.Context, r epic.Resolution) (epic.Issue, error) {
 	h := c.h
 	// What is merged in: a child's work, or the default branch's head.
-	what, title, hints, base := r.Branch+"'s new head "+r.Head[:min(12, len(r.Head))], "Resolve the conflicts merging "+r.Branch+" into epic "+r.Epic.SID,
+	what, title, hints, base := r.Branch+"'s new head "+gitutil.ShortSHA(r.Head), "Resolve the conflicts merging "+r.Branch+" into epic "+r.Epic.SID,
 		store.IssueHints{}, ""
 	if r.Child.ID != "" {
 		child, err := h.store.GetIssue(ctx, r.Child.ID)

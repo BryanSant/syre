@@ -501,7 +501,7 @@ func (s *Service) checkArgo(ctx context.Context, d Deploy, e Environment, g GitO
 	case gitops.VerdictHealthy:
 		s.finish(ctx, d, Succeeded{})
 	case gitops.VerdictDegraded:
-		why := fmt.Sprintf("Argo CD reports %s degraded at %s", a.Application, short(g.Commit))
+		why := fmt.Sprintf("Argo CD reports %s degraded at %s", a.Application, gitutil.ShortSHA(g.Commit))
 		if st.Message != "" {
 			why += ": " + oneLine(st.Message)
 		}
@@ -510,12 +510,12 @@ func (s *Service) checkArgo(ctx context.Context, d Deploy, e Environment, g GitO
 		if now.Sub(pushed) < a.Timeout() {
 			return
 		}
-		why := fmt.Sprintf("Argo CD did not report %s synced and healthy at %s within %s", a.Application, short(g.Commit), a.Timeout())
+		why := fmt.Sprintf("Argo CD did not report %s synced and healthy at %s within %s", a.Application, gitutil.ShortSHA(g.Commit), a.Timeout())
 		switch {
 		case err != nil:
 			why += " (" + g.Error + ")"
 		case g.Argo != nil:
-			why += fmt.Sprintf(" (sync %s at %s, health %s)", st.Sync, short(st.Revision), st.Health)
+			why += fmt.Sprintf(" (sync %s at %s, health %s)", st.Sync, gitutil.ShortSHA(st.Revision), st.Health)
 		}
 		s.rollbackGitOps(ctx, d, e, g, why)
 	}
@@ -549,7 +549,7 @@ func (s *Service) rollbackGitOps(ctx context.Context, d Deploy, e Environment, g
 	}
 	g.RollbackCommit = res.commit
 	s.saveGitOps(ctx, d, g)
-	s.finish(ctx, d, RolledBack{Reason: why + "; the manifests pin the previous release again (" + short(res.commit) + ")"})
+	s.finish(ctx, d, RolledBack{Reason: why + "; the manifests pin the previous release again (" + gitutil.ShortSHA(res.commit) + ")"})
 }
 
 func (s *Service) saveGitOps(ctx context.Context, d Deploy, g GitOpsApply) {

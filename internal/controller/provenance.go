@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/provenance"
@@ -266,7 +267,7 @@ func renderBlame(b provenance.LineBlame) string {
 			add(1+6*i, renderReviewComment(c))
 		}
 		if m.Commit != "" {
-			add(2, fmt.Sprintf("landed %s in %s on %s", m.Commit[:min(12, len(m.Commit))], cmp.Or(m.Branch, "its branch"), m.MergedAt.Format("2006-01-02")))
+			add(2, fmt.Sprintf("landed %s in %s on %s", gitutil.ShortSHA(m.Commit), cmp.Or(m.Branch, "its branch"), m.MergedAt.Format("2006-01-02")))
 		}
 	}
 	if b.Note != "" {
