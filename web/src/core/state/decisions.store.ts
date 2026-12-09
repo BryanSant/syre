@@ -558,9 +558,24 @@ export class DecisionsStore {
       },
     );
 
+    // Machine names only: a heartbeat replaces the worker, not its name.
+    const workerNames = createMemo(
+      () => {
+        const out: Record<string, { name: string }> = {};
+        for (const [id, w] of Object.entries(this.fleet.workersById())) out[id] = { name: w.name };
+        return out;
+      },
+      {
+        equals: (a, b) => {
+          const ka = Object.keys(a);
+          return ka.length === Object.keys(b).length && ka.every((k) => a[k].name === b[k]?.name);
+        },
+      },
+    );
+
     this.entries = createMemo<DecisionEntry[]>(() => {
       const now = this.now();
-      const names = this.fleet.workersById();
+      const names = workerNames();
       const byId = this.work.byId();
       const holds = this.holds();
       const ago = (iso: string) => `${formatSince(iso, now)} ago`;

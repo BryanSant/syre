@@ -147,12 +147,13 @@ export class WorkStore {
       return out;
     });
 
-    this.items = createMemo<WorkItem[]>(() => {
+    // Built without the stall clock, so its 15-second tick only redoes the "now" lines.
+    const built = createMemo<WorkItem[]>(() => {
       const summaries = this.agentChat.chatSummaries();
       // Re-evaluate when Take Control changes.
       this.taken.takenControl();
       const narrated = this.itemsByKey();
-      const built = buildWorkItems({
+      return buildWorkItems({
         tasks: this.fleet.tasks(),
         chats: this.orch.sessions(),
         workers: this.fleet.workersById(),
@@ -169,10 +170,14 @@ export class WorkStore {
           return activeAgentNodes(a).length > 0;
         },
       });
+    });
+
+    this.items = createMemo<WorkItem[]>(() => {
+      const narrated = this.itemsByKey();
       // Queue says what it is doing now: the orchestrator's narration or the live activity;
       // a quiet, waiting, interrupted or stalled session says that instead (stall handling).
       const now = this.stalls.now();
-      return built.map((it) => {
+      return built().map((it) => {
         const stall = it.live ? this.stallOf(`${it.kind}:${it.id}`) : undefined;
         const line = sessionStallLine(stall, now);
         if (line) return { ...it, now: line, nowTitle: stall?.facts || line };
