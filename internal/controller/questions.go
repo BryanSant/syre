@@ -1834,7 +1834,6 @@ type viewContext struct {
 	chats    map[string]*store.ChatSession
 	workers  map[string]string
 	accounts map[string]string // worker/account -> label
-	tasks    []store.Task
 	loaded   bool
 }
 
@@ -1855,7 +1854,6 @@ func (v *viewContext) load(ctx context.Context) {
 	for _, a := range v.h.fleetAccounts(ctx) {
 		v.accounts[a.ID] = firstNonEmpty(a.Label, a.ID)
 	}
-	v.tasks, _ = v.h.store.ListTasks(ctx, "", "", 500)
 }
 
 func (v *viewContext) chat(ctx context.Context, id string) *store.ChatSession {
