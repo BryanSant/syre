@@ -1973,7 +1973,9 @@ func matchesIssueQuery(tk store.Issue, pq parsedIssueQuery, blocked bool, byID m
 	kind := func(want string) bool { return strings.EqualFold(want, tk.Kind) }
 	status := func(want string) bool { return strings.EqualFold(want, tk.Status) }
 	priority := func(want string) bool { return strings.EqualFold(want, tk.Priority) }
-	label := func(want string) bool { return containsFold(tk.Labels, want) }
+	label := func(want string) bool {
+		return slices.ContainsFunc(tk.Labels, func(l string) bool { return strings.EqualFold(l, want) })
+	}
 	assignee := func(want string) bool {
 		if prefix, ok := strings.CutSuffix(want, "*"); ok {
 			return strings.HasPrefix(strings.ToLower(tk.Assignee), strings.ToLower(prefix))
