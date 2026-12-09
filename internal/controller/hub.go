@@ -248,6 +248,8 @@ type Hub struct {
 	reviewMu     sync.Mutex
 	schedRunning atomic.Bool
 	schedDirty   atomic.Bool
+	// checkoutSweeping is set while a checkout cleanup sweep runs (issue_checkouts.go).
+	checkoutSweeping atomic.Bool
 
 	// Configurable for tests (defaults to 30s timeout, 10s check interval).
 	StaleWorkerTimeout time.Duration

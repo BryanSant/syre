@@ -873,17 +873,29 @@ func (s *SQLiteStore) ListTasksByIssue(ctx context.Context, issueID string) ([]s
 // is the condition of the partial index idx_tasks_checkout_cleanup, word for word.
 const pendingCheckoutCleanup = `issue_id != '' AND checkouts_json != '' AND checkouts_cleaned_at IS NULL`
 
-func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, limit int) ([]store.Task, error) {
+func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, workerIDs []string, expiredBefore time.Time, limit int) ([]store.Task, error) {
+	if len(workerIDs) == 0 {
+		return nil, nil
+	}
 	if limit <= 0 {
 		limit = 100
 	}
+	args := make([]any, 0, len(workerIDs)+5)
+	for _, id := range workerIDs {
+		args = append(args, id)
+	}
+	args = append(args, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled, FormatTime(expiredBefore), limit)
 	rows, err := s.query(ctx, `
 		SELECT `+taskSelectColumns+`
 		FROM tasks
 		WHERE `+pendingCheckoutCleanup+`
+		  AND worker_id IN (?`+strings.Repeat(", ?", len(workerIDs)-1)+`)
+		  AND NOT EXISTS (
+		    SELECT 1 FROM issues i WHERE i.id = tasks.issue_id
+		      AND i.status != ? AND NOT (i.status IN (?, ?) AND i.updated_at < ?))
 		ORDER BY created_at ASC
 		LIMIT ?
-	`, limit)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}

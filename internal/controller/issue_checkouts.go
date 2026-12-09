@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -98,38 +97,44 @@ func (h *Hub) cleanupTaskCheckouts(ctx context.Context, t store.Task, now time.T
 // sweepIssueCheckouts removes checkouts for:
 //   - issues in done status (or deleted issues) immediately (retrying if the worker was offline), and
 //   - issues in failed/canceled status once their retention period has elapsed.
+//
+// The store returns only due checkouts on connected machines, so checkouts that can't be
+// removed now (their machine is offline, their issue still open) never crowd out ones
+// that can.
 func (h *Hub) sweepIssueCheckouts(ctx context.Context, now time.Time) {
 	if h.store == nil {
 		return
 	}
-	tasks, err := h.store.ListTasksPendingCheckoutCleanup(ctx, 100)
-	if err != nil || len(tasks) == 0 {
+	h.mu.RLock()
+	workerIDs := make([]string, 0, len(h.workers))
+	for id := range h.workers {
+		workerIDs = append(workerIDs, id)
+	}
+	h.mu.RUnlock()
+	tasks, err := h.store.ListTasksPendingCheckoutCleanup(ctx, workerIDs, now.Add(-h.checkoutRetention(ctx)), 100)
+	if err != nil {
+		h.logger.Warn("list checkouts to clean up failed", "err", err)
 		return
 	}
-	retention := h.checkoutRetention(ctx)
 	for _, t := range tasks {
 		if ctx.Err() != nil {
 			return
 		}
-		tk, err := h.store.GetIssue(ctx, t.IssueID)
-		if errors.Is(err, store.ErrNotFound) {
-			h.cleanupTaskCheckouts(ctx, t, now)
-			continue
-		}
-		if err != nil {
-			continue
-		}
-		switch tk.Status {
-		case store.IssueStatusDone:
-			h.cleanupTaskCheckouts(ctx, t, now)
-		case store.IssueStatusFailed, store.IssueStatusCanceled:
-			ref := tk.UpdatedAt
-			if ref.IsZero() && t.CompletedAt != nil {
-				ref = *t.CompletedAt
-			}
-			if !ref.IsZero() && now.Sub(ref) >= retention {
-				h.cleanupTaskCheckouts(ctx, t, now)
-			}
-		}
+		h.cleanupTaskCheckouts(ctx, t, now)
+	}
+}
+
+// sweepIssueCheckoutsSoon runs sweepIssueCheckouts off the reaper's loop (each removal is
+// a worker round trip of up to 20 s, which must not hold up lease expiry or stale-worker
+// reaping); a sweep still running is not doubled.
+func (h *Hub) sweepIssueCheckoutsSoon(now time.Time) {
+	if !h.checkoutSweeping.CompareAndSwap(false, true) {
+		return
+	}
+	if !h.goBackground(func(ctx context.Context) {
+		defer h.checkoutSweeping.Store(false)
+		h.sweepIssueCheckouts(ctx, now)
+	}) {
+		h.checkoutSweeping.Store(false)
 	}
 }

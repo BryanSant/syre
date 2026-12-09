@@ -902,9 +902,10 @@ type Store interface {
 	MarkTaskCheckoutsCleaned(ctx context.Context, id string, at time.Time) error
 	// ListTasksByIssue returns tasks linked to issueID, newest first.
 	ListTasksByIssue(ctx context.Context, issueID string) ([]Task, error)
-	// ListTasksPendingCheckoutCleanup returns issue-backed tasks with provisioned checkouts
-	// that have not yet been cleaned up.
-	ListTasksPendingCheckoutCleanup(ctx context.Context, limit int) ([]Task, error)
+	// ListTasksPendingCheckoutCleanup returns, oldest first, the issue-backed tasks on
+	// workerIDs whose provisioned checkouts are due for removal and not removed yet: their
+	// issue is done or gone, or failed or canceled and last updated before expiredBefore.
+	ListTasksPendingCheckoutCleanup(ctx context.Context, workerIDs []string, expiredBefore time.Time, limit int) ([]Task, error)
 	// ListActiveSessionHolders returns, per machine, the ids of the sessions without a PTY
 	// there that are working: chat-backed automatic tasks that have not ended, observed
 	// sessions (origin external) running or waiting for input, agent chats mid-turn (by

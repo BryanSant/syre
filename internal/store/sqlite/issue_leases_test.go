@@ -437,3 +437,56 @@ func TestExpireLeasesFailsWhenHistoryInsertFails(t *testing.T) {
 		t.Fatalf("issue after a failed expiry: status=%s lease=%+v err=%v", got.Status, got.Lease, err)
 	}
 }
+
+// Only due checkouts on the given machines are listed: a done or deleted issue's at once,
+// a failed or canceled one's after retention, never an open issue's or an offline
+// machine's, so those never crowd the due ones out of the page.
+func TestListTasksPendingCheckoutCleanupOnlyDue(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	proj, _ := setupIssueLeaseFixture(t, st, false)
+	for _, w := range []string{"w1", "w2"} {
+		if err := st.UpsertWorker(ctx, store.Worker{ID: w, Name: w, Status: "online"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk := func(id, worker, status string) {
+		t.Helper()
+		tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: id, Status: status})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CreateTask(ctx, store.Task{ID: id, SID: id, WorkerID: worker, Agent: "mock", Prompt: "p", IssueID: tk.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpdateTaskCheckouts(ctx, id, []store.TaskCheckout{{RepoName: "api", Path: "/w/" + id}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("t-open", "w1", store.IssueStatusRunning)
+	mk("t-offline", "w2", store.IssueStatusDone)
+	mk("t-failed", "w1", store.IssueStatusFailed)
+	mk("t-done", "w1", store.IssueStatusDone)
+	names := func(expiredBefore time.Time) string {
+		t.Helper()
+		ts, err := st.ListTasksPendingCheckoutCleanup(ctx, []string{"w1"}, expiredBefore, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := ""
+		for _, x := range ts {
+			out += x.ID + " "
+		}
+		return out
+	}
+	// A page of one: the open issue's and the offline machine's older tasks don't take it.
+	if got := names(time.Now().Add(-time.Hour)); got != "t-done " {
+		t.Fatalf("before retention: %q, want t-done", got)
+	}
+	if got := names(time.Now().Add(time.Hour)); got != "t-failed " {
+		t.Fatalf("after retention: %q, want t-failed", got)
+	}
+	if ts, err := st.ListTasksPendingCheckoutCleanup(ctx, nil, time.Now(), 10); err != nil || len(ts) != 0 {
+		t.Fatalf("no machines: %v %v", ts, err)
+	}
+}
