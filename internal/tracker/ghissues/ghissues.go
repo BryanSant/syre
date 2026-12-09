@@ -207,7 +207,7 @@ func (g *Tracker) Pull(ctx context.Context, cursor string) ([]tracker.Item, stri
 				newest = s
 			}
 		}
-		next = nextLink(resp.Header.Get("Link"))
+		next = forge.NextLink(resp.Header.Get("Link"))
 	}
 	return out, newest, nil
 }
@@ -395,20 +395,6 @@ func (g *Tracker) claim(ctx context.Context, c *apiclient.Client, target string,
 		return is, fmt.Errorf("github: decode issue: %w", err)
 	}
 	return out, nil
-}
-
-// nextLink is the rel="next" URL of a Link header ("" none).
-func nextLink(h string) string {
-	for _, part := range strings.Split(h, ",") {
-		part = strings.TrimSpace(part)
-		if !strings.Contains(part, `rel="next"`) {
-			continue
-		}
-		if i, j := strings.IndexByte(part, '<'), strings.IndexByte(part, '>'); i >= 0 && j > i+1 {
-			return part[i+1 : j]
-		}
-	}
-	return ""
 }
 
 func cmpOr(a, b string) string {

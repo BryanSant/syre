@@ -248,3 +248,16 @@ func TestDetectProbing(t *testing.T) {
 		}
 	})
 }
+
+func TestNextLink(t *testing.T) {
+	for h, want := range map[string]string{
+		`<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=5>; rel="last"`:   "https://api.github.com/x?page=2",
+		`<https://api.github.com/x?page=1>; rel="prev", <https://api.github.com/x?page=3>; rel = "next"`: "https://api.github.com/x?page=3",
+		`<https://api.github.com/x?page=1>; rel="prev"`:                                                  "",
+		"": "",
+	} {
+		if got := NextLink(h); got != want {
+			t.Errorf("NextLink(%q) = %q, want %q", h, got, want)
+		}
+	}
+}

@@ -492,7 +492,7 @@ func (c *Client) commitStatus(ctx context.Context, r forge.Repo, sha string, wit
 				failedJob = &run
 			}
 		}
-		nextURL = nextLinkURL(hdr.Get("Link"))
+		nextURL = forge.NextLink(hdr.Get("Link"))
 	}
 	out.State = forge.Combine(out.Checks)
 	if withLog && failedJob != nil {
@@ -722,7 +722,7 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 				CreatedAt:        rev.SubmittedAt,
 			})
 		}
-		nextURL = nextLinkURL(hdr.Get("Link"))
+		nextURL = forge.NextLink(hdr.Get("Link"))
 	}
 
 	// 2. Inline pull review comments (paginated)
@@ -772,7 +772,7 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 				CreatedAt:        cm.CreatedAt,
 			})
 		}
-		nextURL = nextLinkURL(hdr.Get("Link"))
+		nextURL = forge.NextLink(hdr.Get("Link"))
 	}
 
 	// 3. Issue comments on the PR (paginated)
@@ -807,7 +807,7 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 				CreatedAt: cm.CreatedAt,
 			})
 		}
-		nextURL = nextLinkURL(hdr.Get("Link"))
+		nextURL = forge.NextLink(hdr.Get("Link"))
 	}
 
 	sort.Slice(out, func(i, j int) bool {
@@ -817,21 +817,6 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 		return out[i].CreatedAt.Before(out[j].CreatedAt)
 	})
 	return out, nil
-}
-
-func nextLinkURL(linkHeader string) string {
-	for _, part := range strings.Split(linkHeader, ",") {
-		part = strings.TrimSpace(part)
-		if !strings.Contains(part, `rel="next"`) {
-			continue
-		}
-		start := strings.IndexByte(part, '<')
-		end := strings.IndexByte(part, '>')
-		if start >= 0 && end > start+1 {
-			return part[start+1 : end]
-		}
-	}
-	return ""
 }
 
 // UpdatePRBase changes the PR's base branch.
