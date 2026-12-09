@@ -67,18 +67,56 @@ var (
 	copilotAgentStatus  = regexp.MustCompile(`status: ([a-z_]+)`)
 )
 
+// copilotJobEvents collects the job and sub-agent events one update produces.
+type copilotJobEvents []protocol.AgentChatEvent
+
+// job adds a background-job step.
+func (evs *copilotJobEvents) job(j *protocol.AgentJob) {
+	*evs = append(*evs, protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+}
+
+// sub adds a sub-agent lifecycle event.
+func (evs *copilotJobEvents) sub(sa *protocol.AgentSubagent) {
+	*evs = append(*evs, protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: sa})
+}
+
+// copilotToolOutput is the part of a copilot tool call's rawOutput the tracker reads.
+type copilotToolOutput struct {
+	Content           string `json:"content"`
+	StructuredContent struct {
+		ShellID string `json:"shellId"`
+	} `json:"structuredContent"`
+	Contents []struct {
+		Type     string `json:"type"`
+		ShellID  string `json:"shellId"`
+		ExitCode *int   `json:"exitCode"`
+	} `json:"contents"`
+}
+
+// update turns one tool_call / tool_call_update into job and sub-agent events: the
+// call's input may start a shell or sub-agent, and its completion may end them.
 func (c *copilotACPJobs) update(u *acpUpdate) []protocol.AgentChatEvent {
 	id := u.ToolCallID
 	if id == "" {
 		return nil
 	}
-	var evs []protocol.AgentChatEvent
-	job := func(j *protocol.AgentJob) {
-		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
+	var evs copilotJobEvents
+	c.noteCall(&evs, id, u)
+	st := ""
+	if u.Status != nil {
+		st = *u.Status
 	}
-	sub := func(sa *protocol.AgentSubagent) {
-		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: sa})
+	if st != "completed" && st != "failed" {
+		return evs
 	}
+	c.noteDone(&evs, id, st, u)
+	return evs
+}
+
+// noteCall records what tool call id is from its rawInput: an async shell or a
+// sub-agent task (each starting a job or sub-agent), a sync shell or a read_agent.
+func (c *copilotACPJobs) noteCall(evs *copilotJobEvents, id string, u *acpUpdate) {
+	job, sub := evs.job, evs.sub
 	var in struct {
 		Command     string `json:"command"`
 		Description string `json:"description"`
@@ -112,24 +150,13 @@ func (c *copilotACPJobs) update(u *acpUpdate) []protocol.AgentChatEvent {
 			}
 		}
 	}
-	st := ""
-	if u.Status != nil {
-		st = *u.Status
-	}
-	if st != "completed" && st != "failed" {
-		return evs
-	}
-	var out struct {
-		Content           string `json:"content"`
-		StructuredContent struct {
-			ShellID string `json:"shellId"`
-		} `json:"structuredContent"`
-		Contents []struct {
-			Type     string `json:"type"`
-			ShellID  string `json:"shellId"`
-			ExitCode *int   `json:"exitCode"`
-		} `json:"contents"`
-	}
+}
+
+// noteDone handles tool call id finishing with status st: it ends the shells,
+// sub-agents and background agents the call started, stopped or found finished.
+func (c *copilotACPJobs) noteDone(evs *copilotJobEvents, id, st string, u *acpUpdate) {
+	job, sub := evs.job, evs.sub
+	var out copilotToolOutput
 	if len(u.RawOutput) > 0 {
 		_ = unmarshal(u.RawOutput, &out)
 	}
@@ -186,5 +213,4 @@ func (c *copilotACPJobs) update(u *acpUpdate) []protocol.AgentChatEvent {
 	if c := strings.TrimSpace(out.Content); shellID != "" && strings.HasPrefix(c, "<command with id:") && strings.HasSuffix(c, " stopped>") {
 		job(&protocol.AgentJob{TaskID: shellID, Status: protocol.JobKilled})
 	}
-	return evs
 }
