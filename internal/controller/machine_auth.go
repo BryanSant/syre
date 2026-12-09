@@ -393,23 +393,27 @@ const errBadJoinCode = "invalid or expired join code"
 func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 	ctx := withAuditActor(r.Context(), "syred join", auditSourceREST)
 	ip := auth.ClientIP(r)
-	for _, l := range []struct {
-		lim *auth.LoginLimiter
-		key string
-	}{{s.machines.joinIP, ip}, {s.machines.joinAll, "*"}} {
-		if ok, wait := l.lim.Allow(l.key); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed join attempts; try again later"})
-			return
+	peer, wait := s.machines.joinIP.Begin(ip)
+	var all *auth.LoginAttempt
+	if peer != nil {
+		if all, wait = s.machines.joinAll.Begin("*"); all == nil {
+			peer.End()
 		}
 	}
+	if peer == nil || all == nil {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed join attempts; try again later"})
+		return
+	}
+	defer peer.End()
+	defer all.End()
 	var req JoinRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	fail := func(status int, msg, why string) {
-		s.machines.joinIP.Failure(ip)
-		s.machines.joinAll.Failure("*")
+		peer.Fail()
+		all.Fail()
 		s.logger.Warn("machine join refused", "ip", ip, "why", why)
 		s.hub.recordAudit(ctx, store.AuditEvent{
 			Action: AuditMachineJoinFailed, WorkerID: req.WorkerID,
@@ -465,7 +469,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.machines.joinIP.Success(ip)
+	peer.Succeed()
 
 	if !known {
 		row, err = s.store.EnsureWorker(ctx, store.Worker{

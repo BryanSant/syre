@@ -136,11 +136,29 @@ func DeviceUser(d store.Device) string {
 	return d.Name + " (" + d.SID + ")"
 }
 
-// ClientIP returns the direct peer IP of the request (no proxy headers are trusted).
+// ClientIP returns the request's client IP: the direct peer, or, when the peer is a
+// proxy on this machine (loopback, such as `tailscale serve`), the address that proxy
+// put last in X-Forwarded-For. Only that last entry is the proxy's own; earlier ones
+// come from the client and are never trusted. Without it every proxied client would
+// share 127.0.0.1, and one client's failed logins would lock out all of them.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if !IsLoopbackRemote(r) {
+		return host
+	}
+	xff := r.Header.Values("X-Forwarded-For")
+	if len(xff) == 0 {
+		return host
+	}
+	last := xff[len(xff)-1]
+	if i := strings.LastIndexByte(last, ','); i >= 0 {
+		last = last[i+1:]
+	}
+	if ip := net.ParseIP(strings.TrimSpace(last)); ip != nil {
+		return ip.String()
 	}
 	return host
 }

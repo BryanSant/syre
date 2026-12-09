@@ -9,6 +9,10 @@ import (
 // with exponential backoff. The first FreeAttempts failures are not delayed; each
 // further failure doubles the lockout, starting at BaseDelay and capped at MaxDelay.
 // A successful login clears the key.
+//
+// An attempt is counted from Begin, not from its verdict: attempts still being checked
+// use up the free budget too, so parallel guesses cannot all slip in before the first
+// failure lands, and once the budget is spent a key has one attempt in flight at a time.
 type LoginLimiter struct {
 	FreeAttempts int
 	BaseDelay    time.Duration
@@ -22,6 +26,7 @@ type LoginLimiter struct {
 
 type loginEntry struct {
 	failures    int
+	inflight    int
 	lockedUntil time.Time
 	lastSeen    time.Time
 }
@@ -44,23 +49,17 @@ func NewLoginLimiter() *LoginLimiter {
 	}
 }
 
-// Allow reports whether key may attempt a login now; if not, it returns how long to wait.
-func (l *LoginLimiter) Allow(key string) (bool, time.Duration) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := l.Now()
-	e := l.entries[key]
-	if e == nil {
-		return true, 0
-	}
-	if wait := e.lockedUntil.Sub(now); wait > 0 {
-		return false, wait
-	}
-	return true, 0
+// LoginAttempt is one login attempt Begin let through. The caller ends it exactly once
+// with Fail or Succeed, or with End when it produced no verdict (a malformed request);
+// End after Fail or Succeed does nothing, so `defer a.End()` is safe.
+type LoginAttempt struct {
+	l    *LoginLimiter
+	key  string
+	done bool
 }
 
-// Failure records a failed login for key and returns the resulting lockout (0 if none).
-func (l *LoginLimiter) Failure(key string) time.Duration {
+// Begin starts a login attempt for key, or returns nil and how long to wait.
+func (l *LoginLimiter) Begin(key string) (*LoginAttempt, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.Now()
@@ -75,6 +74,47 @@ func (l *LoginLimiter) Failure(key string) time.Duration {
 		e = &loginEntry{}
 		l.entries[key] = e
 	}
+	if wait := e.lockedUntil.Sub(now); wait > 0 {
+		return nil, wait
+	}
+	if e.failures+e.inflight >= l.FreeAttempts && e.inflight > 0 {
+		return nil, l.BaseDelay
+	}
+	e.inflight++
+	e.lastSeen = now
+	return &LoginAttempt{l: l, key: key}, 0
+}
+
+// finish ends the attempt; it reports the key's entry, or nil when already ended.
+func (a *LoginAttempt) finish() *loginEntry {
+	if a == nil || a.done {
+		return nil
+	}
+	a.done = true
+	e := a.l.entries[a.key]
+	if e != nil && e.inflight > 0 {
+		e.inflight--
+	}
+	return e
+}
+
+// Fail records the attempt as a failed login and returns the resulting lockout (0 if none).
+func (a *LoginAttempt) Fail() time.Duration {
+	if a == nil {
+		return 0
+	}
+	l := a.l
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if a.done {
+		return 0
+	}
+	e := a.finish()
+	if e == nil {
+		e = &loginEntry{}
+		l.entries[a.key] = e
+	}
+	now := l.Now()
 	e.failures++
 	e.lastSeen = now
 	over := e.failures - l.FreeAttempts
@@ -85,23 +125,39 @@ func (l *LoginLimiter) Failure(key string) time.Duration {
 	for i := 1; i < over && delay < l.MaxDelay; i++ {
 		delay *= 2
 	}
-	if delay > l.MaxDelay {
-		delay = l.MaxDelay
-	}
+	delay = min(delay, l.MaxDelay)
 	e.lockedUntil = now.Add(delay)
 	return delay
 }
 
-// Success clears any failure history for key.
-func (l *LoginLimiter) Success(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.entries, key)
+// Succeed records the attempt as a successful login, which clears the key's failures.
+func (a *LoginAttempt) Succeed() {
+	if a == nil {
+		return
+	}
+	a.l.mu.Lock()
+	defer a.l.mu.Unlock()
+	if e := a.finish(); e != nil {
+		e.failures, e.lockedUntil = 0, time.Time{}
+		if e.inflight == 0 {
+			delete(a.l.entries, a.key)
+		}
+	}
+}
+
+// End ends an attempt that produced no verdict; after Fail or Succeed it does nothing.
+func (a *LoginAttempt) End() {
+	if a == nil {
+		return
+	}
+	a.l.mu.Lock()
+	defer a.l.mu.Unlock()
+	a.finish()
 }
 
 func (l *LoginLimiter) pruneLocked(now time.Time) {
 	for k, e := range l.entries {
-		if now.Sub(e.lastSeen) > staleAfter && now.After(e.lockedUntil) {
+		if e.inflight == 0 && now.Sub(e.lastSeen) > staleAfter && now.After(e.lockedUntil) {
 			delete(l.entries, k)
 		}
 	}

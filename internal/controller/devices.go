@@ -271,22 +271,39 @@ func (s *Server) redeemCode(ctx context.Context, rec store.PairingCode, name, ki
 	return d, secret, ok, err
 }
 
-// pairFailure records a failed redemption against the peer and the global budget.
-func (s *Server) pairFailure(ip string) {
-	s.pairLimiter.Failure(ip)
-	s.pairGlobal.Failure("*")
+// pairAttempt is a redemption counted against the peer and the global budget.
+type pairAttempt struct{ peer, global *auth.LoginAttempt }
+
+func (a pairAttempt) fail() {
+	a.peer.Fail()
+	a.global.Fail()
 }
 
-func (s *Server) pairAllowed(w http.ResponseWriter, ip string) bool {
-	ok, wait := s.pairLimiter.Allow(ip)
-	if ok {
-		ok, wait = s.pairGlobal.Allow("*")
+func (a pairAttempt) succeed() {
+	a.peer.Succeed()
+	a.global.End()
+}
+
+func (a pairAttempt) end() {
+	a.peer.End()
+	a.global.End()
+}
+
+// beginPair starts a redemption, or answers 429 and reports false.
+func (s *Server) beginPair(w http.ResponseWriter, ip string) (pairAttempt, bool) {
+	peer, wait := s.pairLimiter.Begin(ip)
+	var global *auth.LoginAttempt
+	if peer != nil {
+		if global, wait = s.pairGlobal.Begin("*"); global == nil {
+			peer.End()
+		}
 	}
-	if !ok {
+	if peer == nil || global == nil {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many attempts; try again later"})
+		return pairAttempt{}, false
 	}
-	return ok
+	return pairAttempt{peer: peer, global: global}, true
 }
 
 // handlePair serves POST /api/auth/pair {code, name}: the /pair/{code} page redeems a
@@ -297,14 +314,16 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	ip := auth.ClientIP(r)
-	if !s.pairAllowed(w, ip) {
+	att, ok := s.beginPair(w, ip)
+	if !ok {
 		return
 	}
+	defer att.end()
 	if !decodeJSON(w, r, &body) {
 		return
 	}
 	invalid := func() {
-		s.pairFailure(ip)
+		att.fail()
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "this sign-in code is invalid, expired or already used"})
 	}
 	canon, err := auth.NormalizePairingCode(body.Code)
@@ -333,7 +352,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		invalid()
 		return
 	}
-	s.pairLimiter.Success(ip)
+	att.succeed()
 	auth.SetSessionCookie(w, r, secret)
 	ctx := withAuditActor(r.Context(), auth.DeviceUser(d), auditSourceREST)
 	s.hub.recordAudit(ctx, store.AuditEvent{
@@ -354,11 +373,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 	}
 	ip := auth.ClientIP(r)
-	if ok, wait := s.loginLimiter.Allow(ip); !ok {
+	att, wait := s.loginLimiter.Begin(ip)
+	if att == nil {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again later"})
 		return
 	}
+	defer att.End()
 	if !decodeJSON(w, r, &body) {
 		return
 	}
@@ -367,11 +388,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.auth.CheckRecoveryKey(strings.TrimSpace(body.Token)) {
-		s.loginLimiter.Failure(ip)
+		att.Fail()
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid recovery key"})
 		return
 	}
-	s.loginLimiter.Success(ip)
+	att.Succeed()
 	uaRaw := r.UserAgent()
 	ua := auth.UserAgentSummary(uaRaw)
 	secret, hash, err := auth.NewDeviceSecret()
