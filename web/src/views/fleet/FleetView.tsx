@@ -231,12 +231,25 @@ export function FleetView() {
     },
   );
 
+  // The history reload and the clock skip a hidden tab, and catch up when it shows again.
   onSettled(() => {
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    const c = setInterval(() => setClock(Date.now()), 5_000);
+    const hidden = () => document.visibilityState === 'hidden';
+    const t = setInterval(() => {
+      if (!hidden()) setNow(Date.now());
+    }, 60_000);
+    const c = setInterval(() => {
+      if (!hidden()) setClock(Date.now());
+    }, 5_000);
+    const onVisible = () => {
+      if (hidden()) return;
+      setNow(Date.now());
+      setClock(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(t);
       clearInterval(c);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   });
 

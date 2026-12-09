@@ -23,11 +23,19 @@ export function DecisionsRail(props: DecisionsRailProps) {
   const app = useApp();
 
   onSettled(() => {
-    // Keep "blocked 12m", grace countdown bars, and escalation current while the rail is on screen.
-    const timer = setInterval(() => {
-      if (app.decisions.count() > 0) app.decisions.now.set(Date.now());
-    }, 1_000);
-    return () => clearInterval(timer);
+    // Keep "blocked 12m", grace countdown bars, and escalation current while the rail is on
+    // screen; a hidden tab skips the ticks and catches up when it shows again.
+    const tick = () => {
+      if (document.visibilityState !== 'hidden' && app.decisions.count() > 0) {
+        app.decisions.now.set(Date.now());
+      }
+    };
+    const timer = setInterval(tick, 1_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   });
 
   // A decision glides as it moves between the segments (waiting, decided); PresenceList
