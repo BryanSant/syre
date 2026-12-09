@@ -709,24 +709,10 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 	cwd := s.opts.Cwd
 	s.mu.Unlock()
 
-	spec := s.eng.spec(s.acct, cwd, "app-server")
-	spec.Guard = chatGuard(s.opts)
-	proc, err := s.eng.launch(ctx, spec)
+	proc, conn, err := s.launchProc(ctx, gen, cwd)
 	if err != nil {
-		return &codexStartError{&protocol.AgentChatError{Kind: protocol.ErrKindNotFound, Message: "codex is not installed or not runnable: " + err.Error()}}
+		return err
 	}
-	conn := newCodexConn(proc)
-	conn.trace = s.eng.trace
-	conn.onNotify = func(m string, p jsontext.Value) { s.onNotify(gen, m, p) }
-	conn.onRequest = func(id jsontext.Value, m string, p jsontext.Value) { s.onRequest(gen, id, m, p) }
-	s.mu.Lock()
-	s.proc, s.conn = proc, conn
-	s.mu.Unlock()
-	go func() {
-		conn.serve()
-		code, stderr := proc.Wait()
-		s.handleExit(gen, code, stderr)
-	}()
 
 	fail := func(cerr *protocol.AgentChatError) error {
 		s.mu.Lock()
@@ -740,19 +726,8 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 	}
 	ictx, cancel := context.WithTimeout(ctx, s.eng.initTimeout)
 	defer cancel()
-	if err := codexHandshake(ictx, conn); err != nil {
-		proc.Kill()
-		code, stderr := proc.Wait()
-		return fail(&protocol.AgentChatError{Kind: protocol.ErrKindExit, Message: "codex app-server failed to start: " + err.Error(), ExitCode: &code, Stderr: ccRedact(ccTailLines(stderr, 20, 2000), s.acct.Env)})
-	}
-	raw, err := conn.call(ictx, "account/read", map[string]any{"refreshToken": false})
-	if err != nil {
-		return fail(&protocol.AgentChatError{Kind: protocol.ErrKindProtocol, Message: "codex account/read failed: " + err.Error()})
-	}
-	var ar codexAccountRead
-	_ = unmarshal(raw, &ar)
-	if ar.Account == nil && ar.RequiresOpenaiAuth {
-		return fail(s.eng.authError(s.acct, codexLabel(s.acct)+" is not signed in"))
+	if cerr := s.handshakeAccount(ictx, proc, conn); cerr != nil {
+		return fail(cerr)
 	}
 
 	if s.opts.SkillPluginDir != "" {
@@ -762,6 +737,59 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 		_, _ = conn.call(sctx, "skills/extraRoots/set", map[string]any{"extraRoots": []string{filepath.Join(s.opts.SkillPluginDir, "skills")}})
 		scancel()
 	}
+	if cerr := s.openThread(ictx, conn, cwd); cerr != nil {
+		return fail(cerr)
+	}
+	return nil
+}
+
+// launchProc starts app-server in cwd for process generation gen, installs it as
+// the session's process and serves its connection until it exits.
+func (s *codexSession) launchProc(ctx context.Context, gen int, cwd string) (ccProcess, *codexConn, error) {
+	spec := s.eng.spec(s.acct, cwd, "app-server")
+	spec.Guard = chatGuard(s.opts)
+	proc, err := s.eng.launch(ctx, spec)
+	if err != nil {
+		return nil, nil, &codexStartError{&protocol.AgentChatError{Kind: protocol.ErrKindNotFound, Message: "codex is not installed or not runnable: " + err.Error()}}
+	}
+	conn := newCodexConn(proc)
+	conn.trace = s.eng.trace
+	conn.onNotify = func(m string, p jsontext.Value) { s.onNotify(gen, m, p) }
+	conn.onRequest = func(id jsontext.Value, m string, p jsontext.Value) { s.onRequest(gen, id, m, p) }
+	s.mu.Lock()
+	s.proc, s.conn = proc, conn
+	s.mu.Unlock()
+	go func() {
+		conn.serve()
+		code, stderr := proc.Wait()
+		s.handleExit(gen, code, stderr)
+	}()
+	return proc, conn, nil
+}
+
+// handshakeAccount runs app-server's initialize handshake and checks the account
+// is signed in. A failed handshake kills and reaps proc for its exit code and stderr.
+func (s *codexSession) handshakeAccount(ictx context.Context, proc ccProcess, conn *codexConn) *protocol.AgentChatError {
+	if err := codexHandshake(ictx, conn); err != nil {
+		proc.Kill()
+		code, stderr := proc.Wait()
+		return &protocol.AgentChatError{Kind: protocol.ErrKindExit, Message: "codex app-server failed to start: " + err.Error(), ExitCode: &code, Stderr: ccRedact(ccTailLines(stderr, 20, 2000), s.acct.Env)}
+	}
+	raw, err := conn.call(ictx, "account/read", map[string]any{"refreshToken": false})
+	if err != nil {
+		return &protocol.AgentChatError{Kind: protocol.ErrKindProtocol, Message: "codex account/read failed: " + err.Error()}
+	}
+	var ar codexAccountRead
+	_ = unmarshal(raw, &ar)
+	if ar.Account == nil && ar.RequiresOpenaiAuth {
+		return s.eng.authError(s.acct, codexLabel(s.acct)+" is not signed in")
+	}
+	return nil
+}
+
+// openThread starts, resumes or forks the session's thread in cwd and records the
+// thread id and the model and effort it runs with.
+func (s *codexSession) openThread(ictx context.Context, conn *codexConn, cwd string) *protocol.AgentChatError {
 	s.mu.Lock()
 	approval, sandbox := codexMode(s.mode)
 	params := map[string]any{"cwd": cwd, "approvalPolicy": approval, "sandbox": sandbox}
@@ -790,14 +818,13 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 		params["excludeTurns"] = true
 	}
 	s.mu.Unlock()
-	raw, err = conn.call(ictx, method, params)
+	raw, err := conn.call(ictx, method, params)
 	if err != nil {
 		kind := protocol.ErrKindProtocol
 		if k, _ := codexClassifyText(err.Error()); k != protocol.ErrKindOther {
 			kind = k
 		}
-		cerr := &protocol.AgentChatError{Kind: kind, Message: "codex " + method + " failed: " + ccRedact(err.Error(), s.acct.Env)}
-		return fail(cerr)
+		return &protocol.AgentChatError{Kind: kind, Message: "codex " + method + " failed: " + ccRedact(err.Error(), s.acct.Env)}
 	}
 	var tr struct {
 		Thread struct {
@@ -1887,6 +1914,27 @@ func codexMCPResult(raw jsontext.Value) (string, []protocol.AgentImage) {
 
 // --- server requests ------------------------------------------------------------------------
 
+// codexApprovalParams are the fields app-server's approval requests share.
+type codexApprovalParams struct {
+	ThreadID string  `json:"threadId"`
+	ItemID   string  `json:"itemId"`
+	Reason   *string `json:"reason"`
+	Command  *string `json:"command"`
+	Cwd      *string `json:"cwd"`
+}
+
+// codexPermOptions are the choices offered on a permission elicitation.
+func codexPermOptions() []protocol.AgentElicitationOption {
+	return []protocol.AgentElicitationOption{
+		{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
+		{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+		{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
+	}
+}
+
+// onRequest handles a server request from app-server: an approval or a question
+// becomes a pending elicitation (or is answered at once under full access or a
+// workdir auto-approval); anything else is declined or refused.
 func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, params jsontext.Value) {
 	s.mu.Lock()
 	live := gen == s.procGen
@@ -1899,18 +1947,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 	elicID := "codex-" + codexIDKey(id)
 	p := &codexPending{elicID: elicID, rpcID: id, method: method, kind: protocol.ElicitPermission}
 	el := &protocol.AgentElicitation{ID: elicID, Kind: protocol.ElicitPermission}
-	permOptions := []protocol.AgentElicitationOption{
-		{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
-		{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
-		{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
-	}
-	var common struct {
-		ThreadID string  `json:"threadId"`
-		ItemID   string  `json:"itemId"`
-		Reason   *string `json:"reason"`
-		Command  *string `json:"command"`
-		Cwd      *string `json:"cwd"`
-	}
+	var common codexApprovalParams
 	_ = unmarshal(params, &common)
 	reason := ""
 	if common.Reason != nil {
@@ -1918,91 +1955,15 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 	}
 	switch method {
 	case "item/commandExecution/requestApproval":
-		cmd := ""
-		if common.Command != nil {
-			cmd = *common.Command
-		}
-		cwd := ""
-		if common.Cwd != nil {
-			cwd = *common.Cwd
-		}
-		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: protocol.ToolExecute, Status: protocol.ToolPending, Title: "Run: " + textutil.EllipsizeBytes(cmd, 200), Input: textutil.EllipsizeBytes(cmd, claudeInputMax)}
-		if t != nil {
-			s.mu.Lock()
-			if prev := t.items[common.ItemID]; prev != nil && cmd == "" {
-				tc.Title, tc.Input = prev.Title, prev.Input
-				cmd = prev.Input
-			}
-			s.mu.Unlock()
-		}
-		el.ToolCall, el.Options = tc, permOptions
-		el.Permission = &protocol.AgentPermission{
-			Action:  protocol.PermissionActionRun,
-			Command: cmd,
-			Cwd:     cwd,
-			Note:    reason,
-		}
-		protocol.NormalizePermission(el)
+		s.fillCommandApproval(el, t, &common, reason)
 	case "item/fileChange/requestApproval":
-		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "patch", Kind: protocol.ToolEdit, Status: protocol.ToolPending, Title: "Edit files"}
-		if t != nil {
-			s.mu.Lock()
-			if prev := t.items[common.ItemID]; prev != nil {
-				cp := *prev
-				tc = &cp
-				tc.Status = protocol.ToolPending
-			}
-			s.mu.Unlock()
-		}
-		el.ToolCall, el.Options = tc, permOptions
-		el.Permission = &protocol.AgentPermission{
-			Action: protocol.PermissionActionEdit,
-			Paths:  tc.Paths,
-			Note:   reason,
-		}
-		protocol.NormalizePermission(el)
+		s.fillFileChangeApproval(el, t, common.ItemID, reason)
 	case "item/permissions/requestApproval":
-		var pp struct {
-			Permissions jsontext.Value `json:"permissions"`
-		}
-		_ = unmarshal(params, &pp)
-		p.permissions = pp.Permissions
-		el.Permission = &protocol.AgentPermission{
-			Action:  protocol.PermissionActionOther,
-			Summary: "Grant extra permissions",
-			Tool:    "codex",
-			Note:    reason,
-			Raw:     textutil.EllipsizeBytes(string(pp.Permissions), 500),
-		}
-		el.Options = []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
-			{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
-			{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
-		}
-		protocol.NormalizePermission(el)
+		fillCodexPermissionsApproval(el, p, params, reason)
 	case "item/tool/requestUserInput":
-		var q struct {
-			Questions []struct {
-				ID       string `json:"id"`
-				Header   string `json:"header"`
-				Question string `json:"question"`
-				Options  []struct {
-					Label string `json:"label"`
-				} `json:"options"`
-			} `json:"questions"`
-		}
-		if unmarshal(params, &q) != nil || len(q.Questions) == 0 {
+		if !fillCodexUserInput(el, p, params) {
 			_ = conn.respondError(id, -32602, "no questions")
 			return
-		}
-		p.kind, el.Kind = protocol.ElicitQuestion, protocol.ElicitQuestion
-		el.Title, el.AllowText = q.Questions[0].Question, true
-		for i, o := range q.Questions[0].Options {
-			p.options = append(p.options, o.Label)
-			el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: protocol.OptionChoice})
-		}
-		for _, qq := range q.Questions {
-			p.questionIDs = append(p.questionIDs, qq.ID)
 		}
 	case "mcpServer/elicitation/request":
 		_ = conn.respond(id, map[string]any{"action": "decline", "content": nil, "_meta": nil})
@@ -2038,6 +1999,106 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 	s.mu.Unlock()
 	// A sub-agent's request is shown as the sub-agent's.
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: tid, ParentToolCallID: s.subOf(common.ThreadID), Elicitation: el})
+}
+
+// fillCommandApproval fills el for a command-execution approval: the command (or,
+// when the request omits it, the turn's earlier item for it) to run in cwd.
+func (s *codexSession) fillCommandApproval(el *protocol.AgentElicitation, t *codexTurn, common *codexApprovalParams, reason string) {
+	cmd := ""
+	if common.Command != nil {
+		cmd = *common.Command
+	}
+	cwd := ""
+	if common.Cwd != nil {
+		cwd = *common.Cwd
+	}
+	tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: protocol.ToolExecute, Status: protocol.ToolPending, Title: "Run: " + textutil.EllipsizeBytes(cmd, 200), Input: textutil.EllipsizeBytes(cmd, claudeInputMax)}
+	if t != nil {
+		s.mu.Lock()
+		if prev := t.items[common.ItemID]; prev != nil && cmd == "" {
+			tc.Title, tc.Input = prev.Title, prev.Input
+			cmd = prev.Input
+		}
+		s.mu.Unlock()
+	}
+	el.ToolCall, el.Options = tc, codexPermOptions()
+	el.Permission = &protocol.AgentPermission{
+		Action:  protocol.PermissionActionRun,
+		Command: cmd,
+		Cwd:     cwd,
+		Note:    reason,
+	}
+	protocol.NormalizePermission(el)
+}
+
+// fillFileChangeApproval fills el for a file-change approval, from the turn's
+// earlier item for it when there is one.
+func (s *codexSession) fillFileChangeApproval(el *protocol.AgentElicitation, t *codexTurn, itemID, reason string) {
+	tc := &protocol.AgentToolCall{ID: itemID, Name: "patch", Kind: protocol.ToolEdit, Status: protocol.ToolPending, Title: "Edit files"}
+	if t != nil {
+		s.mu.Lock()
+		if prev := t.items[itemID]; prev != nil {
+			cp := *prev
+			tc = &cp
+			tc.Status = protocol.ToolPending
+		}
+		s.mu.Unlock()
+	}
+	el.ToolCall, el.Options = tc, codexPermOptions()
+	el.Permission = &protocol.AgentPermission{
+		Action: protocol.PermissionActionEdit,
+		Paths:  tc.Paths,
+		Note:   reason,
+	}
+	protocol.NormalizePermission(el)
+}
+
+// fillCodexPermissionsApproval fills el and p for a request to grant extra
+// permissions, keeping the requested permissions on p for the answer.
+func fillCodexPermissionsApproval(el *protocol.AgentElicitation, p *codexPending, params jsontext.Value, reason string) {
+	var pp struct {
+		Permissions jsontext.Value `json:"permissions"`
+	}
+	_ = unmarshal(params, &pp)
+	p.permissions = pp.Permissions
+	el.Permission = &protocol.AgentPermission{
+		Action:  protocol.PermissionActionOther,
+		Summary: "Grant extra permissions",
+		Tool:    "codex",
+		Note:    reason,
+		Raw:     textutil.EllipsizeBytes(string(pp.Permissions), 500),
+	}
+	el.Options = codexPermOptions()
+	protocol.NormalizePermission(el)
+}
+
+// fillCodexUserInput turns a requestUserInput request into a question
+// elicitation: the first question with its options, and every question's id on p.
+// It returns false when the request has no questions.
+func fillCodexUserInput(el *protocol.AgentElicitation, p *codexPending, params jsontext.Value) bool {
+	var q struct {
+		Questions []struct {
+			ID       string `json:"id"`
+			Header   string `json:"header"`
+			Question string `json:"question"`
+			Options  []struct {
+				Label string `json:"label"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	if unmarshal(params, &q) != nil || len(q.Questions) == 0 {
+		return false
+	}
+	p.kind, el.Kind = protocol.ElicitQuestion, protocol.ElicitQuestion
+	el.Title, el.AllowText = q.Questions[0].Question, true
+	for i, o := range q.Questions[0].Options {
+		p.options = append(p.options, o.Label)
+		el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: protocol.OptionChoice})
+	}
+	for _, qq := range q.Questions {
+		p.questionIDs = append(p.questionIDs, qq.ID)
+	}
+	return true
 }
 
 // ProcessID is the app-server process id, 0 while none runs (ProcessIDer).
