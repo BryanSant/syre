@@ -288,12 +288,14 @@ func (g *Tracker) Push(ctx context.Context, items []tracker.PushItem) ([]tracker
 	for _, p := range items {
 		res := tracker.PushResult{IssueID: p.IssueID, ExternalID: p.ExternalID}
 		is, err := g.pushOne(ctx, c, p)
-		if err != nil {
-			res.Err = err
-		} else {
+		if is.Number != 0 {
 			it := g.item(is)
-			res.ExternalID, res.URL, res.Version = it.ExternalID, it.URL, it.Version
+			res.ExternalID, res.URL = it.ExternalID, it.URL
+			if err == nil {
+				res.Version = it.Version
+			}
 		}
+		res.Err = err
 		out = append(out, res)
 	}
 	return out, nil
@@ -306,7 +308,9 @@ func (g *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 		"body":   tracker.JoinAcceptance(it.Body, it.Acceptance),
 		"labels": tracker.LabelFields{Kind: it.Kind, Priority: it.Priority, Ready: it.Status == store.IssueStatusReady, Rest: it.Labels}.Labels(g.cfg.ReadyLabel),
 	}
+	// known is the issue as GitHub had it last, returned with an error once it exists.
 	var target string
+	var known ghIssue
 	if p.ExternalID == "" {
 		resp, err := c.Do(ctx, http.MethodPost, g.issuesURL(), fields)
 		if err != nil {
@@ -323,6 +327,7 @@ func (g *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 		if closed, _ := closing(it.Status); !closed {
 			return g.claim(ctx, c, target, created, it.Claim != nil)
 		}
+		known = created
 	} else {
 		n, err := number(p.ExternalID)
 		if err != nil {
@@ -338,14 +343,14 @@ func (g *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 	}
 	resp, err := c.Do(ctx, http.MethodPatch, target, fields)
 	if err != nil {
-		return ghIssue{}, err
+		return known, err
 	}
 	if !resp.OK() {
-		return ghIssue{}, c.Err(resp, "edit issue")
+		return known, c.Err(resp, "edit issue")
 	}
 	var is ghIssue
 	if err := resp.Decode(&is); err != nil {
-		return ghIssue{}, fmt.Errorf("github: decode issue: %w", err)
+		return known, fmt.Errorf("github: decode issue: %w", err)
 	}
 	return g.claim(ctx, c, target, is, it.Claim != nil)
 }
@@ -362,7 +367,8 @@ func closing(status string) (bool, stateReason) {
 }
 
 // claim adds or removes the claim_as assignee as Syre holds the issue or not, without
-// touching the people assigned; is is the issue as GitHub has it now.
+// touching the people assigned; is is the issue as GitHub has it now, and what claim
+// returns with an error.
 func (g *Tracker) claim(ctx context.Context, c *apiclient.Client, target string, is ghIssue, held bool) (ghIssue, error) {
 	if g.cfg.ClaimAs == "" {
 		return is, nil
@@ -379,14 +385,14 @@ func (g *Tracker) claim(ctx context.Context, c *apiclient.Client, target string,
 	}
 	resp, err := c.Do(ctx, method, target+"/assignees", map[string][]string{"assignees": {g.cfg.ClaimAs}})
 	if err != nil {
-		return ghIssue{}, err
+		return is, err
 	}
 	if !resp.OK() {
-		return ghIssue{}, c.Err(resp, "assign issue")
+		return is, c.Err(resp, "assign issue")
 	}
 	var out ghIssue
 	if err := resp.Decode(&out); err != nil {
-		return ghIssue{}, fmt.Errorf("github: decode issue: %w", err)
+		return is, fmt.Errorf("github: decode issue: %w", err)
 	}
 	return out, nil
 }

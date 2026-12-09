@@ -442,6 +442,16 @@ func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
 			}
 			if res.Err != nil {
 				failed = append(failed, tk.SID+": "+res.Err.Error())
+				// The tracker created the issue before the error: keep its ID, unsynced, so
+				// the next cycle edits that issue instead of creating another.
+				if _, linked := extOf[tk.ID]; !linked && res.ExternalID != "" {
+					ref := store.ExternalRef{IssueID: tk.ID, Tracker: t.ID, ExternalID: res.ExternalID, URL: res.URL}
+					if err := s.Store.PutExternalRef(ctx, ref); err != nil {
+						failed = append(failed, tk.SID+": "+err.Error())
+						continue
+					}
+					extOf[tk.ID] = ref
+				}
 				continue
 			}
 			ref := store.ExternalRef{IssueID: tk.ID, Tracker: t.ID, ExternalID: res.ExternalID, URL: res.URL, Version: res.Version, SyncedAt: tk.UpdatedAt}

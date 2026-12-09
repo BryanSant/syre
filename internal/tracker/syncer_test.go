@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -164,6 +165,35 @@ func TestPushCreatesAndUpdatesSyreIssues(t *testing.T) {
 	item, _ = e.fake.Get(e.extOf(t, tk.ID))
 	if item.Claim == nil || item.Claim.Authority != SyreAuthority || item.Status != store.IssueStatusRunning {
 		t.Fatalf("pushed leased item = %+v", item)
+	}
+}
+
+func TestPushThatFailsAfterCreateEditsTheCreatedItem(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tk, err := e.st.CreateIssue(ctx, store.Issue{ProjectID: e.proj.ID, Kind: store.IssueKindFeature, Title: "Work", Status: store.IssueStatusReady})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.FailAfterCreate = errors.New("transition failed")
+	trk, err := e.st.GetTracker(ctx, e.trk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sy.SyncOne(ctx, trk); err == nil {
+		t.Fatal("sync with a failed push reported no error")
+	}
+	ext := e.extOf(t, tk.ID)
+	e.sync(t)
+	if got := e.extOf(t, tk.ID); got != ext {
+		t.Fatalf("ref after retry = %s, want %s", got, ext)
+	}
+	last := e.fake.Pushes[len(e.fake.Pushes)-1]
+	if len(last) != 1 || last[0].ExternalID != ext {
+		t.Fatalf("retry pushed %+v, want an edit of %s", last, ext)
+	}
+	if _, ok := e.fake.Get("EXT-2"); ok {
+		t.Fatal("the retry created a second external item")
 	}
 }
 

@@ -14,6 +14,9 @@ type Fake struct {
 	// EchoPushes makes pushed items show up in the next Pull (with the version the push
 	// returned), as real trackers like ka do.
 	EchoPushes bool
+	// FailAfterCreate, when set, fails the next push that creates an item after the
+	// item exists, as a tracker whose follow-up call (transition, assign) fails does.
+	FailAfterCreate error
 
 	mu     sync.Mutex
 	items  map[string]Item
@@ -80,9 +83,11 @@ func (f *Fake) Push(_ context.Context, items []PushItem) ([]PushResult, error) {
 	out := make([]PushResult, 0, len(items))
 	for _, p := range items {
 		id := p.ExternalID
+		var failed error
 		if id == "" {
 			f.nextID++
 			id = fmt.Sprintf("EXT-%d", f.nextID)
+			failed, f.FailAfterCreate = f.FailAfterCreate, nil
 		}
 		it := p.Item
 		it.ExternalID = id
@@ -94,6 +99,10 @@ func (f *Fake) Push(_ context.Context, items []PushItem) ([]PushResult, error) {
 		f.rev[id] = 0
 		if f.EchoPushes {
 			f.rev[id] = f.clock
+		}
+		if failed != nil {
+			out = append(out, PushResult{IssueID: p.IssueID, ExternalID: id, URL: "fake://" + id, Err: failed})
+			continue
 		}
 		out = append(out, PushResult{IssueID: p.IssueID, ExternalID: id, URL: "fake://" + id, Version: it.Version})
 	}

@@ -178,10 +178,12 @@ func (k *Tracker) Push(ctx context.Context, items []tracker.PushItem) ([]tracker
 	for _, p := range items {
 		res := tracker.PushResult{IssueID: p.IssueID, ExternalID: p.ExternalID}
 		id, err := k.pushOne(ctx, p)
+		if id != "" {
+			res.ExternalID = id // also with an error: the ticket exists
+		}
 		if err != nil {
 			res.Err = err
 		} else {
-			res.ExternalID = id
 			if d, err := k.svc.Get(kaservice.GetIn{ID: id}); err == nil {
 				res.URL, res.Version = d.Path, itemFromDetail(d).Version
 			}

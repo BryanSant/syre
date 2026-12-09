@@ -93,6 +93,33 @@ func TestRateLimitedPullSaysUntilWhen(t *testing.T) {
 	}
 }
 
+// A create whose follow-up assign fails still reports the issue it created, so the
+// syncer edits it next time instead of filing another.
+func TestPushReportsTheCreatedIssueWhenAssignFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/api/issues":
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte(`{"number":7,"html_url":"https://github.com/acme/api/issues/7","title":"Work","state":"open"}`))
+		default:
+			http.Error(w, `{"message":"Server Error"}`, http.StatusBadGateway)
+		}
+	}))
+	defer srv.Close()
+	g, err := New(Config{Repo: "acme/api", APIURL: srv.URL, ClaimAs: "syre-bot"}, tokens{"github.com": "tok"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := tracker.Item{Title: "Work", Status: store.IssueStatusRunning, Claim: &tracker.Claim{Authority: tracker.SyreAuthority}}
+	res, err := g.Push(context.Background(), []tracker.PushItem{{IssueID: "i1", Item: it}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].Err == nil || res[0].ExternalID != "api#7" || res[0].Version != "" {
+		t.Fatalf("push result = %+v", res)
+	}
+}
+
 func TestContract(t *testing.T) {
 	fake := newFakeGitHub(t, "tok")
 	g, err := New(Config{Repo: "acme/api", APIURL: fake.srv.URL, ClaimAs: "syre-bot"}, tokens{"github.com": "tok"}, nil)

@@ -658,13 +658,15 @@ func (l *Tracker) Push(ctx context.Context, items []tracker.PushItem) ([]tracker
 	for _, p := range items {
 		res := tracker.PushResult{IssueID: p.IssueID, ExternalID: p.ExternalID}
 		is, err := l.pushOne(ctx, c, p)
-		if err != nil {
-			res.Err = err
-		} else {
+		if is.Identifier != "" {
 			l.remember(is)
 			it := l.item(is)
-			res.ExternalID, res.URL, res.Version = it.ExternalID, it.URL, it.Version
+			res.ExternalID, res.URL = it.ExternalID, it.URL
+			if err == nil {
+				res.Version = it.Version
+			}
 		}
+		res.Err = err
 		out = append(out, res)
 	}
 	return out, nil
@@ -676,6 +678,8 @@ type mutationResult struct {
 	Issue   *lnIssue `json:"issue"`
 }
 
+// pushOne writes one item and returns the issue as Linear has it afterwards (also with
+// an error, once the issue exists).
 func (l *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.PushItem) (lnIssue, error) {
 	it := p.Item
 	t, err := l.teamOf(ctx, c)
@@ -741,9 +745,11 @@ func (l *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 
 	// Release Syre's claim: claim_as is no longer the assignee once Syre lets go.
 	if l.cfg.ClaimAs != "" && !held && is.Assignee != nil && strings.EqualFold(is.Assignee.Email, l.cfg.ClaimAs) {
-		if is, err = l.update(ctx, c, is.ID, map[string]any{"assigneeId": nil}); err != nil {
-			return lnIssue{}, err
+		released, err := l.update(ctx, c, is.ID, map[string]any{"assigneeId": nil})
+		if err != nil {
+			return is, err
 		}
+		is = released
 	}
 
 	// Blockers Linear does not know of yet.
@@ -760,7 +766,7 @@ func (l *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 		}
 		bid, err := l.issueID(ctx, c, b)
 		if err != nil {
-			return lnIssue{}, err
+			return is, err
 		}
 		var data struct {
 			IssueRelationCreate struct {
@@ -769,10 +775,10 @@ func (l *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 		}
 		in := map[string]any{"issueId": bid, "relatedIssueId": is.ID, "type": relationBlocks}
 		if err := l.gql(ctx, c, "relate issues", blockMutation, map[string]any{"input": in}, &data); err != nil {
-			return lnIssue{}, err
+			return is, err
 		}
 		if !data.IssueRelationCreate.Success {
-			return lnIssue{}, fmt.Errorf("linear: %s blocks %s was not recorded", b, is.Identifier)
+			return is, fmt.Errorf("linear: %s blocks %s was not recorded", b, is.Identifier)
 		}
 		related = true
 	}
@@ -782,10 +788,10 @@ func (l *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 			Issue *lnIssue `json:"issue"`
 		}
 		if err := l.gql(ctx, c, "read issue", issueQuery, map[string]any{"id": is.ID}, &data); err != nil {
-			return lnIssue{}, err
+			return is, err
 		}
 		if data.Issue == nil {
-			return lnIssue{}, fmt.Errorf("%w: linear issue %s", apiclient.ErrNotFound, is.Identifier)
+			return is, fmt.Errorf("%w: linear issue %s", apiclient.ErrNotFound, is.Identifier)
 		}
 		is = *data.Issue
 	}
