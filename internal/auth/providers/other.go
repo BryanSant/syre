@@ -174,7 +174,7 @@ func (p *AgyProvider) Harvest(userHome string) (*protocol.CredentialBundle, *tim
 		filepath.Join(userHome, "antigravity-oauth-token"),
 	} {
 		if data, ok, err := readFileIfExists(tp); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
-			bundle.Files[".gemini/antigravity-cli/antigravity-oauth-token"] = data
+			bundle.Files[agyOAuthTokenKey] = data
 			break
 		}
 	}
@@ -217,16 +217,16 @@ func (p *AgyProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBun
 		makeCleanup(slotDir, authFiles, opts.PersistentDir)()
 		return nil, func() {}, err
 	}
-	// Antigravity reads its sign-in from <home>/.gemini/antigravity-cli and has no
-	// variable that moves it, so it runs with the slot as its home. Its git commands
-	// keep the user's own global config (name, email, signing) all the same.
-	baseEnv := map[string]string{
-		"XDG_CONFIG_HOME": xdgDir,
-		"HOME":            xdgDir,
-		"USERPROFILE":     xdgDir,
-	}
-	if gc := userGitConfig(); gc != "" {
-		baseEnv["GIT_CONFIG_GLOBAL"] = gc
+	baseEnv := map[string]string{"XDG_CONFIG_HOME": xdgDir}
+	if agyNeedsSlotHome(bundle) {
+		// Antigravity reads its sign-in only from <home>/.gemini/antigravity-cli (the
+		// OS home: USERPROFILE on Windows, HOME elsewhere; no variable of its own moves
+		// it), so a subscription other than this machine's own sign-in runs with the slot
+		// as its home. Its git commands keep the user's global config all the same.
+		baseEnv["HOME"], baseEnv["USERPROFILE"] = xdgDir, xdgDir
+		if gc := userGitConfig(); gc != "" {
+			baseEnv["GIT_CONFIG_GLOBAL"] = gc
+		}
 	}
 	if _, ok := bundle.Files["gcloud/application_default_credentials.json"]; ok {
 		baseEnv["GOOGLE_APPLICATION_CREDENTIALS"] = filepath.Join(xdgDir, "gcloud", "application_default_credentials.json")
@@ -585,4 +585,26 @@ func userGitConfig() string {
 		}
 	}
 	return ""
+}
+
+// agyNeedsSlotHome reports whether an Antigravity run of bundle needs the slot as its
+// home rather than the user's. Antigravity reads its Google sign-in only from
+// <home>/.gemini/antigravity-cli, so:
+//
+//   - a sign-in that is this machine's own account (one person's machine, the
+//     subscription detected from it) runs in the real home, where its conversations,
+//     and every tool it runs, stay where the user keeps them;
+//   - a sign-in for another account runs in the slot, which holds it;
+//   - a bundle with no sign-in (an API key, a sign-in staging slot) runs in the slot
+//     when this machine's Antigravity is signed in, so that sign-in can't win over the
+//     key, and a staging slot always, where the CLI writes its new login.
+func agyNeedsSlotHome(bundle *protocol.CredentialBundle) bool {
+	own := agyMachineAccount()
+	if bundle == nil || len(bundle.Files) == 0 && len(bundle.EnvVars) == 0 {
+		return true
+	}
+	if tok, ok := parseAgyOAuthToken(bundle.Files[agyOAuthTokenKey]); ok && tok.signedIn() {
+		return own == "" || !strings.EqualFold(own, tok.email())
+	}
+	return own != ""
 }

@@ -182,7 +182,7 @@ func TestAgyOAuthTokenHarvestAndSlotRoundTrip(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(tokPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	wantJSON := `{"token":"ya29.test-token","auth_method":"oauth","id_token_email":"dev@example.com"}`
+	wantJSON := agyTokenJSON("dev@example.com")
 	if err := os.WriteFile(tokPath, []byte(wantJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -532,5 +532,63 @@ func TestCentralRefreshIsTheHubsRefreshers(t *testing.T) {
 		if got := CentralRefresh(id); got != want[id] {
 			t.Errorf("CentralRefresh(%s) = %v, want %v", id, got, want[id])
 		}
+	}
+}
+
+// agyTokenJSON is an Antigravity sign-in file for email, as the CLI writes it.
+func agyTokenJSON(email string) string {
+	return `{"token":{"access_token":"ya29.t","token_type":"Bearer","refresh_token":"1//rt","expiry":"2026-12-09T05:00:00Z","expires_in":3599},"auth_method":"oauth","id_token_email":"` + email + `"}`
+}
+
+// Antigravity keeps the user's home when the subscription is this machine's own
+// sign-in, and runs in the slot for another account, a key while the machine is signed
+// in, and a sign-in staging slot.
+func TestAgySlotHomeOnlyWhenNeeded(t *testing.T) {
+	userHome := t.TempDir()
+	t.Setenv("HOME", userHome)
+	t.Setenv("USERPROFILE", userHome)
+	own := filepath.Join(userHome, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	signIn := func(email string) *protocol.CredentialBundle {
+		return &protocol.CredentialBundle{Files: map[string][]byte{agyOAuthTokenKey: []byte(agyTokenJSON(email))}}
+	}
+	key := &protocol.CredentialBundle{EnvVars: map[string]string{"GEMINI_API_KEY": "AIza-0123456789abcdef"}}
+	slotHome := func(b *protocol.CredentialBundle) bool {
+		t.Helper()
+		slot := t.TempDir()
+		env, cleanup, err := (&AgyProvider{}).PrepareSlot(slot, b, SlotOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		m := envOf(env)
+		return m["HOME"] == filepath.Join(slot, "xdg") && m["USERPROFILE"] == filepath.Join(slot, "xdg")
+	}
+
+	// This machine's Antigravity is not signed in.
+	if !slotHome(signIn("dev@example.com")) {
+		t.Fatal("a sign-in on a machine without its own ran in the user's home")
+	}
+	if slotHome(key) {
+		t.Fatal("an API key on a machine without a sign-in moved the home")
+	}
+	if !slotHome(&protocol.CredentialBundle{}) {
+		t.Fatal("a sign-in staging slot ran in the user's home")
+	}
+
+	// It is signed in as dev@example.com.
+	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, []byte(agyTokenJSON("Dev@Example.com")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if slotHome(signIn("dev@example.com")) {
+		t.Fatal("the machine's own account was moved out of the user's home")
+	}
+	if !slotHome(signIn("other@example.com")) {
+		t.Fatal("another account ran in the user's home, where the machine's sign-in would win")
+	}
+	if !slotHome(key) {
+		t.Fatal("an API key ran in the user's home, where the machine's sign-in would win")
 	}
 }

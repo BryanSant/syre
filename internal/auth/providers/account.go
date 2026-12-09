@@ -77,11 +77,8 @@ func BundleAccount(provider string, b *protocol.CredentialBundle) string {
 			}
 		}
 	case "agy":
-		var agyTok struct {
-			IDTokenEmail string `json:"id_token_email"`
-		}
-		if json.Unmarshal(b.Files[".gemini/antigravity-cli/antigravity-oauth-token"], &agyTok) == nil && strings.TrimSpace(agyTok.IDTokenEmail) != "" {
-			return strings.TrimSpace(agyTok.IDTokenEmail)
+		if tok, ok := parseAgyOAuthToken(b.Files[agyOAuthTokenKey]); ok && tok.email() != "" {
+			return tok.email()
 		}
 		var accounts struct {
 			Active string `json:"active"`
@@ -198,13 +195,8 @@ func BundleSignedIn(provider string, b *protocol.CredentialBundle) bool {
 	case "copilot":
 		return copilotLogin(b.Files["copilot/config.json"]) != "" || ghHostsUser(b.Files["gh/hosts.yml"]) != ""
 	case "agy":
-		if raw, ok := b.Files[".gemini/antigravity-cli/antigravity-oauth-token"]; ok {
-			var tok struct {
-				Token string `json:"token"`
-			}
-			if json.Unmarshal(raw, &tok) == nil && strings.TrimSpace(tok.Token) != "" {
-				return true
-			}
+		if tok, ok := parseAgyOAuthToken(b.Files[agyOAuthTokenKey]); ok && tok.signedIn() {
+			return true
 		}
 		for _, k := range []string{"gcloud/application_default_credentials.json", "agy/credentials.json", "agy/auth.json"} {
 			if nonEmptyJSON(b.Files[k]) {
