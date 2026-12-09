@@ -216,7 +216,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	})
 	deploys := deploy.New(deploy.Deps{
 		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes, Checks: forgeChecks{h},
-		Registries: pulls, Fleet: h.dispatch, Manifests: manifests, WorkDir: gitOpsWorkDir(cc.hubDir), Secrets: hubSealer{h}, Audit: hubAudit{h},
+		Registries: pulls, Fleet: h.dispatch, Manifests: manifests, WorkDir: gitOpsWorkDir(cc.hubDir), Secrets: boxSealer{h, secrets.SecretSet}, Audit: hubAudit{h},
 		Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
 	})
 	pins.Add("releases", deploys)
@@ -302,14 +302,14 @@ func (h *Hub) compose(cc composeConfig) error {
 		events.On(bus, "registry.forget-deleted-project", reg.OnProjectDeleted)
 		images.reg = reg
 	}
-	extDeps := registry.ExternalDeps{Store: registrysql.New(db), Sealer: registrySealer{h}, Tokens: trackerCreds{h}, Projects: coreRegistryProjects{h},
+	extDeps := registry.ExternalDeps{Store: registrysql.New(db), Sealer: boxSealer{h, secrets.RegistryCredential}, Tokens: trackerCreds{h}, Projects: coreRegistryProjects{h},
 		Keeper: blobs, Updates: browserUpdates{h}, Logger: h.logger}
 	if disk != nil {
 		extDeps.Blobs = disk // the images pushed to external registries
 	}
 	externals := registry.NewExternals(extDeps)
 	pulls.ext = externals
-	alerts := alert.New(alert.Deps{Store: alertsql.New(db), Incidents: incs, Projects: alertProjects{h, deploys}, Sealer: alertSealer{h},
+	alerts := alert.New(alert.Deps{Store: alertsql.New(db), Incidents: incs, Projects: alertProjects{h, deploys}, Sealer: boxSealer{h, secrets.AlertSource},
 		Updates: browserUpdates{h}, Logger: h.logger})
 
 	// Subscriptions. Names are stable: the outbox records which handled each event.
@@ -617,38 +617,26 @@ func (r *registryPulls) PullCredential(ctx context.Context, reference string) (o
 	return r.ext.PullCredential(ctx, reference)
 }
 
-// registrySealer is registry.Sealer over the hub's secret key, bound to a registry host.
-type registrySealer struct{ h *Hub }
-
-func (s registrySealer) Seal(host, plaintext string) (string, error) {
-	if s.h.secretBox == nil {
-		return "", errors.New("this hub has no secret key")
-	}
-	return s.h.secretBox.Seal(secrets.RegistryCredential(host), plaintext)
+// boxSealer is a domain's Sealer (registry, alert, deploy) over the hub's secret key,
+// read when used (the key is set after the domains are built), with each value bound
+// to its record by bind: a registry host, an alert source, a secret set.
+type boxSealer struct {
+	h    *Hub
+	bind func(id string) secrets.Binding
 }
 
-func (s registrySealer) Open(host, sealed string) (string, error) {
+func (s boxSealer) Seal(id, plaintext string) (string, error) {
 	if s.h.secretBox == nil {
 		return "", errors.New("this hub has no secret key")
 	}
-	return s.h.secretBox.Open(secrets.RegistryCredential(host), sealed)
+	return s.h.secretBox.Seal(s.bind(id), plaintext)
 }
 
-// alertSealer is alert.Sealer over the hub's secret key, bound to a source's id.
-type alertSealer struct{ h *Hub }
-
-func (s alertSealer) Seal(id, plaintext string) (string, error) {
+func (s boxSealer) Open(id, sealed string) (string, error) {
 	if s.h.secretBox == nil {
 		return "", errors.New("this hub has no secret key")
 	}
-	return s.h.secretBox.Seal(secrets.AlertSource(id), plaintext)
-}
-
-func (s alertSealer) Open(id, sealed string) (string, error) {
-	if s.h.secretBox == nil {
-		return "", errors.New("this hub has no secret key")
-	}
-	return s.h.secretBox.Open(secrets.AlertSource(id), sealed)
+	return s.h.secretBox.Open(s.bind(id), sealed)
 }
 
 // alertProjects is alert.Projects over the hub's projects and the deploy domain's
@@ -769,24 +757,6 @@ func (c coreMachines) Machine(ctx context.Context, ref string) (deploy.Machine, 
 		}
 	}
 	return m, nil
-}
-
-// hubSealer is deploy.Sealer over the hub's secret key (read when used: the key is set
-// after the domains are built).
-type hubSealer struct{ h *Hub }
-
-func (s hubSealer) Seal(setID, plaintext string) (string, error) {
-	if s.h.secretBox == nil {
-		return "", errors.New("this hub has no secret key")
-	}
-	return s.h.secretBox.Seal(secrets.SecretSet(setID), plaintext)
-}
-
-func (s hubSealer) Open(setID, sealed string) (string, error) {
-	if s.h.secretBox == nil {
-		return "", errors.New("this hub has no secret key")
-	}
-	return s.h.secretBox.Open(secrets.SecretSet(setID), sealed)
 }
 
 // hubAudit is deploy.Audit over the hub's audit log (the person comes from the request's
