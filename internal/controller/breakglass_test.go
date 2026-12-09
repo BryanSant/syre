@@ -183,3 +183,24 @@ func TestSessionOverrideTargetIsTaskOrChat(t *testing.T) {
 		t.Fatalf("no target: %v", err)
 	}
 }
+
+// A client that disconnects right after approving does not lose the decision's
+// effects (or crash the hub reading the expiry of a stale row).
+func TestOverrideApprovalSurvivesCancelledRequest(t *testing.T) {
+	t.Parallel()
+	cs, fw := breakGlassSetup(t)
+	o := requestPolicyOverride(t, cs, 30)
+	ctx, cancel := context.WithCancel(userCtx())
+	cancel()
+	got, err := cs.h.applyOverrideDecision(ctx, o, true, "", causeFrom(userCtx()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != store.OverrideApproved || got.ExpiresAt == nil {
+		t.Fatalf("decided override = %+v", got)
+	}
+	payload, err := protocol.DecodePayload[protocol.WorkerDirectivesPayload](fw.expect(protocol.MsgWorkerDirectives, 3*time.Second))
+	if err != nil || len(payload.PolicyLifts) != 1 {
+		t.Fatalf("lift pushed: %+v %v", payload, err)
+	}
+}

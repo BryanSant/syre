@@ -224,6 +224,9 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 	if o.Status != store.OverridePending {
 		return o, errOverrideDecided
 	}
+	// The decision is committed below; its effects (re-read, push, events, kick) must
+	// not be lost to a client that disconnects right after.
+	ctx = context.WithoutCancel(ctx)
 	now := time.Now().UTC()
 	status, verb := store.OverrideDenied, "denied"
 	var expires *time.Time
@@ -237,7 +240,7 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 		by = cause.ActorID
 	}
 	note = strings.TrimSpace(note)
-	ok, err := h.store.DecideOverride(context.WithoutCancel(ctx), o.ID, status, by, note, now, expires)
+	ok, err := h.store.DecideOverride(ctx, o.ID, status, by, note, now, expires)
 	if err != nil {
 		return o, err
 	}
@@ -246,6 +249,8 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 	}
 	if cur, err := h.store.GetOverride(ctx, o.ID); err == nil {
 		o = cur
+	} else {
+		o.Status, o.DecidedBy, o.DecisionNote, o.DecidedAt, o.ExpiresAt = status, by, note, &now, expires
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindOverride, o)
 	scope := h.overrideScopeLabel(ctx, o)
@@ -255,7 +260,7 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 		who = "The orchestrator (self-approval is on)"
 	}
 	if approve {
-		msg = fmt.Sprintf("%s approved override %s (%s) for %s, until %s", who, o.SID, scope, formatMinutes(o.DurationSeconds), o.ExpiresAt.Local().Format("15:04"))
+		msg = fmt.Sprintf("%s approved override %s (%s) for %s, until %s", who, o.SID, scope, formatMinutes(o.DurationSeconds), expires.Local().Format("15:04"))
 		if note != "" {
 			msg += ` ("` + note + `")`
 		}
