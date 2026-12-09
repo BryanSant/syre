@@ -54,7 +54,7 @@ func newChatServerWith(t *testing.T, dbPath string, mut func(*config.ControllerC
 	}
 	srv := mustNewServer(t, cfg, st, nil, "test")
 	srv.hub.hostname = func() string { return "hub-host" }
-	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv), dbPath: dbPath}
+	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv), dbPath: dbPath, shutdown: srv.Shutdown}
 	t.Cleanup(th.stop)
 	return &chatServer{testHub: th, srv: srv}
 }

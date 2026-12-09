@@ -38,6 +38,8 @@ type testHub struct {
 	// chats, as a syred with chat engines for them says in its hello (markChatCapable).
 	chatAccounts bool
 	chatAgents   []string
+	// shutdown stops what serves the hub (nil: the hub alone).
+	shutdown func(context.Context) error
 
 	stopOnce sync.Once
 }
@@ -111,7 +113,11 @@ func (th *testHub) stop() {
 	th.stopOnce.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = th.h.Shutdown(ctx)
+		shutdown := th.shutdown
+		if shutdown == nil {
+			shutdown = th.h.Shutdown
+		}
+		_ = shutdown(ctx)
 		th.ts.Close()
 		_ = th.st.Close()
 	})

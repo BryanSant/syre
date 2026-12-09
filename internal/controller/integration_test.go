@@ -78,21 +78,12 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	dbPath := filepath.Join(t.TempDir(), "syre.db")
-	st, err := sqlitetest.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.RecoveryKey = "admin-tok-456"
-	cfg.EnableMCPHTTP = true
-
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServerWith(t, filepath.Join(t.TempDir(), "hub.db"), func(cfg *config.ControllerConfig) {
+		cfg.NoAuth = false
+		cfg.RecoveryKey = "admin-tok-456"
+		cfg.EnableMCPHTTP = true
+	})
+	srv, ts := cs.srv, cs.ts
 
 	// 1. Auth checks: unauthorized REST and MCP rejected.
 	resp, err := http.Get(ts.URL + "/api/fleet")
@@ -238,19 +229,8 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	dbPath := filepath.Join(t.TempDir(), "syre.db")
-	st, err := sqlitetest.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts, st := cs.srv, cs.ts, cs.st
 
 	wsBase := "ws" + strings.TrimPrefix(ts.URL, "http")
 	wCfg := config.DefaultWorkerConfig()
@@ -473,24 +453,17 @@ func (m *mockLLMProvider) Complete(_ context.Context, _, _ string, _ []orchestra
 func TestOrchestratorChatToolLoop(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "chat.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	cfg.Orchestrator.APIKey = "test-key"
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	defer srv.Close()
+	cs := newChatServerWith(t, filepath.Join(t.TempDir(), "hub.db"), func(cfg *config.ControllerConfig) {
+		cfg.Orchestrator.APIKey = "test-key"
+	})
+	srv, st := cs.srv, cs.st
 	srv.Orchestrator().SetProvider(&mockLLMProvider{})
 
 	var deltas []string
 	var toolStatuses []string
 	var doneCalled bool
 
-	err = srv.Orchestrator().HandleUserMessage(ctx, "sess-1", "Check the fleet", orchestrator.StreamCallbacks{
+	err := srv.Orchestrator().HandleUserMessage(ctx, "sess-1", "Check the fleet", orchestrator.StreamCallbacks{
 		OnDelta: func(_, d string) { deltas = append(deltas, d) },
 		OnTool:  func(p protocol.ChatToolPayload) { toolStatuses = append(toolStatuses, p.Name+":"+p.Status) },
 		OnDone:  func(_ string, _ int64) { doneCalled = true },
@@ -512,18 +485,8 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "settings-git.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts := cs.srv, cs.ts
 
 	// 1. Settings PUT & GET (API key must be masked as bool, never echoed)
 	putBody := `{"llm_provider":"anthropic","llm_model":"claude-sonnet-4-20250514","llm_api_key":"sk-ant-secret","terminal_font_size":14,"chat_font_size":17,"notify_desktop":true}`
@@ -610,18 +573,8 @@ func TestRemoteFSListAndDeleteWorkerAPI(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "fs-del.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts := cs.srv, cs.ts
 
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/worker"
 	wCfg := config.DefaultWorkerConfig()
@@ -716,18 +669,8 @@ func TestTaxonomyAPIAndUnifiedSessionCascade(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "tax-session.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts := cs.srv, cs.ts
 
 	// Connect a localhost-named worker with mock driver
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/worker"
@@ -891,18 +834,8 @@ func TestMachineFactsCachingDaemonFirstToolsAndOrchestratorMemory(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "facts-mem.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts, st := cs.srv, cs.ts, cs.st
 
 	// Start worker daemon that ships real MachineFacts on worker.hello
 	rootDir := t.TempDir()
@@ -990,18 +923,8 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "wave3.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts, st := cs.srv, cs.ts, cs.st
 
 	// Worker 1 has an epic-123 temp worktree; Worker 2 is clean (no-op).
 	root1 := t.TempDir()
@@ -1098,20 +1021,11 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "mcp-full.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	cfg.EnableMCPHTTP = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
+	cs := newChatServerWith(t, filepath.Join(t.TempDir(), "hub.db"), func(cfg *config.ControllerConfig) {
+		cfg.EnableMCPHTTP = true
+	})
+	srv, ts := cs.srv, cs.ts
 	srv.Orchestrator().SetProvider(&capturingLLMProvider{})
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
 
 	// Connect via in-memory transport (covers stdio MCP parity)
 	mcpSrv := NewMCPServer(srv.Service(), "test", srv.Orchestrator())
@@ -1179,18 +1093,8 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "chat-attach.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts := cs.srv, cs.ts
 
 	// Connect worker daemon so POST /api/attachments routes over worker RPC to OS scratch dir.
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/worker"
@@ -1213,11 +1117,11 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 	if err != nil || createResp.StatusCode != http.StatusCreated {
 		t.Fatalf("POST /api/chats failed: resp=%v err=%v", createResp, err)
 	}
-	var cs store.ChatSession
-	_ = json.UnmarshalRead(createResp.Body, &cs)
+	var chat store.ChatSession
+	_ = json.UnmarshalRead(createResp.Body, &chat)
 	_ = createResp.Body.Close()
 
-	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/chats/"+cs.ID, strings.NewReader(`{"title":"Renamed Thread"}`))
+	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/chats/"+chat.ID, strings.NewReader(`{"title":"Renamed Thread"}`))
 	patchReq.Header.Set("Content-Type", "application/json")
 	patchResp, err := http.DefaultClient.Do(patchReq)
 	if err != nil || patchResp.StatusCode != http.StatusOK {
@@ -1230,7 +1134,7 @@ func TestChatSessionRenameDeleteAndAttachments(t *testing.T) {
 		t.Fatalf("expected Renamed Thread, got %q", renamed.Title)
 	}
 
-	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/chats/"+cs.ID, nil)
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/chats/"+chat.ID, nil)
 	delResp, err := http.DefaultClient.Do(delReq)
 	if err != nil || delResp.StatusCode != http.StatusOK {
 		t.Fatalf("DELETE /api/chats failed: resp=%v err=%v", delResp, err)
@@ -1270,18 +1174,8 @@ func TestDuplicateIdentityAndCleanRemoval(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "dedup-remove.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Close()
+	cs := newChatServer(t)
+	srv, ts := cs.srv, cs.ts
 
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/worker"
 
@@ -1390,17 +1284,8 @@ func TestAuditLogEndToEndWithRealWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := sqlitetest.Open(ctx, filepath.Join(t.TempDir(), "syre-audit.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	cfg := config.DefaultControllerConfig()
-	cfg.NoAuth = true
-	srv := mustNewServer(t, cfg, st, nil, "test")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-	defer srv.Hub().Close()
+	cs := newChatServer(t)
+	srv, ts, st := cs.srv, cs.ts, cs.st
 
 	wCfg := config.DefaultWorkerConfig()
 	wCfg.ControllerURL = "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/worker"
