@@ -1,4 +1,4 @@
-package sched
+package schedtest
 
 import (
 	"crypto/sha256"

@@ -1,4 +1,4 @@
-package sched
+package schedtest
 
 import (
 	"bytes"
@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/BryanSant/syre/internal/executil"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // EnvOrchestrator picks the orchestrator: unset or "scripted" for the scripted one (CI);

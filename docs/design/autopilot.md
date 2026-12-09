@@ -377,7 +377,7 @@ agent to write rules: they are written by the user and learned by Syre (SYR-KX2Y
   `machine` empty, load the skill before stepping in, policy and rules are the user's). Agents
   without skills and the API-key backend get `orchestrator.SchedulingPrompt`, the short form.
 - The eval suite (SYR-5CG2N), `TestSchedulingEval` in `internal/controller/sched_eval_test.go`
-  with the orchestrator and report in `internal/eval/sched`, opens a real orchestrator chat, installs
+  with the orchestrator and report in `internal/controller/schedtest`, opens a real orchestrator chat, installs
   the skill its open carried with `chat.InstallSkills` into `chat.SkillPluginDir`, and plays
   each scenario through the chat's relayed MCP server. The scripted orchestrator takes its
   responses from that installed SKILL.md (its failure category table), so changing the skill

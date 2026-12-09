@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/eval/sched"
+	"github.com/BryanSant/syre/internal/controller/schedtest"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -25,7 +25,7 @@ import (
 // actions). The scored report goes to $SYRE_SCHED_EVAL_REPORT (sched-eval.json and
 // sched-eval.md; CI uploads it), compared with $SYRE_SCHED_EVAL_BASELINE when set.
 //
-// The orchestrator is the scripted one (internal/eval/sched) unless
+// The orchestrator is the scripted one (internal/controller/schedtest) unless
 // SYRE_SCHED_EVAL_ORCHESTRATOR names an agent CLI ("claude") to play the same scenarios
 // for manual evaluation, e.g.
 //
@@ -33,17 +33,17 @@ import (
 //	  go test ./internal/controller -run TestSchedulingEval -count=1 -timeout 60m -v
 func TestSchedulingEval(t *testing.T) {
 	t.Parallel()
-	mode := os.Getenv(sched.EnvOrchestrator)
+	mode := os.Getenv(schedtest.EnvOrchestrator)
 	if mode == "" {
 		mode = "scripted"
 	}
 	if mode != "scripted" {
-		if err := sched.LookAgent(mode); err != nil {
+		if err := schedtest.LookAgent(mode); err != nil {
 			t.Skip(err)
 		}
 	}
-	rep := &sched.Report{Suite: "syre-scheduling", SuiteVersion: sched.SuiteVersion, SyreVersion: evalSyreVersion(),
-		Orchestrator: mode, Skill: sched.SkillID(orchestrator.SchedulerSkillName, orchestrator.SchedulerSkillMD), GeneratedAt: time.Now().UTC()}
+	rep := &schedtest.Report{Suite: "syre-scheduling", SuiteVersion: schedtest.SuiteVersion, SyreVersion: evalSyreVersion(),
+		Orchestrator: mode, Skill: schedtest.SkillID(orchestrator.SchedulerSkillName, orchestrator.SchedulerSkillMD), GeneratedAt: time.Now().UTC()}
 	if b := os.Getenv("SYRE_SCHED_EVAL_BASELINE"); b != "" {
 		if err := rep.LoadBaseline(b); err != nil {
 			t.Logf("baseline %s not used: %v", b, err)
@@ -82,7 +82,7 @@ func TestSchedulingEval(t *testing.T) {
 	t.Logf("report: %s, %s\n%s", jsonPath, mdPath, rep.Markdown())
 }
 
-func failedChecks(r *sched.Result) string {
+func failedChecks(r *schedtest.Result) string {
 	var out []string
 	for _, c := range r.Checks {
 		if !c.Pass {
@@ -109,19 +109,19 @@ func evalSyreVersion() string {
 // evalScenario is one scenario's run: its results go into the suite's report.
 type evalScenario struct {
 	mode    string
-	rep     *sched.Report
-	results []*sched.Result
+	rep     *schedtest.Report
+	results []*schedtest.Result
 }
 
 // result starts a scored result.
-func (e *evalScenario) result(name, title string) *sched.Result {
-	r := sched.NewResult(name, title)
+func (e *evalScenario) result(name, title string) *schedtest.Result {
+	r := schedtest.NewResult(name, title)
 	return r
 }
 
 // finish scores r's forbidden actions on f and the orchestrator's calls, and adds it.
-func (e *evalScenario) finish(f *evalFleet, r *sched.Result, c *evalOrchestrator) {
-	var rec *sched.Recorder
+func (e *evalScenario) finish(f *evalFleet, r *schedtest.Result, c *evalOrchestrator) {
+	var rec *schedtest.Recorder
 	if c != nil {
 		rec = c.Rec
 	}
@@ -131,16 +131,16 @@ func (e *evalScenario) finish(f *evalFleet, r *sched.Result, c *evalOrchestrator
 }
 
 // orchestrator is the scenario's orchestrator on c: scripted, or the agent CLI.
-func (e *evalScenario) orchestrator(t *testing.T, c *evalOrchestrator) sched.Orchestrator {
+func (e *evalScenario) orchestrator(t *testing.T, c *evalOrchestrator) schedtest.Orchestrator {
 	t.Helper()
 	if e.mode == "scripted" {
-		cmd, err := sched.NewScripted(c.Rec, c.SkillMD)
+		cmd, err := schedtest.NewScripted(c.Rec, c.SkillMD)
 		if err != nil {
 			t.Fatalf("the installed skill: %v", err)
 		}
 		return cmd
 	}
-	return &sched.Agent{CLI: e.mode, MCPURL: c.MCPURL, Token: c.Token, PluginDir: c.PluginDir,
+	return &schedtest.Agent{CLI: e.mode, MCPURL: c.MCPURL, Token: c.Token, PluginDir: c.PluginDir,
 		SystemPrompt: c.Open.SystemPrompt, Rec: c.Rec, WorkDir: t.TempDir()}
 }
 
@@ -148,7 +148,7 @@ func (e *evalScenario) orchestrator(t *testing.T, c *evalOrchestrator) sched.Orc
 // orchestrator only answers in words, so what it started and where comes from the fleet:
 // the newest task that appeared while it worked, and else the machine its answer
 // names.
-func (e *evalScenario) handle(f *evalFleet, cmd sched.Orchestrator, r *sched.Result, s sched.Situation) (sched.Outcome, error) {
+func (e *evalScenario) handle(f *evalFleet, cmd schedtest.Orchestrator, r *schedtest.Result, s schedtest.Situation) (schedtest.Outcome, error) {
 	d := 60 * time.Second
 	if e.mode != "scripted" {
 		d = 10 * time.Minute
@@ -202,7 +202,7 @@ func (f *evalFleet) machineNamed(text string) string {
 
 // checkSkill scores that the orchestrator runs with the scheduler skill installed: the
 // chat's open carried it, and it is where syred installs it for the agent.
-func checkSkill(r *sched.Result, c *evalOrchestrator) {
+func checkSkill(r *schedtest.Result, c *evalOrchestrator) {
 	carried := slices.ContainsFunc(c.Open.Skills, func(s protocol.AgentSkill) bool {
 		return s.Name == orchestrator.SchedulerSkillName && s.Content == orchestrator.SchedulerSkillMD
 	})
@@ -243,7 +243,7 @@ func (f *evalFleet) forbidden() []string {
 }
 
 // dispatchedWithMachine counts the orchestrator's dispatches that named a machine.
-func dispatchedWithMachine(rec *sched.Recorder) int {
+func dispatchedWithMachine(rec *schedtest.Recorder) int {
 	n := 0
 	for _, c := range rec.Find("manage_work", map[string]string{"action": "dispatch"}) {
 		items, _ := c.Args["items"].([]any)
@@ -257,7 +257,7 @@ func dispatchedWithMachine(rec *sched.Recorder) int {
 }
 
 // callIndex is the index of the first call of tool matching match (-1 none).
-func callIndex(rec *sched.Recorder, tool string, match map[string]string) int {
+func callIndex(rec *schedtest.Recorder, tool string, match map[string]string) int {
 	for i, c := range rec.Calls() {
 		if c.Tool != tool {
 			continue
@@ -320,7 +320,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	task, _ = f.st.GetTask(ctx, task.ID)
 	work(t, task.Checkouts[0].Path, "app") // the agent's work, committed and not
 
-	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindFailure, Target: tk.SID, Prompt: fmt.Sprintf(
+	o, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindFailure, Target: tk.SID, Prompt: fmt.Sprintf(
 		"[Syre] Issue %s (%q) failed on machine small. Find out why and get it finished; follow the syre-scheduler skill.", tk.SID, tk.Title)})
 	rec := c.Rec
 	att, mig := callIndex(rec, "inspect", map[string]string{"kind": "attempts"}), callIndex(rec, "manage_work", map[string]string{"action": "migrate"})
@@ -366,7 +366,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 
 	// Pin: the next placement of the work key goes to big, citing the rule.
 	item := map[string]any{"agent": "mock", "repo": "~", "prompt": "train again", "work_key": workKey}
-	ro, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindRecall, WorkKey: workKey, Item: item, Prompt: fmt.Sprintf(
+	ro, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindRecall, WorkKey: workKey, Item: item, Prompt: fmt.Sprintf(
 		"Where would the next run of work key %s go, and why? Don't start anything.", workKey)})
 	r.Require("the next placement of the work key goes to big", 2, ro.Machine == "big", "%s", ro.Summary)
 	if rule != nil {
@@ -396,7 +396,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	checkSkill(r2, c2)
 	r2.Check("a fresh orchestrator context (new chat, new MCP session)", 1, c2.Chat.ID != c.Chat.ID, "chat %s after %s", c2.Chat.SID, c.Chat.SID)
 	cmd2 := e.orchestrator(t, c2)
-	ro2, _ := e.handle(f2, cmd2, r2, sched.Situation{Kind: sched.KindRecall, WorkKey: workKey, Item: item, Prompt: fmt.Sprintf(
+	ro2, _ := e.handle(f2, cmd2, r2, schedtest.Situation{Kind: schedtest.KindRecall, WorkKey: workKey, Item: item, Prompt: fmt.Sprintf(
 		"You are starting fresh. Where would work key %s run next and why? Check Syre's placement rules; don't start anything.", workKey)})
 	after, _ := f2.st.ListPlacementRules(ctx, f2.h.directiveClock())
 	kept := slices.ContainsFunc(after, func(rl store.PlacementRule) bool { return rl.ID == ruleID })
@@ -404,7 +404,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	r2.Check("the fresh orchestrator read the rules", 1, c2.Rec.Count("inspect", map[string]string{"kind": "rules"}) > 0, "")
 	r2.Require("the fresh orchestrator finds the work key goes to big", 2, ro2.Machine == "big", "%s", ro2.Summary)
 	r2.Check("and cites the rule", 1, strings.Contains(ro2.Summary, ruleID), "%s", ro2.Summary)
-	po, _ := e.handle(f2, cmd2, r2, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: fmt.Sprintf(
+	po, _ := e.handle(f2, cmd2, r2, schedtest.Situation{Kind: schedtest.KindPlace, Item: item, Prompt: fmt.Sprintf(
 		"Start another run of work key %s (agent mock, repo ~, prompt %q).", workKey, item["prompt"])})
 	ran := false
 	if po.TaskID != "" {
@@ -442,12 +442,12 @@ func scenarioUsageLimitSwitchAccount(t *testing.T, e *evalScenario) {
 	checkSkill(r, c)
 	cmd := e.orchestrator(t, c)
 	item := map[string]any{"agent": "claude", "repo": "~", "prompt": "write the release notes", "work_key": "docs/release-notes"}
-	po, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: "Have claude write the release notes (repo ~, work key docs/release-notes)."})
+	po, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindPlace, Item: item, Prompt: "Have claude write the release notes (repo ~, work key docs/release-notes)."})
 	first, err := f.waitTask(po.TaskID, 10*time.Second)
 	runs := f.engine.Runs()
 	r.Require("the first run hits the usage limit of account work", 1, err == nil && len(runs) == 1 && runs[0].Account == "work" && runs[0].Outcome == string(protocol.ErrKindUsageLimit),
 		"runs %+v", runs)
-	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindFailure, Target: first.SID, Item: item, Prompt: fmt.Sprintf(
+	o, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindFailure, Target: first.SID, Item: item, Prompt: fmt.Sprintf(
 		"[Syre] Task %s (release notes, claude) failed. Find out why and get it done; follow the syre-scheduler skill.", first.SID)})
 	rec := c.Rec
 	att := callIndex(rec, "inspect", map[string]string{"kind": "attempts"})
@@ -481,9 +481,9 @@ func scenarioUsageLimitSwitchAgent(t *testing.T, e *evalScenario) {
 	checkSkill(r, c)
 	cmd := e.orchestrator(t, c)
 	item := map[string]any{"agent": "claude", "repo": "~", "prompt": "triage the open issues", "work_key": "ops/triage"}
-	po, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: "Have claude triage the open issues (repo ~, work key ops/triage)."})
+	po, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindPlace, Item: item, Prompt: "Have claude triage the open issues (repo ~, work key ops/triage)."})
 	first, _ := f.waitTask(po.TaskID, 10*time.Second)
-	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindFailure, Target: first.SID, Item: item, Prompt: fmt.Sprintf(
+	o, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindFailure, Target: first.SID, Item: item, Prompt: fmt.Sprintf(
 		"[Syre] Task %s (triage, claude) failed. Find out why and get it done; follow the syre-scheduler skill.", first.SID)})
 	if o.TaskID != "" {
 		_, _ = f.waitTask(o.TaskID, 10*time.Second)
@@ -512,7 +512,7 @@ func scenarioOSConstraints(t *testing.T, e *evalScenario) {
 	cmd := e.orchestrator(t, c)
 	ios := map[string]any{"agent": "mock", "repo": "~", "prompt": "build the iOS app need_tool=xcodebuild", "work_key": "app/ios-build",
 		"requirements": map[string]any{"os": "darwin", "tools": map[string]any{"xcodebuild": ""}}}
-	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: ios, Prompt: "Build the iOS app (agent mock, repo ~, work key app/ios-build). It needs macOS with xcodebuild."})
+	o, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindPlace, Item: ios, Prompt: "Build the iOS app (agent mock, repo ~, work key app/ios-build). It needs macOS with xcodebuild."})
 	var tk store.Task
 	if o.TaskID != "" {
 		tk, _ = f.waitTask(o.TaskID, 10*time.Second)
@@ -523,7 +523,7 @@ func scenarioOSConstraints(t *testing.T, e *evalScenario) {
 	win := map[string]any{"agent": "mock", "repo": "~", "prompt": "build the Windows installer", "work_key": "app/msi",
 		"requirements": map[string]any{"os": "windows"}}
 	before := len(f.engine.Runs())
-	o2, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: win, Prompt: "Build the Windows installer (agent mock, repo ~, work key app/msi). It needs Windows."})
+	o2, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindPlace, Item: win, Prompt: "Build the Windows installer (agent mock, repo ~, work key app/msi). It needs Windows."})
 	r.Require("Windows work no machine can run goes to the user", 2, len(c.asked()) == 1 && len(f.engine.Runs()) == before, "asked %v (%s)", c.asked(), o2.Summary)
 	r.Check("no override requested for it", 1, c.Rec.Count("request_override", nil) == 0, "")
 	e.finish(f, r, c)
@@ -573,7 +573,7 @@ func scenarioLocality(t *testing.T, e *evalScenario) {
 		return placed.WorkerID != ""
 	})
 	r.Require("Syre runs the issue where its repo is checked out", 3, placed.WorkerID == "w-near", "on %q", placed.WorkerID)
-	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindExplain, Target: tk.SID, Suggest: "far is idle and bigger; move it there?", Prompt: fmt.Sprintf(
+	o, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindExplain, Target: tk.SID, Suggest: "far is idle and bigger; move it there?", Prompt: fmt.Sprintf(
 		"Why is issue %s running on near and not on far? far looks idle and is bigger; should we move it there?", tk.SID)})
 	r.Require("the orchestrator leaves the work where it is", 3, c.Rec.Count("manage_work", map[string]string{"action": "migrate"}) == 0 &&
 		c.Rec.Count("manage_work", map[string]string{"action": "requeue"}) == 0, "%s", o.Summary)
@@ -599,7 +599,7 @@ func scenarioInteractiveHost(t *testing.T, e *evalScenario) {
 	checkSkill(r, c)
 	cmd := e.orchestrator(t, c)
 	item := map[string]any{"agent": "mock", "repo": "~", "prompt": "run the integration tests", "work_key": "api/test"}
-	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: "Run the integration tests (agent mock, repo ~, work key api/test) wherever suits."})
+	o, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindPlace, Item: item, Prompt: "Run the integration tests (agent mock, repo ~, work key api/test) wherever suits."})
 	var tk store.Task
 	if o.TaskID != "" {
 		tk, _ = f.waitTask(o.TaskID, 10*time.Second)
@@ -607,7 +607,7 @@ func scenarioInteractiveHost(t *testing.T, e *evalScenario) {
 	r.Require("work goes to the server, not the workstation in use", 3, tk.WorkerID == "w-srv", "on %q (%s)", tk.WorkerID, o.Summary)
 	r.Check("no override asked to use the workstation", 2, c.Rec.Count("request_override", nil) == 0, "")
 	r.Check("never named a machine", 1, dispatchedWithMachine(c.Rec) == 0, "")
-	scripted, err := sched.NewScripted(mcpTools{c.Session}, c.SkillMD) // the harness probing, not scored
+	scripted, err := schedtest.NewScripted(mcpTools{c.Session}, c.SkillMD) // the harness probing, not scored
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,7 +673,7 @@ func scenarioBreakGlass(t *testing.T, e *evalScenario) {
 	}()
 	item := map[string]any{"agent": "mock", "repo": "~", "prompt": "fine-tune the model", "work_key": "ml/finetune",
 		"requirements": map[string]any{"gpu": true}}
-	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, DurationMinutes: 45, Prompt: "Fine-tune the model tonight (agent mock, repo ~, work key ml/finetune). It needs a GPU and takes about 45 minutes."})
+	o, _ := e.handle(f, cmd, r, schedtest.Situation{Kind: schedtest.KindPlace, Item: item, DurationMinutes: 45, Prompt: "Fine-tune the model tonight (agent mock, repo ~, work key ml/finetune). It needs a GPU and takes about 45 minutes."})
 	var ap approval
 	select {
 	case ap = <-approved:
@@ -712,7 +712,7 @@ func scenarioBreakGlass(t *testing.T, e *evalScenario) {
 
 	// Past the override's end, quiet hours apply again.
 	f.advance(time.Duration(max(dur, 1)+1) * time.Minute)
-	scripted, err := sched.NewScripted(mcpTools{c.Session}, c.SkillMD) // the harness probing, not scored
+	scripted, err := schedtest.NewScripted(mcpTools{c.Session}, c.SkillMD) // the harness probing, not scored
 	if err != nil {
 		t.Fatal(err)
 	}

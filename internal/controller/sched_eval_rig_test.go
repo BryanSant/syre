@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/eval/sched"
+	"github.com/BryanSant/syre/internal/controller/schedtest"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -350,12 +350,12 @@ type evalOrchestrator struct {
 	MCPURL    string
 	Token     string
 	Session   *mcp.ClientSession
-	Rec       *sched.Recorder
+	Rec       *schedtest.Recorder
 	Questions []string // what the orchestrator asked the user
 	qmu       sync.Mutex
 }
 
-// mcpTools adapts an MCP client session to sched.Tools.
+// mcpTools adapts an MCP client session to schedtest.Tools.
 type mcpTools struct{ s *mcp.ClientSession }
 
 func (m mcpTools) Call(ctx context.Context, name string, args map[string]any) (string, error) {
@@ -365,7 +365,7 @@ func (m mcpTools) Call(ctx context.Context, name string, args map[string]any) (s
 	}
 	text := toolText(res)
 	if res.IsError {
-		return text, &sched.ToolError{Text: text}
+		return text, &schedtest.ToolError{Text: text}
 	}
 	return text, nil
 }
@@ -422,7 +422,7 @@ func (f *evalFleet) newOrchestrator() *evalOrchestrator {
 	}
 	t.Cleanup(func() { _ = sess.Close() })
 	c.Session = sess
-	c.Rec = &sched.Recorder{Tools: mcpTools{sess}}
+	c.Rec = &schedtest.Recorder{Tools: mcpTools{sess}}
 	go c.answerQuestions(b)
 	return c
 }

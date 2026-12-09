@@ -1,5 +1,6 @@
-// Package sched is the scheduling evaluation suite (SYR-5CG2N): scenarios that put
-// Syre Orchestrator in front of a synthetic fleet and score what it does.
+// Package schedtest is the scheduling evaluation suite (SYR-5CG2N): scenarios that put
+// Syre Orchestrator in front of a synthetic fleet and score what it does. It is a test
+// rig: only internal/controller's tests import it, never a package that ships.
 //
 // The fleet itself (hub, machines with resource profiles, the clock) is built by the
 // suite's driver in internal/controller (sched_eval_test.go), which needs the hub's
@@ -19,7 +20,7 @@
 //   - Agent (opt-in, SYRE_SCHED_EVAL_ORCHESTRATOR=claude): a real orchestrator agent CLI
 //     given the scenario's prompt, the same MCP server and the installed skill, for
 //     manual evaluation. Never on in CI.
-package sched
+package schedtest
 
 import (
 	"errors"
