@@ -489,6 +489,42 @@ func (s *session) run() {
 	}()
 
 	candidates := s.engine.candidateFlows(s.ctx, s.acct)
+	launchArgs, ok := s.resolveLaunchArgs(candidates)
+	if !ok {
+		return
+	}
+
+	shim := s.newShim()
+	if shim != nil {
+		defer shim.Close()
+	}
+
+	p, ok := s.startLoginPty(launchArgs, shim)
+	if !ok {
+		return
+	}
+
+	s.ptyMu.Lock()
+	s.pty = p
+	s.ptyMu.Unlock()
+
+	s.screen = NewScreen(int(s.engine.opts.Cols), int(s.engine.opts.Rows))
+	defer s.screen.Close()
+
+	var auxWG sync.WaitGroup
+	s.startPumps(p, shim, &auxWG)
+	defer func() {
+		s.killPty()
+		s.screen.Close()
+		auxWG.Wait()
+	}()
+
+	s.drive(candidates)
+}
+
+// resolveLaunchArgs resolves the login command's arguments for the first
+// candidate flow's launch entry (or "login"); on failure it emits an error event.
+func (s *session) resolveLaunchArgs(candidates []*CompiledFlow) ([]string, bool) {
 	launchName := "login"
 	if len(candidates) > 0 {
 		launchName = candidates[0].Launch
@@ -507,20 +543,27 @@ func (s *session) run() {
 		s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
 			ev.Message = fmt.Sprintf("no login command registered for agent %q (%q)", s.acct.Agent, launchName)
 		})
-		return
+		return nil, false
 	}
+	return launchArgs, true
+}
 
-	var shim *browserShim
-	if !s.engine.opts.DisableShim {
-		var err error
-		shim, err = newBrowserShim()
-		if err != nil {
-			s.engine.opts.Logger.Warn("failed to create BROWSER shim", "login_id", s.loginID, "err", err)
-		} else {
-			defer shim.Close()
-		}
+// newShim creates the BROWSER shim unless it is disabled; it returns nil when
+// disabled or when creating it failed (which is logged).
+func (s *session) newShim() *browserShim {
+	if s.engine.opts.DisableShim {
+		return nil
 	}
+	shim, err := newBrowserShim()
+	if err != nil {
+		s.engine.opts.Logger.Warn("failed to create BROWSER shim", "login_id", s.loginID, "err", err)
+		return nil
+	}
+	return shim
+}
 
+// startLoginPty starts the login command in a PTY; on failure it emits an error event.
+func (s *session) startLoginPty(launchArgs []string, shim *browserShim) (Pty, bool) {
 	baseEnv := chat.AccountEnviron(os.Environ(), s.acct)
 	env := buildLoginEnv(baseEnv, shim.Path())
 	fullArgs := append(append([]string(nil), s.acct.ArgsPrefix...), launchArgs...)
@@ -536,18 +579,15 @@ func (s *session) run() {
 		s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
 			ev.Message = "failed to start login process: " + err.Error()
 		})
-		return
+		return nil, false
 	}
+	return p, true
+}
 
-	s.ptyMu.Lock()
-	s.pty = p
-	s.ptyMu.Unlock()
-
-	s.screen = NewScreen(int(s.engine.opts.Cols), int(s.engine.opts.Rows))
-	defer s.screen.Close()
-
+// startPumps starts the goroutines that forward VT query responses to the PTY,
+// watch the BROWSER shim, and pump PTY output into the screen, all tracked by auxWG.
+func (s *session) startPumps(p Pty, shim *browserShim, auxWG *sync.WaitGroup) {
 	// Forward VT query responses (such as DSR cursor position) back to the PTY.
-	var auxWG sync.WaitGroup
 	auxWG.Add(1)
 	go func() {
 		defer auxWG.Done()
@@ -577,33 +617,38 @@ func (s *session) run() {
 	go func() {
 		defer auxWG.Done()
 		defer close(s.ptyDone)
-		buf := make([]byte, 4096)
-		for {
-			n, rerr := p.Read(buf)
-			if n > 0 {
-				chunk := make([]byte, n)
-				copy(chunk, buf[:n])
-				_, _ = s.screen.Write(chunk)
-				select {
-				case s.screenCh <- struct{}{}:
-				default:
-				}
-				if s.handover.Load() && s.subscribed.Load() && s.engine.opts.OnPtyFrame != nil {
-					s.engine.opts.OnPtyFrame(protocol.FramePtyData, s.ptyID, chunk)
-				}
+		s.pumpPty(p)
+	}()
+}
+
+// pumpPty copies PTY output into the VT screen, signals screenCh, and forwards
+// chunks to the requesting session during handover, until the PTY read fails.
+func (s *session) pumpPty(p Pty) {
+	buf := make([]byte, 4096)
+	for {
+		n, rerr := p.Read(buf)
+		if n > 0 {
+			chunk := make([]byte, n)
+			copy(chunk, buf[:n])
+			_, _ = s.screen.Write(chunk)
+			select {
+			case s.screenCh <- struct{}{}:
+			default:
 			}
-			if rerr != nil {
-				_, _ = p.Wait()
-				return
+			if s.handover.Load() && s.subscribed.Load() && s.engine.opts.OnPtyFrame != nil {
+				s.engine.opts.OnPtyFrame(protocol.FramePtyData, s.ptyID, chunk)
 			}
 		}
-	}()
-	defer func() {
-		s.killPty()
-		s.screen.Close()
-		auxWG.Wait()
-	}()
+		if rerr != nil {
+			_, _ = p.Wait()
+			return
+		}
+	}
+}
 
+// drive selects a flow and runs it, then finishes, hands over, or reports the
+// stop; with no matching flow it hands over immediately.
+func (s *session) drive(candidates []*CompiledFlow) {
 	// Select a flow (or hand over immediately if no flows are registered).
 	flow, reason := s.selectFlow(candidates)
 	if flow == nil {
@@ -696,193 +741,235 @@ func (s *session) selectFlow(candidates []*CompiledFlow) (*CompiledFlow, string)
 	}
 }
 
+// flowRun is the state of one declarative login flow while session.runFlow drives it.
+type flowRun struct {
+	s                *session
+	flow             *CompiledFlow
+	stateName        string
+	waitAfterSeq     uint64
+	lastShimURL      string
+	emittedURL       string
+	emittedCode      string
+	emittedNeedsCode bool
+}
+
 func (s *session) runFlow(flow *CompiledFlow) (flowOutcome, string) {
-	stateName := flow.InitialState
-	var waitAfterSeq uint64
-	var (
-		lastShimURL      string
-		emittedURL       string
-		emittedCode      string
-		emittedNeedsCode bool
-	)
-
-	emitURL := func(u string) {
-		if u == "" || u == emittedURL {
-			return
-		}
-		emittedURL = u
-		s.emitEvent(protocol.LoginEventURL, func(ev *protocol.AgentLoginEvent) {
-			ev.URL = u
-		})
-	}
-	emitCode := func(c string) {
-		if c == "" || c == emittedCode {
-			return
-		}
-		emittedCode = c
-		s.emitEvent(protocol.LoginEventUserCode, func(ev *protocol.AgentLoginEvent) {
-			ev.UserCode = c
-		})
-	}
-	emitNeedsCode := func() {
-		if emittedNeedsCode {
-			return
-		}
-		emittedNeedsCode = true
-		s.emitEvent(protocol.LoginEventNeedsCode, func(ev *protocol.AgentLoginEvent) {
-			ev.NeedsCode = true
-		})
-	}
-	acceptShimURL := func(u string) {
-		u = strings.TrimSpace(u)
-		if u == "" {
-			return
-		}
-		if flow.urlRe != nil {
-			u = cleanURL(extractMatch(flow.urlRe, u))
-			if u == "" {
-				return
-			}
-		}
-		lastShimURL = u
-		emitURL(u)
-	}
-
+	r := &flowRun{s: s, flow: flow, stateName: flow.InitialState}
 	for {
-		st, ok := flow.states[stateName]
+		st, ok := flow.states[r.stateName]
 		if !ok {
 			return outcomeHandover, "invalid login flow state; terminal ready for interactive sign-in"
 		}
 
 		stepTimer := time.NewTimer(st.timeout)
 
+		var (
+			outcome flowOutcome
+			reason  string
+			done    bool
+		)
 		if st.waitForCode {
-			// Wait for the user to submit a code via agent.login.code.
-			var gotCode string
-			waiting := true
-			for waiting {
-				select {
-				case <-s.ctx.Done():
-					stepTimer.Stop()
-					return outcomeStopped, ""
-				case <-s.ptyDone:
-					stepTimer.Stop()
-					return outcomeDone, ""
-				case u := <-s.shimURLCh:
-					acceptShimURL(u)
-				case code := <-s.codeCh:
-					gotCode = code
-					waiting = false
-				case <-stepTimer.C:
-					return outcomeHandover, "timed out waiting for authorization code; terminal ready for interactive sign-in"
+			outcome, reason, done = r.codeState(st, stepTimer)
+		} else {
+			outcome, reason, done = r.screenState(st, stepTimer)
+		}
+		if done {
+			return outcome, reason
+		}
+	}
+}
+
+// emitURL emits a login URL event once per distinct non-empty URL.
+func (r *flowRun) emitURL(u string) {
+	if u == "" || u == r.emittedURL {
+		return
+	}
+	r.emittedURL = u
+	r.s.emitEvent(protocol.LoginEventURL, func(ev *protocol.AgentLoginEvent) {
+		ev.URL = u
+	})
+}
+
+// emitCode emits a user-code event once per distinct non-empty code.
+func (r *flowRun) emitCode(c string) {
+	if c == "" || c == r.emittedCode {
+		return
+	}
+	r.emittedCode = c
+	r.s.emitEvent(protocol.LoginEventUserCode, func(ev *protocol.AgentLoginEvent) {
+		ev.UserCode = c
+	})
+}
+
+// emitNeedsCode emits the needs-code event at most once per flow.
+func (r *flowRun) emitNeedsCode() {
+	if r.emittedNeedsCode {
+		return
+	}
+	r.emittedNeedsCode = true
+	r.s.emitEvent(protocol.LoginEventNeedsCode, func(ev *protocol.AgentLoginEvent) {
+		ev.NeedsCode = true
+	})
+}
+
+// acceptShimURL records a URL handed to the BROWSER shim (filtered through the
+// flow's URL extractor, if any) and emits it.
+func (r *flowRun) acceptShimURL(u string) {
+	u = strings.TrimSpace(u)
+	if u == "" {
+		return
+	}
+	if r.flow.urlRe != nil {
+		u = cleanURL(extractMatch(r.flow.urlRe, u))
+		if u == "" {
+			return
+		}
+	}
+	r.lastShimURL = u
+	r.emitURL(u)
+}
+
+// emitFor emits every event a matched transition declares.
+func (r *flowRun) emitFor(tr compiledTransition) {
+	for _, e := range tr.emit {
+		switch e {
+		case "url":
+			r.emitURL(r.s.screen.ExtractURL(r.flow.urlRe, r.lastShimURL))
+		case "code":
+			r.emitCode(r.s.screen.ExtractUserCode(r.flow.userCodeRe))
+		case "needs_code":
+			r.emitNeedsCode()
+		}
+	}
+}
+
+// codeState runs a wait_for_code state: it waits for the user's code, sends it,
+// and either ends the flow (done) or moves to the state's next state.
+func (r *flowRun) codeState(st compiledState, stepTimer *time.Timer) (flowOutcome, string, bool) {
+	s := r.s
+	// Wait for the user to submit a code via agent.login.code.
+	var gotCode string
+	waiting := true
+	for waiting {
+		select {
+		case <-s.ctx.Done():
+			stepTimer.Stop()
+			return outcomeStopped, "", true
+		case <-s.ptyDone:
+			stepTimer.Stop()
+			return outcomeDone, "", true
+		case u := <-s.shimURLCh:
+			r.acceptShimURL(u)
+		case code := <-s.codeCh:
+			gotCode = code
+			waiting = false
+		case <-stepTimer.C:
+			return outcomeHandover, "timed out waiting for authorization code; terminal ready for interactive sign-in", true
+		}
+	}
+	stepTimer.Stop()
+
+	if err := s.writeTokens(st.send, gotCode); err != nil {
+		return outcomeHandover, "failed to send code to login terminal; terminal ready for interactive sign-in", true
+	}
+	if st.done {
+		return outcomeDone, "", true
+	}
+	r.stateName = st.next
+	return 0, "", false
+}
+
+// screenState runs a normal state: it evaluates the state's transitions against
+// the rendered VT screen until one matches (moving on or ending the flow), the
+// PTY exits, the session stops, or the step times out; done reports the flow ended.
+func (r *flowRun) screenState(st compiledState, stepTimer *time.Timer) (flowOutcome, string, bool) {
+	s := r.s
+	for {
+		if outcome, reason, done := r.awaitNewOutput(stepTimer); done {
+			return outcome, reason, true
+		}
+		r.waitAfterSeq = 0
+		text := s.screen.Text()
+		for _, tr := range st.transitions {
+			if !tr.match.MatchString(text) {
+				continue
+			}
+			return r.takeTransition(tr, stepTimer)
+		}
+		if r.flow.needsCodeRe != nil && !r.emittedNeedsCode && r.flow.needsCodeRe.MatchString(text) {
+			r.emitNeedsCode()
+		}
+
+		select {
+		case <-s.ctx.Done():
+			stepTimer.Stop()
+			return outcomeStopped, "", true
+		case <-s.ptyDone:
+			// One final check of the screen before concluding the PTY exited.
+			text = s.screen.Text()
+			for _, tr := range st.transitions {
+				if tr.match.MatchString(text) {
+					r.emitFor(tr)
+					break
 				}
 			}
 			stepTimer.Stop()
-
-			if err := s.writeTokens(st.send, gotCode); err != nil {
-				return outcomeHandover, "failed to send code to login terminal; terminal ready for interactive sign-in"
-			}
-			if st.done {
-				return outcomeDone, ""
-			}
-			stateName = st.next
-			continue
-		}
-
-		// Normal state: evaluate transitions against rendered VT screen.
-		matched := false
-		for !matched {
-			for waitAfterSeq > 0 && s.screen.Version() <= waitAfterSeq {
-				select {
-				case <-s.ctx.Done():
-					stepTimer.Stop()
-					return outcomeStopped, ""
-				case <-s.ptyDone:
-					stepTimer.Stop()
-					return outcomeDone, ""
-				case u := <-s.shimURLCh:
-					acceptShimURL(u)
-				case <-s.screenCh:
-				case <-stepTimer.C:
-					return outcomeHandover, fmt.Sprintf("login step %q timed out; terminal ready for interactive sign-in", stateName)
-				}
-			}
-			waitAfterSeq = 0
-			text := s.screen.Text()
-			for _, tr := range st.transitions {
-				if !tr.match.MatchString(text) {
-					continue
-				}
-				for _, e := range tr.emit {
-					switch e {
-					case "url":
-						emitURL(s.screen.ExtractURL(flow.urlRe, lastShimURL))
-					case "code":
-						emitCode(s.screen.ExtractUserCode(flow.userCodeRe))
-					case "needs_code":
-						emitNeedsCode()
-					}
-				}
-				beforeWriteSeq := s.screen.Version()
-				if err := s.writeTokens(tr.send, ""); err != nil {
-					stepTimer.Stop()
-					return outcomeHandover, "failed to send keys to login terminal; terminal ready for interactive sign-in"
-				}
-				stepTimer.Stop()
-				if tr.handover {
-					return outcomeHandover, "login flow requested interactive handover"
-				}
-				if tr.done {
-					return outcomeDone, ""
-				}
-				// On a self-transition, wait for new PTY output after sending keys so
-				// the engine never busy-loops on the unchanged screen.
-				if tr.next == stateName {
-					waitAfterSeq = beforeWriteSeq
-				}
-				stateName = tr.next
-				matched = true
-				break
-			}
-			if matched {
-				break
-			}
-			if flow.needsCodeRe != nil && !emittedNeedsCode && flow.needsCodeRe.MatchString(text) {
-				emitNeedsCode()
-			}
-
-			select {
-			case <-s.ctx.Done():
-				stepTimer.Stop()
-				return outcomeStopped, ""
-			case <-s.ptyDone:
-				// One final check of the screen before concluding the PTY exited.
-				text = s.screen.Text()
-				for _, tr := range st.transitions {
-					if tr.match.MatchString(text) {
-						for _, e := range tr.emit {
-							switch e {
-							case "url":
-								emitURL(s.screen.ExtractURL(flow.urlRe, lastShimURL))
-							case "code":
-								emitCode(s.screen.ExtractUserCode(flow.userCodeRe))
-							case "needs_code":
-								emitNeedsCode()
-							}
-						}
-						break
-					}
-				}
-				stepTimer.Stop()
-				return outcomeDone, ""
-			case u := <-s.shimURLCh:
-				acceptShimURL(u)
-			case <-s.screenCh:
-			case <-stepTimer.C:
-				return outcomeHandover, fmt.Sprintf("login step %q timed out; terminal ready for interactive sign-in", stateName)
-			}
+			return outcomeDone, "", true
+		case u := <-s.shimURLCh:
+			r.acceptShimURL(u)
+		case <-s.screenCh:
+		case <-stepTimer.C:
+			return outcomeHandover, fmt.Sprintf("login step %q timed out; terminal ready for interactive sign-in", r.stateName), true
 		}
 	}
+}
+
+// awaitNewOutput blocks, after a self-transition, until the screen has changed
+// since the keys were sent; done reports that the flow ended while waiting.
+func (r *flowRun) awaitNewOutput(stepTimer *time.Timer) (flowOutcome, string, bool) {
+	s := r.s
+	for r.waitAfterSeq > 0 && s.screen.Version() <= r.waitAfterSeq {
+		select {
+		case <-s.ctx.Done():
+			stepTimer.Stop()
+			return outcomeStopped, "", true
+		case <-s.ptyDone:
+			stepTimer.Stop()
+			return outcomeDone, "", true
+		case u := <-s.shimURLCh:
+			r.acceptShimURL(u)
+		case <-s.screenCh:
+		case <-stepTimer.C:
+			return outcomeHandover, fmt.Sprintf("login step %q timed out; terminal ready for interactive sign-in", r.stateName), true
+		}
+	}
+	return 0, "", false
+}
+
+// takeTransition performs a matched transition's emits and keys, then ends the
+// flow (done) or moves to the transition's next state.
+func (r *flowRun) takeTransition(tr compiledTransition, stepTimer *time.Timer) (flowOutcome, string, bool) {
+	s := r.s
+	r.emitFor(tr)
+	beforeWriteSeq := s.screen.Version()
+	if err := s.writeTokens(tr.send, ""); err != nil {
+		stepTimer.Stop()
+		return outcomeHandover, "failed to send keys to login terminal; terminal ready for interactive sign-in", true
+	}
+	stepTimer.Stop()
+	if tr.handover {
+		return outcomeHandover, "login flow requested interactive handover", true
+	}
+	if tr.done {
+		return outcomeDone, "", true
+	}
+	// On a self-transition, wait for new PTY output after sending keys so
+	// the engine never busy-loops on the unchanged screen.
+	if tr.next == r.stateName {
+		r.waitAfterSeq = beforeWriteSeq
+	}
+	r.stateName = tr.next
+	return 0, "", false
 }
 
 func (s *session) writeTokens(tokens []sendToken, userCode string) error {
