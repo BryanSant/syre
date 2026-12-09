@@ -114,43 +114,11 @@ func (in *Installer) InstallService(ctx context.Context, spec Spec, opts Service
 }
 
 func (in *Installer) installService(ctx context.Context, spec Spec, opts ServiceOptions) error {
-	scmAccount, lookup := normalizeAccount(opts.Account)
-	sid, _, _, err := windows.LookupSID("", lookup)
-	if err != nil {
-		return fmt.Errorf("look up account %s: %w", lookup, err)
-	}
-	sidStr := sid.String()
-
-	marker := serviceMarker{Account: scmAccount, AccountSID: sidStr}
-	if old, ok := readServiceMarker(spec.Instance); ok && old.AccountSID == sidStr {
-		marker.GrantedLogonRight = old.GrantedLogonRight
-	}
-	granted, err := grantServiceLogonRight(sid)
-	if err != nil {
-		return fmt.Errorf("grant %s the \"Log on as a service\" right: %w", scmAccount, err)
-	}
-	if granted {
-		marker.GrantedLogonRight = true
-		in.printf("Granted %s the \"Log on as a service\" right (SeServiceLogonRight)\n", scmAccount)
-	}
-
-	// Config (with the token): SYSTEM/Administrators full, the account read and
-	// delete (so it can remove the service without elevation), nobody else.
-	cfgPath := serviceConfigPath(spec.Instance)
-	if err := writeRestricted(cfgPath, spec.Config, func(p string) error {
-		return setProtectedDACL(p, serviceSecretFileSDDL(sidStr))
-	}); err != nil {
+	si := &serviceInstall{in: in, spec: spec, opts: opts}
+	if err := si.account(); err != nil {
 		return err
 	}
-	in.printf("Wrote config %s (readable by SYSTEM, Administrators and %s only)\n", cfgPath, scmAccount)
-	logPath := serviceLogPath(spec.Instance)
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
-		return err
-	}
-	if err := setProtectedDACL(filepath.Dir(logPath), serviceDirSDDL(sidStr)); err != nil {
-		return fmt.Errorf("set ACL on %s: %w", filepath.Dir(logPath), err)
-	}
-	if err := writeServiceMarker(spec.Instance, marker); err != nil {
+	if err := si.files(); err != nil {
 		return err
 	}
 
@@ -160,8 +128,86 @@ func (in *Installer) installService(ctx context.Context, spec Spec, opts Service
 	}
 	defer func() { _ = m.Disconnect() }()
 
-	name := ServiceName(spec.Instance)
-	args := runArgs(cfgPath, spec.ExtraArgs, logPath)
+	s, err := si.register(ctx, m)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = s.Close() }()
+
+	if err := si.configure(s); err != nil {
+		return err
+	}
+	return si.start(ctx, s)
+}
+
+// serviceInstall is one installService: the account the service runs as, and
+// the files and service it sets up for it.
+type serviceInstall struct {
+	in         *Installer
+	spec       Spec
+	opts       ServiceOptions
+	scmAccount string // the account in its SCM form
+	sidStr     string
+	marker     serviceMarker
+	cfgPath    string
+	logPath    string
+	name       string // the service's SCM name
+}
+
+// account resolves the account's SID and grants it "Log on as a service",
+// recording in the marker whether install granted it.
+func (si *serviceInstall) account() error {
+	scmAccount, lookup := normalizeAccount(si.opts.Account)
+	sid, _, _, err := windows.LookupSID("", lookup)
+	if err != nil {
+		return fmt.Errorf("look up account %s: %w", lookup, err)
+	}
+	si.scmAccount, si.sidStr = scmAccount, sid.String()
+
+	si.marker = serviceMarker{Account: scmAccount, AccountSID: si.sidStr}
+	if old, ok := readServiceMarker(si.spec.Instance); ok && old.AccountSID == si.sidStr {
+		si.marker.GrantedLogonRight = old.GrantedLogonRight
+	}
+	granted, err := grantServiceLogonRight(sid)
+	if err != nil {
+		return fmt.Errorf("grant %s the \"Log on as a service\" right: %w", scmAccount, err)
+	}
+	if granted {
+		si.marker.GrantedLogonRight = true
+		si.in.printf("Granted %s the \"Log on as a service\" right (SeServiceLogonRight)\n", scmAccount)
+	}
+	return nil
+}
+
+// files writes the restricted config, makes the log directory with its ACL,
+// and writes the marker.
+func (si *serviceInstall) files() error {
+	// Config (with the token): SYSTEM/Administrators full, the account read and
+	// delete (so it can remove the service without elevation), nobody else.
+	si.cfgPath = serviceConfigPath(si.spec.Instance)
+	if err := writeRestricted(si.cfgPath, si.spec.Config, func(p string) error {
+		return setProtectedDACL(p, serviceSecretFileSDDL(si.sidStr))
+	}); err != nil {
+		return err
+	}
+	si.in.printf("Wrote config %s (readable by SYSTEM, Administrators and %s only)\n", si.cfgPath, si.scmAccount)
+	si.logPath = serviceLogPath(si.spec.Instance)
+	if err := os.MkdirAll(filepath.Dir(si.logPath), 0o755); err != nil {
+		return err
+	}
+	if err := setProtectedDACL(filepath.Dir(si.logPath), serviceDirSDDL(si.sidStr)); err != nil {
+		return fmt.Errorf("set ACL on %s: %w", filepath.Dir(si.logPath), err)
+	}
+	return writeServiceMarker(si.spec.Instance, si.marker)
+}
+
+// register updates an existing service in place (stopping it first) or
+// creates it, and answers it open.
+func (si *serviceInstall) register(ctx context.Context, m *mgr.Mgr) (*mgr.Service, error) {
+	spec, scmAccount := si.spec, si.scmAccount
+	si.name = ServiceName(spec.Instance)
+	name := si.name
+	args := runArgs(si.cfgPath, spec.ExtraArgs, si.logPath)
 	display := "Syre worker (syred)"
 	if spec.Instance != "" {
 		display = "Syre worker (syred, " + spec.Instance + ")"
@@ -173,39 +219,43 @@ func (in *Installer) installService(ctx context.Context, spec Spec, opts Service
 		cfg, cerr := s.Config()
 		if cerr != nil {
 			_ = s.Close()
-			return fmt.Errorf("read service %s: %w", name, cerr)
+			return nil, fmt.Errorf("read service %s: %w", name, cerr)
 		}
 		cfg.BinaryPathName = WindowsJoinArgs(append([]string{spec.Exe}, args...))
 		cfg.ServiceStartName = scmAccount
-		cfg.Password = opts.Password
+		cfg.Password = si.opts.Password
 		cfg.DisplayName = display
 		cfg.StartType = mgr.StartAutomatic
 		cfg.DelayedAutoStart = true
 		if err := s.UpdateConfig(cfg); err != nil {
 			_ = s.Close()
-			return fmt.Errorf("update service %s: %w", name, err)
+			return nil, fmt.Errorf("update service %s: %w", name, err)
 		}
-		in.printf("Updated service %s\n", name)
-	} else {
-		s, err = m.CreateService(name, spec.Exe, mgr.Config{
-			DisplayName:      display,
-			Description:      "Runs Syre agent sessions as " + scmAccount + ". Installed by `syred install --service`.",
-			StartType:        mgr.StartAutomatic,
-			DelayedAutoStart: true,
-			ServiceStartName: scmAccount,
-			Password:         opts.Password,
-		}, args...)
-		if err != nil {
-			return fmt.Errorf("create service %s: %w", name, err)
-		}
-		in.printf("Created service %s (runs as %s)\n", name, scmAccount)
+		si.in.printf("Updated service %s\n", name)
+		return s, nil
 	}
-	defer func() { _ = s.Close() }()
+	s, err = m.CreateService(name, spec.Exe, mgr.Config{
+		DisplayName:      display,
+		Description:      "Runs Syre agent sessions as " + scmAccount + ". Installed by `syred install --service`.",
+		StartType:        mgr.StartAutomatic,
+		DelayedAutoStart: true,
+		ServiceStartName: scmAccount,
+		Password:         si.opts.Password,
+	}, args...)
+	if err != nil {
+		return nil, fmt.Errorf("create service %s: %w", name, err)
+	}
+	si.in.printf("Created service %s (runs as %s)\n", name, scmAccount)
+	return s, nil
+}
 
-	if err := grantServiceRemoval(s.Handle, sidStr); err != nil {
-		return fmt.Errorf("grant %s the right to stop and delete service %s: %w", scmAccount, name, err)
+// configure grants the account stop and delete on the service and sets
+// restart-on-failure recovery.
+func (si *serviceInstall) configure(s *mgr.Service) error {
+	if err := grantServiceRemoval(s.Handle, si.sidStr); err != nil {
+		return fmt.Errorf("grant %s the right to stop and delete service %s: %w", si.scmAccount, si.name, err)
 	}
-	in.printf("Granted %s stop and delete on service %s, so removing it needs no elevation\n", scmAccount, name)
+	si.in.printf("Granted %s stop and delete on service %s, so removing it needs no elevation\n", si.scmAccount, si.name)
 
 	// Restart on failure, including a non-zero exit (not just a crash).
 	if err := s.SetRecoveryActions([]mgr.RecoveryAction{
@@ -218,21 +268,26 @@ func (in *Installer) installService(ctx context.Context, spec Spec, opts Service
 	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
 		return fmt.Errorf("set recovery on non-crash failures: %w", err)
 	}
+	return nil
+}
 
-	if spec.NoStart {
-		in.printf("Not started now (--no-start); it starts at boot.\n")
+// start starts the service and waits for it to run, unless --no-start.
+func (si *serviceInstall) start(ctx context.Context, s *mgr.Service) error {
+	name := si.name
+	if si.spec.NoStart {
+		si.in.printf("Not started now (--no-start); it starts at boot.\n")
 		return nil
 	}
 	if err := s.Start(); err != nil {
 		if errors.Is(err, windows.ERROR_SERVICE_LOGON_FAILED) {
-			return fmt.Errorf("start service %s: the service could not log on as %s (wrong password?): %w", name, scmAccount, err)
+			return fmt.Errorf("start service %s: the service could not log on as %s (wrong password?): %w", name, si.scmAccount, err)
 		}
 		return fmt.Errorf("start service %s: %w", name, err)
 	}
 	if err := waitServiceState(ctx, s, svc.Running, 30*time.Second); err != nil {
-		return fmt.Errorf("service %s did not reach Running (see %s): %w", name, logPath, err)
+		return fmt.Errorf("service %s did not reach Running (see %s): %w", name, si.logPath, err)
 	}
-	in.printf("Started service %s; logs: %s\n", name, logPath)
+	si.in.printf("Started service %s; logs: %s\n", name, si.logPath)
 	return nil
 }
 
