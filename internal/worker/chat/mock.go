@@ -32,6 +32,7 @@ import (
 //	FAIL_OOM               ErrKindOOM (exit 137)
 //	FAIL_AUTH              ErrKindAuth (signed out)
 //	HIT_LIMIT              EventRateLimit (exhausted) then ErrKindUsageLimit, window five_hour, resets_at
+//	RESET_LIMITS           undoes HIT_LIMIT for the account: its probed usage again, as EventRateLimit
 //	ASK_PERMISSION_OUTSIDE tool call outside the workdir + permission elicitation
 //	ASK_PERMISSION         tool call + permission elicitation; waits for agent.chat.respond
 //	ASK_QUESTION           question elicitation (options + free text); waits for agent.chat.respond
@@ -78,6 +79,7 @@ const (
 	MockFailOOM              = "FAIL_OOM"
 	MockFailAuth             = "FAIL_AUTH"
 	MockUsageLimit           = "HIT_LIMIT"
+	MockResetLimits          = "RESET_LIMITS"
 	MockAskPermissionOutside = "ASK_PERMISSION_OUTSIDE"
 	MockAskPermission        = "ASK_PERMISSION"
 	MockAskQuestion          = "ASK_QUESTION"
@@ -107,6 +109,12 @@ func (e *MockEngine) markExhausted(accountID string, until time.Time) {
 		e.exhausted = map[string]time.Time{}
 	}
 	e.exhausted[accountID] = until
+}
+
+func (e *MockEngine) clearExhausted(accountID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.exhausted, accountID)
 }
 
 func (e *MockEngine) exhaustedUntil(accountID string) (time.Time, bool) {
@@ -740,6 +748,19 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
 			Kind: protocol.ErrKindAuth, Message: s.acct.Label + " needs you to sign in again (mock)",
 		}})
+
+	case tok[MockResetLimits]:
+		// The account's windows as probed, replacing what HIT_LIMIT left in the
+		// capabilities (end-to-end specs reset the accounts they used up).
+		s.eng.clearExhausted(s.acct.ID)
+		for _, rl := range s.eng.Probe(ctx, s.acct).Usage {
+			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, TurnID: turn, RateLimit: &rl})
+		}
+		if !s.deltas(ctx, turn, "m-"+turn, "Mock usage limits reset.") {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case tok[MockUsageLimit]:
 		resets := s.eng.now().UTC().Add(2 * time.Hour).Truncate(time.Minute)

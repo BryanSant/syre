@@ -496,6 +496,30 @@ func TestManagerFailuresAndUsageLimit(t *testing.T) {
 	if other := tm.mock.Probe(context.Background(), Account{ID: "mock", Agent: MockAgent}); other.Usage[1].State == "exhausted" {
 		t.Fatal("limit leaked to another account")
 	}
+
+	// RESET_LIMITS undoes it: the probe and the reported windows are the account's own again.
+	mu.Lock()
+	limits = nil
+	mu.Unlock()
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t3", Text: "RESET_LIMITS"})
+	tm.col.waitFor(t, i, "reset turn_end", func(e protocol.AgentChatEvent) bool { return e.Kind == protocol.EventTurnEnd && e.TurnID == "t3" })
+	waitUntil(t, "reset windows", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(limits) == 2
+	})
+	mu.Lock()
+	for _, rl := range limits {
+		if rl.State == protocol.RateLimitExhausted {
+			t.Errorf("window after reset = %+v", rl)
+		}
+	}
+	mu.Unlock()
+	for _, u := range tm.mock.Probe(context.Background(), Account{ID: "mock2", Agent: MockAgent}).Usage {
+		if u.State == protocol.RateLimitExhausted {
+			t.Fatalf("mock probe usage after reset = %+v", u)
+		}
+	}
 }
 
 func TestManagerOpenErrors(t *testing.T) {

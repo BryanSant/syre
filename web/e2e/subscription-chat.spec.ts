@@ -11,8 +11,8 @@ import { expect, newChat, test } from './fixtures';
  * All tests share one hub and one syred. The HIT_LIMIT directive marks the mock account's
  * weekly window exhausted for later probes, so every test picks its account explicitly and
  * the usage-limit test copes with "mock" already being exhausted (CI retries). A used-up
- * window is only a warning (the turn still runs), so the tests after the usage-limit ones,
- * and the phone project after the desktop one, do not depend on which accounts it used up.
+ * window is only a warning (the turn still runs). Each usage-limit test ends by sending
+ * RESET_LIMITS on both accounts, so no later spec finds them used up.
  */
 
 /** The visible status pill (header on desktop, under the header on mobile). */
@@ -63,10 +63,28 @@ async function send(chat: Locator, text: string): Promise<void> {
   await expect(chat.getByTestId('user-bubble').filter({ hasText: text })).toBeVisible();
 }
 
+/** Undoes HIT_LIMIT on both mock accounts (the mock engine's RESET_LIMITS directive). */
+async function resetMockLimits(page: Page): Promise<void> {
+  await page.goto('/work');
+  for (const accountId of ['mock', 'mock2'] as const) {
+    const chat = await newChat(page, accountId);
+    await send(chat, 'RESET_LIMITS');
+    await expect(
+      chat.getByTestId('assistant-message').filter({ hasText: 'Mock usage limits reset.' }),
+    ).toBeVisible();
+  }
+}
+
 test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/work');
     await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
+  });
+
+  test.afterEach(async ({ page }, testInfo) => {
+    if (testInfo.title.startsWith('usage limit:') && testInfo.status !== 'skipped') {
+      await resetMockLimits(page);
+    }
   });
 
   test('no API key is configured and the composer offers the mock account, models, efforts and approvals', async ({ page, api }) => {
@@ -248,8 +266,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
 
   test('usage lists the mock accounts (fleet strip on desktop, the fleet quota on a phone)', async ({ page, isMobile }) => {
     if (isMobile) {
-      // A phone has no fleet strip: the read-only fleet lists each subscription's usage. (The
-      // mobile project runs after the desktop usage-limit tests have exhausted both.)
+      // A phone has no fleet strip: the read-only fleet lists each subscription's usage.
       await page.getByTestId('back-to-inbox').click();
       await page.getByTestId('mobile-fleet-link').click();
       const quota = page.getByTestId('mobile-quota');
@@ -274,14 +291,14 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     expect(box?.width ?? 999).toBeLessThanOrEqual(page.viewportSize()!.width);
   });
 
-  // Runs late on purpose: it leaves "mock" exhausted for the rest of the syred's life.
+  // Runs late on purpose: it exhausts "mock" (reset after it).
   test('usage limit: limit card, exhausted account, switch to mock2 and continue', async ({
     page,
     api,
   }, testInfo) => {
     test.skip(
       testInfo.project.name !== 'desktop',
-      'needs a healthy mock and mock2; the desktop run used them up',
+      'desktop only',
     );
     const chat = await newChat(page, 'mock');
     await send(chat, 'HIT_LIMIT');
@@ -341,7 +358,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
   });
 
   // SYR-PYG35 regression: the chip must turn exhausted from the live push alone (no reload,
-  // no Refresh). It exhausts mock2 too, so it stays last.
+  // no Refresh). It exhausts mock2 too (reset after it).
   test('usage limit: the account chip turns exhausted live, without a refresh', async ({
     page,
   }, testInfo) => {
