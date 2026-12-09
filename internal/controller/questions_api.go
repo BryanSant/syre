@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
@@ -198,7 +199,7 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.answer", WorkerID: q.WorkerID,
 			Message:  fmt.Sprintf("Answered question %s", q.SID),
-			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "option_id": body.OptionID})})
+			MetaJSON: audit.Meta(map[string]any{"question_id": q.ID, "option_id": body.OptionID})})
 	}
 	s.questionResponse(w, r, q, err)
 }
@@ -212,7 +213,7 @@ func (s *Server) handleRevertQuestion(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.revert", WorkerID: q.WorkerID,
 			Message:  fmt.Sprintf("Reverted checkout to checkpoint %s and re-ran question %s", q.CheckpointRef, q.SID),
-			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "option_id": body.OptionID, "checkpoint_ref": q.CheckpointRef, "checkpoint_sha": q.CheckpointSHA})})
+			MetaJSON: audit.Meta(map[string]any{"question_id": q.ID, "option_id": body.OptionID, "checkpoint_ref": q.CheckpointRef, "checkpoint_sha": q.CheckpointSHA})})
 	}
 	s.questionResponse(w, r, q, err)
 }
@@ -232,7 +233,7 @@ func (s *Server) handleDelegateQuestion(w http.ResponseWriter, r *http.Request) 
 	q, err := s.hub.delegateQuestion(r.Context(), r.PathValue("id"), false)
 	if err == nil {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.delegate", WorkerID: q.WorkerID,
-			Message: fmt.Sprintf("Delegated question %s to the orchestrator", q.SID), MetaJSON: auditMeta(map[string]any{"question_id": q.ID})})
+			Message: fmt.Sprintf("Delegated question %s to the orchestrator", q.SID), MetaJSON: audit.Meta(map[string]any{"question_id": q.ID})})
 	}
 	s.questionResponse(w, r, q, err)
 }
@@ -249,7 +250,7 @@ func (s *Server) handleAcceptQuestion(w http.ResponseWriter, r *http.Request) {
 		}
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.accept", WorkerID: q.WorkerID,
 			Message:  fmt.Sprintf("Accepted proposed answer for question %s", q.SID),
-			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "option_id": optID, "source": src})})
+			MetaJSON: audit.Meta(map[string]any{"question_id": q.ID, "option_id": optID, "source": src})})
 	}
 	s.questionResponse(w, r, q, err)
 }
@@ -258,7 +259,7 @@ func (s *Server) handleHoldQuestion(w http.ResponseWriter, r *http.Request) {
 	q, err := s.hub.holdQuestion(r.Context(), r.PathValue("id"))
 	if err == nil {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.hold", WorkerID: q.WorkerID,
-			Message: fmt.Sprintf("Held countdown for question %s", q.SID), MetaJSON: auditMeta(map[string]any{"question_id": q.ID})})
+			Message: fmt.Sprintf("Held countdown for question %s", q.SID), MetaJSON: audit.Meta(map[string]any{"question_id": q.ID})})
 	}
 	s.questionResponse(w, r, q, err)
 }
@@ -267,7 +268,7 @@ func (s *Server) handleResumeQuestion(w http.ResponseWriter, r *http.Request) {
 	q, err := s.hub.resumeQuestion(r.Context(), r.PathValue("id"))
 	if err == nil {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.resume", WorkerID: q.WorkerID,
-			Message: fmt.Sprintf("Resumed countdown for question %s", q.SID), MetaJSON: auditMeta(map[string]any{"question_id": q.ID})})
+			Message: fmt.Sprintf("Resumed countdown for question %s", q.SID), MetaJSON: audit.Meta(map[string]any{"question_id": q.ID})})
 	}
 	s.questionResponse(w, r, q, err)
 }
@@ -298,7 +299,7 @@ func (s *Server) handleDismissQuestion(w http.ResponseWriter, r *http.Request) {
 			Action:   "question.dismiss",
 			WorkerID: q.WorkerID,
 			Message:  msg,
-			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
+			MetaJSON: audit.Meta(map[string]any{"question_id": q.ID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
 		})
 	}
 	s.questionResponse(w, r, q, err)

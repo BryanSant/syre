@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/githost"
@@ -582,7 +583,7 @@ func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projec
 		return
 	}
 	s.hub.recordAudit(ctx, store.AuditEvent{Action: "repo.hosted.create", Message: "Created hosted repo " + name,
-		MetaJSON: auditMeta(map[string]any{"repo": created.SID, "imported": strings.TrimSpace(req.ImportURL) != ""})})
+		MetaJSON: audit.Meta(map[string]any{"repo": created.SID, "imported": strings.TrimSpace(req.ImportURL) != ""})})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, created)
 	hubapi.WriteJSON(w, http.StatusCreated, s.repoViews(r, []store.Repo{created}, false)[0])
 }

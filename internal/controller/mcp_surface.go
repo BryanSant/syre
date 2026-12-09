@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -1594,15 +1595,15 @@ func (b serverControlPlane) Backlog(ctx context.Context, in BacklogInput) (Backl
 }
 
 func (b serverControlPlane) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
-	return b.FleetService.ManageWork(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), in)
+	return b.FleetService.ManageWork(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
 }
 
 func (b serverControlPlane) Control(ctx context.Context, in ControlInput, confirm confirmFunc) (any, error) {
-	return b.FleetService.Control(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), in, confirm)
+	return b.FleetService.Control(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in, confirm)
 }
 
 func (b serverControlPlane) Reply(ctx context.Context, in ReplyInput, confirm confirmFunc) (any, error) {
-	return b.FleetService.Reply(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), in, confirm)
+	return b.FleetService.Reply(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in, confirm)
 }
 
 func (b serverControlPlane) Memory(ctx context.Context, in MemoryInput) (any, error) {

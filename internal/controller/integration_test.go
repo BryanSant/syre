@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -1340,7 +1341,7 @@ func TestAuditLogEndToEndWithRealWorker(t *testing.T) {
 		}
 		actions = append(actions, ev.Action)
 	}
-	if strings.Join(actions, ",") != AuditSteer+","+AuditTakeControl {
+	if strings.Join(actions, ",") != audit.Steer+","+audit.TakeControl {
 		t.Fatalf("audit actions (newest first) = %v", actions)
 	}
 

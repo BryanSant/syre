@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -404,7 +405,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		WorkerID: cs.WorkerID,
 		TaskID:   t.ID,
 		Message:  fmt.Sprintf("Adopted observed session %s into chat %s (%s)", t.SID, cs.SID, cs.Agent),
-		MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID, "external_id": t.ExternalID, "stopped_pid": res.StoppedPID}),
+		MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID, "external_id": t.ExternalID, "stopped_pid": res.StoppedPID}),
 	})
 	return cs, nil
 }
@@ -714,7 +715,7 @@ func (h *Hub) ReleaseChat(ctx context.Context, chatID string, force bool) (Relea
 		Action:   AuditChatRelease,
 		WorkerID: cs.WorkerID,
 		Message:  fmt.Sprintf("Released chat %s (%s) from Syre", cs.SID, cs.Agent),
-		MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID, "agent_session_id": cs.AgentSessionID}),
+		MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID, "agent_session_id": cs.AgentSessionID}),
 	})
 
 	return ReleaseChatResult{

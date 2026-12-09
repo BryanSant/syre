@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
@@ -601,7 +602,7 @@ func (sw *chatSwitch) record(ctx context.Context) {
 			h.logger.Warn("switch: recording the attempt", "chat", cs.SID, "err", err)
 		}
 	}
-	meta := auditMeta(map[string]any{"chat_id": cs.ID, "from": sw.from, "to": sw.to, "session": sw.res.Session,
+	meta := audit.Meta(map[string]any{"chat_id": cs.ID, "from": sw.from, "to": sw.to, "session": sw.res.Session,
 		"from_offline": sw.res.FromOffline, "repos": repos, "cwd": sw.res.Cwd, "account_id": sw.res.AccountID,
 		"model": sw.res.Model, "replay_turns": sw.res.ReplayTurns, "replay_omitted": sw.res.ReplayOmitted,
 		"session_note": sw.res.SessionNote, "attempt_id": sw.res.AttemptID})

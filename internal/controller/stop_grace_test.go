@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -103,7 +104,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		audits, _ := th.st.ListAudit(ctx, store.AuditFilter{Limit: 20})
 		foundTaskAudit, foundChatAudit := false, false
 		for _, a := range audits {
-			if a.Action == AuditCancel && strings.Contains(a.MetaJSON, `"grace_s":25`) {
+			if a.Action == audit.Cancel && strings.Contains(a.MetaJSON, `"grace_s":25`) {
 				foundTaskAudit = true
 			}
 			if a.Action == AuditStopChat && strings.Contains(a.MetaJSON, `"grace_s":15`) {

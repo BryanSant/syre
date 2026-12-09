@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -938,7 +939,7 @@ func TestManageWorkDispatchAdHocPulsesOrchestrator(t *testing.T) {
 	}
 
 	// 2. Ad-hoc task dispatched without a ParentChatID (origin=orchestrator) -> falls back to designated Orchestrator on failure.
-	execActorCtx := withAuditActor(ctx, "orchestrator", auditSourceOrchestrator)
+	execActorCtx := audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator)
 	mwRes2, err := cs.svc.ManageWork(execActorCtx, ManageWorkInput{
 		Action: "dispatch",
 		Items:  []WorkItemInput{{Title: "orphan check", Agent: "claude", Prompt: "check logs"}},

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -319,7 +320,7 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	defer context.AfterFunc(h.ctx, cancel)()
-	ctx = withDefaultAuditActor(ctx, "system", auditSourceWS)
+	ctx = audit.WithDefaultActor(ctx, "system", audit.SourceWS)
 	m := &migration{s: s, h: h, req: req, task: t, from: from, to: to, res: &res, chat: chat, issue: issue, fromOnline: fromOnline,
 		fromName: h.workerLabel(ctx, from), toName: h.workerLabel(ctx, to), cause: causeFrom(ctx)}
 	if !fromOnline {
@@ -1295,7 +1296,7 @@ func (m *migration) succeeded(ctx context.Context) {
 	summary := fmt.Sprintf("%s migrated %s from %s to %s as %s (%s)", textutil.Capitalize(describeActor(m.cause)), what,
 		m.fromName, m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), via)
 	m.taskEvent(ctx, m.task.ID, fmt.Sprintf("Migrated to %s as task %s: %s", m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), m.reason))
-	meta := auditMeta(m.meta())
+	meta := audit.Meta(m.meta())
 	for _, id := range []string{m.task.ID, m.res.NewTaskID} {
 		h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: "migrate", Cause: m.cause,
 			WorkerID: m.to, TaskID: id, Summary: summary, MetaJSON: meta})
@@ -1342,7 +1343,7 @@ func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, c
 	}
 	m.taskEvent(ctx, m.task.ID, detail+"; the work is still on "+m.fromName)
 	summary := fmt.Sprintf("Migrating task %s from %s to %s failed at %s: %v", label, m.fromName, m.toName, at, cause)
-	meta := auditMeta(m.meta())
+	meta := audit.Meta(m.meta())
 	h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: "migrate", Cause: m.cause,
 		WorkerID: m.from, TaskID: m.task.ID, Summary: textutil.Clip(summary, 500), MetaJSON: meta})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditTaskMigrateFailed, WorkerID: m.from, WorkerSID: h.workerSID(ctx, m.from),

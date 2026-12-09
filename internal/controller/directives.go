@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -331,7 +332,7 @@ func (h *Hub) closeDirective(ctx context.Context, id, endedBy, action, auditActi
 
 func (h *Hub) recordDirective(ctx context.Context, d store.Directive, action, auditAction string) {
 	msg := h.directiveSummary(ctx, d, action)
-	meta := auditMeta(map[string]any{
+	meta := audit.Meta(map[string]any{
 		"directive_id":  d.ID,
 		"directive_sid": d.SID,
 		"kind":          d.Kind,

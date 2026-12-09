@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -77,7 +78,7 @@ func (h *Hub) InstallAgent(ctx context.Context, workerID string, agent protocol.
 	h.recordAudit(ctx, store.AuditEvent{
 		Action: AuditAgentInstall, WorkerID: w.ID,
 		Message:  fmt.Sprintf("Install %s on %s", agent, w.Name),
-		MetaJSON: auditMeta(map[string]any{"agent": string(agent)}),
+		MetaJSON: audit.Meta(map[string]any{"agent": string(agent)}),
 	})
 	return nil
 }
@@ -185,7 +186,7 @@ func (h *Hub) reconcileWorkerAgents(ctx context.Context, wc *workerConn, install
 			Action:   AuditAgentInstall,
 			WorkerID: wc.id,
 			Message:  fmt.Sprintf("Auto-install %s on %s", agent, wc.name),
-			MetaJSON: auditMeta(map[string]any{"agent": string(agent), "auto": true}),
+			MetaJSON: audit.Meta(map[string]any{"agent": string(agent), "auto": true}),
 		})
 	}
 }

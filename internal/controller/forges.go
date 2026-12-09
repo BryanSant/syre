@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/forge/bitbucket"
@@ -263,9 +264,9 @@ func (s *Server) handlePutForgeToken(w http.ResponseWriter, r *http.Request) {
 	s.forges.resolver.InvalidateHost(host)
 
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   AuditForgeTokenSet,
+		Action:   audit.ForgeTokenSet,
 		Message:  "Stored forge token for " + host,
-		MetaJSON: auditMeta(map[string]any{"host": host, "kind": string(kind), "source": "pasted"}),
+		MetaJSON: audit.Meta(map[string]any{"host": host, "kind": string(kind), "source": "pasted"}),
 	})
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,
@@ -289,9 +290,9 @@ func (s *Server) handleDeleteForgeToken(w http.ResponseWriter, r *http.Request) 
 	s.forges.resolver.InvalidateHost(host)
 
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   AuditForgeTokenDelete,
+		Action:   audit.ForgeTokenDelete,
 		Message:  "Removed stored forge token for " + host,
-		MetaJSON: auditMeta(map[string]any{"host": host}),
+		MetaJSON: audit.Meta(map[string]any{"host": host}),
 	})
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
@@ -402,9 +403,9 @@ func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 		s.forges.resolver.RecordHost(flow.Host, flow.Kind)
 		s.forges.resolver.InvalidateHost(flow.Host)
 		s.hub.recordAudit(r.Context(), store.AuditEvent{
-			Action:   AuditForgeDeviceAuth,
+			Action:   audit.ForgeDeviceAuth,
 			Message:  "Connected forge " + flow.Host + " via device sign-in",
-			MetaJSON: auditMeta(map[string]any{"host": flow.Host, "kind": string(flow.Kind), "source": "device"}),
+			MetaJSON: audit.Meta(map[string]any{"host": flow.Host, "kind": string(flow.Kind), "source": "device"}),
 		})
 		hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"status":            res.Status,

@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/alert"
 	"github.com/BryanSant/syre/internal/alert/alerthttp"
 	"github.com/BryanSant/syre/internal/alert/alertsql"
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/blob/blobhttp"
@@ -764,7 +765,7 @@ func (c coreMachines) Machine(ctx context.Context, ref string) (deploy.Machine, 
 type hubAudit struct{ h *Hub }
 
 func (a hubAudit) Record(ctx context.Context, action, message string, meta map[string]any) {
-	a.h.recordAudit(ctx, store.AuditEvent{Action: action, Message: message, MetaJSON: auditMeta(meta)})
+	a.h.recordAudit(ctx, store.AuditEvent{Action: action, Message: message, MetaJSON: audit.Meta(meta)})
 }
 
 // coreIssues is incident.IssueFiler over the hub's issues (the legacy core's tracker):
@@ -929,7 +930,7 @@ func (c coreIssues) Hold(ctx context.Context, issueID, summary string) error {
 		h.recordFleetEvent(ctx, store.FleetEvent{
 			Kind: store.EventKindHold, Action: "created", Cause: ec,
 			Summary:  fmt.Sprintf("Hold %s placed on %s: %s", hd.SID, h.holdScopeLabel(ctx, hd), hd.Summary),
-			MetaJSON: auditMeta(map[string]any{"hold_sid": hd.SID, "scope": hd.ScopeKind}),
+			MetaJSON: audit.Meta(map[string]any{"hold_sid": hd.SID, "scope": hd.ScopeKind}),
 		})
 	}
 	return c.requeue(ctx, issueID)

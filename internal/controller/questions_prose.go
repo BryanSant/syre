@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -741,7 +742,7 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 		WorkerID: q.WorkerID,
 		ChatID:   q.ChatID,
 		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", textutil.Capitalize(describeActor(cause)), kindLabel, q.SID, textutil.Clip(q.Prompt, 120)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
 	})
 	return q, nil
 }

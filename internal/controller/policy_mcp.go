@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -127,7 +128,7 @@ func normalizePolicyWrites(v string) (string, error) {
 // authenticated caller when that is a real user, otherwise the most recently
 // used device's owner, otherwise "local".
 func (h *Hub) orchestratorActsFor(ctx context.Context) string {
-	if a, ok := ctx.Value(auditActorKey{}).(auditActor); ok {
+	if a, ok := audit.AttachedActor(ctx); ok {
 		u := strings.TrimSpace(a.User)
 		if u != "" && u != "orchestrator" && u != "system" && !strings.HasPrefix(u, "agent-chat:") {
 			return u

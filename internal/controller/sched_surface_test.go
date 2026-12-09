@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -29,7 +30,7 @@ func schedSessions(t *testing.T, cs *chatServer) (direct, remote *mcp.ClientSess
 	// The remote surface is what syre mcp serves: its REST calls say they come from an
 	// MCP client (an agent, as the direct surface's calls are automatic work).
 	rc := NewRemoteFleetClient(cs.ts.URL, "")
-	rc.Source = auditSourceMCP
+	rc.Source = audit.SourceMCP
 	remote = connectInMemoryMCP(t, NewMCPServer(rc, "test"))
 	return direct, remote
 }
@@ -238,7 +239,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 	f := newSchedFleet(t)
 	cs := f.cs
 	ctx := t.Context()
-	orchestratorCtx := withAuditActor(ctx, "orchestrator", auditSourceOrchestrator)
+	orchestratorCtx := audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator)
 	upsertBox(t, cs.st, "w-gone", "gone")
 	mk := func(sid, worker string) store.Task {
 		tk := store.Task{ID: ids.UUID(), SID: sid, WorkerID: worker, Agent: "mock", Status: protocol.TaskStatusRunning, Prompt: "x",
@@ -372,7 +373,7 @@ func TestManageWorkMigrate(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, false)
 	ctx := context.Background()
-	orchestratorCtx := withAuditActor(ctx, "orchestrator", auditSourceOrchestrator)
+	orchestratorCtx := audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator)
 	hd, err := r.st.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeSession, TaskID: r.task.ID, WorkerID: r.a,
 		Summary: "The user paused it", Cause: store.Cause{Actor: store.ActorUser, Confidence: store.ConfidenceCertain}})
 	if err != nil {
@@ -385,7 +386,7 @@ func TestManageWorkMigrate(t *testing.T) {
 	if cur, _ := r.st.GetTask(ctx, r.task.ID); protocol.IsTerminalTaskStatus(cur.Status) {
 		t.Fatalf("a refused migration stopped the task: %s", cur.Status)
 	}
-	if _, err := r.h.releaseHold(withAuditActor(ctx, "tester", auditSourceREST), hd.ID, "go ahead"); err != nil {
+	if _, err := r.h.releaseHold(audit.WithActor(ctx, "tester", audit.SourceREST), hd.ID, "go ahead"); err != nil {
 		t.Fatal(err)
 	}
 

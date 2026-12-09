@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
@@ -177,8 +178,8 @@ func (s *Server) uninstallRemovedMachine(ctx context.Context, w store.Worker, co
 		WorkerID: w.ID, WorkerSID: w.SID, Name: w.Name, Launch: w.Launch, SSHTarget: w.SSHTarget,
 		RemovedAt: s.removals.clock(),
 	}
-	actor := auditActorFrom(ctx)
-	actx := withAuditActor(context.WithoutCancel(ctx), actor.User, actor.Source)
+	actor := audit.ActorFrom(ctx)
+	actx := audit.WithActor(context.WithoutCancel(ctx), actor.User, actor.Source)
 	switch w.Launch {
 	case store.LaunchLocal, store.LaunchSSH:
 		s.hub.goBackground(func(hctx context.Context) {
@@ -189,7 +190,7 @@ func (s *Server) uninstallRemovedMachine(ctx context.Context, w store.Worker, co
 				case <-time.After(removalSettle):
 				}
 			}
-			s.attemptUninstall(withAuditActor(hctx, actor.User, actor.Source), rec)
+			s.attemptUninstall(audit.WithActor(hctx, actor.User, actor.Source), rec)
 		})
 	default:
 		if connected {
@@ -327,7 +328,7 @@ func (s *Server) auditUninstall(ctx context.Context, rec pendingRemoval, ok bool
 		WorkerID:  rec.WorkerID,
 		WorkerSID: rec.WorkerSID,
 		Message:   msg,
-		MetaJSON:  auditMeta(meta),
+		MetaJSON:  audit.Meta(meta),
 	})
 }
 
@@ -363,7 +364,7 @@ func (s *Server) retryRemovals(ctx context.Context) {
 
 // removalLoop retries pending removals until the hub stops.
 func (s *Server) removalLoop(ctx context.Context) {
-	ctx = withAuditActor(ctx, "system", "")
+	ctx = audit.WithActor(ctx, "system", "")
 	t := time.NewTicker(removalCheckEvery)
 	defer t.Stop()
 	for {

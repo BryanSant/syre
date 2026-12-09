@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,11 +19,11 @@ import (
 // --- helpers ----------------------------------------------------------------------------
 
 func userCtx() context.Context {
-	return withAuditActor(context.Background(), "tester", auditSourceREST)
+	return audit.WithActor(context.Background(), "tester", audit.SourceREST)
 }
 
 func orchestratorCtx(chatID string) context.Context {
-	ctx := withAuditActor(context.Background(), "orchestrator", auditSourceOrchestrator)
+	ctx := audit.WithActor(context.Background(), "orchestrator", audit.SourceOrchestrator)
 	if chatID != "" {
 		ctx = withChatOrigin(ctx, chatID, true)
 	}
@@ -186,7 +187,7 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	}
 
 	// Audit rows carry the cause too.
-	audits, _ := th.st.ListAudit(context.Background(), store.AuditFilter{Action: AuditCancel})
+	audits, _ := th.st.ListAudit(context.Background(), store.AuditFilter{Action: audit.Cancel})
 	if len(audits) == 0 || audits[0].Cause == nil || audits[0].Cause.Actor != store.ActorUser {
 		t.Fatalf("audit cause: %+v", audits)
 	}

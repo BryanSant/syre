@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
@@ -171,7 +172,7 @@ func TestReviewApproveDirectLocalOnlyRecordsDecisionAndTimeline(t *testing.T) {
 		t.Fatalf("no delivery event in %+v", evs)
 	}
 	audits, _ := e.th.st.ListAudit(ctx, store.AuditFilter{TaskID: "t1"})
-	if !slices.ContainsFunc(audits, func(a store.AuditEvent) bool { return a.Action == AuditTaskDeliver }) {
+	if !slices.ContainsFunc(audits, func(a store.AuditEvent) bool { return a.Action == audit.TaskDeliver }) {
 		t.Fatalf("no task.deliver audit event in %+v", audits)
 	}
 }

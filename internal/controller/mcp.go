@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -262,7 +263,7 @@ func (c *RemoteFleetClient) doJSON(ctx context.Context, method, path string, req
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	if c.Source != "" {
-		req.Header.Set(clientKindHeader, c.Source)
+		req.Header.Set(audit.ClientKindHeader, c.Source)
 	}
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)

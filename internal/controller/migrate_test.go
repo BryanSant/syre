@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -39,7 +40,7 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	r := &migrateRig{chatServer: cs, a: "sender", b: "receiver", rootA: evalTempDir(t), rootB: evalTempDir(t)}
 	startSnapshotDaemon(t, cs, r.a, r.rootA, t.TempDir())
 	startSnapshotDaemon(t, cs, r.b, r.rootB, t.TempDir())
-	ctx := withAuditActor(context.Background(), "tester", auditSourceREST)
+	ctx := audit.WithActor(context.Background(), "tester", audit.SourceREST)
 	// Before the syreds stop: the sessions still running end, so their folders can go
 	// (Windows keeps a running process's folder).
 	t.Cleanup(func() {
@@ -148,7 +149,7 @@ func evalTempDir(t *testing.T) string {
 
 func (r *migrateRig) migrate(t *testing.T, req MigrateRequest) (MigrateResult, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(withAuditActor(context.Background(), "tester", auditSourceREST), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(audit.WithActor(context.Background(), "tester", audit.SourceREST), 2*time.Minute)
 	defer cancel()
 	if req.To == "" {
 		req.To = r.b
@@ -554,7 +555,7 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 	a := th.dialWorker(t, testWorkerInfo("w-a", "alpha"), []protocol.ActiveTaskInfo{{TaskID: taskID, Status: protocol.TaskStatusRunning, StartedAt: time.Now()}})
 	th.dialWorker(t, testWorkerInfo("w-b", "beta"), nil)
 	waitFor(t, 3*time.Second, "both connected", func() bool { return th.h.IsWorkerConnected("w-a") && th.h.IsWorkerConnected("w-b") })
-	res, err := th.svc.MigrateTask(withAuditActor(ctx, "tester", auditSourceREST), taskID, MigrateRequest{To: "w-b", GraceS: 1})
+	res, err := th.svc.MigrateTask(audit.WithActor(ctx, "tester", audit.SourceREST), taskID, MigrateRequest{To: "w-b", GraceS: 1})
 	if err == nil || res.Stage != string(migrateStageStop) || !strings.Contains(res.Error, "did not stop") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
@@ -577,7 +578,7 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 func TestMigrateTaskOutlivesItsCaller(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, false)
-	ctx, cancel := context.WithCancel(withAuditActor(context.Background(), "tester", auditSourceREST))
+	ctx, cancel := context.WithCancel(audit.WithActor(context.Background(), "tester", audit.SourceREST))
 	defer cancel()
 	go func() {
 		for ctx.Err() == nil {

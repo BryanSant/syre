@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -178,7 +179,7 @@ func (s *Server) auditCredMint(ctx context.Context, workerID string, cred store.
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action: AuditMachineCredMint, WorkerID: workerID, WorkerSID: s.hub.workerSID(ctx, workerID),
 		Message:  "Issued machine credential " + cred.SID + " (" + cred.Source + ")",
-		MetaJSON: auditMeta(map[string]any{"credential": cred.SID, "source": cred.Source}),
+		MetaJSON: audit.Meta(map[string]any{"credential": cred.SID, "source": cred.Source}),
 	})
 }
 
@@ -269,7 +270,7 @@ func (s *Server) rotateMachines(ctx context.Context, workerID string) (RotationR
 		s.hub.recordAudit(ctx, store.AuditEvent{
 			Action: AuditMachineCredRotate, WorkerID: w.ID, WorkerSID: w.SID,
 			Message:  rotationMessage(res),
-			MetaJSON: auditMeta(map[string]any{"action": res.Action, "error": res.Error}),
+			MetaJSON: audit.Meta(map[string]any{"action": res.Action, "error": res.Error}),
 		})
 		out.Results = append(out.Results, res)
 		if res.Action == rotationFailed {
@@ -323,7 +324,7 @@ func (s *Server) handleCreateJoinCode(w http.ResponseWriter, r *http.Request) {
 	}
 	norm, _ := auth.NormalizeJoinCode(code)
 	jc, err := s.store.CreateMachineJoinCode(ctx, store.MachineJoinCode{
-		CreatedBy: auditActorFrom(ctx).User, CreatedAt: now, ExpiresAt: now.Add(joinCodeTTL),
+		CreatedBy: audit.ActorFrom(ctx).User, CreatedAt: now, ExpiresAt: now.Add(joinCodeTTL),
 	}, auth.JoinCodeHash(norm))
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -333,7 +334,7 @@ func (s *Server) handleCreateJoinCode(w http.ResponseWriter, r *http.Request) {
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditMachineJoinCode,
 		Message:  "Created a machine join code (expires in 15 min)",
-		MetaJSON: auditMeta(map[string]any{"join_code_id": jc.ID, "expires_at": jc.ExpiresAt}),
+		MetaJSON: audit.Meta(map[string]any{"join_code_id": jc.ID, "expires_at": jc.ExpiresAt}),
 	})
 	hubapi.WriteJSON(w, http.StatusCreated, JoinCodeResponse{
 		ID: jc.ID, Code: code, ExpiresAt: jc.ExpiresAt, HubURL: hubURL,
@@ -409,7 +410,7 @@ const errBadJoinCode = "invalid or expired join code"
 // handleMachineJoin trades a join code for a credential. It is unauthenticated (the
 // code is the credential), so failures are rate-limited per client and fleet-wide.
 func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
-	ctx := withAuditActor(r.Context(), "syred join", auditSourceREST)
+	ctx := audit.WithActor(r.Context(), "syred join", audit.SourceREST)
 	ip := auth.ClientIP(r)
 	peer, wait := s.machines.joinIP.Begin(ip)
 	var all *auth.LoginAttempt
@@ -436,7 +437,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 		s.hub.recordAudit(ctx, store.AuditEvent{
 			Action: AuditMachineJoinFailed, WorkerID: req.WorkerID,
 			Message:  "Refused a machine join: " + why,
-			MetaJSON: auditMeta(map[string]any{"ip": ip, "name": req.Name}),
+			MetaJSON: audit.Meta(map[string]any{"ip": ip, "name": req.Name}),
 		})
 		hubapi.WriteJSON(w, status, map[string]string{"error": msg})
 	}
@@ -508,7 +509,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action: AuditMachineJoin, WorkerID: row.ID, WorkerSID: row.SID,
 		Message:  "Machine " + row.Name + " joined with a code",
-		MetaJSON: auditMeta(map[string]any{"ip": ip, "credential": cred.SID, "join_code_id": jc.ID}),
+		MetaJSON: audit.Meta(map[string]any{"ip": ip, "credential": cred.SID, "join_code_id": jc.ID}),
 	})
 	s.logger.Info("machine joined", "worker", row.SID, "name", row.Name)
 	s.hub.broadcastWorkerView(ctx, row.ID)
@@ -611,7 +612,7 @@ func (s *Server) handleRevokeMachineCredential(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	n, err := s.revokeAndDisconnect(ctx, row.ID, "revoked by "+auditActorFrom(ctx).User)
+	n, err := s.revokeAndDisconnect(ctx, row.ID, "revoked by "+audit.ActorFrom(ctx).User)
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -619,7 +620,7 @@ func (s *Server) handleRevokeMachineCredential(w http.ResponseWriter, r *http.Re
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action: AuditMachineCredRevoke, WorkerID: row.ID, WorkerSID: row.SID,
 		Message:  "Revoked the credential of " + row.Name + " and disconnected it",
-		MetaJSON: auditMeta(map[string]any{"revoked": n}),
+		MetaJSON: audit.Meta(map[string]any{"revoked": n}),
 	})
 	s.hub.broadcastWorkerView(ctx, row.ID)
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": n})

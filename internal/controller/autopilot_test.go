@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -166,9 +167,9 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	}
 
 	// Audit log and fleet events both record "autopilot finished".
-	audits, err := cs.st.ListAudit(ctx, store.AuditFilter{Action: AuditAutopilotFinish, Limit: 10})
+	audits, err := cs.st.ListAudit(ctx, store.AuditFilter{Action: audit.AutopilotFinish, Limit: 10})
 	if err != nil || len(audits) == 0 {
-		t.Fatalf("expected %s audit event, got %+v (err=%v)", AuditAutopilotFinish, audits, err)
+		t.Fatalf("expected %s audit event, got %+v (err=%v)", audit.AutopilotFinish, audits, err)
 	}
 	if !strings.Contains(strings.ToLower(audits[0].Message), "autopilot finished") {
 		t.Fatalf("unexpected audit message: %q", audits[0].Message)
@@ -192,7 +193,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	ctx := withAuditActor(context.Background(), "tester", auditSourceREST)
+	ctx := audit.WithActor(context.Background(), "tester", audit.SourceREST)
 
 	// Two projects: A (default off) and B (default off), each with one ready repo-bound issue.
 	projA, repoA := createProjectAndRepo(t, th.st, "Alpha", false, false)
@@ -360,7 +361,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 	}
 
 	// Orchestrator-attributed call (mirrors per-chat orchestrator MCP context).
-	cmdCtx := withAuditActor(ctx, "orchestrator", auditSourceOrchestrator)
+	cmdCtx := audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator)
 	if _, err := srv.Hub().Autopilot(cmdCtx, AutopilotInput{Project: projSID, Action: "play"}); err != nil {
 		t.Fatalf("orchestrator autopilot play: %v", err)
 	}
@@ -387,11 +388,11 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 	}
 	sources := map[string]bool{}
 	for _, a := range audits {
-		if a.Action == AuditAutopilotPlay || a.Action == AuditAutopilotPause {
+		if a.Action == audit.AutopilotPlay || a.Action == audit.AutopilotPause {
 			sources[a.Source] = true
 		}
 	}
-	for _, want := range []string{auditSourceREST, auditSourceMCP, auditSourceOrchestrator} {
+	for _, want := range []string{audit.SourceREST, audit.SourceMCP, audit.SourceOrchestrator} {
 		if !sources[want] {
 			t.Fatalf("expected audit source %q in autopilot audits, got sources=%v audits=%+v", want, sources, audits)
 		}

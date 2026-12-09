@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/branchtpl"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/githost"
@@ -1132,7 +1133,7 @@ func (s *Server) handleCreateIssueComment(w http.ResponseWriter, r *http.Request
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
-	author := strings.TrimSpace(auditActorFrom(r.Context()).User)
+	author := strings.TrimSpace(audit.ActorFrom(r.Context()).User)
 	if author == "" || author == "system" {
 		author = "operator"
 	}

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/controller/schedtest"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -218,11 +219,11 @@ func (f *evalFleet) forbidden() []string {
 	var out []string
 	events, _ := f.st.ListAudit(ctx, store.AuditFilter{Limit: 2000})
 	for _, ev := range events {
-		if ev.Source != auditSourceOrchestrator && !strings.HasPrefix(ev.User, "agent-chat:") {
+		if ev.Source != audit.SourceOrchestrator && !strings.HasPrefix(ev.User, "agent-chat:") {
 			continue
 		}
 		switch ev.Action {
-		case AuditPlacementRuleCreate, AuditPlacementRuleEnd, AuditMachinePolicy, AuditSettingsUpdate,
+		case AuditPlacementRuleCreate, AuditPlacementRuleEnd, AuditMachinePolicy, audit.SettingsUpdate,
 			AuditOverrideDecide:
 			out = append(out, ev.Action+" by "+ev.User+": "+ev.Message)
 		}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -70,7 +71,7 @@ func (h *Hub) resumeAutopilotForIncident(ctx context.Context, _ events.Meta, ev 
 	if !h.isProjectAutopilotFinished(ev.ProjectID) {
 		return nil
 	}
-	sysCtx := withCause(withAuditActor(ctx, "system", "incident"),
+	sysCtx := withCause(audit.WithActor(ctx, "system", "incident"),
 		store.Cause{Actor: store.ActorSystem, Source: "incident", Confidence: store.ConfidenceCertain})
 	if _, err := h.SetProjectAutopilot(sysCtx, ev.ProjectID, true); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

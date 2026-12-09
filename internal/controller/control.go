@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -232,7 +233,7 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 	h.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditStopFleet,
 		Message:  msg,
-		MetaJSON: auditMeta(map[string]any{"affected": affected, "grace_s": graceS}),
+		MetaJSON: audit.Meta(map[string]any{"affected": affected, "grace_s": graceS}),
 	})
 	h.broadcastFleetUpdate(protocol.FleetKindPause, p)
 	h.broadcastAutopilotUpdate(ctx)
@@ -382,19 +383,19 @@ func (h *Hub) recordVeto(ctx context.Context, reason, label, note, what, workerI
 	key := "veto:" + time.Now().UTC().Format("20060102T150405.000")
 	if err := h.store.UpsertMemory(context.WithoutCancel(ctx), store.MemoryEntry{
 		Scope: scope, Key: key, Summary: text,
-		MetaJSON: auditMeta(map[string]any{"reason": reason, "note": note, "task_id": taskID, "chat_id": chatID, "worker_id": workerID}),
+		MetaJSON: audit.Meta(map[string]any{"reason": reason, "note": note, "task_id": taskID, "chat_id": chatID, "worker_id": workerID}),
 	}); err != nil {
 		h.logger.Warn("store veto memory failed", "err", err)
 	}
 	ev := h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindVeto, Action: reason, Cause: cause,
 		WorkerID: workerID, TaskID: taskID, ChatID: chatID, Summary: text,
-		MetaJSON: auditMeta(map[string]any{"reason": reason, "note": note, "memory_scope": scope, "memory_key": key}),
+		MetaJSON: audit.Meta(map[string]any{"reason": reason, "note": note, "memory_scope": scope, "memory_key": key}),
 	})
 	// Tracked until the agent it is told to acknowledges it (vetoes.go).
 	h.trackVeto(ctx, ev, reason, note)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditVeto, WorkerID: workerID, TaskID: taskID, Message: text,
-		MetaJSON: auditMeta(map[string]any{"reason": reason, "chat_id": chatID})})
+		MetaJSON: audit.Meta(map[string]any{"reason": reason, "chat_id": chatID})})
 }
 
 func excerpt(s string, n int) string {
@@ -445,7 +446,7 @@ func (h *Hub) suspendChat(ctx context.Context, cs store.ChatSession, by string) 
 		h.recordIntervention(ctx, cause, "suspend", cs.WorkerID, "", cs.ID,
 			fmt.Sprintf("%s suspended chat %s (%s) on %s", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID)))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspend, WorkerID: cs.WorkerID, Message: "Suspended chat " + cs.SID,
-			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID})})
+			MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID})})
 		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: cs.WorkerID, chatID: cs.ID,
 			summary: fmt.Sprintf("The user suspended chat %s (%s)", cs.SID, cs.Title)})
 	}
@@ -484,7 +485,7 @@ func (h *Hub) resumeChat(ctx context.Context, cs store.ChatSession) (store.ChatS
 		h.recordIntervention(ctx, cause, "resume", cs.WorkerID, "", cs.ID,
 			fmt.Sprintf("%s resumed chat %s (%s)", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditResume, WorkerID: cs.WorkerID, Message: "Resumed chat " + cs.SID,
-			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID})})
+			MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID})})
 		h.releaseSessionHolds(ctx, "", cs.ID, "resumed by the user")
 	}
 	return h.store.GetChatSession(ctx, cs.ID)
@@ -557,7 +558,7 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 			Action:   AuditStopChat,
 			WorkerID: cs.WorkerID,
 			Message:  msg,
-			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID, "grace_s": graceS}),
+			MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID, "grace_s": graceS}),
 		})
 	}
 	return h.store.GetChatSession(ctx, cs.ID)
@@ -635,7 +636,7 @@ func (h *Hub) DrainWorker(ctx context.Context, workerID string, drained bool) (W
 		msg += ": it finishes its current work and accepts nothing new"
 	}
 	h.recordIntervention(ctx, cause, action, w.ID, "", "", msg)
-	h.recordAudit(ctx, store.AuditEvent{Action: AuditDrain, WorkerID: w.ID, Message: msg, MetaJSON: auditMeta(map[string]any{"drained": drained})})
+	h.recordAudit(ctx, store.AuditEvent{Action: AuditDrain, WorkerID: w.ID, Message: msg, MetaJSON: audit.Meta(map[string]any{"drained": drained})})
 	h.broadcastWorker(ctx, w.ID)
 	if !drained {
 		h.kickScheduler()
@@ -821,7 +822,7 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 		Action:   AuditStopAll,
 		WorkerID: w.ID,
 		Message:  msg,
-		MetaJSON: auditMeta(map[string]any{"affected": n, "grace_s": graceS}),
+		MetaJSON: audit.Meta(map[string]any{"affected": n, "grace_s": graceS}),
 	})
 	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
 		summary: fmt.Sprintf("The user stopped everything on %s", w.Name)})
@@ -867,7 +868,7 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 	h.recordAudit(ctx, store.AuditEvent{
 		Action:  AuditStopProject,
 		Message: msg,
-		MetaJSON: auditMeta(map[string]any{
+		MetaJSON: audit.Meta(map[string]any{
 			"project_id":  proj.ID,
 			"project_sid": proj.SID,
 			"affected":    n,

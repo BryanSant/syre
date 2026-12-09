@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
@@ -277,7 +278,7 @@ func TestFleetSettingWritersMatchAcrossSurfaces(t *testing.T) {
 		got := captureSettingWrite(t, cs, autopilotGlobalSetting, s.write)
 		if i == 0 {
 			want = got
-			if got.Stored != "true" || len(got.Audits) != 1 || !strings.HasPrefix(got.Audits[0], AuditAutopilotPlay+" ") ||
+			if got.Stored != "true" || len(got.Audits) != 1 || !strings.HasPrefix(got.Audits[0], audit.AutopilotPlay+" ") ||
 				len(got.Events) != 1 || !strings.Contains(got.Events[0], " autopilot_global_play ") {
 				t.Fatalf("%s: unexpected write %+v", s.name, got)
 			}
@@ -307,7 +308,7 @@ func TestFleetSettingWritersMatchAcrossSurfaces(t *testing.T) {
 		if i == 0 {
 			want = got
 			if !strings.Contains(got.Stored, `"implement"`) ||
-				!slices.Equal(got.Audits, []string{AuditSettingsUpdate + ` {"keys":["routing_policy"]}`}) ||
+				!slices.Equal(got.Audits, []string{audit.SettingsUpdate + ` {"keys":["routing_policy"]}`}) ||
 				!slices.Equal(got.Events, []string{store.EventKindAction + " " + fleetSettingAction + ` {"key":"routing_policy"}`}) {
 				t.Fatalf("%s: unexpected write %+v", s.name, got)
 			}

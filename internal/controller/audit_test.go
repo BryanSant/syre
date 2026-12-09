@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -216,11 +217,11 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 	if code, raw := e.do(t, credTailscale, http.MethodPost, "/api/tasks/t1/control", `{"enabled":true}`); code != http.StatusOK {
 		t.Fatalf("take control: %d %s", code, raw)
 	}
-	expectAudit(t, e.latest(t, AuditTakeControl), AuditTakeControl, auditTSUser, "rest", "w1", "t1")
+	expectAudit(t, e.latest(t, audit.TakeControl), audit.TakeControl, auditTSUser, "rest", "w1", "t1")
 	if code, _ := e.do(t, credCookie, http.MethodPost, "/api/tasks/t1/control", `{"enabled":false}`); code != http.StatusOK {
 		t.Fatalf("release control: %d", code)
 	}
-	expectAudit(t, e.latest(t, AuditReleaseControl), AuditReleaseControl, e.user, "rest", "w1", "t1")
+	expectAudit(t, e.latest(t, audit.ReleaseControl), audit.ReleaseControl, e.user, "rest", "w1", "t1")
 	if code, _ := e.do(t, credCookie, http.MethodPost, "/api/tasks/t1/control", `{}`); code != http.StatusBadRequest {
 		t.Fatalf("control without enabled: %d", code)
 	}
@@ -279,8 +280,8 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 		t.Fatalf("steer: %d %s", code, raw)
 	}
 	w.expect(protocol.MsgTaskSteer, 3*time.Second)
-	got := e.latest(t, AuditSteer)
-	expectAudit(t, got, AuditSteer, e.user, "rest", "w1", "t1")
+	got := e.latest(t, audit.Steer)
+	expectAudit(t, got, audit.Steer, e.user, "rest", "w1", "t1")
 	if strings.Contains(got.Message+got.MetaJSON, secret) {
 		t.Fatalf("steer text leaked into the audit log: %+v", got)
 	}
@@ -291,24 +292,24 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 	if _, err := cli.SteerTask(context.Background(), "t1", "y", false); err != nil {
 		t.Fatal(err)
 	}
-	expectAudit(t, e.latest(t, AuditSteer), AuditSteer, "recovery key", "cli", "w1", "t1")
+	expectAudit(t, e.latest(t, audit.Steer), audit.Steer, "recovery key", "cli", "w1", "t1")
 	if _, err := cli.CancelTask(context.Background(), "t2"); err != nil {
 		t.Fatal(err)
 	}
-	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, "recovery key", "cli", "w1", "t2")
+	expectAudit(t, e.latest(t, audit.Cancel), audit.Cancel, "recovery key", "cli", "w1", "t2")
 
 	// REST cancel with a Tailscale identity.
 	if code, _ := e.do(t, credTailscale, http.MethodPost, "/api/tasks/t3/cancel", ""); code != http.StatusOK {
 		t.Fatalf("cancel: %d", code)
 	}
-	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, auditTSUser, "rest", "w1", "t3")
+	expectAudit(t, e.latest(t, audit.Cancel), audit.Cancel, auditTSUser, "rest", "w1", "t3")
 
 	// MCP (MCP-only device credential): attributed to that device.
 	sess := connectMCPHTTP(t, e.api.URL, e.mcpTok)
 	callTool(t, sess, "reply", map[string]any{"target": "t1", "message": secret})
-	expectAudit(t, e.latest(t, AuditSteer), AuditSteer, e.mcpUser, "mcp", "w1", "t1")
+	expectAudit(t, e.latest(t, audit.Steer), audit.Steer, e.mcpUser, "mcp", "w1", "t1")
 	callTool(t, sess, "control", map[string]any{"scope": "session", "target": "t4", "action": "stop"})
-	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, e.mcpUser, "mcp", "w1", "t4")
+	expectAudit(t, e.latest(t, audit.Cancel), audit.Cancel, e.mcpUser, "mcp", "w1", "t4")
 
 	// MCP's read-only inspect(kind=audit) sees the same log.
 	res := callTool(t, sess, "inspect", map[string]any{"kind": "audit", "target": "t1"})
@@ -323,7 +324,7 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 	}
 	steerCount := 0
 	for _, ev := range viaMCP.Events {
-		if ev.Action == AuditSteer {
+		if ev.Action == audit.Steer {
 			steerCount++
 		}
 	}
@@ -337,7 +338,7 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 	if _, err := e.srv.Service().ExecuteTool(context.Background(), "control", args); err != nil {
 		t.Fatal(err)
 	}
-	expectAudit(t, e.latest(t, AuditCancel), AuditCancel, "orchestrator", "orchestrator", "w1", "t5")
+	expectAudit(t, e.latest(t, audit.Cancel), audit.Cancel, "orchestrator", "orchestrator", "w1", "t5")
 
 	// Per-task control events are still written to the task timeline.
 	evs, _ := e.th.st.ListEvents(context.Background(), "t1", 0, 100)
@@ -368,8 +369,8 @@ func TestAuditGitCommitWorkerRemovalAndWakeLock(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("git commit: %d %s", code, raw)
 	}
-	got := e.latest(t, AuditGitCommit)
-	expectAudit(t, got, AuditGitCommit, auditTSUser, "rest", "w1", "t1")
+	got := e.latest(t, audit.GitCommit)
+	expectAudit(t, got, audit.GitCommit, auditTSUser, "rest", "w1", "t1")
 	if got.Message != "Git commit abc1234: fix: thing" {
 		t.Fatalf("git commit message = %q", got.Message)
 	}
@@ -378,15 +379,15 @@ func TestAuditGitCommitWorkerRemovalAndWakeLock(t *testing.T) {
 	if code, raw := e.do(t, credCookie, http.MethodPost, "/api/workers/w1/wakelock", `{"enabled":true,"reason":"long build"}`); code != http.StatusOK {
 		t.Fatalf("host wakelock: %d %s", code, raw)
 	}
-	got = e.latest(t, AuditWakeLockHost)
-	expectAudit(t, got, AuditWakeLockHost, e.user, "rest", "w1", "")
+	got = e.latest(t, audit.WakeLockHost)
+	expectAudit(t, got, audit.WakeLockHost, e.user, "rest", "w1", "")
 	if !strings.Contains(got.Message, "long build") {
 		t.Fatalf("wakelock message = %q", got.Message)
 	}
 	if code, _ := e.do(t, credBearer, http.MethodPost, "/api/wakelock", `{"enabled":false}`); code != http.StatusOK {
 		t.Fatalf("fleet wakelock: %d", code)
 	}
-	expectAudit(t, e.latest(t, AuditWakeLockFleet), AuditWakeLockFleet, "recovery key", "rest", "", "")
+	expectAudit(t, e.latest(t, audit.WakeLockFleet), audit.WakeLockFleet, "recovery key", "rest", "", "")
 
 	// Worker removal.
 	if err := e.th.st.UpsertWorker(context.Background(), store.Worker{ID: "w2", Name: "beta", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "offline", LastSeenAt: time.Now()}); err != nil {
@@ -395,8 +396,8 @@ func TestAuditGitCommitWorkerRemovalAndWakeLock(t *testing.T) {
 	if code, _ := e.do(t, credTailscale, http.MethodDelete, "/api/workers/w2", ""); code != http.StatusOK {
 		t.Fatalf("delete worker: %d", code)
 	}
-	got = e.latest(t, AuditWorkerRemove)
-	expectAudit(t, got, AuditWorkerRemove, auditTSUser, "rest", "w2", "")
+	got = e.latest(t, audit.WorkerRemove)
+	expectAudit(t, got, audit.WorkerRemove, auditTSUser, "rest", "w2", "")
 	if got.Message != "Removed worker beta" {
 		t.Fatalf("worker removal message = %q", got.Message)
 	}
@@ -404,7 +405,7 @@ func TestAuditGitCommitWorkerRemovalAndWakeLock(t *testing.T) {
 	if code, _ := e.do(t, credTailscale, http.MethodDelete, "/api/workers/w2", ""); code != http.StatusNotFound {
 		t.Fatalf("second delete: %d", code)
 	}
-	if out := e.list(t, "action="+AuditWorkerRemove); len(out.Events) != 1 {
+	if out := e.list(t, "action="+audit.WorkerRemove); len(out.Events) != 1 {
 		t.Fatalf("failed removal was audited: %+v", out.Events)
 	}
 }
@@ -418,8 +419,8 @@ func TestAuditSettingsRecordKeysNeverSecrets(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("PUT settings: %d %s", code, raw)
 	}
-	got := e.latest(t, AuditSettingsUpdate)
-	expectAudit(t, got, AuditSettingsUpdate, e.user, "rest", "", "")
+	got := e.latest(t, audit.SettingsUpdate)
+	expectAudit(t, got, audit.SettingsUpdate, e.user, "rest", "", "")
 	var meta struct {
 		Keys []string `json:"keys"`
 	}
@@ -433,14 +434,14 @@ func TestAuditSettingsRecordKeysNeverSecrets(t *testing.T) {
 	if code, _ := e.do(t, credBearer, http.MethodPut, "/api/settings", `{"clear_api_key":true}`); code != http.StatusOK {
 		t.Fatalf("clear key: %d", code)
 	}
-	expectAudit(t, e.latest(t, AuditSettingsUpdate), AuditSettingsUpdate, "recovery key", "rest", "", "")
+	expectAudit(t, e.latest(t, audit.SettingsUpdate), audit.SettingsUpdate, "recovery key", "rest", "", "")
 
 	// A rejected change records nothing.
-	before := len(e.list(t, "action="+AuditSettingsUpdate).Events)
+	before := len(e.list(t, "action="+audit.SettingsUpdate).Events)
 	if code, _ := e.do(t, credBearer, http.MethodPut, "/api/settings", `{"llm_provider":"antropic"}`); code != http.StatusBadRequest {
 		t.Fatalf("invalid provider: %d", code)
 	}
-	if after := len(e.list(t, "action="+AuditSettingsUpdate).Events); after != before {
+	if after := len(e.list(t, "action="+audit.SettingsUpdate).Events); after != before {
 		t.Fatalf("rejected settings change was audited (%d -> %d)", before, after)
 	}
 
@@ -466,7 +467,7 @@ func TestAuditAPIFiltersPagingAndAuth(t *testing.T) {
 		if _, err := e.th.st.AppendAudit(ctx, store.AuditEvent{
 			CreatedAt: base.Add(time.Duration(i) * time.Hour),
 			User:      []string{"alice", "bob"}[i%2],
-			Action:    AuditSteer,
+			Action:    audit.Steer,
 			WorkerID:  []string{"w1", "w2", "w3"}[i%3],
 			TaskID:    fmt.Sprintf("t%d", i%4),
 		}); err != nil {
@@ -549,8 +550,8 @@ func TestAuditEventsBroadcastToBrowsers(t *testing.T) {
 	browser := th.dialBrowser(t)
 	waitFor(t, 3*time.Second, "browser registered", func() bool { return th.clientCount() == 1 })
 
-	ctx := withAuditActor(context.Background(), "carol", "rest")
-	th.h.recordAudit(ctx, store.AuditEvent{Action: AuditTakeControl, WorkerID: "w1", TaskID: "t1", Message: "Took interactive control"})
+	ctx := audit.WithActor(context.Background(), "carol", "rest")
+	th.h.recordAudit(ctx, store.AuditEvent{Action: audit.TakeControl, WorkerID: "w1", TaskID: "t1", Message: "Took interactive control"})
 
 	for {
 		env := browser.expect(protocol.MsgFleetUpdate, 3*time.Second)
@@ -564,25 +565,9 @@ func TestAuditEventsBroadcastToBrowsers(t *testing.T) {
 		if p.Kind != "audit" {
 			continue
 		}
-		if p.Audit.ID == 0 || p.Audit.User != "carol" || p.Audit.Action != AuditTakeControl || p.Audit.TaskID != "t1" {
+		if p.Audit.ID == 0 || p.Audit.User != "carol" || p.Audit.Action != audit.TakeControl || p.Audit.TaskID != "t1" {
 			t.Fatalf("broadcast audit = %+v", p.Audit)
 		}
 		return
-	}
-}
-
-func TestAuditActorDefaults(t *testing.T) {
-	t.Parallel()
-	if a := auditActorFrom(context.Background()); a.User != "system" {
-		t.Fatalf("default actor = %+v", a)
-	}
-	ctx := withAuditActor(context.Background(), "alice", "rest")
-	if a := auditActorFrom(withDefaultAuditActor(ctx, "orchestrator", "orchestrator")); a.User != "alice" {
-		t.Fatalf("withDefaultAuditActor overrode an existing actor: %+v", a)
-	}
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	r.Header.Set(clientKindHeader, "evil")
-	if got := restAuditSource(r); got != "rest" {
-		t.Fatalf("unknown client kind mapped to %q", got)
 	}
 }

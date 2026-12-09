@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/firewall"
@@ -286,7 +287,7 @@ func (s *Server) requireBrowserAuth(next http.HandlerFunc) http.Handler {
 			return
 		}
 		// Control actions are audited against the authenticated identity.
-		r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, restAuditSource(r)))
+		r = r.WithContext(audit.WithActor(withIdentity(r.Context(), id), id.User, audit.RESTSource(r)))
 		s.withQueryRefs(next).ServeHTTP(w, r)
 	})
 }
@@ -465,11 +466,11 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 		msg += " " + name
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:    AuditWorkerRemove,
+		Action:    audit.WorkerRemove,
 		WorkerID:  id,
 		WorkerSID: sid,
 		Message:   msg,
-		MetaJSON:  auditMeta(map[string]any{"name": name}),
+		MetaJSON:  audit.Meta(map[string]any{"name": name}),
 	})
 	if getErr == nil {
 		if wk.Launch == store.LaunchGuest {
@@ -905,11 +906,11 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.OK {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{
-			Action:   AuditGitCommit,
+			Action:   audit.GitCommit,
 			WorkerID: workerID,
 			TaskID:   body.TaskID,
 			Message:  "Git commit " + res.CommitSHA + ": " + textutil.EllipsizeBytes(textutil.FirstLine(body.Message), 200),
-			MetaJSON: auditMeta(map[string]any{"sha": res.CommitSHA, "workdir": workdir}),
+			MetaJSON: audit.Meta(map[string]any{"sha": res.CommitSHA, "workdir": workdir}),
 		})
 	}
 	hubapi.WriteJSON(w, http.StatusOK, res)
@@ -1248,7 +1249,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		// A manual machine removed while offline: 4001 makes it uninstall itself.
 		rec := *bound.removed
 		s.forgetRemoval(r.Context(), rec.WorkerID)
-		s.auditUninstall(withAuditActor(r.Context(), "system", ""), rec, true,
+		s.auditUninstall(audit.WithActor(r.Context(), "system", ""), rec, true,
 			"syred on "+machineLabel(rec)+" reconnected after its removal and was told to uninstall itself (close code 4001)", "")
 		_ = conn.Close(websocket.StatusCode(protocol.WSCloseWorkerRemoved), "worker removed from fleet")
 		return
@@ -1351,7 +1352,7 @@ func (s *Server) registerMCPRoutes() {
 				hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
 			}
-			r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, auditSourceMCP))
+			r = r.WithContext(audit.WithActor(withIdentity(r.Context(), id), id.User, audit.SourceMCP))
 			mcpHandler.ServeHTTP(w, r)
 		}))
 
@@ -1364,7 +1365,7 @@ func (s *Server) registerMCPRoutes() {
 				hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
 			}
-			r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, auditSourceMCP))
+			r = r.WithContext(audit.WithActor(withIdentity(r.Context(), id), id.User, audit.SourceMCP))
 			issueMCPHandler.ServeHTTP(w, r)
 		}))
 	}

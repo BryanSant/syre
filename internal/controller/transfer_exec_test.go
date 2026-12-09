@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -259,7 +260,7 @@ func (r *transferRig) move(t *testing.T, paths ...protocol.TransferPath) (MoveRe
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	req := MoveRequest{From: r.a, To: r.b, Dir: r.repoA, Files: []string{"main.txt", "new.txt"}, Paths: paths, DirectTarget: "receiver.test"}
-	return r.th.h.MoveFiles(withAuditActor(ctx, "tester", auditSourceREST), req)
+	return r.th.h.MoveFiles(audit.WithActor(ctx, "tester", audit.SourceREST), req)
 }
 
 func tarNames(t *testing.T, path string) []string {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -447,8 +448,8 @@ func TestIssueLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 	for _, a := range audits {
 		seen[a.Action] = true
 	}
-	if !seen[AuditIssueRequeue] || !seen[AuditIssueCancel] {
-		t.Fatalf("expected %s and %s in audit log, got %+v", AuditIssueRequeue, AuditIssueCancel, audits)
+	if !seen[audit.IssueRequeue] || !seen[audit.IssueCancel] {
+		t.Fatalf("expected %s and %s in audit log, got %+v", audit.IssueRequeue, audit.IssueCancel, audits)
 	}
 }
 

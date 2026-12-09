@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -926,11 +927,11 @@ func (h *Hub) recordDeliveryOutcome(ctx context.Context, t store.Task, mode, sta
 		meta[k] = v
 	}
 	h.recordAudit(ctx, store.AuditEvent{
-		Action:   AuditTaskDeliver,
+		Action:   audit.TaskDeliver,
 		WorkerID: t.WorkerID,
 		TaskID:   t.ID,
 		Message:  msg,
-		MetaJSON: auditMeta(meta),
+		MetaJSON: audit.Meta(meta),
 	})
 }
 

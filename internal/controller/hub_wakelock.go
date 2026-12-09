@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -322,9 +323,9 @@ func (s *Server) handleSetFleetWakeLock(w http.ResponseWriter, r *http.Request) 
 	}
 	sent := s.hub.SetFleetWakeLock(r.Context(), d)
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   AuditWakeLockFleet,
+		Action:   audit.WakeLockFleet,
 		Message:  wakeLockAuditMessage("fleet", d),
-		MetaJSON: auditMeta(map[string]any{"enabled": d.Enabled, "reason": d.Reason, "sent_to": len(sent)}),
+		MetaJSON: audit.Meta(map[string]any{"enabled": d.Enabled, "reason": d.Reason, "sent_to": len(sent)}),
 	})
 	st, err := s.wakeLockStatus(r.Context())
 	if err != nil {
@@ -357,10 +358,10 @@ func (s *Server) handleSetWorkerWakeLock(w http.ResponseWriter, r *http.Request)
 	}
 	sent := s.hub.SetWorkerWakeLock(r.Context(), id, d)
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   AuditWakeLockHost,
+		Action:   audit.WakeLockHost,
 		WorkerID: id,
 		Message:  wakeLockAuditMessage("host", d),
-		MetaJSON: auditMeta(map[string]any{"enabled": d.Enabled, "reason": d.Reason, "sent": sent}),
+		MetaJSON: audit.Meta(map[string]any{"enabled": d.Enabled, "reason": d.Reason, "sent": sent}),
 	})
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,

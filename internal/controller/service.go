@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -1350,11 +1351,11 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 	s.hub.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	// The steer text itself is never audited: it may carry secrets.
 	s.hub.recordAudit(ctx, store.AuditEvent{
-		Action:   AuditSteer,
+		Action:   audit.Steer,
 		WorkerID: t.WorkerID,
 		TaskID:   taskID,
 		Message:  ev.Message,
-		MetaJSON: auditMeta(map[string]any{"bytes": len(inputText), "append_newline": appendNewline}),
+		MetaJSON: audit.Meta(map[string]any{"bytes": len(inputText), "append_newline": appendNewline}),
 	})
 
 	return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: t.Status}, nil
@@ -1405,11 +1406,11 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 			msg += " (" + note + ")"
 		}
 		h.recordAudit(ctx, store.AuditEvent{
-			Action:   AuditCancel,
+			Action:   audit.Cancel,
 			WorkerID: t.WorkerID,
 			TaskID:   taskID,
 			Message:  msg,
-			MetaJSON: auditMeta(map[string]any{"prior_status": t.Status, "grace_s": graceS}),
+			MetaJSON: audit.Meta(map[string]any{"prior_status": t.Status, "grace_s": graceS}),
 		})
 	}
 	defer h.beginDeliveryBatch()()
@@ -1614,7 +1615,7 @@ func (s *FleetService) ToolDefinitions() []orchestrator.ToolDef {
 
 func (s *FleetService) ExecuteTool(ctx context.Context, name string, args jsontext.Value) (any, error) {
 	// Tool calls made by the Orchestrator LLM are audited as "orchestrator".
-	ctx = withDefaultAuditActor(ctx, auditSourceOrchestrator, auditSourceOrchestrator)
+	ctx = audit.WithDefaultActor(ctx, audit.SourceOrchestrator, audit.SourceOrchestrator)
 	switch name {
 	case "fleet_status":
 		var in FleetStatusInput

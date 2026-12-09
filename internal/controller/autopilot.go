@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -293,16 +294,16 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 	h.setProjectAutopilotFinished(proj.ID, false)
 
 	cause := causeFrom(ctx)
-	auditAction := AuditAutopilotPause
+	auditAction := audit.AutopilotPause
 	eventAction := "autopilot_pause"
 	verb := "paused"
 	if play {
-		auditAction = AuditAutopilotPlay
+		auditAction = audit.AutopilotPlay
 		eventAction = "autopilot_play"
 		verb = "started"
 	}
 	msg := fmt.Sprintf("%s %s autopilot for project %s (%s)", textutil.Capitalize(describeActor(cause)), verb, proj.Name, proj.SID)
-	meta := auditMeta(map[string]any{
+	meta := audit.Meta(map[string]any{
 		"scope":        "project",
 		"project_id":   proj.ID,
 		"project_sid":  proj.SID,
@@ -342,16 +343,16 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 	}
 
 	cause := causeFrom(ctx)
-	auditAction := AuditAutopilotPause
+	auditAction := audit.AutopilotPause
 	eventAction := "autopilot_global_pause"
 	verb := "paused"
 	if play {
-		auditAction = AuditAutopilotPlay
+		auditAction = audit.AutopilotPlay
 		eventAction = "autopilot_global_play"
 		verb = "started"
 	}
 	msg := fmt.Sprintf("%s %s global autopilot", textutil.Capitalize(describeActor(cause)), verb)
-	meta := auditMeta(map[string]any{
+	meta := audit.Meta(map[string]any{
 		"scope": "global",
 		"play":  play,
 	})
@@ -395,17 +396,17 @@ func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) bo
 	h.broadcastAutopilotUpdate(wctx)
 
 	sysCtx := withCause(
-		withAuditActor(wctx, "system", "autopilot"),
+		audit.WithActor(wctx, "system", "autopilot"),
 		store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain},
 	)
 	msg := fmt.Sprintf("Autopilot finished for project %s (%s)", proj.Name, proj.SID)
-	meta := auditMeta(map[string]any{
+	meta := audit.Meta(map[string]any{
 		"project_id":   proj.ID,
 		"project_sid":  proj.SID,
 		"project_name": proj.Name,
 	})
 	h.recordAudit(sysCtx, store.AuditEvent{
-		Action:   AuditAutopilotFinish,
+		Action:   audit.AutopilotFinish,
 		Message:  msg,
 		MetaJSON: meta,
 	})
@@ -486,7 +487,7 @@ func (s *FleetService) Autopilot(ctx context.Context, in AutopilotInput) (any, e
 }
 
 func (b serverControlPlane) Autopilot(ctx context.Context, in AutopilotInput) (any, error) {
-	return b.FleetService.Autopilot(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), in)
+	return b.FleetService.Autopilot(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
 }
 
 func (c *RemoteFleetClient) Autopilot(ctx context.Context, in AutopilotInput) (any, error) {

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -1477,7 +1478,7 @@ func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol
 	h.subscribeChat(c, p.SessionID)
 	if cs, err := h.store.GetChatSession(ctx, p.SessionID); err == nil && cs.Backend == store.ChatBackendAgent {
 		// What the user can act on is in the chat already (hubError); the rest is logged.
-		h.warnOnErr(h.sendAgentChat(withAuditActor(ctx, c.user, auditSourceWS), cs, p), "chat message not sent", "chat_id", cs.ID)
+		h.warnOnErr(h.sendAgentChat(audit.WithActor(ctx, c.user, audit.SourceWS), cs, p), "chat message not sent", "chat_id", cs.ID)
 		return
 	}
 	h.mu.RLock()
@@ -1504,10 +1505,10 @@ func (h *Hub) respondChat(ctx context.Context, req chatRespondRequest) error {
 		return err
 	}
 	h.recordAudit(ctx, store.AuditEvent{
-		Action:   AuditChatRespond,
+		Action:   audit.ChatRespond,
 		WorkerID: cs.WorkerID,
 		Message:  fmt.Sprintf("Answered an agent request in chat %s", cs.ID),
-		MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID, "option_id": req.OptionID}),
+		MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID, "option_id": req.OptionID}),
 	})
 	// Questions (ask_user and the agent's own prompts) are answered through the question,
 	// which records the answer and delivers it.
@@ -1786,17 +1787,17 @@ func (h *Hub) auditChatChanges(ctx context.Context, old, cs store.ChatSession) {
 			Action:   action,
 			WorkerID: cs.WorkerID,
 			Message:  fmt.Sprintf("Changed chat %s %s from %q to %q", cs.ID, what, from, to),
-			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID, "from": from, "to": to}),
+			MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID, "from": from, "to": to}),
 		})
 	}
 	if old.ApprovalMode != cs.ApprovalMode {
-		rec(AuditChatApprovalMode, "approval mode", string(old.ApprovalMode), string(cs.ApprovalMode))
+		rec(audit.ChatApprovalMode, "approval mode", string(old.ApprovalMode), string(cs.ApprovalMode))
 	}
 	if old.Model != cs.Model {
-		rec(AuditChatModel, "model", old.Model, cs.Model)
+		rec(audit.ChatModel, "model", old.Model, cs.Model)
 	}
 	if old.AccountID != cs.AccountID || old.WorkerID != cs.WorkerID {
-		rec(AuditChatAccount, "account", old.WorkerID+"/"+old.AccountID, cs.WorkerID+"/"+cs.AccountID)
+		rec(audit.ChatAccount, "account", old.WorkerID+"/"+old.AccountID, cs.WorkerID+"/"+cs.AccountID)
 	}
 }
 
@@ -1943,7 +1944,7 @@ func (h *Hub) detachChat(ctx context.Context, chatID string) error {
 // handleAgentChatBrowserMessage handles chat.respond, chat.control and chat.close.
 // Failures are reported to the sender as chat.error.
 func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClient, env protocol.Envelope) {
-	ctx = withAuditActor(ctx, c.user, auditSourceWS)
+	ctx = audit.WithActor(ctx, c.user, audit.SourceWS)
 	var sid string
 	var err error
 	switch env.Type {

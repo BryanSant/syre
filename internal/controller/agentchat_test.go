@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -595,8 +596,8 @@ func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
 	}
 
 	// Audit: the response is recorded with the option id only.
-	evs, _ := cs.st.ListAudit(context.Background(), store.AuditFilter{Action: AuditChatRespond})
-	if len(evs) != 1 || !strings.Contains(evs[0].MetaJSON, `"option_id":"option_2"`) || strings.Contains(evs[0].MetaJSON, "sqlite") || evs[0].Source != auditSourceWS {
+	evs, _ := cs.st.ListAudit(context.Background(), store.AuditFilter{Action: audit.ChatRespond})
+	if len(evs) != 1 || !strings.Contains(evs[0].MetaJSON, `"option_id":"option_2"`) || strings.Contains(evs[0].MetaJSON, "sqlite") || evs[0].Source != audit.SourceWS {
 		t.Fatalf("respond audit: %+v", evs)
 	}
 
@@ -774,7 +775,7 @@ func TestChatControlPatchAndAudit(t *testing.T) {
 		t.Fatalf("empty patch: %d", code)
 	}
 
-	for _, action := range []string{AuditChatModel, AuditChatApprovalMode, AuditChatAccount} {
+	for _, action := range []string{audit.ChatModel, audit.ChatApprovalMode, audit.ChatAccount} {
 		evs, _ := cs.st.ListAudit(context.Background(), store.AuditFilter{Action: action})
 		if len(evs) == 0 || !strings.Contains(evs[0].MetaJSON, chat.ID) {
 			t.Fatalf("no %s audit entry: %+v", action, evs)

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -142,12 +143,12 @@ func (h *Hub) registerTransferKey(ctx context.Context, workerID, pub string) (bo
 		return false, nil
 	}
 	sid := h.workerSID(ctx, workerID)
-	actx := withDefaultAuditActor(ctx, "system", auditSourceWS)
+	actx := audit.WithDefaultActor(ctx, "system", audit.SourceWS)
 	if prev == nil {
 		h.recordAudit(actx, store.AuditEvent{
 			Action: AuditTransferKeyRegister, WorkerID: workerID, WorkerSID: sid,
 			Message:  "Registered the transfer key of " + machineName(sid, workerID),
-			MetaJSON: auditMeta(map[string]any{"fingerprint": fp}),
+			MetaJSON: audit.Meta(map[string]any{"fingerprint": fp}),
 		})
 		return true, nil
 	}
@@ -155,7 +156,7 @@ func (h *Hub) registerTransferKey(ctx context.Context, workerID, pub string) (bo
 	h.recordAudit(actx, store.AuditEvent{
 		Action: AuditTransferKeyRotate, WorkerID: workerID, WorkerSID: sid,
 		Message:  "Rotated the transfer key of " + machineName(sid, workerID),
-		MetaJSON: auditMeta(map[string]any{"fingerprint": fp, "previous": prev.Fingerprint, "revoked_grants": n}),
+		MetaJSON: audit.Meta(map[string]any{"fingerprint": fp, "previous": prev.Fingerprint, "revoked_grants": n}),
 	})
 	return true, nil
 }
@@ -226,7 +227,7 @@ func (h *Hub) revokeMachineTransfer(ctx context.Context, workerID, sid string) {
 		h.recordAudit(ctx, store.AuditEvent{
 			Action: AuditTransferKeyRevoke, WorkerID: workerID, WorkerSID: sid,
 			Message:  "Revoked the transfer key of removed machine " + machineName(sid, workerID),
-			MetaJSON: auditMeta(map[string]any{"fingerprint": k.Fingerprint, "revoked_grants": n}),
+			MetaJSON: audit.Meta(map[string]any{"fingerprint": k.Fingerprint, "revoked_grants": n}),
 		})
 	}
 	h.broadcastTransferPeers(ctx)
@@ -292,7 +293,7 @@ func (h *Hub) AuthorizeTransfer(ctx context.Context, req TransferRequest) (proto
 	h.recordAudit(ctx, store.AuditEvent{
 		Action: AuditTransferAuthorize, WorkerID: from, WorkerSID: h.workerSID(ctx, from),
 		Message: fmt.Sprintf("Authorized a %s transfer from %s to %s", g.Kind, machineName(h.workerSID(ctx, from), from), machineName(h.workerSID(ctx, to), to)),
-		MetaJSON: auditMeta(map[string]any{
+		MetaJSON: audit.Meta(map[string]any{
 			"transfer_id": g.TransferID, "to": to, "sender_key": g.SenderKey, "kind": g.Kind,
 			"encoding": g.Encoding, "dest": g.Dest, "max_bytes": g.MaxBytes, "not_after": g.NotAfter,
 		}),
@@ -310,7 +311,7 @@ func (h *Hub) RedeemTransfer(ctx context.Context, transferID, from, senderKey st
 		h.recordAudit(ctx, store.AuditEvent{
 			Action: AuditTransferRedeem, WorkerID: from, WorkerSID: h.workerSID(ctx, from),
 			Message:  "Transfer grant used",
-			MetaJSON: auditMeta(map[string]any{"transfer_id": transferID, "to": g.ToWorker}),
+			MetaJSON: audit.Meta(map[string]any{"transfer_id": transferID, "to": g.ToWorker}),
 		})
 		return g, nil
 	}
@@ -335,7 +336,7 @@ func (h *Hub) RedeemTransfer(ctx context.Context, transferID, from, senderKey st
 	h.recordAudit(ctx, store.AuditEvent{
 		Action: AuditTransferRefused, WorkerID: from, WorkerSID: h.workerSID(ctx, from),
 		Message:  "Transfer grant refused: " + reason.Error(),
-		MetaJSON: auditMeta(map[string]any{"transfer_id": transferID, "sender_key": senderKey}),
+		MetaJSON: audit.Meta(map[string]any{"transfer_id": transferID, "sender_key": senderKey}),
 	})
 	return store.TransferGrant{}, reason
 }
@@ -366,10 +367,10 @@ func (h *Hub) EnsurePeerLine(ctx context.Context, to, from string) error {
 		return fmt.Errorf("machine %s refused the peer line: %s", to, res.Error)
 	}
 	if res.Changed {
-		h.recordAudit(withDefaultAuditActor(ctx, "system", auditSourceWS), store.AuditEvent{
+		h.recordAudit(audit.WithDefaultActor(ctx, "system", audit.SourceWS), store.AuditEvent{
 			Action: AuditTransferPeerAdd, WorkerID: to, WorkerSID: h.workerSID(ctx, to),
 			Message:  "Allowed " + machineName(h.workerSID(ctx, from), from) + "'s transfer key to send here",
-			MetaJSON: auditMeta(map[string]any{"from": from, "fingerprint": key.Fingerprint}),
+			MetaJSON: audit.Meta(map[string]any{"from": from, "fingerprint": key.Fingerprint}),
 		})
 	}
 	return nil

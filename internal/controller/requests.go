@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -138,7 +139,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindRequest, Action: "created", Cause: cause, WorkerID: workerID, ChatID: chatID,
 		Summary:  fmt.Sprintf("Chat %s (%s) asked the user to act on %s: %s (request %s)", cs.SID, cs.Title, where, desc, req.SID),
-		MetaJSON: auditMeta(map[string]any{"request_sid": req.SID, "resource": req.Resource}),
+		MetaJSON: audit.Meta(map[string]any{"request_sid": req.SID, "resource": req.Resource}),
 	})
 
 	// The request shows as a question in the chat too, answered by the request's
@@ -270,7 +271,7 @@ func (h *Hub) resolveRequest(ctx context.Context, id, status, resolution, comman
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindRequest, Action: status, Cause: cause, WorkerID: req.WorkerID, ChatID: req.ChatID,
-		Summary: msg, MetaJSON: auditMeta(map[string]any{"request_sid": req.SID}),
+		Summary: msg, MetaJSON: audit.Meta(map[string]any{"request_sid": req.SID}),
 	})
 	// Answer the requesting chat's waiting tool call, if it is still waiting.
 	if req.ChatID != "" {
@@ -391,7 +392,7 @@ func (s *Server) handleResolveRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{Action: AuditRequestResolve, WorkerID: req.WorkerID,
 		Message:  fmt.Sprintf("Marked request %s %s", req.SID, status),
-		MetaJSON: auditMeta(map[string]any{"request_id": req.ID, "status": status})})
+		MetaJSON: audit.Meta(map[string]any{"request_id": req.ID, "status": status})})
 	hubapi.WriteJSON(w, http.StatusOK, s.hub.userRequestView(r.Context(), s.hub.newViewContext(), req))
 }
 

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -297,9 +298,9 @@ func (s *Server) handlePutXAIManagementKey(w http.ResponseWriter, r *http.Reques
 	}
 	s.hub.forgetXAIBalance(accountID)
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   AuditXAIKeySet,
+		Action:   audit.XAIKeySet,
 		Message:  "Stored xAI management key for Grok account " + accountID,
-		MetaJSON: auditMeta(map[string]any{"account_id": accountID}),
+		MetaJSON: audit.Meta(map[string]any{"account_id": accountID}),
 	})
 	s.hub.refreshXAIBalance(r.Context(), accountID, true)
 	s.hub.broadcastAccounts(r.Context())
@@ -319,9 +320,9 @@ func (s *Server) handleDeleteXAIManagementKey(w http.ResponseWriter, r *http.Req
 		return
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   AuditXAIKeyDelete,
+		Action:   audit.XAIKeyDelete,
 		Message:  "Removed xAI management key for Grok account " + accountID,
-		MetaJSON: auditMeta(map[string]any{"account_id": accountID}),
+		MetaJSON: audit.Meta(map[string]any{"account_id": accountID}),
 	})
 	s.hub.broadcastAccounts(r.Context())
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": false})

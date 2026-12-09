@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -118,7 +119,7 @@ func (s *Server) handlePutRetention(w http.ResponseWriter, r *http.Request) {
 		Action: AuditStorageRetention,
 		Message: fmt.Sprintf("Retention: details %d days, fleet timeline %d/%d days, usage %d/%d days, artifacts of the last %d passed runs, pipeline runs %d days",
 			body.DetailDays, body.FleetDays, body.FleetSummaryDays, body.UsageDays, body.UsageDailyDays, body.ArtifactRuns, body.PipelineDays),
-		MetaJSON: auditMeta(map[string]any{"retention": body}),
+		MetaJSON: audit.Meta(map[string]any{"retention": body}),
 	})
 	res, err := s.storageResponse(r, false)
 	if err != nil {
@@ -183,7 +184,7 @@ func (s *Server) handleKeep(kind string) http.HandlerFunc {
 		}
 		s.hub.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "chat.keep", Message: verb + " chat " + cs.SID,
-			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID})})
+			MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID})})
 		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"chat": cs})
 	}
 }

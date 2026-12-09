@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -154,7 +155,7 @@ func (h *Hub) attributeProcessExit(ctx context.Context, workerID string, p proto
 		h.recordFleetEvent(ctx, store.FleetEvent{
 			Kind: store.EventKindAction, Action: "process_exit", Cause: cause, WorkerID: workerID, ChatID: agent.chatID, CreatedAt: p.Before,
 			Summary:  fmt.Sprintf("%s on %s exited, likely because chat %s ran `%s`", what, where, agent.chatSID, agent.text),
-			MetaJSON: auditMeta(meta),
+			MetaJSON: audit.Meta(meta),
 		})
 		return
 	}
@@ -180,7 +181,7 @@ func (h *Hub) attributeProcessExit(ctx context.Context, workerID string, p proto
 	defer h.beginDeliveryBatch()()
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindAction, Action: "process_exit", Cause: cause, WorkerID: workerID, CreatedAt: p.Before,
-		Summary: summary, MetaJSON: auditMeta(meta),
+		Summary: summary, MetaJSON: audit.Meta(meta),
 	})
 	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeResource, workerID: workerID,
 		resource: &store.Resource{Kind: "service", Name: p.Name}, summary: summary})
@@ -308,7 +309,7 @@ func (s *Server) handleKillProcess(w http.ResponseWriter, r *http.Request) {
 	s.hub.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindAction, Action: "process_kill", Cause: cause, WorkerID: id,
 		Summary:  fmt.Sprintf("%s %s %s (pid %d) on %s", textutil.Capitalize(describeActor(cause)), how, res.Name, body.PID, where),
-		MetaJSON: auditMeta(map[string]any{"process": res.Name, "pid": body.PID, "forced": res.Forced}),
+		MetaJSON: audit.Meta(map[string]any{"process": res.Name, "pid": body.PID, "forced": res.Forced}),
 	})
 	s.hub.recordAudit(ctx, store.AuditEvent{Action: AuditProcessKill, WorkerID: id,
 		Message: fmt.Sprintf("Killed %s (pid %d) on %s", res.Name, body.PID, where)})

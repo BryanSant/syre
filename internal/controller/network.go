@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/firewall"
 	"github.com/BryanSant/syre/internal/hubapi"
@@ -153,10 +154,10 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 	if body.Enabled {
 		msg = "Enabled network access (bound to " + newBound + ")"
 	}
-	s.hub.recordAudit(withDefaultAuditActor(r.Context(), cmp.Or(id.User, "system"), auditSourceREST), store.AuditEvent{
+	s.hub.recordAudit(audit.WithDefaultActor(r.Context(), cmp.Or(id.User, "system"), audit.SourceREST), store.AuditEvent{
 		Action:   AuditNetworkAccessChanged,
 		Message:  msg,
-		MetaJSON: auditMeta(map[string]any{"enabled": body.Enabled, "listen_addr": target, "bound_addr": newBound}),
+		MetaJSON: audit.Meta(map[string]any{"enabled": body.Enabled, "listen_addr": target, "bound_addr": newBound}),
 	})
 
 	hubapi.WriteJSON(w, http.StatusOK, s.networkStatus(r))

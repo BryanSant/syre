@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
@@ -74,7 +75,7 @@ func boardIdleCounts(t *testing.T, st store.Store) (pulses, finishes int) {
 			pulses++
 		}
 	}
-	rows, err := st.ListAudit(ctx, store.AuditFilter{Action: AuditAutopilotFinish, Limit: 100})
+	rows, err := st.ListAudit(ctx, store.AuditFilter{Action: audit.AutopilotFinish, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestBoardIdleFinishesAProjectOnceUnderConcurrency(t *testing.T) {
 	}
 
 	// Play turned on again over a board that is still idle finishes again, once.
-	if _, err := h.SetProjectAutopilot(withAuditActor(ctx, "tester", auditSourceREST), proj.ID, true); err != nil {
+	if _, err := h.SetProjectAutopilot(audit.WithActor(ctx, "tester", audit.SourceREST), proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	for range 4 {

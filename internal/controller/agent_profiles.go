@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -531,7 +532,7 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 	if r := strings.TrimSpace(in.Reason); r != "" {
 		msg += ": " + r
 	}
-	meta := auditMeta(map[string]any{"scope_type": scopeType, "scope_id": scopeID, "setup_mode": mode, "profile_id": profileRef, "reason": strings.TrimSpace(in.Reason)})
+	meta := audit.Meta(map[string]any{"scope_type": scopeType, "scope_id": scopeID, "setup_mode": mode, "profile_id": profileRef, "reason": strings.TrimSpace(in.Reason)})
 	workerID := ""
 	if scopeType == store.SetupScopeMachine {
 		workerID = scopeID

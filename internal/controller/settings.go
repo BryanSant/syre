@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/branchtpl"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -397,7 +398,7 @@ func (h *Hub) writeFleetSetting(ctx context.Context, key, value, what string) er
 		Action:   fleetSettingAction,
 		Cause:    cause,
 		Summary:  fmt.Sprintf("%s changed %s", textutil.Capitalize(describeActor(cause)), what),
-		MetaJSON: auditMeta(map[string]any{"key": key}),
+		MetaJSON: audit.Meta(map[string]any{"key": key}),
 	})
 	if !h.fleetPaused(ctx) {
 		h.kickScheduler()
@@ -417,9 +418,9 @@ func recordSettingsAudit(ctx context.Context, h *Hub, updates map[string]string)
 	}
 	sort.Strings(keys)
 	h.recordAudit(ctx, store.AuditEvent{
-		Action:   AuditSettingsUpdate,
+		Action:   audit.SettingsUpdate,
 		Message:  "Changed settings: " + strings.Join(keys, ", "),
-		MetaJSON: auditMeta(map[string]any{"keys": keys}),
+		MetaJSON: audit.Meta(map[string]any{"keys": keys}),
 	})
 }
 
@@ -443,11 +444,11 @@ type serverControlPlane struct {
 // SteerTask and CancelTask attribute MCP-initiated control actions to the calling MCP
 // credential (or "mcp" when there is none) in the audit log.
 func (b serverControlPlane) SteerTask(ctx context.Context, taskID, inputText string, appendNewline bool) (ActionResult, error) {
-	return b.FleetService.SteerTask(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), taskID, inputText, appendNewline)
+	return b.FleetService.SteerTask(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), taskID, inputText, appendNewline)
 }
 
 func (b serverControlPlane) CancelTask(ctx context.Context, taskID string) (ActionResult, error) {
-	return b.FleetService.CancelTask(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), taskID)
+	return b.FleetService.CancelTask(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), taskID)
 }
 
 // writeSettingsError maps applySettings errors to HTTP statuses.

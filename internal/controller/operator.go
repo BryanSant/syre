@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -85,7 +86,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 
 	// The command shows on the terminal task's own timeline too.
 	te := store.TaskEvent{TaskID: t.ID, Kind: "command", Message: fmt.Sprintf("$ %s (%s)", cmd, exit), CreatedAt: at,
-		MetaJSON: auditMeta(map[string]any{"command_id": p.CommandID, "exit_code": p.ExitCode, "cwd": p.Cwd})}
+		MetaJSON: audit.Meta(map[string]any{"command_id": p.CommandID, "exit_code": p.ExitCode, "cwd": p.Cwd})}
 	if id, err := h.store.AppendEvent(ctx, te); err == nil {
 		te.ID = id
 	}
@@ -115,7 +116,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindAction, Action: "command", Cause: cause, WorkerID: workerID, TaskID: t.ID, CreatedAt: at,
 		Summary: summary,
-		MetaJSON: auditMeta(map[string]any{
+		MetaJSON: audit.Meta(map[string]any{
 			"command": cmd, "exit_code": p.ExitCode, "cwd": p.Cwd, "intervention": intervention,
 			"verb": eff.verb, "resource": eff.resource, "started_at": p.StartedAt,
 		}),

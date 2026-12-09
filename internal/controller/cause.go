@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -52,18 +53,18 @@ func causeFrom(ctx context.Context) store.Cause {
 		}
 		return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: o.id, Confidence: store.ConfidenceCertain}
 	}
-	a, ok := ctx.Value(auditActorKey{}).(auditActor)
+	a, ok := audit.AttachedActor(ctx)
 	if !ok || a.User == "" {
 		return store.Cause{Actor: store.ActorSystem, Confidence: store.ConfidenceCertain}
 	}
 	switch a.Source {
-	case auditSourceREST, auditSourceWS:
+	case audit.SourceREST, audit.SourceWS:
 		return store.Cause{Actor: store.ActorUser, Source: store.SourceUI, ActorID: a.User, Confidence: store.ConfidenceCertain}
-	case auditSourceCLI:
+	case audit.SourceCLI:
 		return store.Cause{Actor: store.ActorUser, Source: store.SourceCLI, ActorID: a.User, Confidence: store.ConfidenceCertain}
-	case auditSourceOrchestrator:
+	case audit.SourceOrchestrator:
 		return store.Cause{Actor: store.ActorOrchestrator, Source: "orchestrator", Confidence: store.ConfidenceCertain}
-	case auditSourceMCP:
+	case audit.SourceMCP:
 		if id, ok := strings.CutPrefix(a.User, "agent-chat:"); ok {
 			return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: id, Confidence: store.ConfidenceCertain}
 		}

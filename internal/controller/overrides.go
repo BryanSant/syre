@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -115,7 +116,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: EventKindOverride, Action: "created", WorkerID: o.WorkerID, ChatID: chatID,
 		Summary:  fmt.Sprintf("%s asked to %s for %s (override %s): %s", who, h.overrideScopeLabel(ctx, o), formatMinutes(o.DurationSeconds), o.SID, o.Reason),
-		MetaJSON: auditMeta(map[string]any{"override_sid": o.SID, "scope": o.ScopeKind}),
+		MetaJSON: audit.Meta(map[string]any{"override_sid": o.SID, "scope": o.ScopeKind}),
 	})
 	if chatID != "" && h.overrideSelfApprove(ctx) {
 		// The user let the orchestrator approve its own requests (Settings): the decision
@@ -276,11 +277,11 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: EventKindOverride, Action: status, Cause: cause, WorkerID: o.WorkerID, ChatID: o.ChatID, Summary: msg,
-		MetaJSON: auditMeta(map[string]any{"override_sid": o.SID, "scope": o.ScopeKind, "note": note}),
+		MetaJSON: audit.Meta(map[string]any{"override_sid": o.SID, "scope": o.ScopeKind, "note": note}),
 	})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditOverrideDecide, WorkerID: o.WorkerID,
 		Message:  fmt.Sprintf("%s override %s (%s)", textutil.Capitalize(verb), o.SID, scope),
-		MetaJSON: auditMeta(map[string]any{"override_id": o.ID, "status": status})})
+		MetaJSON: audit.Meta(map[string]any{"override_id": o.ID, "status": status})})
 	if approve {
 		if o.ScopeKind == store.OverrideScopePolicy {
 			h.pushMachineDirectives(ctx, o.WorkerID) // the daemon honours the lift too
@@ -338,7 +339,7 @@ func (h *Hub) useOverride(ctx context.Context, o store.Override) {
 			Kind: EventKindOverride, Action: "used", WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 			Cause:    store.Cause{Actor: store.ActorSystem, Source: "override", Confidence: store.ConfidenceCertain},
 			Summary:  fmt.Sprintf("Override %s (%s) was used for the first time", cur.SID, h.overrideScopeLabel(ctx, cur)),
-			MetaJSON: auditMeta(map[string]any{"override_sid": cur.SID}),
+			MetaJSON: audit.Meta(map[string]any{"override_sid": cur.SID}),
 		})
 	}
 }
@@ -371,7 +372,7 @@ func (h *Hub) expireOverrides(ctx context.Context, now time.Time) {
 			Kind: EventKindOverride, Action: store.OverrideExpired, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 			Cause:    store.Cause{Actor: store.ActorSystem, Source: "override", Confidence: store.ConfidenceCertain},
 			Summary:  fmt.Sprintf("Override %s (%s) expired; %s. The limit or hold applies again: ask the user (request_override) if you still need it.", cur.SID, h.overrideScopeLabel(ctx, cur), usage),
-			MetaJSON: auditMeta(map[string]any{"override_sid": cur.SID, "use_count": cur.UseCount}),
+			MetaJSON: audit.Meta(map[string]any{"override_sid": cur.SID, "use_count": cur.UseCount}),
 		})
 		h.NotifyDirectiveExpiring(ctx, "", cur.ChatID, fmt.Sprintf("override %s expired", cur.SID))
 		if cur.ScopeKind == store.OverrideScopePolicy {

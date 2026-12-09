@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -300,7 +301,7 @@ func (cs *chatServer) askWaiting(chatID, questionID string) bool {
 
 func (cs *chatServer) send(t *testing.T, chat store.ChatSession, text string) {
 	t.Helper()
-	if err := cs.h.sendAgentChat(withAuditActor(context.Background(), "tester", auditSourceWS), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: text}); err != nil {
+	if err := cs.h.sendAgentChat(audit.WithActor(context.Background(), "tester", audit.SourceWS), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: text}); err != nil {
 		t.Fatalf("send %q: %v", text, err)
 	}
 }
@@ -561,7 +562,7 @@ func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 		t.Fatalf("context pack prompt: %s", prompt)
 	}
 	// Cancelling the turn cancels the question and discards the side conversation.
-	if err := cs.h.controlChat(withAuditActor(context.Background(), "tester", auditSourceWS), chatControlRequest{SessionID: chat.ID, Cancel: true}); err != nil {
+	if err := cs.h.controlChat(audit.WithActor(context.Background(), "tester", audit.SourceWS), chatControlRequest{SessionID: chat.ID, Cancel: true}); err != nil {
 		t.Fatal(err)
 	}
 	q = cs.waitQuestion(t, chat.ID, "cancelled", func(x store.Question) bool { return x.ID == q.ID && x.Status == store.QuestionCancelled })

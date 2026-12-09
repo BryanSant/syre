@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -357,11 +358,11 @@ func (h *Hub) ProbeTransfer(ctx context.Context, fromRef, toRef, directTarget st
 		}
 	}
 	h.noteProbe(from, to, p.Reachable, p.Error, p.Millis)
-	h.recordAudit(withDefaultAuditActor(ctx, "system", auditSourceWS), store.AuditEvent{
+	h.recordAudit(audit.WithDefaultActor(ctx, "system", audit.SourceWS), store.AuditEvent{
 		Action: AuditTransferProbe, WorkerID: from, WorkerSID: h.workerSID(ctx, from),
 		Message: fmt.Sprintf("Probed ssh from %s to %s: %s", machineName(h.workerSID(ctx, from), from),
 			machineName(h.workerSID(ctx, to), to), map[bool]string{true: "reachable", false: "unreachable"}[p.Reachable]),
-		MetaJSON: auditMeta(map[string]any{"to": to, "target": p.Target, "reachable": p.Reachable, "error": p.Error, "millis": p.Millis}),
+		MetaJSON: audit.Meta(map[string]any{"to": to, "target": p.Target, "reachable": p.Reachable, "error": p.Error, "millis": p.Millis}),
 	})
 	return p, nil
 }
@@ -371,7 +372,7 @@ func (h *Hub) ProbeTransfer(ctx context.Context, fromRef, toRef, directTarget st
 // there only once its checksum matches the sender's.
 func (h *Hub) MoveFiles(ctx context.Context, req MoveRequest) (res MoveResult, _ error) {
 	start := time.Now()
-	ctx = withDefaultAuditActor(ctx, "system", auditSourceWS)
+	ctx = audit.WithDefaultActor(ctx, "system", audit.SourceWS)
 	res = MoveResult{MoveID: ids.UUID(), Kind: protocol.TransferKindFiles, Attempts: []TransferAttempt{}}
 	from := resolveRef(ctx, h.store, ids.Machine, req.From)
 	to := resolveRef(ctx, h.store, ids.Machine, req.To)
@@ -587,7 +588,7 @@ func (h *Hub) auditMove(ctx context.Context, from, to string, req MoveRequest, r
 	if res.StagedPath != "" {
 		meta["staged_path"] = res.StagedPath
 	}
-	h.recordAudit(ctx, store.AuditEvent{Action: action, WorkerID: from, WorkerSID: h.workerSID(ctx, from), Message: msg, MetaJSON: auditMeta(meta)})
+	h.recordAudit(ctx, store.AuditEvent{Action: action, WorkerID: from, WorkerSID: h.workerSID(ctx, from), Message: msg, MetaJSON: audit.Meta(meta)})
 }
 
 // --- the relay ---------------------------------------------------------------------

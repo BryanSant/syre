@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -460,7 +461,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		h.recordFleetEvent(ctx, store.FleetEvent{
 			Kind: store.EventKindQuestion, Action: "answered", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 			Summary:  fmt.Sprintf("Autopilot answered question %s (%s) with recommendation %q", cur.SID, textutil.Clip(cur.Prompt, 120), rec.Label),
-			MetaJSON: auditMeta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
+			MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
 		})
 		if !immediateTool {
 			h.deliverAnswer(ctx, cur)
@@ -499,7 +500,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 		Summary:  fmt.Sprintf("Autopilot chose recommendation %q for question %s (%s); committing in %s", rec.Label, cur.SID, textutil.Clip(cur.Prompt, 100), grace.Round(time.Second)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
 	})
 	h.scheduleDelegationDelivery(cur.ID, grace)
 	return cur, true
@@ -558,7 +559,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "delegated", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", textutil.Capitalize(describeActor(cause)), how, q.SID, textutil.Clip(q.Prompt, 120)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
 	})
 	if orch.Status.Idle() {
 		h.sendNextDelegation(ctx, orch)
@@ -786,7 +787,7 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("The orchestrator decided question %s (%s): %q because %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.FirstNonBlank(d.Label, d.Text), textutil.Clip(d.Rationale, 200)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID}),
 	})
 	if grace <= 0 {
 		h.deliverDelegation(ctx, q.ID)
@@ -851,7 +852,7 @@ func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escal
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "escalated", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("The orchestrator escalated question %s (%s) to the user: %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.Clip(reason, 200)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "reason": reason}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "reason": reason}),
 	})
 	return fmt.Sprintf("Escalated %s to the user: %s. The question is now open in Decisions for human review.", q.SID, reason), nil
 }
@@ -1039,7 +1040,7 @@ func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) 
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 		Summary:  fmt.Sprintf("Auto mode scheduled %q for permission %s (%s) in %s", opt.Label, cur.SID, textutil.Clip(cur.Prompt, 100), delay.Round(time.Second)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": cur.SID, "option_id": opt.ID, "source": QuestionAnswerSourceAutoPermission, "timeout_seconds": timeoutSec}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": opt.ID, "source": QuestionAnswerSourceAutoPermission, "timeout_seconds": timeoutSec}),
 	})
 	h.scheduleDelegationDelivery(cur.ID, delay)
 	return true
@@ -1185,7 +1186,7 @@ func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, 
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "accepted", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("%s accepted proposed answer for question %s (%s): %s", textutil.Capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "source": d.Source}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "source": d.Source}),
 	})
 	h.deliverAnswer(ctx, q)
 	return h.questionByID(ctx, q.ID), nil

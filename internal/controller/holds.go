@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -240,7 +241,7 @@ func (h *Hub) holdAfterIntervention(ctx context.Context, cause store.Cause, spec
 		Kind: store.EventKindHold, Action: "created", Cause: ec,
 		WorkerID: hd.WorkerID, TaskID: hd.TaskID, ChatID: hd.ChatID,
 		Summary:  fmt.Sprintf("Hold %s placed on %s: %s. Nothing automatic happens there until the user releases it.", hd.SID, h.holdScopeLabel(ctx, hd), hd.Summary),
-		MetaJSON: auditMeta(map[string]any{"hold_sid": hd.SID, "scope": hd.ScopeKind, "resource": hd.Resource}),
+		MetaJSON: audit.Meta(map[string]any{"hold_sid": hd.SID, "scope": hd.ScopeKind, "resource": hd.Resource}),
 	})
 	return hd, true
 }
@@ -325,11 +326,11 @@ func (h *Hub) releaseHold(ctx context.Context, id, note string) (store.Hold, err
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindHold, Action: "released", Cause: ec,
 		WorkerID: hd.WorkerID, TaskID: hd.TaskID, ChatID: hd.ChatID, Summary: msg,
-		MetaJSON: auditMeta(map[string]any{"hold_sid": hd.SID}),
+		MetaJSON: audit.Meta(map[string]any{"hold_sid": hd.SID}),
 	})
 	h.recordAudit(ctx, store.AuditEvent{
 		Action: AuditHoldRelease, WorkerID: hd.WorkerID, TaskID: hd.TaskID, Message: msg,
-		MetaJSON: auditMeta(map[string]any{"hold_id": hd.ID, "hold_sid": hd.SID}),
+		MetaJSON: audit.Meta(map[string]any{"hold_id": hd.ID, "hold_sid": hd.SID}),
 	})
 	// Work that waited for the scope may run now.
 	h.kickScheduler()

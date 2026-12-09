@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -112,9 +113,9 @@ func TestProcessExitAttributionAlternatives(t *testing.T) {
 
 	// A Syre terminal stop was already attributed when the command ended.
 	th.h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: "command", WorkerID: "w1",
-		Summary: "The user stopped postgres", MetaJSON: auditMeta(map[string]any{"command": "pg_ctl stop -D /srv/pg"}), CreatedAt: now.Add(-2 * time.Second)})
+		Summary: "The user stopped postgres", MetaJSON: audit.Meta(map[string]any{"command": "pg_ctl stop -D /srv/pg"}), CreatedAt: now.Add(-2 * time.Second)})
 	th.h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: "command", WorkerID: "w1",
-		Summary: "The user stopped pg_ctl", MetaJSON: auditMeta(map[string]any{"command": "systemctl stop postgres"}), CreatedAt: now.Add(-2 * time.Second)})
+		Summary: "The user stopped pg_ctl", MetaJSON: audit.Meta(map[string]any{"command": "systemctl stop postgres"}), CreatedAt: now.Add(-2 * time.Second)})
 	th.h.attributeProcessExit(ctx, "w1", exit("postgres", protocol.SSHShell{PID: 3, LastInput: now}))
 	if evs = exitEvents(t, th.st); len(evs) != 1 {
 		t.Fatalf("a terminal stop was attributed twice: %+v", evs)

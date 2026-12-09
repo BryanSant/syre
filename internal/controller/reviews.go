@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/decision"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -151,11 +152,11 @@ func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID, decisio
 	}
 	h.appendTaskEvent(ctx, t.ID, "review", verb)
 	h.recordAudit(ctx, store.AuditEvent{
-		Action:   AuditTaskReview,
+		Action:   audit.TaskReview,
 		WorkerID: t.WorkerID,
 		TaskID:   t.ID,
 		Message:  verb,
-		MetaJSON: auditMeta(map[string]any{"decision": decision}),
+		MetaJSON: audit.Meta(map[string]any{"decision": decision}),
 	})
 
 	if decision == store.ReviewChangesRequested {

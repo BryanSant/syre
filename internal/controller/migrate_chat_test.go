@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -167,7 +168,7 @@ func work(t *testing.T, wt, name string) {
 
 func (r *chatMigrateRig) migrate(t *testing.T, ref string, req MigrateRequest) (MigrateResult, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(withAuditActor(context.Background(), "tester", auditSourceREST), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(audit.WithActor(context.Background(), "tester", audit.SourceREST), 2*time.Minute)
 	defer cancel()
 	if req.To == "" {
 		req.To = "big"
@@ -448,7 +449,7 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The retry goes through the orchestrator's manage_work action=migrate, by issue.
-	mctx, cancel := context.WithTimeout(withAuditActor(ctx, "orchestrator", auditSourceOrchestrator), 2*time.Minute)
+	mctx, cancel := context.WithTimeout(audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator), 2*time.Minute)
 	defer cancel()
 	out, err := r.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: tk.SID, Machine: "big", Note: "small is out of memory"}}})
 	if err != nil {

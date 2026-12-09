@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/ids"
@@ -1319,7 +1320,7 @@ func (h *Hub) expireIssueLeases(ctx context.Context, now time.Time) {
 // RequeueIssue breaks any active lease on issueID, moves it back to ready, cancels its
 // running task (if any), and records an attributed audit + fleet timeline entry.
 func (h *Hub) RequeueIssue(ctx context.Context, issueID, note string) (store.Issue, error) {
-	return h.breakIssueLease(ctx, issueID, store.IssueStatusReady, AuditIssueRequeue, "requeue", note, 0)
+	return h.breakIssueLease(ctx, issueID, store.IssueStatusReady, audit.IssueRequeue, "requeue", note, 0)
 }
 
 // CancelIssue breaks any active lease on issueID, moves it to canceled, cancels its
@@ -1331,7 +1332,7 @@ func (h *Hub) CancelIssue(ctx context.Context, issueID, note string) (store.Issu
 // CancelIssueWithGrace gracefully stops an issue's chat(s) and leased task with graceS
 // before moving it to canceled, with audit attribution and batched orchestrator fleet events.
 func (h *Hub) CancelIssueWithGrace(ctx context.Context, issueID, note string, graceS int) (store.Issue, error) {
-	return h.breakIssueLease(ctx, issueID, store.IssueStatusCanceled, AuditIssueCancel, "cancel", note, protocol.NormalizeStopGraceS(graceS))
+	return h.breakIssueLease(ctx, issueID, store.IssueStatusCanceled, audit.IssueCancel, "cancel", note, protocol.NormalizeStopGraceS(graceS))
 }
 
 func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAction, verb, note string, graceS int) (store.Issue, error) {
@@ -1374,7 +1375,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 		WorkerID: priorWorkerID,
 		TaskID:   priorTaskID,
 		Message:  msg,
-		MetaJSON: auditMeta(meta),
+		MetaJSON: audit.Meta(meta),
 	})
 	h.recordIntervention(ctx, cause, auditAction, priorWorkerID, priorTaskID, "", msg)
 	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)

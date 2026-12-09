@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -186,10 +187,10 @@ func (s *Server) mintCode(ctx context.Context, base, createdBy, ip, purpose stri
 		msg = "Created local launcher sign-in code " + rec.SID + " (syre open)"
 		link += "#launch" // the pairing page signs in without asking (see pair-view)
 	}
-	s.hub.recordAudit(withDefaultAuditActor(ctx, cmp.Or(createdBy, "system"), auditSourceREST), store.AuditEvent{
+	s.hub.recordAudit(audit.WithDefaultActor(ctx, cmp.Or(createdBy, "system"), audit.SourceREST), store.AuditEvent{
 		Action:   AuditDevicePairCode,
 		Message:  msg,
-		MetaJSON: auditMeta(map[string]any{"code_sid": rec.SID, "expires_at": rec.ExpiresAt}),
+		MetaJSON: audit.Meta(map[string]any{"code_sid": rec.SID, "expires_at": rec.ExpiresAt}),
 	})
 	return PairingCode{Code: code, SID: rec.SID, URL: link, ExpiresAt: rec.ExpiresAt, QR: qr}, nil
 }
@@ -350,11 +351,11 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	att.succeed()
 	auth.SetSessionCookie(w, r, secret)
-	ctx := withAuditActor(r.Context(), auth.DeviceUser(d), auditSourceREST)
+	ctx := audit.WithActor(r.Context(), auth.DeviceUser(d), audit.SourceREST)
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditDevicePaired,
 		Message:  "Signed in " + d.Name + " (" + d.SID + ") with pairing code " + rec.SID + launchNote(launch),
-		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "kind": d.Kind, "ip": ip}),
+		MetaJSON: audit.Meta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "kind": d.Kind, "ip": ip}),
 	})
 	view := s.viewDevice(d, d.ID)
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
@@ -407,10 +408,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetSessionCookie(w, r, secret)
-	s.hub.recordAudit(withAuditActor(r.Context(), auth.DeviceUser(d), auditSourceREST), store.AuditEvent{
+	s.hub.recordAudit(audit.WithActor(r.Context(), auth.DeviceUser(d), audit.SourceREST), store.AuditEvent{
 		Action:   AuditRecoveryLogin,
 		Message:  "Signed in " + d.Name + " (" + d.SID + ") with the recovery key",
-		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "ip": ip}),
+		MetaJSON: audit.Meta(map[string]any{"device_sid": d.SID, "ip": ip}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": auth.DeviceUser(d), "device": s.viewDevice(d, d.ID)})
@@ -419,7 +420,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 // handleLogout serves POST /api/auth/logout: signing out revokes this device.
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if id, ok := s.auth.Authenticate(r); ok && id.Device != nil {
-		if _, err := s.revokeDevice(withAuditActor(r.Context(), id.User, restAuditSource(r)), *id.Device, "Signed out"); err != nil {
+		if _, err := s.revokeDevice(audit.WithActor(r.Context(), id.User, audit.RESTSource(r)), *id.Device, "Signed out"); err != nil {
 			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "sign out: " + err.Error()})
 			return
 		}
@@ -443,7 +444,7 @@ func (s *Server) revokeDevice(ctx context.Context, d store.Device, verb string) 
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditDeviceRevoke,
 		Message:  verb + " " + d.Name + " (" + d.SID + ")",
-		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "kind": d.Kind, "sockets_closed": closed}),
+		MetaJSON: audit.Meta(map[string]any{"device_sid": d.SID, "kind": d.Kind, "sockets_closed": closed}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDeviceRevoked, d.ID)
 	return true, nil
@@ -505,7 +506,7 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
 		Action:   AuditDeviceRename,
 		Message:  "Renamed device " + d.SID + " from " + old + " to " + name,
-		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID}),
+		MetaJSON: audit.Meta(map[string]any{"device_sid": d.SID}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	hubapi.WriteJSON(w, http.StatusOK, s.viewDevice(d, identityFrom(r.Context()).DeviceID()))
@@ -566,7 +567,7 @@ func (s *Server) handleCreateMCPDevice(w http.ResponseWriter, r *http.Request) {
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
 		Action:   AuditDeviceMCP,
 		Message:  "Created MCP credential " + d.Name + " (" + d.SID + ")",
-		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID}),
+		MetaJSON: audit.Meta(map[string]any{"device_sid": d.SID}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	hubapi.WriteJSON(w, http.StatusCreated, map[string]any{
@@ -702,7 +703,7 @@ func (s *Server) handleDecideLogin(approve bool) http.HandlerFunc {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{
 			Action:   action,
 			Message:  verb + " sign-in of " + rec.DeviceName + " (" + rec.Kind + ") with code " + rec.SID,
-			MetaJSON: auditMeta(map[string]any{"code_sid": rec.SID, "ip": rec.CreatedIP}),
+			MetaJSON: audit.Meta(map[string]any{"code_sid": rec.SID, "ip": rec.CreatedIP}),
 		})
 		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "approved": approve})
 	}
@@ -741,10 +742,10 @@ func (s *Server) handlePollLogin(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"status": "redeemed"})
 		return
 	}
-	s.hub.recordAudit(withAuditActor(r.Context(), cmp.Or(rec.ApprovedBy, "system"), auditSourceCLI), store.AuditEvent{
+	s.hub.recordAudit(audit.WithActor(r.Context(), cmp.Or(rec.ApprovedBy, "system"), audit.SourceCLI), store.AuditEvent{
 		Action:   AuditDeviceLogin,
 		Message:  "Signed in " + d.Name + " (" + d.SID + ", " + d.Kind + ") with code " + rec.SID,
-		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "ip": ip}),
+		MetaJSON: audit.Meta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "ip": ip}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"status": "approved", "token": secret, "device": s.viewDevice(d, d.ID)})

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -160,7 +161,7 @@ func (h *Hub) ackVetoes(ctx context.Context, chatID, turnID string) {
 			Kind: store.EventKindNotice, Action: "veto_ack", ChatID: chatID, WorkerID: v.WorkerID, TaskID: v.TaskID,
 			Cause:    store.Cause{Actor: store.ActorSystem, Source: "delivery", ActorID: chatID, Confidence: store.ConfidenceCertain},
 			Summary:  fmt.Sprintf("%s acknowledged veto %s on its next turn", textutil.Capitalize(h.chatLabel(ctx, chatID)), v.SID),
-			MetaJSON: auditMeta(map[string]any{"veto_sid": v.SID}),
+			MetaJSON: audit.Meta(map[string]any{"veto_sid": v.SID}),
 		})
 	}
 }
@@ -193,7 +194,7 @@ func (h *Hub) escalateVetoes(ctx context.Context, now time.Time) {
 			Kind: store.EventKindNotice, Action: "veto_unacknowledged", ChatID: cur.ChatID, WorkerID: cur.WorkerID, TaskID: cur.TaskID,
 			Cause:    store.Cause{Actor: store.ActorSystem, Source: "delivery", Confidence: store.ConfidenceCertain},
 			Summary:  fmt.Sprintf("Veto %s was not acknowledged within %s: %s", cur.SID, formatMinutes(int(timeout.Seconds())), state),
-			MetaJSON: auditMeta(map[string]any{"veto_sid": cur.SID}),
+			MetaJSON: audit.Meta(map[string]any{"veto_sid": cur.SID}),
 		})
 	}
 }
@@ -222,7 +223,7 @@ func (h *Hub) dismissVeto(ctx context.Context, id string) (store.Veto, error) {
 	if ok {
 		h.broadcastVeto(ctx, v)
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditVetoDismiss, WorkerID: v.WorkerID, TaskID: v.TaskID,
-			Message: "Dismissed unacknowledged veto " + v.SID, MetaJSON: auditMeta(map[string]any{"veto_id": v.ID})})
+			Message: "Dismissed unacknowledged veto " + v.SID, MetaJSON: audit.Meta(map[string]any{"veto_id": v.ID})})
 	}
 	return v, nil
 }

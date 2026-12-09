@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -198,7 +199,7 @@ func (h *Hub) stallAudit(ctx context.Context, cs store.ChatSession, action, msg 
 		WorkerID: cs.WorkerID,
 		TaskID:   cs.TaskID,
 		Message:  msg,
-		MetaJSON: auditMeta(meta),
+		MetaJSON: audit.Meta(meta),
 	})
 }
 

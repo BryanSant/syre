@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -515,7 +516,7 @@ func (h *Hub) noteProviderSubstitution(ctx context.Context, taskID, issueID, not
 		Action:   AuditPlacementSubstitute,
 		TaskID:   taskID,
 		Message:  note,
-		MetaJSON: auditMeta(map[string]any{"task_id": taskID, "issue_id": issueID, "substitution": note}),
+		MetaJSON: audit.Meta(map[string]any{"task_id": taskID, "issue_id": issueID, "substitution": note}),
 	})
 }
 

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -450,11 +451,11 @@ func (s *Server) serveRelayedChatMCP(w http.ResponseWriter, r *http.Request, wor
 		return
 	}
 	user := "agent-chat:" + cs.ID
-	source := auditSourceMCP
+	source := audit.SourceMCP
 	if cs.FleetTools {
-		user, source = "orchestrator", auditSourceOrchestrator
+		user, source = "orchestrator", audit.SourceOrchestrator
 	}
-	r = r.WithContext(withChatOrigin(withAuditActor(r.Context(), user, source), cs.ID, cs.FleetTools))
+	r = r.WithContext(withChatOrigin(audit.WithActor(r.Context(), user, source), cs.ID, cs.FleetTools))
 	s.hub.chatMCPHandler(cs).ServeHTTP(w, r)
 }
 
@@ -571,7 +572,7 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 	}
 	s.hub.taskMCPMu.Unlock()
 
-	r = r.WithContext(withAuditActor(r.Context(), "agent-task:"+taskID, auditSourceMCP))
+	r = r.WithContext(audit.WithActor(r.Context(), "agent-task:"+taskID, audit.SourceMCP))
 	handler.ServeHTTP(w, r)
 }
 

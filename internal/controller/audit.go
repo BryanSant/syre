@@ -3,7 +3,6 @@ package controller
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,103 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
-
-// Audit action names recorded in the fleet-wide audit log (SYR-WP2A5).
-const (
-	AuditTakeControl    = "task.take_control"
-	AuditReleaseControl = "task.release_control"
-	AuditSteer          = "task.steer"
-	AuditCancel         = "task.cancel"
-	AuditGitCommit      = "git.commit"
-	AuditWorkerRemove   = "worker.remove"
-	AuditSettingsUpdate = "settings.update"
-	AuditWakeLockFleet  = "wakelock.fleet"
-	AuditWakeLockHost   = "wakelock.host"
-	// Agent chat (SYR-TY1XP): settings changes and answers to agent requests.
-	AuditChatModel        = "chat.model"
-	AuditChatApprovalMode = "chat.approval_mode"
-	AuditChatAccount      = "chat.account"
-	AuditChatRespond      = "chat.respond"
-	// Forge credentials (SYR-QHGWZ): tokens set/deleted and device-flow sign-ins.
-	AuditForgeTokenSet    = "forge.token.set"
-	AuditForgeTokenDelete = "forge.token.delete"
-	AuditForgeDeviceAuth  = "forge.device.auth"
-	// xAI management keys for Grok balances (SYR-WKC7A).
-	AuditXAIKeySet    = "agent.xai_key.set"
-	AuditXAIKeyDelete = "agent.xai_key.delete"
-	// Review & delivery (SYR-H50YW).
-	AuditTaskReview  = "task.review"
-	AuditTaskDeliver = "task.deliver"
-	// Issue lease interventions (SYR-DXMYY).
-	AuditIssueRequeue = "issue.requeue"
-	AuditIssueCancel  = "issue.cancel"
-	// Autopilot Play/Pause (SYR-08DMH).
-	AuditAutopilotPlay   = "autopilot.play"
-	AuditAutopilotPause  = "autopilot.pause"
-	AuditAutopilotFinish = "autopilot.finished"
-)
-
-// Audit sources: the path an action arrived through.
-const (
-	auditSourceREST         = "rest"
-	auditSourceCLI          = "cli"
-	auditSourceWS           = "ws"
-	auditSourceMCP          = "mcp"
-	auditSourceOrchestrator = "orchestrator"
-)
-
-// clientKindHeader optionally labels first-party API clients ("cli", "mcp") so the
-// audit log can show the path an action took. It is informational only: the
-// recorded user always comes from authentication, never from this header.
-const clientKindHeader = "X-Syre-Client"
-
-// auditActor identifies who performed an action and through which path.
-type auditActor struct {
-	User   string
-	Source string
-}
-
-type auditActorKey struct{}
-
-// withAuditActor attaches the acting identity to ctx for audit recording.
-func withAuditActor(ctx context.Context, user, source string) context.Context {
-	return context.WithValue(ctx, auditActorKey{}, auditActor{User: user, Source: source})
-}
-
-// withDefaultAuditActor attaches the identity only when ctx carries none yet.
-func withDefaultAuditActor(ctx context.Context, user, source string) context.Context {
-	if _, ok := ctx.Value(auditActorKey{}).(auditActor); ok {
-		return ctx
-	}
-	return withAuditActor(ctx, user, source)
-}
-
-// auditActorFrom returns the identity attached to ctx, or "system" when the
-// action was not initiated by an authenticated caller.
-func auditActorFrom(ctx context.Context) auditActor {
-	if a, ok := ctx.Value(auditActorKey{}).(auditActor); ok && a.User != "" {
-		return a
-	}
-	return auditActor{User: "system"}
-}
-
-// restAuditSource maps the optional client-kind header to a known source label.
-func restAuditSource(r *http.Request) string {
-	switch strings.ToLower(strings.TrimSpace(r.Header.Get(clientKindHeader))) {
-	case auditSourceCLI:
-		return auditSourceCLI
-	case auditSourceMCP:
-		return auditSourceMCP
-	default:
-		return auditSourceREST
-	}
-}
 
 // recordAudit appends an audit event attributed to the actor in ctx and pushes it
 // to browsers as a fleet.update of kind "audit". Failures are logged, never fatal:
@@ -116,7 +25,7 @@ func (h *Hub) recordAudit(ctx context.Context, e store.AuditEvent) {
 	if h == nil || h.store == nil {
 		return
 	}
-	a := auditActorFrom(ctx)
+	a := audit.ActorFrom(ctx)
 	if e.User == "" {
 		e.User = a.User
 	}
@@ -138,18 +47,6 @@ func (h *Hub) recordAudit(ctx context.Context, e store.AuditEvent) {
 	}
 	e.ID = id
 	h.broadcastFleetUpdate(protocol.FleetKindAudit, e)
-}
-
-// auditMeta renders a small metadata object as JSON ("" on failure or when empty).
-func auditMeta(m map[string]any) string {
-	if len(m) == 0 {
-		return ""
-	}
-	b, err := json.Marshal(m, protocol.JSONOptions, json.Deterministic(true))
-	if err != nil {
-		return ""
-	}
-	return string(b)
 }
 
 // --- REST ---
@@ -332,13 +229,13 @@ type controlTarget struct {
 // back releases the hold and the agents are told.
 func (s *Server) setControl(w http.ResponseWriter, r *http.Request, tgt controlTarget, enabled bool, resp map[string]any) {
 	ctx := r.Context()
-	action, msg := AuditReleaseControl, "Released interactive control"
+	action, msg := audit.ReleaseControl, "Released interactive control"
 	if enabled {
-		action, msg = AuditTakeControl, "Took interactive control"
+		action, msg = audit.TakeControl, "Took interactive control"
 	}
 	ev := store.AuditEvent{Action: action, WorkerID: tgt.workerID, TaskID: tgt.taskID, Message: msg}
 	if tgt.chatID != "" {
-		ev.MetaJSON = auditMeta(map[string]any{"chat_id": tgt.chatID, "chat_sid": tgt.sid})
+		ev.MetaJSON = audit.Meta(map[string]any{"chat_id": tgt.chatID, "chat_sid": tgt.sid})
 	}
 	s.hub.recordAudit(ctx, ev)
 	cause := causeFrom(ctx)

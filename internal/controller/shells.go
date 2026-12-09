@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -138,7 +139,7 @@ func (h *Hub) killShells(ctx context.Context, taskID, chatID string, idents []pr
 	h.recordIntervention(ctx, cause, "shell_kill", workerID, a.TaskID, a.ChatID,
 		fmt.Sprintf("%s killed %s of %s on %s%s", textutil.Capitalize(describeActor(cause)), what, label, h.workerLabel(ctx, workerID), suffix))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditShellKill, WorkerID: workerID, TaskID: a.TaskID,
-		Message: "Killed " + what + " of " + label + suffix, MetaJSON: auditMeta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "all": len(idents) == 0, "policy": why != ""})})
+		Message: "Killed " + what + " of " + label + suffix, MetaJSON: audit.Meta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "all": len(idents) == 0, "policy": why != ""})})
 	h.resolveShellReminder(key)
 	return ShellActionResult{OK: true, Shells: n}, nil
 }
@@ -205,7 +206,7 @@ func (h *Hub) AskStopShells(ctx context.Context, taskID, chatID string, idents [
 		fmt.Sprintf("%s asked the agent of %s to stop %s", textutil.Capitalize(describeActor(cause)), label, what))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditShellAsk, WorkerID: workerID, TaskID: a.TaskID,
 		Message:  "Asked the agent of " + label + " to stop " + what,
-		MetaJSON: auditMeta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "delivery": res.Delivery})})
+		MetaJSON: audit.Meta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "delivery": res.Delivery})})
 	h.markShellsAsked(key, list)
 	h.resolveShellReminder(key)
 	return res, nil

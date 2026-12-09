@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -1134,7 +1135,7 @@ func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswer
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "answered", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", textutil.Capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "clarified": needSummary}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "clarified": needSummary}),
 	})
 	if needSummary {
 		h.goBackground(func(bctx context.Context) {

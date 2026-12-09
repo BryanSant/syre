@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -530,7 +531,7 @@ func (s *FleetService) RequestOverride(ctx context.Context, in requestOverrideIn
 }
 
 func (b serverControlPlane) RequestOverride(ctx context.Context, in requestOverrideInput) (store.Override, error) {
-	return b.FleetService.RequestOverride(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), in)
+	return b.FleetService.RequestOverride(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
 }
 
 // RequestOverride is POST /api/overrides.

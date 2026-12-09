@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -118,10 +119,10 @@ func TestForgeTokenEndpointsEncryptedAndAudited(t *testing.T) {
 		if strings.Contains(e.Message, secretTok) || strings.Contains(e.MetaJSON, secretTok) {
 			t.Fatalf("audit event leaked token: %+v", e)
 		}
-		if e.Action == AuditForgeTokenSet {
+		if e.Action == audit.ForgeTokenSet {
 			sawSet = true
 		}
-		if e.Action == AuditForgeTokenDelete {
+		if e.Action == audit.ForgeTokenDelete {
 			sawDel = true
 		}
 	}
