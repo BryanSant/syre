@@ -1311,149 +1311,24 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req hubch
 // fleet-event note told (Syre's own turns): told is that note, given once the prompt
 // goes out instead of the note the send would build (nil: build it).
 func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req hubchat.SendRequest, told *eventNote) error {
-	if note, blocked := h.retargetChat(ctx, &cs); blocked != "" {
-		e := protocol.AgentChatError{Kind: protocol.ErrKindUsageLimit, Message: blocked}
-		h.hubError(ctx, cs.ID, e)
-		return errors.New(blocked)
-	} else if note != "" {
-		h.noteProviderSubstitution(ctx, cs.TaskID, cs.IssueID, note)
-		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
-			return err
-		}
-		h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
-	}
-	if cs.WorkerID == "" || cs.Agent == "" {
-		h.resolveChatTarget(ctx, &cs)
-		if cs.WorkerID == "" || cs.Agent == "" {
-			e := protocol.AgentChatError{
-				Kind:    protocol.ErrKindNotFound,
-				Message: "No connected worker has a logged-in agent that supports chat. Start syred on a machine where an agent CLI (claude, codex, grok, ...) is installed and signed in.",
-			}
-			h.hubError(ctx, cs.ID, e)
-			return errors.New(e.Message)
-		}
-		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
-			return err
-		}
-	}
-	if cs.Status == protocol.ChatStatusSuspended {
-		e := protocol.AgentChatError{
-			Kind:      protocol.ErrKindOther,
-			Message:   "This chat is suspended: its agent is frozen. Resume it to continue.",
-			Retryable: true,
-		}
-		h.hubError(ctx, cs.ID, e)
-		return errors.New(e.Message)
-	}
-	if cs.Status == protocol.ChatStatusReleased {
-		e := protocol.AgentChatError{
-			Kind:      protocol.ErrKindOther,
-			Message:   "This session was released from Syre so another client can open it. Re-adopt it to send messages here.",
-			Retryable: false,
-		}
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, hubchat.EmitOpts{
-			Update: func(s *store.ChatSession) { s.Status = protocol.ChatStatusReleased },
-		})
-		return errors.New(e.Message)
-	}
-	// A chat moving to another machine takes no turn until it is there.
-	if h.switches.switching(cs.ID) {
-		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "This chat is moving to another machine; send again once it is there.", Retryable: true}
-		h.hubError(ctx, cs.ID, e)
-		return errors.New(e.Message)
-	}
-	// A machine updating Syre takes no new turns: the prompt waits for it (internal/fleetupdate).
-	if h.updates.Hold(ctx, cs, req) {
-		return nil
-	}
-	wc := h.workerConnFor(cs.WorkerID)
-	if wc == nil {
-		e := protocol.AgentChatError{
-			Kind:      protocol.ErrKindOther,
-			Message:   fmt.Sprintf("Worker %s is not connected. Start syred there or move this chat to another worker.", h.workerLabel(ctx, cs.WorkerID)),
-			Retryable: true,
-		}
-		h.hubError(ctx, cs.ID, e)
-		return errors.New(e.Message)
-	}
-	// A chat that isn't running there yet is new work: the machine policy decides. Not an
-	// Orchestrator chat (fleet_tools): the control plane is never refused for the machine's
-	// load or policy.
-	if !cs.FleetTools && !wc.isChatActive(cs.ID) {
-		if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
-			work := protocol.WorkChat
-			if cs.IssueID != "" {
-				work = protocol.WorkIssue
-			}
-			// The sessions it hosts besides this chat itself (already stored, and
-			// admitted by the placement gate when placement started it).
-			hosted := h.slotHolders(ctx)[w.ID]
-			delete(hosted, cs.TaskID)
-			delete(hosted, cs.ID)
-			automatic := work == protocol.WorkIssue || cause.IsAutomatic(cause.From(ctx))
-			v, by := h.policyViolation(ctx, w, work, len(hosted), chatSubject(cs.ID), automatic)
-			if v != nil {
-				e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s: %s", w.Name, v.Message), Retryable: true}
-				h.hubError(ctx, cs.ID, e)
-				return errors.New(e.Message)
-			}
-			if by != nil && cs.IssueID == "" { // an issue run's use is counted when it is scheduled
-				h.useOverride(ctx, *by)
-			}
-		}
-	}
-	var exhausted *protocol.AgentChatEvent
-	if a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
-		if a.Auth.State == protocol.AuthLoggedOut {
-			label := a.Label
-			if label == "" {
-				label = a.ID
-			}
-			e := protocol.AgentChatError{
-				Kind:    protocol.ErrKindAuth,
-				Message: fmt.Sprintf("%s is signed out: sign it in again from the footer or Subscriptions.", label),
-			}
-			h.hubError(ctx, cs.ID, e)
-			return errors.New(e.Message)
-		}
-		if !a.ChatSupported {
-			e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s does not support chat (no structured headless protocol).", a.Label)}
-			h.hubError(ctx, cs.ID, e)
-			return errors.New(e.Message)
-		}
-		// An exhausted usage window is only a warning: the window may have reset
-		// early, so the prompt is still forwarded.
-		if u, ok := exhaustedWindow(a, time.Now()); ok {
-			u := u
-			exhausted = &protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &u, Text: exhaustedWarning(a, u)}
-		}
-	}
-	open, err := h.buildChatOpen(ctx, cs)
-	if err != nil {
-		// No usable subscription (none for the agent, disabled, signed out): say so in the chat.
-		h.hubError(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: err.Error(), Retryable: true})
+	if err := h.settleChatTarget(ctx, &cs); err != nil {
 		return err
 	}
-	turnID := ids.UUID()
-	if id := strings.TrimSpace(req.TurnID); validClientTurnID(id) {
-		turnID = id
+	wc, held, err := h.chatSendLink(ctx, cs, req)
+	if err != nil || held {
+		return err
 	}
-	rt := h.chatRT(cs.ID)
-	rt.mu.Lock()
-	rt.turnID = turnID
-	rt.turnActive = true
-	rt.mu.Unlock()
-	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatOpen, open) {
-		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "The worker's send queue is full; try again.", Retryable: true}
-		h.hubError(ctx, cs.ID, e)
-		return errors.New(e.Message)
+	if err := h.admitChatTurn(ctx, cs, wc); err != nil {
+		return err
 	}
-	// Mark the chat active on wc before setting ChatStatusWorking so a concurrent
-	// finishReplay -> failInterruptedChats on wc never misclassifies this new turn as
-	// interrupted by a prior disconnect.
-	wc.markChatActive(cs.ID)
-	// A turn in a chat the user started on an issue runs its session (or a new one).
-	h.beginDirectChatTurn(ctx, cs)
+	exhausted, err := h.checkChatAccount(ctx, cs)
+	if err != nil {
+		return err
+	}
+	open, turnID, err := h.openChatTurn(ctx, cs, wc, req)
+	if err != nil {
+		return err
+	}
 	userEv := protocol.AgentChatEvent{
 		Kind:        protocol.EventUserMessage,
 		TurnID:      turnID,
@@ -1477,34 +1352,7 @@ func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req h
 		exhausted.TurnID = turnID
 		h.emitChatEvent(ctx, cs.ID, *exhausted, hubchat.EmitOpts{})
 	}
-	// Tell the agent what the user (or Syre) did since its last turn that concerns it.
-	text := req.Content
-	// What an update cut off, when the chat did not resume on its own (internal/fleetupdate).
-	if note := h.updates.TakeNote(ctx, cs.ID); note != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
-		text = note + "\n\n" + text
-	}
-	events := told
-	if events == nil {
-		n := h.prepareNote(ctx, cs.ID)
-		events = &n
-		if n.text != "" {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: n.text}, hubchat.EmitOpts{})
-			text = n.text + "\n\n" + text
-		}
-	}
-	// Answers to questions the agent stopped waiting for go with its next prompt.
-	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
-		if note := h.questions.TakeAnswerNotes(ctx, cs.ID); note != "" {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
-			text = note + "\n\n" + text
-		}
-	}
-	// A forked chat's first prompt carries the conversation it was forked from.
-	if history := h.forkPreamble(ctx, cs.ID); history != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: history}, hubchat.EmitOpts{})
-		text = history + "\n\n" + text
-	}
+	text, events := h.chatPromptText(ctx, cs, req, turnID, told)
 	notesFrom := h.commitNote(ctx, cs.ID, turnID, *events)
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{
 		ChatID: cs.ID, TurnID: turnID, Text: text, Attachments: req.Attachments, TurnSeq: h.beginSnapshotTurn(ctx, cs, open),
@@ -1515,6 +1363,217 @@ func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req h
 		return errors.New(e.Message)
 	}
 	return nil
+}
+
+// refuseChatSend shows e in the chat as the hub's error and returns it as the send's
+// error.
+func (h *Hub) refuseChatSend(ctx context.Context, chatID string, e protocol.AgentChatError) error {
+	h.hubError(ctx, chatID, e)
+	return errors.New(e.Message)
+}
+
+// settleChatTarget retargets the chat when its provider is out (or refuses the send
+// when nothing can take it) and gives a chat without a machine or agent one.
+func (h *Hub) settleChatTarget(ctx context.Context, cs *store.ChatSession) error {
+	if note, blocked := h.retargetChat(ctx, cs); blocked != "" {
+		e := protocol.AgentChatError{Kind: protocol.ErrKindUsageLimit, Message: blocked}
+		h.hubError(ctx, cs.ID, e)
+		return errors.New(blocked)
+	} else if note != "" {
+		h.noteProviderSubstitution(ctx, cs.TaskID, cs.IssueID, note)
+		if err := h.store.UpdateChatSession(ctx, *cs); err != nil {
+			return err
+		}
+		h.broadcastFleetUpdate(protocol.FleetKindChatSession, *cs)
+	}
+	if cs.WorkerID == "" || cs.Agent == "" {
+		h.resolveChatTarget(ctx, cs)
+		if cs.WorkerID == "" || cs.Agent == "" {
+			return h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{
+				Kind:    protocol.ErrKindNotFound,
+				Message: "No connected worker has a logged-in agent that supports chat. Start syred on a machine where an agent CLI (claude, codex, grok, ...) is installed and signed in.",
+			})
+		}
+		if err := h.store.UpdateChatSession(ctx, *cs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// chatSendLink returns the link to the chat's machine, refusing a suspended,
+// released or moving chat and a machine that is not connected; held is true when a
+// machine updating Syre holds the prompt until it is back.
+func (h *Hub) chatSendLink(ctx context.Context, cs store.ChatSession, req hubchat.SendRequest) (wc *workerConn, held bool, err error) {
+	if cs.Status == protocol.ChatStatusSuspended {
+		return nil, false, h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{
+			Kind:      protocol.ErrKindOther,
+			Message:   "This chat is suspended: its agent is frozen. Resume it to continue.",
+			Retryable: true,
+		})
+	}
+	if cs.Status == protocol.ChatStatusReleased {
+		e := protocol.AgentChatError{
+			Kind:      protocol.ErrKindOther,
+			Message:   "This session was released from Syre so another client can open it. Re-adopt it to send messages here.",
+			Retryable: false,
+		}
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, hubchat.EmitOpts{
+			Update: func(s *store.ChatSession) { s.Status = protocol.ChatStatusReleased },
+		})
+		return nil, false, errors.New(e.Message)
+	}
+	// A chat moving to another machine takes no turn until it is there.
+	if h.switches.switching(cs.ID) {
+		return nil, false, h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "This chat is moving to another machine; send again once it is there.", Retryable: true})
+	}
+	// A machine updating Syre takes no new turns: the prompt waits for it (internal/fleetupdate).
+	if h.updates.Hold(ctx, cs, req) {
+		return nil, true, nil
+	}
+	wc = h.workerConnFor(cs.WorkerID)
+	if wc == nil {
+		return nil, false, h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{
+			Kind:      protocol.ErrKindOther,
+			Message:   fmt.Sprintf("Worker %s is not connected. Start syred there or move this chat to another worker.", h.workerLabel(ctx, cs.WorkerID)),
+			Retryable: true,
+		})
+	}
+	return wc, false, nil
+}
+
+// admitChatTurn lets the machine policy decide a chat that isn't running on wc yet,
+// since it is new work there. Not an Orchestrator chat (fleet_tools): the control
+// plane is never refused for the machine's load or policy.
+func (h *Hub) admitChatTurn(ctx context.Context, cs store.ChatSession, wc *workerConn) error {
+	if cs.FleetTools || wc.isChatActive(cs.ID) {
+		return nil
+	}
+	// A machine without a row has no policy to apply.
+	w, err := h.store.GetWorker(ctx, cs.WorkerID)
+	if err == nil {
+		return h.admitChatOnMachine(ctx, cs, w)
+	}
+	return nil
+}
+
+// admitChatOnMachine refuses the chat's turn when machine w's policy refuses new
+// work, and counts the override that let it through.
+func (h *Hub) admitChatOnMachine(ctx context.Context, cs store.ChatSession, w store.Worker) error {
+	work := protocol.WorkChat
+	if cs.IssueID != "" {
+		work = protocol.WorkIssue
+	}
+	// The sessions it hosts besides this chat itself (already stored, and
+	// admitted by the placement gate when placement started it).
+	hosted := h.slotHolders(ctx)[w.ID]
+	delete(hosted, cs.TaskID)
+	delete(hosted, cs.ID)
+	automatic := work == protocol.WorkIssue || cause.IsAutomatic(cause.From(ctx))
+	v, by := h.policyViolation(ctx, w, work, len(hosted), chatSubject(cs.ID), automatic)
+	if v != nil {
+		return h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s: %s", w.Name, v.Message), Retryable: true})
+	}
+	if by != nil && cs.IssueID == "" { // an issue run's use is counted when it is scheduled
+		h.useOverride(ctx, *by)
+	}
+	return nil
+}
+
+// checkChatAccount refuses a send on a signed-out account or an agent without chat
+// support, and returns the rate-limit warning to show when the account's usage
+// window is exhausted.
+func (h *Hub) checkChatAccount(ctx context.Context, cs store.ChatSession) (*protocol.AgentChatEvent, error) {
+	a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID)
+	if !ok {
+		return nil, nil
+	}
+	if a.Auth.State == protocol.AuthLoggedOut {
+		label := a.Label
+		if label == "" {
+			label = a.ID
+		}
+		return nil, h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{
+			Kind:    protocol.ErrKindAuth,
+			Message: fmt.Sprintf("%s is signed out: sign it in again from the footer or Subscriptions.", label),
+		})
+	}
+	if !a.ChatSupported {
+		return nil, h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s does not support chat (no structured headless protocol).", a.Label)})
+	}
+	// An exhausted usage window is only a warning: the window may have reset
+	// early, so the prompt is still forwarded.
+	if u, ok := exhaustedWindow(a, time.Now()); ok {
+		return &protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &u, Text: exhaustedWarning(a, u)}, nil
+	}
+	return nil, nil
+}
+
+// openChatTurn starts the turn: it builds and sends the chat's open message, marks
+// the turn running on the chat's runtime and the chat active on wc, and begins a
+// direct issue chat's turn. It returns the open message and the turn's id.
+func (h *Hub) openChatTurn(ctx context.Context, cs store.ChatSession, wc *workerConn, req hubchat.SendRequest) (protocol.AgentChatOpen, string, error) {
+	open, err := h.buildChatOpen(ctx, cs)
+	if err != nil {
+		// No usable subscription (none for the agent, disabled, signed out): say so in the chat.
+		h.hubError(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: err.Error(), Retryable: true})
+		return open, "", err
+	}
+	turnID := ids.UUID()
+	if id := strings.TrimSpace(req.TurnID); validClientTurnID(id) {
+		turnID = id
+	}
+	rt := h.chatRT(cs.ID)
+	rt.mu.Lock()
+	rt.turnID = turnID
+	rt.turnActive = true
+	rt.mu.Unlock()
+	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatOpen, open) {
+		return open, "", h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "The worker's send queue is full; try again.", Retryable: true})
+	}
+	// Mark the chat active on wc before setting ChatStatusWorking so a concurrent
+	// finishReplay -> failInterruptedChats on wc never misclassifies this new turn as
+	// interrupted by a prior disconnect.
+	wc.markChatActive(cs.ID)
+	// A turn in a chat the user started on an issue runs its session (or a new one).
+	h.beginDirectChatTurn(ctx, cs)
+	return open, turnID, nil
+}
+
+// chatPromptText is the prompt the agent gets: the user's content after what it
+// should hear first (what an update cut off, the fleet-event note, answers to
+// questions it stopped waiting for, a fork's history), each also shown in the chat
+// as a Syre note. events is the fleet-event note the prompt carries.
+func (h *Hub) chatPromptText(ctx context.Context, cs store.ChatSession, req hubchat.SendRequest, turnID string, told *eventNote) (text string, events *eventNote) {
+	prepend := func(note string) {
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
+		text = note + "\n\n" + text
+	}
+	// Tell the agent what the user (or Syre) did since its last turn that concerns it.
+	text = req.Content
+	// What an update cut off, when the chat did not resume on its own (internal/fleetupdate).
+	if note := h.updates.TakeNote(ctx, cs.ID); note != "" {
+		prepend(note)
+	}
+	events = told
+	if events == nil {
+		n := h.prepareNote(ctx, cs.ID)
+		events = &n
+		if n.text != "" {
+			prepend(n.text)
+		}
+	}
+	// Answers to questions the agent stopped waiting for go with its next prompt.
+	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
+		if note := h.questions.TakeAnswerNotes(ctx, cs.ID); note != "" {
+			prepend(note)
+		}
+	}
+	// A forked chat's first prompt carries the conversation it was forked from.
+	if history := h.forkPreamble(ctx, cs.ID); history != "" {
+		prepend(history)
+	}
+	return text, events
 }
 
 // handleChatSend routes chat.send by the session's backend. Agent sessions go to
