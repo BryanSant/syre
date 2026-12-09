@@ -211,6 +211,13 @@ func (s *Server) handleEndPlacementRule(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// placementLogView is a placement log entry as GET /api/placement/log lists it: its
+// detail decoded (DetailJSON blanked).
+type placementLogView struct {
+	store.PlacementLogEntry `json:",inline"`
+	Detail                  PlacementDetail `json:"detail"`
+}
+
 // handlePlacementLog serves GET /api/placement/log[?subject=task:<id>&limit=n].
 func (s *Server) handlePlacementLog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -220,16 +227,12 @@ func (s *Server) handlePlacementLog(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	type entry struct {
-		store.PlacementLogEntry `json:",inline"`
-		Detail                  PlacementDetail `json:"detail"`
-	}
-	out := make([]entry, 0, len(rows))
+	out := make([]placementLogView, 0, len(rows))
 	for _, e := range rows {
 		var d PlacementDetail
 		_ = json.Unmarshal([]byte(e.DetailJSON), &d, protocol.JSONOptions)
 		e.DetailJSON = ""
-		out = append(out, entry{PlacementLogEntry: e, Detail: d})
+		out = append(out, placementLogView{PlacementLogEntry: e, Detail: d})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": out})
 }
