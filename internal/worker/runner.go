@@ -54,7 +54,11 @@ type runningTask struct {
 	ring             *RingBuffer
 	// scroll keeps the terminal output on disk for a redraw after the task ended or
 	// syred restarted (nil without a scrollback directory).
-	scroll       *scrollback
+	scroll *scrollback
+	// streamMu orders the live stream against a subscribe: a chunk is in the ring and
+	// sent live (when streaming) under it, and a subscribe takes the snapshot and turns
+	// streaming on under it, so no output falls between the snapshot and the stream.
+	streamMu     sync.Mutex
 	streamActive atomic.Bool
 	cancelFunc   context.CancelFunc
 	// done is closed when superviseTask has finished with the task (its process
@@ -1105,12 +1109,14 @@ func (r *Runner) forwardPtyOutput(rt *runningTask, chunk []byte, ls *lineSplitte
 	if len(chunk) == 0 {
 		return
 	}
+	rt.streamMu.Lock()
 	_, _ = rt.ring.Write(chunk)
-	rt.scroll.Write(chunk)
-	ls.feed(chunk, emit)
 	if rt.streamActive.Load() && r.callbacks.OnPtyFrame != nil {
 		r.callbacks.OnPtyFrame(protocol.FramePtyData, rt.id, chunk)
 	}
+	rt.streamMu.Unlock()
+	rt.scroll.Write(chunk)
+	ls.feed(chunk, emit)
 }
 
 // lineSplitter turns a byte stream into lines (without the trailing "\n" or "\r\n"),
@@ -1191,6 +1197,8 @@ func (r *Runner) SubscribePty(taskID string) bool {
 		return true
 	}
 
+	rt.streamMu.Lock()
+	defer rt.streamMu.Unlock()
 	snap, start := rt.ring.SnapshotLines()
 	first := start
 	if rt.scroll != nil {
