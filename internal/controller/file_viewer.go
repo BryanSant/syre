@@ -226,20 +226,7 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	switch res.Code {
-	case "":
-	case protocol.FSReadOutside:
-		msg := res.Error
-		if msg == "" {
-			msg = "access denied"
-		}
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
-		return
-	case protocol.FSReadNotFound:
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
-		return
-	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": res.Error})
+	if writeFSError(w, res.Code, res.Error, "file") {
 		return
 	}
 	switch r.URL.Query().Get("view") {
@@ -365,29 +352,31 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc f
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}
-		switch res.Code {
-		case "":
-		case protocol.FSReadOutside:
-			msg := res.Error
-			if msg == "" {
-				msg = "access denied"
-			}
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
-			return
-		case protocol.FSReadNotFound:
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
-			return
-		case protocol.FSReadTooLarge:
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "image exceeds size limit"})
-			return
-		default:
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": res.Error})
+		if writeFSError(w, res.Code, res.Error, "image") {
 			return
 		}
 		writeImageResponse(w, res.MediaType, res.Data)
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id or path is required"})
 	}
+}
+
+// writeFSError writes the HTTP error for a worker file read's result code (what names the
+// thing read: "file", "image") and reports whether it wrote one ("" is success).
+func writeFSError(w http.ResponseWriter, code, errText, what string) bool {
+	switch code {
+	case "":
+		return false
+	case protocol.FSReadOutside:
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": firstNonEmpty(errText, "access denied")})
+	case protocol.FSReadNotFound:
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": what + " not found"})
+	case protocol.FSReadTooLarge:
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": what + " exceeds size limit"})
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": errText})
+	}
+	return true
 }
 
 func writeImageResponse(w http.ResponseWriter, mediaType string, data []byte) {

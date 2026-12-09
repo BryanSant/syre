@@ -132,20 +132,7 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	switch res.Code {
-	case "":
-	case protocol.FSReadOutside:
-		msg := res.Error
-		if msg == "" {
-			msg = "access denied"
-		}
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
-		return
-	case protocol.FSReadNotFound:
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
-		return
-	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": res.Error})
+	if writeFSError(w, res.Code, res.Error, "file") {
 		return
 	}
 	ed := s.editorFor(r.Context())
