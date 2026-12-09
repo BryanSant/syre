@@ -170,7 +170,12 @@ type PresenceSession struct {
 type IssuePresence struct {
 	mu       sync.RWMutex
 	sessions map[string]PresenceSession
+	pruned   time.Time
 }
+
+// presenceRetention is how long a quiet session stays in presence: longer than any
+// Active window asked for.
+const presenceRetention = time.Hour
 
 func newIssuePresence() *IssuePresence {
 	return &IssuePresence{sessions: map[string]PresenceSession{}}
@@ -195,18 +200,17 @@ func (p *IssuePresence) Touch(c IssueCaller, tool, issueRef string) {
 	if tool != "" {
 		cur.LastTool = tool
 	}
-	cur.LastSeen = time.Now().UTC()
+	now := time.Now().UTC()
+	cur.LastSeen = now
 	p.sessions[c.SessionID] = cur
-}
-
-// Drop removes a closed MCP session from presence.
-func (p *IssuePresence) Drop(sessionID string) {
-	if p == nil || sessionID == "" {
-		return
+	if now.Sub(p.pruned) >= time.Minute {
+		p.pruned = now
+		for id, s := range p.sessions {
+			if now.Sub(s.LastSeen) > presenceRetention {
+				delete(p.sessions, id)
+			}
+		}
 	}
-	p.mu.Lock()
-	delete(p.sessions, sessionID)
-	p.mu.Unlock()
 }
 
 // Active returns sessions seen within maxIdle, newest first.
@@ -229,6 +233,9 @@ func (p *IssuePresence) Active(maxIdle time.Duration) []PresenceSession {
 	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
 	return out
 }
+
+// progressInterval is the least time between one actor's progress comments on an issue.
+const progressInterval = 15 * time.Second
 
 // --- Issue Bus DTOs ---
 
@@ -1422,8 +1429,14 @@ func (h *Hub) IssueComment(ctx context.Context, c IssueCaller, in IssueCommentIn
 		if h.progressThrottle == nil {
 			h.progressThrottle = map[string]time.Time{}
 		}
+		// Only the last progressInterval matters: forget older entries.
+		for k, at := range h.progressThrottle {
+			if now.Sub(at) >= progressInterval {
+				delete(h.progressThrottle, k)
+			}
+		}
 		last := h.progressThrottle[key]
-		if !last.IsZero() && now.Sub(last) < 15*time.Second {
+		if !last.IsZero() && now.Sub(last) < progressInterval {
 			h.progressMu.Unlock()
 			return store.IssueComment{}, store.Issue{}, issueErrf(ErrCodeThrottled, "fold small progress steps together or use signal_send for live coordination", "progress comments on %s are throttled (wait a few seconds)", store.IssueRef(tk))
 		}
