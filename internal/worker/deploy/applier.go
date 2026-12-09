@@ -88,11 +88,15 @@ type Applier struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // per environment directory
-	// oomAdj is what units ask for as OOMScoreAdjust, once known (oomScoreAdj).
+	// oomAdj is what units ask for as OOMScoreAdjust, once known (oomScoreAdj). Each
+	// lookup has its own mutex, held while it runs its subprocesses, so taking an
+	// environment's lock never waits on one.
+	oomMu  sync.Mutex
 	oomAdj *int
 	// detect finds the container runtime; found is what it found (containers).
-	detect func(ctx context.Context) (Containers, error)
-	found  *Containers
+	detect  func(ctx context.Context) (Containers, error)
+	foundMu sync.Mutex
+	found   *Containers
 	// credential and registries pull external images (Config).
 	credential func(ctx context.Context, deployID, reference string) (protocol.DeployCredential, error)
 	registries *http.Client
@@ -102,8 +106,8 @@ type Applier struct {
 // user manager's own score when that is higher (a unit cannot have less; managerOOMAdj
 // reads it). Asked once.
 func (a *Applier) oomScoreAdj(ctx context.Context) int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.oomMu.Lock()
+	defer a.oomMu.Unlock()
 	if a.oomAdj == nil {
 		v := DeployedOOMAdj
 		if m, ok := managerOOMAdj(ctx, a.run); ok {

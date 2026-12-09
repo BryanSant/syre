@@ -105,8 +105,8 @@ func composeUnit(e envDir, sv protocol.DeployService, releaseSID string, oomAdj 
 
 // containers returns the machine's runtime and compose command, found once.
 func (a *Applier) containers(ctx context.Context) (Containers, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.foundMu.Lock()
+	defer a.foundMu.Unlock()
 	if a.found != nil {
 		return *a.found, nil
 	}
