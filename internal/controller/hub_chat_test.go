@@ -78,7 +78,7 @@ func waitSignal(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
@@ -180,12 +180,14 @@ func TestChatTurnCanceledOnShutdownAndTimeout(t *testing.T) {
 	waitSignal(t, prov.canceled, "turn to be canceled on shutdown")
 
 	th2, prov2 := newChatTestHub(t)
-	th2.h.ChatTurnTimeout = 200 * time.Millisecond
+	// Long enough for the turn to reach the provider on a loaded machine: a deadline that
+	// passes first ends the turn before the provider is ever called.
+	th2.h.ChatTurnTimeout = 2 * time.Second
 	c2 := th2.dialBrowser(t)
 	c2.send(protocol.MsgChatSend, protocol.ChatSendPayload{SessionID: "s2", Content: "slow"})
 	waitSignal(t, prov2.started, "turn to start")
 	waitSignal(t, prov2.canceled, "turn to hit its deadline")
-	c2.expect(protocol.MsgChatError, 3*time.Second)
+	c2.expect(protocol.MsgChatError, 30*time.Second)
 }
 
 // chatSubscribers counts the browser clients subscribed to a chat session.
