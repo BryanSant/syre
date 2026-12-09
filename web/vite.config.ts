@@ -17,7 +17,7 @@ export default defineConfig({
       manifest: false, // Served from public/manifest.webmanifest
       injectManifest: {
         // Precache only the lightweight app shell; keep lazy chunks (shiki, xterm, modals) on-demand.
-        globPatterns: ['index.html', 'theme-init.js', 'manifest.webmanifest', 'favicon.ico', 'logo.svg', 'agents/*.svg', 'assets/index-*.{js,css}'],
+        globPatterns: ['index.html', 'theme-init.js', 'manifest.webmanifest', 'favicon.ico', 'logo.svg', 'crown.svg', 'agents/*.svg', 'assets/index-*.{js,css}'],
       },
       devOptions: {
         enabled: false,
