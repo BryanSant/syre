@@ -26,15 +26,7 @@ import (
 const recoveryPolicySetting = "recovery_policy"
 
 func fleetRecoveryPolicyFromMap(saved map[string]string) *store.RecoveryPolicy {
-	raw := strings.TrimSpace(saved[recoveryPolicySetting])
-	if raw == "" {
-		return nil
-	}
-	var p store.RecoveryPolicy
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return nil
-	}
-	return store.NormalizeRecoveryPolicy(&p)
+	return policySetting(saved, recoveryPolicySetting, store.NormalizeRecoveryPolicy)
 }
 
 func (h *Hub) fleetRecoveryPolicy(ctx context.Context) *store.RecoveryPolicy {
@@ -52,32 +44,13 @@ func (h *Hub) fleetRecoveryPolicy(ctx context.Context) *store.RecoveryPolicy {
 // store.DefaultRecoveryPolicy(). Any category configured at a more specific scope
 // replaces that category's ladder; unspecified categories inherit from the parent scope.
 func mergeRecoveryPolicies(fleet, project *store.RecoveryPolicy) *store.RecoveryPolicy {
-	def := store.DefaultRecoveryPolicy()
-	merged := make(map[protocol.ErrorKind][]store.RecoveryStep, len(def.Ladders))
-	for cat, steps := range def.Ladders {
-		cp := make([]store.RecoveryStep, len(steps))
-		copy(cp, steps)
-		merged[cat] = cp
-	}
-	if fleet = store.NormalizeRecoveryPolicy(fleet); fleet != nil {
-		for cat, steps := range fleet.Ladders {
-			if len(steps) > 0 {
-				cp := make([]store.RecoveryStep, len(steps))
-				copy(cp, steps)
-				merged[cat] = cp
-			}
+	layers := []map[protocol.ErrorKind][]store.RecoveryStep{store.DefaultRecoveryPolicy().Ladders}
+	for _, p := range []*store.RecoveryPolicy{store.NormalizeRecoveryPolicy(fleet), store.NormalizeRecoveryPolicy(project)} {
+		if p != nil {
+			layers = append(layers, p.Ladders)
 		}
 	}
-	if project = store.NormalizeRecoveryPolicy(project); project != nil {
-		for cat, steps := range project.Ladders {
-			if len(steps) > 0 {
-				cp := make([]store.RecoveryStep, len(steps))
-				copy(cp, steps)
-				merged[cat] = cp
-			}
-		}
-	}
-	return &store.RecoveryPolicy{Ladders: merged}
+	return &store.RecoveryPolicy{Ladders: overlayLists(layers...)}
 }
 
 func (h *Hub) effectiveRecoveryPolicy(ctx context.Context, projectID string) *store.RecoveryPolicy {

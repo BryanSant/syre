@@ -63,15 +63,35 @@ type RoutingDecision struct {
 }
 
 func fleetRoutingPolicyFromMap(saved map[string]string) *store.RoutingPolicy {
-	raw := strings.TrimSpace(saved[routingPolicySetting])
+	return policySetting(saved, routingPolicySetting, store.NormalizeRoutingPolicy)
+}
+
+// policySetting decodes the JSON policy stored under key and normalizes it; nil when it
+// is unset or does not parse.
+func policySetting[P any](saved map[string]string, key string, normalize func(*P) *P) *P {
+	raw := strings.TrimSpace(saved[key])
 	if raw == "" {
 		return nil
 	}
-	var p store.RoutingPolicy
+	var p P
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return nil
 	}
-	return store.NormalizeRoutingPolicy(&p)
+	return normalize(&p)
+}
+
+// overlayLists layers per-key lists: each later layer's non-empty list replaces the
+// key's list from the layers before it. The lists are copied.
+func overlayLists[K comparable, V any](layers ...map[K][]V) map[K][]V {
+	out := map[K][]V{}
+	for _, layer := range layers {
+		for k, list := range layer {
+			if len(list) > 0 {
+				out[k] = slices.Clone(list)
+			}
+		}
+	}
+	return out
 }
 
 func (h *Hub) fleetRoutingPolicy(ctx context.Context) *store.RoutingPolicy {
@@ -94,25 +114,13 @@ func mergeRoutingPolicies(fleet, project *store.RoutingPolicy) *store.RoutingPol
 	if fleet == nil && project == nil {
 		return nil
 	}
-	stages := make(map[string][]store.RoutingRule)
-	if fleet != nil {
-		for st, rules := range fleet.Stages {
-			if len(rules) > 0 {
-				cp := make([]store.RoutingRule, len(rules))
-				copy(cp, rules)
-				stages[st] = cp
-			}
+	var layers []map[string][]store.RoutingRule
+	for _, p := range []*store.RoutingPolicy{fleet, project} {
+		if p != nil {
+			layers = append(layers, p.Stages)
 		}
 	}
-	if project != nil {
-		for st, rules := range project.Stages {
-			if len(rules) > 0 {
-				cp := make([]store.RoutingRule, len(rules))
-				copy(cp, rules)
-				stages[st] = cp
-			}
-		}
-	}
+	stages := overlayLists(layers...)
 	if len(stages) == 0 {
 		return nil
 	}
