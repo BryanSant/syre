@@ -24,13 +24,6 @@ const (
 	DefaultProjectID = ids.DefaultProjectID
 )
 
-type PermissionMode string
-
-const (
-	PermissionFullAccess PermissionMode = "full_access" // Default ("YOLO")
-	PermissionSandboxed  PermissionMode = "sandboxed"   // Opt-in restriction
-)
-
 // WorkerStatus is whether a machine's syred is connected to the hub (Worker.Status).
 type WorkerStatus string
 
@@ -47,7 +40,7 @@ type Worker struct {
 	OS             string            `json:"os"`
 	Arch           string            `json:"arch"`
 	Isolation      string            `json:"isolation"`       // "vm", "container", "host"
-	PermissionMode PermissionMode    `json:"permission_mode"` // "full_access" | "sandboxed"
+	PermissionMode protocol.PermissionMode `json:"permission_mode"`
 	Agents         []string          `json:"agents"`
 	Tags           map[string]string `json:"tags"`
 	Status         WorkerStatus      `json:"status"`
@@ -308,7 +301,7 @@ type Task struct {
 	Branch             string         `json:"branch"`
 	Mode               string         `json:"mode"`            // "oneshot" | "interactive"
 	Origin             string         `json:"origin"`          // "orchestrator" | "direct" | "scratch"
-	PermissionMode     PermissionMode `json:"permission_mode"` // "full_access" | "sandboxed"
+	PermissionMode     protocol.PermissionMode `json:"permission_mode"`
 	OrphanPolicy       string         `json:"orphan_policy"`   // "fail" | "requeue"
 	Prompt             string         `json:"prompt"`
 	Status             string         `json:"status"` // "queued","assigned","running","idle","waiting_input","suspended","completed","failed","canceled"

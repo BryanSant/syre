@@ -91,7 +91,7 @@ func newSchedFleet(t *testing.T) *schedFleet {
 	mk := func(sid, worker, status string) store.Task {
 		tk := store.Task{ID: ids.UUID(), SID: sid, WorkerID: worker, Agent: "mock", Status: status, Prompt: "train",
 			Workdir: "/src/train", EffectiveDir: "/src/train", Mode: "oneshot", Origin: "orchestrator", WorkKey: "ml/train",
-			PermissionMode: store.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
+			PermissionMode: protocol.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 		if err := cs.st.CreateTask(ctx, tk); err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +246,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 	upsertBox(t, cs.st, "w-gone", "gone")
 	mk := func(sid, worker string) store.Task {
 		tk := store.Task{ID: ids.UUID(), SID: sid, WorkerID: worker, Agent: "mock", Status: protocol.TaskStatusRunning, Prompt: "x",
-			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess,
+			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: protocol.PermissionFullAccess,
 			OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 		if err := cs.st.CreateTask(ctx, tk); err != nil {
 			t.Fatal(err)

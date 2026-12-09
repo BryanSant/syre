@@ -38,19 +38,19 @@ func (e errInvalidSettings) Unwrap() error { return e.err }
 // SettingsUpdate is a partial settings change (PUT /api/settings). Nil fields are left
 // untouched.
 type SettingsUpdate struct {
-	LLMProvider           *string `json:"llm_provider"`
-	LLMModel              *string `json:"llm_model"`
-	LLMBaseURL            *string `json:"llm_base_url"`
-	LLMAPIKey             *string `json:"llm_api_key"`
-	ClearAPIKey           bool    `json:"clear_api_key"`
-	DefaultAgent          *string `json:"default_agent"`
-	DefaultModel          *string `json:"default_model"`
-	DefaultPermissionMode *string `json:"default_permission_mode"`
-	TerminalFontSize      *int    `json:"terminal_font_size"`
-	ChatFontSize          *int    `json:"chat_font_size"`
-	NotifySound           *bool   `json:"notify_sound"`
-	NotifyDesktop         *bool   `json:"notify_desktop"`
-	VetoAckMinutes        *int    `json:"veto_ack_minutes"`
+	LLMProvider           *string                  `json:"llm_provider"`
+	LLMModel              *string                  `json:"llm_model"`
+	LLMBaseURL            *string                  `json:"llm_base_url"`
+	LLMAPIKey             *string                  `json:"llm_api_key"`
+	ClearAPIKey           bool                     `json:"clear_api_key"`
+	DefaultAgent          *string                  `json:"default_agent"`
+	DefaultModel          *string                  `json:"default_model"`
+	DefaultPermissionMode *protocol.PermissionMode `json:"default_permission_mode"`
+	TerminalFontSize      *int                     `json:"terminal_font_size"`
+	ChatFontSize          *int                     `json:"chat_font_size"`
+	NotifySound           *bool                    `json:"notify_sound"`
+	NotifyDesktop         *bool                    `json:"notify_desktop"`
+	VetoAckMinutes        *int                     `json:"veto_ack_minutes"`
 	// DeviceIdleDays is the sliding expiry of device credentials (1-3650 days).
 	DeviceIdleDays *int `json:"device_idle_days"`
 	// Global delivery defaults (SYR-H50YW).
@@ -222,9 +222,9 @@ func (s *Server) preferenceSettings(ctx context.Context, u SettingsUpdate, updat
 		updates["default_model"] = strings.TrimSpace(*u.DefaultModel)
 	}
 	if u.DefaultPermissionMode != nil {
-		v := strings.TrimSpace(*u.DefaultPermissionMode)
-		if v == protocol.PermissionFullAccess || v == protocol.PermissionSandboxed {
-			updates["default_permission_mode"] = v
+		switch v := *u.DefaultPermissionMode; v {
+		case protocol.PermissionFullAccess, protocol.PermissionSandboxed:
+			updates["default_permission_mode"] = string(v)
 		}
 	}
 	if u.TerminalFontSize != nil && *u.TerminalFontSize >= 10 && *u.TerminalFontSize <= 24 {

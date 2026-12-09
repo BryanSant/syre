@@ -300,7 +300,7 @@ func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Tas
 		Prompt:         changeRequestPrompt(t, note),
 		Mode:           "interactive",
 		Origin:         protocol.TaskOriginDirect,
-		PermissionMode: string(t.PermissionMode),
+		PermissionMode: t.PermissionMode,
 	})
 	if err != nil {
 		return "", "", "", err

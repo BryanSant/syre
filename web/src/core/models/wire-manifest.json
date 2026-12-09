@@ -925,7 +925,7 @@
         "type": "controller.FanOutKind"
       },
       "permission_mode": {
-        "type": "string",
+        "type": "protocol.PermissionMode",
         "optional": true
       },
       "precheck": {
@@ -2271,7 +2271,7 @@
         "optional": true
       },
       "permission_mode": {
-        "type": "string",
+        "type": "protocol.PermissionMode",
         "optional": true
       },
       "project_id": {
@@ -2399,7 +2399,7 @@
         "type": "*string"
       },
       "default_permission_mode": {
-        "type": "*string"
+        "type": "*protocol.PermissionMode"
       },
       "device_idle_days": {
         "type": "*int"
@@ -3848,7 +3848,7 @@
         "type": "string"
       },
       "default_permission_mode": {
-        "type": "string"
+        "type": "protocol.PermissionMode"
       },
       "device_idle_days": {
         "type": "int"
@@ -5331,7 +5331,7 @@
         "optional": true
       },
       "permission_mode": {
-        "type": "string",
+        "type": "protocol.PermissionMode",
         "optional": true
       },
       "project_id": {
@@ -6963,7 +6963,7 @@
         "optional": true
       },
       "permission_mode": {
-        "type": "string"
+        "type": "protocol.PermissionMode"
       },
       "policy": {
         "type": "*protocol.MachinePolicy",
@@ -15385,7 +15385,7 @@
         "optional": true
       },
       "permission_mode": {
-        "type": "string"
+        "type": "protocol.PermissionMode"
       },
       "prompt": {
         "type": "string"
@@ -16088,7 +16088,7 @@
         "type": "string"
       },
       "permission_mode": {
-        "type": "string"
+        "type": "protocol.PermissionMode"
       },
       "tags": {
         "type": "map[string]string"
@@ -21770,7 +21770,7 @@
         "optional": true
       },
       "permission_mode": {
-        "type": "store.PermissionMode"
+        "type": "protocol.PermissionMode"
       },
       "project_id": {
         "type": "string",
@@ -22303,7 +22303,7 @@
         "optional": true
       },
       "permission_mode": {
-        "type": "store.PermissionMode"
+        "type": "protocol.PermissionMode"
       },
       "policy_json": {
         "type": "string",
@@ -23373,6 +23373,10 @@
       "read",
       "run"
     ],
+    "protocol.PermissionMode": [
+      "full_access",
+      "sandboxed"
+    ],
     "protocol.PlanItemStatus": [
       "completed",
       "in_progress",
@@ -23761,10 +23765,6 @@
       "same",
       "switched",
       "unused"
-    ],
-    "store.PermissionMode": [
-      "full_access",
-      "sandboxed"
     ],
     "store.RepoIdentity": [
       "hosted",

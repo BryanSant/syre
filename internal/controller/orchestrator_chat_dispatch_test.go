@@ -170,7 +170,7 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 	resSand, err := cs.svc.DispatchTask(execCtx, fleetapi.DispatchRequest{
 		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-sand-exec"},
 		Agent:          "agy",
-		PermissionMode: string(store.PermissionSandboxed),
+		PermissionMode: protocol.PermissionSandboxed,
 		RepoPath:       "/repo",
 		Prompt:         "check git status",
 	})

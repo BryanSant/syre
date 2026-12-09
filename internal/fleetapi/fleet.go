@@ -34,7 +34,7 @@ type WorkerStatusView struct {
 	OS             string                  `json:"os"`
 	Arch           string                  `json:"arch"`
 	Isolation      string                  `json:"isolation"`
-	PermissionMode string                  `json:"permission_mode"`
+	PermissionMode protocol.PermissionMode `json:"permission_mode"`
 	Agents         []string                `json:"agents"`
 	Tags           map[string]string       `json:"tags"`
 	Status         store.WorkerStatus      `json:"status"`

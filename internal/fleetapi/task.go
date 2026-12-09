@@ -23,13 +23,13 @@ type DispatchRequest struct {
 	UseCheckout *bool  `json:"use_checkout,omitzero"`
 	// CreateWorkdir creates a missing home-relative RepoPath on the machine the work
 	// lands on (the fleet workspace folder; SYR-W3SVZ).
-	CreateWorkdir  bool   `json:"create_workdir,omitzero"`
-	Prompt         string `json:"prompt"`
-	Mode           string `json:"mode,omitempty"`
-	Origin         string `json:"origin,omitempty"` // "orchestrator" | "direct" | "scratch"
-	PermissionMode string `json:"permission_mode,omitempty"`
-	OrphanPolicy   string `json:"orphan_policy,omitempty"`
-	TimeoutSeconds *int   `json:"timeout_seconds,omitzero"`
+	CreateWorkdir  bool                    `json:"create_workdir,omitzero"`
+	Prompt         string                  `json:"prompt"`
+	Mode           string                  `json:"mode,omitempty"`
+	Origin         string                  `json:"origin,omitempty"` // "orchestrator" | "direct" | "scratch"
+	PermissionMode protocol.PermissionMode `json:"permission_mode,omitempty"`
+	OrphanPolicy   string                  `json:"orphan_policy,omitempty"`
+	TimeoutSeconds *int                    `json:"timeout_seconds,omitzero"`
 	// AccountID selects the worker-local agent account ("" = the agent's default);
 	// ApprovalMode and Effort are the agent's own approval mode and effort IDs.
 	AccountID    string                `json:"account_id,omitempty" jsonschema:"Agent account on the worker (see GET /api/agents/accounts); empty = the agent's default account"`

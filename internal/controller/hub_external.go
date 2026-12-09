@@ -76,7 +76,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		Client:            p.Client,
 		Mode:              protocol.TaskModeInteractive,
 		Origin:            protocol.TaskOriginExternal,
-		PermissionMode:    store.PermissionFullAccess,
+		PermissionMode:    protocol.PermissionFullAccess,
 		Status:            status,
 		Title:             p.Title,
 		Summary:           p.Summary,

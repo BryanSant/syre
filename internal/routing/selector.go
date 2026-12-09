@@ -15,7 +15,7 @@ func MatchesSelector(
 	w store.Worker,
 	selector fleetapi.WorkerSelector,
 	agent string,
-	permMode store.PermissionMode,
+	permMode protocol.PermissionMode,
 ) bool {
 	return SelectorMismatch(w, selector, agent, permMode) == ""
 }
@@ -27,7 +27,7 @@ func SelectorMismatch(
 	w store.Worker,
 	selector fleetapi.WorkerSelector,
 	agent string,
-	permMode store.PermissionMode,
+	permMode protocol.PermissionMode,
 ) string {
 	if w.Status != store.WorkerOnline {
 		return "offline"
@@ -54,7 +54,7 @@ func SelectorMismatch(
 		return "no " + agent + " here"
 	}
 	// A sandboxed worker refuses full_access escalation.
-	if w.PermissionMode == store.PermissionSandboxed && permMode == store.PermissionFullAccess {
+	if w.PermissionMode == protocol.PermissionSandboxed && permMode == protocol.PermissionFullAccess {
 		return "sandboxed: no full access"
 	}
 	if !tagsMatch(w.Tags, selector.Tags) {

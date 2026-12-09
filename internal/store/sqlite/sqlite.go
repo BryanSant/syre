@@ -107,7 +107,7 @@ func (s *SQLiteStore) UpsertWorker(ctx context.Context, w store.Worker) error {
 		w.Isolation = "host"
 	}
 	if w.PermissionMode == "" {
-		w.PermissionMode = store.PermissionFullAccess
+		w.PermissionMode = protocol.PermissionFullAccess
 	}
 	if w.LastSeenAt.IsZero() {
 		w.LastSeenAt = time.Now().UTC()
@@ -193,7 +193,7 @@ func (s *SQLiteStore) EnsureWorker(ctx context.Context, w store.Worker) (store.W
 		w.Isolation = "host"
 	}
 	if w.PermissionMode == "" {
-		w.PermissionMode = store.PermissionFullAccess
+		w.PermissionMode = protocol.PermissionFullAccess
 	}
 	if w.LastSeenAt.IsZero() {
 		w.LastSeenAt = time.Now().UTC()
@@ -345,7 +345,7 @@ func scanWorker(scanner interface{ Scan(...any) error }) (store.Worker, error) {
 		}
 		return store.Worker{}, err
 	}
-	w.PermissionMode = store.PermissionMode(perm)
+	w.PermissionMode = protocol.PermissionMode(perm)
 	w.LastSeenAt = ParseTime(lastSeen)
 	w.FactsJSON = factsJSON
 	if factsUpdated.Valid && factsUpdated.String != "" {
@@ -499,7 +499,7 @@ func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.T
 		t.Origin = protocol.TaskOriginOrchestrator
 	}
 	if t.PermissionMode == "" {
-		t.PermissionMode = store.PermissionFullAccess
+		t.PermissionMode = protocol.PermissionFullAccess
 	}
 	if t.OrphanPolicy == "" {
 		t.OrphanPolicy = protocol.OrphanPolicyFail
@@ -594,7 +594,7 @@ func (s *SQLiteStore) upsertExternalTask(ctx context.Context, t store.Task, chan
 		t.SessionKind = "chat"
 	}
 	if t.PermissionMode == "" {
-		t.PermissionMode = store.PermissionFullAccess
+		t.PermissionMode = protocol.PermissionFullAccess
 	}
 	if t.OrphanPolicy == "" {
 		t.OrphanPolicy = protocol.OrphanPolicyFail
@@ -995,7 +995,7 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 		return store.Task{}, err
 	}
 	t.WorkerID = workerID.String
-	t.PermissionMode = store.PermissionMode(perm)
+	t.PermissionMode = protocol.PermissionMode(perm)
 	if strings.TrimSpace(followupsJSON) != "" {
 		_ = json.Unmarshal([]byte(followupsJSON), &t.Followups, protocol.JSONOptions)
 	}

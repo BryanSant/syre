@@ -1197,7 +1197,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 	if setup, sErr := h.subscriptions.ResolveAgentSetup(ctx, cs.IssueID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
 		open.AgentSetup = setup
 	}
-	var workerPermMode store.PermissionMode
+	var workerPermMode protocol.PermissionMode
 	if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
 		open.UseGitBash = w.AgentsUseGitBash
 		workerPermMode = w.PermissionMode
@@ -1221,7 +1221,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			if a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
 				acctPtr = &a
 			}
-			if mode := issueApprovalMode(cs.Agent, workerPermMode == store.PermissionSandboxed, acctPtr); mode != "" {
+			if mode := issueApprovalMode(cs.Agent, workerPermMode == protocol.PermissionSandboxed, acctPtr); mode != "" {
 				open.ApprovalMode = mode
 			}
 			open.AutoApproveWorkdir = true

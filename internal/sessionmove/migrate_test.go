@@ -33,7 +33,7 @@ func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
 	svc, st := newTestService(t)
 	ctx := context.Background()
 	tk := store.Task{ID: ids.UUID(), SID: "tabc", Agent: "mock", Prompt: "fix the parser", Summary: "half way", Status: protocol.TaskStatusFailed,
-		Workdir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
+		Workdir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: protocol.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 	if err := st.CreateTask(ctx, tk); err != nil {
 		t.Fatal(err)
 	}

@@ -74,7 +74,7 @@ func (m *migration) dispatchRequest(ctx context.Context, old store.Task, note st
 		Prompt:         note,
 		Mode:           old.Mode,
 		Origin:         old.Origin,
-		PermissionMode: string(old.PermissionMode),
+		PermissionMode: old.PermissionMode,
 		OrphanPolicy:   old.OrphanPolicy,
 		ApprovalMode:   orig.ApprovalMode,
 		Effort:         orig.Effort,
@@ -143,7 +143,7 @@ func (m *migration) newChat(ctx context.Context, now time.Time) store.ChatSessio
 		}
 		sandboxed := false
 		if w, err := d.Store.GetWorker(ctx, m.to); err == nil {
-			sandboxed = w.PermissionMode == store.PermissionSandboxed
+			sandboxed = w.PermissionMode == protocol.PermissionSandboxed
 		}
 		if mode := d.Work.ApprovalMode(cs.Agent, sandboxed, acct); mode != "" {
 			cs.ApprovalMode = mode

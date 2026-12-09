@@ -646,7 +646,7 @@ func newDoctorCmd() *cobra.Command {
 
 // printDoctorPosture prints the machine's isolation, permissions, roots, guardrails and
 // shell environment.
-func printDoctorPosture(ctx context.Context, cfg config.WorkerConfig, permMode string) {
+func printDoctorPosture(ctx context.Context, cfg config.WorkerConfig, permMode protocol.PermissionMode) {
 	fmt.Printf("syred doctor (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
 	fmt.Printf("  Isolation Tier   : %s\n", cfg.Isolation)
 	fmt.Printf("  Permission Mode  : %s\n", permMode)
@@ -696,7 +696,7 @@ func printDoctorDrivers(cfg config.WorkerConfig) {
 }
 
 // checkDoctorPTY verifies PTY allocation works by running the mock driver in one.
-func checkDoctorPTY(permMode string) {
+func checkDoctorPTY(permMode protocol.PermissionMode) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	mockDrv, _ := drivers.DefaultRegistry.Get("mock")

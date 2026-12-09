@@ -31,7 +31,7 @@ func TestSQLiteStoreCRUDAndWAL(t *testing.T) {
 		OS:             "linux",
 		Arch:           "amd64",
 		Isolation:      "container",
-		PermissionMode: store.PermissionFullAccess,
+		PermissionMode: protocol.PermissionFullAccess,
 		Agents:         []string{"claude", "agy"},
 		Tags:           map[string]string{"env": "podman"},
 		Status:         "online",
@@ -62,7 +62,7 @@ func TestSQLiteStoreCRUDAndWAL(t *testing.T) {
 		Workdir:        "/repo",
 		Branch:         "feat/x",
 		Mode:           protocol.TaskModeOneshot,
-		PermissionMode: store.PermissionFullAccess,
+		PermissionMode: protocol.PermissionFullAccess,
 		Prompt:         "implement feature x",
 		Status:         protocol.TaskStatusQueued,
 	}

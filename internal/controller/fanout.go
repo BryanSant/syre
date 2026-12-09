@@ -48,7 +48,7 @@ type FanOutRequest struct {
 	Agent          string                  `json:"agent,omitempty"`     // for agent_sweep
 	Prompt         string                  `json:"prompt,omitempty"`    // for agent_sweep
 	Precheck       bool                    `json:"precheck,omitzero"`   // if true for agent_sweep, skip machines with 0 deterministic matches
-	PermissionMode string                  `json:"permission_mode,omitempty"`
+	PermissionMode protocol.PermissionMode `json:"permission_mode,omitempty"`
 }
 
 type FanOutMachineOutcome struct {
@@ -84,9 +84,9 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 		return FanOutResult{}, fmt.Errorf("unknown fan-out kind %q", req.Kind)
 	}
 	req.WorkerSelector.WorkerID = ids.Resolve(ctx, s.store, ids.Machine, req.WorkerSelector.WorkerID)
-	permMode := store.PermissionMode(req.PermissionMode)
+	permMode := req.PermissionMode
 	if permMode == "" {
-		permMode = store.PermissionFullAccess
+		permMode = protocol.PermissionFullAccess
 	}
 	f := &fanOut{s: s, req: req, kind: kind, permMode: permMode}
 	targets, skipped, err := f.targets(ctx)
@@ -124,7 +124,7 @@ type fanOut struct {
 	s        *FleetService
 	req      FanOutRequest
 	kind     FanOutKind
-	permMode store.PermissionMode
+	permMode protocol.PermissionMode
 	mu       sync.Mutex
 	out      FanOutResult
 }
@@ -297,7 +297,7 @@ func (f *fanOut) sweep(ctx context.Context, w store.Worker, outcome FanOutMachin
 		Prompt:         req.Prompt,
 		Mode:           protocol.TaskModeOneshot,
 		Origin:         protocol.TaskOriginOrchestrator,
-		PermissionMode: string(f.permMode),
+		PermissionMode: f.permMode,
 	})
 	if dErr != nil {
 		outcome.Status = FanOutError

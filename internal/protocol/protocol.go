@@ -147,10 +147,13 @@ const (
 	TaskModeInteractive = "interactive"
 )
 
-// Permission modes.
+// PermissionMode is whether a machine (and the agents it runs) has full access to
+// its host or runs sandboxed.
+type PermissionMode string
+
 const (
-	PermissionFullAccess = "full_access"
-	PermissionSandboxed  = "sandboxed"
+	PermissionFullAccess PermissionMode = "full_access" // Default ("YOLO")
+	PermissionSandboxed  PermissionMode = "sandboxed"   // Opt-in restriction
 )
 
 // Orphan policies.
@@ -424,7 +427,7 @@ type WorkerInfo struct {
 	OS             string            `json:"os"`
 	Arch           string            `json:"arch"`
 	Isolation      string            `json:"isolation"`
-	PermissionMode string            `json:"permission_mode"`
+	PermissionMode PermissionMode    `json:"permission_mode"`
 	Agents         []string          `json:"agents"`
 	Tags           map[string]string `json:"tags"`
 	Facts          *MachineFacts     `json:"facts,omitzero"`
@@ -833,7 +836,7 @@ type TaskStartPayload struct {
 	CreateWorkdir  bool   `json:"create_workdir,omitzero"`
 	Prompt         string `json:"prompt"`
 	Mode           string `json:"mode"`
-	PermissionMode string `json:"permission_mode"`
+	PermissionMode PermissionMode `json:"permission_mode"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
 	Cols           uint16 `json:"cols,omitzero"`
 	Rows           uint16 `json:"rows,omitzero"`

@@ -334,7 +334,7 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 	t := store.Task{ID: ids.UUID(), SID: sid, WorkerID: d.Machine, ProjectID: ep.ProjectID, RepoID: repoID, IssueID: ep.ID, IssueTitle: ep.Title,
 		Title: "Deliver epic " + store.IssueRef(ep), Prompt: "The integration branch " + epic.IntegrationBranch(ep.SID) + " of epic " + store.IssueRef(ep),
 		SessionKind: "delivery", Mode: "oneshot", Origin: protocol.TaskOriginOrchestrator, Branch: epic.IntegrationBranch(ep.SID),
-		PermissionMode: store.PermissionFullAccess, OrphanPolicy: "fail", Status: protocol.TaskStatusCompleted, Workdir: workdir,
+		PermissionMode: protocol.PermissionFullAccess, OrphanPolicy: "fail", Status: protocol.TaskStatusCompleted, Workdir: workdir,
 		EffectiveDir: workdir, Cause: &cause, CreatedAt: now, StartedAt: &now, CompletedAt: &now,
 		Summary: "The integration branch passed its gate; approve to deliver it once."}
 	if err := h.store.CreateTask(ctx, t); err != nil {

@@ -69,7 +69,7 @@ func TestBuildChatOpenIssueApprovalAndProjectOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wSand.PermissionMode = store.PermissionSandboxed
+	wSand.PermissionMode = protocol.PermissionSandboxed
 	if err := cs.st.UpsertWorker(ctx, wSand); err != nil {
 		t.Fatal(err)
 	}

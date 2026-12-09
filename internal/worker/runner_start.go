@@ -33,7 +33,7 @@ type startSetup struct {
 	ctx context.Context // setup context, bounded by GitSetupTimeout
 
 	// admitStart
-	permMode string
+	permMode protocol.PermissionMode
 	drv      drivers.AgentDriver
 
 	// prepareCheckouts

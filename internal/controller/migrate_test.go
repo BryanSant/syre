@@ -460,7 +460,7 @@ func TestMigrateTaskRefusals(t *testing.T) {
 	w3 := mkWorker("w3")
 	mk := func(mut func(*store.Task)) string {
 		tk := store.Task{ID: ids.UUID(), SID: "t" + ids.UUID()[30:], WorkerID: w1, Agent: "mock", Status: protocol.TaskStatusRunning,
-			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess,
+			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: protocol.PermissionFullAccess,
 			OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 		mut(&tk)
 		if err := th.st.CreateTask(ctx, tk); err != nil {
@@ -514,7 +514,7 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 		}
 	}
 	if err := th.st.CreateTask(ctx, store.Task{ID: taskID, SID: "tstuck", WorkerID: "w-a", Agent: "mock", Status: protocol.TaskStatusRunning,
-		Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess,
+		Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: protocol.PermissionFullAccess,
 		OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}

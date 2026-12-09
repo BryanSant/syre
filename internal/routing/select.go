@@ -20,7 +20,7 @@ func SelectWorker(
 	activeCounts map[string]int,
 	selector fleetapi.WorkerSelector,
 	agent string,
-	permMode store.PermissionMode,
+	permMode protocol.PermissionMode,
 ) (store.Worker, bool) {
 	w, _, ok := SelectWorkerScored(workers, activeCounts, selector, agent, permMode, PlacementOpts{})
 	return w, ok
@@ -122,11 +122,11 @@ func SelectWorkerScored(
 	activeCounts map[string]int,
 	selector fleetapi.WorkerSelector,
 	agent string,
-	permMode store.PermissionMode,
+	permMode protocol.PermissionMode,
 	opts PlacementOpts,
 ) (store.Worker, fleetapi.PlacementOutcome, bool) {
 	if permMode == "" {
-		permMode = store.PermissionFullAccess
+		permMode = protocol.PermissionFullAccess
 	}
 	var out fleetapi.PlacementOutcome
 	var requires []store.PlacementRule

@@ -48,7 +48,7 @@ func toWorkerView(w store.Worker, active int, metrics *protocol.WorkerMetrics) f
 		OS:               w.OS,
 		Arch:             w.Arch,
 		Isolation:        w.Isolation,
-		PermissionMode:   string(w.PermissionMode),
+		PermissionMode:   w.PermissionMode,
 		Agents:           w.Agents,
 		Tags:             w.Tags,
 		Status:           w.Status,
@@ -323,7 +323,7 @@ func (s *FleetService) dispatchParentChat(ctx context.Context, named string, cau
 // chosen: the one named, else its parent chat's (a Full access orchestrator's children
 // are Full access), else the permission mode's (full_access is full-access, else auto).
 // Placement needs it to skip accounts that can't enforce it.
-func (s *FleetService) requestedApproval(ctx context.Context, named protocol.ApprovalMode, parentChatID string, permMode store.PermissionMode) protocol.ApprovalMode {
+func (s *FleetService) requestedApproval(ctx context.Context, named protocol.ApprovalMode, parentChatID string, permMode protocol.PermissionMode) protocol.ApprovalMode {
 	mode := protocol.CanonicalApprovalMode(named)
 	if mode == "" && parentChatID != "" {
 		if parent, err := s.store.GetChatSession(ctx, parentChatID); err == nil {
@@ -331,7 +331,7 @@ func (s *FleetService) requestedApproval(ctx context.Context, named protocol.App
 		}
 	}
 	if mode == "" {
-		if permMode == store.PermissionFullAccess {
+		if permMode == protocol.PermissionFullAccess {
 			mode = protocol.ApprovalModeFullAccess
 		} else {
 			mode = protocol.ApprovalModeAuto

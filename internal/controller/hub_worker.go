@@ -225,7 +225,7 @@ func (h *Hub) registerWorkerRow(ctx context.Context, ls *linkSession) {
 		OS:             hw.OS,
 		Arch:           hw.Arch,
 		Isolation:      hw.Isolation,
-		PermissionMode: store.PermissionMode(hw.PermissionMode),
+		PermissionMode: hw.PermissionMode,
 		Agents:         hw.Agents,
 		Tags:           hw.Tags,
 		Status:         store.WorkerOnline,

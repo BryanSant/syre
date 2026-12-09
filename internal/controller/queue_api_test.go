@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -61,7 +62,7 @@ func setupQueueFixtures(t *testing.T) (*chatServer, store.Project, store.Repo, s
 		OS:             "linux",
 		Arch:           "amd64",
 		Isolation:      "host",
-		PermissionMode: store.PermissionFullAccess,
+		PermissionMode: protocol.PermissionFullAccess,
 		Agents:         []string{"claude", "codex"},
 		Status:         store.WorkerOnline,
 		LastSeenAt:     time.Now().UTC(),
@@ -473,7 +474,7 @@ func TestQueueSteerAndPacketSteeringNote(t *testing.T) {
 		OS:             "windows",
 		Arch:           "amd64",
 		Isolation:      "host",
-		PermissionMode: store.PermissionFullAccess,
+		PermissionMode: protocol.PermissionFullAccess,
 		Agents:         []string{"codex", "claude"},
 		Status:         store.WorkerOnline,
 		LastSeenAt:     time.Now().UTC(),

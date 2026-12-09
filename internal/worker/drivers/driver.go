@@ -90,7 +90,7 @@ type LaunchOptions struct {
 	Workdir        string
 	Model          string
 	Mode           string // "oneshot" | "interactive"
-	PermissionMode string // "full_access" | "sandboxed"
+	PermissionMode protocol.PermissionMode
 	// Env is appended to the daemon's environment; the runner puts the selected
 	// account's env here (e.g. CLAUDE_CONFIG_DIR), so drivers locate that account's state.
 	Env []string
@@ -221,7 +221,7 @@ func (r *Registry) DetectInstalled(includeMock bool) []string {
 }
 
 // IsFullAccess returns true unless sandboxed mode is explicitly requested.
-func IsFullAccess(permissionMode string) bool {
+func IsFullAccess(permissionMode protocol.PermissionMode) bool {
 	return permissionMode != protocol.PermissionSandboxed
 }
 

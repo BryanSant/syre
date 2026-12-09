@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
@@ -67,7 +68,7 @@ func TestIssueWhosePacketFailsWaitsWithAReason(t *testing.T) {
 	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: "repo-pk"}); err != nil {
 		t.Fatal(err)
 	}
-	wk := store.Worker{ID: "w-pk", Name: "pk-box", OS: "linux", Arch: "amd64", Isolation: "host", PermissionMode: store.PermissionFullAccess,
+	wk := store.Worker{ID: "w-pk", Name: "pk-box", OS: "linux", Arch: "amd64", Isolation: "host", PermissionMode: protocol.PermissionFullAccess,
 		Agents: []string{"claude"}, Status: store.WorkerOnline, LastSeenAt: time.Now().UTC()}
 	if err := st.UpsertWorker(ctx, wk); err != nil {
 		t.Fatal(err)

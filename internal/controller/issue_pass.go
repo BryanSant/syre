@@ -34,7 +34,7 @@ type issuePass struct {
 
 	defaultAgent  string
 	defaultModel  string
-	permMode      store.PermissionMode
+	permMode      protocol.PermissionMode
 	fleetUnit     string
 	fleetRouting  *store.RoutingPolicy
 	fleetRecovery *store.RecoveryPolicy
@@ -60,9 +60,9 @@ type resolvedBinding struct {
 func (p *issuePass) applySettings(saved map[string]string) {
 	p.defaultAgent = strings.TrimSpace(saved["default_agent"])
 	p.defaultModel = strings.TrimSpace(saved["default_model"])
-	p.permMode = store.PermissionMode(strings.TrimSpace(saved["default_permission_mode"]))
+	p.permMode = protocol.PermissionMode(strings.TrimSpace(saved["default_permission_mode"]))
 	if p.permMode == "" {
-		p.permMode = store.PermissionFullAccess
+		p.permMode = protocol.PermissionFullAccess
 	}
 	p.fleetUnit = parseDispatchUnit(saved[dispatchUnitSetting])
 	p.fleetRouting = parseRoutingPolicy(saved[routingPolicySetting])

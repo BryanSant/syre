@@ -35,7 +35,7 @@ type dispatchRun struct {
 	explicitModel   bool
 	origin          string
 	mode            string
-	permMode        store.PermissionMode
+	permMode        protocol.PermissionMode
 	orphanPolicy    string
 	useCheckout     bool
 	timeoutSecs     int
@@ -203,9 +203,9 @@ func (d *dispatchRun) normalize(ctx context.Context) error {
 		return fmt.Errorf("prompt is required")
 	}
 
-	d.permMode = store.PermissionMode(req.PermissionMode)
+	d.permMode = req.PermissionMode
 	if d.permMode == "" {
-		d.permMode = store.PermissionFullAccess
+		d.permMode = protocol.PermissionFullAccess
 	}
 	d.orphanPolicy = req.OrphanPolicy
 	if d.orphanPolicy == "" {
@@ -640,7 +640,7 @@ func (d *dispatchRun) startPayload(ctx context.Context, task store.Task) (protoc
 
 	// The approval mode placement used, capped to auto on a sandboxed machine.
 	resolvedApproval := d.approval
-	if d.ok && d.selected.PermissionMode == store.PermissionSandboxed && protocol.IsFullAccessApproval(resolvedApproval) {
+	if d.ok && d.selected.PermissionMode == protocol.PermissionSandboxed && protocol.IsFullAccessApproval(resolvedApproval) {
 		resolvedApproval = protocol.ApprovalModeAuto
 	}
 
@@ -656,7 +656,7 @@ func (d *dispatchRun) startPayload(ctx context.Context, task store.Task) (protoc
 		CreateWorkdir:  req.CreateWorkdir,
 		Prompt:         req.Prompt,
 		Mode:           d.mode,
-		PermissionMode: string(d.permMode),
+		PermissionMode: d.permMode,
 		TimeoutSeconds: d.timeoutSecs,
 		AccountID:      req.AccountID,
 		ApprovalMode:   resolvedApproval,

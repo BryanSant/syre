@@ -671,20 +671,20 @@ func applySavedOrchestratorSettings(orch *config.OrchestratorConfig, saved map[s
 }
 
 type settingsResponse struct {
-	LLMProvider           string `json:"llm_provider"`
-	LLMModel              string `json:"llm_model"`
-	LLMBaseURL            string `json:"llm_base_url"`
-	LLMAPIKeySet          bool   `json:"llm_api_key_set"`
-	DefaultAgent          string `json:"default_agent"`
-	DefaultModel          string `json:"default_model"`
-	LastUsedMachine       string `json:"last_used_machine"`
-	LastUsedAgent         string `json:"last_used_agent"`
-	LastUsedModel         string `json:"last_used_model"`
-	DefaultPermissionMode string `json:"default_permission_mode"`
-	TerminalFontSize      int    `json:"terminal_font_size"`
-	ChatFontSize          int    `json:"chat_font_size"`
-	NotifySound           bool   `json:"notify_sound"`
-	NotifyDesktop         bool   `json:"notify_desktop"`
+	LLMProvider           string                  `json:"llm_provider"`
+	LLMModel              string                  `json:"llm_model"`
+	LLMBaseURL            string                  `json:"llm_base_url"`
+	LLMAPIKeySet          bool                    `json:"llm_api_key_set"`
+	DefaultAgent          string                  `json:"default_agent"`
+	DefaultModel          string                  `json:"default_model"`
+	LastUsedMachine       string                  `json:"last_used_machine"`
+	LastUsedAgent         string                  `json:"last_used_agent"`
+	LastUsedModel         string                  `json:"last_used_model"`
+	DefaultPermissionMode protocol.PermissionMode `json:"default_permission_mode"`
+	TerminalFontSize      int                     `json:"terminal_font_size"`
+	ChatFontSize          int                     `json:"chat_font_size"`
+	NotifySound           bool                    `json:"notify_sound"`
+	NotifyDesktop         bool                    `json:"notify_desktop"`
 	// VetoAckMinutes is how long a veto waits for the agent's acknowledgement before it
 	// escalates in Needs you.
 	VetoAckMinutes int `json:"veto_ack_minutes"`
@@ -740,7 +740,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 	orch := s.cfg.Orchestrator
 	s.cfgMu.RUnlock()
 
-	perm := saved["default_permission_mode"]
+	perm := protocol.PermissionMode(saved["default_permission_mode"])
 	if perm == "" {
 		perm = protocol.PermissionFullAccess
 	}

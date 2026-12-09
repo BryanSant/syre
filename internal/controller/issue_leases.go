@@ -555,7 +555,7 @@ func (p *issuePass) runChat(ctx context.Context, run *issueRun) store.ChatSessio
 		if a, ok := h.lookupAccount(ctx, w.ID, cs.Agent, cs.AccountID); ok {
 			acctPtr = &a
 		}
-		if mode := issueApprovalMode(cs.Agent, w.PermissionMode == store.PermissionSandboxed, acctPtr); mode != "" {
+		if mode := issueApprovalMode(cs.Agent, w.PermissionMode == protocol.PermissionSandboxed, acctPtr); mode != "" {
 			cs.ApprovalMode = mode
 		}
 	}
