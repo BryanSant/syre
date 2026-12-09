@@ -687,3 +687,17 @@ func TestManagerRemovesLeasedCredentialFiles(t *testing.T) {
 		t.Fatalf("after shutdown the credentials are still there: %v", err)
 	}
 }
+
+// A chat deleted on the hub is forgotten: its engine closes and its state goes, so the
+// manager does not keep every chat it ever ran.
+func TestManagerForgetChatDropsState(t *testing.T) {
+	tm := newTestManager(t, nil)
+	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "hello"})
+	tm.col.waitFor(t, 0, "turn_end", kind(protocol.EventTurnEnd))
+	tm.ForgetChat("c1")
+	waitUntil(t, "chat forgotten", func() bool { return tm.chat("c1", false) == nil })
+	if len(tm.Chats()) != 0 {
+		t.Fatalf("chats after forget: %+v", tm.Chats())
+	}
+}

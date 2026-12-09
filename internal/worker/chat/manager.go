@@ -625,28 +625,30 @@ type Discarder interface {
 // DiscardChat ends the chat's engine, deletes what the engine stored for its session
 // (engines implementing Discarder; only forks), and forgets the chat.
 func (m *Manager) DiscardChat(chatID string) {
+	m.dropChat(chatID, true)
+}
+
+// ForgetChat ends the chat's engine and forgets the chat (it was deleted on the hub);
+// what the engine stored for its session stays.
+func (m *Manager) ForgetChat(chatID string) {
+	m.dropChat(chatID, false)
+}
+
+// dropChat ends the chat's engine, deletes what the engine stored for its session when
+// discard is set, and removes the chat's state.
+func (m *Manager) dropChat(chatID string, discard bool) {
 	c := m.chat(chatID, false)
 	if c == nil {
 		return
 	}
+	why := "deleted on the hub"
+	if discard {
+		why = "discarded by hub"
+	}
 	m.enqueue(c, func() {
-		m.closeSession(c, "discarded by hub")
-		c.mu.Lock()
-		o, sid, acct := c.opts, c.agentSessionID, c.acct
-		c.mu.Unlock()
-		if eng, ok := m.Engine(o.Agent); ok {
-			if d, ok := eng.(Discarder); ok {
-				if cwd, err := ResolveCwd(o.Cwd); err == nil {
-					o.Cwd = cwd
-				}
-				// A chat never opened by this syred has no account (its lease comes with
-				// an open), so there is no session of it to discard here.
-				if acct.ID != "" {
-					if err := d.Discard(acct, o, sid); err != nil {
-						m.log.Warn("discarding a chat session failed", "chat_id", chatID, "err", err)
-					}
-				}
-			}
+		m.closeSession(c, why)
+		if discard {
+			m.discardSession(c)
 		}
 		m.mu.Lock()
 		if m.chats[chatID] == c {
@@ -654,6 +656,33 @@ func (m *Manager) DiscardChat(chatID string) {
 		}
 		m.mu.Unlock()
 	})
+}
+
+// discardSession deletes what the chat's engine stored for its session (engines
+// implementing Discarder).
+func (m *Manager) discardSession(c *chatState) {
+	c.mu.Lock()
+	o, sid, acct := c.opts, c.agentSessionID, c.acct
+	c.mu.Unlock()
+	// A chat never opened by this syred has no account (its lease comes with an open),
+	// so there is no session of it to discard here.
+	if acct.ID == "" {
+		return
+	}
+	eng, ok := m.Engine(o.Agent)
+	if !ok {
+		return
+	}
+	d, ok := eng.(Discarder)
+	if !ok {
+		return
+	}
+	if cwd, err := ResolveCwd(o.Cwd); err == nil {
+		o.Cwd = cwd
+	}
+	if err := d.Discard(acct, o, sid); err != nil {
+		m.log.Warn("discarding a chat session failed", "chat_id", c.id, "err", err)
+	}
 }
 
 // Shutdown closes every session and stops the manager. It waits for engines to exit (each

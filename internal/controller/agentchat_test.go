@@ -620,11 +620,13 @@ func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
 		t.Fatalf("bearer MCP request with Origin rejected: %d", resp.StatusCode)
 	}
 
-	// Deleting the chat revokes the token.
+	// Deleting the chat revokes the token, and the machine forgets the chat.
 	if code, raw := cs.api(t, http.MethodDelete, "/api/chats/"+chat.ID, nil); code != 200 {
 		t.Fatalf("delete: %d %s", code, raw)
 	}
-	w.expect(protocol.MsgAgentChatClose, 3*time.Second)
+	if cl, _ := protocol.DecodePayload[protocol.AgentChatClose](w.expect(protocol.MsgAgentChatClose, 3*time.Second)); !cl.Forget || cl.Discard {
+		t.Fatalf("close on delete: %+v", cl)
+	}
 	resp = doReq(t, http.MethodPost, url, strings.NewReader(`{}`), map[string]string{"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("token after delete: %d", resp.StatusCode)

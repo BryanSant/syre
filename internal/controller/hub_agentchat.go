@@ -1880,7 +1880,7 @@ func (h *Hub) forgetChat(chatID, workerID string) {
 		closeMCPServerSessions(srv)
 	}
 	if wc != nil {
-		h.sendWorkerJSON(wc, protocol.MsgAgentChatClose, protocol.AgentChatClose{ChatID: chatID})
+		h.sendWorkerJSON(wc, protocol.MsgAgentChatClose, protocol.AgentChatClose{ChatID: chatID, Forget: true})
 	}
 }
 

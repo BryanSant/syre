@@ -416,8 +416,12 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 		}
 	case protocol.MsgAgentChatClose:
 		if p, err := protocol.DecodePayload[protocol.AgentChatClose](env); err == nil {
-			if p.Discard {
-				d.chat.DiscardChat(p.ChatID)
+			if p.Discard || p.Forget {
+				if p.Discard {
+					d.chat.DiscardChat(p.ChatID)
+				} else {
+					d.chat.ForgetChat(p.ChatID)
+				}
 				d.activity.Forget("chat:" + p.ChatID)
 				d.shells.Forget("chat:" + p.ChatID)
 			} else if p.CancelTurn {
