@@ -54,7 +54,7 @@ type Service struct {
 	now      func() time.Time
 
 	mu      sync.Mutex
-	uploads map[string]*sync.Mutex // per upload: its requests one at a time
+	uploads map[string]*uploadLock // per upload being used: its requests one at a time
 }
 
 // New builds the Service.
@@ -69,7 +69,7 @@ func New(d Deps) (*Service, error) {
 		return nil, fmt.Errorf("create the registry's upload directory: %w", err)
 	}
 	s := &Service{store: d.Store, projects: d.Projects, blobs: d.Blobs, keeper: d.Keeper, maxBlob: d.MaxBlob, dir: d.UploadDir,
-		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, uploads: map[string]*sync.Mutex{}}
+		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, uploads: map[string]*uploadLock{}}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -241,23 +241,32 @@ type UploadState struct {
 
 func (s *Service) uploadPath(id string) string { return filepath.Join(s.dir, id) }
 
-// lockUpload serializes one upload's requests.
-func (s *Service) lockUpload(id string) func() {
-	s.mu.Lock()
-	m, ok := s.uploads[id]
-	if !ok {
-		m = &sync.Mutex{}
-		s.uploads[id] = m
-	}
-	s.mu.Unlock()
-	m.Lock()
-	return m.Unlock
+// uploadLock is one upload's lock and how many requests hold or wait for it.
+type uploadLock struct {
+	mu   sync.Mutex
+	refs int
 }
 
-func (s *Service) forgetLock(id string) {
+// lockUpload serializes one upload's requests. The lock is kept only while a request
+// holds or waits for it, so ids that name no upload leave nothing behind.
+func (s *Service) lockUpload(id string) func() {
 	s.mu.Lock()
-	delete(s.uploads, id)
+	l, ok := s.uploads[id]
+	if !ok {
+		l = &uploadLock{}
+		s.uploads[id] = l
+	}
+	l.refs++
 	s.mu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.mu.Lock()
+		if l.refs--; l.refs == 0 {
+			delete(s.uploads, id)
+		}
+		s.mu.Unlock()
+	}
 }
 
 // StartUpload starts an upload into the repository (creating it).
@@ -434,7 +443,6 @@ func (s *Service) dropUpload(ctx context.Context, id string) {
 	if err := os.Remove(s.uploadPath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		s.logger.Warn("registry: remove an upload's bytes failed", "upload", id, "err", err)
 	}
-	s.forgetLock(id)
 }
 
 // Mount makes the repository hold a blob the repository from holds (cross-repository
