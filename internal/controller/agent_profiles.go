@@ -480,7 +480,13 @@ func (h *Hub) ResolveAgentSetup(ctx context.Context, issueID, projectID, workerI
 	}, nil
 }
 
+// AuditAgentSetupSet is the audit action for an agent.setup binding set by set_policy.
+const AuditAgentSetupSet = "agent_setup.set"
+
 // setPolicyAgentSetup implements set_policy(target, directive="agent.setup", constraints={agent_setup, agent_profile}).
+// A binding changes what runs (mode, profile, MCP servers and secrets), so under
+// orchestrator_policy_writes=confirm it is the user's to make; otherwise it is
+// applied, audited and recorded in the fleet timeline.
 func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error) {
 	if in.Constraints == nil {
 		return SetPolicyResult{}, errors.New("constraints.agent_setup or constraints.agent_profile is required")
@@ -494,43 +500,99 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 		return SetPolicyResult{}, errors.New("constraints.agent_setup or constraints.agent_profile is required")
 	}
 	if profileRef != "" {
-		if rec, err := h.store.GetAgentProfile(ctx, profileRef); err == nil {
-			profileRef = rec.ID
-		} else {
+		rec, err := h.store.GetAgentProfile(ctx, profileRef)
+		if err != nil {
 			return SetPolicyResult{}, fmt.Errorf("agent profile %q not found", profileRef)
 		}
+		profileRef = rec.ID
 	}
-
-	target := strings.TrimSpace(in.Target)
-	scopeType := store.SetupScopeGlobal
-	scopeID := "default"
-	if target != "" && !strings.EqualFold(target, "global") && !strings.EqualFold(target, "default") {
-		if w, err := h.store.GetWorker(ctx, resolveRef(ctx, h.store, ids.Machine, target)); err == nil {
-			scopeType, scopeID = store.SetupScopeMachine, w.ID
-		} else if p, err := h.store.GetProject(ctx, resolveRef(ctx, h.store, ids.Project, target)); err == nil {
-			scopeType, scopeID = store.SetupScopeProject, p.ID
-		} else if tk, err := h.store.GetIssue(ctx, target); err == nil {
-			scopeType, scopeID = store.SetupScopeIssue, tk.ID
-		} else {
-			// Allow explicit prefix syntax: "machine:<id>", "project:<id>", "issue:<id>".
-			if pref, rest, ok := strings.Cut(target, ":"); ok && isValidSetupScope(store.SetupScope(strings.ToLower(pref))) && strings.TrimSpace(rest) != "" {
-				scopeType, scopeID = store.SetupScope(strings.ToLower(pref)), strings.TrimSpace(rest)
-			} else {
-				scopeType, scopeID = store.SetupScopeMachine, target
-			}
-		}
+	scopeType, scopeID, err := h.agentSetupScope(ctx, in.Target)
+	if err != nil {
+		return SetPolicyResult{}, err
 	}
-
-	if err := h.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{
+	if h.orchestratorPolicyWrites(ctx) == policyWritesConfirm {
+		return SetPolicyResult{}, errors.New("orchestrator_policy_writes is confirm: agent.setup is the user's to change; ask the user to set it in Settings")
+	}
+	b := store.AgentSetupBinding{
 		ScopeType: scopeType,
 		ScopeID:   scopeID,
 		SetupMode: mode,
 		ProfileID: profileRef,
 		UpdatedAt: time.Now().UTC(),
-	}); err != nil {
+	}
+	cause := h.orchestratorPolicyCause(ctx)
+	ctx = withCause(context.WithoutCancel(ctx), cause)
+	if err := h.store.UpsertAgentSetupBinding(ctx, b); err != nil {
 		return SetPolicyResult{}, err
 	}
-	return SetPolicyResult{
-		Message: fmt.Sprintf("Set agent.setup (%s/%s) mode=%s profile=%s", scopeType, scopeID, mode, profileRef),
-	}, nil
+	msg := fmt.Sprintf("%s set agent.setup on %s/%s: mode=%s profile=%s", capitalize(describeActor(cause)), scopeType, scopeID, mode, profileRef)
+	if r := strings.TrimSpace(in.Reason); r != "" {
+		msg += ": " + r
+	}
+	meta := auditMeta(map[string]any{"scope_type": scopeType, "scope_id": scopeID, "setup_mode": mode, "profile_id": profileRef, "reason": strings.TrimSpace(in.Reason)})
+	workerID := ""
+	if scopeType == store.SetupScopeMachine {
+		workerID = scopeID
+	}
+	h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: AuditAgentSetupSet, WorkerID: workerID, Summary: msg, MetaJSON: meta})
+	h.recordAudit(ctx, store.AuditEvent{Action: AuditAgentSetupSet, WorkerID: workerID, Message: msg, MetaJSON: meta})
+	return SetPolicyResult{Message: msg}, nil
+}
+
+// agentSetupScope resolves a set_policy agent.setup target to an existing scope:
+// "global"/"default"/"" is the fleet default; "machine:", "project:" or "issue:"
+// names the scope explicitly; otherwise a machine (id, sid or name), then a
+// project, then an issue. A target that names nothing is an error, never a
+// binding that would silently never apply.
+func (h *Hub) agentSetupScope(ctx context.Context, target string) (store.SetupScope, string, error) {
+	target = strings.TrimSpace(target)
+	if target == "" || strings.EqualFold(target, "global") || strings.EqualFold(target, "default") {
+		return store.SetupScopeGlobal, "default", nil
+	}
+	machine := func(ref string) (string, bool) {
+		w, err := h.store.GetWorker(ctx, h.resolveMachine(ctx, ref))
+		return w.ID, err == nil
+	}
+	project := func(ref string) (string, bool) {
+		p, err := h.store.GetProject(ctx, resolveRef(ctx, h.store, ids.Project, ref))
+		return p.ID, err == nil
+	}
+	issue := func(ref string) (string, bool) {
+		tk, err := h.store.GetIssue(ctx, resolveRef(ctx, h.store, ids.Issue, ref))
+		return tk.ID, err == nil
+	}
+	if pref, rest, ok := strings.Cut(target, ":"); ok {
+		rest = strings.TrimSpace(rest)
+		var (
+			id    string
+			found bool
+		)
+		scope := store.SetupScope(strings.ToLower(strings.TrimSpace(pref)))
+		switch scope {
+		case store.SetupScopeMachine:
+			id, found = machine(rest)
+		case store.SetupScopeProject:
+			id, found = project(rest)
+		case store.SetupScopeIssue:
+			id, found = issue(rest)
+		case store.SetupScopeGlobal:
+			return store.SetupScopeGlobal, "default", nil
+		}
+		if isValidSetupScope(scope) {
+			if !found {
+				return "", "", fmt.Errorf("no %s %q", scope, rest)
+			}
+			return scope, id, nil
+		}
+	}
+	if id, ok := machine(target); ok {
+		return store.SetupScopeMachine, id, nil
+	}
+	if id, ok := project(target); ok {
+		return store.SetupScopeProject, id, nil
+	}
+	if id, ok := issue(target); ok {
+		return store.SetupScopeIssue, id, nil
+	}
+	return "", "", fmt.Errorf("target %q is not a machine, project or issue (use global for the fleet default)", target)
 }

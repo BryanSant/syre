@@ -122,6 +122,9 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	}
 
 	// set_policy agent.setup updates machine binding.
+	if err := srv.store.UpsertWorker(ctx, store.Worker{ID: "w-linux", Name: "linux-box"}); err != nil {
+		t.Fatal(err)
+	}
 	polRes, err := srv.hub.SetPolicy(ctx, SetPolicyInput{
 		Target:    "machine:w-linux",
 		Directive: "agent.setup",
@@ -136,5 +139,60 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	res3, _ := srv.hub.ResolveAgentSetup(ctx, "", "", "w-linux", nil)
 	if res3 == nil || res3.Mode != protocol.SetupLayered || res3.ProfileID != pGlobal.ID {
 		t.Fatalf("ResolveAgentSetup(w-linux) = %+v", res3)
+	}
+}
+
+// agent.setup is audited when applied, refused under confirm, and never binds a
+// target that names nothing.
+func TestSetPolicyAgentSetupHonoursPolicyWrites(t *testing.T) {
+	t.Parallel()
+	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) {
+		c.NoAuth = true
+	})
+	ctx := context.Background()
+	if err := srv.store.UpsertWorker(ctx, store.Worker{ID: "w-linux", Name: "linux-box"}); err != nil {
+		t.Fatal(err)
+	}
+	in := SetPolicyInput{Target: "linux-box", Directive: "agent.setup", Constraints: &PolicyConstraints{AgentSetup: "layered"}}
+
+	// A typo is an error, not a machine binding that never applies.
+	typo := in
+	typo.Target = "linux-bx"
+	if _, err := srv.hub.SetPolicy(ctx, typo); err == nil {
+		t.Fatal("SetPolicy(agent.setup, unknown target) succeeded")
+	}
+	typo.Target = "machine:nope"
+	if _, err := srv.hub.SetPolicy(ctx, typo); err == nil {
+		t.Fatal("SetPolicy(agent.setup, machine:nope) succeeded")
+	}
+	if list, _ := srv.store.ListAgentSetupBindings(ctx); len(list) != 0 {
+		t.Fatalf("bindings after failed set_policy = %+v", list)
+	}
+
+	// Under confirm, the Orchestrator cannot rewrite bindings.
+	if err := srv.store.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesConfirm}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.hub.SetPolicy(ctx, in); err == nil || !strings.Contains(err.Error(), "confirm") {
+		t.Fatalf("SetPolicy(agent.setup) under confirm = %v, want refusal", err)
+	}
+	if _, err := srv.store.GetAgentSetupBinding(ctx, store.SetupScopeMachine, "w-linux"); err == nil {
+		t.Fatal("agent.setup under confirm wrote a binding")
+	}
+
+	// Under tighten, it applies by machine name and is audited.
+	if err := srv.store.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesTighten}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.hub.SetPolicy(ctx, in); err != nil {
+		t.Fatalf("SetPolicy(agent.setup) = %v", err)
+	}
+	b, err := srv.store.GetAgentSetupBinding(ctx, store.SetupScopeMachine, "w-linux")
+	if err != nil || b.SetupMode != protocol.SetupLayered {
+		t.Fatalf("binding = (%+v, %v)", b, err)
+	}
+	evs, _ := srv.store.ListAudit(ctx, store.AuditFilter{Action: AuditAgentSetupSet})
+	if len(evs) != 1 {
+		t.Fatalf("audit rows = %d, want 1", len(evs))
 	}
 }
