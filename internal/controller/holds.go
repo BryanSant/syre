@@ -62,10 +62,21 @@ func (h *Hub) holdBlocking(ctx context.Context, c holdCheck) (store.Hold, bool) 
 // override that lifted a covering hold, for callers that only later know whether the
 // action happens there (placement across several machines).
 func (h *Hub) holdVerdict(ctx context.Context, c holdCheck) (store.Hold, bool, *store.Override) {
+	return h.holdVerdictIn(ctx, h.activeHolds(ctx), c)
+}
+
+// activeHolds is every active hold (none when the store cannot list them).
+func (h *Hub) activeHolds(ctx context.Context) []store.Hold {
 	holds, err := h.store.ListHolds(ctx, store.HoldFilter{ActiveOnly: true})
 	if err != nil {
-		return store.Hold{}, false, nil
+		return nil
 	}
+	return holds
+}
+
+// holdVerdictIn is holdVerdict over holds already listed, for callers that ask about
+// many actions at once (a placement pass, the queue preview).
+func (h *Hub) holdVerdictIn(ctx context.Context, holds []store.Hold, c holdCheck) (store.Hold, bool, *store.Override) {
 	var (
 		ovs    []store.Override
 		loaded bool

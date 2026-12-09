@@ -3,6 +3,7 @@ package controller
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -87,7 +88,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		}
 		all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tk.ProjectID, Limit: 2000})
 		if err != nil {
-			continue
+			return nil, err
 		}
 		projIssues[tk.ProjectID] = all
 		m := make(map[string]store.Issue, len(all))
@@ -103,6 +104,25 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 	}
 	bindingsByIssue := make(map[string][]resolvedBinding, len(ready))
 	candidates := make([]store.Issue, 0, len(ready))
+	// A store failure fails the preview; only a repo or blocker that is gone is skipped.
+	repos := map[string]*store.Repo{}
+	repoByID := func(id string) (store.Repo, bool, error) {
+		r, seen := repos[id]
+		if !seen {
+			got, err := h.store.GetRepo(ctx, id)
+			switch {
+			case err == nil:
+				r = &got
+			case !errors.Is(err, store.ErrNotFound):
+				return store.Repo{}, false, err
+			}
+			repos[id] = r
+		}
+		if r == nil {
+			return store.Repo{}, false, nil
+		}
+		return *r, true, nil
+	}
 
 	for _, tk := range ready {
 		if store.IsContainerKind(tk.Kind) {
@@ -115,14 +135,20 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			continue
 		}
 		bindings, bErr := h.store.ListIssueRepoBindings(ctx, tk.ID)
-		if bErr != nil || len(bindings) == 0 {
+		if bErr != nil {
+			return nil, bErr
+		}
+		if len(bindings) == 0 {
 			continue
 		}
 		resolved := make([]resolvedBinding, 0, len(bindings))
 		reposOK := true
 		for _, b := range bindings {
-			repo, rErr := h.store.GetRepo(ctx, b.RepoID)
+			repo, ok, rErr := repoByID(b.RepoID)
 			if rErr != nil {
+				return nil, rErr
+			}
+			if !ok {
 				reposOK = false
 				break
 			}
@@ -137,26 +163,28 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		if p, ok := projByID[tk.ProjectID]; ok && p.Autonomy.OptimisticChaining != nil && *p.Autonomy.OptimisticChaining {
 			optimistic = true
 		}
+		edges, eErr := h.store.ListIssueEdges(ctx, tk.ID)
+		if eErr != nil {
+			return nil, eErr
+		}
 		blocked := false
-		if edges, eErr := h.store.ListIssueEdges(ctx, tk.ID); eErr == nil {
-			byID := projIssueByID[tk.ProjectID]
-			for _, e := range edges {
-				blk, ok := byID[e.BlockedByID]
-				if !ok {
-					if loaded, gErr := h.store.GetIssue(ctx, e.BlockedByID); gErr == nil {
-						blk = loaded
-						ok = true
-					}
+		byID := projIssueByID[tk.ProjectID]
+		for _, e := range edges {
+			blk, ok := byID[e.BlockedByID]
+			if !ok {
+				loaded, gErr := h.store.GetIssue(ctx, e.BlockedByID)
+				switch {
+				case gErr == nil:
+					blk, ok = loaded, true
+				case !errors.Is(gErr, store.ErrNotFound):
+					return nil, gErr
 				}
-				if !ok {
-					continue
-				}
-				if blockerSatisfied(blk, optimistic) {
-					continue
-				}
-				blocked = true
-				break
 			}
+			if !ok || blockerSatisfied(blk, optimistic) {
+				continue
+			}
+			blocked = true
+			break
 		}
 		if blocked {
 			continue
@@ -169,7 +197,10 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		return []QueueItem{}, nil
 	}
 
-	saved, _ := h.store.GetAllSettings(ctx)
+	saved, err := h.store.GetAllSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defaultAgent := strings.TrimSpace(saved["default_agent"])
 	defaultModel := strings.TrimSpace(saved["default_model"])
 	permMode := store.PermissionMode(strings.TrimSpace(saved["default_permission_mode"]))
@@ -191,10 +222,14 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 
 	// The fleet as the issue scheduler sees it; the preview asks the same placement gate
 	// (placement_gate.go), as a dry run (no policy block counters).
-	fleet, _ := h.placementFleet(ctx)
+	fleet, err := h.placementFleet(ctx)
+	if err != nil {
+		return nil, err
+	}
 	gctx := withDryRun(ctx)
 
-	idx, _ := h.loadProviderIndex(ctx)
+	providers := h.loadProviderPass(ctx)
+	idx := providers.idx
 	passEpicWorkers := map[string]string{}
 	out := make([]QueueItem, 0, len(ordered))
 
@@ -229,7 +264,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		}
 
 		// 1. Check issue-level hold (or active session hold on a prior task of this issue).
-		if hd, held, _ := h.holdVerdict(ctx, holdCheck{issueID: tk.ID}); held {
+		if hd, held, _ := h.holdVerdictIn(ctx, fleet.holds, holdCheck{issueID: tk.ID}); held {
 			item.Held = true
 			item.HoldID = hd.ID
 			item.HoldSID = hd.SID
@@ -237,7 +272,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			item.WaitDetail = hd.Summary
 		} else if tasks, tErr := h.store.ListTasksByIssue(ctx, tk.ID); tErr == nil {
 			for _, t := range tasks {
-				if hd, held, _ := h.holdVerdict(ctx, holdCheck{taskID: t.ID, sessionOnly: true}); held {
+				if hd, held, _ := h.holdVerdictIn(ctx, fleet.holds, holdCheck{taskID: t.ID, sessionOnly: true}); held {
 					item.Held = true
 					item.HoldID = hd.ID
 					item.HoldSID = hd.SID
@@ -319,7 +354,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		if bestOnMachineRule {
 			eligible = filterProviderWorkers(eligible, "", idx)
 		} else if !routingWaitForReset {
-			dec, _ := h.applyProviderPlacement(ctx, agent, accountID, pinnedAgent, eligible)
+			dec := providers.decide(agent, accountID, pinnedAgent, eligible)
 			if dec.Wait {
 				if item.WaitReason == "" {
 					item.WaitReason = "wait_for_reset"
@@ -337,7 +372,8 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			}
 		}
 
-		peak := h.expectedPeak(ctx, h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID}), "")
+		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
+		peak := h.expectedPeak(ctx, issueKey, "")
 		localityFn := func(w store.Worker) (int, bool, bool) {
 			matched := 0
 			for _, rb := range resolved {
@@ -349,7 +385,6 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			}
 			return matched, matched == len(resolved), true
 		}
-		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
 		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
 		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		// The approval mode is the task's, checked again when it dispatches.

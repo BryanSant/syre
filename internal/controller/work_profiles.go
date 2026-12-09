@@ -63,6 +63,11 @@ func (h *Hub) machineClassFor(ctx context.Context, workerID string) string {
 	if err != nil {
 		return "unknown"
 	}
+	return machineClass(w)
+}
+
+// machineClass is machineClassFor of a worker already read.
+func machineClass(w store.Worker) string {
 	class := cmpOr(w.OS, "unknown") + "/" + cmpOr(w.Arch, "unknown")
 	var f protocol.MachineFacts
 	if w.FactsJSON != "" && json.Unmarshal([]byte(w.FactsJSON), &f, protocol.JSONOptions) == nil && f.RAMTotalMB > 0 {

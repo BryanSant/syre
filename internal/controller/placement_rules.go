@@ -96,7 +96,7 @@ func (h *Hub) placementOpts(ctx context.Context, sc placementScope, peak uint64,
 		Headroom: h.headroomFn(ctx),
 		Work:     placementWork(peak, seed),
 		Rules:    h.placementRulesFor(ctx, sc),
-		ClassOf:  func(w store.Worker) string { return h.machineClassFor(ctx, w.ID) },
+		ClassOf:  machineClass,
 	}
 }
 

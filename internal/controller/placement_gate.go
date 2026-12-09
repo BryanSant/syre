@@ -90,6 +90,8 @@ type placementFleet struct {
 	explicitCap map[string]int
 	// dropped are the machines that take no new work now, and why.
 	dropped []Rejection
+	// holds are the active holds at the snapshot.
+	holds []store.Hold
 }
 
 // placementFleet snapshots the fleet for placement.
@@ -142,6 +144,7 @@ func (h *Hub) fleetOf(ctx context.Context, all []store.Worker) placementFleet {
 	f.dropped = append(f.dropped, droppedBy(open, f.workers, "a directive (pause, drain or throttle)")...)
 	f.explicitCap = caps
 	f.occupied = h.slotUse(ctx)
+	f.holds = h.activeHolds(ctx)
 	return f
 }
 
@@ -256,7 +259,7 @@ func (h *Hub) gate(ctx context.Context, f *placementFleet, w store.Worker, ask p
 	if ask.automatic {
 		hc := ask.hold
 		hc.workerID = w.ID
-		hd, held, lift := h.holdVerdict(ctx, hc)
+		hd, held, lift := h.holdVerdictIn(ctx, f.holds, hc)
 		if held {
 			v.hold, v.reason = &hd, "held"
 			if s := strings.TrimSpace(hd.Summary); s != "" {
