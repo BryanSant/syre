@@ -83,7 +83,7 @@ func (s systemdBackend) render(in *Installer, spec Spec) (string, []byte, error)
 // (containers, su sessions without XDG_RUNTIME_DIR, non-systemd distros).
 func (systemdBackend) checkUserManager(ctx context.Context, in *Installer) error {
 	if _, err := in.Runner.Run(ctx, "", "systemctl", "--user", "show-environment"); err != nil {
-		return fmt.Errorf("no systemd user instance is reachable (%v).\n"+
+		return fmt.Errorf(NoUserManagerText+" (%v).\n"+
 			"syred install needs `systemctl --user`: run it from a normal login session of the user "+
 			"the daemon should run as (not a container, and not `su` without XDG_RUNTIME_DIR). "+
 			"In containers, use the Quadlet or a supervisor instead (docs/deploy.md)", err)

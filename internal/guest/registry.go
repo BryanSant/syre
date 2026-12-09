@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/filelock"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
@@ -93,15 +96,51 @@ func (r *Registry) Save(stateDir string) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	return atomicfile.Write(path, raw, 0o600)
+}
+
+// registryLockWait bounds how long UpdateRegistry waits for another update of the same
+// guests.json to finish.
+const registryLockWait = 10 * time.Second
+
+// UpdateRegistry applies fn to stateDir's guests.json under a cross-process lock
+// (<guests.json>.lock) and saves the result, so concurrent guest operations, in this
+// process or another, each see the others' entries. Nothing is saved when fn fails.
+func UpdateRegistry(stateDir string, fn func(*Registry) error) error {
+	path := RegistryPath(stateDir)
+	if path == "" {
+		return errors.New("no state directory for guests.json")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	lock, err := lockRegistry(path + ".lock")
+	if err != nil {
 		return err
 	}
-	return nil
+	defer lock.Release()
+	reg, err := LoadRegistry(stateDir)
+	if err != nil {
+		return err
+	}
+	if err := fn(reg); err != nil {
+		return err
+	}
+	return reg.Save(stateDir)
+}
+
+func lockRegistry(path string) (*filelock.Lock, error) {
+	deadline := time.Now().Add(registryLockWait)
+	for {
+		l, err := filelock.TryLock(path)
+		if !errors.Is(err, filelock.ErrLocked) {
+			return l, err
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("lock %s: still held after %s", path, registryLockWait)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // Get returns the Entry for workerID (case-insensitive).

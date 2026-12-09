@@ -1,10 +1,42 @@
 package guest
 
 import (
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
+
+// Concurrent guest operations each keep the others' entries.
+func TestUpdateRegistryConcurrent(t *testing.T) {
+	dir := t.TempDir()
+	const n = 16
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := range n {
+		wg.Go(func() {
+			errs <- UpdateRegistry(dir, func(r *Registry) error {
+				r.Put(Entry{WorkerID: fmt.Sprintf("0195c8a2-0000-7000-8000-%012d", i), Kind: KindDocker, Target: fmt.Sprint(i)})
+				return nil
+			})
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("UpdateRegistry: %v", err)
+		}
+	}
+	reg, err := LoadRegistry(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(reg.All()); got != n {
+		t.Fatalf("guests.json holds %d entries, want %d", got, n)
+	}
+}
 
 func TestRegistryRoundTrip(t *testing.T) {
 	dir := t.TempDir()

@@ -11,13 +11,9 @@ import (
 
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/pelletier/go-toml/v2"
 )
 
-var (
-	uuidLineRe      = regexp.MustCompile(`(?m)^\s*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*$`)
-	noUserManagerRe = regexp.MustCompile(`no systemd user instance is reachable`)
-)
+var uuidLineRe = regexp.MustCompile(`(?m)^\s*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*$`)
 
 // BootstrapOptions configures installing and starting syred inside a guest.
 type BootstrapOptions struct {
@@ -40,15 +36,8 @@ type BootstrapResult struct {
 	Entry          Entry
 	OS             string
 	Arch           string
-	ServiceMode    string // "systemd" | "nohup"
+	ServiceMode    string // "systemd" | "launchd" | "nohup"
 	HooksInstalled bool
-}
-
-type nohupConfigFile struct {
-	Name             string `toml:"name"`
-	HostGroup        string `toml:"host_group"`
-	Sandbox          bool   `toml:"sandbox"`
-	EnableMockDriver bool   `toml:"enable_mock_driver"`
 }
 
 func defaultGuestName(target string) string {
@@ -132,31 +121,36 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions) (BootstrapResult, err
 		notify("installing_hooks", "Installing agent hooks", protocol.StageSkipped, herr.Error())
 	}
 
-	// 5. Start guest daemon (systemd user service if available, else nohup)
+	// 5. Start guest daemon (the OS's user service if available, else detached)
+	entry := Entry{
+		WorkerID:   workerID,
+		Kind:       opts.Driver.Kind(),
+		Target:     opts.Target,
+		User:       opts.User,
+		Exe:        exe,
+		Name:       name,
+		HostGroup:  hostGroup,
+		Sandbox:    opts.Sandbox,
+		EnableMock: opts.EnableMock,
+		AddedAt:    time.Now().UTC(),
+	}
 	notify("starting_daemon", "Starting daemon", protocol.StageRunning, "Starting syred inside guest")
-	serviceMode, err := startDaemonInGuest(ctx, opts.Driver, opts.Target, opts.User, exe, name, hostGroup, opts.Sandbox, opts.EnableMock)
+	detached, err := startDaemonInGuest(ctx, opts.Driver, entry)
 	if err != nil {
 		notify("starting_daemon", "Starting daemon", protocol.StageError, err.Error())
 		return BootstrapResult{}, err
 	}
+	serviceMode := "nohup"
+	if !detached {
+		serviceMode = map[string]string{"linux": "systemd", "darwin": "launchd"}[rOS]
+	}
 	notify("starting_daemon", "Starting daemon", protocol.StageOK, "Running ("+serviceMode+")")
 
 	// 6. Persist guests.json entry
-	entry := Entry{
-		WorkerID: workerID,
-		Kind:     opts.Driver.Kind(),
-		Target:   opts.Target,
-		User:     opts.User,
-		Exe:      exe,
-		Name:     name,
-		AddedAt:  time.Now().UTC(),
-	}
-	reg, err := LoadRegistry(opts.StateDir)
-	if err != nil {
-		return BootstrapResult{}, err
-	}
-	reg.Put(entry)
-	if err := reg.Save(opts.StateDir); err != nil {
+	if err := UpdateRegistry(opts.StateDir, func(reg *Registry) error {
+		reg.Put(entry)
+		return nil
+	}); err != nil {
 		return BootstrapResult{}, err
 	}
 
@@ -170,52 +164,55 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions) (BootstrapResult, err
 	}, nil
 }
 
-func startDaemonInGuest(ctx context.Context, drv Driver, target, user, exe, name, hostGroup string, sandbox, enableMock bool) (string, error) {
-	argv := []string{exe, "install", "--name", name}
-	if hostGroup != "" {
-		argv = append(argv, "--host-group", hostGroup)
+// startDaemonInGuest registers and starts the guest's syred with `syred install` (a
+// systemd user unit on Linux, a LaunchAgent on macOS), or, when the guest has no systemd user manager
+// (a container, WSL without systemd), detached from a config it writes. It runs from
+// entry's own settings, so a restart starts the daemon the bootstrap set up. detached
+// reports the fallback.
+func startDaemonInGuest(ctx context.Context, drv Driver, entry Entry) (detached bool, err error) {
+	argv := []string{entry.Exe, "install", "--name", entry.Name}
+	if entry.HostGroup != "" {
+		argv = append(argv, "--host-group", entry.HostGroup)
 	}
-	if sandbox {
+	if entry.Sandbox {
 		argv = append(argv, "--sandbox")
 	}
-	if enableMock {
+	if entry.EnableMock {
 		argv = append(argv, "--enable-mock-driver")
 	}
-	_, err := drv.RunCommand(ctx, target, user, argv, nil)
+	_, err = drv.RunCommand(ctx, entry.Target, entry.User, argv, nil)
 	if err == nil {
-		return "systemd", nil
+		return false, nil
 	}
-	if !noUserManagerRe.MatchString(err.Error()) {
-		// Fall back to nohup in containers / WSL without systemd even if systemd binary is missing.
-		if !strings.Contains(strings.ToLower(err.Error()), "systemd") && !strings.Contains(strings.ToLower(err.Error()), "systemctl") {
-			return "", fmt.Errorf("start guest syred: %w", err)
-		}
+	if !install.NoUserManager(err) {
+		return false, fmt.Errorf("start guest syred: %w", err)
 	}
-	// Nohup fallback (mirrors internal/sshutil/bootstrap.go).
-	base := install.NohupBase(name)
-	cfgBytes, merr := toml.Marshal(nohupConfigFile{
-		Name:             name,
-		HostGroup:        hostGroup,
-		Sandbox:          sandbox,
-		EnableMockDriver: enableMock,
-	})
-	if merr != nil {
-		return "", merr
+	base := install.NohupBase(entry.Name)
+	cfg, err := install.NohupConfig{
+		Name:             entry.Name,
+		HostGroup:        entry.HostGroup,
+		Sandbox:          entry.Sandbox,
+		EnableMockDriver: entry.EnableMock,
+	}.Marshal()
+	if err != nil {
+		return false, err
 	}
-	writeCmd := `umask 077 && mkdir -p "$HOME/.syre" && chmod 700 "$HOME/.syre" && ` +
-		`cat > "$HOME/.syre/` + base + `.toml.tmp" && chmod 600 "$HOME/.syre/` + base + `.toml.tmp" && ` +
-		`mv -f "$HOME/.syre/` + base + `.toml.tmp" "$HOME/.syre/` + base + `.toml"`
-	if _, werr := drv.RunCommand(ctx, target, user, []string{"sh", "-c", writeCmd}, cfgBytes); werr != nil {
-		return "", fmt.Errorf("write guest nohup config: %w", werr)
+	if _, err := drv.RunCommand(ctx, entry.Target, entry.User, []string{"sh", "-c", install.WriteNohupConfigCmd(base)}, cfg); err != nil {
+		return false, fmt.Errorf("write guest nohup config: %w", err)
 	}
-	if _, serr := drv.RunCommand(ctx, target, user, []string{"sh", "-c", install.NohupStartCmd(exe, base)}, nil); serr != nil {
-		return "", fmt.Errorf("start guest syred via nohup: %w", serr)
+	if _, err := drv.RunCommand(ctx, entry.Target, entry.User, []string{"sh", "-c", install.NohupStartCmd(entry.Exe, base)}, nil); err != nil {
+		return false, fmt.Errorf("start guest syred via nohup: %w", err)
 	}
-	return "nohup", nil
+	return true, nil
 }
 
-// StartGuest restarts a previously registered guest's syred daemon.
+// StartGuest restarts a previously registered guest's syred daemon, with the name, host
+// group, sandbox and mock driver it was bootstrapped with.
 func StartGuest(ctx context.Context, stateDir, workerID string) error {
+	return startGuest(ctx, stateDir, workerID, DriverFor)
+}
+
+func startGuest(ctx context.Context, stateDir, workerID string, driverFor func(Kind) Driver) error {
 	reg, err := LoadRegistry(stateDir)
 	if err != nil {
 		return err
@@ -224,16 +221,14 @@ func StartGuest(ctx context.Context, stateDir, workerID string) error {
 	if !ok {
 		return fmt.Errorf("guest %s not found in registry", workerID)
 	}
-	drv := DriverFor(entry.Kind)
+	drv := driverFor(entry.Kind)
 	if drv == nil {
 		return fmt.Errorf("%w: %s", ErrUnknownDriver, entry.Kind)
 	}
-	name := entry.Name
-	if name == "" {
-		name = defaultGuestName(entry.Target)
+	if entry.Name == "" {
+		entry.Name = defaultGuestName(entry.Target)
 	}
-	hostGroup, _ := os.Hostname()
-	_, err = startDaemonInGuest(ctx, drv, entry.Target, entry.User, entry.Exe, name, hostGroup, false, false)
+	_, err = startDaemonInGuest(ctx, drv, entry)
 	return err
 }
 
@@ -291,6 +286,8 @@ func RemoveGuest(ctx context.Context, stateDir, workerID string) error {
 	if drv := DriverFor(entry.Kind); drv != nil {
 		_, _ = drv.RunCommand(ctx, entry.Target, entry.User, []string{entry.Exe, "uninstall", "--worker", workerID}, nil)
 	}
-	reg.Delete(workerID)
-	return reg.Save(stateDir)
+	return UpdateRegistry(stateDir, func(reg *Registry) error {
+		reg.Delete(workerID)
+		return nil
+	})
 }

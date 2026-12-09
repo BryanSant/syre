@@ -56,13 +56,18 @@ type DiscoveredGuest struct {
 
 // Entry is one registered guest in the host's guests.json.
 type Entry struct {
-	WorkerID string    `json:"worker_id"`
-	Kind     Kind      `json:"kind"`
-	Target   string    `json:"target"`
-	User     string    `json:"user,omitempty"`
-	Exe      string    `json:"exe"`
-	Name     string    `json:"name,omitempty"`
-	AddedAt  time.Time `json:"added_at,omitzero"`
+	WorkerID string `json:"worker_id"`
+	Kind     Kind   `json:"kind"`
+	Target   string `json:"target"`
+	User     string `json:"user,omitempty"`
+	Exe      string `json:"exe"`
+	Name     string `json:"name,omitempty"`
+	// HostGroup, Sandbox and EnableMock are what the guest's syred was bootstrapped
+	// with; StartGuest starts it with them again.
+	HostGroup  string    `json:"host_group,omitempty"`
+	Sandbox    bool      `json:"sandbox,omitzero"`
+	EnableMock bool      `json:"enable_mock_driver,omitzero"`
+	AddedAt    time.Time `json:"added_at,omitzero"`
 }
 
 // Driver abstracts a host-to-guest runtime (WSL, Docker, Podman, Apple container, Lima, OrbStack).

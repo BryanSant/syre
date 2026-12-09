@@ -18,7 +18,6 @@ import (
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
-	"github.com/pelletier/go-toml/v2"
 )
 
 // BootstrapOptions controls 1-click SSH syred installation/startup on a remote host.
@@ -112,31 +111,9 @@ func (s *session) scp(ctx context.Context, src, remotePath string) error {
 	return err
 }
 
-// nohupConfigFile is the TOML a POSIX host without a systemd user manager (a container,
-// WSL without systemd) runs syred from, under nohup.
-type nohupConfigFile struct {
-	Name             string `toml:"name"`
-	HostGroup        string `toml:"host_group"`
-	Sandbox          bool   `toml:"sandbox"`
-	EnableMockDriver bool   `toml:"enable_mock_driver"`
-}
-
-// writeNohupConfigCmd reads the config from stdin and writes it, readable only by the
-// user, to ~/.syre/<base>.toml. The nohup files are keyed by the worker name
-// (install.NohupBase): hosts sharing a home directory each have their own.
-func writeNohupConfigCmd(base string) string {
-	f := `"$HOME/.syre/` + base + `.toml"`
-	tmp := `"$HOME/.syre/` + base + `.toml.tmp"`
-	return `umask 077 && mkdir -p "$HOME/.syre" && chmod 700 "$HOME/.syre" && ` +
-		`cat > ` + tmp + ` && chmod 600 ` + tmp + ` && mv -f ` + tmp + ` ` + f
-}
-
 // windowsStartWait is how long the bootstrap waits for syred to come up on Windows
 // (`syred status --start --wait`) before reporting it starts at the next logon.
 const windowsStartWait = 20 * time.Second
-
-// noUserManager matches `syred install`'s error on Linux without a systemd user instance.
-var noUserManager = regexp.MustCompile(`no systemd user instance is reachable`)
 
 var uuidLine = regexp.MustCompile(`(?m)^\s*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*$`)
 
@@ -379,7 +356,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 	serviceMode := map[string]string{"linux": "systemd", "darwin": "launchd", "windows": "schtasks"}[rOS]
 	startDeferred := false
 	if _, err := sess.ssh(ctx, sh.syred(exe, installArgs, false), nil); err != nil {
-		if rOS == "windows" || !noUserManager.MatchString(err.Error()) {
+		if rOS == "windows" || !install.NoUserManager(err) {
 			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("syred install failed: %v", err))
 		}
 		// No systemd user manager (container, WSL without systemd): run it under nohup,
@@ -387,14 +364,14 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		// failed before writing anything: on a home shared with the container's host,
 		// the config and unit names belong to the host's own syred.)
 		base := install.NohupBase(name)
-		cfg, merr := toml.Marshal(nohupConfigFile{
+		cfg, merr := install.NohupConfig{
 			Name: name, HostGroup: name,
 			Sandbox: opts.Sandbox, EnableMockDriver: opts.EnableMock,
-		})
+		}.Marshal()
 		if merr != nil {
 			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("render worker config: %v", merr))
 		}
-		if _, err := sess.ssh(ctx, writeNohupConfigCmd(base), cfg); err != nil {
+		if _, err := sess.ssh(ctx, install.WriteNohupConfigCmd(base), cfg); err != nil {
 			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("write ~/.syre/%s.toml failed: %v", base, err))
 		}
 		if _, err := sess.ssh(ctx, install.NohupStartCmd(exe, base), nil); err != nil {

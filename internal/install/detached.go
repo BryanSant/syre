@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // A POSIX host without a systemd user manager (a container, WSL without systemd) runs
@@ -89,6 +90,38 @@ func runsConfig(args []string, path string) bool {
 		}
 	}
 	return false
+}
+
+// NoUserManagerText starts install's error on a Linux host with no systemd user
+// manager. The SSH and guest bootstraps read it from the remote `syred install`'s
+// output to fall back to a detached daemon.
+const NoUserManagerText = "no systemd user instance is reachable"
+
+// NoUserManager reports whether err (a remote `syred install`'s failure) says the host
+// has no systemd user manager.
+func NoUserManager(err error) bool {
+	return err != nil && strings.Contains(err.Error(), NoUserManagerText)
+}
+
+// NohupConfig is the config a bootstrap writes for a detached daemon
+// (WriteNohupConfigCmd).
+type NohupConfig struct {
+	Name             string `toml:"name"`
+	HostGroup        string `toml:"host_group"`
+	Sandbox          bool   `toml:"sandbox"`
+	EnableMockDriver bool   `toml:"enable_mock_driver"`
+}
+
+// Marshal renders the config as the TOML `syred run -c` reads.
+func (c NohupConfig) Marshal() ([]byte, error) { return toml.Marshal(c) }
+
+// WriteNohupConfigCmd is the POSIX shell command a bootstrap runs, with the config on
+// stdin, to write it readable only by the user to ~/.syre/<base>.toml (base: NohupBase).
+func WriteNohupConfigCmd(base string) string {
+	f := `"$HOME/.syre/` + base + `.toml"`
+	tmp := `"$HOME/.syre/` + base + `.toml.tmp"`
+	return `umask 077 && mkdir -p "$HOME/.syre" && chmod 700 "$HOME/.syre" && ` +
+		`cat > ` + tmp + ` && chmod 600 ` + tmp + ` && mv -f ` + tmp + ` ` + f
 }
 
 // NohupStartCmd is the POSIX shell command a bootstrap runs to (re)start the detached
