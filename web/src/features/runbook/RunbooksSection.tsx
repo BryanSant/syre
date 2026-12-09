@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
-import { type Environment, shortSha } from '../deploy/deploy.models';
+import { type Environment } from '../deploy/deploy.models';
 import { ProofLine, StepChips, ToneChip } from './RunbookParts';
 import {
   type ApplicationView,
@@ -14,6 +14,7 @@ import {
 } from './runbook.models';
 import './runbook.css';
 import { absoluteTime, timeAgo } from '../../shared/duration';
+import { shortSha } from '../../shared/digest';
 
 /** One environment's latest application of a runbook: its state, and each machine's steps. */
 export function ApplicationSummary(props: { application: ApplicationView; now: number; selected?: boolean }) {

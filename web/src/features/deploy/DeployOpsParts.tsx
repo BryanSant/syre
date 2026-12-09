@@ -16,9 +16,9 @@ import {
   commitUrl,
   externalStateLabel,
   externalStateTone,
-  shortSha,
 } from './deploy.models';
 import { errorText } from '../../shared/error-text';
+import { shortSha } from '../../shared/digest';
 
 /**
  * Projects and repos → a repo's Release section: whether its releases also wait for its

@@ -1,8 +1,8 @@
 import { For, Show } from 'solid-js';
 import type { TaskCheckout } from '../../core/models/syre.models';
 import { ToneChip } from '../../shared/ToneChip';
-import { shortSha } from '../deploy/deploy.models';
 import { prepareRunText } from './checkout-prep';
+import { shortSha } from '../../shared/digest';
 
 /** The redacted output a failed checkout prep left, as it printed it. */
 export function PrepareOutput(props: { lines: readonly string[]; label?: string }) {

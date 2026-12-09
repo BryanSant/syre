@@ -275,7 +275,3 @@ export function pullCommand(host: string, repo: RegistryRepository, tag: Registr
   return `docker pull ${host}/${repo.name}:${tag.name}`;
 }
 
-/** The first 12 hex characters of a digest, after "sha256:". */
-export function shortDigest(digest: string): string {
-  return digest.replace(/^sha256:/, '').slice(0, 12);
-}

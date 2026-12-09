@@ -7,9 +7,10 @@ import { ToneChip } from '../../shared/ToneChip';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { AlertSourcesDialog } from '../alert/AlertSourcesDialog';
 import { pollStatus, sourceKindLabel } from '../alert/alert.models';
-import { externalStateLabel, externalStateTone, shortSha } from '../deploy/deploy.models';
+import { externalStateLabel, externalStateTone } from '../deploy/deploy.models';
 import { MaintenanceList } from '../maintenance/MaintenanceList';
 import { RunbooksSection } from '../runbook/RunbooksSection';
+import { shortSha } from '../../shared/digest';
 
 /** Loads what Ship shows of the projects' operations: runbooks, maintenance, alert sources, release gates. */
 export function loadShipOps(app: AppContainer, projectIds: readonly string[]): void {

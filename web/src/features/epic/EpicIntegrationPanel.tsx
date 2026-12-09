@@ -8,6 +8,7 @@ import { safeHttpUrl } from '../../shared/safe-url';
 import { resolutionRef, shownSyncs, syncLabel, syncTitle } from './epic-logic';
 import type { EpicFinal, EpicIntegration, EpicMerge, EpicMergeState, EpicSync, EpicSyncState } from './epic.models';
 import { errorText } from '../../shared/error-text';
+import { shortSha } from '../../shared/digest';
 
 const MERGE_LABEL: Record<EpicMergeState, string> = {
   pending: 'waiting',
@@ -141,7 +142,7 @@ export function EpicIntegrationPanel(props: { epic: string }) {
                 <For each={v().repos} keyed={(r) => r.repo_id}>
                   {(r) => (
                     <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]" title={`${r().repo} at ${r().tip}`}>
-                      {r().repo}@{r().tip.slice(0, 8)}
+                      {r().repo}@{shortSha(r().tip)}
                     </span>
                   )}
                 </For>
@@ -203,7 +204,7 @@ export function EpicIntegrationPanel(props: { epic: string }) {
                       <li class="flex flex-wrap items-center gap-1.5" data-testid="epic-sync" data-head={s().head} data-state={s().state}>
                         <Icon name="git-branch" size={11} class="text-[var(--sy-text-muted)]" />
                         <span class="min-w-0 truncate">
-                          {s().branch} moved to <span class="font-mono-ide fs-11">{s().head.slice(0, 8)}</span>
+                          {s().branch} moved to <span class="font-mono-ide fs-11">{shortSha(s().head)}</span>
                           {v().repos.length > 1 ? ` in ${s().repo}` : ''}
                         </span>
                         <span class={['rounded-full px-1.5 fs-10.5', chipClass(s().state)]} data-testid="epic-sync-state" title={syncTitle(s())}>

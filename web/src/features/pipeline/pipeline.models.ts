@@ -1,3 +1,4 @@
+import { shortSha } from '../../shared/digest';
 /**
  * Pipeline runs at a commit (docs/design/factory.md, "Pipeline runs"): one run of a
  * repo's pipeline at one commit on one machine, pushed to every client as fleet.update
@@ -95,7 +96,7 @@ export function pipelineRunLive(r: PipelineRun): boolean {
 
 /** "main@1a2b3c4d5e6f": the ref and the commit, either of which may be missing. */
 export function pipelineAt(r: Pick<PipelineRun, 'ref' | 'sha'>): string {
-  const sha = (r.sha ?? '').slice(0, 12);
+  const sha = shortSha(r.sha);
   if (r.ref && sha) return `${r.ref}@${sha}`;
   return sha || r.ref || '';
 }
@@ -118,7 +119,3 @@ export function artifactDownloadUrl(a: Pick<PipelineArtifact, 'digest' | 'name'>
   return `/api/blobs/${a.digest}?${query}`;
 }
 
-/** "sha256:1a2b3c4d5e6f": a digest short enough to show. */
-export function shortDigest(digest: string): string {
-  return digest.slice(0, 'sha256:'.length + 12);
-}

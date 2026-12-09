@@ -8,6 +8,7 @@
  */
 
 import type { DeployTone } from '../deploy/deploy.models';
+import { shortDigest } from '../../shared/digest';
 
 /** Where an application is (runbook.State). */
 export type ApplicationState =
@@ -414,14 +415,9 @@ export function stepSummary(step: RunbookStep): string {
 
 /** The scope a person grants by approving: this environment may run this exact digest again with no approval. */
 export function grantScopeText(app: Pick<ApplicationView, 'environment' | 'repo' | 'digest'>): string {
-  return `Approving lets ${app.environment} run ${app.repo}'s runbook at digest ${shortRunbookDigest(app.digest)} again with no new approval. Any change to the runbook or its scripts needs a new approval.`;
+  return `Approving lets ${app.environment} run ${app.repo}'s runbook at digest ${shortDigest(app.digest)} again with no new approval. Any change to the runbook or its scripts needs a new approval.`;
 }
 
-/** "sha256:1a2b3c4d5e6f". */
-export function shortRunbookDigest(digest: string): string {
-  const colon = digest.indexOf(':');
-  return colon < 0 ? digest.slice(0, 12) : digest.slice(0, colon + 13);
-}
 
 /** A unified diff's line and what it is. */
 export type DiffLineKind = 'header' | 'hunk' | 'add' | 'del' | 'context';

@@ -17,11 +17,11 @@ import {
   pipelineRunDuration,
   pipelineRunLive,
   pipelineTriggerLabel,
-  shortDigest,
 } from './pipeline.models';
 import { errorText } from '../../shared/error-text';
 import { formatBytes } from '../../shared/format-bytes';
 import { formatDuration } from '../../shared/duration';
+import { shortDigest } from '../../shared/digest';
 
 const STATE_TONE: Record<PipelineRunState | PipelineStepState, string> = {
   queued: 'var(--sy-text-muted)',

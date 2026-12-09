@@ -28,7 +28,7 @@ describe('the default branch merged into an epic', () => {
     expect(syncLabel('pending')).toBe('fetching');
     expect(syncLabel('superseded')).toBe('skipped');
     expect(syncTitle(sync('c', 'conflict', { files: ['b.txt', 'c.txt'] }))).toBe('Conflicts in b.txt, c.txt');
-    expect(syncTitle(sync('a', 'merged', { commit: '1234567890abcdef' }))).toBe('Merged into the integration branch at 12345678');
+    expect(syncTitle(sync('a', 'merged', { commit: '1234567890abcdef' }))).toBe('Merged into the integration branch at 1234567890ab');
     expect(syncTitle(sync('f', 'failed', { error: 'no machine has it' }))).toBe('no machine has it');
   });
 

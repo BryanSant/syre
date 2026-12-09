@@ -4,7 +4,8 @@ import { AppContext, createAppContainer, type AppContainer } from '../../core/ap
 import type { Project } from '../../core/models/syre.models';
 import { gcText, registryText } from '../../layout/StorageSettings';
 import { RegistryDialog } from './RegistryDialog';
-import { type RegistryProject, pullCommand, registryHost, shortDigest } from './registry.models';
+import { type RegistryProject, pullCommand, registryHost } from './registry.models';
+import { shortDigest } from '../../shared/digest';
 
 const digest = 'sha256:' + 'ab12'.repeat(16);
 
@@ -32,7 +33,7 @@ describe('registry helpers', () => {
     expect(pullCommand('hub.example:8420', view.repositories[0], view.repositories[0].tags[0])).toBe(
       'docker pull hub.example:8420/factory/api:v1',
     );
-    expect(shortDigest(digest)).toBe('ab12ab12ab12');
+    expect(shortDigest(digest)).toBe('sha256:ab12ab12ab12');
   });
 
   it('says the registry size and the blob collector run in Storage', () => {

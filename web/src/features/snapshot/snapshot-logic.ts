@@ -74,7 +74,3 @@ export function turnOf(view: ChatSnapshots | undefined, turnId: string): TurnSna
   return view.turns.find((t) => t.turn_id === turnId);
 }
 
-/** A short commit for display. */
-export function shortSha(sha: string | undefined): string {
-  return (sha ?? '').slice(0, 10);
-}

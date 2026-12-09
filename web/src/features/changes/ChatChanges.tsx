@@ -3,7 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
-import { shortSha, statsLabel } from '../snapshot/snapshot-logic';
+import { statsLabel } from '../snapshot/snapshot-logic';
 import type { SnapshotApiService } from '../snapshot/snapshot-api.service';
 import type { DiffScope, SnapshotDiff, SnapshotRange } from '../snapshot/snapshot.models';
 import { ChangesShell } from './ChangesShell';
@@ -11,6 +11,7 @@ import { FilePane, type FileSource } from './FilePane';
 import type { RailFile } from './FileRail';
 import { splitPreference } from './split-preference';
 import { errorText } from '../../shared/error-text';
+import { shortSha } from '../../shared/digest';
 
 const SCOPES: { value: Exclude<DiffScope, 'commits'>; label: string }[] = [
   { value: 'merge_base', label: 'Whole change' },

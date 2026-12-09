@@ -126,7 +126,7 @@ async function expectEpicPanel(page: Page, env: E2EEnv, run: EpicRun): Promise<v
   );
   const sync = panel.locator(`[data-testid="epic-sync"][data-head="${run.head}"]`);
   await expect(sync).toHaveAttribute('data-state', 'merged');
-  await expect(sync).toContainText(`main moved to ${run.head.slice(0, 8)}`);
+  await expect(sync).toContainText(`main moved to ${run.head.slice(0, 12)}`);
   await expect(sync.getByTestId('epic-sync-state')).toHaveText('merged');
 }
 

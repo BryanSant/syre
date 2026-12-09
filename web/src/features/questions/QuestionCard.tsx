@@ -26,6 +26,7 @@ import { Popover } from '../../shared/Popover';
 import { Tooltip } from '../../shared/Tooltip';
 import './QuestionCard.css';
 import { safeHttpUrl } from '../../shared/safe-url';
+import { shortSha } from '../../shared/digest';
 
 const SNOOZE_CHOICES = [
   { minutes: 15, label: 'For 15 minutes' },
@@ -87,10 +88,7 @@ export function QuestionCard(props: QuestionCardProps) {
   const canRevert = createMemo(
     () => !pending() && canAnswer() && !!props.question.checkpoint_ref,
   );
-  const checkpointShortSha = createMemo(() => {
-    const sha = props.question.checkpoint_sha?.trim() ?? '';
-    return sha.length > 10 ? sha.slice(0, 10) : sha;
-  });
+  const checkpointShortSha = createMemo(() => shortSha(props.question.checkpoint_sha?.trim()));
   const snoozed = createMemo(() => isSnoozed(props.question, app.questions.now()));
   const blockedFor = createMemo(() => formatSince(props.question.blocked_since, app.questions.now()));
   const arrived = createMemo(() => app.questions.isRecentlyArrived(props.question.id));

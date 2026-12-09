@@ -1,3 +1,4 @@
+import { shortDigest, shortSha } from '../../shared/digest';
 /**
  * Deploys (docs/design/factory.md, "Deploys"): a project's environments with their target
  * machines and secret sets, the releases built from its repos' passing pipeline runs, and
@@ -320,18 +321,6 @@ export function deployStateLabel(state: DeployState): string {
     default:
       return state.charAt(0).toUpperCase() + state.slice(1);
   }
-}
-
-/** A commit's short form. */
-export function shortSha(sha: string | undefined): string {
-  return (sha ?? '').slice(0, 12);
-}
-
-/** An artifact digest's short form: `sha256:1a2b3c4d5e6f`. */
-export function shortDigest(digest: string | undefined): string {
-  const d = digest ?? '';
-  const colon = d.indexOf(':');
-  return colon < 0 ? d.slice(0, 12) : d.slice(0, colon + 1) + d.slice(colon + 1, colon + 13);
 }
 
 /** How a deploy's state reads at a glance: ended well, ended badly, waits for a person, under way, or dropped. */

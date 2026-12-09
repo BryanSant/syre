@@ -2,7 +2,6 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
-import { shortSha } from '../deploy/deploy.models';
 import { FileChangeView, PlanBlock, ProofLine, StepChips } from './RunbookParts';
 import {
   type ApplicationView,
@@ -12,6 +11,7 @@ import {
   reasonText,
 } from './runbook.models';
 import './runbook.css';
+import { shortSha } from '../../shared/digest';
 
 export interface RunbookApprovalCardProps {
   application: ApplicationView;

@@ -11,10 +11,10 @@ import {
   type RegistryTag,
   pullCommand,
   registryHost,
-  shortDigest,
 } from './registry.models';
 import { errorText } from '../../shared/error-text';
 import { formatBytes } from '../../shared/format-bytes';
+import { shortDigest } from '../../shared/digest';
 
 export interface RegistryDialogProps {
   project: Project;

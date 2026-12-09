@@ -3,8 +3,9 @@ import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { ToneChip } from '../../shared/ToneChip';
-import { pushStateTone, shortDigest } from './registry.models';
+import { pushStateTone } from './registry.models';
 import { absoluteTime, timeAgo } from '../../shared/duration';
+import { shortDigest } from '../../shared/digest';
 
 /**
  * Projects and repos → Images → Publish to (docs/design/registry.md, "External registries"):

@@ -3,6 +3,7 @@
  * what each says.
  */
 import type { EpicChild, EpicSync, EpicSyncState } from './epic.models';
+import { shortSha } from '../../shared/digest';
 
 /** How many of the default branch's heads the panel lists (the newest). */
 export const SHOWN_SYNCS = 4;
@@ -43,7 +44,7 @@ export function syncTitle(s: EpicSync): string {
     case 'pending':
       return s.error || `Bringing ${s.branch}'s head to the hub to merge it`;
     case 'merged':
-      return `Merged into the integration branch${s.commit ? ` at ${s.commit.slice(0, 8)}` : ''}`;
+      return `Merged into the integration branch${s.commit ? ` at ${shortSha(s.commit)}` : ''}`;
     case 'conflict':
       return `Conflicts in ${(s.files ?? []).join(', ')}`;
     case 'resolved':

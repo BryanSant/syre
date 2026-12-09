@@ -16,7 +16,6 @@ import {
   deployTone,
   deployTriggerLabel,
   releaseServicePins,
-  shortSha,
 } from '../deploy/deploy.models';
 import {
   type IncidentView,
@@ -29,6 +28,7 @@ import { ShipOps, hasShipOps, useShipOpsLoad } from '../ops/ShipOps';
 import { GitOpsDeployInfo } from '../deploy/DeployOpsParts';
 import { gitopsSummary } from '../deploy/deploy.models';
 import { absoluteTime, timeAgo } from '../../shared/duration';
+import { shortSha } from '../../shared/digest';
 
 /** A glyph beside a deploy's state, so the state never rests on color alone. */
 export function deployGlyph(state: DeployState): string {

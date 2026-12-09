@@ -1,9 +1,10 @@
 import {  describe, expect, it } from 'vitest';
 import { Issue } from '../../core/models/syre.models';
-import { DeployState, deployTone, shortDigest } from '../deploy/deploy.models';
+import { DeployState, deployTone } from '../deploy/deploy.models';
 import {  IncidentView, incidentDecisionLabel, incidentTitle } from '../incident/incident.models';
 import { DecisionSummary, decisionTimingLine, firstLookPercent } from './ship.models';
 import { deployGlyph, incidentIssueLink } from './ShipView';
+import { shortDigest } from '../../shared/digest';
 
 const incident: IncidentView = {
   id: 'n1',
