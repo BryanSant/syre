@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,10 @@ func TestHelperPiRPC(t *testing.T) {
 		case "get_available_models":
 			fmt.Printf(`{"id":%q,"type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"claude-sonnet-5","name":"Claude Sonnet 5","provider":"anthropic","reasoning":true,"contextWindow":200000}]}}`+"\n", cmd.ID)
 		case "get_state":
+			if os.Getenv("FAKE_PI_FAIL_START") == "1" {
+				fmt.Fprintln(os.Stderr, "fatal: no start")
+				os.Exit(2)
+			}
 			fmt.Printf(`{"id":%q,"type":"response","command":"get_state","success":true,"data":{"sessionId":"pi-sess-1","model":{"id":"claude-sonnet-5","provider":"anthropic"},"thinkingLevel":"medium"}}`+"\n", cmd.ID)
 		case "prompt":
 			if cmd.StreamingBehavior == "steer" {
@@ -477,5 +482,27 @@ func TestPiRPCCallTimesOut(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("the unanswered call never gave up")
+	}
+}
+
+// A Pi that fails to start leaves no MCP extension behind: it holds the servers' tokens.
+func TestPiFailedOpenRemovesMCPExtension(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	acct := fakePiAccount(t)
+	acct.Env["FAKE_PI_FAIL_START"] = "1"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err := NewPiEngine().Open(ctx, acct, protocol.AgentChatOpen{
+		ChatID: "c1", Agent: "pi", Cwd: t.TempDir(), ApprovalMode: protocol.ApprovalModeFullAccess,
+		MCPServers: []protocol.AgentMCPServer{{Name: "syre", URL: "http://hub/mcp", Headers: map[string]string{"Authorization": "Bearer secret"}}},
+	}, func(protocol.AgentChatEvent) {})
+	if err == nil {
+		t.Fatal("Open succeeded")
+	}
+	left, _ := filepath.Glob(filepath.Join(tmp, "syre-pi-mcp-*"))
+	if len(left) > 0 {
+		t.Fatalf("the MCP extension was left behind: %v", left)
 	}
 }

@@ -3,6 +3,9 @@ package chat
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -649,5 +652,38 @@ func TestManagerSteer(t *testing.T) {
 	}
 	if p := tm.Progress()["c1"]; p.StreamAt.IsZero() || !p.TurnActive {
 		t.Fatalf("progress = %+v", p)
+	}
+}
+
+// The leased credential files are removed by whoever drops the engine, not only by a
+// close: here a failed open and a shutdown.
+func TestManagerRemovesLeasedCredentialFiles(t *testing.T) {
+	state := t.TempDir()
+	eng := &silentEngine{closed: make(chan struct{})}
+	tm := newTestManager(t, func(o *ManagerOptions) {
+		o.StateDir = state
+		o.Engines = map[string]Engine{"failing": failingEngine{}, "silent": eng}
+	})
+	lease := func() *protocol.CredentialLease {
+		return &protocol.CredentialLease{SubscriptionID: "g", Provider: "grok", Files: map[string][]byte{"auth.json": []byte(`{"token":"secret"}`)}}
+	}
+	authFile := func(chat string) string { return filepath.Join(SlotDir(state, chat), "grok", "auth.json") }
+
+	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: "failing", CredentialLease: lease()})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "hi"})
+	tm.col.waitFor(t, 0, "open error", kind(protocol.EventError))
+	waitUntil(t, "failed open's credentials removed", func() bool { _, err := os.Stat(authFile("c1")); return errors.Is(err, fs.ErrNotExist) })
+
+	tm.Open(protocol.AgentChatOpen{ChatID: "c2", Agent: "silent", CredentialLease: lease()})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c2", TurnID: "t1", Text: "hi"})
+	waitUntil(t, "c2 open", func() bool { return tm.chatInfo("c2").Open })
+	if _, err := os.Stat(authFile("c2")); err != nil {
+		t.Fatalf("the open chat's credentials: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tm.Shutdown(ctx)
+	if _, err := os.Stat(authFile("c2")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("after shutdown the credentials are still there: %v", err)
 	}
 }

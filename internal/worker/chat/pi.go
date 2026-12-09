@@ -182,6 +182,7 @@ func (e *piEngine) Open(ctx context.Context, acct Account, opts protocol.AgentCh
 		pendingUI: map[string]piUIMethod{},
 	}
 	if err := s.startProcess(ctx); err != nil {
+		_ = s.Close() // the MCP extension holds the servers' bearer tokens
 		return nil, err
 	}
 	return s, nil

@@ -722,6 +722,7 @@ func (m *Manager) Shutdown(ctx context.Context) {
 		c.mu.Lock()
 		s := c.sess
 		vcancel := c.verifyCancel
+		credCleanup := c.takeCredCleanupLocked()
 		c.sess = nil
 		c.gen++
 		c.turnActive = false
@@ -730,6 +731,7 @@ func (m *Manager) Shutdown(ctx context.Context) {
 			vcancel()
 		}
 		if s == nil {
+			credCleanup()
 			continue
 		}
 		m.thawForClose(c, s)
@@ -737,6 +739,7 @@ func (m *Manager) Shutdown(ctx context.Context) {
 		go func() {
 			defer wg.Done()
 			_ = s.Close()
+			credCleanup()
 		}()
 	}
 	done := make(chan struct{})
@@ -1056,6 +1059,12 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		buildReq.IssueTags = o.AgentSetup.IssueTags
 		buildReq.MCPSecrets = o.AgentSetup.MCPSecrets
 	}
+	// A slot an earlier engine left (it died, or its open failed) goes before this one
+	// is written into the same directory.
+	c.mu.Lock()
+	stale := c.takeCredCleanupLocked()
+	c.mu.Unlock()
+	stale()
 	leaseEnv, _, cleanup, pErr := providers.BuildSlot(buildReq)
 	if pErr != nil {
 		m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, fmt.Sprintf("prepare slot environment: %v", pErr), false))
@@ -1101,7 +1110,9 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		// c.gen, so don't also require gen to match (that produced duplicate errors).
 		seen := c.errorSeen
 		c.gen++ // drop any late events of the failed attempt
+		failedCreds := c.takeCredCleanupLocked()
 		c.mu.Unlock()
+		failedCreds()
 		if !seen {
 			m.emitError(c, turnID, errEvent(protocol.ErrKindOther, fmt.Sprintf("could not start %s: %v", o.Agent, err), false))
 		}
@@ -1282,9 +1293,8 @@ func (m *Manager) closeSession(c *chatState, why string) {
 	c.mu.Lock()
 	s := c.sess
 	vcancel := c.verifyCancel
-	credCleanup := c.credCleanup
+	credCleanup := c.takeCredCleanupLocked()
 	c.sess = nil
-	c.credCleanup = nil
 	c.gen++
 	wasTurn := c.turnActive
 	turn := c.turnID
@@ -1311,9 +1321,19 @@ func (m *Manager) closeSession(c *chatState, why string) {
 			c.mu.Unlock()
 		}
 	}
-	if credCleanup != nil {
-		credCleanup()
+	credCleanup()
+}
+
+// takeCredCleanupLocked hands over the removal of the chat's leased credential files (a
+// no-op when there are none). Whoever drops the engine runs it once the engine is gone:
+// a close, a shutdown, an engine death, a failed open. Caller holds c.mu.
+func (c *chatState) takeCredCleanupLocked() func() {
+	f := c.credCleanup
+	c.credCleanup = nil
+	if f == nil {
+		return func() {}
 	}
+	return f
 }
 
 // StderrTail returns the chat engine's retained stderr. A live session is
@@ -1456,6 +1476,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		ev.Error = &e
 	}
 	var dead Session
+	var deadCreds func()
 	var failure *protocol.AgentChatError
 	switch ev.Kind {
 	case protocol.EventSessionReady:
@@ -1518,6 +1539,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 			if engineDied || (e.Kind == protocol.ErrKindMemoryPressureShed && e.Shed != nil && e.Shed.Session == protocol.ShedSessionChat) {
 				// The engine died: drop it; the next prompt resumes the agent session.
 				dead = c.sess
+				deadCreds = c.takeCredCleanupLocked()
 				c.sess = nil
 				c.gen++
 				// The agent session id is already known from session_ready / Open; the
@@ -1542,7 +1564,10 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 
 	if dead != nil {
 		m.notifyOpenChatsChange()
-		go closeWithTimeout(dead, m.log, c.id)
+		go func() {
+			closeWithTimeout(dead, m.log, c.id)
+			deadCreds()
+		}()
 	}
 	if failure != nil && m.opts.OnFailure != nil {
 		go m.opts.OnFailure(c.id, acctID, *failure)
