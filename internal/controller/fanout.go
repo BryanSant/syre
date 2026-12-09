@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -86,22 +87,65 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 	if permMode == "" {
 		permMode = store.PermissionFullAccess
 	}
-
-	workers, err := s.store.ListWorkers(ctx)
+	f := &fanOut{s: s, req: req, kind: kind, permMode: permMode}
+	targets, skipped, err := f.targets(ctx)
 	if err != nil {
 		return FanOutResult{}, err
 	}
+
+	f.out = FanOutResult{
+		Kind:              kind,
+		TotalMachines:     len(targets),
+		DispatchedTaskIDs: []string{},
+		Machines:          make([]FanOutMachineOutcome, len(targets)),
+	}
+	if len(targets) == 0 {
+		f.out.Machines = append(f.out.Machines, skipped...)
+		return f.out, nil
+	}
+
+	var wg sync.WaitGroup
+	for i, wk := range targets {
+		wg.Add(1)
+		go func(idx int, w store.Worker) {
+			defer wg.Done()
+			f.out.Machines[idx] = f.runMachine(ctx, w)
+		}(i, wk)
+	}
+	wg.Wait()
+	f.out.Machines = append(f.out.Machines, skipped...)
+	return f.out, nil
+}
+
+// fanOut is one FanOutFleet run: the normalized request and the result its
+// machines' goroutines fill (the totals under mu, each its own Machines slot).
+type fanOut struct {
+	s        *FleetService
+	req      FanOutRequest
+	kind     FanOutKind
+	permMode store.PermissionMode
+	mu       sync.Mutex
+	out      FanOutResult
+}
+
+// targets returns the connected machines the fan-out runs on, and the outcomes of
+// those it skips: outside the chat's machines, drained (for a sweep) or held (for
+// automatic work).
+func (f *fanOut) targets(ctx context.Context) (targets []store.Worker, skipped []FanOutMachineOutcome, err error) {
+	s, req := f.s, f.req
+	workers, err := s.store.ListWorkers(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	automatic := cause.IsAutomatic(cause.From(ctx))
-	if automatic && kind == FanOutAgentSweep && s.hub.fleetPaused(ctx) {
-		return FanOutResult{}, errFleetPaused
+	if automatic && f.kind == FanOutAgentSweep && s.hub.fleetPaused(ctx) {
+		return nil, nil, errFleetPaused
 	}
 	// An Orchestrator chat reaches only its machines (SYR-FJA2T).
 	sc := s.hub.chatScope(ctx)
 	if err := scopeAllowsSelector(sc, workers, req.WorkerSelector); err != nil {
-		return FanOutResult{}, err
+		return nil, nil, err
 	}
-	var targets []store.Worker
-	var skipped []FanOutMachineOutcome
 	for _, w := range workers {
 		if !s.hub.IsWorkerConnected(w.ID) {
 			continue
@@ -111,7 +155,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 			continue
 		}
 		// Drained machines accept nothing new; held machines get nothing automatic.
-		if w.Drained && kind == FanOutAgentSweep {
+		if w.Drained && f.kind == FanOutAgentSweep {
 			skipped = append(skipped, FanOutMachineOutcome{WorkerID: w.ID, WorkerName: w.Name, Status: FanOutSkipped, Error: "machine is drained"})
 			continue
 		}
@@ -122,157 +166,149 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 			}
 		}
 		agentReq := ""
-		if kind == FanOutAgentSweep {
+		if f.kind == FanOutAgentSweep {
 			agentReq = req.Agent
 		}
 		// Whether each machine may take its task now is the placement gate's answer
 		// when the task is dispatched to it (DispatchTask): a full one queues it.
-		if workerMatchesSelector(w, req.WorkerSelector, agentReq, permMode) {
+		if workerMatchesSelector(w, req.WorkerSelector, agentReq, f.permMode) {
 			targets = append(targets, w)
 		}
 	}
+	return targets, skipped, nil
+}
 
-	out := FanOutResult{
-		Kind:              kind,
-		TotalMachines:     len(targets),
-		DispatchedTaskIDs: []string{},
-		Machines:          make([]FanOutMachineOutcome, len(targets)),
+// tally updates the result's totals under the fan-out's lock.
+func (f *fanOut) tally(update func(out *FanOutResult)) {
+	f.mu.Lock()
+	update(&f.out)
+	f.mu.Unlock()
+}
+
+// runMachine runs the fan-out on machine w: the deterministic daemon pre-scan
+// (zero LLM tokens) when cleanup or precheck asks for it, then the cleanup or the
+// agent sweep.
+func (f *fanOut) runMachine(ctx context.Context, w store.Worker) FanOutMachineOutcome {
+	outcome := FanOutMachineOutcome{
+		WorkerID:   w.ID,
+		WorkerName: w.Name,
 	}
-	if len(targets) == 0 {
-		out.Machines = append(out.Machines, skipped...)
-		return out, nil
-	}
-
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	for i, wk := range targets {
-		wg.Add(1)
-		go func(idx int, w store.Worker) {
-			defer wg.Done()
-			outcome := FanOutMachineOutcome{
-				WorkerID:   w.ID,
-				WorkerName: w.Name,
-			}
-
-			// Step 1: Deterministic daemon pre-scan (zero LLM tokens) when cleanup or precheck requested.
-			if kind == FanOutCheckoutCleanup || req.Precheck {
-				rpcCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				env, rErr := s.hub.RequestWorker(rpcCtx, w.ID, protocol.MsgCheckoutScan, protocol.CheckoutScanRequest{
-					RootPath: req.RootPath,
-					Query:    req.Query,
-				})
-				cancel()
-				if rErr != nil {
-					outcome.Status = FanOutError
-					outcome.Error = rErr.Error()
-					out.Machines[idx] = outcome
-					return
-				}
-				scanRes, dErr := protocol.DecodePayload[protocol.CheckoutScanResult](env)
-				if dErr != nil {
-					outcome.Status = FanOutError
-					outcome.Error = dErr.Error()
-					out.Machines[idx] = outcome
-					return
-				}
-				if scanRes.Error != "" {
-					outcome.Status = FanOutError
-					outcome.Error = scanRes.Error
-					out.Machines[idx] = outcome
-					return
-				}
-				outcome.Matches = scanRes.Matches
-				if len(scanRes.Matches) == 0 {
-					outcome.Status = FanOutNoOp
-					mu.Lock()
-					out.NoOpMachines++
-					mu.Unlock()
-					out.Machines[idx] = outcome
-					return
-				}
-
-				if kind == FanOutCheckoutCleanup {
-					cleaned := 0
-					if req.Apply {
-						for _, m := range scanRes.Matches {
-							if !m.Removable {
-								continue
-							}
-							cCtx, cCancel := context.WithTimeout(ctx, 12*time.Second)
-							cEnv, cErr := s.hub.RequestWorker(cCtx, w.ID, protocol.MsgGitCheckoutCleanup, protocol.GitCheckoutCleanupRequest{
-								Workdir: m.Path,
-							})
-							cCancel()
-							if cErr == nil {
-								if cRes, err := protocol.DecodePayload[protocol.GitCheckoutCleanupResult](cEnv); err == nil && cRes.OK {
-									cleaned++
-								}
-							}
-						}
-						outcome.CleanedCount = cleaned
-						outcome.Status = FanOutCleaned
-					} else {
-						outcome.Status = FanOutMatched
-					}
-					mu.Lock()
-					out.ActedMachines++
-					out.TotalMatches += len(scanRes.Matches)
-					out.TotalCleaned += cleaned
-					mu.Unlock()
-					out.Machines[idx] = outcome
-					return
-				}
-			}
-
-			// Step 2: Agent sweep (only reaches here if kind == FanOutAgentSweep and either !Precheck or matches > 0).
-			if kind == FanOutAgentSweep {
-				if strings.TrimSpace(req.Agent) == "" || strings.TrimSpace(req.Prompt) == "" {
-					outcome.Status = FanOutError
-					outcome.Error = "agent and prompt are required for agent_sweep"
-					out.Machines[idx] = outcome
-					return
-				}
-				repoPath := req.RootPath
-				if repoPath == "" && len(outcome.Matches) > 0 {
-					repoPath = outcome.Matches[0].Path
-				}
-				if repoPath == "" {
-					repoPath = "~"
-				}
-				disp, dErr := s.DispatchTask(ctx, fleetapi.DispatchRequest{
-					WorkerSelector: fleetapi.WorkerSelector{WorkerID: w.ID},
-					Agent:          req.Agent,
-					RepoPath:       repoPath,
-					Prompt:         req.Prompt,
-					Mode:           protocol.TaskModeOneshot,
-					Origin:         protocol.TaskOriginOrchestrator,
-					PermissionMode: string(permMode),
-				})
-				if dErr != nil {
-					outcome.Status = FanOutError
-					outcome.Error = fmt.Sprintf("dispatch failed: %v", dErr)
-					out.Machines[idx] = outcome
-					return
-				}
-				outcome.Status = FanOutDispatched
-				outcome.DispatchedIDs = []string{disp.TaskID}
-				mu.Lock()
-				out.ActedMachines++
-				out.TotalMatches += len(outcome.Matches)
-				out.DispatchedTaskIDs = append(out.DispatchedTaskIDs, disp.TaskID)
-				mu.Unlock()
-				out.Machines[idx] = outcome
-				return
-			}
-
+	if f.kind == FanOutCheckoutCleanup || f.req.Precheck {
+		matches, err := f.scan(ctx, w)
+		if err != nil {
+			outcome.Status = FanOutError
+			outcome.Error = err.Error()
+			return outcome
+		}
+		outcome.Matches = matches
+		if len(matches) == 0 {
 			outcome.Status = FanOutNoOp
-			mu.Lock()
-			out.NoOpMachines++
-			mu.Unlock()
-			out.Machines[idx] = outcome
-		}(i, wk)
+			f.tally(func(out *FanOutResult) { out.NoOpMachines++ })
+			return outcome
+		}
+		if f.kind == FanOutCheckoutCleanup {
+			return f.cleanup(ctx, w, outcome)
+		}
 	}
-	wg.Wait()
-	out.Machines = append(out.Machines, skipped...)
-	return out, nil
+	// Only reaches here for an agent sweep with no precheck or with matches.
+	if f.kind == FanOutAgentSweep {
+		return f.sweep(ctx, w, outcome)
+	}
+	outcome.Status = FanOutNoOp
+	f.tally(func(out *FanOutResult) { out.NoOpMachines++ })
+	return outcome
+}
+
+// scan asks machine w's daemon for the checkouts matching the request.
+func (f *fanOut) scan(ctx context.Context, w store.Worker) ([]protocol.CheckoutScanMatch, error) {
+	rpcCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	env, err := f.s.hub.RequestWorker(rpcCtx, w.ID, protocol.MsgCheckoutScan, protocol.CheckoutScanRequest{
+		RootPath: f.req.RootPath,
+		Query:    f.req.Query,
+	})
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	scanRes, err := protocol.DecodePayload[protocol.CheckoutScanResult](env)
+	if err != nil {
+		return nil, err
+	}
+	if scanRes.Error != "" {
+		return nil, errors.New(scanRes.Error)
+	}
+	return scanRes.Matches, nil
+}
+
+// cleanup removes the removable matches on machine w when the request applies, and
+// otherwise reports them matched.
+func (f *fanOut) cleanup(ctx context.Context, w store.Worker, outcome FanOutMachineOutcome) FanOutMachineOutcome {
+	cleaned := 0
+	if f.req.Apply {
+		for _, m := range outcome.Matches {
+			if !m.Removable {
+				continue
+			}
+			cCtx, cCancel := context.WithTimeout(ctx, 12*time.Second)
+			cEnv, cErr := f.s.hub.RequestWorker(cCtx, w.ID, protocol.MsgGitCheckoutCleanup, protocol.GitCheckoutCleanupRequest{
+				Workdir: m.Path,
+			})
+			cCancel()
+			if cErr == nil {
+				if cRes, err := protocol.DecodePayload[protocol.GitCheckoutCleanupResult](cEnv); err == nil && cRes.OK {
+					cleaned++
+				}
+			}
+		}
+		outcome.CleanedCount = cleaned
+		outcome.Status = FanOutCleaned
+	} else {
+		outcome.Status = FanOutMatched
+	}
+	f.tally(func(out *FanOutResult) {
+		out.ActedMachines++
+		out.TotalMatches += len(outcome.Matches)
+		out.TotalCleaned += cleaned
+	})
+	return outcome
+}
+
+// sweep dispatches the request's agent and prompt to machine w as a one-shot task,
+// in the root path or the first match.
+func (f *fanOut) sweep(ctx context.Context, w store.Worker, outcome FanOutMachineOutcome) FanOutMachineOutcome {
+	req := f.req
+	if strings.TrimSpace(req.Agent) == "" || strings.TrimSpace(req.Prompt) == "" {
+		outcome.Status = FanOutError
+		outcome.Error = "agent and prompt are required for agent_sweep"
+		return outcome
+	}
+	repoPath := req.RootPath
+	if repoPath == "" && len(outcome.Matches) > 0 {
+		repoPath = outcome.Matches[0].Path
+	}
+	if repoPath == "" {
+		repoPath = "~"
+	}
+	disp, dErr := f.s.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: w.ID},
+		Agent:          req.Agent,
+		RepoPath:       repoPath,
+		Prompt:         req.Prompt,
+		Mode:           protocol.TaskModeOneshot,
+		Origin:         protocol.TaskOriginOrchestrator,
+		PermissionMode: string(f.permMode),
+	})
+	if dErr != nil {
+		outcome.Status = FanOutError
+		outcome.Error = fmt.Sprintf("dispatch failed: %v", dErr)
+		return outcome
+	}
+	outcome.Status = FanOutDispatched
+	outcome.DispatchedIDs = []string{disp.TaskID}
+	f.tally(func(out *FanOutResult) {
+		out.ActedMachines++
+		out.TotalMatches += len(outcome.Matches)
+		out.DispatchedTaskIDs = append(out.DispatchedTaskIDs, disp.TaskID)
+	})
+	return outcome
 }
