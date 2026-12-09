@@ -280,6 +280,9 @@ func (o *observedSessions) Run(ctx context.Context, mu sync.Locker, send func(pr
 	})
 }
 
+// handle folds one registry update into its session's state: it creates the state for
+// a new live session, applies the session's fields and events, settles the reported
+// status, and drops the state once no process holds the session.
 func (o *observedSessions) handle(u observe.Update) {
 	s := u.Session
 	if u.Kind == observe.UpdateEvents {
@@ -320,6 +323,34 @@ func (o *observedSessions) handle(u observe.Update) {
 		st.continuedIn = hydratedContinuedIn
 	}
 	st.idle.heard(u, now)
+	st.applySession(s)
+	for _, ev := range u.Events {
+		st.applyEvent(ev, now)
+	}
+	if s.ContinuedIn != "" {
+		st.continuedIn = s.ContinuedIn
+	}
+	st.live = s.Live()
+	st.pid = s.PID
+	if len(s.Ancestors) > 0 {
+		st.ancestors = append([]int(nil), s.Ancestors...)
+	}
+	o.applyJobEvents(s, u.Events)
+	st.lastWrite = s.ModTime
+	st.settleStatus(s)
+	if !st.live {
+		// Its process let go of it (/clear, /resume elsewhere, an exit): it is its row's
+		// history now, or no row's.
+		delete(o.st, key)
+		return
+	}
+
+	st.activityNew = st.activityNew || resumed(u.Events)
+}
+
+// applySession copies the session's own fields (cwd and branch, model, client, title)
+// onto the reported payload.
+func (st *observedState) applySession(s observe.Session) {
 	p := &st.p
 	if s.Cwd != "" && s.Cwd != p.Cwd {
 		p.Cwd = s.Cwd
@@ -334,69 +365,77 @@ func (o *observedSessions) handle(u observe.Update) {
 	if title := textutil.EllipsizeBytes(textutil.FirstLine(s.Title), 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
 		p.Title, st.titled, st.hadWork = title, true, true
 	}
-	for _, ev := range u.Events {
-		if ev.Model != "" {
-			p.Model = ev.Model
+}
+
+// applyEvent folds one transcript event into the state: model, recorded status, title,
+// last message, continuation and the edits of tool calls.
+func (st *observedState) applyEvent(ev protocol.AgentChatEvent, now time.Time) {
+	p := &st.p
+	if ev.Model != "" {
+		p.Model = ev.Model
+	}
+	switch ev.Kind {
+	case protocol.EventStatus:
+		st.recStatus, st.recWaiting = ev.Status, ev.Text
+		if ev.Status == protocol.ChatStatusWorking || ev.Status == protocol.ChatStatusAwaitingDecision {
+			st.hadWork = true
 		}
-		switch ev.Kind {
-		case protocol.EventStatus:
-			st.recStatus, st.recWaiting = ev.Status, ev.Text
-			if ev.Status == protocol.ChatStatusWorking || ev.Status == protocol.ChatStatusAwaitingDecision {
-				st.hadWork = true
-			}
-		case protocol.EventTitle:
-			if title := textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
-				p.Title, st.titled, st.hadWork = title, true, true
-			}
-		case protocol.EventUserMessage:
-			st.lastMessage, st.hadWork, st.continuedIn = "", true, ""
-			if !st.titled && (p.Title == "" || protocol.IsPlaceholderChatTitle(p.Title)) {
-				p.Title = textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160)
-			}
-		case protocol.EventMessage:
-			st.hadWork = true
-			if ev.ParentToolCallID == "" && strings.TrimSpace(ev.Text) != "" {
-				st.lastMessage = ev.Text
-			}
-		case protocol.EventTurnEnd:
-			st.hadWork = true
-		case protocol.EventContinued:
-			st.continuedIn = ev.ContinuedIn
-		case protocol.EventToolCall:
-			st.hadWork = true
-			tc := ev.ToolCall
-			if tc.Status == protocol.ToolRunning {
-				p.Tool = tc.Name
-				if tc.Kind == protocol.ToolEdit && len(tc.Paths) > 0 && len(st.edits) < maxPendingEdits {
-					if st.edits == nil {
-						st.edits = map[string][]string{}
-					}
-					st.edits[tc.ID] = tc.Paths
-				}
-				continue
-			}
-			p.Tool = ""
-			paths, ok := st.edits[tc.ID]
-			delete(st.edits, tc.ID)
-			if ok && tc.Status == "completed" && now.Sub(ev.At) < observedRecentEdit {
-				st.changed = append(st.changed, paths...)
-			}
-		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
-			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
-			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
-			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
+	case protocol.EventTitle:
+		if title := textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
+			p.Title, st.titled, st.hadWork = title, true, true
 		}
+	case protocol.EventUserMessage:
+		st.lastMessage, st.hadWork, st.continuedIn = "", true, ""
+		if !st.titled && (p.Title == "" || protocol.IsPlaceholderChatTitle(p.Title)) {
+			p.Title = textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160)
+		}
+	case protocol.EventMessage:
+		st.hadWork = true
+		if ev.ParentToolCallID == "" && strings.TrimSpace(ev.Text) != "" {
+			st.lastMessage = ev.Text
+		}
+	case protocol.EventTurnEnd:
+		st.hadWork = true
+	case protocol.EventContinued:
+		st.continuedIn = ev.ContinuedIn
+	case protocol.EventToolCall:
+		st.hadWork = true
+		st.applyToolCall(ev, now)
+	case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+		protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
-	if s.ContinuedIn != "" {
-		st.continuedIn = s.ContinuedIn
+}
+
+// applyToolCall tracks a tool call: a running one names the current tool and remembers
+// an edit's paths; a finished one clears the tool and, when it was a recent completed
+// edit, adds its paths to the changed files.
+func (st *observedState) applyToolCall(ev protocol.AgentChatEvent, now time.Time) {
+	p := &st.p
+	tc := ev.ToolCall
+	if tc.Status == protocol.ToolRunning {
+		p.Tool = tc.Name
+		if tc.Kind == protocol.ToolEdit && len(tc.Paths) > 0 && len(st.edits) < maxPendingEdits {
+			if st.edits == nil {
+				st.edits = map[string][]string{}
+			}
+			st.edits[tc.ID] = tc.Paths
+		}
+		return
 	}
-	st.live = s.Live()
-	st.pid = s.PID
-	if len(s.Ancestors) > 0 {
-		st.ancestors = append([]int(nil), s.Ancestors...)
+	p.Tool = ""
+	paths, ok := st.edits[tc.ID]
+	delete(st.edits, tc.ID)
+	if ok && tc.Status == "completed" && now.Sub(ev.At) < observedRecentEdit {
+		st.changed = append(st.changed, paths...)
 	}
-	o.applyJobEvents(s, u.Events)
-	st.lastWrite = s.ModTime
+}
+
+// settleStatus works out the reported status, waiting text, tool and settlement from
+// the session's own status, the recorded one and inferred idleness.
+func (st *observedState) settleStatus(s observe.Session) {
+	p := &st.p
 	switch {
 	case s.Status != "":
 		p.Status = s.Status
@@ -430,14 +469,6 @@ func (o *observedSessions) handle(u observe.Update) {
 	} else {
 		p.Settlement = ""
 	}
-	if !st.live {
-		// Its process let go of it (/clear, /resume elsewhere, an exit): it is its row's
-		// history now, or no row's.
-		delete(o.st, key)
-		return
-	}
-
-	st.activityNew = st.activityNew || resumed(u.Events)
 }
 
 // SessionPath locates an agent session's on-disk transcript/database path by agent and
