@@ -239,7 +239,7 @@ func TestProjectsDiscoveryLifecycle(t *testing.T) {
 	rootsBefore, _ := cs.st.GetAllSettings(ctx)
 	projectsBefore, _ := cs.st.ListProjects(ctx)
 	code, raw = doDiscoveryAPI(t, cs, http.MethodPost, "/api/projects/discovery/apply", map[string]any{
-		"workspace_roots": []string{t.TempDir()},
+		"workspace_roots": []string{"~/half-applied"},
 		"items": []map[string]any{
 			{"project_name": "Half Applied", "remote_url": "github.com/acme/half"},
 			{"project_name": "Half Applied", "remote_url": ""},
