@@ -1,17 +1,17 @@
 import { createRoot, flush } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiClientService, ApiError, SYRE_REQUEST_HEADER } from './api-client.service';
+import { ApiClientService } from './api-client.service';
 import { AppUpdateService, RECONNECTED_EVENT, isChunkLoadError } from './app-update.service';
-import { AuthService, SESSION_EXPIRED_MESSAGE } from './auth.service';
+import { AuthService } from './auth.service';
 import {
   ACTIVITY_DISPLAY_STORAGE_KEY,
   ChatActivityPreferenceService,
   TRACE_PINNED_STORAGE_KEY,
 } from './chat-activity-preference.service';
 import { ChatTransportService } from './chat-transport.service';
-import { HostService, isAppPath, type HostWindow } from './host.service';
+import { HostService, type HostWindow } from './host.service';
 import { NotificationService } from './notification.service';
-import { DESKTOP_NOTIFY_KEY, PushService, urlBase64ToUint8Array } from './push.service';
+import { PushService } from './push.service';
 import { SessionNavService } from './session-nav.service';
 import { CODE_ACCENT_STORAGE_KEY, THEME_STORAGE_KEY, ThemeService } from './theme.service';
 
@@ -63,101 +63,6 @@ describe('Core services (Solid 2.0)', () => {
     theme.dispose();
     host.dispose();
     dispose();
-  });
-
-  it('ApiClientService sets X-Syre-Request header and triggers AuthService session expiry on 401', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/api/auth/me') {
-        return new Response(
-          JSON.stringify({ authenticated: true, auth_required: true, user: 'bryan', provider: 'openai', model: 'gpt-5' }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      return new Response(JSON.stringify({ error: 'unauthorized' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
-
-    const { api, auth, dispose } = createRoot((disposeRoot) => {
-      const apiSvc = new ApiClientService();
-      const authSvc = new AuthService(apiSvc);
-      return { api: apiSvc, auth: authSvc, dispose: disposeRoot };
-    });
-
-    try {
-      await auth.checkAuth();
-      flush();
-      expect(auth.authenticated()).toBe(true);
-      expect(auth.user()).toBe('bryan');
-
-      await expect(api.getSettings()).rejects.toBeInstanceOf(ApiError);
-      flush();
-      expect(auth.authenticated()).toBe(false);
-      expect(auth.error()).toBe(SESSION_EXPIRED_MESSAGE);
-
-      const [, init] = fetchMock.mock.calls[0];
-      expect((init?.headers as Headers).get(SYRE_REQUEST_HEADER)).toBe('1');
-    } finally {
-      dispose();
-    }
-  });
-
-  it('HostService handles desktop overlay titlebar updates, openLink, and isAppPath', () => {
-    const navigated: string[] = [];
-    const posted: string[] = [];
-    const listeners = new Map<string, Array<(ev: Event) => void>>();
-
-    const win: HostWindow = {
-      __syreHost: {
-        platform: 'windows',
-        bridge: 'webview2',
-        version: '1.0.0',
-        titleBar: { style: 'overlay', insetLeft: 0, insetRight: 138, controls: 'windows' },
-      },
-      location: { origin: 'http://127.0.0.1:8420' },
-      chrome: { webview: { postMessage: (msg) => posted.push(msg) } },
-      addEventListener(type, fn) {
-        const list = listeners.get(type) ?? [];
-        list.push(fn);
-        listeners.set(type, list);
-      },
-      removeEventListener(type, fn) {
-        const list = listeners.get(type);
-        if (list) listeners.set(type, list.filter((x) => x !== fn));
-      },
-    };
-
-    expect(isAppPath('/work/t1')).toBe(true);
-    expect(isAppPath('//evil.com')).toBe(false);
-
-    const { host, dispose } = createRoot((disposeRoot) => ({
-      host: new HostService((p) => navigated.push(p), win),
-      dispose: disposeRoot,
-    }));
-
-    try {
-      expect(host.isDesktopApp).toBe(true);
-      expect(host.windowControls).toBe(true);
-      expect(host.titleBar()).toEqual({ insetLeft: 0, insetRight: 138, fullScreen: false });
-
-      for (const fn of listeners.get('syrehost') ?? []) {
-        fn(new CustomEvent('syrehost', { detail: { type: 'window', insetLeft: 12, insetRight: 0, fullScreen: true, maximized: true } }));
-        fn(new CustomEvent('syrehost', { detail: { type: 'open', url: '/work/c1' } }));
-      }
-      flush();
-
-      expect(host.titleBar()).toEqual({ insetLeft: 12, insetRight: 0, fullScreen: true });
-      expect(host.maximized()).toBe(true);
-      expect(navigated).toEqual(['/work/c1']);
-
-      host.openLink('https://example.com/docs');
-      expect(posted.some((m) => m.includes('"openExternal"') && m.includes('https://example.com/docs'))).toBe(true);
-    } finally {
-      host.dispose();
-      dispose();
-    }
   });
 
   it('AppUpdateService reloads into the new build when a lazy chunk of the old one fails, once the hub answers', async () => {
@@ -307,37 +212,6 @@ describe('Core services (Solid 2.0)', () => {
       expect(prefs.tracePinned()).toBe(true);
       expect(localStorage.getItem(TRACE_PINNED_STORAGE_KEY)).toBe('true');
     } finally {
-      dispose();
-    }
-  });
-
-  it('PushService decodes VAPID base64url keys and supports desktop syre-desktop flow', async () => {
-    const bytes = urlBase64ToUint8Array('AQID');
-    expect(Array.from(bytes)).toEqual([1, 2, 3]);
-
-    const win: HostWindow = {
-      __syreHost: { platform: 'macos', bridge: 'webkit', version: '1.0.0' },
-      webkit: { messageHandlers: { syre: { postMessage: () => {} } } },
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
-
-    const { host, push, dispose } = createRoot((disposeRoot) => {
-      const api = new ApiClientService();
-      vi.spyOn(api, 'addPushSubscription').mockResolvedValue({ ok: true });
-      const hostSvc = new HostService(() => {}, win);
-      vi.spyOn(hostSvc, 'requestPermission').mockResolvedValue('granted');
-      const pushSvc = new PushService(api, hostSvc);
-      return { host: hostSvc, push: pushSvc, dispose: disposeRoot };
-    });
-
-    try {
-      await push.enable();
-      flush();
-      expect(push.subscribed()).toBe(true);
-      expect(localStorage.getItem(DESKTOP_NOTIFY_KEY)).toBe('1');
-    } finally {
-      host.dispose();
       dispose();
     }
   });

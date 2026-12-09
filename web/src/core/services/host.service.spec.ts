@@ -194,9 +194,10 @@ describe('the title bar the page draws (SYR-JZ082)', () => {
     win.emit({ type: 'window', insetLeft: 70, insetRight: 44, fullScreen: false });
     flush();
     expect(host.titleBar()).toEqual({ insetLeft: 70, insetRight: 44, fullScreen: false });
-    win.emit({ type: 'window', insetLeft: 0, insetRight: 0, fullScreen: true });
+    win.emit({ type: 'window', insetLeft: 0, insetRight: 0, fullScreen: true, maximized: true });
     flush();
     expect(host.titleBar()).toEqual({ insetLeft: 0, insetRight: 0, fullScreen: true });
+    expect(host.maximized()).toBe(true);
     win.emit({ type: 'window', insetLeft: 'x', insetRight: -5 });
     flush();
     expect(host.titleBar()).toEqual({ insetLeft: 0, insetRight: 0, fullScreen: false });
