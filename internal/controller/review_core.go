@@ -172,7 +172,7 @@ func (c coreReviewWork) taskSubject(ctx context.Context, t store.Task) review.Su
 type coreReviewDelivery struct{ h *Hub }
 
 func (c coreReviewDelivery) Decide(ctx context.Context, d review.Decision) (review.Outcome, error) {
-	res, err := c.h.decideTask(ctx, c.h.deliveryService(), d.TaskID, string(d.Verdict), d.Note, d.Text)
+	res, err := c.h.decideTask(ctx, c.h.deliveryService(), d.TaskID, store.ReviewVerdict(d.Verdict), d.Note, d.Text)
 	if err != nil {
 		if errors.Is(err, errBadRequest) {
 			return review.Outcome{}, domainErr{err: err, kind: review.ErrInvalid}

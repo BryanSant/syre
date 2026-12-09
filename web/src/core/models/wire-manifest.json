@@ -776,7 +776,7 @@
         "optional": true
       },
       "pr_checks": {
-        "type": "string",
+        "type": "forge.ChecksState",
         "optional": true
       },
       "pr_number": {
@@ -784,7 +784,7 @@
         "optional": true
       },
       "pr_state": {
-        "type": "string",
+        "type": "forge.PRState",
         "optional": true
       },
       "pr_url": {
@@ -21287,7 +21287,7 @@
     },
     "store.RepoPR": {
       "checks": {
-        "type": "string",
+        "type": "forge.ChecksState",
         "optional": true
       },
       "number": {
@@ -21301,7 +21301,7 @@
         "type": "string"
       },
       "state": {
-        "type": "string",
+        "type": "forge.PRState",
         "optional": true
       },
       "url": {
@@ -21343,7 +21343,7 @@
         "optional": true
       },
       "decision": {
-        "type": "string",
+        "type": "store.ReviewVerdict",
         "optional": true
       },
       "delivery_message": {
@@ -21393,7 +21393,7 @@
         "optional": true
       },
       "pr_checks": {
-        "type": "string",
+        "type": "forge.ChecksState",
         "optional": true
       },
       "pr_last_comment_at": {
@@ -21409,7 +21409,7 @@
         "optional": true
       },
       "pr_state": {
-        "type": "string",
+        "type": "forge.PRState",
         "optional": true
       },
       "pr_url": {
@@ -21443,7 +21443,7 @@
         "optional": true
       },
       "decision": {
-        "type": "string"
+        "type": "store.ReviewVerdict"
       },
       "id": {
         "type": "int64"
@@ -23824,6 +23824,10 @@
     "store.RepoIdentity": [
       "hosted",
       "remote"
+    ],
+    "store.ReviewVerdict": [
+      "approved",
+      "changes_requested"
     ],
     "store.SetupScope": [
       "global",

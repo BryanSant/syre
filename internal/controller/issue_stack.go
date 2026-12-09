@@ -202,7 +202,7 @@ func (h *Hub) isTaskMergedByDelivery(ctx context.Context, t store.Task) bool {
 	if err != nil {
 		return false
 	}
-	if rv.PRState == string(forge.PRMerged) {
+	if rv.PRState == forge.PRMerged {
 		return true
 	}
 	return rv.DeliveryStatus == store.DeliveryStatusDelivered && rv.DeliveryMode != store.DeliveryModeKeepBranch

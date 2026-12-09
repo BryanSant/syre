@@ -379,7 +379,7 @@ func TestDeliveryModePRMergePreparationYieldsToDecisionAndUnmergedStaysOpen(t *t
 		t.Fatalf("review: %d %s", code, raw)
 	}
 	rv = decodeReviewResult(t, raw).Review
-	if rv.DeliveryStatus != store.DeliveryStatusPROpen || rv.PRState != string(forge.PROpen) || rv.PRNumber != 12 {
+	if rv.DeliveryStatus != store.DeliveryStatusPROpen || rv.PRState != forge.PROpen || rv.PRNumber != 12 {
 		t.Fatalf("unmerged PR review = %+v", rv)
 	}
 }
@@ -478,7 +478,7 @@ func TestDeliveryModePROpenForkPathAndTrackingAndCommentDedupe(t *testing.T) {
 		t.Fatalf("review: %d %s", code, raw)
 	}
 	rv := decodeReviewResult(t, raw).Review
-	if rv.DeliveryStatus != store.DeliveryStatusPROpen || rv.PRNumber != 12 || rv.PRState != string(forge.PROpen) {
+	if rv.DeliveryStatus != store.DeliveryStatusPROpen || rv.PRNumber != 12 || rv.PRState != forge.PROpen {
 		t.Fatalf("pr_open review = %+v", rv)
 	}
 	if len(pushReqs) != 1 || pushReqs[0].RemoteURL != "https://github.com/alice/lib.git" {
@@ -532,7 +532,7 @@ func TestDeliveryModePROpenForkPathAndTrackingAndCommentDedupe(t *testing.T) {
 
 	e.th.h.PollOpenPRs(ctx)
 	rv3, _ := e.th.st.GetReview(ctx, "t-fork", "")
-	if rv3.PRState != string(forge.PRMerged) || rv3.DeliveryStatus != store.DeliveryStatusDelivered || rv3.PRChecks != string(forge.ChecksPassed) {
+	if rv3.PRState != forge.PRMerged || rv3.DeliveryStatus != store.DeliveryStatusDelivered || rv3.PRChecks != forge.ChecksPassed {
 		t.Fatalf("merged PR tracking = %+v", rv3)
 	}
 }

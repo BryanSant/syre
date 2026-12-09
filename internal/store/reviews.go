@@ -1,6 +1,10 @@
 package store
 
-import "time"
+import (
+	"time"
+
+	"github.com/BryanSant/syre/internal/forge"
+)
 
 // ReviewDecision is one Review decision on a task's work, kept for the decision timing
 // (docs/design/factory.md, "Decision timing"): when the work became available to review,
@@ -14,8 +18,8 @@ type ReviewDecision struct {
 	// Subject is the work the decision is on, across the sessions that carried it: the
 	// issue, else the task whose requested changes a follow-up session took over, else the
 	// task.
-	Subject  string `json:"subject"`
-	Decision string `json:"decision"`
+	Subject  string        `json:"subject"`
+	Decision ReviewVerdict `json:"decision"`
 	// Round is 1 for the first decision on Subject, 2 for the one after changes were
 	// requested once, and so on.
 	Round       int       `json:"round"`
@@ -33,18 +37,21 @@ type ReviewDecisionFilter struct {
 
 // RepoPR is one repository's PR/MR in a multi-repo delivery.
 type RepoPR struct {
-	Repo      string `json:"repo"`
-	Number    int    `json:"number"`
-	URL       string `json:"url,omitempty"`
-	RemoteURL string `json:"remote_url,omitempty"`
-	State     string `json:"state,omitempty"`
-	Checks    string `json:"checks,omitempty"`
+	Repo      string            `json:"repo"`
+	Number    int               `json:"number"`
+	URL       string            `json:"url,omitempty"`
+	RemoteURL string            `json:"remote_url,omitempty"`
+	State     forge.PRState     `json:"state,omitempty"`
+	Checks    forge.ChecksState `json:"checks,omitempty"`
 }
 
-// Review decisions (Review.Decision).
+// ReviewVerdict is the user's decision on finished work (Review.Decision, "" while
+// undecided; ReviewDecision.Decision).
+type ReviewVerdict string
+
 const (
-	ReviewApproved         = "approved"
-	ReviewChangesRequested = "changes_requested"
+	ReviewApproved         ReviewVerdict = "approved"
+	ReviewChangesRequested ReviewVerdict = "changes_requested"
 )
 
 // DeliveryMode is what Approve does with an agent's branch (SYR-H50YW). The zero value
@@ -112,23 +119,23 @@ type Review struct {
 	ChatID string `json:"chat_id,omitempty"`
 	// Decision is "" (not decided), approved or changes_requested; Note is the change
 	// request (or the approval comment).
-	Decision  string     `json:"decision,omitempty"`
-	Note      string     `json:"note,omitempty"`
-	DecidedBy string     `json:"decided_by,omitempty"`
-	DecidedAt *time.Time `json:"decided_at,omitzero"`
+	Decision  ReviewVerdict `json:"decision,omitempty"`
+	Note      string        `json:"note,omitempty"`
+	DecidedBy string        `json:"decided_by,omitempty"`
+	DecidedAt *time.Time    `json:"decided_at,omitzero"`
 	// Delivery outcome and PR/MR tracking (SYR-H50YW).
-	DeliveryMode    DeliveryMode   `json:"delivery_mode,omitempty"`
-	DeliveryStatus  DeliveryStatus `json:"delivery_status,omitempty"`
-	DeliveryMessage string         `json:"delivery_message,omitempty"`
-	MergeMethod     string         `json:"merge_method,omitempty"`
-	MergeSHA        string         `json:"merge_sha,omitempty"`
-	PRNumber        int            `json:"pr_number,omitzero"`
-	PRURL           string         `json:"pr_url,omitempty"`
-	PRState         string         `json:"pr_state,omitempty"`
-	PRChecks        string         `json:"pr_checks,omitempty"`
-	PRAutoMerge     bool           `json:"pr_auto_merge,omitzero"`
-	CompareURL      string         `json:"compare_url,omitempty"`
-	PRRemoteURL     string         `json:"pr_remote_url,omitempty"`
+	DeliveryMode    DeliveryMode      `json:"delivery_mode,omitempty"`
+	DeliveryStatus  DeliveryStatus    `json:"delivery_status,omitempty"`
+	DeliveryMessage string            `json:"delivery_message,omitempty"`
+	MergeMethod     string            `json:"merge_method,omitempty"`
+	MergeSHA        string            `json:"merge_sha,omitempty"`
+	PRNumber        int               `json:"pr_number,omitzero"`
+	PRURL           string            `json:"pr_url,omitempty"`
+	PRState         forge.PRState     `json:"pr_state,omitempty"`
+	PRChecks        forge.ChecksState `json:"pr_checks,omitempty"`
+	PRAutoMerge     bool              `json:"pr_auto_merge,omitzero"`
+	CompareURL      string            `json:"compare_url,omitempty"`
+	PRRemoteURL     string            `json:"pr_remote_url,omitempty"`
 	// PRBase is the PR's base branch: the default branch, or a blocker's branch while
 	// the issue is stacked on an unmerged PR (retargeted when that PR merges).
 	PRBase          string     `json:"pr_base,omitempty"`

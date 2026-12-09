@@ -125,16 +125,16 @@ func (h *Hub) deliverMultiRepo(ctx context.Context, svc *FleetService, t store.T
 func (h *Hub) pollRepoPRs(ctx context.Context, resolver forge.Resolver, r store.Review) (all bool, anyClosed bool, prs []store.RepoPR, changed bool) {
 	all = true
 	for _, p := range r.RepoPRs {
-		if p.State == "" || p.State == string(forge.PROpen) {
+		if p.State == "" || p.State == forge.PROpen {
 			if fRepo, err := resolver.Detect(ctx, p.RemoteURL); err == nil {
 				if client, err := resolver.Client(ctx, fRepo); err == nil {
 					if pr, err := client.GetPR(ctx, fRepo, p.Number); err == nil {
-						if pr.State == forge.PRMerged && p.State != string(forge.PRMerged) {
+						if pr.State == forge.PRMerged && p.State != forge.PRMerged {
 							// This repo's PR merged: its delivery event (delivery_events.go).
 							h.onMerged(ctx, store.Task{ID: r.TaskID}, h.repoOfRemote(ctx, store.Task{}, p.RemoteURL), pr.Base, "", pr.MergeSHA)
 						}
-						if string(pr.State) != p.State || string(pr.Checks) != p.Checks {
-							p.State, p.Checks, changed = string(pr.State), string(pr.Checks), true
+						if pr.State != p.State || pr.Checks != p.Checks {
+							p.State, p.Checks, changed = pr.State, pr.Checks, true
 							if pr.URL != "" {
 								p.URL = pr.URL
 							}
@@ -144,9 +144,11 @@ func (h *Hub) pollRepoPRs(ctx context.Context, resolver forge.Resolver, r store.
 			}
 		}
 		switch p.State {
-		case string(forge.PRMerged):
-		case string(forge.PRClosed):
+		case forge.PRMerged:
+		case forge.PRClosed:
 			anyClosed, all = true, false
+		case forge.PROpen:
+			all = false
 		default:
 			all = false
 		}
@@ -158,7 +160,7 @@ func (h *Hub) pollRepoPRs(ctx context.Context, resolver forge.Resolver, r store.
 func repoPRSummary(prs []store.RepoPR) string {
 	var open []string
 	for _, p := range prs {
-		if p.State != string(forge.PRMerged) {
+		if p.State != forge.PRMerged {
 			open = append(open, fmt.Sprintf("%s #%d", p.Repo, p.Number))
 		}
 	}
@@ -167,7 +169,7 @@ func repoPRSummary(prs []store.RepoPR) string {
 
 func hasOpenRepoPR(r store.Review) bool {
 	for _, p := range r.RepoPRs {
-		if p.State == "" || p.State == string(forge.PROpen) {
+		if p.State == "" || p.State == forge.PROpen {
 			return true
 		}
 	}
@@ -195,7 +197,7 @@ func (h *Hub) stackedPRBase(ctx context.Context, t store.Task, defaultBranch str
 	}
 	for _, bt := range tasks {
 		if rv, err := h.store.GetReview(ctx, bt.ID, ""); err == nil && rv.PRNumber > 0 &&
-			(rv.PRState == "" || rv.PRState == string(forge.PROpen)) {
+			(rv.PRState == "" || rv.PRState == forge.PROpen) {
 			return stack[0].Branch
 		}
 	}

@@ -53,7 +53,7 @@ func TestStackedPROpensOnBlockerBranchAndRetargetsAfterMerge(t *testing.T) {
 	mkTask("t-b", b)
 	// The blocker's PR is open (delivered as pr_open, not merged).
 	if _, err := e.th.st.SaveReview(ctx, store.Review{TaskID: "t-a", Decision: store.ReviewApproved, DeliveryMode: store.DeliveryModePROpen,
-		DeliveryStatus: store.DeliveryStatusPROpen, PRNumber: 7, PRState: string(forge.PROpen), PRRemoteURL: "https://github.com/acme/app.git"}); err != nil {
+		DeliveryStatus: store.DeliveryStatusPROpen, PRNumber: 7, PRState: forge.PROpen, PRRemoteURL: "https://github.com/acme/app.git"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,7 +84,7 @@ func TestStackedPROpensOnBlockerBranchAndRetargetsAfterMerge(t *testing.T) {
 
 	// The blocker's PR merges: the next poll rebases the dependent onto main and retargets it.
 	if _, err := e.th.st.SaveReview(ctx, store.Review{TaskID: "t-a", Decision: store.ReviewApproved, DeliveryMode: store.DeliveryModePROpen,
-		DeliveryStatus: store.DeliveryStatusDelivered, PRNumber: 7, PRState: string(forge.PRMerged), PRRemoteURL: "https://github.com/acme/app.git"}); err != nil {
+		DeliveryStatus: store.DeliveryStatusDelivered, PRNumber: 7, PRState: forge.PRMerged, PRRemoteURL: "https://github.com/acme/app.git"}); err != nil {
 		t.Fatal(err)
 	}
 	e.th.h.PollOpenPRs(ctx)

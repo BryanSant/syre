@@ -6,7 +6,7 @@ import {
   type WorkItem as ActivityWorkItem,
   activeAgentNodes,
 } from '../models/activity.models';
-import type { Review, ReviewDecision, ReviewResult } from '../models/review.models';
+import type { Review, ReviewVerdict, ReviewResult } from '../models/review.models';
 import type { ApiClientService } from '../services/api-client.service';
 import type { ActivityStore } from './activity.store';
 import type { StallStore } from './stall.store';
@@ -314,7 +314,7 @@ export class WorkStore {
    * Approves or requests changes on finished work: the hub records it for every client,
    * reviews the task's pull request with gh and hands requested changes to the agent.
    */
-  async review(id: string, decision: ReviewDecision, note?: string): Promise<ReviewResult> {
+  async review(id: string, decision: ReviewVerdict, note?: string): Promise<ReviewResult> {
     const res = await this.api.reviewTask(id, decision, note);
     this.fleet.upsertReview(res.review);
     return res;

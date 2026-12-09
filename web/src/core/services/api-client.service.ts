@@ -107,7 +107,7 @@ import type {
   PairResponse,
   PairingCode,
 } from '../models/device.models';
-import type { Acceptance, DeliveryPlan, Review, ReviewDecision, ReviewResult } from '../models/review.models';
+import type { Acceptance, DeliveryPlan, Review, ReviewVerdict, ReviewResult } from '../models/review.models';
 import type {
   ForgeDetectResult,
   ForgeDevicePoll,
@@ -418,7 +418,7 @@ export class ApiClientService {
   }
 
   /** Approve or request changes on finished work; the hub also reviews the PR with gh. */
-  reviewTask(taskId: string, decision: ReviewDecision, note?: string): Promise<ReviewResult> {
+  reviewTask(taskId: string, decision: ReviewVerdict, note?: string): Promise<ReviewResult> {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/review`, {
       method: 'POST',
       body: JSON.stringify({ decision, note: note || undefined }),

@@ -6,7 +6,7 @@
 
 import type { ChangesVia } from '../../features/review/review.models';
 
-export type ReviewDecision = 'approved' | 'changes_requested';
+export type ReviewVerdict = 'approved' | 'changes_requested';
 
 /**
  * Delivery mode for a repo/project/global setting ('' = inherit / auto default); 'epic' is
@@ -47,7 +47,7 @@ export interface Review {
   sid: string;
   task_id?: string;
   chat_id?: string;
-  decision?: ReviewDecision | '';
+  decision?: ReviewVerdict | '';
   note?: string;
   decided_by?: string;
   decided_at?: string;

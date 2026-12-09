@@ -109,7 +109,7 @@ func TestPipelineRunAfterPRSeenMerged(t *testing.T) {
 	}
 	th.h.SetForge(ff)
 	if _, err := th.st.SaveReview(ctx, store.Review{TaskID: f.task.ID, Decision: store.ReviewApproved, DeliveryMode: store.DeliveryModePRMerge,
-		DeliveryStatus: store.DeliveryStatusAutoMerge, PRNumber: 7, PRState: string(forge.PROpen), PRRemoteURL: pipelineTestRemote, PRBase: "main"}); err != nil {
+		DeliveryStatus: store.DeliveryStatusAutoMerge, PRNumber: 7, PRState: forge.PROpen, PRRemoteURL: pipelineTestRemote, PRBase: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	th.h.PollOpenPRs(ctx)
@@ -135,7 +135,7 @@ func TestPipelineRunAfterPRSeenMerged(t *testing.T) {
 	ff.pr = &forge.PR{Number: 8, State: forge.PRMerged, Base: "syre/i1", MergeSHA: "1234567890abcdef1234567890abcdef12345678"}
 	ff.mu.Unlock()
 	if _, err := th.st.SaveReview(ctx, store.Review{TaskID: stacked.ID, Decision: store.ReviewApproved, DeliveryMode: store.DeliveryModePRMerge,
-		DeliveryStatus: store.DeliveryStatusPROpen, PRNumber: 8, PRState: string(forge.PROpen), PRRemoteURL: pipelineTestRemote, PRBase: "syre/i1"}); err != nil {
+		DeliveryStatus: store.DeliveryStatusPROpen, PRNumber: 8, PRState: forge.PROpen, PRRemoteURL: pipelineTestRemote, PRBase: "syre/i1"}); err != nil {
 		t.Fatal(err)
 	}
 	th.h.PollOpenPRs(ctx)

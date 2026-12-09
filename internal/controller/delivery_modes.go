@@ -59,8 +59,8 @@ type DeliveryPlan struct {
 	ApproveLabel  string             `json:"approve_label"`
 	PRNumber      int                `json:"pr_number,omitzero"`
 	PRURL         string             `json:"pr_url,omitempty"`
-	PRState       string             `json:"pr_state,omitempty"`
-	PRChecks      string             `json:"pr_checks,omitempty"`
+	PRState       forge.PRState      `json:"pr_state,omitempty"`
+	PRChecks      forge.ChecksState  `json:"pr_checks,omitempty"`
 	PRAutoMerge   bool               `json:"pr_auto_merge,omitzero"`
 	CompareURL    string             `json:"compare_url,omitempty"`
 }
@@ -373,8 +373,8 @@ func prFields(pr forge.PR, state forge.PRState, remoteURL string) func(*store.Re
 		r.PRNumber = pr.Number
 		r.PRBase = pr.Base
 		r.PRURL = pr.URL
-		r.PRState = string(state)
-		r.PRChecks = string(pr.Checks)
+		r.PRState = state
+		r.PRChecks = pr.Checks
 		r.PRAutoMerge = pr.AutoMerge
 		r.PRRemoteURL = remoteURL
 	}
@@ -657,8 +657,8 @@ func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review
 		Number:    cur.PRNumber,
 		Base:      cur.PRBase,
 		URL:       cur.PRURL,
-		State:     forge.PRState(cur.PRState),
-		Checks:    forge.ChecksState(cur.PRChecks),
+		State:     cur.PRState,
+		Checks:    cur.PRChecks,
 		AutoMerge: cur.PRAutoMerge,
 	}
 	if pr.Number == 0 {
@@ -980,7 +980,7 @@ func (h *Hub) PollOpenPRs(ctx context.Context) {
 		return
 	}
 	for _, r := range reviews {
-		if r.PRState != "" && r.PRState != string(forge.PROpen) && !hasOpenRepoPR(r) {
+		if r.PRState != "" && r.PRState != forge.PROpen && !hasOpenRepoPR(r) {
 			continue
 		}
 		h.pollOnePR(ctx, resolver, r)
@@ -1004,7 +1004,7 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 	p := prPoll{r: r, pr: pr, repoPRs: r.RepoPRs, allRepos: true}
 	p.task, p.taskErr = h.store.GetTask(ctx, r.TaskID)
 
-	stateChanged := string(pr.State) != r.PRState || string(pr.Checks) != r.PRChecks || pr.AutoMerge != r.PRAutoMerge
+	stateChanged := pr.State != r.PRState || pr.Checks != r.PRChecks || pr.AutoMerge != r.PRAutoMerge
 	// A multi-repo issue is delivered only when every repo's PR has merged.
 	reposChanged := false
 	if len(r.RepoPRs) > 0 {
@@ -1076,8 +1076,8 @@ func (h *Hub) recordPRState(ctx context.Context, p prPoll) {
 	pr, r := p.pr, p.r
 	status, msg := p.deliveryOutcome()
 	_, _ = h.saveReview(ctx, r.TaskID, "", func(rv *store.Review) {
-		rv.PRState = string(pr.State)
-		rv.PRChecks = string(pr.Checks)
+		rv.PRState = pr.State
+		rv.PRChecks = pr.Checks
 		rv.PRAutoMerge = pr.AutoMerge
 		if pr.URL != "" {
 			rv.PRURL = pr.URL
@@ -1095,7 +1095,7 @@ func (h *Hub) recordPRState(ctx context.Context, p prPoll) {
 	}
 	// The delivery event of a PR merged outside Syre's own merge (by a person, or by
 	// the forge's auto-merge): a merge into the default branch starts a pipeline run.
-	if pr.State == forge.PRMerged && r.PRState != string(forge.PRMerged) && p.taskErr == nil {
+	if pr.State == forge.PRMerged && r.PRState != forge.PRMerged && p.taskErr == nil {
 		h.onMerged(ctx, p.task, h.repoOfRemote(ctx, p.task, r.PRRemoteURL), cmp.Or(pr.Base, r.PRBase), "", pr.MergeSHA)
 	}
 }

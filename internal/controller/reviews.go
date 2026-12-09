@@ -115,14 +115,14 @@ func (h *Hub) expeditedTasks(ctx context.Context) map[string]bool {
 // recorded on the task timeline and audit log. A person's verdict comes through the review
 // domain (internal/review), which records its round and compiles the inline comments into
 // the prompt (decideTask).
-func (h *Hub) ReviewTask(ctx context.Context, svc *FleetService, taskID, decision, note string) (ReviewResult, error) {
+func (h *Hub) ReviewTask(ctx context.Context, svc *FleetService, taskID string, decision store.ReviewVerdict, note string) (ReviewResult, error) {
 	return h.decideTask(ctx, svc, taskID, decision, note, note)
 }
 
 // decideTask is ReviewTask with prompt, what the agent gets for changes requested (the
 // review domain's Request changes; the note when ""), apart from the note the delivery
 // record keeps.
-func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID, decision, note, prompt string) (ReviewResult, error) {
+func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID string, decision store.ReviewVerdict, note, prompt string) (ReviewResult, error) {
 	var res ReviewResult
 	if decision != store.ReviewApproved && decision != store.ReviewChangesRequested {
 		return res, fmt.Errorf("%w: decision must be %q or %q", errBadRequest, store.ReviewApproved, store.ReviewChangesRequested)
