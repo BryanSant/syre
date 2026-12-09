@@ -33,14 +33,14 @@ func TestAutoPermOptionSelection(t *testing.T) {
 		t.Fatalf("expected allow_always fallback option, got %+v", got)
 	}
 
-	// Falls back to allow label (preferring non-always) when kinds are absent.
+	// Labels are never guessed at: options without kinds have no auto choice.
 	opts3 := []store.QuestionOption{
-		{ID: "opt_always", Label: "Allow always"},
+		{ID: "allow_once", Label: "Allow always"},
 		{ID: "opt_once", Label: "Allow this command"},
-		{ID: "opt_deny", Label: "Deny"},
+		{ID: "opt_deny", Label: "Yes"},
 	}
-	if got := autoPermissionOption(opts3); got == nil || got.ID != "opt_once" {
-		t.Fatalf("expected label fallback option, got %+v", got)
+	if got := autoPermissionOption(opts3); got != nil {
+		t.Fatalf("expected no option without kinds, got %+v", got)
 	}
 
 	// Returns nil if only reject options exist.

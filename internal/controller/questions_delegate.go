@@ -950,48 +950,18 @@ func (h *Hub) resumeDelegations(ctx context.Context) {
 	}
 }
 
-// autoPermissionOption selects the safest allow option for Auto-mode permission countdowns:
-// prefers allow_once (never allow_always when allow_once exists), falling back to the first
-// allow* kind or allow-matching label.
+// autoPermissionOption selects the option an Auto-mode permission countdown approves, by
+// the options' structured kind: allow_once, else allow_always. A prompt whose options carry
+// no allow kind has none (it waits for the user): labels are never guessed at.
 func autoPermissionOption(opts []store.QuestionOption) *store.QuestionOption {
-	for i := range opts {
-		if opts[i].Kind == protocol.OptionAllowOnce {
-			return &opts[i]
-		}
-	}
-	for i := range opts {
-		if strings.EqualFold(strings.TrimSpace(opts[i].ID), "allow_once") {
-			return &opts[i]
-		}
-	}
-	var allowAlwaysFallback *store.QuestionOption
-	for i := range opts {
-		if opts[i].Kind == protocol.OptionAllowAlways {
-			allowAlwaysFallback = &opts[i]
-			break
-		}
-	}
-	if allowAlwaysFallback != nil {
-		return allowAlwaysFallback
-	}
-	for i := range opts {
-		low := strings.ToLower(strings.TrimSpace(opts[i].Label))
-		if low == "" {
-			continue
-		}
-		isAllow := strings.HasPrefix(low, "allow") || low == "yes" || low == "approve" || strings.HasPrefix(low, "approve ")
-		if !isAllow {
-			continue
-		}
-		if strings.Contains(low, "always") {
-			if allowAlwaysFallback == nil {
-				allowAlwaysFallback = &opts[i]
+	for _, kind := range []protocol.OptionKind{protocol.OptionAllowOnce, protocol.OptionAllowAlways} {
+		for i := range opts {
+			if opts[i].Kind == kind {
+				return &opts[i]
 			}
-			continue
 		}
-		return &opts[i]
 	}
-	return allowAlwaysFallback
+	return nil
 }
 
 // autoPermissionDelay returns the active countdown duration for Auto-mode permissions,
