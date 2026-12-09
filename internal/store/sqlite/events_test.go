@@ -71,3 +71,25 @@ func taskIDs(ts []store.Task) []string {
 	}
 	return out
 }
+
+func TestLatestTaskEventsIsOnePerTask(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"a", "b", "c"} {
+		if err := s.CreateTask(ctx, store.Task{ID: id, SID: "s" + id, Agent: "claude", Status: protocol.TaskStatusRunning}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, id := range []string{"a", "b", "a", "b", "a"} {
+		if _, err := s.AppendEvent(ctx, store.TaskEvent{TaskID: id, Kind: "milestone", Message: id + strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.LatestTaskEvents(ctx, []string{"a", "b", "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["a"].Message != "a4" || got["b"].Message != "b3" {
+		t.Fatalf("latest = %+v", got)
+	}
+}

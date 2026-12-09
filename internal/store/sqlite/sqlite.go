@@ -1136,6 +1136,33 @@ func (s *SQLiteStore) ListLatestEvents(ctx context.Context, taskID string, limit
 	`, taskID, limit)
 }
 
+// LatestTaskEvents implements store.Store.
+func (s *SQLiteStore) LatestTaskEvents(ctx context.Context, taskIDs []string) (map[string]store.TaskEvent, error) {
+	out := make(map[string]store.TaskEvent, len(taskIDs))
+	if len(taskIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(taskIDs))
+	for i, id := range taskIDs {
+		args[i] = id
+	}
+	evs, err := s.scanTaskEvents(ctx, `
+		SELECT id, task_id, kind, message, meta_json, created_at
+		FROM task_events
+		WHERE id IN (
+			SELECT MAX(id) FROM task_events
+			WHERE task_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(taskIDs)), ",")+`)
+			GROUP BY task_id
+		)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range evs {
+		out[e.TaskID] = e
+	}
+	return out, nil
+}
+
 func (s *SQLiteStore) scanTaskEvents(ctx context.Context, q string, args ...any) ([]store.TaskEvent, error) {
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {

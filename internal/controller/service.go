@@ -1119,6 +1119,11 @@ func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID str
 		return nil, err
 	}
 	workerSIDs := s.workerSIDs(ctx)
+	taskIDs := make([]string, len(tasks))
+	for i, t := range tasks {
+		taskIDs[i] = t.ID
+	}
+	latest, _ := s.store.LatestTaskEvents(ctx, taskIDs)
 	now := time.Now().UTC()
 	out := make([]TaskListItem, 0, len(tasks))
 	for _, t := range tasks {
@@ -1136,11 +1141,6 @@ func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID str
 			elapsed = 0
 		}
 
-		lastMilestone := ""
-		if evs, err := s.store.ListLatestEvents(ctx, t.ID, 1); err == nil && len(evs) > 0 {
-			lastMilestone = evs[len(evs)-1].Message
-		}
-
 		out = append(out, TaskListItem{
 			TaskID:         t.ID,
 			TaskSID:        t.SID,
@@ -1152,7 +1152,7 @@ func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID str
 			Workdir:        t.Workdir,
 			Mode:           t.Mode,
 			ElapsedSeconds: elapsed,
-			LastMilestone:  lastMilestone,
+			LastMilestone:  latest[t.ID].Message,
 			CreatedAt:      t.CreatedAt.Format(time.RFC3339),
 			LastCause:      t.Cause,
 			SuspendedBy:    t.SuspendedBy,

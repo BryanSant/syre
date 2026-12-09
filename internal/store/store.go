@@ -952,6 +952,9 @@ type Store interface {
 	ListEvents(ctx context.Context, taskID string, afterID int64, limit int) ([]TaskEvent, error)
 	// ListLatestEvents returns a task's newest limit events, oldest first.
 	ListLatestEvents(ctx context.Context, taskID string, limit int) ([]TaskEvent, error)
+	// LatestTaskEvents returns each task's newest event, by task id (tasks with none
+	// are absent), in one query.
+	LatestTaskEvents(ctx context.Context, taskIDs []string) (map[string]TaskEvent, error)
 
 	// Fleet-wide operator audit log.
 	AppendAudit(ctx context.Context, e AuditEvent) (int64, error)
