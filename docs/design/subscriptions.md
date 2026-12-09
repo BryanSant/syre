@@ -198,7 +198,7 @@ and usable on every machine with its CLI installed.
 - **Probing (`internal/worker/chat/accounts.go`):** the keeper writes each kept lease into a probe slot under `<state dir>/subscription-keep/` (wiped at start and shutdown) and probes login, plan, models and usage on its usage schedule, reporting them in `agent.capabilities`. The hub accepts only accounts that machine keeps and stores one `agent_accounts` row per subscription.
 - **Shared usage:** a chat on any other machine that sees usage sends `agent.usage.observed`; the hub forwards it to the keeper as `agent.usage.shared`, which takes it as a rider.
 - **Sign-in:** always subscription sign-in, per subscription (provider + subscription name); the harvested login replaces the subscription's bundle, keepers get the new lease, and the account turns healthy everywhere.
-- **Detection (`internal/controller/subscription_detect.go`):** every machine that connects is asked for the sign-in of each agent CLI it has; a sign-in the fleet doesn't hold yet becomes a subscription named `<agent> · <account>`.
+- **Detection (`internal/controller/subscription_detect.go`):** every machine that connects is asked for the sign-ins of each agent CLI it has; one the fleet doesn't hold yet becomes a subscription named `<agent> · <account>` (section 7).
 - **Web:** the top-level **Subscriptions** view (`/subscriptions`, next to Fleet) lists them with their keeper, status and slots, and holds every action: **Add agent**, sign in, API key, import from a machine, edit and remove.
 
 ---
@@ -211,7 +211,16 @@ Nobody imports or unlocks a subscription by hand:
   for each of its agents' sign-ins. One the fleet lacks becomes a subscription named
   "agent · account" for the account the agent's own files record
   (`providers.BundleAccount`), so one account signed in on several machines is one
-  subscription. A store with no sign-in in it adds nothing.
+  subscription. A store with no sign-in in it adds nothing. A machine reports every
+  sign-in it holds for an agent (`providers.Discover`): the standard location, sibling
+  profiles such as `~/.claude2`, `~/.claude-work` or `~/.config/opencode-work`, and an
+  API key in the login shell's environment (`ANTHROPIC_API_KEY`, `XAI_API_KEY`, …,
+  named "agent · key …abcd"). A profile whose files name no account is named for its
+  machine and directory, "agent · machine (.claude2)".
+- **Provisioned.** Every machine gets the CLI of every agent the fleet holds an enabled
+  subscription for: on connect, and on every machine when a subscription is added, the
+  hub sends `worker.agent_install` for each one missing, once per connection, so an
+  installer that fails or can't run there (muse on Windows) isn't retried in a loop.
 - **Add Agent wizard** (`web/src/features/agents/AddAgentWizard.tsx`): pick an agent and a
   machine; Syre installs the CLI there with its official installer when it's missing
   (`worker.agent_install`, see agent-cli-updates.md); sign in with a subscription (the
