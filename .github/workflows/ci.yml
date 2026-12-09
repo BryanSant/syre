@@ -29,17 +29,13 @@ jobs:
       - name: go mod tidy check
         run: go mod tidy -diff
 
-      - name: go vet (all target OSes)
-        run: |
-          go vet ./...
-          GOOS=windows go vet ./internal/worker/... ./internal/gitutil/... ./cmd/syred/...
-          GOOS=darwin go vet ./...
-
-      # .golangci.toml; the version matches the Makefile's. Installed rather than run with
-      # `go run`, since GOOS would cross-build the linter itself.
+      # .golangci.toml (its govet is go vet); the version is the Makefile's. Installed
+      # rather than run with `go run`, since GOOS would cross-build the linter itself.
       - name: golangci-lint (all target OSes)
         run: |
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          version=$(sed -n 's/^GOLANGCI_LINT_VERSION := //p' Makefile)
+          [ -n "$version" ] || { echo "no GOLANGCI_LINT_VERSION in the Makefile" >&2; exit 1; }
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$version"
           golangci-lint run ./...
           GOOS=windows golangci-lint run ./...
           GOOS=darwin golangci-lint run ./...
@@ -47,8 +43,10 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
+  # Every package with Windows-only code (a _windows.go file) and its tests; selfupdate
+  # and tray run in the end-to-end step below.
   windows:
-    name: Windows Worker Tests (ConPTY)
+    name: Windows Tests (ConPTY, install, setup, guests)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,8 +56,17 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Run worker test suite
-        run: go test -count=1 ./internal/worker/... ./internal/gitutil/... ./internal/protocol/... ./cmd/syred/...
+      - name: Run the Windows test suite
+        run: >-
+          go test -count=1
+          ./cmd/syre/... ./cmd/syred/...
+          ./internal/worker/... ./internal/gitutil/... ./internal/protocol/...
+          ./internal/atomicfile/... ./internal/desktop/... ./internal/elevate/...
+          ./internal/executil/... ./internal/filelock/... ./internal/firewall/...
+          ./internal/guest/... ./internal/hubkey/... ./internal/install/...
+          ./internal/maintenance/probe/... ./internal/openeditor/... ./internal/realname/...
+          ./internal/running/... ./internal/setup/... ./internal/syrehome/...
+          ./internal/transfer/stage/...
 
       # Self-update on Windows: the running .exe is renamed aside, and a hub or syred
       # started by hand restarts through the restart-after helper (SYR-2KH66).
@@ -67,6 +74,28 @@ jobs:
         env:
           SYRE_E2E_UPDATE: "1"
         run: go test -count=1 -timeout 10m ./test/update/ ./internal/selfupdate/ ./internal/tray/ ./internal/release/
+
+  # Every package with macOS-only code (a _darwin.go file), plus setup and self-update,
+  # which branch on the OS (LaunchAgents, Syre.app, the menu bar helper).
+  macos:
+    name: macOS Tests (launchd, setup, tray)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run the macOS test suite
+        run: >-
+          go test -count=1
+          ./cmd/syre/... ./internal/firewall/... ./internal/install/...
+          ./internal/realname/... ./internal/running/... ./internal/tray/...
+          ./internal/setup/... ./internal/selfupdate/...
+          ./internal/worker ./internal/worker/guard/... ./internal/worker/observe/...
+          ./internal/worker/procs/... ./internal/worker/shells/...
 
   web:
     name: Solid 2.0 Lint, Typecheck, Vitest & PWA Build
