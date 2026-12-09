@@ -104,9 +104,51 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 
-	next := s.cfg.Orchestrator
 	updates := make(map[string]string)
+	next, err := s.orchestratorSettings(u, updates)
+	if err != nil {
+		return err
+	}
+	if err := s.preferenceSettings(ctx, u, updates); err != nil {
+		return err
+	}
+	if err := boundedSettings(u, updates); err != nil {
+		return err
+	}
+	hubWrites, err := s.hubOwnedSettings(ctx, u, updates)
+	if err != nil {
+		return err
+	}
 
+	if len(updates) > 0 {
+		if err := s.store.SetSettings(ctx, updates); err != nil {
+			return err
+		}
+	}
+	if next != s.cfg.Orchestrator {
+		s.cfg.Orchestrator = next
+		if err := s.orch.UpdateConfig(next); err != nil {
+			return errInvalidSettings{err}
+		}
+		s.orch.SetMaxTokens(next.MaxTokens)
+	}
+	if u.DeviceIdleDays != nil {
+		s.auth.SetIdleExpiry(idleDuration(*u.DeviceIdleDays))
+	}
+	recordSettingsAudit(ctx, s.hub, updates)
+	for _, write := range hubWrites {
+		if err := write(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// orchestratorSettings returns the Orchestrator's LLM config with the update's
+// provider, model, base URL and API key (sealed into updates) applied, validated.
+// The caller holds cfgMu.
+func (s *Server) orchestratorSettings(u SettingsUpdate, updates map[string]string) (config.OrchestratorConfig, error) {
+	next := s.cfg.Orchestrator
 	if u.LLMProvider != nil {
 		if v := strings.TrimSpace(*u.LLMProvider); v != "" {
 			next.Provider = v
@@ -131,14 +173,20 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 		next.APIKey = v
 		sealed, err := s.secrets.Seal(secrets.Setting(llmAPIKeySetting), v)
 		if err != nil {
-			return fmt.Errorf("encrypt API key: %w", err)
+			return next, fmt.Errorf("encrypt API key: %w", err)
 		}
 		updates[llmAPIKeySetting] = sealed
 	}
 	if err := validateOrchestratorConfig(next); err != nil {
-		return errInvalidSettings{err}
+		return next, errInvalidSettings{err}
 	}
+	return next, nil
+}
 
+// preferenceSettings validates the update's defaults, stall ladder, branch
+// template, workspace folder, Orchestrator machine and display preferences into
+// updates.
+func (s *Server) preferenceSettings(ctx context.Context, u SettingsUpdate, updates map[string]string) error {
 	if u.DefaultAgent != nil {
 		updates["default_agent"] = strings.TrimSpace(*u.DefaultAgent)
 	}
@@ -191,6 +239,13 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 	if u.NotifyDesktop != nil {
 		updates["notify_desktop"] = strconv.FormatBool(*u.NotifyDesktop)
 	}
+	return nil
+}
+
+// boundedSettings validates the update's ranged and enumerated settings (veto
+// acknowledgement, device idle expiry, delivery and merge defaults, lease, verify
+// and pulse timings) into updates.
+func boundedSettings(u SettingsUpdate, updates map[string]string) error {
 	if u.VetoAckMinutes != nil {
 		if *u.VetoAckMinutes < 1 || *u.VetoAckMinutes > 24*60 {
 			return errInvalidSettings{errors.New("veto_ack_minutes must be between 1 and 1440")}
@@ -235,6 +290,13 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 		}
 		updates[pulseDebounceSetting] = strconv.Itoa(*u.PulseDebounceSeconds)
 	}
+	return nil
+}
+
+// hubOwnedSettings validates the update's fleet policy settings. The Orchestrator
+// policy settings go into updates; global Autopilot and the fleet queue policy are
+// returned as writes their own Hub writer makes after the rest are stored.
+func (s *Server) hubOwnedSettings(ctx context.Context, u SettingsUpdate, updates map[string]string) ([]func() error, error) {
 	// Hub-owned settings: validated now, written after the rest by their own writer.
 	var hubWrites []func() error
 	if u.AutopilotGlobal != nil {
@@ -247,7 +309,7 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 	if u.OrchestratorPolicyWrites != nil {
 		v, err := directive.NormalizePolicyWrites(*u.OrchestratorPolicyWrites)
 		if err != nil {
-			return errInvalidSettings{err}
+			return nil, errInvalidSettings{err}
 		}
 		updates[directive.PolicyWritesSetting] = string(v)
 	}
@@ -256,7 +318,7 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 	}
 	if u.DispatchUnit != nil {
 		if _, err := fleetDispatchUnitValue(*u.DispatchUnit); err != nil {
-			return err
+			return nil, err
 		}
 		unit := *u.DispatchUnit
 		hubWrites = append(hubWrites, func() error { return s.hub.SetFleetDispatchUnit(ctx, unit) })
@@ -267,41 +329,19 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 	}
 	if u.RoutingPolicy != nil {
 		if _, err := fleetRoutingPolicyValue(u.RoutingPolicy); err != nil {
-			return err
+			return nil, err
 		}
 		rp := u.RoutingPolicy
 		hubWrites = append(hubWrites, func() error { return s.hub.SetFleetRoutingPolicy(ctx, rp) })
 	}
 	if u.RecoveryPolicy != nil {
 		if _, err := fleetRecoveryPolicyValue(u.RecoveryPolicy); err != nil {
-			return err
+			return nil, err
 		}
 		rp := u.RecoveryPolicy
 		hubWrites = append(hubWrites, func() error { return s.hub.SetFleetRecoveryPolicy(ctx, rp) })
 	}
-
-	if len(updates) > 0 {
-		if err := s.store.SetSettings(ctx, updates); err != nil {
-			return err
-		}
-	}
-	if next != s.cfg.Orchestrator {
-		s.cfg.Orchestrator = next
-		if err := s.orch.UpdateConfig(next); err != nil {
-			return errInvalidSettings{err}
-		}
-		s.orch.SetMaxTokens(next.MaxTokens)
-	}
-	if u.DeviceIdleDays != nil {
-		s.auth.SetIdleExpiry(idleDuration(*u.DeviceIdleDays))
-	}
-	recordSettingsAudit(ctx, s.hub, updates)
-	for _, write := range hubWrites {
-		if err := write(); err != nil {
-			return err
-		}
-	}
-	return nil
+	return hubWrites, nil
 }
 
 // --- One writer per fleet setting ---
