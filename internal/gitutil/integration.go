@@ -24,16 +24,6 @@ type MergeResult struct {
 	Conflicts   []string
 }
 
-// CommitSnapshotTree makes a real commit of a snapshot commit's tree on top of parent
-// (its HEAD) with message, as Syre: the work a turn left uncommitted, committed on the
-// hub without touching the machine it was done on.
-func CommitSnapshotTree(ctx context.Context, repo, snapshot, parent, message string) (string, error) {
-	if !ValidObjectName(snapshot) || !ValidObjectName(parent) {
-		return "", fmt.Errorf("invalid commits %q %q", snapshot, parent)
-	}
-	return gitIn(ctx, repo, snapshotIdentity, nil, "commit-tree", snapshot+"^{tree}", "-p", parent, "-m", message)
-}
-
 // MergeIntoTip merges commit into tip in the repository repo (bare or not): a
 // fast-forward when tip is an ancestor of commit, else a merge commit with message made
 // in a temporary detached worktree of repo, as Syre. A merge with conflicts is aborted:

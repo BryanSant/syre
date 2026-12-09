@@ -183,8 +183,9 @@ func ZeroContextPatch(ctx context.Context, dir, from, to string, maxBytes int) (
 
 // CommitOfTree makes a commit in the repository dir whose tree is commit's tree, with
 // parent ("": none) and message, under Syre's identity, and returns it. The provenance
-// domain chains a work's snapshots so git blame tells which turn wrote a line; nothing
-// points at these commits, and the shadow repo's gc drops them.
+// domain chains a work's snapshots so git blame tells which turn wrote a line (nothing
+// points at those commits, and the shadow repo's gc drops them); an epic commits the
+// work a turn left uncommitted, on the hub, on top of the snapshot's HEAD.
 func CommitOfTree(ctx context.Context, dir, commit, parent, message string) (string, error) {
 	if !ValidObjectName(commit) || (parent != "" && !ValidObjectName(parent)) {
 		return "", fmt.Errorf("invalid commits %q %q", commit, parent)

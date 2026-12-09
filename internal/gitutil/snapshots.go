@@ -476,12 +476,15 @@ func DiffSnapshots(ctx context.Context, dir, from, to string) (SnapshotDiff, err
 	if err != nil {
 		return SnapshotDiff{}, err
 	}
-	counts := parseNumstat(num)
+	counts := map[string]NumstatEntry{}
+	for _, e := range ParseNumstatZ(num) {
+		counts[e.Path] = e
+	}
 	out := SnapshotDiff{Files: files}
 	for i := range out.Files {
 		f := &out.Files[i]
 		if c, ok := counts[f.Path]; ok {
-			f.Insertions, f.Deletions, f.Binary = c.ins, c.del, c.binary
+			f.Insertions, f.Deletions, f.Binary = c.Added, c.Deleted, c.Binary
 		}
 		out.Stats.Insertions += f.Insertions
 		out.Stats.Deletions += f.Deletions
@@ -537,38 +540,6 @@ func parseRawDiff(out string) ([]FileChange, error) {
 		files = append(files, f)
 	}
 	return files, nil
-}
-
-type lineCounts struct {
-	ins, del int
-	binary   bool
-}
-
-// parseNumstat parses `git diff --numstat -z` output, by the file's (new) path.
-func parseNumstat(out string) map[string]lineCounts {
-	counts := map[string]lineCounts{}
-	fields := strings.Split(out, "\x00")
-	for i := 0; i < len(fields); i++ {
-		parts := strings.SplitN(fields[i], "\t", 3)
-		if len(parts) != 3 {
-			continue
-		}
-		var c lineCounts
-		if parts[0] == "-" && parts[1] == "-" {
-			c.binary = true
-		} else {
-			c.ins, _ = strconv.Atoi(parts[0]) //nolint:errcheck // numstat prints a number or "-"
-			c.del, _ = strconv.Atoi(parts[1]) //nolint:errcheck // numstat prints a number or "-"
-		}
-		path := parts[2]
-		if path == "" && i+2 < len(fields) {
-			// A rename: the old path, then the new.
-			path = fields[i+2]
-			i += 2
-		}
-		counts[path] = c
-	}
-	return counts
 }
 
 // ValidSnapshotPath reports whether p can name a file in a commit: a relative path with

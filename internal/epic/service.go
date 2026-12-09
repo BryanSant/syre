@@ -388,7 +388,7 @@ func (s *Service) fanIn(ctx context.Context, epic Issue, m Merge, all []Merge) e
 	if st.Dirty() {
 		// What the run left uncommitted is committed on the hub, as delivery would have.
 		msg := s.work.CommitMessage(ctx, m.IssueID, m.RepoID, "Work of "+m.IssueSID+" left uncommitted")
-		if head, err = gitutil.CommitSnapshotTree(ctx, dir, st.Commit, st.Head, msg); err != nil {
+		if head, err = gitutil.CommitOfTree(ctx, dir, st.Commit, st.Head, msg); err != nil {
 			return fail("commit the child's uncommitted work: " + err.Error())
 		}
 	}

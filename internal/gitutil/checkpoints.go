@@ -89,7 +89,8 @@ func checkCheckpointNotMerged(ctx context.Context, dir, baseHeadSHA string) erro
 	if curBranch == "HEAD" {
 		return nil // detached: no branch to check
 	}
-	defBranch := detectDefaultBranchName(ctx, dir)
+	remote, _ := primaryRemote(ctx, dir)
+	defBranch := detectDefaultBranch(ctx, dir, remote)
 	if defBranch == "" || defBranch == curBranch {
 		return nil
 	}
@@ -102,20 +103,4 @@ func checkCheckpointNotMerged(ctx context.Context, dir, baseHeadSHA string) erro
 		}
 	}
 	return nil
-}
-
-func detectDefaultBranchName(ctx context.Context, dir string) string {
-	if out, err := runGit(ctx, dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil && out != "" {
-		if name := strings.TrimPrefix(out, "refs/remotes/origin/"); name != out && name != "" {
-			return name
-		}
-	}
-	for _, name := range []string{"main", "master"} {
-		for _, ref := range []string{"refs/heads/" + name, "refs/remotes/" + LocalRemote + "/" + name} {
-			if _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
-				return name
-			}
-		}
-	}
-	return ""
 }

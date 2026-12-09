@@ -67,7 +67,7 @@ func TestMergeIntoTip(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustRunGit(t, bare, "fetch", "-q", work, "+refs/syre/*:refs/syre/*")
-	got, err := CommitSnapshotTree(ctx, bare, snap.Commit, snap.Head, "left uncommitted")
+	got, err := CommitOfTree(ctx, bare, snap.Commit, snap.Head, "left uncommitted")
 	if err != nil || mustRunGit(t, bare, "show", got+":wip.txt") != "wip" || mustRunGit(t, bare, "rev-parse", got+"^") != a {
 		t.Fatalf("commit of a snapshot: %s %v", got, err)
 	}
