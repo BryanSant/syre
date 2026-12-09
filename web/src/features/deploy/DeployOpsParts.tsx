@@ -44,7 +44,7 @@ export function ReleaseGatePanel(props: { projectId: string; repo: Repo }) {
     await app.releaseGates.set(props.projectId, props.repo.id, value);
     setPending(null);
   }
-  const busy = createMemo(() => !!app.releaseGates.busy()[props.repo.id]);
+  const busy = createMemo(() => app.releaseGates.busy.has(props.repo.id));
   const id = createMemo(() => `sy-gate-${props.repo.sid}`);
   return (
     <div class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]" data-testid={`repo-release-${props.repo.sid}`}>

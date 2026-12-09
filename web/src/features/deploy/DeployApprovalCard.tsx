@@ -33,7 +33,7 @@ export function DeployApprovalCard(props: DeployApprovalCardProps) {
   const [note, setNote] = createSignal('');
   const pending = () => props.pending ?? true;
   const changes = createMemo(() => changedServices(props.deploy));
-  const busy = createMemo(() => !!app.deploys.busy()[props.deploy.id]);
+  const busy = createMemo(() => app.deploys.busy.has(props.deploy.id));
 
   const requester = createMemo(() => {
     const r = props.deploy.requester;

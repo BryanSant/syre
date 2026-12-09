@@ -64,7 +64,7 @@ function ScheduleRow(props: {
 }) {
   const app = useApp();
   const [open, setOpen] = createSignal(false);
-  const busy = createMemo(() => !!app.maintenance.busy()[props.schedule.id]);
+  const busy = createMemo(() => app.maintenance.busy.has(props.schedule.id));
   /** What the person just set, shown until the hub answers. */
   const [enabling, setEnabling] = createSignal<boolean | null>(null);
   const enabled = createMemo(() => enabling() ?? props.schedule.enabled);

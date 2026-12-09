@@ -92,7 +92,7 @@ function RunbookCardRow(props: {
   const app = useApp();
   const rev = createMemo(() => props.view.revision);
   const latestFor = (envId: string) => props.view.applications.find((a) => a.environment_id === envId);
-  const applyBusy = (envId: string) => !!app.runbooks.busy()[`apply:${props.view.repo_id}:${envId}`];
+  const applyBusy = (envId: string) => app.runbooks.busy.has(`apply:${props.view.repo_id}:${envId}`);
   return (
     <li
       class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-3 flex flex-col gap-2 fs-12.5 min-w-0"

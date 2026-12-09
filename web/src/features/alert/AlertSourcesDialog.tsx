@@ -344,7 +344,7 @@ function SourceRow(props: { project: Project; source: AlertSource; now: number; 
   const [open, setOpen] = createSignal(false);
   const [pollError, setPollError] = createSignal('');
   const status = createMemo(() => pollStatus(props.source, props.now));
-  const busy = createMemo(() => !!app.alerts.busy()[props.source.id]);
+  const busy = createMemo(() => app.alerts.busy.has(props.source.id));
   const firing = createMemo(() => app.alerts.firing(props.source.id));
   const envName = createMemo(
     () => app.deploys.environmentsFor(props.project.id).find((e) => e.id === props.source.environment_id)?.name,

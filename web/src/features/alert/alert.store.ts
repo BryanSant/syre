@@ -3,6 +3,7 @@ import { ApiError } from '../../core/services/api-client.service';
 import { writableSignal } from '../../core/state/orchestrator.store';
 import type { AlertSource, Firing, SourceInput } from './alert.models';
 import { errorText } from '../../shared/error-text';
+import { BusyKeys } from '../../shared/busy-keys';
 
 /**
  * The alert domain's REST API (internal/alert/alerthttp; a person's session only). Bodies are
@@ -48,7 +49,7 @@ export class AlertStore {
   private readonly loadedProjects = writableSignal<Record<string, boolean>>({});
   readonly error = writableSignal('');
   /** Sources a call is in flight for, by id. */
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
 
   constructor(private readonly api: AlertApiService) {}
 
@@ -142,17 +143,9 @@ export class AlertStore {
     }
   }
 
-  private setBusy(id: string, on: boolean): void {
-    this.busy.update((b) => {
-      const next = { ...b };
-      if (on) next[id] = true;
-      else delete next[id];
-      return next;
-    });
-  }
 
   async delete(s: AlertSource): Promise<boolean> {
-    this.setBusy(s.id, true);
+    this.busy.add(s.id);
     try {
       await this.api.delete(s.id);
       this.byId.update((m) => {
@@ -166,13 +159,13 @@ export class AlertStore {
       this.error.set(errorText(err, 'Could not delete the alert source'));
       return false;
     } finally {
-      this.setBusy(s.id, false);
+      this.busy.remove(s.id);
     }
   }
 
   /** Polls a source now; the poll's error text ('' when it worked). */
   async poll(s: AlertSource): Promise<string> {
-    this.setBusy(s.id, true);
+    this.busy.add(s.id);
     try {
       const res = await this.api.poll(s.id);
       this.put(res.source);
@@ -183,7 +176,7 @@ export class AlertStore {
       if (src?.id) this.put(src);
       return errorText(err, 'The poll failed');
     } finally {
-      this.setBusy(s.id, false);
+      this.busy.remove(s.id);
     }
   }
 }

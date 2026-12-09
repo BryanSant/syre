@@ -432,7 +432,7 @@ export function ShipView(props: ShipViewProps) {
                                   type="button"
                                   class="sy-btn sy-btn-sm sy-btn-soft"
                                   data-testid="incident-file"
-                                  disabled={!!app.incidents.busy()[inc().id]}
+                                  disabled={app.incidents.busy.has(inc().id)}
                                   aria-label={`File an issue for incident ${displayId(inc().sid)}`}
                                   onClick={() => fileIssue(inc())}
                                 >

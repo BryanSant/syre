@@ -4,6 +4,7 @@ import { compareTimes } from '../../shared/time-order';
 import type { RunbookApiService } from './runbook-api.service';
 import type { ApplicationView, Proof, Revision, RunbookCard, RunbookUpdate, RunbookView } from './runbook.models';
 import { errorText } from '../../shared/error-text';
+import { BusyKeys } from '../../shared/busy-keys';
 
 /** The latest proof of each OS image wins: a proof replaces the one with its id, else is added. */
 function withProof(list: readonly Proof[], p: Proof): Proof[] {
@@ -29,7 +30,7 @@ export class RunbookStore {
   readonly error = writableSignal('');
   readonly cardErrors = writableSignal<Record<string, string>>({});
   /** Applications (or repos, for an apply) a call is in flight for. */
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
 
   /** Applications waiting for a person's approval, oldest first. */
   readonly awaiting: Accessor<ApplicationView[]>;
@@ -195,19 +196,11 @@ export class RunbookStore {
     }));
   }
 
-  private setBusy(key: string, on: boolean): void {
-    this.busy.update((b) => {
-      const next = { ...b };
-      if (on) next[key] = true;
-      else delete next[key];
-      return next;
-    });
-  }
 
   /** Asks for a repo's latest runbook in an environment; the application, or null (error set). */
   async requestApply(projectId: string, repo: string, environment: string): Promise<ApplicationView | null> {
     const key = `apply:${repo}:${environment}`;
-    this.setBusy(key, true);
+    this.busy.add(key);
     try {
       const a = await this.api.apply(projectId, repo, environment);
       this.applyApplication(a);
@@ -217,13 +210,13 @@ export class RunbookStore {
       this.error.set(errorText(err, 'Could not ask for the runbook'));
       return null;
     } finally {
-      this.setBusy(key, false);
+      this.busy.remove(key);
     }
   }
 
   /** Approves or denies an application awaiting approval; false (error set) on failure. */
   async decide(a: ApplicationView, decision: 'approve' | 'deny', note?: string): Promise<boolean> {
-    this.setBusy(a.id, true);
+    this.busy.add(a.id);
     try {
       const res = decision === 'approve' ? await this.api.approve(a.id) : await this.api.deny(a.id, note);
       this.applyApplication(res);
@@ -235,7 +228,7 @@ export class RunbookStore {
       );
       return false;
     } finally {
-      this.setBusy(a.id, false);
+      this.busy.remove(a.id);
     }
   }
 }

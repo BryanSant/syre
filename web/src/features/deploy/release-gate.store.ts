@@ -2,6 +2,7 @@ import { writableSignal } from '../../core/state/orchestrator.store';
 import type { DeployApiService, ReleaseGates } from './deploy-api.service';
 import type { Head, ReleaseGate } from './deploy.models';
 import { errorText } from '../../shared/error-text';
+import { BusyKeys } from '../../shared/busy-keys';
 
 /**
  * Release gates (docs/design/factory.md, "External CI and the release gate"): whether each
@@ -16,7 +17,7 @@ export class ReleaseGateStore {
   private readonly fetched = new Set<string>();
   readonly error = writableSignal('');
   /** Repos a change is in flight for, by repo id. */
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
 
   constructor(private readonly api: DeployApiService) {}
 
@@ -59,7 +60,7 @@ export class ReleaseGateStore {
 
   /** Sets a repo's gate; false (error set) on failure. */
   async set(projectId: string, repoId: string, externalChecks: boolean): Promise<boolean> {
-    this.busy.update((b) => ({ ...b, [repoId]: true }));
+    this.busy.add(repoId);
     try {
       const g = await this.api.setReleaseGate(projectId, repoId, externalChecks);
       this.byProject.update((m) => {
@@ -72,11 +73,7 @@ export class ReleaseGateStore {
       this.error.set(errorText(err, 'Could not change the release gate'));
       return false;
     } finally {
-      this.busy.update((b) => {
-        const next = { ...b };
-        delete next[repoId];
-        return next;
-      });
+      this.busy.remove(repoId);
     }
   }
 

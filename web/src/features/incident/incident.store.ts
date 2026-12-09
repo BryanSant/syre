@@ -3,6 +3,7 @@ import type { IncidentApiService } from './incident-api.service';
 import type { Incident, IncidentView } from './incident.models';
 import { compareTimes } from '../../shared/time-order';
 import { errorText } from '../../shared/error-text';
+import { BusyKeys } from '../../shared/busy-keys';
 
 /** Newest opened first, like the hub's list. */
 function newestOpened(a: IncidentView, b: IncidentView): number {
@@ -17,7 +18,7 @@ export class IncidentStore {
   private readonly byId = writableSignal<Record<string, IncidentView>>({});
   readonly error = writableSignal('');
   /** Incidents a call is in flight for, by id. */
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
 
   /** Orders loads and pushes: an incident pushed after a load started is newer than its answer. */
   private clock = 0;
@@ -72,7 +73,7 @@ export class IncidentStore {
 
   /** Files a capped incident's issue now; false (error set) on failure. */
   async fileIssue(id: string): Promise<boolean> {
-    this.busy.update((b) => ({ ...b, [id]: true }));
+    this.busy.add(id);
     try {
       this.apply(await this.api.fileIssue(id));
       this.error.set('');
@@ -81,11 +82,7 @@ export class IncidentStore {
       this.error.set(errorText(err, 'Could not file the issue'));
       return false;
     } finally {
-      this.busy.update((b) => {
-        const next = { ...b };
-        delete next[id];
-        return next;
-      });
+      this.busy.remove(id);
     }
   }
 }

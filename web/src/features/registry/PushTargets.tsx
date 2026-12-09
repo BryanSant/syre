@@ -57,7 +57,7 @@ export function PushTargets(props: { projectId: string; images: readonly string[
                   type="button"
                   class="sy-icon-btn sy-icon-btn-sm"
                   aria-label={`Stop publishing ${t().image} to ${t().repository}`}
-                  disabled={!!app.registryPushes.busy()[t().id]}
+                  disabled={app.registryPushes.busy.has(t().id)}
                   onClick={() => void app.registryPushes.remove(t())}
                 >
                   <Icon name="trash" size={12} />
@@ -83,7 +83,7 @@ export function PushTargets(props: { projectId: string; images: readonly string[
                           type="button"
                           class="sy-btn sy-btn-sm"
                           data-testid="image-push-retry"
-                          disabled={!!app.registryPushes.busy()[p().id]}
+                          disabled={app.registryPushes.busy.has(p().id)}
                           onClick={() => void app.registryPushes.retry(p())}
                         >
                           Retry
@@ -128,7 +128,7 @@ export function PushTargets(props: { projectId: string; images: readonly string[
           value={repository()}
           onInput={(e) => setRepository(e.currentTarget.value)}
         />
-        <button type="submit" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="push-target-add" disabled={!valid() || !!app.registryPushes.busy()['add']}>
+        <button type="submit" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="push-target-add" disabled={!valid() || app.registryPushes.busy.has('add')}>
           Publish there
         </button>
       </form>

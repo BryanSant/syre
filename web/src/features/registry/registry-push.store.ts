@@ -3,6 +3,7 @@ import { compareTimes } from '../../shared/time-order';
 import type { RegistryApiService } from './registry-api.service';
 import type { ImagePush, PushTarget } from './registry.models';
 import { errorText } from '../../shared/error-text';
+import { BusyKeys } from '../../shared/busy-keys';
 
 /**
  * A project's push targets (where its pipeline images are published) and the pushes to them,
@@ -13,7 +14,7 @@ export class RegistryPushStore {
   private readonly targetsByProject = writableSignal<Record<string, PushTarget[]>>({});
   private readonly pushesById = writableSignal<Record<string, ImagePush>>({});
   readonly error = writableSignal('');
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
 
   constructor(private readonly api: RegistryApiService) {}
 
@@ -50,7 +51,7 @@ export class RegistryPushStore {
   }
 
   private async run(key: string, fn: () => Promise<void>, fallback: string): Promise<boolean> {
-    this.busy.update((b) => ({ ...b, [key]: true }));
+    this.busy.add(key);
     try {
       await fn();
       this.error.set('');
@@ -59,11 +60,7 @@ export class RegistryPushStore {
       this.error.set(errorText(err, fallback));
       return false;
     } finally {
-      this.busy.update((b) => {
-        const next = { ...b };
-        delete next[key];
-        return next;
-      });
+      this.busy.remove(key);
     }
   }
 

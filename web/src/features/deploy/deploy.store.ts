@@ -4,6 +4,7 @@ import type { DeployApiService, EnvironmentInput } from './deploy-api.service';
 import type { DeployView, Environment, Release } from './deploy.models';
 import { compareTimes } from '../../shared/time-order';
 import { errorText } from '../../shared/error-text';
+import { BusyKeys } from '../../shared/busy-keys';
 
 /** Promotion order, like the hub's list. */
 function byPosition(a: Environment, b: Environment): number {
@@ -23,7 +24,7 @@ export class DeployStore {
   private readonly releaseFetches = new Set<string>();
   readonly error = writableSignal('');
   /** Deploys a call is in flight for, by id. */
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
 
   /** Deploys waiting for a person's approval, oldest first. */
   readonly awaiting: Accessor<DeployView[]>;
@@ -198,7 +199,7 @@ export class DeployStore {
 
   /** Approves or denies a deploy awaiting approval; false (error set) on failure. */
   async decide(d: DeployView, decision: 'approve' | 'deny', note?: string): Promise<boolean> {
-    this.busy.update((b) => ({ ...b, [d.id]: true }));
+    this.busy.add(d.id);
     try {
       const res = decision === 'approve' ? await this.api.approve(d.id) : await this.api.deny(d.id, note);
       this.applyDeploy(res);
@@ -208,11 +209,7 @@ export class DeployStore {
       this.error.set(errorText(err, decision === 'approve' ? 'Could not approve the deploy' : 'Could not deny the deploy'));
       return false;
     } finally {
-      this.busy.update((b) => {
-        const next = { ...b };
-        delete next[d.id];
-        return next;
-      });
+      this.busy.remove(d.id);
     }
   }
 }

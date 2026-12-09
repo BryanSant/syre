@@ -32,7 +32,7 @@ export function RunbookApprovalCard(props: RunbookApprovalCardProps) {
   const [note, setNote] = createSignal('');
   const card = createMemo(() => app.runbooks.card(props.application.id));
   const cardError = createMemo(() => app.runbooks.cardErrors()[props.application.id] ?? '');
-  const busy = createMemo(() => !!app.runbooks.busy()[props.application.id]);
+  const busy = createMemo(() => app.runbooks.busy.has(props.application.id));
   const view = createMemo(() => card()?.application ?? props.application);
   const firstApply = createMemo(() => !!card() && !card()?.against);
 

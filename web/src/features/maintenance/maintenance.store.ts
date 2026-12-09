@@ -8,6 +8,7 @@ import type {
   ScheduleView,
 } from './maintenance.models';
 import { errorText } from '../../shared/error-text';
+import { BusyKeys } from '../../shared/busy-keys';
 
 /**
  * Maintenance schedules in the web app: every schedule a view loaded (with its latest
@@ -22,7 +23,7 @@ export class MaintenanceStore {
   private readonly loadedProjects = writableSignal<Record<string, boolean>>({});
   readonly error = writableSignal('');
   /** Schedules a call is in flight for, by id. */
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
 
   constructor(private readonly api: MaintenanceApiService) {}
 
@@ -124,7 +125,7 @@ export class MaintenanceStore {
   }
 
   private async call(id: string, fn: () => Promise<ScheduleView | void>, fallback: string): Promise<boolean> {
-    this.busy.update((b) => ({ ...b, [id]: true }));
+    this.busy.add(id);
     try {
       const res = await fn();
       if (res) this.put(res);
@@ -134,11 +135,7 @@ export class MaintenanceStore {
       this.error.set(errorText(err, fallback));
       return false;
     } finally {
-      this.busy.update((b) => {
-        const next = { ...b };
-        delete next[id];
-        return next;
-      });
+      this.busy.remove(id);
     }
   }
 
