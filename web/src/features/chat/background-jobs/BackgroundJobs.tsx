@@ -104,10 +104,21 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
     }
   };
 
+  // Rows carry over between activity updates of one session only: another chat's jobs
+  // are not this one's that ended.
+  let rowsSession = '';
   createEffect(
-    () => ({ activity: props.activity, tick: now() }),
-    ({ activity, tick }) => {
+    () => ({ activity: props.activity, tick: now(), session: `${sessionKind()}:${sessionId()}` }),
+    ({ activity, tick, session }) => {
       const current = jobRows(activity, tick);
+      if (session !== rowsSession) {
+        rowsSession = session;
+        setOpen(null);
+        setDetails({});
+        setNote(null);
+        setRows(mergeJobs([], current, tick));
+        return;
+      }
       setRows((prev) => mergeJobs(prev, current, tick));
     },
   );

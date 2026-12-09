@@ -134,30 +134,33 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
     setTranscriptStore((draft) => syncTranscriptDraft(draft, next));
   };
 
-  const fetchDetail = async (kind: 'task' | 'chat', sid: string, jid: string, gen: number) => {
-    if (inFlightGen === gen) return;
+  /** Fetches the detail; false when it got no answer (it failed, or a poll was already in flight). */
+  const fetchDetail = async (kind: 'task' | 'chat', sid: string, jid: string, gen: number): Promise<boolean> => {
+    if (inFlightGen === gen) return false;
     inFlightGen = gen;
     const prev = untrack(() => detail());
     if (!prev) setLoading(true);
     try {
       const data = await app.api.nodeDetail(kind, sid, jid);
-      if (gen !== fetchGen || props.sessionId !== sid || props.jobId !== jid) return;
+      if (gen !== fetchGen || props.sessionId !== sid || props.jobId !== jid) return true;
       // Preserve an already-loaded transcript if a transient poll fails/times out.
-      if (!data.available && prev?.available) return;
+      if (!data.available && prev?.available) return true;
       const fp = detailFingerprint(data);
       if (fp === lastFp && prev) {
         setError('');
-        return;
+        return true;
       }
       lastFp = fp;
       setDetail(data);
       setError('');
       const startedAt = untrack(() => props.job?.started_at) || new Date().toISOString();
       reconcileDetail(data, jid, untrack(() => chatStatus()), startedAt);
+      return true;
     } catch (e) {
       if (gen === fetchGen && props.sessionId === sid && props.jobId === jid && !prev?.available) {
         setError(e instanceof Error ? e.message : String(e));
       }
+      return false;
     } finally {
       // A superseded poll must not free the slot of the one after it.
       if (inFlightGen === gen) inFlightGen = -1;
@@ -181,11 +184,15 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
       setError('');
       setTranscriptStore((draft) => syncTranscriptDraft(draft, emptyTranscript(jid, untrack(() => chatStatus()))));
       void fetchDetail(kind, sid, jid, gen);
+      // Polls while the job runs, then once more after it finished for its last events.
+      let fetchedFinished = untrack(() => finished());
       const t = setInterval(() => {
         setNow(Date.now());
-        if (!untrack(() => finished())) {
-          void fetchDetail(kind, sid, jid, gen);
-        }
+        if (fetchedFinished) return;
+        const done = untrack(() => finished());
+        void fetchDetail(kind, sid, jid, gen).then((answered) => {
+          if (answered && done) fetchedFinished = true;
+        });
       }, SUBAGENT_REFRESH_MS);
       return () => clearInterval(t);
     },
