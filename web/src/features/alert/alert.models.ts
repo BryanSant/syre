@@ -1,3 +1,4 @@
+import type { Tone } from '../../shared/tone';
 /**
  * Alert sources (docs/design/alerts.md): the alerting systems a team already runs
  * (Prometheus Alertmanager, Datadog, Grafana), polled by the hub every interval; an alert
@@ -6,7 +7,6 @@
  * never come back: has_secret says some are stored. Pushed as fleet.update kind "alert_source".
  */
 
-import type { DeployTone } from '../deploy/deploy.models';
 
 /** The alerting system a source polls (alert.SourceKind). */
 export type AlertSourceKind = 'alertmanager' | 'datadog' | 'grafana';
@@ -296,7 +296,7 @@ export function sourceInputOf(f: SourceForm, projectId?: string): SourceInput {
 }
 
 /** How a source's last poll reads, and its tone. */
-export function pollStatus(s: AlertSource, now = Date.now()): { tone: DeployTone; text: string } {
+export function pollStatus(s: AlertSource, now = Date.now()): { tone: Tone; text: string } {
   if (!s.enabled) return { tone: 'muted', text: 'off' };
   if (!s.last_poll_at) return { tone: 'muted', text: 'not polled yet' };
   if (s.last_error) {

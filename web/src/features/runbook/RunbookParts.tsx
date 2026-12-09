@@ -1,5 +1,4 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import type { DeployTone } from '../deploy/deploy.models';
 import {
   type FileChange,
   type Proof,
@@ -16,6 +15,7 @@ import {
 } from './runbook.models';
 import { ToneChip } from '../../shared/ToneChip';
 import './runbook.css';
+import type { Tone } from '../../shared/tone';
 
 export { ToneChip };
 
@@ -120,7 +120,7 @@ const CHANGE_WORDS: Record<FileChange['change'], string> = {
 /** One file of the runbook on its approval card: whole on a first apply, else its diff. */
 export function FileChangeView(props: { file: FileChange; firstApply: boolean }) {
   const stat = createMemo(() => (props.file.diff ? diffStat(parseUnifiedDiff(props.file.diff)) : null));
-  const tone = createMemo<DeployTone>(() => {
+  const tone = createMemo<Tone>(() => {
     switch (props.file.change) {
       case 'added':
         return 'ok';

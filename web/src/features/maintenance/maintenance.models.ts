@@ -7,7 +7,7 @@
  */
 
 import type { StepReport } from '../runbook/runbook.models';
-import type { DeployTone } from '../deploy/deploy.models';
+import type { Tone } from '../../shared/tone';
 
 /** What a check measures (protocol.MaintenanceKind). */
 export type MaintenanceKind = 'disk' | 'tls' | 'backup' | 'updates' | 'drift';
@@ -305,7 +305,7 @@ export function verdictLabel(v: Verdict | undefined): string {
   }
 }
 
-export function verdictTone(v: Verdict | undefined): DeployTone {
+export function verdictTone(v: Verdict | undefined): Tone {
   if (!v) return 'muted';
   switch (v) {
     case 'ok':

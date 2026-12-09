@@ -1,4 +1,5 @@
 import { shortDigest, shortSha } from '../../shared/digest';
+import type { Tone } from '../../shared/tone';
 /**
  * Deploys (docs/design/factory.md, "Deploys"): a project's environments with their target
  * machines and secret sets, the releases built from its repos' passing pipeline runs, and
@@ -323,10 +324,7 @@ export function deployStateLabel(state: DeployState): string {
   }
 }
 
-/** How a deploy's state reads at a glance: ended well, ended badly, waits for a person, under way, or dropped. */
-export type DeployTone = 'ok' | 'bad' | 'waiting' | 'active' | 'muted';
-
-export function deployTone(state: DeployState): DeployTone {
+export function deployTone(state: DeployState): Tone {
   switch (state) {
     case 'succeeded':
       return 'ok';
@@ -439,7 +437,7 @@ export function gitopsInput(g: GitOps): GitOps {
   return out;
 }
 
-export function argoSyncTone(sync: ArgoSync): DeployTone {
+export function argoSyncTone(sync: ArgoSync): Tone {
   switch (sync) {
     case 'Synced':
       return 'ok';
@@ -450,7 +448,7 @@ export function argoSyncTone(sync: ArgoSync): DeployTone {
   }
 }
 
-export function argoHealthTone(health: ArgoHealth): DeployTone {
+export function argoHealthTone(health: ArgoHealth): Tone {
   switch (health) {
     case 'Healthy':
       return 'ok';
@@ -485,7 +483,7 @@ export function externalStateLabel(state: ExternalState | undefined): string {
   }
 }
 
-export function externalStateTone(state: ExternalState | undefined): DeployTone {
+export function externalStateTone(state: ExternalState | undefined): Tone {
   const s: ExternalState = state ?? '';
   switch (s) {
     case 'passed':
@@ -502,7 +500,7 @@ export function externalStateTone(state: ExternalState | undefined): DeployTone 
   }
 }
 
-export function checksStateTone(state: ChecksState): DeployTone {
+export function checksStateTone(state: ChecksState): Tone {
   switch (state) {
     case 'passed':
       return 'ok';

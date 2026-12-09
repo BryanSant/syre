@@ -7,8 +7,8 @@
  * Pushed to every client as fleet.update kind "runbook": {application} | {proof} | {revision}.
  */
 
-import type { DeployTone } from '../deploy/deploy.models';
 import { shortDigest } from '../../shared/digest';
+import type { Tone } from '../../shared/tone';
 
 /** Where an application is (runbook.State). */
 export type ApplicationState =
@@ -248,7 +248,7 @@ export function applicationStateLabel(state: ApplicationState): string {
   }
 }
 
-export function applicationTone(state: ApplicationState): DeployTone {
+export function applicationTone(state: ApplicationState): Tone {
   switch (state) {
     case 'succeeded':
       return 'ok';
@@ -285,7 +285,7 @@ export function targetStateLabel(state: TargetState): string {
   }
 }
 
-export function targetTone(state: TargetState): DeployTone {
+export function targetTone(state: TargetState): Tone {
   switch (state) {
     case 'succeeded':
       return 'ok';
@@ -322,7 +322,7 @@ export function stepOutcomeLabel(outcome: StepOutcome): string {
   }
 }
 
-export function stepTone(outcome: StepOutcome): DeployTone {
+export function stepTone(outcome: StepOutcome): Tone {
   switch (outcome) {
     case 'satisfied':
     case 'applied':
@@ -376,7 +376,7 @@ export function proofStateLabel(state: ProofState): string {
   }
 }
 
-export function proofTone(state: ProofState): DeployTone {
+export function proofTone(state: ProofState): Tone {
   switch (state) {
     case 'passed':
       return 'ok';
