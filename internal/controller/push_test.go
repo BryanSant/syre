@@ -495,9 +495,6 @@ func TestPushTextIsCutOnRunes(t *testing.T) {
 
 		t.Fatalf("pushFirstLine = %q", got)
 	}
-	if got := cleanLabel(strings.Repeat("a", 63)+"日本", "def"); !utf8.ValidString(got) || got != strings.Repeat("a", 63)+"日" {
-		t.Fatalf("cleanLabel = %q", got)
-	}
 	if got := shortErr(errors.New(strings.Repeat("x", 199) + "ü!")); !utf8.ValidString(got) {
 		t.Fatalf("shortErr = %q", got)
 	}

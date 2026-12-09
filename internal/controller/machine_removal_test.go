@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
 )
 
-// testClock is a settable clock for the removal retries.
+// testClock is a settable clock (restart_test.go).
 type testClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -33,7 +34,7 @@ func (c *testClock) add(d time.Duration) {
 
 func uninstallAudits(t *testing.T, st store.Store) []store.AuditEvent {
 	t.Helper()
-	ev, err := st.ListAudit(context.Background(), store.AuditFilter{Action: AuditWorkerUninstall})
+	ev, err := st.ListAudit(context.Background(), store.AuditFilter{Action: machineauth.AuditUninstall})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,100 +81,24 @@ func TestRemoveLocalMachineRunsSyredUninstall(t *testing.T) {
 	})
 }
 
-// An unreachable ssh machine is retried with backoff until it works; a machine added
-// again in the meantime is never uninstalled; after 30 days the hub gives up.
-func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
+// A removed ssh machine the hub could not reach stays pending; adding it again drops
+// the pending removal, so it is never uninstalled.
+func TestReaddedMachineIsNotUninstalled(t *testing.T) {
 	t.Parallel()
 	lt := newLaunchTest(t)
-	clock := &testClock{now: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)}
-	lt.srv.removals.clock = clock.get
-	var mu sync.Mutex
-	var calls []string
-	reachable := false
-	lt.srv.launch.uninstallRemote = func(_ context.Context, target, _, workerID string) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		calls = append(calls, target+" "+workerID)
-		if !reachable {
-			return "", fmt.Errorf("ssh %s: %w: connect timed out", target, sshutil.ErrUnreachable)
-		}
-		return "Removed the systemd user unit for box", nil
+	lt.srv.launch.uninstallRemote = func(_ context.Context, target, _, _ string) (string, error) {
+		return "", fmt.Errorf("ssh %s: %w: connect timed out", target, sshutil.ErrUnreachable)
 	}
-	nCalls := func() int { mu.Lock(); defer mu.Unlock(); return len(calls) }
 	lt.addSSHWorker(t, remoteID, "box", "me@box")
 	if code, _ := lt.do(t, http.MethodDelete, "/api/workers/"+remoteID); code != 200 {
 		t.Fatalf("delete: %d", code)
 	}
-	waitFor(t, 5*time.Second, "first attempt", func() bool { return len(uninstallAudits(t, lt.st)) == 1 })
-	if msg := uninstallAudits(t, lt.st)[0].Message; !strings.Contains(msg, "could not reach it") || !strings.Contains(msg, "retrying") {
-		t.Fatalf("audit = %q", msg)
-	}
-	pending := mustRemovals(t, lt.srv)
-	if len(pending) != 1 || pending[0].WorkerID != remoteID || !pending[0].NextAt.Equal(clock.get().Add(2*time.Minute)) {
-		t.Fatalf("pending = %+v", pending)
-	}
-
-	ctx := context.Background()
-	lt.srv.retryRemovals(ctx) // not due yet
-	if nCalls() != 1 {
-		t.Fatalf("retried before it was due: %d calls", nCalls())
-	}
-	clock.add(3 * time.Minute)
-	lt.srv.retryRemovals(ctx) // due, still unreachable: next delay 10 min, no new audit
-	if nCalls() != 2 || len(uninstallAudits(t, lt.st)) != 1 {
-		t.Fatalf("calls=%d audits=%q", nCalls(), auditMessages(uninstallAudits(t, lt.st)))
-	}
-	if p := mustRemovals(t, lt.srv); len(p) != 1 || p[0].Attempts != 2 || !p[0].NextAt.Equal(clock.get().Add(10*time.Minute)) {
-		t.Fatalf("pending after 2nd attempt = %+v", p)
-	}
-	clock.add(11 * time.Minute)
-	mu.Lock()
-	reachable = true
-	mu.Unlock()
-	lt.srv.retryRemovals(ctx)
-	if p := mustRemovals(t, lt.srv); len(p) != 0 {
-		t.Fatalf("pending after success = %+v", p)
-	}
-	ev := uninstallAudits(t, lt.st)
-	if len(ev) != 2 || ev[1].Message != "Uninstalled syred from box: Removed the systemd user unit for box" {
-		t.Fatalf("audits = %q", auditMessages(ev))
-	}
-
-	// Gave up after 30 days.
-	reachable = false
-	lt.srv.putRemoval(ctx, pendingRemoval{WorkerID: otherID, Name: "old", Launch: store.LaunchSSH, SSHTarget: "me@old", RemovedAt: clock.get().Add(-31 * 24 * time.Hour)})
-	lt.srv.retryRemovals(ctx)
-	if p := mustRemovals(t, lt.srv); len(p) != 0 {
-		t.Fatalf("expired removal kept: %+v", p)
-	}
-	if last := uninstallAudits(t, lt.st); !strings.Contains(last[len(last)-1].Message, "Gave up uninstalling syred from old after 30 days") {
-		t.Fatalf("audits = %q", auditMessages(last))
-	}
-}
-
-// A removed machine that is added again before the retry is not uninstalled.
-func TestReaddedMachineIsNotUninstalled(t *testing.T) {
-	t.Parallel()
-	lt := newLaunchTest(t)
-	called := make(chan string, 4)
-	lt.srv.launch.uninstallRemote = func(_ context.Context, target, _, _ string) (string, error) {
-		called <- target
-		return "", nil
-	}
-	ctx := context.Background()
-	lt.srv.putRemoval(ctx, pendingRemoval{WorkerID: remoteID, Name: "box", Launch: store.LaunchSSH, SSHTarget: "me@box", RemovedAt: time.Now().UTC()})
-	if _, err := lt.srv.recordSSHWorker(ctx, sshutil.BootstrapResult{WorkerID: remoteID, Name: "box", Target: "me@box"}); err != nil {
+	waitFor(t, 5*time.Second, "pending removal", func() bool { return len(mustRemovals(t, lt.srv)) == 1 })
+	if _, err := lt.srv.recordSSHWorker(context.Background(), sshutil.BootstrapResult{WorkerID: remoteID, Name: "box", Target: "me@box"}); err != nil {
 		t.Fatal(err)
 	}
 	if p := mustRemovals(t, lt.srv); len(p) != 0 {
 		t.Fatalf("re-adding kept the pending removal: %+v", p)
-	}
-	// Even a stray attempt checks first that the machine is gone.
-	lt.srv.attemptUninstall(ctx, pendingRemoval{WorkerID: remoteID, Launch: store.LaunchSSH, SSHTarget: "me@box"})
-	select {
-	case tgt := <-called:
-		t.Fatalf("uninstalled a machine in use (%s)", tgt)
-	default:
 	}
 }
 
@@ -283,37 +208,11 @@ func TestRemoveMachineForgetsAdmission(t *testing.T) {
 	}
 }
 
-func TestSummarizeUninstall(t *testing.T) {
-	t.Parallel()
-	out := "Disabled syred.service\nRemoved /x/syred.service\nRemoved the systemd user unit for box\nKept the agent hooks: still used by host on this account\n"
-	if got := summarizeUninstall(out); got != "Removed the systemd user unit for box; Kept the agent hooks: still used by host on this account" {
-		t.Fatalf("summary = %q", got)
-	}
-	if got := summarizeUninstall("nothing useful"); got != "done" {
-		t.Fatalf("summary = %q", got)
-	}
-}
-
-func mustRemovals(t *testing.T, srv *Server) []pendingRemoval {
+func mustRemovals(t *testing.T, srv *Server) []machineauth.PendingRemoval {
 	t.Helper()
-	list, err := srv.loadRemovals(context.Background())
+	list, err := srv.machineAuth.Pending(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return list
-}
-
-// A pending-removal update whose read fails (a cancelled context at shutdown) leaves
-// the other pending removals alone instead of saving a list built from nothing.
-func TestRemovalUpdateWithFailedReadKeepsOthers(t *testing.T) {
-	t.Parallel()
-	lt := newLaunchTest(t)
-	ctx := context.Background()
-	lt.srv.putRemoval(ctx, pendingRemoval{WorkerID: remoteID, Name: "box", Launch: store.LaunchSSH, SSHTarget: "me@box", RemovedAt: time.Now().UTC()})
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	lt.srv.putRemoval(cancelled, pendingRemoval{WorkerID: otherID, Name: "old", Launch: store.LaunchSSH, SSHTarget: "me@old", RemovedAt: time.Now().UTC()})
-	if p := mustRemovals(t, lt.srv); len(p) != 1 || p[0].WorkerID != remoteID {
-		t.Fatalf("pending after a failed read = %+v, want box kept", p)
-	}
 }

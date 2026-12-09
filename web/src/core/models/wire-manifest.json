@@ -1576,87 +1576,6 @@
         "optional": true
       }
     },
-    "controller.JoinCodeResponse": {
-      "code": {
-        "type": "string"
-      },
-      "command": {
-        "type": "string"
-      },
-      "expires_at": {
-        "type": "time.Time"
-      },
-      "hub_url": {
-        "type": "string"
-      },
-      "id": {
-        "type": "string"
-      }
-    },
-    "controller.JoinCodeStatus": {
-      "expires_at": {
-        "type": "time.Time"
-      },
-      "id": {
-        "type": "string"
-      },
-      "status": {
-        "type": "controller.JoinCodeState"
-      },
-      "used_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_name": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_sid": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.JoinRequest": {
-      "arch": {
-        "type": "string"
-      },
-      "code": {
-        "type": "string"
-      },
-      "host_group": {
-        "type": "string"
-      },
-      "hostname": {
-        "type": "string"
-      },
-      "name": {
-        "type": "string"
-      },
-      "os": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string"
-      }
-    },
-    "controller.JoinResponse": {
-      "credential": {
-        "type": "string"
-      },
-      "name": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string"
-      },
-      "worker_sid": {
-        "type": "string"
-      }
-    },
     "controller.LoadHistory": {
       "end": {
         "type": "time.Time"
@@ -1780,21 +1699,6 @@
       "worker_sid": {
         "type": "string",
         "optional": true
-      }
-    },
-    "controller.MachineCredentialInfo": {
-      "active": {
-        "type": "[]store.MachineCredential"
-      },
-      "launch": {
-        "type": "string",
-        "optional": true
-      },
-      "revoked": {
-        "type": "int"
-      },
-      "worker_id": {
-        "type": "string"
       }
     },
     "controller.MetricSeries": {
@@ -3903,46 +3807,6 @@
         "optional": true
       }
     },
-    "controller.pendingRemoval": {
-      "attempts": {
-        "type": "int",
-        "optional": true
-      },
-      "creds": {
-        "type": "[]controller.removedCred",
-        "optional": true
-      },
-      "last_error": {
-        "type": "string",
-        "optional": true
-      },
-      "launch": {
-        "type": "string",
-        "optional": true
-      },
-      "name": {
-        "type": "string",
-        "optional": true
-      },
-      "next_at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "removed_at": {
-        "type": "time.Time"
-      },
-      "ssh_target": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string"
-      },
-      "worker_sid": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.personView": {
       "display_name": {
         "type": "string",
@@ -4069,14 +3933,6 @@
       "note": {
         "type": "string",
         "optional": true
-      }
-    },
-    "controller.removedCred": {
-      "hash": {
-        "type": "string"
-      },
-      "id": {
-        "type": "string"
       }
     },
     "controller.repoView": {
@@ -8331,6 +8187,150 @@
       "note": {
         "type": "string",
         "optional": true
+      }
+    },
+    "machineauth.JoinCodeResponse": {
+      "code": {
+        "type": "string"
+      },
+      "command": {
+        "type": "string"
+      },
+      "expires_at": {
+        "type": "time.Time"
+      },
+      "hub_url": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      }
+    },
+    "machineauth.JoinCodeStatus": {
+      "expires_at": {
+        "type": "time.Time"
+      },
+      "id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "machineauth.JoinCodeState"
+      },
+      "used_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_name": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_sid": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "machineauth.JoinRequest": {
+      "arch": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      },
+      "host_group": {
+        "type": "string"
+      },
+      "hostname": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "os": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "machineauth.JoinResponse": {
+      "credential": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string"
+      },
+      "worker_sid": {
+        "type": "string"
+      }
+    },
+    "machineauth.MachineCredentialInfo": {
+      "active": {
+        "type": "[]store.MachineCredential"
+      },
+      "launch": {
+        "type": "string",
+        "optional": true
+      },
+      "revoked": {
+        "type": "int"
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "machineauth.PendingRemoval": {
+      "attempts": {
+        "type": "int",
+        "optional": true
+      },
+      "creds": {
+        "type": "[]machineauth.RemovedCred",
+        "optional": true
+      },
+      "last_error": {
+        "type": "string",
+        "optional": true
+      },
+      "launch": {
+        "type": "string",
+        "optional": true
+      },
+      "name": {
+        "type": "string",
+        "optional": true
+      },
+      "next_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "removed_at": {
+        "type": "time.Time"
+      },
+      "ssh_target": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string"
+      },
+      "worker_sid": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "machineauth.RemovedCred": {
+      "hash": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
       }
     },
     "maintenance.BackupParams": {
@@ -22608,11 +22608,6 @@
       "resolution_required",
       "unavailable"
     ],
-    "controller.JoinCodeState": [
-      "expired",
-      "pending",
-      "used"
-    ],
     "controller.MigrateStage": [
       "capture",
       "restore",
@@ -22838,6 +22833,11 @@
       "reopened",
       "resolved",
       "rolled_back"
+    ],
+    "machineauth.JoinCodeState": [
+      "expired",
+      "pending",
+      "used"
     ],
     "maintenance.Decision": [
       "",

@@ -104,13 +104,13 @@ func (m machineGitCredentials) ForMachine(ctx context.Context, machineID string)
 			return "", false, nil
 		}
 	}
-	tok, cred, err := s.mintMachineCredential(ctx, machineID, store.MachineCredGit)
+	tok, cred, err := s.machineAuth.Mint(ctx, machineID, store.MachineCredGit)
 	if err != nil {
 		return "", false, err
 	}
 	for _, c := range creds {
 		if c.RevokedAt == nil && c.ID != cred.ID {
-			if err := s.store.RevokeMachineCredential(ctx, c.ID, "replaced by the git credential of a new link", s.machines.clock()); err != nil {
+			if err := s.machineAuth.Revoke(ctx, c.ID, "replaced by the git credential of a new link"); err != nil {
 				s.logger.Warn("revoke a machine's earlier git credential failed", "worker_id", machineID, "credential", c.SID, "err", err)
 			}
 		}
@@ -144,11 +144,11 @@ func (a tokenAuth) Principal(r *http.Request) (hubapi.Principal, error) {
 		return hubapi.Principal{}, hubapi.ErrUnauthorized
 	}
 	if _, _, isMachine := auth.ParseMachineCredential(tok); isMachine {
-		b, ok := s.authenticateMachineToken(r.Context(), tok)
-		if !ok || b.removed != nil || b.workerID == "" {
+		b, ok := s.machineAuth.AuthenticateToken(r.Context(), tok)
+		if !ok || b.Removed != nil || b.WorkerID == "" {
 			return hubapi.Principal{}, hubapi.ErrUnauthorized
 		}
-		return hubapi.Principal{Kind: hubapi.PrincipalMachine, Name: s.hub.workerSID(r.Context(), b.workerID), MachineID: b.workerID}, nil
+		return hubapi.Principal{Kind: hubapi.PrincipalMachine, Name: s.hub.workerSID(r.Context(), b.WorkerID), MachineID: b.WorkerID}, nil
 	}
 	// The token as a bearer, never the request's cookies.
 	rr := r.Clone(r.Context())

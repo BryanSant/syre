@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/fleetapi"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
@@ -22,7 +23,7 @@ import (
 // testMachineCredential issues a credential for workerID, as a join would.
 func testMachineCredential(t *testing.T, srv *Server, workerID string) string {
 	t.Helper()
-	tok, _, err := srv.mintMachineCredential(context.Background(), workerID, store.MachineCredJoin)
+	tok, _, err := srv.machineAuth.Mint(context.Background(), workerID, store.MachineCredJoin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func newMachineAuthServerWith(t *testing.T, mutate func(*config.ControllerConfig
 		}
 	})
 	now := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
-	srv.machines.now = func() time.Time { return now }
+	srv.machineAuthNow = func() time.Time { return now }
 	return srv, ts, &now
 }
 
@@ -191,14 +192,14 @@ func TestWorkerCredentialAuthAndRevoke(t *testing.T) {
 	if code, _ := apiCall(t, ts, http.MethodPost, "/api/workers/"+wA+"/credential/revoke", "", ""); code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated revoke: %d", code)
 	}
-	events, _ := srv.store.ListAudit(context.Background(), store.AuditFilter{Action: AuditMachineCredRevoke})
+	events, _ := srv.store.ListAudit(context.Background(), store.AuditFilter{Action: machineauth.AuditCredRevoke})
 	if len(events) != 1 || events[0].WorkerID != wA {
 		t.Fatalf("revoke audit = %+v", events)
 	}
 }
 
 func joinBody(code, workerID string) string {
-	b, _ := json.Marshal(JoinRequest{Code: code, WorkerID: workerID, Name: "laptop", Hostname: "laptop.local", OS: "linux", Arch: "arm64"})
+	b, _ := json.Marshal(machineauth.JoinRequest{Code: code, WorkerID: workerID, Name: "laptop", Hostname: "laptop.local", OS: "linux", Arch: "arm64"})
 	return string(b)
 }
 
@@ -266,7 +267,7 @@ func TestMachineJoinWithCode(t *testing.T) {
 	// Codes expire after 15 minutes.
 	_, body = apiCall(t, ts, http.MethodPost, "/api/machines/join-codes", "", machineAdminTok)
 	jc3, jc3ID := body["code"].(string), body["id"].(string)
-	*now = now.Add(joinCodeTTL)
+	*now = now.Add(machineauth.JoinCodeTTL)
 	if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/join", joinBody(jc3, wB), ""); code != http.StatusUnauthorized {
 		t.Fatalf("expired code: %d", code)
 	}
@@ -274,7 +275,7 @@ func TestMachineJoinWithCode(t *testing.T) {
 		t.Fatalf("expired status = %v", body)
 	}
 
-	for _, action := range []string{AuditMachineJoinCode, AuditMachineJoin, AuditMachineJoinFailed} {
+	for _, action := range []string{machineauth.AuditJoinCode, machineauth.AuditJoin, machineauth.AuditJoinFailed} {
 		if ev, _ := srv.store.ListAudit(context.Background(), store.AuditFilter{Action: action}); len(ev) == 0 {
 			t.Errorf("no %s audit event", action)
 		}
@@ -283,8 +284,8 @@ func TestMachineJoinWithCode(t *testing.T) {
 
 func TestMachineJoinIsRateLimited(t *testing.T) {
 	t.Parallel()
-	srv, ts, now := newMachineAuthServer(t)
-	for i := range srv.machines.joinIP.FreeAttempts + 1 {
+	_, ts, now := newMachineAuthServer(t)
+	for i := range auth.NewLoginLimiter().FreeAttempts + 1 {
 		if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/join", joinBody("AAAA-AAAA", wA), ""); code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d: %d", i+1, code)
 		}
@@ -304,7 +305,7 @@ func TestMachineJoinIsRateLimited(t *testing.T) {
 func TestJoinCodesAreCapped(t *testing.T) {
 	t.Parallel()
 	_, ts, _ := newMachineAuthServer(t)
-	for range maxActiveJoinCodes {
+	for range machineauth.MaxActiveJoinCodes {
 		if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/join-codes", "", machineAdminTok); code != http.StatusCreated {
 			t.Fatalf("create: %d", code)
 		}
@@ -355,7 +356,7 @@ func TestRotateMachineCredentials(t *testing.T) {
 	if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/credentials/rotate", `{"machine":"mzzzzz"}`, machineAdminTok); code != http.StatusNotFound {
 		t.Fatalf("unknown machine: %d", code)
 	}
-	if ev, _ := srv.store.ListAudit(ctx, store.AuditFilter{Action: AuditMachineCredRotate}); len(ev) != 1 {
+	if ev, _ := srv.store.ListAudit(ctx, store.AuditFilter{Action: machineauth.AuditCredRotate}); len(ev) != 1 {
 		t.Fatalf("rotate audit = %+v", ev)
 	}
 
@@ -375,30 +376,6 @@ func TestNoAuthHubAcceptsWorkersWithoutCredential(t *testing.T) {
 	srv, ts := newSecurityTestServer(t, nil) // --no-auth
 	dialWorker(t, ts, "", wA)
 	waitFor(t, 3*time.Second, "worker online", func() bool { return srv.hub.IsWorkerConnected(wA) })
-}
-
-func TestJoinHubURL(t *testing.T) {
-	t.Parallel()
-	srv, _ := newSecurityTestServer(t, nil)
-	srv.SetListenAddr("0.0.0.0:8420")
-	r := httptest.NewRequest(http.MethodPost, "/api/machines/join-codes", nil)
-	r.Host = "desk.lan:8420"
-	if got := srv.joinHubURL(r); got != "http://desk.lan:8420" {
-		t.Fatalf("browser host: %q", got)
-	}
-	r.Host = "127.0.0.1:8420"
-	if got := srv.joinHubURL(r); strings.Contains(got, "127.0.0.1") || !strings.HasSuffix(got, ":8420") {
-		t.Fatalf("loopback must become this host's name: %q", got)
-	}
-	r.Header.Set("X-Forwarded-Proto", "https")
-	r.Host = "desk.example.ts.net"
-	if got := srv.joinHubURL(r); got != "https://desk.example.ts.net" {
-		t.Fatalf("https proxy: %q", got)
-	}
-	srv.cfg.PublicURL = "https://syre.example.ts.net/"
-	if got := srv.joinHubURL(r); got != "https://syre.example.ts.net" {
-		t.Fatalf("public url: %q", got)
-	}
 }
 
 // A browser (any request with an Origin) cannot open /ws/worker, even under --no-auth.

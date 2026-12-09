@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/linkwatch"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
@@ -267,7 +268,7 @@ func TestRemoveSSHMachineUninstallsAndStopsAttaching(t *testing.T) {
 		t.Fatal("syred not uninstalled over SSH")
 	}
 	waitFor(t, 5*time.Second, "uninstall audit", func() bool {
-		ev, err := lt.st.ListAudit(context.Background(), store.AuditFilter{Action: AuditWorkerUninstall})
+		ev, err := lt.st.ListAudit(context.Background(), store.AuditFilter{Action: machineauth.AuditUninstall})
 		return err == nil && len(ev) == 1 && strings.Contains(ev[0].Message, "Uninstalled syred from box: Removed the systemd user unit for box; Kept the agent hooks")
 	})
 	// Its attach loop is gone (stopped and forgotten), so nothing dials it again.

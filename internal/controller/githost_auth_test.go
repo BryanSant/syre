@@ -122,7 +122,7 @@ func TestHostedRepoCredentials(t *testing.T) {
 	}
 
 	// A revoked machine is refused.
-	if _, err := srv.revokeAndDisconnect(ctx, wA, "test"); err != nil {
+	if _, err := srv.machineAuth.RevokeAndDisconnect(ctx, wA, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := gittest.Try(t, t.TempDir(), "ls-remote", repoURL(machine)); err == nil {

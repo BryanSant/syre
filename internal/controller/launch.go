@@ -422,7 +422,7 @@ func (s *Server) handleAddLocalWorker(w http.ResponseWriter, r *http.Request) {
 			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		s.forgetRemoval(ctx, row.ID)
+		s.machineAuth.Forget(ctx, row.ID)
 		s.markSetupCompleted(ctx)
 		s.hub.broadcastWorkerView(ctx, row.ID)
 		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"worker_id": row.ID, "worker_sid": row.SID, "state": "connected"})
@@ -444,7 +444,7 @@ func (s *Server) handleAddLocalWorker(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.forgetRemoval(ctx, row.ID)
+	s.machineAuth.Forget(ctx, row.ID)
 	s.markSetupCompleted(ctx)
 	if err := s.startWorker(ctx, row); err != nil && !errors.Is(err, errAlreadyStarting) {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -693,7 +693,7 @@ func deferredMessage(res sshutil.BootstrapResult) string {
 // recordSSHWorker stores the machine an SSH bootstrap installed, so the hub knows it
 // (offline) before it attaches and restarts it later.
 func (s *Server) recordSSHWorker(ctx context.Context, res sshutil.BootstrapResult) (store.Worker, error) {
-	s.forgetRemoval(ctx, res.WorkerID)
+	s.machineAuth.Forget(ctx, res.WorkerID)
 	return s.store.EnsureWorker(ctx, store.Worker{
 		ID: res.WorkerID, Name: res.Name, OS: res.RemoteOS, Arch: res.RemoteArch,
 		Launch: store.LaunchSSH, SSHTarget: res.Target,
@@ -738,7 +738,7 @@ func (s *Server) afterSSHBootstrap(ctx context.Context, res sshutil.BootstrapRes
 // clears launch states a previous hub run left behind.
 func (s *Server) StartLaunchReconciler(grace time.Duration) {
 	s.hub.restarts.holdUntil(time.Now().Add(grace))
-	s.hub.goBackground(s.removalLoop)
+	s.hub.goBackground(s.machineAuth.RunRemovals)
 	s.hub.goBackground(func(ctx context.Context) {
 		s.startAttachers(ctx)
 		t := time.NewTimer(grace)

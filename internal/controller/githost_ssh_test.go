@@ -253,7 +253,7 @@ func TestHostedRepoOverSSH(t *testing.T) {
 	if out, ok := sshGit(t, person, known, t.TempDir(), "ls-remote", url); ok {
 		t.Fatalf("a removed key: %s", out)
 	}
-	if _, err := srv.revokeAndDisconnect(ctx, wA, "test"); err != nil {
+	if _, err := srv.machineAuth.RevokeAndDisconnect(ctx, wA, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if out, ok := sshGit(t, machine, known, t.TempDir(), "ls-remote", url); ok {

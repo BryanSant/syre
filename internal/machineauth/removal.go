@@ -1,4 +1,4 @@
-package controller
+package machineauth
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
@@ -31,13 +30,9 @@ import (
 //     removed credential is remembered, and a connection presenting it gets 4001,
 //     which makes it uninstall itself.
 //
-// Pending removals are kept in the settings table (machineRemovalsSetting).
+// Pending removals are kept in the settings table (removalsSetting).
 
-// AuditWorkerUninstall records the outcome of uninstalling syred from a removed
-// machine.
-const AuditWorkerUninstall = "worker.uninstall"
-
-const machineRemovalsSetting = "machine_removals"
+const removalsSetting = "machine_removals"
 
 // removalExpiry is how long the hub keeps trying to uninstall a removed machine.
 const removalExpiry = 30 * 24 * time.Hour
@@ -53,41 +48,35 @@ var removalRetryDelays = []time.Duration{2 * time.Minute, 10 * time.Minute, 30 *
 // removalCheckEvery is how often the hub looks for removals due a retry.
 var removalCheckEvery = time.Minute
 
-// pendingRemoval is a removed machine syred is not yet uninstalled from.
-type pendingRemoval struct {
+// PendingRemoval is a removed machine syred is not yet uninstalled from.
+type PendingRemoval struct {
 	WorkerID  string        `json:"worker_id"`
 	WorkerSID string        `json:"worker_sid,omitempty"`
 	Name      string        `json:"name,omitempty"`
 	Launch    string        `json:"launch,omitempty"`
 	SSHTarget string        `json:"ssh_target,omitempty"`
-	Creds     []removedCred `json:"creds,omitempty"`
+	Creds     []RemovedCred `json:"creds,omitempty"`
 	RemovedAt time.Time     `json:"removed_at"`
 	NextAt    time.Time     `json:"next_at,omitzero"`
 	Attempts  int           `json:"attempts,omitzero"`
 	LastError string        `json:"last_error,omitempty"`
 }
 
-// removedCred is a removed manual machine's credential: its id and secret hash, so
+// RemovedCred is a removed manual machine's credential: its id and secret hash, so
 // the hub can recognize (and only then answer with 4001) the machine reconnecting.
-type removedCred struct {
+type RemovedCred struct {
 	ID   string `json:"id"`
 	Hash string `json:"hash"`
 }
 
-// removals holds the pending removals.
-type removals struct {
-	mu    sync.Mutex
-	clock func() time.Time
-}
-
-// loadRemovals reads the pending list. An error means the list is unknown (not
+// Pending reads the pending removals. An error means the list is unknown (not
 // empty), so a caller must not write back a list built from it.
-func (s *Server) loadRemovals(ctx context.Context) ([]pendingRemoval, error) {
-	raw, _, err := s.store.GetSetting(ctx, machineRemovalsSetting)
+func (s *Service) Pending(ctx context.Context) ([]PendingRemoval, error) {
+	raw, _, err := s.store.GetSetting(ctx, removalsSetting)
 	if err != nil || raw == "" {
 		return nil, err
 	}
-	var out []pendingRemoval
+	var out []PendingRemoval
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		s.logger.Warn("unreadable pending machine removals; dropping them", "err", err)
 		return nil, nil
@@ -95,7 +84,8 @@ func (s *Server) loadRemovals(ctx context.Context) ([]pendingRemoval, error) {
 	return out, nil
 }
 
-func (s *Server) saveRemovals(ctx context.Context, list []pendingRemoval) {
+// saveRemovals writes the pending list.
+func (s *Service) saveRemovals(ctx context.Context, list []PendingRemoval) {
 	raw := ""
 	if len(list) > 0 {
 		b, err := json.Marshal(list)
@@ -105,16 +95,16 @@ func (s *Server) saveRemovals(ctx context.Context, list []pendingRemoval) {
 		}
 		raw = string(b)
 	}
-	if err := s.store.SetSettings(context.WithoutCancel(ctx), map[string]string{machineRemovalsSetting: raw}); err != nil {
+	if err := s.store.SetSettings(context.WithoutCancel(ctx), map[string]string{removalsSetting: raw}); err != nil {
 		s.logger.Warn("save pending machine removals failed", "err", err)
 	}
 }
 
 // updateRemovals applies fn to the pending list under the lock and saves the result.
-func (s *Server) updateRemovals(ctx context.Context, fn func([]pendingRemoval) []pendingRemoval) {
-	s.removals.mu.Lock()
-	defer s.removals.mu.Unlock()
-	list, err := s.loadRemovals(ctx)
+func (s *Service) updateRemovals(ctx context.Context, fn func([]PendingRemoval) []PendingRemoval) {
+	s.removalMu.Lock()
+	defer s.removalMu.Unlock()
+	list, err := s.Pending(ctx)
 	if err != nil {
 		s.logger.Warn("read pending machine removals failed; leaving them as they are", "err", err)
 		return
@@ -127,9 +117,9 @@ func (s *Server) updateRemovals(ctx context.Context, fn func([]pendingRemoval) [
 	s.saveRemovals(ctx, list)
 }
 
-// forgetRemoval drops workerID's pending removal (it was uninstalled, or added again).
-func (s *Server) forgetRemoval(ctx context.Context, workerID string) {
-	s.updateRemovals(ctx, func(list []pendingRemoval) []pendingRemoval {
+// Forget drops workerID's pending removal (it was uninstalled, or added again).
+func (s *Service) Forget(ctx context.Context, workerID string) {
+	s.updateRemovals(ctx, func(list []PendingRemoval) []PendingRemoval {
 		out := list[:0]
 		for _, p := range list {
 			if p.WorkerID != workerID {
@@ -140,8 +130,9 @@ func (s *Server) forgetRemoval(ctx context.Context, workerID string) {
 	})
 }
 
-func (s *Server) putRemoval(ctx context.Context, rec pendingRemoval) {
-	s.updateRemovals(ctx, func(list []pendingRemoval) []pendingRemoval {
+// putRemoval adds rec to the pending list, replacing its machine's earlier entry.
+func (s *Service) putRemoval(ctx context.Context, rec PendingRemoval) {
+	s.updateRemovals(ctx, func(list []PendingRemoval) []PendingRemoval {
 		out := list[:0]
 		for _, p := range list {
 			if p.WorkerID != rec.WorkerID {
@@ -152,37 +143,38 @@ func (s *Server) putRemoval(ctx context.Context, rec pendingRemoval) {
 	})
 }
 
-// removedCreds snapshots a manual machine's credentials before its record (and them)
+// RemovedCreds snapshots a manual machine's credentials before its record (and them)
 // is deleted.
-func (s *Server) removedCreds(ctx context.Context, workerID string) []removedCred {
+func (s *Service) RemovedCreds(ctx context.Context, workerID string) []RemovedCred {
 	list, err := s.store.ListMachineCredentials(ctx, workerID)
 	if err != nil {
 		return nil
 	}
-	var out []removedCred
+	var out []RemovedCred
 	for _, c := range list {
 		if c.RevokedAt != nil {
 			continue
 		}
 		if _, hash, err := s.store.GetMachineCredential(ctx, c.ID); err == nil && hash != "" {
-			out = append(out, removedCred{ID: c.ID, Hash: hash})
+			out = append(out, RemovedCred{ID: c.ID, Hash: hash})
 		}
 	}
 	return out
 }
 
-// uninstallRemovedMachine starts uninstalling syred from w, just removed. connected
-// says whether its daemon was connected (and so got 4001 and removes itself too).
-func (s *Server) uninstallRemovedMachine(ctx context.Context, w store.Worker, connected bool, creds []removedCred) {
-	rec := pendingRemoval{
+// Uninstall starts uninstalling syred from w, just removed. connected says whether
+// its daemon was connected (and so got 4001 and removes itself too); creds are its
+// credentials (RemovedCreds) taken before the removal.
+func (s *Service) Uninstall(ctx context.Context, w store.Worker, connected bool, creds []RemovedCred) {
+	rec := PendingRemoval{
 		WorkerID: w.ID, WorkerSID: w.SID, Name: w.Name, Launch: w.Launch, SSHTarget: w.SSHTarget,
-		RemovedAt: s.removals.clock(),
+		RemovedAt: s.clock(),
 	}
 	actor := audit.ActorFrom(ctx)
 	actx := audit.WithActor(context.WithoutCancel(ctx), actor.User, actor.Source)
 	switch w.Launch {
 	case store.LaunchLocal, store.LaunchSSH:
-		s.hub.goBackground(func(hctx context.Context) {
+		s.background.Go(func(hctx context.Context) {
 			if connected {
 				select {
 				case <-hctx.Done():
@@ -207,7 +199,17 @@ func (s *Server) uninstallRemovedMachine(ctx context.Context, w store.Worker, co
 	}
 }
 
-func machineLabel(rec pendingRemoval) string {
+// RemovedReconnected records that rec's machine, removed while offline, reconnected
+// with its old credential and is being told (4001) to uninstall itself; its pending
+// removal is done.
+func (s *Service) RemovedReconnected(ctx context.Context, rec PendingRemoval) {
+	s.Forget(ctx, rec.WorkerID)
+	s.auditUninstall(audit.WithActor(ctx, "system", ""), rec, true,
+		"syred on "+machineLabel(rec)+" reconnected after its removal and was told to uninstall itself (close code 4001)", "")
+}
+
+// machineLabel names rec's machine in an audit message.
+func machineLabel(rec PendingRemoval) string {
 	if rec.Name != "" {
 		return rec.Name
 	}
@@ -219,18 +221,18 @@ func machineLabel(rec pendingRemoval) string {
 
 // attemptUninstall runs one uninstall of a removed local or ssh machine, and records
 // the outcome or schedules a retry.
-func (s *Server) attemptUninstall(ctx context.Context, rec pendingRemoval) {
+func (s *Service) attemptUninstall(ctx context.Context, rec PendingRemoval) {
 	if _, err := s.store.GetWorker(ctx, rec.WorkerID); !errors.Is(err, store.ErrNotFound) {
 		// Added again since (or the store failed): never uninstall a machine in use.
 		if err == nil {
-			s.forgetRemoval(ctx, rec.WorkerID)
+			s.Forget(ctx, rec.WorkerID)
 		}
 		return
 	}
 	out, err := s.runUninstall(ctx, rec)
 	rec.Attempts++
 	if err == nil {
-		s.forgetRemoval(ctx, rec.WorkerID)
+		s.Forget(ctx, rec.WorkerID)
 		msg := "Uninstalled syred from " + machineLabel(rec)
 		switch sum := summarizeUninstall(out); {
 		case strings.Contains(out, "Nothing installed"):
@@ -245,7 +247,7 @@ func (s *Server) attemptUninstall(ctx context.Context, rec pendingRemoval) {
 		s.auditUninstall(ctx, rec, true, msg, out)
 		return
 	}
-	now := s.removals.clock()
+	now := s.clock()
 	if rec.Launch == store.LaunchSSH && now.Sub(rec.RemovedAt) < removalExpiry {
 		delay := removalRetryDelays[min(rec.Attempts-1, len(removalRetryDelays)-1)]
 		rec.NextAt = now.Add(delay)
@@ -261,7 +263,7 @@ func (s *Server) attemptUninstall(ctx context.Context, rec pendingRemoval) {
 		}
 		return
 	}
-	s.forgetRemoval(ctx, rec.WorkerID)
+	s.Forget(ctx, rec.WorkerID)
 	msg := fmt.Sprintf("Could not uninstall syred from %s: %v", machineLabel(rec), err)
 	if rec.Launch == store.LaunchSSH {
 		msg = fmt.Sprintf("Gave up uninstalling syred from %s after 30 days: %v", machineLabel(rec), err)
@@ -271,27 +273,12 @@ func (s *Server) attemptUninstall(ctx context.Context, rec pendingRemoval) {
 
 // runUninstall runs `syred uninstall --worker <id>` for rec: over the user's SSH for
 // an ssh machine, locally for the hub's own.
-func (s *Server) runUninstall(ctx context.Context, rec pendingRemoval) (string, error) {
-	l := s.launch
+func (s *Service) runUninstall(ctx context.Context, rec PendingRemoval) (string, error) {
 	switch rec.Launch {
 	case store.LaunchSSH:
-		hubID, err := s.hubID(ctx)
-		if err != nil {
-			return "", err
-		}
-		return l.uninstallRemote(ctx, rec.SSHTarget, hubID, rec.WorkerID)
+		return s.uninstaller.UninstallSSH(ctx, rec.SSHTarget, rec.WorkerID)
 	case store.LaunchLocal:
-		if l.dryRun {
-			return "nothing to uninstall (" + InstallDryRunEnv + ": nothing was registered)", nil
-		}
-		exe := l.findSyred()
-		if exe == "" {
-			return "", errors.New("syred not found on this machine")
-		}
-		rctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		defer cancel()
-		out, err := l.runner.Run(rctx, "", exe, "uninstall", "--worker", rec.WorkerID)
-		return strings.TrimSpace(out), err
+		return s.uninstaller.UninstallLocal(ctx, rec.WorkerID)
 	}
 	return "", fmt.Errorf("machine %s is not hub-installed", rec.WorkerID)
 }
@@ -312,7 +299,8 @@ func summarizeUninstall(out string) string {
 	return strings.Join(keep, "; ")
 }
 
-func (s *Server) auditUninstall(ctx context.Context, rec pendingRemoval, ok bool, msg, output string) {
+// auditUninstall records an uninstall outcome for rec's machine.
+func (s *Service) auditUninstall(ctx context.Context, rec PendingRemoval, ok bool, msg, output string) {
 	meta := map[string]any{"name": rec.Name, "launch": rec.Launch, "ok": ok}
 	if rec.SSHTarget != "" {
 		meta["target"] = rec.SSHTarget
@@ -323,8 +311,8 @@ func (s *Server) auditUninstall(ctx context.Context, rec pendingRemoval, ok bool
 	if rec.Attempts > 0 {
 		meta["attempts"] = rec.Attempts
 	}
-	s.hub.recordAudit(ctx, store.AuditEvent{
-		Action:    AuditWorkerUninstall,
+	s.audit.Record(ctx, store.AuditEvent{
+		Action:    AuditUninstall,
 		WorkerID:  rec.WorkerID,
 		WorkerSID: rec.WorkerSID,
 		Message:   msg,
@@ -333,11 +321,11 @@ func (s *Server) auditUninstall(ctx context.Context, rec pendingRemoval, ok bool
 }
 
 // retryRemovals runs the due ssh removals and expires old manual ones.
-func (s *Server) retryRemovals(ctx context.Context) {
-	now := s.removals.clock()
-	var due []pendingRemoval
-	var expired []pendingRemoval
-	s.updateRemovals(ctx, func(list []pendingRemoval) []pendingRemoval {
+func (s *Service) retryRemovals(ctx context.Context) {
+	now := s.clock()
+	var due []PendingRemoval
+	var expired []PendingRemoval
+	s.updateRemovals(ctx, func(list []PendingRemoval) []PendingRemoval {
 		out := list[:0]
 		for _, p := range list {
 			switch {
@@ -362,8 +350,8 @@ func (s *Server) retryRemovals(ctx context.Context) {
 	}
 }
 
-// removalLoop retries pending removals until the hub stops.
-func (s *Server) removalLoop(ctx context.Context) {
+// RunRemovals retries pending removals until ctx ends (the hub stops).
+func (s *Service) RunRemovals(ctx context.Context) {
 	ctx = audit.WithActor(ctx, "system", "")
 	t := time.NewTicker(removalCheckEvery)
 	defer t.Stop()
@@ -378,14 +366,14 @@ func (s *Server) removalLoop(ctx context.Context) {
 }
 
 // removedMachineCred matches a credential the hub no longer has against the removed
-// manual machines: the worker id of the machine it belonged to, if any.
-func (s *Server) removedMachineCred(ctx context.Context, credID, secret string) (pendingRemoval, bool) {
-	s.removals.mu.Lock()
-	defer s.removals.mu.Unlock()
-	list, err := s.loadRemovals(ctx)
+// manual machines: the pending removal of the machine it belonged to, if any.
+func (s *Service) removedMachineCred(ctx context.Context, credID, secret string) (PendingRemoval, bool) {
+	s.removalMu.Lock()
+	defer s.removalMu.Unlock()
+	list, err := s.Pending(ctx)
 	if err != nil {
 		s.logger.Warn("read pending machine removals failed", "err", err)
-		return pendingRemoval{}, false
+		return PendingRemoval{}, false
 	}
 	for _, p := range list {
 		for _, c := range p.Creds {
@@ -394,5 +382,5 @@ func (s *Server) removedMachineCred(ctx context.Context, credID, secret string) 
 			}
 		}
 	}
-	return pendingRemoval{}, false
+	return PendingRemoval{}, false
 }

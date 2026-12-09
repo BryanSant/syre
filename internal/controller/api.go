@@ -29,6 +29,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost/githostssh"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -171,7 +172,7 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 		pollLimiter:      auth.NewWindowLimiter(120, time.Minute),
 		secrets:          box,
 	}
-	s.machineAuthPart.init()
+	s.machineAuthPart.init(s)
 	s.forgePart.init(cfg, st, box)
 	s.launchPart.init(s, cfg)
 	hub.listenAddr = s.listenAddr
@@ -437,9 +438,9 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 		name, sid = wk.Name, wk.SID
 	}
 	connected := s.hub.IsWorkerConnected(id)
-	var creds []removedCred
+	var creds []machineauth.RemovedCred
 	if getErr == nil && wk.Launch == store.LaunchManual {
-		creds = s.removedCreds(r.Context(), id)
+		creds = s.machineAuth.RemovedCreds(r.Context(), id)
 	}
 	// The close code (4001) makes a connected syred uninstall itself and stop; the
 	// attach loop ends with the record. The hub uninstalls it as well (below).
@@ -485,7 +486,7 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 				s.removeGuestProxy(ctx, wk)
 			})
 		} else {
-			s.uninstallRemovedMachine(r.Context(), wk, connected, creds)
+			s.machineAuth.Uninstall(r.Context(), wk, connected, creds)
 		}
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
@@ -1233,7 +1234,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "machines connect without an Origin"})
 		return
 	}
-	bound, ok := s.authenticateMachine(r)
+	bound, ok := s.machineAuth.Authenticate(r)
 	if !ok {
 		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid machine credential"})
 		return
@@ -1247,18 +1248,15 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		s.logger.Warn("accept worker ws failed", "err", err)
 		return
 	}
-	if bound.removed != nil {
+	if bound.Removed != nil {
 		// A manual machine removed while offline: 4001 makes it uninstall itself.
-		rec := *bound.removed
-		s.forgetRemoval(r.Context(), rec.WorkerID)
-		s.auditUninstall(audit.WithActor(r.Context(), "system", ""), rec, true,
-			"syred on "+machineLabel(rec)+" reconnected after its removal and was told to uninstall itself (close code 4001)", "")
+		s.machineAuth.RemovedReconnected(r.Context(), *bound.Removed)
 		_ = conn.Close(websocket.StatusCode(protocol.WSCloseWorkerRemoved), "worker removed from fleet")
 		return
 	}
 	ctx := withWorkerHubBase(withWorkerLoopback(r.Context(), auth.IsLoopbackRemote(r) && !auth.Proxied(r)), dialedBase(r))
-	if bound.workerID != "" {
-		ctx = withBoundMachine(ctx, bound)
+	if bound.WorkerID != "" {
+		ctx = machineauth.WithBound(ctx, bound)
 	}
 	s.hub.ServeWorkerConn(ctx, conn, raw)
 }

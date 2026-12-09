@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/linkwatch"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -160,9 +161,9 @@ func (h *Hub) readHello(ctx context.Context, ls *linkSession) bool {
 
 	// A connection is bound to exactly one machine (its credential's, or the one the
 	// hub attached to over SSH or the local socket): it cannot register as another.
-	if b, ok := boundMachineFrom(ctx); ok && b.workerID != hello.Worker.ID {
+	if b, ok := machineauth.BoundFrom(ctx); ok && b.WorkerID != hello.Worker.ID {
 		h.logger.Warn("rejecting syred: hello names another machine",
-			"bound", b.workerID, "credential", b.credSID, "via", b.via, "claimed", hello.Worker.ID)
+			"bound", b.WorkerID, "credential", b.CredSID, "via", b.Via, "claimed", hello.Worker.ID)
 		_ = conn.Close(websocket.StatusPolicyViolation, "connection belongs to another machine") // dropping the link: a failed close handshake changes nothing
 		return false
 	}

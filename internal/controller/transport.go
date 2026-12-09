@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/linkwatch"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
@@ -504,7 +505,7 @@ func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err
 
 	a.s.onAttached(ctx, w.ID)
 	// The link is bound to this machine: a hello claiming another identity is refused.
-	sctx := withBoundMachine(ctx, boundMachine{workerID: w.ID, via: t})
+	sctx := machineauth.WithBound(ctx, machineauth.Bound{WorkerID: w.ID, Via: t})
 	sctx = withWorkerTransport(sctx, t)
 	a.s.hub.ServeWorkerConn(sctx, ws, conn)
 	return true, linkError(conn, errors.New("link closed"))

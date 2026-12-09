@@ -76,7 +76,7 @@ const GO_NAME: Record<string, string | null> = {
   GuideRef: 'review.Ref',
   GuideSection: 'review.Section',
   ImportSubscriptionRequest: 'controller.importSubscriptionFromMachineRequest',
-  JoinCode: 'controller.JoinCodeResponse',
+  JoinCode: 'machineauth.JoinCodeResponse',
   LoadSample: 'controller.LoadPoint',
   LocalHostInfo: 'controller.LocalHost',
   MachineGPU: 'protocol.GPU',

@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
@@ -69,7 +70,7 @@ func TestRequestJoinAgainstHub(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create code: %v %v", resp, err)
 	}
-	var jc controller.JoinCodeResponse
+	var jc machineauth.JoinCodeResponse
 	decodeJSONResp(t, resp, &jc)
 
 	const id = "0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a77"

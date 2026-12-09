@@ -733,7 +733,7 @@ func (s *Server) runGuestBootstrap(
 		out.Error = err.Error()
 		return out
 	}
-	s.forgetRemoval(ctx, row.ID)
+	s.machineAuth.Forget(ctx, row.ID)
 	s.markSetupCompleted(ctx)
 	s.hub.guests.invalidateCache()
 	s.attach.ensure(row)

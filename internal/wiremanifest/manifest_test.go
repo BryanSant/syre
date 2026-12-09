@@ -48,6 +48,7 @@ var wirePackages = []string{
 	"hubchat",
 	"incident",
 	"incident/incidenthttp",
+	"machineauth",
 	"maintenance",
 	"maintenance/maintenancehttp",
 	"observed",
