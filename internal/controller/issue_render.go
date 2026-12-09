@@ -6,6 +6,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/tokenbudget"
 )
 
@@ -15,18 +16,6 @@ type issueDetailOptions struct {
 	MinBody   int  // minimum body bytes preserved when clipping
 	Untrusted bool // frame issue/comment text as data, not instructions
 	clip      int  // max comment body bytes in digest mode
-}
-
-func clipBytes(s string, maxBytes int) string {
-	if maxBytes <= 0 || len(s) <= maxBytes {
-		return s
-	}
-	s = s[:maxBytes]
-	// Avoid splitting a multi-byte UTF-8 rune.
-	for len(s) > 0 && (s[len(s)-1]&0xc0) == 0x80 {
-		s = s[:len(s)-1]
-	}
-	return strings.TrimRight(s, " \t\n")
 }
 
 func renderIssueError(e *IssueError) string {
@@ -96,7 +85,7 @@ func renderIssueRefList(refs []IssueRefInfo) string {
 func renderIssueCommentLine(c store.IssueComment, clip int) string {
 	body := c.Body
 	if clip > 0 && len(body) > clip {
-		body = clipBytes(body, clip) + " ..."
+		body = strings.TrimRight(textutil.TruncateBytes(body, clip), " \t\n") + " ..."
 	}
 	author := c.Author
 	if author == "" {
@@ -189,7 +178,7 @@ func renderIssueDetailBody(d *IssueDetail, o issueDetailOptions, bodyLimit int) 
 	}
 	var b strings.Builder
 	if bodyLimit > 0 && len(body) > bodyLimit {
-		clipped := clipBytes(body, bodyLimit)
+		clipped := strings.TrimRight(textutil.TruncateBytes(body, bodyLimit), " \t\n")
 		body = clipped + fmt.Sprintf("\n... (%d more bytes: call issue_get %s)", len(body)-len(clipped), d.Ref)
 	}
 	if o.Untrusted {
@@ -210,7 +199,7 @@ func renderIssueDetailTail(d *IssueDetail, o issueDetailOptions) string {
 			if u.Resolution != "" {
 				res := u.Resolution
 				if o.clip > 0 && len(res) > o.clip {
-					res = clipBytes(res, o.clip) + " ..."
+					res = strings.TrimRight(textutil.TruncateBytes(res, o.clip), " \t\n") + " ..."
 				}
 				fmt.Fprintf(&b, "    resolution: %s\n", res)
 			}
