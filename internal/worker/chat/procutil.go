@@ -67,6 +67,17 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 	}
 	cmd.Dir = spec.Dir
 	cmd.Env = MergeEnv(shellenv.Environ(), spec.Env)
+	p, err := startCmd(cmd, l, spec.StderrTail, redact.EnvSecrets(spec.Env))
+	if isNotFound(err) {
+		return nil, &NotInstalledError{Binary: spec.Binary, Err: err}
+	}
+	return p, err
+}
+
+// startCmd starts cmd, built by launch.Command with l, as the leader of its own process
+// group, with piped stdin and stdout and the last tailBytes of stderr kept (default 16
+// KiB). Every engine process starts here.
+func startCmd(cmd *exec.Cmd, l *guard.Launch, tailBytes int, secrets []string) (*Proc, error) {
 	launch.SetGroup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -80,22 +91,18 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 		return nil, err
 	}
 	cmd.Stdout = stdoutW
-	n := spec.StderrTail
-	if n <= 0 {
-		n = 16 << 10
+	if tailBytes <= 0 {
+		tailBytes = 16 << 10
 	}
-	tail := launch.NewTailBuffer(n)
+	tail := launch.NewTailBuffer(tailBytes)
 	cmd.Stderr = tail
 	if err := cmd.Start(); err != nil {
 		_ = stdoutR.Close()
 		_ = stdoutW.Close()
-		if isNotFound(err) {
-			return nil, &NotInstalledError{Binary: spec.Binary, Err: err}
-		}
 		return nil, err
 	}
 	_ = stdoutW.Close()
-	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: &eofCloser{f: stdoutR}, Stderr: tail, secrets: redact.EnvSecrets(spec.Env), guard: launch.Attach(l, cmd), done: make(chan struct{}), exitCode: -1}
+	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: &eofCloser{f: stdoutR}, Stderr: tail, secrets: secrets, guard: launch.Attach(l, cmd), done: make(chan struct{}), exitCode: -1}
 	go func() {
 		p.waitErr = cmd.Wait()
 		if cmd.ProcessState != nil {

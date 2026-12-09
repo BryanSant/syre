@@ -1,6 +1,6 @@
 package chat
 
-// Small process helpers shared by the claude and codex engines (process-group launch,
+// Small process helpers shared by the claude and codex engines (launch through startCmd,
 // stderr tail, secret redaction, environment building, one-shot commands). They are
 // private to these two engines on purpose; see procutil.go for the package-wide versions.
 
@@ -14,12 +14,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/worker/agentpin"
-	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
@@ -52,18 +50,8 @@ type ccLauncher func(ctx context.Context, spec ccSpec) (ccProcess, error)
 // stdout and the exit code. err is set when the command could not run at all.
 type ccRunner func(ctx context.Context, spec ccSpec) (stdout []byte, exitCode int, err error)
 
-// ccExecProcess is the real ccProcess backed by os/exec.
-type ccExecProcess struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	tail   *ccTail
-	guard  *guard.Session
-
-	waitOnce sync.Once
-	exitCode int
-	done     chan struct{}
-}
+// ccExecProcess is the real ccProcess: a Proc, started like every other engine's.
+type ccExecProcess struct{ p *Proc }
 
 func ccExecLaunch(_ context.Context, spec ccSpec) (ccProcess, error) {
 	if spec.Guard != nil && spec.Guard.Agent != "" {
@@ -77,60 +65,32 @@ func ccExecLaunch(_ context.Context, spec ccSpec) (ccProcess, error) {
 	}
 	cmd.Env = spec.Env
 	cmd.Dir = spec.Dir
-	ccSetProcGroup(cmd)
-	stdin, err := cmd.StdinPipe()
+	// The engines redact stderr themselves (ccRedact, with the account's env).
+	p, err := startCmd(cmd, l, 8<<10, nil)
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	tail := &ccTail{max: 8 << 10}
-	cmd.Stderr = tail
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	p := &ccExecProcess{cmd: cmd, stdin: stdin, stdout: stdout, tail: tail, guard: launch.Attach(l, cmd), done: make(chan struct{})}
-	go p.wait()
-	return p, nil
+	return &ccExecProcess{p: p}, nil
 }
 
-func (p *ccExecProcess) wait() {
-	p.waitOnce.Do(func() {
-		err := p.cmd.Wait()
-		p.exitCode = 0
-		if err != nil {
-			var ee *exec.ExitError
-			if errors.As(err, &ee) {
-				p.exitCode = ee.ExitCode()
-			} else {
-				p.exitCode = -1
-			}
-		}
-		p.guard.Release(p.cmd.ProcessState)
-		close(p.done)
-	})
-}
-
-func (p *ccExecProcess) Stdin() io.WriteCloser { return p.stdin }
+func (p *ccExecProcess) Stdin() io.WriteCloser { return p.p.Stdin }
+func (p *ccExecProcess) Stdout() io.Reader     { return p.p.Stdout }
 
 // pid is the process (group leader) id, for suspend/resume.
 func (p *ccExecProcess) pid() int {
-	if p.cmd == nil || p.cmd.Process == nil {
+	if p.p.Cmd.Process == nil {
 		return 0
 	}
-	return p.cmd.Process.Pid
+	return p.p.Cmd.Process.Pid
 }
-func (p *ccExecProcess) Stdout() io.Reader { return p.stdout }
 
 // StderrTail returns the retained stderr without waiting for the process.
 // max <= 0 returns the whole tail (already bounded by the tail buffer).
 func (p *ccExecProcess) StderrTail(max int) string {
-	if p == nil || p.tail == nil {
+	if p == nil || p.p == nil {
 		return ""
 	}
-	s := p.tail.String()
+	s := p.p.Stderr.String()
 	if max > 0 && len(s) > max {
 		s = s[len(s)-max:]
 	}
@@ -152,26 +112,10 @@ func ccProcessStderr(proc ccProcess, env map[string]string) string {
 }
 
 func (p *ccExecProcess) Wait() (int, string) {
-	<-p.done
-	return p.exitCode, p.tail.String()
+	return p.p.ExitCode(), p.p.Stderr.String()
 }
 
-func (p *ccExecProcess) Kill() {
-	select {
-	case <-p.done:
-		return
-	default:
-	}
-	_ = p.stdin.Close()
-	ccSignalGroup(p.cmd, false)
-	select {
-	case <-p.done:
-	case <-time.After(3 * time.Second):
-		ccSignalGroup(p.cmd, true)
-		p.guard.Kill()
-		<-p.done
-	}
-}
+func (p *ccExecProcess) Kill() { p.p.Kill(3 * time.Second) }
 
 // ccExecRun is the real ccRunner.
 func ccExecRun(ctx context.Context, spec ccSpec) ([]byte, int, error) {
@@ -191,29 +135,6 @@ func ccExecRun(ctx context.Context, spec ccSpec) ([]byte, int, error) {
 		return out.Bytes(), -1, err
 	}
 	return out.Bytes(), 0, nil
-}
-
-// ccTail keeps the last max bytes written to it.
-type ccTail struct {
-	mu  sync.Mutex
-	max int
-	buf []byte
-}
-
-func (t *ccTail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if len(t.buf) > t.max {
-		t.buf = append([]byte(nil), t.buf[len(t.buf)-t.max:]...)
-	}
-	return len(p), nil
-}
-
-func (t *ccTail) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.buf)
 }
 
 // ccSecretKey reports whether an environment variable name likely holds a secret.
