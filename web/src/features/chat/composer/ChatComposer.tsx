@@ -404,7 +404,13 @@ export function ChatComposer(props: ChatComposerProps) {
     if (!rec) return;
     endDictation();
     rec.abort();
-    setDraftText(dictationBase);
+    setDictatedText(dictationBase);
+  };
+
+  /** Dictation writes the draft like typing does, so it is kept across switches and reloads. */
+  const setDictatedText = (text: string) => {
+    setDraftText(text);
+    if (persistDraft()) saveDraft(untrack(() => sessionId()), text);
   };
 
   const resetTransientState = () => {
@@ -673,7 +679,7 @@ export function ChatComposer(props: ChatComposerProps) {
     rec.onresult = (ev) => {
       if (recognition !== rec) return;
       const { final, interim } = transcriptOf(ev);
-      setDraftText(joinDictation(dictationBase, final + interim));
+      setDictatedText(joinDictation(dictationBase, final + interim));
     };
     rec.onerror = (ev) => {
       const msg = speechErrorMessage(ev.error);
