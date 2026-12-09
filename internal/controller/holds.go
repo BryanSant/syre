@@ -370,20 +370,36 @@ func commandWords(cmd string) []string {
 		}
 	}
 	var out []string
+	skipValue := false
 	for _, f := range strings.Fields(cmd) {
 		f = strings.Trim(f, `"'`)
 		if f == "" {
+			continue
+		}
+		if skipValue {
+			skipValue = false
 			continue
 		}
 		if len(out) == 0 && (f == "sudo" || f == "doas" || f == "env" || f == "nohup" || f == "time" || envAssign.MatchString(f)) {
 			continue
 		}
 		if len(out) == 0 && strings.HasPrefix(f, "-") {
-			continue // sudo flags
+			// A sudo/doas/env flag; one that takes a value takes the next word with it.
+			skipValue = prefixFlagTakesValue[f]
+			continue
 		}
 		out = append(out, f)
 	}
 	return out
+}
+
+// prefixFlagTakesValue lists the sudo, doas and env flags whose value is the next word
+// (sudo -u postgres pg_ctl stop runs pg_ctl, not postgres).
+var prefixFlagTakesValue = map[string]bool{
+	"-u": true, "--user": true, "-g": true, "--group": true, "-U": true, "--other-user": true,
+	"-C": true, "--close-from": true, "--chdir": true, "-D": true, "-R": true, "--chroot": true,
+	"-p": true, "--prompt": true, "-r": true, "--role": true, "-t": true, "--type": true,
+	"-T": true, "--command-timeout": true, "--unset": true,
 }
 
 // positional returns the non-flag words of args.

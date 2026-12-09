@@ -631,6 +631,7 @@ func TestAnalyzeCommand(t *testing.T) {
 		{"docker container stop web", "stop", "container", "web", 0, true},
 		{"FOO=1 sudo -E nginx -s reload", "reload", "service", "nginx", 0, true},
 		{"sudo reboot", "reboot", "", "", 0, true},
+		{"sudo -u postgres pg_ctl stop -D /var/lib/pg", "stop", "service", "postgres", 0, true},
 		{"ls -la && systemctl stop x", "", "", "", 0, false},
 		{"git status", "", "", "", 0, false},
 		{"systemctl status nginx", "", "", "", 0, false},
