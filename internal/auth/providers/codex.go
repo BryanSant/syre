@@ -6,8 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -120,42 +118,9 @@ func (p *CodexProvider) Refresh(ctx context.Context, bundle *protocol.Credential
 	if tokenURL == "" {
 		tokenURL = defaultCodexTokenURL
 	}
-	reqPayload := map[string]string{
-		"grant_type":    "refresh_token",
-		"refresh_token": refreshToken,
-	}
-	if p.ClientID != "" {
-		reqPayload["client_id"] = p.ClientID
-	}
-	bodyBytes, _ := json.Marshal(reqPayload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, bytes.NewReader(bodyBytes))
+	tokenResp, err := refreshJSON(ctx, p.HTTPClient, "codex", tokenURL, refreshToken, p.ClientID)
 	if err != nil {
 		return nil, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	client := p.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("codex oauth refresh request: %w", err)
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, refreshStatusError("codex", resp.StatusCode, respBody)
-	}
-
-	var tokenResp struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		IDToken      string `json:"id_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-	}
-	if err := json.Unmarshal(respBody, &tokenResp); err != nil || tokenResp.AccessToken == "" {
-		return nil, nil, fmt.Errorf("codex oauth refresh: invalid response")
 	}
 
 	tokens["access_token"] = tokenResp.AccessToken
@@ -168,11 +133,8 @@ func (p *CodexProvider) Refresh(ctx context.Context, bundle *protocol.Credential
 	doc["tokens"] = tokens
 	doc["last_refresh"] = time.Now().UTC().Format(time.RFC3339)
 
-	var exp *time.Time
-	if tokenResp.ExpiresIn > 0 {
-		t := time.Now().UTC().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
-		exp = &t
-	} else {
+	exp := tokenResp.expiresAt()
+	if exp == nil {
 		exp = parseJWTExp(tokenResp.AccessToken)
 	}
 	updatedRaw, err := json.Marshal(doc)

@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -280,50 +279,21 @@ func (p *AgyProvider) Refresh(ctx context.Context, bundle *protocol.CredentialBu
 	if tokenURL == "" {
 		tokenURL = defaultGoogleTokenURL
 	}
-	form := url.Values{}
-	form.Set("grant_type", "refresh_token")
-	form.Set("refresh_token", refreshToken)
-	form.Set("client_id", clientID)
+	form := url.Values{"refresh_token": {refreshToken}, "client_id": {clientID}}
 	if clientSecret != "" {
 		form.Set("client_secret", clientSecret)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	tokenResp, err := refreshForm(ctx, p.HTTPClient, "agy", tokenURL, form)
 	if err != nil {
 		return nil, nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	client := p.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("agy oauth refresh request: %w", err)
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, refreshStatusError("agy", resp.StatusCode, respBody)
-	}
-
-	var tokenResp struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-	}
-	if err := json.Unmarshal(respBody, &tokenResp); err != nil || tokenResp.AccessToken == "" {
-		return nil, nil, fmt.Errorf("agy oauth refresh: invalid response")
 	}
 	doc["access_token"] = tokenResp.AccessToken
 	if tokenResp.RefreshToken != "" {
 		doc["refresh_token"] = tokenResp.RefreshToken
 	}
-	var exp *time.Time
-	if tokenResp.ExpiresIn > 0 {
-		t := time.Now().UTC().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
-		exp = &t
-		doc["expiry"] = t.Format(time.RFC3339)
+	exp := tokenResp.expiresAt()
+	if exp != nil {
+		doc["expiry"] = exp.Format(time.RFC3339)
 	}
 	updatedRaw, err := json.Marshal(doc)
 	if err != nil {

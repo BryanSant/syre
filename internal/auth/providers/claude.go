@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"runtime"
@@ -137,52 +135,18 @@ func (p *ClaudeProvider) Refresh(ctx context.Context, bundle *protocol.Credentia
 	if tokenURL == "" {
 		tokenURL = defaultClaudeTokenURL
 	}
-	reqPayload := map[string]string{
-		"grant_type":    "refresh_token",
-		"refresh_token": refreshToken,
-	}
-	if p.ClientID != "" {
-		reqPayload["client_id"] = p.ClientID
-	}
-	bodyBytes, _ := json.Marshal(reqPayload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, bytes.NewReader(bodyBytes))
+	tokenResp, err := refreshJSON(ctx, p.HTTPClient, "claude", tokenURL, refreshToken, p.ClientID)
 	if err != nil {
 		return nil, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	client := p.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("claude oauth refresh request: %w", err)
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, refreshStatusError("claude", resp.StatusCode, respBody)
-	}
-
-	var tokenResp struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-	}
-	if err := json.Unmarshal(respBody, &tokenResp); err != nil || tokenResp.AccessToken == "" {
-		return nil, nil, fmt.Errorf("claude oauth refresh: invalid response")
 	}
 
 	oauth["accessToken"] = tokenResp.AccessToken
 	if tokenResp.RefreshToken != "" {
 		oauth["refreshToken"] = tokenResp.RefreshToken
 	}
-	var exp *time.Time
-	if tokenResp.ExpiresIn > 0 {
-		t := time.Now().UTC().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
-		exp = &t
-		oauth["expiresAt"] = t.UnixMilli()
+	exp := tokenResp.expiresAt()
+	if exp != nil {
+		oauth["expiresAt"] = exp.UnixMilli()
 	}
 	doc["claudeAiOauth"] = oauth
 	updatedRaw, err := json.Marshal(doc)
