@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // interventionPart is the Hub state of interventions: operator commands, break-glass
@@ -33,13 +34,14 @@ type interventionPart struct {
 	shellNow         func() time.Time
 }
 
-// init sets the shell policy's interval and clock and registers the operator command
-// and process exit reports.
+// init sets the shell policy's interval and clock, registers the operator command and
+// process exit reports, and registers a chat's human-control MCP tools.
 func (p *interventionPart) init(h *Hub) {
 	p.ShellPolicyEvery = shellPolicyEvery
 	p.shellNow = time.Now
 	h.dispatch.Handle(protocol.MsgOperatorCommand, h.onConn(h.onOperatorCommand))
 	h.dispatch.Handle(protocol.MsgProcessExit, h.onConn(h.onProcessExit))
+	h.addChatTools(func(srv *mcp.Server, c chatMCPContext) { h.addChatControlTools(srv, c.cs, c.control) })
 }
 
 // start runs the loop for shells left running by finished sessions: remind, ask or stop

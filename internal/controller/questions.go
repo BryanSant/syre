@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // questionPart is the Hub state of the question queue.
@@ -41,8 +42,53 @@ type questionPart struct {
 	ghPRFn   func(ctx context.Context, repo, number string) ([]byte, error)
 }
 
-// init creates the question queue's state.
-func (p *questionPart) init() { p.questions.init() }
+// init creates the question queue's state and registers the question tools of a chat's
+// MCP server: ask_user, and for an Orchestrator chat the delegated-question tools.
+func (p *questionPart) init(h *Hub) {
+	p.questions.init()
+	h.addChatTools(h.addQuestionChatTools)
+}
+
+// addQuestionChatTools registers ask_user on a chat's MCP server and, for an
+// Orchestrator chat, answer_question and escalate_to_human.
+func (h *Hub) addQuestionChatTools(srv *mcp.Server, c chatMCPContext) {
+	chatID := c.cs.ID
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "ask_user",
+		Description: askUserDescription,
+		InputSchema: askUserSchema,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in askUserInput) (*mcp.CallToolResult, any, error) {
+		ans, err := h.askUser(ctx, chatID, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: ans}}}, nil, nil
+	})
+	if !c.cs.FleetTools {
+		return
+	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "answer_question",
+		Description: "Decide a question the user delegated to you: an option (label or 1-based number) or text, and a rationale the user sees. " +
+			"Only for questions Syre handed to you.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerQuestionInput) (*mcp.CallToolResult, any, error) {
+		res, err := h.decideDelegated(ctx, chatID, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "escalate_to_human",
+		Description: "Hand a delegated question back to the user when uncertain instead of guessing.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in escalateQuestionInput) (*mcp.CallToolResult, any, error) {
+		res, err := h.escalateDelegated(ctx, chatID, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
+	})
+}
 
 // stop stops any pending delegation timers so they cannot fire after Shutdown.
 func (*questionPart) stop(h *Hub) { h.stopAllDelegationTimers() }

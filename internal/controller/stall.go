@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // stallPart is the Hub state of stall handling: the record of every agent chat (with
@@ -26,6 +27,16 @@ type stallPart struct {
 	StallMinute time.Duration
 	// stallCIPoll overrides how often a CI-checks condition reads the forge (tests).
 	stallCIPoll time.Duration
+}
+
+// init registers the declared-wait tools of a chat's MCP server: every session Syre runs
+// may declare one (the Orchestrator waits on pulses instead).
+func (*stallPart) init(h *Hub) {
+	h.addChatTools(func(srv *mcp.Server, c chatMCPContext) {
+		if !c.cs.FleetTools {
+			h.addStallTools(srv, c.cs.ID)
+		}
+	})
 }
 
 // Stall handling (docs/design/stall-handling.md). syred reports, in every heartbeat, when

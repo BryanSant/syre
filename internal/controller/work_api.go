@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // workPart is the Hub state of the work core: checkouts, review serialization, shed
@@ -42,6 +43,34 @@ type workPart struct {
 	// CheckoutRetention overrides the failed/canceled issue checkout retention period
 	// (0 uses checkout_retention_days setting / 7 days default).
 	CheckoutRetention time.Duration
+}
+
+// init registers the issue tools of a chat's MCP server.
+func (*workPart) init(h *Hub) { h.addChatTools(h.addWorkChatTools) }
+
+// addWorkChatTools registers a chat's issue tools: an issue-bound chat's scoped tools,
+// else (a managed chat that is not an Orchestrator) the issue bus and its resources,
+// scoped to the chat's project when it has one.
+func (h *Hub) addWorkChatTools(srv *mcp.Server, c chatMCPContext) {
+	cs := c.cs
+	if c.issueID != "" {
+		h.addChatIssueTools(srv, cs)
+		return
+	}
+	if cs.FleetTools {
+		return
+	}
+	var allowedProjects []string
+	if cs.ProjectID != "" && cs.ProjectID != store.DefaultProjectID {
+		allowedProjects = []string{cs.ProjectID}
+	}
+	busOpts := IssueMCPOptions{
+		DefaultActor:    cs.SID,
+		AllowedProjects: allowedProjects,
+		IncludeSignals:  true,
+	}
+	h.AddIssueBusTools(srv, busOpts)
+	h.AddIssueBusResources(srv, busOpts)
 }
 
 func deriveRepoName(remoteURL string) string {

@@ -588,6 +588,22 @@ func (h *Hub) executorSurfaceProfile(ctx context.Context, _ store.ChatSession) S
 	return p
 }
 
+// chatMCPContext is what a part's chat tools are built from: the chat, the issue it is
+// bound to ("" none) and the human-control backend of an Orchestrator chat (nil else).
+type chatMCPContext struct {
+	cs      store.ChatSession
+	issueID string
+	control HumanControlBackend
+}
+
+// chatToolProvider adds a part's tools to the MCP server of a chat that is not a
+// question side conversation. Parts register theirs in init (addChatTools).
+type chatToolProvider func(srv *mcp.Server, c chatMCPContext)
+
+// addChatTools registers a part's per-chat MCP tools. Only NewHub's part inits call it,
+// before the hub serves anything.
+func (h *Hub) addChatTools(p chatToolProvider) { h.chatTools = append(h.chatTools, p) }
+
 // chatMCPHandler returns the chat's cached MCP handler:
 //   - Question side-conversation chats (QuestionID != ""): read-only issue & signal tools only
 //     (no ask_user, no writes, no fleet control).
@@ -638,62 +654,11 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 		})
 	}
 	if cs.QuestionID == "" {
-		chatID := cs.ID
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "ask_user",
-			Description: askUserDescription,
-			InputSchema: askUserSchema,
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in askUserInput) (*mcp.CallToolResult, any, error) {
-			ans, err := h.askUser(ctx, chatID, in)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: ans}}}, nil, nil
-		})
-		// Declared waits (stall handling): every session Syre runs may declare one (the
-		// Orchestrator waits on pulses instead).
-		if !cs.FleetTools {
-			h.addStallTools(srv, chatID)
+		// The parts' tools (chatToolProviders), in the order the parts registered them.
+		c := chatMCPContext{cs: cs, issueID: issueID, control: control}
+		for _, add := range h.chatTools {
+			add(srv, c)
 		}
-		if issueID != "" {
-			h.addChatIssueTools(srv, cs)
-		} else if !cs.FleetTools {
-			var allowedProjects []string
-			if cs.ProjectID != "" && cs.ProjectID != store.DefaultProjectID {
-				allowedProjects = []string{cs.ProjectID}
-			}
-			busOpts := IssueMCPOptions{
-				DefaultActor:    cs.SID,
-				AllowedProjects: allowedProjects,
-				IncludeSignals:  true,
-			}
-			h.AddIssueBusTools(srv, busOpts)
-			h.AddIssueBusResources(srv, busOpts)
-		}
-		if cs.FleetTools {
-			mcp.AddTool(srv, &mcp.Tool{
-				Name: "answer_question",
-				Description: "Decide a question the user delegated to you: an option (label or 1-based number) or text, and a rationale the user sees. " +
-					"Only for questions Syre handed to you.",
-			}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerQuestionInput) (*mcp.CallToolResult, any, error) {
-				res, err := h.decideDelegated(ctx, chatID, in)
-				if err != nil {
-					return nil, nil, err
-				}
-				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
-			})
-			mcp.AddTool(srv, &mcp.Tool{
-				Name:        "escalate_to_human",
-				Description: "Hand a delegated question back to the user when uncertain instead of guessing.",
-			}, func(ctx context.Context, _ *mcp.CallToolRequest, in escalateQuestionInput) (*mcp.CallToolResult, any, error) {
-				res, err := h.escalateDelegated(ctx, chatID, in)
-				if err != nil {
-					return nil, nil, err
-				}
-				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
-			})
-		}
-		h.addChatControlTools(srv, cs, control)
 	}
 	if rt.mcpSrv != nil {
 		closeMCPServerSessions(rt.mcpSrv)

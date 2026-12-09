@@ -252,6 +252,8 @@ type Hub struct {
 	// chatFleetBackend, when set, serves the fleet tools on per-chat MCP endpoints
 	// of chats with fleet_tools.
 	chatFleetBackend FleetBackend
+	// chatTools are the parts' per-chat MCP tools (addChatTools; set in NewHub only).
+	chatTools []chatToolProvider
 	// chatMCP serves a chat's MCP endpoint for a request syred relayed over
 	// workerID's link (the Server's serveRelayedChatMCP); nil answers 503.
 	chatMCP func(w http.ResponseWriter, r *http.Request, workerID string)
@@ -295,12 +297,16 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	h.subscriptionPart.init(h)
 	h.agentUpdatePart.init(h)
 	h.observedPart.init(h)
+	// The per-chat MCP tools register in this order too: questions, stall, the work
+	// core's issue tools, interventions.
+	h.questionPart.init(h)
+	h.stallPart.init(h)
+	h.workPart.init(h)
 	h.interventionPart.init(h)
 	h.guestPart.init(h)
 	h.transferPart.init(h)
 	h.issueBusPart.init(h)
 	h.directivePart.init(h)
-	h.questionPart.init()
 	h.retentionPart.init()
 	h.deliveryModePart.init()
 	h.pulsePart.init()
