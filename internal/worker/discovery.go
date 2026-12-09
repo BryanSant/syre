@@ -498,18 +498,49 @@ func (s *SessionDiscovery) cpuPercent(p shells.Proc, now time.Time) float64 {
 	return 100 * float64(p.CPU-prev.cpu) / float64(now.Sub(prev.at))
 }
 
+// scanProcessList reports the unmanaged agent processes in procs as passive sessions
+// and marks those that exited, and hook sessions whose process ended, done.
 func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry) {
 	if agentDiscoveryDisabled() {
 		return
 	}
+	sc := &passiveScan{s: s, sourced: map[string]bool{}}
 	// Agents with a structured source (their own session records) are left to it: their
 	// status comes from the records, never from CPU (SYR-HBQ5G).
-	sourced := map[string]bool{}
 	if s.observed != nil {
-		sourced = s.observed.sourcedAgents()
+		sc.sourced = s.observed.sourcedAgents()
 	}
-	// Snapshot active hook- and transcript-tracked (agent, cwd) pairs so passive discovery
-	// never duplicates them.
+	sc.hookCovered = s.trackedPairs()
+	sc.parent, sc.allLivePIDs = processTree(procs)
+
+	sc.seenNow = make(map[string]bool)
+	sc.livePIDs = make(map[int]bool)
+	selfPID := os.Getpid()
+	for _, p := range procs {
+		if p.pid <= 1 || p.pid == selfPID {
+			continue
+		}
+		sc.process(ctx, p)
+	}
+	sc.finish()
+}
+
+// passiveScan is one scanProcessList pass: the agents left to their own records, the
+// (agent, cwd) pairs hooks and transcripts track, the process tree, and what this pass
+// saw alive.
+type passiveScan struct {
+	s           *SessionDiscovery
+	sourced     map[string]bool
+	hookCovered map[string]bool
+	parent      map[int]int
+	allLivePIDs map[int]bool
+	seenNow     map[string]bool
+	livePIDs    map[int]bool
+}
+
+// trackedPairs snapshots the active hook- and transcript-tracked (agent, cwd) pairs so
+// passive discovery never duplicates them.
+func (s *SessionDiscovery) trackedPairs() map[string]bool {
 	s.mu.Lock()
 	hookCovered := make(map[string]bool)
 	for _, prev := range s.activeExternal {
@@ -518,7 +549,11 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 		}
 	}
 	s.mu.Unlock()
+	return hookCovered
+}
 
+// processTree maps each process to its parent, and lists the live PIDs above 1.
+func processTree(procs []psEntry) (map[int]int, map[int]bool) {
 	parent := make(map[int]int, len(procs))
 	allLivePIDs := make(map[int]bool, len(procs))
 	for _, p := range procs {
@@ -527,75 +562,79 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 			allLivePIDs[p.pid] = true
 		}
 	}
+	return parent, allLivePIDs
+}
 
-	seenNow := make(map[string]bool)
-	livePIDs := make(map[int]bool)
-	selfPID := os.Getpid()
-	for _, p := range procs {
-		if p.pid <= 1 || p.pid == selfPID {
-			continue
-		}
-		agent := p.agent
-		if !p.checked && agent == "" {
-			agent = ownership.AgentOf(p.comm, func() []string { return nil })
-		}
-		if agent == "" || sourced[agent] {
-			continue
-		}
-		if s.managedOrDescendant(p.pid, parent) {
-			continue
-		}
-		livePIDs[p.pid] = true
-		extID := fmt.Sprintf("pid-%d", p.pid)
+// process reports p as a passive session when it is an unmanaged agent process no
+// structured source, hook or transcript already covers.
+func (sc *passiveScan) process(ctx context.Context, p psEntry) {
+	s := sc.s
+	agent := p.agent
+	if !p.checked && agent == "" {
+		agent = ownership.AgentOf(p.comm, func() []string { return nil })
+	}
+	if agent == "" || sc.sourced[agent] {
+		return
+	}
+	if s.managedOrDescendant(p.pid, sc.parent) {
+		return
+	}
+	sc.livePIDs[p.pid] = true
+	extID := fmt.Sprintf("pid-%d", p.pid)
 
-		cwd := s.cachedProcessCwd(ctx, p)
-		if cwd == "" {
-			// Unresolved (slow/failed lsof): the process is still running, so a session we
-			// already know stays present instead of flickering to done.
-			s.mu.Lock()
-			_, known := s.activeExternal[extID]
-			s.mu.Unlock()
-			if known {
-				seenNow[extID] = true
-			}
-			continue
-		}
-		if hookCovered[agent+"|"+filepath.Clean(cwd)] {
-			continue
-		}
-		seenNow[extID] = true
-
-		status := protocol.ChatStatusIdle
-		if p.pcpu >= passiveActiveCPUThreshold {
-			status = protocol.ChatStatusWorking
-		}
-
-		branch := gitBranchOf(cwd)
+	cwd := s.cachedProcessCwd(ctx, p)
+	if cwd == "" {
+		// Unresolved (slow/failed lsof): the process is still running, so a session we
+		// already know stays present instead of flickering to done.
 		s.mu.Lock()
-		if s.passiveAncestors == nil {
-			s.passiveAncestors = make(map[string][]int)
-		}
-		s.passiveAncestors[extID] = ancestorChain(p.pid, parent)
+		_, known := s.activeExternal[extID]
 		s.mu.Unlock()
-		s.emitIfChanged(protocol.ExternalSessionPayload{
-			ExternalID: extID,
-			Agent:      agent,
-			Cwd:        cwd,
-			Branch:     branch,
-			Status:     status,
-			Source:     protocol.ObservedSourcePassive,
-		})
+		if known {
+			sc.seenNow[extID] = true
+		}
+		return
+	}
+	if sc.hookCovered[agent+"|"+filepath.Clean(cwd)] {
+		return
+	}
+	sc.seenNow[extID] = true
+
+	status := protocol.ChatStatusIdle
+	if p.pcpu >= passiveActiveCPUThreshold {
+		status = protocol.ChatStatusWorking
 	}
 
+	branch := gitBranchOf(cwd)
+	s.mu.Lock()
+	if s.passiveAncestors == nil {
+		s.passiveAncestors = make(map[string][]int)
+	}
+	s.passiveAncestors[extID] = ancestorChain(p.pid, sc.parent)
+	s.mu.Unlock()
+	s.emitIfChanged(protocol.ExternalSessionPayload{
+		ExternalID: extID,
+		Agent:      agent,
+		Cwd:        cwd,
+		Branch:     branch,
+		Status:     status,
+		Source:     protocol.ObservedSourcePassive,
+	})
+}
+
+// finish drops the caches of exited processes, forgets sessions already reported done,
+// and reports done for passive sessions not seen this pass and hook sessions whose
+// process exited.
+func (sc *passiveScan) finish() {
+	s := sc.s
 	// Mark previously discovered passive PIDs that have exited as "done".
 	s.mu.Lock()
 	for pid := range s.cwdCache {
-		if !livePIDs[pid] {
+		if !sc.livePIDs[pid] {
 			delete(s.cwdCache, pid)
 		}
 	}
 	for pid := range s.cpuSeen {
-		if !livePIDs[pid] {
+		if !sc.livePIDs[pid] {
 			delete(s.cpuSeen, pid)
 		}
 	}
@@ -607,13 +646,13 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 			delete(s.activeExternal, id)
 			continue
 		}
-		if prev.Source == protocol.ObservedSourcePassive && !seenNow[id] {
+		if prev.Source == protocol.ObservedSourcePassive && !sc.seenNow[id] {
 			prev.Status = protocol.ChatStatusDone
 			s.activeExternal[id] = prev
 			delete(s.passiveAncestors, id)
 			finished = append(finished, prev)
 		} else if prev.Source == protocol.ObservedSourceHook {
-			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 && !allLivePIDs[meta.pid] {
+			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 && !sc.allLivePIDs[meta.pid] {
 				prev.Status = protocol.ChatStatusDone
 				s.activeExternal[id] = prev
 				delete(s.hookMeta, id)
