@@ -31,13 +31,15 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	fw1 := cs.connectWorker(t, info1, nil, "w-desktop")
 	fw2 := cs.connectWorker(t, info2, nil, "w-laptop")
 	// The machines report their vitals in heartbeats, as syred does: the hub folds
-	// them into headroom and load.
+	// them into headroom and load. The hub stores a heartbeat's metrics before its load,
+	// whose cause names the bottleneck, so wait for both.
 	vitals := func(fw *fakeWorker, id string, m protocol.WorkerMetrics) {
 		t.Helper()
+		sent := time.Now()
 		fw.send(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{ActiveTaskIDs: []string{}, Metrics: &m, At: time.Now().UTC()})
 		waitFor(t, 3*time.Second, id+" vitals", func() bool {
-			got := cs.h.WorkerMetrics(id)
-			return got != nil && got.MemUsedMB == m.MemUsedMB
+			got, load := cs.h.WorkerMetrics(id), cs.h.workerLoad(id)
+			return got != nil && got.MemUsedMB == m.MemUsedMB && load != nil && !load.UpdatedAt.Before(sent)
 		})
 	}
 
