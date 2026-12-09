@@ -93,20 +93,7 @@ func (s *SQLiteStore) ListOverrides(ctx context.Context, f store.OverrideFilter)
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Override
-	for rows.Next() {
-		o, err := scanOverride(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanOverride, q, args...)
 }
 
 // DecideOverride approves or denies a pending override.
@@ -197,20 +184,7 @@ func (s *SQLiteStore) GetVeto(ctx context.Context, id string) (store.Veto, error
 }
 
 func (s *SQLiteStore) queryVetoes(ctx context.Context, q string, args ...any) ([]store.Veto, error) {
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Veto
-	for rows.Next() {
-		v, err := scanVeto(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanVeto, q, args...)
 }
 
 // ListVetoes returns vetoes matching f, newest first.

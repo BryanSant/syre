@@ -243,21 +243,7 @@ func (s *SQLiteStore) UpdateProjectDelivery(ctx context.Context, id, deliveryMod
 }
 
 func (s *SQLiteStore) ListProjects(ctx context.Context) ([]store.Project, error) {
-	rows, err := s.query(ctx, `SELECT `+projectColumns+` FROM projects ORDER BY is_default DESC, created_at ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []store.Project{}
-	for rows.Next() {
-		p, err := scanProject(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanProject, `SELECT `+projectColumns+` FROM projects ORDER BY is_default DESC, created_at ASC`)
 }
 
 func (s *SQLiteStore) DeleteProject(ctx context.Context, id string) error {
@@ -1126,21 +1112,7 @@ func (s *SQLiteStore) ListIssues(ctx context.Context, f store.IssueFilter) ([]st
 		args = append(args, f.Limit)
 	}
 
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []store.Issue{}
-	for rows.Next() {
-		t, err := scanIssue(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanIssue, q, args...)
 }
 
 func (s *SQLiteStore) DeleteIssue(ctx context.Context, id string) error {

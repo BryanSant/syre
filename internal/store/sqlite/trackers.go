@@ -101,20 +101,7 @@ func (s *SQLiteStore) ListTrackers(ctx context.Context, projectID string) ([]sto
 		q += ` WHERE project_id = ?`
 		args = append(args, projectID)
 	}
-	rows, err := s.query(ctx, q+` ORDER BY created_at ASC`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []store.Tracker{}
-	for rows.Next() {
-		t, err := scanTracker(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanTracker, q+` ORDER BY created_at ASC`, args...)
 }
 
 func (s *SQLiteStore) UpdateTracker(ctx context.Context, t store.Tracker) error {

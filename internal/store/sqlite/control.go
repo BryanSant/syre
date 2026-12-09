@@ -264,20 +264,7 @@ func (s *SQLiteStore) ListHolds(ctx context.Context, f store.HoldFilter) ([]stor
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Hold
-	for rows.Next() {
-		h, err := scanHold(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanHold, q, args...)
 }
 
 // ReleaseHold releases an active hold.
@@ -367,20 +354,7 @@ func (s *SQLiteStore) ListUserRequests(ctx context.Context, f store.UserRequestF
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.UserRequest
-	for rows.Next() {
-		r, err := scanRequest(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanRequest, q, args...)
 }
 
 // ResolveUserRequest closes an open request.

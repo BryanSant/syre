@@ -81,20 +81,7 @@ func (s *SQLiteStore) ListPolicyProposals(ctx context.Context, f store.PolicyPro
 	}
 	q += ` ORDER BY created_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.PolicyProposal
-	for rows.Next() {
-		p, err := scanPolicyProposal(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanPolicyProposal, q, args...)
 }
 
 // DecidePolicyProposal approves or denies a pending proposal.

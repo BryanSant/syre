@@ -293,20 +293,7 @@ func (s *SQLiteStore) ListAttempts(ctx context.Context, issueID, taskID string) 
 	default:
 		return nil, fmt.Errorf("%w: issue_id or task_id is required", store.ErrInvalidWork)
 	}
-	rows, err := s.query(ctx, q, arg)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []store.Attempt{}
-	for rows.Next() {
-		a, err := scanAttempt(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanAttempt, q, arg)
 }
 
 // GetAttempt implements store.Store.
@@ -321,27 +308,10 @@ func (s *SQLiteStore) GetAttempt(ctx context.Context, id string) (store.Attempt,
 // ListAttemptsEndedSince returns attempts that ended at or after since, oldest end
 // first (ended_at is fixed-width UTC text, so it compares as a string).
 func (s *SQLiteStore) ListAttemptsEndedSince(ctx context.Context, since time.Time) ([]store.Attempt, error) {
-	rows, err := s.query(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE ended_at >= ? ORDER BY ended_at ASC, id ASC`, FormatTime(since))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []store.Attempt{}
-	for rows.Next() {
-		a, err := scanAttempt(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanAttempt, `SELECT `+attemptSelect+` FROM attempts WHERE ended_at >= ? ORDER BY ended_at ASC, id ASC`, FormatTime(since))
 }
 
-type attemptScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanAttempt(sc attemptScanner) (store.Attempt, error) {
+func scanAttempt(sc rowScanner) (store.Attempt, error) {
 	var a store.Attempt
 	var issueID, chatID, queued, started, ended sql.NullString
 	var queueWait, duration, exitCode sql.NullInt64
@@ -438,22 +408,9 @@ func (s *SQLiteStore) ListProfileAttempts(ctx context.Context, workKey, machineC
 	if limit <= 0 {
 		limit = store.ProfileWindow
 	}
-	rows, err := s.query(ctx, `SELECT `+attemptSelect+` FROM attempts
+	return queryAll(ctx, s, scanAttempt, `SELECT `+attemptSelect+` FROM attempts
 		WHERE work_key = ? AND machine_class = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT ?`,
 		workKey, machineClass, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Attempt
-	for rows.Next() {
-		a, err := scanAttempt(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 // UpsertWorkProfile stores a profile, replacing the one for its key and class.

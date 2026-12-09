@@ -68,20 +68,7 @@ func (s *SQLiteStore) GetTransferKey(ctx context.Context, workerID string) (stor
 
 // ListTransferKeys implements store.Store.
 func (s *SQLiteStore) ListTransferKeys(ctx context.Context) ([]store.TransferKey, error) {
-	rows, err := s.query(ctx, `SELECT `+transferKeyCols+` FROM transfer_keys ORDER BY worker_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.TransferKey
-	for rows.Next() {
-		k, err := scanTransferKey(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, k)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanTransferKey, `SELECT `+transferKeyCols+` FROM transfer_keys ORDER BY worker_id`)
 }
 
 // DeleteTransferKey implements store.Store.

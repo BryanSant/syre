@@ -88,3 +88,25 @@ func (s *SQLiteStore) queryRow(ctx context.Context, query string, args ...any) *
 	}
 	return s.db.QueryRowContext(ctx, query, args...)
 }
+
+// rowScanner is a *sql.Row or *sql.Rows: what every scanX function reads a row from.
+type rowScanner = interface{ Scan(...any) error }
+
+// queryAll runs q (through the statement cache) and scans every row with scan. It
+// never returns a nil slice, so an empty result encodes as [] on the wire.
+func queryAll[T any](ctx context.Context, s *SQLiteStore, scan func(rowScanner) (T, error), q string, args ...any) ([]T, error) {
+	rows, err := s.query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []T{}
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

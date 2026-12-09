@@ -93,20 +93,7 @@ func (s *SQLiteStore) ListDirectives(ctx context.Context, f store.DirectiveFilte
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Directive
-	for rows.Next() {
-		d, err := scanDirective(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanDirective, q, args...)
 }
 
 // EndDirective stamps ended_at when the row is still open.

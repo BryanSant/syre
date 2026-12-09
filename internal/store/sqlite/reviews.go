@@ -99,20 +99,7 @@ func (s *SQLiteStore) SaveReview(ctx context.Context, r store.Review) (store.Rev
 
 // ListReviews returns every review, oldest first.
 func (s *SQLiteStore) ListReviews(ctx context.Context) ([]store.Review, error) {
-	rows, err := s.query(ctx, `SELECT `+reviewCols+` FROM reviews ORDER BY created_at, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Review
-	for rows.Next() {
-		r, err := scanReview(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanReview, `SELECT `+reviewCols+` FROM reviews ORDER BY created_at, id`)
 }
 
 // MarkReviewCommentSeen records a PR/MR review comment as processed for taskID.

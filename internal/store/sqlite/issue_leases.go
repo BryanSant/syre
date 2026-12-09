@@ -490,21 +490,7 @@ func (s *SQLiteStore) ListDispatchableIssues(ctx context.Context, projectID stri
 		args = append(args, limit)
 	}
 
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []store.Issue{}
-	for rows.Next() {
-		tk, err := scanIssue(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, tk)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanIssue, q, args...)
 }
 
 // ListLeasedIssuesByWorker returns active leased issues currently held by workerID.

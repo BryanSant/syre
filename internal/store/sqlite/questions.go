@@ -195,20 +195,7 @@ func (s *SQLiteStore) ListQuestions(ctx context.Context, f store.QuestionFilter)
 	}
 	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Question
-	for rows.Next() {
-		qq, err := scanQuestion(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, qq)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanQuestion, q, args...)
 }
 
 // AppendQuestionMessage adds a side-conversation message with the next seq.

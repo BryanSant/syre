@@ -89,21 +89,8 @@ func (s *SQLiteStore) GetDeviceBySecretHash(ctx context.Context, hash string) (s
 
 // ListDevices returns the devices that are not revoked, most recently used first.
 func (s *SQLiteStore) ListDevices(ctx context.Context) ([]store.Device, error) {
-	rows, err := s.query(ctx, `SELECT `+deviceCols+` FROM devices WHERE revoked_at IS NULL
+	return queryAll(ctx, s, scanDevice, `SELECT `+deviceCols+` FROM devices WHERE revoked_at IS NULL
 		ORDER BY last_used_at DESC, id DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.Device
-	for rows.Next() {
-		d, err := scanDevice(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
 }
 
 // TouchDevice records a use of an active device.

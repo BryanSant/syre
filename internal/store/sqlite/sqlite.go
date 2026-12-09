@@ -1280,20 +1280,7 @@ func (s *SQLiteStore) ListChatSessionsByIssue(ctx context.Context, issueID strin
 }
 
 func (s *SQLiteStore) queryChatSessions(ctx context.Context, q string, args ...any) ([]store.ChatSession, error) {
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []store.ChatSession
-	for rows.Next() {
-		cs, err := scanChatSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, cs)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s, scanChatSession, q, args...)
 }
 
 // UpdateChatSession writes every mutable column of an existing session.
