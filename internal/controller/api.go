@@ -54,8 +54,8 @@ type Server struct {
 	// originPatterns are the extra browser origins allowed besides the request Host.
 	originPatterns []string
 	// hostname is this machine's name, a Host the hub answers to (hostAllowed).
-	hostname string
-	loginLimiter   *auth.LoginLimiter
+	hostname     string
+	loginLimiter *auth.LoginLimiter
 	// pairLimiter and pairGlobal throttle failed pairing-code redemptions per peer and
 	// across all peers; loginCodeLimiter and loginCodeGlobal cap CLI login codes per peer and
 	// overall, pollLimiter their polls.
