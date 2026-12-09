@@ -10,6 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
 
@@ -45,7 +46,7 @@ const DeployedOOMAdj = -100
 // can read. Restart=on-failure brings a crashed service back; the health gate fails a
 // release whose service does not stay up. OOMScoreAdjust is oomAdj (oomScoreAdj).
 func unitFile(e envDir, sv protocol.DeployService, releaseSID string, oomAdj int) string {
-	cmd := "exec " + strings.ReplaceAll(sv.Run, spec.BinToken, shellQuote(binPath(e, sv)))
+	cmd := "exec " + strings.ReplaceAll(sv.Run, spec.BinToken, shellquote.POSIX(binPath(e, sv)))
 	var b strings.Builder
 	b.WriteString("# Written by syred for a deploy (docs/design/factory.md, \"The applier\").\n")
 	b.WriteString("# The next deploy of this environment rewrites it: do not edit.\n")
@@ -63,11 +64,6 @@ func unitFile(e envDir, sv protocol.DeployService, releaseSID string, oomAdj int
 	fmt.Fprintf(&b, "OOMScoreAdjust=%d\n", oomAdj)
 	b.WriteString("\n[Install]\nWantedBy=default.target\n")
 	return b.String()
-}
-
-// shellQuote quotes s for /bin/sh.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // specifierEscape escapes systemd's % specifiers in a unit file value.

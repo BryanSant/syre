@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 func init() {
@@ -372,7 +373,7 @@ func buildShellCommand(l shellLookup, opts LaunchOptions) LaunchSpec {
 		}
 		return LaunchSpec{
 			Binary: bin,
-			Args:   []string{"-l", "-c", opts.Prompt + "\nexec " + shellSingleQuote(execBin) + " -l"},
+			Args:   []string{"-l", "-c", opts.Prompt + "\nexec " + shellquote.POSIX(execBin) + " -l"},
 			Env:    env,
 		}
 	}
@@ -403,9 +404,4 @@ func (d *ShellDriver) ExtractSummary(_ context.Context, opts SummaryOptions) str
 		}
 	}
 	return fmt.Sprintf("Shell session exited with code %d", opts.ExitCode)
-}
-
-// shellSingleQuote quotes s for a POSIX shell.
-func shellSingleQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

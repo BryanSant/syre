@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -128,5 +129,5 @@ func WriteNohupConfigCmd(base string) string {
 // daemon of the config it wrote to ~/.syre/<base>.toml (base: NohupBase): `syred
 // start-detached` (StartDetached), so the start holds the registration lock.
 func NohupStartCmd(exe, base string) string {
-	return "'" + strings.ReplaceAll(exe, "'", `'\''`) + `' start-detached --config "$HOME/.syre/` + base + `.toml"`
+	return shellquote.POSIX(exe) + ` start-detached --config "$HOME/.syre/` + base + `.toml"`
 }

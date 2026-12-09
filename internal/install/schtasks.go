@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // schtasksBackend registers a Task Scheduler task that runs syred as the current user.
@@ -184,41 +185,9 @@ func EncodeUTF16(s string) []byte {
 func WindowsJoinArgs(args []string) string {
 	parts := make([]string, len(args))
 	for i, a := range args {
-		parts[i] = windowsEscapeArg(a)
+		parts[i] = shellquote.WindowsArg(a)
 	}
 	return strings.Join(parts, " ")
-}
-
-func windowsEscapeArg(s string) string {
-	if s == "" {
-		return `""`
-	}
-	if !strings.ContainsAny(s, " \t\"") {
-		return s
-	}
-	var b strings.Builder
-	b.WriteByte('"')
-	slashes := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '\\':
-			slashes++
-		case '"':
-			for ; slashes > 0; slashes-- {
-				b.WriteByte('\\')
-			}
-			b.WriteByte('\\')
-		default:
-			slashes = 0
-		}
-		b.WriteByte(c)
-	}
-	for ; slashes > 0; slashes-- {
-		b.WriteByte('\\')
-	}
-	b.WriteByte('"')
-	return b.String()
 }
 
 func (schtasksBackend) conhost(in *Installer) string {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // remoteShell builds the remote commands bootstrap runs on one kind of host. POSIX hosts
@@ -28,21 +30,6 @@ type remoteShell interface {
 	syred(exe string, args []string, stdinLine bool) string
 }
 
-// shQuote quotes s for POSIX sh.
-func shQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+:@%=,", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// psQuote quotes s as a PowerShell single-quoted (verbatim) string.
-func psQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
-}
-
 // posixShell targets Linux and macOS. syred is the hub-managed copy in ~/.local/bin when
 // there is one (as on Windows), else one on PATH: an older syred on PATH would otherwise
 // be found again, and re-copied, on every bootstrap, and status and uninstall would run it.
@@ -55,7 +42,7 @@ func (posixShell) findSyred() string {
 }
 
 func (posixShell) fileHash(path string) string {
-	p := shQuote(path)
+	p := shellquote.POSIXWord(path)
 	return `if command -v sha256sum >/dev/null 2>&1; then sha256sum -- ` + p + `; else shasum -a 256 -- ` + p + `; fi`
 }
 
@@ -67,15 +54,15 @@ func (posixShell) scpPath(string) string { return "~/.local/bin/syred.new" }
 // finishCopy renames the new copy over the old one: a running daemon keeps its inode
 // (writing into a running binary would fail with ETXTBSY).
 func (posixShell) finishCopy(exePath string) string {
-	p := shQuote(exePath)
-	return `chmod +x ` + shQuote(exePath+".new") + ` && mv -f ` + shQuote(exePath+".new") + ` ` + p
+	p := shellquote.POSIXWord(exePath)
+	return `chmod +x ` + shellquote.POSIXWord(exePath+".new") + ` && mv -f ` + shellquote.POSIXWord(exePath+".new") + ` ` + p
 }
 
 func (posixShell) syred(exe string, args []string, _ bool) string {
 	// exe is the absolute path findSyred printed (the shell expanded $HOME there).
-	words := append(make([]string, 0, len(args)+1), shQuote(exe))
+	words := append(make([]string, 0, len(args)+1), shellquote.POSIXWord(exe))
 	for _, a := range args {
-		words = append(words, shQuote(a))
+		words = append(words, shellquote.POSIXWord(a))
 	}
 	return strings.Join(words, " ")
 }
@@ -151,11 +138,11 @@ else { "missing:$p" }
 }
 
 func (windowsShell) fileHash(path string) string {
-	return encodePS(`(Get-FileHash -Algorithm SHA256 -LiteralPath ` + psQuote(path) + `).Hash`)
+	return encodePS(`(Get-FileHash -Algorithm SHA256 -LiteralPath ` + shellquote.PowerShell(path) + `).Hash`)
 }
 
 func (windowsShell) prepareInstall(exePath string) string {
-	return encodePS(`New-Item -ItemType Directory -Force -Path (Split-Path -Parent ` + psQuote(exePath) + `) | Out-Null`)
+	return encodePS(`New-Item -ItemType Directory -Force -Path (Split-Path -Parent ` + shellquote.PowerShell(exePath) + `) | Out-Null`)
 }
 
 // scpPath turns C:\Users\me\x.exe into /C:/Users/me/x.exe.new, the form Windows
@@ -173,7 +160,7 @@ func (windowsShell) scpPath(exePath string) string {
 // (<exe>.old-<id>, as atomicfile.ReplaceExecutable does): an older aside copy that still
 // runs must not stand in the way. Aside copies nothing runs any more are removed.
 func (windowsShell) finishCopy(exePath string) string {
-	p := psQuote(exePath)
+	p := shellquote.PowerShell(exePath)
 	return encodePS(`$p = ` + p + `
 Get-ChildItem -LiteralPath (Split-Path -Parent $p) -File -ErrorAction SilentlyContinue |
   Where-Object { $_.Name -like ((Split-Path -Leaf $p) + '.old-*') } |
@@ -192,9 +179,9 @@ func (windowsShell) syred(exe string, args []string, stdinLine bool) string {
 	}
 	quoted := make([]string, len(args))
 	for i, a := range args {
-		quoted[i] = psQuote(a)
+		quoted[i] = shellquote.PowerShell(a)
 	}
-	fmt.Fprintf(&b, "$out = %s& %s %s 2>&1 | Out-String\n", pipe, psQuote(exe), strings.Join(quoted, " "))
+	fmt.Fprintf(&b, "$out = %s& %s %s 2>&1 | Out-String\n", pipe, shellquote.PowerShell(exe), strings.Join(quoted, " "))
 	b.WriteString("if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine($out.Trim()); exit $LASTEXITCODE }\n")
 	b.WriteString("$out")
 	return encodePS(b.String())

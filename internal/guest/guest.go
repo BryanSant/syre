@@ -191,8 +191,3 @@ func ParseUname(out string) (goos, goarch string, err error) {
 	}
 	return goos, goarch, nil
 }
-
-// ShQuote single-quotes s for a POSIX shell.
-func ShQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}

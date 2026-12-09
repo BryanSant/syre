@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // Claude Code settings editing (SYR-MFHK0). ~/.claude/settings.json belongs to the user:
@@ -53,7 +54,7 @@ type claudeHookEntry struct {
 
 // syreHookEntry is the entry Syre installs for event.
 func syreHookEntry(syredBin, event string) claudeHookEntry {
-	cmd := fmt.Sprintf("%s hook-event --agent claude --event %s", shellQuote(syredBin), event)
+	cmd := fmt.Sprintf("%s hook-event --agent claude --event %s", shellquote.POSIXWord(syredBin), event)
 	return claudeHookEntry{Matcher: "*", Hooks: []claudeHookCommand{{Type: "command", Command: cmd}}}
 }
 

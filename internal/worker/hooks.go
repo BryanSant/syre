@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
@@ -189,7 +190,7 @@ func InstallAgentHooks(homeDir, syredBin string) (HookInstallReport, error) {
 	notifyScript := fmt.Sprintf(`#!/usr/bin/env bash
 # Syre lightweight agent telemetry hook (managed by syred install-hooks)
 exec %s hook-event "$@" >/dev/null 2>&1 || true
-`, shellQuote(syredBin))
+`, shellquote.POSIXWord(syredBin))
 	if err := os.WriteFile(notifyPath, []byte(notifyScript), 0o755); err != nil {
 		return report, err
 	}
@@ -211,17 +212,6 @@ exec %s hook-event "$@" >/dev/null 2>&1 || true
 	}
 
 	return report, nil
-}
-
-// shellQuote quotes s for POSIX sh (Claude Code runs hook commands through a shell), so a
-// syred path containing spaces or metacharacters stays one word.
-func shellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+:@%=,", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // RemoveAgentHooks takes out what InstallAgentHooks added: the Claude Code hook entries
@@ -275,6 +265,6 @@ When running on a Syre-managed machine outside the Syre UI, you can emit concise
 %s hook-event --agent agy --event working --cwd "$PWD"
 %s hook-event --agent agy --event done --cwd "$PWD"
 `+"```"+`
-`, shellQuote(syredBin), shellQuote(syredBin))
+`, shellquote.POSIXWord(syredBin), shellquote.POSIXWord(syredBin))
 	return os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o644)
 }

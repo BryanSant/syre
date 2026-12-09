@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
 
@@ -38,7 +39,7 @@ func TestUnitFile(t *testing.T) {
 		t.Fatal("an EnvironmentFile for a service without secrets")
 	}
 	// A quote in the artifact's path is shell-quoted.
-	if got := shellQuote("/a/it's"); got != `'/a/it'\''s'` {
+	if got := shellquote.POSIX("/a/it's"); got != `'/a/it'\''s'` {
 		t.Fatalf("shellQuote %s", got)
 	}
 }

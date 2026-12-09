@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/BryanSant/syre/internal/worker"
 )
 
@@ -24,15 +25,12 @@ func gitCredentialHelper(exe, home, workerID string) string {
 	if exe == "" || workerID == "" {
 		return ""
 	}
-	h := "!" + shQuote(filepath.ToSlash(exe))
+	h := "!" + shellquote.POSIX(filepath.ToSlash(exe))
 	if home != "" {
-		h += " --home " + shQuote(filepath.ToSlash(home))
+		h += " --home " + shellquote.POSIX(filepath.ToSlash(home))
 	}
-	return h + " git-credential --id " + shQuote(workerID)
+	return h + " git-credential --id " + shellquote.POSIX(workerID)
 }
-
-// shQuote quotes s for the POSIX shell git runs helpers with.
-func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func newGitCredentialCmd() *cobra.Command {
 	var id string

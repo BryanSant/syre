@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // Images of a pipeline run at a commit (docs/design/factory.md, "Images"). Once every
@@ -82,7 +83,7 @@ func (b *imageBuild) archive(name string) string { return filepath.Join(b.dir, n
 // command is the shell command of the step that builds im in the checkout (the step's
 // working directory) and saves it as an archive.
 func (b *imageBuild) command(im spec.Image) string {
-	q := shellQuote
+	q := shellquote.POSIX
 	rt, tag := q(b.rt.Path), q(b.tag(im.Name))
 	var cmd strings.Builder
 	fmt.Fprintf(&cmd, "%s build -f %s -t %s", rt, q(spec.ArtifactPath(im.Containerfile)), tag)
@@ -152,6 +153,3 @@ func uploadImages(ctx context.Context, upload func(context.Context, []Artifact) 
 	}
 	return nil
 }
-
-// shellQuote quotes s for sh.
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

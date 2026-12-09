@@ -13,6 +13,8 @@ package elevate
 
 import (
 	"strings"
+
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // SudoMode is the Windows sudo setting (Settings > System > For developers > Enable
@@ -183,32 +185,7 @@ func CommandLine(argv []string) string {
 		if a == "--no-elevate" || strings.HasPrefix(a, "--no-elevate=") {
 			continue
 		}
-		out = append(out, quoteArg(a))
+		out = append(out, shellquote.WindowsArg(a))
 	}
 	return strings.Join(out, " ")
-}
-
-func quoteArg(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t\"") {
-		return s
-	}
-	var b strings.Builder
-	b.WriteByte('"')
-	slashes := 0
-	for _, r := range s {
-		switch r {
-		case '\\':
-			slashes++
-			continue
-		case '"':
-			b.WriteString(strings.Repeat(`\`, 2*slashes+1))
-		default:
-			b.WriteString(strings.Repeat(`\`, slashes))
-		}
-		slashes = 0
-		b.WriteRune(r)
-	}
-	b.WriteString(strings.Repeat(`\`, 2*slashes))
-	b.WriteByte('"')
-	return b.String()
 }

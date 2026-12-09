@@ -61,6 +61,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 //go:embed all:scripts
@@ -153,7 +154,7 @@ func (in Integration) Command(bin, prompt string) (args, env []string, ok bool) 
 		}
 		if hasPrompt {
 			// The exec'd shell inherits ZDOTDIR (the non-interactive login shell keeps it).
-			return []string{"-l", "-c", prompt + "\nexec " + shQuote(bin) + " -l"}, env, true
+			return []string{"-l", "-c", prompt + "\nexec " + shellquote.POSIX(bin) + " -l"}, env, true
 		}
 		return []string{"-l"}, env, true
 	case "bash":
@@ -167,7 +168,7 @@ func (in Integration) Command(bin, prompt string) (args, env []string, ok bool) 
 			bin = strings.ReplaceAll(bin, `\`, "/")
 		}
 		if hasPrompt {
-			return []string{"-l", "-c", prompt + "\nexec " + shQuote(bin) + " --init-file " + shQuote(rc) + " -i"}, env, true
+			return []string{"-l", "-c", prompt + "\nexec " + shellquote.POSIX(bin) + " --init-file " + shellquote.POSIX(rc) + " -i"}, env, true
 		}
 		return []string{"--init-file", rc, "-i"}, env, true
 	case "fish":
@@ -188,7 +189,7 @@ func (in Integration) Command(bin, prompt string) (args, env []string, ok bool) 
 	case "pwsh":
 		ps1 := filepath.Join(in.Dir, "syre.ps1")
 		// A script block is not subject to the execution policy, unlike a .ps1 file.
-		cmd := ". ([scriptblock]::Create([IO.File]::ReadAllText(" + psQuote(ps1) + ")))"
+		cmd := ". ([scriptblock]::Create([IO.File]::ReadAllText(" + shellquote.PowerShell(ps1) + ")))"
 		if hasPrompt {
 			cmd += "\n" + prompt
 		}
@@ -202,10 +203,6 @@ func isWindowsBinary(bin string) bool {
 		strings.Contains(bin, `\`) ||
 		(len(bin) >= 2 && bin[1] == ':')
 }
-
-func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
-func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // fishQuote quotes s for fish: inside single quotes only \ and ' are special.
 func fishQuote(s string) string {

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // lsregister registers an app bundle with Launch Services (Spotlight, Open With).
@@ -514,22 +516,12 @@ func (s *Setup) syreShortcut(path string) Shortcut {
 	return Shortcut{
 		Path:        path,
 		Target:      s.conhost(),
-		Arguments:   "--headless " + windowsQuote(s.Bin.Syre) + " app",
+		Arguments:   "--headless " + shellquote.WindowsArg(s.Bin.Syre) + " app",
 		WorkDir:     filepath.Dir(s.Bin.Syre),
 		Icon:        s.icoPath() + ",0",
 		Description: "Open Syre",
 	}
 }
-
-func windowsQuote(v string) string {
-	if strings.ContainsAny(v, " \t") {
-		return `"` + v + `"`
-	}
-	return v
-}
-
-// psQuote is a PowerShell single-quoted string literal.
-func psQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 
 // lnkAppIDType sets a .lnk's System.AppUserModel.ID through IPropertyStore, which
 // WScript.Shell does not reach (C# for Add-Type, on one line).
@@ -556,16 +548,16 @@ const lnkAppIDType = `using System; using System.Runtime.InteropServices; ` +
 // one taskbar button. That part is best effort: the shortcut works without it.
 func shortcutScript(sc Shortcut) string {
 	return "$ErrorActionPreference='Stop'; " +
-		"New-Item -ItemType Directory -Force -Path (Split-Path -Parent " + psQuote(sc.Path) + ") | Out-Null; " +
-		"$s=(New-Object -ComObject WScript.Shell).CreateShortcut(" + psQuote(sc.Path) + "); " +
-		"$s.TargetPath=" + psQuote(sc.Target) + "; " +
-		"$s.Arguments=" + psQuote(sc.Arguments) + "; " +
-		"$s.WorkingDirectory=" + psQuote(sc.WorkDir) + "; " +
-		"$s.IconLocation=" + psQuote(sc.Icon) + "; " +
-		"$s.Description=" + psQuote(sc.Description) + "; " +
+		"New-Item -ItemType Directory -Force -Path (Split-Path -Parent " + shellquote.PowerShell(sc.Path) + ") | Out-Null; " +
+		"$s=(New-Object -ComObject WScript.Shell).CreateShortcut(" + shellquote.PowerShell(sc.Path) + "); " +
+		"$s.TargetPath=" + shellquote.PowerShell(sc.Target) + "; " +
+		"$s.Arguments=" + shellquote.PowerShell(sc.Arguments) + "; " +
+		"$s.WorkingDirectory=" + shellquote.PowerShell(sc.WorkDir) + "; " +
+		"$s.IconLocation=" + shellquote.PowerShell(sc.Icon) + "; " +
+		"$s.Description=" + shellquote.PowerShell(sc.Description) + "; " +
 		"$s.WindowStyle=7; $s.Save(); " +
-		"try { Add-Type -TypeDefinition " + psQuote(lnkAppIDType) + "; " +
-		"[SyreLnk]::SetAppID(" + psQuote(sc.Path) + ", " + psQuote(AppUserModelID) + ") } catch { }; " +
+		"try { Add-Type -TypeDefinition " + shellquote.PowerShell(lnkAppIDType) + "; " +
+		"[SyreLnk]::SetAppID(" + shellquote.PowerShell(sc.Path) + ", " + shellquote.PowerShell(AppUserModelID) + ") } catch { }; " +
 		"try { Add-Type -Namespace SyreShell -Name Notify -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, uint f, IntPtr i1, IntPtr i2);'; " +
 		"[SyreShell.Notify]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero) } catch { }"
 }
@@ -573,7 +565,7 @@ func shortcutScript(sc Shortcut) string {
 // readShortcutScript prints the shortcut's fields, one per line.
 func readShortcutScript(path string) string {
 	return "$ErrorActionPreference='Stop'; " +
-		"$s=(New-Object -ComObject WScript.Shell).CreateShortcut(" + psQuote(path) + "); " +
+		"$s=(New-Object -ComObject WScript.Shell).CreateShortcut(" + shellquote.PowerShell(path) + "); " +
 		"$s.TargetPath; $s.Arguments; $s.WorkingDirectory; $s.IconLocation"
 }
 
@@ -627,7 +619,7 @@ func (s *Setup) UninstallEntry() map[string]any {
 			kb += uint32(fi.Size() / 1024)
 		}
 	}
-	uninstall := windowsQuote(s.Bin.Syre) + " uninstall"
+	uninstall := shellquote.WindowsArg(s.Bin.Syre) + " uninstall"
 	return map[string]any{
 		"DisplayName":          "Syre",
 		"DisplayVersion":       version,

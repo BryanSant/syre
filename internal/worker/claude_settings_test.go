@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files in testdata/claude-settings")
@@ -269,7 +271,7 @@ func TestClaudeSettingsQuotesTheSyredPath(t *testing.T) {
 	if !strings.Contains(string(out), want) {
 		t.Fatalf("no %s in:\n%s", want, out)
 	}
-	if shellQuote("/usr/local/bin/syred") != "/usr/local/bin/syred" {
+	if shellquote.POSIXWord("/usr/local/bin/syred") != "/usr/local/bin/syred" {
 		t.Fatal("plain paths should stay unquoted")
 	}
 }

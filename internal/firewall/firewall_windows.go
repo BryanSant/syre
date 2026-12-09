@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // Detect inspects Windows Defender Firewall without requiring Administrator privileges.
@@ -62,7 +63,7 @@ func Open(exePath string, port int, opts OpenOptions) error {
 // prompt) which deletes the rule named ruleName and runs `netsh <addArgs>`. The inner
 // script travels as -EncodedCommand, so no quoting stands between it and netsh.
 func elevatedReplaceScript(ruleName string, addArgs []string) string {
-	inner := "netsh advfirewall firewall delete rule " + psQuote("name="+ruleName) + " | Out-Null\n" +
+	inner := "netsh advfirewall firewall delete rule " + shellquote.PowerShell("name="+ruleName) + " | Out-Null\n" +
 		"netsh " + psQuoteAll(addArgs) + "\nexit $LASTEXITCODE"
 	return "$p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','" +
 		encodePS(inner) + "' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"
@@ -78,14 +79,10 @@ func encodePS(script string) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// psQuote quotes s as a PowerShell single-quoted (verbatim) string; PowerShell passes
-// an argument with spaces (program=C:\Program Files\...) to netsh in double quotes.
-func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
 func psQuoteAll(args []string) string {
 	q := make([]string, len(args))
 	for i, a := range args {
-		q[i] = psQuote(a)
+		q[i] = shellquote.PowerShell(a)
 	}
 	return strings.Join(q, " ")
 }

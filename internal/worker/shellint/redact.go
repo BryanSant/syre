@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // Redacted replaces a secret value in a redacted command.
@@ -520,7 +522,7 @@ func quoteIfNeeded(s string) string {
 	if s == "" || !strings.ContainsAny(s, " \t\n'\"|&;<>()$`\\") {
 		return s
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return shellquote.POSIX(s)
 }
 
 func truncateRunes(s string, n int) string {

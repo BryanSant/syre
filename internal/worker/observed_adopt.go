@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/procs"
 	"github.com/BryanSant/syre/internal/worker/shells"
@@ -304,19 +305,19 @@ func BuildCLIResumeHint(agent string, acct chat.Account, sessionID, cwd string) 
 	var envKeys []string
 	switch agent {
 	case "claude":
-		args = bin + " --resume " + shellQuote(sessionID)
+		args = bin + " --resume " + shellquote.POSIXWord(sessionID)
 		envKeys = []string{"CLAUDE_CONFIG_DIR"}
 	case "codex":
-		args = bin + " resume " + shellQuote(sessionID)
+		args = bin + " resume " + shellquote.POSIXWord(sessionID)
 		envKeys = []string{"CODEX_HOME"}
 	case "grok":
-		args = bin + " -r " + shellQuote(sessionID)
+		args = bin + " -r " + shellquote.POSIXWord(sessionID)
 		envKeys = []string{"GROK_HOME"}
 	case "agy":
-		args = bin + " -c " + shellQuote(sessionID)
+		args = bin + " -c " + shellquote.POSIXWord(sessionID)
 		envKeys = []string{"HOME"}
 	case "copilot":
-		args = bin + " --resume " + shellQuote(sessionID)
+		args = bin + " --resume " + shellquote.POSIXWord(sessionID)
 		envKeys = []string{"COPILOT_HOME"}
 	default:
 		// muse and unknown agents have no verified CLI resume flag; return empty command
@@ -332,7 +333,7 @@ func BuildCLIResumeHint(agent string, acct chat.Account, sessionID, cwd string) 
 					env = map[string]string{}
 				}
 				env[k] = v
-				envParts = append(envParts, k+"="+shellQuote(v))
+				envParts = append(envParts, k+"="+shellquote.POSIXWord(v))
 			}
 		}
 	}
@@ -341,7 +342,7 @@ func BuildCLIResumeHint(agent string, acct chat.Account, sessionID, cwd string) 
 		cmd = strings.Join(envParts, " ") + " " + cmd
 	}
 	if dir := strings.TrimSpace(cwd); dir != "" {
-		cmd = "cd " + shellQuote(dir) + " && " + cmd
+		cmd = "cd " + shellquote.POSIXWord(dir) + " && " + cmd
 	}
 	return cmd, env
 }

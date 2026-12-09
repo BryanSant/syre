@@ -17,6 +17,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/BryanSant/syre/internal/tray"
 )
 
@@ -565,9 +566,9 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 					"--log-file",
 					`create   path      registry HKCU\Environment\Path += `+l.BinDir,
 					filepath.Join(l.StartMenuDir, "Syre.lnk"),
-					"Arguments: --headless "+windowsQuote(f.s.Bin.Syre)+" app\n",
+					"Arguments: --headless "+shellquote.WindowsArg(f.s.Bin.Syre)+" app\n",
 					`registry HKCU\`+UninstallKey,
-					fmt.Sprintf("UninstallString = %q", windowsQuote(f.s.Bin.Syre)+" uninstall"),
+					fmt.Sprintf("UninstallString = %q", shellquote.WindowsArg(f.s.Bin.Syre)+" uninstall"),
 					"NoModify = dword:1")
 			}
 		})
@@ -620,7 +621,7 @@ func TestSetupInstallsThenIsANoOp(t *testing.T) {
 				// The Start menu shortcut runs the desktop app, under the app's
 				// AppUserModelID.
 				contains(t, strings.Join(f.runner.calls, "\n"), "CreateShortcut", "conhost.exe", "Syre.lnk",
-					"$s.Arguments='--headless "+windowsQuote(f.s.Bin.Syre)+" app'",
+					"$s.Arguments='--headless "+shellquote.WindowsArg(f.s.Bin.Syre)+" app'",
 					"[SyreLnk]::SetAppID(", "'Syre.Syre')")
 			}
 

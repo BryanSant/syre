@@ -30,6 +30,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // MarkerPrefix starts the comment of every authorized_keys line a hub manages.
@@ -89,18 +90,18 @@ func ForcedCommand(goos, exe string, workerIDs []string) string {
 	return quoteExe(goos, exe) + " attach --allow=" + strings.Join(workerIDs, ",")
 }
 
-// plainExe matches a path the remote shell takes literally; anything else is quoted.
-var plainExe = regexp.MustCompile(`^[A-Za-z0-9_./\\:+,=@-]+$`)
+// plainWindowsExe matches a path cmd.exe takes literally; anything else is quoted.
+var plainWindowsExe = regexp.MustCompile(`^[A-Za-z0-9_./\\:+,=@-]+$`)
 
 // quoteExe quotes exe for the remote shell unless every character is plain.
 func quoteExe(goos, exe string) string {
-	if plainExe.MatchString(exe) {
+	if goos != "windows" {
+		return shellquote.POSIXWord(exe)
+	}
+	if plainWindowsExe.MatchString(exe) {
 		return exe
 	}
-	if goos == "windows" {
-		return `"` + exe + `"`
-	}
-	return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
+	return `"` + exe + `"`
 }
 
 // Line renders a complete authorized_keys line.

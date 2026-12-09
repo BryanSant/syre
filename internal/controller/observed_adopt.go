@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -828,31 +829,22 @@ func fallbackCLIResumeHint(agent, sessionID, cwd string) string {
 	var cmd string
 	switch strings.ToLower(strings.TrimSpace(agent)) {
 	case "claude":
-		cmd = "claude --resume " + shellQuoteSimple(sessionID)
+		cmd = "claude --resume " + shellquote.POSIXWord(sessionID)
 	case "codex":
-		cmd = "codex resume " + shellQuoteSimple(sessionID)
+		cmd = "codex resume " + shellquote.POSIXWord(sessionID)
 	case "grok":
-		cmd = "grok -r " + shellQuoteSimple(sessionID)
+		cmd = "grok -r " + shellquote.POSIXWord(sessionID)
 	case "agy":
-		cmd = "agy -c " + shellQuoteSimple(sessionID)
+		cmd = "agy -c " + shellquote.POSIXWord(sessionID)
 	case "copilot":
-		cmd = "copilot --resume " + shellQuoteSimple(sessionID)
+		cmd = "copilot --resume " + shellquote.POSIXWord(sessionID)
 	default:
 		return ""
 	}
 	if dir := strings.TrimSpace(cwd); dir != "" {
-		return "cd " + shellQuoteSimple(dir) + " && " + cmd
+		return "cd " + shellquote.POSIXWord(dir) + " && " + cmd
 	}
 	return cmd
-}
-
-func shellQuoteSimple(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+:@%=,", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // --- HTTP handlers ---------------------------------------------------------------------

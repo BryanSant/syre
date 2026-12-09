@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/pkgmgr"
+	"github.com/BryanSant/syre/internal/shellquote"
 )
 
 // The package fixtures lay the package manager's files out under root/download (which
@@ -251,7 +252,7 @@ func TestWingetSetup(t *testing.T) {
 	if f.reg.path != pathBefore {
 		t.Errorf("Path changed: %q", f.reg.path)
 	}
-	contains(t, strings.Join(f.runner.calls, "\n"), "--headless "+windowsQuote(alias)+" app")
+	contains(t, strings.Join(f.runner.calls, "\n"), "--headless "+shellquote.WindowsArg(alias)+" app")
 
 	// Uninstall must not take WinGet\Links off the Path.
 	f.out.Reset()
