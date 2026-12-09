@@ -29,6 +29,7 @@ export const SID_PREFIXES = [
   'gp', // runbook proof
   'sc', // maintenance schedule
   'al', // alert source
+  'rc', // review comment
 ] as const;
 
 export type SidPrefix = (typeof SID_PREFIXES)[number];
@@ -101,6 +102,7 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'i':
       return phone ? '/inbox' : `/plan/${canonical}`;
     case 'rv':
+    case 'rc':
     case 'p':
     case 'r':
     case 'pl':

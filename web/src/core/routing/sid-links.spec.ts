@@ -6,6 +6,8 @@ describe('sid-links (Solid router framework-agnostic)', () => {
     expect(parseSid('t7qk3m')).toEqual({ prefix: 't', suffix: '7qk3m' });
     expect(parseSid('I7QK3M')).toEqual({ prefix: 'i', suffix: '7qk3m' });
     expect(parseSid('rv7qk3m')).toEqual({ prefix: 'rv', suffix: '7qk3m' });
+    // A review comment (ids.ReviewComment), not a repo whose suffix starts with c.
+    expect(parseSid('rc7qk3m')).toEqual({ prefix: 'rc', suffix: '7qk3m' });
     expect(parseSid('observe')).toEqual({ prefix: 'o', suffix: 'bserve' });
     expect(parseSid('not-a-sid')).toBeNull();
   });
