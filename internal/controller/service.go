@@ -430,10 +430,6 @@ type DispatchRequest struct {
 	// Seed stands in for the task id in the rotation of work with no profile yet.
 	DryRun bool   `json:"dry_run,omitzero"`
 	Seed   string `json:"seed,omitempty"`
-
-	// onCreated runs once the task row exists, before it is sent to its machine (task
-	// migration records the task's attempt there, ahead of anything the run reports).
-	onCreated func(context.Context, store.Task)
 }
 
 type DispatchResult struct {
@@ -495,6 +491,13 @@ func (s *FleetService) requestedApproval(ctx context.Context, named protocol.App
 }
 
 func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
+	return s.dispatchTask(ctx, req, nil)
+}
+
+// dispatchTask places and starts req. onCreated, when set, runs once the task row
+// exists, before it is sent to its machine (task migration records the task's attempt
+// there, ahead of anything the run reports).
+func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, onCreated func(context.Context, store.Task)) (DispatchResult, error) {
 	if req.DryRun {
 		ctx = withDryRun(ctx)
 	}
@@ -1024,8 +1027,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		epicAffinity: affExplain,
 		routing:      routingDec,
 	})
-	if req.onCreated != nil {
-		req.onCreated(ctx, task)
+	if onCreated != nil {
+		onCreated(ctx, task)
 	}
 	// The substitution is the started run's (placement only substitutes when it places:
 	// a queued task substitutes on the pass that starts it).

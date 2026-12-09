@@ -1125,7 +1125,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		ts := orig.TimeoutSeconds
 		req.TimeoutSeconds = &ts
 	}
-	req.onCreated = func(ctx context.Context, nt store.Task) {
+	onCreated := func(ctx context.Context, nt store.Task) {
 		m.res.NewTaskID, m.res.NewTaskSID = nt.ID, nt.SID
 		if len(m.repos) > 1 {
 			if err := m.s.store.UpdateTaskCheckouts(ctx, nt.ID, m.checkoutsOnTarget()); err != nil {
@@ -1134,7 +1134,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		}
 		m.newAttempt(ctx, old, nt, "", "")
 	}
-	res, err := m.s.DispatchTask(cause.With(ctx, m.cause), req)
+	res, err := m.s.dispatchTask(cause.With(ctx, m.cause), req, onCreated)
 	if err != nil {
 		if res.TaskID != "" || m.res.NewTaskID != "" {
 			// The row exists but the start failed: it must not run later.
