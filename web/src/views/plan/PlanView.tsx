@@ -1,3 +1,4 @@
+import { Dialog } from '@kobalte/core/dialog';
 import { useInRouter, useNavigate, useParams } from '@solidjs/router';
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { routeSid } from '../../core/routing/sid-links';
@@ -11,7 +12,7 @@ import { ENTER_POP, createFlip } from '../../shared/motion/motion';
 import { ControlLabel } from '../ControlLabel';
 import { ItemSpinner } from '../ItemSpinner';
 import { PaneSash } from '../PaneSash';
-import { isPhoneWidth } from '../media';
+import { isPhoneWidth, useWideSignal } from '../media';
 import { type EntryContext, boardContext } from '../session-entry';
 import { MIN_MAIN_WIDTH, VIEW_PANELS, fitSidePanels } from '../view-ui.store';
 import { AutopilotControl } from './AutopilotControl';
@@ -281,6 +282,14 @@ export function PlanView() {
   const clear = () => {
     navigateTo('/plan');
   };
+
+  const wide = useWideSignal();
+  /** The selected issue's panel, or the selected work item's review. */
+  const sidePanel = () => (
+    <Show when={selectedIssue()} fallback={<ReviewPanel class="flex-1" item={selectedWork()} />}>
+      {(tk) => <IssuePanel class="flex-1" issue={tk()} />}
+    </Show>
+  );
 
   return (
     <div class="flex flex-col h-full min-h-0">
@@ -786,9 +795,9 @@ export function PlanView() {
           </Show>
         </main>
 
-        <Show when={app.ui.panelOpen('plan', 'right')}>
+        <Show when={wide() && app.ui.panelOpen('plan', 'right')}>
           <aside
-            class="relative hidden lg:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]"
+            class="relative flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-l border-[var(--sy-hairline)]"
             style={{ width: `${reviewWidth()}px` }}
             aria-label="Review"
           >
@@ -802,49 +811,30 @@ export function PlanView() {
               onResizeEnd={() => app.ui.persistPanelWidths()}
               onReset={() => app.ui.resetPanelWidth('plan', 'right')}
             />
-            <Show
-              when={selectedIssue()}
-              fallback={<ReviewPanel class="flex-1" item={selectedWork()} />}
-            >
-              {(tk) => <IssuePanel class="flex-1" issue={tk()} />}
-            </Show>
+            {sidePanel()}
           </aside>
         </Show>
       </div>
 
-      <Show
-        when={selectedIssue()}
-        fallback={
-          <Show when={selectedWork()}>
-            {(it) => (
-              <div
-                class="lg:hidden fixed inset-0 z-40 flex justify-end"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Review"
-              >
-                <div class="sy-backdrop absolute inset-0" onClick={clear} />
-                <div class="sy-drawer-bottom relative z-10 w-full max-w-[440px] h-full bg-[var(--sy-bg-chrome)] flex flex-col">
-                  <ReviewPanel class="flex-1" item={it()} />
-                </div>
-              </div>
-            )}
-          </Show>
-        }
-      >
-        {(tk) => (
-          <div
-            class="lg:hidden fixed inset-0 z-40 flex justify-end"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Issue"
-          >
-            <div class="sy-backdrop absolute inset-0" onClick={clear} />
-            <div class="sy-drawer-bottom relative z-10 w-full max-w-[440px] h-full bg-[var(--sy-bg-chrome)] flex flex-col">
-              <IssuePanel class="flex-1" issue={tk()} />
-            </div>
-          </div>
-        )}
+      {/* Below lg the panel is a modal drawer instead: one mount, never both. */}
+      <Show when={!wide() && (selectedIssue() || selectedWork())}>
+        <Dialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) clear();
+          }}
+          modal={true}
+        >
+          <Dialog.Portal>
+            <Dialog.Overlay class="sy-backdrop fixed inset-0 z-40" />
+            <Dialog.Content
+              aria-label={selectedIssue() ? 'Issue' : 'Review'}
+              class="sy-drawer-bottom fixed inset-y-0 right-0 z-50 w-full max-w-[440px] bg-[var(--sy-bg-chrome)] flex flex-col outline-none"
+            >
+              {sidePanel()}
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog>
       </Show>
 
       <Show when={creating()}>
