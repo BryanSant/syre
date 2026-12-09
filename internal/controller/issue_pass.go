@@ -21,8 +21,8 @@ import (
 // (buildQueue).
 type issuePass struct {
 	h *Hub
-	// preview is the queue's dry run: the gate keeps no counters, a provider wait still
-	// predicts a machine, and no recovery policy excludes earlier attempts' entries.
+	// preview is the queue's dry run: the gate keeps no counters and a provider wait still
+	// predicts a machine.
 	preview bool
 	// projects are the projects whose issues the pass places, by id.
 	projects map[string]store.Project
@@ -157,10 +157,8 @@ func (p *issuePass) route(ctx context.Context, tk store.Issue) issueRoute {
 		proj := p.projects[tk.ProjectID]
 		r.policy = mergeRoutingPolicies(p.fleetRouting, proj.RoutingPolicy)
 		if r.policy != nil {
-			if !p.preview {
-				recPolicy := mergeRecoveryPolicies(p.fleetRecovery, proj.RecoveryPolicy)
-				r.excluded = p.h.switchExcludedEntries(ctx, tk.ID, recPolicy)
-			}
+			recPolicy := mergeRecoveryPolicies(p.fleetRecovery, proj.RecoveryPolicy)
+			r.excluded = p.h.switchExcludedEntries(ctx, tk.ID, recPolicy)
 			r.issueCtx = p.h.routingIssueContext(ctx, tk, p.projIssues[tk.ProjectID])
 			matched, bestOnMachine := routingRuleMatch(r.policy, r.stage, r.issueCtx)
 			if bestOnMachine {
@@ -268,10 +266,16 @@ func (p *issuePass) place(ctx context.Context, tk store.Issue, r *issueRoute, re
 	popts.EpicAffinity = affFn
 	popts.Gate = pl.gate.admit
 	pl.worker, pl.outcome, pl.ok = routing.SelectWorkerScored(eligible, p.fleet.occupied, sel, r.agent, p.permMode, popts)
-	if !p.preview {
-		pl.outcome.Rejected = append(scopeRejected, pl.outcome.Rejected...)
-	}
+	pl.outcome.Rejected = append(scopeRejected, pl.outcome.Rejected...)
 	return pl
+}
+
+// placedEpicWork records that the work of pl's epic went to workerID in this pass, so
+// its next sibling prefers that machine (epic affinity).
+func (p *issuePass) placedEpicWork(pl issuePlacement, workerID string) {
+	if pl.affinity.epicID != "" {
+		p.epicWorkers[pl.affinity.epicID] = workerID
+	}
 }
 
 // locality scores a machine by the bound repos it has checkouts of; a machine missing a

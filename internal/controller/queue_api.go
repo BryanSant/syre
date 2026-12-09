@@ -316,12 +316,13 @@ func (p *issuePass) previewIssue(ctx context.Context, tk store.Issue, byID map[s
 		item.PredictedMachine = w.Name
 		item.PredictedMachineID = w.ID
 		item.PredictedOS = w.OS
-		if pl.affinity.epicID != "" && p.epicWorkers[pl.affinity.epicID] == "" {
-			p.epicWorkers[pl.affinity.epicID] = w.ID
-		}
 		p.resolveOnMachine(ctx, w, &r)
 		if r.wait != nil {
 			noteRoutingWait(&item, *r.wait)
+		}
+		// The scheduler would start it there: its epic's next sibling prefers that machine.
+		if item.WaitReason == "" && r.agent != "" {
+			p.placedEpicWork(pl, w.ID)
 		}
 	} else if item.WaitReason == "" {
 		item.WaitReason = QueueWaitNoEligibleMachine

@@ -484,9 +484,7 @@ func (p *issuePass) claim(ctx context.Context, run *issueRun) claimResult {
 		}}}, placementWorkInfo{peak: run.pl.peak, routing: run.route.decision, dispatchUnit: run.dispatchUnit})
 		return claimSkip
 	}
-	if run.pl.affinity.epicID != "" {
-		p.epicWorkers[run.pl.affinity.epicID] = w.ID
-	}
+	p.placedEpicWork(run.pl, w.ID)
 	h.logPlacement(ctx, "issue:"+tk.ID, run.pl.workKey, "scheduler", w.ID, run.pl.outcome, placementWorkInfo{
 		peak:         run.pl.peak,
 		dispatchUnit: run.dispatchUnit,
