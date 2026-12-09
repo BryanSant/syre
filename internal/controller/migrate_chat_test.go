@@ -389,7 +389,11 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 		tk, _ = r.st.GetIssue(ctx, tk.ID)
 		return tk.Lease == nil && tk.Status != store.IssueStatusRunning
 	})
-	priorStatus := tk.Status
+	// Pinned to small, the run that ran out of memory has no larger machine it may run
+	// on: it waits for a decision.
+	if tk.Status != store.IssueStatusAwaitingDecision {
+		t.Fatalf("issue after the oom on small: %s", tk.Status)
+	}
 	task, _ = r.st.GetTask(ctx, task.ID)
 	for _, wt := range task.Checkouts {
 		work(t, wt.Path, wt.RepoName)
@@ -424,8 +428,9 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 		t.Fatalf("the folder in the way: %q %v", b, err)
 	}
 	cur, _ := r.st.GetIssue(ctx, tk.ID)
-	if cur.Lease != nil || cur.Status != priorStatus {
-		t.Fatalf("issue after the failure: %s %+v (was %s)", cur.Status, cur.Lease, priorStatus)
+	// Given back released: an issue that was awaiting a decision is failed (giveBackLease).
+	if cur.Lease != nil || cur.Status != store.IssueStatusFailed {
+		t.Fatalf("issue after the failure: %s %+v", cur.Status, cur.Lease)
 	}
 	failedMove := issueAttempt(t, r.st, tk.ID, 2)
 	if failedMove.Status != store.AttemptFailed || failedMove.FailureCategory != protocol.ErrKindMigration ||
