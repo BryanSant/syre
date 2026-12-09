@@ -532,6 +532,10 @@ export class AgentChatStore {
    */
   onSessionUpsert(session: ChatSession): void {
     this.orch.upsertSession(session);
+    this.syncSessionStatus(session);
+  }
+
+  private syncSessionStatus(session: ChatSession): void {
     if (session.id === this.orch.activeSessionId() || !isChatStatus(session.status)) return;
     const nextStatus = session.status;
     this.setTranscriptsStore((draft) => {
@@ -559,9 +563,17 @@ export class AgentChatStore {
     await this.orch.removeSession(chatId);
   }
 
+  /**
+   * The socket reconnected: re-read the session list (chats that finished or were deleted
+   * while it was down) and bring the cached transcripts' statuses with it; the open chat
+   * catches up on its events.
+   */
   async onReconnected(): Promise<void> {
     const id = this.orch.activeSessionId();
-    if (id && this.transcriptsStore[id]) await this.catchUp(id);
+    const sessions = this.orch.refreshSessions().then(() => {
+      for (const s of this.orch.sessions()) this.syncSessionStatus(s);
+    });
+    await Promise.all([sessions.catch(() => undefined), id && this.transcriptsStore[id] ? this.catchUp(id) : undefined]);
   }
 
   /**

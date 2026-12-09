@@ -129,16 +129,24 @@ export class OrchestratorStore {
    * Loads the chat list without opening one, so views other than the orchestrator chat
    * (Queue, Fleet, Work, Wall, the phone inbox) know every chat on a direct load.
    */
-  async loadSessions(): Promise<void> {
-    try {
-      const res = await this.api.listChatSessions();
-      // init() may have finished first; never drop chats it (or a live update) added.
-      const byId = new Map((res.sessions ?? []).map((s) => [s.id, s]));
-      for (const s of this.latestSessions) byId.set(s.id, s);
-      this.sessions.set([...byId.values()]);
-    } catch {
-      // The chat view retries with init() and reports errors there.
+  /**
+   * Re-reads the session list (after a reconnect: chats changed while the socket was down).
+   * The hub's list wins, except for a session added, changed or removed locally (a socket
+   * push or this browser's own write) while the list was in flight.
+   */
+  async refreshSessions(): Promise<void> {
+    const before = new Map(this.latestSessions.map((s) => [s.id, s]));
+    const res = await this.api.listChatSessions();
+    const now = new Map(this.latestSessions.map((s) => [s.id, s]));
+    const changed = (id: string) => before.get(id) !== now.get(id);
+    const next: ChatSession[] = [];
+    for (const s of res.sessions ?? []) {
+      if (!changed(s.id)) next.push(s);
+      else if (now.has(s.id)) next.push(now.get(s.id)!);
     }
+    const listed = new Set(next.map((s) => s.id));
+    for (const [id, s] of now) if (!listed.has(id) && changed(id)) next.push(s);
+    this.sessions.set(next);
   }
 
   async createSession(title?: string): Promise<void> {

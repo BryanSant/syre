@@ -291,15 +291,18 @@ export class SyreSocketService {
       this.hasConnected = true;
       this.reconnectAttempt = 0;
       this.setState('connected');
-      void this.deps.fleetStore.refresh();
-      void this.deps.agentAccounts.load();
       void this.deps.handoffStore.loadPendingAdopts();
-      void this.deps.deploys.loadAwaiting();
       void this.deps.runbooks.loadAwaiting();
       if (isReconnect) {
+        // The first connect follows the workspace's boot loads; a reconnect re-reads what
+        // may have changed while the socket was down.
+        void this.deps.fleetStore.refresh();
+        void this.deps.agentAccounts.load();
+        void this.deps.deploys.loadAwaiting();
         void this.deps.orchestratorStore.onReconnected();
         void this.deps.agentChat.onReconnected();
         for (const id of this.chatWatchers.keys()) void this.deps.agentChat.catchUp(id);
+        void this.deps.issueStore.load();
         void this.deps.controlStore.load();
         void this.deps.questionsStore.load();
         if (typeof window !== 'undefined') window.dispatchEvent(new Event(RECONNECTED_EVENT));

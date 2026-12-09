@@ -29,6 +29,8 @@ describe('SyreSocketService', () => {
       getFleet: vi.fn(async () => ({ workers: [], tasks: [] })),
       listChatMessages: vi.fn(async () => ({ messages: [] })),
       getTaskEvents: vi.fn(async () => ({ events: [] })),
+      listIssues: vi.fn(async () => ({ issues: [], edges: [], digests: [] })),
+      listChatSessions: vi.fn(async () => ({ sessions: [] })),
       setUnauthorizedHandler: vi.fn(),
     };
     app = createAppContainer({ hostWindow: null });
@@ -173,6 +175,26 @@ describe('SyreSocketService', () => {
       FakeWebSocket.last.serverClose();
       await vi.advanceTimersByTimeAsync(1000);
       expect(FakeWebSocket.instances.length).toBe(before + 1);
+    });
+
+    it('re-reads chats and issues after a reconnect, not on the first connect (F3)', async () => {
+      const listChatSessions = vi
+        .spyOn(app.api, 'listChatSessions')
+        .mockResolvedValue({ sessions: [{ id: 'c1', title: 'One', status: 'done', backend: 'agent' }] } as never);
+      const listIssues = vi.spyOn(app.api, 'listIssues').mockResolvedValue({ issues: [], edges: [], digests: [] } as never);
+      app.orchestrator.sessions.set([{ id: 'c1', title: 'One', status: 'working', backend: 'agent' } as never]);
+      socket.connect();
+      FakeWebSocket.last.open();
+      expect(listChatSessions).not.toHaveBeenCalled();
+      expect(listIssues).not.toHaveBeenCalled();
+      FakeWebSocket.last.serverClose();
+      await vi.advanceTimersByTimeAsync(1000);
+      FakeWebSocket.last.open();
+      await vi.advanceTimersByTimeAsync(0);
+      flush();
+      expect(listChatSessions).toHaveBeenCalledTimes(1);
+      expect(listIssues).toHaveBeenCalledTimes(1);
+      expect(app.orchestrator.sessions().find((x) => x.id === 'c1')?.status).toBe('done');
     });
 
     it('stops reconnecting after disconnect()', async () => {
