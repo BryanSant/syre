@@ -129,6 +129,7 @@ export function XtermPane(props: XtermPaneProps) {
   const [saved, setSaved] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [readOnlyToast, setReadOnlyToast] = createSignal(false);
+  const [loadFailed, setLoadFailed] = createSignal(false);
 
   const visible = createMemo(() => props.visible ?? true);
   const embedded = createMemo(() => !!props.embedded);
@@ -312,13 +313,22 @@ export function XtermPane(props: XtermPaneProps) {
     let disposed = false;
 
     void (async () => {
-      const [xtermMod, fitMod, webLinksMod, webglMod] = await Promise.all([
-        import('@xterm/xterm'),
-        import('@xterm/addon-fit'),
-        import('@xterm/addon-web-links'),
-        import('@xterm/addon-webgl').catch(() => null),
-        import('@xterm/xterm/css/xterm.css'),
-      ]);
+      let mods;
+      try {
+        mods = await Promise.all([
+          import('@xterm/xterm'),
+          import('@xterm/addon-fit'),
+          import('@xterm/addon-web-links'),
+          import('@xterm/addon-webgl').catch(() => null),
+          import('@xterm/xterm/css/xterm.css'),
+        ]);
+      } catch {
+        // A chunk did not load (offline, or the hub was updated under this page): say so
+        // instead of leaving a blank pane.
+        if (!disposed) setLoadFailed(true);
+        return;
+      }
+      const [xtermMod, fitMod, webLinksMod, webglMod] = mods;
       if (disposed || !termHostEl) return;
 
       WebglCtor = webglMod?.WebglAddon ?? null;
@@ -827,6 +837,19 @@ export function XtermPane(props: XtermPaneProps) {
             }}
             class={['absolute inset-0 overflow-hidden bg-[var(--sy-bg-canvas)]', { 'sy-paged': pagedRail() }]}
           />
+
+          <Show when={loadFailed()}>
+            <div
+              class="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 fs-12 text-[var(--sy-text-secondary)]"
+              role="alert"
+              data-testid="terminal-load-failed"
+            >
+              <span>The terminal could not be loaded.</span>
+              <button type="button" class="sy-btn sy-btn-sm" onClick={() => location.reload()}>
+                Reload
+              </button>
+            </div>
+          </Show>
 
           <Show when={pv().mode === 'history'}>
             <div
