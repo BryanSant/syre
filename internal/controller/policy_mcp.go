@@ -22,6 +22,9 @@ const (
 	policyWritesNone                = "none"
 )
 
+// errPolicyReadOnly refuses set_policy when orchestrator_policy_writes is none.
+var errPolicyReadOnly = errors.New("orchestrator_policy_writes is none: set_policy is read-only")
+
 // PolicyBackend is the set_policy surface on the Orchestrator and external /mcp.
 type PolicyBackend interface {
 	SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error)
@@ -149,7 +152,7 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 		return SetPolicyResult{}, errors.New("policy is unavailable")
 	}
 	if h.orchestratorPolicyWrites(ctx) == policyWritesNone {
-		return SetPolicyResult{}, errors.New("orchestrator_policy_writes is none: set_policy is read-only")
+		return SetPolicyResult{}, errPolicyReadOnly
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Directive))
 	if kind == "end" {
@@ -431,7 +434,7 @@ func (s *Server) handleSetPolicy(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			code = http.StatusNotFound
-		case strings.Contains(err.Error(), "read-only"):
+		case errors.Is(err, errPolicyReadOnly):
 			code = http.StatusForbidden
 		}
 		writeJSON(w, code, map[string]string{"error": err.Error()})

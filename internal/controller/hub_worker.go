@@ -996,6 +996,9 @@ func (h *Hub) handleWorkerBinary(wc *workerConn, raw []byte) {
 }
 
 // RequestWorker sends a correlated control-plane RPC to a connected worker and awaits its reply.
+// errWorkerNotConnected is RequestWorker's error for a worker with no live link.
+var errWorkerNotConnected = errors.New("is not connected")
+
 func (h *Hub) RequestWorker(ctx context.Context, workerID, msgType string, payload any) (protocol.Envelope, error) {
 	h.mu.RLock()
 	wc, ok := h.workers[workerID]
@@ -1007,7 +1010,7 @@ func (h *Hub) RequestWorker(ctx context.Context, workerID, msgType string, paylo
 		h.mu.RUnlock()
 	}
 	if !ok {
-		return protocol.Envelope{}, fmt.Errorf("worker %s is not connected", workerID)
+		return protocol.Envelope{}, fmt.Errorf("worker %s %w", workerID, errWorkerNotConnected)
 	}
 
 	reqID := ids.UUID()

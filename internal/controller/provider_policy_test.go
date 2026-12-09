@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -568,5 +569,17 @@ func TestApprovePolicyProposalTwiceCreatesOneDirective(t *testing.T) {
 	wg.Wait()
 	if list := providerDirectives(t, th.st); len(list) != 1 {
 		t.Fatalf("directives after concurrent approvals = %d, want 1", len(list))
+	}
+}
+
+// POST /api/policy with orchestrator_policy_writes=none is forbidden.
+func TestSetPolicyRESTReadOnlyIsForbidden(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	if err := cs.st.SetSettings(context.Background(), map[string]string{orchestratorPolicyWritesSetting: policyWritesNone}); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := cs.api(t, http.MethodPost, "/api/policy", map[string]any{"target": "codex", "directive": store.DirectiveProviderDisable}); code != http.StatusForbidden {
+		t.Fatalf("POST /api/policy under none = %d %s, want 403", code, raw)
 	}
 }

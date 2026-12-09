@@ -543,7 +543,7 @@ func (s *FleetService) fetchEdge(ctx context.Context, res InspectResult, workerI
 		Offset:   req.Offset,
 	})
 	if err != nil {
-		if strings.Contains(err.Error(), "not connected") {
+		if errors.Is(err, errWorkerNotConnected) {
 			return InspectResult{}, offlineFailure(ctx, s.hub, workerID)
 		}
 		return InspectResult{}, err
