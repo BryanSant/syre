@@ -14,8 +14,6 @@ import { isPhoneWidth } from './views/media';
 import WorkspaceRoot from './views/WorkspaceRoot';
 import { contained } from './shared/Contained';
 
-export { VIEWS } from './views/nav-views';
-
 declare module '@solidjs/router' {
   interface RouteInfo {
     /** The page's name in the window title: `<title> · Syre`. */

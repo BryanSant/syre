@@ -94,7 +94,6 @@ import type { HubNotification, NotificationService } from './notification.servic
 import { CHAT_PROTOCOL } from './chat-protocol';
 import { RECONNECTED_EVENT } from './app-update.service';
 
-export { RECONNECTED_EVENT };
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 
 type PtyListener = (ev: PtyFrameEvent) => void;

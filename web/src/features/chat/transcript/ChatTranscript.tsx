@@ -70,8 +70,6 @@ import { TurnActivity } from './TurnActivity';
 import { TurnTraceDrawer } from './TurnTraceDrawer';
 import './ChatTranscript.css';
 
-export { formatTokens };
-
 /** Distance from the bottom (px) past which scrolling up unsticks from the feed (SYR-CMCX9). */
 export const UNSTICK_THRESHOLD_PX = 28;
 /** Distance from the bottom (px) that still counts as "following" the conversation. */
