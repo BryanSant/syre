@@ -218,10 +218,13 @@ type claudeTurn struct {
 	id        string
 	cancelled bool
 	errored   bool
-	lastText  string
-	curMsgID  string
-	msgText   map[string]string
-	tools     map[string]*protocol.AgentToolCall
+	// apiErrorText is the text of the turn's last API error message: what a failed
+	// result or exit is classified by. The assistant's own replies never are (a reply
+	// that mentions a model or a rate limit is not an error).
+	apiErrorText string
+	curMsgID     string
+	msgText      map[string]string
+	tools        map[string]*protocol.AgentToolCall
 	// subOf maps a sub-agent's tool_use id to the parent's Task/Agent tool_use id, so its
 	// result and permission prompts are attributed to that sub-agent.
 	subOf map[string]string
@@ -1437,11 +1440,10 @@ func (s *claudeSession) handleAssistant(l *claudeLine) {
 				continue
 			}
 			if l.IsAPIErrorMessage {
-				t.lastText = b.Text // reported by the result as an error, not as a reply
+				t.apiErrorText = b.Text // reported by the result as an error, not as a reply
 				continue
 			}
 			t.msgText[m.ID] += b.Text
-			t.lastText = t.msgText[m.ID]
 			textAdded = true
 		case "tool_use":
 			if b.Name == "TodoWrite" {
@@ -1679,9 +1681,9 @@ func (s *claudeSession) handleResult(l *claudeLine) {
 
 	tid := ""
 	cancelled, errored := false, false
-	lastText := ""
+	apiErrorText := ""
 	if t != nil {
-		tid, cancelled, errored, lastText = t.id, t.cancelled, t.errored, t.lastText
+		tid, cancelled, errored, apiErrorText = t.id, t.cancelled, t.errored, t.apiErrorText
 	}
 	if l.Usage != nil {
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: tid, Usage: &protocol.AgentTokenUsage{
@@ -1711,14 +1713,14 @@ func (s *claudeSession) handleResult(l *claudeLine) {
 	if errored {
 		return // already reported (e.g. a rejected rate_limit_event)
 	}
-	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: s.resultError(l, lastText, rejected)})
+	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: s.resultError(l, apiErrorText, rejected)})
 }
 
 // resultError classifies a failed result.
-func (s *claudeSession) resultError(l *claudeLine, lastText string, rejected *protocol.AgentRateLimit) *protocol.AgentChatError {
+func (s *claudeSession) resultError(l *claudeLine, apiErrorText string, rejected *protocol.AgentRateLimit) *protocol.AgentChatError {
 	text := strings.TrimSpace(strings.Join(append([]string{l.Result}, l.Errors...), "\n"))
 	if text == "" {
-		text = lastText
+		text = apiErrorText
 	}
 	status := 0
 	if l.APIErrorStatus != nil {
@@ -2071,7 +2073,7 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 		return
 	}
 	tail := ccRedact(ccTailLines(stderr, 20, 2000), s.acct.Env)
-	kind, retry := claudeClassify(tail+"\n"+t.lastText, 0)
+	kind, retry := claudeClassify(tail+"\n"+t.apiErrorText, 0)
 	cerr := &protocol.AgentChatError{Kind: kind, Message: fmt.Sprintf("claude exited with code %d", code), ExitCode: &code, Stderr: tail, Retryable: retry}
 	switch kind {
 	case protocol.ErrKindOther:
@@ -2112,9 +2114,6 @@ func claudeClassify(text string, status int) (kind protocol.ErrorKind, retryable
 	t := strings.ToLower(text)
 	if strings.Contains(t, "please run /login") || strings.Contains(t, "run claude auth login") {
 		return protocol.ErrKindAuth, false
-	}
-	if strings.Contains(t, "model: ") && strings.Contains(t, "model") {
-		return protocol.ErrKindModel, false
 	}
 	return protocol.ErrKindOther, false
 }

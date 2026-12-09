@@ -797,6 +797,7 @@ func TestClaudeClassify(t *testing.T) {
 		{"x", 429, protocol.ErrKindRateLimit, true},
 		{"There's an issue with the selected model (claude-nope). It may not exist", 0, protocol.ErrKindModel, false},
 		{"something else broke", 0, protocol.ErrKindOther, false},
+		{"Switched the default model: sonnet is faster here", 0, protocol.ErrKindOther, false},
 	} {
 		kind, retry := claudeClassify(tc.text, tc.status)
 		if kind != tc.kind || retry != tc.retry {
@@ -859,5 +860,25 @@ func TestClaudeMultiQuestionAnswer(t *testing.T) {
 	}
 	if err := claudeValidateAnswer(p, protocol.AgentChatRespond{OptionID: "opt_2"}); err == nil {
 		t.Fatal("an option past the first question's accepted")
+	}
+}
+
+// A crash is classified by stderr and API error messages, never by the assistant's own
+// reply: one that talks about rate limits is still an exit, not a rate limit.
+func TestClaudeExitIgnoresAssistantReplyText(t *testing.T) {
+	e, _ := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
+		p.send(`{"type":"assistant","message":{"model":"m","id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"A 429 Too Many Requests means you hit the rate limit."}]},"parent_tool_use_id":null,"session_id":"s"}`)
+		go p.exit(1, "")
+	}})
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "claude"}, protocol.AgentChatOpen{Cwd: t.TempDir()}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "hi"})
+	ev, _ := rec.wait(t, isKind(protocol.EventError))
+	if ev.Error.Kind != protocol.ErrKindExit || ev.Error.Retryable {
+		t.Fatalf("error = %+v; want a plain exit", ev.Error)
 	}
 }

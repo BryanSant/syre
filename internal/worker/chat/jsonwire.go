@@ -15,9 +15,9 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
-	"encoding/json/v2"
 	"unicode/utf8"
 )
 
