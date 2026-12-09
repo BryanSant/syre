@@ -79,17 +79,19 @@ type removals struct {
 	clock func() time.Time
 }
 
-func (s *Server) loadRemovals(ctx context.Context) []pendingRemoval {
-	kv, err := s.store.GetAllSettings(ctx)
-	if err != nil || kv[machineRemovalsSetting] == "" {
-		return nil
+// loadRemovals reads the pending list. An error means the list is unknown (not
+// empty), so a caller must not write back a list built from it.
+func (s *Server) loadRemovals(ctx context.Context) ([]pendingRemoval, error) {
+	raw, _, err := s.store.GetSetting(ctx, machineRemovalsSetting)
+	if err != nil || raw == "" {
+		return nil, err
 	}
 	var out []pendingRemoval
-	if err := json.Unmarshal([]byte(kv[machineRemovalsSetting]), &out); err != nil {
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		s.logger.Warn("unreadable pending machine removals; dropping them", "err", err)
-		return nil
+		return nil, nil
 	}
-	return out
+	return out, nil
 }
 
 func (s *Server) saveRemovals(ctx context.Context, list []pendingRemoval) {
@@ -111,7 +113,11 @@ func (s *Server) saveRemovals(ctx context.Context, list []pendingRemoval) {
 func (s *Server) updateRemovals(ctx context.Context, fn func([]pendingRemoval) []pendingRemoval) {
 	s.removals.mu.Lock()
 	defer s.removals.mu.Unlock()
-	list := s.loadRemovals(ctx)
+	list, err := s.loadRemovals(ctx)
+	if err != nil {
+		s.logger.Warn("read pending machine removals failed; leaving them as they are", "err", err)
+		return
+	}
 	before, _ := json.Marshal(list)
 	list = fn(slices.Clone(list))
 	if after, _ := json.Marshal(list); string(after) == string(before) {
@@ -375,7 +381,12 @@ func (s *Server) removalLoop(ctx context.Context) {
 func (s *Server) removedMachineCred(ctx context.Context, credID, secret string) (pendingRemoval, bool) {
 	s.removals.mu.Lock()
 	defer s.removals.mu.Unlock()
-	for _, p := range s.loadRemovals(ctx) {
+	list, err := s.loadRemovals(ctx)
+	if err != nil {
+		s.logger.Warn("read pending machine removals failed", "err", err)
+		return pendingRemoval{}, false
+	}
+	for _, p := range list {
 		for _, c := range p.Creds {
 			if c.ID == credID && auth.VerifyMachineSecret(secret, c.Hash) {
 				return p, true

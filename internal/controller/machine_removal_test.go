@@ -108,7 +108,7 @@ func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
 	if msg := uninstallAudits(t, lt.st)[0].Message; !strings.Contains(msg, "could not reach it") || !strings.Contains(msg, "retrying") {
 		t.Fatalf("audit = %q", msg)
 	}
-	pending := lt.srv.loadRemovals(context.Background())
+	pending := mustRemovals(t, lt.srv)
 	if len(pending) != 1 || pending[0].WorkerID != remoteID || !pending[0].NextAt.Equal(clock.get().Add(2*time.Minute)) {
 		t.Fatalf("pending = %+v", pending)
 	}
@@ -123,7 +123,7 @@ func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
 	if nCalls() != 2 || len(uninstallAudits(t, lt.st)) != 1 {
 		t.Fatalf("calls=%d audits=%q", nCalls(), auditMessages(uninstallAudits(t, lt.st)))
 	}
-	if p := lt.srv.loadRemovals(ctx); len(p) != 1 || p[0].Attempts != 2 || !p[0].NextAt.Equal(clock.get().Add(10*time.Minute)) {
+	if p := mustRemovals(t, lt.srv); len(p) != 1 || p[0].Attempts != 2 || !p[0].NextAt.Equal(clock.get().Add(10*time.Minute)) {
 		t.Fatalf("pending after 2nd attempt = %+v", p)
 	}
 	clock.add(11 * time.Minute)
@@ -131,7 +131,7 @@ func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
 	reachable = true
 	mu.Unlock()
 	lt.srv.retryRemovals(ctx)
-	if p := lt.srv.loadRemovals(ctx); len(p) != 0 {
+	if p := mustRemovals(t, lt.srv); len(p) != 0 {
 		t.Fatalf("pending after success = %+v", p)
 	}
 	ev := uninstallAudits(t, lt.st)
@@ -143,7 +143,7 @@ func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
 	reachable = false
 	lt.srv.putRemoval(ctx, pendingRemoval{WorkerID: otherID, Name: "old", Launch: store.LaunchSSH, SSHTarget: "me@old", RemovedAt: clock.get().Add(-31 * 24 * time.Hour)})
 	lt.srv.retryRemovals(ctx)
-	if p := lt.srv.loadRemovals(ctx); len(p) != 0 {
+	if p := mustRemovals(t, lt.srv); len(p) != 0 {
 		t.Fatalf("expired removal kept: %+v", p)
 	}
 	if last := uninstallAudits(t, lt.st); !strings.Contains(last[len(last)-1].Message, "Gave up uninstalling syred from old after 30 days") {
@@ -165,7 +165,7 @@ func TestReaddedMachineIsNotUninstalled(t *testing.T) {
 	if _, err := lt.srv.recordSSHWorker(ctx, sshutil.BootstrapResult{WorkerID: remoteID, Name: "box", Target: "me@box"}); err != nil {
 		t.Fatal(err)
 	}
-	if p := lt.srv.loadRemovals(ctx); len(p) != 0 {
+	if p := mustRemovals(t, lt.srv); len(p) != 0 {
 		t.Fatalf("re-adding kept the pending removal: %+v", p)
 	}
 	// Even a stray attempt checks first that the machine is gone.
@@ -191,7 +191,7 @@ func TestRemoveOfflineManualMachineUninstallsOnReconnect(t *testing.T) {
 	if code, body := apiCall(t, ts, http.MethodDelete, "/api/workers/"+wA, "", machineAdminTok); code != 200 {
 		t.Fatalf("delete: %d %v", code, body)
 	}
-	pending := srv.loadRemovals(context.Background())
+	pending := mustRemovals(t, srv)
 	_, secretA, _ := auth.ParseMachineCredential(credA)
 	if len(pending) != 1 || len(pending[0].Creds) != 1 || secretA == "" || strings.Contains(pending[0].Creds[0].Hash, secretA) {
 		t.Fatalf("pending = %+v", pending)
@@ -218,7 +218,7 @@ func TestRemoveOfflineManualMachineUninstallsOnReconnect(t *testing.T) {
 	if _, err := srv.store.GetWorker(context.Background(), wA); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("removed machine recorded again: %v", err)
 	}
-	if p := srv.loadRemovals(context.Background()); len(p) != 0 {
+	if p := mustRemovals(t, srv); len(p) != 0 {
 		t.Fatalf("pending after reconnect = %+v", p)
 	}
 	if ev := uninstallAudits(t, srv.store); len(ev) != 2 || !strings.Contains(ev[1].Message, "told to uninstall itself") {
@@ -242,7 +242,7 @@ func TestRemoveConnectedManualMachine(t *testing.T) {
 	if st := a.waitClosed(t); st != websocket.StatusCode(protocol.WSCloseWorkerRemoved) {
 		t.Fatalf("close = %d, want 4001", st)
 	}
-	if p := srv.loadRemovals(context.Background()); len(p) != 0 {
+	if p := mustRemovals(t, srv); len(p) != 0 {
 		t.Fatalf("pending = %+v", p)
 	}
 	if ev := uninstallAudits(t, srv.store); len(ev) != 1 || !strings.Contains(ev[0].Message, "uninstalls itself") {
@@ -291,5 +291,29 @@ func TestSummarizeUninstall(t *testing.T) {
 	}
 	if got := summarizeUninstall("nothing useful"); got != "done" {
 		t.Fatalf("summary = %q", got)
+	}
+}
+
+func mustRemovals(t *testing.T, srv *Server) []pendingRemoval {
+	t.Helper()
+	list, err := srv.loadRemovals(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// A pending-removal update whose read fails (a cancelled context at shutdown) leaves
+// the other pending removals alone instead of saving a list built from nothing.
+func TestRemovalUpdateWithFailedReadKeepsOthers(t *testing.T) {
+	t.Parallel()
+	lt := newLaunchTest(t)
+	ctx := context.Background()
+	lt.srv.putRemoval(ctx, pendingRemoval{WorkerID: remoteID, Name: "box", Launch: store.LaunchSSH, SSHTarget: "me@box", RemovedAt: time.Now().UTC()})
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	lt.srv.putRemoval(cancelled, pendingRemoval{WorkerID: otherID, Name: "old", Launch: store.LaunchSSH, SSHTarget: "me@old", RemovedAt: time.Now().UTC()})
+	if p := mustRemovals(t, lt.srv); len(p) != 1 || p[0].WorkerID != remoteID {
+		t.Fatalf("pending after a failed read = %+v, want box kept", p)
 	}
 }
