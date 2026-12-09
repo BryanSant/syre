@@ -73,10 +73,28 @@ func TestTrackerIgnoresForgedAndIncompleteMarks(t *testing.T) {
 	}
 }
 
+// A and D carry no nonce: a running command that prints them (ssh to a host with
+// shell integration, cat of a terminal log) must not end the outer command.
+func TestTrackerCommandOutputMarksDoNotEndCommand(t *testing.T) {
+	var rec recorder
+	tr := NewTracker("t", testNonce, nil, rec.emit)
+	_, marks := feedAll(osc("633;E;ssh host;"+testNonce)+osc("133;C")+
+		"remote$ false"+osc("133;D;1")+osc("633;P;Cwd=/remote;forged")+osc("133;A")+osc("133;B")+
+		osc("133;D;0")+osc("633;P;Cwd=/srv;"+testNonce)+osc("133;A"), 3)
+	tr.Handle(marks[:len(marks)-2]) // all but the shell's own P and A
+	if len(rec.evs) != 1 {
+		t.Fatalf("the remote prompt ended the command: %+v", rec.evs)
+	}
+	tr.Handle(marks[len(marks)-2:])
+	if len(rec.evs) != 2 || rec.evs[1].ExitCode == nil || *rec.evs[1].ExitCode != 0 {
+		t.Fatalf("events: %+v", rec.evs)
+	}
+}
+
 func TestTrackerPromptWithoutDoneAndClose(t *testing.T) {
 	var rec recorder
 	tr := NewTracker("t", testNonce, nil, rec.emit)
-	tr.Handle([]Mark{{Kind: MarkCommandLine, Value: "a", Nonce: testNonce}, {Kind: MarkPreExec}, {Kind: MarkPromptStart}})
+	tr.Handle([]Mark{{Kind: MarkCommandLine, Value: "a", Nonce: testNonce}, {Kind: MarkPreExec}, {Kind: MarkCwd, Value: "/", Nonce: testNonce}})
 	if len(rec.evs) != 2 || rec.evs[1].EndedAt == nil || rec.evs[1].ExitCode != nil {
 		t.Fatalf("prompt without D: %+v", rec.evs)
 	}

@@ -141,6 +141,7 @@ type Tracker struct {
 	cwd           string
 	pending       *string  // command line from the last valid E mark, awaiting C
 	running       *Command // started, not yet finished
+	exit          *int     // exit code from the last D mark while running, awaiting a valid P
 	seen          bool     // a valid mark arrived: integration works in this shell
 }
 
@@ -172,6 +173,11 @@ func (t *Tracker) Handle(marks []Mark) {
 	}
 }
 
+// A and D marks carry no nonce, and anything the running command prints can emit
+// them (ssh to a host with shell integration, cat of a terminal log), so neither
+// ends a command on its own: D only records an exit code, and the shell's next
+// valid P mark (which every integration script prints after D, before A) ends the
+// running command with the last code recorded.
 func (t *Tracker) handle(m Mark) {
 	t.mu.Lock()
 	var events []Command
@@ -179,6 +185,11 @@ func (t *Tracker) handle(m Mark) {
 	case MarkCwd:
 		if t.nonceOK(m.Nonce) {
 			t.seen = true
+			if t.running != nil {
+				// The status is unknown when no D came before the prompt.
+				events = append(events, t.endLocked(t.exit))
+			}
+			t.pending = nil
 			cwd := m.Value
 			if t.translateMSYS {
 				cwd = TranslateMSYSPath(cwd)
@@ -196,7 +207,7 @@ func (t *Tracker) handle(m Mark) {
 			break // no trusted command line (e.g. a program printing OSC 133;C)
 		}
 		if t.running != nil {
-			events = append(events, t.endLocked(nil))
+			events = append(events, t.endLocked(t.exit))
 		}
 		t.running = &Command{
 			TaskID:    t.taskID,
@@ -209,20 +220,13 @@ func (t *Tracker) handle(m Mark) {
 		events = append(events, *t.running)
 	case MarkCommandDone:
 		if t.running != nil {
-			var code *int
+			t.exit = nil
 			if m.HasExit {
 				c := m.ExitCode
-				code = &c
+				t.exit = &c
 			}
-			events = append(events, t.endLocked(code))
 		}
-	case MarkPromptStart:
-		// A prompt without D: the command's status is unknown.
-		if t.running != nil {
-			events = append(events, t.endLocked(nil))
-		}
-		t.pending = nil
-	case MarkPromptEnd:
+	case MarkPromptStart, MarkPromptEnd:
 	}
 	t.mu.Unlock()
 	for _, c := range events {
@@ -248,7 +252,7 @@ func (t *Tracker) Close(shellExit int) {
 
 func (t *Tracker) endLocked(code *int) Command {
 	c := *t.running
-	t.running = nil
+	t.running, t.exit = nil, nil
 	end := t.now().UTC()
 	c.EndedAt = &end
 	c.ExitCode = code

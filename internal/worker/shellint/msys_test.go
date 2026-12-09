@@ -49,6 +49,7 @@ func TestTrackerTranslatesMSYSCwd(t *testing.T) {
 			{Kind: MarkCommandLine, Value: "git status", Nonce: nonce},
 			{Kind: MarkPreExec},
 			{Kind: MarkCommandDone, ExitCode: 0, HasExit: true},
+			{Kind: MarkCwd, Value: "/c/Users/alice/repo", Nonce: nonce},
 		})
 		if len(got) != 2 {
 			t.Fatalf("got %d events, want 2", len(got))
