@@ -1,12 +1,13 @@
 import { createRouter, defineRoutes } from '@solidjs/router';
-import { render, screen, waitFor } from '@solidjs/testing-library';
-import { flush } from 'solid-js';
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { Issue } from '../../core/models/syre.models';
+import { IssuePanel } from './IssuePanel';
 import { PlanView } from './PlanView';
 
-export function makeIssue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>): Issue {
+function makeIssue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>): Issue {
   return {
     sid: partial.sid ?? partial.id,
     slug: partial.slug ?? partial.title.toLowerCase().replace(/\s+/g, '-'),
@@ -24,7 +25,7 @@ export function makeIssue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>)
 }
 
 /** Stubs the reads an open IssuePanel makes. */
-export function stubIssueReads(app: AppContainer, issues: Issue[]): void {
+function stubIssueReads(app: AppContainer, issues: Issue[]): void {
   vi.spyOn(app.api, 'getIssue').mockImplementation(async (id: string) => ({
     issue: issues.find((i) => i.id === id)!,
     blocked_by: [],
@@ -92,5 +93,40 @@ describe('Plan side panel', () => {
     expect(screen.getByRole(role, { name: label })).toContainElement(screen.getByTestId('issue-panel'));
     expect(app.api.getIssue).toHaveBeenCalledTimes(1);
     unmount();
+  });
+});
+
+describe('IssuePanel', () => {
+  it('drops the previous issue\'s comments and note draft when another issue opens', async () => {
+    const app = createAppContainer({ hostWindow: null });
+    const a = makeIssue({ id: 'a', sid: 'ta', title: 'Schema' });
+    const b = makeIssue({ id: 'b', sid: 'tb', title: 'Store' });
+    stubIssueReads(app, [a, b]);
+    vi.mocked(app.api.listIssueComments).mockImplementation((id: string) =>
+      id === 'a'
+        ? Promise.resolve({
+            comments: [{ id: 'c1', issue_id: 'a', author: 'me', body: 'about A', created_at: '' }],
+          })
+        : new Promise(() => {}),
+    );
+    const [issue, setIssue] = createSignal(a);
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <IssuePanel issue={issue()} />
+      </AppContext>
+    ));
+    await screen.findByText('about A');
+    const note = screen.getByTestId('comment-input') as HTMLInputElement;
+    fireEvent.input(note, { target: { value: 'for A only' } });
+    flush();
+
+    setIssue(b);
+    flush();
+    await waitFor(() => expect(screen.getByTestId('issue-panel')).toHaveAttribute('data-issue', 'tb'));
+    expect(screen.queryByText('about A')).toBeNull();
+    expect((screen.getByTestId('comment-input') as HTMLInputElement).value).toBe('');
+    unmount();
+    vi.restoreAllMocks();
+    app.dispose();
   });
 });

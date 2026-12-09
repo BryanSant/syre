@@ -246,6 +246,13 @@ export function IssuePanel(props: IssuePanelProps) {
       setAttempts([]);
       setRefs([]);
       setRepos([]);
+      setComments([]);
+      setDigest(null);
+      setPacketText('');
+      setPacketNote('No packet yet.');
+      setComment('');
+      setRepoPick('');
+      setBlockerPick('');
       void reload(id, isCancelled);
       return () => {
         cancelled = true;
@@ -367,8 +374,10 @@ export function IssuePanel(props: IssuePanelProps) {
     if (!repoId) return;
     setBusy(true);
     setError('');
+    const id = props.issue.id;
     try {
-      const binding = await app.api.putIssueRepo(props.issue.id, repoId);
+      const binding = await app.api.putIssueRepo(id, repoId);
+      if (props.issue.id !== id) return;
       setRepos((list) => [...list.filter((b) => b.repo_id !== repoId), binding]);
       setRepoPick('');
     } catch (err) {
@@ -381,8 +390,10 @@ export function IssuePanel(props: IssuePanelProps) {
   const removeRepo = async (repoId: string): Promise<void> => {
     setBusy(true);
     setError('');
+    const id = props.issue.id;
     try {
-      await app.api.removeIssueRepo(props.issue.id, repoId);
+      await app.api.removeIssueRepo(id, repoId);
+      if (props.issue.id !== id) return;
       setRepos((list) => list.filter((b) => b.repo_id !== repoId));
     } catch (err) {
       setError(errText(err));
@@ -458,8 +469,11 @@ export function IssuePanel(props: IssuePanelProps) {
     if (!body) return;
     setBusy(true);
     setError('');
+    const id = props.issue.id;
     try {
-      const created = await app.issues.comment(props.issue.id, body);
+      const created = await app.issues.comment(id, body);
+      // The panel may have moved to another issue while this posted.
+      if (props.issue.id !== id) return;
       setComments((list) => [...list, created]);
       setComment('');
     } catch (err) {
