@@ -670,4 +670,3 @@ func (s *Service) linked(ctx context.Context, link fleet.Link, _ []string) {
 func (s *Service) git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	return runGit(ctx, dir, env, nil, args...)
 }
-
