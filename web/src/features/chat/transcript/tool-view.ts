@@ -37,8 +37,25 @@ export interface WebSource {
 
 type Obj = Record<string, unknown>;
 
+/**
+ * Each call's last view and the fields it was made from. A streaming turn asks for every
+ * tool call's view on each token (the activity steps are rebuilt), and a view parses the
+ * input and may diff an edit; a call that has not changed keeps its view. Keyed by the
+ * call object, compared by field: a store draft updates a call in place.
+ */
+const viewCache = new WeakMap<ShownToolCall, { deps: readonly unknown[]; view: ToolView }>();
+
 /** The view for one call; 'generic' when nothing better is known. */
 export function toolView(call: ShownToolCall): ToolView {
+  const deps = [call.name, call.kind, call.title, call.status, call.exit_code, call.input, call.output, call.paths?.join('\0')];
+  const hit = viewCache.get(call);
+  if (hit && hit.deps.every((d, i) => d === deps[i])) return hit.view;
+  const view = buildToolView(call);
+  viewCache.set(call, { deps, view });
+  return view;
+}
+
+function buildToolView(call: ShownToolCall): ToolView {
   const name = (call.name || '').toLowerCase();
   const input = parseInput(call.input ?? '');
   const output = tidyOutput(call.output ?? '');

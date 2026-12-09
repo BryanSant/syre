@@ -486,3 +486,16 @@ describe('terminal output', () => {
   });
 });
 
+
+describe('toolView cache', () => {
+  it('keeps a call’s view while it is unchanged and remakes it when a field changes in place', () => {
+    const call = { id: 'x', name: 'Bash', status: 'running', input: '{"command":"ls"}' } as AgentToolCall & { status: 'running' | 'completed' };
+    const first = toolView(call);
+    expect(toolView(call)).toBe(first);
+    call.output = 'a.go';
+    call.status = 'completed';
+    const second = toolView(call);
+    expect(second).not.toBe(first);
+    expect(second).toMatchObject({ shape: 'shell', output: 'a.go' });
+  });
+});
