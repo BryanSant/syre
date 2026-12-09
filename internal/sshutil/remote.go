@@ -85,7 +85,9 @@ func (s *posixScript) line(l string) { s.b.WriteString(l + "\n") }
 
 // begin and end print a step's markers; end takes the exit code from $rc.
 func (s *posixScript) begin(n scriptStep) { s.line(`printf '\n` + markerBegin + string(n) + `\n'`) }
-func (s *posixScript) end(n scriptStep)   { s.line(`printf '\n` + markerEnd + string(n) + ` %s\n' "$rc"`) }
+func (s *posixScript) end(n scriptStep) {
+	s.line(`printf '\n` + markerEnd + string(n) + ` %s\n' "$rc"`)
+}
 
 // step runs cmd as step n; fatal ends the script when it fails.
 func (s *posixScript) step(n scriptStep, cmd string, fatal bool) {
