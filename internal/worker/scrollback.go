@@ -58,8 +58,13 @@ func scrollbackHalfFor(total int64) int64 {
 
 // scrollback is one task's on-disk terminal output.
 type scrollback struct {
-	mu   sync.Mutex
-	path string
+	// mu guards the fields and the writes. rotMu is held for reading while retained reads
+	// the files and for writing while Write rotates the halves: a read (up to the whole
+	// scrollback) holds back only a rotation, never the PTY pump's appends. Lock order:
+	// mu, then rotMu.
+	mu    sync.Mutex
+	rotMu sync.RWMutex
+	path  string
 	f    *os.File
 	half int64
 	// size and lines are the bytes and newlines in <task>.log; prevSize and prevLines
@@ -110,6 +115,8 @@ func (s *scrollback) Write(p []byte) {
 
 func (s *scrollback) writeLocked(p []byte) {
 	if s.size+int64(len(p)) > s.half {
+		s.rotMu.Lock()
+		defer s.rotMu.Unlock()
 		s.f.Close()
 		_ = os.Rename(s.path, s.path+".1")
 		f, err := os.OpenFile(s.path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
@@ -150,11 +157,31 @@ func (s *scrollback) firstLine() int64 {
 	return s.baseLine
 }
 
-// retained reads what is on disk, holding the lock so a rotation cannot split the read.
+// retained reads what is on disk: the halves as they were when it was called, read while
+// no rotation can run (rotMu) but without holding up the writer's appends (mu).
 func (s *scrollback) retained() scrollbackData {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return readScrollbackFiles(s.path)
+	s.rotMu.RLock()
+	defer s.rotMu.RUnlock()
+	prevSize, size, first := s.prevSize, s.size, s.baseLine
+	s.mu.Unlock()
+	out := scrollbackData{data: make([]byte, 0, prevSize+size), firstLine: first}
+	for _, h := range []struct {
+		path string
+		n    int64
+	}{{s.path + ".1", prevSize}, {s.path, size}} {
+		if h.n == 0 {
+			continue
+		}
+		f, err := os.Open(h.path)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(f, h.n))
+		f.Close()
+		out.data = append(out.data, b...)
+	}
+	return out
 }
 
 func writeScrollbackMeta(path string, off, line int64) {

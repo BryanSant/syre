@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -20,6 +21,29 @@ func writeLines(w func([]byte), from, to int) {
 		}
 	}
 	w(buf.Bytes())
+}
+
+// While a page of the scrollback is being read, terminal output is still appended (only
+// a rotation waits for the read).
+func TestScrollbackReadDoesNotHoldUpWrites(t *testing.T) {
+	sb := openScrollbackSize(t.TempDir(), "t1", 1<<20)
+	defer sb.Close()
+	sb.Write([]byte("before\n"))
+	sb.rotMu.RLock() // a retained() read in progress
+	done := make(chan struct{})
+	go func() {
+		sb.Write([]byte("during\n"))
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a write waited for a scrollback read")
+	}
+	sb.rotMu.RUnlock()
+	if d := sb.retained(); string(d.data) != "before\nduring\n" {
+		t.Fatalf("retained %q", d.data)
+	}
 }
 
 // Lines keep their numbers when the oldest half is dropped: a range by number reads
