@@ -278,37 +278,91 @@ func chatTaskDigest(cs store.ChatSession, ev protocol.AgentChatEvent, summary st
 	return d
 }
 
+// emitChatEventLocked stamps, persists and applies one chat event under the chat's
+// lock: it updates the chat's turn state and session row, runs the question and
+// turn-end hooks, and broadcasts the event in seq order.
 func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o hubchat.EmitOpts) (store.ChatSession, protocol.AgentChatEvent, bool) {
 	rt := h.chatRT(chatID)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 
-	if o.FromMachine() && ev.Seq > 0 {
-		if rt.seqConn == o.FromWorker && ev.Seq <= rt.lastWorkerSeq {
-			return store.ChatSession{}, ev, false
-		}
-		rt.seqConn, rt.lastWorkerSeq = o.FromWorker, ev.Seq
+	if !rt.acceptWorkerSeq(ev, o) {
+		return store.ChatSession{}, ev, false
 	}
 	cs, err := h.store.GetChatSession(ctx, chatID)
 	if err != nil {
 		return store.ChatSession{}, ev, false
 	}
-	wasTurnActive := rt.turnActive || rt.turnID != ""
+	e := &chatEmit{h: h, chatID: chatID, rt: rt, o: o, ev: ev, before: cs, wasTurnActive: rt.turnActive || rt.turnID != ""}
+	if !e.persist(ctx, cs) {
+		return store.ChatSession{}, e.ev, false
+	}
+	ev = e.ev
+	rt.trackTurn(ev)
+
+	cs = e.deriveSession(ctx, cs)
+	transition := e.saveSession(ctx, cs)
+	e.runQuestionHooks(ctx, cs, transition)
+	e.finishTurn(ctx)
+	if e.keepAsking != nil {
+		h.questions.SetAskingActivity(cs, *e.keepAsking)
+	} else if !o.FromMachine() {
+		h.hubChatActivity(cs, ev)
+	}
+	// Broadcast under the chat lock so subscribers see events in seq order
+	// (sendChatEvent only enqueues).
+	h.sendChatEvent(chatID, protocol.MsgAgentChatEvent, ev)
+	return cs, ev, true
+}
+
+// chatEmit is one event emitChatEventLocked applies to a chat, with the chat's
+// runtime and the session as it was before the event.
+type chatEmit struct {
+	h      *Hub
+	chatID string
+	rt     *agentChatRT
+	o      hubchat.EmitOpts
+	ev     protocol.AgentChatEvent
+	before store.ChatSession
+	// wasTurnActive is whether an engine turn was running before the event.
+	wasTurnActive bool
+	// keepAsking is the open question that keeps the chat awaiting a decision.
+	keepAsking *store.Question
+}
+
+// acceptWorkerSeq drops a machine event whose seq the same link has already sent
+// and records the seq of one it has not; hub events always pass.
+func (rt *agentChatRT) acceptWorkerSeq(ev protocol.AgentChatEvent, o hubchat.EmitOpts) bool {
+	if o.FromMachine() && ev.Seq > 0 {
+		if rt.seqConn == o.FromWorker && ev.Seq <= rt.lastWorkerSeq {
+			return false
+		}
+		rt.seqConn, rt.lastWorkerSeq = o.FromWorker, ev.Seq
+	}
+	return true
+}
+
+// persist stamps the event (turn, time, chat, the chat's next seq, the issue's
+// attempt on its digest, kept tool detail and images) and appends it to the chat's
+// log; it reports false when the event was not stored.
+func (e *chatEmit) persist(ctx context.Context, cs store.ChatSession) bool {
+	h, rt, chatID := e.h, e.rt, e.chatID
 	if !rt.seqLoaded {
 		maxSeq, err := h.store.MaxChatEventSeq(ctx, chatID)
 		if err != nil {
 			h.logger.Warn("load chat seq failed", "chat_id", chatID, "err", err)
-			return store.ChatSession{}, ev, false
+			return false
 		}
 		rt.seq, rt.seqLoaded = maxSeq, true
 	}
+	ev := e.ev
 	if ev.TurnID == "" {
 		ev.TurnID = rt.turnID
 	}
 	if ev.At.IsZero() {
 		ev.At = time.Now().UTC()
-	} else if o.FromMachine() {
-		ev = normalizeWorkerEventTimes(ev, h.dispatch.conn(o.FromWorker))
+	} else if e.o.FromMachine() {
+		ev = normalizeWorkerEventTimes(ev, h.dispatch.conn(e.o.FromWorker))
 	}
 	ev.ChatID = chatID
 	ev.Seq = rt.seq + 1
@@ -321,21 +375,25 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	ev = h.keepToolDetail(ctx, chatID, ev)
 	ev = h.keepChatImages(ctx, chatID, ev)
+	e.ev = ev
 	raw, err := json.Marshal(ev, protocol.JSONOptions)
 	if err != nil {
-		return store.ChatSession{}, ev, false
+		return false
 	}
 	if _, err := h.store.AppendChatEvent(ctx, store.ChatEvent{
 		ChatID: chatID, Seq: ev.Seq, TurnID: ev.TurnID, Kind: ev.Kind, JSON: string(raw), CreatedAt: ev.At,
 	}); err != nil {
 		h.logger.Warn("persist chat event failed", "chat_id", chatID, "kind", ev.Kind, "err", err)
-		return store.ChatSession{}, ev, false
+		return false
 	}
 	rt.seq = ev.Seq
+	return true
+}
 
-	// Track underlying engine turn state independently of user-facing session status so
-	// parked waiting sessions (awaiting_decision with an open question) know when the engine turn
-	// is actually idle and ready to be woken.
+// trackTurn tracks the underlying engine turn state independently of user-facing
+// session status, so parked waiting sessions (awaiting_decision with an open
+// question) know when the engine turn is actually idle and ready to be woken.
+func (rt *agentChatRT) trackTurn(ev protocol.AgentChatEvent) {
 	switch ev.Kind {
 	case protocol.EventUserMessage:
 		rt.turnActive = true
@@ -366,80 +424,110 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
 		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
+}
 
-	before := cs
+// deriveSession applies the event and the caller's update to the session, then
+// holds the statuses the event must not change: awaiting a decision while a
+// question is open, suspended until the user resumes, and released or dormant
+// against a closing engine's last reports.
+func (e *chatEmit) deriveSession(ctx context.Context, cs store.ChatSession) store.ChatSession {
+	ev, before := e.ev, e.before
 	applyEventToSession(&cs, ev)
-	if o.Update != nil {
-		o.Update(&cs)
+	if e.o.Update != nil {
+		e.o.Update(&cs)
 	}
 	// Preserve honest waiting status (awaiting_decision / ActivityAsking) while any open/pending
 	// question exists, hiding per-agent MCP call limits and underlying engine dormancy.
-	var keepAsking *store.Question
 	if cs.QuestionID == "" {
-		switch ev.Kind {
-		case protocol.EventTurnEnd:
-			if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
-				if pq, ok := h.questions.PendingChatQuestion(ctx, chatID); ok {
-					cs.Status = protocol.ChatStatusAwaitingDecision
-					keepAsking = &pq
-				}
-			}
-		case protocol.EventStatus:
-			if ev.Status == protocol.ChatStatusIdle || ev.Status == protocol.ChatStatusDone {
-				if pq, ok := h.questions.PendingChatQuestion(ctx, chatID); ok {
-					cs.Status = protocol.ChatStatusAwaitingDecision
-					keepAsking = &pq
-				}
-			}
-		case protocol.EventElicitationOK:
-			if pq, ok := h.questions.PendingChatQuestion(ctx, chatID); ok {
-				cs.Status = protocol.ChatStatusAwaitingDecision
-				keepAsking = &pq
-			} else if before.Status == protocol.ChatStatusAwaitingDecision && !rt.turnActive && rt.turnID == "" && len(rt.asks) == 0 {
-				// Last open question resolved while the engine turn was already parked/idle:
-				// settle to done rather than flipping to working with no active turn.
-				cs.Status = protocol.ChatStatusDone
-			}
-		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
-			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
-			protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
-			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
-		}
+		e.keepAskingStatus(ctx, &cs)
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
 	// last reported.
-	if before.Status == protocol.ChatStatusSuspended && cs.SuspendedBy != "" && o.Cause == nil {
+	if before.Status == protocol.ChatStatusSuspended && cs.SuspendedBy != "" && e.o.Cause == nil {
 		cs.Status = protocol.ChatStatusSuspended
 	}
 	// A released or dormant chat keeps its status against what the engine we just closed
 	// reports as it shuts down (Manager.closeSession): the idle status, and a cancelled
 	// turn's end when one ran. A dormant chat revived by a new message is working first
 	// (sendAgentChat), so later reports apply again.
-	if (before.Status == protocol.ChatStatusReleased || before.Status == protocol.ChatStatusDormant) && o.FromMachine() &&
+	if (before.Status == protocol.ChatStatusReleased || before.Status == protocol.ChatStatusDormant) && e.o.FromMachine() &&
 		(ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusIdle || ev.Kind == protocol.EventTurnEnd) {
 		cs.Status = before.Status
 	}
+	return cs
+}
+
+// keepAskingStatus keeps the chat awaiting a decision (and sets keepAsking) when
+// its turn ends or idles, or a question resolves, while another question is still
+// open; the last question resolving on a parked turn settles the chat to done.
+func (e *chatEmit) keepAskingStatus(ctx context.Context, cs *store.ChatSession) {
+	h, ev, rt := e.h, e.ev, e.rt
+	switch ev.Kind {
+	case protocol.EventTurnEnd:
+		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
+			if pq, ok := h.questions.PendingChatQuestion(ctx, e.chatID); ok {
+				cs.Status = protocol.ChatStatusAwaitingDecision
+				e.keepAsking = &pq
+			}
+		}
+	case protocol.EventStatus:
+		if ev.Status == protocol.ChatStatusIdle || ev.Status == protocol.ChatStatusDone {
+			if pq, ok := h.questions.PendingChatQuestion(ctx, e.chatID); ok {
+				cs.Status = protocol.ChatStatusAwaitingDecision
+				e.keepAsking = &pq
+			}
+		}
+	case protocol.EventElicitationOK:
+		if pq, ok := h.questions.PendingChatQuestion(ctx, e.chatID); ok {
+			cs.Status = protocol.ChatStatusAwaitingDecision
+			e.keepAsking = &pq
+		} else if e.before.Status == protocol.ChatStatusAwaitingDecision && !rt.turnActive && rt.turnID == "" && len(rt.asks) == 0 {
+			// Last open question resolved while the engine turn was already parked/idle:
+			// settle to done rather than flipping to working with no active turn.
+			cs.Status = protocol.ChatStatusDone
+		}
+	case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
+	}
+}
+
+// saveSession gives a status change its cause, stores a changed session and
+// broadcasts what every browser's chat list shows; it returns the transition's
+// cause, or nil when the status did not change.
+func (e *chatEmit) saveSession(ctx context.Context, cs store.ChatSession) *store.Cause {
+	h, before := e.h, e.before
 	var transition *store.Cause
 	if cs.Status != before.Status {
-		c := h.chatEventCause(ctx, cs, ev, o)
+		c := h.chatEventCause(ctx, cs, e.ev, e.o)
 		cs.Cause = &c
 		transition = &c
 	}
-	if cs != before {
-		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
-			h.logger.Warn("update chat session failed", "chat_id", chatID, "err", err)
-		} else if cs.Status != before.Status || cs.Title != before.Title ||
-			cs.Agent != before.Agent || cs.AccountID != before.AccountID ||
-			cs.Model != before.Model || cs.Effort != before.Effort ||
-			cs.InputTokens != before.InputTokens || cs.OutputTokens != before.OutputTokens ||
-			cs.CacheReadTokens != before.CacheReadTokens || cs.CacheCreateTokens != before.CacheCreateTokens {
-			// Every browser's chat list (not just subscribers) shows status pills, active agent/model, and token totals.
-			h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
-		}
+	if cs == before {
+		return transition
 	}
-	turnStarted := !wasTurnActive && rt.turnActive
-	turnEnded := wasTurnActive && !rt.turnActive
+	if err := h.store.UpdateChatSession(ctx, cs); err != nil {
+		h.logger.Warn("update chat session failed", "chat_id", e.chatID, "err", err)
+	} else if cs.Status != before.Status || cs.Title != before.Title ||
+		cs.Agent != before.Agent || cs.AccountID != before.AccountID ||
+		cs.Model != before.Model || cs.Effort != before.Effort ||
+		cs.InputTokens != before.InputTokens || cs.OutputTokens != before.OutputTokens ||
+		cs.CacheReadTokens != before.CacheReadTokens || cs.CacheCreateTokens != before.CacheCreateTokens {
+		// Every browser's chat list (not just subscribers) shows status pills, active agent/model, and token totals.
+		h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
+	}
+	return transition
+}
+
+// runQuestionHooks records a status transition and tells delivery, delegations
+// and the question queue about it, about a turn that started or ended, and about
+// a question thread's or resolved elicitation's event.
+func (e *chatEmit) runQuestionHooks(ctx context.Context, cs store.ChatSession, transition *store.Cause) {
+	h, ev, before := e.h, e.ev, e.before
+	turnStarted := !e.wasTurnActive && e.rt.turnActive
+	turnEnded := e.wasTurnActive && !e.rt.turnActive
 	becameIdle := false
 	if transition != nil {
 		// Record outside the chat lock's critical path ordering concerns: the timeline
@@ -469,9 +557,16 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	if cs.QuestionID != "" {
 		h.questions.OnThreadChatEvent(ctx, cs, ev)
-	} else if o.FromMachine() && ev.Kind == protocol.EventElicitationOK && ev.Elicitation != nil {
+	} else if e.o.FromMachine() && ev.Kind == protocol.EventElicitationOK && ev.Elicitation != nil {
 		h.goBackground(func(bctx context.Context) { h.questions.OnElicitationResolved(bctx, cs.ID, ev.Elicitation.ID) })
 	}
+}
+
+// finishTurn closes out a turn that ended or errored: it coalesces the turn's
+// events, acknowledges the vetoes a normally ended turn carried, and takes the
+// queued follow-ups.
+func (e *chatEmit) finishTurn(ctx context.Context) {
+	h, ev, rt, chatID := e.h, e.ev, e.rt, e.chatID
 	if ev.TurnID != "" && (ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError) {
 		if err := h.store.CoalesceChatTurn(ctx, chatID, ev.TurnID); err != nil {
 			h.logger.Warn("coalesce chat turn failed", "chat_id", chatID, "err", err)
@@ -487,15 +582,6 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError {
 		h.takeFollowUpsLocked(rt, chatID)
 	}
-	if keepAsking != nil {
-		h.questions.SetAskingActivity(cs, *keepAsking)
-	} else if !o.FromMachine() {
-		h.hubChatActivity(cs, ev)
-	}
-	// Broadcast under the chat lock so subscribers see events in seq order
-	// (sendChatEvent only enqueues).
-	h.sendChatEvent(chatID, protocol.MsgAgentChatEvent, ev)
-	return cs, ev, true
 }
 
 // applyEventToSession derives the session's status, CLI session id and last error from ev.
