@@ -337,6 +337,16 @@ func (d *Daemon) handleCredentialHarvestRequest(req protocol.CredentialHarvestRe
 		})
 		return
 	}
+	// A daemon that runs no agent CLI of the host (tests, the e2e suite) never reads the
+	// host's sign-ins: they are the developer's.
+	if agentDiscoveryDisabled() {
+		d.sendJSON(protocol.MsgCredentialHarvestResult, protocol.CredentialHarvestResult{
+			RequestID: req.RequestID,
+			Provider:  provName,
+			Error:     DisableAgentDiscoveryEnv + " is set: this machine shares no sign-in of its own",
+		})
+		return
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		d.sendJSON(protocol.MsgCredentialHarvestResult, protocol.CredentialHarvestResult{

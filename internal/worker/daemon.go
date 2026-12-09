@@ -433,6 +433,14 @@ func (d *Daemon) SetVersion(v string) {
 
 // advertisedAgents lists installed drivers that this worker will actually accept tasks for.
 func (d *Daemon) advertisedAgents() []string {
+	// A daemon that runs no agent CLI of the host (tests, the e2e suite) advertises none:
+	// the hub would ask for their sign-ins, and those are the developer's.
+	if agentDiscoveryDisabled() {
+		if d.cfg.EnableMockDriver {
+			return []string{"mock"}
+		}
+		return []string{}
+	}
 	installed := d.registry.DetectInstalled(d.cfg.EnableMockDriver)
 	out := make([]string, 0, len(installed))
 	for _, a := range installed {
@@ -1105,6 +1113,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	if d.handleAgentUpdateMessage(env) {
+		return
+	}
+	if d.handleAgentInstallMessage(env) {
 		return
 	}
 	if d.handleGuestMessage(daemonCtx, env) {
