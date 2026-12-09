@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"sync"
+
+	"github.com/BryanSant/syre/internal/blob"
 )
 
 // PushOptions tune a push.
@@ -24,7 +26,7 @@ type PushOptions struct {
 // digest when dst has no tag). It returns root's descriptor.
 func (c *Client) Push(ctx context.Context, src Source, root Descriptor, dst Reference, opts PushOptions) (Descriptor, error) {
 	if dst.Digest != "" && dst.Digest != root.Digest {
-		return Descriptor{}, fmt.Errorf("%w: pushing %s as %s", ErrDigestMismatch, root.Digest, dst.Digest)
+		return Descriptor{}, fmt.Errorf("%w: pushing %s as %s", blob.ErrDigestMismatch, root.Digest, dst.Digest)
 	}
 	var blobs, manifests []Descriptor
 	if err := Walk(ctx, src, root, func(d Descriptor, kind WalkKind) error {
@@ -208,7 +210,7 @@ func (r registrySource) Open(ctx context.Context, d Descriptor) (io.ReadCloser, 
 func Transfer(ctx context.Context, src Source, root Descriptor, dst Target) error {
 	// dst read back: a Target that is also a Source (a Layout) gives what it holds.
 	held, _ := dst.(Source)
-	seen := map[Digest]bool{}
+	seen := map[blob.Digest]bool{}
 	var visit func(d Descriptor) error
 	visit = func(d Descriptor) error {
 		if seen[d.Digest] {

@@ -588,7 +588,7 @@ func (r *registryImages) PushImage(ctx context.Context, projectID, name, tag str
 	if r.reg == nil {
 		return pipeline.PushedImage{}, pipeline.ErrNoRegistry
 	}
-	got, err := r.reg.PushImage(ctx, projectID, name, tag, oci.Descriptor{Digest: oci.Digest(root.Digest), MediaType: root.MediaType, Size: root.Size})
+	got, err := r.reg.PushImage(ctx, projectID, name, tag, oci.Descriptor{Digest: blob.Digest(root.Digest), MediaType: root.MediaType, Size: root.Size})
 	if err != nil {
 		return pipeline.PushedImage{}, err
 	}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/oci/ocitest"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -97,7 +98,7 @@ type testImage struct {
 func (h *harness) image(arch, content string) testImage {
 	h.t.Helper()
 	put := func(b []byte, mediaType string) oci.Descriptor {
-		d := oci.Descriptor{MediaType: mediaType, Digest: oci.DigestOf(b), Size: int64(len(b))}
+		d := oci.Descriptor{MediaType: mediaType, Digest: blob.DigestOf(b), Size: int64(len(b))}
 		h.mu.Lock()
 		h.blobs[string(d.Digest)] = b
 		h.mu.Unlock()
@@ -292,13 +293,13 @@ func externalIndex(t *testing.T, reg *ocitest.Registry, repo string) (index, min
 		reg.Put(cfg)
 		reg.Put(layer)
 		m, err := json.Marshal(oci.Manifest{SchemaVersion: 2, MediaType: oci.MediaTypeImageManifest,
-			Config: oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: oci.DigestOf(cfg), Size: int64(len(cfg))},
-			Layers: []oci.Descriptor{{MediaType: oci.MediaTypeImageLayer, Digest: oci.DigestOf(layer), Size: int64(len(layer))}}})
+			Config: oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: blob.DigestOf(cfg), Size: int64(len(cfg))},
+			Layers: []oci.Descriptor{{MediaType: oci.MediaTypeImageLayer, Digest: blob.DigestOf(layer), Size: int64(len(layer))}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		d := reg.PutManifest(repo, "", oci.MediaTypeImageManifest, m)
-		return oci.Descriptor{MediaType: oci.MediaTypeImageManifest, Digest: oci.Digest(d), Size: int64(len(m)),
+		return oci.Descriptor{MediaType: oci.MediaTypeImageManifest, Digest: blob.Digest(d), Size: int64(len(m)),
 			Platform: &oci.Platform{OS: "linux", Architecture: arch}}
 	}
 	other := "arm64"

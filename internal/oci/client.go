@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/blob"
 )
 
 // Credential is how a client signs in to one registry: a user name and password (or
@@ -522,12 +524,12 @@ func (c *Client) GetManifest(ctx context.Context, ref Reference) (Descriptor, []
 	if err != nil {
 		return Descriptor{}, nil, fmt.Errorf("manifest %s: %w", ref, err)
 	}
-	d := Descriptor{MediaType: mediaTypeOf(resp.Header.Get("Content-Type")), Digest: DigestOf(body), Size: int64(len(body))}
+	d := Descriptor{MediaType: mediaTypeOf(resp.Header.Get("Content-Type")), Digest: blob.DigestOf(body), Size: int64(len(body))}
 	if ref.Digest != "" && d.Digest != ref.Digest {
-		return Descriptor{}, nil, fmt.Errorf("%w: manifest %s is %s", ErrDigestMismatch, ref, d.Digest)
+		return Descriptor{}, nil, fmt.Errorf("%w: manifest %s is %s", blob.ErrDigestMismatch, ref, d.Digest)
 	}
-	if h := resp.Header.Get("Docker-Content-Digest"); h != "" && Digest(h) != d.Digest {
-		return Descriptor{}, nil, fmt.Errorf("%w: manifest %s: the registry says %s, the bytes are %s", ErrDigestMismatch, ref, h, d.Digest)
+	if h := resp.Header.Get("Docker-Content-Digest"); h != "" && blob.Digest(h) != d.Digest {
+		return Descriptor{}, nil, fmt.Errorf("%w: manifest %s: the registry says %s, the bytes are %s", blob.ErrDigestMismatch, ref, h, d.Digest)
 	}
 	if _, ok := KindOf(d.MediaType); !ok {
 		// A registry that does not echo the type: the body's own field says it.
@@ -556,7 +558,7 @@ func (c *Client) Resolve(ctx context.Context, ref Reference) (Descriptor, error)
 		return Descriptor{}, failure(resp)
 	}
 	drain(resp)
-	d, err := ParseDigest(resp.Header.Get("Docker-Content-Digest"))
+	d, err := blob.ParseDigest(resp.Header.Get("Docker-Content-Digest"))
 	if err != nil || resp.ContentLength < 0 {
 		// A registry that does not say: fetch it.
 		desc, _, err := c.GetManifest(ctx, ref)
@@ -568,9 +570,9 @@ func (c *Client) Resolve(ctx context.Context, ref Reference) (Descriptor, error)
 // PutManifest uploads a manifest under ref's tag (or its digest) and returns its
 // descriptor.
 func (c *Client) PutManifest(ctx context.Context, ref Reference, mediaType string, body []byte) (Descriptor, error) {
-	d := Descriptor{MediaType: mediaType, Digest: DigestOf(body), Size: int64(len(body))}
+	d := Descriptor{MediaType: mediaType, Digest: blob.DigestOf(body), Size: int64(len(body))}
 	if ref.Digest != "" && ref.Digest != d.Digest {
-		return Descriptor{}, fmt.Errorf("%w: the manifest is %s, not %s", ErrDigestMismatch, d.Digest, ref.Digest)
+		return Descriptor{}, fmt.Errorf("%w: the manifest is %s, not %s", blob.ErrDigestMismatch, d.Digest, ref.Digest)
 	}
 	resp, err := c.do(ctx, ref.Registry, request{method: http.MethodPut, url: c.repoURL(ref, "manifests/"+ref.Ref()),
 		header: http.Header{"Content-Type": {mediaType}}, body: body, scope: pushScope(ref.Repository)})
@@ -581,8 +583,8 @@ func (c *Client) PutManifest(ctx context.Context, ref Reference, mediaType strin
 		return Descriptor{}, failure(resp)
 	}
 	drain(resp)
-	if h := resp.Header.Get("Docker-Content-Digest"); h != "" && Digest(h) != d.Digest {
-		return Descriptor{}, fmt.Errorf("%w: the registry stored %s as %s", ErrDigestMismatch, d.Digest, h)
+	if h := resp.Header.Get("Docker-Content-Digest"); h != "" && blob.Digest(h) != d.Digest {
+		return Descriptor{}, fmt.Errorf("%w: the registry stored %s as %s", blob.ErrDigestMismatch, d.Digest, h)
 	}
 	return d, nil
 }
@@ -623,7 +625,7 @@ func (c *Client) BlobExists(ctx context.Context, repo Reference, d Descriptor) (
 // breaks resumes where it stopped (Range), a few times. Nothing written to w is taken
 // back on a mismatch: write to a Target, which checks before keeping.
 func (c *Client) FetchBlob(ctx context.Context, repo Reference, d Descriptor, w io.Writer) error {
-	v := NewVerifier()
+	v := blob.NewHasher()
 	out := io.MultiWriter(w, v)
 	var last error
 	for try := 0; try < attempts; try++ {
@@ -643,7 +645,7 @@ func (c *Client) FetchBlob(ctx context.Context, repo Reference, d Descriptor, w 
 		switch {
 		case resp.StatusCode == http.StatusOK && v.Size() > 0:
 			// The registry ignored the range: start again.
-			v = NewVerifier()
+			v = blob.NewHasher()
 			if s, ok := w.(io.Seeker); ok {
 				if _, err := s.Seek(0, io.SeekStart); err != nil {
 					drain(resp)
@@ -730,7 +732,7 @@ func location(resp *http.Response) (string, error) {
 }
 
 // withDigest adds ?digest= to an upload URL, keeping its own query (a state token).
-func withDigest(loc string, d Digest) (string, error) {
+func withDigest(loc string, d blob.Digest) (string, error) {
 	u, err := url.Parse(loc)
 	if err != nil {
 		return "", err
@@ -801,8 +803,8 @@ func (c *Client) putWhole(ctx context.Context, repo Reference, d Descriptor, ope
 	if err != nil {
 		return fmt.Errorf("blob %s: %w", d.Digest, err)
 	}
-	if got := DigestOf(body); got != d.Digest || int64(len(body)) != d.Size {
-		return fmt.Errorf("%w: the source's %s reads as %s", ErrDigestMismatch, d.Digest, got)
+	if got := blob.DigestOf(body); got != d.Digest || int64(len(body)) != d.Size {
+		return fmt.Errorf("%w: the source's %s reads as %s", blob.ErrDigestMismatch, d.Digest, got)
 	}
 	put, err := withDigest(loc, d.Digest)
 	if err != nil {
@@ -828,7 +830,7 @@ func (c *Client) putChunked(ctx context.Context, repo Reference, d Descriptor, o
 		return err
 	}
 	defer func() { _ = rc.Close() }() // read to its end or abandoned
-	v := NewVerifier()
+	v := blob.NewHasher()
 	var sent int64
 	buf := make([]byte, chunk)
 	failures := 0
@@ -897,12 +899,12 @@ func (c *Client) putChunked(ctx context.Context, repo Reference, d Descriptor, o
 }
 
 // reopenAt opens the content again and skips to offset, hashing what it skips.
-func (c *Client) reopenAt(ctx context.Context, open Opener, offset int64) (io.ReadCloser, *Verifier, error) {
+func (c *Client) reopenAt(ctx context.Context, open Opener, offset int64) (io.ReadCloser, *blob.Hasher, error) {
 	rc, err := open(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	v := NewVerifier()
+	v := blob.NewHasher()
 	if _, err := io.CopyN(v, rc, offset); err != nil {
 		_ = rc.Close() // the copy's error is the one to report
 		return nil, nil, err

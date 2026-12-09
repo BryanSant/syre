@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/blob"
 )
 
 // Source is content a push reads: an image layout or an archive a runtime saved.
@@ -86,10 +87,12 @@ func CreateLayout(dir string) (*Layout, error) {
 // Dir is the layout's directory.
 func (l *Layout) Dir() string { return l.dir }
 
-func (l *Layout) blobPath(d Digest) string { return filepath.Join(l.dir, "blobs", "sha256", d.Hex()) }
+func (l *Layout) blobPath(d blob.Digest) string {
+	return filepath.Join(l.dir, "blobs", "sha256", d.Hex())
+}
 
 // BlobPath is the file that holds blob d in the layout (it may not exist).
-func (l *Layout) BlobPath(d Digest) string { return l.blobPath(d) }
+func (l *Layout) BlobPath(d blob.Digest) string { return l.blobPath(d) }
 
 // Index reads index.json.
 func (l *Layout) Index(context.Context) (Index, error) {
@@ -112,7 +115,7 @@ func (l *Layout) readIndex() (Index, error) {
 
 // Open reads a blob of the layout.
 func (l *Layout) Open(_ context.Context, d Descriptor) (io.ReadCloser, error) {
-	if _, err := ParseDigest(string(d.Digest)); err != nil {
+	if _, err := blob.ParseDigest(string(d.Digest)); err != nil {
 		return nil, err
 	}
 	f, err := os.Open(l.blobPath(d.Digest))
@@ -124,7 +127,7 @@ func (l *Layout) Open(_ context.Context, d Descriptor) (io.ReadCloser, error) {
 
 // Exists reports whether the layout holds d with its size.
 func (l *Layout) Exists(_ context.Context, d Descriptor) (bool, error) {
-	if _, err := ParseDigest(string(d.Digest)); err != nil {
+	if _, err := blob.ParseDigest(string(d.Digest)); err != nil {
 		return false, err
 	}
 	fi, err := os.Stat(l.blobPath(d.Digest))
@@ -139,7 +142,7 @@ func (l *Layout) Exists(_ context.Context, d Descriptor) (bool, error) {
 
 // Write stores a blob, checked against d before it becomes visible.
 func (l *Layout) Write(ctx context.Context, d Descriptor, r io.Reader) error {
-	if _, err := ParseDigest(string(d.Digest)); err != nil {
+	if _, err := blob.ParseDigest(string(d.Digest)); err != nil {
 		return err
 	}
 	final := l.blobPath(d.Digest)
@@ -151,7 +154,7 @@ func (l *Layout) Write(ctx context.Context, d Descriptor, r io.Reader) error {
 		return err
 	}
 	tmp := f.Name()
-	v := NewVerifier()
+	v := blob.NewHasher()
 	_, err = io.Copy(io.MultiWriter(f, v), ctxReader{ctx: ctx, r: r})
 	if err == nil {
 		err = v.Check(d.Digest, d.Size)
@@ -234,7 +237,7 @@ func Root(ctx context.Context, src Source, name string) (Descriptor, error) {
 // config and layers), children before their parent, each digest once. Non-distributable
 // layers are skipped.
 func Walk(ctx context.Context, src Source, root Descriptor, fn func(d Descriptor, kind WalkKind) error) error {
-	seen := map[Digest]bool{}
+	seen := map[blob.Digest]bool{}
 	var visit func(d Descriptor) error
 	visit = func(d Descriptor) error {
 		if seen[d.Digest] {
@@ -295,8 +298,8 @@ func readContent(ctx context.Context, src Source, d Descriptor, max int64) ([]by
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", d.Digest, err)
 	}
-	if got := DigestOf(b); got != d.Digest || (d.Size > 0 && int64(len(b)) != d.Size) {
-		return nil, fmt.Errorf("%w: %s read as %s (%d bytes)", ErrDigestMismatch, d.Digest, got, len(b))
+	if got := blob.DigestOf(b); got != d.Digest || (d.Size > 0 && int64(len(b)) != d.Size) {
+		return nil, fmt.Errorf("%w: %s read as %s (%d bytes)", blob.ErrDigestMismatch, d.Digest, got, len(b))
 	}
 	return b, nil
 }
@@ -336,7 +339,7 @@ func WriteArchive(ctx context.Context, w io.Writer, src Source, root Descriptor,
 			return err
 		}
 		defer rc.Close()
-		v := NewVerifier()
+		v := blob.NewHasher()
 		if err := put("blobs/sha256/"+d.Digest.Hex(), d.Size, io.TeeReader(io.LimitReader(rc, d.Size), v)); err != nil {
 			return err
 		}

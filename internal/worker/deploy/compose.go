@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/container"
@@ -145,7 +146,7 @@ func (a *Applier) ensureImage(ctx context.Context, e envDir, deployID, rel strin
 		}
 		return nil
 	}
-	root := oci.Descriptor{MediaType: im.MediaType, Digest: oci.Digest(im.Digest), Size: im.Size}
+	root := oci.Descriptor{MediaType: im.MediaType, Digest: blob.Digest(im.Digest), Size: im.Size}
 	dir := filepath.Join(e.dir, ".images", root.Digest.Hex())
 	if err := os.RemoveAll(dir); err != nil {
 		return err
@@ -209,7 +210,7 @@ func (a *Applier) pullExternal(ctx context.Context, deployID string, im protocol
 	if err != nil {
 		return oci.Descriptor{}, err
 	}
-	if ref.Digest != oci.Digest(im.Digest) {
+	if ref.Digest != blob.Digest(im.Digest) {
 		return oci.Descriptor{}, fmt.Errorf("%s is not pinned to %s", im.Reference, im.Digest)
 	}
 	c := &oci.Client{HTTP: a.registries, Credentials: &hubCredential{ask: a.credential, deployID: deployID, reference: im.Reference, now: a.now},
@@ -254,7 +255,7 @@ func (h *hubCredential) Credential(ctx context.Context, _ string) (oci.Credentia
 // fetchImage downloads root and everything it reaches over the link, straight into the
 // layout (each blob is checked against its digest as it lands), skipping what it holds.
 func (a *Applier) fetchImage(ctx context.Context, deployID string, l *oci.Layout, root oci.Descriptor) error {
-	seen := map[oci.Digest]bool{}
+	seen := map[blob.Digest]bool{}
 	var visit func(d oci.Descriptor) error
 	visit = func(d oci.Descriptor) error {
 		if seen[d.Digest] || !d.Distributable() {
@@ -345,7 +346,7 @@ func validateCompose(where string, sv protocol.DeployService) []error {
 		errs = append(errs, fmt.Errorf("%s: a compose service pins at least one image", where))
 	}
 	for _, im := range sv.Images {
-		if _, err := oci.ParseDigest(im.Digest); err != nil {
+		if _, err := blob.ParseDigest(im.Digest); err != nil {
 			errs = append(errs, fmt.Errorf("%s: image %s: %w", where, im.Name, err))
 		}
 		if im.External {

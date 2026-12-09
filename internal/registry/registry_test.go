@@ -190,7 +190,7 @@ func random(t *testing.T, n int) []byte {
 
 func put(t *testing.T, l *oci.Layout, mediaType string, b []byte) oci.Descriptor {
 	t.Helper()
-	d := oci.Descriptor{MediaType: mediaType, Digest: oci.DigestOf(b), Size: int64(len(b))}
+	d := oci.Descriptor{MediaType: mediaType, Digest: blob.DigestOf(b), Size: int64(len(b))}
 	if err := l.Write(context.Background(), d, bytes.NewReader(b)); err != nil {
 		t.Fatal(err)
 	}
@@ -534,13 +534,13 @@ func TestAuthAndNames(t *testing.T) {
 func TestUploadsAndMistakes(t *testing.T) {
 	w := newWorld(t)
 	data := []byte("some layer bytes")
-	d := string(oci.DigestOf(data))
+	d := string(blob.DigestOf(data))
 	// A monolithic upload whose bytes are not the digest's: DIGEST_INVALID, nothing kept.
-	r := w.do(http.MethodPost, "/v2/factory/api/blobs/uploads/?digest="+string(oci.DigestOf([]byte("other"))), machineToken, data, nil)
+	r := w.do(http.MethodPost, "/v2/factory/api/blobs/uploads/?digest="+string(blob.DigestOf([]byte("other"))), machineToken, data, nil)
 	if r.StatusCode != http.StatusBadRequest || code(t, r) != "DIGEST_INVALID" {
 		t.Fatalf("mismatched upload: %d", r.StatusCode)
 	}
-	if r := w.do(http.MethodHead, "/v2/factory/api/blobs/"+string(oci.DigestOf([]byte("other"))), machineToken, nil, nil); r.StatusCode != http.StatusNotFound {
+	if r := w.do(http.MethodHead, "/v2/factory/api/blobs/"+string(blob.DigestOf([]byte("other"))), machineToken, nil, nil); r.StatusCode != http.StatusNotFound {
 		t.Fatalf("a mismatched blob is there: %d", r.StatusCode)
 	}
 	// Chunks out of order: 416; a retried chunk: 416; status says where it is.
@@ -563,14 +563,14 @@ func TestUploadsAndMistakes(t *testing.T) {
 	}
 	// The last bytes in the closing PUT, with a wrong digest: refused and the upload
 	// dropped.
-	if r := w.do(http.MethodPut, loc+"?digest="+string(oci.DigestOf([]byte("x"))), machineToken, data[5:], nil); r.StatusCode != http.StatusBadRequest {
+	if r := w.do(http.MethodPut, loc+"?digest="+string(blob.DigestOf([]byte("x"))), machineToken, data[5:], nil); r.StatusCode != http.StatusBadRequest {
 		t.Fatalf("wrong digest at the end: %d", r.StatusCode)
 	}
 	if r := w.do(http.MethodGet, loc, machineToken, nil, nil); r.StatusCode != http.StatusNotFound || code(t, r) != "BLOB_UPLOAD_UNKNOWN" {
 		t.Fatalf("a dropped upload: %d", r.StatusCode)
 	}
 	// A manifest naming a blob the repository does not hold: MANIFEST_BLOB_UNKNOWN.
-	cfg := oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: oci.Digest(d), Size: int64(len(data))}
+	cfg := oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: blob.Digest(d), Size: int64(len(data))}
 	body := marshal(t, oci.Manifest{SchemaVersion: 2, MediaType: oci.MediaTypeImageManifest, Config: cfg, Layers: []oci.Descriptor{}})
 	r = w.do(http.MethodPut, "/v2/factory/api/manifests/v1", machineToken, body, map[string]string{"Content-Type": oci.MediaTypeImageManifest})
 	if r.StatusCode != http.StatusBadRequest || code(t, r) != "MANIFEST_BLOB_UNKNOWN" {
@@ -583,11 +583,11 @@ func TestUploadsAndMistakes(t *testing.T) {
 	if r := w.do(http.MethodPost, "/v2/factory/api/blobs/uploads/?digest="+d, machineToken, data, nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("monolithic upload: %d", r.StatusCode)
 	}
-	if r := w.do(http.MethodPut, "/v2/factory/api/manifests/"+string(oci.DigestOf([]byte("x"))), machineToken, body, map[string]string{"Content-Type": oci.MediaTypeImageManifest}); code(t, r) != "DIGEST_INVALID" {
+	if r := w.do(http.MethodPut, "/v2/factory/api/manifests/"+string(blob.DigestOf([]byte("x"))), machineToken, body, map[string]string{"Content-Type": oci.MediaTypeImageManifest}); code(t, r) != "DIGEST_INVALID" {
 		t.Fatalf("manifest under another digest: %d", r.StatusCode)
 	}
 	r = w.do(http.MethodPut, "/v2/factory/api/manifests/v1", machineToken, body, map[string]string{"Content-Type": oci.MediaTypeImageManifest})
-	if r.StatusCode != http.StatusCreated || r.Header.Get("Docker-Content-Digest") != string(oci.DigestOf(body)) {
+	if r.StatusCode != http.StatusCreated || r.Header.Get("Docker-Content-Digest") != string(blob.DigestOf(body)) {
 		t.Fatalf("manifest: %d", r.StatusCode)
 	}
 	// Blob ranges.
@@ -618,7 +618,7 @@ func TestClientVerifiesDigests(t *testing.T) {
 		}
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
-		if strings.Contains(r.URL.Path, "/blobs/"+string(oci.DigestOf(layer))) && len(b) > 0 {
+		if strings.Contains(r.URL.Path, "/blobs/"+string(blob.DigestOf(layer))) && len(b) > 0 {
 			b[0] ^= 0xff
 		}
 		for k, v := range resp.Header {
@@ -632,10 +632,10 @@ func TestClientVerifiesDigests(t *testing.T) {
 	ec := &oci.Client{Credentials: oci.Credentials{u.Host: {Password: machineToken}}}
 	ref, _ := oci.ParseReference(u.Host + "/factory/api:v1")
 	dst := newLayout(t)
-	if _, err := ec.Pull(ctx, ref, dst, oci.PullOptions{}); !errors.Is(err, oci.ErrDigestMismatch) {
+	if _, err := ec.Pull(ctx, ref, dst, oci.PullOptions{}); !errors.Is(err, blob.ErrDigestMismatch) {
 		t.Fatalf("a tampered layer: %v", err)
 	}
-	if ok, _ := dst.Exists(ctx, oci.Descriptor{Digest: oci.DigestOf(layer), Size: int64(len(layer))}); ok {
+	if ok, _ := dst.Exists(ctx, oci.Descriptor{Digest: blob.DigestOf(layer), Size: int64(len(layer))}); ok {
 		t.Fatal("the tampered layer was kept")
 	}
 }
@@ -712,7 +712,7 @@ func TestTagsDeleteAndReferrers(t *testing.T) {
 		t.Fatalf("tags after deleting the manifest: %v %v", tags, err)
 	}
 	// A blob of the repository, deleted, is not served there any more.
-	layer := oci.Descriptor{Digest: oci.DigestOf(nil)}
+	layer := oci.Descriptor{Digest: blob.DigestOf(nil)}
 	_ = oci.Walk(ctx, src, m, func(d oci.Descriptor, k oci.WalkKind) error {
 		if k == oci.WalkBlob && d.MediaType == oci.MediaTypeImageLayerGz {
 			layer = d

@@ -62,15 +62,37 @@ func (d Digest) Hex() string { return strings.TrimPrefix(string(d), prefix) }
 func (d Digest) String() string { return string(d) }
 
 // Hasher computes a digest as bytes are written to it.
-type Hasher struct{ h hash.Hash }
+type Hasher struct {
+	h hash.Hash
+	n int64
+}
 
 // NewHasher returns an empty Hasher.
 func NewHasher() *Hasher { return &Hasher{h: sha256.New()} }
 
-func (x *Hasher) Write(p []byte) (int, error) { return x.h.Write(p) }
+func (x *Hasher) Write(p []byte) (int, error) {
+	n, err := x.h.Write(p)
+	x.n += int64(n)
+	return n, err
+}
 
 // Digest is the digest of everything written so far.
 func (x *Hasher) Digest() Digest { return Digest(prefix + hex.EncodeToString(x.h.Sum(nil))) }
+
+// Size is how many bytes were written.
+func (x *Hasher) Size() int64 { return x.n }
+
+// Check reports ErrDigestMismatch unless what was written is d's content (size < 0: any
+// size).
+func (x *Hasher) Check(d Digest, size int64) error {
+	if size >= 0 && x.n != size {
+		return fmt.Errorf("%w: %s is %d bytes, not %d", ErrDigestMismatch, d, x.n, size)
+	}
+	if got := x.Digest(); got != d {
+		return fmt.Errorf("%w: expected %s, got %s", ErrDigestMismatch, d, got)
+	}
+	return nil
+}
 
 // DigestOf is the digest of b.
 func DigestOf(b []byte) Digest {

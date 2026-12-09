@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -65,7 +66,7 @@ func fakeImageArchive(t *testing.T) (string, oci.Descriptor) {
 		t.Fatal(err)
 	}
 	put := func(b []byte, mediaType string) oci.Descriptor {
-		d := oci.Descriptor{MediaType: mediaType, Digest: oci.DigestOf(b), Size: int64(len(b))}
+		d := oci.Descriptor{MediaType: mediaType, Digest: blob.DigestOf(b), Size: int64(len(b))}
 		if err := l.Write(ctx, d, bytes.NewReader(b)); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +150,7 @@ func TestRunAtCommitBuildsAndUploadsImages(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if string(oci.DigestOf(b)) != string(a.Digest) || int64(len(b)) != a.Size {
+					if string(blob.DigestOf(b)) != string(a.Digest) || int64(len(b)) != a.Size {
 						return fmt.Errorf("%s is not its digest", a.Name)
 					}
 					uploaded[string(a.Digest)] = b

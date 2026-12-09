@@ -56,7 +56,7 @@ func buildImage(t *testing.T, content string) builtImage {
 	t.Helper()
 	im := builtImage{blobs: map[string][]byte{}}
 	add := func(b []byte, mediaType string) oci.Descriptor {
-		d := oci.Descriptor{MediaType: mediaType, Digest: oci.DigestOf(b), Size: int64(len(b))}
+		d := oci.Descriptor{MediaType: mediaType, Digest: blob.DigestOf(b), Size: int64(len(b))}
 		im.blobs[string(d.Digest)] = b
 		im.order = append(im.order, string(d.Digest))
 		return d

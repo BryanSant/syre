@@ -284,7 +284,7 @@ func TestPushToAnExternalRegistry(t *testing.T) {
 	src := newLayout(t)
 	root := image(t, src, "amd64", random(t, 3000), random(t, 70<<10))
 	for _, d := range digests(t, src, root) {
-		b, err := os.ReadFile(src.BlobPath(oci.Digest(d)))
+		b, err := os.ReadFile(src.BlobPath(d))
 		if err != nil {
 			t.Fatal(err)
 		}

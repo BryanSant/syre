@@ -58,7 +58,7 @@ func (s *Service) PushImage(ctx context.Context, projectID, path, tag string, ro
 	src := storeSource{blobs: s.blobs, keeper: s.keeper}
 	err = oci.Walk(ctx, src, root, func(d oci.Descriptor, kind oci.WalkKind) error {
 		out.Size += d.Size
-		bd := blob.Digest(d.Digest)
+		bd := d.Digest
 		switch kind {
 		case oci.WalkBlob:
 			s.keeper.Keep(bd)
@@ -151,7 +151,7 @@ type storeSource struct {
 func (storeSource) Index(context.Context) (oci.Index, error) { return oci.Index{}, nil }
 
 func (s storeSource) Open(ctx context.Context, d oci.Descriptor) (io.ReadCloser, error) {
-	bd := blob.Digest(d.Digest)
+	bd := d.Digest
 	s.keeper.Keep(bd)
 	rc, _, err := s.blobs.Get(ctx, bd)
 	if errors.Is(err, blob.ErrNotFound) {

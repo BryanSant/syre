@@ -9,14 +9,13 @@
 package oci
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/blob"
 )
 
 // Media types Syre reads and writes. A registry stores any manifest of the four
@@ -47,79 +46,11 @@ var ManifestMediaTypes = []string{MediaTypeImageManifest, MediaTypeImageIndex, M
 const AnnotationRefName = "org.opencontainers.image.ref.name"
 
 var (
-	// ErrInvalidDigest: not "sha256:" and 64 lower-case hex characters.
-	ErrInvalidDigest = errors.New("a digest is sha256: and 64 lower-case hex characters")
-	// ErrDigestMismatch: the bytes do not hash to their digest, or are not their size.
-	ErrDigestMismatch = errors.New("the content does not match its digest")
 	// ErrInvalidManifest: not a manifest or index of a type Syre knows, or not JSON.
 	ErrInvalidManifest = errors.New("invalid manifest")
 	// ErrNotFound: the registry, layout or archive has no such content.
 	ErrNotFound = errors.New("not found")
 )
-
-// Digest names content: "sha256:<64 lower-case hex>". Syre's registry and client hash
-// with SHA-256 only.
-type Digest string
-
-const digestPrefix = "sha256:"
-
-// ParseDigest checks s is a digest.
-func ParseDigest(s string) (Digest, error) {
-	h, ok := strings.CutPrefix(s, digestPrefix)
-	if !ok || len(h) != sha256.Size*2 {
-		return "", fmt.Errorf("%w: %q", ErrInvalidDigest, s)
-	}
-	for i := 0; i < len(h); i++ {
-		if c := h[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return "", fmt.Errorf("%w: %q", ErrInvalidDigest, s)
-		}
-	}
-	return Digest(s), nil
-}
-
-// Hex is the digest's hex part.
-func (d Digest) Hex() string { return strings.TrimPrefix(string(d), digestPrefix) }
-
-func (d Digest) String() string { return string(d) }
-
-// DigestOf is the digest of b.
-func DigestOf(b []byte) Digest {
-	sum := sha256.Sum256(b)
-	return Digest(digestPrefix + hex.EncodeToString(sum[:]))
-}
-
-// Verifier hashes what is written to it, to check content against its descriptor.
-type Verifier struct {
-	h hash.Hash
-	n int64
-}
-
-// NewVerifier returns an empty Verifier.
-func NewVerifier() *Verifier { return &Verifier{h: sha256.New()} }
-
-func (v *Verifier) Write(p []byte) (int, error) {
-	n, err := v.h.Write(p)
-	v.n += int64(n)
-	return n, err
-}
-
-// Digest is the digest of what was written.
-func (v *Verifier) Digest() Digest { return Digest(digestPrefix + hex.EncodeToString(v.h.Sum(nil))) }
-
-// Size is how many bytes were written.
-func (v *Verifier) Size() int64 { return v.n }
-
-// Check reports ErrDigestMismatch unless what was written is d's content (size < 0: any
-// size).
-func (v *Verifier) Check(d Digest, size int64) error {
-	if size >= 0 && v.n != size {
-		return fmt.Errorf("%w: %s is %d bytes, not %d", ErrDigestMismatch, d, v.n, size)
-	}
-	if got := v.Digest(); got != d {
-		return fmt.Errorf("%w: expected %s, got %s", ErrDigestMismatch, d, got)
-	}
-	return nil
-}
 
 // Platform is what an image of an index runs on.
 type Platform struct {
@@ -141,7 +72,7 @@ func (p Platform) String() string {
 // Descriptor points at content by digest.
 type Descriptor struct {
 	MediaType    string            `json:"mediaType"`
-	Digest       Digest            `json:"digest"`
+	Digest       blob.Digest       `json:"digest"`
 	Size         int64             `json:"size"`
 	URLs         []string          `json:"urls,omitempty"`
 	Annotations  map[string]string `json:"annotations,omitempty"`
@@ -205,7 +136,7 @@ func KindOf(mediaType string) (ManifestKind, bool) {
 type Parsed struct {
 	MediaType string
 	Kind      ManifestKind
-	Digest    Digest
+	Digest    blob.Digest
 	Size      int64
 	// Blobs are the config and the distributable layers of an image manifest.
 	Blobs []Descriptor
@@ -246,9 +177,9 @@ func ParseManifest(contentType string, body []byte) (Parsed, error) {
 	if head.SchemaVersion != 2 {
 		return Parsed{}, fmt.Errorf("%w: schemaVersion %d, not 2", ErrInvalidManifest, head.SchemaVersion)
 	}
-	out := Parsed{MediaType: mt, Kind: kind, Digest: DigestOf(body), Size: int64(len(body))}
+	out := Parsed{MediaType: mt, Kind: kind, Digest: blob.DigestOf(body), Size: int64(len(body))}
 	check := func(d Descriptor, what string) error {
-		if _, err := ParseDigest(string(d.Digest)); err != nil {
+		if _, err := blob.ParseDigest(string(d.Digest)); err != nil {
 			return fmt.Errorf("%w: %s: %w", ErrInvalidManifest, what, err)
 		}
 		if d.Size < 0 {

@@ -26,7 +26,7 @@ func TestPushImageFromTheBlobStore(t *testing.T) {
 	root := image(t, src, "amd64", random(t, 3000), random(t, 70<<10))
 	all := digests(t, src, root)
 	for _, d := range all {
-		b, err := os.ReadFile(src.BlobPath(oci.Digest(d)))
+		b, err := os.ReadFile(src.BlobPath(d))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestPushImageFromTheBlobStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Reference != "factory/web:"+sha || len(got.Blobs) != 3 || slices.Contains(got.Blobs, blob.Digest(root.Digest)) {
+	if got.Reference != "factory/web:"+sha || len(got.Blobs) != 3 || slices.Contains(got.Blobs, root.Digest) {
 		t.Fatalf("pushed %+v", got)
 	}
 	var total int64
@@ -88,7 +88,7 @@ func TestPushImageFromTheBlobStore(t *testing.T) {
 	}
 	// Its own run's retention removes the tag; a release pins the image: it survives the
 	// registry's compaction and the collector a day later.
-	if err := w.svc.UntagImage(ctx, "proj-1", "web", sha, blob.Digest(root.Digest)); err != nil {
+	if err := w.svc.UntagImage(ctx, "proj-1", "web", sha, root.Digest); err != nil {
 		t.Fatal(err)
 	}
 	if tags, _, _ := w.svc.Tags(ctx, "factory/web", "", -1); len(tags) != 0 {

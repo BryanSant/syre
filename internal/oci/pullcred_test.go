@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/oci/ocitest"
 )
@@ -49,7 +50,7 @@ func TestPullCredentialIsAPullToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := target.Pull(ctx, ref, l, oci.PullOptions{})
-	if err != nil || got.Digest != oci.Digest(d) {
+	if err != nil || got.Digest != blob.Digest(d) {
 		t.Fatalf("pull with the token: %v %v", got, err)
 	}
 	// The token pulls; it does not push.

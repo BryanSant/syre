@@ -11,6 +11,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/blob"
 )
 
 // Archive is a tar a container runtime saved, read in place (it is not unpacked):
@@ -31,8 +33,8 @@ type Archive struct {
 	index   Index
 	// blobs are the archive's content by digest; made holds what was made here (a
 	// docker-archive's manifests).
-	blobs map[Digest]tarEntry
-	made  map[Digest][]byte
+	blobs map[blob.Digest]tarEntry
+	made  map[blob.Digest][]byte
 }
 
 var _ Source = (*Archive)(nil)
@@ -47,7 +49,7 @@ func OpenArchive(name string) (*Archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Archive{f: f, entries: map[string]tarEntry{}, blobs: map[Digest]tarEntry{}, made: map[Digest][]byte{}}
+	a := &Archive{f: f, entries: map[string]tarEntry{}, blobs: map[blob.Digest]tarEntry{}, made: map[blob.Digest][]byte{}}
 	if err := a.scan(); err != nil {
 		_ = f.Close() // the scan's error is the one to report
 		return nil, fmt.Errorf("%s: %w", name, err)
@@ -134,7 +136,7 @@ func (a *Archive) readLayout() error {
 	}
 	for name, e := range a.entries {
 		if hex, ok := strings.CutPrefix(name, "blobs/sha256/"); ok {
-			if d, err := ParseDigest(digestPrefix + hex); err == nil {
+			if d, err := blob.ParseDigest("sha256:" + hex); err == nil {
 				a.blobs[d] = e
 			}
 		}
@@ -177,7 +179,7 @@ func (a *Archive) readDocker() error {
 		if err != nil {
 			return err
 		}
-		desc := Descriptor{MediaType: MediaTypeImageManifest, Digest: DigestOf(body), Size: int64(len(body))}
+		desc := Descriptor{MediaType: MediaTypeImageManifest, Digest: blob.DigestOf(body), Size: int64(len(body))}
 		a.made[desc.Digest] = body
 		for _, tag := range img.RepoTags {
 			named := desc
@@ -198,7 +200,7 @@ func (a *Archive) blobOf(name string) (Descriptor, error) {
 	if !ok {
 		return Descriptor{}, fmt.Errorf("%w: %s in the archive", ErrNotFound, name)
 	}
-	v := NewVerifier()
+	v := blob.NewHasher()
 	if _, err := io.Copy(v, a.section(e)); err != nil {
 		return Descriptor{}, err
 	}

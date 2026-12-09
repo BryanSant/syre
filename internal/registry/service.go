@@ -504,7 +504,7 @@ func (s *Service) PutManifest(ctx context.Context, name, ref, contentType string
 	if err != nil {
 		return Manifest{}, errorf(CodeManifestInvalid, "%v", err)
 	}
-	d := blob.Digest(p.Digest)
+	d := p.Digest
 	tag := ""
 	if isDigestRef(ref) {
 		want, err := parseDigest(ref)
@@ -530,13 +530,13 @@ func (s *Service) PutManifest(ctx context.Context, name, ref, contentType string
 // putManifest stores a parsed manifest in repository r (named name) under tag ("": by
 // its digest only).
 func (s *Service) putManifest(ctx context.Context, r Repository, name, tag string, p oci.Parsed, body []byte) (Manifest, error) {
-	d := blob.Digest(p.Digest)
+	d := p.Digest
 	m := Manifest{RepoID: r.ID, Digest: d, MediaType: p.MediaType, Size: p.Size, ArtifactType: p.ArtifactType, Annotations: p.Annotations}
 	if p.Subject != nil {
-		m.Subject = blob.Digest(p.Subject.Digest)
+		m.Subject = p.Subject.Digest
 	}
 	for _, b := range p.Blobs {
-		bd := blob.Digest(b.Digest)
+		bd := b.Digest
 		if _, err := s.store.GetLink(ctx, r.ID, bd); errors.Is(err, ErrNotFound) {
 			return Manifest{}, errorf(CodeManifestBlobUnknown, "%s holds no blob %s", name, bd)
 		} else if err != nil {
@@ -549,7 +549,7 @@ func (s *Service) putManifest(ctx context.Context, r Repository, name, tag strin
 		m.Refs = append(m.Refs, Ref{Digest: bd, Size: b.Size, Kind: RefBlob})
 	}
 	for _, c := range p.Manifests {
-		cd := blob.Digest(c.Digest)
+		cd := c.Digest
 		if _, err := s.store.GetManifest(ctx, r.ID, cd); errors.Is(err, ErrNotFound) {
 			return Manifest{}, errorf(CodeManifestBlobUnknown, "%s holds no manifest %s (push an index's manifests first)", name, cd)
 		} else if err != nil {
@@ -719,7 +719,7 @@ func (s *Service) Referrers(ctx context.Context, name, digest, artifactType stri
 		if artifactType != "" && m.ArtifactType != artifactType {
 			continue
 		}
-		out = append(out, oci.Descriptor{MediaType: m.MediaType, Digest: oci.Digest(m.Digest), Size: m.Size, ArtifactType: m.ArtifactType,
+		out = append(out, oci.Descriptor{MediaType: m.MediaType, Digest: m.Digest, Size: m.Size, ArtifactType: m.ArtifactType,
 			Annotations: m.Annotations})
 	}
 	return out, nil

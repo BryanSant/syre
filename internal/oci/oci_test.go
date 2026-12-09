@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/oci"
 )
 
@@ -28,8 +29,8 @@ func TestParseReference(t *testing.T) {
 	}{
 		{in: "hub.example:8420/factory/api:v1", want: oci.Reference{Registry: "hub.example:8420", Repository: "factory/api", Tag: "v1"}},
 		{in: "localhost/factory/api", want: oci.Reference{Registry: "localhost", Repository: "factory/api", Tag: "latest"}},
-		{in: "ghcr.io/o/r@" + d, want: oci.Reference{Registry: "ghcr.io", Repository: "o/r", Digest: oci.Digest(d)}},
-		{in: "127.0.0.1:5000/a/b:t@" + d, want: oci.Reference{Registry: "127.0.0.1:5000", Repository: "a/b", Tag: "t", Digest: oci.Digest(d)}},
+		{in: "ghcr.io/o/r@" + d, want: oci.Reference{Registry: "ghcr.io", Repository: "o/r", Digest: blob.Digest(d)}},
+		{in: "127.0.0.1:5000/a/b:t@" + d, want: oci.Reference{Registry: "127.0.0.1:5000", Repository: "a/b", Tag: "t", Digest: blob.Digest(d)}},
 		{in: "factory/api:v1", bad: true}, // no registry host
 		{in: "hub.example/Factory/api", bad: true},
 		{in: "hub.example/a/b:-bad", bad: true},
@@ -60,7 +61,7 @@ func TestParseManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Kind != oci.KindImage || len(p.Blobs) != 2 || p.ArtifactType != oci.MediaTypeImageConfig || p.Digest != oci.DigestOf([]byte(m)) {
+	if p.Kind != oci.KindImage || len(p.Blobs) != 2 || p.ArtifactType != oci.MediaTypeImageConfig || p.Digest != blob.DigestOf([]byte(m)) {
 		t.Fatalf("parsed %+v (a foreign layer is not the registry's to hold)", p)
 	}
 	// The body's type and the request's must agree; no type at all is invalid.
@@ -160,7 +161,7 @@ func TestDockerArchive(t *testing.T) {
 			return err
 		}
 		defer rc.Close()
-		v := oci.NewVerifier()
+		v := blob.NewHasher()
 		if _, err := io.Copy(v, rc); err != nil {
 			return err
 		}
@@ -169,7 +170,7 @@ func TestDockerArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The config and two distinct layers (the symlink is layer one again).
-	if len(blobs) != 3 || blobs[0].Digest != oci.DigestOf(config) || blobs[1].Digest != oci.DigestOf(layer1) ||
+	if len(blobs) != 3 || blobs[0].Digest != blob.DigestOf(config) || blobs[1].Digest != blob.DigestOf(layer1) ||
 		blobs[1].MediaType != oci.MediaTypeImageLayer || blobs[2].MediaType != oci.MediaTypeImageLayerGz {
 		t.Fatalf("blobs %+v", blobs)
 	}
@@ -207,7 +208,7 @@ func TestTransferBetweenLayouts(t *testing.T) {
 	if err := oci.Transfer(ctx, a, root, l1); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []oci.Digest{root.Digest, oci.DigestOf(config), oci.DigestOf(layer)} {
+	for _, d := range []blob.Digest{root.Digest, blob.DigestOf(config), blob.DigestOf(layer)} {
 		if _, err := os.Stat(l1.BlobPath(d)); err != nil {
 			t.Fatalf("%s not in the layout: %v", d, err)
 		}
@@ -220,7 +221,7 @@ func TestTransferBetweenLayouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfgDesc := oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: oci.DigestOf(config), Size: int64(len(config))}
+	cfgDesc := oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: blob.DigestOf(config), Size: int64(len(config))}
 	if err := l2.Write(ctx, cfgDesc, bytes.NewReader(config)); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +229,7 @@ func TestTransferBetweenLayouts(t *testing.T) {
 	if err := oci.Transfer(ctx, src, root, l2); err != nil {
 		t.Fatal(err)
 	}
-	if src.opened[cfgDesc.Digest] != 0 || src.opened[oci.DigestOf(layer)] != 1 {
+	if src.opened[cfgDesc.Digest] != 0 || src.opened[blob.DigestOf(layer)] != 1 {
 		t.Fatalf("opened %v", src.opened)
 	}
 	// Content that does not match its digest is not written.
@@ -237,7 +238,7 @@ func TestTransferBetweenLayouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	lie := root
-	lie.Digest = oci.DigestOf([]byte("something else"))
+	lie.Digest = blob.DigestOf([]byte("something else"))
 	if err := oci.Transfer(ctx, l1, lie, bad); err == nil {
 		t.Fatal("a manifest that is not its digest was transferred")
 	}
@@ -245,12 +246,12 @@ func TestTransferBetweenLayouts(t *testing.T) {
 
 type countingSource struct {
 	oci.Source
-	opened map[oci.Digest]int
+	opened map[blob.Digest]int
 }
 
 func (c *countingSource) Open(ctx context.Context, d oci.Descriptor) (io.ReadCloser, error) {
 	if c.opened == nil {
-		c.opened = map[oci.Digest]int{}
+		c.opened = map[blob.Digest]int{}
 	}
 	c.opened[d.Digest]++
 	return c.Source.Open(ctx, d)

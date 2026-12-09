@@ -31,7 +31,7 @@ func digests(t *testing.T, src *oci.Layout, root oci.Descriptor) []blob.Digest {
 	t.Helper()
 	var out []blob.Digest
 	if err := oci.Walk(context.Background(), src, root, func(d oci.Descriptor, _ oci.WalkKind) error {
-		out = append(out, blob.Digest(d.Digest))
+		out = append(out, d.Digest)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestGarbageCollection(t *testing.T) {
 	moved := image(t, src, "moved", random(t, 3000))
 	push("factory/api:latest", moved)
 	orphan := random(t, 777)
-	if r := w.do(http.MethodPost, "/v2/factory/api/blobs/uploads/?digest="+string(oci.DigestOf(orphan)), machineToken, orphan, nil); r.StatusCode != http.StatusCreated {
+	if r := w.do(http.MethodPost, "/v2/factory/api/blobs/uploads/?digest="+string(blob.DigestOf(orphan)), machineToken, orphan, nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("orphan upload: %d", r.StatusCode)
 	}
 	// Other domains' blobs: an artifact, a live release's pin, a mirror's bundle; and a
@@ -121,7 +121,7 @@ func TestGarbageCollection(t *testing.T) {
 	if r := w.do(http.MethodPatch, inflight, machineToken, half[:500], nil); r.StatusCode != http.StatusAccepted {
 		t.Fatalf("in-flight chunk: %d", r.StatusCode)
 	}
-	if r := w.do(http.MethodPost, "/v2/factory/api/blobs/uploads/?digest="+string(oci.DigestOf(reused)), machineToken, reused, nil); r.StatusCode != http.StatusCreated {
+	if r := w.do(http.MethodPost, "/v2/factory/api/blobs/uploads/?digest="+string(blob.DigestOf(reused)), machineToken, reused, nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("re-push: %d", r.StatusCode)
 	}
 	w.blobs.Keep(kept)
@@ -185,7 +185,7 @@ func TestGarbageCollection(t *testing.T) {
 	if r := w.do(http.MethodGet, stale, machineToken, nil, nil); r.StatusCode != http.StatusNotFound {
 		t.Fatalf("an expired upload: %d", r.StatusCode)
 	}
-	if r := w.do(http.MethodPut, inflight+"?digest="+string(oci.DigestOf(half)), machineToken, half[500:], nil); r.StatusCode != http.StatusCreated {
+	if r := w.do(http.MethodPut, inflight+"?digest="+string(blob.DigestOf(half)), machineToken, half[500:], nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("finishing the upload in flight: %d", r.StatusCode)
 	}
 

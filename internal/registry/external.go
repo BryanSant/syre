@@ -822,7 +822,7 @@ func (e *Externals) OnRunFinished(ctx context.Context, _ events.Meta, ev pipelin
 		return nil
 	}
 	for _, im := range ev.Images {
-		root := oci.Descriptor{MediaType: im.MediaType, Digest: oci.Digest(im.Digest), Size: im.ManifestSize}
+		root := oci.Descriptor{MediaType: im.MediaType, Digest: blob.Digest(im.Digest), Size: im.ManifestSize}
 		if _, err := e.QueueImage(ctx, ev.ProjectID, ev.RunID, ev.RunSID, ev.SHA, root, im.Name); err != nil {
 			return err
 		}
@@ -932,7 +932,7 @@ func (e *Externals) push(ctx context.Context, p ImagePush) error {
 	if err != nil {
 		return err
 	}
-	root := oci.Descriptor{MediaType: p.MediaType, Digest: oci.Digest(p.Digest), Size: p.Size}
+	root := oci.Descriptor{MediaType: p.MediaType, Digest: blob.Digest(p.Digest), Size: p.Size}
 	_, err = e.client().Push(ctx, storeSource{blobs: e.blobs, keeper: e.keeper}, root, dst, oci.PushOptions{})
 	e.note(ctx, NormalizeHost(dst.Registry), err)
 	return err

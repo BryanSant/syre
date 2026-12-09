@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -48,7 +47,7 @@ func (im Image) Blobs(ctx context.Context) ([]Artifact, error) {
 	var out []Artifact
 	err := oci.Walk(ctx, im.Layout, im.Root, func(d oci.Descriptor, _ oci.WalkKind) error {
 		out = append(out, Artifact{Step: spec.ImageStepName(im.Name), Name: im.Name + "@" + shortDigest(string(d.Digest)),
-			Path: string(d.Digest), File: im.Layout.BlobPath(d.Digest), Digest: blob.Digest(d.Digest), Size: d.Size})
+			Path: string(d.Digest), File: im.Layout.BlobPath(d.Digest), Digest: d.Digest, Size: d.Size})
 		return nil
 	})
 	return out, err

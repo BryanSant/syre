@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/blob"
 )
 
 // The names the OCI Distribution spec allows.
@@ -43,7 +45,7 @@ type Reference struct {
 	Registry   string
 	Repository string
 	Tag        string
-	Digest     Digest
+	Digest     blob.Digest
 }
 
 // ParseReference reads "host[:port]/name[:tag][@sha256:…]". The registry is required:
@@ -53,7 +55,7 @@ func ParseReference(s string) (Reference, error) {
 	var r Reference
 	rest := s
 	if at := strings.LastIndexByte(rest, '@'); at >= 0 {
-		d, err := ParseDigest(rest[at+1:])
+		d, err := blob.ParseDigest(rest[at+1:])
 		if err != nil {
 			return Reference{}, fmt.Errorf("%w: %q: %w", ErrInvalidReference, s, err)
 		}
@@ -100,7 +102,7 @@ func (r Reference) String() string {
 }
 
 // WithDigest is r pinned to d (its tag kept for reading).
-func (r Reference) WithDigest(d Digest) Reference {
+func (r Reference) WithDigest(d blob.Digest) Reference {
 	r.Digest = d
 	return r
 }

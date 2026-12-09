@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/registry"
@@ -79,7 +80,7 @@ func TestRegistryOverTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	put := func(mt string, b []byte) oci.Descriptor {
-		d := oci.Descriptor{MediaType: mt, Digest: oci.DigestOf(b), Size: int64(len(b))}
+		d := oci.Descriptor{MediaType: mt, Digest: blob.DigestOf(b), Size: int64(len(b))}
 		if err := src.Write(ctx, d, bytes.NewReader(b)); err != nil {
 			t.Fatal(err)
 		}
