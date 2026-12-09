@@ -123,6 +123,19 @@ func annotateTermination(d *protocol.RunDigest, chatID string, ev protocol.Agent
 	}
 }
 
+// turnDigestBuild holds what every kind of turn digest shares: the chat, its
+// issue, the turn's final message, how long it ran and the model.
+type turnDigestBuild struct {
+	m        *Manager
+	c        *chatState
+	issueSID string
+	finalMsg string
+	duration time.Duration
+	model    string
+}
+
+// buildTurnDigestBaseLocked builds the run digest for an issue chat's turn end,
+// error or question; nil for any other event or a chat with no issue. c.mu is held.
 func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatEvent, gitByRepo map[string]*protocol.GitSummary, gate *gateOutcome) *protocol.RunDigest {
 	issueSID := strings.TrimSpace(c.opts.IssueSID)
 	if issueSID == "" {
@@ -137,120 +150,15 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 	if !c.turnStartedAt.IsZero() {
 		duration = m.opts.Now().Sub(c.turnStartedAt)
 	}
-	model := c.opts.Model
+	b := turnDigestBuild{m: m, c: c, issueSID: issueSID, finalMsg: finalMsg, duration: duration, model: c.opts.Model}
 
 	switch ev.Kind {
 	case protocol.EventTurnEnd:
-		taskStatus := protocol.TaskStatusCompleted
-		canceled := false
-		var failureCat protocol.ErrorKind
-		switch ev.StopReason {
-		case protocol.StopCancelled:
-			taskStatus = protocol.TaskStatusCanceled
-			canceled = true
-		case protocol.StopError:
-			taskStatus = protocol.TaskStatusFailed
-		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle:
-		}
-		outText := c.turnToolOutput.String()
-		if outText == "" {
-			outText = finalMsg
-		}
-		var verifyRes *protocol.DigestVerify
-		if gate != nil {
-			verifyRes = gate.result.Digest()
-			if gate.result.Failure() != nil {
-				taskStatus = protocol.TaskStatusFailed
-				failureCat = protocol.ErrKindVerify
-				outText = string(gate.result.Output())
-			}
-		}
-		d := digest.Build(digest.Input{
-			IssueSID:        issueSID,
-			Attempt:         c.turnAttempt,
-			TaskStatus:      taskStatus,
-			Machine:         m.opts.MachineName,
-			Agent:           c.opts.Agent,
-			Model:           model,
-			Duration:        duration,
-			Canceled:        canceled,
-			FailureCategory: failureCat,
-			Summary:         finalMsg,
-			FinalMessage:    finalMsg,
-			Output:          []byte(outText),
-			Git:             gitByRepo,
-			Verify:          verifyRes,
-		})
-		// Build re-parses Output. Step-labelled lines hide "--- FAIL:" from that
-		// parse, so keep the names captured from each step's raw output.
-		if gate != nil {
-			if tests := gate.result.Tests(); len(tests) > 0 && d.Failure != nil {
-				d.Failure.Tests = tests
-			}
-			d.SyreChanged = gate.syreChanged
-		}
-		return &d
-
+		return b.turnEnd(ev.StopReason, gitByRepo, gate)
 	case protocol.EventError:
-		var (
-			errMsg   string
-			stderr   string
-			exitCode int
-			cat      protocol.ErrorKind
-		)
-		if ev.Error != nil {
-			errMsg = ev.Error.Message
-			stderr = ev.Error.Stderr
-			if ev.Error.ExitCode != nil {
-				exitCode = *ev.Error.ExitCode
-			}
-			cat = mapChatErrorCategory(ev.Error)
-		}
-		outText := stderr
-		if outText == "" {
-			outText = c.turnToolOutput.String()
-		}
-		if outText == "" {
-			outText = errMsg
-		}
-		summary := errMsg
-		if summary == "" {
-			summary = finalMsg
-		}
-		d := digest.Build(digest.Input{
-			IssueSID:        issueSID,
-			Attempt:         c.turnAttempt,
-			TaskStatus:      protocol.TaskStatusFailed,
-			Machine:         m.opts.MachineName,
-			Agent:           c.opts.Agent,
-			Model:           model,
-			Duration:        duration,
-			ExitCode:        exitCode,
-			FailureCategory: cat,
-			Summary:         summary,
-			FinalMessage:    finalMsg,
-			Output:          []byte(outText),
-			Git:             gitByRepo,
-		})
-		return &d
-
+		return b.turnError(ev.Error, gitByRepo)
 	case protocol.EventElicitation:
-		if ev.Elicitation == nil {
-			return nil
-		}
-		q := protocol.FormatElicitationText(ev.Elicitation)
-		d := digest.Build(digest.Input{
-			IssueSID:   issueSID,
-			Attempt:    c.turnAttempt,
-			TaskStatus: protocol.TaskStatusWaitingInput,
-			Machine:    m.opts.MachineName,
-			Agent:      c.opts.Agent,
-			Model:      model,
-			Duration:   duration,
-			Question:   q,
-			Output:     []byte(finalMsg),
-		})
-		return &d
+		return b.question(ev.Elicitation)
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
@@ -258,4 +166,127 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 	return nil
+}
+
+// turnEnd builds the digest of a turn that ended for stop: completed, canceled or
+// failed, and failed when the issue gate's verification failed.
+func (b *turnDigestBuild) turnEnd(stop protocol.StopReason, gitByRepo map[string]*protocol.GitSummary, gate *gateOutcome) *protocol.RunDigest {
+	m, c := b.m, b.c
+	taskStatus := protocol.TaskStatusCompleted
+	canceled := false
+	var failureCat protocol.ErrorKind
+	switch stop {
+	case protocol.StopCancelled:
+		taskStatus = protocol.TaskStatusCanceled
+		canceled = true
+	case protocol.StopError:
+		taskStatus = protocol.TaskStatusFailed
+	case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle:
+	}
+	outText := c.turnToolOutput.String()
+	if outText == "" {
+		outText = b.finalMsg
+	}
+	var verifyRes *protocol.DigestVerify
+	if gate != nil {
+		verifyRes = gate.result.Digest()
+		if gate.result.Failure() != nil {
+			taskStatus = protocol.TaskStatusFailed
+			failureCat = protocol.ErrKindVerify
+			outText = string(gate.result.Output())
+		}
+	}
+	d := digest.Build(digest.Input{
+		IssueSID:        b.issueSID,
+		Attempt:         c.turnAttempt,
+		TaskStatus:      taskStatus,
+		Machine:         m.opts.MachineName,
+		Agent:           c.opts.Agent,
+		Model:           b.model,
+		Duration:        b.duration,
+		Canceled:        canceled,
+		FailureCategory: failureCat,
+		Summary:         b.finalMsg,
+		FinalMessage:    b.finalMsg,
+		Output:          []byte(outText),
+		Git:             gitByRepo,
+		Verify:          verifyRes,
+	})
+	// Build re-parses Output. Step-labelled lines hide "--- FAIL:" from that
+	// parse, so keep the names captured from each step's raw output.
+	if gate != nil {
+		if tests := gate.result.Tests(); len(tests) > 0 && d.Failure != nil {
+			d.Failure.Tests = tests
+		}
+		d.SyreChanged = gate.syreChanged
+	}
+	return &d
+}
+
+// turnError builds the digest of a turn that failed with chatErr, its output the
+// engine's stderr, else the turn's tool output, else the error message.
+func (b *turnDigestBuild) turnError(chatErr *protocol.AgentChatError, gitByRepo map[string]*protocol.GitSummary) *protocol.RunDigest {
+	m, c := b.m, b.c
+	var (
+		errMsg   string
+		stderr   string
+		exitCode int
+		cat      protocol.ErrorKind
+	)
+	if chatErr != nil {
+		errMsg = chatErr.Message
+		stderr = chatErr.Stderr
+		if chatErr.ExitCode != nil {
+			exitCode = *chatErr.ExitCode
+		}
+		cat = mapChatErrorCategory(chatErr)
+	}
+	outText := stderr
+	if outText == "" {
+		outText = c.turnToolOutput.String()
+	}
+	if outText == "" {
+		outText = errMsg
+	}
+	summary := errMsg
+	if summary == "" {
+		summary = b.finalMsg
+	}
+	d := digest.Build(digest.Input{
+		IssueSID:        b.issueSID,
+		Attempt:         c.turnAttempt,
+		TaskStatus:      protocol.TaskStatusFailed,
+		Machine:         m.opts.MachineName,
+		Agent:           c.opts.Agent,
+		Model:           b.model,
+		Duration:        b.duration,
+		ExitCode:        exitCode,
+		FailureCategory: cat,
+		Summary:         summary,
+		FinalMessage:    b.finalMsg,
+		Output:          []byte(outText),
+		Git:             gitByRepo,
+	})
+	return &d
+}
+
+// question builds the digest of a turn waiting on the user to answer el; nil
+// when there is no elicitation.
+func (b *turnDigestBuild) question(el *protocol.AgentElicitation) *protocol.RunDigest {
+	if el == nil {
+		return nil
+	}
+	q := protocol.FormatElicitationText(el)
+	d := digest.Build(digest.Input{
+		IssueSID:   b.issueSID,
+		Attempt:    b.c.turnAttempt,
+		TaskStatus: protocol.TaskStatusWaitingInput,
+		Machine:    b.m.opts.MachineName,
+		Agent:      b.c.opts.Agent,
+		Model:      b.model,
+		Duration:   b.duration,
+		Question:   q,
+		Output:     []byte(b.finalMsg),
+	})
+	return &d
 }
