@@ -190,6 +190,13 @@ export function QuickPalette(props: QuickPaletteProps) {
     it.run();
   };
 
+  let listEl: HTMLDivElement | undefined;
+  /** Moves the keyboard selection and keeps the option in view. */
+  const moveTo = (i: number) => {
+    setActive(i);
+    listEl?.querySelector(`#sy-qp-${i}`)?.scrollIntoView({ block: 'nearest' });
+  };
+
   const onKeyDown = (ev: KeyboardEvent) => {
     const list = items();
     const n = list.length;
@@ -197,19 +204,19 @@ export function QuickPalette(props: QuickPaletteProps) {
     switch (ev.key) {
       case 'ArrowDown':
         ev.preventDefault();
-        setActive((active() + 1) % n);
+        moveTo((active() + 1) % n);
         break;
       case 'ArrowUp':
         ev.preventDefault();
-        setActive((active() - 1 + n) % n);
+        moveTo((active() - 1 + n) % n);
         break;
       case 'Home':
         ev.preventDefault();
-        setActive(0);
+        moveTo(0);
         break;
       case 'End':
         ev.preventDefault();
-        setActive(n - 1);
+        moveTo(n - 1);
         break;
       case 'Enter': {
         ev.preventDefault();
@@ -255,6 +262,9 @@ export function QuickPalette(props: QuickPaletteProps) {
       </div>
 
       <div
+        ref={(el) => {
+          listEl = el;
+        }}
         id="sy-quick-palette-list"
         class="max-h-[380px] overflow-y-auto p-2 fs-12.5"
         role={items().length ? 'listbox' : undefined}
