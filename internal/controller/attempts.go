@@ -413,29 +413,50 @@ func (h *Hub) lostAttemptNumber(ctx context.Context, issueID, taskID string) int
 	return maxN + 1
 }
 
+// chatEventPage is how many chat events a backwards walk reads at a time.
+const chatEventPage = 1000
+
+// chatEventsBackward calls fn with chatID's events newest first, a page at a time, until
+// fn returns false or the chat's start is reached. Readers of a chat's recent events walk
+// back from its end: a long chat's first page is its oldest, not its latest.
+func (h *Hub) chatEventsBackward(ctx context.Context, chatID string, fn func(store.ChatEvent) bool) error {
+	before := int64(0) // from the end
+	for {
+		evs, err := h.store.ListChatEventsBefore(ctx, chatID, before, chatEventPage)
+		if err != nil {
+			return err
+		}
+		for i := len(evs) - 1; i >= 0; i-- {
+			if !fn(evs[i]) {
+				return nil
+			}
+		}
+		if len(evs) < chatEventPage || evs[0].Seq <= 1 {
+			return nil
+		}
+		before = evs[0].Seq
+	}
+}
+
 // attemptUsage sums chat usage events at or after since (nil sums the whole chat).
 // A zero cost is unknown and stays nil; a reported cost is kept.
 func (h *Hub) attemptUsage(ctx context.Context, chatID string, since *time.Time) (int64, int64, *float64) {
 	if chatID == "" {
 		return 0, 0, nil
 	}
-	evs, err := h.store.ListChatEvents(ctx, chatID, 0, 5000)
-	if err != nil {
-		return 0, 0, nil
-	}
 	var inTok, outTok int64
 	var costSum float64
 	sawCost := false
-	for _, e := range evs {
-		if e.Kind != protocol.EventUsage {
-			continue
-		}
+	_ = h.chatEventsBackward(ctx, chatID, func(e store.ChatEvent) bool {
 		if since != nil && !since.IsZero() && e.CreatedAt.Before(*since) {
-			continue
+			return false
+		}
+		if e.Kind != protocol.EventUsage {
+			return true
 		}
 		var ev protocol.AgentChatEvent
 		if json.Unmarshal([]byte(e.JSON), &ev, protocol.JSONOptions) != nil || ev.Usage == nil {
-			continue
+			return true
 		}
 		inTok += ev.Usage.InputTokens
 		outTok += ev.Usage.OutputTokens
@@ -443,7 +464,8 @@ func (h *Hub) attemptUsage(ctx context.Context, chatID string, since *time.Time)
 			sawCost = true
 			costSum += ev.Usage.CostUSD
 		}
-	}
+		return true
+	})
 	if !sawCost {
 		return inTok, outTok, nil
 	}

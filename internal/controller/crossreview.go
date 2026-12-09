@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -121,24 +122,27 @@ func (h *Hub) readOnlyApprovalMode(ctx context.Context, cs store.ChatSession) pr
 
 // lastAssistantText is the agent's answer to the chat's last prompt ("" none yet).
 func (h *Hub) lastAssistantText(ctx context.Context, chatID string) string {
-	evs, err := h.store.ListChatEvents(ctx, chatID, 0, 5000)
-	if err != nil {
+	// The events since the last prompt, walked back from the chat's end.
+	var turn []store.ChatEvent
+	if err := h.chatEventsBackward(ctx, chatID, func(e store.ChatEvent) bool {
+		if e.Kind == protocol.EventUserMessage {
+			return false
+		}
+		turn = append(turn, e)
+		return true
+	}); err != nil {
 		return ""
 	}
+	slices.Reverse(turn)
 	var deltas []byte
 	last := ""
-	for _, e := range evs {
-		if e.Kind == protocol.EventUserMessage {
-			deltas, last = deltas[:0], ""
-			continue
-		}
+	for _, e := range turn {
 		var ev protocol.AgentChatEvent
 		if err := json.Unmarshal([]byte(e.JSON), &ev, protocol.JSONOptions); err != nil {
 			continue
 		}
 		switch ev.Kind {
-		case protocol.EventUserMessage:
-			deltas, last = deltas[:0], ""
+		case protocol.EventUserMessage: // the walk stopped at it
 		case protocol.EventMessage:
 			last, deltas = ev.Text, deltas[:0]
 		case protocol.EventMessageDelta:
