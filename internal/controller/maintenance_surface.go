@@ -61,6 +61,7 @@ func maintenanceIssue(tk store.Issue) maintenance.Issue {
 		st = maintenance.IssueDone
 	case store.IssueStatusCanceled:
 		st = maintenance.IssueCanceled
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview, store.IssueStatusFailed:
 	}
 	return maintenance.Issue{ID: tk.ID, Ref: store.IssueDisplayID(tk), Status: st}
 }

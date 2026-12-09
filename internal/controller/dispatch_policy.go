@@ -144,19 +144,23 @@ func issuePriorityRank(p string) int {
 	}
 }
 
-func isWorkInProgressStatus(status string) bool {
+func isWorkInProgressStatus(status store.IssueStatus) bool {
 	switch status {
 	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview, store.IssueStatusDone:
 		return true
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusFailed, store.IssueStatusCanceled:
+		fallthrough
 	default:
 		return false
 	}
 }
 
-func isContainerActiveStatus(status string) bool {
+func isContainerActiveStatus(status store.IssueStatus) bool {
 	switch status {
 	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
 		return true
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled:
+		fallthrough
 	default:
 		return false
 	}

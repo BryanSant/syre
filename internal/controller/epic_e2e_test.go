@@ -361,7 +361,7 @@ func epicState(t *testing.T, cs *chatServer, epicID string) string {
 	ready, err := cs.st.ListDispatchableIssues(ctx, "", 200)
 	b.WriteString(fmt.Sprintf("dispatchable %d %v", len(ready), err))
 	for _, k := range kids {
-		b.WriteString("\n" + k.SID + " " + k.Title + ": " + k.Status)
+		b.WriteString("\n" + k.SID + " " + k.Title + ": " + string(k.Status))
 		if k.Status == store.IssueStatusReady {
 			cs.h.waiting.mu.Lock()
 			b.WriteString("\n  waiting: " + cs.h.waiting.last["issue:"+k.ID])

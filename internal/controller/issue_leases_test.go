@@ -426,7 +426,7 @@ func TestIssueLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 
 	// POST /api/issues/{id}/requeue breaks lease and audits.
 	code, reqOut := req(http.MethodPost, "/api/issues/"+tkID+"/requeue", `{"note":"worker stuck"}`)
-	if code != http.StatusOK || reqOut["status"] != store.IssueStatusReady || reqOut["lease"] != nil {
+	if code != http.StatusOK || reqOut["status"] != string(store.IssueStatusReady) || reqOut["lease"] != nil {
 		t.Fatalf("POST requeue = %d %v", code, reqOut)
 	}
 
@@ -435,7 +435,7 @@ func TestIssueLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 		t.Fatalf("ClaimIssue 2: ok=%v err=%v", ok, err)
 	}
 	code, canOut := req(http.MethodPost, "/api/issues/"+tkID+"/cancel", `{"note":"no longer needed"}`)
-	if code != http.StatusOK || canOut["status"] != store.IssueStatusCanceled || canOut["lease"] != nil {
+	if code != http.StatusOK || canOut["status"] != string(store.IssueStatusCanceled) || canOut["lease"] != nil {
 		t.Fatalf("POST cancel = %d %v", code, canOut)
 	}
 
@@ -464,7 +464,7 @@ func TestOptimisticChainingWaitsForApproveOfASyreChange(t *testing.T) {
 	dep := store.Issue{ID: "dep", ProjectID: proj.ID, Status: store.IssueStatusReady}
 	edges := []store.IssueEdge{{IssueID: dep.ID, BlockedByID: "blk"}}
 	for _, tc := range []struct {
-		status      string
+		status      store.IssueStatus
 		syreChanged bool
 		optimistic  bool
 		blocked     bool

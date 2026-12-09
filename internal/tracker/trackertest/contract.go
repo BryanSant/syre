@@ -26,7 +26,7 @@ type Issue struct {
 	Priority string // P0..P3, "" none
 	// Status is what the tracker shows in Syre's statuses ("" when it cannot say: GitHub
 	// Issues has no "running").
-	Status     string
+	Status     store.IssueStatus
 	Acceptance []store.AcceptanceItem
 	// Claimed: the tracker shows Syre holding the issue (a ka claim, Syre's account as
 	// the assignee).

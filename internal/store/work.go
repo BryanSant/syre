@@ -50,16 +50,18 @@ var IssueKinds = []IssueKind{
 	IssueKindSpike,
 }
 
-// Issue statuses (docs/design/work.md).
+// IssueStatus is where an issue is in its life (docs/design/work.md).
+type IssueStatus string
+
 const (
-	IssueStatusBacklog          = "backlog"
-	IssueStatusReady            = "ready"
-	IssueStatusRunning          = "running"
-	IssueStatusAwaitingDecision = "awaiting_decision"
-	IssueStatusReview           = "review"
-	IssueStatusDone             = "done"
-	IssueStatusFailed           = "failed"
-	IssueStatusCanceled         = "canceled"
+	IssueStatusBacklog          IssueStatus = "backlog"
+	IssueStatusReady            IssueStatus = "ready"
+	IssueStatusRunning          IssueStatus = "running"
+	IssueStatusAwaitingDecision IssueStatus = "awaiting_decision"
+	IssueStatusReview           IssueStatus = "review"
+	IssueStatusDone             IssueStatus = "done"
+	IssueStatusFailed           IssueStatus = "failed"
+	IssueStatusCanceled         IssueStatus = "canceled"
 )
 
 // Attempt statuses stored on attempts.status. An empty status means the attempt
@@ -83,7 +85,7 @@ func ValidAttemptStatus(s string) bool {
 	}
 }
 
-var IssueStatuses = []string{
+var IssueStatuses = []IssueStatus{
 	IssueStatusBacklog,
 	IssueStatusReady,
 	IssueStatusRunning,
@@ -106,7 +108,7 @@ func ValidIssueKind(k IssueKind) bool {
 }
 
 // ValidIssueStatus reports whether s is a valid issue status.
-func ValidIssueStatus(s string) bool {
+func ValidIssueStatus(s IssueStatus) bool {
 	return slices.Contains(IssueStatuses, s)
 }
 
@@ -263,13 +265,13 @@ type IssueLease struct {
 // ExpiredIssueLease describes an issue whose lease expired and was transitioned
 // according to its orphan policy.
 type ExpiredIssueLease struct {
-	Issue       Issue  `json:"issue"`
-	PriorStatus string `json:"prior_status"`
-	HolderType  string `json:"holder_type,omitempty"`
-	Actor       string `json:"actor,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	WorkerID    string `json:"worker_id,omitempty"`
-	TaskID      string `json:"task_id,omitempty"`
+	Issue       Issue       `json:"issue"`
+	PriorStatus IssueStatus `json:"prior_status"`
+	HolderType  string      `json:"holder_type,omitempty"`
+	Actor       string      `json:"actor,omitempty"`
+	SessionID   string      `json:"session_id,omitempty"`
+	WorkerID    string      `json:"worker_id,omitempty"`
+	TaskID      string      `json:"task_id,omitempty"`
 }
 
 // IssueHints are optional placement hints for Autopilot scheduling. Their machine part
@@ -302,7 +304,7 @@ type Issue struct {
 	Acceptance   []AcceptanceItem `json:"acceptance"`
 	Labels       []string         `json:"labels"`
 	Priority     string           `json:"priority"`
-	Status       string           `json:"status"`
+	Status       IssueStatus      `json:"status"`
 	Assignee     string           `json:"assignee,omitempty"`
 	OrphanPolicy string           `json:"orphan_policy"`
 	Hints        IssueHints       `json:"hints,omitzero"`
@@ -523,7 +525,7 @@ func NormalizeAndValidateIssue(t *Issue) error {
 	if !ValidIssuePriority(t.Priority) {
 		return fmt.Errorf("%w: unknown priority %q", ErrInvalidWork, t.Priority)
 	}
-	t.Status = strings.ToLower(strings.TrimSpace(t.Status))
+	t.Status = IssueStatus(strings.ToLower(strings.TrimSpace(string(t.Status))))
 	if t.Status == "" {
 		t.Status = IssueStatusBacklog
 	}
@@ -571,7 +573,7 @@ type IssueFilter struct {
 	ParentID  string
 	// RootOnly, when true and ParentID is empty, returns only top-level issues (parent_id IS NULL).
 	RootOnly bool
-	Status   string
+	Status   IssueStatus
 	Kind     IssueKind
 	Limit    int
 }

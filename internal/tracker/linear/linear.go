@@ -399,7 +399,7 @@ func (l *Tracker) item(is lnIssue) tracker.Item {
 }
 
 // status is a workflow state in Syre's words.
-func status(t stateType, name string) string {
+func status(t stateType, name string) store.IssueStatus {
 	switch t {
 	case stateTriage, stateBacklog:
 		return store.IssueStatusBacklog
@@ -510,7 +510,7 @@ func (l *Tracker) teamOf(ctx context.Context, c *apiclient.Client) (*team, error
 }
 
 // stateFor is the workflow state Syre's status moves an issue to ("": leave it).
-func (t *team) stateFor(status string) string {
+func (t *team) stateFor(status store.IssueStatus) string {
 	first := func(typ stateType, ok func(wfState) bool) string {
 		for _, s := range t.States {
 			if s.Type == typ && (ok == nil || ok(s)) {
@@ -532,6 +532,7 @@ func (t *team) stateFor(status string) string {
 		return first(stateCompleted, nil)
 	case store.IssueStatusCanceled:
 		return first(stateCanceled, nil)
+	case store.IssueStatusAwaitingDecision, store.IssueStatusFailed:
 	}
 	return "" // awaiting_decision, failed: Linear's state stays
 }

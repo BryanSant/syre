@@ -754,6 +754,8 @@ func (h *Hub) SendIssueTurn(ctx context.Context, issueID, text string) error {
 	}
 	switch tk.Status {
 	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled:
+		fallthrough
 	default:
 		return fmt.Errorf("issue %s is in status %q and cannot accept a turn", tk.SID, tk.Status)
 	}
@@ -1410,7 +1412,7 @@ func (h *Hub) CancelIssueWithGrace(ctx context.Context, issueID, note string, gr
 	return h.breakIssueLease(ctx, issueID, store.IssueStatusCanceled, audit.IssueCancel, "cancel", note, protocol.NormalizeStopGraceS(graceS))
 }
 
-func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAction, verb, note string, graceS int) (store.Issue, error) {
+func (h *Hub) breakIssueLease(ctx context.Context, issueID string, nextStatus store.IssueStatus, auditAction, verb, note string, graceS int) (store.Issue, error) {
 	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return store.Issue{}, err
@@ -1495,7 +1497,7 @@ func (h *Hub) stopIssueRun(ctx context.Context, issueID, taskID string, graceS i
 var errIssueLeasedMeanwhile = errors.New("issue was leased meanwhile")
 
 // isRunStatus reports whether status is one a run works in, keeping its lease.
-func isRunStatus(status string) bool {
+func isRunStatus(status store.IssueStatus) bool {
 	return status == store.IssueStatusRunning || status == store.IssueStatusAwaitingDecision
 }
 
@@ -1505,10 +1507,9 @@ func isRunStatus(status string) bool {
 // that holds it: the lease is released and, unless byRun (the run itself moved its
 // issue), the run's task is canceled and its chats closed. It then does what the new
 // status asks for (issueStatusChanged). Callers check who may move a leased issue.
-func (h *Hub) setIssueStatus(ctx context.Context, issueID, next string, byRun bool) (store.Issue, error) {
-	next = strings.ToLower(strings.TrimSpace(next))
+func (h *Hub) setIssueStatus(ctx context.Context, issueID string, next store.IssueStatus, byRun bool) (store.Issue, error) {
 	if !store.ValidIssueStatus(next) {
-		return store.Issue{}, fmt.Errorf("%w: unknown status %q (valid: %s)", store.ErrInvalidWork, next, strings.Join(store.IssueStatuses, ", "))
+		return store.Issue{}, fmt.Errorf("%w: unknown status %q (valid: %s)", store.ErrInvalidWork, next, joinEnum(store.IssueStatuses))
 	}
 	const tries = 4
 	for try := 1; ; try++ {
@@ -1554,7 +1555,7 @@ func (h *Hub) setIssueStatus(ctx context.Context, issueID, next string, byRun bo
 			continue
 		}
 		if !byRun {
-			h.stopIssueRun(ctx, issueID, taskID, 0, cause.From(ctx), "issue moved to "+next)
+			h.stopIssueRun(ctx, issueID, taskID, 0, cause.From(ctx), "issue moved to "+string(next))
 		}
 		if changed {
 			h.issueStatusChanged(ctx, prior, updated, byRun)
@@ -1567,7 +1568,7 @@ func (h *Hub) setIssueStatus(ctx context.Context, issueID, next string, byRun bo
 // new status asks for: a closed issue's chats close (not when its own run moved it,
 // byRun: that run is still answering) and a done one's checkouts are cleaned; its pulse
 // rises; its signal scope closes; the board's idle check and the scheduler run.
-func (h *Hub) issueStatusChanged(ctx context.Context, prior string, updated store.Issue, byRun bool) {
+func (h *Hub) issueStatusChanged(ctx context.Context, prior store.IssueStatus, updated store.Issue, byRun bool) {
 	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	if updated.Status == prior {
 		return
@@ -1589,10 +1590,12 @@ func (h *Hub) issueStatusChanged(ctx context.Context, prior string, updated stor
 		h.checkProjectBoardIdle(ctx, updated.ProjectID)
 	case store.IssueStatusReview, store.IssueStatusFailed, store.IssueStatusAwaitingDecision:
 		h.pulseIssueTransition(ctx, updated, nil, nil, "")
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning:
 	}
 	switch updated.Status {
 	case store.IssueStatusReady, store.IssueStatusDone, store.IssueStatusReview:
 		h.kickScheduler()
+	case store.IssueStatusBacklog, store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusFailed, store.IssueStatusCanceled:
 	}
 }
 
@@ -1600,7 +1603,7 @@ func (h *Hub) issueStatusChanged(ctx context.Context, prior string, updated stor
 // broadcasts it, raises the issue's pulse trigger and wakes the scheduler. It is how a
 // run that isn't (or is no longer) leased moves its issue: a follow-up turn from
 // review, and a direct session ending (direct_issue.go).
-func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status string, task *store.Task, dig *protocol.RunDigest, pulseKind protocol.ErrorKind) (store.Issue, bool) {
+func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status store.IssueStatus, task *store.Task, dig *protocol.RunDigest, pulseKind protocol.ErrorKind) (store.Issue, bool) {
 	updated, wrote, err := h.mutateUnleasedIssue(ctx, tk.ID, status)
 	if err != nil || !wrote {
 		return tk, false
@@ -1613,7 +1616,7 @@ func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status
 
 // mutateUnleasedIssue sets issue issueID's status while it holds no lease: a run the
 // scheduler claimed meanwhile decides its status itself. It reports whether it wrote.
-func (h *Hub) mutateUnleasedIssue(ctx context.Context, issueID, status string) (store.Issue, bool, error) {
+func (h *Hub) mutateUnleasedIssue(ctx context.Context, issueID string, status store.IssueStatus) (store.Issue, bool, error) {
 	return store.MutateIssue(ctx, h.store, issueID, func(cur *store.Issue) (bool, error) {
 		if cur.Lease != nil {
 			return false, nil
@@ -1626,7 +1629,7 @@ func (h *Hub) mutateUnleasedIssue(ctx context.Context, issueID, status string) (
 // moveRunIssue moves the issue of the run taskID from status from to status to, while
 // it is still in from and no other run holds its lease, and broadcasts it. It reports
 // whether it moved the issue.
-func (h *Hub) moveRunIssue(ctx context.Context, issueID, taskID, from, to string) (store.Issue, bool) {
+func (h *Hub) moveRunIssue(ctx context.Context, issueID, taskID string, from, to store.IssueStatus) (store.Issue, bool) {
 	updated, wrote, err := store.MutateIssue(ctx, h.store, issueID, func(cur *store.Issue) (bool, error) {
 		if cur.Status != from || (cur.Lease != nil && cur.Lease.TaskID != "" && taskID != "" && cur.Lease.TaskID != taskID) {
 			return false, nil

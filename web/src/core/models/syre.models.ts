@@ -1556,7 +1556,7 @@ export interface Task {
   work_key?: string;
   work_kind?: string;
   /** The issue status this session moved its issue from when it moved it to running. */
-  issue_from?: string;
+  issue_from?: IssueStatus;
 }
 
 export interface TaskEvent {

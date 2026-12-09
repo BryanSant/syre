@@ -1214,22 +1214,23 @@ func (s *SQLiteStore) ListAdHocTasks(ctx context.Context, projectID, status stri
 	return tasks, rows.Err()
 }
 
-func (s *SQLiteStore) CountWorkIssuesByStatus(ctx context.Context) (map[string]map[string]int, error) {
+func (s *SQLiteStore) CountWorkIssuesByStatus(ctx context.Context) (map[string]map[store.IssueStatus]int, error) {
 	rows, err := s.query(ctx, `SELECT project_id, status, COUNT(*) FROM issues
 		WHERE kind NOT IN ('initiative', 'epic') GROUP BY project_id, status`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]map[string]int{}
+	out := map[string]map[store.IssueStatus]int{}
 	for rows.Next() {
-		var project, status string
+		var project string
+		var status store.IssueStatus
 		var n int
 		if err := rows.Scan(&project, &status, &n); err != nil {
 			return nil, err
 		}
 		if out[project] == nil {
-			out[project] = map[string]int{}
+			out[project] = map[store.IssueStatus]int{}
 		}
 		out[project][status] = n
 	}

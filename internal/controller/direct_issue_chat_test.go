@@ -132,10 +132,10 @@ func (d *directChatHarness) waitNotice(t *testing.T, chat store.ChatSession, wan
 	})
 }
 
-func (d *directChatHarness) waitIssue(t *testing.T, id, want string) store.Issue {
+func (d *directChatHarness) waitIssue(t *testing.T, id string, want store.IssueStatus) store.Issue {
 	t.Helper()
 	var tk store.Issue
-	waitFor(t, 5*time.Second, "issue to be "+want, func() bool {
+	waitFor(t, 5*time.Second, "issue to be "+string(want), func() bool {
 		got, err := d.cs.st.GetIssue(context.Background(), id)
 		tk = got
 		return err == nil && got.Status == want
@@ -189,9 +189,9 @@ func (d *directChatHarness) readyIssue(t *testing.T, title string) store.Issue {
 
 // watchIssue samples the issue's status until the returned func is called, which
 // returns every status it saw.
-func (d *directChatHarness) watchIssue(t *testing.T, id string) func() map[string]bool {
+func (d *directChatHarness) watchIssue(t *testing.T, id string) func() map[store.IssueStatus]bool {
 	t.Helper()
-	seen := map[string]bool{}
+	seen := map[store.IssueStatus]bool{}
 	var mu sync.Mutex
 	done := make(chan struct{})
 	stopped := make(chan struct{})
@@ -210,7 +210,7 @@ func (d *directChatHarness) watchIssue(t *testing.T, id string) func() map[strin
 			}
 		}
 	}()
-	return func() map[string]bool {
+	return func() map[store.IssueStatus]bool {
 		close(done)
 		<-stopped
 		mu.Lock()

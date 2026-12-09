@@ -799,7 +799,7 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		ProjectID: ids.Resolve(r.Context(), s.store, ids.Project, strings.TrimSpace(q.Get("project_id"))),
 		ParentID:  ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("parent_id"))),
 		RootOnly:  q.Get("root") == "true" || q.Get("root") == "1",
-		Status:    strings.TrimSpace(q.Get("status")),
+		Status:    store.IssueStatus(strings.TrimSpace(q.Get("status"))),
 		Kind:      store.IssueKind(strings.TrimSpace(q.Get("kind"))),
 	}
 	if limStr := strings.TrimSpace(q.Get("limit")); limStr != "" {
@@ -877,7 +877,7 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 		Acceptance   []store.AcceptanceItem `json:"acceptance"`
 		Labels       []string               `json:"labels"`
 		Priority     string                 `json:"priority"`
-		Status       string                 `json:"status"`
+		Status       store.IssueStatus      `json:"status"`
 		OrphanPolicy string                 `json:"orphan_policy"`
 		Hints        store.IssueHints       `json:"hints"`
 		SteeringNote string                 `json:"steering_note"`
@@ -987,7 +987,7 @@ type issueUpdateRequest struct {
 	Acceptance   *[]store.AcceptanceItem `json:"acceptance"`
 	Labels       *[]string               `json:"labels"`
 	Priority     *string                 `json:"priority"`
-	Status       *string                 `json:"status"`
+	Status       *store.IssueStatus      `json:"status"`
 	OrphanPolicy *string                 `json:"orphan_policy"`
 	Hints        *store.IssueHints       `json:"hints"`
 	SteeringNote *string                 `json:"steering_note"`
@@ -1060,7 +1060,7 @@ func (s *Server) issueUpdateRefs(ctx context.Context, u issueUpdateRequest) (pro
 // validate checks the update's status, slug and autonomy (normalizing the autonomy);
 // the error is a 400.
 func (u issueUpdateRequest) validate() error {
-	if u.Status != nil && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(*u.Status))) {
+	if u.Status != nil && !store.ValidIssueStatus(*u.Status) {
 		return fmt.Errorf("unknown status %q", *u.Status)
 	}
 	if u.Slug != nil && strings.TrimSpace(*u.Slug) == "" {
@@ -1731,7 +1731,7 @@ func (b *workBatch) update(ctx context.Context, item fleetapi.WorkItemInput) (an
 		return nil, err
 	}
 	acc := workItemAcceptance(item)
-	if item.Status != "" && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(item.Status))) {
+	if item.Status != "" && !store.ValidIssueStatus(item.Status) {
 		return nil, fmt.Errorf("%w: unknown status %q", store.ErrInvalidWork, item.Status)
 	}
 	var prevProjectID string

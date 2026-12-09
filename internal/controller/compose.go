@@ -867,6 +867,7 @@ func incidentIssue(tk store.Issue) incident.Issue {
 		st = incident.IssueDone
 	case store.IssueStatusCanceled:
 		st = incident.IssueCanceled
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview, store.IssueStatusFailed:
 	}
 	return incident.Issue{ID: tk.ID, Ref: store.IssueDisplayID(tk), Status: st}
 }
@@ -982,6 +983,8 @@ func (c coreIssues) requeue(ctx context.Context, issueID string) error {
 	}
 	switch tk.Status {
 	case store.IssueStatusDone, store.IssueStatusCanceled, store.IssueStatusFailed:
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
+		fallthrough
 	default:
 		return nil
 	}

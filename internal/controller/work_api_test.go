@@ -157,7 +157,7 @@ func TestWorkModelRESTEndpoints(t *testing.T) {
 
 	// PATCH issue status.
 	code, patched := req(http.MethodPatch, "/api/issues/"+f2ID, `{"status":"running"}`)
-	if code != http.StatusOK || patched["status"] != store.IssueStatusRunning {
+	if code != http.StatusOK || patched["status"] != string(store.IssueStatusRunning) {
 		t.Fatalf("PATCH issue = %d %v", code, patched)
 	}
 

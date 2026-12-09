@@ -29,10 +29,10 @@ func TestCountWorkIssuesByStatusLeavesOutContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]int{store.IssueStatusRunning: 2, store.IssueStatusReview: 1}; !maps.Equal(got[store.DefaultProjectID], want) {
+	if want := map[store.IssueStatus]int{store.IssueStatusRunning: 2, store.IssueStatusReview: 1}; !maps.Equal(got[store.DefaultProjectID], want) {
 		t.Errorf("default project = %v, want %v", got[store.DefaultProjectID], want)
 	}
-	if want := map[string]int{store.IssueStatusReady: 1}; !maps.Equal(got["proj-2"], want) {
+	if want := map[store.IssueStatus]int{store.IssueStatusReady: 1}; !maps.Equal(got["proj-2"], want) {
 		t.Errorf("proj-2 = %v, want %v", got["proj-2"], want)
 	}
 }

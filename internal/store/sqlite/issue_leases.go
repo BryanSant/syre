@@ -242,14 +242,13 @@ func (s *SQLiteStore) RenewExternalLease(ctx context.Context, sessionID string, 
 
 // ReleaseIssue clears an issue's lease and optionally transitions it to nextStatus.
 // Returns the updated issue and whether the issue's lease or status changed.
-func (s *SQLiteStore) ReleaseIssue(ctx context.Context, issueID, nextStatus string) (store.Issue, bool, error) {
+func (s *SQLiteStore) ReleaseIssue(ctx context.Context, issueID string, nextStatus store.IssueStatus) (store.Issue, bool, error) {
 	return s.ReleaseIssueFromTask(ctx, issueID, "", nextStatus)
 }
 
 // ReleaseIssueFromTask releases the issue's lease and sets nextStatus unless a task
 // other than taskID holds the lease (see store.Store).
-func (s *SQLiteStore) ReleaseIssueFromTask(ctx context.Context, issueID, taskID, nextStatus string) (store.Issue, bool, error) {
-	nextStatus = strings.ToLower(strings.TrimSpace(nextStatus))
+func (s *SQLiteStore) ReleaseIssueFromTask(ctx context.Context, issueID, taskID string, nextStatus store.IssueStatus) (store.Issue, bool, error) {
 	if nextStatus != "" && !store.ValidIssueStatus(nextStatus) {
 		return store.Issue{}, false, fmt.Errorf("%w: unknown status %q", store.ErrInvalidWork, nextStatus)
 	}
@@ -292,7 +291,7 @@ func (s *SQLiteStore) ReleaseIssueFromTask(ctx context.Context, issueID, taskID,
 // MoveIssueLease hands the issue's lease to taskID on workerID and sets status, when
 // the lease is free or held by fromTaskID; a done issue is never taken. It reports false
 // when the issue is not in that state (another task holds it, or it is done).
-func (s *SQLiteStore) MoveIssueLease(ctx context.Context, issueID, fromTaskID, workerID, taskID, status string, now time.Time, ttl time.Duration) (store.Issue, bool, error) {
+func (s *SQLiteStore) MoveIssueLease(ctx context.Context, issueID, fromTaskID, workerID, taskID string, status store.IssueStatus, now time.Time, ttl time.Duration) (store.Issue, bool, error) {
 	if strings.TrimSpace(issueID) == "" || strings.TrimSpace(workerID) == "" || strings.TrimSpace(taskID) == "" {
 		return store.Issue{}, false, fmt.Errorf("%w: issue_id, worker_id and task_id are required", store.ErrInvalidWork)
 	}

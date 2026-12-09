@@ -743,7 +743,7 @@ func (s *SQLiteStore) SetTaskIssue(ctx context.Context, id, issueID, issueTitle 
 
 // SetTaskIssueFrom records the status a direct session found its issue in when it
 // moved the issue to running.
-func (s *SQLiteStore) SetTaskIssueFrom(ctx context.Context, id, status string) error {
+func (s *SQLiteStore) SetTaskIssueFrom(ctx context.Context, id string, status store.IssueStatus) error {
 	return s.execOne(ctx, `UPDATE tasks SET issue_from = ? WHERE id = ?`, status, id)
 }
 

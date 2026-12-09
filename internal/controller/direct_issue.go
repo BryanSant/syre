@@ -25,7 +25,7 @@ import (
 // directIssueFrom lists the statuses a direct session moves to running when it starts
 // on the issue; the task remembers which one it was. A running issue is already being
 // worked on, and a done or canceled one is closed.
-var directIssueFrom = map[string]bool{
+var directIssueFrom = map[store.IssueStatus]bool{
 	store.IssueStatusBacklog:          true,
 	store.IssueStatusReady:            true,
 	store.IssueStatusReview:           true,
@@ -91,7 +91,7 @@ func (h *Hub) endDirectIssueSession(ctx context.Context, t store.Task) {
 	}
 	// This run of the issue: the direct sessions since the one that moved it to
 	// running (the list is newest first, so down to that one), this one included.
-	changes, from := false, ""
+	changes, from := false, store.IssueStatus("")
 	for _, o := range tasks {
 		if o.ID == t.ID {
 			o = t
@@ -142,8 +142,8 @@ func (h *Hub) noteDirectChatSessionEnd(chatID, note string) {
 
 // issueStatusLabel names an issue status as the board does ("awaiting_decision" is
 // "Awaiting decision").
-func issueStatusLabel(status string) string {
-	return textutil.Capitalize(strings.ReplaceAll(status, "_", " "))
+func issueStatusLabel(status store.IssueStatus) string {
+	return textutil.Capitalize(strings.ReplaceAll(string(status), "_", " "))
 }
 
 // A direct session can also be an agent chat the user starts on an issue (POST

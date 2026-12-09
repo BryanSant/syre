@@ -322,6 +322,7 @@ func (h *Hub) takesTurn(ctx context.Context, cs store.ChatSession) bool {
 	switch tk.Status {
 	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
 		return true
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled:
 	}
 	return false
 }

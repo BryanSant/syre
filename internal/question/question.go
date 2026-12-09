@@ -1340,10 +1340,12 @@ var syreIssueSIDRe = regexp.MustCompile(`(?i)\b(i[0-9a-hjkmnp-tv-z]{5,12})\b`)
 
 // IsSettledIssueStatus reports whether an issue status is terminal/settled for the
 // purpose of auto-expiring stale abandoned/prose questions.
-func IsSettledIssueStatus(status string) bool {
-	switch strings.ToLower(strings.TrimSpace(status)) {
+func IsSettledIssueStatus(status store.IssueStatus) bool {
+	switch status {
 	case store.IssueStatusReview, store.IssueStatusDone, store.IssueStatusCanceled:
 		return true
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusFailed:
+		return false
 	}
 	return false
 }

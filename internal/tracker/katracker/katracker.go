@@ -299,7 +299,7 @@ func (k *Tracker) syncState(ctx context.Context, c kaservice.Caller, id string, 
 }
 
 // StatusFromKa maps ka's default workflow statuses to Syre's ("" = unknown: leave it).
-func StatusFromKa(s string) string {
+func StatusFromKa(s string) store.IssueStatus {
 	switch s {
 	case "triage", "backlog":
 		return store.IssueStatusBacklog
@@ -320,7 +320,7 @@ func StatusFromKa(s string) string {
 }
 
 // StatusToKa maps Syre's statuses to ka's default workflow ("" = don't change).
-func StatusToKa(s string) string {
+func StatusToKa(s store.IssueStatus) string {
 	switch s {
 	case store.IssueStatusBacklog:
 		return "backlog"

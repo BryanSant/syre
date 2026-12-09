@@ -28,7 +28,7 @@ func renderIssueError(e *IssueError) string {
 func renderIssueSummaryLine(s IssueSummary) string {
 	var b strings.Builder
 	b.WriteString(s.Ref)
-	for _, f := range []string{s.Priority, string(s.Kind), s.Status} {
+	for _, f := range []string{s.Priority, string(s.Kind), string(s.Status)} {
 		if f != "" {
 			b.WriteString(" " + f)
 		}
@@ -75,7 +75,7 @@ func renderIssueRefList(refs []IssueRefInfo) string {
 	for _, r := range refs {
 		p := r.Ref
 		if r.Status != "" {
-			p += " (" + r.Status + ")"
+			p += " (" + string(r.Status) + ")"
 		}
 		parts = append(parts, p)
 	}
@@ -262,7 +262,7 @@ func renderIssueSchema(s *IssueSchemaOut) string {
 	for _, p := range s.Projects {
 		fmt.Fprintf(&b, "  %s (%s)\n", p.Name, p.SID)
 	}
-	b.WriteString("statuses: " + strings.Join(s.Statuses, ", ") + "\n")
+	b.WriteString("statuses: " + joinEnum(s.Statuses) + "\n")
 	b.WriteString("kinds: " + joinEnum(s.Kinds) + "\n")
 	b.WriteString("priorities: " + strings.Join(s.Priorities, ", ") + "\n")
 	b.WriteString("comment types: " + strings.Join(s.CommentTypes, ", ") + "\n")

@@ -431,7 +431,7 @@ func TestMigrateIssueTaskUsesTheIssuesAttempts(t *testing.T) {
 	waitForState(t, 20*time.Second, "the issue running again", func() bool {
 		tk, _ = r.st.GetIssue(ctx, r.task.IssueID)
 		return tk.Status == store.IssueStatusRunning
-	}, func() string { return tk.Status })
+	}, func() string { return string(tk.Status) })
 	r.checkNewTaskLive(t, res.NewTaskID)
 	if _, err := r.svc.CancelTask(ctx, res.NewTaskID); err != nil {
 		t.Fatal(err)

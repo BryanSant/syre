@@ -89,7 +89,7 @@ func (d *directIssueHarness) issue(t *testing.T, id string) store.Issue {
 	return tk
 }
 
-func (d *directIssueHarness) wantStatus(t *testing.T, id, want string) store.Issue {
+func (d *directIssueHarness) wantStatus(t *testing.T, id string, want store.IssueStatus) store.Issue {
 	t.Helper()
 	tk := d.issue(t, id)
 	if tk.Status != want {

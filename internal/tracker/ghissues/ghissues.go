@@ -239,7 +239,7 @@ func (g *Tracker) item(is ghIssue) tracker.Item {
 }
 
 // status is an issue's status in Syre's words.
-func status(is ghIssue, ready bool) string {
+func status(is ghIssue, ready bool) store.IssueStatus {
 	switch is.State {
 	case stateClosed:
 		switch is.StateReason {
@@ -357,12 +357,13 @@ func (g *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 }
 
 // closing is how Syre's status closes an issue (false: it stays open).
-func closing(status string) (bool, stateReason) {
+func closing(status store.IssueStatus) (bool, stateReason) {
 	switch status {
 	case store.IssueStatusDone:
 		return true, reasonCompleted
 	case store.IssueStatusCanceled:
 		return true, reasonNotPlanned
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview, store.IssueStatusFailed:
 	}
 	return false, reasonNone
 }

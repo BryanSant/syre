@@ -16,7 +16,7 @@ func TestIssueBusBlockedAndProjectScope(t *testing.T) {
 	if err := th.st.CreateProject(ctx, store.Project{ID: "proj-b", Name: "Other"}); err != nil {
 		t.Fatal(err)
 	}
-	mk := func(project, title, status string) store.Issue {
+	mk := func(project, title string, status store.IssueStatus) store.Issue {
 		tk, err := th.st.CreateIssue(ctx, store.Issue{ProjectID: project, Kind: store.IssueKindFeature, Title: title, Status: status})
 		if err != nil {
 			t.Fatal(err)

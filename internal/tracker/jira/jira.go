@@ -332,7 +332,7 @@ func (j *Tracker) item(is jiraIssue) tracker.Item {
 }
 
 // statusOf is a status in Syre's words.
-func statusOf(cat statusCategory, name string, resolution *named) string {
+func statusOf(cat statusCategory, name string, resolution *named) store.IssueStatus {
 	lower := strings.ToLower(name)
 	switch cat {
 	case categoryNew:
@@ -545,7 +545,7 @@ func (j *Tracker) get(ctx context.Context, c *apiclient.Client, key string) (jir
 // transition moves is to a status that reads as want, when it does not already. Syre's
 // awaiting_decision and failed leave the workflow alone; a workflow with no status that
 // reads as want takes one of want's category (To Do for backlog, Done for canceled).
-func (j *Tracker) transition(ctx context.Context, c *apiclient.Client, is jiraIssue, want string) (bool, error) {
+func (j *Tracker) transition(ctx context.Context, c *apiclient.Client, is jiraIssue, want store.IssueStatus) (bool, error) {
 	var cat statusCategory
 	switch want {
 	case store.IssueStatusBacklog, store.IssueStatusReady:
@@ -554,6 +554,8 @@ func (j *Tracker) transition(ctx context.Context, c *apiclient.Client, is jiraIs
 		cat = categoryIndeterminate
 	case store.IssueStatusDone, store.IssueStatusCanceled:
 		cat = categoryDone
+	case store.IssueStatusAwaitingDecision, store.IssueStatusFailed:
+		fallthrough
 	default:
 		return false, nil
 	}

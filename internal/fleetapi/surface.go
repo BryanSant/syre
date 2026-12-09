@@ -80,16 +80,16 @@ type BacklogProjectRow struct {
 }
 
 type BacklogIssueRow struct {
-	SID      string          `json:"sid"`
-	ID       string          `json:"id"`
-	Project  string          `json:"project,omitempty"`
-	Parent   string          `json:"parent,omitempty"`
-	Kind     store.IssueKind `json:"kind,omitempty"`
-	Title    string          `json:"title"`
-	Status   string          `json:"status"`
-	Priority string          `json:"priority,omitempty"`
-	Lease    string          `json:"lease,omitempty"`
-	Blockers []string        `json:"blockers,omitempty"`
+	SID      string            `json:"sid"`
+	ID       string            `json:"id"`
+	Project  string            `json:"project,omitempty"`
+	Parent   string            `json:"parent,omitempty"`
+	Kind     store.IssueKind   `json:"kind,omitempty"`
+	Title    string            `json:"title"`
+	Status   store.IssueStatus `json:"status"`
+	Priority string            `json:"priority,omitempty"`
+	Lease    string            `json:"lease,omitempty"`
+	Blockers []string          `json:"blockers,omitempty"`
 }
 
 type BacklogTaskRow struct {
@@ -137,7 +137,7 @@ type WorkItemInput struct {
 	Kind          string             `json:"kind,omitempty"`
 	Title         string             `json:"title,omitempty"`
 	Body          string             `json:"body,omitempty"`
-	Status        string             `json:"status,omitempty"`
+	Status        store.IssueStatus  `json:"status,omitempty"`
 	Priority      string             `json:"priority,omitempty"`
 	Acceptance    []string           `json:"acceptance,omitempty"`
 	Labels        []string           `json:"labels,omitempty"`

@@ -1189,7 +1189,7 @@
         "optional": true
       },
       "status": {
-        "type": "string",
+        "type": "store.IssueStatus",
         "optional": true
       },
       "title": {
@@ -1278,7 +1278,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "title": {
         "type": "string"
@@ -1366,7 +1366,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "title": {
         "type": "string"
@@ -1393,7 +1393,7 @@
         "type": "[]string"
       },
       "statuses": {
-        "type": "[]string"
+        "type": "[]store.IssueStatus"
       }
     },
     "controller.IssueSchemaProject": {
@@ -1476,7 +1476,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "title": {
         "type": "string"
@@ -1487,7 +1487,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "summary": {
         "type": "string",
@@ -2708,7 +2708,7 @@
         "optional": true
       },
       "status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "title": {
         "type": "string"
@@ -3488,7 +3488,7 @@
         "type": "*string"
       },
       "status": {
-        "type": "*string"
+        "type": "*store.IssueStatus"
       },
       "steering_note": {
         "type": "*string"
@@ -5161,7 +5161,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "title": {
         "type": "string"
@@ -6652,7 +6652,7 @@
         "optional": true
       },
       "status": {
-        "type": "string",
+        "type": "store.IssueStatus",
         "optional": true
       },
       "title": {
@@ -19822,7 +19822,7 @@
         "type": "store.Issue"
       },
       "prior_status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "session_id": {
         "type": "string",
@@ -20070,7 +20070,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.IssueStatus"
       },
       "steering_note": {
         "type": "string",
@@ -21718,7 +21718,7 @@
         "type": "string"
       },
       "issue_from": {
-        "type": "string",
+        "type": "store.IssueStatus",
         "optional": true
       },
       "issue_id": {
@@ -22554,7 +22554,7 @@
         "optional": true
       },
       "status": {
-        "type": "string",
+        "type": "store.IssueStatus",
         "optional": true
       },
       "title": {
@@ -23820,6 +23820,16 @@
       "feature",
       "initiative",
       "spike"
+    ],
+    "store.IssueStatus": [
+      "awaiting_decision",
+      "backlog",
+      "canceled",
+      "done",
+      "failed",
+      "ready",
+      "review",
+      "running"
     ],
     "store.QuestionStatus": [
       "answered",

@@ -97,7 +97,7 @@ func (h *Hub) clearAllAutopilotFinished() {
 }
 
 // workIssueCounts is CountWorkIssuesByStatus (none when the store cannot count).
-func (h *Hub) workIssueCounts(ctx context.Context) map[string]map[string]int {
+func (h *Hub) workIssueCounts(ctx context.Context) map[string]map[store.IssueStatus]int {
 	counts, err := h.store.CountWorkIssuesByStatus(ctx)
 	if err != nil {
 		h.logger.Warn("count issues by status failed", "err", err)
@@ -107,7 +107,7 @@ func (h *Hub) workIssueCounts(ctx context.Context) map[string]map[string]int {
 
 // projectAutopilotCounts is a project's autopilot counts, from its work issues counted
 // by status.
-func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, byStatus map[string]int) fleetapi.AutopilotCounts {
+func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, byStatus map[store.IssueStatus]int) fleetapi.AutopilotCounts {
 	c := fleetapi.AutopilotCounts{
 		Running:          byStatus[store.IssueStatusRunning],
 		AwaitingDecision: byStatus[store.IssueStatusAwaitingDecision],
@@ -121,7 +121,7 @@ func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, bySt
 	return c
 }
 
-func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project, globalOn, fleetPaused bool, byStatus map[string]int) fleetapi.AutopilotProjectState {
+func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project, globalOn, fleetPaused bool, byStatus map[store.IssueStatus]int) fleetapi.AutopilotProjectState {
 	directivePaused := h.directives.ProjectPaused(ctx, proj.ID)
 	playing := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, directivePaused)
 	state := fleetapi.AutopilotStatePaused

@@ -61,7 +61,7 @@ func TestRankDerivedBlocksFromIssueDAG(t *testing.T) {
 	if err := cs.st.CreateProject(ctx, proj); err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	mkIssue := func(title, status string) store.Issue {
+	mkIssue := func(title string, status store.IssueStatus) store.Issue {
 		t.Helper()
 		tk, err := cs.st.CreateIssue(ctx, store.Issue{
 			ProjectID: proj.ID,

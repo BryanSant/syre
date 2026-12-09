@@ -295,7 +295,7 @@ func TestMigrateIssueChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 	waitForState(t, 20*time.Second, "the issue in review after the run on big", func() bool {
 		tk, _ = r.st.GetIssue(ctx, tk.ID)
 		return tk.Status == store.IssueStatusReview
-	}, func() string { return tk.Status })
+	}, func() string { return string(tk.Status) })
 	done := issueAttempt(t, r.st, tk.ID, 2)
 	if done.Status != store.AttemptReview || done.TaskID != nt.ID {
 		t.Fatalf("migrated attempt %+v", done)
@@ -369,7 +369,7 @@ func TestMigrateRunningIssueChatKeepsTheIssueRunning(t *testing.T) {
 	waitForState(t, 20*time.Second, "the issue in review after the run on big", func() bool {
 		cur, _ = r.st.GetIssue(ctx, tk.ID)
 		return cur.Status == store.IssueStatusReview
-	}, func() string { return cur.Status })
+	}, func() string { return string(cur.Status) })
 	rules, _ := r.st.ListPlacementRules(ctx, r.h.directiveClock())
 	learned := 0
 	for _, rl := range rules {
@@ -479,7 +479,7 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	waitForState(t, 20*time.Second, "the issue in review", func() bool {
 		cur, _ = r.st.GetIssue(ctx, tk.ID)
 		return cur.Status == store.IssueStatusReview
-	}, func() string { return cur.Status })
+	}, func() string { return string(cur.Status) })
 }
 
 // A still-running PTY session migrated with a failure category: the attempt its stop

@@ -166,7 +166,7 @@ func (s *Service) resolveRef(ctx context.Context, q store.Question, r store.Ques
 	case "issue":
 		if norm := ids.Normalize(r.Ref); ids.Valid(ids.Issue, norm) {
 			if tk, err := s.store.GetIssue(ctx, ids.Resolve(ctx, s.store, ids.Issue, norm)); err == nil {
-				r.Title, r.Status, r.Resolved = tk.Title, tk.Status, true
+				r.Title, r.Status, r.Resolved = tk.Title, string(tk.Status), true
 				r.Excerpt = issueExcerpt(tk.Body)
 				return r
 			}

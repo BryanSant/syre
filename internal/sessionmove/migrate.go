@@ -286,7 +286,7 @@ type migration struct {
 	// its lease, and the ids of the task and chat that carry on on B.
 	chat         *store.ChatSession
 	issue        *store.Issue
-	priorStatus  string
+	priorStatus  store.IssueStatus
 	priorLeased  bool // the lease was the old task's
 	leaseTaken   bool
 	newTaskID    string

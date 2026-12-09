@@ -227,7 +227,7 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 		fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: open.ChatID, Seq: 1, TurnID: prompt.TurnID, Kind: protocol.EventError,
 			Error: &protocol.AgentChatError{Kind: protocol.ErrKindOOM, Message: "out of memory", ExitCode: &code}})
 	}
-	status := func() string { cur, _ := cs.st.GetIssue(ctx, tk.ID); return cur.Status }
+	status := func() store.IssueStatus { cur, _ := cs.st.GetIssue(ctx, tk.ID); return cur.Status }
 
 	if _, err := cs.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)

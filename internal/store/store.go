@@ -357,7 +357,7 @@ type Task struct {
 
 	// IssueFrom is the status a direct session found its issue in when it moved the
 	// issue to running (SYR-80X5C); "" when it didn't move it.
-	IssueFrom string `json:"issue_from,omitempty"`
+	IssueFrom IssueStatus `json:"issue_from,omitempty"`
 
 	// TurnEndedAt is when the last turn of a chat session the user started on an issue
 	// ended, and AgentActiveAt when its agent last reported anything (an event from the
@@ -795,7 +795,7 @@ type Store interface {
 	ListAdHocTasks(ctx context.Context, projectID, status string, limit int) ([]Task, error)
 	// CountWorkIssuesByStatus counts the issues that are not containers (initiatives,
 	// epics), by project id and then status.
-	CountWorkIssuesByStatus(ctx context.Context) (map[string]map[string]int, error)
+	CountWorkIssuesByStatus(ctx context.Context) (map[string]map[IssueStatus]int, error)
 
 	// AddIssueEdge records that issueID is blocked by blockedByID, rejecting cycles.
 	AddIssueEdge(ctx context.Context, issueID, blockedByID string) error
@@ -866,18 +866,18 @@ type Store interface {
 	// RenewExternalLease extends lease_expires_at and lease_heartbeat_at for active external leases held by sessionID.
 	RenewExternalLease(ctx context.Context, sessionID string, now time.Time, ttl time.Duration) (int, error)
 	// ReleaseIssue clears an issue's lease and optionally transitions it to nextStatus.
-	ReleaseIssue(ctx context.Context, issueID, nextStatus string) (Issue, bool, error)
+	ReleaseIssue(ctx context.Context, issueID string, nextStatus IssueStatus) (Issue, bool, error)
 	// ReleaseIssueFromTask is ReleaseIssue for the end of the run of taskID: it changes
 	// nothing (and reports false) when another task or an external agent holds the lease
 	// by then. A run's end
 	// is handled some time after the hub read the lease; a migration may have handed the
 	// lease to the task that carries the work on, and that task's lease is not this
 	// run's to release. An empty taskID releases whatever lease there is.
-	ReleaseIssueFromTask(ctx context.Context, issueID, taskID, nextStatus string) (Issue, bool, error)
+	ReleaseIssueFromTask(ctx context.Context, issueID, taskID string, nextStatus IssueStatus) (Issue, bool, error)
 	// MoveIssueLease hands an issue's lease to taskID on workerID with status (running or
 	// awaiting_decision), when the lease is free or held by fromTaskID (task migration, SYR-RWCFE).
 	// It reports false when another task holds the lease or the issue is done.
-	MoveIssueLease(ctx context.Context, issueID, fromTaskID, workerID, taskID, status string, now time.Time, ttl time.Duration) (Issue, bool, error)
+	MoveIssueLease(ctx context.Context, issueID, fromTaskID, workerID, taskID string, status IssueStatus, now time.Time, ttl time.Duration) (Issue, bool, error)
 	// RenewLeases extends lease_expires_at and lease_heartbeat_at for active leases held by workerID.
 	RenewLeases(ctx context.Context, workerID string, issueIDs []string, now time.Time, ttl time.Duration) (int, error)
 	// ExpireLeases transitions issues whose leases expired at or before now per their orphan_policy.
@@ -932,7 +932,7 @@ type Store interface {
 	SetTaskIssue(ctx context.Context, id, issueID, issueTitle string) error
 	// SetTaskIssueFrom records the status a direct session found its issue in when it
 	// moved the issue to running.
-	SetTaskIssueFrom(ctx context.Context, id, status string) error
+	SetTaskIssueFrom(ctx context.Context, id string, status IssueStatus) error
 	// SetTaskTurnEnded records when the last turn of a chat-backed task's session ended.
 	SetTaskTurnEnded(ctx context.Context, id string, at time.Time) error
 	// SetTaskAgentActive records when a chat-backed task's agent last reported activity.

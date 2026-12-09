@@ -450,7 +450,7 @@ func TestListTasksPendingCheckoutCleanupOnlyDue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mk := func(id, worker, status string) {
+	mk := func(id, worker string, status store.IssueStatus) {
 		t.Helper()
 		tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: id, Status: status})
 		if err != nil {

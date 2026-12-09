@@ -272,7 +272,7 @@ func TestSyreChangeSurvivesEchoAndConcurrentTrackerStatus(t *testing.T) {
 	e.fake.Put(Item{ExternalID: "K-1", Title: "Work", Status: "review"})
 	e.sync(t)
 
-	mark := func(status string) {
+	mark := func(status store.IssueStatus) {
 		t.Helper()
 		time.Sleep(5 * time.Millisecond)
 		tk := e.issue(t, "K-1")

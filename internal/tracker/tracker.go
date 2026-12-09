@@ -32,7 +32,7 @@ type Item struct {
 	Acceptance []store.AcceptanceItem `json:"acceptance,omitempty"`
 	Labels     []string               `json:"labels,omitempty"`
 	Priority   string                 `json:"priority,omitempty"`
-	Status     string                 `json:"status,omitempty"`
+	Status     store.IssueStatus      `json:"status,omitempty"`
 	// Assignee is who the tracker says works the issue, as the tracker names people (a
 	// GitHub login, a Linear user's email, a Jira display name). Human-owned: pulled into
 	// the issue's assignee; an adapter pushes it only where it can name the person back.
@@ -112,6 +112,7 @@ func syreActive(tk store.Issue) bool {
 	switch tk.Status {
 	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
 		return true
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled:
 	}
 	return false
 }

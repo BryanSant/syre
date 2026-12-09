@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -276,11 +275,11 @@ func (s *Service) issueCondition(ctx context.Context, c protocol.WaitCondition, 
 		return c, "", err
 	}
 	c.Issue, c.Status = tk.SID, strings.TrimSpace(in.Status)
-	if c.Status != "" && !slices.Contains(store.IssueStatuses, c.Status) {
+	if c.Status != "" && !store.ValidIssueStatus(store.IssueStatus(c.Status)) {
 		return c, "", fmt.Errorf("unknown issue status %q", c.Status)
 	}
-	if issueReached(tk.Status, c.Status) {
-		return c, "issue " + tk.SID + " is " + tk.Status, nil
+	if issueReached(tk.Status, store.IssueStatus(c.Status)) {
+		return c, "issue " + tk.SID + " is " + string(tk.Status), nil
 	}
 	return c, "", nil
 }
@@ -303,13 +302,15 @@ func matchJob(jobs []protocol.JobProgress, ref string) (protocol.JobProgress, bo
 }
 
 // issueReached reports whether status satisfies want ("" = any finished status).
-func issueReached(status, want string) bool {
+func issueReached(status, want store.IssueStatus) bool {
 	if want != "" {
 		return status == want
 	}
 	switch status {
 	case store.IssueStatusReview, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled:
 		return true
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision:
+		return false
 	}
 	return false
 }
@@ -423,8 +424,8 @@ func (s *Service) waitOutcome(ctx context.Context, cs store.ChatSession, pw pend
 		}
 	case protocol.ConditionIssue:
 		if id, err := s.store.ResolveID(ctx, ids.Issue, c.Issue); err == nil {
-			if tk, err := s.store.GetIssue(ctx, id); err == nil && issueReached(tk.Status, c.Status) {
-				return protocol.WaitMet, "issue " + tk.SID + " is " + tk.Status
+			if tk, err := s.store.GetIssue(ctx, id); err == nil && issueReached(tk.Status, store.IssueStatus(c.Status)) {
+				return protocol.WaitMet, "issue " + tk.SID + " is " + string(tk.Status)
 			}
 		}
 	case protocol.ConditionCIChecks:

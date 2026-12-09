@@ -300,18 +300,18 @@ const progressInterval = 15 * time.Second
 // --- Issue Bus DTOs ---
 
 type IssueRefInfo struct {
-	ID     string          `json:"id"`
-	SID    string          `json:"sid"`
-	Ref    string          `json:"ref"`
-	Title  string          `json:"title"`
-	Status string          `json:"status"`
-	Kind   store.IssueKind `json:"kind,omitempty"`
+	ID     string            `json:"id"`
+	SID    string            `json:"sid"`
+	Ref    string            `json:"ref"`
+	Title  string            `json:"title"`
+	Status store.IssueStatus `json:"status"`
+	Kind   store.IssueKind   `json:"kind,omitempty"`
 }
 
 type UpstreamContext struct {
 	Ref        string               `json:"ref"`
 	Title      string               `json:"title"`
-	Status     string               `json:"status"`
+	Status     store.IssueStatus    `json:"status"`
 	Resolution string               `json:"resolution,omitempty"`
 	Decisions  []store.IssueComment `json:"decisions,omitempty"`
 }
@@ -325,7 +325,7 @@ type IssueSummary struct {
 	Project    string            `json:"project"`
 	Kind       store.IssueKind   `json:"kind"`
 	Priority   string            `json:"priority"`
-	Status     string            `json:"status"`
+	Status     store.IssueStatus `json:"status"`
 	Title      string            `json:"title"`
 	Assignee   string            `json:"assignee,omitempty"`
 	Labels     []string          `json:"labels,omitempty"`
@@ -395,21 +395,21 @@ type IssueTreeOut struct {
 }
 
 type IssueCreateItem struct {
-	Project    string          `json:"project,omitempty"`
-	Title      string          `json:"title"`
-	Slug       string          `json:"slug,omitempty"`
-	ExternalID string          `json:"external_id,omitempty"`
-	Kind       store.IssueKind `json:"kind,omitempty"`
-	Priority   string          `json:"priority,omitempty"`
-	Status     string          `json:"status,omitempty"`
-	Assignee   string          `json:"assignee,omitempty"`
-	Labels     []string        `json:"labels,omitempty"`
-	Parent     string          `json:"parent,omitempty"`
-	BlockedBy  []string        `json:"blocked_by,omitempty"`
-	Acceptance []string        `json:"acceptance,omitempty"`
-	Problem    string          `json:"problem,omitempty"`
-	Approach   string          `json:"approach,omitempty"`
-	Body       string          `json:"body,omitempty"`
+	Project    string            `json:"project,omitempty"`
+	Title      string            `json:"title"`
+	Slug       string            `json:"slug,omitempty"`
+	ExternalID string            `json:"external_id,omitempty"`
+	Kind       store.IssueKind   `json:"kind,omitempty"`
+	Priority   string            `json:"priority,omitempty"`
+	Status     store.IssueStatus `json:"status,omitempty"`
+	Assignee   string            `json:"assignee,omitempty"`
+	Labels     []string          `json:"labels,omitempty"`
+	Parent     string            `json:"parent,omitempty"`
+	BlockedBy  []string          `json:"blocked_by,omitempty"`
+	Acceptance []string          `json:"acceptance,omitempty"`
+	Problem    string            `json:"problem,omitempty"`
+	Approach   string            `json:"approach,omitempty"`
+	Body       string            `json:"body,omitempty"`
 }
 
 type IssueUpdateListOps struct {
@@ -427,9 +427,9 @@ type IssueUpdateItem struct {
 }
 
 type IssueTransitionIn struct {
-	ID      string `json:"id"`
-	Status  string `json:"status"`
-	Summary string `json:"summary,omitempty"`
+	ID      string            `json:"id"`
+	Status  store.IssueStatus `json:"status"`
+	Summary string            `json:"summary,omitempty"`
 }
 
 type IssueCommentIn struct {
@@ -481,7 +481,7 @@ type IssueSchemaProject struct {
 
 type IssueSchemaOut struct {
 	Projects     []IssueSchemaProject `json:"projects"`
-	Statuses     []string             `json:"statuses"`
+	Statuses     []store.IssueStatus  `json:"statuses"`
 	Kinds        []store.IssueKind    `json:"kinds"`
 	Priorities   []string             `json:"priorities"`
 	CommentTypes []string             `json:"comment_types"`
@@ -589,7 +589,7 @@ func (h *Hub) projectNameMap(ctx context.Context) map[string]store.Project {
 	return m
 }
 
-func isClosedStatus(s string) bool {
+func isClosedStatus(s store.IssueStatus) bool {
 	return s == store.IssueStatusDone || s == store.IssueStatusCanceled || s == store.IssueStatusFailed
 }
 
@@ -1127,7 +1127,7 @@ func (h *Hub) IssueCreate(ctx context.Context, c IssueCaller, items []IssueCreat
 				acc = append(acc, store.AcceptanceItem{Text: t})
 			}
 		}
-		status := strings.TrimSpace(it.Status)
+		status := it.Status
 		if status == "" {
 			status = store.IssueStatusReady
 		}
@@ -1383,7 +1383,7 @@ func (h *Hub) IssueClaim(ctx context.Context, c IssueCaller, id string) (store.I
 }
 
 // IssueRelease releases a held lease and returns the issue to nextStatus (default ready).
-func (h *Hub) IssueRelease(ctx context.Context, c IssueCaller, id, nextStatus string) (store.Issue, error) {
+func (h *Hub) IssueRelease(ctx context.Context, c IssueCaller, id string, nextStatus store.IssueStatus) (store.Issue, error) {
 	c = c.normalized()
 	tk, err := h.resolveIssueRef(ctx, id)
 	if err != nil {
@@ -1398,7 +1398,7 @@ func (h *Hub) IssueRelease(ctx context.Context, c IssueCaller, id, nextStatus st
 	if err := c.checkLeaseHolder(tk); err != nil {
 		return store.Issue{}, err
 	}
-	if strings.TrimSpace(nextStatus) == "" {
+	if nextStatus == "" {
 		nextStatus = store.IssueStatusReady
 	}
 	released, _, err := h.store.ReleaseIssue(ctx, tk.ID, nextStatus)
@@ -1428,9 +1428,9 @@ func (h *Hub) IssueTransition(ctx context.Context, c IssueCaller, in IssueTransi
 	if err := c.checkLeaseHolder(tk); err != nil {
 		return store.Issue{}, err
 	}
-	nextStatus := strings.ToLower(strings.TrimSpace(in.Status))
+	nextStatus := in.Status
 	if !store.ValidIssueStatus(nextStatus) {
-		return store.Issue{}, issueErrf(ErrCodeInvalid, "valid statuses: "+strings.Join(store.IssueStatuses, ", "), "unknown status %q", in.Status)
+		return store.Issue{}, issueErrf(ErrCodeInvalid, "valid statuses: "+joinEnum(store.IssueStatuses), "unknown status %q", in.Status)
 	}
 	closing := nextStatus == store.IssueStatusDone || nextStatus == store.IssueStatusCanceled
 	summary := strings.TrimSpace(in.Summary)
@@ -1618,7 +1618,7 @@ func (h *Hub) IssueAsk(ctx context.Context, c IssueCaller, in IssueAskIn) (*Issu
 			Kind:     "issue",
 			Ref:      store.IssueRef(tk),
 			Title:    tk.Title,
-			Status:   tk.Status,
+			Status:   string(tk.Status),
 			Resolved: true,
 		}},
 		CreatedAt: time.Now().UTC(),
@@ -1975,7 +1975,7 @@ func matchesIssueQuery(tk store.Issue, pq parsedIssueQuery, blocked bool, byID m
 		return strings.EqualFold(want, tk.ProjectID) || (p.Name != "" && strings.EqualFold(want, p.Name)) || (p.SID != "" && strings.EqualFold(want, p.SID))
 	}
 	kind := func(want string) bool { return strings.EqualFold(want, string(tk.Kind)) }
-	status := func(want string) bool { return strings.EqualFold(want, tk.Status) }
+	status := func(want string) bool { return strings.EqualFold(want, string(tk.Status)) }
 	priority := func(want string) bool { return strings.EqualFold(want, tk.Priority) }
 	label := func(want string) bool {
 		return slices.ContainsFunc(tk.Labels, func(l string) bool { return strings.EqualFold(l, want) })
@@ -2099,7 +2099,7 @@ func compareIssues(a, b store.Issue, field string) int {
 	case "updated":
 		return a.UpdatedAt.Compare(b.UpdatedAt)
 	case "status":
-		return strings.Compare(a.Status, b.Status)
+		return strings.Compare(string(a.Status), string(b.Status))
 	case "title":
 		return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
 	case "id":

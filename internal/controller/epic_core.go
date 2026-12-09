@@ -85,6 +85,7 @@ func (h *Hub) projectEpicsBusy(ctx context.Context, projectID string) bool {
 		switch ep.Status {
 		case store.IssueStatusReview, store.IssueStatusDone, store.IssueStatusCanceled:
 			continue
+		case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusFailed:
 		}
 		if h.mods.epics.Busy(ctx, ep.ID) {
 			return true
@@ -97,7 +98,7 @@ func (h *Hub) projectEpicsBusy(ctx context.Context, projectID string) bool {
 type coreEpicWork struct{ h *Hub }
 
 func epicIssue(tk store.Issue) epic.Issue {
-	return epic.Issue{ID: tk.ID, SID: tk.SID, Ref: store.IssueRef(tk), ProjectID: tk.ProjectID, Kind: string(tk.Kind), Status: tk.Status,
+	return epic.Issue{ID: tk.ID, SID: tk.SID, Ref: store.IssueRef(tk), ProjectID: tk.ProjectID, Kind: string(tk.Kind), Status: string(tk.Status),
 		Title: tk.Title, VerifyCmd: tk.VerifyCmd}
 }
 

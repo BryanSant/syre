@@ -276,7 +276,7 @@ func (h *Hub) largerMachineExists(ctx context.Context, sel fleetapi.WorkerSelect
 // retryOutcome decides where a failed issue run goes: ready (requeue), awaiting_decision,
 // or failed, along with a human-readable summary note, by walking the effective RecoveryPolicy
 // ladder for tk's project and failure category.
-func (h *Hub) retryOutcome(ctx context.Context, tk store.Issue, category protocol.ErrorKind) (string, string) {
+func (h *Hub) retryOutcome(ctx context.Context, tk store.Issue, category protocol.ErrorKind) (store.IssueStatus, string) {
 	cat := category
 	if isShedCategory(cat) {
 		return store.IssueStatusFailed, ""

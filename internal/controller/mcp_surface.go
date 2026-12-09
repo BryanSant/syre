@@ -243,7 +243,7 @@ func (b *backlogView) addIssues(ctx context.Context, out *fleetapi.BacklogResult
 	issues, err := s.store.ListIssues(ctx, store.IssueFilter{
 		ProjectID: b.projID,
 		ParentID:  b.parentID,
-		Status:    b.status,
+		Status:    store.IssueStatus(b.status),
 		Limit:     b.limit,
 	})
 	if err != nil {

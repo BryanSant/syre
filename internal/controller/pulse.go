@@ -294,6 +294,8 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 		} else {
 			category = fallbackCategory
 		}
+	case store.IssueStatusBacklog, store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusDone, store.IssueStatusCanceled:
+		fallthrough
 	default:
 		if followups > 0 {
 			kind = protocol.PulseTriggerFollowups
@@ -565,6 +567,7 @@ func (h *Hub) pulseIssueDecompositionCheck(ctx context.Context, tk store.Issue) 
 		if hasNeedsDecompositionLabel(tk.Labels) {
 			needs = true
 		}
+	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled:
 	}
 
 	origin, hasOrigin := cause.ChatOriginFrom(ctx)
@@ -900,6 +903,7 @@ func (h *Hub) buildBoardPulse(ctx context.Context, pulseEvents []store.FleetEven
 				}
 			case store.IssueStatusReview:
 				p.Review++
+			case store.IssueStatusBacklog, store.IssueStatusDone, store.IssueStatusFailed, store.IssueStatusCanceled:
 			}
 		}
 	}

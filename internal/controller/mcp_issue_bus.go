@@ -485,8 +485,8 @@ func (t issueBusTools) addClaimTools() {
 		false,
 		func(ctx context.Context, c IssueCaller, args json.RawMessage) (*mcp.CallToolResult, string, error) {
 			var in struct {
-				ID     string `json:"id"`
-				Status string `json:"status"`
+				ID     string            `json:"id"`
+				Status store.IssueStatus `json:"status"`
 			}
 			if err := decodeIssueArgs(args, &in); err != nil {
 				return nil, "", err
