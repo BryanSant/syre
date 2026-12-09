@@ -1649,7 +1649,7 @@ func (b *workBatch) update(ctx context.Context, item fleetapi.WorkItemInput) (an
 		}
 	}
 	parentID := ""
-	if item.Parent != "" {
+	if strings.TrimSpace(item.Parent) != "" {
 		parentID = b.resolveBlocker(ctx, item.Parent)
 	}
 	blockers, err := b.resolveBlockers(ctx, item.BlockedBy)
@@ -1670,7 +1670,7 @@ func (b *workBatch) update(ctx context.Context, item fleetapi.WorkItemInput) (an
 		if strings.TrimSpace(item.Project) != "" {
 			tk.ProjectID = projID
 		}
-		if item.Parent != "" {
+		if strings.TrimSpace(item.Parent) != "" {
 			tk.ParentID = parentID
 		}
 		applyWorkItemFields(tk, item, acc)
@@ -1733,13 +1733,17 @@ func (b *workBatch) cancel(ctx context.Context, item fleetapi.WorkItemInput) (an
 		return nil, errors.New("id is required for cancel")
 	}
 	tkID := ids.Resolve(ctx, s.store, ids.Issue, ref)
-	if _, err := s.store.GetIssue(ctx, tkID); err == nil {
+	switch _, err := s.store.GetIssue(ctx, tkID); {
+	case err == nil:
 		updated, err := s.hub.CancelIssue(ctx, tkID, item.Note)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"id": updated.ID, "sid": updated.SID, "status": updated.Status}, nil
+	case !errors.Is(err, store.ErrNotFound):
+		return nil, err
 	}
+	// Not an issue: the ref names a task.
 	return s.CancelTask(ctx, ref)
 }
 
