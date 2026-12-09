@@ -835,12 +835,19 @@ func (c coreIssues) File(ctx context.Context, bug incident.Bug) (incident.Issue,
 // marker: an earlier try of the same response filed it, and it is returned.
 func (h *Hub) fileSystemIssue(ctx context.Context, tmpl store.Issue, marker, repoID string) (store.Issue, error) {
 	ctx = context.WithoutCancel(ctx)
+	if len(tmpl.Labels) == 0 || strings.TrimSpace(marker) == "" {
+		return store.Issue{}, errors.New("a system issue needs a label and a marker")
+	}
 	label := tmpl.Labels[0]
-	if existing, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tmpl.ProjectID, Kind: tmpl.Kind, Limit: 1000}); err == nil {
-		for _, tk := range existing {
-			if slices.Contains(tk.Labels, label) && strings.Contains(tk.Body, marker) {
-				return tk, nil
-			}
+	// Without the list, a duplicate cannot be ruled out: fail rather than file one
+	// on every retry.
+	existing, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tmpl.ProjectID, Kind: tmpl.Kind, Limit: 1000})
+	if err != nil {
+		return store.Issue{}, fmt.Errorf("check for an issue filed earlier: %w", err)
+	}
+	for _, tk := range existing {
+		if slices.Contains(tk.Labels, label) && strings.Contains(tk.Body, marker) {
+			return tk, nil
 		}
 	}
 	tk, err := h.store.CreateIssue(ctx, tmpl)
