@@ -1694,6 +1694,11 @@ func (s *claudeSession) handleResult(l *claudeLine) {
 			CostUSD:           l.TotalCostUSD,
 		}})
 	}
+	if t == nil {
+		// No turn of Syre's ran (one claude ran on its own, or a turn already ended): there
+		// is nothing to end, and a turn end would end the chat's last turn a second time.
+		return
+	}
 	if cancelled || l.TerminalReason == "aborted_streaming" || l.TerminalReason == "aborted_tools" {
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCancelled})
 		return

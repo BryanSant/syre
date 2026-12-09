@@ -882,3 +882,24 @@ func TestClaudeExitIgnoresAssistantReplyText(t *testing.T) {
 		t.Fatalf("error = %+v; want a plain exit", ev.Error)
 	}
 }
+
+// A result with no turn of Syre's running ends nothing: the turn already ended once.
+func TestClaudeResultWithoutTurnEndsNothing(t *testing.T) {
+	e, l := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
+		p.send(`{"type":"result","subtype":"success","is_error":false,"result":"ok","stop_reason":"end_turn","session_id":"s"}`)
+	}})
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "claude"}, protocol.AgentChatOpen{Cwd: t.TempDir()}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "hi"})
+	rec.wait(t, isKind(protocol.EventTurnEnd))
+	l.last().send(`{"type":"result","subtype":"success","is_error":false,"result":"later","stop_reason":"end_turn","session_id":"s","usage":{"input_tokens":1,"output_tokens":2}}`)
+	rec.wait(t, isKind(protocol.EventUsage)) // the stray result was read
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t2", Text: "again"})
+	if end, _ := rec.wait(t, isKind(protocol.EventTurnEnd)); end.TurnID != "t2" {
+		t.Fatalf("stray turn end: %+v", end)
+	}
+}
