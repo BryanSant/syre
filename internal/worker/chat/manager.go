@@ -899,99 +899,19 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	if m.isClosed() {
 		return false
 	}
-	c.mu.Lock()
-	if c.sess != nil {
-		c.mu.Unlock()
+	o, running := c.openOptions()
+	if running {
 		return true
 	}
-	o := c.opts
-	if c.agentSessionID != "" {
-		o.AgentSessionID = c.agentSessionID
-	}
-	c.mu.Unlock()
 	if o.Agent == "" {
 		m.emitError(c, turnID, errEvent(protocol.ErrKindProtocol, "chat is not open on this worker (agent.chat.open was never received)", false))
 		return false
 	}
-	if len(o.Bindings) > 0 && m.opts.ProvisionBindings != nil {
-		c.mu.Lock()
-		existingDir := c.effectiveDir
-		hasWTs := len(c.checkouts) > 0
-		c.mu.Unlock()
-		if existingDir != "" && hasWTs {
-			o.Cwd = existingDir
-		} else {
-			pctx, pcancel := context.WithTimeout(context.Background(), DefaultOpenTimeout)
-			prov, pErr := m.opts.ProvisionBindings(pctx, cmp.Or(strings.TrimSpace(o.IssueSID), c.id), o.Cwd, o.Bindings)
-			pcancel()
-			if pErr != nil {
-				var conflictErr *gitutil.StackConflictError
-				if errors.As(pErr, &conflictErr) {
-					ev := errEvent(protocol.ErrKindConflict, conflictErr.Error(), false)
-					c.mu.Lock()
-					issueSID := strings.TrimSpace(c.opts.IssueSID)
-					if issueSID != "" {
-						ev.Digest = &protocol.RunDigest{
-							IssueSID: issueSID,
-							Attempt:  c.turnAttempt,
-							Status:   protocol.DigestStatusAwaitingDecision,
-							Machine:  m.opts.MachineName,
-							Agent:    c.opts.Agent,
-							Model:    c.opts.Model,
-							Question: &protocol.DigestQuestion{
-								Text:    conflictErr.QuestionText(),
-								Context: append([]string(nil), conflictErr.Files...),
-							},
-						}
-					}
-					c.mu.Unlock()
-					m.emitError(c, turnID, ev)
-					return false
-				}
-				// A checkout prep that failed (.syre/checkout.toml: worker/checkout) says why in
-				// its digest; the agent never started.
-				var prepErr interface {
-					Digest(protocol.RunDigest) protocol.RunDigest
-				}
-				if errors.As(pErr, &prepErr) {
-					ev := errEvent(protocol.ErrKindPrepare, pErr.Error(), false)
-					c.mu.Lock()
-					d := prepErr.Digest(protocol.RunDigest{IssueSID: strings.TrimSpace(c.opts.IssueSID), Attempt: c.turnAttempt,
-						Machine: m.opts.MachineName, Agent: c.opts.Agent, Model: c.opts.Model})
-					ev.Digest = &d
-					c.mu.Unlock()
-					m.emitError(c, turnID, ev)
-					return false
-				}
-				m.emitError(c, turnID, errEvent(protocol.ErrKindOther, pErr.Error(), false))
-				return false
-			}
-			c.mu.Lock()
-			c.effectiveDir = prov.Workdir
-			c.checkouts = prov.Checkouts
-			c.checkoutBaseSHAs = prov.BaseSHAs
-			c.opts.Cwd = prov.Workdir
-			c.mu.Unlock()
-			o.Cwd = prov.Workdir
-		}
-	}
-	// Resolve the working directory here, for every engine: the hub sends "~" by
-	// default, and a missing directory must not be reported as "agent not installed".
-	cwd, err := ResolveCwd(o.Cwd)
-	if err != nil {
-		m.emitError(c, turnID, errEvent(protocol.ErrKindOther, err.Error(), false))
+	if !m.provisionCheckouts(c, turnID, &o) {
 		return false
 	}
-	o.Cwd = cwd
-	if m.opts.CheckApproval != nil && o.ApprovalMode != "" {
-		if err := m.opts.CheckApproval(o.Agent, o.AccountID, o.ApprovalMode); err != nil {
-			m.emitError(c, turnID, errEvent(protocol.ErrKindOther, err.Error(), false))
-			return false
-		}
-	}
-	eng, ok := m.Engine(o.Agent)
+	eng, ok := m.preflight(c, turnID, &o)
 	if !ok {
-		m.emitError(c, turnID, errEvent(protocol.ErrKindNotFound, fmt.Sprintf("no chat engine for agent %q on this worker", o.Agent), false))
 		return false
 	}
 	if m.opts.LaunchGate != nil {
@@ -1004,14 +924,141 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		// meanwhile sees the open chat.
 		defer release()
 	}
-	var (
-		acct        Account
-		credCleanup func()
-	)
+	acct, credCleanup, ok := m.leaseAccount(c, turnID, o)
+	if !ok {
+		return false
+	}
+	gen := m.beginAttempt(c, acct, credCleanup)
+	m.engineOptions(c, &o)
+	return m.openSession(c, turnID, eng, acct, o, gen)
+}
+
+// openOptions returns the options the next engine session opens with (the chat's open
+// options, resuming its agent session if it has one), and whether a session is already
+// running.
+func (c *chatState) openOptions() (protocol.AgentChatOpen, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sess != nil {
+		return protocol.AgentChatOpen{}, true
+	}
+	o := c.opts
+	if c.agentSessionID != "" {
+		o.AgentSessionID = c.agentSessionID
+	}
+	return o, false
+}
+
+// provisionCheckouts points o.Cwd at the chat's checkouts for its bindings, provisioning
+// them on the first open and reusing them after. It reports success; on failure an
+// EventError has been emitted.
+func (m *Manager) provisionCheckouts(c *chatState, turnID string, o *protocol.AgentChatOpen) bool {
+	if len(o.Bindings) == 0 || m.opts.ProvisionBindings == nil {
+		return true
+	}
+	c.mu.Lock()
+	existingDir := c.effectiveDir
+	hasWTs := len(c.checkouts) > 0
+	c.mu.Unlock()
+	if existingDir != "" && hasWTs {
+		o.Cwd = existingDir
+		return true
+	}
+	pctx, pcancel := context.WithTimeout(context.Background(), DefaultOpenTimeout)
+	prov, pErr := m.opts.ProvisionBindings(pctx, cmp.Or(strings.TrimSpace(o.IssueSID), c.id), o.Cwd, o.Bindings)
+	pcancel()
+	if pErr != nil {
+		m.emitError(c, turnID, m.provisionErrorEvent(c, pErr))
+		return false
+	}
+	c.mu.Lock()
+	c.effectiveDir = prov.Workdir
+	c.checkouts = prov.Checkouts
+	c.checkoutBaseSHAs = prov.BaseSHAs
+	c.opts.Cwd = prov.Workdir
+	c.mu.Unlock()
+	o.Cwd = prov.Workdir
+	return true
+}
+
+// provisionErrorEvent is the error event for a failed checkout provisioning: a stack
+// conflict asks the user to decide (with a digest for an issue chat), a failed checkout
+// prep says why in its digest, anything else is a plain error.
+func (m *Manager) provisionErrorEvent(c *chatState, pErr error) protocol.AgentChatEvent {
+	var conflictErr *gitutil.StackConflictError
+	if errors.As(pErr, &conflictErr) {
+		ev := errEvent(protocol.ErrKindConflict, conflictErr.Error(), false)
+		c.mu.Lock()
+		issueSID := strings.TrimSpace(c.opts.IssueSID)
+		if issueSID != "" {
+			ev.Digest = &protocol.RunDigest{
+				IssueSID: issueSID,
+				Attempt:  c.turnAttempt,
+				Status:   protocol.DigestStatusAwaitingDecision,
+				Machine:  m.opts.MachineName,
+				Agent:    c.opts.Agent,
+				Model:    c.opts.Model,
+				Question: &protocol.DigestQuestion{
+					Text:    conflictErr.QuestionText(),
+					Context: append([]string(nil), conflictErr.Files...),
+				},
+			}
+		}
+		c.mu.Unlock()
+		return ev
+	}
+	// A checkout prep that failed (.syre/checkout.toml: worker/checkout) says why in
+	// its digest; the agent never started.
+	var prepErr interface {
+		Digest(protocol.RunDigest) protocol.RunDigest
+	}
+	if errors.As(pErr, &prepErr) {
+		ev := errEvent(protocol.ErrKindPrepare, pErr.Error(), false)
+		c.mu.Lock()
+		d := prepErr.Digest(protocol.RunDigest{IssueSID: strings.TrimSpace(c.opts.IssueSID), Attempt: c.turnAttempt,
+			Machine: m.opts.MachineName, Agent: c.opts.Agent, Model: c.opts.Model})
+		ev.Digest = &d
+		c.mu.Unlock()
+		return ev
+	}
+	return errEvent(protocol.ErrKindOther, pErr.Error(), false)
+}
+
+// preflight resolves o.Cwd, checks the approval mode is allowed and looks up the agent's
+// engine. It reports success; on failure an EventError has been emitted.
+func (m *Manager) preflight(c *chatState, turnID string, o *protocol.AgentChatOpen) (Engine, bool) {
+	// Resolve the working directory here, for every engine: the hub sends "~" by
+	// default, and a missing directory must not be reported as "agent not installed".
+	cwd, err := ResolveCwd(o.Cwd)
+	if err != nil {
+		m.emitError(c, turnID, errEvent(protocol.ErrKindOther, err.Error(), false))
+		return nil, false
+	}
+	o.Cwd = cwd
+	if m.opts.CheckApproval != nil && o.ApprovalMode != "" {
+		if err := m.opts.CheckApproval(o.Agent, o.AccountID, o.ApprovalMode); err != nil {
+			m.emitError(c, turnID, errEvent(protocol.ErrKindOther, err.Error(), false))
+			return nil, false
+		}
+	}
+	eng, ok := m.Engine(o.Agent)
+	if !ok {
+		m.emitError(c, turnID, errEvent(protocol.ErrKindNotFound, fmt.Sprintf("no chat engine for agent %q on this worker", o.Agent), false))
+		return nil, false
+	}
+	return eng, true
+}
+
+// leaseAccount builds the account the engine runs as from the chat's subscription
+// lease: the agent's binary and the slot environment written for the lease, with the
+// cleanup that removes the slot. It reports success; on failure an EventError has been
+// emitted.
+func (m *Manager) leaseAccount(c *chatState, turnID string, o protocol.AgentChatOpen) (Account, func(), bool) {
+	var acct Account
 	// Every chat runs on a subscription: the hub sends its lease with the open.
 	if o.CredentialLease == nil {
 		m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, "the hub sent no subscription lease for this chat", false))
-		return false
+		return acct, nil, false
 	}
 	acct.Agent = o.Agent
 	if o.Agent != MockAgent {
@@ -1021,7 +1068,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		}
 		if !found {
 			m.emitError(c, turnID, errEvent(protocol.ErrKindNotFound, fmt.Sprintf("%s is not installed on this machine", o.Agent), false))
-			return false
+			return acct, nil, false
 		}
 		acct.Binary = bin
 	}
@@ -1055,25 +1102,33 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	leaseEnv, _, cleanup, pErr := providers.BuildSlot(buildReq)
 	if pErr != nil {
 		m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, fmt.Sprintf("prepare slot environment: %v", pErr), false))
-		return false
+		return acct, nil, false
 	}
-	credCleanup = cleanup
 	acct.Env = map[string]string{}
 	for _, kv := range leaseEnv {
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			acct.Env[k] = v
 		}
 	}
+	return acct, cleanup, true
+}
 
+// beginAttempt starts a new open attempt: a new generation running as acct, its slot
+// cleanup recorded, and the chat shown as starting. It returns the generation.
+func (m *Manager) beginAttempt(c *chatState, acct Account, credCleanup func()) int {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.gen++
-	gen := c.gen
 	c.acct = acct
 	c.credCleanup = credCleanup
 	c.errorSeen = false
 	m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting})
-	c.mu.Unlock()
+	return c.gen
+}
 
+// engineOptions fills what only the engine reads into o: the chat's checkouts, the
+// session's workspace roots and the installed skills' plugin folder.
+func (m *Manager) engineOptions(c *chatState, o *protocol.AgentChatOpen) {
 	c.mu.Lock()
 	if len(c.checkouts) > 0 {
 		o.EngineCheckouts = append([]protocol.TaskCheckout(nil), c.checkouts...)
@@ -1082,8 +1137,13 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	if m.opts.ResolveWorkspaceRoots != nil {
 		o.EngineWorkspaceRoots = ResolveSessionWorkspaceRoots(o.Cwd, o.EngineCheckouts, m.opts.ResolveWorkspaceRoots())
 	}
-	o.SkillPluginDir = m.installSkills(c.id, o)
+	o.SkillPluginDir = m.installSkills(c.id, *o)
+}
 
+// openSession opens the engine session of attempt gen and installs it as the chat's
+// session, watching for its exit. It reports success; when the open failed an
+// EventError has been emitted unless the engine already reported one.
+func (m *Manager) openSession(c *chatState, turnID string, eng Engine, acct Account, o protocol.AgentChatOpen, gen int) bool {
 	emit := func(ev protocol.AgentChatEvent) { m.onEngineEvent(c, gen, ev) }
 	ctx, cancel := context.WithTimeout(context.Background(), DefaultOpenTimeout)
 	defer cancel()
