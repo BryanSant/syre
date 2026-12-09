@@ -144,8 +144,31 @@ type BacklogResult struct {
 	Tasks    []BacklogTaskRow    `json:"tasks,omitempty"`
 }
 
+// WorkAction is what a manage_work call does to its items.
+type WorkAction string
+
+const (
+	WorkActionCreate        WorkAction = "create"
+	WorkActionUpdate        WorkAction = "update"
+	WorkActionCancel        WorkAction = "cancel"
+	WorkActionRequeue       WorkAction = "requeue"
+	WorkActionDispatch      WorkAction = "dispatch"
+	WorkActionExplain       WorkAction = "explain"
+	WorkActionApplyRunbook  WorkAction = "apply_runbook"
+	WorkActionPromote       WorkAction = "promote"
+	WorkActionRollback      WorkAction = "rollback"
+	WorkActionMigrate       WorkAction = "migrate"
+	WorkActionSwitchMachine WorkAction = "switch_machine"
+	WorkActionLabel         WorkAction = "label"
+	WorkActionUnlabel       WorkAction = "unlabel"
+	WorkActionGroup         WorkAction = "group"
+	WorkActionUngroup       WorkAction = "ungroup"
+	WorkActionCreateProject WorkAction = "create_project"
+	WorkActionAddRepo       WorkAction = "add_repo"
+)
+
 type ManageWorkInput struct {
-	Action string          `json:"action"`
+	Action WorkAction      `json:"action"`
 	Items  []WorkItemInput `json:"items"`
 }
 
@@ -219,8 +242,8 @@ func (item WorkItemInput) groupMachines() []string {
 }
 
 type ManageWorkResult struct {
-	Action  string `json:"action"`
-	Results []any  `json:"results"`
+	Action  WorkAction `json:"action"`
+	Results []any      `json:"results"`
 }
 
 type ControlInput struct {
@@ -811,7 +834,7 @@ func resolveRepoIn(ctx context.Context, st store.Store, projectID, ref string) (
 }
 
 func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
-	action := strings.ToLower(strings.TrimSpace(in.Action))
+	action := WorkAction(strings.ToLower(strings.TrimSpace(string(in.Action))))
 	if len(in.Items) == 0 {
 		return ManageWorkResult{}, errors.New("items must be non-empty")
 	}
@@ -857,7 +880,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 	}
 
 	switch action {
-	case "create":
+	case WorkActionCreate:
 		for _, item := range in.Items {
 			projID, err := resolveProjID(item.Project)
 			if err != nil {
@@ -912,7 +935,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, map[string]any{"id": tk.ID, "sid": tk.SID, "title": tk.Title, "status": tk.Status})
 		}
 
-	case "update":
+	case WorkActionUpdate:
 		for _, item := range in.Items {
 			id := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(item.ID))
 			if id == "" {
@@ -1004,7 +1027,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, map[string]any{"id": updated.ID, "sid": updated.SID, "title": updated.Title, "status": updated.Status})
 		}
 
-	case "cancel":
+	case WorkActionCancel:
 		for _, item := range in.Items {
 			ref := strings.TrimSpace(item.ID)
 			if ref == "" {
@@ -1026,7 +1049,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, res)
 		}
 
-	case "requeue":
+	case WorkActionRequeue:
 		for _, item := range in.Items {
 			res, err := s.RequeueTask(ctx, item.ID, item.Note)
 			if err != nil {
@@ -1035,14 +1058,14 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, res)
 		}
 
-	case "dispatch", "explain":
+	case WorkActionDispatch, WorkActionExplain:
 		for _, item := range in.Items {
 			projID, err := resolveProjID(item.Project)
 			if err != nil {
 				return out, err
 			}
 			req := s.dispatchRequestFor(ctx, projID, item)
-			req.DryRun = action == "explain"
+			req.DryRun = action == WorkActionExplain
 			res, err := s.DispatchTask(ctx, req)
 			if err != nil {
 				return out, err
@@ -1054,7 +1077,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, res)
 		}
 
-	case "apply_runbook":
+	case WorkActionApplyRunbook:
 		for _, item := range in.Items {
 			res, err := s.runbookRequest(ctx, item)
 			if err != nil {
@@ -1063,16 +1086,16 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, res)
 		}
 
-	case "promote", "rollback":
+	case WorkActionPromote, WorkActionRollback:
 		for _, item := range in.Items {
-			res, err := s.deployRequest(ctx, action, item)
+			res, err := s.deployRequest(ctx, string(action), item)
 			if err != nil {
 				return out, err
 			}
 			out.Results = append(out.Results, res)
 		}
 
-	case "migrate":
+	case WorkActionMigrate:
 		for _, item := range in.Items {
 			res, err := s.migrateItem(ctx, item)
 			if err != nil {
@@ -1081,7 +1104,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, res)
 		}
 
-	case "switch_machine":
+	case WorkActionSwitchMachine:
 		for _, item := range in.Items {
 			res, err := s.switchItem(ctx, item)
 			if err != nil {
@@ -1090,14 +1113,14 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, res)
 		}
 
-	case "label", "unlabel":
+	case WorkActionLabel, WorkActionUnlabel:
 		for _, item := range in.Items {
 			m := strings.TrimSpace(item.Machine)
 			if m == "" || len(item.Labels) == 0 {
-				return out, errors.New(action + " needs machine and labels")
+				return out, errors.New(string(action) + " needs machine and labels")
 			}
 			id := s.hub.resolveMachine(ctx, m)
-			labels, err := s.hub.labelMachine(ctx, id, item.Labels, action == "unlabel")
+			labels, err := s.hub.labelMachine(ctx, id, item.Labels, action == WorkActionUnlabel)
 			if errors.Is(err, store.ErrNotFound) {
 				return out, fmt.Errorf("no machine %q", m)
 			}
@@ -1107,7 +1130,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, machineLabelsUpdate{WorkerID: id, Labels: labels})
 		}
 
-	case "group":
+	case WorkActionGroup:
 		for _, item := range in.Items {
 			id := ""
 			if ref := strings.TrimSpace(item.ID); ref != "" {
@@ -1124,7 +1147,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, g)
 		}
 
-	case "ungroup":
+	case WorkActionUngroup:
 		for _, item := range in.Items {
 			g, err := s.hub.findGroup(ctx, cmpOr(strings.TrimSpace(item.ID), strings.TrimSpace(item.Title)))
 			if err != nil {
@@ -1137,7 +1160,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, map[string]any{"ok": true, "deleted": g.Name})
 		}
 
-	case "create_project":
+	case WorkActionCreateProject:
 		for _, item := range in.Items {
 			name := strings.TrimSpace(item.Title)
 			if name == "" {
@@ -1169,7 +1192,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			out.Results = append(out.Results, proj)
 		}
 
-	case "add_repo":
+	case WorkActionAddRepo:
 		for _, item := range in.Items {
 			projID, err := resolveProjID(item.Project)
 			if err != nil {
@@ -1701,7 +1724,7 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 // hub's bytes rather than a re-encoding of decoded maps.
 func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
 	var raw struct {
-		Action  string           `json:"action"`
+		Action  WorkAction       `json:"action"`
 		Results []jsontext.Value `json:"results"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/api/surface/manage_work", in, &raw); err != nil {
@@ -1979,8 +2002,8 @@ func registerSurfaceTools(srv *mcp.Server, b SurfaceBackend, confirm confirmFunc
 // issue create or update that sets repo (issues bind repos through repos, a list;
 // repo is for dispatch, explain and add_repo), and verify_cmd on create_project or
 // add_repo (only an issue has one; a repo's gate is its pipeline).
-func checkWorkItemFields(action string, items []WorkItemInput) error {
-	if action == "create_project" || action == "add_repo" {
+func checkWorkItemFields(action WorkAction, items []WorkItemInput) error {
+	if action == WorkActionCreateProject || action == WorkActionAddRepo {
 		for _, item := range items {
 			if strings.TrimSpace(item.VerifyCmd) != "" {
 				return fmt.Errorf("%w: verify_cmd belongs to an issue; a repo's gate is its .syre/pipeline.toml (docs/design/factory.md)", store.ErrInvalidWork)
@@ -1988,7 +2011,7 @@ func checkWorkItemFields(action string, items []WorkItemInput) error {
 		}
 		return nil
 	}
-	if action != "create" && action != "update" {
+	if action != WorkActionCreate && action != WorkActionUpdate {
 		return nil
 	}
 	for _, item := range items {

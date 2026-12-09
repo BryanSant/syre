@@ -274,7 +274,7 @@ func TestManageWorkIssueRejectsRepoField(t *testing.T) {
 	}
 	projs, _ := r.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	for _, action := range []string{"create", "update"} {
+	for _, action := range []WorkAction{WorkActionCreate, WorkActionUpdate} {
 		_, err := r.svc.ManageWork(orchestratorCtx(""), ManageWorkInput{Action: action, Items: []WorkItemInput{{
 			ID: "issue-none", Project: proj.SID, Title: "x", Repo: "api",
 		}}})
