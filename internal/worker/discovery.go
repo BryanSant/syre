@@ -602,6 +602,9 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	var finished []protocol.ExternalSessionPayload
 	for id, prev := range s.activeExternal {
 		if prev.Status == protocol.ChatStatusDone {
+			// Its end was reported at an earlier pass and nothing reads a done row, so
+			// it is forgotten: the roster holds live sessions, not every PID ever seen.
+			delete(s.activeExternal, id)
 			continue
 		}
 		if prev.Source == protocol.ObservedSourcePassive && !seenNow[id] {

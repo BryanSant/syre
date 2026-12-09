@@ -30,6 +30,34 @@ func TestPassiveScanResolvesCwdOnce(t *testing.T) {
 	}
 }
 
+// A session that ended is forgotten after its end was reported, so the roster does not
+// grow with every agent process ever seen.
+func TestDiscoveryForgetsEndedSessions(t *testing.T) {
+	var log emitLog
+	disc := NewSessionDiscovery(t.TempDir(), nil, log.emit)
+	disc.resolveCwd = func(context.Context, int) string { return "/repo" }
+	for pid := 7200; pid < 7210; pid++ {
+		disc.scanProcessList(context.Background(), []psEntry{{pid: pid, ppid: 1, comm: "codex"}})
+	}
+	disc.scanProcessList(context.Background(), nil)
+	disc.scanProcessList(context.Background(), nil)
+	disc.mu.Lock()
+	n := len(disc.activeExternal)
+	disc.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d ended sessions kept", n)
+	}
+	done := 0
+	for _, p := range log.all() {
+		if p.Status == protocol.ChatStatusDone {
+			done++
+		}
+	}
+	if done != 10 {
+		t.Fatalf("%d ends reported, want 10", done)
+	}
+}
+
 // gitBranchOf reads what git rev-parse --abbrev-ref HEAD prints, without running git: in
 // a repository, a subfolder, a linked worktree, detached, and outside any repository.
 func TestGitBranchOfMatchesGit(t *testing.T) {
