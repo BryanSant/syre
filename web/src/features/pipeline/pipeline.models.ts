@@ -38,6 +38,21 @@ export interface PipelineArtifact {
   size: number;
 }
 
+/** What queued a run (Trigger* in Go): a merge into the default branch, a person, or a push to it. */
+export type PipelineTrigger = 'merge' | 'manual' | 'push';
+
+/** How a run's trigger reads. */
+export function pipelineTriggerLabel(trigger: PipelineTrigger): string {
+  switch (trigger) {
+    case 'merge':
+      return 'After a merge';
+    case 'manual':
+      return 'Started by hand';
+    case 'push':
+      return 'After a push';
+  }
+}
+
 export interface PipelineRun {
   id: string;
   sid: string;
@@ -48,7 +63,7 @@ export interface PipelineRun {
   machine?: string;
   ref?: string;
   sha?: string;
-  trigger: 'merge' | 'manual';
+  trigger: PipelineTrigger;
   task_id?: string;
   worker_id?: string;
   state: PipelineRunState;

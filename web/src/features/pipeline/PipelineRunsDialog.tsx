@@ -18,6 +18,7 @@ import {
   pipelineFailingStep,
   pipelineRunDuration,
   pipelineRunLive,
+  pipelineTriggerLabel,
   shortDigest,
 } from './pipeline.models';
 
@@ -353,7 +354,7 @@ export function PipelineRunsDialog(props: PipelineRunsDialogProps) {
                   </div>
 
                   <p class="m-0 mt-1 fs-11 text-[var(--sy-text-muted)]">
-                    {run().trigger === 'merge' ? 'After a merge' : 'Started by hand'}
+                    {pipelineTriggerLabel(run().trigger)}
                     <Show when={run().machine}>{(m) => <> · on {m()}</>}</Show>
                     <Show when={dur()}>{(d) => <> · {d()}</>}</Show>
                   </p>
