@@ -622,49 +622,8 @@ func newDoctorCmd() *cobra.Command {
 				permMode = protocol.PermissionSandboxed
 			}
 
-			fmt.Printf("syred doctor (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
-			fmt.Printf("  Isolation Tier   : %s\n", cfg.Isolation)
-			fmt.Printf("  Permission Mode  : %s\n", permMode)
-			if len(cfg.AllowedRoots) > 0 {
-				fmt.Printf("  Allowed Roots    : %s\n", strings.Join(cfg.AllowedRoots, ", "))
-			} else {
-				fmt.Printf("  Allowed Roots    : (unrestricted)\n")
-			}
-			if len(cfg.CheckoutRoots) > 0 {
-				fmt.Printf("  Checkout Roots   : %s\n", strings.Join(cfg.CheckoutRoots, ", "))
-			}
-
-			if gcfg, gerr := worker.MachineGuardConfig(cmd.Context(), cfg.Guardrails, nil); gerr != nil {
-				fmt.Printf("  Guardrails       : invalid: %v\n", gerr)
-			} else {
-				st := guard.Describe(gcfg)
-				fmt.Printf("  Guardrails       : %s (%s), %s\n", st.Mode, st.ModeSource, st.Mechanism)
-				fmt.Printf("  Survival Reserve : %d MiB of %d MiB (%s)\n", st.Reserve>>20, st.TotalRAM>>20, map[bool]string{true: "desktop", false: "headless"}[st.Desktop])
-			}
-			{
-				r := shellenv.New(shellenv.Options{Disabled: !cfg.ShouldInheritShellEnv()})
-				st := r.Refresh(cmd.Context())
-				switch {
-				case !st.Enabled:
-					fmt.Printf("  Shell Env        : disabled (inherit_shell_env = false)\n")
-				case st.Err != "":
-					fmt.Printf("  Shell Env        : fallback (%s): %s\n", st.Source, st.Err)
-				default:
-					fmt.Printf("  Shell Env        : %s (%d vars, %s)\n", st.Source, st.Vars, st.Duration.Round(time.Millisecond))
-				}
-			}
-
-			fmt.Println("\nAgent Drivers:")
-			for _, d := range drivers.DefaultRegistry.All() {
-				if d.Name() == "mock" && !cfg.EnableMockDriver {
-					continue
-				}
-				if p, ok := d.Detect(); ok {
-					fmt.Printf("  [OK] %-12s -> %s\n", d.Name(), p)
-				} else {
-					fmt.Printf("  [--] %-12s -> not found in PATH\n", d.Name())
-				}
-			}
+			printDoctorPosture(cmd.Context(), cfg, permMode)
+			printDoctorDrivers(cfg)
 
 			fmt.Println("\nSystem Checks:")
 			if gitPath, err := exec.LookPath("git"); err == nil {
@@ -672,56 +631,8 @@ func newDoctorCmd() *cobra.Command {
 			} else {
 				fmt.Printf("  [!!] git      -> not found (checkout isolation unavailable)\n")
 			}
-
-			// Verify PTY allocation works.
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			mockDrv, _ := drivers.DefaultRegistry.Get("mock")
-			spec := mockDrv.BuildCommand(drivers.LaunchOptions{Prompt: "doctor-check", PermissionMode: permMode})
-			proc, ptyErr := worker.StartPty(ctx, worker.PtyStartOptions{
-				Binary: spec.Binary,
-				Args:   spec.Args,
-				Cols:   80,
-				Rows:   24,
-			})
-			if ptyErr != nil {
-				fmt.Printf("  [!!] pty      -> failed: %v\n", ptyErr)
-			} else {
-				drainDone := make(chan struct{})
-				go func() {
-					defer close(drainDone)
-					buf := make([]byte, 4096)
-					for {
-						if _, err := proc.Read(buf); err != nil {
-							return
-						}
-					}
-				}()
-				_, _ = proc.Wait()
-				_ = proc.Close()
-				select {
-				case <-drainDone:
-				case <-time.After(500 * time.Millisecond):
-				}
-				fmt.Printf("  [OK] pty      -> native PTY allocation succeeded\n")
-			}
-
-			// Optional controller health check.
-			if cfg.ControllerURL == "" {
-				fmt.Printf("  [OK] hub      -> local socket %s (the hub attaches)\n", worker.LocalSocketPath("", worker.WorkerIDFor(cfg)))
-				return nil
-			}
-			healthURL := strings.Replace(cfg.ControllerURL, "ws://", "http://", 1)
-			healthURL = strings.Replace(healthURL, "wss://", "https://", 1)
-			healthURL = strings.TrimSuffix(healthURL, "/ws/worker") + "/api/health"
-			client := &http.Client{Timeout: 3 * time.Second}
-			resp, httpErr := client.Get(healthURL)
-			if httpErr != nil {
-				fmt.Printf("  [--] hub      -> %s unreachable (%v)\n", healthURL, httpErr)
-			} else {
-				_ = resp.Body.Close()
-				fmt.Printf("  [OK] hub      -> %s (HTTP %d)\n", healthURL, resp.StatusCode)
-			}
+			checkDoctorPTY(permMode)
+			checkDoctorHub(cfg)
 			return nil
 		},
 	}
@@ -731,6 +642,113 @@ func newDoctorCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&sandbox, "sandbox", false, "Check with sandboxed permission posture")
 	cmd.Flags().BoolVar(&enableMockDriver, "enable-mock-driver", false, "Include mock driver in output")
 	return cmd
+}
+
+// printDoctorPosture prints the machine's isolation, permissions, roots, guardrails and
+// shell environment.
+func printDoctorPosture(ctx context.Context, cfg config.WorkerConfig, permMode string) {
+	fmt.Printf("syred doctor (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
+	fmt.Printf("  Isolation Tier   : %s\n", cfg.Isolation)
+	fmt.Printf("  Permission Mode  : %s\n", permMode)
+	if len(cfg.AllowedRoots) > 0 {
+		fmt.Printf("  Allowed Roots    : %s\n", strings.Join(cfg.AllowedRoots, ", "))
+	} else {
+		fmt.Printf("  Allowed Roots    : (unrestricted)\n")
+	}
+	if len(cfg.CheckoutRoots) > 0 {
+		fmt.Printf("  Checkout Roots   : %s\n", strings.Join(cfg.CheckoutRoots, ", "))
+	}
+
+	if gcfg, gerr := worker.MachineGuardConfig(ctx, cfg.Guardrails, nil); gerr != nil {
+		fmt.Printf("  Guardrails       : invalid: %v\n", gerr)
+	} else {
+		st := guard.Describe(gcfg)
+		fmt.Printf("  Guardrails       : %s (%s), %s\n", st.Mode, st.ModeSource, st.Mechanism)
+		fmt.Printf("  Survival Reserve : %d MiB of %d MiB (%s)\n", st.Reserve>>20, st.TotalRAM>>20, map[bool]string{true: "desktop", false: "headless"}[st.Desktop])
+	}
+	{
+		r := shellenv.New(shellenv.Options{Disabled: !cfg.ShouldInheritShellEnv()})
+		st := r.Refresh(ctx)
+		switch {
+		case !st.Enabled:
+			fmt.Printf("  Shell Env        : disabled (inherit_shell_env = false)\n")
+		case st.Err != "":
+			fmt.Printf("  Shell Env        : fallback (%s): %s\n", st.Source, st.Err)
+		default:
+			fmt.Printf("  Shell Env        : %s (%d vars, %s)\n", st.Source, st.Vars, st.Duration.Round(time.Millisecond))
+		}
+	}
+}
+
+// printDoctorDrivers prints each agent driver and where its CLI is found.
+func printDoctorDrivers(cfg config.WorkerConfig) {
+	fmt.Println("\nAgent Drivers:")
+	for _, d := range drivers.DefaultRegistry.All() {
+		if d.Name() == "mock" && !cfg.EnableMockDriver {
+			continue
+		}
+		if p, ok := d.Detect(); ok {
+			fmt.Printf("  [OK] %-12s -> %s\n", d.Name(), p)
+		} else {
+			fmt.Printf("  [--] %-12s -> not found in PATH\n", d.Name())
+		}
+	}
+}
+
+// checkDoctorPTY verifies PTY allocation works by running the mock driver in one.
+func checkDoctorPTY(permMode string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	mockDrv, _ := drivers.DefaultRegistry.Get("mock")
+	spec := mockDrv.BuildCommand(drivers.LaunchOptions{Prompt: "doctor-check", PermissionMode: permMode})
+	proc, ptyErr := worker.StartPty(ctx, worker.PtyStartOptions{
+		Binary: spec.Binary,
+		Args:   spec.Args,
+		Cols:   80,
+		Rows:   24,
+	})
+	if ptyErr != nil {
+		fmt.Printf("  [!!] pty      -> failed: %v\n", ptyErr)
+		return
+	}
+	drainDone := make(chan struct{})
+	go func() {
+		defer close(drainDone)
+		buf := make([]byte, 4096)
+		for {
+			if _, err := proc.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	_, _ = proc.Wait()
+	_ = proc.Close()
+	select {
+	case <-drainDone:
+	case <-time.After(500 * time.Millisecond):
+	}
+	fmt.Printf("  [OK] pty      -> native PTY allocation succeeded\n")
+}
+
+// checkDoctorHub checks the hub: the local socket the hub attaches to, else the
+// configured hub's health endpoint.
+func checkDoctorHub(cfg config.WorkerConfig) {
+	// Optional controller health check.
+	if cfg.ControllerURL == "" {
+		fmt.Printf("  [OK] hub      -> local socket %s (the hub attaches)\n", worker.LocalSocketPath("", worker.WorkerIDFor(cfg)))
+		return
+	}
+	healthURL := strings.Replace(cfg.ControllerURL, "ws://", "http://", 1)
+	healthURL = strings.Replace(healthURL, "wss://", "https://", 1)
+	healthURL = strings.TrimSuffix(healthURL, "/ws/worker") + "/api/health"
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, httpErr := client.Get(healthURL)
+	if httpErr != nil {
+		fmt.Printf("  [--] hub      -> %s unreachable (%v)\n", healthURL, httpErr)
+	} else {
+		_ = resp.Body.Close()
+		fmt.Printf("  [OK] hub      -> %s (HTTP %d)\n", healthURL, resp.StatusCode)
+	}
 }
 
 func newInstallHooksCmd() *cobra.Command {
