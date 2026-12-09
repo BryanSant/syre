@@ -186,12 +186,12 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				mod = time.UnixMilli(pf.StartedAt)
 			}
 			out = append(out, Session{
-				Agent:     "claude",
-				Store:     StoreClaude,
-				Account:   d.Account,
-				ID:        id,
-				PID:       pf.PID,
-				Cwd:       pf.Cwd,
+				Agent:       "claude",
+				Store:       StoreClaude,
+				Account:     d.Account,
+				ID:          id,
+				PID:         pf.PID,
+				Cwd:         pf.Cwd,
 				Status:      claudeLiveStatus(pf.Status),
 				Waiting:     pf.WaitingFor,
 				Ancestors:   pf.ancestors,

@@ -99,8 +99,8 @@ type tracked struct {
 	cwd         string // the cwd last reported: one learnt later is reported too
 	title       string // the sidecar title last reported: one learnt later is reported too
 	continuedIn string // the continuation target last reported from the agent's PID file
-	reported bool
-	managed  bool
+	reported    bool
+	managed     bool
 	// carried marks a session an earlier run read (its offset persisted): its first
 	// report in this run is flagged Carried.
 	carried bool
