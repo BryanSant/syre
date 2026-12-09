@@ -2,8 +2,6 @@ package controller
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -18,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
@@ -137,14 +136,18 @@ func (m *guestMgr) onBinaryRequest(ctx context.Context, wc *workerConn, env prot
 			sendErr(aerr.Error())
 			return
 		}
-		sha, size, herr := fileSHA256AndSize(path)
+		sha, herr := release.FileSHA256(path)
+		var st os.FileInfo
+		if herr == nil {
+			st, herr = os.Stat(path)
+		}
 		if herr != nil {
 			cleanup()
 			b.mu.Unlock()
 			sendErr(herr.Error())
 			return
 		}
-		b.acquired, b.binPath, b.binSHA, b.binSize, b.cleanup = true, path, sha, size, cleanup
+		b.acquired, b.binPath, b.binSHA, b.binSize, b.cleanup = true, path, sha, st.Size(), cleanup
 	}
 	binPath, binSHA, binSize := b.binPath, b.binSHA, b.binSize
 	b.mu.Unlock()
@@ -182,20 +185,6 @@ func (m *guestMgr) onBinaryRequest(ctx context.Context, wc *workerConn, env prot
 		Data:        buf[:n],
 		EOF:         eof,
 	})
-}
-
-func fileSHA256AndSize(path string) (string, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", 0, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, f)
-	if err != nil {
-		return "", 0, err
-	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
 // detectLocalWSL returns the local Windows user's default WSL distro (Tier 0, < 1 ms).
