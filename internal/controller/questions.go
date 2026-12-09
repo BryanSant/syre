@@ -38,6 +38,8 @@ type questionState struct {
 	summaryWaiters map[string]chan string
 	// timers for decided delegations (question id -> timer).
 	timers map[string]*time.Timer
+	// reverting: question id -> a checkpoint revert is in flight (one at a time).
+	reverting map[string]bool
 	// closed is set by Hub.Shutdown so no new delegation timers are armed.
 	closed bool
 	// autoPermTimeoutOverride overrides the Auto-mode permission countdown duration in tests
@@ -52,6 +54,7 @@ func (qs *questionState) init() {
 		qs.threadText = map[string][]threadMsg{}
 		qs.summaryWaiters = map[string]chan string{}
 		qs.timers = map[string]*time.Timer{}
+		qs.reverting = map[string]bool{}
 		qs.refCache = map[string]refCacheEntry{}
 	}
 }

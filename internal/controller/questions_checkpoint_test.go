@@ -145,6 +145,18 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 	// Chat session must resume with a fresh turn containing the revert + new answer note.
 	cs.waitReply(t, chat.ID, "Checkout reverted to pre-decision checkpoint", `"No, keep the strict exit criteria"`)
 
+	// A second revert (a double click, a stale card) does not reset the checkout under the
+	// work done since the first.
+	if err := os.WriteFile(filepath.Join(repoDir, "app.txt"), []byte("after-revert-work\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/revert", map[string]any{"option_id": "option_1"}); code != http.StatusConflict {
+		t.Fatalf("second revert: %d %s", code, raw)
+	}
+	if got, _ := os.ReadFile(filepath.Join(repoDir, "app.txt")); string(got) != "after-revert-work\n" {
+		t.Fatalf("app.txt after a second revert = %q", got)
+	}
+
 	// Fleet events (Actions) must record the revert.
 	events, err := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{ChatID: chat.ID, Limit: 50})
 	if err != nil {

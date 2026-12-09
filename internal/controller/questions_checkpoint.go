@@ -13,6 +13,9 @@ import (
 
 const decisionCheckpointTimeout = 3 * time.Second
 
+// errQuestionReverted is returned when reverting a question that was (or is being) reverted.
+var errQuestionReverted = errors.New("this question was already reverted to its checkpoint")
+
 // resolveQuestionWorkdir finds the worker ID and git workdir associated with q.
 func (h *Hub) resolveQuestionWorkdir(ctx context.Context, q store.Question) (workerID, workdir string) {
 	workerID = strings.TrimSpace(q.WorkerID)
@@ -99,6 +102,13 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 		h.questions.mu.Unlock()
 		return q, errors.New("only auto-decided questions with a checkpoint can be reverted")
 	}
+	// Once reverted, the checkpoint is behind the work done since: reverting again (a
+	// double click, a stale card) would reset the checkout under it.
+	h.questions.init()
+	if q.Answer.Reverted || h.questions.reverting[id] {
+		h.questions.mu.Unlock()
+		return q, errQuestionReverted
+	}
 
 	optID, optLabel := "", ""
 	text := strings.TrimSpace(in.Text)
@@ -126,7 +136,13 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 	workerID, workdir := h.resolveQuestionWorkdir(ctx, q)
 	checkpointRef := q.CheckpointRef
 	checkpointSHA := q.CheckpointSHA
+	h.questions.reverting[id] = true
 	h.questions.mu.Unlock()
+	defer func() {
+		h.questions.mu.Lock()
+		delete(h.questions.reverting, id)
+		h.questions.mu.Unlock()
+	}()
 
 	if workerID == "" || workdir == "" {
 		return q, errors.New("cannot revert: no worker workdir recorded for this question")

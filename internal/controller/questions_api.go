@@ -168,7 +168,7 @@ func writeQuestionError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "question not found"})
-	case errors.Is(err, errQuestionClosed), errors.Is(err, errThreadBusy):
+	case errors.Is(err, errQuestionClosed), errors.Is(err, errThreadBusy), errors.Is(err, errQuestionReverted):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
