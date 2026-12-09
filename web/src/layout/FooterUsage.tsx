@@ -413,7 +413,7 @@ export function FooterUsage(props: FooterUsageProps) {
               }
             >
               {(e, i) => {
-                const tip = () => entryTooltip(e, app.fleet.directives());
+                const tip = createMemo(() => entryTooltip(e, app.fleet.directives()));
                 return (
                 <Tooltip title={tip().title} text={tip().text} triggerClass={entryFitClass(i())}>
                   <span
