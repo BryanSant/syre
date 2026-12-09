@@ -11,25 +11,28 @@ on:
       - "v*"
   workflow_dispatch:
 
+# Each job asks for the write it needs; actions are pinned by commit, since a moved tag
+# would run unreviewed code next to the release key and the publish tokens.
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   goreleaser:
     name: Build & Publish Binaries (GoReleaser)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -40,7 +43,7 @@ jobs:
         run: npm ci
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           version: "~> v2"
           args: ${{ startsWith(github.ref, 'refs/tags/') && 'release --clean' || 'release --snapshot --clean' }}
@@ -55,15 +58,21 @@ jobs:
           SYRE_PUBLISH_AUR: ${{ vars.SYRE_PUBLISH_AUR }}
           AUR_KEY: ${{ secrets.AUR_KEY }}
 
-      # What tools/release/stage.sh lays out for syre.dev: the combined archives, goreleaser's
-      # checksums and the version it built.
-      - uses: actions/upload-artifact@v4
+      # The release tree for syre.dev is staged here, against goreleaser's whole dist/ (as
+      # CI's dry run does), so the artifact is exactly what stage.sh picked: no second list
+      # of archive names to drift from it. metadata.json rides along for a dry run's
+      # version.
+      - name: Stage the release tree
+        env:
+          SYRE_RELEASE_DRY_RUN: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
+        run: tools/release/stage.sh dist dist/out
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-dist
+          name: release-tree
+          if-no-files-found: error
           path: |
-            dist/syre_*.tar.gz
-            dist/syre_*.zip
-            dist/checksums.txt
+            dist/out/
             dist/metadata.json
           retention-days: 7
 
@@ -81,21 +90,20 @@ jobs:
     name: Publish to syre.dev (signed)
     needs: goreleaser
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the signed sums on the GitHub release
     env:
       SYRE_SITE: ${{ vars.SYRE_SITE || 'https://syre.web.app' }}
       SYRE_RELEASE_DRY_RUN: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-dist
+          name: release-tree
           path: dist/
-
-      - name: Stage the release tree
-        run: tools/release/stage.sh dist dist/out
 
       - name: Sign
         env:
@@ -111,12 +119,12 @@ jobs:
           fi
           tools/release/publish.sh sign dist/out "$RUNNER_TEMP/release.pem"
 
-      - uses: google-github-actions/auth@v2
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           credentials_json: ${{ secrets.SYRE_RELEASE_GCS_SA_JSON }}
 
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
         if: startsWith(github.ref, 'refs/tags/')
 
       - name: Upload, then the pointer (the release goes live)
@@ -143,15 +151,18 @@ jobs:
   container:
     name: Build & Publish Multi-Arch syred Image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # ghcr.io
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GitHub Container Registry
         if: startsWith(github.ref, 'refs/tags/')
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -159,16 +170,18 @@ jobs:
 
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/syred
+          # Images are pushed only from a tag, so latest follows each stable (no -suffix)
+          # release tag; deploy/quadlet/syred.container auto-updates from it.
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
 
       - name: Build and push multi-arch syred image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: Containerfile
