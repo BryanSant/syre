@@ -627,11 +627,8 @@ func (s *Server) localName(w store.Worker) string {
 // are reused across machines and pruned with releases.
 func (s *Server) releaseCacheDir() string {
 	if s.hub != nil && s.hub.updates != nil {
-		s.hub.updates.mu.Lock()
-		dir := s.hub.updates.host.DataDir
-		s.hub.updates.mu.Unlock()
-		if dir != "" {
-			return filepath.Join(dir, "updates")
+		if dir := s.hub.updates.StagingDir(); dir != "" {
+			return dir
 		}
 	}
 	s.cfgMu.RLock()

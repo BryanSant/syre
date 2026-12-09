@@ -40,6 +40,7 @@ var wirePackages = []string{
 	"epic",
 	"epic/epichttp",
 	"fleetapi",
+	"fleetupdate",
 	"forge",
 	"githost",
 	"githost/githostapi",

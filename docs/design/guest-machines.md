@@ -32,7 +32,7 @@ networking.
   Embedding Linux `amd64`/`arm64` binaries inside Windows/macOS `syred` would add ~20–35 MB per
   binary and slow down every bootstrap and self-update. The hub already downloads, verifies, and
   caches signed release archives for every `(OS, Arch)` (`internal/sshutil/daemon_pkg.go`,
-  `internal/controller/update.go`) and streams them in chunks over the worker link.
+  `internal/fleetupdate`) and streams them in chunks over the worker link.
 - **One SSH attach session per guest on SSH hosts (no WS-in-WS multiplexing in v1).**
   Reuses `attacher`, `CommandConn`, `restartTracker`, per-worker PTY drop queues, and
   `authorized_keys` `--allow=<id1>,<id2>` (`internal/hubkey/hubkey.go`) unchanged, and keeps
@@ -278,7 +278,7 @@ When the user clicks **Add** on a guest (local or on a connected SSH host):
   parent host (or runs the local driver directly if local)—never needing the user’s personal
   SSH key again.
 - **Self-update:** Because a guest `syred` connects to the hub like any other worker, mandatory
-  self-update (`internal/controller/update.go`) updates it automatically over its own link. For
+  self-update (`internal/fleetupdate`) updates it automatically over its own link. For
   containers where `syred` was injected into a writable path (`$HOME/.local/bin/syred`),
   `updateUnsupported()` should allow self-update when the binary path is writable rather than
   blanket-refusing whenever `/.dockerenv` or `/run/.containerenv` exists.

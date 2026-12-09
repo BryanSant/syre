@@ -3081,112 +3081,6 @@
         "type": "string"
       }
     },
-    "controller.UpdateMachine": {
-      "chats": {
-        "type": "int"
-      },
-      "detail": {
-        "type": "string",
-        "optional": true
-      },
-      "done": {
-        "type": "int64",
-        "optional": true
-      },
-      "jobs": {
-        "type": "int"
-      },
-      "name": {
-        "type": "string"
-      },
-      "queued": {
-        "type": "int",
-        "optional": true
-      },
-      "sid": {
-        "type": "string",
-        "optional": true
-      },
-      "state": {
-        "type": "controller.MachineUpdateState"
-      },
-      "tasks": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int64",
-        "optional": true
-      },
-      "version": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string"
-      }
-    },
-    "controller.UpdateSettings": {
-      "auto_resume": {
-        "type": "bool"
-      },
-      "deadline_minutes": {
-        "type": "int"
-      }
-    },
-    "controller.UpdateStatus": {
-      "available": {
-        "type": "bool"
-      },
-      "checked_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "current": {
-        "type": "string"
-      },
-      "deadline": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "detail": {
-        "type": "string",
-        "optional": true
-      },
-      "done": {
-        "type": "int64",
-        "optional": true
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "latest": {
-        "type": "string",
-        "optional": true
-      },
-      "machines": {
-        "type": "[]controller.UpdateMachine"
-      },
-      "notes_url": {
-        "type": "string",
-        "optional": true
-      },
-      "phase": {
-        "type": "controller.UpdatePhase"
-      },
-      "rev": {
-        "type": "uint64"
-      },
-      "settings": {
-        "type": "controller.UpdateSettings"
-      },
-      "total": {
-        "type": "int64",
-        "optional": true
-      },
-      "updatable": {
-        "type": "bool"
-      }
-    },
     "controller.UpstreamContext": {
       "decisions": {
         "type": "[]store.IssueComment",
@@ -7744,6 +7638,112 @@
       "session_id": {
         "type": "string",
         "optional": true
+      }
+    },
+    "fleetupdate.UpdateMachine": {
+      "chats": {
+        "type": "int"
+      },
+      "detail": {
+        "type": "string",
+        "optional": true
+      },
+      "done": {
+        "type": "int64",
+        "optional": true
+      },
+      "jobs": {
+        "type": "int"
+      },
+      "name": {
+        "type": "string"
+      },
+      "queued": {
+        "type": "int",
+        "optional": true
+      },
+      "sid": {
+        "type": "string",
+        "optional": true
+      },
+      "state": {
+        "type": "fleetupdate.MachineUpdateState"
+      },
+      "tasks": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int64",
+        "optional": true
+      },
+      "version": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "fleetupdate.UpdateSettings": {
+      "auto_resume": {
+        "type": "bool"
+      },
+      "deadline_minutes": {
+        "type": "int"
+      }
+    },
+    "fleetupdate.UpdateStatus": {
+      "available": {
+        "type": "bool"
+      },
+      "checked_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "current": {
+        "type": "string"
+      },
+      "deadline": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "detail": {
+        "type": "string",
+        "optional": true
+      },
+      "done": {
+        "type": "int64",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "latest": {
+        "type": "string",
+        "optional": true
+      },
+      "machines": {
+        "type": "[]fleetupdate.UpdateMachine"
+      },
+      "notes_url": {
+        "type": "string",
+        "optional": true
+      },
+      "phase": {
+        "type": "fleetupdate.UpdatePhase"
+      },
+      "rev": {
+        "type": "uint64"
+      },
+      "settings": {
+        "type": "fleetupdate.UpdateSettings"
+      },
+      "total": {
+        "type": "int64",
+        "optional": true
+      },
+      "updatable": {
+        "type": "bool"
       }
     },
     "forge.Check": {
@@ -22613,15 +22613,6 @@
       "pending",
       "used"
     ],
-    "controller.MachineUpdateState": [
-      "current",
-      "failed",
-      "offline",
-      "restarting",
-      "unsupported",
-      "updating",
-      "waiting"
-    ],
     "controller.MigrateStage": [
       "capture",
       "restore",
@@ -22641,16 +22632,6 @@
       "held",
       "no_eligible_machine",
       "wait_for_reset"
-    ],
-    "controller.UpdatePhase": [
-      "checking",
-      "downloading",
-      "failed",
-      "idle",
-      "no_release",
-      "restarting",
-      "unsupported",
-      "up_to_date"
     ],
     "controller.hubPart": [
       "agent update",
@@ -22765,6 +22746,25 @@
       "ungroup",
       "unlabel",
       "update"
+    ],
+    "fleetupdate.MachineUpdateState": [
+      "current",
+      "failed",
+      "offline",
+      "restarting",
+      "unsupported",
+      "updating",
+      "waiting"
+    ],
+    "fleetupdate.UpdatePhase": [
+      "checking",
+      "downloading",
+      "failed",
+      "idle",
+      "no_release",
+      "restarting",
+      "unsupported",
+      "up_to_date"
     ],
     "forge.ChecksState": [
       "failed",

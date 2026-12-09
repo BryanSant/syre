@@ -21,7 +21,6 @@ import (
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
-	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/install"
@@ -287,9 +286,9 @@ func newServeCmd() *cobra.Command {
 				ctx, stopReq = running.StopRequested(ctx, hp.home, running.KindHub, time.Second)
 				defer stopReq()
 			}
-			var updateHost *controller.UpdateHost
+			var updateHost *fleetupdate.UpdateHost
 			if hp != nil {
-				updateHost = &controller.UpdateHost{Home: hp.home, Service: hp.rec.Service}
+				updateHost = &fleetupdate.UpdateHost{Home: hp.home, Service: hp.rec.Service}
 			}
 			if exe, xerr := selfupdate.Executable(); xerr == nil {
 				atomicfile.SweepAside(exe) // what an update or setup on Windows moved aside

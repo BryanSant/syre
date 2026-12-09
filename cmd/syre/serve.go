@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
@@ -42,7 +43,7 @@ var launchGrace = 15 * time.Second
 // (the serve command passes it; tests pass nil, and never share one between hubs: the
 // hub writes update markers into its home). onListening, if non-nil, receives the bound
 // address (used by tests listening on port 0).
-func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Logger, update *controller.UpdateHost, onListening func(net.Addr)) (err error) {
+func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Logger, update *fleetupdate.UpdateHost, onListening func(net.Addr)) (err error) {
 	// Background goroutines get their own lifetime context so they are stopped
 	// explicitly during shutdown, after request handlers have drained.
 	lifeCtx, cancelLife := context.WithCancel(context.Background())
@@ -162,7 +163,7 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 			runErr = e
 		}
 	case r := <-srv.RestartRequested():
-		// A self-update swapped the binary (update.go): shut down, then restart on it.
+		// A self-update swapped the binary (internal/fleetupdate): shut down, then restart on it.
 		pendingRestart = r
 	}
 

@@ -1286,8 +1286,8 @@ func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req h
 		h.hubError(ctx, cs.ID, e)
 		return errors.New(e.Message)
 	}
-	// A machine updating Syre takes no new turns: the prompt waits for it (update.go).
-	if h.updates.hold(ctx, cs, req) {
+	// A machine updating Syre takes no new turns: the prompt waits for it (internal/fleetupdate).
+	if h.updates.Hold(ctx, cs, req) {
 		return nil
 	}
 	wc := h.workerConnFor(cs.WorkerID)
@@ -1403,8 +1403,8 @@ func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req h
 	}
 	// Tell the agent what the user (or Syre) did since its last turn that concerns it.
 	text := req.Content
-	// What an update cut off, when the chat did not resume on its own (update.go).
-	if note := h.updates.takeNote(ctx, cs.ID); note != "" {
+	// What an update cut off, when the chat did not resume on its own (internal/fleetupdate).
+	if note := h.updates.TakeNote(ctx, cs.ID); note != "" {
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
 		text = note + "\n\n" + text
 	}

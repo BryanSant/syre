@@ -37,8 +37,8 @@ func (h *Hub) RunReaper(ctx context.Context) {
 	wakeWG.Go(func() { h.wakeLoop(ctx) })
 	// Display names for people (people.go): looked up in the background, never on a request.
 	wakeWG.Go(func() { h.peopleLoop(ctx) })
-	// Self-update (update.go): release checks and machine updates.
-	wakeWG.Go(func() { h.updates.loop(ctx) })
+	// Self-update (internal/fleetupdate): release checks and machine updates.
+	wakeWG.Go(func() { h.updates.Run(ctx) })
 	// Coding-agent CLI auto-updates (internal/agentupdate): per-(worker, agent) upgrades.
 	wakeWG.Go(func() { h.agentUpdates.Run(ctx) })
 	// Stall handling (stall.go): the quiet clock, declared waits and the ladder.

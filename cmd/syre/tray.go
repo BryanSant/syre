@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
@@ -79,7 +79,7 @@ func hubTraySnapshot(ctx context.Context) tray.Snapshot {
 		}
 		s.Machines = append(s.Machines, m)
 	}
-	var upd controller.UpdateStatus
+	var upd fleetupdate.UpdateStatus
 	if err := c.DoJSON(ctx, "GET", "/api/update", nil, &upd); err == nil && upd.Latest != "" && release.Newer(upd.Latest, upd.Current) {
 		s.UpdateAvailable = upd.Latest
 	}

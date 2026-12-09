@@ -834,8 +834,8 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 	if cur.WorkerID == "" {
 		h.warnOnErr(h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, ""), "store task machine", "task_id", p.TaskID, "worker_id", wc.id)
 	}
-	if protocol.IsTerminalTaskStatus(p.Status) && h.updates.taskStoppedByUpdate(p.TaskID) {
-		// A Syre update stopped it (update.go): a task that restarts on its own goes back
+	if protocol.IsTerminalTaskStatus(p.Status) && h.updates.TaskStoppedByUpdate(p.TaskID) {
+		// A Syre update stopped it (internal/fleetupdate): a task that restarts on its own goes back
 		// to the queue; any other says why it ended.
 		if cur.OrphanPolicy == protocol.OrphanPolicyRequeue {
 			h.forgetTask(p.TaskID)

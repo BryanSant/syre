@@ -117,8 +117,8 @@ func (h *Hub) fleetOf(ctx context.Context, all []store.Worker) placementFleet {
 		case w.Drained:
 			// Work pinned to a drained machine waits in the queue until it is undrained.
 			why = "drained"
-		case h.updates.closed(w.ID):
-			// Updating Syre (update.go): new work waits until it is back on the new version.
+		case h.updates.Closed(w.ID):
+			// Updating Syre (internal/fleetupdate): new work waits until it is back on the new version.
 			why = "updating"
 		}
 		if why != "" {

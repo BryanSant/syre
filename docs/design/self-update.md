@@ -49,7 +49,7 @@ archive's hash.
 
 ## The hub
 
-`internal/controller/update.go`:
+`internal/fleetupdate`:
 
 1. **Check** at startup (after 30 s) and every 6 h, or when the Update dialog opens
    (`POST /api/update/check`).
@@ -96,8 +96,8 @@ rollback restores only the binary.
 Once the hub runs the new version, every connected syred whose version differs (both
 being release builds) is **closed to new work**:
 
-- the scheduler, dispatch and provider placement skip it (`Hub.acceptsNewWork`);
-- prompts for its chats **wait in the hub** (`updateMgr.hold`), and the chat shows a note.
+- the scheduler, dispatch and provider placement skip it (`fleetupdate.Service.AcceptsNewWork`);
+- prompts for its chats **wait in the hub** (`fleetupdate.Service.Hold`), and the chat shows a note.
   They are sent as soon as the machine is back on the new version.
 
 Each such machine is updated **when it is idle** (no running turns, terminal tasks or

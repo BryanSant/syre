@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/setup"
 )
 
@@ -18,7 +18,7 @@ import (
 // hub already runs on the new binary; syred updates through worker.update). Only a hub
 // that setup installed does this: setup on another install would install things.
 func refreshAfterUpdate(home, exe string, logger *slog.Logger) {
-	marker := controller.SetupPendingFile(home)
+	marker := fleetupdate.SetupPendingFile(home)
 	if _, err := os.Stat(marker); err != nil {
 		return
 	}

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -175,8 +176,8 @@ func (m *guestMgr) onBinaryRequest(ctx context.Context, wc *workerConn, env prot
 	b.mu.Unlock()
 
 	length := req.Length
-	if length <= 0 || length > updateChunkMax {
-		length = updateChunkMax
+	if length <= 0 || length > fleetupdate.ChunkMax {
+		length = fleetupdate.ChunkMax
 	}
 	f, err := os.Open(binPath)
 	if err != nil {
