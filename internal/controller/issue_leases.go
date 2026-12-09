@@ -336,8 +336,11 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 	passEpicWorkers := map[string]string{}
 
 	caps := h.loadProjectCaps(ctx)
+	providers := h.loadProviderPass(ctx)
 	for _, tk := range issues {
-		if ctx.Err() != nil || h.fleetPaused(ctx) {
+		// A pause stored while this pass runs wins before the claim and before the send
+		// (checked there).
+		if ctx.Err() != nil {
 			return
 		}
 		if _, ok := autopilotProjects[tk.ProjectID]; !ok {
@@ -394,11 +397,10 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 					if rule.Strategy == store.RoutingStrategyBestOnMachine {
 						bestOnMachineRule = true
 					} else {
-						idx, _ := h.loadProviderIndex(ctx)
 						rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
 							Stage:         routingStage,
 							Issue:         routingIssueCtx,
-							ProviderIndex: idx,
+							ProviderIndex: providers.idx,
 							ActiveCounts:  routingCounts,
 							Excluded:      switchExcluded,
 						})
@@ -433,7 +435,8 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		// without a checkout are still eligible only if the missing repo has remote_url set.
 		// The scorer weighs it against the headroom: a machine that can't fit the work's
 		// expected peak is a last resort, checkout or not (SYR-WCH0N, SYR-YCQQ1).
-		peak := h.expectedPeak(ctx, h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID}), "")
+		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
+		peak := h.expectedPeak(ctx, issueKey, "")
 		// An issue run is the scheduler's own work: automatic (holds and admission apply).
 		gate := h.newGateRun(ctx, &fleet, placementAsk{
 			automatic: true, work: protocol.WorkIssue, subject: "issues",
@@ -455,15 +458,12 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		var scopeRejected []Rejection
 		eligible, scopeRejected = filterScope(eligible, h.issueScope(ctx, tk.ID))
 
-		var (
-			dec providerDecision
-			idx providerIndex
-		)
+		var dec providerDecision
+		idx := providers.idx
 		if bestOnMachineRule {
-			idx, _ = h.loadProviderIndex(ctx)
 			eligible = filterProviderWorkers(eligible, "", idx)
 		} else {
-			dec, idx = h.applyProviderPlacement(ctx, agent, accountID, pinnedAgent, eligible)
+			dec = providers.decide(agent, accountID, pinnedAgent, eligible)
 			if dec.Wait {
 				continue
 			}
@@ -473,7 +473,6 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			}
 			eligible = filterProviderWorkers(eligible, agent, idx)
 		}
-		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
 		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
 		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		// The approval mode is the task's, checked again when it dispatches.

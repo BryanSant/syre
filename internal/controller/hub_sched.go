@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
@@ -182,11 +183,26 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 	}
 	scopes := map[string]machineScope{}
 	caps := h.loadProjectCaps(ctx)
+	// What every task of the pass decides with, read once: provider directives, the
+	// fleet's dispatch unit, and each project's issues and settings.
+	providers := h.loadProviderPass(ctx)
+	saved, _ := h.store.GetAllSettings(ctx)
+	fleetUnit := fleetDispatchUnitFromMap(saved)
+	projects := map[string]*store.Project{}
+	projectOf := func(id string) *store.Project {
+		p, seen := projects[id]
+		if !seen {
+			if got, err := h.store.GetProject(ctx, id); err == nil {
+				p = &got
+			}
+			projects[id] = p
+		}
+		return p
+	}
+	projIssues := map[string][]store.Issue{}
 	for _, t := range dispatchOrder(tasks, h.expeditedTasks(ctx)) {
-		// A pause stored while this pass was already inside the function wins
-		// before the claim. The check at the top is not enough: listing directives
-		// and choosing a machine takes long enough for Pause everything to land.
-		if ctx.Err() != nil || h.fleetPaused(ctx) {
+		// A pause stored while this pass runs wins before the claim (checked there).
+		if ctx.Err() != nil {
 			return false
 		}
 		if t.Origin == protocol.TaskOriginExternal {
@@ -228,11 +244,11 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		}
 		subNote := ""
 		if payload.Agent != "shell" && payload.SessionKind != "terminal" {
-			dec, idx := h.applyProviderPlacement(ctx, payload.Agent, payload.AccountID, false, eligible)
+			dec := providers.decide(payload.Agent, payload.AccountID, false, eligible)
 			payload.Agent = dec.Agent
 			payload.AccountID = dec.AccountID
 			subNote = dec.Substitution
-			eligible = filterProviderWorkers(eligible, payload.Agent, idx)
+			eligible = filterProviderWorkers(eligible, payload.Agent, providers.idx)
 		}
 		peak := h.expectedPeak(ctx, t.WorkKey, "")
 		workPeak := peak
@@ -252,9 +268,21 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		var dispatchUnit string
 		if t.IssueID != "" {
 			var affFn func(store.Worker) float64
-			affPlan, affFn = h.epicAffinityForIssue(ctx, t.ProjectID, t.IssueID)
+			projectID := t.ProjectID
+			if projectID == "" {
+				if tk, err := h.store.GetIssue(ctx, t.IssueID); err == nil {
+					projectID = tk.ProjectID
+				}
+			}
+			if _, loaded := projIssues[projectID]; !loaded && projectID != "" {
+				projIssues[projectID], _ = h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Limit: 2000})
+			}
+			affPlan, affFn = h.epicAffinityForIssueWithIssues(ctx, projectID, t.IssueID, projIssues[projectID], nil)
 			popts.EpicAffinity = affFn
-			dispatchUnit = h.effectiveDispatchUnit(ctx, t.ProjectID)
+			dispatchUnit = fleetUnit
+			if p := projectOf(t.ProjectID); p != nil {
+				dispatchUnit = effectiveDispatchUnitForProject(fleetUnit, *p)
+			}
 		}
 		if payload.SessionKind != "terminal" {
 			popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, payload.ApprovalMode, automatic)
@@ -271,8 +299,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 			payload.AccountID = chosenAccount(pout, w.ID)
 		}
 		if payload.Agent == "" && t.Agent != "shell" && payload.SessionKind != "terminal" {
-			idx, _ := h.loadProviderIndex(ctx)
-			payload.Agent = pickAllowedAgent(w, idx)
+			payload.Agent = pickAllowedAgent(w, providers.idx)
 			if payload.Agent == "" {
 				continue
 			}
@@ -450,4 +477,26 @@ func (h *Hub) workerForTaskLocked(taskID string) *workerConn {
 		return nil
 	}
 	return h.workers[wid]
+}
+
+// providerPass is the provider directives one scheduler pass places with, read once.
+type providerPass struct {
+	idx providerIndex
+	err error
+}
+
+func (h *Hub) loadProviderPass(ctx context.Context) providerPass {
+	idx, err := h.loadProviderIndex(ctx)
+	if err != nil {
+		h.logger.Warn("list provider directives failed", "err", err)
+	}
+	return providerPass{idx: idx, err: err}
+}
+
+// decide is applyProviderPlacement over the pass's directives.
+func (p providerPass) decide(agent, accountID string, pinned bool, workers []store.Worker) providerDecision {
+	if p.err != nil {
+		return providerDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}
+	}
+	return decideProvider(p.idx, agent, accountID, pinned, workers)
 }
