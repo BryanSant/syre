@@ -292,8 +292,9 @@ func (s *SQLiteStore) MaxChatEventSeq(ctx context.Context, chatID string) (int64
 
 // CoalesceChatTurn folds a finished turn's streamed deltas so storage stays small:
 //
-//   - message deltas are deleted when the turn has an EventMessage; otherwise they
-//     are folded into one EventMessage stored at the first delta's seq;
+//   - a message's deltas are deleted when the turn has its EventMessage (same
+//     message_id); otherwise they are folded into one EventMessage stored at the
+//     message's first delta's seq (a message cut off by an interrupt keeps its text);
 //   - thought deltas are folded into a single thought_delta at the first one's seq.
 func (s *SQLiteStore) CoalesceChatTurn(ctx context.Context, chatID, turnID string) error {
 	if turnID == "" {
@@ -305,55 +306,78 @@ func (s *SQLiteStore) CoalesceChatTurn(ctx context.Context, chatID, turnID strin
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var messages int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM chat_events WHERE chat_id = ? AND turn_id = ? AND kind = ?`,
-		chatID, turnID, protocol.EventMessage).Scan(&messages); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_events
+		WHERE chat_id = ? AND turn_id = ? AND kind = ?
+		  AND COALESCE(json_extract(json, '$.message_id'), '') IN (
+		      SELECT COALESCE(json_extract(json, '$.message_id'), '') FROM chat_events
+		      WHERE chat_id = ? AND turn_id = ? AND kind = ?)`,
+		chatID, turnID, protocol.EventMessageDelta, chatID, turnID, protocol.EventMessage); err != nil {
 		return err
 	}
-	if messages > 0 {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM chat_events WHERE chat_id = ? AND turn_id = ? AND kind = ?`,
-			chatID, turnID, protocol.EventMessageDelta); err != nil {
-			return err
-		}
-	} else if err := foldDeltas(ctx, tx, chatID, turnID, protocol.EventMessageDelta, protocol.EventMessage); err != nil {
+	if err := foldDeltas(ctx, tx, chatID, turnID, protocol.EventMessageDelta, protocol.EventMessage, true); err != nil {
 		return err
 	}
-	if err := foldDeltas(ctx, tx, chatID, turnID, protocol.EventThoughtDelta, protocol.EventThoughtDelta); err != nil {
+	if err := foldDeltas(ctx, tx, chatID, turnID, protocol.EventThoughtDelta, protocol.EventThoughtDelta, false); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// foldDeltas concatenates the text of a turn's deltaKind events into the first
-// one (rewritten as kind intoKind) and deletes the rest.
-func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID string, deltaKind, intoKind protocol.ChatEventKind) error {
-	rows, err := tx.QueryContext(ctx, `SELECT seq, json FROM chat_events
+// deltaRow is one stored delta event.
+type deltaRow struct {
+	seq int64
+	raw string
+}
+
+// foldDeltas concatenates the text of a turn's deltaKind events into the first one
+// (rewritten as kind intoKind) and deletes the rest; byMessage folds each message_id's
+// deltas on their own.
+func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID string, deltaKind, intoKind protocol.ChatEventKind, byMessage bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT seq, json, COALESCE(json_extract(json, '$.message_id'), '') FROM chat_events
 		WHERE chat_id = ? AND turn_id = ? AND kind = ? ORDER BY seq ASC`, chatID, turnID, deltaKind)
 	if err != nil {
 		return err
 	}
-	type row struct {
-		seq int64
-		raw string
-	}
-	var all []row
+	var order []string
+	groups := map[string][]deltaRow{}
 	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.seq, &r.raw); err != nil {
+		var r deltaRow
+		var msgID string
+		if err := rows.Scan(&r.seq, &r.raw, &msgID); err != nil {
 			_ = rows.Close()
 			return err
 		}
-		all = append(all, r)
+		if !byMessage {
+			msgID = ""
+		}
+		if _, ok := groups[msgID]; !ok {
+			order = append(order, msgID)
+		}
+		groups[msgID] = append(groups[msgID], r)
 	}
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	if len(all) == 0 || (len(all) == 1 && deltaKind == intoKind) {
+	for _, id := range order {
+		if err := foldDeltaGroup(ctx, tx, chatID, groups[id], intoKind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// foldDeltaGroup rewrites the first of all as one intoKind event carrying every delta's
+// text and images, and deletes the others.
+func foldDeltaGroup(ctx context.Context, tx *sql.Tx, chatID string, all []deltaRow, intoKind protocol.ChatEventKind) error {
+	if len(all) == 0 {
 		return nil
 	}
 	var first map[string]any
 	if err := json.Unmarshal([]byte(all[0].raw), &first); err != nil {
 		return err
+	}
+	if len(all) == 1 && first["kind"] == string(intoKind) {
+		return nil
 	}
 	var text strings.Builder
 	var imgs []protocol.AgentImage
@@ -390,9 +414,20 @@ func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID string, deltaKin
 		intoKind, string(b), chatID, all[0].seq); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM chat_events WHERE chat_id = ? AND turn_id = ? AND kind = ? AND seq > ?`,
-		chatID, turnID, deltaKind, all[0].seq)
-	return err
+	if len(all) == 1 {
+		return nil
+	}
+	del, err := tx.PrepareContext(ctx, `DELETE FROM chat_events WHERE chat_id = ? AND seq = ?`)
+	if err != nil {
+		return err
+	}
+	defer del.Close()
+	for _, r := range all[1:] {
+		if _, err := del.ExecContext(ctx, chatID, r.seq); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpsertAgentAccount inserts or replaces a subscription's last probe.

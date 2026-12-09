@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -125,6 +126,40 @@ func TestChatEventsPersistAndCoalesce(t *testing.T) {
 	}
 	if left, _ := st.ListChatEvents(ctx, "c1", 0, 0); len(left) != 0 {
 		t.Fatalf("%d events survived session delete", len(left))
+	}
+}
+
+// A turn interrupted while streaming its second message keeps that message's text:
+// only deltas whose own message arrived complete are dropped.
+func TestCoalesceKeepsAnInterruptedMessage(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	if err := st.CreateChatSession(ctx, store.ChatSession{ID: "c1", Title: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 8, 18, 0, 0, 0, time.UTC)
+	appendEv(t, st, 1, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m1", Text: "Fir", At: at})
+	appendEv(t, st, 2, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m1", Text: "st", At: at})
+	appendEv(t, st, 3, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: "m1", Text: "First", At: at})
+	appendEv(t, st, 4, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m2", Text: "Sec", At: at})
+	appendEv(t, st, 5, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m2", Text: "ond", At: at})
+	appendEv(t, st, 6, "t1", protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopCancelled, At: at})
+	if err := st.CoalesceChatTurn(ctx, "c1", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := st.ListChatEvents(ctx, "c1", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range evs {
+		var ev protocol.AgentChatEvent
+		_ = json.Unmarshal([]byte(e.JSON), &ev)
+		got = append(got, fmt.Sprintf("%d:%s:%s", e.Seq, e.Kind, ev.Text))
+	}
+	want := []string{"3:message:First", "4:message:Second", "6:turn_end:"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after coalesce = %v, want %v", got, want)
 	}
 }
 

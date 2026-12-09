@@ -1098,8 +1098,9 @@ type Store interface {
 	// GetChatImage returns a stored inline image (ErrNotFound when absent).
 	GetChatImage(ctx context.Context, chatID, imageID string) (ChatImage, error)
 	// CoalesceChatTurn replaces a finished turn's streamed deltas with complete
-	// events: message deltas are dropped when the turn has a message event (or
-	// folded into one), thought deltas are folded into one thought_delta.
+	// events: a message's deltas are dropped when the turn has that message's event
+	// (same message_id) and folded into one otherwise; thought deltas are folded into
+	// one thought_delta.
 	CoalesceChatTurn(ctx context.Context, chatID, turnID string) error
 
 	// Each subscription's last probe, as its keeper machine reported it
