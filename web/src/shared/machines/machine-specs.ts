@@ -5,20 +5,6 @@ import { Worker } from '../../core/models/syre.models';
  * picker, machine detail and fleet mode (SYR-FJA2T). Pure, from Worker + facts + metrics.
  */
 
-/** Bytes as a short human size (1.2 MB). */
-export function formatBytes(n: number | undefined | null): string {
-  const v = Math.max(0, n ?? 0);
-  if (v < 1024) return `${v} B`;
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let x = v / 1024;
-  let i = 0;
-  while (x >= 1024 && i < units.length - 1) {
-    x /= 1024;
-    i++;
-  }
-  return `${x >= 100 ? x.toFixed(0) : x.toFixed(1)} ${units[i]}`;
-}
-
 /** Megabytes as "512 MB" or "15.8 GB". */
 export function formatMB(mb: number | undefined | null): string {
   const v = Math.max(0, mb ?? 0);

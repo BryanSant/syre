@@ -2,8 +2,8 @@ import { For, Match, Show, Switch, createMemo, createSignal, onSettled } from 's
 import { useApp } from '../core/app-context';
 import type { BlobStoreStats, CompactionRun, RetentionDays, StorageResponse } from '../core/models/syre.models';
 import { Tooltip } from '../shared/Tooltip';
-import { formatBytes } from '../shared/machines/machine-specs';
 import type { BlobCollection, RegistryCounts } from '../features/registry/registry.models';
+import { formatBytes } from '../shared/format-bytes';
 
 /** Bar colors of the breakdown kinds (others fall back to grey). */
 const KIND_COLORS: Record<string, string> = {

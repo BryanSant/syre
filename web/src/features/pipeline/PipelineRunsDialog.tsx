@@ -2,7 +2,6 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { Project, Repo } from '../../core/models/syre.models';
 import { Icon } from '../../shared/Icon';
-import { formatBytes } from '../../shared/machines/machine-specs';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { Contained } from '../../shared/Contained';
 import { CommitChecks } from '../deploy/DeployOpsParts';
@@ -22,6 +21,7 @@ import {
   shortDigest,
 } from './pipeline.models';
 import { errorText } from '../../shared/error-text';
+import { formatBytes } from '../../shared/format-bytes';
 
 const STATE_TONE: Record<PipelineRunState | PipelineStepState, string> = {
   queued: 'var(--sy-text-muted)',

@@ -20,6 +20,7 @@ import {
   splitLines,
 } from './line-diff';
 import './CodeView.css';
+import { formatBytes } from '../format-bytes';
 
 /** Every line row's height (px); the CSS's --cv-row. */
 export const ROW_PX = 20;
@@ -123,12 +124,6 @@ function maxCols(lines: readonly string[]): number {
     }
   }
   return max;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function CodeText(props: { text: string; tokens?: HighlightToken[]; spans?: IntraLine['old']; side: CodeSide }) {

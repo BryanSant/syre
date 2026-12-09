@@ -14,6 +14,7 @@ import type { SnapshotFile } from '../snapshot/snapshot.models';
 import type { RailFile } from './FileRail';
 import './Changes.css';
 import { errorText } from '../../shared/error-text';
+import { formatBytes } from '../../shared/format-bytes';
 
 export type PaneMode = 'diff' | 'file';
 
@@ -48,12 +49,6 @@ export interface FilePaneProps {
 }
 
 type Loaded = { state: 'loading' } | { state: 'ok'; view: SnapshotFile } | { state: 'error'; message: string };
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /**
  * One changed file of the drawer: its diff (or the file at the range's end) in the

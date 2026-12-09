@@ -3,7 +3,6 @@ import { useApp } from '../../core/app-context';
 import type { Project } from '../../core/models/syre.models';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
-import { formatBytes } from '../../shared/machines/machine-specs';
 import { Contained } from '../../shared/Contained';
 import { PushTargets } from './PushTargets';
 import {
@@ -15,6 +14,7 @@ import {
   shortDigest,
 } from './registry.models';
 import { errorText } from '../../shared/error-text';
+import { formatBytes } from '../../shared/format-bytes';
 
 export interface RegistryDialogProps {
   project: Project;
