@@ -215,192 +215,313 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 	if err != nil || len(fleet.workers) == 0 {
 		return true
 	}
-	scopes := map[string]machineScope{}
-	caps := h.loadProjectCaps(ctx)
-	// What every task of the pass decides with, read once: provider directives, the
-	// fleet's dispatch unit, and each project's issues and settings.
-	providers := h.loadProviderPass(ctx)
-	fleetUnit := h.fleetDispatchUnit(ctx)
-	projects := map[string]*store.Project{}
-	projectOf := func(id string) *store.Project {
-		p, seen := projects[id]
-		if !seen {
-			if got, err := h.store.GetProject(ctx, id); err == nil {
-				p = &got
-			}
-			projects[id] = p
-		}
-		return p
+	p := &queuedPass{
+		h: h, waits: waits, fleet: fleet,
+		scopes: map[string]machineScope{},
+		caps:   h.loadProjectCaps(ctx),
+		// What every task of the pass decides with, read once: provider directives, the
+		// fleet's dispatch unit, and each project's issues and settings.
+		providers:  h.loadProviderPass(ctx),
+		fleetUnit:  h.fleetDispatchUnit(ctx),
+		projects:   map[string]*store.Project{},
+		projIssues: map[string][]store.Issue{},
 	}
-	projIssues := map[string][]store.Issue{}
 	for _, t := range dispatchOrder(tasks, h.expeditedTasks(ctx)) {
 		// A pause stored while this pass runs wins before the claim (checked there).
 		if ctx.Err() != nil {
 			return false
 		}
-		if t.Origin == protocol.TaskOriginExternal {
-			continue
+		if !p.scheduleOne(ctx, t) {
+			return false
 		}
-		// Checked as who dispatched it: a task the user queued is the user's work.
-		automatic := t.Cause == nil || cause.IsAutomatic(*t.Cause)
-		// The project is at its concurrency cap: automatic work waits its turn; a person's
-		// is not held back (SYR-WZGZ6, as DispatchTask).
-		if _, full := caps.full(t.ProjectID); full && automatic {
-			continue
+	}
+	return true
+}
+
+// queuedPass is what one scheduler pass over the queued tasks reads once and shares
+// between tasks: the fleet, the scopes and projects already loaded, the project caps,
+// the provider directives and the fleet's dispatch unit.
+type queuedPass struct {
+	h          *Hub
+	waits      *[]placementWait
+	fleet      placementFleet
+	scopes     map[string]machineScope
+	caps       *projectCaps
+	providers  providerPass
+	fleetUnit  string
+	projects   map[string]*store.Project
+	projIssues map[string][]store.Issue
+}
+
+// queuedTask is one queued task as the pass places it: its start spec, the machines it
+// may go to, the provider substitution, and once placed, the machine and the gate.
+type queuedTask struct {
+	t             store.Task
+	payload       protocol.TaskStartPayload
+	sel           fleetapi.WorkerSelector
+	pinned        bool
+	automatic     bool
+	eligible      []store.Worker
+	scopeRejected []fleetapi.Rejection
+	subNote       string
+	gate          *gateRun
+	affPlan       epicAffinityPlan
+	pinfo         placementWorkInfo
+	w             store.Worker
+	pout          fleetapi.PlacementOutcome
+	asChat        bool
+}
+
+// projectOf is the project id's row, read once per pass; nil when it cannot be read.
+func (p *queuedPass) projectOf(ctx context.Context, id string) *store.Project {
+	pr, seen := p.projects[id]
+	if !seen {
+		if got, err := p.h.store.GetProject(ctx, id); err == nil {
+			pr = &got
 		}
-		payload, sel, pinned, err := h.taskStartSpec(ctx, t)
+		p.projects[id] = pr
+	}
+	return pr
+}
+
+// scheduleOne places, claims and starts one queued task when it can; false when a fleet
+// pause landed and the pass must stop.
+func (p *queuedPass) scheduleOne(ctx context.Context, t store.Task) bool {
+	q, ok := p.prepare(ctx, t)
+	if !ok {
+		return true
+	}
+	if !p.place(ctx, q) || !p.settleAgent(ctx, q) {
+		return true
+	}
+	if p.h.fleetPaused(ctx) {
+		return false
+	}
+	if !p.claim(ctx, q) {
+		return true
+	}
+	return p.start(ctx, q)
+}
+
+// prepare reads the task's start spec and narrows the fleet to the machines it may go
+// to (its chat's and issue's scopes, the provider decision); false when the task is
+// skipped this pass.
+func (p *queuedPass) prepare(ctx context.Context, t store.Task) (*queuedTask, bool) {
+	h := p.h
+	if t.Origin == protocol.TaskOriginExternal {
+		return nil, false
+	}
+	// Checked as who dispatched it: a task the user queued is the user's work.
+	automatic := t.Cause == nil || cause.IsAutomatic(*t.Cause)
+	// The project is at its concurrency cap: automatic work waits its turn; a person's
+	// is not held back (SYR-WZGZ6, as DispatchTask).
+	if _, full := p.caps.full(t.ProjectID); full && automatic {
+		return nil, false
+	}
+	payload, sel, pinned, err := h.taskStartSpec(ctx, t)
+	if err != nil {
+		h.logger.Error("queued task has no usable start spec; skipping it", "task_id", t.ID, "err", err)
+		return nil, false
+	}
+	q := &queuedTask{t: t, payload: payload, sel: sel, pinned: pinned, automatic: automatic}
+	q.eligible, q.scopeRejected = p.scoped(ctx, t)
+	if q.payload.Agent != "shell" && q.payload.SessionKind != "terminal" {
+		dec := p.providers.decide(q.payload.Agent, q.payload.AccountID, false, q.eligible)
+		q.payload.Agent = dec.Agent
+		q.payload.AccountID = dec.AccountID
+		q.subNote = dec.Substitution
+		q.eligible = filterProviderWorkers(q.eligible, q.payload.Agent, p.providers.idx)
+	}
+	return q, true
+}
+
+// scoped is the fleet narrowed to the task's scopes, with the machines each scope
+// dropped: work an Orchestrator chat queued stays inside the chat's machines
+// (SYR-FJA2T), work for an issue inside its Run on (SYR-0M4QQ).
+func (p *queuedPass) scoped(ctx context.Context, t store.Task) ([]store.Worker, []fleetapi.Rejection) {
+	h := p.h
+	eligible := p.fleet.workers
+	var scopeRejected []fleetapi.Rejection
+	if t.ParentChatID != "" {
+		sc, seen := p.scopes["chat:"+t.ParentChatID]
+		if !seen {
+			sc = h.orchestratorScope(ctx, t.ParentChatID)
+			p.scopes["chat:"+t.ParentChatID] = sc
+		}
+		eligible, scopeRejected = filterScope(eligible, sc)
+	}
+	if t.IssueID != "" {
+		sc, seen := p.scopes["issue:"+t.IssueID]
+		if !seen {
+			sc = h.issueScope(ctx, t.IssueID)
+			p.scopes["issue:"+t.IssueID] = sc
+		}
+		var dropped []fleetapi.Rejection
+		eligible, dropped = filterScope(eligible, sc)
+		scopeRejected = append(scopeRejected, dropped...)
+	}
+	return eligible, scopeRejected
+}
+
+// place builds the task's placement options and gate and selects a machine; false
+// (with the gate's waits and the waiting note recorded) when none fits now.
+func (p *queuedPass) place(ctx context.Context, q *queuedTask) bool {
+	h, t := p.h, q.t
+	peak := h.expectedPeak(ctx, t.WorkKey, "")
+	workPeak := peak
+	if workPeak == 0 && q.payload.Agent != "shell" && q.payload.SessionKind != "terminal" {
+		workPeak = capacity.UnknownTaskPeakMB
+	}
+	scope := h.placementScopeOf(ctx, t.ProjectID, t.RepoID, t.Workdir, t.Branch, t.WorkKey)
+	popts := h.placementOpts(ctx, scope, peak, t.ID, nil)
+	popts.Work.PeakMB = workPeak
+	q.gate = h.newGateRun(ctx, &p.fleet, placementAsk{
+		automatic: q.automatic, work: taskWork(t.IssueID), subject: taskSubject(t.ID),
+		hold:      holdCheck{taskID: t.ID, chatID: t.ParentChatID, text: t.Prompt},
+		reserveMB: int(workPeak),
+	})
+	popts.Gate = q.gate.admit
+	var dispatchUnit string
+	if t.IssueID != "" {
+		var affFn func(store.Worker) float64
+		q.affPlan, affFn, dispatchUnit = p.issueAffinity(ctx, t)
+		popts.EpicAffinity = affFn
+	}
+	if q.payload.SessionKind != "terminal" {
+		popts = h.withAccounts(ctx, popts, q.payload.Agent, q.payload.AccountID, q.payload.ApprovalMode, q.automatic)
+	}
+	w, pout, ok := routing.SelectWorkerScored(q.eligible, p.fleet.occupied, q.sel, q.payload.Agent, t.PermissionMode, popts)
+	pout.Rejected = append(q.scopeRejected, pout.Rejected...)
+	q.pinfo = placementWorkInfo{peak: peak, dispatchUnit: dispatchUnit}
+	if !ok {
+		*p.waits = append(*p.waits, q.gate.waits()...)
+		h.noteWaiting(ctx, taskSubject(t.ID), t.WorkKey, pout, q.pinfo)
+		return false
+	}
+	q.w, q.pout = w, pout
+	return true
+}
+
+// issueAffinity is an issue task's epic affinity plan and scorer, and the dispatch
+// unit of its project.
+func (p *queuedPass) issueAffinity(ctx context.Context, t store.Task) (epicAffinityPlan, func(store.Worker) float64, string) {
+	h := p.h
+	projectID := t.ProjectID
+	if projectID == "" {
+		if tk, err := h.store.GetIssue(ctx, t.IssueID); err == nil {
+			projectID = tk.ProjectID
+		}
+	}
+	if _, loaded := p.projIssues[projectID]; !loaded && projectID != "" {
+		p.projIssues[projectID], _ = h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Limit: 2000})
+	}
+	affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, projectID, t.IssueID, p.projIssues[projectID], nil)
+	dispatchUnit := p.fleetUnit
+	if pr := p.projectOf(ctx, t.ProjectID); pr != nil {
+		dispatchUnit = effectiveDispatchUnitForProject(p.fleetUnit, *pr)
+	}
+	return affPlan, affFn, dispatchUnit
+}
+
+// settleAgent fills the account and agent the selected machine runs the task with;
+// false when the machine allows no agent or the account must sign in again (the task
+// stays queued).
+func (p *queuedPass) settleAgent(ctx context.Context, q *queuedTask) bool {
+	h := p.h
+	if q.payload.AccountID == "" {
+		q.payload.AccountID = chosenAccount(q.pout, q.w.ID)
+	}
+	if q.payload.Agent == "" && q.t.Agent != "shell" && q.payload.SessionKind != "terminal" {
+		q.payload.Agent = pickAllowedAgent(q.w, p.providers.idx)
+		if q.payload.Agent == "" {
+			return false
+		}
+	}
+	// Leave it queued: the account must sign in again first.
+	return h.checkAccountLoggedIn(ctx, q.w.ID, q.payload.Agent, q.payload.AccountID) == nil
+}
+
+// claim claims the task for the selected machine, as an agent chat where runsAsChat
+// says so, and records the placement; false when the claim did not take.
+func (p *queuedPass) claim(ctx context.Context, q *queuedTask) bool {
+	h, t, w := p.h, q.t, q.w
+	// The same work runs the same way whether DispatchTask placed it at once or
+	// it waited here: as an agent chat where runsAsChat says so.
+	q.asChat = h.runsAsChat(w.ID, t.Origin, t.Mode, q.payload.SessionKind, q.payload.Agent, q.payload.Prompt)
+	var claimed bool
+	var err error
+	if q.asChat {
+		claimed, err = h.store.ClaimQueuedTaskAsChat(ctx, t.ID, w.ID, time.Now().UTC(), cause.Scheduler)
+	} else {
+		claimed, err = h.store.ClaimQueuedTask(ctx, t.ID, w.ID, cause.Scheduler)
+	}
+	if err != nil || !claimed {
+		return false
+	}
+	p.caps.started(t.ProjectID)
+	if t.IssueID != "" {
+		q.pinfo.epicAffinity = q.affPlan.explain(w, true)
+	}
+	h.logPlacement(ctx, taskSubject(t.ID), t.WorkKey, "scheduler", w.ID, q.pout, q.pinfo)
+	h.notePlaced(taskSubject(t.ID))
+	return true
+}
+
+// start fills the machine's shell and repo bindings and starts the claimed task, then
+// records the start; false when a fleet pause landed (the task goes back to the queue).
+func (p *queuedPass) start(ctx context.Context, q *queuedTask) bool {
+	h, t, w := p.h, q.t, q.w
+	if q.payload.Shell == "" && (q.payload.Agent == "shell" || q.payload.SessionKind == "terminal") && w.DefaultShell != "" {
+		q.payload.Shell = w.DefaultShell
+	}
+	if q.payload.Agent != "shell" && q.payload.SessionKind != "terminal" {
+		q.payload.UseGitBash = w.AgentsUseGitBash
+		q.payload.Bindings = h.taskRepoBindings(ctx, t, w.ID)
+	}
+	if h.fleetPaused(ctx) {
+		_, err := h.store.RequeueTask(ctx, t.ID, "", q.pinned, cause.Scheduler)
+		h.warnOnErr(err, "scheduler: could not return a claimed task to the queue (fleet paused)", "task_id", t.ID, "worker_id", w.ID)
+		return false
+	}
+	if !p.send(ctx, q) {
+		return true
+	}
+	q.gate.started(w.ID)
+	if q.subNote != "" {
+		h.recordAttemptSubstitution(ctx, t.ID, t.IssueID, w.ID, q.payload.Agent, q.payload.AccountID, q.subNote, 0)
+	}
+	if updated, err := h.store.GetTask(ctx, t.ID); err == nil {
+		h.recordTaskTransition(ctx, updated, protocol.TaskStatusQueued, cause.Scheduler, "placed on "+w.Name)
+		h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
+	}
+	return true
+}
+
+// send starts the claimed task on its machine, as an agent chat or a dispatched task;
+// false when it did not start (a failed chat start fails the task, a failed dispatch
+// returns it to the queue).
+func (p *queuedPass) send(ctx context.Context, q *queuedTask) bool {
+	h, t, w := p.h, q.t, q.w
+	if q.asChat {
+		claimedTask, err := h.store.GetTask(ctx, t.ID)
 		if err != nil {
-			h.logger.Error("queued task has no usable start spec; skipping it", "task_id", t.ID, "err", err)
-			continue
-		}
-		eligible := fleet.workers
-		// Work an Orchestrator chat queued stays inside the chat's machines (SYR-FJA2T).
-		// Work for an issue stays inside its Run on (SYR-0M4QQ).
-		var scopeRejected []fleetapi.Rejection
-		if t.ParentChatID != "" {
-			sc, seen := scopes["chat:"+t.ParentChatID]
-			if !seen {
-				sc = h.orchestratorScope(ctx, t.ParentChatID)
-				scopes["chat:"+t.ParentChatID] = sc
-			}
-			eligible, scopeRejected = filterScope(eligible, sc)
-		}
-		if t.IssueID != "" {
-			sc, seen := scopes["issue:"+t.IssueID]
-			if !seen {
-				sc = h.issueScope(ctx, t.IssueID)
-				scopes["issue:"+t.IssueID] = sc
-			}
-			var dropped []fleetapi.Rejection
-			eligible, dropped = filterScope(eligible, sc)
-			scopeRejected = append(scopeRejected, dropped...)
-		}
-		subNote := ""
-		if payload.Agent != "shell" && payload.SessionKind != "terminal" {
-			dec := providers.decide(payload.Agent, payload.AccountID, false, eligible)
-			payload.Agent = dec.Agent
-			payload.AccountID = dec.AccountID
-			subNote = dec.Substitution
-			eligible = filterProviderWorkers(eligible, payload.Agent, providers.idx)
-		}
-		peak := h.expectedPeak(ctx, t.WorkKey, "")
-		workPeak := peak
-		if workPeak == 0 && payload.Agent != "shell" && payload.SessionKind != "terminal" {
-			workPeak = capacity.UnknownTaskPeakMB
-		}
-		scope := h.placementScopeOf(ctx, t.ProjectID, t.RepoID, t.Workdir, t.Branch, t.WorkKey)
-		popts := h.placementOpts(ctx, scope, peak, t.ID, nil)
-		popts.Work.PeakMB = workPeak
-		gate := h.newGateRun(ctx, &fleet, placementAsk{
-			automatic: automatic, work: taskWork(t.IssueID), subject: taskSubject(t.ID),
-			hold:      holdCheck{taskID: t.ID, chatID: t.ParentChatID, text: t.Prompt},
-			reserveMB: int(workPeak),
-		})
-		popts.Gate = gate.admit
-		var affPlan epicAffinityPlan
-		var dispatchUnit string
-		if t.IssueID != "" {
-			var affFn func(store.Worker) float64
-			projectID := t.ProjectID
-			if projectID == "" {
-				if tk, err := h.store.GetIssue(ctx, t.IssueID); err == nil {
-					projectID = tk.ProjectID
-				}
-			}
-			if _, loaded := projIssues[projectID]; !loaded && projectID != "" {
-				projIssues[projectID], _ = h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Limit: 2000})
-			}
-			affPlan, affFn = h.epicAffinityForIssueWithIssues(ctx, projectID, t.IssueID, projIssues[projectID], nil)
-			popts.EpicAffinity = affFn
-			dispatchUnit = fleetUnit
-			if p := projectOf(t.ProjectID); p != nil {
-				dispatchUnit = effectiveDispatchUnitForProject(fleetUnit, *p)
-			}
-		}
-		if payload.SessionKind != "terminal" {
-			popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, payload.ApprovalMode, automatic)
-		}
-		w, pout, ok := routing.SelectWorkerScored(eligible, fleet.occupied, sel, payload.Agent, t.PermissionMode, popts)
-		pout.Rejected = append(scopeRejected, pout.Rejected...)
-		pinfo := placementWorkInfo{peak: peak, dispatchUnit: dispatchUnit}
-		if !ok {
-			*waits = append(*waits, gate.waits()...)
-			h.noteWaiting(ctx, taskSubject(t.ID), t.WorkKey, pout, pinfo)
-			continue
-		}
-		if payload.AccountID == "" {
-			payload.AccountID = chosenAccount(pout, w.ID)
-		}
-		if payload.Agent == "" && t.Agent != "shell" && payload.SessionKind != "terminal" {
-			payload.Agent = pickAllowedAgent(w, providers.idx)
-			if payload.Agent == "" {
-				continue
-			}
-		}
-		if h.checkAccountLoggedIn(ctx, w.ID, payload.Agent, payload.AccountID) != nil {
-			// Leave it queued: the account must sign in again first.
-			continue
-		}
-		if h.fleetPaused(ctx) {
-			return false
-		}
-		// The same work runs the same way whether DispatchTask placed it at once or
-		// it waited here: as an agent chat where runsAsChat says so.
-		asChat := h.runsAsChat(w.ID, t.Origin, t.Mode, payload.SessionKind, payload.Agent, payload.Prompt)
-		var claimed bool
-		if asChat {
-			claimed, err = h.store.ClaimQueuedTaskAsChat(ctx, t.ID, w.ID, time.Now().UTC(), cause.Scheduler)
+			_, uErr := h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause.Scheduler)
+			h.warnOnErr(uErr, "scheduler: could not fail a claimed task", "task_id", t.ID)
 		} else {
-			claimed, err = h.store.ClaimQueuedTask(ctx, t.ID, w.ID, cause.Scheduler)
+			_, err = h.startTaskChat(ctx, claimedTask, q.payload, w.ID, cause.Scheduler) // fails the task on error
 		}
-		if err != nil || !claimed {
-			continue
-		}
-		caps.started(t.ProjectID)
-		if t.IssueID != "" {
-			pinfo.epicAffinity = affPlan.explain(w, true)
-		}
-		h.logPlacement(ctx, taskSubject(t.ID), t.WorkKey, "scheduler", w.ID, pout, pinfo)
-		h.notePlaced(taskSubject(t.ID))
-		if payload.Shell == "" && (payload.Agent == "shell" || payload.SessionKind == "terminal") && w.DefaultShell != "" {
-			payload.Shell = w.DefaultShell
-		}
-		if payload.Agent != "shell" && payload.SessionKind != "terminal" {
-			payload.UseGitBash = w.AgentsUseGitBash
-			payload.Bindings = h.taskRepoBindings(ctx, t, w.ID)
-		}
-		if h.fleetPaused(ctx) {
-			_, err := h.store.RequeueTask(ctx, t.ID, "", pinned, cause.Scheduler)
-			h.warnOnErr(err, "scheduler: could not return a claimed task to the queue (fleet paused)", "task_id", t.ID, "worker_id", w.ID)
+		if err != nil {
+			h.logger.Warn("starting a queued task as an agent chat failed", "task_id", t.ID, "worker_id", w.ID, "err", err)
 			return false
 		}
-		if asChat {
-			claimedTask, err := h.store.GetTask(ctx, t.ID)
-			if err != nil {
-				_, uErr := h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause.Scheduler)
-				h.warnOnErr(uErr, "scheduler: could not fail a claimed task", "task_id", t.ID)
-			} else {
-				_, err = h.startTaskChat(ctx, claimedTask, payload, w.ID, cause.Scheduler) // fails the task on error
-			}
-			if err != nil {
-				h.logger.Warn("starting a queued task as an agent chat failed", "task_id", t.ID, "worker_id", w.ID, "err", err)
-				continue
-			}
-		} else if err := h.DispatchToWorker(w.ID, payload); err != nil {
-			h.logger.Warn("dispatch of queued task failed; returning it to the queue",
-				"task_id", t.ID, "worker_id", w.ID, "err", err)
-			_, rqErr := h.store.RequeueTask(ctx, t.ID, "", pinned, cause.Scheduler)
-			h.warnOnErr(rqErr, "scheduler: could not return a claimed task to the queue", "task_id", t.ID, "worker_id", w.ID)
-			continue
-		}
-		gate.started(w.ID)
-		if subNote != "" {
-			h.recordAttemptSubstitution(ctx, t.ID, t.IssueID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
-		}
-		if updated, err := h.store.GetTask(ctx, t.ID); err == nil {
-			h.recordTaskTransition(ctx, updated, protocol.TaskStatusQueued, cause.Scheduler, "placed on "+w.Name)
-			h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
-		}
+		return true
+	}
+	if err := h.DispatchToWorker(w.ID, q.payload); err != nil {
+		h.logger.Warn("dispatch of queued task failed; returning it to the queue",
+			"task_id", t.ID, "worker_id", w.ID, "err", err)
+		_, rqErr := h.store.RequeueTask(ctx, t.ID, "", q.pinned, cause.Scheduler)
+		h.warnOnErr(rqErr, "scheduler: could not return a claimed task to the queue", "task_id", t.ID, "worker_id", w.ID)
+		return false
 	}
 	return true
 }
