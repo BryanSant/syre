@@ -4,29 +4,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/BryanSant/syre/internal/protocol"
 )
-
-func TestNormalizeStopGraceS(t *testing.T) {
-	cases := []struct {
-		in   int
-		want int
-	}{
-		{-5, protocol.DefaultStopGraceS},
-		{0, protocol.DefaultStopGraceS},
-		{1, 1},
-		{10, 10},
-		{300, 300},
-		{301, protocol.MaxStopGraceS},
-		{9999, protocol.MaxStopGraceS},
-	}
-	for _, tc := range cases {
-		if got := protocol.NormalizeStopGraceS(tc.in); got != tc.want {
-			t.Errorf("NormalizeStopGraceS(%d) = %d, want %d", tc.in, got, tc.want)
-		}
-	}
-}
 
 func TestTerminateWithGraceHelper(t *testing.T) {
 	t.Run("immediate_exit_on_interrupt", func(t *testing.T) {

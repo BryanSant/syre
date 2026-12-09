@@ -256,3 +256,20 @@ func TestClaudeSettingsFollowsSymlink(t *testing.T) {
 		t.Fatalf("the shared file was not edited:\n%s", b)
 	}
 }
+
+// The syred path in a hook command is shell-quoted when it needs it (spaces, quotes),
+// and left alone when it does not. (A Syre entry for another syred path being replaced
+// is the tabs-stale golden.)
+func TestClaudeSettingsQuotesTheSyredPath(t *testing.T) {
+	out, err := installClaudeHookText(nil, "/Users/Some User/Apps/syre's bin/syred")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `'/Users/Some User/Apps/syre'\\''s bin/syred' hook-event --agent claude --event Stop`
+	if !strings.Contains(string(out), want) {
+		t.Fatalf("no %s in:\n%s", want, out)
+	}
+	if shellQuote("/usr/local/bin/syred") != "/usr/local/bin/syred" {
+		t.Fatal("plain paths should stay unquoted")
+	}
+}

@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,47 +12,20 @@ import (
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
-func TestInstallAgentHooksIdempotentAndPreservesExistingSettings(t *testing.T) {
+// InstallAgentHooks installs claude's hooks and agy's skill and says so. How the settings
+// file is edited (layout, user hooks, idempotence, backups) is claude_settings_test.go's.
+func TestInstallAgentHooksReportsWhatItInstalled(t *testing.T) {
 	home := t.TempDir()
-	claudeDir := filepath.Join(home, ".claude")
-	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	existing := `{"theme":"dark","customFlag":true,"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo user-hook"}]}]}}`
-	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(existing), 0o600); err != nil {
-		t.Fatal(err)
+	rep, err := InstallAgentHooks(home, "/usr/local/bin/syred")
+	if err != nil || !rep.ClaudeHooksInstalled || !rep.AgySkillInstalled {
+		t.Fatalf("InstallAgentHooks: rep=%+v err=%v", rep, err)
 	}
-
-	// Run twice to verify idempotency
-	rep1, err := InstallAgentHooks(home, "/usr/local/bin/syred")
-	if err != nil || !rep1.ClaudeHooksInstalled || !rep1.AgySkillInstalled {
-		t.Fatalf("InstallAgentHooks #1 failed: rep=%+v err=%v", rep1, err)
-	}
-	rep2, err := InstallAgentHooks(home, "/usr/local/bin/syred")
-	if err != nil || !rep2.ClaudeHooksInstalled {
-		t.Fatalf("InstallAgentHooks #2 failed: rep=%+v err=%v", rep2, err)
-	}
-
-	raw, err := os.ReadFile(filepath.Join(claudeDir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The user's file is edited in place, never re-encoded: the compact one-liner keeps
-	// its key order and layout, with our entries added in the same style.
-	if !strings.HasPrefix(string(raw), `{"theme":"dark","customFlag":true,"hooks":{"PreToolUse":[{"matcher":"Bash"`) || strings.Contains(string(raw), "\n") {
-		t.Fatalf("settings.json layout:\n%s", raw)
-	}
-	var parsed map[string]any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		t.Fatal(err)
-	}
-	if parsed["theme"] != "dark" || parsed["customFlag"] != true {
-		t.Fatalf("existing claude settings were not preserved: %+v", parsed)
-	}
-	hooks := parsed["hooks"].(map[string]any)
-	pre := hooks["PreToolUse"].([]any)
-	if len(pre) != 2 { // 1 user hook + 1 Syre hook (no duplicate on second install!)
-		t.Fatalf("expected 2 PreToolUse hooks (1 user + 1 syre), got %d: %+v", len(pre), pre)
+	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil || !strings.Contains(string(raw), "/usr/local/bin/syred hook-event --agent claude --event PreToolUse") {
+		t.Fatalf("settings.json (%v):\n%s", err, raw)
 	}
 }
 
