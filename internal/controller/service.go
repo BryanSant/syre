@@ -63,6 +63,12 @@ type WorkerStatusView struct {
 	LaunchState string     `json:"launch_state,omitempty"`
 	LaunchError string     `json:"launch_error,omitempty"`
 	LaunchAt    *time.Time `json:"launch_at,omitzero"`
+	// ParentWorkerID, GuestKind and GuestTarget place a guest machine (launch
+	// "guest"): the host machine it runs on, its kind ("wsl", "container", ...) and
+	// the distro, container or VM it is.
+	ParentWorkerID string `json:"parent_worker_id,omitempty"`
+	GuestKind      string `json:"guest_kind,omitempty"`
+	GuestTarget    string `json:"guest_target,omitempty"`
 	// Restart is the outage of a hub-started daemon the hub cannot attach to: the host
 	// is unreachable, or syred is down and being restarted (nil while connected).
 	Restart *WorkerRestartView `json:"restart,omitzero"`
@@ -136,6 +142,9 @@ func toWorkerView(w store.Worker, active int, metrics *protocol.WorkerMetrics) W
 		LaunchState:      w.LaunchState,
 		LaunchError:      w.LaunchError,
 		LaunchAt:         w.LaunchAt,
+		ParentWorkerID:   w.ParentWorkerID,
+		GuestKind:        w.GuestKind,
+		GuestTarget:      w.GuestTarget,
 		Drained:          w.Drained,
 		DrainedAt:        w.DrainedAt,
 		DefaultShell:     w.DefaultShell,
