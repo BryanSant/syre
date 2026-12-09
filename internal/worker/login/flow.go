@@ -155,144 +155,182 @@ func CompileFlow(f Flow) (*CompiledFlow, error) {
 		states: make(map[string]compiledState, len(f.States)),
 	}
 
+	if err := cf.compilePatterns(); err != nil {
+		return nil, err
+	}
+
+	for name, st := range f.States {
+		cs, err := compileState(f, name, st)
+		if err != nil {
+			return nil, err
+		}
+		cf.states[name] = cs
+	}
+
+	return cf, nil
+}
+
+// compilePatterns parses the flow's version_range and compiles its screen_pattern
+// and extractor regular expressions into cf.
+func (cf *CompiledFlow) compilePatterns() error {
+	f := cf.Flow
 	if f.VersionRange != "" {
 		vr, err := parseVersionRange(f.VersionRange)
 		if err != nil {
-			return nil, fmt.Errorf("invalid version_range %q: %w", f.VersionRange, err)
+			return fmt.Errorf("invalid version_range %q: %w", f.VersionRange, err)
 		}
 		cf.versionRange = vr
 	}
 	if f.ScreenPattern != "" {
 		re, err := regexp.Compile(f.ScreenPattern)
 		if err != nil {
-			return nil, fmt.Errorf("invalid screen_pattern: %w", err)
+			return fmt.Errorf("invalid screen_pattern: %w", err)
 		}
 		cf.screenPattern = re
 	}
 	if f.Extractors.URL != "" {
 		re, err := regexp.Compile(f.Extractors.URL)
 		if err != nil {
-			return nil, fmt.Errorf("invalid extractors.url: %w", err)
+			return fmt.Errorf("invalid extractors.url: %w", err)
 		}
 		cf.urlRe = re
 	}
 	if f.Extractors.UserCode != "" {
 		re, err := regexp.Compile(f.Extractors.UserCode)
 		if err != nil {
-			return nil, fmt.Errorf("invalid extractors.user_code: %w", err)
+			return fmt.Errorf("invalid extractors.user_code: %w", err)
 		}
 		cf.userCodeRe = re
 	}
 	if f.Extractors.NeedsCode != "" {
 		re, err := regexp.Compile(f.Extractors.NeedsCode)
 		if err != nil {
-			return nil, fmt.Errorf("invalid extractors.needs_code: %w", err)
+			return fmt.Errorf("invalid extractors.needs_code: %w", err)
 		}
 		cf.needsCodeRe = re
 	}
+	return nil
+}
 
-	for name, st := range f.States {
-		if !stateNameRe.MatchString(name) {
-			return nil, fmt.Errorf("invalid state name %q", name)
-		}
-		if st.TimeoutMS < 0 || st.TimeoutMS > MaxStepTimeoutMS {
-			return nil, fmt.Errorf("state %q timeout_ms %d out of range [0, %d]", name, st.TimeoutMS, MaxStepTimeoutMS)
-		}
-		timeout := DefaultStepTimeout
-		if st.TimeoutMS > 0 {
-			timeout = time.Duration(st.TimeoutMS) * time.Millisecond
-		}
-
-		cs := compiledState{
-			timeout:     timeout,
-			waitForCode: st.WaitForCode,
-			next:        st.Next,
-			done:        st.Done,
-		}
-
-		if st.WaitForCode {
-			if len(st.Transitions) > 0 {
-				return nil, fmt.Errorf("state %q: wait_for_code state cannot also declare transitions", name)
-			}
-			if st.Done && st.Next != "" {
-				return nil, fmt.Errorf("state %q: cannot set both next and done", name)
-			}
-			if !st.Done && st.Next == "" {
-				return nil, fmt.Errorf("state %q: wait_for_code state must set next or done", name)
-			}
-			if st.Next != "" {
-				if _, ok := f.States[st.Next]; !ok {
-					return nil, fmt.Errorf("state %q: unknown next state %q", name, st.Next)
-				}
-			}
-			toks, err := compileSendTokens(st.Send, true)
-			if err != nil {
-				return nil, fmt.Errorf("state %q: %w", name, err)
-			}
-			if len(toks) == 0 {
-				toks = []sendToken{
-					{raw: "{user_code}", isUserCode: true},
-					{raw: "Enter", bytes: namedKeys["Enter"]},
-				}
-			}
-			cs.send = toks
-		} else {
-			if len(st.Send) > 0 || st.Next != "" || st.Done {
-				return nil, fmt.Errorf("state %q: send/next/done on state are only allowed when wait_for_code is true", name)
-			}
-			if len(st.Transitions) == 0 {
-				return nil, fmt.Errorf("state %q must declare at least one transition", name)
-			}
-			for i, tr := range st.Transitions {
-				if tr.Match == "" {
-					return nil, fmt.Errorf("state %q transition %d: match pattern is required", name, i)
-				}
-				re, err := regexp.Compile(tr.Match)
-				if err != nil {
-					return nil, fmt.Errorf("state %q transition %d: invalid match regex: %w", name, i, err)
-				}
-				outcomes := 0
-				if tr.Next != "" {
-					outcomes++
-				}
-				if tr.Done {
-					outcomes++
-				}
-				if tr.Handover {
-					outcomes++
-				}
-				if outcomes != 1 {
-					return nil, fmt.Errorf("state %q transition %d: must specify exactly one of next, done, or handover", name, i)
-				}
-				if tr.Next != "" {
-					if _, ok := f.States[tr.Next]; !ok {
-						return nil, fmt.Errorf("state %q transition %d: unknown next state %q", name, i, tr.Next)
-					}
-				}
-				for _, e := range tr.Emit {
-					if !allowedEmits[e] {
-						return nil, fmt.Errorf("state %q transition %d: unsupported emit %q (allowed: url, code, needs_code)", name, i, e)
-					}
-				}
-				toks, err := compileSendTokens(tr.Send, false)
-				if err != nil {
-					return nil, fmt.Errorf("state %q transition %d: %w", name, i, err)
-				}
-				cs.transitions = append(cs.transitions, compiledTransition{
-					match:    re,
-					send:     toks,
-					emit:     append([]string(nil), tr.Emit...),
-					next:     tr.Next,
-					done:     tr.Done,
-					handover: tr.Handover,
-				})
-			}
-		}
-
-		cf.states[name] = cs
+// compileState validates and compiles state name of flow f.
+func compileState(f Flow, name string, st State) (compiledState, error) {
+	if !stateNameRe.MatchString(name) {
+		return compiledState{}, fmt.Errorf("invalid state name %q", name)
+	}
+	if st.TimeoutMS < 0 || st.TimeoutMS > MaxStepTimeoutMS {
+		return compiledState{}, fmt.Errorf("state %q timeout_ms %d out of range [0, %d]", name, st.TimeoutMS, MaxStepTimeoutMS)
+	}
+	timeout := DefaultStepTimeout
+	if st.TimeoutMS > 0 {
+		timeout = time.Duration(st.TimeoutMS) * time.Millisecond
 	}
 
-	return cf, nil
+	cs := compiledState{
+		timeout:     timeout,
+		waitForCode: st.WaitForCode,
+		next:        st.Next,
+		done:        st.Done,
+	}
+
+	if st.WaitForCode {
+		toks, err := compileCodeStateSend(f, name, st)
+		if err != nil {
+			return compiledState{}, err
+		}
+		cs.send = toks
+		return cs, nil
+	}
+
+	if len(st.Send) > 0 || st.Next != "" || st.Done {
+		return compiledState{}, fmt.Errorf("state %q: send/next/done on state are only allowed when wait_for_code is true", name)
+	}
+	if len(st.Transitions) == 0 {
+		return compiledState{}, fmt.Errorf("state %q must declare at least one transition", name)
+	}
+	for i, tr := range st.Transitions {
+		ct, err := compileTransition(f, name, i, tr)
+		if err != nil {
+			return compiledState{}, err
+		}
+		cs.transitions = append(cs.transitions, ct)
+	}
+	return cs, nil
+}
+
+// compileCodeStateSend validates wait_for_code state name and compiles its send
+// tokens, defaulting to the user code followed by Enter.
+func compileCodeStateSend(f Flow, name string, st State) ([]sendToken, error) {
+	if len(st.Transitions) > 0 {
+		return nil, fmt.Errorf("state %q: wait_for_code state cannot also declare transitions", name)
+	}
+	if st.Done && st.Next != "" {
+		return nil, fmt.Errorf("state %q: cannot set both next and done", name)
+	}
+	if !st.Done && st.Next == "" {
+		return nil, fmt.Errorf("state %q: wait_for_code state must set next or done", name)
+	}
+	if st.Next != "" {
+		if _, ok := f.States[st.Next]; !ok {
+			return nil, fmt.Errorf("state %q: unknown next state %q", name, st.Next)
+		}
+	}
+	toks, err := compileSendTokens(st.Send, true)
+	if err != nil {
+		return nil, fmt.Errorf("state %q: %w", name, err)
+	}
+	if len(toks) == 0 {
+		toks = []sendToken{
+			{raw: "{user_code}", isUserCode: true},
+			{raw: "Enter", bytes: namedKeys["Enter"]},
+		}
+	}
+	return toks, nil
+}
+
+// compileTransition validates and compiles transition i of state name in flow f.
+func compileTransition(f Flow, name string, i int, tr Transition) (compiledTransition, error) {
+	if tr.Match == "" {
+		return compiledTransition{}, fmt.Errorf("state %q transition %d: match pattern is required", name, i)
+	}
+	re, err := regexp.Compile(tr.Match)
+	if err != nil {
+		return compiledTransition{}, fmt.Errorf("state %q transition %d: invalid match regex: %w", name, i, err)
+	}
+	outcomes := 0
+	if tr.Next != "" {
+		outcomes++
+	}
+	if tr.Done {
+		outcomes++
+	}
+	if tr.Handover {
+		outcomes++
+	}
+	if outcomes != 1 {
+		return compiledTransition{}, fmt.Errorf("state %q transition %d: must specify exactly one of next, done, or handover", name, i)
+	}
+	if tr.Next != "" {
+		if _, ok := f.States[tr.Next]; !ok {
+			return compiledTransition{}, fmt.Errorf("state %q transition %d: unknown next state %q", name, i, tr.Next)
+		}
+	}
+	for _, e := range tr.Emit {
+		if !allowedEmits[e] {
+			return compiledTransition{}, fmt.Errorf("state %q transition %d: unsupported emit %q (allowed: url, code, needs_code)", name, i, e)
+		}
+	}
+	toks, err := compileSendTokens(tr.Send, false)
+	if err != nil {
+		return compiledTransition{}, fmt.Errorf("state %q transition %d: %w", name, i, err)
+	}
+	return compiledTransition{
+		match:    re,
+		send:     toks,
+		emit:     append([]string(nil), tr.Emit...),
+		next:     tr.Next,
+		done:     tr.Done,
+		handover: tr.Handover,
+	}, nil
 }
 
 // compileSendTokens validates each send token against the strict allowlist:
