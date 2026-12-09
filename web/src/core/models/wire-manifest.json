@@ -6108,22 +6108,6 @@
         "type": "store.MachineTarget"
       }
     },
-    "controller.chatSendRequest": {
-      "attachments": {
-        "type": "[]string",
-        "optional": true
-      },
-      "content": {
-        "type": "string"
-      },
-      "session_id": {
-        "type": "string"
-      },
-      "turn_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.chatSubscribePayload": {
       "session_id": {
         "type": "string"
@@ -22707,6 +22691,12 @@
       "switch_machine",
       "ungroup",
       "unlabel",
+      "update"
+    ],
+    "controller.hubPart": [
+      "agent update",
+      "observed",
+      "subscription",
       "update"
     ],
     "deploy.Change": [
