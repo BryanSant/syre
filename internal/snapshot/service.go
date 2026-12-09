@@ -427,7 +427,7 @@ func (s *Service) fetchBlob(ctx context.Context, dir, digest string) error {
 		return err
 	}
 	defer func() { _ = rc.Close() }() // read-only
-	f, err := os.CreateTemp("", "syre-snapshot-*.bundle")
+	f, err := os.CreateTemp(gitutil.TempDir(), "syre-snapshot-*.bundle")
 	if err != nil {
 		return err
 	}

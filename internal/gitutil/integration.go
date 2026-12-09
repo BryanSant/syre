@@ -52,7 +52,7 @@ func MergeIntoTip(ctx context.Context, repo, tip, commit, message string) (Merge
 	if _, err := runGit(ctx, repo, "merge-base", "--is-ancestor", tip, commit); err == nil {
 		return MergeResult{Commit: commit, FastForward: true}, nil
 	}
-	tmp, err := os.MkdirTemp("", "syre-integrate-")
+	tmp, err := os.MkdirTemp(TempDir(), "syre-integrate-")
 	if err != nil {
 		return MergeResult{}, err
 	}

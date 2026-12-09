@@ -205,7 +205,7 @@ func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 		exclude = append(exclude, path)
 	}
 
-	idx, err := os.CreateTemp("", "syre-snapshot-idx-*")
+	idx, err := os.CreateTemp(TempDir(), "syre-snapshot-idx-*")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create a temporary index: %w", err)
 	}

@@ -587,7 +587,7 @@ func runMergeInTempWorktree(
 	root, source, sourceSHA, target, baseSHA, style, msg, stackBaseSHA string,
 	afterMerge func(tmpWT string) error,
 ) (newSHA string, earlyRes *protocol.GitMergeResult, afterErr error) {
-	tmpParent, err := os.MkdirTemp(tempBaseDir(), "syre-merge-*")
+	tmpParent, err := os.MkdirTemp(TempDir(), "syre-merge-*")
 	if err != nil {
 		r := protocol.GitMergeResult{TargetBranch: target, Error: fmt.Sprintf("create temp merge dir: %v", err)}
 		return "", &r, nil
@@ -802,7 +802,9 @@ func resolveMergeSID(taskSID, dir, source string) string {
 	return sid
 }
 
-func tempBaseDir() string {
+// TempDir is where Syre puts scratch repositories, worktrees and bundles: /var/tmp on
+// Unix (on disk; /tmp is often RAM-backed), else the OS's temp dir.
+func TempDir() string {
 	// /var/tmp only on Unix: on Windows "/var/tmp" resolves to a drive-relative path
 	// (C:\var\tmp may even exist) that git cannot use.
 	if runtime.GOOS == "windows" {
