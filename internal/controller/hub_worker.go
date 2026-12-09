@@ -550,7 +550,7 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 	case protocol.MsgGuestBootstrapStage:
 		h.guests.onBootstrapStage(env)
 	case protocol.MsgGuestBinaryRequest:
-		go h.guests.onBinaryRequest(ctx, wc, env)
+		h.goBackground(func(context.Context) { h.guests.onBinaryRequest(ctx, wc, env) })
 	}
 }
 

@@ -680,7 +680,7 @@ func (h *Hub) handleTransferRelay(ctx context.Context, wc *workerConn, env proto
 		if err != nil {
 			return true
 		}
-		go h.openRelay(ctx, wc, p.TransferID)
+		h.goBackground(func(context.Context) { h.openRelay(ctx, wc, p.TransferID) })
 	case protocol.MsgTransferRelayClose:
 		p, err := protocol.DecodePayload[protocol.TransferRelayClose](env)
 		if r := h.xfer.openRouteFrom(p.TransferID, wc.id); err == nil && r != nil {

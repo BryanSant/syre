@@ -227,8 +227,8 @@ func pushPayload(m pushMessage) ([]byte, error) {
 // notifyDevices sends m to every subscribed device that wants it, in the background.
 // Devices with a visible, focused Syre page are skipped: the page shows the alert.
 func (h *Hub) notifyDevices(m pushMessage) {
-	go func() {
-		ctx, cancel := context.WithTimeout(h.ctx, 30*time.Second)
+	h.goBackground(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		subs, err := h.store.ListPushSubscriptions(ctx)
 		if err != nil || len(subs) == 0 {
@@ -243,7 +243,7 @@ func (h *Hub) notifyDevices(m pushMessage) {
 			}
 			h.sendPush(ctx, s, m)
 		}
-	}()
+	})
 }
 
 // sendPush delivers one notification to one subscription; a gone subscription

@@ -727,7 +727,14 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 	})
 	if getErr == nil {
 		if wk.Launch == store.LaunchGuest {
-			go s.removeGuestProxy(context.WithoutCancel(r.Context()), wk)
+			// Outlives the request (keeping its audit actor); the hub's shutdown stops it.
+			reqCtx := context.WithoutCancel(r.Context())
+			s.hub.goBackground(func(hubCtx context.Context) {
+				ctx, cancel := context.WithCancel(reqCtx)
+				defer cancel()
+				defer context.AfterFunc(hubCtx, cancel)()
+				s.removeGuestProxy(ctx, wk)
+			})
 		} else {
 			s.uninstallRemovedMachine(r.Context(), wk, connected, creds)
 		}
