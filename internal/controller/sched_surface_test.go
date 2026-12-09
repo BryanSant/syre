@@ -30,7 +30,7 @@ func schedSessions(t *testing.T, cs *chatServer) (direct, remote *mcp.ClientSess
 	direct = connectInMemoryMCP(t, NewMCPServer(cs.svc, "test"))
 	// The remote surface is what syre mcp serves: its REST calls say they come from an
 	// MCP client (an agent, as the direct surface's calls are automatic work).
-	rc := NewRemoteFleetClient(cs.ts.URL, "")
+	rc := fleetapi.NewRemoteFleetClient(cs.ts.URL, "")
 	rc.Source = audit.SourceMCP
 	remote = connectInMemoryMCP(t, NewMCPServer(rc, "test"))
 	return direct, remote

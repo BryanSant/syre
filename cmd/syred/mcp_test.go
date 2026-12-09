@@ -63,12 +63,12 @@ func TestMCPBridgeAgainstAuthEnabledHub(t *testing.T) {
 	workerCfg := config.WorkerConfig{ControllerURL: "ws" + ts.URL[len("http"):] + "/ws/worker", Credential: "smc_machine"}
 
 	base, tok := resolveMCPBridge(workerCfg, nil, nil, envMap(map[string]string{"SYRE_TOKEN": "admin-tok"}))
-	if _, err := controller.NewRemoteFleetClient(base, tok).FleetStatus(ctx); err != nil {
+	if _, err := fleetapi.NewRemoteFleetClient(base, tok).FleetStatus(ctx); err != nil {
 		t.Fatalf("FleetStatus with the credential from SYRE_TOKEN failed: %v", err)
 	}
 
 	// A machine credential is rejected by /api, which is why it is never used.
-	if _, err := controller.NewRemoteFleetClient(base, workerCfg.Credential).FleetStatus(ctx); err == nil {
+	if _, err := fleetapi.NewRemoteFleetClient(base, workerCfg.Credential).FleetStatus(ctx); err == nil {
 		t.Fatal("expected the machine credential to be rejected by /api")
 	}
 	// Without any admin token the bridge does not silently fall back to the credential.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -93,7 +94,7 @@ func TestWorkerVersionFlowsToFleetAPI(t *testing.T) {
 		waitFor(t, 30*time.Second, "a heartbeat", func() bool { return seen().After(last) })
 	}
 
-	client := NewRemoteFleetClient(ts.URL, "admin-tok")
+	client := fleetapi.NewRemoteFleetClient(ts.URL, "admin-tok")
 	res, err := client.FleetStatus(ctx)
 	if err != nil {
 		t.Fatal(err)

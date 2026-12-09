@@ -1,6 +1,8 @@
 package fleetapi
 
 import (
+	"fmt"
+
 	"strings"
 
 	"github.com/BryanSant/syre/internal/capacity"
@@ -203,3 +205,37 @@ type MemoryInput struct {
 	Summary string `json:"summary,omitempty"`
 	Limit   int    `json:"limit,omitzero"`
 }
+
+// MachineRow is a fleet_status machine row.
+func MachineRow(w WorkerStatusView) MachineDetailRow {
+	r := MachineDetailRow{
+		WorkerID: w.ID, WorkerSID: w.SID, WorkerName: w.Name, Labels: w.Labels, Status: w.Status,
+		OS: w.OS, Arch: w.Arch, Agents: w.Agents, ActiveTasks: w.ActiveTasks,
+		Drained: w.Drained, Facts: w.Facts, Policy: w.Policy,
+		Headroom: w.Headroom, Admission: w.Admission, Share: w.Share,
+	}
+	if w.Metrics != nil {
+		r.Load = w.Metrics.Load
+	}
+	return r
+}
+
+// HistorySubjects resolves fleet_status detail=history to subjects (or a worker).
+func HistorySubjects(in FleetStatusInput, workers []WorkerStatusView) (subjects []string, worker string, err error) {
+	if sub := strings.TrimSpace(in.Subject); sub != "" {
+		return []string{sub}, "", nil
+	}
+	machine := strings.TrimSpace(in.Machine)
+	for _, w := range workers {
+		if machine != "" && (w.ID == machine || w.SID == machine || strings.EqualFold(w.Name, machine)) {
+			return []string{AgentSubject(w.ID), OtherSubject(w.ID)}, "", nil
+		}
+	}
+	return nil, "", fmt.Errorf("detail=history needs a subject (task:<id>, chat:<id>) or a known machine")
+}
+
+// AgentSubject is the metric subject of the agents' share of machine w's load.
+func AgentSubject(w string) string { return "agent:" + w }
+
+// OtherSubject is the metric subject of the rest of machine w's load.
+func OtherSubject(w string) string { return "other:" + w }

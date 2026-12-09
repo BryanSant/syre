@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -432,7 +431,7 @@ func (h *Hub) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, e
 	return nil, nil
 }
 
-// --- FleetService & RemoteFleetClient & serverControlPlane ---
+// --- FleetService & serverControlPlane ---
 
 func (s *FleetService) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
 	return s.hub.Autopilot(ctx, in)
@@ -440,31 +439,6 @@ func (s *FleetService) Autopilot(ctx context.Context, in fleetapi.AutopilotInput
 
 func (b serverControlPlane) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
 	return b.FleetService.Autopilot(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
-}
-
-func (c *RemoteFleetClient) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
-	action := strings.ToLower(strings.TrimSpace(in.Action))
-	switch action {
-	case "play", "pause", "status":
-	default:
-		return nil, fmt.Errorf("invalid autopilot action %q (want play, pause, or status)", in.Action)
-	}
-	projRef := strings.TrimSpace(in.Project)
-	if projRef != "" {
-		var out fleetapi.AutopilotProjectState
-		path := "/api/projects/" + url.PathEscape(projRef) + "/autopilot"
-		if action == "status" {
-			return out, c.doJSON(ctx, http.MethodGet, path, nil, &out)
-		}
-		return out, c.doJSON(ctx, http.MethodPost, path, map[string]bool{"play": action == "play"}, &out)
-	}
-	if action != "status" {
-		if err := c.doJSON(ctx, http.MethodPut, "/api/settings", map[string]any{"autopilot_global": action == "play"}, nil); err != nil {
-			return nil, err
-		}
-	}
-	var out fleetapi.AutopilotState
-	return out, c.doJSON(ctx, http.MethodGet, "/api/autopilot", nil, &out)
 }
 
 // --- REST handlers ---

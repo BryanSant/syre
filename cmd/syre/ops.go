@@ -31,7 +31,7 @@ func addClientFlags(cmd *cobra.Command, url, token *string) {
 
 // friendlyAPIError turns common controller rejections into actionable messages.
 func friendlyAPIError(err error) error {
-	var apiErr *controller.APIError
+	var apiErr *fleetapi.APIError
 	if !errors.As(err, &apiErr) {
 		return err
 	}

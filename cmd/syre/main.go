@@ -409,7 +409,7 @@ func newTokenCmd() *cobra.Command {
 
 // remoteClientFromFlags returns a client for the hub named by --url/--token or found
 // automatically (see creds.go).
-func remoteClientFromFlags(url, token string) *controller.RemoteFleetClient {
+func remoteClientFromFlags(url, token string) *fleetapi.RemoteFleetClient {
 	return newHubClient(resolveHub(url, token, ""), auditSourceCLI)
 }
 
@@ -478,7 +478,7 @@ func newStatusCmd() *cobra.Command {
 // writeOfflineReasons asks the hub, for each machine that is not online, why its syred
 // is not running (GET /api/workers/{id}/daemon: the hub asks the machines it starts,
 // and says when it cannot ask), all at once, and prints the answers.
-func writeOfflineReasons(ctx context.Context, out io.Writer, client *controller.RemoteFleetClient, workers []fleetapi.WorkerStatusView) {
+func writeOfflineReasons(ctx context.Context, out io.Writer, client *fleetapi.RemoteFleetClient, workers []fleetapi.WorkerStatusView) {
 	var offline []fleetapi.WorkerStatusView
 	for _, wk := range workers {
 		if wk.Status != store.WorkerOnline {

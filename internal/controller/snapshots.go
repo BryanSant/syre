@@ -229,9 +229,6 @@ func (u uploadScopes) AcceptsUpload(ctx context.Context, machine, scope string) 
 	return false
 }
 
-// snapshotTargetMsg is the error of inspect kind=snapshot without a target.
-const snapshotTargetMsg = "inspect kind=snapshot needs a target: a chat"
-
 // inspectSnapshot answers inspect kind=snapshot: a chat's turns (target its id or sid),
 // one line per turn and repo: its state, files changed, lines added and removed, and the
 // files it skipped. Read from the hub, whatever the machine is doing.
@@ -241,7 +238,7 @@ func (s *FleetService) inspectSnapshot(ctx context.Context, req fleetapi.Inspect
 		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub keeps no snapshots"}
 	}
 	if req.Target == "" {
-		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: snapshotTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: fleetapi.SnapshotTargetMsg}
 	}
 	v, err := snaps.List(ctx, req.Target)
 	if err != nil {
@@ -281,6 +278,6 @@ func (s *FleetService) inspectSnapshot(ctx context.Context, req fleetapi.Inspect
 		res.MaxLines, res.Offset, res.Note = protocol.ClampInspectMaxLines(req.MaxLines), req.Offset, "no turn snapshots"
 		return res, nil
 	}
-	applyPage(&res, protocol.PageText(strings.Join(lines, "\n"), req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(strings.Join(lines, "\n"), req.MaxLines, req.Offset))
 	return res, nil
 }

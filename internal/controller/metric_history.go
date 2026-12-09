@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -23,8 +24,6 @@ import (
 func taskSubject(id string) string        { return "task:" + id }
 func chatSubject(id string) string        { return "chat:" + id }
 func observedSubject(w, id string) string { return "observed:" + w + "/" + id }
-func agentSubject(w string) string        { return "agent:" + w }
-func otherSubject(w string) string        { return "other:" + w }
 
 type metricBucket struct {
 	worker         string
@@ -65,8 +64,8 @@ func (h *Hub) foldLoad(workerID string, l *protocol.MachineLoad, now time.Time) 
 			add(observedSubject(workerID, s.ExternalID), s.CPUPercent, s.RSSMB, s.Procs)
 		}
 	}
-	add(agentSubject(workerID), l.AgentCPUPercent, l.AgentRSSMB, 0)
-	add(otherSubject(workerID), l.OtherCPUPercent, l.OtherRSSMB, 0)
+	add(fleetapi.AgentSubject(workerID), l.AgentCPUPercent, l.AgentRSSMB, 0)
+	add(fleetapi.OtherSubject(workerID), l.OtherCPUPercent, l.OtherRSSMB, 0)
 }
 
 func (m *metricHistory) fold(worker, subject string, now time.Time, cpu, rss float64, procs int) {

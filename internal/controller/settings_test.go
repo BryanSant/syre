@@ -241,7 +241,7 @@ func TestFleetSettingWritersMatchAcrossSurfaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sess.Close()
-	remote := NewRemoteFleetClient(cs.ts.URL, "")
+	remote := fleetapi.NewRemoteFleetClient(cs.ts.URL, "")
 
 	mustAPI := func(method, path string, body any) {
 		t.Helper()

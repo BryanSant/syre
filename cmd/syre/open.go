@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/desktop"
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/store"
@@ -403,7 +404,7 @@ func probeHubHealthy(ctx context.Context, hubURL string) bool {
 // doesn't: the hub has no machine yet (first run), or this machine is one the hub
 // launches locally and it is offline. A machine the user removed, or a fleet without
 // this machine, is left alone. It returns a note for the log ("" when nothing to say).
-func ensureLocalMachine(ctx context.Context, c *controller.RemoteFleetClient) string {
+func ensureLocalMachine(ctx context.Context, c *fleetapi.RemoteFleetClient) string {
 	fleet, err := c.FleetStatus(ctx)
 	if err != nil {
 		return "could not read the fleet: " + err.Error()
@@ -419,7 +420,7 @@ func ensureLocalMachine(ctx context.Context, c *controller.RemoteFleetClient) st
 		return ""
 	}
 	if err := c.DoJSON(ctx, http.MethodPost, "/api/workers/local", struct{}{}, nil); err != nil {
-		var apiErr *controller.APIError
+		var apiErr *fleetapi.APIError
 		if errors.As(err, &apiErr) && apiErr.Message != "" {
 			return "this machine's syred was not started: " + apiErr.Message
 		}

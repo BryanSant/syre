@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -98,77 +97,6 @@ func (s *FleetService) PauseEverything(ctx context.Context) (fleetapi.FleetPause
 
 func (s *FleetService) ResumeEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
 	return s.hub.ResumeEverything(ctx)
-}
-
-// --- RemoteFleetClient (REST) --------------------------------------------------------------
-
-func (c *RemoteFleetClient) RecentEvents(ctx context.Context, in fleetapi.RecentEventsInput) (fleetapi.RecentEventsResult, error) {
-	q := url.Values{}
-	if in.Machine != "" {
-		q.Set("machine", in.Machine)
-	}
-	if in.TaskID != "" {
-		q.Set("task_id", in.TaskID)
-	}
-	if in.SinceMinutes > 0 {
-		q.Set("since_minutes", fmt.Sprint(in.SinceMinutes))
-	}
-	if in.Limit > 0 {
-		q.Set("limit", fmt.Sprint(in.Limit))
-	}
-	if in.All {
-		q.Set("all", "1")
-	}
-	var res fleetapi.RecentEventsResult
-	err := c.doJSON(ctx, http.MethodGet, "/api/events/recent?"+q.Encode(), nil, &res)
-	return res, err
-}
-
-func (c *RemoteFleetClient) SuspendSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error) {
-	var out map[string]any
-	if in.TaskID != "" {
-		return out, c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(in.TaskID)+"/suspend", nil, &out)
-	}
-	if in.ChatID != "" {
-		return out, c.doJSON(ctx, http.MethodPost, "/api/chats/"+url.PathEscape(in.ChatID)+"/suspend", nil, &out)
-	}
-	return nil, errors.New("task_id or chat_id is required")
-}
-
-func (c *RemoteFleetClient) ResumeSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error) {
-	var out map[string]any
-	if in.TaskID != "" {
-		return out, c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(in.TaskID)+"/resume", nil, &out)
-	}
-	if in.ChatID != "" {
-		return out, c.doJSON(ctx, http.MethodPost, "/api/chats/"+url.PathEscape(in.ChatID)+"/resume", nil, &out)
-	}
-	return nil, errors.New("task_id or chat_id is required")
-}
-
-func (c *RemoteFleetClient) VetoTask(ctx context.Context, in fleetapi.VetoInput) (fleetapi.ActionResult, error) {
-	var res fleetapi.ActionResult
-	err := c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(in.TaskID)+"/veto", map[string]string{"reason": in.Reason, "note": in.Note}, &res)
-	return res, err
-}
-
-func (c *RemoteFleetClient) DrainMachine(ctx context.Context, in fleetapi.DrainInput) (fleetapi.WorkerControlResult, error) {
-	var res fleetapi.WorkerControlResult
-	drained := in.Drained == nil || *in.Drained
-	err := c.doJSON(ctx, http.MethodPost, "/api/workers/"+url.PathEscape(in.Machine)+"/drain", map[string]bool{"drained": drained}, &res)
-	return res, err
-}
-
-func (c *RemoteFleetClient) PauseEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
-	var res fleetapi.FleetPauseState
-	err := c.doJSON(ctx, http.MethodPost, "/api/fleet/pause", nil, &res)
-	return res, err
-}
-
-func (c *RemoteFleetClient) ResumeEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
-	var res fleetapi.FleetPauseState
-	err := c.doJSON(ctx, http.MethodPost, "/api/fleet/resume", nil, &res)
-	return res, err
 }
 
 // --- tool registration -----------------------------------------------------------------------

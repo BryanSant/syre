@@ -210,6 +210,6 @@ func (s *FleetService) inspectProfile(ctx context.Context, req fleetapi.InspectR
 		}
 		text = string(b)
 	}
-	applyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
 	return res, nil
 }

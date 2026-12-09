@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,7 +18,7 @@ func TestRemoteFleetClientEscapesQueryValues(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer ts.Close()
-	cli := NewRemoteFleetClient(ts.URL, "tok")
+	cli := fleetapi.NewRemoteFleetClient(ts.URL, "tok")
 	ctx := context.Background()
 	if _, err := cli.RecallMemory(ctx, "project:a&b=c", 7); err != nil {
 		t.Fatal(err)

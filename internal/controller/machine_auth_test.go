@@ -360,12 +360,12 @@ func TestRotateMachineCredentials(t *testing.T) {
 	}
 
 	// The CLI client speaks the same API.
-	cli := NewRemoteFleetClient(ts.URL, machineAdminTok)
+	cli := fleetapi.NewRemoteFleetClient(ts.URL, machineAdminTok)
 	if _, err := cli.RotateMachineCredentials(ctx, wA); err != nil {
 		t.Fatal(err)
 	}
-	var apiErr *APIError
-	if _, err := NewRemoteFleetClient(ts.URL, "").RotateMachineCredentials(ctx, ""); !errors.As(err, &apiErr) || apiErr.StatusCode != 401 {
+	var apiErr *fleetapi.APIError
+	if _, err := fleetapi.NewRemoteFleetClient(ts.URL, "").RotateMachineCredentials(ctx, ""); !errors.As(err, &apiErr) || apiErr.StatusCode != 401 {
 		t.Fatalf("unauthenticated CLI rotate: %v", err)
 	}
 }

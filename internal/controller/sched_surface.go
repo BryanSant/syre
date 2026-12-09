@@ -300,9 +300,6 @@ type AttemptHistory struct {
 	Attempts []store.Attempt `json:"attempts"`
 }
 
-// errAttemptsTarget is inspect kind=attempts without a target.
-var errAttemptsTarget = &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue or task"}
-
 // maxAttemptHops bounds how many migrations back an ad-hoc lineage is followed.
 const maxAttemptHops = 16
 
@@ -310,7 +307,7 @@ const maxAttemptHops = 16
 func (s *FleetService) AttemptHistory(ctx context.Context, target string) (AttemptHistory, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
-		return AttemptHistory{}, errAttemptsTarget
+		return AttemptHistory{}, fleetapi.ErrAttemptsTarget
 	}
 	task, issueID, err := s.resolveInspectTarget(ctx, target)
 	if err != nil {
@@ -395,7 +392,7 @@ func (s *FleetService) inspectAttempts(ctx context.Context, req fleetapi.Inspect
 		}
 		text = string(b)
 	}
-	applyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
 	return res, nil
 }
 
@@ -493,7 +490,7 @@ func (s *FleetService) inspectRules(ctx context.Context, req fleetapi.InspectReq
 		return fleetapi.InspectResult{}, err
 	}
 	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
-	applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 	return res, nil
 }
 
@@ -507,13 +504,6 @@ func (s *FleetService) RequestOverride(ctx context.Context, in fleetapi.RequestO
 
 func (b serverControlPlane) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
 	return b.FleetService.RequestOverride(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
-}
-
-// RequestOverride is POST /api/overrides.
-func (c *RemoteFleetClient) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
-	var o store.Override
-	err := c.doJSON(ctx, http.MethodPost, "/api/overrides", in, &o)
-	return o, err
 }
 
 // externalOverrideReply is the external request_override result: there is no chat to
@@ -537,21 +527,4 @@ func registerRequestOverrideTool(srv *mcp.Server, b fleetapi.OverrideBackend) {
 		}
 		return jsonToolResult(externalOverrideReply(o))
 	})
-}
-
-// --- RemoteFleetClient (syre mcp over REST) ---------------------------------------------
-
-// remoteRules is GET /api/placement/rules (inspect kind=rules with no target).
-func (c *RemoteFleetClient) remoteRules(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
-	var rules fleetapi.PlacementRules
-	if err := c.doJSON(ctx, http.MethodGet, "/api/placement/rules", nil, &rules); err != nil {
-		return fleetapi.InspectResult{}, err
-	}
-	b, err := json.Marshal(rules, protocol.JSONOptions)
-	if err != nil {
-		return fleetapi.InspectResult{}, err
-	}
-	res := fleetapi.InspectResult{Target: req.Target, Kind: protocol.InspectKindRules}
-	applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
-	return res, nil
 }

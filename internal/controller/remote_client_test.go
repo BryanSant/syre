@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
 
@@ -29,13 +30,13 @@ func TestRemoteClientPassesCSRFGuard(t *testing.T) {
 	defer ts.Close()
 	defer srv.Close()
 
-	client := NewRemoteFleetClient(ts.URL, "admin-tok")
+	client := fleetapi.NewRemoteFleetClient(ts.URL, "admin-tok")
 	for name, call := range map[string]func() error{
 		"cancel": func() error { _, err := client.CancelTask(ctx, "missing-task"); return err },
 		"steer":  func() error { _, err := client.SteerTask(ctx, "missing-task", "hi", false); return err },
 	} {
 		err := call()
-		var apiErr *APIError
+		var apiErr *fleetapi.APIError
 		if !errors.As(err, &apiErr) {
 			t.Fatalf("%s: err = %v, want *APIError", name, err)
 		}
@@ -44,9 +45,9 @@ func TestRemoteClientPassesCSRFGuard(t *testing.T) {
 		}
 	}
 
-	bad := NewRemoteFleetClient(ts.URL, "wrong")
+	bad := fleetapi.NewRemoteFleetClient(ts.URL, "wrong")
 	_, err = bad.CancelTask(ctx, "missing-task")
-	var apiErr *APIError
+	var apiErr *fleetapi.APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
 		t.Errorf("wrong token: err = %v, want HTTP 401", err)
 	}

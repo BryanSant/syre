@@ -60,7 +60,7 @@ func (s *FleetService) inspectPipeline(ctx context.Context, req fleetapi.Inspect
 	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind, Repo: req.Repo}
 	if req.Target != "" {
 		if run, err := pipes.Get(ctx, req.Target); err == nil {
-			applyPage(&res, protocol.PageText(s.hub.pipelineRunText(ctx, run), req.MaxLines, req.Offset))
+			fleetapi.ApplyPage(&res, protocol.PageText(s.hub.pipelineRunText(ctx, run), req.MaxLines, req.Offset))
 			return res, nil
 		}
 	}
@@ -94,7 +94,7 @@ func (s *FleetService) inspectPipeline(ctx context.Context, req fleetapi.Inspect
 	for _, r := range runs {
 		lines = append(lines, pipelineRunLine(r, names))
 	}
-	applyPage(&res, protocol.PageText(strings.Join(lines, "\n"), req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(strings.Join(lines, "\n"), req.MaxLines, req.Offset))
 	return res, nil
 }
 

@@ -2,6 +2,8 @@ package fleetapi
 
 import (
 	"fmt"
+
+	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
@@ -253,4 +255,63 @@ type RotationResponse struct {
 	Results   []CredentialRotation `json:"results"`
 	NeedsJoin int                  `json:"needs_join"`
 	Failed    int                  `json:"failed"`
+}
+
+// WorkerCapabilityKey groups machines by OS/arch, RAM size, GPU and state.
+func WorkerCapabilityKey(w WorkerStatusView) string {
+	osArch := strings.TrimSpace(w.OS)
+	if w.Arch != "" {
+		osArch += "/" + strings.TrimSpace(w.Arch)
+	}
+	if osArch == "" {
+		osArch = "unknown"
+	}
+	parts := []string{osArch}
+	if w.Facts != nil && w.Facts.RAMTotalMB > 0 {
+		gb := (w.Facts.RAMTotalMB + 512) / 1024
+		if gb > 0 {
+			parts = append(parts, fmt.Sprintf("%dGB", gb))
+		}
+	}
+	if workerHasGPU(w) {
+		parts = append(parts, "GPU")
+	}
+	state := "idle"
+	switch {
+	case w.Status != store.WorkerOnline:
+		state = "offline"
+	case w.Drained:
+		state = "drained"
+	case w.ActiveTasks > 0:
+		state = "busy"
+	}
+	parts = append(parts, state)
+	return strings.Join(parts, " ")
+}
+
+func workerHasGPU(w WorkerStatusView) bool {
+	if g := strings.ToLower(strings.TrimSpace(w.Tags["gpu"])); g != "" && g != "false" && g != "0" && g != "no" {
+		return true
+	}
+	if w.Facts != nil {
+		if hasComputeGPU(w.Facts) {
+			return true
+		}
+		for _, k := range []string{"nvidia-smi", "rocm-smi", "cuda"} {
+			if strings.TrimSpace(w.Facts.Tools[k]) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasComputeGPU reports a GPU to place compute work on: any but a small integrated one.
+func hasComputeGPU(f *protocol.MachineFacts) bool {
+	for _, g := range f.GPUs {
+		if !g.Integrated {
+			return true
+		}
+	}
+	return false
 }

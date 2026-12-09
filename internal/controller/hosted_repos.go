@@ -282,19 +282,6 @@ func (s *Server) ServeGitSSH(ln net.Listener) error {
 	return srv.Serve(ln)
 }
 
-// GitSSH asks the hub about its git SSH server (GET /api/git/ssh): ok false when it
-// serves none.
-func (c *RemoteFleetClient) GitSSH(ctx context.Context) (githost.SSHInfo, bool, error) {
-	var v struct {
-		Enabled         bool `json:"enabled"`
-		githost.SSHInfo `json:",inline"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, "/api/git/ssh", nil, &v); err != nil {
-		return githost.SSHInfo{}, false, err
-	}
-	return v.SSHInfo, v.Enabled, nil
-}
-
 // closeGitSSH stops the SSH servers and waits for their sessions.
 func (s *Server) closeGitSSH() {
 	s.gitSSHMu.Lock()

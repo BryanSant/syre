@@ -626,14 +626,6 @@ func (s *Server) handleRotateMachineCredentials(w http.ResponseWriter, r *http.R
 	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
-// RotateMachineCredentials asks the hub to rotate the credentials of every manually
-// joined machine, or only machine's (an id or m- sid) when it is not empty.
-func (c *RemoteFleetClient) RotateMachineCredentials(ctx context.Context, machine string) (fleetapi.RotationResponse, error) {
-	var res fleetapi.RotationResponse
-	err := c.doJSON(ctx, http.MethodPost, "/api/machines/credentials/rotate", map[string]string{"machine": machine}, &res)
-	return res, err
-}
-
 // registerMachineAuthRoutes registers the machine credential and join code routes. /api/machines/join is authenticated by the join code itself and rate-limited.
 func (s *Server) registerMachineAuthRoutes() {
 	// Machine credentials and join codes (machine_auth.go). /api/machines/join is

@@ -398,9 +398,6 @@ func (h *Hub) blameRepo(ctx context.Context, chatID string, projects []string, r
 	return candidates[0], nil
 }
 
-// blameTargetMsg is the error of inspect kind=blame without a line.
-const blameTargetMsg = "inspect kind=blame needs repo= (or target) and path=<file>:<line>"
-
 // inspectBlame answers inspect kind=blame: who wrote a line (target or repo: the repo;
 // path: file:line), read at the repo's newest recorded merge.
 func (s *FleetService) inspectBlame(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
@@ -412,7 +409,7 @@ func (s *FleetService) inspectBlame(ctx context.Context, req fleetapi.InspectReq
 	line, err := strconv.Atoi(lineText)
 	repoRef := cmp.Or(req.Repo, req.Target)
 	if !ok || err != nil || line < 1 || repoRef == "" {
-		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: blameTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: fleetapi.BlameTargetMsg}
 	}
 	repo, err := resolveRepoIn(ctx, s.hub.store, "", repoRef)
 	if err != nil {
@@ -429,6 +426,6 @@ func (s *FleetService) inspectBlame(ctx context.Context, req fleetapi.InspectReq
 		return fleetapi.InspectResult{}, err
 	}
 	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind, Repo: repo.Name, Path: req.Path}
-	applyPage(&res, protocol.PageText(renderBlame(b), req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(renderBlame(b), req.MaxLines, req.Offset))
 	return res, nil
 }

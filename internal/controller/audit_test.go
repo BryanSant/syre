@@ -288,7 +288,7 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 	}
 
 	// The syre CLI (REST with the admin bearer token, labelled "cli").
-	cli := NewRemoteFleetClient(e.api.URL, auditAdminTok)
+	cli := fleetapi.NewRemoteFleetClient(e.api.URL, auditAdminTok)
 	cli.Source = "cli"
 	if _, err := cli.SteerTask(context.Background(), "t1", "y", false); err != nil {
 		t.Fatal(err)

@@ -284,7 +284,7 @@ func (s *FleetService) inspectDigest(ctx context.Context, req fleetapi.InspectRe
 		res.Note = "no digest yet"
 		return res
 	}
-	applyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
 	return res
 }
 
@@ -301,7 +301,7 @@ func (s *FleetService) inspectTranscript(ctx context.Context, req fleetapi.Inspe
 	if r.err != nil {
 		return fleetapi.InspectResult{}, r.err
 	}
-	applyPage(&res, page)
+	fleetapi.ApplyPage(&res, page)
 	return res, nil
 }
 
@@ -547,17 +547,8 @@ func pageJSON(res *fleetapi.InspectResult, v any, req fleetapi.InspectRequest) e
 	if err != nil {
 		return err
 	}
-	applyPage(res, protocol.PageText(string(b), req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 	return nil
-}
-
-func applyPage(res *fleetapi.InspectResult, page protocol.TextPage) {
-	res.Text = page.Text
-	res.Truncated = page.Truncated
-	res.Offset = page.Offset
-	res.NextOffset = page.NextOffset
-	res.MaxLines = page.MaxLines
-	res.Note = page.Note
 }
 
 func (s *Server) handleGetIssueInspect(w http.ResponseWriter, r *http.Request) {

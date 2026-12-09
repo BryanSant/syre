@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/firewall"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/qrcode"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
@@ -240,7 +241,7 @@ func runLogin(ctx context.Context, out io.Writer, hubURL, name string, sleep fun
 		}
 		var p loginPoll
 		err := client.DoJSON(ctx, http.MethodPost, "/api/auth/device-code/poll", map[string]string{"poll_token": start.PollToken}, &p)
-		var apiErr *controller.APIError
+		var apiErr *fleetapi.APIError
 		switch {
 		case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests:
 			interval += time.Second

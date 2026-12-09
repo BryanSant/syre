@@ -139,9 +139,6 @@ func runbookResult(v runbook.ApplicationView) map[string]any {
 	return out
 }
 
-// runbookTargetMsg says what inspect kind=runbook takes.
-const runbookTargetMsg = "inspect kind=runbook needs a target: a project or an application (ap…)"
-
 // inspectRunbook answers inspect kind=runbook: a project's runbooks one line each, or an
 // application with each target's steps.
 func (s *FleetService) inspectRunbook(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
@@ -151,18 +148,18 @@ func (s *FleetService) inspectRunbook(ctx context.Context, req fleetapi.InspectR
 	}
 	target := strings.TrimSpace(req.Target)
 	if target == "" {
-		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: runbookTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: fleetapi.RunbookTargetMsg}
 	}
 	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	if a, err := books.Application(ctx, target); err == nil {
-		applyPage(&res, protocol.PageText(runbookApplicationText(books.View(ctx, a)), req.MaxLines, req.Offset))
+		fleetapi.ApplyPage(&res, protocol.PageText(runbookApplicationText(books.View(ctx, a)), req.MaxLines, req.Offset))
 		return res, nil
 	}
 	list, err := books.Runbooks(ctx, target)
 	if err != nil {
 		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no runbook application or project " + target}
 	}
-	applyPage(&res, protocol.PageText(runbookListText(list), req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(runbookListText(list), req.MaxLines, req.Offset))
 	return res, nil
 }
 

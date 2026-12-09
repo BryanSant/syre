@@ -1,6 +1,8 @@
 package fleetapi
 
 import (
+	"net/http"
+
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -44,3 +46,28 @@ func (e *InspectFailure) Error() string {
 	}
 	return e.Msg
 }
+
+// ApplyPage copies a text page into res.
+func ApplyPage(res *InspectResult, page protocol.TextPage) {
+	res.Text = page.Text
+	res.Truncated = page.Truncated
+	res.Offset = page.Offset
+	res.NextOffset = page.NextOffset
+	res.MaxLines = page.MaxLines
+	res.Note = page.Note
+}
+
+// ErrAttemptsTarget is inspect kind=attempts without a target.
+var ErrAttemptsTarget = &InspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue or task"}
+
+// IncidentTargetMsg says what inspect kind=incident needs.
+const IncidentTargetMsg = "inspect kind=incident needs a target: a project or an incident"
+
+// BlameTargetMsg is the error of inspect kind=blame without a line.
+const BlameTargetMsg = "inspect kind=blame needs repo= (or target) and path=<file>:<line>"
+
+// RunbookTargetMsg says what inspect kind=runbook takes.
+const RunbookTargetMsg = "inspect kind=runbook needs a target: a project or an application (ap…)"
+
+// SnapshotTargetMsg is the error of inspect kind=snapshot without a target.
+const SnapshotTargetMsg = "inspect kind=snapshot needs a target: a chat"

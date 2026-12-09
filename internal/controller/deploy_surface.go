@@ -121,11 +121,11 @@ func (s *FleetService) inspectDeploy(ctx context.Context, req fleetapi.InspectRe
 		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "inspect kind=deploy needs a target: a project, a deploy or a release"}
 	}
 	if d, err := deps.Deploy(ctx, target); err == nil {
-		applyPage(&res, protocol.PageText(s.hub.deployText(ctx, deps.View(ctx, d)), req.MaxLines, req.Offset))
+		fleetapi.ApplyPage(&res, protocol.PageText(s.hub.deployText(ctx, deps.View(ctx, d)), req.MaxLines, req.Offset))
 		return res, nil
 	}
 	if rel, err := deps.Release(ctx, target); err == nil {
-		applyPage(&res, protocol.PageText(releaseText(rel), req.MaxLines, req.Offset))
+		fleetapi.ApplyPage(&res, protocol.PageText(releaseText(rel), req.MaxLines, req.Offset))
 		return res, nil
 	}
 	proj, err := deps.FindProject(ctx, target)
@@ -136,7 +136,7 @@ func (s *FleetService) inspectDeploy(ctx context.Context, req fleetapi.InspectRe
 	if err != nil {
 		return fleetapi.InspectResult{}, err
 	}
-	applyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
 	return res, nil
 }
 

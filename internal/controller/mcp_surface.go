@@ -3,12 +3,9 @@ package controller
 import (
 	"cmp"
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,34 +25,6 @@ import (
 )
 
 // --- Inputs & Outputs for the consolidated Orchestrator + /mcp surface ---
-
-// machineRow is a fleet_status machine row.
-func machineRow(w fleetapi.WorkerStatusView) fleetapi.MachineDetailRow {
-	r := fleetapi.MachineDetailRow{
-		WorkerID: w.ID, WorkerSID: w.SID, WorkerName: w.Name, Labels: w.Labels, Status: w.Status,
-		OS: w.OS, Arch: w.Arch, Agents: w.Agents, ActiveTasks: w.ActiveTasks,
-		Drained: w.Drained, Facts: w.Facts, Policy: w.Policy,
-		Headroom: w.Headroom, Admission: w.Admission, Share: w.Share,
-	}
-	if w.Metrics != nil {
-		r.Load = w.Metrics.Load
-	}
-	return r
-}
-
-// historySubjects resolves fleet_status detail=history to subjects (or a worker).
-func historySubjects(in fleetapi.FleetStatusInput, workers []fleetapi.WorkerStatusView) (subjects []string, worker string, err error) {
-	if sub := strings.TrimSpace(in.Subject); sub != "" {
-		return []string{sub}, "", nil
-	}
-	machine := strings.TrimSpace(in.Machine)
-	for _, w := range workers {
-		if machine != "" && (w.ID == machine || w.SID == machine || strings.EqualFold(w.Name, machine)) {
-			return []string{agentSubject(w.ID), otherSubject(w.ID)}, "", nil
-		}
-	}
-	return nil, "", fmt.Errorf("detail=history needs a subject (task:<id>, chat:<id>) or a known machine")
-}
 
 // applyWorkItemHints merges item.Hints and top-level Agent/Model/Machine convenience
 // fields into dst. If top-level Agent changes the agent without a new Model, any
@@ -243,64 +212,6 @@ const (
 
 // --- FleetService implementation of SurfaceBackend ---
 
-func workerHasGPU(w fleetapi.WorkerStatusView) bool {
-	if g := strings.ToLower(strings.TrimSpace(w.Tags["gpu"])); g != "" && g != "false" && g != "0" && g != "no" {
-		return true
-	}
-	if w.Facts != nil {
-		if hasComputeGPU(w.Facts) {
-			return true
-		}
-		for _, k := range []string{"nvidia-smi", "rocm-smi", "cuda"} {
-			if strings.TrimSpace(w.Facts.Tools[k]) != "" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// hasComputeGPU reports a GPU to place compute work on: any but a small integrated one.
-func hasComputeGPU(f *protocol.MachineFacts) bool {
-	for _, g := range f.GPUs {
-		if !g.Integrated {
-			return true
-		}
-	}
-	return false
-}
-
-func workerCapabilityKey(w fleetapi.WorkerStatusView) string {
-	osArch := strings.TrimSpace(w.OS)
-	if w.Arch != "" {
-		osArch += "/" + strings.TrimSpace(w.Arch)
-	}
-	if osArch == "" {
-		osArch = "unknown"
-	}
-	parts := []string{osArch}
-	if w.Facts != nil && w.Facts.RAMTotalMB > 0 {
-		gb := (w.Facts.RAMTotalMB + 512) / 1024
-		if gb > 0 {
-			parts = append(parts, fmt.Sprintf("%dGB", gb))
-		}
-	}
-	if workerHasGPU(w) {
-		parts = append(parts, "GPU")
-	}
-	state := "idle"
-	switch {
-	case w.Status != store.WorkerOnline:
-		state = "offline"
-	case w.Drained:
-		state = "drained"
-	case w.ActiveTasks > 0:
-		state = "busy"
-	}
-	parts = append(parts, state)
-	return strings.Join(parts, " ")
-}
-
 func formatDirectiveLine(d store.Directive) string {
 	s := fmt.Sprintf("%s %s %s", d.SID, d.Kind, d.Target)
 	if d.Params.MaxConcurrency != nil {
@@ -336,11 +247,11 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in fleetapi.FleetSta
 			if machine != "" && w.ID != machine && w.SID != machine && !strings.EqualFold(w.Name, machine) {
 				continue
 			}
-			out = append(out, machineRow(w))
+			out = append(out, fleetapi.MachineRow(w))
 		}
 		return map[string]any{"machines": out}, nil
 	case "history":
-		subjects, worker, err := historySubjects(in, fs.Workers)
+		subjects, worker, err := fleetapi.HistorySubjects(in, fs.Workers)
 		if err != nil {
 			return nil, err
 		}
@@ -361,7 +272,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in fleetapi.FleetSta
 			if w.Status == store.WorkerOnline {
 				online++
 			}
-			counts[workerCapabilityKey(w)]++
+			counts[fleetapi.WorkerCapabilityKey(w)]++
 		}
 		keys := make([]string, 0, len(counts))
 		for k := range counts {
@@ -1407,147 +1318,7 @@ func (b serverControlPlane) Memory(ctx context.Context, in fleetapi.MemoryInput)
 	return b.FleetService.Memory(ctx, in)
 }
 
-// --- RemoteFleetClient implementation of SurfaceBackend + InspectBackend ---
-
-func (c *RemoteFleetClient) FleetStatusView(ctx context.Context, in fleetapi.FleetStatusInput) (any, error) {
-	fs, err := c.FleetStatus(ctx)
-	if err != nil {
-		return nil, err
-	}
-	detail := strings.ToLower(strings.TrimSpace(in.Detail))
-	machine := strings.TrimSpace(in.Machine)
-	if detail == "" {
-		if machine != "" {
-			detail = "machines"
-		} else {
-			detail = "summary"
-		}
-	}
-	if detail == "machines" {
-		out := make([]fleetapi.MachineDetailRow, 0, len(fs.Workers))
-		for _, w := range fs.Workers {
-			if machine != "" && w.ID != machine && w.SID != machine && !strings.EqualFold(w.Name, machine) {
-				continue
-			}
-			out = append(out, machineRow(w))
-		}
-		return map[string]any{"machines": out}, nil
-	}
-	if detail == "history" {
-		subjects, worker, err := historySubjects(in, fs.Workers)
-		if err != nil {
-			return nil, err
-		}
-		q := url.Values{"subject": {strings.Join(subjects, ",")}, "range": {cmp.Or(in.Range, "12h")}}
-		if worker != "" {
-			q.Set("worker", worker)
-		}
-		var res map[string]any
-		err = c.doJSON(ctx, http.MethodGet, "/api/metrics?"+q.Encode(), nil, &res)
-		return res, err
-	}
-	counts := map[string]int{}
-	online := 0
-	for _, w := range fs.Workers {
-		if w.Status == store.WorkerOnline {
-			online++
-		}
-		counts[workerCapabilityKey(w)]++
-	}
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	groups := make([]string, 0, len(keys))
-	for _, k := range keys {
-		groups = append(groups, fmt.Sprintf("%dx %s", counts[k], k))
-	}
-	return fleetapi.FleetSummaryResult{
-		Online:      online,
-		Total:       len(fs.Workers),
-		ActiveTasks: fs.ActiveTasksCount,
-		Paused:      fs.Pause.Paused,
-		Groups:      groups,
-		Capacity:    fs.Capacity.Summary(),
-	}, nil
-}
-
-func (c *RemoteFleetClient) Backlog(ctx context.Context, in fleetapi.BacklogInput) (fleetapi.BacklogResult, error) {
-	q := url.Values{}
-	if in.Project != "" {
-		q.Set("project_id", in.Project)
-	}
-	if in.Parent != "" {
-		q.Set("parent_id", in.Parent)
-	}
-	if in.Status != "" {
-		q.Set("status", in.Status)
-	}
-	if in.Limit > 0 {
-		q.Set("limit", strconv.Itoa(in.Limit))
-	}
-	var resp struct {
-		Issues []store.Issue     `json:"issues"`
-		Edges  []store.IssueEdge `json:"edges"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, "/api/issues?"+q.Encode(), nil, &resp); err != nil {
-		return fleetapi.BacklogResult{}, err
-	}
-	blockers := map[string][]string{}
-	for _, e := range resp.Edges {
-		blockers[e.IssueID] = append(blockers[e.IssueID], e.BlockedByID)
-	}
-	out := fleetapi.BacklogResult{Issues: make([]fleetapi.BacklogIssueRow, 0, len(resp.Issues))}
-	for _, tk := range resp.Issues {
-		out.Issues = append(out.Issues, fleetapi.BacklogIssueRow{
-			SID: tk.SID, ID: tk.ID, Kind: tk.Kind, Title: tk.Title,
-			Status: tk.Status, Priority: tk.Priority, Blockers: blockers[tk.ID],
-		})
-	}
-	if tasks, err := c.ListTasks(ctx, in.Status, "", in.Limit); err == nil {
-		for _, t := range tasks {
-			out.Tasks = append(out.Tasks, fleetapi.BacklogTaskRow{
-				SID: t.TaskSID, ID: t.TaskID, Status: t.Status,
-				Machine: t.WorkerSID, Agent: t.Agent, Milestone: textutil.Clip(t.LastMilestone, 80),
-			})
-		}
-	}
-	return out, nil
-}
-
-// ManageWork, Control and Reply forward their input whole to the hub's FleetService
-// (POST /api/surface/...), so a remote client takes every input the shared schema
-// advertises, exactly as the hub's own /mcp does. Undoing what the user did needs the
-// user's confirmation there too: a remote client has none to give (errNeedsUI).
-// The forwarders keep the hub's results as raw JSON, so the tool output is the
-// hub's bytes rather than a re-encoding of decoded maps.
-func (c *RemoteFleetClient) ManageWork(ctx context.Context, in fleetapi.ManageWorkInput) (fleetapi.ManageWorkResult, error) {
-	var raw struct {
-		Action  fleetapi.WorkAction `json:"action"`
-		Results []jsontext.Value    `json:"results"`
-	}
-	if err := c.doJSON(ctx, http.MethodPost, "/api/surface/manage_work", in, &raw); err != nil {
-		return fleetapi.ManageWorkResult{}, err
-	}
-	out := fleetapi.ManageWorkResult{Action: raw.Action, Results: make([]any, len(raw.Results))}
-	for i, r := range raw.Results {
-		out.Results[i] = r
-	}
-	return out, nil
-}
-
-func (c *RemoteFleetClient) Control(ctx context.Context, in fleetapi.ControlInput, _ fleetapi.ConfirmFunc) (any, error) {
-	var out jsontext.Value
-	err := c.doJSON(ctx, http.MethodPost, "/api/surface/control", in, &out)
-	return out, err
-}
-
-func (c *RemoteFleetClient) Reply(ctx context.Context, in fleetapi.ReplyInput, _ fleetapi.ConfirmFunc) (any, error) {
-	var out jsontext.Value
-	err := c.doJSON(ctx, http.MethodPost, "/api/surface/reply", in, &out)
-	return out, err
-}
+// --- REST endpoints behind fleetapi.RemoteFleetClient's SurfaceBackend + InspectBackend ---
 
 // handleSurfaceManageWork serves POST /api/surface/manage_work for RemoteFleetClient.
 func (s *Server) handleSurfaceManageWork(w http.ResponseWriter, r *http.Request) {
@@ -1588,136 +1359,6 @@ func writeSurfaceResult(w http.ResponseWriter, out any, err error) {
 	default:
 		writeWorkError(w, err)
 	}
-}
-
-func (c *RemoteFleetClient) Memory(ctx context.Context, in fleetapi.MemoryInput) (any, error) {
-	switch strings.ToLower(strings.TrimSpace(in.Action)) {
-	case "save":
-		scope := strings.TrimSpace(in.Scope)
-		if scope == "" {
-			scope = "fleet"
-		}
-		if err := c.SaveMemory(ctx, scope, in.Key, in.Summary); err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true, "scope": scope, "key": in.Key}, nil
-	case "recall":
-		entries, err := c.RecallMemory(ctx, in.Scope, in.Limit)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"entries": entries}, nil
-	default:
-		return nil, fmt.Errorf("invalid memory action %q", in.Action)
-	}
-}
-
-func (c *RemoteFleetClient) Inspect(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
-	kind := protocol.InspectKind(strings.ToLower(strings.TrimSpace(string(req.Kind))))
-	switch kind {
-	case protocol.InspectKindEvents:
-		ev, err := c.RecentEvents(ctx, fleetapi.RecentEventsInput{Machine: req.Target, Limit: req.MaxLines})
-		if err != nil {
-			return fleetapi.InspectResult{}, err
-		}
-		b, err := json.Marshal(ev, protocol.JSONOptions)
-		if err != nil {
-			return fleetapi.InspectResult{}, err
-		}
-		res := fleetapi.InspectResult{Target: req.Target, Kind: kind}
-		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
-		return res, nil
-	case protocol.InspectKindAudit:
-		au, err := c.ListAudit(ctx, fleetapi.ListAuditInput{TaskID: req.Target, Limit: req.MaxLines})
-		if err != nil {
-			return fleetapi.InspectResult{}, err
-		}
-		b, err := json.Marshal(au, protocol.JSONOptions)
-		if err != nil {
-			return fleetapi.InspectResult{}, err
-		}
-		res := fleetapi.InspectResult{Target: req.Target, Kind: kind}
-		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
-		return res, nil
-	case protocol.InspectKindAttempts:
-		if strings.TrimSpace(req.Target) == "" {
-			return fleetapi.InspectResult{}, errAttemptsTarget
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindRules:
-		if strings.TrimSpace(req.Target) == "" {
-			return c.remoteRules(ctx, req)
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindPipeline:
-		if strings.TrimSpace(req.Target) == "" {
-			return fleetapi.InspectResult{}, errors.New("inspect kind=pipeline needs a target: a project, a repo or a run")
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindDeploy:
-		if strings.TrimSpace(req.Target) == "" {
-			return fleetapi.InspectResult{}, errors.New("inspect kind=deploy needs a target: a project, a deploy or a release")
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindIncident:
-		if strings.TrimSpace(req.Target) == "" {
-			return fleetapi.InspectResult{}, errors.New(incidentTargetMsg)
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindRunbook:
-		if strings.TrimSpace(req.Target) == "" {
-			return fleetapi.InspectResult{}, errors.New(runbookTargetMsg)
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindSnapshot:
-		if strings.TrimSpace(req.Target) == "" {
-			return fleetapi.InspectResult{}, errors.New(snapshotTargetMsg)
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindBlame:
-		if strings.TrimSpace(req.Path) == "" {
-			return fleetapi.InspectResult{}, errors.New(blameTargetMsg)
-		}
-		return c.remoteInspect(ctx, kind, req)
-	case protocol.InspectKindResult:
-		tr, err := c.GetTaskResult(ctx, req.Target, false, 0)
-		if err != nil {
-			return fleetapi.InspectResult{}, err
-		}
-		b, err := json.Marshal(tr, protocol.JSONOptions)
-		if err != nil {
-			return fleetapi.InspectResult{}, err
-		}
-		res := fleetapi.InspectResult{Target: req.Target, Kind: kind, TaskID: tr.TaskID, TaskSID: tr.TaskSID}
-		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
-		return res, nil
-	case protocol.InspectKindDigest, protocol.InspectKindDiffStat, protocol.InspectKindDiff,
-		protocol.InspectKindStderr, protocol.InspectKindLog, protocol.InspectKindTranscript,
-		protocol.InspectKindFile, protocol.InspectKindProfile, protocol.InspectKindPlacement:
-		// The hub's inspect route reads them.
-	}
-	return c.remoteInspect(ctx, kind, req)
-}
-
-// remoteInspect is GET /api/issues/{target}/inspect (the target may be an issue or a task).
-func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind protocol.InspectKind, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
-	q := url.Values{}
-	q.Set("kind", string(kind))
-	if req.Repo != "" {
-		q.Set("repo", req.Repo)
-	}
-	if req.Path != "" {
-		q.Set("path", req.Path)
-	}
-	if req.MaxLines > 0 {
-		q.Set("max_lines", strconv.Itoa(req.MaxLines))
-	}
-	if req.Offset > 0 {
-		q.Set("offset", strconv.Itoa(req.Offset))
-	}
-	var res fleetapi.InspectResult
-	err := c.doJSON(ctx, http.MethodGet, "/api/issues/"+url.PathEscape(req.Target)+"/inspect?"+q.Encode(), nil, &res)
-	return res, err
 }
 
 // --- MCP Registration ---

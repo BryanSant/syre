@@ -103,9 +103,6 @@ func (h *Hub) onIncidentResolved(ctx context.Context, _ events.Meta, ev incident
 // incidentListLimit bounds the incidents inspect lists.
 const incidentListLimit = 10
 
-// incidentTargetMsg says what inspect kind=incident needs.
-const incidentTargetMsg = "inspect kind=incident needs a target: a project or an incident"
-
 // inspectIncident answers inspect kind=incident: one incident with its timeline (target
 // an incident's id or sid), else a project's open incidents (target the project).
 func (s *FleetService) inspectIncident(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
@@ -116,10 +113,10 @@ func (s *FleetService) inspectIncident(ctx context.Context, req fleetapi.Inspect
 	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	target := strings.TrimSpace(req.Target)
 	if target == "" {
-		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: incidentTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: fleetapi.IncidentTargetMsg}
 	}
 	if inc, err := incs.Get(ctx, target); err == nil {
-		applyPage(&res, protocol.PageText(s.hub.incidentText(ctx, incs, inc), req.MaxLines, req.Offset))
+		fleetapi.ApplyPage(&res, protocol.PageText(s.hub.incidentText(ctx, incs, inc), req.MaxLines, req.Offset))
 		return res, nil
 	}
 	p, err := incs.FindProject(ctx, target)
@@ -130,7 +127,7 @@ func (s *FleetService) inspectIncident(ctx context.Context, req fleetapi.Inspect
 	if err != nil {
 		return fleetapi.InspectResult{}, err
 	}
-	applyPage(&res, protocol.PageText(incidentListText(list), req.MaxLines, req.Offset))
+	fleetapi.ApplyPage(&res, protocol.PageText(incidentListText(list), req.MaxLines, req.Offset))
 	return res, nil
 }
 

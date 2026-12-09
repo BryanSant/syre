@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"reflect"
 	"strings"
 	"time"
@@ -250,16 +249,6 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-}
-
-// SetWorkerPolicy replaces a machine's policy over PUT /api/workers/{id}/policy (the
-// CLI's syre policy; an empty policy clears it).
-func (c *RemoteFleetClient) SetWorkerPolicy(ctx context.Context, workerID string, p protocol.MachinePolicy) (protocol.MachinePolicy, error) {
-	var res struct {
-		Policy protocol.MachinePolicy `json:"policy"`
-	}
-	err := c.doJSON(ctx, http.MethodPut, "/api/workers/"+url.PathEscape(workerID)+"/policy", p, &res)
-	return res.Policy, err
 }
 
 // policyRefusal checks p for work a person starts now (the rules every piece of work
