@@ -661,6 +661,8 @@ func (s *piSession) Close() error {
 	return nil
 }
 
+// handleEvent handles one event line of Pi's RPC stream, on the current turn and
+// message.
 func (s *piSession) handleEvent(raw []byte) {
 	var env struct {
 		Type string `json:"type"`
@@ -675,212 +677,241 @@ func (s *piSession) handleEvent(raw []byte) {
 
 	switch env.Type {
 	case "message_update":
-		var ev struct {
-			AssistantMessageEvent struct {
-				Type     string `json:"type"`
-				Delta    string `json:"delta"`
-				ID       string `json:"id"`
-				ToolName string `json:"toolName"`
-				Error    string `json:"error"`
-			} `json:"assistantMessageEvent"`
-		}
-		if unmarshal(raw, &ev) != nil {
-			return
-		}
-		ae := ev.AssistantMessageEvent
-		switch ae.Type {
-		case "text_delta":
-			if ae.Delta != "" {
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: tid, MessageID: mid, Text: ae.Delta})
-			}
-		case "thinking_delta":
-			if ae.Delta != "" {
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, TurnID: tid, MessageID: mid, Text: ae.Delta})
-			}
-		case "toolcall_start":
-			if ae.ID != "" {
-				s.emit(protocol.AgentChatEvent{
-					Kind:   protocol.EventToolCall,
-					TurnID: tid,
-					ToolCall: &protocol.AgentToolCall{
-						ID:     ae.ID,
-						Title:  ae.ToolName,
-						Kind:   piToolKind(ae.ToolName),
-						Status: protocol.ToolPending,
-					},
-				})
-			}
-		case "error":
-			if ae.Error != "" {
-				ce := s.classifyErr(errors.New(ae.Error))
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: ce})
-			}
-		}
-
+		s.onMessageUpdate(raw, tid, mid)
 	case "tool_execution_start":
-		var ev struct {
-			ToolCallID string         `json:"toolCallId"`
-			ToolName   string         `json:"toolName"`
-			Args       jsontext.Value `json:"args"`
-		}
-		if unmarshal(raw, &ev) != nil {
-			return
-		}
-		s.emit(protocol.AgentChatEvent{
-			Kind:   protocol.EventToolCall,
-			TurnID: tid,
-			ToolCall: &protocol.AgentToolCall{
-				ID:     ev.ToolCallID,
-				Title:  ev.ToolName,
-				Kind:   piToolKind(ev.ToolName),
-				Status: protocol.ToolRunning,
-				Input:  string(ev.Args),
-			},
-		})
-
+		s.onToolStart(raw, tid)
 	case "tool_execution_end":
-		var ev struct {
-			ToolCallID string `json:"toolCallId"`
-			ToolName   string `json:"toolName"`
-			IsError    bool   `json:"isError"`
-			Result     struct {
-				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"result"`
-		}
-		if unmarshal(raw, &ev) != nil {
-			return
-		}
-		status := protocol.ToolCompleted
-		if ev.IsError {
-			status = protocol.ToolFailed
-		}
-		var out strings.Builder
-		for _, c := range ev.Result.Content {
-			if c.Text != "" {
-				if out.Len() > 0 {
-					out.WriteByte('\n')
-				}
-				out.WriteString(c.Text)
-			}
-		}
-		s.emit(protocol.AgentChatEvent{
-			Kind:   protocol.EventToolCall,
-			TurnID: tid,
-			ToolCall: &protocol.AgentToolCall{
-				ID:     ev.ToolCallID,
-				Title:  ev.ToolName,
-				Kind:   piToolKind(ev.ToolName),
-				Status: status,
-				Output: textutil.EllipsizeBytes(out.String(), acpToolTextMax),
-			},
-		})
-
+		s.onToolEnd(raw, tid)
 	case "message_end":
-		var ev struct {
-			Message struct {
-				Role    string         `json:"role"`
-				Content jsontext.Value `json:"content"`
-				Usage   *struct {
-					Input      int64 `json:"input"`
-					Output     int64 `json:"output"`
-					CacheRead  int64 `json:"cacheRead"`
-					CacheWrite int64 `json:"cacheWrite"`
-					Cost       *struct {
-						Total float64 `json:"total"`
-					} `json:"cost"`
-				} `json:"usage"`
-			} `json:"message"`
-		}
-		if unmarshal(raw, &ev) != nil {
-			return
-		}
-		if ev.Message.Role == "user" {
-			s.steerHeard(tid, piMessageText(ev.Message.Content))
-		}
-		if ev.Message.Usage != nil {
-			u := ev.Message.Usage
-			s.mu.Lock()
-			s.turnUsage.InputTokens += u.Input
-			s.turnUsage.OutputTokens += u.Output
-			s.turnUsage.CacheReadTokens += u.CacheRead
-			s.turnUsage.CacheCreateTokens += u.CacheWrite
-			if u.Cost != nil {
-				s.turnUsage.CostUSD += u.Cost.Total
-			}
-			s.mu.Unlock()
-		}
-
+		s.onMessageEnd(raw, tid)
 	case "agent_settled":
-		var ev struct {
-			Aborted bool `json:"aborted"`
-		}
-		_ = unmarshal(raw, &ev)
-		s.mu.Lock()
-		u := s.turnUsage
-		s.turnID = ""
-		s.turnUsage = protocol.AgentTokenUsage{}
-		s.steers = nil // never taken in: the run is over
-		s.mu.Unlock()
-		if u.InputTokens > 0 || u.OutputTokens > 0 || u.CostUSD > 0 {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: tid, Usage: &u})
-		}
-		stop := protocol.StopEndTurn
-		if ev.Aborted {
-			stop = protocol.StopCancelled
-		}
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: stop})
-
+		s.onSettled(raw, tid)
 	case "extension_ui_request":
-		var ev struct {
-			ID          string     `json:"id"`
-			Method      piUIMethod `json:"method"`
-			Title       string     `json:"title"`
-			Message     string     `json:"message"`
-			Placeholder string     `json:"placeholder"`
-			Prefill     string     `json:"prefill"`
-			Options     []string   `json:"options"`
-		}
-		if unmarshal(raw, &ev) != nil || ev.ID == "" {
-			return
-		}
-		el := &protocol.AgentElicitation{
-			ID:    ev.ID,
-			Kind:  protocol.ElicitQuestion,
-			Title: cmp.Or(ev.Title, "Pi asks"),
-		}
-		switch ev.Method {
-		case piUISelect:
-			for _, o := range ev.Options {
-				el.Options = append(el.Options, protocol.AgentElicitationOption{ID: o, Label: o})
-			}
-		case piUIConfirm:
-			el.Detail = ev.Message
-			el.Options = []protocol.AgentElicitationOption{{ID: piConfirmYes, Label: "Yes"}, {ID: piConfirmNo, Label: "No"}}
-		case piUIInput:
-			el.Detail = ev.Placeholder
-			el.AllowText = true
-		case piUIEditor:
-			el.Detail = ev.Prefill
-			el.AllowText = true
-		case piUINotify:
-			// A message for the user, answered by nothing.
-			if strings.TrimSpace(ev.Message) != "" {
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventNotice, TurnID: tid, Text: ev.Message})
-			}
-			return
-		case piUISetStatus, piUISetWidget, piUISetTitle, piUISetEditorText:
-			return // Pi's own terminal UI; nothing to ask or show
-		default:
-			return // a method this Pi release added: not a dialog Syre can answer
-		}
-		s.mu.Lock()
-		s.pendingUI[ev.ID] = ev.Method
-		s.mu.Unlock()
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: tid, Elicitation: el})
+		s.onUIRequest(raw, tid)
 	}
+}
+
+// onMessageUpdate emits an assistant message event of message mid: a text or thinking
+// delta, a tool call starting, or an error.
+func (s *piSession) onMessageUpdate(raw []byte, tid, mid string) {
+	var ev struct {
+		AssistantMessageEvent struct {
+			Type     string `json:"type"`
+			Delta    string `json:"delta"`
+			ID       string `json:"id"`
+			ToolName string `json:"toolName"`
+			Error    string `json:"error"`
+		} `json:"assistantMessageEvent"`
+	}
+	if unmarshal(raw, &ev) != nil {
+		return
+	}
+	ae := ev.AssistantMessageEvent
+	switch ae.Type {
+	case "text_delta":
+		if ae.Delta != "" {
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: tid, MessageID: mid, Text: ae.Delta})
+		}
+	case "thinking_delta":
+		if ae.Delta != "" {
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, TurnID: tid, MessageID: mid, Text: ae.Delta})
+		}
+	case "toolcall_start":
+		if ae.ID != "" {
+			s.emit(protocol.AgentChatEvent{
+				Kind:   protocol.EventToolCall,
+				TurnID: tid,
+				ToolCall: &protocol.AgentToolCall{
+					ID:     ae.ID,
+					Title:  ae.ToolName,
+					Kind:   piToolKind(ae.ToolName),
+					Status: protocol.ToolPending,
+				},
+			})
+		}
+	case "error":
+		if ae.Error != "" {
+			ce := s.classifyErr(errors.New(ae.Error))
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: ce})
+		}
+	}
+}
+
+// onToolStart emits a tool call that started running, with its input.
+func (s *piSession) onToolStart(raw []byte, tid string) {
+	var ev struct {
+		ToolCallID string         `json:"toolCallId"`
+		ToolName   string         `json:"toolName"`
+		Args       jsontext.Value `json:"args"`
+	}
+	if unmarshal(raw, &ev) != nil {
+		return
+	}
+	s.emit(protocol.AgentChatEvent{
+		Kind:   protocol.EventToolCall,
+		TurnID: tid,
+		ToolCall: &protocol.AgentToolCall{
+			ID:     ev.ToolCallID,
+			Title:  ev.ToolName,
+			Kind:   piToolKind(ev.ToolName),
+			Status: protocol.ToolRunning,
+			Input:  string(ev.Args),
+		},
+	})
+}
+
+// onToolEnd emits a tool call that finished, completed or failed, with its text output.
+func (s *piSession) onToolEnd(raw []byte, tid string) {
+	var ev struct {
+		ToolCallID string `json:"toolCallId"`
+		ToolName   string `json:"toolName"`
+		IsError    bool   `json:"isError"`
+		Result     struct {
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if unmarshal(raw, &ev) != nil {
+		return
+	}
+	status := protocol.ToolCompleted
+	if ev.IsError {
+		status = protocol.ToolFailed
+	}
+	var out strings.Builder
+	for _, c := range ev.Result.Content {
+		if c.Text != "" {
+			if out.Len() > 0 {
+				out.WriteByte('\n')
+			}
+			out.WriteString(c.Text)
+		}
+	}
+	s.emit(protocol.AgentChatEvent{
+		Kind:   protocol.EventToolCall,
+		TurnID: tid,
+		ToolCall: &protocol.AgentToolCall{
+			ID:     ev.ToolCallID,
+			Title:  ev.ToolName,
+			Kind:   piToolKind(ev.ToolName),
+			Status: status,
+			Output: textutil.EllipsizeBytes(out.String(), acpToolTextMax),
+		},
+	})
+}
+
+// onMessageEnd marks a user message as a steer Pi took in, and adds an assistant
+// message's usage to the turn's.
+func (s *piSession) onMessageEnd(raw []byte, tid string) {
+	var ev struct {
+		Message struct {
+			Role    string         `json:"role"`
+			Content jsontext.Value `json:"content"`
+			Usage   *struct {
+				Input      int64 `json:"input"`
+				Output     int64 `json:"output"`
+				CacheRead  int64 `json:"cacheRead"`
+				CacheWrite int64 `json:"cacheWrite"`
+				Cost       *struct {
+					Total float64 `json:"total"`
+				} `json:"cost"`
+			} `json:"usage"`
+		} `json:"message"`
+	}
+	if unmarshal(raw, &ev) != nil {
+		return
+	}
+	if ev.Message.Role == "user" {
+		s.steerHeard(tid, piMessageText(ev.Message.Content))
+	}
+	if ev.Message.Usage != nil {
+		u := ev.Message.Usage
+		s.mu.Lock()
+		s.turnUsage.InputTokens += u.Input
+		s.turnUsage.OutputTokens += u.Output
+		s.turnUsage.CacheReadTokens += u.CacheRead
+		s.turnUsage.CacheCreateTokens += u.CacheWrite
+		if u.Cost != nil {
+			s.turnUsage.CostUSD += u.Cost.Total
+		}
+		s.mu.Unlock()
+	}
+}
+
+// onSettled ends the turn: it clears the turn, then emits its usage (if any) and its
+// end, cancelled when Pi aborted the run.
+func (s *piSession) onSettled(raw []byte, tid string) {
+	var ev struct {
+		Aborted bool `json:"aborted"`
+	}
+	_ = unmarshal(raw, &ev)
+	s.mu.Lock()
+	u := s.turnUsage
+	s.turnID = ""
+	s.turnUsage = protocol.AgentTokenUsage{}
+	s.steers = nil // never taken in: the run is over
+	s.mu.Unlock()
+	if u.InputTokens > 0 || u.OutputTokens > 0 || u.CostUSD > 0 {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: tid, Usage: &u})
+	}
+	stop := protocol.StopEndTurn
+	if ev.Aborted {
+		stop = protocol.StopCancelled
+	}
+	s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: stop})
+}
+
+// onUIRequest turns an extension's dialog into an elicitation awaiting the user's
+// answer, a notify into a notice, and ignores Pi's own terminal UI updates.
+func (s *piSession) onUIRequest(raw []byte, tid string) {
+	var ev struct {
+		ID          string     `json:"id"`
+		Method      piUIMethod `json:"method"`
+		Title       string     `json:"title"`
+		Message     string     `json:"message"`
+		Placeholder string     `json:"placeholder"`
+		Prefill     string     `json:"prefill"`
+		Options     []string   `json:"options"`
+	}
+	if unmarshal(raw, &ev) != nil || ev.ID == "" {
+		return
+	}
+	el := &protocol.AgentElicitation{
+		ID:    ev.ID,
+		Kind:  protocol.ElicitQuestion,
+		Title: cmp.Or(ev.Title, "Pi asks"),
+	}
+	switch ev.Method {
+	case piUISelect:
+		for _, o := range ev.Options {
+			el.Options = append(el.Options, protocol.AgentElicitationOption{ID: o, Label: o})
+		}
+	case piUIConfirm:
+		el.Detail = ev.Message
+		el.Options = []protocol.AgentElicitationOption{{ID: piConfirmYes, Label: "Yes"}, {ID: piConfirmNo, Label: "No"}}
+	case piUIInput:
+		el.Detail = ev.Placeholder
+		el.AllowText = true
+	case piUIEditor:
+		el.Detail = ev.Prefill
+		el.AllowText = true
+	case piUINotify:
+		// A message for the user, answered by nothing.
+		if strings.TrimSpace(ev.Message) != "" {
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventNotice, TurnID: tid, Text: ev.Message})
+		}
+		return
+	case piUISetStatus, piUISetWidget, piUISetTitle, piUISetEditorText:
+		return // Pi's own terminal UI; nothing to ask or show
+	default:
+		return // a method this Pi release added: not a dialog Syre can answer
+	}
+	s.mu.Lock()
+	s.pendingUI[ev.ID] = ev.Method
+	s.mu.Unlock()
+	s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: tid, Elicitation: el})
 }
 
 // piUIMethod is an extension_ui_request's method (Pi's RpcExtensionUIRequest). The first
