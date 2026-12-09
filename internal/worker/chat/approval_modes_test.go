@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -84,26 +85,47 @@ func TestGrokSessionMetaAllFour(t *testing.T) {
 	}
 }
 
-func TestWorkdirGuardRespectsAskAndPlanModes(t *testing.T) {
-	dir := t.TempDir()
-	tc := &protocol.AgentToolCall{ID: "t1", Name: "Write", Kind: "edit", Paths: []string{dir + "/a.go"}}
-	opts := []protocol.AgentElicitationOption{{ID: "allow_once", Kind: "allow_once"}}
+// The workdir guard approves only while the chat is in Auto mode right now: switching an
+// Auto chat to Ask must make in-workspace edits and commands ask again.
+func TestACPWorkdirGuardFollowsLiveApprovalMode(t *testing.T) {
+	s, rec, _ := openFake(t, fakeOpts{agent: "agy", fixture: "agy", scenario: "permission"}, protocol.AgentChatOpen{
+		ApprovalMode: protocol.ApprovalModeAuto, AutoApproveWorkdir: true,
+	})
+	rec.waitKind(t, protocol.EventSessionReady)
+	if err := s.Control(context.Background(), protocol.AgentChatControl{ApprovalMode: protocol.ApprovalModeAsk}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "write"}); err != nil {
+		t.Fatal(err)
+	}
+	el := rec.waitKind(t, protocol.EventElicitation).Elicitation
+	if el.Kind != protocol.ElicitPermission {
+		t.Fatalf("elicitation = %+v", el)
+	}
+}
 
-	for _, mode := range []protocol.ApprovalMode{protocol.ApprovalModePlan, protocol.ApprovalModeAsk} {
-		s := &acpSession{
-			opts:     protocol.AgentChatOpen{Cwd: dir, AutoApproveWorkdir: true},
-			approval: mode,
+func TestCodexWorkdirGuardFollowsLiveApprovalMode(t *testing.T) {
+	e, f, _ := newTestCodex(t, true)
+	lines := readFixtureLines(t, "testdata/codex/turn_exec.jsonl")
+	f.onTurn = func(p *ccFakeProc, _ int) {
+		for _, l := range lines {
+			if strings.Contains(l, "__wait_response") {
+				<-f.responses
+				continue
+			}
+			p.send(l)
 		}
-		if got := s.workdirAllowOption(tc, nil, opts); got != "" {
-			t.Errorf("mode=%q: workdirAllowOption = %q, want empty (must not auto-approve in %s)", mode, got, mode)
-		}
 	}
-
-	sAuto := &acpSession{
-		opts:     protocol.AgentChatOpen{Cwd: dir, AutoApproveWorkdir: true},
-		approval: protocol.ApprovalModeAuto,
+	s, rec := openCodex(t, e, protocol.AgentChatOpen{Cwd: "/work", ApprovalMode: protocol.ApprovalModeAuto, AutoApproveWorkdir: true})
+	if err := s.Control(context.Background(), protocol.AgentChatControl{ApprovalMode: protocol.ApprovalModeAsk}); err != nil {
+		t.Fatal(err)
 	}
-	if got := sAuto.workdirAllowOption(tc, nil, opts); got != "allow_once" {
-		t.Errorf("mode=auto: workdirAllowOption = %q, want allow_once", got)
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "list files"}); err != nil {
+		t.Fatal(err)
 	}
+	el, _ := rec.wait(t, isKind(protocol.EventElicitation))
+	if err := s.Respond(context.Background(), protocol.AgentChatRespond{ElicitationID: el.Elicitation.ID, OptionID: "allow_once"}); err != nil {
+		t.Fatal(err)
+	}
+	rec.wait(t, isKind(protocol.EventTurnEnd))
 }

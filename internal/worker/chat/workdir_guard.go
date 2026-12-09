@@ -98,17 +98,15 @@ func rejects(o protocol.AgentElicitationOption) bool {
 	return false
 }
 
-// workdirAllowOption returns an allow option ID when the permission request targets
-// safe in-workspace operations (reads, edits, non-destructive shell commands inside the
-// resolved workspace root), or "" to escalate to the user.
-func (s *acpSession) workdirAllowOption(tc *protocol.AgentToolCall, raw jsontext.Value, opts []protocol.AgentElicitationOption) string {
-	if !s.opts.AutoApproveWorkdir || protocol.NormalizeApprovalMode(s.approval) != protocol.ApprovalModeAuto {
-		return ""
-	}
-	if !EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineCheckouts, s.opts.EngineWorkspaceRoots, tc, raw).Allowed {
-		return ""
-	}
-	return pickAllowOption(opts)
+// workdirAutoApproves evaluates a permission request against the workdir guard and
+// reports whether it may be approved without asking the user: the chat must be in Auto
+// mode right now (the mode can change after Open), the hub must have asked for workdir
+// auto-approval at Open, and the request must stay inside the workspace. The decision
+// is returned either way so an escalated request carries its hard-stop reason.
+func workdirAutoApproves(opts *protocol.AgentChatOpen, mode protocol.ApprovalMode, tc *protocol.AgentToolCall, raw jsontext.Value) (WorkdirDecision, bool) {
+	dec := EvaluateWorkdirPermission(opts.Cwd, opts.EngineCheckouts, opts.EngineWorkspaceRoots, tc, raw)
+	ok := opts.AutoApproveWorkdir && protocol.NormalizeApprovalMode(mode) == protocol.ApprovalModeAuto && dec.Allowed
+	return dec, ok
 }
 
 // EvaluateWorkdirPermission checks whether a permission request for tc (with optional

@@ -1920,10 +1920,8 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		s.mu.Lock()
 		mode := s.mode
 		s.mu.Unlock()
-		fullAccess := protocol.IsFullAccessApproval(mode)
-		autoMode := protocol.NormalizeApprovalMode(mode) == protocol.ApprovalModeAuto
-		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineCheckouts, s.opts.EngineWorkspaceRoots, tc, req.Input)
-		if fullAccess || (autoMode && s.opts.AutoApproveWorkdir && dec.Allowed) {
+		dec, autoOK := workdirAutoApproves(&s.opts, mode, tc, req.Input)
+		if protocol.IsFullAccessApproval(mode) || autoOK {
 			input := req.Input
 			if len(input) == 0 {
 				input = jsontext.Value("{}")

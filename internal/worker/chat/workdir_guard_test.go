@@ -18,17 +18,18 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 	}
 	outsideDir := t.TempDir()
 
-	opts := []protocol.AgentElicitationOption{
-		{ID: "allow-once", Kind: "allow_once"},
-		{ID: "reject-once", Kind: "reject_once"},
+	open := protocol.AgentChatOpen{
+		Cwd:                workdir,
+		AutoApproveWorkdir: true,
+		EngineCheckouts:    []protocol.TaskCheckout{{RepoName: "demo", Path: demoDir}},
 	}
-
-	s := &acpSession{
-		opts: protocol.AgentChatOpen{
-			Cwd:                workdir,
-			AutoApproveWorkdir: true,
-			EngineCheckouts:    []protocol.TaskCheckout{{RepoName: "demo", Path: demoDir}},
-		},
+	approves := func(o protocol.AgentChatOpen, tc *protocol.AgentToolCall, raw string) bool {
+		var rv jsontext.Value
+		if raw != "" {
+			rv = jsontext.Value(raw)
+		}
+		_, ok := workdirAutoApproves(&o, protocol.ApprovalModeAuto, tc, rv)
+		return ok
 	}
 
 	allowed := []struct {
@@ -64,8 +65,8 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 	}
 	for _, tc := range allowed {
 		t.Run("allow/"+tc.name, func(t *testing.T) {
-			if got := s.workdirAllowOption(tc.tc, jsontext.Value(tc.raw), opts); got != "allow-once" {
-				t.Fatalf("expected auto-allow, got %q", got)
+			if !approves(open, tc.tc, tc.raw) {
+				t.Fatal("expected auto-allow")
 			}
 		})
 	}
@@ -130,16 +131,21 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 	}
 	for _, tc := range escalated {
 		t.Run("escalate/"+tc.name, func(t *testing.T) {
-			if got := s.workdirAllowOption(tc.tc, jsontext.Value(tc.raw), opts); got != "" {
-				t.Fatalf("expected escalation (empty allow option), got %q", got)
+			if approves(open, tc.tc, tc.raw) {
+				t.Fatal("expected escalation")
 			}
 		})
 	}
 
 	// Disabled when AutoApproveWorkdir is false (project approval_mode=ask or non-issue chat).
-	sAsk := &acpSession{opts: protocol.AgentChatOpen{Cwd: workdir, AutoApproveWorkdir: false}}
-	if got := sAsk.workdirAllowOption(&protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"ls -la"}`}, nil, opts); got != "" {
-		t.Fatalf("expected no auto-approve when AutoApproveWorkdir=false, got %q", got)
+	if approves(protocol.AgentChatOpen{Cwd: workdir}, &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"ls -la"}`}, "") {
+		t.Fatal("expected no auto-approve when AutoApproveWorkdir=false")
+	}
+	// Disabled outside Auto mode, whatever the hub asked for at Open.
+	for _, mode := range []protocol.ApprovalMode{protocol.ApprovalModePlan, protocol.ApprovalModeAsk} {
+		if _, ok := workdirAutoApproves(&open, mode, &protocol.AgentToolCall{Name: "Read", Kind: "read", Input: `{"path":"demo/README.md"}`}, nil); ok {
+			t.Fatalf("mode=%s: expected no auto-approve", mode)
+		}
 	}
 
 	// Symlink escape inside workdir pointing outside must escalate.
@@ -147,8 +153,8 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 		link := filepath.Join(demoDir, "escape")
 		if err := os.Symlink(outsideDir, link); err == nil {
 			tc := &protocol.AgentToolCall{Name: "Edit", Kind: "edit", Input: `{"file_path":"` + filepath.Join(link, "pwn.txt") + `"}`}
-			if got := s.workdirAllowOption(tc, nil, opts); got != "" {
-				t.Fatalf("expected symlink escape to escalate, got %q", got)
+			if approves(open, tc, "") {
+				t.Fatal("expected symlink escape to escalate")
 			}
 		}
 	}

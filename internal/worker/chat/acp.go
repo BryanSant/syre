@@ -1330,8 +1330,8 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	}
 	// Auto-approve safe in-workspace reads, edits, and commands while escalating
 	// paths outside the workspace root or hard-stop destructive/privileged commands.
-	dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineCheckouts, s.opts.EngineWorkspaceRoots, tc, p.ToolCall)
-	if s.opts.AutoApproveWorkdir && dec.Allowed {
+	dec, autoOK := workdirAutoApproves(&s.opts, s.approval, tc, p.ToolCall)
+	if autoOK {
 		if allow := pickAllowOption(perm.options); allow != "" {
 			delete(s.perms, eid)
 			c := s.conn
