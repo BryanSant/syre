@@ -1001,7 +1001,7 @@ func (m *migration) lastUpdates(ctx context.Context, t store.Task) []string {
 		}
 		out = append(out, kind+": "+msg)
 	}
-	if evs, err := m.h.store.ListEvents(ctx, t.ID, 0, 1000); err == nil {
+	if evs, err := m.h.store.ListLatestEvents(ctx, t.ID, 1000); err == nil {
 		for _, e := range evs {
 			switch e.Kind {
 			case "milestone", "tool_call", "file_edit", "summary", "waiting_input", "error":
@@ -1010,7 +1010,7 @@ func (m *migration) lastUpdates(ctx context.Context, t store.Task) []string {
 		}
 	}
 	if m.chat != nil {
-		if evs, err := m.h.store.ListChatEvents(ctx, m.chat.ID, 0, 5000); err == nil {
+		if evs, err := m.h.store.ListChatEventsBefore(ctx, m.chat.ID, 0, 5000); err == nil {
 			for _, e := range evs {
 				var ev protocol.AgentChatEvent
 				if json.Unmarshal([]byte(e.JSON), &ev, protocol.JSONOptions) != nil {

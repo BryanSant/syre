@@ -1137,7 +1137,7 @@ func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID str
 		}
 
 		lastMilestone := ""
-		if evs, err := s.store.ListEvents(ctx, t.ID, 0, 50); err == nil && len(evs) > 0 {
+		if evs, err := s.store.ListLatestEvents(ctx, t.ID, 1); err == nil && len(evs) > 0 {
 			lastMilestone = evs[len(evs)-1].Message
 		}
 
@@ -1259,12 +1259,8 @@ func (s *FleetService) GetTaskResult(ctx context.Context, taskID string, wait bo
 	}
 
 	var milestones []string
-	if evs, err := s.store.ListEvents(ctx, t.ID, 0, 100); err == nil {
-		startIdx := 0
-		if len(evs) > 10 {
-			startIdx = len(evs) - 10
-		}
-		for _, e := range evs[startIdx:] {
+	if evs, err := s.store.ListLatestEvents(ctx, t.ID, 10); err == nil {
+		for _, e := range evs {
 			milestones = append(milestones, fmt.Sprintf("[%s] %s", e.Kind, e.Message))
 		}
 	}

@@ -1089,13 +1089,33 @@ func (s *SQLiteStore) ListEvents(ctx context.Context, taskID string, afterID int
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := s.query(ctx, `
+	return s.scanTaskEvents(ctx, `
 		SELECT id, task_id, kind, message, meta_json, created_at
 		FROM task_events
 		WHERE task_id = ? AND id > ?
 		ORDER BY id ASC
 		LIMIT ?
 	`, taskID, afterID, limit)
+}
+
+// ListLatestEvents implements store.Store.
+func (s *SQLiteStore) ListLatestEvents(ctx context.Context, taskID string, limit int) ([]store.TaskEvent, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	return s.scanTaskEvents(ctx, `
+		SELECT id, task_id, kind, message, meta_json, created_at FROM (
+			SELECT id, task_id, kind, message, meta_json, created_at
+			FROM task_events
+			WHERE task_id = ?
+			ORDER BY id DESC
+			LIMIT ?
+		) ORDER BY id ASC
+	`, taskID, limit)
+}
+
+func (s *SQLiteStore) scanTaskEvents(ctx context.Context, q string, args ...any) ([]store.TaskEvent, error) {
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
