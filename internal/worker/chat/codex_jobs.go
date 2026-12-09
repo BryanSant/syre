@@ -186,29 +186,40 @@ func (s *codexSession) endTurnExecs(t *codexTurn) {
 	}
 }
 
-// dropJobs is app-server's exit: its commands and sub-agents died with it.
-func (s *codexSession) dropJobs() {
-	s.mu.Lock()
-	var jobs []*protocol.AgentJob
+// codexOrphans are the commands and sub-agents of an app-server that is gone: they died
+// with it.
+type codexOrphans struct {
+	jobs []*protocol.AgentJob
+	subs []string // spawn call ids
+}
+
+// takeOrphansLocked hands over the running commands and sub-agents of the process being
+// dropped. Every path that drops a process (an exit, or a kill of Syre's) takes them, so
+// none stays "running". Caller holds s.mu.
+func (s *codexSession) takeOrphansLocked() codexOrphans {
+	var o codexOrphans
 	for id, e := range s.execs {
 		if e.job {
-			jobs = append(jobs, &protocol.AgentJob{ToolCallID: id, TaskID: e.processID, Status: protocol.JobKilled})
+			o.jobs = append(o.jobs, &protocol.AgentJob{ToolCallID: id, TaskID: e.processID, Status: protocol.JobKilled})
 		}
 	}
-	var subs []string
 	for thread, id := range s.subs {
 		if !s.subsDone[thread] {
-			subs = append(subs, id)
+			o.subs = append(o.subs, id)
 		}
 	}
 	s.execs, s.subs, s.subsDone = nil, nil, nil
-	s.mu.Unlock()
-	sort.Slice(jobs, func(i, j int) bool { return jobs[i].ToolCallID < jobs[j].ToolCallID })
-	sort.Strings(subs)
-	for _, j := range jobs {
+	sort.Slice(o.jobs, func(i, j int) bool { return o.jobs[i].ToolCallID < o.jobs[j].ToolCallID })
+	sort.Strings(o.subs)
+	return o
+}
+
+// endOrphans reports the end of the orphans' commands and sub-agents.
+func (s *codexSession) endOrphans(o codexOrphans) {
+	for _, j := range o.jobs {
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
 	}
-	for _, id := range subs {
+	for _, id := range o.subs {
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: id, Status: protocol.SubagentDone}})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -144,20 +145,38 @@ func TestCodexSubagent(t *testing.T) {
 	})
 }
 
-// app-server's exit ends its background commands and sub-agents.
+// app-server's end ends its background commands and sub-agents: its own exit, and a
+// kill of Syre's (after which its exit is a stale generation's and reports nothing).
 func TestCodexExitKillsJobs(t *testing.T) {
-	s := &codexSession{emit: func(protocol.AgentChatEvent) {}}
-	var got []protocol.AgentChatEvent
-	s.emit = func(ev protocol.AgentChatEvent) { got = append(got, ev) }
-	pid := "42"
-	s.execItem(&codexTurn{id: "t1"}, codexItem{Type: "commandExecution", ID: "e1", ProcessID: &pid, Source: "unifiedExecStartup", Command: "npm run dev"}, false)
-	s.backgroundExecs("t1", "", pid)
-	s.subagentActivity("t1", codexItem{Type: "subAgentActivity", ID: "sp", Kind: "started", AgentThreadID: "thr_sub", AgentPath: "/root/scan"})
-	s.dropJobs()
-	sameCodexSteps(t, codexJobSteps(got), []string{
-		`job e1/42 shell running "npm run dev" bg=true`,
-		`sub sp running "scan" bg=true ""`,
-		`job e1/42  killed`,
-		`sub sp done "" bg=false ""`,
-	})
+	for _, how := range []string{"exit", "kill"} {
+		t.Run(how, func(t *testing.T) {
+			var mu sync.Mutex
+			var got []protocol.AgentChatEvent
+			s := &codexSession{pending: map[string]*codexPending{}, emit: func(ev protocol.AgentChatEvent) {
+				mu.Lock()
+				got = append(got, ev)
+				mu.Unlock()
+			}}
+			proc := newCCFakeProc(ccSpec{}, func(*ccFakeProc, map[string]any) {})
+			s.proc, s.procGen = proc, 1
+			pid := "42"
+			s.execItem(&codexTurn{id: "t1"}, codexItem{Type: "commandExecution", ID: "e1", ProcessID: &pid, Source: "unifiedExecStartup", Command: "npm run dev"}, false)
+			s.backgroundExecs("t1", "", pid)
+			s.subagentActivity("t1", codexItem{Type: "subAgentActivity", ID: "sp", Kind: "started", AgentThreadID: "thr_sub", AgentPath: "/root/scan"})
+			if how == "exit" {
+				s.handleExit(1, 0, "")
+			} else {
+				s.killProc(1)
+				s.handleExit(1, -1, "")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			sameCodexSteps(t, codexJobSteps(got), []string{
+				`job e1/42 shell running "npm run dev" bg=true`,
+				`sub sp running "scan" bg=true ""`,
+				`job e1/42  killed`,
+				`sub sp done "" bg=false ""`,
+			})
+		})
+	}
 }

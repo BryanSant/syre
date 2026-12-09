@@ -1109,15 +1109,18 @@ func (s *codexSession) cancel(ctx context.Context) error {
 		s.mu.Lock()
 		stuck := s.turn == t && s.procGen == gen && s.proc != nil
 		var proc ccProcess
+		var orphans codexOrphans
 		if stuck {
 			proc = s.proc
 			s.proc, s.conn = nil, nil
 			s.procGen++
 			s.turn = nil
+			orphans = s.takeOrphansLocked()
 		}
 		s.mu.Unlock()
 		if stuck {
 			proc.Kill()
+			s.endOrphans(orphans)
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		}
 	}()
@@ -1161,8 +1164,9 @@ func (s *codexSession) handleExit(gen, code int, stderr string) {
 	s.turn = nil
 	s.pending = map[string]*codexPending{}
 	closed := s.closed
+	orphans := s.takeOrphansLocked()
 	s.mu.Unlock()
-	s.dropJobs()
+	s.endOrphans(orphans)
 	if closed || t == nil {
 		return
 	}
@@ -1495,8 +1499,10 @@ func (s *codexSession) killProc(gen int) {
 	s.procGen++
 	s.turn = nil
 	s.pending = map[string]*codexPending{}
+	orphans := s.takeOrphansLocked()
 	s.mu.Unlock()
 	go proc.Kill()
+	s.endOrphans(orphans)
 }
 
 // codexErrorInfo extracts the error code name and an HTTP status from codexErrorInfo,
