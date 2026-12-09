@@ -18,6 +18,10 @@ export class IncidentStore {
   /** Incidents a call is in flight for, by id. */
   readonly busy = writableSignal<Record<string, boolean>>({});
 
+  /** Orders loads and pushes: an incident pushed after a load started is newer than its answer. */
+  private clock = 0;
+  private readonly pushedAt = new Map<string, number>();
+
   constructor(private readonly api: IncidentApiService) {}
 
   /** A project's open incidents, newest opened first. */
@@ -33,12 +37,16 @@ export class IncidentStore {
 
   /** Loads a project's open incidents, replacing those the store held for it. */
   async loadOpen(projectId: string): Promise<void> {
+    const started = ++this.clock;
     try {
       const list = await this.api.list({ project: projectId, state: 'open' });
+      // A push that arrived while the list was in flight is newer than it: keep it (and
+      // keep a resolved one gone).
+      const pushedSince = (id: string) => (this.pushedAt.get(id) ?? 0) > started;
       this.byId.update((m) => {
         const next: Record<string, IncidentView> = {};
-        for (const [id, i] of Object.entries(m)) if (i.project_id !== projectId) next[id] = i;
-        for (const i of list) next[i.id] = i;
+        for (const [id, i] of Object.entries(m)) if (i.project_id !== projectId || pushedSince(id)) next[id] = i;
+        for (const i of list) if (!pushedSince(i.id)) next[i.id] = i;
         return next;
       });
       this.error.set('');
@@ -52,6 +60,7 @@ export class IncidentStore {
    * merged into what the store holds; a resolved one leaves it.
    */
   apply(inc: Incident | IncidentView): void {
+    this.pushedAt.set(inc.id, ++this.clock);
     this.byId.update((m) => {
       const next = { ...m };
       if (inc.state === 'resolved') delete next[inc.id];
