@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,98 +14,117 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestQuestionAutonomySettingsAndValidation(t *testing.T) {
+// The question settings endpoint: its defaults, a full PUT (normalized), a partial PUT
+// that keeps every field it omits, explicit empties that clear, and validation.
+func TestQuestionSettingsEndpoint(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
+	put := func(body map[string]any) QuestionSettings {
+		t.Helper()
+		code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", body)
+		if code != http.StatusOK {
+			t.Fatalf("PUT settings %v: %d %s", body, code, raw)
+		}
+		var s QuestionSettings
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	reject := func(what string, body map[string]any) {
+		t.Helper()
+		if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", body); code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %s, got %d %s", what, code, raw)
+		}
+	}
 
-	// Defaults: Level 0 (manual), recommendation-first, safety valve [risk, policy], 600s (10m) grace.
+	// Defaults: Level 0 (manual), recommendation-first, safety valve [risk, policy], 600s
+	// grace, 90s auto-permission, tiered category routes, hard-to-reverse kept for the user.
 	code, raw := cs.api(t, http.MethodGet, "/api/questions/settings", nil)
-	if code != 200 {
+	if code != http.StatusOK {
 		t.Fatalf("GET settings: %d %s", code, raw)
 	}
 	var s QuestionSettings
 	if err := json.Unmarshal(raw, &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.AutonomyLevel != store.QuestionAutonomyManual ||
-		s.AnswerSource != QuestionAnswerSourceRecommendation ||
-		s.DelegationGraceSeconds != 600 ||
-		s.AutoPermissionTimeoutSeconds != 90 ||
-		!slices.Equal(s.SafetyValveCategories, []string{"risk", "policy"}) {
+	if s.AutonomyLevel != store.QuestionAutonomyManual || s.AnswerSource != QuestionAnswerSourceRecommendation ||
+		s.DelegationGraceSeconds != 600 || s.AutoPermissionTimeoutSeconds != 90 || s.AutoAnswerHardToReverse ||
+		len(s.AutoDelegate) != 0 || !slices.Equal(s.SafetyValveCategories, []string{"risk", "policy"}) {
 		t.Fatalf("unexpected defaults: %+v", s)
 	}
-
-	// Partial PUT omitting delegation_grace_seconds preserves the 600s default.
-	code, raw = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
-		"autonomy_level": store.QuestionAutonomyAutoOverride,
-	})
-	if code != 200 {
-		t.Fatalf("partial PUT settings: %d %s", code, raw)
+	wantRoutes := map[string]string{
+		"implementation": DecisionRouteLocalRecommendation, "tooling": DecisionRouteLocalRecommendation,
+		"testing": DecisionRouteLocalRecommendation, "routine": DecisionRouteLocalRecommendation,
+		"architecture": DecisionRouteOrchestrator, "product": DecisionRouteHumanOnly,
+		"risk": DecisionRouteHumanOnly, "policy": DecisionRouteHumanOnly,
 	}
-	if err := json.Unmarshal(raw, &s); err != nil {
-		t.Fatal(err)
-	}
-	if s.DelegationGraceSeconds != 600 || s.AutonomyLevel != store.QuestionAutonomyAutoOverride {
-		t.Fatalf("partial PUT should preserve 600s grace: %+v", s)
-	}
-
-	// Update to Level 2, orchestrator review, custom safety valve.
-	code, raw = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
-		"autonomy_level":           "2",
-		"answer_source":            "orchestrator",
-		"safety_valve_categories":  []string{"Risk", "security"},
-		"auto_delegate":            []string{"routine"},
-		"delegation_grace_seconds": 45,
-	})
-	if code != 200 {
-		t.Fatalf("PUT settings: %d %s", code, raw)
-	}
-	if err := json.Unmarshal(raw, &s); err != nil {
-		t.Fatal(err)
-	}
-	if s.AutonomyLevel != store.QuestionAutonomyFullAutopilot ||
-		s.AnswerSource != QuestionAnswerSourceOrchestrator ||
-		!slices.Equal(s.SafetyValveCategories, []string{"risk", "security"}) ||
-		s.DelegationGraceSeconds != 45 {
-		t.Fatalf("updated settings mismatch: %+v", s)
-	}
-
-	// Explicit empty safety valve clears it.
-	code, raw = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
-		"autonomy_level":           "auto_override",
-		"answer_source":            "recommendation",
-		"safety_valve_categories":  []string{},
-		"delegation_grace_seconds": 10,
-	})
-	if code != 200 {
-		t.Fatalf("PUT empty safety valve: %d %s", code, raw)
-	}
-	if err := json.Unmarshal(raw, &s); err != nil {
-		t.Fatal(err)
-	}
-	if len(s.SafetyValveCategories) != 0 || s.AutonomyLevel != store.QuestionAutonomyAutoOverride {
-		t.Fatalf("expected empty safety valve and auto_override: %+v", s)
-	}
-
-	// Bounds check for delegation_grace_seconds (0..3600).
-	for _, okGrace := range []int{0, 600, 3600} {
-		if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"delegation_grace_seconds": okGrace}); code != 200 {
-			t.Fatalf("expected 200 for delegation_grace_seconds=%d, got %d %s", okGrace, code, raw)
-		}
-	}
-	for _, badGrace := range []int{-1, 3601} {
-		if code, _ := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"delegation_grace_seconds": badGrace}); code != 400 {
-			t.Fatalf("expected 400 for delegation_grace_seconds=%d, got %d", badGrace, code)
+	for k, want := range wantRoutes {
+		if got := s.CategoryRoutes[k]; got != want {
+			t.Fatalf("default category_routes[%q] = %q, want %q (all=%v)", k, got, want, s.CategoryRoutes)
 		}
 	}
 
-	// Reject invalid autonomy_level and answer_source.
-	if code, _ := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"autonomy_level": "turbo", "delegation_grace_seconds": 10}); code != 400 {
-		t.Fatalf("expected 400 for invalid autonomy_level, got %d", code)
+	// A full PUT, normalized.
+	full := func(s QuestionSettings) bool {
+		return s.AnswerSource == QuestionAnswerSourceOrchestrator &&
+			slices.Equal(s.SafetyValveCategories, []string{"risk", "security"}) &&
+			slices.Equal(s.AutoDelegate, []string{"routine"}) &&
+			s.DelegationGraceSeconds == 45 && s.AutoPermissionTimeoutSeconds == 300 && s.AutoAnswerHardToReverse &&
+			len(s.CategoryRoutes) == 3 && s.CategoryRoutes["implementation"] == DecisionRouteLocalRecommendation &&
+			s.CategoryRoutes["architecture"] == DecisionRouteOrchestrator && s.CategoryRoutes["ux"] == DecisionRouteHumanOnly
 	}
-	if code, _ := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"answer_source": "oracle", "delegation_grace_seconds": 10}); code != 400 {
-		t.Fatalf("expected 400 for invalid answer_source, got %d", code)
+	s = put(map[string]any{
+		"autonomy_level":                  "2",
+		"answer_source":                   "orchestrator",
+		"safety_valve_categories":         []string{"Risk", "security"},
+		"auto_delegate":                   []string{" Routine", "routine"},
+		"delegation_grace_seconds":        45,
+		"auto_permission_timeout_seconds": 300,
+		"auto_answer_hard_to_reverse":     true,
+		"category_routes":                 map[string]string{" Implementation ": "LOCAL_RECOMMENDATION", "Architecture": "Orchestrator", "UX": "human_only"},
+	})
+	if s.AutonomyLevel != store.QuestionAutonomyFullAutopilot || !full(s) {
+		t.Fatalf("full PUT: %+v", s)
 	}
+
+	// A partial PUT keeps every field it omits.
+	s = put(map[string]any{"autonomy_level": store.QuestionAutonomyAutoOverride})
+	if s.AutonomyLevel != store.QuestionAutonomyAutoOverride || !full(s) {
+		t.Fatalf("partial PUT changed omitted fields: %+v", s)
+	}
+
+	// Explicit empties clear.
+	s = put(map[string]any{"safety_valve_categories": []string{}, "category_routes": map[string]string{}, "auto_delegate": []string{},
+		"auto_answer_hard_to_reverse": false})
+	if len(s.SafetyValveCategories) != 0 || len(s.CategoryRoutes) != 0 || len(s.AutoDelegate) != 0 || s.AutoAnswerHardToReverse ||
+		s.AutonomyLevel != store.QuestionAutonomyAutoOverride {
+		t.Fatalf("explicit empties: %+v", s)
+	}
+
+	// Bounds and presets.
+	for _, ok := range []int{0, 600, 3600} {
+		if s = put(map[string]any{"delegation_grace_seconds": ok}); s.DelegationGraceSeconds != ok {
+			t.Fatalf("delegation_grace_seconds=%d: %+v", ok, s)
+		}
+	}
+	for _, bad := range []int{-1, 3601} {
+		reject(fmt.Sprintf("delegation_grace_seconds=%d", bad), map[string]any{"delegation_grace_seconds": bad})
+	}
+	for _, preset := range []int{0, 10, 30, 60, 90, 120, 300} {
+		if s = put(map[string]any{"auto_permission_timeout_seconds": preset}); s.AutoPermissionTimeoutSeconds != preset {
+			t.Fatalf("auto_permission_timeout_seconds=%d: %+v", preset, s)
+		}
+	}
+	for _, bad := range []int{-1, 5, 15, 45, 180, 600} {
+		reject(fmt.Sprintf("auto_permission_timeout_seconds=%d", bad), map[string]any{"auto_permission_timeout_seconds": bad})
+	}
+
+	// Invalid values.
+	reject("an invalid autonomy_level", map[string]any{"autonomy_level": "turbo"})
+	reject("an invalid answer_source", map[string]any{"answer_source": "oracle"})
+	reject("an invalid category_routes target", map[string]any{"category_routes": map[string]string{"architecture": "oracle"}})
+	reject("an empty category_routes key", map[string]any{"category_routes": map[string]string{"   ": DecisionRouteOrchestrator}})
 }
 
 func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {

@@ -11,66 +11,6 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestAutoPermSettingsPresets(t *testing.T) {
-	t.Parallel()
-	cs := newChatServer(t)
-
-	// Default is 90s.
-	code, raw := cs.api(t, http.MethodGet, "/api/questions/settings", nil)
-	if code != 200 {
-		t.Fatalf("GET /api/questions/settings: %d %s", code, raw)
-	}
-	var s QuestionSettings
-	if err := json.Unmarshal(raw, &s); err != nil {
-		t.Fatal(err)
-	}
-	if s.AutoPermissionTimeoutSeconds != 90 {
-		t.Fatalf("expected default auto_permission_timeout_seconds=90, got %d", s.AutoPermissionTimeoutSeconds)
-	}
-
-	// All valid presets are accepted and persisted.
-	for _, preset := range []int{0, 10, 30, 60, 90, 120, 300} {
-		code, raw = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
-			"auto_permission_timeout_seconds": preset,
-			"delegation_grace_seconds":        30,
-		})
-		if code != 200 {
-			t.Fatalf("PUT preset %d: %d %s", preset, code, raw)
-		}
-		if err := json.Unmarshal(raw, &s); err != nil {
-			t.Fatal(err)
-		}
-		if s.AutoPermissionTimeoutSeconds != preset {
-			t.Fatalf("expected persisted preset %d, got %d", preset, s.AutoPermissionTimeoutSeconds)
-		}
-	}
-
-	// Partial PUT omitting auto_permission_timeout_seconds preserves current value (300).
-	code, raw = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
-		"delegation_grace_seconds": 45,
-	})
-	if code != 200 {
-		t.Fatalf("partial PUT: %d %s", code, raw)
-	}
-	if err := json.Unmarshal(raw, &s); err != nil {
-		t.Fatal(err)
-	}
-	if s.AutoPermissionTimeoutSeconds != 300 {
-		t.Fatalf("partial PUT should preserve 300, got %d", s.AutoPermissionTimeoutSeconds)
-	}
-
-	// Invalid values are rejected with 400.
-	for _, bad := range []int{-1, 5, 15, 45, 180, 600} {
-		code, _ = cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
-			"auto_permission_timeout_seconds": bad,
-			"delegation_grace_seconds":        30,
-		})
-		if code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for invalid auto_permission_timeout_seconds=%d, got %d", bad, code)
-		}
-	}
-}
-
 func TestAutoPermOptionSelection(t *testing.T) {
 	t.Parallel()
 

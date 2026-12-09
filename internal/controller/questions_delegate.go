@@ -220,10 +220,14 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 		return s, err
 	}
 	var cats []string
-	for _, c := range s.AutoDelegate {
-		if c = strings.ToLower(strings.TrimSpace(c)); c != "" && !slices.Contains(cats, c) {
-			cats = append(cats, c)
+	if s.AutoDelegate != nil {
+		for _, c := range s.AutoDelegate {
+			if c = strings.ToLower(strings.TrimSpace(c)); c != "" && !slices.Contains(cats, c) {
+				cats = append(cats, c)
+			}
 		}
+	} else {
+		cats = cur.AutoDelegate
 	}
 	if s.DelegationGraceSeconds < 0 || s.DelegationGraceSeconds > 3600 {
 		return s, errors.New("delegation_grace_seconds must be between 0 and 3600")
