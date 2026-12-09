@@ -33,13 +33,15 @@ build-all: web linux-app
 
 # Syre.app's executable (internal/setup/maclauncher): a prebuilt universal binary that
 # syre embeds, since syre itself builds without cgo on any host. Rebuild it on a Mac
-# after changing launcher.m and commit the result.
+# after changing launcher.m and commit the result; the source's recorded hash lets a test
+# catch a change that was not rebuilt.
 mac-launcher:
 	clang -fobjc-arc -Os -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 \
 		-framework Cocoa -framework WebKit -framework UserNotifications \
 		-o internal/setup/maclauncher/syre-launcher internal/setup/maclauncher/launcher.m
 	strip -x internal/setup/maclauncher/syre-launcher
 	codesign --force --sign - internal/setup/maclauncher/syre-launcher
+	shasum -a 256 internal/setup/maclauncher/launcher.m | cut -d' ' -f1 > internal/setup/maclauncher/syre-launcher.source-sha256
 
 # The macOS menu bar icon (internal/tray/mactray): a prebuilt universal helper that syre and
 # syred embed, the same way. Rebuild it on a Mac after changing tray.m and commit the result.
@@ -49,6 +51,7 @@ mac-tray:
 		-o internal/tray/mactray/syre-tray internal/tray/mactray/tray.m
 	strip -x internal/tray/mactray/syre-tray
 	codesign --force --sign - internal/tray/mactray/syre-tray
+	shasum -a 256 internal/tray/mactray/tray.m | cut -d' ' -f1 > internal/tray/mactray/syre-tray.source-sha256
 
 # The Linux desktop app's window (cmd/syre-app), which syre embeds for its own arch
 # (cmd/syre/linuxapp). It loads WebKitGTK at run time with purego, so it needs no cgo
