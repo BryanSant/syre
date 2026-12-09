@@ -624,93 +624,14 @@ func runMergeInTempWorktree(
 		return "", &r, nil
 	}
 
-	retargeted := false
+	m := &tempMerge{tmpWT: tmpWT, source: source, sourceSHA: sourceSHA, target: target, baseSHA: baseSHA, style: style, msg: msg, stackBaseSHA: stackBaseSHA}
 	if retarget {
-		if err := requireGitIdentity(ctx, tmpWT); err != nil {
-			r := protocol.GitMergeResult{TargetBranch: target, Error: err.Error()}
-			return "", &r, nil
-		}
-		if _, err := runGit(ctx, tmpWT, "rebase", "--onto", baseSHA, stackBaseSHA); err != nil {
-			res := protocol.GitMergeResult{TargetBranch: target}
-			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-			_, _ = runGit(ctx, tmpWT, "rebase", "--abort") // the temp worktree is removed on return
-			if res.Conflict {
-				res.Error = fmt.Sprintf("rebase conflict retargeting %s onto %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
-			} else {
-				res.Error = err.Error()
-			}
-			return "", &res, nil
-		}
-		rebasedSHA, err := CurrentSHA(ctx, tmpWT)
-		if err != nil || rebasedSHA == "" {
-			r := protocol.GitMergeResult{TargetBranch: target, Error: "could not determine rebased commit SHA"}
-			return "", &r, nil
-		}
-		sourceSHA = rebasedSHA
-		retargeted = true
-		if style != "rebase" {
-			if _, err := runGit(ctx, tmpWT, "checkout", "--detach", baseSHA); err != nil {
-				r := protocol.GitMergeResult{TargetBranch: target, Error: fmt.Sprintf("checkout base after retarget: %v", err)}
-				return "", &r, nil
-			}
+		if res := m.retarget(ctx); res != nil {
+			return "", res, nil
 		}
 	}
-
-	switch style {
-	case "squash":
-		if _, err := runGit(ctx, tmpWT, "merge", "--squash", sourceSHA); err != nil {
-			res := protocol.GitMergeResult{TargetBranch: target}
-			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-			_, _ = runGit(ctx, tmpWT, "reset", "--merge") // the temp worktree is removed on return
-			if res.Conflict {
-				res.Error = fmt.Sprintf("squash-merge conflict merging %s into %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
-			} else {
-				res.Error = err.Error()
-			}
-			return "", &res, nil
-		}
-		if st, _ := runGit(ctx, tmpWT, "diff", "--cached", "--name-only"); st != "" {
-			if err := commitStaged(ctx, tmpWT, msg); err != nil {
-				r := protocol.GitMergeResult{TargetBranch: target, Error: fmt.Sprintf("commit squash merge: %v", err)}
-				return "", &r, nil
-			}
-		}
-
-	case "merge":
-		if err := requireGitIdentity(ctx, tmpWT); err != nil {
-			r := protocol.GitMergeResult{TargetBranch: target, Error: err.Error()}
-			return "", &r, nil
-		}
-		if _, err := runGit(ctx, tmpWT, "merge", "--no-ff", "-m", msg, sourceSHA); err != nil {
-			res := protocol.GitMergeResult{TargetBranch: target}
-			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-			_, _ = runGit(ctx, tmpWT, "merge", "--abort") // the temp worktree is removed on return
-			if res.Conflict {
-				res.Error = fmt.Sprintf("merge conflict merging %s into %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
-			} else {
-				res.Error = err.Error()
-			}
-			return "", &res, nil
-		}
-
-	case "rebase":
-		if !retargeted {
-			if err := requireGitIdentity(ctx, tmpWT); err != nil {
-				r := protocol.GitMergeResult{TargetBranch: target, Error: err.Error()}
-				return "", &r, nil
-			}
-			if _, err := runGit(ctx, tmpWT, "rebase", baseSHA); err != nil {
-				res := protocol.GitMergeResult{TargetBranch: target}
-				res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-				_, _ = runGit(ctx, tmpWT, "rebase", "--abort") // the temp worktree is removed on return
-				if res.Conflict {
-					res.Error = fmt.Sprintf("rebase conflict rebasing %s onto %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
-				} else {
-					res.Error = err.Error()
-				}
-				return "", &res, nil
-			}
-		}
+	if res := m.merge(ctx); res != nil {
+		return "", res, nil
 	}
 
 	newSHA, err = CurrentSHA(ctx, tmpWT)
@@ -725,6 +646,111 @@ func runMergeInTempWorktree(
 		}
 	}
 	return newSHA, nil, nil
+}
+
+// tempMerge is one merge runMergeInTempWorktree performs in its temp worktree.
+// Each phase answers the result to return early with, or nil to go on.
+type tempMerge struct {
+	tmpWT             string
+	source, sourceSHA string
+	target, baseSHA   string
+	style, msg        string
+	stackBaseSHA      string
+	retargeted        bool // sourceSHA is the stack replayed onto baseSHA
+}
+
+// failed is an early result carrying errText.
+func (m *tempMerge) failed(errText string) *protocol.GitMergeResult {
+	return &protocol.GitMergeResult{TargetBranch: m.target, Error: errText}
+}
+
+// conflict is the early result of a failed git step: the conflicted files
+// (described with format over source, target and the files) when there are
+// any, else err; abort undoes the step (the temp worktree is removed on return).
+func (m *tempMerge) conflict(ctx context.Context, err error, abort []string, format string) *protocol.GitMergeResult {
+	res := protocol.GitMergeResult{TargetBranch: m.target}
+	res.Conflict, res.ConflictFiles = conflictFiles(ctx, m.tmpWT)
+	_, _ = runGit(ctx, m.tmpWT, abort...)
+	if res.Conflict {
+		res.Error = fmt.Sprintf(format, m.source, m.target, strings.Join(res.ConflictFiles, ", "))
+	} else {
+		res.Error = err.Error()
+	}
+	return &res
+}
+
+// retarget replays the commits after stackBaseSHA onto baseSHA, makes the
+// result the source, and (unless rebasing) checks out baseSHA to merge it into.
+func (m *tempMerge) retarget(ctx context.Context) *protocol.GitMergeResult {
+	if err := requireGitIdentity(ctx, m.tmpWT); err != nil {
+		return m.failed(err.Error())
+	}
+	if _, err := runGit(ctx, m.tmpWT, "rebase", "--onto", m.baseSHA, m.stackBaseSHA); err != nil {
+		return m.conflict(ctx, err, []string{"rebase", "--abort"}, "rebase conflict retargeting %s onto %s (%s)")
+	}
+	rebasedSHA, err := CurrentSHA(ctx, m.tmpWT)
+	if err != nil || rebasedSHA == "" {
+		return m.failed("could not determine rebased commit SHA")
+	}
+	m.sourceSHA = rebasedSHA
+	m.retargeted = true
+	if m.style != "rebase" {
+		if _, err := runGit(ctx, m.tmpWT, "checkout", "--detach", m.baseSHA); err != nil {
+			return m.failed(fmt.Sprintf("checkout base after retarget: %v", err))
+		}
+	}
+	return nil
+}
+
+// merge performs the merge style in the temp worktree.
+func (m *tempMerge) merge(ctx context.Context) *protocol.GitMergeResult {
+	switch m.style {
+	case "squash":
+		return m.squash(ctx)
+	case "merge":
+		return m.mergeCommit(ctx)
+	case "rebase":
+		return m.rebase(ctx)
+	}
+	return nil
+}
+
+// squash squash-merges the source and commits it when anything is staged.
+func (m *tempMerge) squash(ctx context.Context) *protocol.GitMergeResult {
+	if _, err := runGit(ctx, m.tmpWT, "merge", "--squash", m.sourceSHA); err != nil {
+		return m.conflict(ctx, err, []string{"reset", "--merge"}, "squash-merge conflict merging %s into %s (%s)")
+	}
+	if st, _ := runGit(ctx, m.tmpWT, "diff", "--cached", "--name-only"); st != "" {
+		if err := commitStaged(ctx, m.tmpWT, m.msg); err != nil {
+			return m.failed(fmt.Sprintf("commit squash merge: %v", err))
+		}
+	}
+	return nil
+}
+
+// mergeCommit merges the source with a merge commit.
+func (m *tempMerge) mergeCommit(ctx context.Context) *protocol.GitMergeResult {
+	if err := requireGitIdentity(ctx, m.tmpWT); err != nil {
+		return m.failed(err.Error())
+	}
+	if _, err := runGit(ctx, m.tmpWT, "merge", "--no-ff", "-m", m.msg, m.sourceSHA); err != nil {
+		return m.conflict(ctx, err, []string{"merge", "--abort"}, "merge conflict merging %s into %s (%s)")
+	}
+	return nil
+}
+
+// rebase rebases the source onto baseSHA, unless retarget already did.
+func (m *tempMerge) rebase(ctx context.Context) *protocol.GitMergeResult {
+	if m.retargeted {
+		return nil
+	}
+	if err := requireGitIdentity(ctx, m.tmpWT); err != nil {
+		return m.failed(err.Error())
+	}
+	if _, err := runGit(ctx, m.tmpWT, "rebase", m.baseSHA); err != nil {
+		return m.conflict(ctx, err, []string{"rebase", "--abort"}, "rebase conflict rebasing %s onto %s (%s)")
+	}
+	return nil
 }
 
 func updateLocalRefIfNotCheckedOut(ctx context.Context, root, target, newSHA string) error {
