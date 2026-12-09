@@ -1497,6 +1497,18 @@ func (s *SQLiteStore) GetAllSettings(ctx context.Context) (map[string]string, er
 	return out, rows.Err()
 }
 
+// GetSetting reads one setting; ok is false when the key is not stored.
+func (s *SQLiteStore) GetSetting(ctx context.Context, key string) (value string, ok bool, err error) {
+	err = s.queryRow(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
 func (s *SQLiteStore) SetSettings(ctx context.Context, kv map[string]string) error {
 	if len(kv) == 0 {
 		return nil

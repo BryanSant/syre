@@ -1096,6 +1096,8 @@ type Store interface {
 	ListSubscriptionQuotas(ctx context.Context) ([]SubscriptionQuota, error)
 
 	GetAllSettings(ctx context.Context) (map[string]string, error)
+	// GetSetting reads one setting; ok is false when the key is not stored.
+	GetSetting(ctx context.Context, key string) (value string, ok bool, err error)
 	SetSettings(ctx context.Context, kv map[string]string) error
 
 	// Stall handling (docs/design/stall-handling.md): the hub's stall record of an agent
