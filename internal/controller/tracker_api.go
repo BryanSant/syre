@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/ratelimit"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tracker"
-	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/tracker/ghissues"
 	"github.com/BryanSant/syre/internal/tracker/jira"
 	"github.com/BryanSant/syre/internal/tracker/katracker"

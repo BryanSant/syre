@@ -10461,6 +10461,10 @@
         "type": "bool",
         "optional": true
       },
+      "forget": {
+        "type": "bool",
+        "optional": true
+      },
       "grace_s": {
         "type": "int",
         "optional": true
