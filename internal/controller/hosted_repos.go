@@ -368,11 +368,7 @@ func (h *Hub) requestBase(r *http.Request) string {
 
 // dialedBase is the hub's base URL as a request reached it.
 func dialedBase(r *http.Request) string {
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
+	return auth.RequestScheme(r) + "://" + r.Host
 }
 
 // hostedURL is a hosted repo's URL on base.

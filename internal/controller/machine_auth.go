@@ -504,15 +504,12 @@ func (s *Server) joinHubURL(r *http.Request) string {
 			return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/")
 		}
 	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
+	scheme := auth.RequestScheme(r)
 	host, port, err := net.SplitHostPort(r.Host)
 	if err != nil {
 		host, port = r.Host, ""
 	}
-	if ip := net.ParseIP(strings.Trim(host, "[]")); host == "" || strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback()) {
+	if host == "" || auth.IsLoopbackHost(host) {
 		if h, _ := os.Hostname(); h != "" {
 			host = h
 		}

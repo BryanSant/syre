@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -106,19 +105,10 @@ func requestNonLoopbackBaseURL(r *http.Request) string {
 	if r == nil || r.Host == "" {
 		return ""
 	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	if strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback()) {
+	if auth.IsLoopbackHost(r.Host) {
 		return ""
 	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
+	return auth.RequestScheme(r) + "://" + r.Host
 }
 
 // publicBaseURL is the base URL to put in links shown to other devices: the public URL

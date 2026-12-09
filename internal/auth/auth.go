@@ -150,13 +150,36 @@ func (m *Manager) NoAuth() bool { return m.noAuth }
 func HasBearer(r *http.Request) bool { return extractBearer(r) != "" }
 
 // IsLoopbackRemote reports whether the request's direct TCP peer is a loopback address.
-func IsLoopbackRemote(r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
+func IsLoopbackRemote(r *http.Request) bool { return IsLoopbackHost(r.RemoteAddr) }
+
+// IsLoopbackHost reports whether a host or host:port (an address, a Host header, a
+// listen address) names this machine's loopback: "localhost" or a loopback IP. An
+// empty host (all interfaces) is not loopback.
+func IsLoopbackHost(hostport string) bool {
+	host := HostOnly(hostport)
+	if strings.EqualFold(host, "localhost") {
+		return true
 	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
+	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// HostOnly is the host of a host or host:port, without IPv6 brackets.
+func HostOnly(hostport string) string {
+	host := strings.TrimSpace(hostport)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.Trim(host, "[]")
+}
+
+// RequestScheme is "https" when the request came over TLS (directly or through a
+// proxy that says so), else "http".
+func RequestScheme(r *http.Request) string {
+	if secureRequest(r) {
+		return "https"
+	}
+	return "http"
 }
 
 // Authentication methods reported in Identity.Method.

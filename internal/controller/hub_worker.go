@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/linkwatch"
 	"github.com/BryanSant/syre/internal/mcprelay"
@@ -114,7 +115,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		sendCh:      make(chan wsFrame, 512),
 		cancel:      cancel,
 		activeTasks: make(map[string]bool),
-		loopback:    isLoopbackAddr(workerRemoteAddrFrom(ctx)) || workerTransportFrom(ctx) == TransportLocal,
+		loopback:    auth.IsLoopbackHost(workerRemoteAddrFrom(ctx)) || workerTransportFrom(ctx) == TransportLocal,
 		hubBase:     workerHubBaseFrom(ctx),
 		name:        hello.Worker.Name,
 		hostGroup:   hello.Worker.HostGroup,

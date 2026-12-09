@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -182,16 +181,6 @@ func startChildDaemon(ctx context.Context, exe string, args []string, stdin stri
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
-}
-
-// isLoopbackAddr reports whether a host:port (or bare host) peer address is loopback.
-func isLoopbackAddr(addr string) bool {
-	host := addr
-	if h, _, err := net.SplitHostPort(addr); err == nil {
-		host = h
-	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	return ip != nil && ip.IsLoopback()
 }
 
 // sameHost compares hostnames, ignoring case and any domain suffix.

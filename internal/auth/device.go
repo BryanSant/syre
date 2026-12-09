@@ -170,13 +170,7 @@ func IsLocalRequest(r *http.Request) bool {
 			return false
 		}
 	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
-	ip := net.ParseIP(host)
-	return strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+	return IsLoopbackHost(r.Host)
 }
 
 // NewPairingCode returns a random XXXX-XXXX code (40 bits) and its hash.

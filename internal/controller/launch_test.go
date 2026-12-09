@@ -489,13 +489,6 @@ func TestWorkerMatchesSSHHost(t *testing.T) {
 	}
 }
 
-func TestIsLoopbackAddr(t *testing.T) {
-	t.Parallel()
-	if !isLoopbackAddr("127.0.0.1:5000") || !isLoopbackAddr("[::1]:5000") || isLoopbackAddr("10.0.0.2:5000") {
-		t.Fatal("isLoopbackAddr")
-	}
-}
-
 // A syred the hub starts on its own machine that ends at once (it cannot listen on its
 // socket, say) is reported with its own reason as soon as it has recorded it, instead
 // of after the whole connect wait (running.LastFailure).

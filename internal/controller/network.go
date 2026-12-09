@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/firewall"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -54,7 +55,7 @@ func (s *Server) networkStatus(r *http.Request) NetworkStatus {
 	if cands == nil {
 		cands = []ReachableCandidate{}
 	}
-	netEnabled := !isLoopbackListenAddr(bound)
+	netEnabled := !auth.IsLoopbackHost(bound)
 	var fw *firewall.Status
 	if netEnabled {
 		_, ps, err := net.SplitHostPort(bound)
@@ -79,23 +80,6 @@ func (s *Server) networkStatus(r *http.Request) NetworkStatus {
 		Candidates:     cands,
 		Firewall:       fw,
 	}
-}
-
-// isLoopbackListenAddr reports whether a TCP listen address is restricted to loopback.
-func isLoopbackListenAddr(addr string) bool {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		host = addr
-	}
-	host = strings.Trim(strings.TrimSpace(host), "[]")
-	if host == "" {
-		return false
-	}
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // handleGetNetwork serves GET /api/network.
@@ -138,7 +122,7 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 		port = "8420"
 	}
 
-	currentlyEnabled := !isLoopbackListenAddr(bound)
+	currentlyEnabled := !auth.IsLoopbackHost(bound)
 	if body.Enabled == currentlyEnabled {
 		writeJSON(w, http.StatusOK, s.networkStatus(r))
 		return
