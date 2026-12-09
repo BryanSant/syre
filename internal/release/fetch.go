@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // Default release sites, as the installers use them.
@@ -144,7 +146,7 @@ type statusError struct {
 func (e *statusError) Error() string { return fmt.Sprintf("%s: HTTP %d", e.URL, e.Status) }
 
 // open fetches rel (a path under the base) and returns its body. A base that cannot be
-// reached at all moves the client to the next one.
+// reached at all, or answers with a server error, moves the client to the next one.
 func (c *Client) open(ctx context.Context, rel string) (io.ReadCloser, int64, error) {
 	c.mu.Lock()
 	start := c.base
@@ -163,9 +165,10 @@ func (c *Client) open(ctx context.Context, rel string) (io.ReadCloser, int64, er
 			return body, n, nil
 		}
 		var se *statusError
-		if errors.As(err, &se) || ctx.Err() != nil {
+		if ctx.Err() != nil || errors.As(err, &se) && se.Status < http.StatusInternalServerError {
 			return nil, 0, err // the site answered: no point trying the fallback
 		}
+		// Unreachable, or a server error (an outage, an overloaded CDN): try the next.
 		lastErr = err
 	}
 	return nil, 0, lastErr
@@ -307,17 +310,18 @@ func (c *Client) Download(ctx context.Context, version, name, wantHash, dst stri
 	return WriteVerified(body, total, wantHash, dst, progress)
 }
 
-// WriteVerified copies r to dst through a temp file, hashing on the way; dst appears
-// only when the hash is wantHash.
+// WriteVerified copies r to dst through a temp file of its own, hashing on the way; dst
+// appears only when the hash is wantHash. Concurrent downloads of one file each write
+// their own temp file, so neither can publish the other's partial bytes.
 func WriteVerified(r io.Reader, total int64, wantHash, dst string, progress Progress) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	tmp := dst + ".part"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	f, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".part-*")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
 	h := sha256.New()
 	var done int64
 	buf := make([]byte, 256<<10)
@@ -344,15 +348,25 @@ func WriteVerified(r io.Reader, total int64, wantHash, dst string, progress Prog
 			return rerr
 		}
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, wantHash) {
+		f.Close()
 		os.Remove(tmp)
 		return fmt.Errorf("checksum mismatch for %s: expected %s, got %s; the download is corrupt or was tampered with", filepath.Base(dst), wantHash, got)
 	}
-	return os.Rename(tmp, dst)
+	err = f.Chmod(0o644)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = atomicfile.Replace(tmp, dst)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }
 
 // FileSHA256 is the hex SHA-256 of a file.

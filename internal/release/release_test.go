@@ -1,8 +1,13 @@
 package release
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,5 +189,47 @@ func TestExtractRejectsNested(t *testing.T) {
 	arch := filepath.Join(s.Dir, "0.6.0", ArchiveName("0.6.0", plats[1]))
 	if err := ExtractBinaries(arch, t.TempDir(), "syred"); err == nil {
 		t.Fatal("missing member not reported")
+	}
+}
+
+// A site answering with a server error (an outage) moves the client to the fallback.
+func TestServerErrorTriesFallback(t *testing.T) {
+	s := testSite(t)
+	if err := s.Publish("0.6.0", plats, map[string][]byte{"syre": []byte("hub"), "syred": []byte("daemon")}, true); err != nil {
+		t.Fatal(err)
+	}
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	c := client(s)
+	c.Bases = []string{down.URL, s.URL()}
+	p, err := c.Latest(context.Background())
+	if err != nil || p.Version != "0.6.0" {
+		t.Fatalf("Latest = %+v, %v; want 0.6.0 from the fallback", p, err)
+	}
+}
+
+// A download writes a temp file of its own: another download of the same file (its
+// ".part") is left alone, and never published in its place.
+func TestWriteVerifiedOwnTempFile(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "syred.tar.gz")
+	other := dst + ".part"
+	if err := os.WriteFile(other, []byte("another download, half done"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("the archive")
+	sum := sha256.Sum256(data)
+	if err := WriteVerified(bytes.NewReader(data), int64(len(data)), hex.EncodeToString(sum[:]), dst, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(dst); !bytes.Equal(got, data) {
+		t.Fatalf("dst = %q", got)
+	}
+	if got, err := os.ReadFile(other); err != nil || string(got) != "another download, half done" {
+		t.Fatalf("the other download's file = %q, %v", got, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dst), ".*part*")); len(left) != 0 {
+		t.Fatalf("temp files left: %v", left)
 	}
 }
