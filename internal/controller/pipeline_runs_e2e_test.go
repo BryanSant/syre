@@ -500,7 +500,7 @@ func waitWorkerHandled(t *testing.T, h *Hub, fw *fakeWorker, workerID string) {
 	marker := time.Now().UTC()
 	fw.send(protocol.MsgWorkerPorts, protocol.WorkerPortsPayload{CollectedAt: marker})
 	waitFor(t, 20*time.Second, "machine "+workerID+"'s messages handled", func() bool {
-		p, ok := h.ports.get(workerID)
+		p, ok := h.observed.CachedPorts(workerID)
 		return ok && p.CollectedAt.Equal(marker)
 	})
 }

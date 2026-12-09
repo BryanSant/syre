@@ -452,64 +452,6 @@
         "type": "float64"
       }
     },
-    "controller.AdoptObservedRequest": {
-      "mode": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.AdoptObservedResult": {
-      "active_jobs": {
-        "type": "int",
-        "optional": true
-      },
-      "can_stop": {
-        "type": "bool",
-        "optional": true
-      },
-      "chat_id": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "live": {
-        "type": "bool",
-        "optional": true
-      },
-      "lock_held": {
-        "type": "bool",
-        "optional": true
-      },
-      "ok": {
-        "type": "bool"
-      },
-      "pid": {
-        "type": "int",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "state": {
-        "type": "string"
-      },
-      "status": {
-        "type": "protocol.ChatStatus",
-        "optional": true
-      },
-      "stopped_pid": {
-        "type": "int",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.AgentAccountView": {
       "agent": {
         "type": "string"
@@ -2128,26 +2070,6 @@
         "type": "string"
       }
     },
-    "controller.ObservedAdoptUpdate": {
-      "chat_id": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "state": {
-        "type": "string"
-      },
-      "task_id": {
-        "type": "string"
-      }
-    },
     "controller.PairingCandidate": {
       "base_url": {
         "type": "string"
@@ -2476,56 +2398,6 @@
       },
       "label": {
         "type": "string"
-      }
-    },
-    "controller.ReleaseChatRequest": {
-      "force": {
-        "type": "bool",
-        "optional": true
-      }
-    },
-    "controller.ReleaseChatResult": {
-      "agent": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_id": {
-        "type": "string"
-      },
-      "chat_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "cli_command": {
-        "type": "string",
-        "optional": true
-      },
-      "conflict": {
-        "type": "bool",
-        "optional": true
-      },
-      "cwd": {
-        "type": "string",
-        "optional": true
-      },
-      "env": {
-        "type": "map[string]string",
-        "optional": true
-      },
-      "ok": {
-        "type": "bool"
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "session_id": {
-        "type": "string",
-        "optional": true
-      },
-      "status": {
-        "type": "protocol.ChatStatus",
-        "optional": true
       }
     },
     "controller.RepoCheckouts": {
@@ -9126,6 +8998,134 @@
       },
       "warn_count": {
         "type": "int"
+      }
+    },
+    "observed.AdoptObservedResult": {
+      "active_jobs": {
+        "type": "int",
+        "optional": true
+      },
+      "can_stop": {
+        "type": "bool",
+        "optional": true
+      },
+      "chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "live": {
+        "type": "bool",
+        "optional": true
+      },
+      "lock_held": {
+        "type": "bool",
+        "optional": true
+      },
+      "ok": {
+        "type": "bool"
+      },
+      "pid": {
+        "type": "int",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "state": {
+        "type": "string"
+      },
+      "status": {
+        "type": "protocol.ChatStatus",
+        "optional": true
+      },
+      "stopped_pid": {
+        "type": "int",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "observed.ObservedAdoptUpdate": {
+      "chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "state": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      }
+    },
+    "observed.ReleaseChatResult": {
+      "agent": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_id": {
+        "type": "string"
+      },
+      "chat_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "cli_command": {
+        "type": "string",
+        "optional": true
+      },
+      "conflict": {
+        "type": "bool",
+        "optional": true
+      },
+      "cwd": {
+        "type": "string",
+        "optional": true
+      },
+      "env": {
+        "type": "map[string]string",
+        "optional": true
+      },
+      "ok": {
+        "type": "bool"
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "session_id": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "protocol.ChatStatus",
+        "optional": true
+      }
+    },
+    "observed/observedhttp.AdoptObservedRequest": {
+      "mode": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "observed/observedhttp.ReleaseChatRequest": {
+      "force": {
+        "type": "bool",
+        "optional": true
       }
     },
     "pipeline.Artifact": {

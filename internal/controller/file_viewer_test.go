@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/observed"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -170,7 +171,7 @@ func TestObservedToolDetailRoute(t *testing.T) {
 
 	// Relayed observed events never carry detail to browsers.
 	evs := []protocol.AgentChatEvent{{Seq: 1, Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "tu1", Kind: "edit", FullInput: "x"}}}
-	stripObservedDetail(evs)
+	observed.StripDetail(evs)
 	if evs[0].ToolCall.FullInput != "" || !evs[0].ToolCall.HasDetail {
 		t.Fatalf("relayed: %+v", evs[0].ToolCall)
 	}

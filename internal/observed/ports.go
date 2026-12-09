@@ -1,12 +1,11 @@
-package controller
+package observed
 
 import (
 	"context"
-	"net/http"
 	"sync"
 	"time"
 
-	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -23,6 +22,7 @@ type portsCache struct {
 	m  map[string]protocol.WorkerPortsPayload
 }
 
+// put stores a machine's latest ports.
 func (c *portsCache) put(workerID string, p protocol.WorkerPortsPayload) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -32,6 +32,7 @@ func (c *portsCache) put(workerID string, p protocol.WorkerPortsPayload) {
 	c.m[workerID] = p
 }
 
+// get returns a machine's latest ports.
 func (c *portsCache) get(workerID string) (protocol.WorkerPortsPayload, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -39,53 +40,40 @@ func (c *portsCache) get(workerID string) (protocol.WorkerPortsPayload, bool) {
 	return p, ok
 }
 
-func (c *portsCache) forget(workerID string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.m, workerID)
-}
-
-// onWorkerPorts caches an unsolicited worker.ports.
-func (h *Hub) onWorkerPorts(wc *workerConn, env protocol.Envelope) {
+// OnPorts handles an unsolicited worker.ports: it caches the list.
+func (s *Service) OnPorts(_ context.Context, from fleet.Link, env protocol.Envelope) {
 	if p, err := protocol.DecodePayload[protocol.WorkerPortsPayload](env); err == nil {
-		h.ports.put(wc.id, p)
+		s.ports.put(from.Machine, p)
 	}
 }
 
-// WorkerPorts asks a connected worker for its listening ports, falling back to the last
-// list it sent. fresh reports whether the list came from the worker just now.
-func (h *Hub) WorkerPorts(ctx context.Context, workerID string) (p protocol.WorkerPortsPayload, fresh bool, err error) {
+// CachedPorts returns the last ports list a machine sent.
+func (s *Service) CachedPorts(workerID string) (protocol.WorkerPortsPayload, bool) {
+	return s.ports.get(workerID)
+}
+
+// ForgetPorts drops a machine's cached ports (it left).
+func (s *Service) ForgetPorts(workerID string) {
+	s.ports.mu.Lock()
+	defer s.ports.mu.Unlock()
+	delete(s.ports.m, workerID)
+}
+
+// Ports asks a connected worker for its listening ports, falling back to the last list
+// it sent. fresh reports whether the list came from the worker just now.
+func (s *Service) Ports(ctx context.Context, workerID string) (p protocol.WorkerPortsPayload, fresh bool, err error) {
 	rctx, cancel := context.WithTimeout(ctx, portsRequestTimeout)
 	defer cancel()
-	env, err := h.RequestWorker(rctx, workerID, protocol.MsgWorkerPortsRequest, struct{}{})
+	env, err := s.d.Links.Request(rctx, workerID, protocol.MsgWorkerPortsRequest, struct{}{})
 	if err == nil {
 		p, err = protocol.DecodePayload[protocol.WorkerPortsPayload](env)
 		if err == nil {
-			h.ports.put(workerID, p)
+			s.ports.put(workerID, p)
 			return p, true, nil
 		}
 	}
-	if cached, ok := h.ports.get(workerID); ok {
+	if cached, ok := s.ports.get(workerID); ok {
 		return cached, false, nil
 	}
 	return protocol.WorkerPortsPayload{}, false, err
-}
-
-// handleGetWorkerPorts serves GET /api/workers/{id}/ports.
-func (s *Server) handleGetWorkerPorts(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, fresh, err := s.hub.WorkerPorts(r.Context(), id)
-	if err != nil {
-		hubapi.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-		return
-	}
-	if p.Ports == nil {
-		p.Ports = []protocol.ListeningPort{}
-	}
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"worker_id":    id,
-		"ports":        p.Ports,
-		"collected_at": p.CollectedAt,
-		"fresh":        fresh,
-	})
 }

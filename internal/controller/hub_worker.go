@@ -39,7 +39,7 @@ func (h *Hub) disconnectWorkerWith(workerID string, code int, reason string) {
 	delete(h.workerMetrics, workerID)
 	h.mu.Unlock()
 	h.forgetLoad(workerID)
-	h.ports.forget(workerID)
+	h.observed.ForgetPorts(workerID)
 	h.keepers.forget(workerID)
 	h.assignKeepersSoon()
 	if ok && wc != nil {

@@ -49,6 +49,8 @@ var wirePackages = []string{
 	"incident/incidenthttp",
 	"maintenance",
 	"maintenance/maintenancehttp",
+	"observed",
+	"observed/observedhttp",
 	"pipeline",
 	"pipeline/pipelinehttp",
 	"placement",

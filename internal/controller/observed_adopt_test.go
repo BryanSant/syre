@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/hubchat"
+	"github.com/BryanSant/syre/internal/observed"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -79,9 +80,9 @@ func TestAdoptObservedExitedAutoAdoptsWithTranscript(t *testing.T) {
 		}
 	}()
 
-	res, code, err := cs.h.AdoptObservedTask(userCtx(), ext.ID, "auto")
+	res, code, err := cs.h.observed.Adopt(userCtx(), ext.ID, "auto")
 	if err != nil || code != http.StatusOK || !res.OK || res.State != "adopted" || res.ChatID == "" {
-		t.Fatalf("AdoptObservedTask = (%+v, %d, %v)", res, code, err)
+		t.Fatalf("Adopt = (%+v, %d, %v)", res, code, err)
 	}
 
 	// Engine open sent with AgentSessionID = external id.
@@ -122,7 +123,7 @@ func TestAdoptObservedConflictInterruptAndIDEGuard(t *testing.T) {
 			OK: false, ExternalID: "sess-live-1", SessionID: "sess-live-1", Agent: "claude", Live: true, PID: 4242, Status: "working", CanStop: true, Reason: "active",
 		})
 	}()
-	res, code, err := cs.h.AdoptObservedTask(userCtx(), ext.ID, "auto")
+	res, code, err := cs.h.observed.Adopt(userCtx(), ext.ID, "auto")
 	if err != nil || code != http.StatusConflict || res.State != "conflict" || res.PID != 4242 || !res.CanStop {
 		t.Fatalf("auto conflict = (%+v, %d, %v)", res, code, err)
 	}
@@ -149,7 +150,7 @@ func TestAdoptObservedConflictInterruptAndIDEGuard(t *testing.T) {
 			}
 		}
 	}()
-	res, code, err = cs.h.AdoptObservedTask(userCtx(), ext.ID, "interrupt")
+	res, code, err = cs.h.observed.Adopt(userCtx(), ext.ID, "interrupt")
 	if err != nil || code != http.StatusOK || res.State != "adopted" || res.StoppedPID != 4242 {
 		t.Fatalf("interrupt adopt = (%+v, %d, %v)", res, code, err)
 	}
@@ -162,7 +163,7 @@ func TestAdoptObservedConflictInterruptAndIDEGuard(t *testing.T) {
 			OK: false, ExternalID: "sess-ide-1", SessionID: "sess-ide-1", Agent: "copilot", Client: "vscode-agent-host", Live: true, PID: 8888, CanStop: false, Reason: "Close in VS Code first",
 		})
 	}()
-	res, code, err = cs.h.AdoptObservedTask(userCtx(), ideExt.ID, "auto")
+	res, code, err = cs.h.observed.Adopt(userCtx(), ideExt.ID, "auto")
 	if err != nil || code != http.StatusConflict || res.State != "cannot_stop" || res.CanStop {
 		t.Fatalf("ide guard = (%+v, %d, %v)", res, code, err)
 	}
@@ -210,18 +211,18 @@ func TestAdoptWhenIdleSettlesAndDisconnectCancels(t *testing.T) {
 		}
 	}()
 
-	res, code, err := cs.h.AdoptObservedTask(userCtx(), ext.ID, "when_idle")
+	res, code, err := cs.h.observed.Adopt(userCtx(), ext.ID, "when_idle")
 	if err != nil || code != http.StatusAccepted || res.State != "waiting" {
 		t.Fatalf("when_idle arm = (%+v, %d, %v)", res, code, err)
 	}
-	if ids := cs.h.ListPendingAdopts(); len(ids) != 1 || ids[0] != ext.ID {
-		t.Fatalf("ListPendingAdopts = %v", ids)
+	if ids := cs.h.observed.PendingAdopts(); len(ids) != 1 || ids[0] != ext.ID {
+		t.Fatalf("PendingAdopts = %v", ids)
 	}
 
 	// Flip to idle -> should settle and adopt automatically.
 	state.Store(1)
 
-	var adopted ObservedAdoptUpdate
+	var adopted observed.ObservedAdoptUpdate
 	waitFor(t, 4*time.Second, "observed_adopt adopted broadcast", func() bool {
 		for {
 			select {
@@ -230,8 +231,8 @@ func TestAdoptWhenIdleSettlesAndDisconnectCancels(t *testing.T) {
 					continue
 				}
 				var p struct {
-					Kind          string              `json:"kind"`
-					ObservedAdopt ObservedAdoptUpdate `json:"observed_adopt"`
+					Kind          string                       `json:"kind"`
+					ObservedAdopt observed.ObservedAdoptUpdate `json:"observed_adopt"`
 				}
 				if json.Unmarshal(env.Payload, &p) == nil && p.Kind == "observed_adopt" && p.ObservedAdopt.State == "adopted" {
 					adopted = p.ObservedAdopt
@@ -245,19 +246,19 @@ func TestAdoptWhenIdleSettlesAndDisconnectCancels(t *testing.T) {
 	if adopted.TaskID != ext.ID || adopted.ChatID == "" || adopted.ChatSID == "" {
 		t.Fatalf("unexpected adopted update: %+v", adopted)
 	}
-	if len(cs.h.ListPendingAdopts()) != 0 {
+	if len(cs.h.observed.PendingAdopts()) != 0 {
 		t.Fatalf("pending adopts not cleared after completion")
 	}
 
-	// Arm another one and verify cancelWorkerPendingAdopts clears it on disconnect.
+	// Arm another one and verify CancelMachineAdopts clears it on disconnect.
 	ext2 := seedExternalTask(t, cs.testHub, w, "sess-wait-2", "claude", "working", "")
 	state.Store(0)
-	res2, code2, err := cs.h.AdoptObservedTask(userCtx(), ext2.ID, "when_idle")
+	res2, code2, err := cs.h.observed.Adopt(userCtx(), ext2.ID, "when_idle")
 	if err != nil || code2 != http.StatusAccepted || res2.State != "waiting" {
 		t.Fatalf("second when_idle = (%+v, %d, %v)", res2, code2, err)
 	}
-	cs.h.cancelWorkerPendingAdopts("w1", "Machine disconnected")
-	if len(cs.h.ListPendingAdopts()) != 0 {
+	cs.h.observed.CancelMachineAdopts("w1", "Machine disconnected")
+	if len(cs.h.observed.PendingAdopts()) != 0 {
 		t.Fatalf("expected pending adopts cleared on disconnect")
 	}
 }
@@ -278,7 +279,7 @@ func TestReleaseAndReadoptChat(t *testing.T) {
 		return s.AgentSessionID == "cli-sess-9" && s.Status == protocol.ChatStatusWorking
 	})
 
-	res, code, err := cs.h.ReleaseChat(userCtx(), chat.ID, false)
+	res, code, err := cs.h.observed.Release(userCtx(), chat.ID, false)
 	if err != nil || code != http.StatusConflict || !res.Conflict {
 		t.Fatalf("busy release without force = (%+v, %d, %v)", res, code, err)
 	}
@@ -294,7 +295,7 @@ func TestReleaseAndReadoptChat(t *testing.T) {
 			OK: true, SessionID: "cli-sess-9", Cwd: chat.Cwd, CLICommand: "cd " + chat.Cwd + " && claude --resume cli-sess-9",
 		})
 	}()
-	res, code, err = cs.h.ReleaseChat(userCtx(), chat.ID, true)
+	res, code, err = cs.h.observed.Release(userCtx(), chat.ID, true)
 	if err != nil || code != http.StatusOK || !res.OK || res.Status != protocol.ChatStatusReleased || !strings.Contains(res.CLICommand, "claude --resume cli-sess-9") {
 		t.Fatalf("forced release = (%+v, %d, %v)", res, code, err)
 	}
@@ -311,9 +312,9 @@ func TestReleaseAndReadoptChat(t *testing.T) {
 			OK: true, ExternalID: "cli-sess-9", SessionID: "cli-sess-9", Agent: "claude",
 		})
 	}()
-	rad, rcode, err := cs.h.ReadoptChat(userCtx(), chat.ID, "auto")
+	rad, rcode, err := cs.h.observed.Readopt(userCtx(), chat.ID, "auto")
 	if err != nil || rcode != http.StatusOK || !rad.OK || rad.State != "adopted" {
-		t.Fatalf("ReadoptChat = (%+v, %d, %v)", rad, rcode, err)
+		t.Fatalf("Readopt = (%+v, %d, %v)", rad, rcode, err)
 	}
 	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusIdle {
 		t.Fatalf("re-adopted status = %q, want idle", s.Status)

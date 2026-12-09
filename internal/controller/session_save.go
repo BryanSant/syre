@@ -232,7 +232,7 @@ func (s *Server) handleSaveTask(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSaveObservedTask(w http.ResponseWriter, r *http.Request, t store.Task, dir string) {
 	ctx := r.Context()
-	tr, err := s.hub.ObservedTranscript(ctx, t.ID)
+	tr, err := s.hub.observed.Transcript(ctx, t.ID)
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return

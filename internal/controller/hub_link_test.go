@@ -70,7 +70,7 @@ func TestHubWorkerPortsOnDemand(t *testing.T) {
 	}
 	got := make(chan result, 1)
 	go func() {
-		p, fresh, err := th.h.WorkerPorts(context.Background(), id)
+		p, fresh, err := th.h.observed.Ports(context.Background(), id)
 		got <- result{p, fresh, err}
 	}()
 	req := fw.expect(protocol.MsgWorkerPortsRequest, 5*time.Second)
@@ -90,12 +90,12 @@ func TestHubWorkerPortsOnDemand(t *testing.T) {
 	// An unsolicited update replaces the cache; with the daemon gone, the cache answers.
 	fw.send(protocol.MsgWorkerPorts, protocol.WorkerPortsPayload{Ports: []protocol.ListeningPort{{Port: 8080}}})
 	waitFor(t, 3*time.Second, "cached ports", func() bool {
-		p, ok := th.h.ports.get(id)
+		p, ok := th.h.observed.CachedPorts(id)
 		return ok && len(p.Ports) == 1 && p.Ports[0].Port == 8080
 	})
 	fw.close()
 	waitFor(t, 3*time.Second, "worker to disconnect", func() bool { return !th.h.IsWorkerConnected(id) })
-	p, fresh, err := th.h.WorkerPorts(context.Background(), id)
+	p, fresh, err := th.h.observed.Ports(context.Background(), id)
 	if err != nil || fresh || len(p.Ports) != 1 || p.Ports[0].Port != 8080 {
 		t.Fatalf("cached ports %+v fresh %v err %v", p, fresh, err)
 	}
