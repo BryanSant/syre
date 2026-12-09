@@ -776,121 +776,148 @@ func writeChatMarkdown(w io.Writer, meta sessionSaveMeta, stream func(yield func
 	if err := writeHeaderBlock(w, meta); err != nil {
 		return err
 	}
-
-	var tb mdTurnBuf
-	var filesChanged []string
-	seenFiles := make(map[string]struct{})
-	addFile := func(p string) {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			return
-		}
-		if _, ok := seenFiles[p]; ok {
-			return
-		}
-		seenFiles[p] = struct{}{}
-		filesChanged = append(filesChanged, p)
+	mw := &chatMarkdown{w: w, seenFiles: make(map[string]struct{})}
+	if err := stream(mw.onEvent); err != nil {
+		return err
 	}
+	if err := mw.flush(); err != nil {
+		return err
+	}
+	return mw.writeFilesChanged()
+}
 
-	flush := func() error {
-		if tb.empty() {
-			return nil
+// chatMarkdown is an agent chat's Markdown transcript as writeChatMarkdown writes it:
+// the turn being buffered, and the files its tool calls edited.
+type chatMarkdown struct {
+	w            io.Writer
+	tb           mdTurnBuf
+	filesChanged []string
+	seenFiles    map[string]struct{}
+}
+
+// addFile records an edited path once, in the order first seen.
+func (m *chatMarkdown) addFile(p string) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return
+	}
+	if _, ok := m.seenFiles[p]; ok {
+		return
+	}
+	m.seenFiles[p] = struct{}{}
+	m.filesChanged = append(m.filesChanged, p)
+}
+
+// onEvent buffers a top-level chat event into the current turn, writing the turn out
+// when a new user message starts or the turn ends.
+func (m *chatMarkdown) onEvent(ev protocol.AgentChatEvent) error {
+	if ev.ParentToolCallID != "" {
+		return nil
+	}
+	switch ev.Kind {
+	case protocol.EventUserMessage:
+		if err := m.flush(); err != nil {
+			return err
 		}
-		if tb.userText != "" {
-			if _, err := fmt.Fprintf(w, "## You\n\n%s\n\n", tb.userText); err != nil {
+		m.tb.userText = strings.TrimSpace(ev.Text)
+	case protocol.EventMessageDelta:
+		m.tb.addDelta(ev.MessageID, ev.Text)
+	case protocol.EventMessage:
+		m.tb.setMessage(ev.MessageID, ev.Text)
+	case protocol.EventToolCall:
+		if ev.ToolCall != nil {
+			m.tb.upsertTool(*ev.ToolCall)
+		}
+	case protocol.EventTurnEnd:
+		return m.flush()
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan,
+		protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
+	}
+	return nil
+}
+
+// flush writes the buffered turn (the user's message, then the agent's text and tool
+// calls) and empties the buffer.
+func (m *chatMarkdown) flush() error {
+	if m.tb.empty() {
+		return nil
+	}
+	if m.tb.userText != "" {
+		if _, err := fmt.Fprintf(m.w, "## You\n\n%s\n\n", m.tb.userText); err != nil {
+			return err
+		}
+	}
+	hasAgent := false
+	for _, b := range m.tb.blocks {
+		if b.kind == "tool" || strings.TrimSpace(b.text) != "" {
+			hasAgent = true
+			break
+		}
+	}
+	if hasAgent {
+		if err := m.writeAgent(); err != nil {
+			return err
+		}
+	}
+	m.tb.reset()
+	return nil
+}
+
+// writeAgent writes the turn's agent section: its text blocks, and its tool calls as
+// list items (recording the files they edited).
+func (m *chatMarkdown) writeAgent() error {
+	w := m.w
+	if _, err := fmt.Fprintln(w, "## Agent"); err != nil {
+		return err
+	}
+	prevKind := ""
+	for _, b := range m.tb.blocks {
+		switch b.kind {
+		case "text":
+			body := strings.TrimRight(b.text, " \t\r\n")
+			body = strings.TrimLeft(body, "\r\n")
+			if body == "" {
+				continue
+			}
+			if _, err := fmt.Fprintf(w, "\n%s\n", body); err != nil {
 				return err
 			}
-		}
-		hasAgent := false
-		for _, b := range tb.blocks {
-			if b.kind == "tool" || strings.TrimSpace(b.text) != "" {
-				hasAgent = true
-				break
-			}
-		}
-		if hasAgent {
-			if _, err := fmt.Fprintln(w, "## Agent"); err != nil {
-				return err
-			}
-			prevKind := ""
-			for _, b := range tb.blocks {
-				switch b.kind {
-				case "text":
-					body := strings.TrimRight(b.text, " \t\r\n")
-					body = strings.TrimLeft(body, "\r\n")
-					if body == "" {
-						continue
-					}
-					if _, err := fmt.Fprintf(w, "\n%s\n", body); err != nil {
-						return err
-					}
-					prevKind = "text"
-				case "tool":
-					if prevKind != "tool" {
-						if _, err := fmt.Fprintln(w); err != nil {
-							return err
-						}
-					}
-					if _, err := fmt.Fprintf(w, "- %s\n", formatToolCallLine(b.call)); err != nil {
-						return err
-					}
-					for _, p := range editedPathsOf(b.call) {
-						addFile(p)
-					}
-					prevKind = "tool"
+			prevKind = "text"
+		case "tool":
+			if prevKind != "tool" {
+				if _, err := fmt.Fprintln(w); err != nil {
+					return err
 				}
 			}
-			if _, err := fmt.Fprintln(w); err != nil {
+			if _, err := fmt.Fprintf(w, "- %s\n", formatToolCallLine(b.call)); err != nil {
 				return err
 			}
+			for _, p := range editedPathsOf(b.call) {
+				m.addFile(p)
+			}
+			prevKind = "tool"
 		}
-		tb.reset()
-		return nil
 	}
+	_, err := fmt.Fprintln(w)
+	return err
+}
 
-	if err := stream(func(ev protocol.AgentChatEvent) error {
-		if ev.ParentToolCallID != "" {
-			return nil
-		}
-		switch ev.Kind {
-		case protocol.EventUserMessage:
-			if err := flush(); err != nil {
-				return err
-			}
-			tb.userText = strings.TrimSpace(ev.Text)
-		case protocol.EventMessageDelta:
-			tb.addDelta(ev.MessageID, ev.Text)
-		case protocol.EventMessage:
-			tb.setMessage(ev.MessageID, ev.Text)
-		case protocol.EventToolCall:
-			if ev.ToolCall != nil {
-				tb.upsertTool(*ev.ToolCall)
-			}
-		case protocol.EventTurnEnd:
-			return flush()
-		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan,
-			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
-			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
-		}
+// writeFilesChanged writes the "Files changed" section when tool calls edited files.
+func (m *chatMarkdown) writeFilesChanged() error {
+	if len(m.filesChanged) == 0 {
 		return nil
-	}); err != nil {
+	}
+	if _, err := fmt.Fprintln(m.w, "## Files changed"); err != nil {
 		return err
 	}
-	if err := flush(); err != nil {
+	if _, err := fmt.Fprintln(m.w); err != nil {
 		return err
 	}
-	if len(filesChanged) > 0 {
-		if _, err := fmt.Fprintln(w, "## Files changed"); err != nil {
+	for _, p := range m.filesChanged {
+		if _, err := fmt.Fprintf(m.w, "- %s\n", p); err != nil {
 			return err
-		}
-		if _, err := fmt.Fprintln(w); err != nil {
-			return err
-		}
-		for _, p := range filesChanged {
-			if _, err := fmt.Fprintf(w, "- %s\n", p); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
