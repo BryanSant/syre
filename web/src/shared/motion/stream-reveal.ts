@@ -21,5 +21,9 @@ export function nextStreamLength(full: string, currentLen: number): number {
       next = lookahead + 1;
     }
   }
+  // Never stop between the two halves of a surrogate pair (an emoji, a CJK extension
+  // character): the half shown alone renders as a replacement glyph.
+  const prev = full.charCodeAt(next - 1);
+  if (next < target && prev >= 0xd800 && prev <= 0xdbff) next++;
   return next;
 }

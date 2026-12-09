@@ -22,4 +22,12 @@ describe('nextStreamLength', () => {
     expect(step).toBeGreaterThanOrEqual(50);
     expect(step).toBeLessThan(burst.length);
   });
+
+  it('never splits a surrogate pair', () => {
+    const text = '😀'.repeat(200);
+    for (let at = 0; at < text.length; ) {
+      at = nextStreamLength(text, at);
+      expect(at % 2).toBe(0);
+    }
+  });
 });
