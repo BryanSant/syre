@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/proctree"
 )
@@ -1144,7 +1145,7 @@ func compactJSON(raw jsontext.Value) string {
 	// Compact in place of a decode/re-encode round trip: keeps the agent's member
 	// order and does not HTML-escape.
 	v := raw.Clone()
-	if v.Compact(agentDecodeOpts) == nil {
+	if v.Compact(drivers.AgentDecodeOpts) == nil {
 		return string(v)
 	}
 	return string(raw)

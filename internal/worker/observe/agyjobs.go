@@ -3,7 +3,6 @@ package observe
 import (
 	"cmp"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"regexp"
 	"strconv"
 	"strings"
@@ -74,7 +73,7 @@ func agyCallJob(sessionID string, st agyStep, tc *protocol.AgentToolCall) *proto
 		Role        string `json:"Role"`
 		TypeName    string `json:"TypeName"`
 	}
-	_ = json.Unmarshal(jsontext.Value(pbBytes(st.Payload, 5, 4, 3)), &a)
+	_ = unmarshal(jsontext.Value(pbBytes(st.Payload, 5, 4, 3)), &a)
 	switch tc.Name {
 	case "run_command":
 		task := pbBytes(st.Payload, 148)

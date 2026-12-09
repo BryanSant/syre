@@ -19,6 +19,8 @@ import (
 	"errors"
 	"io"
 	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
 var replacementChar = []byte("�")
@@ -98,12 +100,9 @@ func (l *lineReader) Err() error {
 	return l.err
 }
 
-// agentDecodeOpts decode JSON produced by agent CLIs and their protocols.
-var agentDecodeOpts = json.JoinOptions(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
-
-// unmarshal decodes agent-produced JSON leniently (see agentDecodeOpts).
+// unmarshal decodes agent-produced JSON leniently (see drivers.AgentDecodeOpts).
 func unmarshal(b []byte, v any) error {
-	return json.Unmarshal(b, v, agentDecodeOpts)
+	return json.Unmarshal(b, v, drivers.AgentDecodeOpts)
 }
 
 // lineOpts encode messages for the stdio protocols: invalid UTF-8 in strings is

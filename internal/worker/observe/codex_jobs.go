@@ -1,7 +1,6 @@
 package observe
 
 import (
-	"encoding/json/v2"
 	"path"
 	"regexp"
 	"strconv"
@@ -201,7 +200,7 @@ func codexExecCommands(name, input string) []string {
 	var cmds []string
 	for _, m := range codexCmdRe.FindAllStringSubmatch(input, 5) {
 		var s string
-		if json.Unmarshal([]byte(`"`+m[1]+`"`), &s) != nil {
+		if unmarshal([]byte(`"`+m[1]+`"`), &s) != nil {
 			s = m[1]
 		}
 		if s = strings.TrimSpace(s); s != "" {
@@ -213,7 +212,7 @@ func codexExecCommands(name, input string) []string {
 			Cmd     string   `json:"cmd"`
 			Command []string `json:"command"`
 		}
-		if json.Unmarshal([]byte(input), &a) == nil {
+		if unmarshal([]byte(input), &a) == nil {
 			if s := strings.TrimSpace(cmpOr(a.Cmd, codexCommandLine(a.Command))); s != "" {
 				cmds = append(cmds, s)
 			}

@@ -180,7 +180,7 @@ func (c *CopilotSource) cwdOf(path string) string {
 	chunk, _, _ := readRecords(path, 0, cwdHeadMax)
 	for line := range bytes.Lines(chunk) {
 		var r copilotEvent
-		if json.Unmarshal(line, &r) != nil || r.Type != "session.start" {
+		if unmarshal(line, &r) != nil || r.Type != "session.start" {
 			continue
 		}
 		var d struct {
@@ -188,7 +188,7 @@ func (c *CopilotSource) cwdOf(path string) string {
 				Cwd string `json:"cwd"`
 			} `json:"context"`
 		}
-		if json.Unmarshal(r.Data, &d) == nil {
+		if unmarshal(r.Data, &d) == nil {
 			cwd = d.Context.Cwd
 		}
 		break
@@ -429,7 +429,7 @@ func copilotPromptTool(name string, args jsontext.Value) string {
 		Question string `json:"question"` // its older question form
 		Summary  string `json:"summary"`
 	}
-	_ = json.Unmarshal(args, &a)
+	_ = unmarshal(args, &a)
 	var w, what string
 	switch name {
 	case "ask_user":
@@ -481,7 +481,7 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 		Path        string `json:"path"`
 		Description string `json:"description"`
 	}
-	_ = json.Unmarshal(args, &a)
+	_ = unmarshal(args, &a)
 	switch name {
 	case "bash", "powershell", "shell", "write_bash", "write_powershell":
 		tc.Kind = protocol.ToolExecute
@@ -619,7 +619,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 	}
 	for line := range bytes.Lines(lines) {
 		var e copilotEvent
-		if json.Unmarshal(line, &e) != nil {
+		if unmarshal(line, &e) != nil {
 			continue
 		}
 		at := e.Timestamp
@@ -634,7 +634,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			}
 		}
 		var d copilotData
-		if json.Unmarshal(e.Data, &d) != nil {
+		if unmarshal(e.Data, &d) != nil {
 			continue
 		}
 		switch e.Type {
@@ -646,7 +646,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			model = cmpOr(d.ChosenModel, model)
 		case "user.message":
 			var text string
-			if json.Unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
+			if unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
 				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: e.ID, Text: redactCut(text, claudePromptMax)}, at)
 				set(protocol.ChatStatusWorking, at)
 				final = false
@@ -661,7 +661,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 				add(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: redactCut(d.ReasoningText, claudeMessageMax)}, at)
 			}
 			var text string
-			if json.Unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
+			if unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
 				set(protocol.ChatStatusWorking, at)
 				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmpOr(d.MessageID, e.ID), Text: redactCut(text, claudeMessageMax)}, at)
 			}

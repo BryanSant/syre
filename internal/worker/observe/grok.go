@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -291,7 +290,7 @@ func (g *GrokSource) metaOf(dir string) grokMeta {
 				Model string `json:"current_model_id"`
 				Kind  string `json:"session_kind"`
 			}
-			if json.Unmarshal(raw, &s) == nil {
+			if unmarshal(raw, &s) == nil {
 				m.cwd, m.title, m.model, m.subagent = s.Info.Cwd, s.Title, s.Model, s.Kind == "subagent"
 			}
 		}
@@ -416,7 +415,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 	}
 	for line := range bytes.Lines(lines) {
 		var r grokRecord
-		if json.Unmarshal(line, &r) != nil || len(r.Params.Update) == 0 {
+		if unmarshal(line, &r) != nil || len(r.Params.Update) == 0 {
 			continue
 		}
 		at := time.Unix(r.Timestamp, 0)
@@ -437,7 +436,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 			continue
 		}
 		var u grokUpdate
-		if json.Unmarshal(r.Params.Update, &u) != nil {
+		if unmarshal(r.Params.Update, &u) != nil {
 			continue
 		}
 		switch {

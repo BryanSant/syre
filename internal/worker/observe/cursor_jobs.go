@@ -2,7 +2,6 @@ package observe
 
 import (
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"os"
@@ -85,11 +84,11 @@ func cursorUnwrap(name string, args jsontext.Value) (string, jsontext.Value) {
 		ToolName  string         `json:"toolName"`
 		Arguments jsontext.Value `json:"arguments"`
 	}
-	if json.Unmarshal(args, &dyn) != nil || dyn.ToolName == "" {
+	if unmarshal(args, &dyn) != nil || dyn.ToolName == "" {
 		return name, args
 	}
 	var s string
-	if json.Unmarshal(dyn.Arguments, &s) == nil {
+	if unmarshal(dyn.Arguments, &s) == nil {
 		return dyn.ToolName, jsontext.Value(s)
 	}
 	return dyn.ToolName, dyn.Arguments
@@ -121,7 +120,7 @@ func cursorStartJob(id string, call cursorToolUse) *protocol.AgentJob {
 		return nil
 	}
 	var a cursorJobArgs
-	_ = json.Unmarshal(call.args, &a)
+	_ = unmarshal(call.args, &a)
 	return &protocol.AgentJob{ToolCallID: id, Kind: protocol.JobAgent, Title: oneLineCut(a.Description, 160),
 		AgentType: a.SubagentType, Background: a.background(), Status: protocol.JobRunning}
 }
@@ -162,12 +161,12 @@ func (o cursorResultOutput) background() bool {
 func readCursorResultOptions(opts jsontext.Value) (cursorResultOptions, cursorResultOutput) {
 	var o cursorResultOptions
 	var out cursorResultOutput
-	if len(opts) == 0 || json.Unmarshal(opts, &o) != nil {
+	if len(opts) == 0 || unmarshal(opts, &o) != nil {
 		return o, out
 	}
-	if json.Unmarshal(o.Cursor.Result.Output, &out) != nil || (out.Success.ShellID == nil && out.Success.AgentID == "") {
+	if unmarshal(o.Cursor.Result.Output, &out) != nil || (out.Success.ShellID == nil && out.Success.AgentID == "") {
 		out = cursorResultOutput{}
-		_ = json.Unmarshal(o.Cursor.Result.OutputDigest, &out)
+		_ = unmarshal(o.Cursor.Result.OutputDigest, &out)
 	}
 	return o, out
 }
@@ -194,7 +193,7 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 	}
 	o, out := readCursorResultOptions(opts)
 	var a cursorJobArgs
-	_ = json.Unmarshal(call.args, &a)
+	_ = unmarshal(call.args, &a)
 	switch {
 	case isCursorShell(name):
 		if p.IsError || o.Cursor.Result.IsError {

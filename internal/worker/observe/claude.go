@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"html"
 	"io"
@@ -395,7 +394,7 @@ func (c *ClaudeSource) livePidFiles(dir string) map[string]claudePidFile {
 			continue
 		}
 		var pf claudePidFile
-		if json.Unmarshal(raw, &pf) != nil || pf.PID <= 0 || pf.SessionID == "" {
+		if unmarshal(raw, &pf) != nil || pf.PID <= 0 || pf.SessionID == "" {
 			continue
 		}
 		if _, known := procs[pf.PID]; !known && procs != nil && !fresh {
@@ -479,7 +478,7 @@ func (c *ClaudeSource) cwdOf(path string) string {
 		var r struct {
 			Cwd string `json:"cwd"`
 		}
-		if json.Unmarshal(line, &r) == nil && r.Cwd != "" {
+		if unmarshal(line, &r) == nil && r.Cwd != "" {
 			cwd = r.Cwd
 			break
 		}
@@ -650,11 +649,11 @@ type claudeRecBlock struct {
 
 func (m claudeRecMessage) blocks() []claudeRecBlock {
 	var bs []claudeRecBlock
-	if json.Unmarshal(m.Content, &bs) == nil {
+	if unmarshal(m.Content, &bs) == nil {
 		return bs
 	}
 	var text string
-	if json.Unmarshal(m.Content, &text) == nil && text != "" {
+	if unmarshal(m.Content, &text) == nil && text != "" {
 		return []claudeRecBlock{{Type: "text", Text: text}}
 	}
 	return nil
@@ -669,7 +668,7 @@ func claudeStartJob(b claudeRecBlock) *protocol.AgentJob {
 		SubagentType string         `json:"subagent_type"`
 		Background   jsontext.Value `json:"run_in_background"`
 	}
-	if json.Unmarshal(b.Input, &in) != nil {
+	if unmarshal(b.Input, &in) != nil {
 		return nil
 	}
 	bg := strings.Trim(string(in.Background), `" `) == "true"
@@ -689,7 +688,7 @@ func claudeStartJob(b claudeRecBlock) *protocol.AgentJob {
 			TaskID  string `json:"task_id"`
 			ShellID string `json:"shell_id"`
 		}
-		if json.Unmarshal(b.Input, &stop) != nil || stop.TaskID+stop.ShellID == "" {
+		if unmarshal(b.Input, &stop) != nil || stop.TaskID+stop.ShellID == "" {
 			return nil
 		}
 		return &protocol.AgentJob{TaskID: stop.TaskID + stop.ShellID, Status: protocol.JobKilled}
@@ -719,7 +718,7 @@ func claudeResultJob(blocks []claudeRecBlock, result jsontext.Value) *protocol.A
 		BackgroundTaskID string `json:"backgroundTaskId"`
 	}
 	var agent chat.ClaudeAgentResult
-	if json.Unmarshal(result, &res) != nil || json.Unmarshal(result, &agent) != nil {
+	if unmarshal(result, &res) != nil || unmarshal(result, &agent) != nil {
 		return nil
 	}
 	switch {
@@ -927,7 +926,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 	}
 	for line := range bytes.Lines(lines) {
 		var r claudeRecord
-		if json.Unmarshal(line, &r) != nil {
+		if unmarshal(line, &r) != nil {
 			continue
 		}
 		if !r.Timestamp.IsZero() {
@@ -955,7 +954,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 				continue
 			}
 			var m claudeRecMessage
-			if json.Unmarshal(r.Message, &m) != nil {
+			if unmarshal(r.Message, &m) != nil {
 				continue
 			}
 			var prompt []string
@@ -1037,7 +1036,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 				continue
 			}
 			var m claudeRecMessage
-			if json.Unmarshal(r.Message, &m) != nil {
+			if unmarshal(r.Message, &m) != nil {
 				continue
 			}
 			if r.IsAPIError {

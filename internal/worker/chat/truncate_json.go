@@ -8,6 +8,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
 const jsonCutMarker = "…"
@@ -58,7 +60,7 @@ type jsonPair struct {
 }
 
 func parseJSONNode(s string) (jsonNode, bool) {
-	dec := jsontext.NewDecoder(strings.NewReader(s), agentDecodeOpts)
+	dec := jsontext.NewDecoder(strings.NewReader(s), drivers.AgentDecodeOpts)
 	n, ok := readJSONNode(dec)
 	if !ok {
 		return jsonNode{}, false
@@ -383,7 +385,7 @@ func truncateJSONStringToken(raw []byte, maxEncoded int) []byte {
 		return raw[:maxEncoded]
 	}
 	var s string
-	if err := json.Unmarshal(raw, &s, agentDecodeOpts); err != nil {
+	if err := json.Unmarshal(raw, &s, drivers.AgentDecodeOpts); err != nil {
 		return []byte(`"` + jsonCutMarker + `"`)
 	}
 	budget := maxEncoded - minTruncatedStringLen // bytes available for encoded prefix

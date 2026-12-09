@@ -2,7 +2,6 @@ package observe
 
 import (
 	"bytes"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"os"
@@ -112,7 +111,7 @@ func (h *agyHistory) parse(b []byte) {
 			Workspace      string `json:"workspace"`
 			ConversationID string `json:"conversationId"`
 		}
-		if json.Unmarshal(line, &r) != nil || r.Workspace == "" {
+		if unmarshal(line, &r) != nil || r.Workspace == "" {
 			continue
 		}
 		if r.ConversationID != "" {

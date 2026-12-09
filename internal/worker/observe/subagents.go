@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"os"
@@ -325,7 +324,7 @@ func claudeSubagentsDir(sessionPath string) string {
 func readClaudeSubagentMeta(transcript string) claudeSubagentMeta {
 	var m claudeSubagentMeta
 	if b, err := os.ReadFile(strings.TrimSuffix(transcript, ".jsonl") + ".meta.json"); err == nil {
-		_ = json.Unmarshal(b, &m) // a meta file claude is still writing reads as unknown: found again on the next poll
+		_ = unmarshal(b, &m) // a meta file claude is still writing reads as unknown: found again on the next poll
 	}
 	return m
 }
@@ -483,11 +482,11 @@ func copilotSubagentEvents(lines []byte, agentID, parentToolCallID string) []pro
 	var out []protocol.AgentChatEvent
 	for line := range bytes.Lines(lines) {
 		var e copilotEvent
-		if json.Unmarshal(line, &e) != nil {
+		if unmarshal(line, &e) != nil {
 			continue
 		}
 		var d copilotData
-		if json.Unmarshal(e.Data, &d) != nil {
+		if unmarshal(e.Data, &d) != nil {
 			continue
 		}
 		belongs := (agentID != "" && e.AgentID == agentID) ||
@@ -499,12 +498,12 @@ func copilotSubagentEvents(lines []byte, agentID, parentToolCallID string) []pro
 		switch e.Type {
 		case "user.message":
 			var text string
-			if json.Unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
+			if unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
 				out = append(out, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: e.ID, Text: redactCut(text, claudePromptMax), At: at})
 			}
 		case "assistant.message":
 			var text string
-			if json.Unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
+			if unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
 				out = append(out, protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmpOr(d.MessageID, e.ID), Text: redactCut(text, claudeMessageMax), At: at})
 			}
 		case "tool.execution_start":

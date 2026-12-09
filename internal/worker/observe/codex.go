@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"io"
 	"os"
 	"path/filepath"
@@ -262,7 +261,7 @@ func (c *CodexSource) metaOf(path string) codexMeta {
 	head, _ := io.ReadAll(io.LimitReader(f, cwdHeadMax))
 	for line := range bytes.Lines(head) {
 		var r codexRecord
-		if json.Unmarshal(line, &r) != nil {
+		if unmarshal(line, &r) != nil {
 			continue
 		}
 		var p struct {
@@ -279,7 +278,7 @@ func (c *CodexSource) metaOf(path string) codexMeta {
 		}
 		switch r.Type {
 		case "session_meta", "turn_context":
-			if json.Unmarshal(r.Payload, &p) == nil {
+			if unmarshal(r.Payload, &p) == nil {
 				m.cwd = cmpOr(m.cwd, p.Cwd)
 				m.model = cmpOr(m.model, p.Model)
 				m.parent = cmpOr(m.parent, cmpOr(p.ParentThreadID, p.Source.Subagent.ThreadSpawn.ParentThreadID))
@@ -421,7 +420,7 @@ func codexToolCall(id, name, input string) *protocol.AgentToolCall {
 		var a struct {
 			TaskName string `json:"task_name"`
 		}
-		if json.Unmarshal([]byte(input), &a) == nil && a.TaskName != "" {
+		if unmarshal([]byte(input), &a) == nil && a.TaskName != "" {
 			tc.Title = "Agent: " + chat.Truncate(a.TaskName, 200)
 		}
 	}
@@ -439,13 +438,13 @@ func codexCommandLine(argv []string) string {
 // codexOutputText is a tool output's text: a string, or input_text items.
 func codexOutputText(raw jsontext.Value) string {
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if unmarshal(raw, &s) == nil {
 		return s
 	}
 	var items []struct {
 		Text string `json:"text"`
 	}
-	if json.Unmarshal(raw, &items) == nil {
+	if unmarshal(raw, &items) == nil {
 		var b strings.Builder
 		for _, it := range items {
 			b.WriteString(it.Text)
@@ -489,7 +488,7 @@ func codexOutputExitCode(s string) (int, bool) {
 				ExitCode *int `json:"exit_code"`
 			} `json:"metadata"`
 		}
-		if json.Unmarshal([]byte(t), &env) == nil {
+		if unmarshal([]byte(t), &env) == nil {
 			if env.ExitCode != nil {
 				return *env.ExitCode, true
 			}
@@ -563,11 +562,11 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 	}
 	for line := range bytes.Lines(lines) {
 		var r codexRecord
-		if json.Unmarshal(line, &r) != nil {
+		if unmarshal(line, &r) != nil {
 			continue
 		}
 		var p codexPayload
-		if json.Unmarshal(r.Payload, &p) != nil {
+		if unmarshal(r.Payload, &p) != nil {
 			continue
 		}
 		at := r.Timestamp
@@ -592,7 +591,7 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 				}
 			case "item_completed":
 				var it codexRecItem
-				if json.Unmarshal(p.Item, &it) != nil {
+				if unmarshal(p.Item, &it) != nil {
 					continue
 				}
 				switch it.Type {

@@ -128,6 +128,24 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 	}
 }
 
+// Tool output cut mid-character leaves a lone surrogate or a bad byte in the
+// transcript: the record still counts, so the tool call does not stay running.
+func TestClaudeEventsToleratesInvalidUTF8(t *testing.T) {
+	lines := strings.Join([]string{
+		`{"type":"assistant","message":{"id":"m1","model":"x","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cat log"}}]},"uuid":"a1","timestamp":"2026-11-20T10:00:01Z"}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"emoji \ud83d cut` + "\xff" + `"}]},"uuid":"u1","timestamp":"2026-11-20T10:00:02Z"}`,
+	}, "\n") + "\n"
+	var last protocol.AgentToolCall
+	for _, ev := range ClaudeEvents("sid", []byte(lines)) {
+		if ev.Kind == protocol.EventToolCall {
+			last = *ev.ToolCall
+		}
+	}
+	if last.Status != protocol.ToolCompleted {
+		t.Fatalf("tool call status = %q, want completed", last.Status)
+	}
+}
+
 func TestReadRecordsCompleteLinesOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	long := `{"type":"x","pad":"` + strings.Repeat("a", 100) + `"}`

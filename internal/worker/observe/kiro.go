@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"maps"
 	"os"
 	"path/filepath"
@@ -131,7 +130,7 @@ func (k *KiroSource) Discover(_ context.Context, since time.Time) ([]Session, er
 					mod = fi.ModTime() // a status change rewrites session.json alone
 				}
 				if raw, err := os.ReadFile(filepath.Join(dir, kiroSessionFile)); err == nil {
-					_ = json.Unmarshal(raw, &meta)
+					_ = unmarshal(raw, &meta)
 				}
 			}
 			key := "kiro/" + d.Account + "/" + id
@@ -180,7 +179,7 @@ func kiroLiveStatus(s string) protocol.ChatStatus {
 func readKiroLease(path string) (kiroLease, bool) {
 	var l kiroLease
 	raw, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(raw, &l) != nil || l.PID <= 0 {
+	if err != nil || unmarshal(raw, &l) != nil || l.PID <= 0 {
 		return l, false
 	}
 	return l, true
@@ -301,7 +300,7 @@ func kiroEvents(sessionID string, lines []byte, st *kiroReplay) []protocol.Agent
 	}
 	for line := range bytes.Lines(lines) {
 		var r kiroRecord
-		if json.Unmarshal(line, &r) != nil {
+		if unmarshal(line, &r) != nil {
 			continue
 		}
 		p, at := r.Payload, r.Timestamp
@@ -363,14 +362,14 @@ func kiroEvents(sessionID string, lines []byte, st *kiroReplay) []protocol.Agent
 // {type: text, text} items.
 func kiroText(raw jsontext.Value) string {
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if unmarshal(raw, &s) == nil {
 		return strings.TrimSpace(s)
 	}
 	var items []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
-	if json.Unmarshal(raw, &items) != nil {
+	if unmarshal(raw, &items) != nil {
 		return ""
 	}
 	var parts []string

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"io"
 	"maps"
 	"os"
@@ -253,7 +252,7 @@ func (m *MuseSource) metaOf(path string) museMeta {
 			continue
 		}
 		var r museRecord
-		if json.Unmarshal(line, &r) != nil || r.PayloadType != "runtime.session.metadata" {
+		if unmarshal(line, &r) != nil || r.PayloadType != "runtime.session.metadata" {
 			continue
 		}
 		var p struct {
@@ -262,7 +261,7 @@ func (m *MuseSource) metaOf(path string) museMeta {
 				ModelID       string `json:"model_id"`
 			} `json:"record"`
 		}
-		if json.Unmarshal(r.Payload, &p) == nil {
+		if unmarshal(r.Payload, &p) == nil {
 			meta.cwd = cmpOr(meta.cwd, p.Record.WorkspaceRoot)
 			meta.model = cmpOr(meta.model, p.Record.ModelID)
 		}
@@ -405,7 +404,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 	}
 	for line := range bytes.Lines(lines) {
 		var r museRecord
-		if json.Unmarshal(line, &r) != nil {
+		if unmarshal(line, &r) != nil {
 			continue
 		}
 		at := time.UnixMicro(r.RecordedAt)
@@ -423,7 +422,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 					ModelID string `json:"model_id"`
 				} `json:"record"`
 			}
-			if json.Unmarshal(r.Payload, &p) == nil && p.Record.ModelID != "" && st.model == "" {
+			if unmarshal(r.Payload, &p) == nil && p.Record.ModelID != "" && st.model == "" {
 				st.model = p.Record.ModelID
 			}
 			continue
@@ -432,7 +431,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 			continue
 		}
 		var p museRunPayload
-		if json.Unmarshal(r.Payload, &p) != nil {
+		if unmarshal(r.Payload, &p) != nil {
 			continue
 		}
 		ev := p.Event
@@ -493,7 +492,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 			results := ev.Results
 			if len(results) == 0 {
 				var one museToolResult
-				if json.Unmarshal(r.Payload, &struct {
+				if unmarshal(r.Payload, &struct {
 					Event *museToolResult `json:"event"`
 				}{&one}) == nil {
 					results = []museToolResult{one}
@@ -545,7 +544,7 @@ const museInputMax = 4000
 // holding one.
 func museArgsText(raw jsontext.Value) string {
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if unmarshal(raw, &s) == nil {
 		return s
 	}
 	return string(raw)
@@ -557,7 +556,7 @@ func museOutputText(raw jsontext.Value) string {
 		return ""
 	}
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if unmarshal(raw, &s) == nil {
 		return s
 	}
 	return string(raw)
@@ -577,7 +576,7 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(input, museInputMax))}
 	var args map[string]any
-	_ = json.Unmarshal([]byte(input), &args)
+	_ = unmarshal([]byte(input), &args)
 	str := func(keys ...string) string {
 		for _, k := range keys {
 			if s, ok := args[k].(string); ok && strings.TrimSpace(s) != "" {

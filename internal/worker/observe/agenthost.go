@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"regexp"
 	"strconv"
@@ -91,7 +90,7 @@ func readCursorBlobs(ctx context.Context, db *sql.DB, rootID string, offset, lim
 	}
 	for _, id := range conv.ids {
 		var m cursorMessage
-		if json.Unmarshal(blobs[id], &m) != nil || m.Role == "" {
+		if unmarshal(blobs[id], &m) != nil || m.Role == "" {
 			continue // not a message (or missing): skipped, still counted
 		}
 		m.BlobID = id
@@ -260,8 +259,8 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 	for i, m := range msgs {
 		var parts []cursorPart
 		var text string
-		if json.Unmarshal(m.Content, &text) != nil {
-			_ = json.Unmarshal(m.Content, &parts)
+		if unmarshal(m.Content, &text) != nil {
+			_ = unmarshal(m.Content, &parts)
 		} else {
 			parts = []cursorPart{{Type: "text", Text: text}}
 		}
@@ -380,7 +379,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 					done.Status = protocol.ToolFailed
 				}
 				var res string
-				if json.Unmarshal(p.Result, &res) != nil {
+				if unmarshal(p.Result, &res) != nil {
 					res = string(p.Result)
 				}
 				if done.Kind == protocol.ToolExecute {
@@ -424,7 +423,7 @@ func cursorInterrupted(opts jsontext.Value) bool {
 			PendingSince int64 `json:"pendingToolCallStartedAtMs"`
 		} `json:"cursor"`
 	}
-	return json.Unmarshal(opts, &o) == nil && o.Cursor.PendingSince != 0
+	return unmarshal(opts, &o) == nil && o.Cursor.PendingSince != 0
 }
 
 var cursorExitCodeRe = regexp.MustCompile(`(?i)^Exit code:\s*(-?\d+)$`)
@@ -454,7 +453,7 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 		URL         string `json:"url"`
 		Description string `json:"description"`
 	}
-	_ = json.Unmarshal(args, &a)
+	_ = unmarshal(args, &a)
 	path := cmpOr(a.Path, cmpOr(a.FilePath, a.TargetFile))
 	switch strings.ToLower(name) {
 	case "shell", "bash", "run_terminal_cmd":

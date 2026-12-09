@@ -3,7 +3,6 @@ package observe
 import (
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -872,7 +871,7 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 		Summary     string `json:"toolSummary"`
 		Role        string `json:"Role"`
 	}
-	_ = json.Unmarshal(jsontext.Value(args), &a)
+	_ = unmarshal(jsontext.Value(args), &a)
 	if a.Summary != "" {
 		tc.Title = chat.Truncate(a.Summary, 200)
 	}

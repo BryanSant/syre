@@ -1,7 +1,6 @@
 package observe
 
 import (
-	"encoding/json/v2"
 	"strings"
 	"time"
 
@@ -86,7 +85,7 @@ func cliToolCall(id, name, input string) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(input, cliInputMax))}
 	var args map[string]any
-	_ = json.Unmarshal([]byte(input), &args)
+	_ = unmarshal([]byte(input), &args)
 	str := func(keys ...string) string {
 		for _, k := range keys {
 			if s, ok := args[k].(string); ok && strings.TrimSpace(s) != "" {

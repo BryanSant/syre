@@ -2,7 +2,6 @@ package observe
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"io/fs"
 	"os"
@@ -46,7 +45,7 @@ type grokHostMeta struct {
 func readGrokHostMeta(dir string) (grokHostMeta, bool) {
 	var m grokHostMeta
 	raw, err := os.ReadFile(filepath.Join(dir, "meta.json"))
-	if err != nil || json.Unmarshal(raw, &m) != nil {
+	if err != nil || unmarshal(raw, &m) != nil {
 		return m, false
 	}
 	return m, true
@@ -104,7 +103,7 @@ func grokHostSubagents(tdir string) []grokHostChild {
 					Content []cursorPart `json:"content"`
 				} `json:"message"`
 			}
-			if json.Unmarshal([]byte(line), &first) == nil {
+			if unmarshal([]byte(line), &first) == nil {
 				for _, p := range first.Message.Content {
 					if q := cursorQueryRe.FindStringSubmatch(p.Text); q != nil {
 						c.title = oneLineCut(strings.TrimSpace(q[1]), 160)
@@ -141,7 +140,7 @@ func grokHostChildCalls(ctx context.Context, host, parent string) map[string]str
 			continue
 		}
 		var child string
-		if json.Unmarshal(val, &child) != nil {
+		if unmarshal(val, &child) != nil {
 			child = strings.Trim(string(val), `"`)
 		}
 		out[child] = strings.TrimPrefix(key, prefix)

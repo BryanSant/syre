@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -220,7 +219,7 @@ func opencodeModel(raw string) string {
 	var m struct {
 		ID string `json:"id"`
 	}
-	if json.Unmarshal([]byte(raw), &m) != nil {
+	if unmarshal([]byte(raw), &m) != nil {
 		return ""
 	}
 	return m.ID
@@ -374,7 +373,7 @@ func readOpencodeMessages(ctx context.Context, path, id string, offset int64) ([
 	for rows.Next() {
 		var m opencodeMessage
 		var data []byte
-		if rows.Scan(&m.ID, &m.Created, &data) != nil || json.Unmarshal(data, &m.Data) != nil {
+		if rows.Scan(&m.ID, &m.Created, &data) != nil || unmarshal(data, &m.Data) != nil {
 			continue
 		}
 		msgs = append(msgs, m)
@@ -392,7 +391,7 @@ func readOpencodeMessages(ctx context.Context, path, id string, offset int64) ([
 			var pid string
 			var data []byte
 			var p opencodePart
-			if prows.Scan(&pid, &data) != nil || json.Unmarshal(data, &p) != nil {
+			if prows.Scan(&pid, &data) != nil || unmarshal(data, &p) != nil {
 				continue
 			}
 			p.ID = pid

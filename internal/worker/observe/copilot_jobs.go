@@ -1,7 +1,6 @@
 package observe
 
 import (
-	"encoding/json/v2"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -81,7 +80,7 @@ func copilotJobs(e copilotEvent, tools map[string]*protocol.AgentToolCall) []*pr
 		return nil
 	}
 	var d copilotJobRecord
-	if json.Unmarshal(e.Data, &d) != nil {
+	if unmarshal(e.Data, &d) != nil {
 		return nil
 	}
 	switch e.Type {

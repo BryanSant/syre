@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"io"
 	"maps"
 	"os"
@@ -239,7 +238,7 @@ func (p *PiSource) metaOf(path string) piMeta {
 	head, _ := io.ReadAll(io.LimitReader(f, cwdHeadMax))
 	for line := range bytes.Lines(head) {
 		var r piEntry
-		if json.Unmarshal(line, &r) != nil {
+		if unmarshal(line, &r) != nil {
 			continue
 		}
 		switch r.Type {
@@ -325,11 +324,11 @@ type piBlock struct {
 // piBlocks reads a message's content: a string (a user prompt) or an array of blocks.
 func piBlocks(raw jsontext.Value) []piBlock {
 	var text string
-	if json.Unmarshal(raw, &text) == nil {
+	if unmarshal(raw, &text) == nil {
 		return []piBlock{{Type: "text", Text: text}}
 	}
 	var out []piBlock
-	_ = json.Unmarshal(raw, &out)
+	_ = unmarshal(raw, &out)
 	return out
 }
 
@@ -382,7 +381,7 @@ func piEvents(sessionID string, lines []byte, st *piReplay) []protocol.AgentChat
 	}
 	for line := range bytes.Lines(lines) {
 		var r piEntry
-		if json.Unmarshal(line, &r) != nil {
+		if unmarshal(line, &r) != nil {
 			continue
 		}
 		at := r.Timestamp
