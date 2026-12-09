@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -136,7 +137,7 @@ func (d *Daemon) prepareSubscriptionOnboarding(p *protocol.AgentLoginStart) erro
 	if strings.TrimSpace(baseDir) == "" {
 		baseDir = os.TempDir()
 	}
-	stageDir, err := os.MkdirTemp(baseDir, ".syre-auth-login-*")
+	stageDir, err := os.MkdirTemp(baseDir, loginStagePattern)
 	if err != nil {
 		return fmt.Errorf("create onboarding staging dir: %w", err)
 	}
@@ -372,9 +373,44 @@ func (d *Daemon) handleCredentialHarvestRequest(req protocol.CredentialHarvestRe
 	d.sendJSON(protocol.MsgCredentialHarvestResult, res)
 }
 
+func (s *subscriptionStageState) takeAll() []subscriptionStage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]subscriptionStage, 0, len(s.byLogin))
+	for _, st := range s.byLogin {
+		out = append(out, st)
+	}
+	s.byAccount, s.byLogin = nil, nil
+	return out
+}
+
+// loginStagePattern names a sign-in's staging directory (os.MkdirTemp pattern).
+const loginStagePattern = ".syre-auth-login-*"
+
+// shutdownLogin stops the sign-ins and removes their staging directories: a sign-in
+// ended by shutdown sends no event, so nothing else would.
 func (d *Daemon) shutdownLogin() {
 	if d.login != nil {
 		d.login.Shutdown()
+	}
+	for _, st := range d.subscriptionStages.takeAll() {
+		d.removeLoginStage(st.stageDir)
+	}
+}
+
+// sweepLoginStages removes the staging directories a syred that did not shut down
+// cleanly left in the state directory. Run calls it before any sign-in can start.
+func (d *Daemon) sweepLoginStages() {
+	dir := strings.TrimSpace(d.cfg.StateDir)
+	if dir == "" {
+		return // stages went to the shared temp directory, where another syred may own them
+	}
+	stale, err := filepath.Glob(filepath.Join(dir, loginStagePattern))
+	if err != nil {
+		return // the pattern is constant and valid
+	}
+	for _, stage := range stale {
+		d.removeLoginStage(stage)
 	}
 }
 

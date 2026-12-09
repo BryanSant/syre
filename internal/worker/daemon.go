@@ -525,6 +525,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.shutdown()
 		return nil
 	}
+	d.sweepLoginStages()
 	// Vitals are sampled (and spooled) whether or not a hub is connected.
 	bgCtx, bgCancel := context.WithCancel(ctx)
 	d.bgCancel = bgCancel
