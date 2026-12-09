@@ -2,6 +2,7 @@ import { Errored, Show, type Component } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useApp } from '../core/app-context';
 import { isChunkLoadError } from '../core/services/app-update.service';
+import { errorText } from './error-text';
 
 export interface ContainedProps {
   /** What failed, for the message ("The Plan view", "This dialog", "This message"). */
@@ -24,7 +25,7 @@ export function Contained(props: ContainedProps) {
         const e = err();
         if (isChunkLoadError(e)) queueMicrotask(() => app.appUpdate.chunkFailed());
         console.error(`${props.name} failed to render`, e);
-        const message = e instanceof Error ? e.message : String(e);
+        const message = errorText(e, String(e));
         return (
           <div
             role="alert"

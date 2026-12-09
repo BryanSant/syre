@@ -8,6 +8,7 @@ import { ModalDialog } from '../../shared/ModalDialog';
 import { Popover } from '../../shared/Popover';
 import { statsLabel, turnBadge, turnFiles, turnOf, turnStored } from './snapshot-logic';
 import type { TurnSnapshots } from './snapshot.models';
+import { errorText } from '../../shared/error-text';
 
 export interface TurnChangesProps {
   chatId: string;
@@ -17,8 +18,6 @@ export interface TurnChangesProps {
   /** The chat's machine, for the fork's default and the revert. */
   machineId?: string;
 }
-
-const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** "Fork from here": pick a machine; the new chat starts at the end of the turn. */
 function ForkDialog(props: { chatId: string; turn: TurnSnapshots; machineId?: string; onClose: () => void }) {
@@ -46,7 +45,7 @@ function ForkDialog(props: { chatId: string; turn: TurnSnapshots; machineId?: st
       if (navigate) navigate(href);
       else app.ui.openInWork(res.chat_sid);
     } catch (e) {
-      setError(errText(e, 'The fork failed'));
+      setError(errorText(e, 'The fork failed'));
     } finally {
       setBusy(false);
     }
@@ -119,7 +118,7 @@ function RevertDialog(props: { chatId: string; turn: TurnSnapshots; onClose: () 
       app.toast.showInfo(`Files are back to the end of turn ${props.turn.seq}.`);
       props.onClose();
     } catch (e) {
-      setError(errText(e, 'The revert failed'));
+      setError(errorText(e, 'The revert failed'));
     } finally {
       setBusy(false);
     }

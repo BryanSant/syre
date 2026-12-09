@@ -2,10 +2,7 @@ import { writableSignal } from '../../core/state/orchestrator.store';
 import { compareTimes } from '../../shared/time-order';
 import type { RegistryApiService } from './registry-api.service';
 import type { ImagePush, PushTarget } from './registry.models';
-
-function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+import { errorText } from '../../shared/error-text';
 
 /**
  * A project's push targets (where its pipeline images are published) and the pushes to them,

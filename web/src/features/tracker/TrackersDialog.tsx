@@ -21,6 +21,7 @@ import {
   trackerSummary,
   validateConfig,
 } from './tracker.models';
+import { errorText } from '../../shared/error-text';
 
 /** The tracker REST routes (internal/controller/tracker_api.go; a person's session only). */
 export class TrackerApiService {
@@ -49,10 +50,6 @@ export class TrackerApiService {
   sync(id: string): Promise<Tracker> {
     return this.api.request(`/api/trackers/${encodeURIComponent(id)}/sync`, { method: 'POST', body: '{}' });
   }
-}
-
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** A kind's config fields, typed per kind. */
@@ -138,7 +135,7 @@ function TokenRow(props: { host: string; forge?: ForgeHost; onSaved: () => void 
       setOpen(false);
       props.onSaved();
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     }
   }
 
@@ -211,7 +208,7 @@ export function TrackersDialog(props: TrackersDialogProps) {
       setForges(f.forges);
       setError('');
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     }
   }
 
@@ -227,7 +224,7 @@ export function TrackersDialog(props: TrackersDialogProps) {
       await fn();
       setError('');
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -281,7 +278,7 @@ export function TrackersDialog(props: TrackersDialogProps) {
     } catch (err) {
       const row = err instanceof ApiError ? (err.details['tracker'] as Tracker | undefined) : undefined;
       if (row?.id) put(row);
-      setSyncErrors((m) => ({ ...m, [t.id]: message(err) }));
+      setSyncErrors((m) => ({ ...m, [t.id]: errorText(err) }));
     } finally {
       setBusy(false);
     }

@@ -4,6 +4,7 @@ import { Icon } from '../../shared/Icon';
 import { ago } from '../auth/devices-logic';
 import { SSH_KEY_HINT } from './githost';
 import type { GitSsh, SshKey } from './githost.models';
+import { errorText } from '../../shared/error-text';
 
 /**
  * Settings → Devices, "Git over SSH": whether the hub serves its hosted repos over SSH
@@ -19,15 +20,13 @@ export function GitSshKeys() {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
 
-  const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
   onSettled(() => {
     Promise.all([app.githostApi.ssh(), app.githostApi.listKeys()])
       .then(([s, k]) => {
         setSsh(s);
         setKeys(k);
       })
-      .catch((err: unknown) => setError(message(err)));
+      .catch((err: unknown) => setError(errorText(err)));
   });
 
   const run = async (fn: () => Promise<void>) => {
@@ -36,7 +35,7 @@ export function GitSshKeys() {
     try {
       await fn();
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

@@ -6,6 +6,7 @@ import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
 import { SyPopover } from '../../shared/Popover';
 import { Tooltip } from '../../shared/Tooltip';
+import { errorText } from '../../shared/error-text';
 
 function isConflictBusy(c: AdoptObservedResult): boolean {
   return c.status === 'working' || c.status === 'awaiting_decision' || (c.active_jobs ?? 0) > 0;
@@ -73,7 +74,7 @@ export function AdoptButton(props: AdoptButtonProps) {
         setPopoverOpen(true);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not adopt session');
+      setError(errorText(err, 'Could not adopt session'));
       setPopoverOpen(true);
     } finally {
       setBusy(false);
@@ -95,7 +96,7 @@ export function AdoptButton(props: AdoptButtonProps) {
         setConflict(res);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not schedule adopt');
+      setError(errorText(err, 'Could not schedule adopt'));
     } finally {
       setBusy(false);
     }
@@ -115,7 +116,7 @@ export function AdoptButton(props: AdoptButtonProps) {
         if (res.reason) setError(res.reason);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not adopt session');
+      setError(errorText(err, 'Could not adopt session'));
     } finally {
       setBusy(false);
     }

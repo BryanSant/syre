@@ -3,6 +3,7 @@ import { useApp } from '../core/app-context';
 import type { FSEntry } from '../core/models/syre.models';
 import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
+import { errorText } from './error-text';
 
 let nextPickerId = 0;
 
@@ -100,7 +101,7 @@ export function RemoteDirPicker(props: RemoteDirPickerProps) {
       }
     } catch (err) {
       if (seq !== browseSeq) return;
-      setBrowseError(err instanceof Error ? err.message : 'Unable to browse remote host');
+      setBrowseError(errorText(err, 'Unable to browse remote host'));
       setBrowseEntries([]);
     } finally {
       if (seq === browseSeq) setLoadingBrowse(false);

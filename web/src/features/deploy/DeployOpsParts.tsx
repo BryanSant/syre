@@ -1,6 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
-import { ApiError } from '../../core/services/api-client.service';
 import type { Repo } from '../../core/models/syre.models';
 import { displayId } from '../../shared/DisplayId';
 import { ToneChip } from '../../shared/ToneChip';
@@ -19,6 +18,7 @@ import {
   externalStateTone,
   shortSha,
 } from './deploy.models';
+import { errorText } from '../../shared/error-text';
 
 /**
  * Projects and repos → a repo's Release section: whether its releases also wait for its
@@ -128,7 +128,7 @@ export function CommitChecks(props: { projectId: string; repo: string; sha: stri
       setStatus(await app.deployApi.commitChecks(projectId, repo, sha));
     } catch (err) {
       setStatus(null);
-      setError(err instanceof ApiError || err instanceof Error ? err.message : String(err));
+      setError(errorText(err, String(err)));
     } finally {
       setLoading(false);
     }

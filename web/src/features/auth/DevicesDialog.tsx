@@ -16,6 +16,7 @@ import {
   mcpJsonSnippet,
   whereFrom,
 } from './devices-logic';
+import { errorText } from '../../shared/error-text';
 
 export type DevicesView = 'list' | 'add' | 'mcp';
 
@@ -119,7 +120,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
       setSelectedCandidateIdx(0);
       setNow(Date.now());
     } catch (err) {
-      setPairError(err instanceof Error ? err.message : 'Could not create a code');
+      setPairError(errorText(err, 'Could not create a code'));
     }
   }
 
@@ -171,7 +172,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
       const net = await app.api.setNetworkAccess(enabled);
       setNetwork(net);
     } catch (err) {
-      setNetworkError(err instanceof Error ? err.message : 'Could not update network access');
+      setNetworkError(errorText(err, 'Could not update network access'));
     } finally {
       setNetworkBusy(false);
     }
@@ -185,7 +186,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
       setNetwork(net);
       await mintPairingCode();
     } catch (err) {
-      setNetworkError(err instanceof Error ? err.message : 'Could not enable network access');
+      setNetworkError(errorText(err, 'Could not enable network access'));
     } finally {
       setNetworkBusy(false);
     }
@@ -214,7 +215,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
       await app.devices.rename(id, trimmed);
       setEditingId('');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Rename failed');
+      setActionError(errorText(err, 'Rename failed'));
     }
   }
 
@@ -224,7 +225,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
     try {
       await app.devices.revoke(id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Revoke failed');
+      setActionError(errorText(err, 'Revoke failed'));
     }
   }
 
@@ -235,7 +236,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
     try {
       setMcp(await app.api.createMcpCredential(mcpName().trim() || 'MCP client'));
     } catch (err) {
-      setMcpError(err instanceof Error ? err.message : 'Could not create a credential');
+      setMcpError(errorText(err, 'Could not create a credential'));
     } finally {
       setMcpBusy(false);
     }

@@ -15,6 +15,7 @@ import {
   installedOn,
   subscriptionHealth,
 } from './add-agent-logic';
+import { errorText } from '../../shared/error-text';
 
 const STEPS: ReadonlyArray<{ id: AddAgentStep; label: string }> = [
   { id: 'pick', label: 'Agent' },
@@ -28,10 +29,6 @@ const CHECK_TIMEOUT_MS = 90_000;
 
 function agentLabel(id: SubscriptionProviderId): string {
   return SUBSCRIPTION_PROVIDERS.find((p) => p.id === id)?.label ?? id;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**

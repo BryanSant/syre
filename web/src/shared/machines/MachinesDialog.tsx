@@ -7,6 +7,7 @@ import { Icon } from '../Icon';
 import { ModalDialog } from '../ModalDialog';
 import type { MachineGroup } from './machine-target';
 import { MachineTable } from './MachineTable';
+import { errorText } from '../error-text';
 
 export type { MachinesDialogState, MachinesMode };
 
@@ -128,7 +129,7 @@ export function MachinesDialog(props: MachinesDialogProps) {
       setEditing(null);
       toBrowse();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the group');
+      setError(errorText(err, 'Could not save the group'));
     } finally {
       setBusy(false);
     }
@@ -140,7 +141,7 @@ export function MachinesDialog(props: MachinesDialogProps) {
     try {
       await fleet.deleteGroup(g.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete the group');
+      setError(errorText(err, 'Could not delete the group'));
     } finally {
       setBusy(false);
     }

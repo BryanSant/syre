@@ -4,6 +4,7 @@ import { isDirectChatSession } from '../../core/state/work-logic';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
 import { Tooltip } from '../../shared/Tooltip';
+import { errorText } from '../../shared/error-text';
 
 const TASK_ENDED = new Set(['completed', 'failed', 'canceled']);
 const CHAT_TURN_RUNNING = new Set(['working', 'starting', 'awaiting_decision']);
@@ -78,7 +79,7 @@ export function EndSessionButton(props: EndSessionButtonProps) {
       await app.api.endChatSession(c.id, END_SESSION_GRACE_S);
       return true;
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : 'Could not end the session');
+      setError(errorText(e, 'Could not end the session'));
       return false;
     } finally {
       setBusy(false);

@@ -1,10 +1,7 @@
 import { writableSignal } from '../../core/state/orchestrator.store';
 import type { DeployApiService, ReleaseGates } from './deploy-api.service';
 import type { Head, ReleaseGate } from './deploy.models';
-
-function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+import { errorText } from '../../shared/error-text';
 
 /**
  * Release gates (docs/design/factory.md, "External CI and the release gate"): whether each

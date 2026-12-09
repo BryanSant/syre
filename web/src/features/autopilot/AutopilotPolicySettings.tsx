@@ -31,6 +31,7 @@ import {
   type QuestionSettings,
   SAFETY_VALVE_CATEGORIES,
 } from '../../core/models/question.models';
+import { errorText } from '../../shared/error-text';
 
 type PolicyTab = 'track1' | 'track2';
 
@@ -129,7 +130,7 @@ export function AutopilotPolicySettings() {
       const bundle = await app.api.getAutopilotPolicy(pid);
       applyBundle(bundle);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load Autopilot policy.');
+      setError(errorText(e, 'Failed to load Autopilot policy.'));
     } finally {
       setLoading(false);
     }
@@ -181,7 +182,7 @@ export function AutopilotPolicySettings() {
       applyBundle(saved);
       setNotice('Autopilot policy saved.');
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to save Autopilot policy.');
+      setError(errorText(e, 'Failed to save Autopilot policy.'));
     } finally {
       setSaving(false);
     }
@@ -386,7 +387,7 @@ export function AutopilotPolicySettings() {
       setJsonMode(null);
       setNotice('Declarative Autopilot policy imported and applied.');
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Import failed validation.');
+      setError(errorText(e, 'Import failed validation.'));
     } finally {
       setSaving(false);
     }

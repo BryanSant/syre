@@ -6,6 +6,7 @@ import { Popover } from '../../shared/Popover';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { blameCell, blameLabel, blameTone, commentMeta, commentWhere, confidenceText, mergeHue, turnHref, workHref } from './blame-logic';
 import type { FileBlame, LineBlame } from './provenance.models';
+import { errorText } from '../../shared/error-text';
 
 /** The gutter's width in px. */
 export const BLAME_GUTTER_PX = 188;
@@ -31,7 +32,7 @@ function BlameDetail(props: { at: BlameAt; line: number; onNavigate: (href: stri
       app.provenanceApi
         .blameLine(q.repo, { path: q.path, line: q.line, commit: q.commit })
         .then((b) => live && setState({ blame: b }))
-        .catch((e: unknown) => live && setState({ error: e instanceof Error ? e.message : 'Blame failed' }));
+        .catch((e: unknown) => live && setState({ error: errorText(e, 'Blame failed') }));
       return () => {
         live = false;
       };

@@ -13,6 +13,7 @@ import type { CommentSide, ReviewComment } from '../review/review.models';
 import type { SnapshotFile } from '../snapshot/snapshot.models';
 import type { RailFile } from './FileRail';
 import './Changes.css';
+import { errorText } from '../../shared/error-text';
 
 export type PaneMode = 'diff' | 'file';
 
@@ -80,7 +81,7 @@ export function FilePane(props: FilePaneProps) {
       src
         .load(since)
         .then((view) => live && setLoaded({ state: 'ok', view }))
-        .catch((e: unknown) => live && setLoaded({ state: 'error', message: e instanceof Error ? e.message : 'The file could not be read' }));
+        .catch((e: unknown) => live && setLoaded({ state: 'error', message: errorText(e, 'The file could not be read') }));
       return () => {
         live = false;
       };
@@ -127,7 +128,7 @@ export function FilePane(props: FilePaneProps) {
       app.provenanceApi
         .blameFile(repo, v.path, v.to)
         .then((b) => live && setBlame({ state: 'ok', blame: b }))
-        .catch((e: unknown) => live && setBlame({ state: 'error', message: e instanceof Error ? e.message : 'Blame failed' }));
+        .catch((e: unknown) => live && setBlame({ state: 'error', message: errorText(e, 'Blame failed') }));
       return () => {
         live = false;
       };

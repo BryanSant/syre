@@ -4,6 +4,7 @@ import { displayId } from '../../shared/DisplayId';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { PrepareFailureNote } from './CheckoutPrep';
 import type { PrepareFailure } from './checkout-prep';
+import { errorText } from '../../shared/error-text';
 
 /**
  * Decisions → an issue whose run failed in checkout prep (desktop dialog and phone sheet):
@@ -24,7 +25,7 @@ export function PrepareDecisionCard(props: { failure: PrepareFailure; pending: b
       setRetried(true);
       props.onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err, String(err)));
     } finally {
       setBusy(false);
     }

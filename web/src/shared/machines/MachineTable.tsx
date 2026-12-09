@@ -12,6 +12,7 @@ import {
   osText,
   ramText,
 } from './machine-specs';
+import { errorText } from '../error-text';
 
 interface Column {
   id: MachineSortColumn;
@@ -134,7 +135,7 @@ export function MachineTable(props: MachineTableProps) {
     try {
       await fn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not change the label');
+      setError(errorText(err, 'Could not change the label'));
     } finally {
       setBusy('');
     }

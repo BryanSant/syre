@@ -2,6 +2,7 @@ import { Show, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
 import { Tooltip } from '../../shared/Tooltip';
+import { errorText } from '../../shared/error-text';
 
 export interface KeepToggleProps {
   kind: 'task' | 'chat';
@@ -36,7 +37,7 @@ export function KeepToggle(props: KeepToggleProps) {
         if (res.chat) app.orchestrator.upsertSession(res.chat);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change Keep');
+      setError(errorText(e, 'Could not change Keep'));
     } finally {
       setBusy(false);
     }

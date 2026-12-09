@@ -10,6 +10,7 @@ import { ChangesShell } from './ChangesShell';
 import { FilePane, type FileSource } from './FilePane';
 import type { RailFile } from './FileRail';
 import { splitPreference } from './split-preference';
+import { errorText } from '../../shared/error-text';
 
 const SCOPES: { value: Exclude<DiffScope, 'commits'>; label: string }[] = [
   { value: 'merge_base', label: 'Whole change' },
@@ -84,7 +85,7 @@ export function ChatChanges(props: ChatChangesProps) {
           setDiff({ state: 'ok', diff: d });
           setSelected((cur) => (cur && d.files.some((f) => f.path === cur) ? cur : isPhoneWidth() ? null : (d.files[0]?.path ?? null)));
         })
-        .catch((e: unknown) => live && setDiff({ state: 'error', message: e instanceof Error ? e.message : 'The diff could not be read' }));
+        .catch((e: unknown) => live && setDiff({ state: 'error', message: errorText(e, 'The diff could not be read') }));
       return () => {
         live = false;
       };

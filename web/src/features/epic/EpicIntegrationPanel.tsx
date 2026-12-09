@@ -7,6 +7,7 @@ import { Icon } from '../../shared/Icon';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { resolutionRef, shownSyncs, syncLabel, syncTitle } from './epic-logic';
 import type { EpicFinal, EpicIntegration, EpicMerge, EpicMergeState, EpicSync, EpicSyncState } from './epic.models';
+import { errorText } from '../../shared/error-text';
 
 const MERGE_LABEL: Record<EpicMergeState, string> = {
   pending: 'waiting',
@@ -60,7 +61,7 @@ export function EpicIntegrationPanel(props: { epic: string }) {
         .catch((e: unknown) => {
           if (!live) return;
           if (e instanceof ApiError && e.status === 404) setLoad({ state: 'none' });
-          else setLoad({ state: 'error', message: e instanceof Error ? e.message : 'The integration could not be read' });
+          else setLoad({ state: 'error', message: errorText(e, 'The integration could not be read') });
         });
       return () => {
         live = false;
@@ -102,7 +103,7 @@ export function EpicIntegrationPanel(props: { epic: string }) {
       await app.epicApi.retryGate(props.epic);
       setTick((n) => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The gate could not be run again');
+      setError(errorText(e, 'The gate could not be run again'));
     } finally {
       setRetrying(false);
     }

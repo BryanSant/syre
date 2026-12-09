@@ -15,10 +15,7 @@ import {
   registryKindLabel,
   validateCredential,
 } from './registry.models';
-
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
+import { errorText } from '../../shared/error-text';
 
 /** A registry's credential form: the kind's fields; secrets write-only (a stored one is kept when left empty). */
 function CredentialEditor(props: { existing?: ExternalRegistry; onSaved: (r: ExternalRegistry) => void; onCancel: () => void }) {
@@ -56,7 +53,7 @@ function CredentialEditor(props: { existing?: ExternalRegistry; onSaved: (r: Ext
       const r = await app.registryApi.setCredential(form().host.trim(), credentialInputOf(form()));
       props.onSaved(r);
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -199,7 +196,7 @@ export function RegistriesSettings() {
       setList((await app.registryApi.registries()).registries);
       setError('');
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     }
   }
 
@@ -217,7 +214,7 @@ export function RegistriesSettings() {
     } catch (err) {
       const got = err instanceof ApiError ? (err.details['registry'] as ExternalRegistry | undefined) : undefined;
       if (got?.host) put(got);
-      setChecks((c) => ({ ...c, [r.host]: message(err) }));
+      setChecks((c) => ({ ...c, [r.host]: errorText(err) }));
     } finally {
       setBusy((b) => ({ ...b, [r.host]: false }));
     }
@@ -235,7 +232,7 @@ export function RegistriesSettings() {
       await app.registryApi.deleteCredential(r.host);
       setList((l) => l.filter((x) => x.host !== r.host));
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     }
   }
 

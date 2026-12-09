@@ -26,6 +26,7 @@ import {
 import type { Loaded } from './file-viewer.service';
 import { CodeView } from '../code-view/CodeView';
 import './FileViewer.css';
+import { errorText } from '../error-text';
 
 const SPLIT_KEY = 'syre.file-viewer.split';
 
@@ -288,7 +289,7 @@ export function FileViewer(props: FileViewerProps) {
       const note = await app.fileViewer.openInEditor(props.req, resolvedPath, props.req.line);
       if (note) app.toast.showInfo(note);
     } catch (err) {
-      setEditorError(err instanceof Error ? err.message : 'The editor could not be opened.');
+      setEditorError(errorText(err, 'The editor could not be opened.'));
     } finally {
       setOpening(false);
     }

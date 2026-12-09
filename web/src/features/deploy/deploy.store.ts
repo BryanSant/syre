@@ -3,10 +3,7 @@ import { writableSignal } from '../../core/state/orchestrator.store';
 import type { DeployApiService, EnvironmentInput } from './deploy-api.service';
 import type { DeployView, Environment, Release } from './deploy.models';
 import { compareTimes } from '../../shared/time-order';
-
-function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+import { errorText } from '../../shared/error-text';
 
 /** Promotion order, like the hub's list. */
 function byPosition(a: Environment, b: Environment): number {

@@ -2,6 +2,7 @@ import { For, Show, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { Repo } from '../../core/models/syre.models';
 import { mirrorSummary } from './githost';
+import { errorText } from '../../shared/error-text';
 
 export interface RepoGitProps {
   repo: Repo;
@@ -25,7 +26,7 @@ export function RepoGit(props: RepoGitProps) {
       const mirror = await app.githostApi.setMirror(r.id, machine);
       app.fleet.upsertRepo({ ...r, mirror: mirror ?? undefined });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err, String(err)));
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@ import { writableSignal } from '../../core/state/orchestrator.store';
 import type { IncidentApiService } from './incident-api.service';
 import type { Incident, IncidentView } from './incident.models';
 import { compareTimes } from '../../shared/time-order';
+import { errorText } from '../../shared/error-text';
 
 /** Newest opened first, like the hub's list. */
 function newestOpened(a: IncidentView, b: IncidentView): number {
@@ -51,7 +52,7 @@ export class IncidentStore {
       });
       this.error.set('');
     } catch (err) {
-      this.error.set(err instanceof Error && err.message ? err.message : 'Could not load incidents');
+      this.error.set(errorText(err, 'Could not load incidents'));
     }
   }
 
@@ -77,7 +78,7 @@ export class IncidentStore {
       this.error.set('');
       return true;
     } catch (err) {
-      this.error.set(err instanceof Error && err.message ? err.message : 'Could not file the issue');
+      this.error.set(errorText(err, 'Could not file the issue'));
       return false;
     } finally {
       this.busy.update((b) => {

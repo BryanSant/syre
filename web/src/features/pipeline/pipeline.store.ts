@@ -2,6 +2,7 @@ import { writableSignal } from '../../core/state/orchestrator.store';
 import type { PipelineApiService } from './pipeline-api.service';
 import type { PipelineRun, PipelineStepTail } from './pipeline.models';
 import { compareTimes } from '../../shared/time-order';
+import { errorText } from '../../shared/error-text';
 
 /** Newest first, like the hub's list. */
 function newestFirst(a: PipelineRun, b: PipelineRun): number {
@@ -49,7 +50,7 @@ export class PipelineStore {
       });
       this.error.set('');
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Could not load pipeline runs');
+      this.error.set(errorText(err, 'Could not load pipeline runs'));
     }
   }
 

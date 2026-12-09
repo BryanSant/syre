@@ -3,6 +3,7 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { Worker } from '../core/models/syre.models';
 import { SHARE_PRESETS, sharePillLabel } from './share-logic';
 import { Tooltip } from './Tooltip';
+import { errorText } from './error-text';
 
 export interface SharePatch {
   share_pct?: number;
@@ -94,7 +95,7 @@ export function ShareDial(props: ShareDialProps) {
       const fn = props.onPatchShare ?? defaultPatchWorkerShare;
       await fn(props.worker.id, body);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to update share');
+      setError(errorText(e, 'Failed to update share'));
     } finally {
       setSaving(false);
     }

@@ -3,6 +3,7 @@ import { Match, Show, Switch, createEffect, createMemo, createSignal } from 'sol
 import { useApp } from '../../core/app-context';
 import type { LoginRequest } from '../../core/models/device.models';
 import { normalizeCode } from './device-name';
+import { errorText } from '../../shared/error-text';
 
 const KIND_LABEL: Record<string, string> = {
   cli: 'syre CLI',
@@ -49,7 +50,7 @@ export function ApproveLogin(props: ApproveLoginProps) {
         })
         .catch((err) => {
           if (!cancelled) {
-            setError(err instanceof Error ? err.message : 'Unknown sign-in request');
+            setError(errorText(err, 'Unknown sign-in request'));
           }
         });
       return () => {
@@ -65,7 +66,7 @@ export function ApproveLogin(props: ApproveLoginProps) {
       await app.api.decideLoginRequest(displayCode(), approve);
       setReq((r) => (r ? { ...r, status: approve ? 'approved' : 'denied' } : r));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not record the decision');
+      setError(errorText(err, 'Could not record the decision'));
       try {
         setReq(await app.api.getLoginRequest(displayCode()));
       } catch {

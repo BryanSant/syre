@@ -11,6 +11,7 @@ import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { IssueId } from '../../shared/IssueId';
+import { errorText } from '../../shared/error-text';
 
 export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden';
 
@@ -124,7 +125,7 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
       const res = await app.api.listQuestionDecisions({ days: windowDays });
       setItems(res.questions ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load decisions');
+      setError(errorText(err, 'Could not load decisions'));
     } finally {
       setLoading(false);
     }

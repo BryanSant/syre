@@ -14,6 +14,7 @@ import {
   registryHost,
   shortDigest,
 } from './registry.models';
+import { errorText } from '../../shared/error-text';
 
 export interface RegistryDialogProps {
   project: Project;
@@ -33,14 +34,12 @@ export function RegistryDialog(props: RegistryDialogProps) {
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
 
-  const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
   const load = async (projectId: string) => {
     try {
       setView(await app.registryApi.project(projectId));
       setError('');
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     }
   };
 
@@ -62,7 +61,7 @@ export function RegistryDialog(props: RegistryDialogProps) {
       await app.registryApi.deleteTag(r.id, t.name);
       await load(projectId);
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

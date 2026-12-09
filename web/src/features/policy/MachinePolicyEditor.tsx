@@ -15,6 +15,7 @@ import {
   roleWork,
   timeZones,
 } from './machine-policy';
+import { errorText } from '../../shared/error-text';
 
 export interface MachinePolicyEditorProps {
   worker: Worker;
@@ -166,7 +167,7 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
       await app.api.setWorkerPolicy(props.worker.id, res.policy);
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the policy');
+      setError(errorText(err, 'Could not save the policy'));
     } finally {
       setBusy(false);
     }

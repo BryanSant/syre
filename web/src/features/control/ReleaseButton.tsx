@@ -3,6 +3,7 @@ import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
 import { SyPopover } from '../../shared/Popover';
 import { Tooltip } from '../../shared/Tooltip';
+import { errorText } from '../../shared/error-text';
 
 export interface ReleaseButtonProps {
   chatId: string;
@@ -46,7 +47,7 @@ export function ReleaseButton(props: ReleaseButtonProps) {
         closePopover();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not release session');
+      setError(errorText(err, 'Could not release session'));
       setPopoverOpen(true);
     } finally {
       setBusy(false);
@@ -61,7 +62,7 @@ export function ReleaseButton(props: ReleaseButtonProps) {
       await app.handoff.release(props.chatId, true);
       closePopover();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not release session');
+      setError(errorText(err, 'Could not release session'));
     } finally {
       setBusy(false);
     }

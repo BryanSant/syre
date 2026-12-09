@@ -21,6 +21,7 @@ import {
   pipelineTriggerLabel,
   shortDigest,
 } from './pipeline.models';
+import { errorText } from '../../shared/error-text';
 
 const STATE_TONE: Record<PipelineRunState | PipelineStepState, string> = {
   queued: 'var(--sy-text-muted)',
@@ -88,7 +89,7 @@ export function PipelineRunsDialog(props: PipelineRunsDialogProps) {
       setTails((m) => ({
         ...m,
         [key]: {
-          text: err instanceof Error ? err.message : 'Could not read the output.',
+          text: errorText(err, 'Could not read the output.'),
           state: step.state,
         },
       }));
@@ -163,7 +164,7 @@ export function PipelineRunsDialog(props: PipelineRunsDialogProps) {
     try {
       await fn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(errorText(err, 'Something went wrong'));
     } finally {
       setBusy(false);
     }

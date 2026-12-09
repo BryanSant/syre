@@ -7,10 +7,7 @@ import type {
   ScheduleRequest,
   ScheduleView,
 } from './maintenance.models';
-
-function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+import { errorText } from '../../shared/error-text';
 
 /**
  * Maintenance schedules in the web app: every schedule a view loaded (with its latest

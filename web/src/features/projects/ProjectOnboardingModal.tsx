@@ -8,6 +8,7 @@ import type {
 } from '../../core/models/discovery.models';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
+import { errorText } from '../../shared/error-text';
 
 export interface ProposalDraftRow {
   proposal: DiscoveredRepoProposal;
@@ -246,7 +247,7 @@ export function ProjectOnboardingModal(props: ProjectOnboardingModalProps) {
       }
     } catch (e) {
       setAiNotice(
-        `AI grouping failed (${e instanceof Error ? e.message : 'unavailable'}) — keeping deterministic names.`,
+        `AI grouping failed (${errorText(e, 'unavailable')}) — keeping deterministic names.`,
       );
     } finally {
       setClassifying(false);
@@ -294,7 +295,7 @@ export function ProjectOnboardingModal(props: ProjectOnboardingModalProps) {
       app.projectDiscovery.closeWizard(false);
       props.onClose?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to save discovered projects');
+      setError(errorText(e, 'Failed to save discovered projects'));
     } finally {
       setBusy(false);
     }

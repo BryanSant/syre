@@ -3,10 +3,7 @@ import { writableSignal } from '../../core/state/orchestrator.store';
 import { compareTimes } from '../../shared/time-order';
 import type { RunbookApiService } from './runbook-api.service';
 import type { ApplicationView, Proof, Revision, RunbookCard, RunbookUpdate, RunbookView } from './runbook.models';
-
-function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+import { errorText } from '../../shared/error-text';
 
 /** The latest proof of each OS image wins: a proof replaces the one with its id, else is added. */
 function withProof(list: readonly Proof[], p: Proof): Proof[] {

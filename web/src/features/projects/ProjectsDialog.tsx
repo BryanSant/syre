@@ -28,6 +28,7 @@ import { RegistryDialog } from '../registry/RegistryDialog';
 import { TrackersDialog } from '../tracker/TrackersDialog';
 import { AlertSourcesDialog } from '../alert/AlertSourcesDialog';
 import { ReleaseGatePanel } from '../deploy/DeployOpsParts';
+import { errorText } from '../../shared/error-text';
 
 /** An example hub-stored pipeline (the .syre/pipeline.toml format). */
 export const PIPELINE_PLACEHOLDER = '[[step]]\nname = "test"\nrun = "go test ./..."';
@@ -46,7 +47,7 @@ export function formatProjectError(err: unknown, fallback: string, conflictName?
       ? `A project named "${conflictName}" already exists.`
       : 'A project with that name already exists.';
   }
-  return err instanceof Error && err.message ? err.message : fallback;
+  return errorText(err, fallback);
 }
 
 function slugifyProject(s: string): string {

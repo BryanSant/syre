@@ -2,6 +2,7 @@ import type { ApiClientService } from '../../core/services/api-client.service';
 import { ApiError } from '../../core/services/api-client.service';
 import { writableSignal } from '../../core/state/orchestrator.store';
 import type { AlertSource, Firing, SourceInput } from './alert.models';
+import { errorText } from '../../shared/error-text';
 
 /**
  * The alert domain's REST API (internal/alert/alerthttp; a person's session only). Bodies are
@@ -35,10 +36,6 @@ export class AlertApiService {
   poll(id: string): Promise<{ source: AlertSource; firing: Firing[] }> {
     return this.api.request(`/api/alert-sources/${encodeURIComponent(id)}/poll`, { method: 'POST', body: '{}' });
   }
-}
-
-function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 /**

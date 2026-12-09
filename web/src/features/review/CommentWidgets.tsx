@@ -2,6 +2,7 @@ import { For, Show, createSignal, onSettled } from 'solid-js';
 import { Icon } from '../../shared/Icon';
 import { linesLabel } from './review-logic';
 import type { CommentStatus, ReviewComment } from './review.models';
+import { errorText } from '../../shared/error-text';
 
 /** What the threads can do; each returns when the hub answered (errors are shown). */
 export interface CommentActions {
@@ -45,7 +46,7 @@ export function CommentComposer(props: {
     try {
       await props.onSave(text);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save the comment');
+      setError(errorText(e, 'Could not save the comment'));
     } finally {
       setBusy(false);
     }
@@ -108,7 +109,7 @@ function CommentItem(props: { comment: ReviewComment; actions: CommentActions; s
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That did not work');
+      setError(errorText(e, 'That did not work'));
     }
   };
   const c = () => props.comment;

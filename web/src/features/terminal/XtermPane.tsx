@@ -22,6 +22,7 @@ import {
   thumbGeometry,
 } from './terminal-pager';
 import './XtermPane.css';
+import { errorText } from '../../shared/error-text';
 
 export const DEFAULT_TERMINAL_FONT_SIZE = 13;
 
@@ -301,7 +302,7 @@ export function XtermPane(props: XtermPaneProps) {
       }, 1500);
       app.toast.showSessionSaved(res);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not save session';
+      const msg = errorText(err, 'Could not save session');
       app.toast.showError('Could not save session', msg);
     } finally {
       setSaving(false);

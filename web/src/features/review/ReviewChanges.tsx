@@ -38,6 +38,7 @@ import type {
   ReviewView,
 } from './review.models';
 import type { ReviewApiService } from './review-api.service';
+import { errorText } from '../../shared/error-text';
 
 export interface ReviewChangesProps {
   /** The task (id or sid) whose review this is: its issue's when it has one. */
@@ -101,8 +102,6 @@ function paneReviewFor(
   };
 }
 
-const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
-
 /**
  * The review drawer (D2): the change from the hub's shadow repo in any scope, what this
  * person has seen of it, inline comments that become one Request changes, the Change
@@ -148,7 +147,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
     try {
       setView({ state: 'ok', value: await app.reviewApi.get(task) });
     } catch (e) {
-      setView((cur) => (cur.state === 'ok' ? cur : { state: 'error', message: errText(e, 'The review could not be read') }));
+      setView((cur) => (cur.state === 'ok' ? cur : { state: 'error', message: errorText(e, 'The review could not be read') }));
     }
   };
 
@@ -213,7 +212,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
             return cur && all.includes(cur) ? cur : isPhoneWidth() ? null : (all[0] ?? null);
           });
         })
-        .catch((e: unknown) => live && setDiff({ state: 'error', message: errText(e, 'The diff could not be read') }));
+        .catch((e: unknown) => live && setDiff({ state: 'error', message: errorText(e, 'The diff could not be read') }));
       return () => {
         live = false;
       };
@@ -311,7 +310,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
     try {
       await app.reviewApi.setSeen(props.taskId, { repo: rp.repo_id, path: entry.path, blob: entry.new_blob ?? '', commit: rp.to, seen });
     } catch (e) {
-      setError(errText(e, 'Could not mark the file'));
+      setError(errorText(e, 'Could not mark the file'));
       setDiffTick((n) => n + 1);
     }
   };
@@ -321,7 +320,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
       await app.reviewApi.markAllSeen(props.taskId, range());
       setDiffTick((n) => n + 1);
     } catch (e) {
-      setError(errText(e, 'Could not mark the files'));
+      setError(errorText(e, 'Could not mark the files'));
     }
   };
 
@@ -373,7 +372,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
       setView((cur) => (cur.state === 'ok' ? { state: 'ok', value: { ...cur.value, guide: g } } : cur));
       if (g.state !== 'pending') setAsking(false);
     } catch (e) {
-      setGuideError(errText(e, 'The guide could not be started'));
+      setGuideError(errorText(e, 'The guide could not be started'));
       setAsking(false);
     }
   };
@@ -405,7 +404,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
       setComments(await app.reviewApi.comments(props.taskId));
       setDiffTick((n) => n + 1);
     } catch (e) {
-      setError(errText(e, 'The verdict could not be given'));
+      setError(errorText(e, 'The verdict could not be given'));
     } finally {
       setSending(false);
     }
