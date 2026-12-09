@@ -54,6 +54,8 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
   const [runOn, setRunOn] = createSignal<MachineTarget>(ALL_MACHINES);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
+  /** Set when the issue was created but a link after it failed: never create it twice. */
+  const [created, setCreated] = createSignal(false);
 
   const projectId = createMemo(() => {
     const picked = projectPick();
@@ -102,6 +104,15 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
     if (!stillValid) setParentId('');
   };
 
+  /** Parent, repos and blockers belong to a project; another project starts them empty. */
+  const changeProject = (id: string) => {
+    if (id === projectId()) return;
+    setProjectPick(id);
+    setParentId('');
+    setRepoIds([]);
+    setBlockerIds([]);
+  };
+
   const toggleId = (
     setter: (fn: (cur: string[]) => string[]) => void,
     id: string,
@@ -113,7 +124,7 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
   const submit = async (ev: SubmitEvent) => {
     ev.preventDefault();
     const trimmedTitle = title().trim();
-    if (!trimmedTitle || busy()) return;
+    if (!trimmedTitle || busy() || created()) return;
     setBusy(true);
     setError('');
     const acceptanceItems = acceptance()
@@ -159,6 +170,7 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
           app.issues.upsert(ready);
         }
       } catch (err) {
+        setCreated(true);
         setError(`${issueLabel(issue)} was created, but a link failed: ${errText(err)}`);
         setBusy(false);
         return;
@@ -194,7 +206,7 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
             class="sy-field sy-field-sm w-full mt-0.5"
             data-testid="nt-project"
             value={projectId()}
-            onChange={(ev) => setProjectPick(ev.currentTarget.value)}
+            onChange={(ev) => changeProject(ev.currentTarget.value)}
           >
             <For each={app.fleet.projects()}>
               {(p) => (
@@ -423,13 +435,13 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
 
         <div class="flex justify-end gap-1.5 pt-1">
           <button type="button" class="sy-btn sy-btn-sm" onClick={() => props.onClose()}>
-            Cancel
+            {created() ? 'Close' : 'Cancel'}
           </button>
           <button
             type="submit"
             class="sy-btn sy-btn-sm sy-btn-primary"
             data-testid="nt-submit"
-            disabled={busy() || !title().trim()}
+            disabled={busy() || created() || !title().trim()}
           >
             Create
           </button>

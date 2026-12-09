@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { Issue } from '../../core/models/syre.models';
 import { IssuePanel } from './IssuePanel';
+import { NewIssueDialog } from './NewIssueDialog';
 import { PlanView } from './PlanView';
 
 function makeIssue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>): Issue {
@@ -128,5 +129,62 @@ describe('IssuePanel', () => {
     unmount();
     vi.restoreAllMocks();
     app.dispose();
+  });
+});
+
+describe('NewIssueDialog', () => {
+  let app: AppContainer;
+  const blocker = makeIssue({ id: 'x', sid: 'tx', title: 'Earlier' });
+
+  beforeEach(() => {
+    app = createAppContainer({ hostWindow: null });
+    app.fleet.mergeProjects([
+      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z' },
+      { id: 'p2', sid: 'pp2', name: 'Search', is_default: false, created_at: '2026-11-25T00:00:00Z' },
+    ]);
+    app.issues.upsert(blocker);
+    flush();
+    vi.spyOn(app.api, 'createIssue').mockImplementation(async (req) =>
+      makeIssue({ id: 'n', sid: 'tn', title: req.title ?? '', project_id: req.project_id ?? '' }),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    app.dispose();
+  });
+
+  const open = () =>
+    render(() => (
+      <AppContext value={app}>
+        <NewIssueDialog onClose={() => {}} />
+      </AppContext>
+    ));
+
+  it('drops the previous project\'s blockers when the project changes', async () => {
+    const edge = vi.spyOn(app.api, 'addIssueEdge');
+    open();
+    fireEvent.input(await screen.findByTestId('nt-title'), { target: { value: 'New thing' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Earlier/ }));
+    fireEvent.change(screen.getByTestId('nt-project'), { target: { value: 'p2' } });
+    flush();
+    fireEvent.click(screen.getByTestId('nt-submit'));
+    await waitFor(() => expect(app.api.createIssue).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(app.api.createIssue).mock.calls[0][0]).toMatchObject({ project_id: 'p2' });
+    expect(edge).not.toHaveBeenCalled();
+  });
+
+  it('does not create the issue again after a link failed', async () => {
+    vi.spyOn(app.api, 'addIssueEdge').mockRejectedValue(new Error('edge refused'));
+    open();
+    fireEvent.input(await screen.findByTestId('nt-title'), { target: { value: 'New thing' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Earlier/ }));
+    flush();
+    fireEvent.click(screen.getByTestId('nt-submit'));
+    expect(await screen.findByTestId('new-issue-error')).toHaveTextContent('edge refused');
+    expect(screen.getByTestId('nt-submit')).toBeDisabled();
+    fireEvent.submit(screen.getByTestId('new-issue-dialog'));
+    flush();
+    expect(app.api.createIssue).toHaveBeenCalledTimes(1);
   });
 });
