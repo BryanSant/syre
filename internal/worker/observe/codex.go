@@ -487,48 +487,19 @@ func CodexEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 	return codexEvents(sessionID, lines, &codexJobState{})
 }
 
+// codexConv is the state codexEvents carries across a chunk of rollout records.
+type codexConv struct {
+	sessionID string
+	jobs      *codexJobState
+	status    protocol.ChatStatus
+	model     string
+	tools     map[string]*protocol.AgentToolCall
+	out       []protocol.AgentChatEvent
+}
+
 // codexEvents is CodexEvents with the job state kept from the rollout's earlier chunks.
 func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol.AgentChatEvent {
-	var out []protocol.AgentChatEvent
-	var status protocol.ChatStatus
-	model := ""
-	tools := map[string]*protocol.AgentToolCall{}
-	add := func(ev protocol.AgentChatEvent, at time.Time) {
-		ev.At, ev.AgentSessionID = at, sessionID
-		if ev.Model == "" {
-			ev.Model = model
-		}
-		if ev.Kind == protocol.EventStatus {
-			if ev.Status == status {
-				return
-			}
-			status = ev.Status
-		}
-		out = append(out, ev)
-	}
-	job := func(j *protocol.AgentJob, at time.Time) {
-		if j != nil {
-			add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, at)
-		}
-	}
-	working := func(at time.Time) {
-		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
-	}
-	turnEnd := func(reason protocol.StopReason, at time.Time) {
-		for id, tc := range tools {
-			delete(tools, id)
-			tc.Status = protocol.ToolCompleted
-			if reason == "cancelled" {
-				tc.Status = protocol.ToolFailed
-			}
-			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
-		}
-		if status == protocol.ChatStatusIdle {
-			return
-		}
-		add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
-		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
-	}
+	c := &codexConv{sessionID: sessionID, jobs: jobs, tools: map[string]*protocol.AgentToolCall{}}
 	for line := range bytes.Lines(lines) {
 		var r codexRecord
 		if unmarshal(line, &r) != nil {
@@ -541,96 +512,171 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 		at := r.Timestamp
 		switch r.Type {
 		case "turn_context":
-			model = cmp.Or(p.Model, model)
+			c.model = cmp.Or(p.Model, c.model)
 		case "event_msg":
-			switch p.Type {
-			case "task_started":
-				working(at)
-			case "task_complete":
-				turnEnd("end_turn", at)
-			case "turn_aborted":
-				turnEnd("cancelled", at)
-			case "token_count":
-				// The account's subscription windows as of this response: the same
-				// numbers a managed chat's rateLimits notification carries.
-				for _, rl := range chat.CodexRolloutLimits(p.RateLimits) {
-					obs := at.UTC()
-					rl.ObservedAt = &obs
-					add(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &rl}, at)
-				}
-			case "item_completed":
-				var it codexRecItem
-				if unmarshal(p.Item, &it) != nil {
-					continue
-				}
-				switch it.Type {
-				case "UserMessage":
-					if text := it.text(); text != "" {
-						add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: it.ID,
-							Text: redactCut(text, claudePromptMax)}, at)
-						working(at)
-					}
-				case "AgentMessage":
-					if text := it.text(); text != "" {
-						working(at)
-						add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: it.ID,
-							Text: redactCut(text, claudeMessageMax)}, at)
-					}
-				case "CommandExecution":
-					job(jobs.commandEnded(it), at)
-				case "SubAgentActivity":
-					job(jobs.subagent(it), at)
-				}
-			}
+			c.eventMsg(&p, at)
 		case "response_item":
-			switch p.Type {
-			case "custom_tool_call", "function_call":
-				if p.CallID == "" || p.Name == "wait" {
-					continue
-				}
-				working(at)
-				input := cmp.Or(p.Input, p.Arguments)
-				if p.Name == "update_plan" {
-					if plan := codexPlan(input); plan != nil {
-						add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
-					}
-				}
-				tc := codexToolCall(p.CallID, p.Name, input)
-				chat.SetFullInput(tc, input, codexInputMax, chat.Redact)
-				tools[p.CallID] = tc
-				jobs.called(p.CallID, p.Name, input)
-				cp := *tc
-				tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
-				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
-			case "custom_tool_call_output", "function_call_output":
-				rawOut := codexOutputText(p.Output)
-				for _, j := range jobs.returned(p.CallID, rawOut) {
-					job(j, at)
-				}
-				tc := tools[p.CallID]
-				if tc == nil {
-					continue // a "wait" poll, or a call read in an earlier pass
-				}
-				delete(tools, p.CallID)
-				tc.Status = protocol.ToolCompleted
-				tc.Output = redactCut(rawOut, chat.ClaudeOutputMax)
-				if tc.Kind == protocol.ToolExecute || tc.Name == "exec" || tc.Name == "exec_command" || tc.Name == "shell" || tc.Name == "write_stdin" {
-					if code, ok := codexOutputExitCode(rawOut); ok {
-						tc.ExitCode = &code
-						if code != 0 {
-							tc.Status = protocol.ToolFailed
-						}
-					}
-				}
-				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
-			}
+			c.responseItem(&p, at)
 		case "token_usage_record":
 			if u := p.Usage; u != nil && p.ResponseID != "" {
-				add(protocol.AgentChatEvent{Kind: protocol.EventUsage, MessageID: p.ResponseID,
+				c.add(protocol.AgentChatEvent{Kind: protocol.EventUsage, MessageID: p.ResponseID,
 					Usage: &protocol.AgentTokenUsage{InputTokens: max(0, u.InputTokens-u.CachedInputTokens),
 						OutputTokens: u.OutputTokens, CacheReadTokens: u.CachedInputTokens}}, at)
 			}
 		}
 	}
-	return out
+	return c.out
+}
+
+// add stamps ev with at, the session and (when unset) the current model and appends
+// it, dropping a status event that repeats the current status.
+func (c *codexConv) add(ev protocol.AgentChatEvent, at time.Time) {
+	ev.At, ev.AgentSessionID = at, c.sessionID
+	if ev.Model == "" {
+		ev.Model = c.model
+	}
+	if ev.Kind == protocol.EventStatus {
+		if ev.Status == c.status {
+			return
+		}
+		c.status = ev.Status
+	}
+	c.out = append(c.out, ev)
+}
+
+// job adds a job event when j is not nil.
+func (c *codexConv) job(j *protocol.AgentJob, at time.Time) {
+	if j != nil {
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, at)
+	}
+}
+
+// working adds a working status event.
+func (c *codexConv) working(at time.Time) {
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
+}
+
+// turnEnd completes the calls still open (failed when cancelled) and, unless
+// already idle, ends the turn with reason and goes idle.
+func (c *codexConv) turnEnd(reason protocol.StopReason, at time.Time) {
+	for id, tc := range c.tools {
+		delete(c.tools, id)
+		tc.Status = protocol.ToolCompleted
+		if reason == "cancelled" {
+			tc.Status = protocol.ToolFailed
+		}
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+	}
+	if c.status == protocol.ChatStatusIdle {
+		return
+	}
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
+}
+
+// eventMsg handles an event_msg record: turn starts and ends, rate limits, and
+// completed items.
+func (c *codexConv) eventMsg(p *codexPayload, at time.Time) {
+	switch p.Type {
+	case "task_started":
+		c.working(at)
+	case "task_complete":
+		c.turnEnd("end_turn", at)
+	case "turn_aborted":
+		c.turnEnd("cancelled", at)
+	case "token_count":
+		// The account's subscription windows as of this response: the same
+		// numbers a managed chat's rateLimits notification carries.
+		for _, rl := range chat.CodexRolloutLimits(p.RateLimits) {
+			obs := at.UTC()
+			rl.ObservedAt = &obs
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &rl}, at)
+		}
+	case "item_completed":
+		c.itemCompleted(p, at)
+	}
+}
+
+// itemCompleted handles a finished item: the user's and agent's messages, and
+// the jobs ended commands and sub-agents report.
+func (c *codexConv) itemCompleted(p *codexPayload, at time.Time) {
+	var it codexRecItem
+	if unmarshal(p.Item, &it) != nil {
+		return
+	}
+	switch it.Type {
+	case "UserMessage":
+		if text := it.text(); text != "" {
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: it.ID,
+				Text: redactCut(text, claudePromptMax)}, at)
+			c.working(at)
+		}
+	case "AgentMessage":
+		if text := it.text(); text != "" {
+			c.working(at)
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: it.ID,
+				Text: redactCut(text, claudeMessageMax)}, at)
+		}
+	case "CommandExecution":
+		c.job(c.jobs.commandEnded(it), at)
+	case "SubAgentActivity":
+		c.job(c.jobs.subagent(it), at)
+	}
+}
+
+// responseItem handles a response_item record: tool calls and their outputs.
+func (c *codexConv) responseItem(p *codexPayload, at time.Time) {
+	switch p.Type {
+	case "custom_tool_call", "function_call":
+		c.toolCall(p, at)
+	case "custom_tool_call_output", "function_call_output":
+		c.toolOutput(p, at)
+	}
+}
+
+// toolCall starts a tool call (running), with its plan for update_plan; "wait"
+// polls are not calls of their own.
+func (c *codexConv) toolCall(p *codexPayload, at time.Time) {
+	if p.CallID == "" || p.Name == "wait" {
+		return
+	}
+	c.working(at)
+	input := cmp.Or(p.Input, p.Arguments)
+	if p.Name == "update_plan" {
+		if plan := codexPlan(input); plan != nil {
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
+		}
+	}
+	tc := codexToolCall(p.CallID, p.Name, input)
+	chat.SetFullInput(tc, input, codexInputMax, chat.Redact)
+	c.tools[p.CallID] = tc
+	c.jobs.called(p.CallID, p.Name, input)
+	cp := *tc
+	tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
+}
+
+// toolOutput adds the jobs a call's output reports and completes the call with
+// its output (failed when a command exits non-zero).
+func (c *codexConv) toolOutput(p *codexPayload, at time.Time) {
+	rawOut := codexOutputText(p.Output)
+	for _, j := range c.jobs.returned(p.CallID, rawOut) {
+		c.job(j, at)
+	}
+	tc := c.tools[p.CallID]
+	if tc == nil {
+		return // a "wait" poll, or a call read in an earlier pass
+	}
+	delete(c.tools, p.CallID)
+	tc.Status = protocol.ToolCompleted
+	tc.Output = redactCut(rawOut, chat.ClaudeOutputMax)
+	if tc.Kind == protocol.ToolExecute || tc.Name == "exec" || tc.Name == "exec_command" || tc.Name == "shell" || tc.Name == "write_stdin" {
+		if code, ok := codexOutputExitCode(rawOut); ok {
+			tc.ExitCode = &code
+			if code != 0 {
+				tc.Status = protocol.ToolFailed
+			}
+		}
+	}
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
 }
