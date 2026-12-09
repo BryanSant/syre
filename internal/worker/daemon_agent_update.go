@@ -250,43 +250,16 @@ func (d *Daemon) agentInUse(agent string) string {
 // keeps the running install as the agent's last known good one; a new version that
 // fails its health check is rolled back to it.
 func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
-	a := req.Agent
-	agent := string(a)
-	send := func(st protocol.WorkerAgentUpdateStatus) {
-		st.Agent = a
-		d.sendAgentUpdateStatus(st)
-	}
-	send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateChecking})
-	// A daemon that runs no agent CLI of the host (tests, the e2e suite) never updates one:
-	// updates are on by default, and a test hub would otherwise upgrade the developer's.
-	if agentDiscoveryDisabled() {
-		send(protocol.WorkerAgentUpdateStatus{
-			State: protocol.AgentUpdateUnsupported,
-			Error: DisableAgentDiscoveryEnv + " is set: this machine runs no agent CLI of its own",
-		})
+	u := &agentUpdateRun{d: d, req: req, a: req.Agent, agent: string(req.Agent)}
+	agent := u.agent
+	u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateChecking})
+	if !u.plan() {
 		return
 	}
-	if !protocol.ValidPinVersion(req.Version) {
-		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateFailed, Error: fmt.Sprintf("%q is not a version", req.Version)})
-		return
-	}
-	bin, ok := findAgentBinary(agent)
-	if !ok {
-		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUnsupported, Error: agent + " is not installed on this machine"})
-		return
-	}
-	resolved := bin
-	if r, err := filepath.EvalSymlinks(bin); err == nil && r != "" {
-		resolved = r
-	}
-	plan, reason := DetectAgentUpgrade(a, bin, resolved)
-	if reason != "" {
-		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUnsupported, Error: reason})
-		return
-	}
+	plan := u.upgrade
 
 	if !d.agentUpd.beginUpdate(agent) {
-		send(protocol.WorkerAgentUpdateStatus{
+		u.send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateBusy, Method: plan.Method,
 			Error: "a session of " + agent + " is starting, or an update of it is running",
 		})
@@ -294,54 +267,137 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	}
 	defer d.agentUpd.endUpdate(agent)
 	if use := d.agentInUse(agent); use != "" {
-		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateBusy, Method: plan.Method, Error: use})
+		u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateBusy, Method: plan.Method, Error: use})
 		return
 	}
 
 	ctx, cancel := agentUpdateStep()
 	defer cancel()
 
-	oldVer := agentVersion(ctx, a, bin)
-	cmd := plan.Latest
-	if req.Version != "" {
-		if protocol.SameVersion(oldVer, req.Version) {
-			send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdatePinned, OldVersion: oldVer, NewVersion: oldVer, Method: plan.Method})
-			return
-		}
-		exact, ok := plan.Exact(req.Version)
-		if !ok {
-			send(protocol.WorkerAgentUpdateStatus{
-				State: protocol.AgentUpdateUnsupported, OldVersion: oldVer, Method: plan.Method,
-				Error: fmt.Sprintf("%s can't install a given version through %s; it stays at %s", agent, plan.Method, textutil.FirstNonBlank(oldVer, "the installed version")),
-			})
-			return
-		}
-		cmd = exact
+	u.oldVer = agentVersion(ctx, u.a, u.bin)
+	cmd, ok := u.command()
+	if !ok {
+		return
 	}
 
-	lkg, err := snapshotAgent(ctx, plan.lkg, plan, a, oldVer)
+	lkg, err := snapshotAgent(ctx, plan.lkg, plan, u.a, u.oldVer)
 	if err != nil {
 		d.logger.Warn("agent CLI update: could not keep the last known good install", "agent", agent, "err", err)
-		send(protocol.WorkerAgentUpdateStatus{
-			State: protocol.AgentUpdateFailed, OldVersion: oldVer, Method: plan.Method,
+		u.send(protocol.WorkerAgentUpdateStatus{
+			State: protocol.AgentUpdateFailed, OldVersion: u.oldVer, Method: plan.Method,
 			Error: "could not keep the running " + agent + " to roll back to, so nothing was changed: " + err.Error(),
 		})
 		return
 	}
-	send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUpdating, OldVersion: oldVer, Method: plan.Method})
+	u.lkg = lkg
+	u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUpdating, OldVersion: u.oldVer, Method: plan.Method})
 
 	upCtx, upCancel := agentUpdateStep()
-	out, runErr := runAgentUpgradeCmd(upCtx, cmd)
+	u.out, u.runErr = runAgentUpgradeCmd(upCtx, cmd)
 	upCancel()
 	// The health checks run after the installer, however long it took: each probe is
 	// bounded by agentProbeTimeout.
-	newVer, healthErr := agentHealth(context.Background(), a, bin)
+	u.newVer, u.healthErr = agentHealth(context.Background(), u.a, u.bin)
 	defer d.refreshFactsSoon()
 
+	if u.finishHealthy() {
+		return
+	}
+	u.rollback()
+}
+
+// agentUpdateRun is the state one runAgentUpdate shares across its phases.
+type agentUpdateRun struct {
+	d     *Daemon
+	req   protocol.WorkerAgentUpdate
+	a     protocol.AgentCLI
+	agent string
+
+	bin     string
+	upgrade AgentUpgradePlan
+	oldVer  string
+	lkg     *agentLKG
+
+	out       []byte
+	runErr    error
+	newVer    string
+	healthErr error
+}
+
+// send reports st for the run's agent.
+func (u *agentUpdateRun) send(st protocol.WorkerAgentUpdateStatus) {
+	st.Agent = u.a
+	u.d.sendAgentUpdateStatus(st)
+}
+
+// plan finds the agent's binary and how to upgrade it; false means it reported why it
+// can't (agent discovery off, a bad pin, not installed, or no upgrade path).
+func (u *agentUpdateRun) plan() bool {
+	agent := u.agent
+	// A daemon that runs no agent CLI of the host (tests, the e2e suite) never updates one:
+	// updates are on by default, and a test hub would otherwise upgrade the developer's.
+	if agentDiscoveryDisabled() {
+		u.send(protocol.WorkerAgentUpdateStatus{
+			State: protocol.AgentUpdateUnsupported,
+			Error: DisableAgentDiscoveryEnv + " is set: this machine runs no agent CLI of its own",
+		})
+		return false
+	}
+	if !protocol.ValidPinVersion(u.req.Version) {
+		u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateFailed, Error: fmt.Sprintf("%q is not a version", u.req.Version)})
+		return false
+	}
+	bin, ok := findAgentBinary(agent)
+	if !ok {
+		u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUnsupported, Error: agent + " is not installed on this machine"})
+		return false
+	}
+	resolved := bin
+	if r, err := filepath.EvalSymlinks(bin); err == nil && r != "" {
+		resolved = r
+	}
+	plan, reason := DetectAgentUpgrade(u.a, bin, resolved)
+	if reason != "" {
+		u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUnsupported, Error: reason})
+		return false
+	}
+	u.bin, u.upgrade = bin, plan
+	return true
+}
+
+// command picks the upgrade command: the latest version, or the pinned one; false means
+// it reported that nothing is to be done (already at the pin) or the pin can't be
+// installed.
+func (u *agentUpdateRun) command() (AgentCommand, bool) {
+	plan, oldVer, req := u.upgrade, u.oldVer, u.req
+	cmd := plan.Latest
+	if req.Version != "" {
+		if protocol.SameVersion(oldVer, req.Version) {
+			u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdatePinned, OldVersion: oldVer, NewVersion: oldVer, Method: plan.Method})
+			return AgentCommand{}, false
+		}
+		exact, ok := plan.Exact(req.Version)
+		if !ok {
+			u.send(protocol.WorkerAgentUpdateStatus{
+				State: protocol.AgentUpdateUnsupported, OldVersion: oldVer, Method: plan.Method,
+				Error: fmt.Sprintf("%s can't install a given version through %s; it stays at %s", u.agent, plan.Method, textutil.FirstNonBlank(oldVer, "the installed version")),
+			})
+			return AgentCommand{}, false
+		}
+		cmd = exact
+	}
+	return cmd, true
+}
+
+// finishHealthy reports the outcome when the CLI passed its health check after the
+// installer (updated, up to date, pinned, or the installer failed and nothing changed);
+// false means the CLI is broken and must be rolled back.
+func (u *agentUpdateRun) finishHealthy() bool {
+	d, plan, oldVer, newVer, req, agent := u.d, u.upgrade, u.oldVer, u.newVer, u.req, u.agent
 	switch {
-	case healthErr == nil && (runErr == nil || !protocol.SameVersion(newVer, oldVer)):
+	case u.healthErr == nil && (u.runErr == nil || !protocol.SameVersion(newVer, oldVer)):
 		// Healthy (an installer that exits non-zero after installing still counts).
-		lkg.drop()
+		u.lkg.drop()
 		st := protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUpToDate, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method}
 		switch {
 		case req.Version != "" && protocol.SameVersion(newVer, req.Version):
@@ -353,25 +409,31 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 			st.State = protocol.AgentUpdateUpdated
 		}
 		d.logger.Info("agent CLI update finished", "agent", agent, "method", plan.Method, "from", oldVer, "to", newVer, "state", st.State)
-		send(st)
-		return
-	case healthErr == nil:
+		u.send(st)
+		return true
+	case u.healthErr == nil:
 		// The installer failed and the CLI still runs the version it did: nothing changed.
-		lkg.drop()
-		errText := fmt.Sprintf("%v: %s", runErr, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300))
+		u.lkg.drop()
+		errText := fmt.Sprintf("%v: %s", u.runErr, textutil.TruncateBytes(strings.TrimSpace(string(u.out)), 300))
 		d.logger.Warn("agent CLI update failed", "agent", agent, "method", plan.Method, "err", errText)
-		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method, Error: errText})
-		return
+		u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method, Error: errText})
+		return true
 	}
+	return false
+}
 
+// rollback puts the last known good install back after the update broke the CLI, pins
+// the agent to it, and reports whether the restored install is healthy.
+func (u *agentUpdateRun) rollback() {
+	d, plan, oldVer, newVer, a, agent, lkg := u.d, u.upgrade, u.oldVer, u.newVer, u.a, u.agent, u.lkg
 	// The CLI is broken: put the last known good install back.
-	why := "failed its health check: " + healthErr.Error()
-	if runErr != nil {
-		why = fmt.Sprintf("update failed (%v: %s) and the CLI %s", runErr, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300), why)
+	why := "failed its health check: " + u.healthErr.Error()
+	if u.runErr != nil {
+		why = fmt.Sprintf("update failed (%v: %s) and the CLI %s", u.runErr, textutil.TruncateBytes(strings.TrimSpace(string(u.out)), 300), why)
 	}
 	d.logger.Warn("agent CLI update broke the CLI", "agent", agent, "method", plan.Method, "from", oldVer, "err", why)
 	if lkg == nil {
-		send(protocol.WorkerAgentUpdateStatus{
+		u.send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
 			Error: why + "; " + noRollbackReason(plan.lkg),
 		})
@@ -380,7 +442,7 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	restoreCtx, restoreCancel := agentUpdateStep()
 	defer restoreCancel()
 	if err := lkg.restore(restoreCtx); err != nil {
-		send(protocol.WorkerAgentUpdateStatus{
+		u.send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
 			Error: why + "; rolling back failed: " + err.Error(),
 		})
@@ -389,16 +451,16 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	// Pinned from here on (the hub pins it in the machine's policy too), so the health
 	// check below and the next sessions run with the agent's self-updater off.
 	agentpin.Hold(a, oldVer)
-	restored, err := agentHealth(context.Background(), a, bin)
+	restored, err := agentHealth(context.Background(), a, u.bin)
 	if err != nil {
-		send(protocol.WorkerAgentUpdateStatus{
+		u.send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
 			Error: why + "; the restored " + textutil.FirstNonBlank(oldVer, "install") + " fails too: " + err.Error(),
 		})
 		return
 	}
 	d.logger.Warn("agent CLI rolled back", "agent", agent, "to", restored, "bad", newVer)
-	send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateRolledBack, OldVersion: restored, NewVersion: newVer, Method: plan.Method, Error: why})
+	u.send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateRolledBack, OldVersion: restored, NewVersion: newVer, Method: plan.Method, Error: why})
 }
 
 // noRollbackReason says why an install had nothing to roll back to.
