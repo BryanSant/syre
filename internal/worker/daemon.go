@@ -570,8 +570,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 			return ctx.Err()
 		}
 		wasUp := !d.helloAt.IsZero()
-		if r := redial.Load(); r != nil {
-			err = fmt.Errorf("%s", *r)
+		if redial != nil {
+			err = errors.New(*redial)
 			l.backoff = minBackoff
 		}
 		err, done, ret := l.judge(ctx, err)
@@ -589,7 +589,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		// Keep a host wake lock through short outages; drop it if the hub stays away.
 		d.wake.Disconnected(d.WakeLockGrace)
 
-		if done, ret := l.wait(ctx, err, redial.Load() != nil); done {
+		if done, ret := l.wait(ctx, err, redial != nil); done {
 			return ret
 		}
 	}
@@ -645,35 +645,45 @@ type reconnectLoop struct {
 }
 
 // attempt dials the hub once and serves the connection until it ends; a wake or network
-// change that predates the attempt cancels it and is stored in the returned redial
-// reason.
-func (l *reconnectLoop) attempt(ctx context.Context) (*atomic.Pointer[string], error) {
+// change that predates the attempt cancels it, and its reason is the returned redial
+// (nil when none did).
+func (l *reconnectLoop) attempt(ctx context.Context) (redial *string, err error) {
 	d := l.d
 	d.helloAt = time.Time{}
-	attemptAt := time.Now()
 	attemptCtx, cancelAttempt := context.WithCancel(ctx)
-	redial := new(atomic.Pointer[string])
-	attemptDone := make(chan struct{})
-	go func() {
+	defer cancelAttempt()
+	stop := l.watchKicks(time.Now(), cancelAttempt)
+	err = d.connectAndServe(ctx, attemptCtx)
+	return stop(), err
+}
+
+// watchKicks cancels the attempt that started at attemptAt on a wake or network change
+// that predates it. stop ends the watch and returns that change's reason (nil when none
+// came); once it returns, a change the watch did not take is still in l.kick, for wait.
+func (l *reconnectLoop) watchKicks(attemptAt time.Time, cancel context.CancelFunc) (stop func() *string) {
+	done := make(chan struct{})
+	var reason *string
+	var wg sync.WaitGroup
+	wg.Go(func() {
 		for {
 			select {
 			case c := <-l.kick:
 				if !c.Predates(attemptAt) {
 					continue // this attempt started after the change (the link noticed first)
 				}
-				r := c.Reason
-				redial.Store(&r)
-				cancelAttempt()
+				reason = &c.Reason
+				cancel()
 				return
-			case <-attemptDone:
+			case <-done:
 				return
 			}
 		}
-	}()
-	err := d.connectAndServe(ctx, attemptCtx)
-	close(attemptDone)
-	cancelAttempt()
-	return redial, err
+	})
+	return func() *string {
+		close(done)
+		wg.Wait()
+		return reason
+	}
 }
 
 // judge maps how an attempt ended to the error to report and the next backoff; done
