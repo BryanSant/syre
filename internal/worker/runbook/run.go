@@ -276,12 +276,5 @@ func runStep(ctx context.Context, r Runner, i int, st protocol.RunbookStep, plan
 
 // Tail is the last protocol.RunbookTailMax bytes of out, redacted.
 func Tail(out []byte) string {
-	s := redact.Secrets(strings.ToValidUTF8(string(out), "?"))
-	if len(s) > protocol.RunbookTailMax {
-		s = s[len(s)-protocol.RunbookTailMax:]
-		if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
-			s = s[i+1:]
-		}
-	}
-	return s
+	return redact.Tail(redact.Secrets(strings.ToValidUTF8(string(out), "?")), protocol.RunbookTailMax)
 }

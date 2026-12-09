@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/fleet"
 )
@@ -34,17 +33,6 @@ func TestUnmetRequires(t *testing.T) {
 	}
 	if Unmet(fleet.Requires{OS: "macos"}, Machine{OS: "darwin"}) != "" {
 		t.Error("macos is darwin")
-	}
-}
-
-func TestTailKeepsTheEndOnALine(t *testing.T) {
-	if got := Tail([]byte("short\n"), 100); got != "short\n" {
-		t.Fatalf("short output: %q", got)
-	}
-	out := strings.Repeat("ünïcode line\n", 600)
-	got := Tail([]byte(out), 4096)
-	if len(got) > 4096 || !strings.HasPrefix(got, "ünïcode line\n") || !strings.HasSuffix(got, "ünïcode line\n") || !utf8.ValidString(got) {
-		t.Fatalf("tail of %d bytes starts %q", len(got), got[:20])
 	}
 }
 

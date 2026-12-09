@@ -81,11 +81,3 @@ func TestEnvFile(t *testing.T) {
 		t.Fatal("a bad key was written")
 	}
 }
-
-func TestTailOf(t *testing.T) {
-	long := strings.Repeat("line of the service's output\n", 400)
-	got := tailOf(long)
-	if len(got) > protocol.DeployTailMax || !strings.HasPrefix(got, "line") || !strings.HasSuffix(got, "output\n") {
-		t.Fatalf("tail %d bytes: %q", len(got), got[:40])
-	}
-}

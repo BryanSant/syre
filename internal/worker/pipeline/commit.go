@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	deployspec "github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/fleet"
@@ -19,6 +18,7 @@ import (
 	runbookspec "github.com/BryanSant/syre/internal/runbook/spec"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/launch"
+	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
 // A pipeline run at a commit (docs/design/factory.md, "Pipeline runs"): syred resolves
@@ -425,22 +425,7 @@ func finishStep(r *protocol.PipelineStepReport, sr StepResult) {
 	if r.StartedAt.IsZero() {
 		r.StartedAt = r.FinishedAt.Add(-sr.Duration)
 	}
-	r.Tail = Tail(sr.Output, protocol.PipelineTailMax)
-}
-
-// Tail is the end of out, at most max bytes, starting on a line and on a whole rune.
-func Tail(out []byte, max int) string {
-	if len(out) <= max {
-		return string(out)
-	}
-	t := out[len(out)-max:]
-	if i := strings.IndexByte(string(t), '\n'); i >= 0 && i < len(t)-1 {
-		t = t[i+1:]
-	}
-	for len(t) > 0 && !utf8.RuneStart(t[0]) {
-		t = t[1:]
-	}
-	return string(t)
+	r.Tail = redact.Tail(string(sr.Output), protocol.PipelineTailMax)
 }
 
 // commitDigest is the run's digest: the failing step's command, exit, failing tests and

@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
 // The applier (docs/design/factory.md, "The applier"): it lays a release out in its own
@@ -217,7 +218,7 @@ func (a *Applier) Apply(ctx context.Context, p protocol.DeployApply) {
 	started := a.now().UTC()
 	secrets := secretValues(p)
 	fail := func(err error) {
-		a.report(protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployFailed, Error: redactSecrets(err.Error(), secrets),
+		a.report(protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployFailed, Error: redact.Values(err.Error(), secrets),
 			StartedAt: started, FinishedAt: a.now().UTC()})
 	}
 	if a.refusal != "" {
@@ -276,7 +277,7 @@ func (a *Applier) Apply(ctx context.Context, p protocol.DeployApply) {
 			return
 		}
 		a.finish(e, &st, protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployFailed,
-			Error: redactSecrets("laying out the release: "+err.Error(), secrets), StartedAt: started},
+			Error: redact.Values("laying out the release: "+err.Error(), secrets), StartedAt: started},
 			Record{DeployID: p.DeployID, Release: p.ReleaseDir, Before: st.Current, State: protocol.DeployFailed})
 		return
 	}
@@ -291,7 +292,7 @@ func (a *Applier) Apply(ctx context.Context, p protocol.DeployApply) {
 		}
 		res := protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployFailed, StartedAt: started}
 		res.Error, res.RolledBack = a.returnTo(ctx, e, &st, from, fromPrev, "starting the release: "+err.Error())
-		res.Error = redactSecrets(res.Error, secrets)
+		res.Error = redact.Values(res.Error, secrets)
 		a.finish(e, &st, res, Record{DeployID: p.DeployID, Release: p.ReleaseDir, Before: from, State: protocol.DeployFailed})
 		return
 	}
@@ -321,7 +322,7 @@ func (a *Applier) Apply(ctx context.Context, p protocol.DeployApply) {
 	res := protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployRolledBack, Health: protocol.HealthFailed,
 		Services: out.Services, LogTail: tail, StartedAt: started}
 	res.Error, res.RolledBack = a.returnTo(ctx, e, &st, from, fromPrev, out.Error)
-	res.Error = redactSecrets(res.Error, secrets)
+	res.Error = redact.Values(res.Error, secrets)
 	if from == "" || !res.RolledBack {
 		// A first release here is stopped, not rolled back to anything; a rollback that
 		// did not take leaves the machine in no known release.

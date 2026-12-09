@@ -1,10 +1,13 @@
-// Package redact removes credentials from text that leaves a machine: engine stderr,
-// error messages and pipeline step output.
+// Package redact removes credentials from text that leaves a machine (engine stderr,
+// error messages, pipeline, deploy, check and runbook output) and cuts that output to
+// the tail a report carries.
 package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // secretPatterns match credentials that commonly leak into CLI stderr and error text.
@@ -37,6 +40,35 @@ func Secrets(s string, secrets ...string) string {
 		} else {
 			s = re.ReplaceAllString(s, Mark)
 		}
+	}
+	return s
+}
+
+// Values removes each of values (a secret set's values) of 4 bytes or more, longest
+// first as the hub does, then anything that looks like a credential (Secrets).
+func Values(s string, values []string) string {
+	vs := slices.Clone(values)
+	slices.SortFunc(vs, func(a, b string) int { return len(b) - len(a) })
+	for _, v := range vs {
+		if len(v) >= 4 {
+			s = strings.ReplaceAll(s, v, Mark)
+		}
+	}
+	return Secrets(s)
+}
+
+// Tail is the end of command output s that a report carries: at most max bytes,
+// starting on a line when one starts in it, and on a whole rune.
+func Tail(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	s = s[len(s)-max:]
+	if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
+		s = s[i+1:]
+	}
+	for len(s) > 0 && !utf8.RuneStart(s[0]) {
+		s = s[1:]
 	}
 	return s
 }

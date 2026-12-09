@@ -10,6 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/launch"
+	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
 // pipeline.gate: the gate (an issue gate's steps) in checkouts the hub restored here, an
@@ -77,11 +78,7 @@ func (m *Module) gate(ctx context.Context, p protocol.PipelineGate) protocol.Pip
 	}
 	out := protocol.PipelineGated{Steps: len(res.Steps), Passed: res.Failure() == nil && !res.Canceled && res.Shed == nil}
 	if f := res.Failure(); f != nil {
-		o := f.Output
-		if len(o) > gateOutputMax {
-			o = o[len(o)-gateOutputMax:]
-		}
-		out.FailedStep, out.Exit, out.Output = f.Name, f.Exit, string(o)
+		out.FailedStep, out.Exit, out.Output = f.Name, f.Exit, redact.Tail(string(f.Output), gateOutputMax)
 	}
 	if res.Canceled || res.Shed != nil {
 		out.Error = "the gate did not finish on this machine"

@@ -290,7 +290,7 @@ func (c *Checker) change(es *envChecks, d wdeploy.Deployed, sv wdeploy.DeployedS
 	es.dirty = true
 	rep := protocol.CheckReport{Project: d.Project, Environment: d.Environment, Service: sv.Name, ReleaseID: d.ReleaseID,
 		ReleaseSID: d.ReleaseSID, Kind: ck.Kind, State: state, Signature: ck.Signature,
-		Detail: tailOf(redactLine(detail, sv.SecretValues)), LogTail: tailOf(tail), IntervalMS: interval.Milliseconds(),
+		Detail: redact.Tail(redact.Values(detail, sv.SecretValues), protocol.CheckTailMax), LogTail: redact.Tail(tail, protocol.CheckTailMax), IntervalMS: interval.Milliseconds(),
 		Flapping: ck.Flapping && state == protocol.CheckFailing, ObservedAt: now.UTC()}
 	c.logger.Info("check: state changed", "project", d.Project, "env", d.Environment, "service", sv.Name, "kind", ck.Kind,
 		"state", state, "flapping", rep.Flapping)
@@ -350,7 +350,7 @@ func (c *Checker) journalTail(ctx context.Context, sv wdeploy.DeployedService) s
 		c.logger.Debug("check: reading a unit's journal failed", "unit", sv.Unit, "err", err)
 		return ""
 	}
-	return redactLine(string(out), sv.SecretValues)
+	return redact.Values(string(out), sv.SecretValues)
 }
 
 // readLogs reads a service's journal since its cursor and runs its log matchers: a
@@ -375,7 +375,7 @@ func (c *Checker) readLogs(ctx context.Context, es *envChecks, d wdeploy.Deploye
 	}
 	matchers := c.matchers(sv.Logs)
 	for _, raw := range lines {
-		line := redactLine(raw, sv.SecretValues)
+		line := redact.Values(raw, sv.SecretValues)
 		ring := append(es.rings[sv.Unit], line)
 		if len(ring) > protocol.CheckTailLines {
 			ring = ring[len(ring)-protocol.CheckTailLines:]
@@ -523,32 +523,4 @@ func (c *Checker) journal(ctx context.Context, unit, cursor string, since, now t
 		lines = append(lines, strings.Split(strings.TrimRight(e.text(), "\n"), "\n")...)
 	}
 	return lines, next, nil
-}
-
-// redactLine replaces each secret value (of 4 bytes or more, longest first, as the hub
-// does) and then anything that looks like a credential.
-func redactLine(text string, secrets []string) string {
-	if text == "" {
-		return ""
-	}
-	vals := slices.Clone(secrets)
-	slices.SortFunc(vals, func(a, b string) int { return len(b) - len(a) })
-	for _, v := range vals {
-		if len(v) >= 4 {
-			text = strings.ReplaceAll(text, v, redact.Mark)
-		}
-	}
-	return redact.Secrets(text)
-}
-
-// tailOf cuts text to its last protocol.CheckTailMax bytes, at a line start.
-func tailOf(text string) string {
-	if len(text) <= protocol.CheckTailMax {
-		return text
-	}
-	text = text[len(text)-protocol.CheckTailMax:]
-	if i := strings.IndexByte(text, '\n'); i >= 0 && i < len(text)-1 {
-		text = text[i+1:]
-	}
-	return text
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,32 +170,7 @@ func (a *Applier) logTail(ctx context.Context, unit string, since time.Time, sec
 		a.logger.Warn("deploy: reading a unit's journal failed", "unit", unit, "err", err)
 		return ""
 	}
-	return tailOf(redactSecrets(string(out), secrets))
-}
-
-// tailOf cuts text to its last protocol.DeployTailMax bytes, at a line start.
-func tailOf(text string) string {
-	if len(text) <= protocol.DeployTailMax {
-		return text
-	}
-	text = text[len(text)-protocol.DeployTailMax:]
-	if i := strings.IndexByte(text, '\n'); i >= 0 && i < len(text)-1 {
-		text = text[i+1:]
-	}
-	return text
-}
-
-// redactSecrets replaces each secret value (of 4 bytes or more, longest first, as the
-// hub does) and then anything that looks like a credential.
-func redactSecrets(text string, secrets []string) string {
-	vals := slices.Clone(secrets)
-	slices.SortFunc(vals, func(a, b string) int { return len(b) - len(a) })
-	for _, v := range vals {
-		if len(v) >= 4 {
-			text = strings.ReplaceAll(text, v, redact.Mark)
-		}
-	}
-	return redact.Secrets(text)
+	return redact.Tail(redact.Values(string(out), secrets), protocol.DeployTailMax)
 }
 
 // secretValues are every value of every service's secret set in p.

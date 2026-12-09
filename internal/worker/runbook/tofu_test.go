@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook/spec"
+	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
 // fakeTofu is a Runner whose only program is a simulated tofu over one piece of
@@ -171,7 +172,7 @@ exit 127
 	if res.Outcome != protocol.RunbookSucceeded || res.Steps[0].Outcome != protocol.RunbookStepApplied {
 		t.Fatalf("result %+v", res)
 	}
-	if p := res.Steps[0].Plan; !strings.Contains(p, "Plan: 1 to add.") || strings.Contains(p, "s3cret-token-value") || !strings.Contains(p, "[redacted]") {
+	if p := res.Steps[0].Plan; !strings.Contains(p, "Plan: 1 to add.") || strings.Contains(p, "s3cret-token-value") || !strings.Contains(p, redact.Mark) {
 		t.Fatalf("plan %q", p)
 	}
 	if _, err := os.Stat(filepath.Join(plans, "dns.tfplan")); err != nil {

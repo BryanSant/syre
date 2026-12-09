@@ -69,29 +69,10 @@ func TofuApply(planFile string) []string {
 	return []string{Tofu, "apply", "-input=false", "-no-color", "-auto-approve", planFile}
 }
 
-// redactValues replaces each of values (at least 4 bytes, longest first) in text.
-func redactValues(text string, values []string) string {
-	vs := slices.Clone(values)
-	slices.SortFunc(vs, func(a, b string) int { return len(b) - len(a) })
-	for _, v := range vs {
-		if len(v) >= 4 {
-			text = strings.ReplaceAll(text, v, "[redacted]")
-		}
-	}
-	return text
-}
-
 // PlanText is a tofu plan's output as a report carries it: redacted (the step's secret
 // values, anything that looks like a credential), its last protocol.RunbookPlanMax bytes.
 func PlanText(out []byte, secrets protocol.SecretValues) string {
-	s := redact.Secrets(redactValues(strings.ToValidUTF8(string(out), "?"), slices.Collect(maps.Values(secrets))))
-	if len(s) > protocol.RunbookPlanMax {
-		s = s[len(s)-protocol.RunbookPlanMax:]
-		if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
-			s = s[i+1:]
-		}
-	}
-	return s
+	return redact.Tail(redact.Values(strings.ToValidUTF8(string(out), "?"), slices.Collect(maps.Values(secrets))), protocol.RunbookPlanMax)
 }
 
 // runTofu runs a tofu step: init, plan (or the approved plan), apply, plan again.
@@ -101,7 +82,9 @@ func runTofu(ctx context.Context, r Runner, i int, st protocol.RunbookStep, opts
 	report(rep)
 	t := st.Tofu
 	secrets := slices.Collect(maps.Values(t.Secrets))
-	tail := func(out []byte) string { return Tail([]byte(redactValues(string(out), secrets))) }
+	tail := func(out []byte) string {
+		return redact.Tail(redact.Values(strings.ToValidUTF8(string(out), "?"), secrets), protocol.RunbookTailMax)
+	}
 	end := func(o protocol.RunbookStepOutcome, note string, exit int, out []byte) protocol.RunbookStepReport {
 		now := time.Now().UTC()
 		rep.Outcome, rep.Note, rep.Exit, rep.FinishedAt = o, note, exit, &now
