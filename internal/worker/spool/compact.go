@@ -88,10 +88,14 @@ func (s *Spool) Compact() CompactResult {
 
 // rewriteLocked compacts one sealed segment to level, rewriting it atomically.
 func (s *Spool) rewriteLocked(g *segment, level int) (merged, dropped int, err error) {
+	f, err := g.file()
+	if err != nil {
+		return 0, 0, err
+	}
 	recs := make([]Record, 0, len(g.entries))
 	for _, e := range g.entries {
 		buf := make([]byte, e.size)
-		if _, err := g.f.ReadAt(buf, e.off); err != nil {
+		if _, err := f.ReadAt(buf, e.off); err != nil {
 			return 0, 0, err
 		}
 		r, ok := decode(buf)
@@ -116,7 +120,7 @@ func (s *Spool) rewriteLocked(g *segment, level int) (merged, dropped int, err e
 			}
 		}
 		for _, r := range recs {
-			if r.Seq > s.sent && r.Key != "" && (lastByKey[r.Key] > r.Seq || s.latest[r.Key] > r.Seq) {
+			if r.Seq > s.sent && r.Class.Compactable() && r.Key != "" && (lastByKey[r.Key] > r.Seq || s.latest[r.Key] > r.Seq) {
 				dropped++
 				continue
 			}
@@ -132,12 +136,16 @@ func (s *Spool) rewriteLocked(g *segment, level int) (merged, dropped int, err e
 			out = append(out, r)
 		}
 	}
-	g.level = level
 	if merged == 0 && dropped == 0 {
+		g.level = level
 		return 0, 0, nil
 	}
+	if err := s.replaceLocked(g, out); err != nil {
+		return 0, 0, err
+	}
+	g.level = level
 	s.dropped += int64(dropped)
-	return merged, dropped, s.replaceLocked(g, out)
+	return merged, dropped, nil
 }
 
 // mergeVitals merges unsent vitals records within the same period into one record (at
@@ -236,24 +244,23 @@ func (s *Spool) replaceLocked(g *segment, recs []Record) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	g.f.Close()
+	g.closeFile()
 	if err := atomicfile.Replace(tmp, g.path); err != nil {
 		_ = os.Remove(tmp)
-		if old, oerr := os.OpenFile(g.path, os.O_RDWR, 0o600); oerr == nil {
-			g.f = old
-		}
-		return err
+		return err // the old content stays; g.file reopens it
 	}
 	syncDir(s.opts.Dir)
-	nf, err := os.OpenFile(g.path, os.O_RDWR, 0o600)
-	if err != nil {
-		return err
-	}
 	s.bytes += off - g.size
 	if !g.sealed {
 		s.dirty = false // the rewrite was fsynced whole
 	}
 	// An emptied segment stays (its name orders the segments) until acknowledged.
-	g.f, g.size, g.entries = nf, off, entries
+	g.size, g.entries = off, entries
+	if _, err := g.file(); err != nil {
+		// The new content is on disk and indexed; reads reopen it. Nothing more is
+		// appended to it.
+		g.sealed = true
+		return err
+	}
 	return nil
 }

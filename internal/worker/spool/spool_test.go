@@ -861,3 +861,57 @@ func TestOverBudgetAppendsDoNotSpawnGoroutines(t *testing.T) {
 		t.Fatalf("goroutines grew from %d to %d while over budget", before, after)
 	}
 }
+
+// A compaction temp file left by a crash is removed when the spool opens.
+func TestOpenRemovesCompactionLeftovers(t *testing.T) {
+	dir, c := t.TempDir(), newClock()
+	s := open(t, dir, c, nil)
+	mustAppend(t, s, ClassChat, "", "x")
+	s.Close()
+	tmp := filepath.Join(dir, segName(1)+".tmp")
+	if err := os.WriteFile(tmp, []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, dir, c, nil)
+	defer s.Close()
+	if _, err := os.Stat(tmp); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("compaction leftover still there: %v", err)
+	}
+	if got := datas(readAll(s, 1)); len(got) != 1 || got[0] != "x" {
+		t.Fatalf("records after reopen: %v", got)
+	}
+}
+
+// A segment whose file could not be reopened after a rewrite is reopened when next
+// read, and the spool keeps appending.
+func TestSegmentReopenedAfterARewriteLostItsFile(t *testing.T) {
+	dir, c := t.TempDir(), newClock()
+	s := open(t, dir, c, nil)
+	defer s.Close()
+	mustAppend(t, s, ClassChat, "", "a")
+	s.mu.Lock()
+	s.segs[0].closeFile()
+	s.mu.Unlock()
+	mustAppend(t, s, ClassChat, "", "b")
+	if got := datas(readAll(s, 1)); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("records = %v, want [a b]", got)
+	}
+}
+
+// Compaction drops only superseded compactable records; a keyed record of another class
+// is never dropped.
+func TestCompactionKeepsKeyedNonActivity(t *testing.T) {
+	dir, c := t.TempDir(), newClock()
+	s := open(t, dir, c, func(o *Options) { o.MaxBytes = 10 })
+	defer s.Close()
+	mustAppend(t, s, ClassReport, "k", "r1")
+	mustAppend(t, s, ClassReport, "k", "r2")
+	s.Compact()
+	n := 0
+	for _, g := range s.segs {
+		n += len(g.entries)
+	}
+	if n != 2 {
+		t.Fatalf("%d records left, want both keyed reports", n)
+	}
+}

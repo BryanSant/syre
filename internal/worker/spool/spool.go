@@ -143,6 +143,25 @@ type segment struct {
 	level   int // highest compaction level applied
 }
 
+// file returns the segment's open file, reopening it when an earlier rewrite could not.
+func (g *segment) file() (*os.File, error) {
+	if g.f == nil {
+		f, err := os.OpenFile(g.path, os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		g.f = f
+	}
+	return g.f, nil
+}
+
+func (g *segment) closeFile() {
+	if g.f != nil {
+		g.f.Close()
+		g.f = nil
+	}
+}
+
 func (g *segment) last() uint64 {
 	if len(g.entries) == 0 {
 		// Empty (compacted away): keeps the segments ordered by last().
@@ -324,6 +343,13 @@ func segName(first uint64) string { return fmt.Sprintf("%020d.seg", first) }
 
 // recover loads every segment, truncating a torn tail, and drops fully acknowledged ones.
 func (s *Spool) recover() error {
+	// A compaction interrupted before its rename leaves a temp file: the segment it
+	// would have replaced is intact.
+	if tmps, err := filepath.Glob(filepath.Join(s.opts.Dir, "*.seg.tmp")); err == nil {
+		for _, t := range tmps {
+			_ = os.Remove(t)
+		}
+	}
 	names, err := filepath.Glob(filepath.Join(s.opts.Dir, "*.seg"))
 	if err != nil {
 		return err
@@ -510,10 +536,15 @@ func (s *Spool) Append(class Class, key string, data []byte) (uint64, error) {
 		s.writeErr = err
 		return 0, err
 	}
+	f, err := g.file()
+	if err != nil {
+		s.writeErr = err
+		return 0, err
+	}
 	r := Record{Seq: s.next, At: s.opts.Now(), Class: class, Key: key, Data: data}
 	buf := encode(r)
-	if _, err := g.f.WriteAt(buf, g.size); err != nil {
-		_ = g.f.Truncate(g.size)
+	if _, err := f.WriteAt(buf, g.size); err != nil {
+		_ = f.Truncate(g.size)
 		s.writeErr = err
 		return 0, err
 	}
@@ -596,8 +627,13 @@ func (s *Spool) Read(from uint64, maxRecords int, maxBytes int64) ([]Record, uin
 			if e.key != "" && s.latest[e.key] > e.seq {
 				continue // superseded: only the latest state matters
 			}
+			f, err := g.file()
+			if err != nil {
+				s.log.Warn("spool: segment unreadable; skipping record", "seq", e.seq, "err", err)
+				continue
+			}
 			buf := make([]byte, e.size)
-			if _, err := g.f.ReadAt(buf, e.off); err != nil && !errors.Is(err, io.EOF) {
+			if _, err := f.ReadAt(buf, e.off); err != nil && !errors.Is(err, io.EOF) {
 				s.log.Warn("spool: read failed; skipping record", "seq", e.seq, "err", err)
 				continue
 			}
@@ -656,7 +692,7 @@ func (s *Spool) Ack(seq uint64) {
 		active := i == len(s.segs)-1 && !g.sealed
 		if g.last() <= seq && (len(g.entries) == 0 && g.sealed || len(g.entries) > 0 && (!active || g.size >= keepActiveBytes)) {
 			s.bytes -= g.size
-			g.f.Close()
+			g.closeFile()
 			_ = os.Remove(g.path)
 			continue
 		}
@@ -698,7 +734,11 @@ func (s *Spool) syncLocked() {
 // background loop tries again) and is the spool's error until a sync succeeds: a record
 // is never reported durable when it may not be on disk.
 func (s *Spool) syncActiveLocked(g *segment) {
-	if err := s.fsync(g.f); err != nil {
+	f, err := g.file()
+	if err == nil {
+		err = s.fsync(f)
+	}
+	if err != nil {
 		if s.syncErr == nil {
 			s.log.Error("spool: fsync failed; records may not be on disk", "segment", filepath.Base(g.path), "err", err)
 		}
@@ -784,10 +824,7 @@ func (s *Spool) Close() error {
 
 func (s *Spool) closeFiles() {
 	for _, g := range s.segs {
-		if g.f != nil {
-			g.f.Close()
-			g.f = nil
-		}
+		g.closeFile()
 	}
 }
 
