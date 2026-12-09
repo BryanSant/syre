@@ -52,11 +52,12 @@ type dispatchRun struct {
 	pinnedID string
 	// earlier are the machines ruled out before scoring, for the placement log.
 	earlier []fleetapi.Rejection
+	// issueID is the issue the work is for (openFleet).
+	issueID string
 
 	// route and chooseProvider: where routing and the provider policy send the work.
 	requestedAgent   string
 	requestedAccount string
-	issueID          string
 	routingDec       *fleetapi.RoutingDecision
 	routingWait      bool
 	routingPolicy    *store.RoutingPolicy
@@ -250,13 +251,16 @@ func (d *dispatchRun) openFleet(ctx context.Context) error {
 	d.workers = d.fleet.workers
 	d.pinnedID = req.WorkerSelector.WorkerID
 	d.earlier = append([]fleetapi.Rejection(nil), d.fleet.dropped...)
+	// The issue the work is for: the request's, else one its title or prompt names. Scope,
+	// routing, the placement gate and the task all go by it.
+	d.issueID = cmp.Or(strings.TrimSpace(req.IssueID), detectIssue(req.Title, req.Prompt))
 
 	// An Orchestrator chat sends work only to its machines (SYR-FJA2T), and an issue's work
 	// only where its Run on allows (SYR-0M4QQ); from a chat about an issue, both hold. A
 	// machine named outside them is refused, and unpinned work is placed inside them.
 	var dropped []fleetapi.Rejection
 	d.workers, dropped, err = applyScopes(d.fleet.all, d.workers, req.WorkerSelector,
-		h.chatScope(ctx), h.issueScope(ctx, cmp.Or(strings.TrimSpace(req.IssueID), detectIssue(req.Title, req.Prompt))))
+		h.chatScope(ctx), h.issueScope(ctx, d.issueID))
 	if err != nil {
 		return err
 	}
@@ -283,10 +287,6 @@ func (d *dispatchRun) route(ctx context.Context) {
 	h, req := d.h, &d.req
 	req.AccountID = strings.TrimSpace(req.AccountID)
 	d.requestedAgent, d.requestedAccount = req.Agent, req.AccountID
-	d.issueID = strings.TrimSpace(req.IssueID)
-	if d.issueID == "" {
-		d.issueID = detectIssue(req.Title, req.Prompt)
-	}
 	if req.Agent == "shell" || d.sessionKind == "terminal" || d.explicitAgent || d.explicitAccount || d.explicitModel {
 		return
 	}
@@ -418,7 +418,7 @@ func (d *dispatchRun) placementOpts(ctx context.Context) error {
 		reserve = capacity.UnknownTaskPeakMB
 	}
 	d.gate = h.newGateRun(ctx, &d.fleet, placementAsk{
-		automatic: d.automatic, work: taskWork(req.IssueID), subject: "dispatch",
+		automatic: d.automatic, work: taskWork(d.issueID), subject: "dispatch",
 		hold: holdCheck{text: req.Prompt}, reserveMB: int(reserve),
 	})
 	d.popts.Gate = d.gate.admit

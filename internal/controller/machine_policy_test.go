@@ -221,3 +221,20 @@ func TestBuildChatOpenInteractiveAutoApproveWorkdir(t *testing.T) {
 		t.Fatalf("expected interactive Ask chat to keep AutoApproveWorkdir=false")
 	}
 }
+
+// The placement gate classes a dispatch by the issue it works, read from its title and
+// prompt when the request names none, as the scope, the task and the daemon do.
+func TestPinnedDispatchGateClassesTheDetectedIssue(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+	setPolicy(t, cs, "w1", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkTask}})
+	_, err := cs.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/repo",
+		Prompt: "Work on SYR-ABCDE",
+	})
+	var refused *errPolicyRefused
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "runs only task work") {
+		t.Fatalf("pinned dispatch of SYR-ABCDE's work: %v", err)
+	}
+}
