@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"strconv"
@@ -13,10 +14,7 @@ import (
 
 func TestSwapListenerRebindAndShutdown(t *testing.T) {
 	t.Parallel()
-	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	rawLn := listenOutsideEphemeral(t)
 	port := rawLn.Addr().(*net.TCPAddr).Port
 	swap := NewSwapListener(rawLn)
 
@@ -87,4 +85,21 @@ func TestSwapListenerRebindAndShutdown(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Serve did not exit after Shutdown")
 	}
+}
+
+// listenOutsideEphemeral listens on a loopback port below every OS's ephemeral range
+// (Linux 32768+, macOS and Windows 49152+). Rebind releases its port before binding it
+// again: a port the kernel handed out for ":0" can meanwhile go to another test's
+// outgoing connection, and the rebind then fails with "address already in use".
+func listenOutsideEphemeral(t *testing.T) net.Listener {
+	t.Helper()
+	var err error
+	for range 200 {
+		var ln net.Listener
+		if ln, err = net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(20000+rand.IntN(12000))); err == nil {
+			return ln
+		}
+	}
+	t.Fatalf("no free port outside the ephemeral range: %v", err)
+	return nil
 }
