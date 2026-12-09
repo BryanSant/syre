@@ -33,8 +33,9 @@ type SessionProgress struct {
 	OutputAt time.Time `json:"output_at,omitzero"`
 	CPUKnown bool      `json:"cpu_known,omitzero"`
 	IOKnown  bool      `json:"io_known,omitzero"`
-	// JobAt is the last time one of its jobs changed state (started, went busy or idle,
-	// finished).
+	// JobAt is the last time one of its jobs started or finished, or a job the agent
+	// reports (a sub-agent, a task) changed state. A process going busy or idle is not
+	// counted: a polling loop does that between probes.
 	JobAt time.Time `json:"job_at,omitzero"`
 	// TurnActive: a turn runs (a chat's engine turn; a PTY session is always mid-turn
 	// while its agent runs).

@@ -83,7 +83,7 @@ func buildProgress(chatID string, cp chat.ChatProgress, sp shells.Progress, jobs
 		p.Foreground = c
 	}
 	for _, j := range jobs {
-		p.JobAt = protocol.Latest(p.JobAt, j.Since, j.EndedAt)
+		p.JobAt = protocol.Latest(p.JobAt, jobChangedAt(j))
 		if j.Kind == protocol.NodeServer || j.Finished() || (fgPID > 0 && j.PID == fgPID) || len(p.Jobs) >= protocol.MaxNodes {
 			continue
 		}
@@ -95,6 +95,18 @@ func buildProgress(chatID string, cp chat.ChatProgress, sp shells.Progress, jobs
 		p.Jobs = append(p.Jobs, jp)
 	}
 	return p
+}
+
+// jobChangedAt is the last change of a job that is progress: it started, it finished, or
+// (a job the agent reports, with no process of its own) it changed state. A process's
+// running and idle are read off the process table, where a loop that polls looks idle in
+// the instant between two probes: those flips say nothing happened, so they are not
+// counted, or a session polling forever would never go quiet.
+func jobChangedAt(j protocol.ActivityNode) time.Time {
+	if j.PID > 0 {
+		return protocol.Latest(j.StartedAt, j.EndedAt)
+	}
+	return protocol.Latest(j.StartedAt, j.Since, j.EndedAt)
 }
 
 // keepChatOpen keeps an idle chat engine open while its commands still run (closing the

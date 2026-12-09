@@ -39,6 +39,21 @@ func TestBuildProgress(t *testing.T) {
 		t.Fatalf("job_at = %v", p.JobAt)
 	}
 
+	// A polling loop's shell sampled idle between two probes and running again: its node
+	// changed state twice and nothing happened, so the job clock stays where it was. A
+	// sub-agent the agent reports changing state, and a job starting, do move it.
+	flip := []protocol.ActivityNode{
+		{ID: "pid:20", Kind: protocol.NodeShell, State: protocol.NodeRunning, PID: 20, StartedAt: t0.Add(time.Minute), Since: t0.Add(9 * time.Minute)},
+		{ID: "srv", Kind: protocol.NodeServer, State: protocol.NodeIdle, PID: 30, StartedAt: t0, Since: t0.Add(8 * time.Minute)},
+	}
+	if p = buildProgress("c1", cp, sp, flip); !p.JobAt.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("job_at after a process went idle and busy = %v, want its start", p.JobAt)
+	}
+	flip = append(flip, protocol.ActivityNode{ID: "sub", Kind: protocol.NodeAgent, State: protocol.NodeThinking, StartedAt: t0, Since: t0.Add(7 * time.Minute)})
+	if p = buildProgress("c1", cp, sp, flip); !p.JobAt.Equal(t0.Add(7 * time.Minute)) {
+		t.Fatalf("job_at after a reported sub-agent changed state = %v", p.JobAt)
+	}
+
 	// The command's shell already exited while its tool call runs.
 	sp = shells.Progress{Exited: []shells.ExitedShell{{PID: 20, StartedAt: t0.Add(time.Minute), At: t0.Add(3 * time.Minute)}}}
 	p = buildProgress("c1", cp, sp, nil)

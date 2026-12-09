@@ -45,7 +45,7 @@ the card and in the transcript, not delivered) and the interrupt step decides.
 | CPU (`cpu_at`) | the shells tracker: a command tree used at least 5% of a tick |
 | I/O (`io_at`) | the shells tracker: a command tree's summed I/O bytes grew, or a process joined it (a polling loop spawns its probes) |
 | output (`output_at`) | the running command tool call's output updates (codex streams them; claude reports output at the end) |
-| a job changing state (`job_at`) | the job list (agent-reported jobs merged with the process tree) |
+| a job changing state (`job_at`) | the job list (agent-reported jobs merged with the process tree): a job started or finished, or one the agent reports changed state. A process going busy or idle is not counted (a polling loop looks idle between two probes) |
 
 Per foreground command (`foreground`: the newest running command tool call of the main
 agent, matched to the newest live shell started with it) and per unfinished node of its tree but its servers (`jobs`, from `nodes`) it
