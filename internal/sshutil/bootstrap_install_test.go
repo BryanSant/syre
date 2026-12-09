@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/release"
 )
 
 // remoteCmds returns the remote command of every ssh call (PowerShell scripts decoded).
@@ -117,7 +119,7 @@ func TestBootstrapUpdatesDifferentBinary(t *testing.T) {
 		{"5551c2a1c4c1b1a4d0e6b0f1a1fa38d1b1f5b9ec9c94e2cb0b4cf6ec1ebb0b8e", true},
 		{"", false},
 	} {
-		want, _ := fileSHA256(filepath.Join("dist", "syred-linux-amd64"))
+		want, _ := release.FileSHA256(filepath.Join("dist", "syred-linux-amd64"))
 		remote := tc.remoteHash
 		f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
 			if strings.Contains(cmd, "sha256sum") {

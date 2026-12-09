@@ -2,10 +2,7 @@ package sshutil
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -280,7 +277,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		// isn't forced), keep the remote syred in sync with it by SHA-256.
 		if !forceRemoteSyred() {
 			if lb := FindSyred(rOS, rArch); lb != "" {
-				if want, err := fileSHA256(lb); err == nil {
+				if want, err := release.FileSHA256(lb); err == nil {
 					out, herr := sess.ssh(ctx, sh.fileHash(exe), nil)
 					if got := parseHash(out); herr == nil && got != "" && got != want {
 						localBin = lb
@@ -468,20 +465,6 @@ func parseHash(out string) string {
 		}
 	}
 	return ""
-}
-
-// fileSHA256 hashes a local file.
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // notRunning reports `syred status` output saying the daemon is not running.

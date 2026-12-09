@@ -2,11 +2,12 @@ package setup
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/release"
 )
 
 // A package-managed install (Binaries.Managed): Homebrew, mise, winget or a system
@@ -46,11 +47,11 @@ func (s *Setup) packageLine(status bool) {
 func (s *Setup) packageSum() (string, error) {
 	var b strings.Builder
 	for _, p := range []string{s.Bin.Syre, s.Bin.Syred} {
-		sum, err := fileSum(p)
+		sum, err := release.FileSHA256(p)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s  %s\n", hex.EncodeToString(sum[:]), p)
+		fmt.Fprintf(&b, "%s  %s\n", sum, p)
 	}
 	return b.String(), nil
 }

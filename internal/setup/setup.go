@@ -15,7 +15,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +27,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
@@ -542,11 +542,11 @@ func (s *Setup) copyStep(from, to string) *step {
 			if sameFile(from, to) {
 				return OK, ""
 			}
-			want, err := fileSum(from)
+			want, err := release.FileSHA256(from)
 			if err != nil {
 				return Warn, err.Error()
 			}
-			have, err := fileSum(to)
+			have, err := release.FileSHA256(to)
 			if err != nil {
 				return Missing, "copy of " + from
 			}
@@ -1514,21 +1514,6 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return atomicfile.Write(path, data, mode)
-}
-
-func fileSum(path string) ([32]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return [32]byte{}, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return [32]byte{}, err
-	}
-	var sum [32]byte
-	copy(sum[:], h.Sum(nil))
-	return sum, nil
 }
 
 func sameFile(a, b string) bool {
