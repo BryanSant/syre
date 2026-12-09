@@ -124,7 +124,7 @@ func TestAutoProvisionFleetAgents(t *testing.T) {
 	// Adding a new codex subscription auto-provisions codex on both workers, while NOT
 	// re-requesting claude on worker B.
 	if _, err := th.h.saveHarvestedSubscription(ctx, "codex · dev@example.com", "codex", protocol.SubscriptionAuthAPIKey,
-		&protocol.CredentialBundle{EnvVars: map[string]string{"OPENAI_API_KEY": "sk-1234567890abcdef"}}, nil, false, 2); err != nil {
+		&protocol.CredentialBundle{EnvVars: map[string]string{"OPENAI_API_KEY": "sk-1234567890abcdef"}}, nil, false, 2, harvestReplace); err != nil {
 		t.Fatal(err)
 	}
 	installA := fwA.expect(protocol.MsgWorkerAgentInstall, 5*time.Second)

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth/providers"
@@ -57,9 +58,10 @@ func (h *Hub) takeAutoHarvest(reqID string) (autoHarvest, bool) {
 
 // onDetectedSignIn keeps every sign-in or API key a machine reported: as a new
 // subscription named for its account (else for the machine and source dir it came from),
-// or to revive the same subscription when it no longer works. A working subscription of
-// the same name is left as it is: the hub refreshes its own tokens, and a second copy
-// would only race it.
+// or to revive the same subscription when its sign-in expired. Any other subscription of
+// the same name is left as it is: a working one because the hub refreshes its own tokens
+// and a second copy would only race it, a disabled one because a person turned it off,
+// and a cooling-down one because its limit is the account's, not the token's.
 func (h *Hub) onDetectedSignIn(ctx context.Context, a autoHarvest, res protocol.CredentialHarvestResult) {
 	if res.Error != "" || len(res.Found) == 0 {
 		h.logger.Debug("no sign-in to detect", "worker_id", a.workerID, "provider", res.Provider, "err", res.Error)
@@ -71,10 +73,11 @@ func (h *Hub) onDetectedSignIn(ctx context.Context, a autoHarvest, res protocol.
 			continue
 		}
 		name := detectedSubscriptionName(res.Provider, providers.BundleAccount(res.Provider, item.Bundle), a.machine, item.Source)
-		if p, err := h.store.GetSubscription(ctx, name); err == nil && p.Status == protocol.SubscriptionStatusActive {
+		_, err := h.saveHarvestedSubscription(ctx, name, res.Provider, item.AuthType, item.Bundle, item.ExpiresAt, item.RefreshSupported, 0, harvestReviveExpired)
+		if errors.Is(err, errSubscriptionKept) {
 			continue
 		}
-		if _, err := h.saveHarvestedSubscription(ctx, name, res.Provider, item.AuthType, item.Bundle, item.ExpiresAt, item.RefreshSupported, 0); err != nil {
+		if err != nil {
 			h.logger.Warn("could not keep a detected subscription", "worker_id", a.workerID, "provider", res.Provider, "name", name, "err", err)
 			continue
 		}

@@ -400,16 +400,21 @@ func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request
 
 // onCredentialHarvestResult handles harvested credential bundles returned by a worker
 // from either a relayed subscription sign-in (LoginID) or a host import request (RequestID).
-func (h *Hub) onCredentialHarvestResult(ctx context.Context, _ *workerConn, env protocol.Envelope) {
+// A result is taken only from the machine it was asked of: a sign-in result names a
+// pending login on that machine, and the subscription it saves is the one that login was
+// started for, never the name or provider the worker reports.
+func (h *Hub) onCredentialHarvestResult(ctx context.Context, wc *workerConn, env protocol.Envelope) {
 	res, err := protocol.DecodePayload[protocol.CredentialHarvestResult](env)
 	if err != nil {
 		return
 	}
-	if a, ok := h.takeAutoHarvest(res.RequestID); ok && res.RequestID != "" {
-		h.onDetectedSignIn(ctx, a, res)
-		return
-	}
 	if res.RequestID != "" {
+		if a, ok := h.takeAutoHarvest(res.RequestID); ok {
+			if a.workerID == wc.id {
+				h.onDetectedSignIn(ctx, a, res)
+			}
+			return
+		}
 		h.mu.Lock()
 		ch := h.harvestWaiters[res.RequestID]
 		delete(h.harvestWaiters, res.RequestID)
@@ -422,17 +427,42 @@ func (h *Hub) onCredentialHarvestResult(ctx context.Context, _ *workerConn, env 
 		}
 		return
 	}
+	h.mu.RLock()
+	ls := h.loginSessions[res.LoginID]
+	h.mu.RUnlock()
+	if res.LoginID == "" || ls == nil || ls.workerID != wc.id {
+		h.logger.Warn("dropping a sign-in harvest no login on this machine asked for", "worker_id", wc.id, "login_id", res.LoginID)
+		return
+	}
 	if res.Error != "" || len(res.Found) == 0 || res.Found[0].Bundle == nil {
-		h.logger.Warn("subscription sign-in harvest failed", "login_id", res.LoginID, "provider", res.Provider, "err", res.Error)
+		h.logger.Warn("subscription sign-in harvest failed", "login_id", res.LoginID, "provider", ls.provider, "err", res.Error)
 		return
 	}
 	first := res.Found[0]
-	if _, err := h.saveHarvestedSubscription(ctx, res.SubscriptionName, res.Provider, first.AuthType, first.Bundle, first.ExpiresAt, first.RefreshSupported, 2); err != nil {
-		h.logger.Warn("save harvested credential failed", "login_id", res.LoginID, "subscription", res.SubscriptionName, "err", err)
+	if _, err := h.saveHarvestedSubscription(ctx, ls.subscriptionName, ls.provider, first.AuthType, first.Bundle, first.ExpiresAt, first.RefreshSupported, 2, harvestReplace); err != nil {
+		h.logger.Warn("save harvested credential failed", "login_id", res.LoginID, "subscription", ls.subscriptionName, "err", err)
 	}
 }
 
-func (h *Hub) saveHarvestedSubscription(ctx context.Context, name, provider string, authType protocol.SubscriptionAuthType, bundle *protocol.CredentialBundle, exp *time.Time, refreshSupported bool, maxSlots int) (store.Subscription, error) {
+// errSubscriptionKept is returned when harvestReviveExpired leaves a working, disabled
+// or cooling-down subscription as it is.
+var errSubscriptionKept = errors.New("subscription kept as it is")
+
+// harvestUpsert says what a harvested sign-in does to a subscription of the same name.
+type harvestUpsert int
+
+const (
+	// harvestReplace rotates the bundle and makes the subscription active: a person
+	// signed it in, or imported it, by name.
+	harvestReplace harvestUpsert = iota
+	// harvestReviveExpired rotates the bundle only of an expired subscription: a sign-in
+	// a machine merely reported must not undo a person's disable or a usage cooldown.
+	harvestReviveExpired
+)
+
+// saveHarvestedSubscription keeps a harvested bundle as the subscription called name:
+// a new one, or the existing one as upsert allows (errSubscriptionKept when it does not).
+func (h *Hub) saveHarvestedSubscription(ctx context.Context, name, provider string, authType protocol.SubscriptionAuthType, bundle *protocol.CredentialBundle, exp *time.Time, refreshSupported bool, maxSlots int, upsert harvestUpsert) (store.Subscription, error) {
 	name = strings.TrimSpace(name)
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if name == "" {
@@ -455,7 +485,16 @@ func (h *Hub) saveHarvestedSubscription(ctx context.Context, name, provider stri
 		if err != nil {
 			return store.Subscription{}, err
 		}
+		written := false
 		updated, err := store.MutateSubscription(ctx, h.store, existing.ID, func(p *store.Subscription) (bool, error) {
+			switch upsert {
+			case harvestReplace:
+			case harvestReviveExpired:
+				if p.Status != protocol.SubscriptionStatusExpired {
+					return false, nil
+				}
+			}
+			written = true
 			p.Provider = provider
 			p.AuthType = authType
 			p.EncryptedPayload = sealed
@@ -469,6 +508,9 @@ func (h *Hub) saveHarvestedSubscription(ctx context.Context, name, provider stri
 		})
 		if err != nil {
 			return store.Subscription{}, err
+		}
+		if !written {
+			return updated, errSubscriptionKept
 		}
 		h.broadcastSubscriptionsChanged(ctx)
 		h.pushRefreshedCredential(ctx, updated.ID)
@@ -581,7 +623,7 @@ func (s *Server) handleImportSubscriptionFromMachine(w http.ResponseWriter, r *h
 			return
 		}
 		first := res.Found[0]
-		saved, err := s.hub.saveHarvestedSubscription(r.Context(), req.Name, req.Provider, first.AuthType, first.Bundle, first.ExpiresAt, first.RefreshSupported, req.MaxConcurrentSlots)
+		saved, err := s.hub.saveHarvestedSubscription(r.Context(), req.Name, req.Provider, first.AuthType, first.Bundle, first.ExpiresAt, first.RefreshSupported, req.MaxConcurrentSlots, harvestReplace)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return

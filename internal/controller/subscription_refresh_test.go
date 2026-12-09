@@ -24,11 +24,11 @@ func TestRefreshedCredentialReachesOnlyItsHolders(t *testing.T) {
 	bundle := &protocol.CredentialBundle{Files: map[string][]byte{
 		".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"tok","refreshToken":"secret-ref"}}`),
 	}}
-	p, err := h.saveHarvestedSubscription(ctx, "claude-personal", "claude", protocol.SubscriptionAuthOAuthBundle, bundle, nil, true, 2)
+	p, err := h.saveHarvestedSubscription(ctx, "claude-personal", "claude", protocol.SubscriptionAuthOAuthBundle, bundle, nil, true, 2, harvestReplace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := h.saveHarvestedSubscription(ctx, "claude-work", "claude", protocol.SubscriptionAuthOAuthBundle, bundle, nil, true, 2)
+	other, err := h.saveHarvestedSubscription(ctx, "claude-work", "claude", protocol.SubscriptionAuthOAuthBundle, bundle, nil, true, 2, harvestReplace)
 	if err != nil {
 		t.Fatal(err)
 	}

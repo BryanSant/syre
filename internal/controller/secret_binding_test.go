@@ -169,7 +169,7 @@ func TestHarvestReplacingBundleSealsForThatProfile(t *testing.T) {
 	ctx := context.Background()
 	existing := addSubscription(t, h, "cred_x", "claude", "Claude X", time.Now().UTC())
 	fresh := &protocol.CredentialBundle{EnvVars: map[string]string{"ANTHROPIC_API_KEY": "new-login"}}
-	saved, err := h.saveHarvestedSubscription(ctx, "Claude X", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2)
+	saved, err := h.saveHarvestedSubscription(ctx, "Claude X", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2, harvestReplace)
 	if err != nil || saved.ID != existing.ID {
 		t.Fatalf("harvest over Claude X = %+v, %v; want profile %s updated", saved, err, existing.ID)
 	}
@@ -177,7 +177,7 @@ func TestHarvestReplacingBundleSealsForThatProfile(t *testing.T) {
 	if err != nil || lease.EnvVars["ANTHROPIC_API_KEY"] != "new-login" {
 		t.Fatalf("lease after harvest = %+v, %v", lease, err)
 	}
-	created, err := h.saveHarvestedSubscription(ctx, "Claude Y", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2)
+	created, err := h.saveHarvestedSubscription(ctx, "Claude Y", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2, harvestReplace)
 	if err != nil || created.ID == "" || created.ID == existing.ID {
 		t.Fatalf("harvest of a new name = %+v, %v", created, err)
 	}

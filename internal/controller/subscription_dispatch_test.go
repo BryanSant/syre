@@ -29,11 +29,11 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 			".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"tok-2","refreshToken":"secret-ref-2"}}`),
 		},
 	}
-	p1, err := srv.hub.saveHarvestedSubscription(ctx, "claude-personal", "claude", protocol.SubscriptionAuthOAuthBundle, bundle1, nil, true, 2)
+	p1, err := srv.hub.saveHarvestedSubscription(ctx, "claude-personal", "claude", protocol.SubscriptionAuthOAuthBundle, bundle1, nil, true, 2, harvestReplace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, err := srv.hub.saveHarvestedSubscription(ctx, "claude-work", "claude", protocol.SubscriptionAuthOAuthBundle, bundle2, nil, true, 2)
+	p2, err := srv.hub.saveHarvestedSubscription(ctx, "claude-work", "claude", protocol.SubscriptionAuthOAuthBundle, bundle2, nil, true, 2, harvestReplace)
 	if err != nil {
 		t.Fatal(err)
 	}
