@@ -1004,12 +1004,39 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// handleDeleteIssue serves DELETE /api/issues/{id}. A deleted issue's run ends with it:
+// its task is canceled, its chats close, and its runs' checkouts are cleaned.
 func (s *Server) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.store.DeleteIssue(r.Context(), id); err != nil {
+	ctx := r.Context()
+	tk, err := s.store.GetIssue(ctx, id)
+	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
+	// Read before the delete, which unlinks the issue's tasks.
+	tasks, err := s.store.ListTasksByIssue(ctx, id)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	var runTaskID string
+	if tk.Lease != nil && tk.Lease.HolderType == store.LeaseHolderFleet {
+		runTaskID = tk.Lease.TaskID
+	}
+	s.hub.stopIssueRun(ctx, id, runTaskID, 0, causeFrom(ctx), "issue deleted")
+	if err := s.store.DeleteIssue(ctx, id); err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	s.hub.goBackground(func(ctx context.Context) {
+		now := time.Now().UTC()
+		for _, t := range tasks {
+			if len(t.Checkouts) > 0 && t.CheckoutsCleanedAt == nil {
+				s.hub.cleanupTaskCheckouts(ctx, t, now)
+			}
+		}
+	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueDeleted, id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }

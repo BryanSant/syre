@@ -234,3 +234,20 @@ func TestSendIssueTurnThatCannotBeSentLeavesReview(t *testing.T) {
 		t.Fatalf("issue is %s after an unsent follow-up, want review", got.Status)
 	}
 }
+
+// Deleting a leased issue ends its run: it used to leave the task running and its chats
+// open, working on an issue that no longer exists.
+func TestDeletingALeasedIssueEndsItsRun(t *testing.T) {
+	cs := newChatServer(t)
+	ctx := context.Background()
+	tk := leasedIssue(t, cs.testHub, "task-del")
+	if code, body := cs.api(t, http.MethodDelete, "/api/issues/"+tk.ID, nil); code != http.StatusOK {
+		t.Fatalf("delete: %d %s", code, body)
+	}
+	if _, err := cs.st.GetIssue(ctx, tk.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("issue after delete: %v", err)
+	}
+	if task, _ := cs.st.GetTask(ctx, "task-del"); task.Status != protocol.TaskStatusCanceled {
+		t.Fatalf("the deleted issue's task is %s, want canceled", task.Status)
+	}
+}
