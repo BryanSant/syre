@@ -230,7 +230,7 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 	cs.h.PulseDebounce = 80 * time.Millisecond
 	ctx := context.Background()
 
-	mcpSrv := NewMCPServer(cs.svc, "test")
+	mcpSrv := fleetapi.NewMCPServer(cs.svc, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {
@@ -331,7 +331,7 @@ func TestIssueVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	defer stop()
 
 	// Connect an external MCP orchestrator subscribed to syre://pulse to observe every pulse emitted.
-	mcpSrv := NewMCPServer(cs.svc, "test")
+	mcpSrv := fleetapi.NewMCPServer(cs.svc, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {

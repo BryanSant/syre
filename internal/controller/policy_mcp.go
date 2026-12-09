@@ -16,7 +16,6 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -31,35 +30,6 @@ var errPolicyReadOnly = errors.New("orchestrator_policy_writes is none: set_poli
 
 func (s *FleetService) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
 	return s.hub.SetPolicy(ctx, in)
-}
-
-// set_policy directives besides the stored directive kinds.
-const (
-	setPolicyAgentSetup = "agent.setup"
-	setPolicyEnd        = "end"
-)
-
-// setPolicyDirectives are every directive set_policy takes.
-func setPolicyDirectives() []any {
-	out := make([]any, 0, len(store.DirectiveKinds)+2)
-	for _, k := range store.DirectiveKinds {
-		out = append(out, k)
-	}
-	return append(out, setPolicyAgentSetup, setPolicyEnd)
-}
-
-func registerSetPolicyTool(srv *mcp.Server, backend fleetapi.PolicyBackend) {
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "set_policy",
-		Description: setPolicyDesc,
-		InputSchema: setPolicySchema,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fleetapi.SetPolicyInput) (*mcp.CallToolResult, any, error) {
-		res, err := backend.SetPolicy(ctx, in)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonToolResult(res)
-	})
 }
 
 func (h *Hub) orchestratorPolicyWrites(ctx context.Context) string {
@@ -137,10 +107,10 @@ func (h *Hub) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleeta
 		return fleetapi.SetPolicyResult{}, errPolicyReadOnly
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Directive))
-	if kind == setPolicyEnd {
+	if kind == fleetapi.SetPolicyEnd {
 		return h.setPolicyEnd(ctx, in)
 	}
-	if kind == setPolicyAgentSetup {
+	if kind == fleetapi.SetPolicyAgentSetup {
 		return h.setPolicyAgentSetup(ctx, in)
 	}
 	var until *time.Time

@@ -27,12 +27,12 @@ import (
 // REST-backed one `syre mcp` serves (RemoteFleetClient against the test hub).
 func schedSessions(t *testing.T, cs *chatServer) (direct, remote *mcp.ClientSession) {
 	t.Helper()
-	direct = connectInMemoryMCP(t, NewMCPServer(cs.svc, "test"))
+	direct = connectInMemoryMCP(t, fleetapi.NewMCPServer(cs.svc, "test"))
 	// The remote surface is what syre mcp serves: its REST calls say they come from an
 	// MCP client (an agent, as the direct surface's calls are automatic work).
 	rc := fleetapi.NewRemoteFleetClient(cs.ts.URL, "")
 	rc.Source = audit.SourceMCP
-	remote = connectInMemoryMCP(t, NewMCPServer(rc, "test"))
+	remote = connectInMemoryMCP(t, fleetapi.NewMCPServer(rc, "test"))
 	return direct, remote
 }
 
@@ -425,9 +425,9 @@ func TestOrchestratorPromptDescribesSchedulingSurface(t *testing.T) {
 		t.Error("a non-orchestrator agent chat got the scheduling prompt")
 	}
 	for desc, kws := range map[string][]string{
-		manageWorkDesc:         {"explain", "migrate", "requeue"},
-		inspectToolDescription: {"placement", "profile", "attempts", "rules"},
-		requestOverrideDesc:    {"policy", "approves"},
+		fleetapi.ManageWorkDesc:         {"explain", "migrate", "requeue"},
+		fleetapi.InspectToolDescription: {"placement", "profile", "attempts", "rules"},
+		fleetapi.RequestOverrideDesc:    {"policy", "approves"},
 	} {
 		for _, kw := range kws {
 			if !strings.Contains(desc, kw) {

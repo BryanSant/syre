@@ -229,7 +229,7 @@ func TestFleetSettingWritersMatchAcrossSurfaces(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 
-	mcpSrv := NewMCPServer(serverControlPlane{FleetService: cs.svc}, "test")
+	mcpSrv := fleetapi.NewMCPServer(serverControlPlane{FleetService: cs.svc}, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {

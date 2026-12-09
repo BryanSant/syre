@@ -1400,14 +1400,14 @@ func (s *FleetService) ScanCheckouts(ctx context.Context, workerID, rootPath, qu
 
 func (s *FleetService) ToolDefinitions() []orchestrator.ToolDef {
 	return []orchestrator.ToolDef{
-		{Name: "fleet_status", Description: fleetStatusDesc, Parameters: fleetStatusSchema},
-		{Name: "backlog", Description: backlogDesc, Parameters: backlogSchema},
-		{Name: "manage_work", Description: manageWorkDesc, Parameters: manageWorkSchema},
-		{Name: "control", Description: controlDesc, Parameters: controlSchema},
-		{Name: "set_policy", Description: setPolicyDesc, Parameters: setPolicySchema},
-		{Name: "reply", Description: replyDesc, Parameters: replySchema},
-		{Name: "inspect", Description: inspectToolDescription, Parameters: inspectSchema},
-		{Name: "memory", Description: memoryDesc, Parameters: memorySchema},
+		{Name: "fleet_status", Description: fleetapi.FleetStatusDesc, Parameters: fleetapi.FleetStatusSchema},
+		{Name: "backlog", Description: fleetapi.BacklogDesc, Parameters: fleetapi.BacklogSchema},
+		{Name: "manage_work", Description: fleetapi.ManageWorkDesc, Parameters: fleetapi.ManageWorkSchema},
+		{Name: "control", Description: fleetapi.ControlDesc, Parameters: fleetapi.ControlSchema},
+		{Name: "set_policy", Description: fleetapi.SetPolicyDesc, Parameters: fleetapi.SetPolicySchema},
+		{Name: "reply", Description: fleetapi.ReplyDesc, Parameters: fleetapi.ReplySchema},
+		{Name: "inspect", Description: fleetapi.InspectToolDescription, Parameters: fleetapi.InspectSchema},
+		{Name: "memory", Description: fleetapi.MemoryDesc, Parameters: fleetapi.MemorySchema},
 	}
 }
 

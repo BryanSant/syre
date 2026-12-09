@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -47,28 +48,28 @@ func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
 	want := map[string]bool{}
 	schedActions := []string{"dispatch", "explain", "migrate", "requeue"}
 	for _, a := range schedActions {
-		if !slices.Contains(schemaEnum(t, manageWorkSchema, "action"), a) {
+		if !slices.Contains(schemaEnum(t, fleetapi.ManageWorkSchema, "action"), a) {
 			t.Fatalf("manage_work has no action %q", a)
 		}
 		want["action="+a] = true
 	}
 	schedKinds := []string{"placement", "profile", "attempts", "rules", "events"}
 	for _, k := range schedKinds {
-		if !slices.Contains(schemaEnum(t, inspectSchema, "kind"), k) {
+		if !slices.Contains(schemaEnum(t, fleetapi.InspectSchema, "kind"), k) {
 			t.Fatalf("inspect has no kind %q", k)
 		}
 		want["kind="+k] = true
 	}
-	for _, d := range schemaEnum(t, fleetStatusSchema, "detail") {
+	for _, d := range schemaEnum(t, fleetapi.FleetStatusSchema, "detail") {
 		if d != "summary" {
 			want["detail="+d] = true
 		}
 	}
-	for _, s := range schemaEnum(t, requestOverrideSchema, "scope") {
+	for _, s := range schemaEnum(t, fleetapi.RequestOverrideSchema, "scope") {
 		want["`"+s+"`"] = true
 	}
 	// The machine policy rules a policy override can lift, as the schema names them.
-	for _, r := range requestOverrideSchema["properties"].(map[string]any)["rules"].(map[string]any)["items"].(map[string]any)["enum"].([]any) {
+	for _, r := range fleetapi.RequestOverrideSchema["properties"].(map[string]any)["rules"].(map[string]any)["items"].(map[string]any)["enum"].([]any) {
 		want[r.(string)] = true
 	}
 	for _, s := range []string{"fleet_status", "manage_work", "inspect", "request_override", "set_policy", "ask_user",

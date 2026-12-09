@@ -647,7 +647,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 			AllowedProjects: allowedProjects,
 		})
 	case cs.FleetTools && h.chatFleetBackend != nil:
-		srv = newMCPServerWithProfile(h.chatFleetBackend, v, nil, h.chatConfirm(cs.ID), profile)
+		srv = fleetapi.NewMCPServerWithConfirm(h.chatFleetBackend, v, nil, h.chatConfirm(cs.ID), profile)
 		control, _ = h.chatFleetBackend.(HumanControlBackend)
 	default:
 		srv = mcp.NewServer(&mcp.Implementation{Name: "syre", Version: v}, &mcp.ServerOptions{

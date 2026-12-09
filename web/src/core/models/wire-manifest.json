@@ -3993,15 +3993,6 @@
         "optional": true
       }
     },
-    "controller.askOrchestratorInput": {
-      "prompt": {
-        "type": "string"
-      },
-      "session_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.askUserInput": {
       "allow_text": {
         "type": "*bool",
@@ -8400,6 +8391,15 @@
       },
       "since": {
         "type": "*time.Time",
+        "optional": true
+      }
+    },
+    "fleetapi.askOrchestratorInput": {
+      "prompt": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string",
         "optional": true
       }
     },

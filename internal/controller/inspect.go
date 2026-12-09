@@ -20,9 +20,6 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// inspectToolDescription is the shared MCP and orchestrator description of inspect.
-const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of a record; offset=next_offset pages on. target: an issue or task (placement, attempts; profile: or a work key); events, audit: a machine, task or none; rules: optional; pipeline, deploy, incident, runbook: a project or one of its records; blame: repo= and path=file:line."
-
 // chatEventBatch is how many chat events a reader fetches at a time.
 const chatEventBatch = 500
 

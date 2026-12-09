@@ -35,3 +35,9 @@ type SetPolicyResult struct {
 	Message string                `json:"message,omitempty"`
 	Loosens bool                  `json:"loosens,omitempty"`
 }
+
+// set_policy directives besides the stored directive kinds.
+const (
+	SetPolicyAgentSetup = "agent.setup"
+	SetPolicyEnd        = "end"
+)

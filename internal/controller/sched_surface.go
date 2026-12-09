@@ -18,7 +18,6 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The Orchestrator's scheduling surface (SYR-QGCRG). Per docs/design/autopilot.md the
@@ -504,27 +503,4 @@ func (s *FleetService) RequestOverride(ctx context.Context, in fleetapi.RequestO
 
 func (b serverControlPlane) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
 	return b.FleetService.RequestOverride(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
-}
-
-// externalOverrideReply is the external request_override result: there is no chat to
-// tell later, so it says where the decision shows.
-func externalOverrideReply(o store.Override) map[string]any {
-	return map[string]any{
-		"override": o.SID, "status": o.Status, "consequences": o.Consequences,
-		"message": "Waiting for the user in Syre (Needs you). Don't act as if it were approved; the decision shows in inspect kind=events.",
-	}
-}
-
-func registerRequestOverrideTool(srv *mcp.Server, b fleetapi.OverrideBackend) {
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "request_override",
-		Description: requestOverrideDesc,
-		InputSchema: requestOverrideSchema,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fleetapi.RequestOverrideInput) (*mcp.CallToolResult, any, error) {
-		o, err := b.RequestOverride(ctx, in)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonToolResult(externalOverrideReply(o))
-	})
 }

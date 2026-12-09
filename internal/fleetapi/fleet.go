@@ -2,7 +2,6 @@ package fleetapi
 
 import (
 	"fmt"
-
 	"strings"
 	"time"
 

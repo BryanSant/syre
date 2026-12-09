@@ -446,6 +446,12 @@ What the controller gives a core package:
   `hubapi` (JSON in and out of handlers), `audit` (actions, sources, the actor in a
   context), `cause` (the cause model's context and phrasing), `hubchat`, `textutil`,
   `ids.Resolve` (a ref to an id, behind `ids.Resolver`).
+- **`fleetapi`**, the fleet contract: the request, result and view types the MCP and
+  REST surfaces share (`DispatchRequest`, `WorkerStatusView`, `InspectResult`,
+  `ManageWorkInput`, …), the backend interfaces (`FleetBackend`, `SurfaceBackend`, …),
+  the fleet tool table and MCP server constructors, and `RemoteFleetClient`.
+  `FleetService` stays in the controller and implements the backends; a core package
+  that dispatches or reports fleet state uses these types, never the controller's.
 
 Inside the controller, every cluster already has the shape it will have once it moves,
 so an extraction edits only its own files:

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
@@ -164,7 +165,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 		h.appendIssueEvent(ctx, updated.ID, IssueCaller{Actor: "agent/syre", SessionID: chatID}, store.IssueEventChecked, map[string]any{
 			"index": idx, "done": true, "remaining": remaining,
 		})
-		return jsonToolResult(map[string]any{
+		return fleetapi.JSONToolResult(map[string]any{
 			"ok":        true,
 			"issue_sid": updated.SID,
 			"issue_ref": store.IssueRef(updated),
@@ -217,7 +218,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 			"comment_id": created.ID, "kind": created.Kind,
 		})
 		h.issueCommented(ctx, tk.ID)
-		return jsonToolResult(map[string]any{
+		return fleetapi.JSONToolResult(map[string]any{
 			"ok":        true,
 			"issue_sid": tk.SID,
 			"comment":   created,
@@ -255,7 +256,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonToolResult(map[string]any{
+		return fleetapi.JSONToolResult(map[string]any{
 			"ok":        true,
 			"issue_sid": tk.SID,
 			"issue_ref": store.IssueRef(tk),

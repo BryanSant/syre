@@ -125,7 +125,7 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 	waitForWorkerOnline(t, srv.Service(), "worker-e2e-1")
 
 	// 3. Connect an in-memory MCP client to Syre's MCP server and dispatch a task on a git repo.
-	mcpSrv := NewMCPServer(srv.Service(), "test")
+	mcpSrv := fleetapi.NewMCPServer(srv.Service(), "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	mcpSrvSession, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {
@@ -1031,7 +1031,7 @@ func TestFullControlMCPToolsAndProgressNotifications(t *testing.T) {
 	srv.Orchestrator().SetProvider(&capturingLLMProvider{})
 
 	// Connect via in-memory transport (covers stdio MCP parity)
-	mcpSrv := NewMCPServer(srv.Service(), "test", srv.Orchestrator())
+	mcpSrv := fleetapi.NewMCPServer(srv.Service(), "test", srv.Orchestrator())
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {

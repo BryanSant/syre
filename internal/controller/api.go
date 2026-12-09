@@ -25,6 +25,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/firewall"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/githost/githostssh"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -1343,7 +1344,7 @@ func (s *Server) registerMCPRoutes() {
 		// One MCP server for every authenticated caller (recovery key, any device
 		// credential, --no-auth): all of them get the same tools. MCP-kind device
 		// credentials differ only in being refused everywhere but /mcp and /mcp/issues.
-		mcpSrv := NewMCPServer(serverControlPlane{FleetService: s.service}, s.version, s.orch)
+		mcpSrv := fleetapi.NewMCPServer(serverControlPlane{FleetService: s.service}, s.version, s.orch)
 		s.mcpServers = append(s.mcpServers, mcpSrv)
 		mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil)
 		s.mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -138,8 +138,8 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 	if fleet != nil {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "request_override",
-			Description: requestOverrideDesc,
-			InputSchema: requestOverrideSchema,
+			Description: fleetapi.RequestOverrideDesc,
+			InputSchema: fleetapi.RequestOverrideSchema,
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in fleetapi.RequestOverrideInput) (*mcp.CallToolResult, any, error) {
 			o, err := h.createOverride(ctx, chatID, in)
 			if err != nil {
@@ -164,7 +164,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonToolResult(res)
+		return fleetapi.JSONToolResult(res)
 	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "request_user_action",
@@ -189,7 +189,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 			return nil, nil, fmt.Errorf("hold %q not found", in.HoldID)
 		}
 		if !hd.Active() {
-			return jsonToolResult(hd)
+			return fleetapi.JSONToolResult(hd)
 		}
 		q := fmt.Sprintf("Release hold %s on %s (%s)? Automatic actions there will be allowed again.", hd.SID, h.holdScopeLabel(ctx, hd), hd.Summary)
 		if err := h.chatConfirm(chatID)(ctx, q); err != nil {
@@ -201,7 +201,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonToolResult(res)
+		return fleetapi.JSONToolResult(res)
 	})
 }
 

@@ -92,7 +92,7 @@ func TestOrchestratorToolListAndSchemaTokenBudget(t *testing.T) {
 	}
 
 	// External /mcp surface (with orchestrator service attached) has the 8 core tools + ask_orchestrator.
-	extSrv := NewMCPServer(cs.svc, "test", cs.srv.Orchestrator())
+	extSrv := fleetapi.NewMCPServer(cs.svc, "test", cs.srv.Orchestrator())
 	extSess := connectInMemoryMCP(t, extSrv)
 	extListed, err := extSess.ListTools(context.Background(), nil)
 	if err != nil {
@@ -497,7 +497,7 @@ func TestManageWorkRefusesProjectAndRepoVerifyCmd(t *testing.T) {
 // client that validates against it can ask for any of them.
 func TestSetPolicySchemaListsEveryDirective(t *testing.T) {
 	t.Parallel()
-	props, _ := setPolicySchema["properties"].(map[string]any)
+	props, _ := fleetapi.SetPolicySchema["properties"].(map[string]any)
 	dir, _ := props["directive"].(map[string]any)
 	enum, _ := dir["enum"].([]any)
 	for _, want := range append(append([]string(nil), store.DirectiveKinds...), "agent.setup", "end") {

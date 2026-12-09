@@ -27,7 +27,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	ctx := context.Background()
 
 	// Connect external MCP orchestrator subscribed to syre://pulse.
-	mcpSrv := NewMCPServer(cs.svc, "test")
+	mcpSrv := fleetapi.NewMCPServer(cs.svc, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {
@@ -331,7 +331,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 	}
 
 	// MCP tool: autopilot(project, action: pause|play|status) attributed to orchestrator.
-	mcpSrv := NewMCPServer(serverControlPlane{FleetService: srv.Service()}, "test")
+	mcpSrv := fleetapi.NewMCPServer(serverControlPlane{FleetService: srv.Service()}, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {
