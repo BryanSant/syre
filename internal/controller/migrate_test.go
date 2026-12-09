@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/sessionmove"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -148,7 +149,7 @@ func evalTempDir(t *testing.T) string {
 	return d
 }
 
-func (r *migrateRig) migrate(t *testing.T, req MigrateRequest) (MigrateResult, error) {
+func (r *migrateRig) migrate(t *testing.T, req sessionmove.MigrateRequest) (sessionmove.MigrateResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(audit.WithActor(context.Background(), "tester", audit.SourceREST), 2*time.Minute)
 	defer cancel()
@@ -170,7 +171,7 @@ func readFile(t *testing.T, path string) string {
 // checkMovedWork checks B's checkout: a checkout Syre made in B's layout on the branch at
 // A's head, the edit and the untracked file restored, the deleted file gone, ignored
 // output left behind; A's checkout as it was.
-func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
+func (r *migrateRig) checkMovedWork(t *testing.T, res sessionmove.MigrateResult) {
 	t.Helper()
 	wt := res.Checkout
 	if l, ok := gitutil.SplitCheckoutPath(wt); !ok || l.Root != r.rootB || l.Kind != gitutil.CheckoutsDir || !gitutil.IsManagedCheckout(context.Background(), wt) {
@@ -218,7 +219,7 @@ func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 }
 
 // checkNewTask checks the task carrying on on B and the attempt linked to A's.
-func (r *migrateRig) checkNewTask(t *testing.T, res MigrateResult) store.Task {
+func (r *migrateRig) checkNewTask(t *testing.T, res sessionmove.MigrateResult) store.Task {
 	t.Helper()
 	ctx := context.Background()
 	var nt store.Task
@@ -311,7 +312,7 @@ func migrateAudits(t *testing.T, st store.Store, action string) []map[string]any
 func TestMigrateTaskThroughTheShadowRepo(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, false)
-	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full"})
+	res, err := r.migrate(t, sessionmove.MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
@@ -333,7 +334,7 @@ func TestMigrateTaskThroughTheShadowRepo(t *testing.T) {
 		!strings.Contains(fe[0].Summary, "a capture through the hub") {
 		t.Fatalf("fleet events %+v", fe)
 	}
-	audits := migrateAudits(t, r.st, AuditTaskMigrate)
+	audits := migrateAudits(t, r.st, sessionmove.AuditTaskMigrate)
 	if len(audits) != 1 || audits[0]["new_task_id"] != nt.ID || audits[0]["reason"] != "the disk is full" {
 		t.Fatalf("audits %v", audits)
 	}
@@ -356,7 +357,7 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	ctx := context.Background()
 	// Something that is not Syre's checkout where the moved work would go: the restore
 	// fails, and leaves it alone.
-	blocker := gitutil.CheckoutPath(r.rootB, migrationCheckoutName(r.task, 2), "app")
+	blocker := gitutil.CheckoutPath(r.rootB, r.task.SID+"-m2", "app") // the second attempt's checkout
 	if err := os.MkdirAll(blocker, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -364,8 +365,8 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := r.migrate(t, MigrateRequest{})
-	if err == nil || res.Stage != string(migrateStageRestore) || !strings.Contains(res.Error, "is not a checkout") || res.NewTaskID != "" {
+	res, err := r.migrate(t, sessionmove.MigrateRequest{})
+	if err == nil || res.Stage != string(sessionmove.MigrateStageRestore) || !strings.Contains(res.Error, "is not a checkout") || res.NewTaskID != "" {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
 	if got := readFile(t, filepath.Join(blocker, "mine.txt")); got != "mine\n" {
@@ -388,7 +389,7 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	if ev := eventsOf(t, r.st, r.task.ID, "migration"); len(ev) != 1 || !strings.Contains(ev[0], "the work is still on sender") {
 		t.Fatalf("events %v", ev)
 	}
-	if a := migrateAudits(t, r.st, AuditTaskMigrateFailed); len(a) != 1 || a[0]["stage"] != string(migrateStageRestore) {
+	if a := migrateAudits(t, r.st, sessionmove.AuditTaskMigrateFailed); len(a) != 1 || a[0]["stage"] != string(sessionmove.MigrateStageRestore) {
 		t.Fatalf("audits %v", a)
 	}
 	if old, _ := r.st.GetTask(ctx, r.task.ID); old.Status != protocol.TaskStatusCanceled {
@@ -399,7 +400,7 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	if err := os.RemoveAll(filepath.Dir(blocker)); err != nil {
 		t.Fatal(err)
 	}
-	res, err = r.migrate(t, MigrateRequest{Reason: "the disk is full"})
+	res, err = r.migrate(t, sessionmove.MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
 		t.Fatalf("retry: %v (%+v)", err, res)
 	}
@@ -419,7 +420,7 @@ func TestMigrateIssueTaskUsesTheIssuesAttempts(t *testing.T) {
 	if tk.Status != store.IssueStatusRunning {
 		t.Fatalf("issue %s before", tk.Status)
 	}
-	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full"})
+	res, err := r.migrate(t, sessionmove.MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
@@ -483,54 +484,18 @@ func TestMigrateTaskRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := th.svc.MigrateTask(ctx, c.id, MigrateRequest{To: c.to})
-			if !errors.Is(err, errMigrateRefused) || !strings.Contains(err.Error(), c.want) {
+			_, err := th.svc.MigrateTask(ctx, c.id, sessionmove.MigrateRequest{To: c.to})
+			if !errors.Is(err, sessionmove.ErrMigrateRefused) || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err %v, want %q", err, c.want)
 			}
 		})
 	}
-	if _, err := th.svc.MigrateTask(ctx, "t-nope", MigrateRequest{To: w2}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := th.svc.MigrateTask(ctx, "t-nope", sessionmove.MigrateRequest{To: w2}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing task: %v", err)
 	}
 	// Nothing was recorded for a refusal.
-	if a := migrateAudits(t, th.st, AuditTaskMigrateFailed); len(a) != 0 {
+	if a := migrateAudits(t, th.st, sessionmove.AuditTaskMigrateFailed); len(a) != 0 {
 		t.Fatalf("audits %v", a)
-	}
-}
-
-func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
-	t.Parallel()
-	th := newTestHub(t)
-	ctx := context.Background()
-	tk := store.Task{ID: ids.UUID(), SID: "tabc", Agent: "mock", Prompt: "fix the parser", Summary: "half way", Status: protocol.TaskStatusFailed,
-		Workdir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
-	if err := th.st.CreateTask(ctx, tk); err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range []store.TaskEvent{{Kind: "milestone", Message: "Read the parser"}, {Kind: "output", Message: "noise"},
-		{Kind: "file_edit", Message: "Edited parse.go"}} {
-		e.TaskID = tk.ID
-		_, _ = th.st.AppendEvent(ctx, e)
-	}
-	m := &migration{h: th.h, fromName: "a", toName: "b", reason: "the run on a failed with oom", category: protocol.ErrKindOOM, res: &MigrateResult{}}
-	files := make([]MovedFile, 45)
-	for i := range files {
-		files[i] = MovedFile{Path: "f" + string(rune('a'+i%26)), Status: gitutil.FileModified}
-	}
-	head := strings.Repeat("ab", 20)
-	note := m.handoffNote(ctx, tk, []*migrateRepo{{branch: "fix/p", state: snapshot.RepoState{Head: head, Commit: strings.Repeat("cd", 20),
-		Skipped: []protocol.SnapshotSkip{{Path: "data.bin", Size: 1 << 30, Reason: protocol.SnapshotSkipFileTooLarge}}},
-		committed: files, uncommitted: []MovedFile{{Path: "x.go", Status: gitutil.FileAdded}}}})
-	for _, want := range []string{"task tabc, which moved from machine a to b", "Why it moved: the run on a failed with oom.",
-		"Failure category of the last run: oom.", "fix the parser", "branch fix/p at abababababab, with the uncommitted",
-		"and 5 more", "uncommitted: x.go (added)", "too large to move, left behind on the old machine: data.bin",
-		"- milestone: Read the parser", "- file edit: Edited parse.go", "Its last summary: half way"} {
-		if !strings.Contains(note, want) {
-			t.Fatalf("note lacks %q:\n%s", want, note)
-		}
-	}
-	if strings.Contains(note, "noise") {
-		t.Fatalf("note has output noise:\n%s", note)
 	}
 }
 
@@ -556,8 +521,8 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 	a := th.dialWorker(t, testWorkerInfo("w-a", "alpha"), []protocol.ActiveTaskInfo{{TaskID: taskID, Status: protocol.TaskStatusRunning, StartedAt: time.Now()}})
 	th.dialWorker(t, testWorkerInfo("w-b", "beta"), nil)
 	waitFor(t, 3*time.Second, "both connected", func() bool { return th.h.IsWorkerConnected("w-a") && th.h.IsWorkerConnected("w-b") })
-	res, err := th.svc.MigrateTask(audit.WithActor(ctx, "tester", audit.SourceREST), taskID, MigrateRequest{To: "w-b", GraceS: 1})
-	if err == nil || res.Stage != string(migrateStageStop) || !strings.Contains(res.Error, "did not stop") {
+	res, err := th.svc.MigrateTask(audit.WithActor(ctx, "tester", audit.SourceREST), taskID, sessionmove.MigrateRequest{To: "w-b", GraceS: 1})
+	if err == nil || res.Stage != string(sessionmove.MigrateStageStop) || !strings.Contains(res.Error, "did not stop") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
 	a.expect(protocol.MsgTaskCancel, time.Second)
@@ -590,7 +555,7 @@ func TestMigrateTaskOutlivesItsCaller(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	res, err := r.svc.MigrateTask(ctx, r.task.ID, MigrateRequest{To: r.b, Reason: "the disk is full"})
+	res, err := r.svc.MigrateTask(ctx, r.task.ID, sessionmove.MigrateRequest{To: r.b, Reason: "the disk is full"})
 	if err != nil || !res.OK {
 		t.Fatalf("migrate after the caller left: %v (%+v)", err, res)
 	}

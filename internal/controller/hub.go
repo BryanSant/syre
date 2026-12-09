@@ -313,6 +313,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	h.pulsePart.init()
 	h.taskMCPPart.init()
 	h.trackerPart.init(h)
+	h.sessionMovePart.init(h)
 	// Background loops, each tracked by the hub WaitGroup.
 	h.placementPart.start(h)
 	h.retentionPart.start(h)

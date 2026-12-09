@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/sessionmove"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -200,7 +201,7 @@ type MigrateSummary struct {
 	ResumeNote  string `json:"resume_note,omitempty"`
 }
 
-func (s *FleetService) summarizeMigration(ctx context.Context, r MigrateResult) MigrateSummary {
+func (s *FleetService) summarizeMigration(ctx context.Context, r sessionmove.MigrateResult) MigrateSummary {
 	return MigrateSummary{
 		TaskSID: r.TaskSID, NewTaskID: r.NewTaskID, NewTaskSID: r.NewTaskSID, NewChatSID: r.NewChatSID, Repos: len(r.Repos),
 		From: s.hub.workerLabel(ctx, r.From), To: s.hub.workerLabel(ctx, r.To),
@@ -219,7 +220,7 @@ func (s *FleetService) migrateItem(ctx context.Context, item fleetapi.WorkItemIn
 	if to == "" {
 		return MigrateSummary{}, errors.New("machine (where to move it) is required for migrate")
 	}
-	res, err := s.MigrateTask(ctx, ref, MigrateRequest{To: to, Reason: strings.TrimSpace(item.Note)})
+	res, err := s.MigrateTask(ctx, ref, sessionmove.MigrateRequest{To: to, Reason: strings.TrimSpace(item.Note)})
 	if err != nil {
 		if res.Stage != "" {
 			return MigrateSummary{}, fmt.Errorf("migration of %s failed at %s: %w; the old task is stopped, so migrate or requeue it again", cmp.Or(res.TaskSID, ref), res.Stage, err)
@@ -249,7 +250,7 @@ func (s *FleetService) switchItem(ctx context.Context, item fleetapi.WorkItemInp
 	if ref == "" || to == "" {
 		return SwitchSummary{}, errors.New("switch_machine needs id (the chat) and machine (where to)")
 	}
-	res, err := s.hub.SwitchChatMachine(ctx, ref, SwitchRequest{WorkerID: to})
+	res, err := s.hub.sessionMoves.Switch(ctx, ref, sessionmove.SwitchRequest{WorkerID: to})
 	if err != nil {
 		return SwitchSummary{}, err
 	}
@@ -268,7 +269,7 @@ func (s *FleetService) migrationTask(ctx context.Context, ref string) (store.Tas
 		return store.Task{}, err
 	}
 	if task.ID == "" {
-		return store.Task{}, fmt.Errorf("%w: issue %s has no run to migrate", errMigrateRefused, issueID)
+		return store.Task{}, fmt.Errorf("%w: issue %s has no run to migrate", sessionmove.ErrMigrateRefused, issueID)
 	}
 	return task, nil
 }
@@ -280,10 +281,10 @@ func (h *Hub) migrationHold(ctx context.Context, t store.Task, to string) error 
 		return nil
 	}
 	if hd, held := h.holdBlocking(ctx, holdCheck{taskID: t.ID, chatID: t.ParentChatID, sessionOnly: true}); held {
-		return fmt.Errorf("%w: %w", errMigrateRefused, holdError(hd, h.workerLabel(ctx, t.WorkerID)))
+		return fmt.Errorf("%w: %w", sessionmove.ErrMigrateRefused, holdError(hd, h.workerLabel(ctx, t.WorkerID)))
 	}
 	if hd, held := h.holdBlocking(ctx, holdCheck{workerID: to, text: t.Prompt, restart: true}); held {
-		return fmt.Errorf("%w: %w", errMigrateRefused, holdError(hd, h.workerLabel(ctx, to)))
+		return fmt.Errorf("%w: %w", sessionmove.ErrMigrateRefused, holdError(hd, h.workerLabel(ctx, to)))
 	}
 	return nil
 }

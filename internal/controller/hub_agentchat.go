@@ -1416,7 +1416,7 @@ func (h *Hub) chatSendLink(ctx context.Context, cs store.ChatSession, req hubcha
 		return nil, false, errors.New(e.Message)
 	}
 	// A chat moving to another machine takes no turn until it is there.
-	if h.switches.switching(cs.ID) {
+	if h.sessionMoves.Switching(cs.ID) {
 		return nil, false, h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "This chat is moving to another machine; send again once it is there.", Retryable: true})
 	}
 	// A machine updating Syre takes no new turns: the prompt waits for it (internal/fleetupdate).

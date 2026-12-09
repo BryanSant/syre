@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/sessionmove"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
@@ -97,13 +98,13 @@ func (r *chatMigrateRig) chatEvents(t *testing.T, chatID string, kind protocol.C
 }
 
 // switchChat is POST /api/chats/{chat}/switch-machine.
-func (r *chatMigrateRig) switchChat(t *testing.T, chatSID string, req SwitchRequest) SwitchResult {
+func (r *chatMigrateRig) switchChat(t *testing.T, chatSID string, req sessionmove.SwitchRequest) sessionmove.SwitchResult {
 	t.Helper()
 	code, raw := r.api(t, http.MethodPost, "/api/chats/"+chatSID+"/switch-machine", req)
 	if code != http.StatusOK {
 		t.Fatalf("switch: %d %s", code, raw)
 	}
-	var res SwitchResult
+	var res sessionmove.SwitchResult
 	if err := json.Unmarshal(raw, &res); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func (r *chatMigrateRig) switchChat(t *testing.T, chatSID string, req SwitchRequ
 
 // checkSwitched checks what a switch to big leaves: the chat, its task and the issue's
 // attempt row on big, and the machine_switched event.
-func (r *chatMigrateRig) checkSwitched(t *testing.T, tk store.Issue, chat store.ChatSession, res SwitchResult, session protocol.SwitchSession) store.ChatSession {
+func (r *chatMigrateRig) checkSwitched(t *testing.T, tk store.Issue, chat store.ChatSession, res sessionmove.SwitchResult, session protocol.SwitchSession) store.ChatSession {
 	t.Helper()
 	ctx := context.Background()
 	issueDir := gitutil.CheckoutWorkdir(r.rootB, tk.SID)
@@ -164,14 +165,14 @@ func TestSwitchChatMachineMovesTheAgentSession(t *testing.T) {
 	if err := r.st.UpdateChatSession(ctx, busy); err != nil {
 		t.Fatal(err)
 	}
-	if code, raw := r.api(t, http.MethodPost, "/api/chats/"+chat.SID+"/switch-machine", SwitchRequest{WorkerID: "big"}); code != http.StatusConflict {
+	if code, raw := r.api(t, http.MethodPost, "/api/chats/"+chat.SID+"/switch-machine", sessionmove.SwitchRequest{WorkerID: "big"}); code != http.StatusConflict {
 		t.Fatalf("switching a working chat: %d %s", code, raw)
 	}
 	if err := r.st.UpdateChatSession(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 
-	res := r.switchChat(t, chat.SID, SwitchRequest{WorkerID: "big"})
+	res := r.switchChat(t, chat.SID, sessionmove.SwitchRequest{WorkerID: "big"})
 	cs := r.checkSwitched(t, tk, chat, res, protocol.SwitchSessionNative)
 	if cs.AgentSessionID != sid || res.FromOffline || res.SessionNote != "" {
 		t.Fatalf("session %q (was %q), result %+v", cs.AgentSessionID, sid, res)
@@ -221,7 +222,7 @@ func TestSwitchChatMachineReplaysTheConversation(t *testing.T) {
 
 	r.stopDaemon[r.a]()
 	waitFor(t, 10*time.Second, "small offline", func() bool { return !r.h.IsWorkerConnected(r.a) })
-	res := r.switchChat(t, chat.SID, SwitchRequest{WorkerID: "big"})
+	res := r.switchChat(t, chat.SID, sessionmove.SwitchRequest{WorkerID: "big"})
 	cs := r.checkSwitched(t, tk, chat, res, protocol.SwitchSessionReplay)
 	if !res.FromOffline || cs.AgentSessionID != "" || !strings.Contains(res.SessionNote, "small is offline") {
 		t.Fatalf("result %+v, session %q", res, cs.AgentSessionID)

@@ -1021,7 +1021,7 @@ func TestPulseNotSentStaysForTheNextTurn(t *testing.T) {
 	before := mustSession(t, cs.st, cmdr.ID).NotesCursor
 
 	// The chat is moving machines: the pulse's turn is refused.
-	cs.h.switches.begin(cmdr.ID)
+	endSwitch, _ := cs.h.sessionMoves.BeginSwitch(cmdr.ID)
 	cs.h.NotifyDirectiveExpiring(ctx, "", "", "directive mini-mac.throttle expiring")
 	waitFor(t, 5*time.Second, "the pulse's turn refused", func() bool {
 		evs, _ := cs.st.ListChatEvents(ctx, cmdr.ID, 0, 100)
@@ -1038,7 +1038,7 @@ func TestPulseNotSentStaysForTheNextTurn(t *testing.T) {
 	if got := mustSession(t, cs.st, cmdr.ID).NotesCursor; got != before {
 		t.Fatalf("notes cursor moved past an unsent pulse: %d -> %d", before, got)
 	}
-	cs.h.switches.end(cmdr.ID)
+	endSwitch()
 
 	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdr.ID, Content: "what next?"})
 	pNext, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {

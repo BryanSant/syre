@@ -1,6 +1,6 @@
 /**
  * Switching an idle chat to another machine (docs/design/agent-chat.md "Switching
- * machines"): the TypeScript mirror of internal/controller/chat_switch.go.
+ * machines"): the TypeScript mirror of internal/sessionmove/switch.go.
  */
 import type { SwitchSession } from '../../../core/models/agent-chat.models';
 import type { RepoState, RestoredRepo } from '../../snapshot/snapshot.models';
@@ -14,7 +14,7 @@ export interface SwitchRequest {
   model?: string;
 }
 
-/** POST /api/chats/{id}/switch-machine, 200 (controller.SwitchResult). */
+/** POST /api/chats/{id}/switch-machine, 200 (sessionmove.SwitchResult). */
 export interface SwitchResult {
   chat_id: string;
   chat_sid: string;

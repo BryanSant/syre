@@ -698,7 +698,7 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 			if checkoutPath == "" {
 				// The source of a checkout a migration or a machine switch restored there,
 				// until the machine reports a checkout of the repo.
-				checkoutPath = h.placed.get(workerID, tk.ID, br.repo.Name)
+				checkoutPath = h.sessionMoves.Placed(workerID, tk.ID, br.repo.Name)
 			}
 		}
 		baseBranch := strings.TrimSpace(br.binding.BaseBranch)

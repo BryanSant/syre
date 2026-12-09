@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/sessionmove"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker"
@@ -167,7 +168,7 @@ func work(t *testing.T, wt, name string) {
 	}
 }
 
-func (r *chatMigrateRig) migrate(t *testing.T, ref string, req MigrateRequest) (MigrateResult, error) {
+func (r *chatMigrateRig) migrate(t *testing.T, ref string, req sessionmove.MigrateRequest) (sessionmove.MigrateResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(audit.WithActor(context.Background(), "tester", audit.SourceREST), 2*time.Minute)
 	defer cancel()
@@ -180,7 +181,7 @@ func (r *chatMigrateRig) migrate(t *testing.T, ref string, req MigrateRequest) (
 // checkMovedChat checks the chat carrying on on B: the moved checkouts in the issue
 // layout, a new chat and task of the issue holding its lease, and the attempt linked
 // to the old one.
-func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.Task, res MigrateResult, prev store.Attempt) store.Task {
+func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.Task, res sessionmove.MigrateResult, prev store.Attempt) store.Task {
 	t.Helper()
 	ctx := context.Background()
 	issueDir := gitutil.CheckoutWorkdir(r.rootB, tk.SID)
@@ -281,7 +282,7 @@ func TestMigrateIssueChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 	task, _ = r.st.GetTask(ctx, task.ID)
 	work(t, task.Checkouts[0].Path, "app")
 
-	res, err := r.migrate(t, tk.SID, MigrateRequest{})
+	res, err := r.migrate(t, tk.SID, sessionmove.MigrateRequest{})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
@@ -330,7 +331,7 @@ func TestMigrateIssueChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 		t.Fatalf("next dispatch: %+v %v", next, err)
 	}
 	_, _ = r.svc.CancelTask(ctx, next.TaskID)
-	if a := migrateAudits(t, r.st, AuditTaskMigrate); len(a) != 1 || a[0]["new_chat_id"] != res.NewChatID {
+	if a := migrateAudits(t, r.st, sessionmove.AuditTaskMigrate); len(a) != 1 || a[0]["new_chat_id"] != res.NewChatID {
 		t.Fatalf("audits %v", a)
 	}
 }
@@ -349,7 +350,7 @@ func TestMigrateRunningIssueChatKeepsTheIssueRunning(t *testing.T) {
 		return err == nil && cs.Status == protocol.ChatStatusWorking
 	})
 	work(t, task.Checkouts[0].Path, "app")
-	res, err := r.migrate(t, task.SID, MigrateRequest{Reason: "it is about to run out of memory", FailureCategory: protocol.ErrKindOOM, GraceS: 1})
+	res, err := r.migrate(t, task.SID, sessionmove.MigrateRequest{Reason: "it is about to run out of memory", FailureCategory: protocol.ErrKindOOM, GraceS: 1})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
@@ -411,8 +412,8 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := r.migrate(t, tk.SID, MigrateRequest{})
-	if err == nil || res.Stage != string(migrateStageRestore) || !strings.Contains(res.Error, "lib: ") || !strings.Contains(res.Error, "is not a checkout") {
+	res, err := r.migrate(t, tk.SID, sessionmove.MigrateRequest{})
+	if err == nil || res.Stage != string(sessionmove.MigrateStageRestore) || !strings.Contains(res.Error, "lib: ") || !strings.Contains(res.Error, "is not a checkout") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
 	if _, err := os.Stat(gitutil.CheckoutPath(r.rootB, tk.SID, "app")); !os.IsNotExist(err) {
@@ -460,16 +461,16 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	if !ok || sum.Repos != 2 || sum.Attempt != 3 || sum.NewChatSID == "" || sum.To != "big" || sum.FromOffline {
 		t.Fatalf("retry summary %+v", out.Results[0])
 	}
-	audits := migrateAudits(t, r.st, AuditTaskMigrate)
+	audits := migrateAudits(t, r.st, sessionmove.AuditTaskMigrate)
 	if len(audits) != 1 || audits[0]["reason"] != "small is out of memory" {
 		t.Fatalf("audits %v", audits)
 	}
 	// The full result, as the audit and the new task record it.
 	nt0, _ := r.st.GetTask(ctx, sum.NewTaskID)
-	res = MigrateResult{NewTaskID: sum.NewTaskID, NewChatID: audits[0]["new_chat_id"].(string), AttemptID: audits[0]["attempt_id"].(string),
+	res = sessionmove.MigrateResult{NewTaskID: sum.NewTaskID, NewChatID: audits[0]["new_chat_id"].(string), AttemptID: audits[0]["attempt_id"].(string),
 		Workdir: audits[0]["workdir"].(string), HandoffNote: nt0.Prompt, ResumeNote: "a new session"}
 	for _, wt := range nt0.Checkouts {
-		res.Repos = append(res.Repos, MigrateRepoResult{Repo: wt.RepoName, Checkout: wt.Path})
+		res.Repos = append(res.Repos, sessionmove.MigrateRepoResult{Repo: wt.RepoName, Checkout: wt.Path})
 	}
 	nt := r.checkMovedChat(t, tk, task, res, failedMove)
 	if len(nt.Checkouts) != 2 || !strings.Contains(res.HandoffNote, "Your work is in 2 repos") {
@@ -487,7 +488,7 @@ func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, false)
 	ctx := context.Background()
-	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full", FailureCategory: protocol.ErrKindDiskFull})
+	res, err := r.migrate(t, sessionmove.MigrateRequest{Reason: "the disk is full", FailureCategory: protocol.ErrKindDiskFull})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
@@ -509,23 +510,6 @@ func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
 		t.Fatalf("learned rules %+v", got)
 	}
 	_, _ = r.svc.CancelTask(ctx, nt.ID)
-}
-
-// TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp: the attempt records an oom
-// as the run ends; the task's own status trails it. A move in that window still tells
-// the agent on the new machine why the run failed.
-func TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp(t *testing.T) {
-	t.Parallel()
-	m := &migration{fromName: "small", prev: store.Attempt{Status: store.AttemptFailed, FailureCategory: protocol.ErrKindOOM}}
-	reason, category := m.why(store.Task{Status: protocol.TaskStatusRunning})
-	if category != protocol.ErrKindOOM || reason != "the run on small failed with oom" {
-		t.Fatalf("reason %q, category %q", reason, category)
-	}
-	// A run that did not fail says nothing about failure.
-	m.prev = store.Attempt{} // still open
-	if _, category := m.why(store.Task{Status: protocol.TaskStatusRunning}); category != "" {
-		t.Fatalf("category %q for a running attempt", category)
-	}
 }
 
 // The D4 exit criterion for migration (docs/design/snapshots.md, "Captures"): an issue
@@ -588,7 +572,7 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 	r.stopDaemon[r.a]()
 	waitFor(t, 10*time.Second, "small offline", func() bool { return !r.h.IsWorkerConnected(r.a) })
 
-	res, err := r.migrate(t, tk.SID, MigrateRequest{})
+	res, err := r.migrate(t, tk.SID, sessionmove.MigrateRequest{})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}

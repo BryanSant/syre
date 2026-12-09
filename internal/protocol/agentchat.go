@@ -767,7 +767,7 @@ const (
 	// running out of memory.
 	ErrKindMemoryPressureShed ErrorKind = "memory_pressure_shed"
 	// ErrKindMigration is the category of an attempt whose migration to another machine
-	// failed (migrate.go).
+	// failed (internal/sessionmove).
 	ErrKindMigration ErrorKind = "migration"
 	// ErrKindPrepare: preparing a checkout from the repo's .syre/checkout.toml failed (its
 	// prepare script, a linked file, or the file itself); the agent never started. A

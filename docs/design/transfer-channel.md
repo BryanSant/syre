@@ -211,7 +211,7 @@ and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) an
 
 ## Task migration (SYR-M7HZ5)
 
-Built in `internal/controller/migrate.go` (hub: `FleetService.MigrateTask`, `POST
+Built in `internal/sessionmove/migrate.go` (hub: `FleetService.MigrateTask`, `POST
 /api/tasks/{id}/migrate`, `manage_work action=migrate`). It does not use this channel: a
 task's repos move through the hub's shadow repos. A task moves from A to B in five steps:
 

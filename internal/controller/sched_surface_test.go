@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/sessionmove"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -382,7 +383,7 @@ func TestManageWorkMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = r.svc.ManageWork(orchestratorCtx, fleetapi.ManageWorkInput{Action: "migrate", Items: []fleetapi.WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
-	if !errors.Is(err, errMigrateRefused) || !strings.Contains(err.Error(), "hold") {
+	if !errors.Is(err, sessionmove.ErrMigrateRefused) || !strings.Contains(err.Error(), "hold") {
 		t.Fatalf("migrate past a hold: %v", err)
 	}
 	if cur, _ := r.st.GetTask(ctx, r.task.ID); protocol.IsTerminalTaskStatus(cur.Status) {
@@ -402,7 +403,7 @@ func TestManageWorkMigrate(t *testing.T) {
 	if !ok || sum.TaskSID != r.task.SID || sum.NewTaskSID == "" || sum.From != "sender" || sum.To != "receiver" || sum.Repos != 1 || sum.Attempt != 2 {
 		t.Fatalf("summary %+v", res.Results[0])
 	}
-	if a := migrateAudits(t, r.st, AuditTaskMigrate); len(a) != 1 || a[0]["reason"] != "the disk is full" {
+	if a := migrateAudits(t, r.st, sessionmove.AuditTaskMigrate); len(a) != 1 || a[0]["reason"] != "the disk is full" {
 		t.Fatalf("audits %v", a)
 	}
 }

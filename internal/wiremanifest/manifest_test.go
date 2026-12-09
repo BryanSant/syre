@@ -70,6 +70,7 @@ var wirePackages = []string{
 	"review/reviewhttp",
 	"runbook",
 	"runbook/runbookhttp",
+	"sessionmove",
 	"snapshot",
 	"snapshot/snapshothttp",
 	"stall",

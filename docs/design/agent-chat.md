@@ -285,7 +285,7 @@ network path to the hub's port and the hub can stay on 127.0.0.1.
 
 ## Switching machines
 
-Built in D4 (`internal/controller/chat_switch.go`; [snapshots.md](snapshots.md)). An idle
+Built in D4 (`internal/sessionmove/switch.go`; [snapshots.md](snapshots.md)). An idle
 chat moves to another machine **in place**: the same chat, the same task and issue, no new
 tab, nothing cancelled. `POST /api/chats/{id}/switch-machine {worker_id, account_id?,
 model?}` (a person's; `manage_work action=switch_machine` with `id` the chat and `machine`

@@ -1701,176 +1701,6 @@
         "type": "string"
       }
     },
-    "controller.MigrateRepoResult": {
-      "branch": {
-        "type": "string",
-        "optional": true
-      },
-      "checkout": {
-        "type": "string",
-        "optional": true
-      },
-      "commit": {
-        "type": "string",
-        "optional": true
-      },
-      "committed": {
-        "type": "[]controller.MovedFile",
-        "optional": true
-      },
-      "head": {
-        "type": "string",
-        "optional": true
-      },
-      "repo": {
-        "type": "string"
-      },
-      "reused": {
-        "type": "bool",
-        "optional": true
-      },
-      "seq": {
-        "type": "int",
-        "optional": true
-      },
-      "skipped": {
-        "type": "[]protocol.SnapshotSkip",
-        "optional": true
-      },
-      "source": {
-        "type": "snapshot.StateSource"
-      },
-      "stashed": {
-        "type": "string",
-        "optional": true
-      },
-      "uncommitted": {
-        "type": "[]controller.MovedFile",
-        "optional": true
-      }
-    },
-    "controller.MigrateRequest": {
-      "failure_category": {
-        "type": "protocol.ErrorKind",
-        "optional": true
-      },
-      "grace_s": {
-        "type": "int",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "to": {
-        "type": "string"
-      }
-    },
-    "controller.MigrateResult": {
-      "attempt": {
-        "type": "int"
-      },
-      "attempt_id": {
-        "type": "string",
-        "optional": true
-      },
-      "branch": {
-        "type": "string",
-        "optional": true
-      },
-      "checkout": {
-        "type": "string",
-        "optional": true
-      },
-      "committed": {
-        "type": "[]controller.MovedFile",
-        "optional": true
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "from": {
-        "type": "string"
-      },
-      "from_offline": {
-        "type": "bool",
-        "optional": true
-      },
-      "handoff_note": {
-        "type": "string",
-        "optional": true
-      },
-      "head": {
-        "type": "string",
-        "optional": true
-      },
-      "new_chat_id": {
-        "type": "string",
-        "optional": true
-      },
-      "new_chat_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "new_task_id": {
-        "type": "string",
-        "optional": true
-      },
-      "new_task_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "note": {
-        "type": "string",
-        "optional": true
-      },
-      "ok": {
-        "type": "bool"
-      },
-      "prev_attempt_id": {
-        "type": "string",
-        "optional": true
-      },
-      "repo": {
-        "type": "string",
-        "optional": true
-      },
-      "repos": {
-        "type": "[]controller.MigrateRepoResult",
-        "optional": true
-      },
-      "resume_note": {
-        "type": "string",
-        "optional": true
-      },
-      "stage": {
-        "type": "string",
-        "optional": true
-      },
-      "status": {
-        "type": "string",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string"
-      },
-      "task_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "to": {
-        "type": "string"
-      },
-      "uncommitted": {
-        "type": "[]controller.MovedFile",
-        "optional": true
-      },
-      "workdir": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.MigrateSummary": {
       "attempt": {
         "type": "int"
@@ -1915,14 +1745,6 @@
       },
       "to": {
         "type": "string"
-      }
-    },
-    "controller.MovedFile": {
-      "path": {
-        "type": "string"
-      },
-      "status": {
-        "type": "gitutil.FileStatus"
       }
     },
     "controller.NetworkStatus": {
@@ -2849,81 +2671,6 @@
       },
       "stats": {
         "type": "store.StorageStats"
-      }
-    },
-    "controller.SwitchRequest": {
-      "account_id": {
-        "type": "string",
-        "optional": true
-      },
-      "model": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string"
-      }
-    },
-    "controller.SwitchResult": {
-      "account_id": {
-        "type": "string",
-        "optional": true
-      },
-      "attempt": {
-        "type": "int",
-        "optional": true
-      },
-      "attempt_id": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_id": {
-        "type": "string"
-      },
-      "chat_sid": {
-        "type": "string"
-      },
-      "cwd": {
-        "type": "string"
-      },
-      "from": {
-        "type": "string"
-      },
-      "from_offline": {
-        "type": "bool",
-        "optional": true
-      },
-      "model": {
-        "type": "string",
-        "optional": true
-      },
-      "replay_omitted": {
-        "type": "int",
-        "optional": true
-      },
-      "replay_tokens": {
-        "type": "int",
-        "optional": true
-      },
-      "replay_turns": {
-        "type": "int",
-        "optional": true
-      },
-      "repos": {
-        "type": "[]snapshot.RestoredRepo"
-      },
-      "session": {
-        "type": "protocol.SwitchSession"
-      },
-      "session_note": {
-        "type": "string",
-        "optional": true
-      },
-      "states": {
-        "type": "[]snapshot.RepoState"
-      },
-      "to": {
-        "type": "string"
       }
     },
     "controller.SwitchSummary": {
@@ -18555,6 +18302,259 @@
         "optional": true
       }
     },
+    "sessionmove.MigrateRepoResult": {
+      "branch": {
+        "type": "string",
+        "optional": true
+      },
+      "checkout": {
+        "type": "string",
+        "optional": true
+      },
+      "commit": {
+        "type": "string",
+        "optional": true
+      },
+      "committed": {
+        "type": "[]sessionmove.MovedFile",
+        "optional": true
+      },
+      "head": {
+        "type": "string",
+        "optional": true
+      },
+      "repo": {
+        "type": "string"
+      },
+      "reused": {
+        "type": "bool",
+        "optional": true
+      },
+      "seq": {
+        "type": "int",
+        "optional": true
+      },
+      "skipped": {
+        "type": "[]protocol.SnapshotSkip",
+        "optional": true
+      },
+      "source": {
+        "type": "snapshot.StateSource"
+      },
+      "stashed": {
+        "type": "string",
+        "optional": true
+      },
+      "uncommitted": {
+        "type": "[]sessionmove.MovedFile",
+        "optional": true
+      }
+    },
+    "sessionmove.MigrateRequest": {
+      "failure_category": {
+        "type": "protocol.ErrorKind",
+        "optional": true
+      },
+      "grace_s": {
+        "type": "int",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "sessionmove.MigrateResult": {
+      "attempt": {
+        "type": "int"
+      },
+      "attempt_id": {
+        "type": "string",
+        "optional": true
+      },
+      "branch": {
+        "type": "string",
+        "optional": true
+      },
+      "checkout": {
+        "type": "string",
+        "optional": true
+      },
+      "committed": {
+        "type": "[]sessionmove.MovedFile",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "from": {
+        "type": "string"
+      },
+      "from_offline": {
+        "type": "bool",
+        "optional": true
+      },
+      "handoff_note": {
+        "type": "string",
+        "optional": true
+      },
+      "head": {
+        "type": "string",
+        "optional": true
+      },
+      "new_chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "new_chat_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "new_task_id": {
+        "type": "string",
+        "optional": true
+      },
+      "new_task_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "note": {
+        "type": "string",
+        "optional": true
+      },
+      "ok": {
+        "type": "bool"
+      },
+      "prev_attempt_id": {
+        "type": "string",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "repos": {
+        "type": "[]sessionmove.MigrateRepoResult",
+        "optional": true
+      },
+      "resume_note": {
+        "type": "string",
+        "optional": true
+      },
+      "stage": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "string",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string"
+      },
+      "task_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "to": {
+        "type": "string"
+      },
+      "uncommitted": {
+        "type": "[]sessionmove.MovedFile",
+        "optional": true
+      },
+      "workdir": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "sessionmove.MovedFile": {
+      "path": {
+        "type": "string"
+      },
+      "status": {
+        "type": "gitutil.FileStatus"
+      }
+    },
+    "sessionmove.SwitchRequest": {
+      "account_id": {
+        "type": "string",
+        "optional": true
+      },
+      "model": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "sessionmove.SwitchResult": {
+      "account_id": {
+        "type": "string",
+        "optional": true
+      },
+      "attempt": {
+        "type": "int",
+        "optional": true
+      },
+      "attempt_id": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_id": {
+        "type": "string"
+      },
+      "chat_sid": {
+        "type": "string"
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "from_offline": {
+        "type": "bool",
+        "optional": true
+      },
+      "model": {
+        "type": "string",
+        "optional": true
+      },
+      "replay_omitted": {
+        "type": "int",
+        "optional": true
+      },
+      "replay_tokens": {
+        "type": "int",
+        "optional": true
+      },
+      "replay_turns": {
+        "type": "int",
+        "optional": true
+      },
+      "repos": {
+        "type": "[]snapshot.RestoredRepo"
+      },
+      "session": {
+        "type": "protocol.SwitchSession"
+      },
+      "session_note": {
+        "type": "string",
+        "optional": true
+      },
+      "states": {
+        "type": "[]snapshot.RepoState"
+      },
+      "to": {
+        "type": "string"
+      }
+    },
     "snapshot.ChatView": {
       "chat_id": {
         "type": "string"
@@ -22608,12 +22608,6 @@
       "resolution_required",
       "unavailable"
     ],
-    "controller.MigrateStage": [
-      "capture",
-      "restore",
-      "start",
-      "stop"
-    ],
     "controller.PushCategory": [
       "completed",
       "failed",
@@ -23593,6 +23587,12 @@
       "queued",
       "succeeded",
       "waiting"
+    ],
+    "sessionmove.MigrateStage": [
+      "capture",
+      "restore",
+      "start",
+      "stop"
     ],
     "snapshot.DiffScope": [
       "commits",

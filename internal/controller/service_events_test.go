@@ -38,24 +38,3 @@ func TestTaskMilestonesAreTheNewest(t *testing.T) {
 		t.Fatalf("milestones = %q", res.RecentMilestones)
 	}
 }
-
-// The migration handoff note describes where the session ended, not where it began.
-func TestMigrationNoteUsesTheNewestEvents(t *testing.T) {
-	t.Parallel()
-	cs := newChatServer(t)
-	ctx := context.Background()
-	task := store.Task{ID: "t-mig", SID: "tmig001", Agent: "claude", Status: protocol.TaskStatusRunning}
-	if err := cs.st.CreateTask(ctx, task); err != nil {
-		t.Fatal(err)
-	}
-	for i := range 1100 {
-		if _, err := cs.st.AppendEvent(ctx, store.TaskEvent{TaskID: task.ID, Kind: "milestone", Message: "m" + strconv.Itoa(i)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	m := &migration{h: cs.h}
-	lines := m.lastUpdates(ctx, task)
-	if len(lines) == 0 || lines[len(lines)-1] != "milestone: m1099" {
-		t.Fatalf("note ends %q, want milestone: m1099", lines)
-	}
-}

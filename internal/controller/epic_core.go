@@ -356,3 +356,12 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 	h.pulseIssueTransition(ctx, updated, &t, nil, "")
 	return t.ID, nil
 }
+
+// parentDirOf is a machine's path's folder (a machine's paths use its own separators).
+func parentDirOf(p string) string {
+	i := strings.LastIndexAny(p, `/\`)
+	if i <= 0 {
+		return p
+	}
+	return p[:i]
+}
