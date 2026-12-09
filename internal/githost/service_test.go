@@ -362,7 +362,7 @@ func TestReconcileAndImport(t *testing.T) {
 		t.Fatalf("a refused import recorded events: %+v", evs)
 	}
 	// The source served as a remote (git's dumb HTTP transport).
-	mustGit(t, src, "update-server-info")
+	gittest.Run(t, src, "update-server-info")
 	remote := httptest.NewServer(http.FileServer(http.Dir(filepath.Join(src, ".git"))))
 	t.Cleanup(remote.Close)
 
