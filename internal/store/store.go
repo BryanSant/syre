@@ -1208,6 +1208,10 @@ type Store interface {
 	SaveReview(ctx context.Context, r Review) (Review, error)
 	// ListReviews returns every review, oldest first.
 	ListReviews(ctx context.Context) ([]Review, error)
+	// ListTrackedPRReviews returns, oldest first, the task reviews with a PR/MR on a
+	// remote that may still change: its own PR open (or of unknown state), or a
+	// multi-repo issue's other PRs present.
+	ListTrackedPRReviews(ctx context.Context) ([]Review, error)
 	// MarkReviewCommentSeen records a PR/MR review comment as processed for taskID.
 	// Returns true if it was not seen before, false if already recorded.
 	MarkReviewCommentSeen(ctx context.Context, taskID, commentID string, at time.Time) (bool, error)

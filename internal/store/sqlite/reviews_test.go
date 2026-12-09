@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,5 +79,34 @@ func TestReviewsSaveGetList(t *testing.T) {
 	}
 	if id, err := st.ResolveID(ctx, ids.Review, r.SID); err != nil || id != r.ID {
 		t.Fatalf("ResolveID(%s) = %q, %v", r.SID, id, err)
+	}
+}
+
+// The PR poll reads only reviews whose PR can still change.
+func TestListTrackedPRReviews(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	for _, r := range []store.Review{
+		{TaskID: "t-open", PRNumber: 1, PRRemoteURL: "r", PRState: "open"},
+		{TaskID: "t-unknown", PRNumber: 2, PRRemoteURL: "r"},
+		{TaskID: "t-merged", PRNumber: 3, PRRemoteURL: "r", PRState: "merged"},
+		{TaskID: "t-merged-multi", PRNumber: 4, PRRemoteURL: "r", PRState: "merged", RepoPRs: []store.RepoPR{{Repo: "b", Number: 5, State: "open"}}},
+		{TaskID: "t-nopr"},
+		{ChatID: "c-chat", PRNumber: 6, PRRemoteURL: "r", PRState: "open"},
+	} {
+		if _, err := st.SaveReview(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rs, err := st.ListTrackedPRReviews(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rs {
+		got = append(got, r.TaskID)
+	}
+	if strings.Join(got, ",") != "t-open,t-unknown,t-merged-multi" {
+		t.Fatalf("tracked = %v", got)
 	}
 }

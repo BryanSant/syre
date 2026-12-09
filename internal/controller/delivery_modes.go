@@ -943,14 +943,11 @@ func (h *Hub) PollOpenPRs(ctx context.Context) {
 	if resolver == nil {
 		return
 	}
-	reviews, err := h.store.ListReviews(ctx)
+	reviews, err := h.store.ListTrackedPRReviews(ctx)
 	if err != nil {
 		return
 	}
 	for _, r := range reviews {
-		if r.TaskID == "" || r.PRNumber <= 0 || r.PRRemoteURL == "" {
-			continue
-		}
 		if r.PRState != "" && r.PRState != string(forge.PROpen) && !hasOpenRepoPR(r) {
 			continue
 		}

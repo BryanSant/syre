@@ -102,6 +102,13 @@ func (s *SQLiteStore) ListReviews(ctx context.Context) ([]store.Review, error) {
 	return queryAll(ctx, s, scanReview, `SELECT `+reviewCols+` FROM reviews ORDER BY created_at, id`)
 }
 
+func (s *SQLiteStore) ListTrackedPRReviews(ctx context.Context) ([]store.Review, error) {
+	return queryAll(ctx, s, scanReview, `SELECT `+reviewCols+` FROM reviews
+		WHERE task_id != '' AND pr_number > 0 AND pr_remote_url != ''
+		  AND (pr_state IN ('', 'open') OR repo_prs_json NOT IN ('', '[]'))
+		ORDER BY created_at, id`)
+}
+
 // MarkReviewCommentSeen records a PR/MR review comment as processed for taskID.
 // Returns true if inserted (new), false if it was already recorded.
 func (s *SQLiteStore) MarkReviewCommentSeen(ctx context.Context, taskID, commentID string, at time.Time) (bool, error) {
