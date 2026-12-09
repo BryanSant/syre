@@ -300,12 +300,12 @@ const progressInterval = 15 * time.Second
 // --- Issue Bus DTOs ---
 
 type IssueRefInfo struct {
-	ID     string `json:"id"`
-	SID    string `json:"sid"`
-	Ref    string `json:"ref"`
-	Title  string `json:"title"`
-	Status string `json:"status"`
-	Kind   string `json:"kind,omitempty"`
+	ID     string          `json:"id"`
+	SID    string          `json:"sid"`
+	Ref    string          `json:"ref"`
+	Title  string          `json:"title"`
+	Status string          `json:"status"`
+	Kind   store.IssueKind `json:"kind,omitempty"`
 }
 
 type UpstreamContext struct {
@@ -323,7 +323,7 @@ type IssueSummary struct {
 	ExternalID string            `json:"external_id,omitempty"`
 	Ref        string            `json:"ref"`
 	Project    string            `json:"project"`
-	Kind       string            `json:"kind"`
+	Kind       store.IssueKind   `json:"kind"`
 	Priority   string            `json:"priority"`
 	Status     string            `json:"status"`
 	Title      string            `json:"title"`
@@ -395,21 +395,21 @@ type IssueTreeOut struct {
 }
 
 type IssueCreateItem struct {
-	Project    string   `json:"project,omitempty"`
-	Title      string   `json:"title"`
-	Slug       string   `json:"slug,omitempty"`
-	ExternalID string   `json:"external_id,omitempty"`
-	Kind       string   `json:"kind,omitempty"`
-	Priority   string   `json:"priority,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	Assignee   string   `json:"assignee,omitempty"`
-	Labels     []string `json:"labels,omitempty"`
-	Parent     string   `json:"parent,omitempty"`
-	BlockedBy  []string `json:"blocked_by,omitempty"`
-	Acceptance []string `json:"acceptance,omitempty"`
-	Problem    string   `json:"problem,omitempty"`
-	Approach   string   `json:"approach,omitempty"`
-	Body       string   `json:"body,omitempty"`
+	Project    string          `json:"project,omitempty"`
+	Title      string          `json:"title"`
+	Slug       string          `json:"slug,omitempty"`
+	ExternalID string          `json:"external_id,omitempty"`
+	Kind       store.IssueKind `json:"kind,omitempty"`
+	Priority   string          `json:"priority,omitempty"`
+	Status     string          `json:"status,omitempty"`
+	Assignee   string          `json:"assignee,omitempty"`
+	Labels     []string        `json:"labels,omitempty"`
+	Parent     string          `json:"parent,omitempty"`
+	BlockedBy  []string        `json:"blocked_by,omitempty"`
+	Acceptance []string        `json:"acceptance,omitempty"`
+	Problem    string          `json:"problem,omitempty"`
+	Approach   string          `json:"approach,omitempty"`
+	Body       string          `json:"body,omitempty"`
 }
 
 type IssueUpdateListOps struct {
@@ -482,7 +482,7 @@ type IssueSchemaProject struct {
 type IssueSchemaOut struct {
 	Projects     []IssueSchemaProject `json:"projects"`
 	Statuses     []string             `json:"statuses"`
-	Kinds        []string             `json:"kinds"`
+	Kinds        []store.IssueKind    `json:"kinds"`
 	Priorities   []string             `json:"priorities"`
 	CommentTypes []string             `json:"comment_types"`
 	SignalKinds  []string             `json:"signal_kinds"`
@@ -1223,7 +1223,8 @@ func (h *Hub) IssueUpdate(ctx context.Context, c IssueCaller, updates []IssueUpd
 
 // issueSet is an issue_update item's validated set{} fields; a nil field is left alone.
 type issueSet struct {
-	title, slug, externalID, priority, kind, assignee, parentID *string
+	title, slug, externalID, priority, assignee, parentID *string
+	kind                                                  *store.IssueKind
 }
 
 func (s issueSet) apply(t *store.Issue) {
@@ -1236,7 +1237,9 @@ func (s issueSet) apply(t *store.Issue) {
 	setIf(&t.Slug, s.slug)
 	setIf(&t.ExternalID, s.externalID)
 	setIf(&t.Priority, s.priority)
-	setIf(&t.Kind, s.kind)
+	if s.kind != nil {
+		t.Kind = *s.kind
+	}
 	setIf(&t.Assignee, s.assignee)
 	setIf(&t.ParentID, s.parentID)
 }
@@ -1263,7 +1266,8 @@ func (h *Hub) resolveIssueSet(ctx context.Context, c IssueCaller, fields map[str
 		case "priority":
 			s.priority = &strVal
 		case "kind":
-			s.kind = &strVal
+			kind := store.IssueKind(strVal)
+			s.kind = &kind
 		case "assignee":
 			s.assignee = &strVal
 		case "parent":
@@ -1970,7 +1974,7 @@ func matchesIssueQuery(tk store.Issue, pq parsedIssueQuery, blocked bool, byID m
 		p := projs[tk.ProjectID]
 		return strings.EqualFold(want, tk.ProjectID) || (p.Name != "" && strings.EqualFold(want, p.Name)) || (p.SID != "" && strings.EqualFold(want, p.SID))
 	}
-	kind := func(want string) bool { return strings.EqualFold(want, tk.Kind) }
+	kind := func(want string) bool { return strings.EqualFold(want, string(tk.Kind)) }
 	status := func(want string) bool { return strings.EqualFold(want, tk.Status) }
 	priority := func(want string) bool { return strings.EqualFold(want, tk.Priority) }
 	label := func(want string) bool {

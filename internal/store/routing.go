@@ -57,10 +57,10 @@ type RoutingRule struct {
 // Non-empty fields are ANDed together; elements within Kinds, Labels, and Priority
 // are ORed (the issue must match at least one element in each non-empty slice).
 type RoutingMatcher struct {
-	Kinds    []string `json:"kinds,omitempty"`
-	Labels   []string `json:"labels,omitempty"`
-	Priority []string `json:"priority,omitempty"`
-	EpicID   string   `json:"epic_id,omitempty"`
+	Kinds    []IssueKind `json:"kinds,omitempty"`
+	Labels   []string    `json:"labels,omitempty"`
+	Priority []string    `json:"priority,omitempty"`
+	EpicID   string      `json:"epic_id,omitempty"`
 }
 
 // RoutingEntry is one candidate agent/account/model/effort tuple in a rule's Pool.
@@ -141,7 +141,7 @@ func NormalizeRoutingPolicy(p *RoutingPolicy) *RoutingPolicy {
 					EpicID: strings.TrimSpace(rr.Match.EpicID),
 				}
 				for _, k := range rr.Match.Kinds {
-					m.Kinds = append(m.Kinds, strings.ToLower(strings.TrimSpace(k)))
+					m.Kinds = append(m.Kinds, IssueKind(strings.ToLower(strings.TrimSpace(string(k)))))
 				}
 				for _, l := range rr.Match.Labels {
 					m.Labels = append(m.Labels, strings.TrimSpace(l))
@@ -199,7 +199,7 @@ func ValidateRoutingPolicy(p *RoutingPolicy) error {
 			}
 			if rule.Match != nil {
 				for _, k := range rule.Match.Kinds {
-					norm := strings.ToLower(strings.TrimSpace(k))
+					norm := IssueKind(strings.ToLower(strings.TrimSpace(string(k))))
 					if !ValidIssueKind(norm) {
 						return fmt.Errorf("stage %q rule %d: invalid match.kinds value %q", stage, i, k)
 					}

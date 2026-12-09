@@ -26,17 +26,22 @@ var (
 	ErrAmbiguousRef = errors.New("ambiguous reference")
 )
 
-// Issue kinds (ka vocabulary: containers initiative/epic + work issue kinds).
+// IssueKind is an issue's kind (ka vocabulary: containers initiative/epic + work issue
+// kinds).
+type IssueKind string
+
 const (
-	IssueKindInitiative = kaspec.KindInitiative
-	IssueKindEpic       = kaspec.KindEpic
-	IssueKindFeature    = "feature"
-	IssueKindBug        = "bug"
-	IssueKindChore      = "chore"
-	IssueKindSpike      = "spike"
+	// The containers are ka's kaspec.KindInitiative and kaspec.KindEpic, spelled out so
+	// the wire manifest reads them (TestIssueKindsMatchKa pins them).
+	IssueKindInitiative IssueKind = "initiative"
+	IssueKindEpic       IssueKind = "epic"
+	IssueKindFeature    IssueKind = "feature"
+	IssueKindBug        IssueKind = "bug"
+	IssueKindChore      IssueKind = "chore"
+	IssueKindSpike      IssueKind = "spike"
 )
 
-var IssueKinds = []string{
+var IssueKinds = []IssueKind{
 	IssueKindInitiative,
 	IssueKindEpic,
 	IssueKindFeature,
@@ -96,7 +101,7 @@ var IssuePriorities = kaspec.Priorities
 type AcceptanceItem = kaspec.AcceptanceItem
 
 // ValidIssueKind reports whether k is a valid issue kind.
-func ValidIssueKind(k string) bool {
+func ValidIssueKind(k IssueKind) bool {
 	return slices.Contains(IssueKinds, k)
 }
 
@@ -111,19 +116,19 @@ func ValidIssuePriority(p string) bool {
 }
 
 // IsContainerKind reports whether k is a container kind (initiative or epic).
-func IsContainerKind(k string) bool {
-	return kaspec.IsContainerKind(k)
+func IsContainerKind(k IssueKind) bool {
+	return kaspec.IsContainerKind(string(k))
 }
 
 // ValidateIssueHierarchy checks ka's parent/child kind rules:
 //   - initiative cannot have a parent;
 //   - epic may have no parent or an initiative parent;
 //   - other issues may have an initiative, epic, or another issue as parent.
-func ValidateIssueHierarchy(childKind, parentKind string) error {
+func ValidateIssueHierarchy(childKind, parentKind IssueKind) error {
 	if parentKind == "" {
 		return nil
 	}
-	if msg := kaspec.HierarchyProblem(childKind, parentKind); msg != "" {
+	if msg := kaspec.HierarchyProblem(string(childKind), string(parentKind)); msg != "" {
 		return fmt.Errorf("%w: %s", ErrInvalidWork, msg)
 	}
 	return nil
@@ -291,7 +296,7 @@ type Issue struct {
 	ExternalID   string           `json:"external_id,omitempty"`
 	ProjectID    string           `json:"project_id"`
 	ParentID     string           `json:"parent_id,omitempty"`
-	Kind         string           `json:"kind"`
+	Kind         IssueKind        `json:"kind"`
 	Title        string           `json:"title"`
 	Body         string           `json:"body,omitempty"`
 	Acceptance   []AcceptanceItem `json:"acceptance"`
@@ -423,7 +428,7 @@ func NormalizeExternalID(ext string) (string, error) {
 // NormalizeIssueSlug validates an explicit slug via kaspec.NormalizeSlug (1-4 lowercase
 // words, <= 24 chars, accent-folded), or derives one from title via kaspec.DeriveSlug
 // with a deterministic fallback so the result is always valid and non-empty.
-func NormalizeIssueSlug(slug, title, fallbackKind string) (string, error) {
+func NormalizeIssueSlug(slug, title string, fallbackKind IssueKind) (string, error) {
 	if s := strings.TrimSpace(slug); s != "" {
 		norm, err := kaspec.NormalizeSlug(s)
 		if err != nil {
@@ -434,7 +439,7 @@ func NormalizeIssueSlug(slug, title, fallbackKind string) (string, error) {
 	if derived := kaspec.DeriveSlug(title); derived != "" {
 		return derived, nil
 	}
-	if fb := kaspec.DeriveSlug(fallbackKind); fb != "" {
+	if fb := kaspec.DeriveSlug(string(fallbackKind)); fb != "" {
 		return fb, nil
 	}
 	return "issue", nil
@@ -504,7 +509,7 @@ func NormalizeAndValidateIssue(t *Issue) error {
 	if t.Title == "" {
 		return fmt.Errorf("%w: title is required", ErrInvalidWork)
 	}
-	t.Kind = strings.ToLower(strings.TrimSpace(t.Kind))
+	t.Kind = IssueKind(strings.ToLower(strings.TrimSpace(string(t.Kind))))
 	if t.Kind == "" {
 		t.Kind = IssueKindFeature
 	}
@@ -567,7 +572,7 @@ type IssueFilter struct {
 	// RootOnly, when true and ParentID is empty, returns only top-level issues (parent_id IS NULL).
 	RootOnly bool
 	Status   string
-	Kind     string
+	Kind     IssueKind
 	Limit    int
 }
 

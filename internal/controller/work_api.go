@@ -800,7 +800,7 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		ParentID:  ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("parent_id"))),
 		RootOnly:  q.Get("root") == "true" || q.Get("root") == "1",
 		Status:    strings.TrimSpace(q.Get("status")),
-		Kind:      strings.TrimSpace(q.Get("kind")),
+		Kind:      store.IssueKind(strings.TrimSpace(q.Get("kind"))),
 	}
 	if limStr := strings.TrimSpace(q.Get("limit")); limStr != "" {
 		if n, err := strconv.Atoi(limStr); err == nil && n > 0 {
@@ -869,7 +869,7 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ProjectID    string                 `json:"project_id"`
 		ParentID     string                 `json:"parent_id"`
-		Kind         string                 `json:"kind"`
+		Kind         store.IssueKind        `json:"kind"`
 		Title        string                 `json:"title"`
 		Slug         string                 `json:"slug"`
 		ExternalID   string                 `json:"external_id"`
@@ -979,7 +979,7 @@ func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Issue) {
 type issueUpdateRequest struct {
 	ProjectID    *string                 `json:"project_id"`
 	ParentID     *string                 `json:"parent_id"`
-	Kind         *string                 `json:"kind"`
+	Kind         *store.IssueKind        `json:"kind"`
 	Title        *string                 `json:"title"`
 	Slug         *string                 `json:"slug"`
 	ExternalID   *string                 `json:"external_id"`
@@ -1674,7 +1674,7 @@ func (b *workBatch) create(ctx context.Context, item fleetapi.WorkItemInput) (an
 	tk, err := s.store.CreateIssue(ctx, store.Issue{
 		ProjectID:  projID,
 		ParentID:   parentID,
-		Kind:       item.Kind,
+		Kind:       store.IssueKind(item.Kind),
 		Title:      item.Title,
 		Body:       item.Body,
 		Acceptance: acc,
@@ -1772,7 +1772,7 @@ func (b *workBatch) update(ctx context.Context, item fleetapi.WorkItemInput) (an
 // (kind, title, body, priority, verify command, hints, labels, acceptance) onto tk.
 func applyWorkItemFields(tk *store.Issue, item fleetapi.WorkItemInput, acc []store.AcceptanceItem) {
 	if item.Kind != "" {
-		tk.Kind = item.Kind
+		tk.Kind = store.IssueKind(item.Kind)
 	}
 	if item.Title != "" {
 		tk.Title = item.Title

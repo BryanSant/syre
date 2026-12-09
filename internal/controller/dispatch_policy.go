@@ -329,6 +329,8 @@ func newDispatchProjectIndex(all []store.Issue, unit string) *dispatchProjectInd
 			if isContainerActiveStatus(t.Status) {
 				idx.initInProg[t.ID] = true
 			}
+		case store.IssueKindFeature, store.IssueKindBug, store.IssueKindChore, store.IssueKindSpike:
+			fallthrough
 		default:
 			if isWorkInProgressStatus(t.Status) {
 				epic, init := resolveIssueAncestors(t, idx.byID)

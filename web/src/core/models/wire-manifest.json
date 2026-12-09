@@ -1161,7 +1161,7 @@
         "optional": true
       },
       "kind": {
-        "type": "string",
+        "type": "store.IssueKind",
         "optional": true
       },
       "labels": {
@@ -1240,7 +1240,7 @@
         "type": "store.Issue"
       },
       "kind": {
-        "type": "string"
+        "type": "store.IssueKind"
       },
       "labels": {
         "type": "[]string",
@@ -1356,7 +1356,7 @@
         "type": "string"
       },
       "kind": {
-        "type": "string",
+        "type": "store.IssueKind",
         "optional": true
       },
       "ref": {
@@ -1377,7 +1377,7 @@
         "type": "[]string"
       },
       "kinds": {
-        "type": "[]string"
+        "type": "[]store.IssueKind"
       },
       "presence": {
         "type": "[]controller.PresenceSession",
@@ -1450,7 +1450,7 @@
         "type": "string"
       },
       "kind": {
-        "type": "string"
+        "type": "store.IssueKind"
       },
       "labels": {
         "type": "[]string",
@@ -1774,7 +1774,7 @@
     },
     "controller.NewTaskSpec": {
       "kind": {
-        "type": "string",
+        "type": "store.IssueKind",
         "optional": true
       },
       "repo_ids": {
@@ -2025,7 +2025,7 @@
         "type": "string"
       },
       "kind": {
-        "type": "string"
+        "type": "store.IssueKind"
       },
       "parent_id": {
         "type": "string",
@@ -3464,7 +3464,7 @@
         "type": "*store.IssueHints"
       },
       "kind": {
-        "type": "*string"
+        "type": "*store.IssueKind"
       },
       "labels": {
         "type": "*[]string"
@@ -5138,7 +5138,7 @@
         "type": "string"
       },
       "kind": {
-        "type": "string",
+        "type": "store.IssueKind",
         "optional": true
       },
       "lease": {
@@ -20033,7 +20033,7 @@
         "type": "string"
       },
       "kind": {
-        "type": "string"
+        "type": "store.IssueKind"
       },
       "labels": {
         "type": "[]string"
@@ -21490,7 +21490,7 @@
         "optional": true
       },
       "kinds": {
-        "type": "[]string",
+        "type": "[]store.IssueKind",
         "optional": true
       },
       "labels": {
@@ -22538,7 +22538,7 @@
         "type": "string"
       },
       "kind": {
-        "type": "string",
+        "type": "store.IssueKind",
         "optional": true
       },
       "labels": {
@@ -23812,6 +23812,14 @@
       "manual",
       "offline",
       "pr_open"
+    ],
+    "store.IssueKind": [
+      "bug",
+      "chore",
+      "epic",
+      "feature",
+      "initiative",
+      "spike"
     ],
     "store.QuestionStatus": [
       "answered",

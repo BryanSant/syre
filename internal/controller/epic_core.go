@@ -97,7 +97,7 @@ func (h *Hub) projectEpicsBusy(ctx context.Context, projectID string) bool {
 type coreEpicWork struct{ h *Hub }
 
 func epicIssue(tk store.Issue) epic.Issue {
-	return epic.Issue{ID: tk.ID, SID: tk.SID, Ref: store.IssueRef(tk), ProjectID: tk.ProjectID, Kind: tk.Kind, Status: tk.Status,
+	return epic.Issue{ID: tk.ID, SID: tk.SID, Ref: store.IssueRef(tk), ProjectID: tk.ProjectID, Kind: string(tk.Kind), Status: tk.Status,
 		Title: tk.Title, VerifyCmd: tk.VerifyCmd}
 }
 

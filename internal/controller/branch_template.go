@@ -58,12 +58,14 @@ func issueBranchRef(tk store.Issue) string {
 }
 
 // branchType is the branch prefix for an issue kind (the web UI's branchType).
-func branchType(kind string) string {
+func branchType(kind store.IssueKind) string {
 	switch kind {
 	case store.IssueKindBug:
 		return "bug"
 	case store.IssueKindChore:
 		return "chore"
+	case store.IssueKindInitiative, store.IssueKindEpic, store.IssueKindFeature, store.IssueKindSpike:
+		return "feat"
 	}
 	return "feat"
 }

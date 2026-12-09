@@ -398,7 +398,7 @@ func priorityFor(p string) priorityName {
 }
 
 // kindOf maps an issue type to a kind ("" when it names none).
-func kindOf(issueType string) string {
+func kindOf(issueType string) store.IssueKind {
 	switch strings.ToLower(strings.TrimSpace(issueType)) {
 	case "bug":
 		return store.IssueKindBug
@@ -417,12 +417,14 @@ func kindOf(issueType string) string {
 }
 
 // issueTypeFor is the issue type Syre files a kind as.
-func issueTypeFor(kind string) string {
+func issueTypeFor(kind store.IssueKind) string {
 	switch kind {
 	case store.IssueKindBug:
 		return "Bug"
 	case store.IssueKindEpic:
 		return "Epic"
+	case store.IssueKindInitiative, store.IssueKindFeature, store.IssueKindChore, store.IssueKindSpike:
+		return "Task"
 	}
 	return "Task"
 }

@@ -26,7 +26,7 @@ type Item struct {
 	URL        string `json:"url,omitempty"`
 	Version    string `json:"version,omitempty"`
 
-	Kind       string                 `json:"kind,omitempty"`
+	Kind       store.IssueKind        `json:"kind,omitempty"`
 	Title      string                 `json:"title"`
 	Body       string                 `json:"body,omitempty"`
 	Acceptance []store.AcceptanceItem `json:"acceptance,omitempty"`

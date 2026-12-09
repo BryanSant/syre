@@ -28,7 +28,7 @@ func renderIssueError(e *IssueError) string {
 func renderIssueSummaryLine(s IssueSummary) string {
 	var b strings.Builder
 	b.WriteString(s.Ref)
-	for _, f := range []string{s.Priority, s.Kind, s.Status} {
+	for _, f := range []string{s.Priority, string(s.Kind), s.Status} {
 		if f != "" {
 			b.WriteString(" " + f)
 		}
@@ -263,7 +263,7 @@ func renderIssueSchema(s *IssueSchemaOut) string {
 		fmt.Fprintf(&b, "  %s (%s)\n", p.Name, p.SID)
 	}
 	b.WriteString("statuses: " + strings.Join(s.Statuses, ", ") + "\n")
-	b.WriteString("kinds: " + strings.Join(s.Kinds, ", ") + "\n")
+	b.WriteString("kinds: " + joinEnum(s.Kinds) + "\n")
 	b.WriteString("priorities: " + strings.Join(s.Priorities, ", ") + "\n")
 	b.WriteString("comment types: " + strings.Join(s.CommentTypes, ", ") + "\n")
 	b.WriteString("signal kinds: " + strings.Join(s.SignalKinds, ", ") + "\n")
@@ -324,4 +324,13 @@ func renderSignals(scopeRef string, sigs []signals.Signal, nextSeq int64) string
 			s.Seq, s.Kind, s.Sender, to, s.CreatedAt.UTC().Format("15:04:05Z"), s.Body)
 	}
 	return b.String()
+}
+
+// joinEnum lists an enum's values separated by ", ".
+func joinEnum[T ~string](vals []T) string {
+	out := make([]string, len(vals))
+	for i, v := range vals {
+		out[i] = string(v)
+	}
+	return strings.Join(out, ", ")
 }

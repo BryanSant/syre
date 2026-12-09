@@ -73,7 +73,7 @@ func TestRoutingMatcherRules(t *testing.T) {
 				{
 					Name: "p0-security-bug",
 					Match: &store.RoutingMatcher{
-						Kinds:    []string{"bug"},
+						Kinds:    []store.IssueKind{"bug"},
 						Labels:   []string{"security", "auth"},
 						Priority: []string{"P0", "P1"},
 					},

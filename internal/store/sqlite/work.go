@@ -809,14 +809,15 @@ func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 	return t, nil
 }
 
-func (s *SQLiteStore) validateParentInTx(ctx context.Context, tx *sql.Tx, issueID, projectID, childKind, parentID string) error {
+func (s *SQLiteStore) validateParentInTx(ctx context.Context, tx *sql.Tx, issueID, projectID string, childKind store.IssueKind, parentID string) error {
 	if parentID == "" {
 		return nil
 	}
 	if issueID != "" && parentID == issueID {
 		return fmt.Errorf("%w: issue cannot be its own parent", store.ErrCycle)
 	}
-	var parentProject, parentKind string
+	var parentProject string
+	var parentKind store.IssueKind
 	err := tx.QueryRowContext(ctx, `SELECT project_id, kind FROM issues WHERE id = ?`, parentID).Scan(&parentProject, &parentKind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: parent issue %s not found", store.ErrInvalidWork, parentID)
@@ -959,8 +960,9 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 	defer func() { _ = tx.Rollback() }()
 
 	var (
-		curProject, curKind, curSID, curCreated string
-		curParentID                             sql.NullString
+		curProject, curSID, curCreated string
+		curKind                        store.IssueKind
+		curParentID                    sql.NullString
 	)
 	err = tx.QueryRowContext(ctx, `SELECT sid, project_id, parent_id, kind, created_at FROM issues WHERE id = ?`, t.ID).Scan(&curSID, &curProject, &curParentID, &curKind, &curCreated)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1056,14 +1058,14 @@ func resolveIssueMoveInTx(ctx context.Context, tx *sql.Tx, t *store.Issue, curPr
 
 // validateChildKindsInTx checks that the existing children of issue id remain
 // valid under its new kind.
-func validateChildKindsInTx(ctx context.Context, tx *sql.Tx, id, kind string) error {
+func validateChildKindsInTx(ctx context.Context, tx *sql.Tx, id string, kind store.IssueKind) error {
 	rows, err := tx.QueryContext(ctx, `SELECT kind FROM issues WHERE parent_id = ?`, id)
 	if err != nil {
 		return err
 	}
-	var childKinds []string
+	var childKinds []store.IssueKind
 	for rows.Next() {
-		var ck string
+		var ck store.IssueKind
 		if err := rows.Scan(&ck); err != nil {
 			_ = rows.Close()
 			return err

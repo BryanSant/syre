@@ -19,7 +19,7 @@ type NewTaskSpec struct {
 	Title string `json:"title"`
 	// Kind defaults to what the branch's type prefix implies (bug/…, chore/…, …;
 	// feature otherwise).
-	Kind string `json:"kind,omitempty"`
+	Kind store.IssueKind `json:"kind,omitempty"`
 	// RepoIDs are the repos to bind (default: the session's repo_id).
 	RepoIDs []string `json:"repo_ids,omitempty"`
 }
@@ -46,7 +46,7 @@ func (e *NewTaskDispatchError) Error() string {
 func (e *NewTaskDispatchError) Unwrap() error { return e.Err }
 
 // kindFromBranch is the issue kind a branch's type prefix implies.
-func kindFromBranch(branch string) string {
+func kindFromBranch(branch string) store.IssueKind {
 	typ, _, ok := strings.Cut(strings.TrimSpace(branch), "/")
 	if !ok {
 		return store.IssueKindFeature
@@ -150,7 +150,7 @@ func (s *FleetService) createNewTaskIssue(ctx context.Context, projectRef, repoR
 		return store.Issue{}, "", nil, fmt.Errorf("project %s: %w", projectID, err)
 	}
 
-	kind := strings.TrimSpace(nt.Kind)
+	kind := nt.Kind
 	if kind == "" {
 		kind = kindFromBranch(branch)
 	}

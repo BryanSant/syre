@@ -1,4 +1,5 @@
 import type { ErrorKind } from './agent-chat.models';
+import type { IssueKind } from './syre.models';
 import { DecisionRouteTarget, QuestionSettings } from './question.models';
 
 export type DispatchUnit = 'initiative' | 'epic' | 'issue';
@@ -15,7 +16,7 @@ export interface RoutingEntry {
 }
 
 export interface RoutingMatcher {
-  kinds?: string[];
+  kinds?: IssueKind[];
   labels?: string[];
   priority?: string[];
   epic_id?: string;

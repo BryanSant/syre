@@ -48,7 +48,7 @@ func TestRoutingPolicyValidation(t *testing.T) {
 			"implement": {{
 				Name: "p0-bugs",
 				Match: &store.RoutingMatcher{
-					Kinds:    []string{"bug"},
+					Kinds:    []store.IssueKind{"bug"},
 					Labels:   []string{"urgent"},
 					Priority: []string{"p0"},
 					EpicID:   "iepic1",
@@ -114,7 +114,7 @@ func TestRoutingPolicyValidation(t *testing.T) {
 			name: "invalid_matcher_kind",
 			policy: &store.RoutingPolicy{Stages: map[string][]store.RoutingRule{
 				"implement": {{
-					Match: &store.RoutingMatcher{Kinds: []string{"hotfix"}},
+					Match: &store.RoutingMatcher{Kinds: []store.IssueKind{"hotfix"}},
 					Pool:  []store.RoutingEntry{{Agent: "claude"}},
 				}},
 			}},

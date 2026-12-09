@@ -938,7 +938,7 @@ func (h *Hub) commentAsSyre(ctx context.Context, issueID, body string) error {
 
 // openLabelledIssues counts a project's issues of kind labelled label that are not done
 // or canceled.
-func (h *Hub) openLabelledIssues(ctx context.Context, projectID, kind, label string) (int, error) {
+func (h *Hub) openLabelledIssues(ctx context.Context, projectID string, kind store.IssueKind, label string) (int, error) {
 	issues, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Kind: kind, Limit: 5000})
 	if err != nil {
 		return 0, err

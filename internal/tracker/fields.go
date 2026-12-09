@@ -83,7 +83,7 @@ func JoinAcceptance(body string, items []store.AcceptanceItem) string {
 type LabelFields struct {
 	// Kind is the kind a label names (bug, chore, spike, epic, initiative; "feature" or
 	// "enhancement" names feature and stays a label too); "" none.
-	Kind string
+	Kind store.IssueKind
 	// Priority is P0..P3 from a label "P1", "priority: P1" or "priority/P1"; "" none.
 	Priority string
 	// Ready: the issue carries the ready label.
@@ -95,7 +95,7 @@ type LabelFields struct {
 var priorityLabel = regexp.MustCompile(`(?i)^(?:priority\s*[:/]\s*)?(P[0-3])$`)
 
 // kindLabels are the kinds a label stands for and is written back as.
-var kindLabels = []string{store.IssueKindBug, store.IssueKindChore, store.IssueKindSpike, store.IssueKindEpic, store.IssueKindInitiative}
+var kindLabels = []store.IssueKind{store.IssueKindBug, store.IssueKindChore, store.IssueKindSpike, store.IssueKindEpic, store.IssueKindInitiative}
 
 // ReadLabels splits a tracker's labels; ready is the ready label's name ("" none).
 func ReadLabels(labels []string, ready string) LabelFields {
@@ -109,10 +109,10 @@ func ReadLabels(labels []string, ready string) LabelFields {
 			f.Ready = true
 		case priorityLabel.MatchString(name) && f.Priority == "":
 			f.Priority = strings.ToUpper(priorityLabel.FindStringSubmatch(name)[1])
-		case slices.ContainsFunc(kindLabels, func(k string) bool { return strings.EqualFold(k, name) }) && f.Kind == "":
-			f.Kind = strings.ToLower(name)
+		case slices.ContainsFunc(kindLabels, func(k store.IssueKind) bool { return strings.EqualFold(string(k), name) }) && f.Kind == "":
+			f.Kind = store.IssueKind(strings.ToLower(name))
 		default:
-			feature = feature || strings.EqualFold(name, store.IssueKindFeature) || strings.EqualFold(name, "enhancement")
+			feature = feature || strings.EqualFold(name, string(store.IssueKindFeature)) || strings.EqualFold(name, "enhancement")
 			f.Rest = append(f.Rest, name)
 		}
 	}
@@ -129,8 +129,8 @@ func (f LabelFields) Labels(ready string) []string {
 	has := func(name string) bool {
 		return slices.ContainsFunc(out, func(l string) bool { return strings.EqualFold(l, name) })
 	}
-	if f.Kind != "" && f.Kind != store.IssueKindFeature && !has(f.Kind) {
-		out = append(out, f.Kind)
+	if f.Kind != "" && f.Kind != store.IssueKindFeature && !has(string(f.Kind)) {
+		out = append(out, string(f.Kind))
 	}
 	if f.Priority != "" && !has(f.Priority) {
 		out = append(out, f.Priority)

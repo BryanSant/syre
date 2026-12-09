@@ -44,7 +44,7 @@ type QueueItem struct {
 	EpicSID            string           `json:"epic_sid,omitempty"`
 	EpicRef            string           `json:"epic_ref,omitempty"`
 	EpicTitle          string           `json:"epic_title,omitempty"`
-	Kind               string           `json:"kind"`
+	Kind               store.IssueKind  `json:"kind"`
 	Title              string           `json:"title"`
 	Priority           string           `json:"priority"`
 	Attempt            int              `json:"attempt,omitzero"`

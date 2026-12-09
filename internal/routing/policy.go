@@ -14,7 +14,7 @@ import (
 // IssueContext carries the issue attributes evaluated against RoutingMatcher.
 type IssueContext struct {
 	IssueID  string
-	Kind     string
+	Kind     store.IssueKind
 	Labels   []string
 	Priority string
 	EpicID   string
@@ -49,7 +49,7 @@ func matcherMatches(m *store.RoutingMatcher, tk IssueContext) bool {
 	if len(m.Kinds) > 0 {
 		matched := false
 		for _, k := range m.Kinds {
-			if strings.EqualFold(strings.TrimSpace(k), strings.TrimSpace(tk.Kind)) {
+			if strings.EqualFold(strings.TrimSpace(string(k)), strings.TrimSpace(string(tk.Kind))) {
 				matched = true
 				break
 			}

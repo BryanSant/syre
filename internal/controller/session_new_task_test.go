@@ -146,7 +146,7 @@ func TestSessionNewTaskNeedsProject(t *testing.T) {
 
 func TestKindFromBranch(t *testing.T) {
 	t.Parallel()
-	for branch, want := range map[string]string{
+	for branch, want := range map[string]store.IssueKind{
 		"":                       store.IssueKindFeature,
 		"fix-the-flaky-test":     store.IssueKindFeature,
 		"feat/syr-1-x":           store.IssueKindFeature,

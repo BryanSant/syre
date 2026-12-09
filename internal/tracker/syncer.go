@@ -404,6 +404,8 @@ func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
 			return 0
 		case store.IssueKindEpic:
 			return 1
+		case store.IssueKindFeature, store.IssueKindBug, store.IssueKindChore, store.IssueKindSpike:
+			return 2
 		}
 		return 2
 	}

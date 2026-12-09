@@ -360,7 +360,7 @@ func (l *Tracker) item(is lnIssue) tracker.Item {
 	kind := tracker.ReadLabels(names, "").Kind
 	labels := slices.Clone(names)
 	if kind != "" && kind != store.IssueKindFeature {
-		if i := slices.IndexFunc(labels, func(n string) bool { return strings.EqualFold(strings.TrimSpace(n), kind) }); i >= 0 {
+		if i := slices.IndexFunc(labels, func(n string) bool { return strings.EqualFold(strings.TrimSpace(n), string(kind)) }); i >= 0 {
 			labels = slices.Delete(labels, i, i+1)
 		}
 	}
@@ -688,8 +688,8 @@ func (l *Tracker) pushOne(ctx context.Context, c *apiclient.Client, p tracker.Pu
 		return lnIssue{}, err
 	}
 	names := slices.Clone(it.Labels)
-	if it.Kind != "" && it.Kind != store.IssueKindFeature && !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, it.Kind) }) {
-		names = append(names, it.Kind)
+	if it.Kind != "" && it.Kind != store.IssueKindFeature && !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, string(it.Kind)) }) {
+		names = append(names, string(it.Kind))
 	}
 	labelIDs, err := l.labelIDs(ctx, c, t.ID, names)
 	if err != nil {

@@ -342,16 +342,16 @@ func StatusToKa(s string) string {
 
 func closedStatus(ka string) bool { return ka == "done" || ka == "canceled" }
 
-func kindFromKa(k string) string {
+func kindFromKa(k string) store.IssueKind {
 	if k == "research" {
 		return store.IssueKindSpike
 	}
-	return k
+	return store.IssueKind(k)
 }
 
-func kindToKa(k string) string {
+func kindToKa(k store.IssueKind) string {
 	if k == store.IssueKindSpike {
 		return "research"
 	}
-	return k
+	return string(k)
 }

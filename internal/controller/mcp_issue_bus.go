@@ -41,7 +41,7 @@ func tsStr(desc string) issueSchemaObj {
 	return issueSchemaObj{"type": "string", "description": desc}
 }
 
-func tsEnum(desc string, vals []string) issueSchemaObj {
+func tsEnum[T ~string](desc string, vals []T) issueSchemaObj {
 	o := issueSchemaObj{"type": "string"}
 	if desc != "" {
 		o["description"] = desc
