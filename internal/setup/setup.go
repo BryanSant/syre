@@ -878,8 +878,7 @@ func (s *Setup) hubRefusal() string {
 // processes, and when the replacement began.
 type replacedDaemon struct {
 	// olds are the processes of its run records and the one its link state names: a
-	// daemon whose record is missing (a tray of an older build deleted the record of a
-	// daemon it could not open) still keeps its link state up to date.
+	// daemon whose run record is missing still keeps its link state up to date.
 	olds []running.Entry
 	at   time.Time
 }

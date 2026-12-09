@@ -104,8 +104,8 @@ func TestSetupUpgradeReplacesTheTray(t *testing.T) {
 	}
 }
 
-// A tray that cannot be replaced (an early build: it says neither its pid nor its build,
-// and ignores stop requests) does not fail setup, which says plainly that it still runs
+// A tray that cannot be replaced (it says neither its pid nor its build, and ignores
+// stop requests) does not fail setup, which says plainly that it still runs
 // a previous build, along with every other process that does.
 func TestSetupSaysWhatStillRunsAPreviousBuild(t *testing.T) {
 	f := newFixture(t, "windows")
@@ -122,7 +122,7 @@ func TestSetupSaysWhatStillRunsAPreviousBuild(t *testing.T) {
 	out := f.out.String()
 	contains(t, out, "Syre is set up.",
 		"Still on a previous build (until they end; for Syre's window: close it and open Syre again):\n"+
-			"  the tray icon runs an earlier build that does not say which (it holds the tray lock); quit it from its menu, and it comes back on this build with the hub\n"+
+			"  a tray icon holds the tray lock without saying which process or build it is; quit it from its menu, and it comes back on this build with the hub\n"+
 			"  Syre (pid 4242) runs syre.exe.old-0a1b2c, a previous syre.exe\n")
 	if tr.starts != starts {
 		t.Errorf("started a second tray beside the old one")

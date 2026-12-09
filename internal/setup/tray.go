@@ -98,7 +98,7 @@ func (s *Setup) replaceTray(ctx context.Context) string {
 				return fmt.Sprintf("the tray icon (pid %d) runs %s; quit it from its menu, and it comes back on this build with the hub", cur.PID, orUnknown(cur.Version))
 			}
 			if ok {
-				return "the tray icon runs an earlier build that does not say which (it holds the tray lock); quit it from its menu, and it comes back on this build with the hub"
+				return "a tray icon holds the tray lock without saying which process or build it is; quit it from its menu, and it comes back on this build with the hub"
 			}
 			return "the tray icon did not start; it starts again with the hub or syred"
 		}

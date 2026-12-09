@@ -160,7 +160,7 @@ func lock(home string) (*filelock.Lock, error) {
 }
 
 // Owner is the tray that holds a home's lock, as it records itself there: which
-// process, and which build. `syre setup` reads it to replace a tray of an earlier build.
+// process, and which build. `syre setup` reads it to replace a tray of another build.
 type Owner struct {
 	PID int `json:"pid"`
 	// Start is the process's start time (running.ProcessStart).
@@ -170,8 +170,8 @@ type Owner struct {
 }
 
 // Current is the tray that runs for home: ok when a tray holds the lock. Its Owner is
-// zero when it does not say (a build before trays recorded themselves) or its record
-// is not this process's any more.
+// zero when it has not recorded itself yet or its record is not this process's any
+// more.
 func Current(home string) (Owner, bool) {
 	// The record first: probing the lock (Locked takes it for an instant) could make a
 	// tray that starts at that instant find it held and exit.
