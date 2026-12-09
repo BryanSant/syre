@@ -123,27 +123,30 @@ func showRunningApp(inst winapp.Instance) error {
 	}
 }
 
-// quitRunningApp asks any running Windows desktop app for home (including a hidden
-// background window) to quit cleanly before `syre setup` upgrades binaries and relaunches
-// the app with a freshly purged WebView2 cache.
 // refreshAppHost brings the app host setup does not install itself up to date (none
 // here: the window is syre.exe's own, which setup replaces).
 func refreshAppHost(string) string { return "" }
 
+// quitRunningApp asks any running Windows desktop app for home (including a hidden
+// background window) to quit cleanly before `syre setup` upgrades binaries and relaunches
+// the app with a freshly purged WebView2 cache.
 func quitRunningApp(home string) {
 	inst := winapp.InstanceFor(home)
 	h := findWindow(inst.Class)
 	if h == 0 {
 		return
 	}
+	// Wait for the process itself to end (its handle is signalled), not just its window:
+	// setup replaces the binaries it runs next.
+	var pid uint32
+	procGetWindowThreadProcessId.Call(uintptr(h), uintptr(unsafe.Pointer(&pid)))
+	proc, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
 	postMessage(h, winapp.MsgQuit, 0, 0)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if findWindow(inst.Class) == 0 {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+	if err != nil {
+		return
 	}
+	defer windows.CloseHandle(proc)
+	_, _ = windows.WaitForSingleObject(proc, uint32((3 * time.Second).Milliseconds()))
 }
 
 // app is one running desktop app.
