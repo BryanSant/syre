@@ -369,7 +369,10 @@ interface TopLineProps {
 
 function QueueLine(props: TopLineProps) {
   const isActive = () => props.activeId === props.line.id && !props.focusedSub(props.line.id);
-  const tip = createMemo(() => props.osTip(props.line));
+  // The machine's load ticks every few seconds; the tooltip changes only when its words do.
+  const tip = createMemo(() => props.osTip(props.line), {
+    equals: (a, b) => a.title === b.title && a.body === b.body,
+  });
   const icon = createMemo(() => props.osIcon(props.line));
   const children = () => props.line.children ?? [];
   const collapsed = () => props.isChildrenCollapsed(props.line);
