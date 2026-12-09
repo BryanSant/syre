@@ -903,7 +903,7 @@ export function ChatView(props: ChatViewProps) {
           class="pointer-events-none select-none absolute inset-0 overflow-hidden"
         >
           <img
-            src="logo.svg"
+            src="/logo.svg"
             alt=""
             data-testid="chat-empty-watermark"
             class="absolute top-0 left-0 ml-[-16%] w-[1080px] h-[1080px] max-w-none shrink-0 -rotate-[22deg] grayscale opacity-[var(--sy-watermark-opacity)]"

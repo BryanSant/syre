@@ -92,7 +92,7 @@ export function ApproveLogin(props: ApproveLoginProps) {
           aria-labelledby="approve-title"
         >
           <div class="flex items-center gap-3">
-            <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
+            <img src="/logo.svg" alt="" class="h-9 w-9 rounded-lg" />
             <h1 id="approve-title" class="fs-15 font-semibold tracking-tight text-[var(--sy-text)]">
               Approve sign-in?
             </h1>

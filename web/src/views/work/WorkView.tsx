@@ -750,7 +750,7 @@ export function WorkView() {
                     onClick={() => select(orchestratorTab().id)}
                   >
                     <img
-                      src="crown.svg"
+                      src="/crown.svg"
                       alt=""
                       draggable="false"
                       aria-hidden="true"

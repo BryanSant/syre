@@ -111,7 +111,7 @@ export function LoginView(props: LoginViewProps) {
     <main class="min-h-dvh w-screen flex items-center justify-center bg-[var(--sy-bg-canvas)] px-4 py-8">
       <div class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[#18191c] p-6 shadow-2xl">
         <div class="flex items-center gap-3 mb-5">
-          <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
+          <img src="/logo.svg" alt="" class="h-9 w-9 rounded-lg" />
           <div>
             <h1 class="fs-15 font-semibold tracking-tight text-[var(--sy-text)]">Syre</h1>
             <p class="fs-12 text-[var(--sy-text-muted)]">Sign in this device</p>

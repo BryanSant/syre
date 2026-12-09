@@ -57,7 +57,7 @@ export function PairView(props: PairViewProps) {
         aria-labelledby="pair-title"
       >
         <div class="flex items-center gap-3">
-          <img src="logo.svg" alt="" class="h-9 w-9 rounded-lg" />
+          <img src="/logo.svg" alt="" class="h-9 w-9 rounded-lg" />
           <div>
             <h1 id="pair-title" class="fs-15 font-semibold tracking-tight text-[var(--sy-text)]">
               Sign in to Syre

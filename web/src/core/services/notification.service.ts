@@ -393,7 +393,7 @@ export class NotificationService {
       const n = new Notification(opts.title, {
         body: opts.body,
         tag: opts.tag,
-        icon: 'logo.svg',
+        icon: '/logo.svg',
       });
       n.onclick = () => {
         try {
@@ -459,7 +459,7 @@ export class NotificationService {
       const n = new Notification(title, {
         body,
         tag: `syre-task-${task.id}`,
-        icon: 'logo.svg',
+        icon: '/logo.svg',
       });
       n.onclick = () => {
         try {
