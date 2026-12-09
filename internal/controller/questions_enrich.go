@@ -370,5 +370,5 @@ func fileActivity(calls []*protocol.AgentToolCall, path string) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return capitalize(strings.Join(parts, ", ")) + " in this session"
+	return textutil.Capitalize(strings.Join(parts, ", ")) + " in this session"
 }

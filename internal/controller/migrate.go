@@ -1292,7 +1292,7 @@ func (m *migration) succeeded(ctx context.Context) {
 	if m.res.FromOffline {
 		via = "the hub's latest stored turn"
 	}
-	summary := fmt.Sprintf("%s migrated %s from %s to %s as %s (%s)", capitalize(describeActor(m.cause)), what,
+	summary := fmt.Sprintf("%s migrated %s from %s to %s as %s (%s)", textutil.Capitalize(describeActor(m.cause)), what,
 		m.fromName, m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), via)
 	m.taskEvent(ctx, m.task.ID, fmt.Sprintf("Migrated to %s as task %s: %s", m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), m.reason))
 	meta := auditMeta(m.meta())

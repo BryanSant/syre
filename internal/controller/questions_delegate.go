@@ -557,7 +557,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "delegated", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", capitalize(describeActor(cause)), how, q.SID, textutil.Clip(q.Prompt, 120)),
+		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", textutil.Capitalize(describeActor(cause)), how, q.SID, textutil.Clip(q.Prompt, 120)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
 	})
 	if chatIdle(orch.Status) {
@@ -1184,7 +1184,7 @@ func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, 
 	h.broadcastQuestion(ctx, q)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "accepted", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s accepted proposed answer for question %s (%s): %s", capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
+		Summary:  fmt.Sprintf("%s accepted proposed answer for question %s (%s): %s", textutil.Capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "source": d.Source}),
 	})
 	h.deliverAnswer(ctx, q)

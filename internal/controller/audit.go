@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Audit action names recorded in the fleet-wide audit log (SYR-WP2A5).
@@ -346,7 +347,7 @@ func (s *Server) setControl(w http.ResponseWriter, r *http.Request, tgt controlT
 	if enabled {
 		defer s.hub.beginDeliveryBatch()()
 		s.hub.recordIntervention(ctx, cause, "take_control", tgt.workerID, tgt.taskID, told,
-			fmt.Sprintf("%s took control of %s %s (%s) on %s", capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
+			fmt.Sprintf("%s took control of %s %s (%s) on %s", textutil.Capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
 		if hd, ok := s.hub.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: tgt.workerID,
 			taskID: tgt.taskID, chatID: tgt.chatID, summary: fmt.Sprintf("The user took control of %s %s on %s", tgt.noun, tgt.sid, where)}); ok {
 			resp["hold_id"] = hd.ID
@@ -354,7 +355,7 @@ func (s *Server) setControl(w http.ResponseWriter, r *http.Request, tgt controlT
 		}
 	} else {
 		s.hub.recordIntervention(ctx, cause, "release_control", tgt.workerID, tgt.taskID, told,
-			fmt.Sprintf("%s handed %s %s (%s) on %s back", capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
+			fmt.Sprintf("%s handed %s %s (%s) on %s back", textutil.Capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
 		if tgt.chatID != "" {
 			s.hub.releaseSessionHolds(ctx, "", tgt.chatID, "handed back by the user")
 		}

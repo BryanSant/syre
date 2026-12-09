@@ -1355,7 +1355,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 
 	h.stopIssueRun(ctx, tk.ID, priorTaskID, graceS, cause, "issue "+verb+"d")
 
-	msg := fmt.Sprintf("%s %sd issue %s (%s)", capitalize(describeActor(cause)), verb, tk.SID, tk.Title)
+	msg := fmt.Sprintf("%s %sd issue %s (%s)", textutil.Capitalize(describeActor(cause)), verb, tk.SID, tk.Title)
 	if n := strings.TrimSpace(note); n != "" {
 		msg += ": " + n
 	}

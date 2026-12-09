@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Veto acknowledgement (SYR-X52J9): a veto is told to the agents it concerns — the
@@ -158,7 +159,7 @@ func (h *Hub) ackVetoes(ctx context.Context, chatID, turnID string) {
 		h.recordFleetEvent(ctx, store.FleetEvent{
 			Kind: store.EventKindNotice, Action: "veto_ack", ChatID: chatID, WorkerID: v.WorkerID, TaskID: v.TaskID,
 			Cause:    store.Cause{Actor: store.ActorSystem, Source: "delivery", ActorID: chatID, Confidence: store.ConfidenceCertain},
-			Summary:  fmt.Sprintf("%s acknowledged veto %s on its next turn", capitalize(h.chatLabel(ctx, chatID)), v.SID),
+			Summary:  fmt.Sprintf("%s acknowledged veto %s on its next turn", textutil.Capitalize(h.chatLabel(ctx, chatID)), v.SID),
 			MetaJSON: auditMeta(map[string]any{"veto_sid": v.SID}),
 		})
 	}

@@ -140,3 +140,19 @@ func TestFirstNonBlank(t *testing.T) {
 		t.Errorf("FirstNonBlank all blank = %q", got)
 	}
 }
+
+func TestCapitalize(t *testing.T) {
+	for in, want := range map[string]string{"": "", "abc": "Abc", "éa": "Éa", "Abc": "Abc", "1x": "1x"} {
+		if got := Capitalize(in); got != want {
+			t.Errorf("Capitalize(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHumanBytes(t *testing.T) {
+	for in, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1536: "1.5 KiB", 5 << 20: "5.0 MiB", 3 << 30: "3.0 GiB", 2048 << 30: "2048.0 GiB"} {
+		if got := HumanBytes(in); got != want {
+			t.Errorf("HumanBytes(%d) = %q, want %q", in, got, want)
+		}
+	}
+}

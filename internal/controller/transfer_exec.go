@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/transferkey"
 )
 
@@ -565,7 +566,7 @@ func (h *Hub) auditMove(ctx context.Context, from, to string, req MoveRequest, r
 		action, outcome = AuditTransferFailed, "failed"
 	}
 	fromName, toName := machineName(h.workerSID(ctx, from), from), machineName(h.workerSID(ctx, to), to)
-	msg := fmt.Sprintf("Moved %d files from %s to %s over %s (%s)", len(req.Files), fromName, toName, res.Path, humanBytes(res.DecodedBytes))
+	msg := fmt.Sprintf("Moved %d files from %s to %s over %s (%s)", len(req.Files), fromName, toName, res.Path, textutil.HumanBytes(res.DecodedBytes))
 	if refusal != nil {
 		msg = fmt.Sprintf("Moving files from %s to %s failed: %v", fromName, toName, refusal)
 	}
@@ -587,18 +588,6 @@ func (h *Hub) auditMove(ctx context.Context, from, to string, req MoveRequest, r
 		meta["staged_path"] = res.StagedPath
 	}
 	h.recordAudit(ctx, store.AuditEvent{Action: action, WorkerID: from, WorkerSID: h.workerSID(ctx, from), Message: msg, MetaJSON: auditMeta(meta)})
-}
-
-func humanBytes(n int64) string {
-	switch {
-	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
-	}
-	return fmt.Sprintf("%d B", n)
 }
 
 // --- the relay ---------------------------------------------------------------------

@@ -136,7 +136,7 @@ func (h *Hub) killShells(ctx context.Context, taskID, chatID string, idents []pr
 		suffix = " " + why
 	}
 	h.recordIntervention(ctx, cause, "shell_kill", workerID, a.TaskID, a.ChatID,
-		fmt.Sprintf("%s killed %s of %s on %s%s", capitalize(describeActor(cause)), what, label, h.workerLabel(ctx, workerID), suffix))
+		fmt.Sprintf("%s killed %s of %s on %s%s", textutil.Capitalize(describeActor(cause)), what, label, h.workerLabel(ctx, workerID), suffix))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditShellKill, WorkerID: workerID, TaskID: a.TaskID,
 		Message: "Killed " + what + " of " + label + suffix, MetaJSON: auditMeta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "all": len(idents) == 0, "policy": why != ""})})
 	h.resolveShellReminder(key)
@@ -202,7 +202,7 @@ func (h *Hub) AskStopShells(ctx context.Context, taskID, chatID string, idents [
 	cause := causeFrom(ctx)
 	what := shellsPhrase(list, res.Shells)
 	h.recordIntervention(ctx, cause, "shell_ask", workerID, a.TaskID, a.ChatID,
-		fmt.Sprintf("%s asked the agent of %s to stop %s", capitalize(describeActor(cause)), label, what))
+		fmt.Sprintf("%s asked the agent of %s to stop %s", textutil.Capitalize(describeActor(cause)), label, what))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditShellAsk, WorkerID: workerID, TaskID: a.TaskID,
 		Message:  "Asked the agent of " + label + " to stop " + what,
 		MetaJSON: auditMeta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "delivery": res.Delivery})})

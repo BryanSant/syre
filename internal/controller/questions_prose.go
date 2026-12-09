@@ -740,7 +740,7 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 		Cause:    cause,
 		WorkerID: q.WorkerID,
 		ChatID:   q.ChatID,
-		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", capitalize(describeActor(cause)), kindLabel, q.SID, textutil.Clip(q.Prompt, 120)),
+		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", textutil.Capitalize(describeActor(cause)), kindLabel, q.SID, textutil.Clip(q.Prompt, 120)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
 	})
 	return q, nil

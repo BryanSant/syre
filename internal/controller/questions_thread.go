@@ -444,7 +444,7 @@ func (h *Hub) fallbackToOrchestrator(ctx context.Context, id, reason string) {
 		return
 	}
 	oldChat := q.Thread.ChatID
-	cs, thread, err := h.createThreadChat(ctx, q, asker, store.AnswererOrchestrator, capitalize(reason)+"; the orchestrator answers instead.")
+	cs, thread, err := h.createThreadChat(ctx, q, asker, store.AnswererOrchestrator, textutil.Capitalize(reason)+"; the orchestrator answers instead.")
 	if err != nil {
 		h.questions.mu.Unlock()
 		h.threadFailed(ctx, id, reason+"; "+err.Error())

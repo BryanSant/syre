@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Process-level attribution (SYR-AT7T1). A daemon reports a watched daemon process
@@ -306,7 +307,7 @@ func (s *Server) handleKillProcess(w http.ResponseWriter, r *http.Request) {
 	cause := causeFrom(ctx)
 	s.hub.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindAction, Action: "process_kill", Cause: cause, WorkerID: id,
-		Summary:  fmt.Sprintf("%s %s %s (pid %d) on %s", capitalize(describeActor(cause)), how, res.Name, body.PID, where),
+		Summary:  fmt.Sprintf("%s %s %s (pid %d) on %s", textutil.Capitalize(describeActor(cause)), how, res.Name, body.PID, where),
 		MetaJSON: auditMeta(map[string]any{"process": res.Name, "pid": body.PID, "forced": res.Forced}),
 	})
 	s.hub.recordAudit(ctx, store.AuditEvent{Action: AuditProcessKill, WorkerID: id,

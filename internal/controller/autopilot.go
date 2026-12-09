@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // autopilotGlobalSetting is the controller setting key for the global autopilot switch.
@@ -300,7 +301,7 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 		eventAction = "autopilot_play"
 		verb = "started"
 	}
-	msg := fmt.Sprintf("%s %s autopilot for project %s (%s)", capitalize(describeActor(cause)), verb, proj.Name, proj.SID)
+	msg := fmt.Sprintf("%s %s autopilot for project %s (%s)", textutil.Capitalize(describeActor(cause)), verb, proj.Name, proj.SID)
 	meta := auditMeta(map[string]any{
 		"scope":        "project",
 		"project_id":   proj.ID,
@@ -349,7 +350,7 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 		eventAction = "autopilot_global_play"
 		verb = "started"
 	}
-	msg := fmt.Sprintf("%s %s global autopilot", capitalize(describeActor(cause)), verb)
+	msg := fmt.Sprintf("%s %s global autopilot", textutil.Capitalize(describeActor(cause)), verb)
 	meta := auditMeta(map[string]any{
 		"scope": "global",
 		"play":  play,

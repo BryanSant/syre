@@ -1133,7 +1133,7 @@ func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswer
 	h.broadcastQuestion(ctx, q)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "answered", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
+		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", textutil.Capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "clarified": needSummary}),
 	})
 	if needSummary {
@@ -1519,7 +1519,7 @@ func (h *Hub) questionForElicitation(ctx context.Context, cs store.ChatSession, 
 
 func agentLabel(cs store.ChatSession) string {
 	if cs.Agent != "" {
-		return capitalize(cs.Agent)
+		return textutil.Capitalize(cs.Agent)
 	}
 	return "The agent"
 }

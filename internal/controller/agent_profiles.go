@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 func isValidSetupScope(scope store.SetupScope) bool {
@@ -526,7 +527,7 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 	if err := h.store.UpsertAgentSetupBinding(ctx, b); err != nil {
 		return SetPolicyResult{}, err
 	}
-	msg := fmt.Sprintf("%s set agent.setup on %s/%s: mode=%s profile=%s", capitalize(describeActor(cause)), scopeType, scopeID, mode, profileRef)
+	msg := fmt.Sprintf("%s set agent.setup on %s/%s: mode=%s profile=%s", textutil.Capitalize(describeActor(cause)), scopeType, scopeID, mode, profileRef)
 	if r := strings.TrimSpace(in.Reason); r != "" {
 		msg += ": " + r
 	}

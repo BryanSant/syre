@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/branchtpl"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/textutil"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -395,7 +396,7 @@ func (h *Hub) writeFleetSetting(ctx context.Context, key, value, what string) er
 		Kind:     store.EventKindAction,
 		Action:   fleetSettingAction,
 		Cause:    cause,
-		Summary:  fmt.Sprintf("%s changed %s", capitalize(describeActor(cause)), what),
+		Summary:  fmt.Sprintf("%s changed %s", textutil.Capitalize(describeActor(cause)), what),
 		MetaJSON: auditMeta(map[string]any{"key": key}),
 	})
 	if !h.fleetPaused(ctx) {

@@ -187,7 +187,7 @@ func (h *Hub) pipelineRunText(ctx context.Context, run pipeline.Run) string {
 			if len(dg) > len("sha256:")+12 {
 				dg = dg[:len("sha256:")+12]
 			}
-			parts = append(parts, fmt.Sprintf("%s %s %s", im.Name, humanBytes(im.Size), dg))
+			parts = append(parts, fmt.Sprintf("%s %s %s", im.Name, textutil.HumanBytes(im.Size), dg))
 		}
 		b.WriteString("\nimages: " + strings.Join(parts, "; "))
 	}
@@ -216,7 +216,7 @@ func artifactsLine(arts []pipeline.Artifact) string {
 		if len(dg) > len("sha256:")+12 {
 			dg = dg[:len("sha256:")+12]
 		}
-		parts = append(parts, fmt.Sprintf("%s %s %s (%s)", a.Name, humanBytes(a.Size), dg, a.Step))
+		parts = append(parts, fmt.Sprintf("%s %s %s (%s)", a.Name, textutil.HumanBytes(a.Size), dg, a.Step))
 	}
 	return strings.Join(parts, "; ")
 }

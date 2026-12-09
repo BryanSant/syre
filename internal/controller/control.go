@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // interventionPart is the Hub state of interventions: operator commands, break-glass
@@ -80,13 +80,6 @@ var vetoReasons = map[string]string{
 	"not_now":        "not now",
 	"dangerous":      "dangerous",
 	"other":          "other",
-}
-
-func capitalize(s string) string {
-	for i, r := range s {
-		return string(unicode.ToUpper(r)) + s[i+len(string(r)):]
-	}
-	return s
 }
 
 // recordIntervention records an intervention in the fleet timeline.
@@ -163,7 +156,7 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 		}
 	}
 	h.recordIntervention(ctx, cause, "pause", "", "", "",
-		fmt.Sprintf("%s paused everything: dispatching stopped and %d running session(s) suspended", capitalize(describeActor(cause)), affected))
+		fmt.Sprintf("%s paused everything: dispatching stopped and %d running session(s) suspended", textutil.Capitalize(describeActor(cause)), affected))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditPause, Message: fmt.Sprintf("Paused everything (%d sessions suspended)", affected)})
 	h.broadcastFleetUpdate(protocol.FleetKindPause, p)
 	h.broadcastAutopilotUpdate(ctx)
@@ -196,7 +189,7 @@ func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
 		}
 	}
 	h.recordIntervention(ctx, cause, "unpause", "", "", "",
-		fmt.Sprintf("%s resumed everything: dispatching restarted and %d session(s) resumed", capitalize(describeActor(cause)), affected))
+		fmt.Sprintf("%s resumed everything: dispatching restarted and %d session(s) resumed", textutil.Capitalize(describeActor(cause)), affected))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditUnpause, Message: fmt.Sprintf("Resumed everything (%d sessions resumed)", affected)})
 	h.broadcastFleetUpdate(protocol.FleetKindPause, store.FleetPause{})
 	h.broadcastAutopilotUpdate(ctx)
@@ -234,7 +227,7 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 		}
 	}
 	msg := fmt.Sprintf("%s stopped everything: dispatching stopped and %d active session(s) stopped (grace %ds)",
-		capitalize(describeActor(cause)), affected, graceS)
+		textutil.Capitalize(describeActor(cause)), affected, graceS)
 	h.recordIntervention(ctx, cause, "stop_fleet", "", "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditStopFleet,
@@ -295,7 +288,7 @@ func (h *Hub) suspendTask(ctx context.Context, t store.Task, by string) (ActionR
 		defer h.beginDeliveryBatch()()
 		where := h.workerLabel(ctx, t.WorkerID)
 		h.recordIntervention(ctx, cause, "suspend", t.WorkerID, t.ID, t.ParentChatID,
-			fmt.Sprintf("%s suspended task %s (%s) on %s", capitalize(describeActor(cause)), t.SID, t.Agent, where))
+			fmt.Sprintf("%s suspended task %s (%s) on %s", textutil.Capitalize(describeActor(cause)), t.SID, t.Agent, where))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspend, WorkerID: t.WorkerID, TaskID: t.ID, Message: "Suspended the task's process tree"})
 		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
 			summary: fmt.Sprintf("The user suspended task %s on %s", t.SID, where)})
@@ -334,7 +327,7 @@ func (h *Hub) resumeTask(ctx context.Context, t store.Task) (ActionResult, error
 	if t.SuspendedBy == store.SuspendedByUser {
 		where := h.workerLabel(ctx, t.WorkerID)
 		h.recordIntervention(ctx, cause, "resume", t.WorkerID, t.ID, t.ParentChatID,
-			fmt.Sprintf("%s resumed task %s (%s) on %s", capitalize(describeActor(cause)), t.SID, t.Agent, where))
+			fmt.Sprintf("%s resumed task %s (%s) on %s", textutil.Capitalize(describeActor(cause)), t.SID, t.Agent, where))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditResume, WorkerID: t.WorkerID, TaskID: t.ID, Message: "Resumed the task's process tree"})
 		h.releaseSessionHolds(ctx, t.ID, "", "resumed by the user")
 	}
@@ -460,7 +453,7 @@ func (h *Hub) suspendChat(ctx context.Context, cs store.ChatSession, by string) 
 	if by == store.SuspendedByUser {
 		defer h.beginDeliveryBatch()()
 		h.recordIntervention(ctx, cause, "suspend", cs.WorkerID, "", cs.ID,
-			fmt.Sprintf("%s suspended chat %s (%s) on %s", capitalize(describeActor(cause)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID)))
+			fmt.Sprintf("%s suspended chat %s (%s) on %s", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID)))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspend, WorkerID: cs.WorkerID, Message: "Suspended chat " + cs.SID,
 			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID})})
 		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: cs.WorkerID, chatID: cs.ID,
@@ -499,7 +492,7 @@ func (h *Hub) resumeChat(ctx context.Context, cs store.ChatSession) (store.ChatS
 	})
 	if by == store.SuspendedByUser {
 		h.recordIntervention(ctx, cause, "resume", cs.WorkerID, "", cs.ID,
-			fmt.Sprintf("%s resumed chat %s (%s)", capitalize(describeActor(cause)), cs.SID, cs.Title))
+			fmt.Sprintf("%s resumed chat %s (%s)", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditResume, WorkerID: cs.WorkerID, Message: "Resumed chat " + cs.SID,
 			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID})})
 		h.releaseSessionHolds(ctx, "", cs.ID, "resumed by the user")
@@ -568,7 +561,7 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 	if recordEvent {
 		defer h.beginDeliveryBatch()()
 		msg := fmt.Sprintf("%s stopped chat %s (%s) on %s (grace %ds)",
-			capitalize(describeActor(cause)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID), graceS)
+			textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID), graceS)
 		h.recordIntervention(ctx, cause, "stop_chat", cs.WorkerID, "", cs.ID, msg)
 		h.recordAudit(ctx, store.AuditEvent{
 			Action:   AuditStopChat,
@@ -647,7 +640,7 @@ func (h *Hub) DrainWorker(ctx context.Context, workerID string, drained bool) (W
 	if !drained {
 		action, verb = "undrain", "undrained"
 	}
-	msg := fmt.Sprintf("%s %s %s", capitalize(describeActor(cause)), verb, w.Name)
+	msg := fmt.Sprintf("%s %s %s", textutil.Capitalize(describeActor(cause)), verb, w.Name)
 	if drained {
 		msg += ": it finishes its current work and accepts nothing new"
 	}
@@ -755,7 +748,7 @@ func (h *Hub) SuspendAll(ctx context.Context, workerID string) (WorkerControlRes
 			}
 		}
 	}
-	msg := fmt.Sprintf("%s suspended all %d running session(s) on %s", capitalize(describeActor(cause)), n, w.Name)
+	msg := fmt.Sprintf("%s suspended all %d running session(s) on %s", textutil.Capitalize(describeActor(cause)), n, w.Name)
 	h.recordIntervention(ctx, cause, "suspend_all", w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspendAll, WorkerID: w.ID, Message: msg})
 	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
@@ -795,7 +788,7 @@ func (h *Hub) ResumeAll(ctx context.Context, workerID string) (WorkerControlResu
 			}
 		}
 	}
-	msg := fmt.Sprintf("%s resumed %d session(s) on %s", capitalize(describeActor(cause)), n, w.Name)
+	msg := fmt.Sprintf("%s resumed %d session(s) on %s", textutil.Capitalize(describeActor(cause)), n, w.Name)
 	h.recordIntervention(ctx, cause, "resume_all", w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditResumeAll, WorkerID: w.ID, Message: msg})
 	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n}, nil
@@ -832,7 +825,7 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 			}
 		}
 	}
-	msg := fmt.Sprintf("%s stopped all %d session(s) on %s (grace %ds)", capitalize(describeActor(cause)), n, w.Name, graceS)
+	msg := fmt.Sprintf("%s stopped all %d session(s) on %s (grace %ds)", textutil.Capitalize(describeActor(cause)), n, w.Name, graceS)
 	h.recordIntervention(ctx, cause, "stop_all", w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditStopAll,
@@ -876,7 +869,7 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 		}
 	}
 	msg := fmt.Sprintf("%s stopped project %s (%s): %d active session(s) stopped (grace %ds)",
-		capitalize(describeActor(cause)), proj.SID, proj.Name, n, graceS)
+		textutil.Capitalize(describeActor(cause)), proj.SID, proj.Name, n, graceS)
 	if r := strings.TrimSpace(reason); r != "" {
 		msg += " — " + r
 	}

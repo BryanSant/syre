@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // A direct session on an issue (SYR-80X5C): one the user starts on an issue from the
@@ -140,7 +141,7 @@ func (h *Hub) noteDirectChatSessionEnd(chatID, note string) {
 // issueStatusLabel names an issue status as the board does ("awaiting_decision" is
 // "Awaiting decision").
 func issueStatusLabel(status string) string {
-	return capitalize(strings.ReplaceAll(status, "_", " "))
+	return textutil.Capitalize(strings.ReplaceAll(status, "_", " "))
 }
 
 // A direct session can also be an agent chat the user starts on an issue (POST

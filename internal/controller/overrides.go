@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Override requests (break-glass, PRD §5.8a): an orchestrator asks the user for a
@@ -109,7 +110,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 	if cs, err := h.store.GetChatSession(ctx, chatID); err == nil {
 		who = fmt.Sprintf("The orchestrator (chat %s)", cs.SID)
 	} else if chatID == "" {
-		who = capitalize(describeActor(causeFrom(ctx)))
+		who = textutil.Capitalize(describeActor(causeFrom(ctx)))
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: EventKindOverride, Action: "created", WorkerID: o.WorkerID, ChatID: chatID,
@@ -278,7 +279,7 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 		MetaJSON: auditMeta(map[string]any{"override_sid": o.SID, "scope": o.ScopeKind, "note": note}),
 	})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditOverrideDecide, WorkerID: o.WorkerID,
-		Message:  fmt.Sprintf("%s override %s (%s)", capitalize(verb), o.SID, scope),
+		Message:  fmt.Sprintf("%s override %s (%s)", textutil.Capitalize(verb), o.SID, scope),
 		MetaJSON: auditMeta(map[string]any{"override_id": o.ID, "status": status})})
 	if approve {
 		if o.ScopeKind == store.OverrideScopePolicy {

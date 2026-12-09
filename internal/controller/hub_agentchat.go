@@ -1824,7 +1824,7 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 		}
 		if chatBusy(cs.Status) {
 			h.recordIntervention(ctx, cause, "stop_turn", cs.WorkerID, "", cs.ID,
-				fmt.Sprintf("%s stopped the running turn of chat %s (%s)", capitalize(describeActor(cause)), cs.SID, cs.Title))
+				fmt.Sprintf("%s stopped the running turn of chat %s (%s)", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title))
 		}
 	}
 	var p ChatSettingsPatch

@@ -501,7 +501,7 @@ func (h *Hub) KeepShellsRunning(ctx context.Context, taskID, chatID string) erro
 	h.resolveShellReminder(key)
 	cause := causeFrom(ctx)
 	h.recordIntervention(ctx, cause, "shell_keep", workerID, taskID, chatID,
-		fmt.Sprintf("%s kept the shells of %s running", capitalize(describeActor(cause)), label))
+		fmt.Sprintf("%s kept the shells of %s running", textutil.Capitalize(describeActor(cause)), label))
 	return nil
 }
 

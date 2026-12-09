@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Holds (PRD §5.8a): an intervention no agent asked for places a hold on its scope (a
@@ -759,6 +760,6 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.recordIntervention(ctx, cause, "hold", spec.workerID, spec.taskID, spec.chatID,
-		fmt.Sprintf("%s held %s", capitalize(describeActor(cause)), label))
+		fmt.Sprintf("%s held %s", textutil.Capitalize(describeActor(cause)), label))
 	hubapi.WriteJSON(w, http.StatusOK, hd)
 }

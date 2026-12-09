@@ -1414,7 +1414,7 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	}
 	defer h.beginDeliveryBatch()()
 	h.recordIntervention(ctx, cause, "cancel", t.WorkerID, t.ID, t.ParentChatID,
-		fmt.Sprintf("%s canceled task %s (%s) on %s (grace %ds)", capitalize(describeActor(cause)), t.SID, t.Agent, h.workerLabel(ctx, t.WorkerID), graceS))
+		fmt.Sprintf("%s canceled task %s (%s) on %s (grace %ds)", textutil.Capitalize(describeActor(cause)), t.SID, t.Agent, h.workerLabel(ctx, t.WorkerID), graceS))
 	hold := func() {
 		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
 			summary: fmt.Sprintf("The user canceled task %s on %s", t.SID, h.workerLabel(ctx, t.WorkerID))})
