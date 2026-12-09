@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -198,13 +199,13 @@ func TestControllerTokenBudgets(t *testing.T) {
 				}
 				until := now.Add(3 * time.Hour)
 				maxOne := 1
-				directives := []DirectiveInput{
+				directives := []directive.Input{
 					{Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until, Reason: "quota", Params: store.DirectiveParams{Fallback: "claude"}},
 					{Kind: store.DirectiveMachineThrottle, Target: "node-06", Until: &until, Reason: "quiet hours", Params: store.DirectiveParams{MaxConcurrency: &maxOne}},
 					{Kind: store.DirectiveMachinePause, Target: "node-13", Until: &until, Reason: "gaming"},
 				}
 				for _, d := range directives {
-					if _, err := th.h.CreateDirective(ctx, d); err != nil {
+					if _, err := th.h.directives.Create(ctx, d); err != nil {
 						t.Fatal(err)
 					}
 				}

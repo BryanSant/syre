@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -36,17 +37,17 @@ func TestMachineGuardrailsDirectiveValidation(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	upsertBox(t, th.st, "w1", "box")
-	if _, err := th.h.CreateDirective(userCtx(), DirectiveInput{Kind: store.DirectiveMachineGuardrails, Target: "w1"}); err == nil {
+	if _, err := th.h.directives.Create(userCtx(), directive.Input{Kind: store.DirectiveMachineGuardrails, Target: "w1"}); err == nil {
 		t.Fatal("machine.guardrails without a mode accepted")
 	}
-	if _, err := th.h.CreateDirective(userCtx(), DirectiveInput{Kind: store.DirectiveMachineGuardrails, Target: "w1", Params: store.DirectiveParams{Guardrails: "hermetic"}}); err == nil {
+	if _, err := th.h.directives.Create(userCtx(), directive.Input{Kind: store.DirectiveMachineGuardrails, Target: "w1", Params: store.DirectiveParams{Guardrails: "hermetic"}}); err == nil {
 		t.Fatal("unknown guardrail mode accepted")
 	}
-	d := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachineGuardrails, Target: "w1", Params: store.DirectiveParams{Guardrails: " Passthrough "}})
+	d := mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachineGuardrails, Target: "w1", Params: store.DirectiveParams{Guardrails: " Passthrough "}})
 	if d.Params.Guardrails != "passthrough" {
 		t.Fatalf("mode not normalized: %+v", d.Params)
 	}
-	if got := th.h.effectiveGuardrails(context.Background(), "w1"); got != "passthrough" {
+	if got := th.h.directives.EffectiveGuardrails(context.Background(), "w1"); got != "passthrough" {
 		t.Fatalf("effective = %q, want the directive's mode", got)
 	}
 }
@@ -57,14 +58,14 @@ func TestSetPolicyGuardrailsTightenFreelyLoosenWithApproval(t *testing.T) {
 	upsertBox(t, th.st, "w1", "box")
 	setWorkerGuardFacts(t, th.st, "w1", "adaptive")
 
-	loose, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+	loose, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "passthrough"},
 	})
 	if err != nil || !loose.Loosens || loose.Applied != nil {
 		t.Fatalf("passthrough below adaptive must need request_override: %+v %v", loose, err)
 	}
 
-	tight, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+	tight, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "w1", Directive: store.DirectiveMachineGuardrails, Reason: "keeps wedging",
 		Constraints: &fleetapi.PolicyConstraints{Guardrails: "adaptive_strict"},
 	})
@@ -72,7 +73,7 @@ func TestSetPolicyGuardrailsTightenFreelyLoosenWithApproval(t *testing.T) {
 		t.Fatalf("tightening to adaptive_strict: %+v %v", tight, err)
 	}
 	// With adaptive_strict now in force, adaptive is a loosening.
-	again, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+	again, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "adaptive"},
 	})
 	if err != nil || !again.Loosens {

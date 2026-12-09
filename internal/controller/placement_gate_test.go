@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -109,7 +110,7 @@ var gateScenarios = []gateScenario{
 	{name: "throttle directive caps the machine", whyWaits: "at configured throttle limit",
 		setup: func(t *testing.T, th *testHub, fw *fakeWorker) {
 			occupyPTY(t, th, fw)
-			mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
+			mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
 		}},
 	{name: "Syre Share 0%", whyWaits: "Syre Share is set to 0%",
 		setup: func(t *testing.T, th *testHub, _ *fakeWorker) {

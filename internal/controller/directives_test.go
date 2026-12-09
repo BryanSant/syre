@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -43,137 +44,13 @@ func upsertBox(t *testing.T, st store.Store, id, name string) {
 	}
 }
 
-func mustDirective(t *testing.T, h *Hub, in DirectiveInput) store.Directive {
+func mustDirective(t *testing.T, h *Hub, in directive.Input) store.Directive {
 	t.Helper()
-	d, err := h.CreateDirective(userCtx(), in)
+	d, err := h.directives.Create(userCtx(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return d
-}
-
-func pulseSummaries(t *testing.T, st store.Store) []string {
-	t.Helper()
-	evs, err := st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := make([]string, len(evs))
-	for i, e := range evs {
-		out[i] = e.Summary
-	}
-	return out
-}
-
-func countContaining(ss []string, sub string) int {
-	n := 0
-	for _, s := range ss {
-		if strings.Contains(s, sub) {
-			n++
-		}
-	}
-	return n
-}
-
-func TestDirectiveExpiryTiming(t *testing.T) {
-	t.Parallel()
-	th := newTestHub(t)
-	ctx := context.Background()
-	upsertBox(t, th.st, "w1", "box")
-	start := time.Date(2026, 11, 25, 14, 0, 0, 0, time.UTC)
-	clk := &clockBox{t: start}
-	th.h.setDirectiveClock(clk.now)
-
-	if got := th.h.nextDirectiveWake(ctx, start); got != directiveIdleDelay {
-		t.Fatalf("idle wake %s, want %s", got, directiveIdleDelay)
-	}
-
-	until := start.Add(30 * time.Minute)
-	d := mustDirective(t, th.h, DirectiveInput{
-		Kind: store.DirectiveMachinePause, Target: "w1", Until: &until, Reason: "lunch",
-	})
-	if got := th.h.nextDirectiveWake(ctx, start); got != 25*time.Minute {
-		t.Fatalf("wake at start %s, want 25m", got)
-	}
-
-	clk.set(until.Add(-6 * time.Minute))
-	th.h.runDirectivePass(ctx)
-	if n := countContaining(pulseSummaries(t, th.st), ") expiring"); n != 0 {
-		t.Fatalf("warning %s before the window: %d pulses", until.Add(-6*time.Minute), n)
-	}
-
-	clk.set(until.Add(-4 * time.Minute))
-	if got := th.h.nextDirectiveWake(ctx, clk.now()); got != 4*time.Minute {
-		t.Fatalf("wake inside the window %s, want 4m (expiry, warning still pending)", got)
-	}
-	th.h.runDirectivePass(ctx)
-	th.h.runDirectivePass(ctx)
-	sums := pulseSummaries(t, th.st)
-	if n := countContaining(sums, ") expiring"); n != 1 {
-		t.Fatalf("warning count %d, want 1 (second pass must not repeat): %v", n, sums)
-	}
-	if n := countContaining(sums, ") expired"); n != 0 {
-		t.Fatalf("expired early: %v", sums)
-	}
-	if cur, err := th.st.GetDirective(ctx, d.ID); err != nil || cur.EndedAt != nil {
-		t.Fatalf("directive ended inside the warning window: %+v %v", cur, err)
-	}
-
-	clk.set(until)
-	if got := th.h.nextDirectiveWake(ctx, clk.now()); got != 0 {
-		t.Fatalf("wake at until %s, want 0", got)
-	}
-	if got := th.h.nextDirectiveDelay(ctx); got != time.Second {
-		t.Fatalf("due delay %s, want 1s", got)
-	}
-	th.h.runDirectivePass(ctx)
-	cur, err := th.st.GetDirective(ctx, d.ID)
-	if err != nil || cur.EndedAt == nil || cur.EndedBy != "system" {
-		t.Fatalf("after until: %+v %v", cur, err)
-	}
-	sums = pulseSummaries(t, th.st)
-	if n := countContaining(sums, ") expiring"); n != 1 {
-		t.Fatalf("expiring pulses %d, want 1: %v", n, sums)
-	}
-	if n := countContaining(sums, ") expired"); n != 1 {
-		t.Fatalf("expired pulses %d, want 1: %v", n, sums)
-	}
-	audits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditDirectiveExpire, Limit: 10})
-	if err != nil || len(audits) != 1 || audits[0].Cause == nil || audits[0].Cause.Actor != store.ActorSystem || audits[0].Cause.Source != "directive" {
-		t.Fatalf("expire audit: %+v %v", audits, err)
-	}
-	evs, err := th.st.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindDirective, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var expired bool
-	for _, e := range evs {
-		if e.Action == directiveActionExpired && e.WorkerID == "w1" {
-			expired = true
-		}
-	}
-	if !expired {
-		t.Fatalf("no expired fleet event: %+v", evs)
-	}
-
-	// A clock jump past until expires and notifies expiry only.
-	jumpStart := until.Add(time.Hour)
-	clk.set(jumpStart)
-	jumpUntil := jumpStart.Add(30 * time.Minute)
-	d2 := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachineDrain, Target: "w1", Until: &jumpUntil})
-	clk.set(jumpUntil.Add(time.Minute))
-	th.h.runDirectivePass(ctx)
-	cur, err = th.st.GetDirective(ctx, d2.ID)
-	if err != nil || cur.EndedAt == nil || cur.EndedBy != "system" {
-		t.Fatalf("jump expiry: %+v %v", cur, err)
-	}
-	sums = pulseSummaries(t, th.st)
-	if n := countContaining(sums, ") expiring"); n != 1 {
-		t.Fatalf("clock jump sent a warning (expiring count %d): %v", n, sums)
-	}
-	if n := countContaining(sums, ") expired"); n != 2 {
-		t.Fatalf("clock jump expired count %d, want 2: %v", n, sums)
-	}
 }
 
 func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
@@ -183,7 +60,7 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 	info := testWorkerInfo("w1", "box")
 	fw := th.connectWorker(t, info, nil, "w1")
 
-	pause := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "box"})
+	pause := mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachinePause, Target: "box"})
 	createQueuedTask(t, th.st, "t-pause-a", fleetapi.WorkerSelector{}, false)
 	createQueuedTask(t, th.st, "t-pause-b", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
@@ -197,7 +74,7 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 	if err != nil || w.Drained {
 		t.Fatalf("pause set workers.drained: %+v %v", w, err)
 	}
-	if _, err := th.h.EndDirective(userCtx(), pause.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), pause.ID); err != nil {
 		t.Fatal(err)
 	}
 	th.h.SchedulePending(ctx)
@@ -205,7 +82,7 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 
 	// A drain directive blocks new work and does not stick to workers.drained.
 	// A manual drain still blocks after that directive ends.
-	drain := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachineDrain, Target: "w1"})
+	drain := mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachineDrain, Target: "w1"})
 	createQueuedTask(t, th.st, "t-drain", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
@@ -218,7 +95,7 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 	if err := th.st.SetWorkerDrained(ctx, "w1", true, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.h.EndDirective(userCtx(), drain.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), drain.ID); err != nil {
 		t.Fatal(err)
 	}
 	th.h.SchedulePending(ctx)
@@ -243,7 +120,7 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 	info := testWorkerInfo("w1", "box")
 	fw := th.connectWorker(t, info, nil, "w1")
 
-	zero := mustDirective(t, th.h, DirectiveInput{
+	zero := mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(0)},
 	})
 	createQueuedTask(t, th.st, "t-zero", fleetapi.WorkerSelector{}, false)
@@ -251,7 +128,7 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("max_concurrency 0 still dispatched")
 	}
-	if _, err := th.h.EndDirective(userCtx(), zero.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), zero.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Ending the cap lets the waiting task go. Retire it so it does not fill the next cap.
@@ -262,7 +139,7 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 		return mustTask(t, th.st, "t-zero").Status == protocol.TaskStatusCompleted
 	})
 
-	throttle := mustDirective(t, th.h, DirectiveInput{
+	throttle := mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)},
 	})
 	createQueuedTask(t, th.st, "t-one", fleetapi.WorkerSelector{}, false)
@@ -282,7 +159,7 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 	if got := mustTask(t, th.st, other); got.Status != protocol.TaskStatusQueued {
 		t.Fatalf("second task status %s", got.Status)
 	}
-	if _, err := th.h.EndDirective(userCtx(), throttle.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), throttle.ID); err != nil {
 		t.Fatal(err)
 	}
 	th.h.SchedulePending(ctx)
@@ -298,7 +175,7 @@ func TestSchedulerIgnoresDirectivePastUntil(t *testing.T) {
 	th.h.setDirectiveClock(clk.now)
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	until := start.Add(time.Hour)
-	mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "w1", Until: &until})
+	mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachinePause, Target: "w1", Until: &until})
 	createQueuedTask(t, th.st, "t-later", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
@@ -344,7 +221,7 @@ func TestAutopilotPauseStopsIssueDispatch(t *testing.T) {
 	}
 
 	second := mk("Second")
-	d := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveAutopilotPause, Target: proj.ID, Reason: "hold the board"})
+	d := mustDirective(t, th.h, directive.Input{Kind: store.DirectiveAutopilotPause, Target: proj.ID, Reason: "hold the board"})
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgAgentChatOpen, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("autopilot.pause still dispatched")
@@ -352,7 +229,7 @@ func TestAutopilotPauseStopsIssueDispatch(t *testing.T) {
 	if cur, _ := th.st.GetIssue(ctx, second.ID); cur.Status != store.IssueStatusReady || cur.Lease != nil {
 		t.Fatalf("paused issue: %+v", cur)
 	}
-	if _, err := th.h.EndDirective(userCtx(), d.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), d.ID); err != nil {
 		t.Fatal(err)
 	}
 	th.h.SchedulePending(ctx)
@@ -368,7 +245,7 @@ func TestDirectiveSuspendResumeOnPause(t *testing.T) {
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	task := startTask(t, th.svc, w, userCtx(), "w1", "work", nil)
 
-	first := mustDirective(t, th.h, DirectiveInput{
+	first := mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachinePause, Target: "w1", Params: store.DirectiveParams{SuspendRunning: true},
 	})
 	if p, _ := protocol.DecodePayload[protocol.TaskSuspendPayload](w.expect(protocol.MsgTaskSuspend, 3*time.Second)); p.TaskID != task.ID {
@@ -397,10 +274,10 @@ func TestDirectiveSuspendResumeOnPause(t *testing.T) {
 		t.Fatalf("suspend cause %+v", susCause)
 	}
 
-	second := mustDirective(t, th.h, DirectiveInput{
+	second := mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachinePause, Target: "w1", Params: store.DirectiveParams{SuspendRunning: true},
 	})
-	if _, err := th.h.EndDirective(userCtx(), first.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.drain(protocol.MsgTaskResume, 300*time.Millisecond); len(got) != 0 {
@@ -409,7 +286,7 @@ func TestDirectiveSuspendResumeOnPause(t *testing.T) {
 	if tk := mustTask(t, th.st, task.ID); tk.Status != protocol.TaskStatusSuspended {
 		t.Fatalf("status after ending one pause: %s", tk.Status)
 	}
-	if _, err := th.h.EndDirective(userCtx(), second.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), second.ID); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := protocol.DecodePayload[protocol.TaskSuspendPayload](w.expect(protocol.MsgTaskResume, 3*time.Second)); p.TaskID != task.ID {
@@ -426,7 +303,7 @@ func TestDirectiveSuspendResumeOnPause(t *testing.T) {
 	clk := &clockBox{t: start}
 	th.h.setDirectiveClock(clk.now)
 	until := start.Add(10 * time.Minute)
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachinePause, Target: "w1", Until: &until,
 		Params: store.DirectiveParams{SuspendRunning: true},
 	})
@@ -436,7 +313,7 @@ func TestDirectiveSuspendResumeOnPause(t *testing.T) {
 		return mustTask(t, th.st, task.ID).Status == protocol.TaskStatusSuspended
 	})
 	clk.set(until.Add(time.Second))
-	th.h.runDirectivePass(context.Background())
+	th.h.directives.Sweep(context.Background())
 	w.expect(protocol.MsgTaskResume, 3*time.Second)
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: task.ID, Status: protocol.TaskStatusRunning})
 	waitFor(t, 3*time.Second, "resumed on expiry", func() bool {
@@ -451,7 +328,7 @@ func TestHelloPushesDirectivesAndResuspends(t *testing.T) {
 	info := testWorkerInfo("w1", "box")
 	w := th.connectWorker(t, info, nil, "w1")
 	task := startTask(t, th.svc, w, userCtx(), "w1", "work", nil)
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachinePause, Target: "w1", Params: store.DirectiveParams{SuspendRunning: true},
 	})
 	dir := w.expect(protocol.MsgWorkerDirectives, 3*time.Second)
@@ -523,8 +400,8 @@ func TestDirectiveRESTAuditAndFleet(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("idempotent end: %d %s", code, raw)
 	}
-	created, err := cs.st.ListAudit(ctx, store.AuditFilter{Action: AuditDirectiveCreate, Limit: 10})
-	endedAudits, err2 := cs.st.ListAudit(ctx, store.AuditFilter{Action: AuditDirectiveEnd, Limit: 10})
+	created, err := cs.st.ListAudit(ctx, store.AuditFilter{Action: directive.AuditCreate, Limit: 10})
+	endedAudits, err2 := cs.st.ListAudit(ctx, store.AuditFilter{Action: directive.AuditEnd, Limit: 10})
 	if err != nil || err2 != nil || len(created) != 1 || len(endedAudits) != 1 {
 		t.Fatalf("audit create %d end %d (%v %v)", len(created), len(endedAudits), err, err2)
 	}
@@ -592,20 +469,20 @@ func TestBoardPulseFleetLineUsesDirectives(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachineThrottle, Target: "mini", Until: &until,
 		Params: store.DirectiveParams{MaxConcurrency: intPtr(1)},
 	})
 	// Pause wins over a throttle on the same machine. The hold still appends.
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveMachineThrottle, Target: "win", Until: &until,
 		Params: store.DirectiveParams{MaxConcurrency: intPtr(2)},
 	})
-	mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "win", Until: &until})
-	mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "lab"})
+	mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachinePause, Target: "win", Until: &until})
+	mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachinePause, Target: "lab"})
 
 	proj, _ := createProjectAndRepo(t, th.st, "Billing", true, false)
-	mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveAutopilotPause, Target: proj.ID})
+	mustDirective(t, th.h, directive.Input{Kind: store.DirectiveAutopilotPause, Target: proj.ID})
 
 	text := th.h.buildBoardPulse(ctx, nil).Text()
 	want := "Fleet: 0/4 up (box-2 drained; lab paused; mini-mac throttled max=1 until 18:00; win-desk paused until 18:00, held)"

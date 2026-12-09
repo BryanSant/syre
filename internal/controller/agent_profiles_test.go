@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -126,7 +127,7 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	if err := srv.store.UpsertWorker(ctx, store.Worker{ID: "w-linux", Name: "linux-box"}); err != nil {
 		t.Fatal(err)
 	}
-	polRes, err := srv.hub.SetPolicy(ctx, fleetapi.SetPolicyInput{
+	polRes, err := srv.hub.directives.SetPolicy(ctx, fleetapi.SetPolicyInput{
 		Target:    "machine:w-linux",
 		Directive: "agent.setup",
 		Constraints: &fleetapi.PolicyConstraints{
@@ -159,11 +160,11 @@ func TestSetPolicyAgentSetupHonoursPolicyWrites(t *testing.T) {
 	// A typo is an error, not a machine binding that never applies.
 	typo := in
 	typo.Target = "linux-bx"
-	if _, err := srv.hub.SetPolicy(ctx, typo); err == nil {
+	if _, err := srv.hub.directives.SetPolicy(ctx, typo); err == nil {
 		t.Fatal("SetPolicy(agent.setup, unknown target) succeeded")
 	}
 	typo.Target = "machine:nope"
-	if _, err := srv.hub.SetPolicy(ctx, typo); err == nil {
+	if _, err := srv.hub.directives.SetPolicy(ctx, typo); err == nil {
 		t.Fatal("SetPolicy(agent.setup, machine:nope) succeeded")
 	}
 	if list, _ := srv.store.ListAgentSetupBindings(ctx); len(list) != 0 {
@@ -171,10 +172,10 @@ func TestSetPolicyAgentSetupHonoursPolicyWrites(t *testing.T) {
 	}
 
 	// Under confirm, the Orchestrator cannot rewrite bindings.
-	if err := srv.store.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesConfirm}); err != nil {
+	if err := srv.store.SetSettings(ctx, map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesConfirm)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.hub.SetPolicy(ctx, in); err == nil || !strings.Contains(err.Error(), "confirm") {
+	if _, err := srv.hub.directives.SetPolicy(ctx, in); err == nil || !strings.Contains(err.Error(), "confirm") {
 		t.Fatalf("SetPolicy(agent.setup) under confirm = %v, want refusal", err)
 	}
 	if _, err := srv.store.GetAgentSetupBinding(ctx, store.SetupScopeMachine, "w-linux"); err == nil {
@@ -182,10 +183,10 @@ func TestSetPolicyAgentSetupHonoursPolicyWrites(t *testing.T) {
 	}
 
 	// Under tighten, it applies by machine name and is audited.
-	if err := srv.store.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesTighten}); err != nil {
+	if err := srv.store.SetSettings(ctx, map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesTighten)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.hub.SetPolicy(ctx, in); err != nil {
+	if _, err := srv.hub.directives.SetPolicy(ctx, in); err != nil {
 		t.Fatalf("SetPolicy(agent.setup) = %v", err)
 	}
 	b, err := srv.store.GetAgentSetupBinding(ctx, store.SetupScopeMachine, "w-linux")

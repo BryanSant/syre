@@ -77,7 +77,7 @@ Write directives, skills, and MCP definitions **once** on the hub; `syred` cache
 
 ### 4. Orchestrator `set_policy` & Angular PWA UI
 
-- **Orchestrator MCP (`internal/controller/policy_mcp.go`):** Extend `set_policy` (keeping tool count flat) to accept `agent_setup: "managed" | "layered" | "host_specific"` and `agent_profile` on machine/project/issue scopes—e.g. *"Run this issue in layered mode so it has access to my Mac's Xcode MCP"*.
+- **Orchestrator MCP (`internal/directive/policy.go`):** Extend `set_policy` (keeping tool count flat) to accept `agent_setup: "managed" | "layered" | "host_specific"` and `agent_profile` on machine/project/issue scopes—e.g. *"Run this issue in layered mode so it has access to my Mac's Xcode MCP"*.
 - **Angular PWA:** Add an **Agent Profiles** section in Settings to author canonical directives, tag-scoped skills, MCP servers, and provider-keyed plugins, plus setup-mode selectors on machines, projects, and issues.
 
 ---

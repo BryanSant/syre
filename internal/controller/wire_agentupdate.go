@@ -93,7 +93,7 @@ func (s *Server) handlePutAgentUpdateSettings(w http.ResponseWriter, r *http.Req
 	// Every machine learns the pins now in force there (its sessions' self-updaters).
 	if workers, err := s.store.ListWorkers(r.Context()); err == nil {
 		for _, wk := range workers {
-			s.hub.pushMachineDirectives(r.Context(), wk.ID)
+			s.hub.directives.PushMachine(r.Context(), wk.ID)
 		}
 	}
 	s.hub.agentUpdates.PinsChanged(r.Context())

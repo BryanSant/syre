@@ -301,7 +301,7 @@ func (h *Hub) schedulerPass(ctx context.Context) (*issuePass, bool) {
 	globalOn := h.autopilotGlobal(ctx)
 	p := &issuePass{h: h, projects: make(map[string]store.Project, len(projects))}
 	for _, proj := range projects {
-		if isProjectAutopilotPlaying(proj, globalOn, false, h.projectDirectivePaused(ctx, proj.ID)) {
+		if isProjectAutopilotPlaying(proj, globalOn, false, h.directives.ProjectPaused(ctx, proj.ID)) {
 			p.projects[proj.ID] = proj
 		}
 	}

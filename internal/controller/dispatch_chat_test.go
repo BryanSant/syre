@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -143,7 +144,7 @@ func TestQueuedDispatchStartsAsChatWhenPlaced(t *testing.T) {
 	info := withChatAgents(testWorkerInfo("w1", "box"), claudeAccount("claude", true))
 	info.Agents = []string{"claude", "mock"}
 	w := cs.connectWorker(t, info, nil, "w1")
-	mustDirective(t, cs.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
+	mustDirective(t, cs.h, directive.Input{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
 	first := startTask(t, cs.svc, w, ctx, "w1", "build", nil) // mock: a PTY task, the machine's one slot
 
 	res, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{

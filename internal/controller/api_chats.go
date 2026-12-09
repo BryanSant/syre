@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -583,7 +584,7 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 // MCP tools directly on the hub while preserving per-chat identity, scope, and confirmations.
 func (h *Hub) executorSurfaceProfile(ctx context.Context, _ store.ChatSession) fleetapi.SurfaceProfile {
 	var p fleetapi.SurfaceProfile
-	if h.orchestratorPolicyWrites(ctx) == policyWritesNone {
+	if h.directives.PolicyWrites(ctx) == directive.PolicyWritesNone {
 		p.DisableSetPolicy = true
 	}
 	return p

@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -576,7 +577,7 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 					if rd.BlockedEntry != nil {
 						name = routingEntryLabel(*rd.BlockedEntry, rd.BlockedEntry.Agent)
 					}
-					phrase := fmt.Sprintf("waiting: %s exhausted%s", name, untilClock(rd.ResetsAt, loc))
+					phrase := fmt.Sprintf("waiting: %s exhausted%s", name, directive.UntilClock(rd.ResetsAt, loc))
 					if _, ok := seen[phrase]; !ok {
 						seen[phrase] = struct{}{}
 						out = append(out, phrase)
@@ -593,7 +594,7 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 		if name == "" {
 			name = agent
 		}
-		phrase := fmt.Sprintf("waiting: %s disabled%s", name, untilClock(dec.Until, loc))
+		phrase := fmt.Sprintf("waiting: %s disabled%s", name, directive.UntilClock(dec.Until, loc))
 		if _, ok := seen[phrase]; ok {
 			continue
 		}
@@ -704,7 +705,7 @@ func (h *Hub) disabledChatMessage(dec providerDecision) string {
 	if name == "Agent" && dec.BlockedAgent != "" {
 		name = dec.BlockedAgent
 	}
-	return name + " is disabled" + untilClock(dec.Until, h.directiveClock().Location())
+	return name + " is disabled" + directive.UntilClock(dec.Until, h.directiveClock().Location())
 }
 
 func (h *Hub) workerCanRun(ctx context.Context, workerID, agent, accountID string) bool {
@@ -731,7 +732,7 @@ func (h *Hub) syncUsageDirectives(ctx context.Context, accounts []protocol.Agent
 	if h == nil || h.store == nil {
 		return
 	}
-	ctx = cause.With(context.WithoutCancel(ctx), causeDirective)
+	ctx = cause.With(context.WithoutCancel(ctx), directive.Cause)
 	now := h.directiveClock()
 	list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{
 		Kind: store.DirectiveProviderDisable, ActiveOnly: true, Now: now, Limit: 1000,
@@ -760,7 +761,7 @@ func (h *Hub) syncUsageDirectives(ctx context.Context, accounts []protocol.Agent
 				keep = &byAccount[a.ID][i]
 				continue
 			}
-			if _, err := h.EndDirective(ctx, d.ID); err != nil {
+			if _, err := h.directives.End(ctx, d.ID); err != nil {
 				h.logger.Warn("end usage directive failed", "account_id", a.ID, "err", err)
 			}
 		}
@@ -772,7 +773,7 @@ func (h *Hub) syncUsageDirectives(ctx context.Context, accounts []protocol.Agent
 		if u.Window != "" {
 			reason = "usage window " + u.Window + " exhausted"
 		}
-		if _, err := h.CreateDirective(ctx, DirectiveInput{
+		if _, err := h.directives.Create(ctx, directive.Input{
 			Kind:   store.DirectiveProviderDisable,
 			Target: a.ID,
 			Until:  &until,

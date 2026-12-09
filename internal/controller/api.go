@@ -787,7 +787,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		RoutingPolicy:            parseRoutingPolicy(saved[routingPolicySetting]),
 		RecoveryPolicy:           mergeRecoveryPolicies(parseRecoveryPolicy(saved[recoveryPolicySetting]), nil),
 		Stall:                    stall.SettingsFrom(saved),
-		OrchestratorPolicyWrites: s.hub.orchestratorPolicyWrites(ctx),
+		OrchestratorPolicyWrites: string(s.hub.directives.PolicyWrites(ctx)),
 		OverrideSelfApprove:      s.hub.overrideSelfApprove(ctx),
 		OrchestratorBackend:      store.ChatBackendAgent,
 		OrchestratorChatID:       saved[orchestratorChatSetting],

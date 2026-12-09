@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -152,13 +153,13 @@ func TestHermeticGuardrailsDirective(t *testing.T) {
 	setWorkerFacts(t, th.st, "lin", podman)
 	setWorkerFacts(t, th.st, "bare", protocol.MachineFacts{GuardrailBaseMode: "adaptive_strict"})
 
-	in := func(target string) DirectiveInput {
-		return DirectiveInput{Kind: store.DirectiveMachineGuardrails, Target: target, Params: store.DirectiveParams{Guardrails: "hermetic_container"}}
+	in := func(target string) directive.Input {
+		return directive.Input{Kind: store.DirectiveMachineGuardrails, Target: target, Params: store.DirectiveParams{Guardrails: "hermetic_container"}}
 	}
-	if _, err := th.h.CreateDirective(userCtx(), in("mac")); err == nil || !strings.Contains(err.Error(), "keychain") {
+	if _, err := th.h.directives.Create(userCtx(), in("mac")); err == nil || !strings.Contains(err.Error(), "keychain") {
 		t.Fatalf("macOS: %v", err)
 	}
-	if _, err := th.h.CreateDirective(userCtx(), in("bare")); err == nil || !strings.Contains(err.Error(), "no container runtime") {
+	if _, err := th.h.directives.Create(userCtx(), in("bare")); err == nil || !strings.Contains(err.Error(), "no container runtime") {
 		t.Fatalf("no runtime: %v", err)
 	}
 	d := mustDirective(t, th.h, in("lin"))
@@ -167,7 +168,7 @@ func TestHermeticGuardrailsDirective(t *testing.T) {
 	}
 
 	// Moving work into or out of containers needs approval either way.
-	loose, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+	loose, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "adaptive_strict"},
 	})
 	if err != nil || !loose.Loosens {
@@ -176,7 +177,7 @@ func TestHermeticGuardrailsDirective(t *testing.T) {
 	th2 := newTestHub(t)
 	upsertBox(t, th2.st, "lin", "lin")
 	setWorkerFacts(t, th2.st, "lin", podman)
-	into, err := th2.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+	into, err := th2.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "hermetic_container"},
 	})
 	if err != nil || !into.Loosens || into.Applied != nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -359,7 +360,7 @@ func TestSchedulingRulesStayReadOnly(t *testing.T) {
 		t.Fatalf("rules changed: %+v %v", rules, err)
 	}
 	// With orchestrator_policy_writes=none even tightening is refused.
-	if err := f.cs.st.SetSettings(t.Context(), map[string]string{orchestratorPolicyWritesSetting: policyWritesNone}); err != nil {
+	if err := f.cs.st.SetSettings(t.Context(), map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesNone)}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := direct.CallTool(t.Context(), &mcp.CallToolParams{Name: "set_policy", Arguments: map[string]any{"target": "big", "directive": "machine.drain"}})

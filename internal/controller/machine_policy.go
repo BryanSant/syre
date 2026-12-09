@@ -228,7 +228,7 @@ func (h *Hub) afterPolicyChanged(ctx context.Context, wk store.Worker, prev, nex
 		Message:   "machine policy for " + wk.Name + " updated",
 		MetaJSON:  string(meta),
 	})
-	h.pushMachineDirectives(ctx, wk.ID)
+	h.directives.PushMachine(ctx, wk.ID)
 	// The policy's agent pins show in the update status at once, and queue what they change.
 	if h.agentUpdates != nil {
 		h.agentUpdates.PinsChanged(ctx)

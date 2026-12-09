@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -105,7 +106,7 @@ func TestSchedulerRespectsMachinePolicy(t *testing.T) {
 	// At most one session. A set_policy throttle with a higher cap (what the Orchestrator
 	// can do over MCP) does not raise it: directives only tighten on top of the policy.
 	setPolicy(t, cs, "w1", protocol.MachinePolicy{MaxSessions: 1})
-	mustDirective(t, cs.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1",
+	mustDirective(t, cs.h, directive.Input{Kind: store.DirectiveMachineThrottle, Target: "w1",
 		Params: store.DirectiveParams{MaxConcurrency: intPtr(3)}})
 	cs.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 500*time.Millisecond); len(got) != 1 {

@@ -137,7 +137,7 @@ func (h *Hub) fleetOf(ctx context.Context, all []store.Worker) placementFleet {
 		}
 	}
 	var throttleCaps map[string]int
-	f.workers, throttleCaps = h.applyMachineDirectives(ctx, open)
+	f.workers, throttleCaps = h.directives.ApplyMachines(ctx, open)
 	for id, tc := range throttleCaps {
 		if tc > 0 && (caps[id] <= 0 || tc < caps[id]) {
 			caps[id] = tc

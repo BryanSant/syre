@@ -142,7 +142,7 @@ Extends `internal/worker/login` and `internal/controller/hub_login.go`:
   - If another `active` sibling subscription exists for the same provider (or a configured fallback provider), the hub immediately requeues the issue onto a healthy subscription—spending **0 Orchestrator tokens**.
   - When `cooldown_until` passes, the hub automatically transitions the subscription back to `active`.
   - On `ErrKindAuth`, the hub marks the subscription `expired` so it is not re-selected until re-authenticated.
-- **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/controller/policy_mcp.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a subscription until `until`, and `directive: "end"` re-enables it.
+- **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/directive/policy.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a subscription until `until`, and `directive: "end"` re-enables it.
 
 ### 5a. Automatic re-login
 

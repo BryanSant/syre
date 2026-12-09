@@ -1,59 +1,66 @@
-package controller
+package directive
 
 import (
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleetapi"
-	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// PolicyWritesSetting is the hub setting that says what set_policy may do.
+const PolicyWritesSetting = "orchestrator_policy_writes"
+
+// PolicyWrites is what the Orchestrator's set_policy may do.
+type PolicyWrites string
+
 const (
-	orchestratorPolicyWritesSetting = "orchestrator_policy_writes"
-	policyWritesTighten             = "tighten"
-	policyWritesConfirm             = "confirm"
-	policyWritesNone                = "none"
+	// PolicyWritesTighten applies a tightening directive at once (the default).
+	PolicyWritesTighten PolicyWrites = "tighten"
+	// PolicyWritesConfirm holds every change for the user's approval.
+	PolicyWritesConfirm PolicyWrites = "confirm"
+	// PolicyWritesNone makes set_policy read-only.
+	PolicyWritesNone PolicyWrites = "none"
 )
 
-// errPolicyReadOnly refuses set_policy when orchestrator_policy_writes is none.
-var errPolicyReadOnly = errors.New("orchestrator_policy_writes is none: set_policy is read-only")
+// ErrPolicyReadOnly refuses set_policy when orchestrator_policy_writes is none.
+var ErrPolicyReadOnly = errors.New("orchestrator_policy_writes is none: set_policy is read-only")
 
-func (s *FleetService) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
-	return s.hub.SetPolicy(ctx, in)
-}
-
-func (h *Hub) orchestratorPolicyWrites(ctx context.Context) string {
-	if h == nil || h.store == nil {
-		return policyWritesTighten
+// PolicyWrites is the orchestrator_policy_writes setting now (tighten when unset or
+// unreadable).
+func (s *Service) PolicyWrites(ctx context.Context) PolicyWrites {
+	if s == nil || s.store == nil {
+		return PolicyWritesTighten
 	}
-	raw, _, err := h.store.GetSetting(ctx, orchestratorPolicyWritesSetting)
+	raw, _, err := s.store.GetSetting(ctx, PolicyWritesSetting)
 	if err != nil {
-		return policyWritesTighten
+		return PolicyWritesTighten
 	}
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case policyWritesConfirm:
-		return policyWritesConfirm
-	case policyWritesNone:
-		return policyWritesNone
+	switch PolicyWrites(strings.ToLower(strings.TrimSpace(raw))) {
+	case PolicyWritesConfirm:
+		return PolicyWritesConfirm
+	case PolicyWritesNone:
+		return PolicyWritesNone
+	case PolicyWritesTighten:
+		return PolicyWritesTighten
 	default:
-		return policyWritesTighten
+		return PolicyWritesTighten
 	}
 }
 
-func normalizePolicyWrites(v string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case policyWritesTighten, policyWritesConfirm, policyWritesNone:
-		return strings.ToLower(strings.TrimSpace(v)), nil
+// NormalizePolicyWrites checks a new orchestrator_policy_writes value.
+func NormalizePolicyWrites(v string) (PolicyWrites, error) {
+	switch w := PolicyWrites(strings.ToLower(strings.TrimSpace(v))); w {
+	case PolicyWritesTighten, PolicyWritesConfirm, PolicyWritesNone:
+		return w, nil
 	default:
 		return "", fmt.Errorf("orchestrator_policy_writes must be tighten, confirm, or none")
 	}
@@ -62,15 +69,15 @@ func normalizePolicyWrites(v string) (string, error) {
 // orchestratorActsFor is the user an Orchestrator action is attributed to: the
 // authenticated caller when that is a real user, otherwise the most recently
 // used device's owner, otherwise "local".
-func (h *Hub) orchestratorActsFor(ctx context.Context) string {
+func (s *Service) orchestratorActsFor(ctx context.Context) string {
 	if a, ok := audit.AttachedActor(ctx); ok {
 		u := strings.TrimSpace(a.User)
 		if u != "" && u != "orchestrator" && u != "system" && !strings.HasPrefix(u, "agent-chat:") {
 			return u
 		}
 	}
-	if h != nil && h.store != nil {
-		if devs, err := h.store.ListDevices(ctx); err == nil {
+	if s != nil && s.store != nil {
+		if devs, err := s.store.ListDevices(ctx); err == nil {
 			var best store.Device
 			for _, d := range devs {
 				if d.RevokedAt != nil || strings.TrimSpace(d.CreatedBy) == "" {
@@ -88,54 +95,62 @@ func (h *Hub) orchestratorActsFor(ctx context.Context) string {
 	return "local"
 }
 
-func (h *Hub) orchestratorPolicyCause(ctx context.Context) store.Cause {
+// OrchestratorCause is the cause of a policy change the Orchestrator makes: the user
+// it acts for, through the Orchestrator.
+func (s *Service) OrchestratorCause(ctx context.Context) store.Cause {
 	return store.Cause{
 		Actor:      store.ActorUser,
 		Source:     store.SourceOrchestrator,
-		ActorID:    h.orchestratorActsFor(ctx),
+		ActorID:    s.orchestratorActsFor(ctx),
 		Confidence: store.ConfidenceCertain,
 	}
 }
 
 // SetPolicy applies a tightening directive, holds it for approval, or tells the
 // Orchestrator to call request_override when the change would loosen policy.
-func (h *Hub) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
-	if h == nil || h.store == nil {
+func (s *Service) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
+	if s == nil || s.store == nil {
 		return fleetapi.SetPolicyResult{}, errors.New("policy is unavailable")
 	}
-	if h.orchestratorPolicyWrites(ctx) == policyWritesNone {
-		return fleetapi.SetPolicyResult{}, errPolicyReadOnly
+	if s.PolicyWrites(ctx) == PolicyWritesNone {
+		return fleetapi.SetPolicyResult{}, ErrPolicyReadOnly
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Directive))
 	if kind == fleetapi.SetPolicyEnd {
-		return h.setPolicyEnd(ctx, in)
+		return s.setPolicyEnd(ctx, in)
 	}
 	if kind == fleetapi.SetPolicyAgentSetup {
-		return h.setPolicyAgentSetup(ctx, in)
+		return s.agentSetup(ctx, in)
 	}
 	var until *time.Time
 	if strings.TrimSpace(in.Until) != "" {
-		t, err := parseDirectiveUntil(in.Until)
+		t, err := ParseUntil(in.Until)
 		if err != nil {
 			return fleetapi.SetPolicyResult{}, errors.New("until must be RFC3339")
 		}
 		until = &t
 	}
-	prepared, err := h.prepareDirective(ctx, DirectiveInput{
+	prepared, err := s.prepare(ctx, Input{
 		Kind: kind, Target: in.Target, Until: until, Reason: in.Reason, Params: constraintsParams(in.Constraints),
 	})
 	if err != nil {
 		return fleetapi.SetPolicyResult{}, err
 	}
-	if h.policyLoosens(ctx, prepared) {
+	if s.policyLoosens(ctx, prepared) {
 		return fleetapi.SetPolicyResult{
 			Loosens: true,
 			Message: "Raising a cap loosens operator policy. Call request_override and ask the user to approve it.",
 		}, nil
 	}
-	causedBy := h.orchestratorPolicyCause(ctx)
-	if h.orchestratorPolicyWrites(ctx) == policyWritesConfirm {
-		p, err := h.proposePolicy(ctx, prepared, causedBy)
+	return s.applyPolicy(ctx, prepared)
+}
+
+// applyPolicy applies a prepared tightening directive as the Orchestrator, or holds it
+// for approval under orchestrator_policy_writes=confirm.
+func (s *Service) applyPolicy(ctx context.Context, prepared store.Directive) (fleetapi.SetPolicyResult, error) {
+	causedBy := s.OrchestratorCause(ctx)
+	if s.PolicyWrites(ctx) == PolicyWritesConfirm {
+		p, err := s.proposePolicy(ctx, prepared, causedBy)
 		if err != nil {
 			return fleetapi.SetPolicyResult{}, err
 		}
@@ -144,7 +159,7 @@ func (h *Hub) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleeta
 			Message: "Waiting for approval. The change is a card in Needs you.",
 		}, nil
 	}
-	stored, err := h.CreateDirective(cause.With(ctx, causedBy), DirectiveInput{
+	stored, err := s.Create(cause.With(ctx, causedBy), Input{
 		Kind: prepared.Kind, Target: prepared.Target, Until: prepared.Until, Reason: prepared.Reason, Params: prepared.Params,
 	})
 	if err != nil {
@@ -156,17 +171,19 @@ func (h *Hub) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleeta
 	}, nil
 }
 
-func (h *Hub) setPolicyEnd(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
+// setPolicyEnd refuses set_policy(directive="end"): ending an active directive loosens
+// policy, which is the user's to approve.
+func (s *Service) setPolicyEnd(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
 	ref := strings.TrimSpace(in.Target)
 	if ref == "" {
 		return fleetapi.SetPolicyResult{}, errors.New("target (the directive id) is required to end a directive")
 	}
-	id := ids.Resolve(ctx, h.store, ids.Directive, ref)
-	d, err := h.store.GetDirective(ctx, id)
+	id := ids.Resolve(ctx, s.store, ids.Directive, ref)
+	d, err := s.store.GetDirective(ctx, id)
 	if err != nil {
 		return fleetapi.SetPolicyResult{}, err
 	}
-	if d.EndedAt != nil || !d.ActiveAt(h.directiveClock()) {
+	if d.EndedAt != nil || !d.ActiveAt(s.Clock()) {
 		return fleetapi.SetPolicyResult{}, errors.New("directive is not active")
 	}
 	return fleetapi.SetPolicyResult{
@@ -178,9 +195,9 @@ func (h *Hub) setPolicyEnd(ctx context.Context, in fleetapi.SetPolicyInput) (fle
 // policyLoosens reports a throttle whose cap is higher than the machine's
 // effective cap, or a guardrail mode less strict than the machine's effective one.
 // Creating pause, drain, provider.disable or autopilot.pause only restricts.
-func (h *Hub) policyLoosens(ctx context.Context, d store.Directive) bool {
+func (s *Service) policyLoosens(ctx context.Context, d store.Directive) bool {
 	if d.Kind == store.DirectiveMachineGuardrails {
-		cur := h.effectiveGuardrails(ctx, d.Target)
+		cur := s.EffectiveGuardrails(ctx, d.Target)
 		if d.Params.Guardrails == guardrailHermetic || cur == guardrailHermetic {
 			// Moving work into or out of containers is not a tightening.
 			return d.Params.Guardrails != cur
@@ -190,16 +207,16 @@ func (h *Hub) policyLoosens(ctx context.Context, d store.Directive) bool {
 	if d.Kind != store.DirectiveMachineThrottle || d.Params.MaxConcurrency == nil {
 		return false
 	}
-	w, err := h.store.GetWorker(ctx, d.Target)
+	w, err := s.store.GetWorker(ctx, d.Target)
 	if err != nil {
 		return false
 	}
 	effective := 0
-	if p := workerPolicy(w); p != nil && p.MaxSessions > 0 {
+	if p := s.machines.Policy(w); p != nil && p.MaxSessions > 0 {
 		effective = p.MaxSessions
 	}
-	now := h.directiveClock()
-	list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{
+	now := s.Clock()
+	list, err := s.store.ListDirectives(ctx, store.DirectiveFilter{
 		Target: d.Target, Kind: store.DirectiveMachineThrottle, ActiveOnly: true, Now: now, Limit: 50,
 	})
 	if err == nil {
@@ -215,18 +232,18 @@ func (h *Hub) policyLoosens(ctx context.Context, d store.Directive) bool {
 	return effective > 0 && *d.Params.MaxConcurrency > effective
 }
 
-// effectiveGuardrails is a machine's guardrail mode now: the newest active
+// EffectiveGuardrails is a machine's guardrail mode now: the newest active
 // machine.guardrails directive, else what the daemon reports without directives
 // (config or auto). Unknown (no facts yet) reads as adaptive_strict, so nothing
 // counts as tightening until the machine has reported.
-func (h *Hub) effectiveGuardrails(ctx context.Context, workerID string) string {
-	now := h.directiveClock()
-	if list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{
+func (s *Service) EffectiveGuardrails(ctx context.Context, workerID string) string {
+	now := s.Clock()
+	if list, err := s.store.ListDirectives(ctx, store.DirectiveFilter{
 		Target: workerID, Kind: store.DirectiveMachineGuardrails, ActiveOnly: true, Now: now, Limit: 1,
 	}); err == nil && len(list) > 0 && list[0].ActiveAt(now) {
 		return list[0].Params.Guardrails
 	}
-	if w, err := h.store.GetWorker(ctx, workerID); err == nil && w.FactsJSON != "" {
+	if w, err := s.store.GetWorker(ctx, workerID); err == nil && w.FactsJSON != "" {
 		var f protocol.MachineFacts
 		if json.Unmarshal([]byte(w.FactsJSON), &f) == nil && (guardrailStrictness(f.GuardrailBaseMode) >= 0 || f.GuardrailBaseMode == guardrailHermetic) {
 			return f.GuardrailBaseMode
@@ -235,6 +252,7 @@ func (h *Hub) effectiveGuardrails(ctx context.Context, workerID string) string {
 	return "adaptive_strict"
 }
 
+// constraintsParams are set_policy's constraints as directive params.
 func constraintsParams(c *fleetapi.PolicyConstraints) store.DirectiveParams {
 	if c == nil {
 		return store.DirectiveParams{}
@@ -249,7 +267,9 @@ func constraintsParams(c *fleetapi.PolicyConstraints) store.DirectiveParams {
 	}
 }
 
-func (h *Hub) proposePolicy(ctx context.Context, d store.Directive, causedBy store.Cause) (store.PolicyProposal, error) {
+// proposePolicy stores d as a pending proposal (a card in Needs you) and tells
+// browsers.
+func (s *Service) proposePolicy(ctx context.Context, d store.Directive, causedBy store.Cause) (store.PolicyProposal, error) {
 	chatID := ""
 	if o, ok := cause.ChatOriginFrom(ctx); ok {
 		chatID = o.ID
@@ -261,20 +281,21 @@ func (h *Hub) proposePolicy(ctx context.Context, d store.Directive, causedBy sto
 		Params:    d.Params,
 		Until:     d.Until,
 		Reason:    d.Reason,
-		Summary:   policyProposalSummary(d, h.directiveClock().Location()),
+		Summary:   s.proposalSummary(d, s.Clock().Location()),
 		Status:    store.PolicyProposalPending,
 		ActorID:   causedBy.ActorID,
-		CreatedAt: h.directiveClock(),
+		CreatedAt: s.Clock(),
 	}
-	stored, err := h.store.CreatePolicyProposal(ctx, p)
+	stored, err := s.store.CreatePolicyProposal(ctx, p)
 	if err != nil {
 		return store.PolicyProposal{}, err
 	}
-	h.broadcastFleetUpdate(protocol.FleetKindPolicyProposal, stored)
+	s.updates.Broadcast(protocol.FleetKindPolicyProposal, stored)
 	return stored, nil
 }
 
-func policyProposalSummary(d store.Directive, loc *time.Location) string {
+// proposalSummary is the one line a proposal card shows for d.
+func (s *Service) proposalSummary(d store.Directive, loc *time.Location) string {
 	clock := ""
 	if d.Until != nil {
 		if loc == nil {
@@ -284,12 +305,12 @@ func policyProposalSummary(d store.Directive, loc *time.Location) string {
 	}
 	switch d.Kind {
 	case store.DirectiveProviderDisable:
-		what := providerAgentLabel(d.Target) + " disabled" + clock
+		what := s.providers.Label(d.Target) + " disabled" + clock
 		if d.Params.Scope == store.DirectiveScopeAccount {
 			what = "Account " + d.Target + " disabled" + clock
 		}
 		if d.Params.Fallback != "" {
-			what += " → fallback " + providerAgentLabel(d.Params.Fallback)
+			what += " → fallback " + s.providers.Label(d.Params.Fallback)
 		}
 		return what
 	case store.DirectiveMachinePause:
@@ -311,10 +332,10 @@ func policyProposalSummary(d store.Directive, loc *time.Location) string {
 
 // ApprovePolicyProposal applies a pending confirm-mode change with the cause
 // captured when the Orchestrator asked.
-func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Directive, error) {
-	h.proposalMu.Lock()
-	defer h.proposalMu.Unlock()
-	p, err := h.policyProposal(ctx, id)
+func (s *Service) ApprovePolicyProposal(ctx context.Context, id string) (store.Directive, error) {
+	s.proposalMu.Lock()
+	defer s.proposalMu.Unlock()
+	p, err := s.policyProposal(ctx, id)
 	if err != nil {
 		return store.Directive{}, err
 	}
@@ -324,112 +345,54 @@ func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Direc
 	causedBy := store.Cause{
 		Actor: store.ActorUser, Source: store.SourceOrchestrator, ActorID: p.ActorID, Confidence: store.ConfidenceCertain,
 	}
-	d, err := h.CreateDirective(cause.With(ctx, causedBy), DirectiveInput{
+	d, err := s.Create(cause.With(ctx, causedBy), Input{
 		Kind: p.Kind, Target: p.Target, Until: p.Until, Reason: p.Reason, Params: p.Params,
 	})
 	if err != nil {
 		return store.Directive{}, err
 	}
-	by := directiveActor(cause.From(ctx))
-	ok, err := h.store.DecidePolicyProposal(ctx, p.ID, store.PolicyProposalApproved, by, d.ID, h.directiveClock())
+	by := actor(cause.From(ctx))
+	ok, err := s.store.DecidePolicyProposal(ctx, p.ID, store.PolicyProposalApproved, by, d.ID, s.Clock())
 	if err != nil {
 		return d, err
 	}
 	if ok {
-		if cur, gErr := h.store.GetPolicyProposal(ctx, p.ID); gErr == nil {
-			h.broadcastFleetUpdate(protocol.FleetKindPolicyProposal, cur)
+		if cur, gErr := s.store.GetPolicyProposal(ctx, p.ID); gErr == nil {
+			s.updates.Broadcast(protocol.FleetKindPolicyProposal, cur)
 		}
 	}
 	return d, nil
 }
 
 // DenyPolicyProposal drops a pending confirm-mode change.
-func (h *Hub) DenyPolicyProposal(ctx context.Context, id string) (store.PolicyProposal, error) {
-	h.proposalMu.Lock()
-	defer h.proposalMu.Unlock()
-	p, err := h.policyProposal(ctx, id)
+func (s *Service) DenyPolicyProposal(ctx context.Context, id string) (store.PolicyProposal, error) {
+	s.proposalMu.Lock()
+	defer s.proposalMu.Unlock()
+	p, err := s.policyProposal(ctx, id)
 	if err != nil {
 		return store.PolicyProposal{}, err
 	}
 	if p.Status != store.PolicyProposalPending {
 		return store.PolicyProposal{}, errors.New("proposal is not pending")
 	}
-	by := directiveActor(cause.From(ctx))
-	ok, err := h.store.DecidePolicyProposal(ctx, p.ID, store.PolicyProposalDenied, by, "", h.directiveClock())
+	by := actor(cause.From(ctx))
+	ok, err := s.store.DecidePolicyProposal(ctx, p.ID, store.PolicyProposalDenied, by, "", s.Clock())
 	if err != nil {
 		return store.PolicyProposal{}, err
 	}
 	if !ok {
 		return store.PolicyProposal{}, errors.New("proposal is not pending")
 	}
-	cur, err := h.store.GetPolicyProposal(ctx, p.ID)
+	cur, err := s.store.GetPolicyProposal(ctx, p.ID)
 	if err != nil {
 		return store.PolicyProposal{}, err
 	}
-	h.broadcastFleetUpdate(protocol.FleetKindPolicyProposal, cur)
+	s.updates.Broadcast(protocol.FleetKindPolicyProposal, cur)
 	return cur, nil
 }
 
-func (h *Hub) policyProposal(ctx context.Context, ref string) (store.PolicyProposal, error) {
-	id := ids.Resolve(ctx, h.store, ids.Policy, strings.TrimSpace(ref))
-	return h.store.GetPolicyProposal(ctx, id)
-}
-
-func (s *Server) handleSetPolicy(w http.ResponseWriter, r *http.Request) {
-	var body fleetapi.SetPolicyInput
-	if !hubapi.DecodeJSON(w, r, &body) {
-		return
-	}
-	res, err := s.hub.SetPolicy(r.Context(), body)
-	if err != nil {
-		code := http.StatusBadRequest
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			code = http.StatusNotFound
-		case errors.Is(err, errPolicyReadOnly):
-			code = http.StatusForbidden
-		}
-		hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
-		return
-	}
-	hubapi.WriteJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleListPolicyProposals(w http.ResponseWriter, r *http.Request) {
-	f := store.PolicyProposalFilter{Status: strings.TrimSpace(r.URL.Query().Get("status"))}
-	list, err := s.store.ListPolicyProposals(r.Context(), f)
-	if err != nil {
-		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	if list == nil {
-		list = []store.PolicyProposal{}
-	}
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"proposals": list})
-}
-
-func (s *Server) handleApprovePolicyProposal(w http.ResponseWriter, r *http.Request) {
-	d, err := s.hub.ApprovePolicyProposal(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writePolicyErr(w, err)
-		return
-	}
-	hubapi.WriteJSON(w, http.StatusOK, d)
-}
-
-func (s *Server) handleDenyPolicyProposal(w http.ResponseWriter, r *http.Request) {
-	p, err := s.hub.DenyPolicyProposal(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writePolicyErr(w, err)
-		return
-	}
-	hubapi.WriteJSON(w, http.StatusOK, p)
-}
-
-func writePolicyErr(w http.ResponseWriter, err error) {
-	code := http.StatusBadRequest
-	if errors.Is(err, store.ErrNotFound) {
-		code = http.StatusNotFound
-	}
-	hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
+// policyProposal is the proposal ref (an id or sid) names.
+func (s *Service) policyProposal(ctx context.Context, ref string) (store.PolicyProposal, error) {
+	id := ids.Resolve(ctx, s.store, ids.Policy, strings.TrimSpace(ref))
+	return s.store.GetPolicyProposal(ctx, id)
 }

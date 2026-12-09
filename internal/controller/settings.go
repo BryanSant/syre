@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/branchtpl"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -244,11 +245,11 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 		})
 	}
 	if u.OrchestratorPolicyWrites != nil {
-		v, err := normalizePolicyWrites(*u.OrchestratorPolicyWrites)
+		v, err := directive.NormalizePolicyWrites(*u.OrchestratorPolicyWrites)
 		if err != nil {
 			return errInvalidSettings{err}
 		}
-		updates[orchestratorPolicyWritesSetting] = v
+		updates[directive.PolicyWritesSetting] = string(v)
 	}
 	if u.OverrideSelfApprove != nil {
 		updates[overrideSelfApproveSetting] = strconv.FormatBool(*u.OverrideSelfApprove)

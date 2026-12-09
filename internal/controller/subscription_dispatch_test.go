@@ -78,7 +78,7 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 
 	// set_policy provider.disable targeting claude-work disables it; ending the directive restores it.
 	until := time.Now().UTC().Add(3 * time.Hour).Format(time.RFC3339)
-	res, err := srv.hub.SetPolicy(ctx, fleetapi.SetPolicyInput{
+	res, err := srv.hub.directives.SetPolicy(ctx, fleetapi.SetPolicyInput{
 		Target:    p2.Name,
 		Directive: store.DirectiveProviderDisable,
 		Until:     until,
@@ -94,7 +94,7 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 	if afterDisable.Status != protocol.SubscriptionStatusCoolingDown {
 		t.Fatalf("expected p2 cooling_down after set_policy, got %q", afterDisable.Status)
 	}
-	if _, err := srv.hub.EndDirective(ctx, res.Applied.ID); err != nil {
+	if _, err := srv.hub.directives.End(ctx, res.Applied.ID); err != nil {
 		t.Fatalf("EndDirective: %v", err)
 	}
 	afterEnd, _ := srv.store.GetSubscription(ctx, p2.ID)

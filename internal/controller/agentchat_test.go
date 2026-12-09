@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
@@ -373,7 +374,7 @@ func TestExplicitChatKeepsUsageHeldAccount(t *testing.T) {
 
 	// An operator disable still refuses the chat.
 	until := time.Now().Add(time.Hour).UTC()
-	mustDirective(t, cs.h, DirectiveInput{Kind: store.DirectiveProviderDisable, Target: "mock", Until: &until})
+	mustDirective(t, cs.h, directive.Input{Kind: store.DirectiveProviderDisable, Target: "mock", Until: &until})
 	chat2 := cs.createChat(t, map[string]any{"account_id": "mock2"})
 	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat2.ID, Content: "nope"})
 	ev := expectChatEvent(t, b, protocol.EventError)

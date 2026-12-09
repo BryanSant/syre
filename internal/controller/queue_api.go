@@ -100,7 +100,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			proj := p.projects[tk.ProjectID]
 			if fleetPaused {
 				item.WaitReason = QueueWaitFleetPaused
-			} else if !isProjectAutopilotPlaying(proj, globalAutopilot, false, h.projectDirectivePaused(ctx, proj.ID)) {
+			} else if !isProjectAutopilotPlaying(proj, globalAutopilot, false, h.directives.ProjectPaused(ctx, proj.ID)) {
 				item.WaitReason = QueueWaitAutopilotPaused
 			}
 		}

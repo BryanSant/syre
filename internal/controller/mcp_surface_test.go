@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -182,7 +183,7 @@ func TestFleetStatusSummary20MachineTokenBudgetAndDetail(t *testing.T) {
 	}
 	// Add a directive to verify it appears in summary.
 	until := now.Add(2 * time.Hour)
-	if _, err := th.h.CreateDirective(ctx, DirectiveInput{
+	if _, err := th.h.directives.Create(ctx, directive.Input{
 		Kind:   store.DirectiveProviderDisable,
 		Target: "codex",
 		Until:  &until,
@@ -454,7 +455,7 @@ func TestExecutorMCPOmitsSetPolicyWhenPolicyWritesNoneAndRebuilds(t *testing.T) 
 	}
 
 	// Flip orchestrator_policy_writes to none mid-chat: cache key changes, handler rebuilds without set_policy.
-	if err := cs.st.SetSettings(context.Background(), map[string]string{orchestratorPolicyWritesSetting: policyWritesNone}); err != nil {
+	if err := cs.st.SetSettings(context.Background(), map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesNone)}); err != nil {
 		t.Fatal(err)
 	}
 	gotNone := listTools()
@@ -468,7 +469,7 @@ func TestExecutorMCPOmitsSetPolicyWhenPolicyWritesNoneAndRebuilds(t *testing.T) 
 	}
 
 	// Flip back to tighten: set_policy returns.
-	if err := cs.st.SetSettings(context.Background(), map[string]string{orchestratorPolicyWritesSetting: policyWritesTighten}); err != nil {
+	if err := cs.st.SetSettings(context.Background(), map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesTighten)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := listTools(); !slices.Contains(got, "set_policy") {

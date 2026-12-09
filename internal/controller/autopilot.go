@@ -122,7 +122,7 @@ func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, bySt
 }
 
 func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project, globalOn, fleetPaused bool, byStatus map[string]int) fleetapi.AutopilotProjectState {
-	directivePaused := h.projectDirectivePaused(ctx, proj.ID)
+	directivePaused := h.directives.ProjectPaused(ctx, proj.ID)
 	playing := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, directivePaused)
 	state := fleetapi.AutopilotStatePaused
 	switch {

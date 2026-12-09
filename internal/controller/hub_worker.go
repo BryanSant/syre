@@ -393,7 +393,7 @@ func (h *Hub) announceLink(ctx context.Context, ls *linkSession, readopted int) 
 
 	// Active directives for this machine, then re-suspend if a suspend_running
 	// pause is still in force (readopt reports the sessions as running).
-	h.deliverWorkerDirectives(ctx, wc)
+	h.directives.DeliverMachine(ctx, linkOf(wc))
 
 	// The daemon's transfer key, and the fleet's keys for its peer lines (SYR-DRQAZ).
 	h.transfer.OnHello(ctx, linkOf(wc), ls.hello.Worker.TransferPubKey)

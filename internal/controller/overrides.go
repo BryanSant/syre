@@ -277,7 +277,7 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 		MetaJSON: audit.Meta(map[string]any{"override_id": o.ID, "status": status})})
 	if approve {
 		if o.ScopeKind == store.OverrideScopePolicy {
-			h.pushMachineDirectives(ctx, o.WorkerID) // the daemon honours the lift too
+			h.directives.PushMachine(ctx, o.WorkerID) // the daemon honours the lift too
 		}
 		// Work waiting for the slot or behind the hold may run now.
 		h.kickScheduler()
@@ -369,7 +369,7 @@ func (h *Hub) expireOverrides(ctx context.Context, now time.Time) {
 		})
 		h.NotifyDirectiveExpiring(ctx, "", cur.ChatID, fmt.Sprintf("override %s expired", cur.SID))
 		if cur.ScopeKind == store.OverrideScopePolicy {
-			h.pushMachineDirectives(ctx, cur.WorkerID) // the rules apply on the daemon again
+			h.directives.PushMachine(ctx, cur.WorkerID) // the rules apply on the daemon again
 		}
 	}
 }

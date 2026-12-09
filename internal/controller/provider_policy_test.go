@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -62,7 +63,7 @@ func TestIssueFallbackSubstitution(t *testing.T) {
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
 	tk := readyIssue(t, th.st, proj, repo, "Rotate tokens", "codex")
 	until := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
 		Params: store.DirectiveParams{Fallback: "claude"},
 	})
@@ -102,7 +103,7 @@ func TestIssueFallbackSubstitutionAuditedOncePerStartedRun(t *testing.T) {
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
 	tk := readyIssue(t, th.st, proj, repo, "Rotate tokens", "codex")
 	until := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
 		Params: store.DirectiveParams{Fallback: "claude"},
 	})
@@ -156,7 +157,7 @@ func TestPinnedIssueWaitsAndPulse(t *testing.T) {
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
 	tk := readyIssue(t, th.st, proj, repo, "Stay put", "codex")
 	until := time.Now().Add(2 * time.Hour).In(time.Local).Truncate(time.Minute)
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
 	})
 	info := testWorkerInfo("w-1", "box-1")
@@ -178,7 +179,7 @@ func TestPinnedIssueWaitsAndPulse(t *testing.T) {
 	th2 := newTestHub(t)
 	proj2, repo2 := createProjectAndRepo(t, th2.st, "Billing", true, false)
 	tk2 := readyIssue(t, th2.st, proj2, repo2, "No grok", "codex")
-	mustDirective(t, th2.h, DirectiveInput{
+	mustDirective(t, th2.h, directive.Input{
 		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
 		Params: store.DirectiveParams{Fallback: "grok"},
 	})
@@ -196,7 +197,7 @@ func TestPinnedIssueWaitsAndPulse(t *testing.T) {
 func TestUnpinnedTaskPicksAnotherAgent(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveProviderDisable, Target: "codex"})
+	mustDirective(t, th.h, directive.Input{Kind: store.DirectiveProviderDisable, Target: "codex"})
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude", "codex"}
 	fw := th.connectWorker(t, info, nil, "w1")
@@ -366,7 +367,7 @@ func TestUsageDirectivesCreateDedupeAndEnd(t *testing.T) {
 	// A user disable with an end cools the subscription down (it stays kept, so its
 	// keeper still reports it); a recovered window doesn't end it.
 	keepUntil := time.Now().Add(time.Hour).UTC()
-	keep := mustDirective(t, th.h, DirectiveInput{
+	keep := mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveProviderDisable, Target: "keep-me", Until: &keepUntil,
 		Params: store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 	})
@@ -389,7 +390,7 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		Target: "codex", Directive: store.DirectiveProviderDisable, Until: until.Format(time.RFC3339), Reason: "quiet",
 		Constraints: &fleetapi.PolicyConstraints{Fallback: "claude"},
 	}
-	res, err := th.h.SetPolicy(orchestratorCtx("chat-1"), in)
+	res, err := th.h.directives.SetPolicy(orchestratorCtx("chat-1"), in)
 	if err != nil || res.Loosens || res.Pending != nil || res.Applied == nil {
 		t.Fatalf("tighten: %+v %v", res, err)
 	}
@@ -397,41 +398,41 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	if d.Provenance != store.ProvenanceUser || d.Actor != "local" || d.Params.Fallback != "claude" || !strings.Contains(res.Message, "the user via Orchestrator") {
 		t.Fatalf("applied: %+v %q", d, res.Message)
 	}
-	if got := cause.DescribeActor(th.h.orchestratorPolicyCause(orchestratorCtx(""))); got != "the user via Orchestrator" {
+	if got := cause.DescribeActor(th.h.directives.OrchestratorCause(orchestratorCtx(""))); got != "the user via Orchestrator" {
 		t.Fatalf("describeActor: %q", got)
 	}
 	evs, err := th.st.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindDirective, Limit: 10})
 	if err != nil || len(evs) == 0 || evs[0].Cause.Actor != store.ActorUser || evs[0].Cause.Source != store.SourceOrchestrator || evs[0].Action != "created" {
 		t.Fatalf("receipt: %+v %v", evs, err)
 	}
-	audits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditDirectiveCreate, Limit: 10})
+	audits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: directive.AuditCreate, Limit: 10})
 	if err != nil || len(audits) != 1 || audits[0].Cause == nil || audits[0].Cause.Actor != store.ActorUser || audits[0].Cause.Source != store.SourceOrchestrator || audits[0].Cause.ActorID != "local" {
 		t.Fatalf("audit cause: %+v %v", audits, err)
 	}
 
-	endRes, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end", Target: d.SID})
+	endRes, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end", Target: d.SID})
 	if err != nil || !endRes.Loosens || !strings.Contains(endRes.Message, "request_override") || endRes.Pending != nil {
 		t.Fatalf("end loosen: %+v %v", endRes, err)
 	}
 	if cur, _ := th.st.GetDirective(ctx, d.ID); cur.EndedAt != nil {
 		t.Fatal("end applied the loosen")
 	}
-	if _, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "directive id) is required") {
+	if _, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "directive id) is required") {
 		t.Fatalf("missing id: %v", err)
 	}
-	ended, err := th.h.EndDirective(userCtx(), d.ID)
+	ended, err := th.h.directives.End(userCtx(), d.ID)
 	if err != nil || ended.EndedAt == nil || ended.EndedBy != "tester" {
 		t.Fatalf("undo: %+v %v", ended, err)
 	}
-	endAudits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditDirectiveEnd, Limit: 10})
+	endAudits, err := th.st.ListAudit(ctx, store.AuditFilter{Action: directive.AuditEnd, Limit: 10})
 	if err != nil || len(endAudits) != 1 || endAudits[0].Cause == nil || endAudits[0].Cause.Actor != store.ActorUser || endAudits[0].Cause.ActorID != "tester" {
 		t.Fatalf("undo cause: %+v %v", endAudits, err)
 	}
 
-	if err := th.st.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesConfirm}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesConfirm)}); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := th.h.SetPolicy(orchestratorCtx("chat-9"), in)
+	pending, err := th.h.directives.SetPolicy(orchestratorCtx("chat-9"), in)
 	if err != nil || pending.Applied != nil || pending.Pending == nil || pending.Pending.Status != store.PolicyProposalPending || pending.Pending.ChatID != "chat-9" || pending.Pending.ActorID != "local" {
 		t.Fatalf("confirm: %+v %v", pending, err)
 	}
@@ -439,8 +440,8 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		t.Fatalf("confirm applied early: %+v", list)
 	}
 	// Ending still asks for request_override and does not file a card.
-	active := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "w1"})
-	loose, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end", Target: active.SID})
+	active := mustDirective(t, th.h, directive.Input{Kind: store.DirectiveMachinePause, Target: "w1"})
+	loose, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end", Target: active.SID})
 	if err != nil || !loose.Loosens || loose.Pending != nil || !strings.Contains(loose.Message, "request_override") {
 		t.Fatalf("confirm end: %+v %v", loose, err)
 	}
@@ -448,41 +449,41 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	if err != nil || len(props) != 1 {
 		t.Fatalf("proposals: %+v %v", props, err)
 	}
-	approved, err := th.h.ApprovePolicyProposal(userCtx(), pending.Pending.SID)
+	approved, err := th.h.directives.ApprovePolicyProposal(userCtx(), pending.Pending.SID)
 	if err != nil || approved.Provenance != store.ProvenanceUser || approved.Actor != "local" || approved.Kind != store.DirectiveProviderDisable {
 		t.Fatalf("approve: %+v %v", approved, err)
 	}
-	deniedIn, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Target: "grok", Directive: store.DirectiveProviderDisable})
+	deniedIn, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Target: "grok", Directive: store.DirectiveProviderDisable})
 	if err != nil || deniedIn.Pending == nil {
 		t.Fatalf("second proposal: %+v %v", deniedIn, err)
 	}
-	denied, err := th.h.DenyPolicyProposal(userCtx(), deniedIn.Pending.ID)
+	denied, err := th.h.directives.DenyPolicyProposal(userCtx(), deniedIn.Pending.ID)
 	if err != nil || denied.Status != store.PolicyProposalDenied {
 		t.Fatalf("deny: %+v %v", denied, err)
 	}
-	if _, err := th.h.EndDirective(userCtx(), approved.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), approved.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := th.st.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesNone}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesNone)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.h.SetPolicy(orchestratorCtx(""), in); err == nil || !strings.Contains(err.Error(), "orchestrator_policy_writes is none") || !strings.Contains(err.Error(), "read-only") {
+	if _, err := th.h.directives.SetPolicy(orchestratorCtx(""), in); err == nil || !strings.Contains(err.Error(), "orchestrator_policy_writes is none") || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("none: %v", err)
 	}
 
-	if err := th.st.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesTighten}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesTighten)}); err != nil {
 		t.Fatal(err)
 	}
 	low := 1
-	capped, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+	capped, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &fleetapi.PolicyConstraints{MaxConcurrency: &low},
 	})
 	if err != nil || capped.Applied == nil || capped.Applied.Target != "w1" || capped.Applied.Params.MaxConcurrency == nil || *capped.Applied.Params.MaxConcurrency != 1 {
 		t.Fatalf("lower cap: %+v %v", capped, err)
 	}
 	high := 8
-	raised, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+	raised, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &fleetapi.PolicyConstraints{MaxConcurrency: &high},
 	})
 	if err != nil || !raised.Loosens || !strings.Contains(raised.Message, "request_override") || raised.Applied != nil {
@@ -516,7 +517,7 @@ func TestRetargetChatResetsModelOnAgentSwitch(t *testing.T) {
 	}...)
 
 	// 1. Explicit fallback (dec.Substitution != ""): agy -> claude must reset gemini-4-neon & session id.
-	d1 := mustDirective(t, th.h, DirectiveInput{
+	d1 := mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveProviderDisable, Target: "agy",
 		Params: store.DirectiveParams{Fallback: "claude"},
 	})
@@ -531,12 +532,12 @@ func TestRetargetChatResetsModelOnAgentSwitch(t *testing.T) {
 	if cs1.Agent != "claude" || cs1.Model != "claude-sonnet-4-6" || cs1.Effort != "medium" || cs1.AgentSessionID != "" {
 		t.Fatalf("explicit fallback leaked old model/session: %+v", cs1)
 	}
-	if _, err := th.h.EndDirective(userCtx(), d1.ID); err != nil {
+	if _, err := th.h.directives.End(userCtx(), d1.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	// 2. Implicit fallback (dec.BlockedAgent != "" && dec.Agent == ""): agy disabled with no explicit fallback.
-	mustDirective(t, th.h, DirectiveInput{
+	mustDirective(t, th.h, directive.Input{
 		Kind: store.DirectiveProviderDisable, Target: "agy",
 	})
 	cs2 := store.ChatSession{
@@ -557,16 +558,16 @@ func TestApprovePolicyProposalTwiceCreatesOneDirective(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	if err := th.st.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesConfirm}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesConfirm)}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Target: "codex", Directive: store.DirectiveProviderDisable})
+	res, err := th.h.directives.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Target: "codex", Directive: store.DirectiveProviderDisable})
 	if err != nil || res.Pending == nil {
 		t.Fatalf("propose: %+v %v", res, err)
 	}
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Go(func() { _, _ = th.h.ApprovePolicyProposal(userCtx(), res.Pending.ID) })
+		wg.Go(func() { _, _ = th.h.directives.ApprovePolicyProposal(userCtx(), res.Pending.ID) })
 	}
 	wg.Wait()
 	if list := providerDirectives(t, th.st); len(list) != 1 {
@@ -578,7 +579,7 @@ func TestApprovePolicyProposalTwiceCreatesOneDirective(t *testing.T) {
 func TestSetPolicyRESTReadOnlyIsForbidden(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
-	if err := cs.st.SetSettings(context.Background(), map[string]string{orchestratorPolicyWritesSetting: policyWritesNone}); err != nil {
+	if err := cs.st.SetSettings(context.Background(), map[string]string{directive.PolicyWritesSetting: string(directive.PolicyWritesNone)}); err != nil {
 		t.Fatal(err)
 	}
 	if code, raw := cs.api(t, http.MethodPost, "/api/policy", map[string]any{"target": "codex", "directive": store.DirectiveProviderDisable}); code != http.StatusForbidden {

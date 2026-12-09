@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
@@ -301,7 +302,7 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 
 	globalOn := h.autopilotGlobal(ctx)
 	fleetPaused := h.fleetPaused(ctx)
-	projectPlaying := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, h.projectDirectivePaused(ctx, proj.ID))
+	projectPlaying := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, h.directives.ProjectPaused(ctx, proj.ID))
 
 	if kind != "" {
 		if taskID != "" {
@@ -639,7 +640,7 @@ func (h *Hub) pulseIssueDecompositionCheck(ctx context.Context, tk store.Issue) 
 	if tk.ProjectID != "" {
 		if p, err := h.store.GetProject(ctx, tk.ProjectID); err == nil {
 			projName = p.Name
-			autopilot = isProjectAutopilotPlaying(p, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.projectDirectivePaused(ctx, p.ID))
+			autopilot = isProjectAutopilotPlaying(p, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.directives.ProjectPaused(ctx, p.ID))
 		}
 	}
 	h.recordPulseTrigger(ctx, pulseTriggerMeta{
@@ -762,7 +763,7 @@ func (h *Hub) checkProjectBoardIdle(ctx context.Context, projectID string) {
 	h.pulse.idleMu.Lock()
 	defer h.pulse.idleMu.Unlock()
 	proj, err := h.store.GetProject(ctx, projectID)
-	if err != nil || !isProjectAutopilotPlaying(proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.projectDirectivePaused(ctx, proj.ID)) {
+	if err != nil || !isProjectAutopilotPlaying(proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.directives.ProjectPaused(ctx, proj.ID)) {
 		return
 	}
 	if disp, err := h.store.ListDispatchableIssues(ctx, projectID, 1); err != nil || len(disp) > 0 {
@@ -837,7 +838,7 @@ func (h *Hub) buildBoardPulse(ctx context.Context, pulseEvents []store.FleetEven
 		globalOn := h.autopilotGlobal(ctx)
 		if projects, err := h.store.ListProjects(ctx); err == nil {
 			for _, proj := range projects {
-				if isProjectAutopilotPlaying(proj, globalOn, false, h.projectDirectivePaused(ctx, proj.ID)) {
+				if isProjectAutopilotPlaying(proj, globalOn, false, h.directives.ProjectPaused(ctx, proj.ID)) {
 					p.AutopilotState = protocol.PulseAutopilotOn
 					break
 				}
@@ -868,7 +869,7 @@ func (h *Hub) buildBoardPulse(ctx context.Context, pulseEvents []store.FleetEven
 				p.FleetUp++
 			}
 			var states []string
-			if phrase := h.directiveFleetPhrase(w, dirs, now, loc); phrase != "" {
+			if phrase := directive.FleetPhrase(w, dirs, now, loc); phrase != "" {
 				states = append(states, phrase)
 			}
 			if heldWorkers[w.ID] {

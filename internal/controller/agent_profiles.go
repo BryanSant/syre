@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -515,7 +516,7 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in fleetapi.SetPolicyInpu
 	if err != nil {
 		return fleetapi.SetPolicyResult{}, err
 	}
-	if h.orchestratorPolicyWrites(ctx) == policyWritesConfirm {
+	if h.directives.PolicyWrites(ctx) == directive.PolicyWritesConfirm {
 		return fleetapi.SetPolicyResult{}, errors.New("orchestrator_policy_writes is confirm: agent.setup is the user's to change; ask the user to set it in Settings")
 	}
 	b := store.AgentSetupBinding{
@@ -525,7 +526,7 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in fleetapi.SetPolicyInpu
 		ProfileID: profileRef,
 		UpdatedAt: time.Now().UTC(),
 	}
-	causedBy := h.orchestratorPolicyCause(ctx)
+	causedBy := h.directives.OrchestratorCause(ctx)
 	ctx = cause.With(context.WithoutCancel(ctx), causedBy)
 	if err := h.store.UpsertAgentSetupBinding(ctx, b); err != nil {
 		return fleetapi.SetPolicyResult{}, err
