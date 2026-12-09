@@ -125,77 +125,100 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 	if err != nil {
 		return BootstrapResult{OK: false, Target: strings.TrimSpace(opts.Target), Stage: "connecting", Error: err.Error()}
 	}
-	target := t.String()
 	ctx, cancel := context.WithTimeout(parentCtx, 3*time.Minute)
 	defer cancel()
 
-	var stages []BootstrapStage
-	notify := func(stage, label, detail string) {
-		if opts.OnStage != nil {
-			opts.OnStage(stage, label, detail)
+	r := &bootstrapRun{ctx: ctx, opts: opts, t: t, target: t.String(), sess: &session{t: t}, name: t.Host}
+	defer r.cleanup()
+	for _, phase := range []func() *BootstrapResult{
+		r.connect,          // Stage 1: connecting & detecting remote OS/arch (strict host key checking)
+		r.installDaemon,    // Stage 2: installing daemon
+		r.learnWorkerID,    // (still stage 2) the daemon's identity
+		r.installHooks,     // Stage 3: agent hooks & skills
+		r.authorizeHub,     // Stage 4: allow the hub key
+		r.configureService, // Stage 5: register and start the daemon
+	} {
+		if stop := phase(); stop != nil {
+			return *stop
 		}
 	}
-	fail := func(stage, label, rOS, rArch, msg string) BootstrapResult {
-		stages = append(stages, BootstrapStage{Stage: stage, Label: label, Status: protocol.StageError, Detail: msg})
-		return BootstrapResult{
-			OK:         false,
-			Target:     target,
-			RemoteOS:   rOS,
-			RemoteArch: rArch,
-			Stage:      stage,
-			Stages:     stages,
-			Error:      msg,
-		}
-	}
-	sess := &session{t: t}
+	return r.ready()
+}
 
-	// Stage 1: Connecting & detecting remote OS/arch (strict host key checking)
-	notify("connecting", "Connecting", "Detecting remote OS and architecture over SSH")
-	const unameCmd = "uname -s && uname -m"
-	unameOut, err := sess.ssh(ctx, unameCmd, nil)
+// bootstrapRun is one BootstrapRemoteWorker call: the target and SSH session, the
+// stages recorded so far, and what each phase learns for the next.
+type bootstrapRun struct {
+	ctx      context.Context
+	opts     BootstrapOptions
+	t        Target
+	target   string
+	sess     *session
+	stages   []BootstrapStage
+	cleanups []func()
+
+	// Learned by connect.
+	rOS, rArch string
+	sh         remoteShell
+	// Learned by installDaemon and learnWorkerID.
+	exe      string
+	managed  string
+	name     string
+	workerID string
+	// Learned by installHooks and configureService.
+	hooksInstalled bool
+	serviceMode    string
+	startDeferred  bool
+}
+
+// notify reports a stage starting to the caller's OnStage, if any.
+func (r *bootstrapRun) notify(stage, label, detail string) {
+	if r.opts.OnStage != nil {
+		r.opts.OnStage(stage, label, detail)
+	}
+}
+
+// ok records a stage that finished with status.
+func (r *bootstrapRun) ok(stage, label string, status protocol.StageStatus, detail string) {
+	r.stages = append(r.stages, BootstrapStage{Stage: stage, Label: label, Status: status, Detail: detail})
+}
+
+// fail records stage as failed with msg and returns the failed result, carrying the
+// remote OS and arch once connect has learned them.
+func (r *bootstrapRun) fail(stage, label, msg string) *BootstrapResult {
+	r.stages = append(r.stages, BootstrapStage{Stage: stage, Label: label, Status: protocol.StageError, Detail: msg})
+	return &BootstrapResult{
+		OK:         false,
+		Target:     r.target,
+		RemoteOS:   r.rOS,
+		RemoteArch: r.rArch,
+		Stage:      stage,
+		Stages:     r.stages,
+		Error:      msg,
+	}
+}
+
+// cleanup runs the registered cleanups, last registered first.
+func (r *bootstrapRun) cleanup() {
+	for i := len(r.cleanups) - 1; i >= 0; i-- {
+		r.cleanups[i]()
+	}
+}
+
+const unameCmd = "uname -s && uname -m"
+
+// connect checks the host key (asking for confirmation of an unknown one) and detects
+// the remote OS and architecture, through uname or, on Windows, PowerShell.
+func (r *bootstrapRun) connect() *BootstrapResult {
+	r.notify("connecting", "Connecting", "Detecting remote OS and architecture over SSH")
+	unameOut, err := r.sess.ssh(r.ctx, unameCmd, nil)
 	switch classifyHostKeyError(err) {
 	case hostKeyChanged:
-		return fail("connecting", "Connecting", "", "",
-			fmt.Sprintf("SSH host key for %s has CHANGED (possible man-in-the-middle). Refusing to continue; verify the host and fix ~/.ssh/known_hosts on the controller. ssh said: %v", target, err))
+		return r.fail("connecting", "Connecting",
+			fmt.Sprintf("SSH host key for %s has CHANGED (possible man-in-the-middle). Refusing to continue; verify the host and fix ~/.ssh/known_hosts on the controller. ssh said: %v", r.target, err))
 	case hostKeyUnknown:
-		keys, kerr := scanHostKeys(ctx, t)
-		if kerr != nil {
-			return fail("connecting", "Connecting", "", "", fmt.Sprintf("SSH host key for %s is unknown and could not be fetched: %v", target, kerr))
-		}
-		if strings.TrimSpace(opts.AcceptHostKey) == "" {
-			notify(StageHostKeyConfirmation, "Confirm host key", describeHostKeys(keys))
-			stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: protocol.StageError, Detail: describeHostKeys(keys)})
-			return BootstrapResult{
-				OK:                          false,
-				Target:                      target,
-				Stage:                       StageHostKeyConfirmation,
-				Stages:                      stages,
-				HostKeyConfirmationRequired: true,
-				HostKeys:                    keys,
-				Error: fmt.Sprintf("Unknown SSH host key for %s. Verify and confirm the fingerprint to continue: %s",
-					target, describeHostKeys(keys)),
-			}
-		}
-		key, ok := matchHostKey(keys, opts.AcceptHostKey)
-		if !ok {
-			return fail(StageHostKeyConfirmation, "Confirm host key", "", "",
-				fmt.Sprintf("the host key offered by %s (%s) does not match the confirmed fingerprint %s", target, describeHostKeys(keys), opts.AcceptHostKey))
-		}
-		khPath, cleanup, terr := writeTempKnownHosts(key.knownHosts)
-		if terr != nil {
-			return fail("connecting", "Connecting", "", "", fmt.Sprintf("prepare known_hosts: %v", terr))
-		}
-		defer cleanup()
-		// Trust exactly the confirmed key for this run; StrictHostKeyChecking=yes still
-		// rejects any other key the real connection presents.
-		sess.extraOpts = []string{"-o", fmt.Sprintf("UserKnownHostsFile=%q", khPath)}
-		unameOut, err = sess.ssh(ctx, unameCmd, nil)
-		if classifyHostKeyError(err) == hostKeyOK {
-			if perr := appendKnownHost(key.knownHosts); perr == nil {
-				stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: protocol.StageOK, Detail: "trusted " + key.Fingerprint})
-			} else {
-				stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: protocol.StageOK, Detail: "trusted " + key.Fingerprint + " for this run (known_hosts not updated: " + perr.Error() + ")"})
-			}
+		var stop *BootstrapResult
+		if unameOut, stop, err = r.trustUnknownHostKey(); stop != nil {
+			return stop
 		}
 	case hostKeyOK:
 	}
@@ -203,220 +226,322 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 	if err != nil || !ok || isWindowsUname(rOS) {
 		// No POSIX uname (Windows OpenSSH lands in PowerShell or cmd.exe), or a Git
 		// Bash/MSYS uname on PATH: ask PowerShell instead.
-		probe, perr := sess.ssh(ctx, encodePS(windowsProbeScript), nil)
+		probe, perr := r.sess.ssh(r.ctx, encodePS(windowsProbeScript), nil)
 		arch, wok := parseWindowsProbe(probe)
 		switch {
 		case perr == nil && wok:
-			rOS, rArch, err = "windows", arch, nil
+			rOS, rArch = "windows", arch
 		case err != nil:
-			return fail("connecting", "Connecting", "", "", fmt.Sprintf("SSH connection failed: %v", err))
+			return r.fail("connecting", "Connecting", fmt.Sprintf("SSH connection failed: %v", err))
 		default:
-			return fail("connecting", "Connecting", "", "", "unable to detect remote OS/arch")
+			return r.fail("connecting", "Connecting", "unable to detect remote OS/arch")
 		}
 	}
-	stages = append(stages, BootstrapStage{Stage: "connecting", Label: "Connecting", Status: protocol.StageOK, Detail: rOS + "/" + rArch})
-
-	var sh remoteShell = posixShell{}
+	r.rOS, r.rArch = rOS, rArch
+	r.ok("connecting", "Connecting", protocol.StageOK, rOS+"/"+rArch)
+	r.sh = posixShell{}
 	if rOS == "windows" {
-		sh = windowsShell{}
+		r.sh = windowsShell{}
 	}
+	return nil
+}
 
-	// Stage 2: Installing daemon
-	notify("installing_daemon", "Installing daemon", "Checking Syre Daemon on target machine")
-	findOut, err := sess.ssh(ctx, sh.findSyred(), nil)
+// trustUnknownHostKey handles a host whose key is not in known_hosts: without a
+// confirmed fingerprint it stops at host_key_confirmation listing the offered keys;
+// with one it trusts exactly that key for this run, records it in known_hosts, and
+// re-runs uname.
+func (r *bootstrapRun) trustUnknownHostKey() (string, *BootstrapResult, error) {
+	keys, kerr := scanHostKeys(r.ctx, r.t)
+	if kerr != nil {
+		return "", r.fail("connecting", "Connecting", fmt.Sprintf("SSH host key for %s is unknown and could not be fetched: %v", r.target, kerr)), nil
+	}
+	if strings.TrimSpace(r.opts.AcceptHostKey) == "" {
+		r.notify(StageHostKeyConfirmation, "Confirm host key", describeHostKeys(keys))
+		r.stages = append(r.stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: protocol.StageError, Detail: describeHostKeys(keys)})
+		return "", &BootstrapResult{
+			OK:                          false,
+			Target:                      r.target,
+			Stage:                       StageHostKeyConfirmation,
+			Stages:                      r.stages,
+			HostKeyConfirmationRequired: true,
+			HostKeys:                    keys,
+			Error: fmt.Sprintf("Unknown SSH host key for %s. Verify and confirm the fingerprint to continue: %s",
+				r.target, describeHostKeys(keys)),
+		}, nil
+	}
+	key, ok := matchHostKey(keys, r.opts.AcceptHostKey)
+	if !ok {
+		return "", r.fail(StageHostKeyConfirmation, "Confirm host key",
+			fmt.Sprintf("the host key offered by %s (%s) does not match the confirmed fingerprint %s", r.target, describeHostKeys(keys), r.opts.AcceptHostKey)), nil
+	}
+	khPath, cleanup, terr := writeTempKnownHosts(key.knownHosts)
+	if terr != nil {
+		return "", r.fail("connecting", "Connecting", fmt.Sprintf("prepare known_hosts: %v", terr)), nil
+	}
+	r.cleanups = append(r.cleanups, cleanup)
+	// Trust exactly the confirmed key for this run; StrictHostKeyChecking=yes still
+	// rejects any other key the real connection presents.
+	r.sess.extraOpts = []string{"-o", fmt.Sprintf("UserKnownHostsFile=%q", khPath)}
+	unameOut, err := r.sess.ssh(r.ctx, unameCmd, nil)
+	if classifyHostKeyError(err) == hostKeyOK {
+		if perr := appendKnownHost(key.knownHosts); perr == nil {
+			r.ok(StageHostKeyConfirmation, "Confirm host key", protocol.StageOK, "trusted "+key.Fingerprint)
+		} else {
+			r.ok(StageHostKeyConfirmation, "Confirm host key", protocol.StageOK, "trusted "+key.Fingerprint+" for this run (known_hosts not updated: "+perr.Error()+")")
+		}
+	}
+	return unameOut, nil, err
+}
+
+// installDaemon finds syred on the remote host, refuses one attached to another hub,
+// and copies a binary over when it is missing or out of date.
+func (r *bootstrapRun) installDaemon() *BootstrapResult {
+	r.notify("installing_daemon", "Installing daemon", "Checking Syre Daemon on target machine")
+	findOut, err := r.sess.ssh(r.ctx, r.sh.findSyred(), nil)
 	if err != nil {
-		return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("look for syred failed: %v", err))
+		return r.fail("installing_daemon", "Installing daemon", fmt.Sprintf("look for syred failed: %v", err))
 	}
 	exe, found, managed := parseFind(findOut)
 	if exe == "" || managed == "" {
-		return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("unexpected reply looking for syred: %q", strings.TrimSpace(findOut)))
+		return r.fail("installing_daemon", "Installing daemon", fmt.Sprintf("unexpected reply looking for syred: %q", strings.TrimSpace(findOut)))
 	}
+	r.exe, r.managed = exe, managed
 
-	// Refuse to overwrite, authorize or restart a daemon that is already attached to
-	// another hub: the operator can stop it over SSH (`syred stop`) or remove it from
-	// the other hub first.
-	if found && opts.HubKey != nil && opts.HubKey.HubID != "" {
-		if st, serr := sess.ssh(ctx, sh.syred(exe, []string{"status", "--name", t.Host}, false), nil); serr == nil {
-			if activeHub := attachedOtherHub(st, opts.HubKey.HubID); activeHub != "" {
-				return fail("installing_daemon", "Installing daemon", rOS, rArch,
-					fmt.Sprintf("%s (%s); stop syred on %s (`syred stop`) or remove it from that hub first",
-						protocol.AttachInUseMarker, activeHub, target))
-			}
+	if found {
+		if stop := r.refuseOtherHub(); stop != nil {
+			return stop
 		}
 	}
+	localBin, copyReason, stop := r.binaryToCopy(found)
+	if stop != nil {
+		return stop
+	}
+	if copyReason == "" {
+		r.ok("installing_daemon", "Installing daemon", protocol.StageOK, "already installed: "+r.exe)
+		return nil
+	}
+	return r.copySyred(localBin, copyReason)
+}
 
-	var localBin string
-	cleanupBin := func() {}
-	defer func() { cleanupBin() }()
+// refuseOtherHub refuses to overwrite, authorize or restart a daemon that is already
+// attached to another hub: the operator can stop it over SSH (`syred stop`) or remove
+// it from the other hub first.
+func (r *bootstrapRun) refuseOtherHub() *BootstrapResult {
+	if r.opts.HubKey == nil || r.opts.HubKey.HubID == "" {
+		return nil
+	}
+	st, serr := r.sess.ssh(r.ctx, r.sh.syred(r.exe, []string{"status", "--name", r.t.Host}, false), nil)
+	if serr != nil {
+		return nil
+	}
+	if activeHub := attachedOtherHub(st, r.opts.HubKey.HubID); activeHub != "" {
+		return r.fail("installing_daemon", "Installing daemon",
+			fmt.Sprintf("%s (%s); stop syred on %s (`syred stop`) or remove it from that hub first",
+				protocol.AttachInUseMarker, activeHub, r.target))
+	}
+	return nil
+}
 
-	copyReason := ""
+// binaryToCopy decides whether the remote syred needs replacing and, if so, returns
+// the local binary to copy and the stage detail's prefix ("transferred " or
+// "updated "). A missing syred is fetched or built; a release hub matches versions;
+// a dev hub keeps a matching local build in sync by SHA-256.
+func (r *bootstrapRun) binaryToCopy(found bool) (string, string, *BootstrapResult) {
 	switch {
 	case !found:
-		bin, cl, aerr := acquireDaemonBinary(ctx, target, rOS, rArch, opts, notify)
+		bin, cl, aerr := acquireDaemonBinary(r.ctx, r.target, r.rOS, r.rArch, r.opts, r.notify)
 		if aerr != nil {
-			return fail("installing_daemon", "Installing daemon", rOS, rArch, aerr.Error())
+			return "", "", r.fail("installing_daemon", "Installing daemon", aerr.Error())
 		}
-		localBin, cleanupBin = bin, cl
-		copyReason = "transferred "
-	case release.Updatable(opts.HubVersion):
-		verOut, verr := sess.ssh(ctx, sh.syred(exe, []string{"--version"}, false), nil)
+		r.cleanups = append(r.cleanups, cl)
+		return bin, "transferred ", nil
+	case release.Updatable(r.opts.HubVersion):
+		verOut, verr := r.sess.ssh(r.ctx, r.sh.syred(r.exe, []string{"--version"}, false), nil)
 		remoteVer := ""
 		if verr == nil {
 			remoteVer = parseSyredVersion(verOut)
 		}
-		if remoteVer == "" || release.Compare(remoteVer, opts.HubVersion) != 0 {
-			bin, cl, aerr := acquireDaemonBinary(ctx, target, rOS, rArch, opts, notify)
+		if remoteVer == "" || release.Compare(remoteVer, r.opts.HubVersion) != 0 {
+			bin, cl, aerr := acquireDaemonBinary(r.ctx, r.target, r.rOS, r.rArch, r.opts, r.notify)
 			if aerr != nil {
-				return fail("installing_daemon", "Installing daemon", rOS, rArch, aerr.Error())
+				return "", "", r.fail("installing_daemon", "Installing daemon", aerr.Error())
 			}
-			localBin, cleanupBin = bin, cl
-			copyReason = "updated "
+			r.cleanups = append(r.cleanups, cl)
+			return bin, "updated ", nil
 		}
 	default:
 		// Dev/unreleased hub: if a matching local build exists (and remote download
 		// isn't forced), keep the remote syred in sync with it by SHA-256.
 		if !forceRemoteSyred() {
-			if lb := FindSyred(rOS, rArch); lb != "" {
+			if lb := FindSyred(r.rOS, r.rArch); lb != "" {
 				if want, err := release.FileSHA256(lb); err == nil {
-					out, herr := sess.ssh(ctx, sh.fileHash(exe), nil)
+					out, herr := r.sess.ssh(r.ctx, r.sh.fileHash(r.exe), nil)
 					if got := parseHash(out); herr == nil && got != "" && got != want {
-						localBin = lb
-						copyReason = "updated "
+						return lb, "updated ", nil
 					}
 				}
 			}
 		}
 	}
-	if copyReason != "" {
-		notify("installing_daemon", "Installing daemon", fmt.Sprintf("Copying Syre Daemon to %s", target))
-		if _, err := sess.ssh(ctx, sh.prepareInstall(managed), nil); err != nil {
-			return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("create the syred directory failed: %v", err))
-		}
-		if err := sess.scp(ctx, localBin, sh.scpPath(managed)); err != nil {
-			return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("scp syred failed: %v", err))
-		}
-		if _, err := sess.ssh(ctx, sh.finishCopy(managed), nil); err != nil {
-			return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("install the copied syred failed: %v", err))
-		}
-		exe = managed
-		stages = append(stages, BootstrapStage{Stage: "installing_daemon", Label: "Installing daemon", Status: protocol.StageOK, Detail: copyReason + exe})
-	} else {
-		stages = append(stages, BootstrapStage{Stage: "installing_daemon", Label: "Installing daemon", Status: protocol.StageOK, Detail: "already installed: " + exe})
-	}
+	return "", "", nil
+}
 
-	// The daemon's identity, learned before it starts (so the two can never race to
-	// create it). It is the same one `run --name <host>` uses.
-	name := t.Host
-	runFlags := []string{"--name", name, "--host-group", name}
-	idOut, err := sess.ssh(ctx, sh.syred(exe, append([]string{"id"}, runFlags...), false), nil)
+// copySyred installs localBin as the managed remote syred and records the stage.
+func (r *bootstrapRun) copySyred(localBin, copyReason string) *BootstrapResult {
+	r.notify("installing_daemon", "Installing daemon", fmt.Sprintf("Copying Syre Daemon to %s", r.target))
+	if _, err := r.sess.ssh(r.ctx, r.sh.prepareInstall(r.managed), nil); err != nil {
+		return r.fail("installing_daemon", "Installing daemon", fmt.Sprintf("create the syred directory failed: %v", err))
+	}
+	if err := r.sess.scp(r.ctx, localBin, r.sh.scpPath(r.managed)); err != nil {
+		return r.fail("installing_daemon", "Installing daemon", fmt.Sprintf("scp syred failed: %v", err))
+	}
+	if _, err := r.sess.ssh(r.ctx, r.sh.finishCopy(r.managed), nil); err != nil {
+		return r.fail("installing_daemon", "Installing daemon", fmt.Sprintf("install the copied syred failed: %v", err))
+	}
+	r.exe = r.managed
+	r.ok("installing_daemon", "Installing daemon", protocol.StageOK, copyReason+r.exe)
+	return nil
+}
+
+// runFlags are the flags naming the daemon: `run --name <host>` uses the same.
+func (r *bootstrapRun) runFlags() []string {
+	return []string{"--name", r.name, "--host-group", r.name}
+}
+
+// learnWorkerID asks syred for the daemon's identity before it starts (so the two can
+// never race to create it).
+func (r *bootstrapRun) learnWorkerID() *BootstrapResult {
+	idOut, err := r.sess.ssh(r.ctx, r.sh.syred(r.exe, append([]string{"id"}, r.runFlags()...), false), nil)
 	if err != nil {
-		return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("syred id failed (is the remote syred too old?): %v", err))
+		return r.fail("installing_daemon", "Installing daemon", fmt.Sprintf("syred id failed (is the remote syred too old?): %v", err))
 	}
 	m := uuidLine.FindStringSubmatch(idOut)
 	if m == nil {
-		return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("syred id printed no worker id: %q", strings.TrimSpace(idOut)))
+		return r.fail("installing_daemon", "Installing daemon", fmt.Sprintf("syred id printed no worker id: %q", strings.TrimSpace(idOut)))
 	}
-	workerID := strings.ToLower(m[1])
+	r.workerID = strings.ToLower(m[1])
+	return nil
+}
 
-	// Stage 3: Installing agent hooks & skills (`syred install-hooks`)
-	notify("installing_hooks", "Installing hooks", "Installing Claude/Antigravity/Codex telemetry hooks")
-	hooksInstalled := false
-	if _, hErr := sess.ssh(ctx, sh.syred(exe, []string{"install-hooks"}, false), nil); hErr == nil {
-		hooksInstalled = true
-		stages = append(stages, BootstrapStage{Stage: "installing_hooks", Label: "Installing hooks", Status: protocol.StageOK, Detail: "agent hooks active"})
+// installHooks installs the agent hooks and skills (`syred install-hooks`); a failure
+// skips the stage rather than failing the bootstrap.
+func (r *bootstrapRun) installHooks() *BootstrapResult {
+	r.notify("installing_hooks", "Installing hooks", "Installing Claude/Antigravity/Codex telemetry hooks")
+	if _, hErr := r.sess.ssh(r.ctx, r.sh.syred(r.exe, []string{"install-hooks"}, false), nil); hErr == nil {
+		r.hooksInstalled = true
+		r.ok("installing_hooks", "Installing hooks", protocol.StageOK, "agent hooks active")
 	} else {
-		stages = append(stages, BootstrapStage{Stage: "installing_hooks", Label: "Installing hooks", Status: protocol.StageSkipped, Detail: hErr.Error()})
+		r.ok("installing_hooks", "Installing hooks", protocol.StageSkipped, hErr.Error())
 	}
+	return nil
+}
 
-	// Stage 4: allow the hub key (forced command `syred attach`), so the hub can
-	// attach to the daemon over SSH with its own key from now on.
-	if opts.HubKey != nil {
-		notify("authorizing_hub", "Authorizing the hub", "Allowing the hub's SSH key to attach to syred")
-		args := []string{"hub-key", "add", "--hub", opts.HubKey.HubID, "--worker", workerID}
-		out, err := sess.ssh(ctx, sh.syred(exe, args, true), []byte(opts.HubKey.PublicKey+"\n"))
-		if err != nil {
-			return fail("authorizing_hub", "Authorizing the hub", rOS, rArch, fmt.Sprintf("allow the hub key failed: %v", err))
-		}
-		stages = append(stages, BootstrapStage{Stage: "authorizing_hub", Label: "Authorizing the hub", Status: protocol.StageOK, Detail: strings.TrimSpace(out)})
+// authorizeHub allows the hub key (forced command `syred attach`), so the hub can
+// attach to the daemon over SSH with its own key from now on.
+func (r *bootstrapRun) authorizeHub() *BootstrapResult {
+	if r.opts.HubKey == nil {
+		return nil
 	}
+	r.notify("authorizing_hub", "Authorizing the hub", "Allowing the hub's SSH key to attach to syred")
+	args := []string{"hub-key", "add", "--hub", r.opts.HubKey.HubID, "--worker", r.workerID}
+	out, err := r.sess.ssh(r.ctx, r.sh.syred(r.exe, args, true), []byte(r.opts.HubKey.PublicKey+"\n"))
+	if err != nil {
+		return r.fail("authorizing_hub", "Authorizing the hub", fmt.Sprintf("allow the hub key failed: %v", err))
+	}
+	r.ok("authorizing_hub", "Authorizing the hub", protocol.StageOK, strings.TrimSpace(out))
+	return nil
+}
 
-	// Stage 5: Register and start the daemon (`syred install`), serving the hub on
-	// its local socket (no controller URL, no credential).
-	notify("configuring_service", "Starting syred", "Registering syred to start automatically and starting it")
-	installArgs := append([]string{"install"}, runFlags...)
-	if opts.Sandbox {
+// configureService registers and starts the daemon (`syred install`), serving the hub
+// on its local socket (no controller URL, no credential), falling back to nohup where
+// there is no systemd user manager.
+func (r *bootstrapRun) configureService() *BootstrapResult {
+	r.notify("configuring_service", "Starting syred", "Registering syred to start automatically and starting it")
+	installArgs := append([]string{"install"}, r.runFlags()...)
+	if r.opts.Sandbox {
 		installArgs = append(installArgs, "--sandbox")
 	}
-	if opts.EnableMock {
+	if r.opts.EnableMock {
 		installArgs = append(installArgs, "--enable-mock-driver")
 	}
-	serviceMode := map[string]string{"linux": "systemd", "darwin": "launchd", "windows": "schtasks"}[rOS]
-	startDeferred := false
-	if _, err := sess.ssh(ctx, sh.syred(exe, installArgs, false), nil); err != nil {
-		if rOS == "windows" || !install.NoUserManager(err) {
-			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("syred install failed: %v", err))
+	r.serviceMode = map[string]string{"linux": "systemd", "darwin": "launchd", "windows": "schtasks"}[r.rOS]
+	if _, err := r.sess.ssh(r.ctx, r.sh.syred(r.exe, installArgs, false), nil); err != nil {
+		if r.rOS == "windows" || !install.NoUserManager(err) {
+			return r.fail("configuring_service", "Starting syred", fmt.Sprintf("syred install failed: %v", err))
 		}
-		// No systemd user manager (container, WSL without systemd): run it under nohup,
-		// from a config written over stdin. The hub restarts it the same way. (install
-		// failed before writing anything: on a home shared with the container's host,
-		// the config and unit names belong to the host's own syred.)
-		base := install.NohupBase(name)
-		cfg, merr := install.NohupConfig{
-			Name: name, HostGroup: name,
-			Sandbox: opts.Sandbox, EnableMockDriver: opts.EnableMock,
-		}.Marshal()
-		if merr != nil {
-			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("render worker config: %v", merr))
+		if stop := r.startNohup(); stop != nil {
+			return stop
 		}
-		if _, err := sess.ssh(ctx, install.WriteNohupConfigCmd(base), cfg); err != nil {
-			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("write ~/.syre/%s.toml failed: %v", base, err))
-		}
-		if _, err := sess.ssh(ctx, install.NohupStartCmd(exe, base), nil); err != nil {
-			return fail("configuring_service", "Starting syred", rOS, rArch, fmt.Sprintf("start syred failed: %v", err))
-		}
-		serviceMode = "nohup"
 	}
-	if rOS == "windows" {
+	if r.rOS == "windows" {
 		// An administrator's (elevated) SSH session registers an S4U task, which /Run starts
 		// with nobody signed in; anyone else gets a logon task (InteractiveToken), which only
 		// runs while the user is signed in. The first /Run can be ignored (the previous
 		// version still exiting): start it now and wait for the daemon itself (its local
 		// socket) before calling it deferred.
-		args := []string{"status", "--name", name, "--start", "--wait", windowsStartWait.String()}
-		if st, err := sess.ssh(ctx, sh.syred(exe, args, false), nil); err == nil && notRunning(st) {
-			startDeferred = true
+		args := []string{"status", "--name", r.name, "--start", "--wait", windowsStartWait.String()}
+		if st, err := r.sess.ssh(r.ctx, r.sh.syred(r.exe, args, false), nil); err == nil && notRunning(st) {
+			r.startDeferred = true
 		}
 	}
-	detail := "started via " + serviceMode
-	if rOS == "windows" && !startDeferred {
+	detail := "started via " + r.serviceMode
+	if r.rOS == "windows" && !r.startDeferred {
 		detail = "running (started via schtasks)"
 	}
-	if startDeferred {
+	if r.startDeferred {
 		detail = "installed as a logon task (the SSH user is not an administrator); starts at the next Windows login of this user"
 	}
-	stages = append(stages, BootstrapStage{Stage: "configuring_service", Label: "Starting syred", Status: protocol.StageOK, Detail: detail})
-	msg := fmt.Sprintf("Connected %s (%s/%s, %s, hooks=%t)", target, rOS, rArch, serviceMode, hooksInstalled)
-	if startDeferred {
-		msg = fmt.Sprintf("Installed syred on %s; it will start at the next Windows login of the SSH user (a logon task: no one is signed in now). %s", target, install.HeadlessHint)
-		notify("ready", "Installed", msg)
-	} else {
-		notify("ready", "Ready", fmt.Sprintf("syred started on %s (%s/%s)", target, rOS, rArch))
-	}
+	r.ok("configuring_service", "Starting syred", protocol.StageOK, detail)
+	return nil
+}
 
+// startNohup runs syred under nohup where there is no systemd user manager
+// (container, WSL without systemd), from a config written over stdin. The hub
+// restarts it the same way. (install failed before writing anything: on a home
+// shared with the container's host, the config and unit names belong to the host's
+// own syred.)
+func (r *bootstrapRun) startNohup() *BootstrapResult {
+	base := install.NohupBase(r.name)
+	cfg, merr := install.NohupConfig{
+		Name: r.name, HostGroup: r.name,
+		Sandbox: r.opts.Sandbox, EnableMockDriver: r.opts.EnableMock,
+	}.Marshal()
+	if merr != nil {
+		return r.fail("configuring_service", "Starting syred", fmt.Sprintf("render worker config: %v", merr))
+	}
+	if _, err := r.sess.ssh(r.ctx, install.WriteNohupConfigCmd(base), cfg); err != nil {
+		return r.fail("configuring_service", "Starting syred", fmt.Sprintf("write ~/.syre/%s.toml failed: %v", base, err))
+	}
+	if _, err := r.sess.ssh(r.ctx, install.NohupStartCmd(r.exe, base), nil); err != nil {
+		return r.fail("configuring_service", "Starting syred", fmt.Sprintf("start syred failed: %v", err))
+	}
+	r.serviceMode = "nohup"
+	return nil
+}
+
+// ready reports the finished bootstrap.
+func (r *bootstrapRun) ready() BootstrapResult {
+	msg := fmt.Sprintf("Connected %s (%s/%s, %s, hooks=%t)", r.target, r.rOS, r.rArch, r.serviceMode, r.hooksInstalled)
+	if r.startDeferred {
+		msg = fmt.Sprintf("Installed syred on %s; it will start at the next Windows login of the SSH user (a logon task: no one is signed in now). %s", r.target, install.HeadlessHint)
+		r.notify("ready", "Installed", msg)
+	} else {
+		r.notify("ready", "Ready", fmt.Sprintf("syred started on %s (%s/%s)", r.target, r.rOS, r.rArch))
+	}
 	return BootstrapResult{
 		OK:             true,
-		Target:         target,
-		RemoteOS:       rOS,
-		RemoteArch:     rArch,
+		Target:         r.target,
+		RemoteOS:       r.rOS,
+		RemoteArch:     r.rArch,
 		Stage:          "ready",
-		Stages:         stages,
-		HooksInstalled: hooksInstalled,
-		ServiceMode:    serviceMode,
+		Stages:         r.stages,
+		HooksInstalled: r.hooksInstalled,
+		ServiceMode:    r.serviceMode,
 		Message:        msg,
-		WorkerID:       workerID,
-		Name:           name,
-		SyredPath:      exe,
-		StartDeferred:  startDeferred,
+		WorkerID:       r.workerID,
+		Name:           r.name,
+		SyredPath:      r.exe,
+		StartDeferred:  r.startDeferred,
 	}
 }
 
