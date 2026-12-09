@@ -142,18 +142,27 @@ func PatchIDs(ctx context.Context, dir string, noWalk bool, revs ...string) (map
 	if noWalk {
 		args = append(args, "--no-walk")
 	}
-	patches, err := runGitRaw(ctx, dir, append(args, revs...)...)
+	// The patches stream from git log into git patch-id: never all in memory at once.
+	logArgs := append(args, revs...)
+	log := Command(ctx, dir, logArgs...)
+	var logErr bytes.Buffer
+	log.Stderr = &logErr
+	patches, err := log.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := log.Start(); err != nil {
+		return nil, err
+	}
+	ids, err := RunWith(ctx, dir, RunOpts{Stdin: patches}, "patch-id", "--stable")
+	_ = patches.Close() // a patch-id that ended early must not leave git log blocked on the pipe
+	if werr := log.Wait(); werr != nil && err == nil {
+		return nil, &Error{Args: logArgs, Stderr: strings.TrimSpace(logErr.String()), Err: werr}
+	}
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
-	if strings.TrimSpace(patches) == "" {
-		return out, nil
-	}
-	ids, err := gitIn(ctx, dir, nil, strings.NewReader(patches+"\n"), "patch-id", "--stable")
-	if err != nil {
-		return nil, err
-	}
 	for line := range strings.SplitSeq(ids, "\n") {
 		if f := strings.Fields(line); len(f) == 2 {
 			out[f[1]] = f[0]

@@ -152,11 +152,19 @@ const (
 // configured it supplies Syre's fallback, so a missing global identity can't make a
 // merge or rebase fail (or hide a real conflict behind an identity error).
 func runGitAs(ctx context.Context, dir string, args ...string) (string, error) {
+	// One read of both keys (exit 1, no output, when neither is set).
+	out, _ := runGitRaw(ctx, dir, "config", "--null", "--get-regexp", `^user\.(name|email)$`) //nolint:errcheck // unset is the empty answer
+	have := map[string]bool{}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		if key, val, ok := strings.Cut(entry, "\n"); ok && strings.TrimSpace(val) != "" {
+			have[strings.ToLower(key)] = true
+		}
+	}
 	var pre []string
-	if v, err := runGit(ctx, dir, "config", "--get", "user.name"); err != nil || v == "" {
+	if !have["user.name"] {
 		pre = append(pre, "-c", "user.name="+fallbackGitName)
 	}
-	if v, err := runGit(ctx, dir, "config", "--get", "user.email"); err != nil || v == "" {
+	if !have["user.email"] {
 		pre = append(pre, "-c", "user.email="+fallbackGitEmail)
 	}
 	return runGit(ctx, dir, append(pre, args...)...)

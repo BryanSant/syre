@@ -65,3 +65,23 @@ func TestCloneRepoTakesADashURLAsTheRemote(t *testing.T) {
 		t.Fatal("no clone")
 	}
 }
+
+// runGitAs supplies Syre's identity only for the half git lacks.
+func TestRunGitAsFillsOnlyTheMissingIdentity(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := Run(ctx, dir, "init", "-q", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(ctx, dir, "config", "user.name", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGitAs(ctx, dir, "commit", "-q", "--allow-empty", "-m", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if who, _ := Run(ctx, dir, "log", "-1", "--format=%an <%ae>"); who != "Ada <"+fallbackGitEmail+">" {
+		t.Fatalf("author = %q", who)
+	}
+}
