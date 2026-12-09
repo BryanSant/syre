@@ -53,6 +53,7 @@ func TestWorkdirRequestsAreConfinedAndAnswered(t *testing.T) {
 	d := &Daemon{logger: discardLogger()}
 	d.cfg.AllowedRoots = []string{filepath.Dir(repo)}
 	d.queues = newConnQueues()
+	d.attachControlHandlers()
 
 	outside := t.TempDir()
 	if res := workdirReply[protocol.GitInfoResult](t, d, protocol.MsgGitInfo, protocol.GitInfoRequest{Workdir: outside}); res.Error == "" {
