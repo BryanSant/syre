@@ -15,6 +15,7 @@ import { SessionControls } from '../control/SessionControls';
 import {
   EMPTY_PAGER_VIEW,
   type PagerView,
+  ScrollbackFinder,
   TerminalPager,
   UNPAGED_SCROLLBACK,
   posFromThumb,
@@ -107,13 +108,12 @@ export function XtermPane(props: XtermPaneProps) {
   let WebglCtor: (new () => WebglAddon) | null = null;
   let fitAddon: FitAddon | null = null;
   let pager: TerminalPager | null = null;
+  let finder: ScrollbackFinder | null = null;
   let resizeObserver: ResizeObserver | null = null;
   let resizeDebounce: ReturnType<typeof setTimeout> | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let savedTimer: ReturnType<typeof setTimeout> | null = null;
   let unsubPty: (() => void) | null = null;
-  let searched = '';
-  let matchIndex = -1;
   let drag: { startY: number; startTop: number } | null = null;
   let currentTaskId = '';
   let currentInteractive = false;
@@ -271,8 +271,7 @@ export function XtermPane(props: XtermPaneProps) {
   const closeFind = () => {
     setFindOpen(false);
     setFindLabel('');
-    searched = '';
-    matchIndex = -1;
+    finder?.reset();
     if (pv().mode !== 'history') term?.focus();
   };
 
@@ -348,6 +347,7 @@ export function XtermPane(props: XtermPaneProps) {
 
       const p = new TerminalPager(t, (q) => app.api.terminalScrollback(currentTaskId, q));
       pager = p;
+      finder = new ScrollbackFinder(p);
       setPagerRef(p);
 
       t.attachCustomWheelEventHandler((ev) => p.onXtermWheel(ev));
@@ -425,6 +425,7 @@ export function XtermPane(props: XtermPaneProps) {
       term = null;
       fitAddon = null;
       pager = null;
+      finder = null;
       setPagerRef(null);
       setTermReady(null);
     };
@@ -580,22 +581,9 @@ export function XtermPane(props: XtermPaneProps) {
     if (ev.key !== 'Enter') return;
     ev.preventDefault();
     const q = findQuery().trim();
-    if (!pager || !q) return;
-    if (q !== searched) {
-      searched = q;
-      setFindLabel('…');
-      const n = await pager.search(q);
-      matchIndex = n;
-      if (n === 0) {
-        setFindLabel('0/0');
-        return;
-      }
-    }
-    const n = pager.matchCount;
-    if (n === 0) return;
-    matchIndex = ev.shiftKey ? Math.min(n - 1, matchIndex + 1) : Math.max(0, matchIndex - 1);
-    setFindLabel(`${n - matchIndex}/${n}`);
-    await pager.showMatch(matchIndex);
+    if (!finder || !q) return;
+    setFindLabel('…');
+    setFindLabel(await finder.step(q, ev.shiftKey));
   };
 
   const terminalContextMenu: ContextMenuProvider = () => {

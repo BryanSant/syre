@@ -670,6 +670,46 @@ export class TerminalPager {
   }
 }
 
+/** What a scrollback find steps through: a pager's search and its matches. */
+export type FindTarget = Pick<TerminalPager, 'search' | 'matchCount' | 'showMatch'>;
+
+/**
+ * Find in scrollback: Enter steps to the next older match (Shift+Enter newer). A query
+ * counts as searched only once its search has answered, so a failed search is retried by
+ * the next Enter instead of leaving find stuck on it.
+ */
+export class ScrollbackFinder {
+  private searched = '';
+  private index = -1;
+
+  constructor(private readonly target: FindTarget) {}
+
+  reset(): void {
+    this.searched = '';
+    this.index = -1;
+  }
+
+  /** Steps to the next match of q and returns the count label ('3/7', '0/0', or 'Failed'). */
+  async step(q: string, newer: boolean): Promise<string> {
+    try {
+      if (q !== this.searched) {
+        const n = await this.target.search(q);
+        this.searched = q;
+        this.index = n;
+        if (n === 0) return '0/0';
+      }
+      const n = this.target.matchCount;
+      if (n === 0) return '0/0';
+      this.index = newer ? Math.min(n - 1, this.index + 1) : Math.max(0, this.index - 1);
+      await this.target.showMatch(this.index);
+      return `${n - this.index}/${n}`;
+    } catch {
+      this.reset();
+      return 'Failed';
+    }
+  }
+}
+
 /** Rows a wheel event scrolls (fractional for pixel deltas). */
 export function wheelLines(
   ev: Pick<WheelEvent, 'deltaY' | 'deltaMode'>,

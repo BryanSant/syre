@@ -7,6 +7,7 @@ import {
   HISTORY_CHUNK_LINES,
   HISTORY_MAX_CHUNKS,
   HistoryCache,
+  ScrollbackFinder,
   TERMINAL_SCROLLBACK_BUDGET,
   TerminalPager,
   alignLines,
@@ -276,5 +277,34 @@ describe('TerminalPager', () => {
     pager.jumpToStart();
     expect(viewOf(pager).mode).toBe('live');
     expect(w.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ScrollbackFinder', () => {
+  it('retries a query whose search failed instead of going dead, and steps through matches', async () => {
+    let fail = true;
+    let matches = 0;
+    const shown: number[] = [];
+    const target = {
+      search: vi.fn(async () => {
+        if (fail) throw new Error('worker gone');
+        matches = 3;
+        return matches;
+      }),
+      get matchCount() {
+        return matches;
+      },
+      showMatch: vi.fn(async (i: number) => {
+        shown.push(i);
+      }),
+    };
+    const f = new ScrollbackFinder(target);
+    expect(await f.step('err', false)).toBe('Failed');
+    fail = false;
+    expect(await f.step('err', false)).toBe('1/3'); // searched again, newest match first
+    expect(target.search).toHaveBeenCalledTimes(2);
+    expect(await f.step('err', false)).toBe('2/3');
+    expect(await f.step('err', true)).toBe('1/3');
+    expect(shown).toEqual([2, 1, 2]);
   });
 });
