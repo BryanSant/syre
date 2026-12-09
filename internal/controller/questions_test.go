@@ -873,3 +873,22 @@ func TestAutoExpireStaleQuestionsOnIssueSettlement(t *testing.T) {
 		t.Fatalf("qActive status = %q, want open", got.Status)
 	}
 }
+
+// fileActivity counts each tool call once, from whichever of its events names the file
+// (a call's first event may not carry its paths yet).
+func TestFileActivityCountsEachCallOnce(t *testing.T) {
+	t.Parallel()
+	calls := []*protocol.AgentToolCall{
+		{ID: "1", Kind: protocol.ToolEdit},
+		{ID: "1", Kind: protocol.ToolEdit, Paths: []string{"/repo/internal/a.go"}},
+		{ID: "1", Kind: protocol.ToolEdit, Paths: []string{"/repo/internal/a.go"}},
+		{ID: "2", Kind: protocol.ToolRead, Paths: []string{"/repo/internal/a.go"}},
+		{ID: "3", Kind: protocol.ToolRead, Paths: []string{"/repo/internal/b.go"}},
+	}
+	if got := fileActivity(calls, "internal/a.go:12"); got != "Edited 1×, read 1× in this session" {
+		t.Fatalf("fileActivity = %q", got)
+	}
+	if got := fileActivity(calls, "c.go"); got != "" {
+		t.Fatalf("fileActivity(untouched) = %q", got)
+	}
+}
