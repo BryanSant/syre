@@ -524,71 +524,7 @@ func (m *Manager) CloseChat(chatID string) {
 // (releasing any exclusive session locks) or ctx expires. When cancelTurn is true and a
 // turn is running, it cancels the turn and waits up to grace before closing.
 func (m *Manager) CloseChatWait(ctx context.Context, chatID string, cancelTurn bool, grace time.Duration) error {
-	if grace <= 0 {
-		grace = time.Duration(protocol.DefaultStopGraceS) * time.Second
-	}
-	maxGrace := time.Duration(protocol.MaxStopGraceS) * time.Second
-	if grace > maxGrace {
-		grace = maxGrace
-	}
-	c := m.chat(chatID, false)
-	if c == nil {
-		return nil
-	}
-	done := make(chan struct{})
-	m.enqueue(c, func() {
-		c.mu.Lock()
-		sess := c.sess
-		turnActive := c.turnActive
-		gen := c.gen
-		c.mu.Unlock()
-		if sess == nil {
-			close(done)
-			return
-		}
-		m.thawForClose(c, sess)
-		if !cancelTurn || !turnActive {
-			m.closeSession(c, "released by hub")
-			close(done)
-			return
-		}
-		m.doControl(c, protocol.AgentChatControl{ChatID: chatID, Cancel: true})
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
-			deadline := time.NewTimer(grace)
-			defer deadline.Stop()
-			tick := time.NewTicker(25 * time.Millisecond)
-			defer tick.Stop()
-			for {
-				c.mu.Lock()
-				finished := c.gen != gen || !c.turnActive || c.sess == nil
-				c.mu.Unlock()
-				if finished {
-					break
-				}
-				select {
-				case <-deadline.C:
-					goto closeNow
-				case <-ctx.Done():
-					goto closeNow
-				case <-m.stop:
-					goto closeNow
-				case <-tick.C:
-				}
-			}
-		closeNow:
-			m.enqueue(c, func() {
-				defer close(done)
-				c.mu.Lock()
-				same := c.gen == gen && c.sess != nil
-				c.mu.Unlock()
-				if same {
-					m.closeSession(c, "released by hub")
-				}
-			})
-		}()
-	})
+	done := m.closeChatGracefully(ctx, chatID, cancelTurn, grace, "released by hub")
 	select {
 	case <-done:
 		return nil
@@ -601,16 +537,23 @@ func (m *Manager) CloseChatWait(ctx context.Context, chatID string, cancelTurn b
 // in-flight turn, waits up to grace (default 10s, max 300s) for the turn to end, and
 // then closes the session (killing the engine process group / job object if still alive).
 func (m *Manager) StopChat(chatID string, grace time.Duration) {
+	m.closeChatGracefully(context.Background(), chatID, true, grace, "stopped by hub")
+}
+
+// closeChatGracefully closes the chat's session on its op queue: at once, or, when
+// cancelTurn is set and a turn runs, after cancelling it and waiting up to grace (default
+// 10s, max 300s) or until ctx ends for the turn to end. The channel is closed once the
+// session is closed or there was none.
+func (m *Manager) closeChatGracefully(ctx context.Context, chatID string, cancelTurn bool, grace time.Duration, why string) <-chan struct{} {
 	if grace <= 0 {
 		grace = time.Duration(protocol.DefaultStopGraceS) * time.Second
 	}
-	maxGrace := time.Duration(protocol.MaxStopGraceS) * time.Second
-	if grace > maxGrace {
-		grace = maxGrace
-	}
+	grace = min(grace, time.Duration(protocol.MaxStopGraceS)*time.Second)
+	done := make(chan struct{})
 	c := m.chat(chatID, false)
 	if c == nil {
-		return
+		close(done)
+		return done
 	}
 	m.enqueue(c, func() {
 		c.mu.Lock()
@@ -619,47 +562,58 @@ func (m *Manager) StopChat(chatID string, grace time.Duration) {
 		gen := c.gen
 		c.mu.Unlock()
 		if sess == nil {
+			close(done)
 			return
 		}
 		m.thawForClose(c, sess)
-		if !turnActive {
-			m.closeSession(c, "stopped by hub")
+		if !cancelTurn || !turnActive {
+			m.closeSession(c, why)
+			close(done)
 			return
 		}
 		m.doControl(c, protocol.AgentChatControl{ChatID: chatID, Cancel: true})
 		m.wg.Add(1)
 		go func() {
 			defer m.wg.Done()
-			deadline := time.NewTimer(grace)
-			defer deadline.Stop()
-			tick := time.NewTicker(25 * time.Millisecond)
-			defer tick.Stop()
-			for {
-				c.mu.Lock()
-				done := c.gen != gen || !c.turnActive || c.sess == nil
-				c.mu.Unlock()
-				if done {
-					break
-				}
-				select {
-				case <-deadline.C:
-					goto closeNow
-				case <-m.stop:
-					goto closeNow
-				case <-tick.C:
-				}
-			}
-		closeNow:
+			m.awaitTurnEnd(ctx, c, gen, grace)
 			m.enqueue(c, func() {
+				defer close(done)
 				c.mu.Lock()
 				same := c.gen == gen && c.sess != nil
 				c.mu.Unlock()
 				if same {
-					m.closeSession(c, "stopped by hub")
+					m.closeSession(c, why)
 				}
 			})
 		}()
 	})
+	return done
+}
+
+// awaitTurnEnd waits until the turn of session gen has ended (or the session is gone),
+// for at most grace, until ctx ends or the manager stops.
+func (m *Manager) awaitTurnEnd(ctx context.Context, c *chatState, gen int, grace time.Duration) {
+	deadline := time.NewTimer(grace)
+	defer deadline.Stop()
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		c.mu.Lock()
+		finished := c.gen != gen || !c.turnActive || c.sess == nil
+		c.mu.Unlock()
+		if finished {
+			return
+		}
+		select {
+		case <-deadline.C:
+			return
+		case <-ctx.Done():
+			return
+		case <-m.stop:
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // Discarder is implemented by engines that can delete what they stored for a session
