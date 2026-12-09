@@ -14,6 +14,12 @@ const (
 	DirectiveMachineGuardrails = "machine.guardrails"
 )
 
+// DirectiveKinds are every policy directive kind.
+var DirectiveKinds = []string{
+	DirectiveMachinePause, DirectiveMachineThrottle, DirectiveMachineDrain, DirectiveMachineGuardrails,
+	DirectiveProviderDisable, DirectiveAutopilotPause,
+}
+
 // Scope of a provider.disable target.
 const (
 	DirectiveScopeAgent   = "agent"

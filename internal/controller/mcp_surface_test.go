@@ -491,3 +491,17 @@ func TestManageWorkRefusesProjectAndRepoVerifyCmd(t *testing.T) {
 		}
 	}
 }
+
+// set_policy's schema offers every directive the tool takes, agent.setup included, so a
+// client that validates against it can ask for any of them.
+func TestSetPolicySchemaListsEveryDirective(t *testing.T) {
+	t.Parallel()
+	props, _ := setPolicySchema["properties"].(map[string]any)
+	dir, _ := props["directive"].(map[string]any)
+	enum, _ := dir["enum"].([]any)
+	for _, want := range append(append([]string(nil), store.DirectiveKinds...), "agent.setup", "end") {
+		if !slices.Contains(enum, any(want)) {
+			t.Errorf("set_policy schema leaves out %q: %v", want, enum)
+		}
+	}
+}

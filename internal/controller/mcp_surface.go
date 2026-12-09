@@ -421,7 +421,7 @@ var (
 		"type": "object",
 		"properties": map[string]any{
 			"target":      map[string]any{"type": "string"},
-			"directive":   map[string]any{"type": "string", "enum": []any{"machine.pause", "machine.throttle", "machine.drain", "machine.guardrails", "provider.disable", "autopilot.pause", "end"}},
+			"directive":   map[string]any{"type": "string", "enum": setPolicyDirectives()},
 			"until":       map[string]any{"type": "string", "description": "RFC3339 expiry"},
 			"reason":      map[string]any{"type": "string"},
 			"constraints": map[string]any{"type": "object"},

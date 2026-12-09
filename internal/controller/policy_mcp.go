@@ -66,6 +66,21 @@ func (s *FleetService) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPol
 	return s.hub.SetPolicy(ctx, in)
 }
 
+// set_policy directives besides the stored directive kinds.
+const (
+	setPolicyAgentSetup = "agent.setup"
+	setPolicyEnd        = "end"
+)
+
+// setPolicyDirectives are every directive set_policy takes.
+func setPolicyDirectives() []any {
+	out := make([]any, 0, len(store.DirectiveKinds)+2)
+	for _, k := range store.DirectiveKinds {
+		out = append(out, k)
+	}
+	return append(out, setPolicyAgentSetup, setPolicyEnd)
+}
+
 func registerSetPolicyTool(srv *mcp.Server, backend PolicyBackend) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "set_policy",
@@ -155,10 +170,10 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 		return SetPolicyResult{}, errPolicyReadOnly
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Directive))
-	if kind == "end" {
+	if kind == setPolicyEnd {
 		return h.setPolicyEnd(ctx, in)
 	}
-	if kind == "agent.setup" {
+	if kind == setPolicyAgentSetup {
 		return h.setPolicyAgentSetup(ctx, in)
 	}
 	var until *time.Time

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -420,9 +421,7 @@ func capDirectiveReason(s string) string {
 
 func (h *Hub) prepareDirective(ctx context.Context, in DirectiveInput) (store.Directive, error) {
 	kind := strings.TrimSpace(in.Kind)
-	switch kind {
-	case store.DirectiveProviderDisable, store.DirectiveMachinePause, store.DirectiveMachineThrottle, store.DirectiveMachineDrain, store.DirectiveMachineGuardrails, store.DirectiveAutopilotPause:
-	default:
+	if !slices.Contains(store.DirectiveKinds, kind) {
 		return store.Directive{}, fmt.Errorf("unknown directive kind %q", kind)
 	}
 	target := strings.TrimSpace(in.Target)
