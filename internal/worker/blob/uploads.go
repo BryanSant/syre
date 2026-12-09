@@ -27,6 +27,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/ackwindow"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 )
 
@@ -201,11 +202,10 @@ func New(r *hublink.Registry, logger *slog.Logger) *Uploader {
 
 // blobAttempt is one upload attempt's answers from the hub.
 type blobAttempt struct {
-	ready  chan protocol.BlobPutReady
-	done   chan protocol.BlobPutDone
-	mu     sync.Mutex
-	acked  uint64
-	signal chan struct{} // capacity 1: acked changed
+	ready chan protocol.BlobPutReady
+	done  chan protocol.BlobPutDone
+	// win is the hub's acks; a blob.put.done that fails the upload fails it too.
+	win *ackwindow.Window
 }
 
 func (b *Uploader) init() {
@@ -230,18 +230,18 @@ func (b *Uploader) deliver(env protocol.Envelope) bool {
 		if err != nil {
 			return true
 		}
-		id, apply = p.ID, func(a *blobAttempt) {
-			a.mu.Lock()
-			a.acked = max(a.acked, p.Seq)
-			a.mu.Unlock()
-			trySend(a.signal, struct{}{})
-		}
+		id, apply = p.ID, func(a *blobAttempt) { a.win.Ack(p.Seq) }
 	case protocol.MsgBlobPutDone:
 		p, err := protocol.DecodePayload[protocol.BlobPutDone](env)
 		if err != nil {
 			return true
 		}
-		id, apply = p.ID, func(a *blobAttempt) { trySend(a.done, p) }
+		id, apply = p.ID, func(a *blobAttempt) {
+			trySend(a.done, p)
+			if !p.OK {
+				a.win.Fail(&blobRefused{msg: p.Error})
+			}
+		}
 	default:
 		return false
 	}
@@ -281,7 +281,7 @@ func (b *Uploader) Upload(ctx context.Context, scope string, f File) error {
 // attempt is one try at uploading a on link.
 func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a File) error {
 	id := ids.UUID()
-	at := &blobAttempt{ready: make(chan protocol.BlobPutReady, 1), done: make(chan protocol.BlobPutDone, 1), signal: make(chan struct{}, 1)}
+	at := &blobAttempt{ready: make(chan protocol.BlobPutReady, 1), done: make(chan protocol.BlobPutDone, 1), win: ackwindow.New()}
 	b.mu.Lock()
 	b.init()
 	b.active[id] = at
@@ -327,26 +327,17 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a 
 	for {
 		n, rerr := io.ReadFull(f, buf)
 		if n > 0 {
-			// Wait for room in the window.
-			for {
-				at.mu.Lock()
-				acked := at.acked
-				at.mu.Unlock()
-				if seq-acked < blobWindow {
-					break
-				}
-				stall.Reset(blobStall)
-				select {
-				case <-at.signal:
-				case dn := <-at.done:
-					return &blobRefused{msg: dn.Error}
-				case <-link.done:
+			if err := at.win.Wait(ctx, seq, blobWindow, blobStall, link.done); err != nil {
+				var refused *blobRefused
+				switch {
+				case errors.As(err, &refused):
+					return err
+				case errors.Is(err, ackwindow.ErrGone):
 					return errBlobLinkGone
-				case <-stall.C:
+				case errors.Is(err, ackwindow.ErrStalled):
 					return abort(errors.New("the hub stopped acknowledging the upload"))
-				case <-ctx.Done():
-					return abort(ctx.Err())
 				}
+				return abort(err)
 			}
 			seq++
 			frame, err := protocol.EncodeBlobChunk(id, seq, buf[:n])

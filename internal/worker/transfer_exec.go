@@ -28,6 +28,7 @@ import (
 	"github.com/BryanSant/syre/internal/transfer/payload"
 	"github.com/BryanSant/syre/internal/transfer/stage"
 	"github.com/BryanSant/syre/internal/transferkey"
+	"github.com/BryanSant/syre/internal/worker/ackwindow"
 )
 
 // Transfer execution on the daemon (SYR-M32P9, docs/design/transfer-channel.md; the
@@ -166,7 +167,7 @@ func (d *Daemon) handleTransferMessage(ctx context.Context, env protocol.Envelop
 	case protocol.MsgTransferRelayAck:
 		if p, err := protocol.DecodePayload[protocol.TransferRelayAck](env); err == nil {
 			if s := d.relaySourceFor(p.TransferID); s != nil {
-				s.ack(p.Seq)
+				s.win.Ack(p.Seq)
 			}
 		}
 	case protocol.MsgTransferRelayDone:
@@ -181,7 +182,7 @@ func (d *Daemon) handleTransferMessage(ctx context.Context, env protocol.Envelop
 	case protocol.MsgTransferRelayAbort:
 		if p, err := protocol.DecodePayload[protocol.TransferRelayPayload](env); err == nil {
 			if s := d.relaySourceFor(p.TransferID); s != nil {
-				s.fail(errors.New(p.Error))
+				s.win.Fail(errors.New(p.Error))
 			}
 			if s := d.relaySinkFor(p.TransferID); s != nil {
 				s.push(relayItem{abort: errors.New(p.Error)})
@@ -615,36 +616,8 @@ type relaySource struct {
 	id     string
 	opened chan protocol.TransferRelayPayload
 	done   chan protocol.TransferReceipt
-
-	mu     sync.Mutex
-	acked  uint64
-	err    error
-	signal chan struct{} // capacity 1: acked or err changed
-}
-
-func (s *relaySource) ack(seq uint64) {
-	s.mu.Lock()
-	if seq > s.acked {
-		s.acked = seq
-	}
-	s.mu.Unlock()
-	s.wake()
-}
-
-func (s *relaySource) fail(err error) {
-	s.mu.Lock()
-	if s.err == nil {
-		s.err = err
-	}
-	s.mu.Unlock()
-	s.wake()
-}
-
-func (s *relaySource) wake() {
-	select {
-	case s.signal <- struct{}{}:
-	default:
-	}
+	// win is the receiver's acks and an abort (Fail) from either side.
+	win *ackwindow.Window
 }
 
 func (d *Daemon) relaySourceFor(id string) *relaySource {
@@ -685,26 +658,11 @@ func (w *relayWriter) flush() error {
 	if len(w.buf) == 0 {
 		return nil
 	}
-	stall := time.NewTimer(relayStall)
-	defer stall.Stop()
-	for {
-		w.s.mu.Lock()
-		acked, err := w.s.acked, w.s.err
-		w.s.mu.Unlock()
-		if err != nil {
-			return err
-		}
-		if w.seq-acked < relayWindow {
-			break
-		}
-		select {
-		case <-w.s.signal:
-			stall.Reset(relayStall)
-		case <-stall.C:
+	if err := w.s.win.Wait(w.ctx, w.seq, relayWindow, relayStall, nil); err != nil {
+		if errors.Is(err, ackwindow.ErrStalled) {
 			return errors.New("the relay stalled: the receiver stopped acknowledging")
-		case <-w.ctx.Done():
-			return w.ctx.Err()
 		}
+		return err
 	}
 	w.seq++
 	frame, err := protocol.EncodeTransferChunk(w.s.id, w.seq, w.buf)
@@ -721,7 +679,7 @@ func (w *relayWriter) flush() error {
 func (d *Daemon) sendRelay(ctx context.Context, prep payload.Prepared, g protocol.TransferGrant) (protocol.TransferSendResult, error) {
 	res := protocol.TransferSendResult{Path: protocol.TransferPathRelay, SHA256: prep.SHA256}
 	s := &relaySource{id: g.TransferID, opened: make(chan protocol.TransferRelayPayload, 1),
-		done: make(chan protocol.TransferReceipt, 1), signal: make(chan struct{}, 1)}
+		done: make(chan protocol.TransferReceipt, 1), win: ackwindow.New()}
 	d.xfer.mu.Lock()
 	d.xfer.init()
 	if _, busy := d.xfer.sources[s.id]; busy {
@@ -777,13 +735,8 @@ func (d *Daemon) sendRelay(ctx context.Context, prep payload.Prepared, g protoco
 			}
 			res.OK = true
 			return res, nil
-		case <-s.signal:
-			s.mu.Lock()
-			err := s.err
-			s.mu.Unlock()
-			if err != nil {
-				return res, err
-			}
+		case <-s.win.Failed():
+			return res, s.win.Err()
 		case <-stall.C:
 			return abort(errors.New("the receiver did not confirm the transfer"))
 		case <-ctx.Done():
