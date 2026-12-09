@@ -41,6 +41,13 @@ func TestDetectProseQuestion(t *testing.T) {
 			wantContext: "I think it is the correct thing to do.",
 		},
 		{
+			name:       "inline code holding '?' and '.' does not shift the prompt",
+			text:       "I ran `rg 'TODO?' main.go`. Should I delete the stale `cfg.v1` keys? They are unused.",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Should I delete the stale `cfg.v1` keys?",
+		},
+		{
 			name:        "question followed by reasoning in next paragraph",
 			text:        "Should I continue?\n\nI think it is the correct thing to do.",
 			wantMatch:   true,

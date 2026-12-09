@@ -121,14 +121,10 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 		if p.isHeading {
 			continue
 		}
-		parts := splitSentences(p.scrubbed)
-		rawParts := splitSentences(p.raw)
-		for j, s := range parts {
-			r := s
-			if j < len(rawParts) {
-				r = rawParts[j]
-			}
-			sents = append(sents, sentence{scrubbed: s, raw: r, paraIdx: i, isHeading: p.isHeading})
+		// Split once, on the raw text, and scrub each sentence: splitting the raw and the
+		// scrubbed text apart pairs the wrong sentences once inline code holds a '?' or '.'.
+		for _, r := range splitSentences(p.raw) {
+			sents = append(sents, sentence{scrubbed: scrubProse(r), raw: r, paraIdx: i, isHeading: p.isHeading})
 		}
 	}
 	if len(sents) == 0 {
@@ -295,18 +291,42 @@ func isListParagraph(raw string) bool {
 	return nonEmpty > 0 && listLines >= 1 && (listLines == nonEmpty || listLines >= 2)
 }
 
+// maskProse is s with what scrubProse drops (inline code, URLs, markdown links) masked
+// rune for rune, newlines kept: the same positions, with no punctuation inside code or
+// links to split a sentence on.
+func maskProse(s string) string {
+	mask := func(m string) string {
+		return strings.Map(func(r rune) rune {
+			if r == '\n' {
+				return r
+			}
+			return 'x'
+		}, m)
+	}
+	for _, re := range []*regexp.Regexp{proseMarkdownLinkRe, proseInlineCodeRe, proseURLRe} {
+		s = re.ReplaceAllStringFunc(s, mask)
+	}
+	return s
+}
+
 // splitSentences breaks a paragraph into sentence-like chunks while preserving list lines
-// and avoiding splits on common abbreviations or version numbers.
+// and avoiding splits on common abbreviations or version numbers. Punctuation inside
+// inline code, URLs and links does not end a sentence.
 func splitSentences(p string) []string {
 	var out []string
-	for _, line := range strings.Split(p, "\n") {
+	maskLines := strings.Split(maskProse(p), "\n")
+	for li, line := range strings.Split(p, "\n") {
+		// Masked spans start and end on non-space, so trimming both keeps them aligned.
+		masked := []rune(strings.TrimSpace(maskLines[li]))
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
 		// Split within a line on sentence-ending punctuation (. ! ?) followed by optional
-		// closing quotes/brackets/emphasis and whitespace.
-		runes := []rune(line)
+		// closing quotes/brackets/emphasis and whitespace, deciding on the masked line and
+		// cutting the raw one.
+		raw := []rune(line)
+		runes := masked
 		start := 0
 		parenDepth := 0
 		for i := 0; i < len(runes); i++ {
@@ -336,7 +356,7 @@ func splitSentences(p string) []string {
 				end++
 			}
 			if end == len(runes) || unicode.IsSpace(runes[end]) {
-				seg := strings.TrimSpace(string(runes[start:end]))
+				seg := strings.TrimSpace(string(raw[start:end]))
 				if seg != "" {
 					out = append(out, seg)
 				}
@@ -345,7 +365,7 @@ func splitSentences(p string) []string {
 			}
 		}
 		if start < len(runes) {
-			if seg := strings.TrimSpace(string(runes[start:])); seg != "" {
+			if seg := strings.TrimSpace(string(raw[start:])); seg != "" {
 				out = append(out, seg)
 			}
 		}
