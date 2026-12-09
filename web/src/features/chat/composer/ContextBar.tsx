@@ -10,16 +10,6 @@ import { displayFolder } from '../../../shared/machines/workspace-folder';
 import { Popover, SyPopover } from '../../../shared/Popover';
 import { Tooltip } from '../../../shared/Tooltip';
 
-/** One place the chat can run: a repo checkout or a Space on the machine. */
-export interface CheckoutOption {
-  key: string;
-  path: string;
-  name: string;
-  detail: string;
-  branch: string;
-  repoId?: string;
-}
-
 export interface ContextChange {
   workerId?: string;
   cwd?: string;
@@ -85,12 +75,11 @@ export interface ContextBarProps {
   onWorkFolderChange?: (folder: string) => void;
 }
 
-/** Quiet line under the composer: machine (or Orchestrator machines) · checkout · branch. */
+/** Quiet line under the composer: machine (or Orchestrator machines) · folder · branch. */
 export function ContextBar(props: ContextBarProps) {
   const app = useApp();
 
   const [checkoutOpen, setCheckoutOpen] = createSignal(false);
-  const [branchOpen, setBranchOpen] = createSignal(false);
   const [draftPath, setDraftPath] = createSignal('');
   const [dirSuggestions, setDirSuggestions] = createSignal<FSEntry[]>([]);
 
@@ -98,32 +87,9 @@ export function ContextBar(props: ContextBarProps) {
   const cwd = () => props.cwd || '~';
   const scope = (): MachineTarget => props.scope ?? ALL_MACHINES;
   const homeOnly = createMemo(() => !!props.scopeMode && scope().kind !== 'machine');
-  const machineName = createMemo(
-    () => app.fleet.workersById()[workerId()]?.name || (workerId() ? workerId() : 'localhost'),
-  );
-
-  const checkouts = createMemo<CheckoutOption[]>(() => []);
-  const currentCheckout = createMemo(
-    () => checkouts().find((c) => c.path === cwd()) ?? null,
-  );
-
-  const checkoutLabel = createMemo(() => {
-    const c = currentCheckout();
-    if (c) {
-      const detail = c.detail.startsWith('Main checkout')
-        ? 'Main checkout'
-        : c.branch || basenamePath(c.path);
-      return `${c.name} · ${detail}`;
-    }
+  const folderLabel = createMemo(() => {
     const p = cwd();
     return p === '~' ? 'Home folder' : basenamePath(p);
-  });
-
-  const displayBranch = createMemo(() => props.branch || currentCheckout()?.branch || '');
-  const branchOptions = createMemo(() => {
-    const c = currentCheckout();
-    if (!c?.repoId) return [];
-    return checkouts().filter((o) => o.repoId === c.repoId && o.branch);
   });
 
   // Live directory suggestions while the folder popover is open
@@ -151,12 +117,6 @@ export function ContextBar(props: ContextBarProps) {
       };
     },
   );
-
-  const pickCheckout = (c: CheckoutOption) => {
-    props.onChange?.({ cwd: c.path, branch: c.branch });
-    setCheckoutOpen(false);
-    setBranchOpen(false);
-  };
 
   const useDraftPath = () => {
     const p = draftPath().trim();
@@ -189,7 +149,7 @@ export function ContextBar(props: ContextBarProps) {
               <Tooltip text={cwd()}>
                 <span class="inline-flex items-center gap-1.5">
                   <Icon name="folder" size={12} />
-                  <span class="max-w-[240px] truncate">{checkoutLabel()}</span>
+                  <span class="max-w-[240px] truncate">{folderLabel()}</span>
                 </span>
               </Tooltip>
             }
@@ -199,7 +159,7 @@ export function ContextBar(props: ContextBarProps) {
               onWorkFolderChange={(f) => props.onWorkFolderChange?.(f)}
             />
           </Show>
-          <Show when={displayBranch()}>
+          <Show when={props.branch}>
             {(br) => (
               <span class="inline-flex items-center gap-1.5">
                 <Icon name="git-branch" size={12} />
@@ -247,43 +207,18 @@ export function ContextBar(props: ContextBarProps) {
                   class="sy-btn sy-btn-sm gap-1.5"
                   data-testid="context-checkout"
                   disabled={props.locked}
-                  aria-label={`Working folder: ${checkoutLabel()}`}
+                  aria-label={`Working folder: ${folderLabel()}`}
                 >
                   <Icon name="folder" size={12} />
-                  <span class="max-w-[220px] truncate">{checkoutLabel()}</span>
+                  <span class="max-w-[220px] truncate">{folderLabel()}</span>
                 </SyPopover.Trigger>
               </Tooltip>
 
               <SyPopover.Content
                 role="dialog"
-                aria-label="Checkout"
+                aria-label="Working folder"
                 class="sy-menu sy-menu-up z-50 outline-none w-[340px] max-w-[calc(100vw-16px)]"
               >
-                <div class="max-h-[220px] overflow-y-auto">
-                  <Show when={checkouts().length > 0}>
-                    <div class="sy-menu-heading">Checkouts on {machineName()}</div>
-                  </Show>
-                  <For each={checkouts()} keyed={(c) => c.key}>
-                    {(c) => (
-                      <button
-                        type="button"
-                        class="sy-menu-item items-center"
-                        aria-current={c().path === cwd() ? 'true' : undefined}
-                        onClick={() => pickCheckout(c())}
-                      >
-                        <Icon name="folder" size={13} />
-                        <span class="flex-1 min-w-0">
-                          <span class="sy-menu-label block truncate">{c().name}</span>
-                          <span class="sy-menu-desc block truncate">{c().detail}</span>
-                        </span>
-                        <Show when={c().path === cwd()}>
-                          <Icon name="check" size={13} />
-                        </Show>
-                      </button>
-                    )}
-                  </For>
-                </div>
-
                 <div class="sy-menu-heading">Any folder</div>
                 <div class="px-2 pb-2 space-y-1.5">
                   <input
@@ -338,59 +273,13 @@ export function ContextBar(props: ContextBarProps) {
           />
         </Show>
 
-        <Show when={displayBranch() || branchOptions().length > 0}>
-          <SyPopover
-            open={branchOpen()}
-            onOpenChange={(next) => setBranchOpen(next)}
-            placement="top-start"
-            gutter={8}
-          >
-            <Tooltip
-              text={
-                props.locked
-                  ? 'Fixed for this chat'
-                  : 'Switch to another checkout of this repo'
-              }
-            >
-              <SyPopover.Trigger
-                as="button"
-                type="button"
-                class="sy-btn sy-btn-sm gap-1.5"
-                data-testid="context-branch"
-                disabled={props.locked || branchOptions().length === 0}
-                aria-label={`Branch: ${displayBranch() || 'none'}`}
-              >
-                <Icon name="git-branch" size={12} />
-                <span class="max-w-[160px] truncate">{displayBranch() || 'no branch'}</span>
-              </SyPopover.Trigger>
-            </Tooltip>
-
-            <SyPopover.Content
-              role="menu"
-              aria-label="Branch"
-              class="sy-menu sy-menu-up z-50 outline-none w-[260px] max-w-[calc(100vw-16px)] max-h-[300px] overflow-y-auto"
-            >
-              <For each={branchOptions()} keyed={(c) => c.key}>
-                {(c) => (
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    class="sy-menu-item items-center"
-                    aria-checked={c().path === cwd() ? 'true' : 'false'}
-                    onClick={() => pickCheckout(c())}
-                  >
-                    <Icon name="git-branch" size={13} />
-                    <span class="flex-1 min-w-0">
-                      <span class="sy-menu-label block truncate">
-                        {c().branch || 'detached'}
-                      </span>
-                      <span class="sy-menu-desc block truncate">{c().path}</span>
-                    </span>
-                  </button>
-                )}
-              </For>
-            </SyPopover.Content>
-          </SyPopover>
+        <Show when={props.branch}>
+          {(br) => (
+            <span class="inline-flex items-center gap-1.5 px-2 text-[var(--sy-text-muted)]" data-testid="context-branch">
+              <Icon name="git-branch" size={12} />
+              <span class="max-w-[160px] truncate">{br()}</span>
+            </span>
+          )}
         </Show>
       </div>
     </Show>
