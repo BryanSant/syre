@@ -416,10 +416,11 @@ func (s *piSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) erro
 	cli := s.cli
 	s.mu.Unlock()
 
+	imgs, others := piEncodeImages(p.Attachments)
 	params := map[string]any{
-		"message": p.Text,
+		"message": withAttachedFiles(p.Text, others),
 	}
-	if imgs := piEncodeImages(p.Attachments); len(imgs) > 0 {
+	if len(imgs) > 0 {
 		params["images"] = imgs
 	}
 	var resp struct {
@@ -1029,15 +1030,18 @@ func piToolKind(name string) protocol.ToolCallKind {
 	}
 }
 
-func piEncodeImages(paths []string) []map[string]string {
-	var out []map[string]string
+// piEncodeImages encodes the image attachments Pi takes inline; others are the rest
+// (files of other types, and images too large or unreadable), for Pi to read from disk.
+func piEncodeImages(paths []string) (out []map[string]string, others []string) {
 	for _, p := range paths {
 		mt := mime.TypeByExtension(filepath.Ext(p))
 		if !strings.HasPrefix(mt, "image/") {
+			others = append(others, p)
 			continue
 		}
 		data, err := os.ReadFile(p)
 		if err != nil || len(data) == 0 || len(data) > acpAttachMax {
+			others = append(others, p)
 			continue
 		}
 		out = append(out, map[string]string{
@@ -1046,7 +1050,7 @@ func piEncodeImages(paths []string) []map[string]string {
 			"mimeType": mt,
 		})
 	}
-	return out
+	return out, others
 }
 
 func truncateBytes(s string, maxLen int) string {

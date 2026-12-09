@@ -607,12 +607,7 @@ func (s *claudeSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) 
 			otherFiles = append(otherFiles, path)
 		}
 	}
-	if len(otherFiles) > 0 {
-		if text != "" {
-			text += "\n\n"
-		}
-		text += "Attached files (read them from disk):\n- " + strings.Join(otherFiles, "\n- ")
-	}
+	text = withAttachedFiles(text, otherFiles)
 	if text != "" || len(content) == 0 {
 		content = append([]map[string]any{{"type": "text", "text": text}}, content...)
 	}

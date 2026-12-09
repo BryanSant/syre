@@ -160,3 +160,15 @@ func clearImageData(imgs []protocol.AgentImage) {
 		imgs[i].Data = nil
 	}
 }
+
+// withAttachedFiles appends to a prompt's text the attachments an engine does not send
+// inline, for the agent to read from disk.
+func withAttachedFiles(text string, files []string) string {
+	if len(files) == 0 {
+		return text
+	}
+	if text != "" {
+		text += "\n\n"
+	}
+	return text + "Attached files (read them from disk):\n- " + strings.Join(files, "\n- ")
+}

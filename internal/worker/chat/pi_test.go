@@ -506,3 +506,22 @@ func TestPiFailedOpenRemovesMCPExtension(t *testing.T) {
 		t.Fatalf("the MCP extension was left behind: %v", left)
 	}
 }
+
+// A Pi prompt sends images inline and names every other attachment for Pi to read.
+func TestPiAttachments(t *testing.T) {
+	dir := t.TempDir()
+	png := filepath.Join(dir, "shot.png")
+	txt := filepath.Join(dir, "notes.txt")
+	for _, f := range []string{png, txt} {
+		if err := os.WriteFile(f, []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imgs, others := piEncodeImages([]string{png, txt})
+	if len(imgs) != 1 || imgs[0]["mimeType"] != "image/png" || len(others) != 1 || others[0] != txt {
+		t.Fatalf("images %v, others %v", imgs, others)
+	}
+	if got := withAttachedFiles("look", others); got != "look\n\nAttached files (read them from disk):\n- "+txt {
+		t.Fatalf("message = %q", got)
+	}
+}
