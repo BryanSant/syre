@@ -170,3 +170,15 @@ type Dispatcher interface {
 	// Machine returns a machine by id (ok false: unknown).
 	Machine(ctx context.Context, id string) (Machine, bool)
 }
+
+// Links is what a hub core package asks of the machines' links beyond Dispatcher. It is
+// separate from Dispatcher so the domains' fakes of Dispatcher stay as they are.
+type Links interface {
+	// Linked reports whether machine has a live link.
+	Linked(machine string) bool
+	// Request sends a message to machine and waits for the reply that carries its id,
+	// until ctx ends.
+	Request(ctx context.Context, machine, msgType string, payload any) (protocol.Envelope, error)
+	// Label names machine for people: its name, else its id.
+	Label(ctx context.Context, machine string) string
+}

@@ -49,7 +49,10 @@ const (
 	partObserved     hubPart = "observed"
 )
 
-var _ fleet.Dispatcher = (*fleetDispatcher)(nil)
+var (
+	_ fleet.Dispatcher = (*fleetDispatcher)(nil)
+	_ fleet.Links      = (*fleetDispatcher)(nil)
+)
 
 func newFleetDispatcher(h *Hub) *fleetDispatcher {
 	return &fleetDispatcher{h: h, handlers: map[string]fleet.Handler{}, frames: map[byte]fleet.FrameHandler{},
@@ -142,6 +145,19 @@ func (d *fleetDispatcher) Machine(ctx context.Context, id string) (fleet.Machine
 		return fleet.Machine{}, false
 	}
 	return fleet.Machine{ID: w.ID, Name: w.Name}, true
+}
+
+// Linked reports whether machine has a live link.
+func (d *fleetDispatcher) Linked(machine string) bool { return d.h.IsWorkerConnected(machine) }
+
+// Request sends a message to machine and waits for its reply (RequestWorker).
+func (d *fleetDispatcher) Request(ctx context.Context, machine, msgType string, payload any) (protocol.Envelope, error) {
+	return d.h.RequestWorker(ctx, machine, msgType, payload)
+}
+
+// Label names machine for people (workerLabel).
+func (d *fleetDispatcher) Label(ctx context.Context, machine string) string {
+	return d.h.workerLabel(ctx, machine)
 }
 
 // --- the hub's side ---------------------------------------------------------------

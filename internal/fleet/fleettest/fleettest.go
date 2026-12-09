@@ -1,5 +1,6 @@
-// Package fleettest is a fake fleet.Dispatcher for domain tests: it records what a
-// domain sends, lets the test deliver machine messages, and plays machines linking.
+// Package fleettest is a fake fleet.Dispatcher and fleet.Links for domain and core
+// package tests: it records what a package sends, lets the test deliver machine
+// messages and answer requests, and plays machines linking and unlinking.
 package fleettest
 
 import (
@@ -33,10 +34,14 @@ type Fleet struct {
 	offline  map[string]bool
 	allDown  error
 	respond  func(Sent)
+	answer   func(Sent) (protocol.Envelope, error)
 	name     func(id string) string
 }
 
-var _ fleet.Dispatcher = (*Fleet)(nil)
+var (
+	_ fleet.Dispatcher = (*Fleet)(nil)
+	_ fleet.Links      = (*Fleet)(nil)
+)
 
 // New returns an empty fleet whose machines are all linked; Machine(id) is named
 // "box-"+id.
@@ -61,6 +66,14 @@ func (f *Fleet) Respond(fn func(Sent)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.respond = fn
+}
+
+// Answer plays the machines' replies to Request: fn gets each request and returns the
+// reply.
+func (f *Fleet) Answer(fn func(Sent) (protocol.Envelope, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answer = fn
 }
 
 // SetOffline makes sends to machine fail with fleet.ErrNoLink until it is set back.
@@ -142,6 +155,35 @@ func (f *Fleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
 	return fleet.Machine{ID: id, Name: f.name(id)}, true
 }
 
+// Linked implements fleet.Links: a machine is linked unless it is set offline.
+func (f *Fleet) Linked(machine string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.offline[machine]
+}
+
+// Request implements fleet.Links: it records the request as Send does and returns what
+// the Answer func replies (an empty envelope when none is set).
+func (f *Fleet) Request(_ context.Context, machine, msgType string, payload any) (protocol.Envelope, error) {
+	if err := f.Send(machine, msgType, payload); err != nil {
+		return protocol.Envelope{}, err
+	}
+	f.mu.Lock()
+	answer := f.answer
+	f.mu.Unlock()
+	if answer == nil {
+		return protocol.Envelope{}, nil
+	}
+	return answer(Sent{Machine: machine, Type: msgType, Payload: payload})
+}
+
+// Label implements fleet.Links: the machine's name, as Machine reports it.
+func (f *Fleet) Label(_ context.Context, machine string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.name(machine)
+}
+
 // Queues returns the queues the domain added.
 func (f *Fleet) Queues() []fleet.Queue {
 	f.mu.Lock()
@@ -191,6 +233,28 @@ func (f *Fleet) Link(machine string, active ...string) {
 	for _, w := range ws {
 		if w.w.Current != nil {
 			w.w.Current(ctx, link)
+		}
+	}
+}
+
+// Unlink plays machine's link (Seq 2) ending while it is the machine's current one:
+// every watcher is told Unlinked, then Disconnected, and sends to it fail until it links
+// again.
+func (f *Fleet) Unlink(machine string) {
+	f.mu.Lock()
+	ws := append([]watch(nil), f.watchers...)
+	f.offline[machine] = true
+	f.mu.Unlock()
+	ctx := context.Background()
+	link := fleet.Link{Machine: machine, Seq: 2}
+	for _, w := range ws {
+		if w.w.Unlinked != nil {
+			w.w.Unlinked(ctx, link)
+		}
+	}
+	for _, w := range ws {
+		if w.w.Disconnected != nil {
+			w.w.Disconnected(ctx, machine)
 		}
 	}
 }

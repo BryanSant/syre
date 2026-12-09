@@ -1,8 +1,12 @@
 package controller
 
 import (
+	"errors"
 	"slices"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // TestHubPartLinkHookOrder pins the order the hub parts' link hooks run in, which is the
@@ -48,5 +52,22 @@ func TestHubPartLinkHookOrder(t *testing.T) {
 		if !slices.Equal(c.got, c.want) {
 			t.Errorf("%s hooks run in the order %q, want %q", c.what, c.got, c.want)
 		}
+	}
+}
+
+// TestFleetDispatcherLinks checks the dispatcher's fleet.Links against a machine that is
+// not linked: it is not Linked, a Request fails as RequestWorker does, and its Label is
+// its id.
+func TestFleetDispatcherLinks(t *testing.T) {
+	th := newTestHub(t)
+	var links fleet.Links = th.h.dispatch
+	if links.Linked("m-gone") {
+		t.Fatal("an unknown machine is linked")
+	}
+	if _, err := links.Request(t.Context(), "m-gone", protocol.MsgGitInspect, nil); !errors.Is(err, errWorkerNotConnected) {
+		t.Fatalf("Request to an unlinked machine = %v, want errWorkerNotConnected", err)
+	}
+	if got := links.Label(t.Context(), "m-gone"); got != "m-gone" {
+		t.Fatalf("Label = %q, want the id", got)
 	}
 }
