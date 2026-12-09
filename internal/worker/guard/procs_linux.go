@@ -3,11 +3,12 @@
 package guard
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/procstat"
 )
 
 // listProcs lists every process from /proc/<pid>/stat.
@@ -22,23 +23,11 @@ func listProcs() ([]procInfo, error) {
 		if err != nil {
 			continue
 		}
-		stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		st, err := procstat.Read("/proc", pid)
 		if err != nil {
 			continue
 		}
-		// pid (comm) state ppid pgrp ... starttime(22nd): comm may contain spaces.
-		i := bytes.LastIndexByte(stat, ')')
-		if i < 0 {
-			continue
-		}
-		f := strings.Fields(string(stat[i+1:]))
-		if len(f) < 20 {
-			continue
-		}
-		ppid, _ := strconv.Atoi(f[1])
-		pgid, _ := strconv.Atoi(f[2])
-		start, _ := strconv.ParseUint(f[19], 10, 64)
-		out = append(out, procInfo{pid: pid, ppid: ppid, pgid: pgid, start: start})
+		out = append(out, procInfo{pid: pid, ppid: st.PPID, pgid: st.PGID, start: st.StartTicks})
 	}
 	return out, nil
 }

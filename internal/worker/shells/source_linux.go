@@ -3,15 +3,13 @@
 package shells
 
 import (
-	"bytes"
 	"os"
 	"strconv"
 	"strings"
 	"time"
-)
 
-// clockTicks is USER_HZ, 100 on every Linux syred runs on.
-const clockTicks = 100
+	"github.com/BryanSant/syre/internal/procstat"
+)
 
 // procSource reads /proc: no process spawned per tick.
 type procSource struct {
@@ -26,19 +24,8 @@ func OSSource() Source { return &procSource{root: "/proc"} }
 func ProcSourceAt(root string) Source { return &procSource{root: root} }
 
 func (s *procSource) bootTime() time.Time {
-	if !s.boot.IsZero() {
-		return s.boot
-	}
-	raw, err := os.ReadFile(s.root + "/stat")
-	if err != nil {
-		return time.Time{}
-	}
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		if v, ok := strings.CutPrefix(line, "btime "); ok {
-			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
-				s.boot = time.Unix(n, 0)
-			}
-		}
+	if s.boot.IsZero() {
+		s.boot = procstat.BootTime(s.root)
 	}
 	return s.boot
 }
@@ -55,45 +42,23 @@ func (s *procSource) Snapshot() ([]Proc, error) {
 		if err != nil || pid <= 0 {
 			continue
 		}
-		raw, err := os.ReadFile(s.root + "/" + e.Name() + "/stat")
+		st, err := procstat.Read(s.root, pid)
 		if err != nil {
 			continue // exited meanwhile
 		}
-		if p, ok := parseStat(pid, raw, boot); ok {
-			out = append(out, p)
-		}
+		out = append(out, procOf(pid, st, boot))
 	}
 	return out, nil
 }
 
-// parseStat parses /proc/<pid>/stat: "pid (comm) state ppid pgrp session tty tpgid
-// flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice
-// num_threads itrealvalue starttime …". comm may hold spaces and parentheses.
-func parseStat(pid int, raw []byte, boot time.Time) (Proc, bool) {
-	open := bytes.IndexByte(raw, '(')
-	end := bytes.LastIndexByte(raw, ')')
-	if open < 0 || end < open {
-		return Proc{}, false
+// procOf is the process a /proc/<pid>/stat line describes.
+func procOf(pid int, st procstat.Stat, boot time.Time) Proc {
+	p := Proc{PID: pid, Name: st.Comm, Zombie: st.Exited(), PPID: st.PPID, PGID: st.PGID,
+		CPU: st.CPU(), CPUKnown: true, Start: st.Start(boot)}
+	if st.TPGID > 0 {
+		p.TPGID = st.TPGID
 	}
-	p := Proc{PID: pid, Name: string(raw[open+1 : end])}
-	f := strings.Fields(string(raw[end+1:]))
-	if len(f) < 20 {
-		return Proc{}, false
-	}
-	p.Zombie = f[0] == "Z" || f[0] == "X"
-	p.PPID, _ = strconv.Atoi(f[1])
-	p.PGID, _ = strconv.Atoi(f[2])
-	if tp, err := strconv.Atoi(f[5]); err == nil && tp > 0 {
-		p.TPGID = tp
-	}
-	ut, _ := strconv.ParseInt(f[11], 10, 64)
-	st, _ := strconv.ParseInt(f[12], 10, 64)
-	p.CPU = time.Duration(ut+st) * time.Second / clockTicks
-	p.CPUKnown = true
-	if start, err := strconv.ParseInt(f[19], 10, 64); err == nil && !boot.IsZero() {
-		p.Start = boot.Add(time.Duration(start) * time.Second / clockTicks)
-	}
-	return p, true
+	return p
 }
 
 // Details reads /proc/<pid>/io: rchar + wchar count every read and write syscall

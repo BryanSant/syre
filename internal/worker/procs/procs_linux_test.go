@@ -7,23 +7,6 @@ import (
 	"time"
 )
 
-func TestParseStat(t *testing.T) {
-	boot := time.Unix(1_000_000, 0)
-	// comm with a space and a parenthesis; utime 150, stime 50, starttime 12345, rss 300.
-	line := "4242 (my (odd) proc) S 1 4242 4242 0 -1 4194560 100 0 0 0 150 50 0 0 20 0 3 0 12345 123456789 300 18446744073709551615"
-	p, ok := parseStat(4242, []byte(line), boot, 4096)
-	if !ok {
-		t.Fatal("not parsed")
-	}
-	if p.Name != "my (odd) proc" || p.PPID != 1 || p.CPU != 2*time.Second || p.RSS != 300*4096 ||
-		!p.Start.Equal(boot.Add(123450*time.Millisecond)) {
-		t.Fatalf("parsed %+v", p)
-	}
-	if _, ok := parseStat(1, []byte("1 (short) S 0"), boot, 4096); ok {
-		t.Fatal("a truncated line parsed")
-	}
-}
-
 func TestReadProcSkipsVanished(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, s string) {

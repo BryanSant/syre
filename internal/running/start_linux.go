@@ -7,6 +7,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/procstat"
 )
 
 // ProcessStart is pid's start time (/proc/<pid>/stat's starttime, in clock ticks since
@@ -15,29 +17,14 @@ func ProcessStart(pid int) (string, error) {
 	if pid <= 0 {
 		return "", errors.New("no pid")
 	}
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	st, err := procstat.Read("/proc", pid)
 	if err != nil {
 		return "", err
 	}
-	return parseStat(string(raw))
-}
-
-// parseStat reads the state and start time from a /proc/<pid>/stat line. The command
-// name (field 2) is in parentheses and may contain spaces and parentheses itself.
-func parseStat(stat string) (string, error) {
-	i := strings.LastIndexByte(stat, ')')
-	if i < 0 {
-		return "", errors.New("malformed /proc stat")
+	if st.Exited() {
+		return "", fmt.Errorf("process has exited (state %c)", st.State)
 	}
-	f := strings.Fields(stat[i+1:])
-	// f[0] is field 3 (state); starttime is field 22.
-	if len(f) < 20 {
-		return "", errors.New("malformed /proc stat")
-	}
-	if f[0] == "Z" || f[0] == "X" {
-		return "", fmt.Errorf("process has exited (state %s)", f[0])
-	}
-	return f[19], nil
+	return strconv.FormatUint(st.StartTicks, 10), nil
 }
 
 // DetectService reports the systemd user unit that started this process: systemd sets

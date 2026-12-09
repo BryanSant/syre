@@ -3,9 +3,10 @@
 package observe
 
 import (
-	"bytes"
-	"os"
-	"strconv"
+	"errors"
+	"io/fs"
+
+	"github.com/BryanSant/syre/internal/procstat"
 )
 
 // procRoot is where procGone reads the process table (tests point it at a fake /proc).
@@ -15,14 +16,9 @@ var procRoot = "/proc"
 // readable for a process that hides its cwd and fd (a non-dumpable one), so
 // this is a cheap check that needs no full process listing.
 func procGone(pid int) bool {
-	raw, err := os.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/stat")
+	st, err := procstat.Read(procRoot, pid)
 	if err != nil {
-		return os.IsNotExist(err)
+		return errors.Is(err, fs.ErrNotExist)
 	}
-	end := bytes.LastIndexByte(raw, ')')
-	if end < 0 || end+2 >= len(raw) {
-		return false
-	}
-	st := raw[end+2]
-	return st == 'Z' || st == 'X'
+	return st.Exited()
 }
