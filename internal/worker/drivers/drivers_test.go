@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -143,5 +144,28 @@ func TestShellInteractiveRunsCommandThenStaysOpen(t *testing.T) {
 	plain := (&ShellDriver{}).BuildCommand(LaunchOptions{Mode: "interactive"})
 	if len(plain.Args) != 1 || plain.Args[0] != "-l" {
 		t.Fatalf("plain interactive argv = %q", plain.Args)
+	}
+}
+
+// A CLI installed in ~/.local/bin is found off PATH, with its Windows extension.
+func TestFindBinaryUserInstallDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", "")
+	name := "syre-fake-agent-cli"
+	file := name
+	if runtime.GOOS == "windows" {
+		file += ".exe"
+	}
+	dir := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, file), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := FindBinary(name); !ok || got != filepath.Join(dir, file) {
+		t.Fatalf("FindBinary = %q, %v", got, ok)
 	}
 }

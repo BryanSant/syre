@@ -28,29 +28,15 @@ func FindBinary(name string) (string, bool) {
 	if p, err := exec.LookPath(name); err == nil {
 		return p, true
 	}
-	var candidates []string
+	var dirs []string
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates,
-			filepath.Join(home, ".local", "bin", name),
-			filepath.Join(home, "bin", name),
-		)
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin"))
 	}
 	if runtime.GOOS != "windows" {
-		candidates = append(candidates,
-			filepath.Join("/opt/homebrew/bin", name),
-			filepath.Join("/usr/local/bin", name),
-		)
+		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
 	}
-	for _, c := range candidates {
-		info, err := os.Stat(c)
-		if err != nil || info.IsDir() {
-			continue
-		}
-		if runtime.GOOS == "windows" || info.Mode()&0o111 != 0 {
-			return c, true
-		}
-	}
-	return "", false
+	// The same lookup as PATH's, so on Windows these find claude.exe or claude.cmd too.
+	return lookPathIn(name, strings.Join(dirs, string(os.PathListSeparator)))
 }
 
 // lookPathIn searches pathEnv for an executable matching name without mutating
