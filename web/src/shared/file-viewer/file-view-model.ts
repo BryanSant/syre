@@ -32,7 +32,7 @@ export interface FileViewRequest {
 }
 
 /** One side-by-side-able change. whole: the full file before and after; else fragments. */
-export interface DiffContent {
+interface DiffContent {
   original: string;
   modified: string;
   whole: boolean;
@@ -40,7 +40,7 @@ export interface DiffContent {
 }
 
 /** A file's text with where it came from. */
-export interface FileContent {
+interface FileContent {
   text: string;
   origin: 'written' | 'read' | 'edited';
   /** The text is cut short (the card's input cap, a read's output cap, a size limit). */
@@ -73,7 +73,7 @@ export function isReadCall(call: ViewerCall | undefined): boolean {
 }
 
 /** The call with its input replaced by the hub's full input, when there is one. */
-export function fullCall(call: ViewerCall, detail: ToolCallDetail | null): ViewerCall {
+function fullCall(call: ViewerCall, detail: ToolCallDetail | null): ViewerCall {
   return detail?.input ? { ...call, input: detail.input } : call;
 }
 
@@ -102,7 +102,7 @@ export function snapshotFor(detail: ToolCallDetail | null, path: string): ToolFi
 }
 
 /** The diffs an edit call shows, from its (full) input. */
-export function editDiffs(call: ViewerCall): FileDiff[] {
+function editDiffs(call: ViewerCall): FileDiff[] {
   const v = toolView(call as ShownToolCall);
   return v.shape === 'edit' ? v.files : [];
 }

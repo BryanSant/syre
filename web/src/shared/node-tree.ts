@@ -7,7 +7,7 @@ import { ActivityNode } from '../core/models/activity.models';
  * shown: never at the top.
  */
 
-export interface PlacedNode {
+interface PlacedNode {
   node: ActivityNode;
   /** 0: directly under the session's row. */
   depth: number;

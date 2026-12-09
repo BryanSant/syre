@@ -2,7 +2,7 @@ import { createMemo } from 'solid-js';
 
 const CIRCUMFERENCE = 2 * Math.PI * 7.5;
 
-export interface UsageRingProps {
+interface UsageRingProps {
   percent?: number;
   tone?: 'ok' | 'warning' | 'exhausted' | string;
   size?: number;

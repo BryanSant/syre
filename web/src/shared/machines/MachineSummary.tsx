@@ -3,7 +3,7 @@ import type { Worker } from '../../core/models/syre.models';
 import { LabelChips } from './LabelChips';
 import { machineSpec } from './machine-specs';
 
-export interface MachineSummaryProps {
+interface MachineSummaryProps {
   worker: Worker;
   showLabels?: boolean;
   class?: string;

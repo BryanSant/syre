@@ -53,7 +53,7 @@ function formatDate(raw: string): string {
   }).format(d);
 }
 
-export interface FileViewerProps {
+interface FileViewerProps {
   req: FileViewRequest;
   /** In a Command tab: no dock or close buttons (the tab has its own close). */
   docked?: boolean;

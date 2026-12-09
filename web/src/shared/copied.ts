@@ -1,7 +1,7 @@
 import { type Accessor, createSignal, onSettled } from 'solid-js';
 
 /** How long a "Copied" confirmation shows. */
-export const COPIED_MS = 1600;
+const COPIED_MS = 1600;
 
 /**
  * Copy to the clipboard with a short "Copied" confirmation: copy(key, text) writes text

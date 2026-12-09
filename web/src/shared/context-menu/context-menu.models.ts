@@ -9,11 +9,11 @@ export interface ContextMenuAction {
   action: () => void | Promise<void>;
 }
 
-export interface ContextMenuSeparator {
+interface ContextMenuSeparator {
   type: 'separator';
 }
 
-export interface ContextMenuHeading {
+interface ContextMenuHeading {
   type: 'heading';
   label: string;
 }

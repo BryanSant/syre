@@ -3,13 +3,13 @@ import { useApp } from '../../core/app-context';
 import type { ContextMenuEntry, ContextMenuProvider } from './context-menu.models';
 import type { ContextMenuService } from './context-menu.service';
 
-export type ContextMenuSource = readonly ContextMenuEntry[] | ContextMenuProvider;
+type ContextMenuSource = readonly ContextMenuEntry[] | ContextMenuProvider;
 
 /**
  * Imperatively attaches a `contextmenu` listener to `el` that resolves `source`
  * and opens Syre's custom context menu via `menu.open(...)`. Returns a cleanup function.
  */
-export function attachContextMenu(
+function attachContextMenu(
   el: HTMLElement,
   menu: ContextMenuService,
   source: ContextMenuSource | (() => ContextMenuSource),

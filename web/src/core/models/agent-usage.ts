@@ -2,7 +2,7 @@
 import { AgentAccount, AgentRateLimit, FleetAccount, RATE_LIMIT_WINDOW_CREDITS } from './agent-chat.models';
 
 /** Near-limit threshold for the amber state. */
-export const USAGE_WARN_PERCENT = 80;
+const USAGE_WARN_PERCENT = 80;
 
 /** Human name for a window id: five_hour -> "5-hour", seven_day -> "weekly", ... */
 export function windowName(window: string | undefined): string {

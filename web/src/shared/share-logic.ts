@@ -1,7 +1,7 @@
 import type { ShareResolution } from '../core/models/syre.models';
 
 /** A Syre Share preset (ShareDial, the policy editor). */
-export interface SharePreset {
+interface SharePreset {
   id: string;
   label: string;
   pct: number;

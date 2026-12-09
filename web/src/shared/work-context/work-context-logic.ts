@@ -36,10 +36,10 @@ export interface WorkContextSelection extends WorkContext {
 
 export type WorkStep = 'project' | 'work' | 'repo' | 'branch' | 'where';
 /** How a step shows: answered on the summary line, asked in its own row, or not at all. */
-export type StepView = 'summary' | 'row' | 'hidden';
+type StepView = 'summary' | 'row' | 'hidden';
 
 /** The steps the entry point (or the steps before them) already answer. */
-export interface KnownSteps {
+interface KnownSteps {
   project: boolean;
   work: boolean;
   repo: boolean;
@@ -63,7 +63,7 @@ export function knownSteps(ctx: Partial<WorkContext>, candidateRepoIds: readonly
 }
 
 /** The current answers, as the steps use them. */
-export interface StepState {
+interface StepState {
   projectId: string;
   repoIds: readonly string[];
   paths: readonly string[];
@@ -91,7 +91,7 @@ export function hasRepo(state: Pick<StepState, 'repoIds' | 'paths'>): boolean {
   return state.repoIds.length > 0 || state.paths.some((p) => !!p.trim() && p.trim() !== '~');
 }
 
-export interface SummarySegment {
+interface SummarySegment {
   step: 'project' | 'work' | 'repo';
   label: string;
 }
@@ -213,7 +213,7 @@ export function slugify(text: string, maxWords = 4, maxLen = 24): string {
 }
 
 /** What a branch template needs besides the work item (SYR-3XZER). */
-export interface BranchTemplateContext {
+interface BranchTemplateContext {
   /** The project's template, else the fleet's ('' = Syre's default). */
   template?: string;
   user?: string;
@@ -326,7 +326,7 @@ export function machineForRepo(workers: readonly Worker[], repo: Repo | undefine
 }
 
 /** What the user typed in the repo step. */
-export type TypedRepo =
+type TypedRepo =
   | { kind: 'repo'; repoId: string }
   | { kind: 'path'; path: string; workerId?: string }
   | { kind: 'unknown'; error: string };

@@ -4,7 +4,7 @@
  * normalizeWorkspaceFolder.
  */
 
-export interface WorkspaceSuggestion {
+interface WorkspaceSuggestion {
   path: string;
   machine_ids: string[];
   count: number;

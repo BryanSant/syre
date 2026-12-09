@@ -6,7 +6,7 @@ export const CHUNK_LINES = 200;
 /** Lines of context a chunk whose predecessor is not tokenized guesses its state from. */
 const CONTEXT_LINES = 40;
 /** Past these a file is shown as plain text ("too large to highlight"). */
-export const HIGHLIGHT_MAX_BYTES = 768 * 1024;
+const HIGHLIGHT_MAX_BYTES = 768 * 1024;
 export const HIGHLIGHT_MAX_LINES = 30_000;
 
 /** Whether text of this size is highlighted at all. */

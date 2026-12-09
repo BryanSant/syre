@@ -31,7 +31,7 @@ const COLUMNS: readonly Column[] = [
   { id: 'tasks', label: 'Tasks', cls: 'hidden sm:table-cell' },
 ];
 
-export interface MachineTableProps {
+interface MachineTableProps {
   selectable?: boolean;
   /** Selected machine IDs (select mode). */
   selection?: ReadonlySet<string>;

@@ -6,7 +6,7 @@
  * each machine are this device's own, kept in localStorage.
  */
 
-export interface LinkEditor {
+interface LinkEditor {
   id: string;
   name: string;
   /** vscode: vscode://file/… and vscode://vscode-remote/ssh-remote+host/…; zed: zed://file, zed://ssh. */
@@ -89,7 +89,7 @@ export function isAbsolutePath(path: string, os: string): boolean {
   return os === 'windows' ? /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\') : path.startsWith('/');
 }
 
-export interface LinkTarget {
+interface LinkTarget {
   path: string;
   line: number;
   /** The OS of the machine that holds the file. */

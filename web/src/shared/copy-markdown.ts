@@ -20,7 +20,7 @@ const clipboardMarked = new Marked({
   },
 });
 
-export function markdownToHtml(md: string): string {
+function markdownToHtml(md: string): string {
   return clipboardMarked.parse(md, { async: false }) as string;
 }
 

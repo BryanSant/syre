@@ -1847,20 +1847,6 @@ export interface DispatchTaskRequest {
   timeout_seconds?: number;
 }
 
-export interface WorkspaceTab {
-  id: string; // 'orchestrator' or taskId
-  kind: 'orchestrator' | 'terminal';
-  title: string;
-  pinned: boolean;
-  taskId?: string;
-  workerId?: string;
-  agent?: string;
-  model?: string;
-  sessionKind?: TaskSessionKind;
-  origin?: TaskOrigin;
-  interactiveMode: boolean;
-}
-
 export interface Envelope<T = unknown> {
   type: string;
   id?: string;

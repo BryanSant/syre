@@ -5,7 +5,7 @@
  */
 
 /** What a diff row is. */
-export type LineOp = 'equal' | 'remove' | 'add';
+type LineOp = 'equal' | 'remove' | 'add';
 
 /** One line of a line diff: 0-based indexes into the old and new lines, -1 when absent. */
 export interface LineEdit {
@@ -14,14 +14,14 @@ export interface LineEdit {
   new: number;
 }
 
-export interface LineDiff {
+interface LineDiff {
   edits: LineEdit[];
   /** The edit distance passed the bound: the middle is shown as removed then added. */
   approximate: boolean;
 }
 
 /** Edits past which a diff stops searching for the shortest script. */
-export const MAX_DIFF_EDITS = 1000;
+const MAX_DIFF_EDITS = 1000;
 
 /** Splits text into lines; a trailing newline makes no extra empty line. */
 export function splitLines(text: string): string[] {
@@ -200,7 +200,7 @@ export type DisplayRow =
 /** Unchanged lines kept around a change when the rest folds. */
 export const FOLD_CONTEXT = 3;
 /** Shortest run of unchanged lines that folds. */
-export const MIN_FOLD = 8;
+const MIN_FOLD = 8;
 
 /**
  * The rows to show over `count` underlying rows (`changed(i)`: row i is a change):
@@ -260,7 +260,7 @@ export function hunkStarts(rows: readonly DisplayRow[], changed: (row: number) =
 }
 
 /** Where a line is in the display: its index, or the fold that hides it. */
-export type Located = { index: number } | { fold: number } | null;
+type Located = { index: number } | { fold: number } | null;
 
 /**
  * Finds the display row of the underlying row `target` (a line's row): its display index,
@@ -276,7 +276,7 @@ export function locateRow(rows: readonly DisplayRow[], target: number): Located 
 }
 
 /** A changed span of a line: [start, end) in UTF-16 code units. */
-export type Span = readonly [number, number];
+type Span = readonly [number, number];
 
 export interface IntraLine {
   old: Span[];
@@ -284,7 +284,7 @@ export interface IntraLine {
 }
 
 /** Lines longer than this get no intra-line spans. */
-export const INTRA_MAX_CHARS = 1000;
+const INTRA_MAX_CHARS = 1000;
 
 const WORD = /[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu;
 
@@ -337,7 +337,7 @@ export function intraLine(oldText: string, newText: string): IntraLine | null {
 }
 
 /** A piece of a line's text, marked when it is inside a changed span. */
-export interface MarkedPiece {
+interface MarkedPiece {
   text: string;
   color?: string;
   changed: boolean;

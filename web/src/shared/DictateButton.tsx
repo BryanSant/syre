@@ -9,7 +9,7 @@ import {
 import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
 
-export interface DictateButtonProps {
+interface DictateButtonProps {
   /** Existing text in the target field when dictation starts. */
   base?: string;
   /** Emits the updated field text (base + spoken transcript) as speech arrives. */

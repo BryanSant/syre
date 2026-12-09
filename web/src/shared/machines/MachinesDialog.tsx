@@ -11,7 +11,7 @@ import { errorText } from '../error-text';
 
 export type { MachinesDialogState, MachinesMode };
 
-export interface MachinesDialogProps {
+interface MachinesDialogProps {
   state: MachinesDialogState;
   /** The hub's first run: the add pane says "Add your first machine". */
   firstRun?: boolean;
@@ -29,7 +29,7 @@ export interface MachinesDialogProps {
  * One dialog for the fleet: browse every machine with its specs and labels,
  * select machines (save them as a group, or use them for a chat's scope), or add a machine.
  */
-export function MachinesDialog(props: MachinesDialogProps) {
+function MachinesDialog(props: MachinesDialogProps) {
   const app = useApp();
   const fleet = app.fleet;
 

@@ -7,7 +7,7 @@ import { afterPaint, animationsEnabled, createArmed, disarm, exitFallbackMs, rea
  * Where a row is in its life. `entering` is drawn shut for one paint, so the transition to
  * `present` (open) can start; `leaving` shuts it again and it goes when that ends.
  */
-export type Presence = 'entering' | 'present' | 'leaving';
+type Presence = 'entering' | 'present' | 'leaving';
 
 interface Entry<T> {
   key: string;
@@ -22,7 +22,7 @@ interface Snapshot<T> {
   reset: unknown;
 }
 
-export interface PresenceListProps<T> {
+interface PresenceListProps<T> {
   /** The items, in display order. */
   each: readonly T[];
   /** A stable, unique key per item: a row keeps its DOM (and focus) while its key does. */

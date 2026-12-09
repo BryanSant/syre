@@ -3,7 +3,7 @@ import './LabelChips.css';
 
 let nextListId = 0;
 
-export interface LabelChipsProps {
+interface LabelChipsProps {
   labels?: readonly string[];
   editable?: boolean;
   /** Labels already in use elsewhere, offered as type-ahead. */

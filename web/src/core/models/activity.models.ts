@@ -146,7 +146,7 @@ export function isNodeFinished(n: Pick<ActivityNode, 'state'>): boolean {
 }
 
 /** Whether a node is an agent (a sub-agent or an agent process). */
-export function isAgentNode(n: Pick<ActivityNode, 'kind'>): boolean {
+function isAgentNode(n: Pick<ActivityNode, 'kind'>): boolean {
   switch (n.kind) {
     case 'subagent':
     case 'agent':

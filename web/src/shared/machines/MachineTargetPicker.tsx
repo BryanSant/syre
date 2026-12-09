@@ -13,7 +13,7 @@ import {
   targetChipText,
 } from './machine-target';
 
-export interface MachineTargetPickerProps {
+interface MachineTargetPickerProps {
   mode?: 'scope' | 'host';
   /** Scope mode: where work may go. */
   value?: MachineTarget;

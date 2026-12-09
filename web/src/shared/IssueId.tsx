@@ -1,7 +1,7 @@
 import { createMemo } from 'solid-js';
 import { type LabeledIssue, issueInternalNote, issueLabel } from '../core/models/issue-label';
 
-export interface IssueIdProps {
+interface IssueIdProps {
   issue?: LabeledIssue | null;
   label?: string | null;
   note?: string | null;

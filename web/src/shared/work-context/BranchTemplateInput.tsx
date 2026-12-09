@@ -10,7 +10,7 @@ function slug(s: string): string {
 
 const VARS_HINT = BRANCH_VARS.map((v) => `{${v}}`).join(' ');
 
-export interface BranchTemplateInputProps {
+interface BranchTemplateInputProps {
   value?: string;
   placeholder?: string;
   label?: string;

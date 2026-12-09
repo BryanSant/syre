@@ -4,7 +4,7 @@ import { ModalDialog } from '../ModalDialog';
 import { FileViewer } from './FileViewer';
 
 /** The file viewer dialog, mounted once at the application root: Esc, backdrop and Close dismiss it. */
-export function FileViewerHost() {
+function FileViewerHost() {
   const app = useApp();
 
   return (

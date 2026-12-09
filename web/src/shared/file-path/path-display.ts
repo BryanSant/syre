@@ -6,7 +6,7 @@
  * itself shortened in its middle, keeping its extension. Pure; no Angular.
  */
 
-export interface PathRoot {
+interface PathRoot {
   /** The repo's top-level folder on the worker. */
   path: string;
   /** What the path is shown from: the repo's name (a checkout's repo). */
@@ -21,7 +21,7 @@ export interface PathRoots {
 }
 
 /** A path split for display: first segment, the directories after it, the file name. */
-export interface PathParts {
+interface PathParts {
   /** `syre`, `~`, `/private`, `C:\Users`, or '' when the path is a bare name. */
   first: string;
   dirs: string[];
@@ -31,13 +31,13 @@ export interface PathParts {
   absolute: string;
 }
 
-export const ELLIPSIS = '…';
+const ELLIPSIS = '…';
 
 const WIN_ABS = /^[A-Za-z]:[\\/]/;
 const UNC = /^\\\\[^\\]+\\[^\\]+/;
 
 /** A path's style: Windows (drive or UNC, or backslashes only) or POSIX. */
-export function isWindowsPath(p: string): boolean {
+function isWindowsPath(p: string): boolean {
   return WIN_ABS.test(p) || UNC.test(p) || (p.includes('\\') && !p.includes('/'));
 }
 

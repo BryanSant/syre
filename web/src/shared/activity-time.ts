@@ -5,7 +5,7 @@ import { formatDuration } from './duration';
  */
 
 /** Parses an ISO/RFC 3339 timestamp into epoch milliseconds, or NaN when missing/invalid. */
-export function parseTimeMs(iso: string | undefined): number {
+function parseTimeMs(iso: string | undefined): number {
   if (!iso) return Number.NaN;
   return Date.parse(iso);
 }
@@ -51,7 +51,7 @@ export function formatLocalTime(iso: string | undefined, withSeconds = true): st
 }
 
 /** Formats a UTC ISO timestamp as a full local date + time + timezone abbreviation. */
-export function formatLocalDateTime(iso: string | undefined): string {
+function formatLocalDateTime(iso: string | undefined): string {
   const ms = parseTimeMs(iso);
   if (!Number.isFinite(ms)) return '';
   return new Date(ms).toLocaleString(undefined, {

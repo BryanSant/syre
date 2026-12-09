@@ -2,13 +2,13 @@ import type { JSX } from '@solidjs/web';
 import { For } from 'solid-js';
 import { Icon } from './Icon';
 
-export interface SegmentedRadioOption<T extends string> {
+interface SegmentedRadioOption<T extends string> {
   value: T;
   label: string;
   icon?: string;
 }
 
-export interface SegmentedRadioProps<T extends string, O extends SegmentedRadioOption<T>> {
+interface SegmentedRadioProps<T extends string, O extends SegmentedRadioOption<T>> {
   options: ReadonlyArray<O>;
   value: T;
   onChange: (value: T) => void;

@@ -4,12 +4,12 @@ import type { JSX } from '@solidjs/web';
 import { Icon } from './Icon';
 import { fadeOutDetached } from './motion/motion';
 
-export type ModalAlign = 'center' | 'top' | 'sheet';
+type ModalAlign = 'center' | 'top' | 'sheet';
 
 const FOCUSABLE =
   'button, [href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
-export interface ModalDialogProps {
+interface ModalDialogProps {
   /** Controlled open state. */
   open: boolean;
   /** Called when the dialog opens or closes (Escape, backdrop click, or close button). */

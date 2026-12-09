@@ -50,7 +50,7 @@ const SCREEN_NAME: Record<PhoneScreen, string> = {
   final: 'Branch and where',
 };
 
-export interface WorkContextBarProps {
+interface WorkContextBarProps {
   /** What the entry point knows; steps already answered collapse into the summary line. */
   context?: Partial<WorkContext>;
   /** Session-defaults machine, used when neither the context nor a repo checkout picks one. */

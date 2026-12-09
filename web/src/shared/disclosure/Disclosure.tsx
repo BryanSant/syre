@@ -1,7 +1,7 @@
 import { omit } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 
-export interface DisclosureChevronProps {
+interface DisclosureChevronProps {
   /** Turns the chevron down. */
   open: boolean;
 }
@@ -13,7 +13,7 @@ export interface DisclosureChevronProps {
  * disclosure in the app has the same one. Decorative: the control around it carries
  * `aria-expanded` and the accessible name. Use it through `DisclosureButton`.
  */
-export function DisclosureChevron(props: DisclosureChevronProps) {
+function DisclosureChevron(props: DisclosureChevronProps) {
   return (
     <span
       class="sy-disclosure-chevron"
@@ -24,7 +24,7 @@ export function DisclosureChevron(props: DisclosureChevronProps) {
   );
 }
 
-export interface DisclosureButtonProps
+interface DisclosureButtonProps
   extends Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'aria-expanded' | 'children'> {
   /** Whether the region this button shows and hides is open. */
   expanded: boolean;

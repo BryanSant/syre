@@ -10,7 +10,7 @@ import {
 
 let nextId = 0;
 
-export interface WorkspaceFolderInputProps {
+interface WorkspaceFolderInputProps {
   /** The committed folder (`"src"`; `""` shows the fleet's effective default). */
   value?: string;
   label?: string;

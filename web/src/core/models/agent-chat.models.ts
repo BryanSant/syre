@@ -339,10 +339,6 @@ export interface AgentLoginEvent {
 
 // --- Capabilities -------------------------------------------------------------------
 
-export interface AgentCapabilitiesReport {
-  accounts: AgentAccount[];
-}
-
 export type AuthState = 'ok' | 'logged_out' | 'expiring' | 'unknown';
 /** Where an account's model list came from (ModelsSource in Go). */
 export type ModelsSource = 'discovered' | 'fallback';

@@ -25,7 +25,7 @@ export interface SpinnerDetail {
 }
 
 /** At most this many sub-agent dots orbit the ring; the rest show as "+N". */
-export const MAX_DOTS = 4;
+const MAX_DOTS = 4;
 
 /** One machine as the avatar shows it. */
 export interface SpinnerMachine {
@@ -109,7 +109,7 @@ export function spinnerDetailOf(a: Pick<SessionActivity, 'state' | 'nodes'> | un
  * The counts a queue line mentions: "2 agents · 3 shells" (with "left running"
  * once the session is done). '' when none.
  */
-export function detailPhrase(d: SpinnerDetail | null | undefined, done = false): string {
+function detailPhrase(d: SpinnerDetail | null | undefined, done = false): string {
   if (!d) return '';
   const parts: string[] = [];
   if (d.subs.length) parts.push(`${d.subs.length} ${d.subs.length === 1 ? 'agent' : 'agents'}`);

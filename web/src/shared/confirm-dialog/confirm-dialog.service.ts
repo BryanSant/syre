@@ -1,6 +1,6 @@
 import { writableSignal } from '../../core/state/orchestrator.store';
 
-export interface ConfirmDialogOptions {
+interface ConfirmDialogOptions {
   title: string;
   message: string;
   confirmLabel?: string;
@@ -8,7 +8,7 @@ export interface ConfirmDialogOptions {
   danger?: boolean;
 }
 
-export interface PendingConfirmDialog {
+interface PendingConfirmDialog {
   readonly title: string;
   readonly message: string;
   readonly confirmLabel: string;

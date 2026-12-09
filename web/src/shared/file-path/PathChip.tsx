@@ -13,7 +13,7 @@ function measurer(font: string): (s: string) => number {
   return (s) => ctx.measureText(s).width;
 }
 
-export interface PathChipProps {
+interface PathChipProps {
   path: string;
   roots?: PathRoots | null;
   /** A character budget instead of measuring the element's rendered width. */

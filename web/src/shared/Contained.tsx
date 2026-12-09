@@ -4,7 +4,7 @@ import { useApp } from '../core/app-context';
 import { isChunkLoadError } from '../core/services/app-update.service';
 import { errorText } from './error-text';
 
-export interface ContainedProps {
+interface ContainedProps {
   /** What failed, for the message ("The Plan view", "This dialog", "This message"). */
   name: string;
   /** A one-line notice (transcript rows) instead of a block. */

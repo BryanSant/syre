@@ -2,7 +2,7 @@ import { Show, createMemo } from 'solid-js';
 import { type SessionTokenTotals, sessionTokenSummary } from './token-format';
 import { Tooltip } from './Tooltip';
 
-export interface SessionTokenMeterProps {
+interface SessionTokenMeterProps {
   totals?: SessionTokenTotals | null;
   class?: string;
 }

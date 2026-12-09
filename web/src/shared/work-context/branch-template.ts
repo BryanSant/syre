@@ -4,7 +4,7 @@
  * This mirrors internal/branchtpl (Go), which Autopilot uses; both are tested against
  * internal/branchtpl/testdata/cases.json.
  */
-export interface BranchVars {
+interface BranchVars {
   type?: string;
   ref?: string;
   sid?: string;
@@ -48,7 +48,7 @@ function clean(s: string): string {
 }
 
 /** A valid git branch name: internal/branchtpl.Sanitize. */
-export function sanitizeBranch(s: string): string {
+function sanitizeBranch(s: string): string {
   s = s.replace(BAD_CHARS, '-').replace(/\/{2,}/g, '/').replace(/-{2,}/g, '-');
   const parts: string[] = [];
   for (let p of s.split('/')) {

@@ -1,7 +1,7 @@
 import { Show, createContext, createMemo, useContext } from 'solid-js';
 import { Tooltip } from './Tooltip';
 
-export interface PersonDirectoryEntry {
+interface PersonDirectoryEntry {
   login?: string;
   display_name?: string;
 }
@@ -13,7 +13,7 @@ export interface PersonDirectoryEntry {
 export const PeopleContext = createContext<(() => Record<string, PersonDirectoryEntry>) | null>(null);
 
 /** What a person shows as, and the tooltip (the login, only when it differs). */
-export function personLabel(
+function personLabel(
   login: string,
   display: string | undefined,
 ): { text: string; tip: string } {
@@ -22,7 +22,7 @@ export function personLabel(
   return { text: name, tip: login };
 }
 
-export interface PersonBadgeProps {
+interface PersonBadgeProps {
   login: string;
   /** Explicit display name override; takes precedence over `peopleByLogin` / `PeopleContext`. */
   displayName?: string;

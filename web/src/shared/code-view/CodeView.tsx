@@ -23,20 +23,20 @@ import './CodeView.css';
 import { formatBytes } from '../format-bytes';
 
 /** Every line row's height (px); the CSS's --cv-row. */
-export const ROW_PX = 20;
+const ROW_PX = 20;
 const FOLD_PX = 24;
 const WIDGET_PX = 96;
 /** Past these the view shows no text at all, only how big it is. */
-export const VIEW_MAX_BYTES = 8 * 1024 * 1024;
-export const VIEW_MAX_LINES = 200_000;
+const VIEW_MAX_BYTES = 8 * 1024 * 1024;
+const VIEW_MAX_LINES = 200_000;
 /** Past this many lines on both sides together a diff is not computed. */
-export const DIFF_MAX_LINES = 120_000;
+const DIFF_MAX_LINES = 120_000;
 /** Below this width side-by-side shows as unified. */
-export const SPLIT_MIN_PX = 760;
+const SPLIT_MIN_PX = 760;
 /** Widest line (in characters) the horizontal extent allows for. */
 const MAX_COLS = 2000;
 
-export type CodeSide = 'old' | 'new';
+type CodeSide = 'old' | 'new';
 
 /** Lines picked for a line action (a comment): 1-based, inclusive, on one side. */
 export interface LineSelection {
@@ -55,7 +55,7 @@ export interface CodeWidget {
 }
 
 /** What the gutter slot (blame) draws for one row. */
-export interface GutterCell {
+interface GutterCell {
   /** The row's line on the new side (the file's line in file mode), 1-based; null for none. */
   line: number | null;
   /** The row is the first line row rendered (a label of a range started above shows here). */
@@ -70,7 +70,7 @@ export interface CodeViewHandle {
   focus: () => void;
 }
 
-export interface CodeViewProps {
+interface CodeViewProps {
   /** The file's text (file mode). Ignored when `before` is given. */
   text?: string;
   /** Diff mode: the old side's text ('' for an added file). */

@@ -21,7 +21,7 @@ export type PopoverPlacement =
   | 'left'
   | 'right';
 
-export type PopoverRole = 'menu' | 'listbox' | 'dialog';
+type PopoverRole = 'menu' | 'listbox' | 'dialog';
 
 const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]';
 
@@ -142,7 +142,7 @@ export const SyPopover = Object.assign(SheetRoot, {
   Content: SheetContent,
 });
 
-export interface PopoverProps {
+interface PopoverProps {
   /** Controlled open state. */
   open?: boolean;
   /** Default open state when uncontrolled. */

@@ -1,9 +1,9 @@
 import { Show, omit } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 
-export type ChipTone = 'default' | 'amber' | 'red';
+type ChipTone = 'default' | 'amber' | 'red';
 
-export interface ChipTriggerProps extends JSX.ButtonHTMLAttributes<HTMLButtonElement> {
+interface ChipTriggerProps extends JSX.ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: ChipTone;
   /** Render the trailing downward chevron. Default: true. */
   chevron?: boolean;

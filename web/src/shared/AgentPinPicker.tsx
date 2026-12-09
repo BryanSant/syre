@@ -1,7 +1,7 @@
 import { Show } from 'solid-js';
 import type { AgentPinDraft, AgentPinMode } from '../core/models/agent-update.models';
 
-export interface AgentPinPickerProps {
+interface AgentPinPickerProps {
   /** The agent's display name, for the controls' accessible names. */
   label: string;
   value: AgentPinDraft;

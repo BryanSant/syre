@@ -6,14 +6,14 @@ import { Tooltip } from './Tooltip';
 import { errorText } from './error-text';
 import { useApp } from '../core/app-context';
 
-export interface SharePatch {
+interface SharePatch {
   share_pct?: number;
   boost_when_away?: boolean;
   away_share_pct?: number;
   away_after_s?: number;
 }
 
-export interface ShareDialProps {
+interface ShareDialProps {
   worker: Worker;
   dropUp?: boolean;
   align?: 'left' | 'right';

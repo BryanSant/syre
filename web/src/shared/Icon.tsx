@@ -693,7 +693,7 @@ const FALLBACK_ICON: IconDef = {
   shapes: [{ kind: 'circle', cx: '8', cy: '8', r: '4', stroke: 'currentColor', strokeWidth: '1.4' }],
 };
 
-export interface IconProps {
+interface IconProps {
   /** Built-in icon name or agent mark name (from AGENT_MARKS). */
   name: string;
   /** Size in desktop pixels; scales with --sy-fs on touch screens. Defaults to 14. */

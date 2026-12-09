@@ -2,7 +2,7 @@ import { toast, type ExternalToast } from 'solid-sonner';
 import type { SaveSessionResult } from '../../core/models/file-view.models';
 import { writableSignal } from '../../core/state/orchestrator.store';
 
-export type ToastKind = 'success' | 'error' | 'info' | 'warn';
+type ToastKind = 'success' | 'error' | 'info' | 'warn';
 
 export interface ToastItem {
   id: number;

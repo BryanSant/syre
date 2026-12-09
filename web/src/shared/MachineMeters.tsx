@@ -17,9 +17,9 @@ import { type PopoverPlacement, SyPopover } from './Popover';
 import { Tooltip } from './Tooltip';
 import './MachineMeters.css';
 
-export type MachineMetersVariant = 'full' | 'compact';
+type MachineMetersVariant = 'full' | 'compact';
 
-export interface MachineMetersProps {
+interface MachineMetersProps {
   /** The hub's meters for a machine, or the fleet pool's (sumMeters); absent: no data yet. */
   meters?: Meters | null;
   /** Full (Fleet header, machine detail, policy preview) or compact (rows, tight spots). */
@@ -74,7 +74,7 @@ function pctText(m: ResourceMeter | undefined): string {
 }
 
 /** The legend: what the four parts and the tick mean (always visible beside full meters). */
-export function MeterLegend(props: { class?: string; unsplit?: boolean }) {
+function MeterLegend(props: { class?: string; unsplit?: boolean }) {
   return (
     <ul class={['sy-meter-legend', props.class]} aria-label="Meter legend" data-testid="meter-legend">
       <li class="sy-meter">

@@ -38,7 +38,7 @@ export const DURATION_MS = {
   exit: 240,
 } as const;
 
-export type MotionDuration = keyof typeof DURATION_MS;
+type MotionDuration = keyof typeof DURATION_MS;
 
 /**
  * The same tokens under prefers-reduced-motion (styles.css sets them in its media query):
@@ -74,7 +74,7 @@ export function exitFallbackMs(): number {
 }
 
 /** A list row arriving: drops in from just above its place. */
-export const ENTER_ROW: Keyframe[] = [
+const ENTER_ROW: Keyframe[] = [
   { opacity: 0, transform: 'translateY(-4px)' },
   { opacity: 1, transform: 'none' },
 ];
@@ -84,7 +84,7 @@ export const ENTER_POP: Keyframe[] = [
   { opacity: 1, transform: 'none' },
 ];
 /** Anything leaving: fades and shrinks a little. */
-export const LEAVE_FADE: Keyframe[] = [
+const LEAVE_FADE: Keyframe[] = [
   { opacity: 1, transform: 'none' },
   { opacity: 0, transform: 'scale(0.98)' },
 ];
@@ -92,7 +92,7 @@ export const LEAVE_FADE: Keyframe[] = [
 /** More rows than this arriving (or leaving) at once is a new list, not a change: no fades. */
 const BULK = 12;
 
-export function prefersReducedMotion(): boolean {
+function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -167,7 +167,7 @@ interface RowBox {
   height: number;
 }
 
-export interface FlipOptions {
+interface FlipOptions {
   /** The element the rows live in; positions are measured against its content box. */
   host: () => HTMLElement | undefined;
   /**

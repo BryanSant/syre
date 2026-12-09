@@ -2,9 +2,9 @@ import { Tooltip as KTooltip } from '@kobalte/core/tooltip';
 import { Show, createEffect, createMemo, createSignal, createUniqueId } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 
-export type TooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
+type TooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
 
-export interface TooltipProps {
+interface TooltipProps {
   /** Body text of the tooltip. When text, title, and content are all empty, no tooltip opens. */
   text?: string | null;
   /** Optional bold header line rendered above the tooltip text. */

@@ -16,7 +16,7 @@ import {
 } from './spinner-logic';
 import './ActivitySpinner.css';
 
-export interface ActivitySpinnerProps {
+interface ActivitySpinnerProps {
   state?: SpinnerState;
   /** The machine(s) it runs on: the first fills the avatar, a second peeks behind. */
   machines?: readonly SpinnerMachine[];
@@ -221,7 +221,7 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
   );
 }
 
-export interface LoadAvatarProps {
+interface LoadAvatarProps {
   machine: SpinnerMachine;
   size?: number;
   shape?: 'square' | 'round';

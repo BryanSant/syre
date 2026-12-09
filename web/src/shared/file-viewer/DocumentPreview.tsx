@@ -4,7 +4,7 @@ import type { TranscriptSource } from '../../core/models/file-view.models';
 import { fileUrl, resolveDocumentPath, type PreviewFormat } from './file-preview-path';
 import './DocumentPreview.css';
 
-export interface DocumentPreviewProps {
+interface DocumentPreviewProps {
   format: PreviewFormat;
   text: string;
   path: string;

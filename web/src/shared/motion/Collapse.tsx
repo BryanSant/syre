@@ -6,7 +6,7 @@ import { PresenceList } from './PresenceList';
 /** What a truthy `when` can be: the value the region's children get. */
 type Shown<T> = Exclude<T, false | null | undefined | 0 | ''>;
 
-export interface CollapseProps<T> {
+interface CollapseProps<T> {
   /**
    * Opens the region while truthy. The children get its value, and while the region
    * shuts they keep the last truthy one: give it the region's content (a row's children,

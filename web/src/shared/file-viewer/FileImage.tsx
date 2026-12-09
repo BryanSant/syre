@@ -1,6 +1,6 @@
 import { Match, Switch, createEffect, createSignal } from 'solid-js';
 
-export interface FileImageProps {
+interface FileImageProps {
   src: string;
   name: string;
   class?: string;

@@ -22,7 +22,7 @@ export function displayId(id: string | null | undefined): string {
 }
 
 /** The ID prefix before the slug: external_id (or primary external ref), else uppercase SID. */
-export function issuePrefix(t: LabeledIssue | null | undefined): string {
+function issuePrefix(t: LabeledIssue | null | undefined): string {
   if (!t) return '';
   if (t.external_id) return t.external_id;
   if (t.ref?.external_id) return t.ref.external_id;

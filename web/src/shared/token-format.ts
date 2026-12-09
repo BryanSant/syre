@@ -13,7 +13,7 @@ export interface SessionTokenTotals {
   truncated?: boolean;
 }
 
-export interface SessionTokenSummary {
+interface SessionTokenSummary {
   label: string;
   tooltip: string;
 }

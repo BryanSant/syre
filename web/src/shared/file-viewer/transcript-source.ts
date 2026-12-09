@@ -1,7 +1,7 @@
 import { createContext, useContext, type Accessor } from 'solid-js';
 import type { TranscriptSource } from '../../core/models/file-view.models';
 
-export interface TranscriptHost {
+interface TranscriptHost {
   readonly source: Accessor<TranscriptSource | null>;
 }
 

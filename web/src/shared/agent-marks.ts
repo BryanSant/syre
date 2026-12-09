@@ -15,13 +15,13 @@
  * as an <img> so the browser rasterizes it once instead of re-running filters for every row (and
  * its ids can't collide). The file lives in web/public/agents/.
  */
-export interface AgentMarkPath {
+interface AgentMarkPath {
   d: string;
   fill?: string;
   rule?: 'evenodd' | 'nonzero';
 }
 
-export interface AgentMark {
+interface AgentMark {
   label: string;
   /** Inline paths, on `viewBox` (default 0 0 24 24). */
   paths?: AgentMarkPath[];

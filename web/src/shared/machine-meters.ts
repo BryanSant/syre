@@ -14,7 +14,7 @@ export const METER_RESOURCES = ['cpu', 'memory', 'disk'] as const;
 export type MeterResource = (typeof METER_RESOURCES)[number];
 
 /** What one cell shows. `used` is usage whose agents' share is not reported yet. */
-export type MeterCell = 'agents' | 'other' | 'used' | 'free' | 'held';
+type MeterCell = 'agents' | 'other' | 'used' | 'free' | 'held';
 
 export const METER_LABEL: Record<MeterResource, string> = { cpu: 'CPU', memory: 'Memory', disk: 'Disk' };
 export const METER_SHORT: Record<MeterResource, string> = { cpu: 'CPU', memory: 'Mem', disk: 'Disk' };
@@ -31,7 +31,7 @@ export function formatGB(mb: number): string {
 }
 
 /** An amount in the meter's unit: "4.8 threads", "7.5G". */
-export function formatAmount(m: ResourceMeter, v: number): string {
+function formatAmount(m: ResourceMeter, v: number): string {
   if (m.unit === 'threads') {
     const t = Math.round(v * 10) / 10;
     return `${t} thread${t === 1 ? '' : 's'}`;
@@ -50,7 +50,7 @@ export function usedPercent(m: ResourceMeter | undefined): number | null {
 }
 
 /** The free part: what is left after the usage and what is held back. */
-export function freeAmount(m: ResourceMeter): number {
+function freeAmount(m: ResourceMeter): number {
   return Math.max(0, m.total - m.agents - m.other - m.held_back);
 }
 

@@ -24,7 +24,7 @@ import { createCopied } from './copied';
  * chips that invoke `onOpenFile`. A code span holding a bare file name (`App.tsx`) keeps
  * the name as `file` and is a chip only once the name resolves (resolveBareName).
  */
-export type MdInline =
+type MdInline =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string; file?: { path: string; line?: number } }
   | { kind: 'br' }
@@ -32,15 +32,15 @@ export type MdInline =
   | { kind: 'link'; href: string; children: MdInline[] }
   | { kind: 'file'; path: string; line?: number };
 
-export type MdAlign = 'left' | 'center' | 'right' | null;
+type MdAlign = 'left' | 'center' | 'right' | null;
 
-export interface MdListItem {
+interface MdListItem {
   task: boolean;
   checked: boolean;
   blocks: MarkdownBlock[];
 }
 
-export type MarkdownBlock =
+type MarkdownBlock =
   | { id: number; kind: 'heading'; level: number; inlines: MdInline[] }
   | { id: number; kind: 'p'; inlines: MdInline[] }
   /** Inline content of a tight list item: rendered without paragraph spacing. */
@@ -571,7 +571,7 @@ export function exceedsHighlightCap(raw: string): boolean {
 }
 
 /** The highlighted lines of a code block so far. */
-export interface CodeHighlight {
+interface CodeHighlight {
   /** The text tokenized: whole lines joined by '\n'. */
   text: string;
   lines: HighlightToken[][];
@@ -1162,7 +1162,7 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
   );
 }
 
-export interface MarkdownViewProps {
+interface MarkdownViewProps {
   content?: string;
   /** When true, newly appended token bursts reveal smoothly via rAF instead of jumping. */
   streaming?: boolean;
