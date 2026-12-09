@@ -1,10 +1,8 @@
 import { createMemo, createStore, snapshot, type Accessor } from 'solid-js';
 import type { ChatScopeView, MachineTarget } from '../../shared/machines/machine-target';
 import {
-  AGENT_EVENT,
   type AgentChatCreateRequest,
   type AgentChatEvent,
-  type AgentImage,
   type ChatStatus,
 } from '../models/agent-chat.models';
 import type { ChatSession } from '../models/syre.models';
@@ -12,11 +10,10 @@ import type { ApiClientService } from '../services/api-client.service';
 import type { ChatEventSearchResult, ChatEventsQuery } from '../services/chat-protocol';
 import type { ChatControlFrame, ChatTransportService } from '../services/chat-transport.service';
 import {
-  type AssistantItem,
-  type TranscriptItem,
   type TranscriptState,
   type UserItem,
   addPendingUser,
+  applyDeltaInPlace,
   applyEvent,
   applyEvents,
   dismissError,
@@ -86,111 +83,6 @@ export interface TranscriptPager {
 }
 
 /**
- * Mutates a draft TranscriptState in place for high-frequency streaming delta events
- * (`message_delta`, `thought_delta`), touching only the active leaf item so neither the
- * parent map nor sibling chats/items re-evaluate.
- */
-function applyDeltaToDraft(cur: TranscriptState, ev: AgentChatEvent): boolean {
-  if (ev.parent_tool_call_id) return false;
-  if (ev.kind !== AGENT_EVENT.messageDelta && ev.kind !== AGENT_EVENT.thoughtDelta) return false;
-  if (ev.seq > 0 && ev.seq <= cur.lastSeq) return true;
-  if (ev.seq > 0) cur.lastSeq = ev.seq;
-
-  const turnId = ev.turn_id || cur.currentTurnId || '';
-  const at = ev.at || new Date().toISOString();
-
-  if (ev.kind === AGENT_EVENT.messageDelta) {
-    for (let i = 0; i < cur.items.length; i++) {
-      const it = cur.items[i];
-      if (it.type === 'thought' && it.streaming && it.turnId === turnId) {
-        it.streaming = false;
-      }
-    }
-
-    let idx = -1;
-    if (ev.message_id) {
-      for (let i = cur.items.length - 1; i >= 0; i--) {
-        const it = cur.items[i];
-        if (it.type === 'assistant' && it.messageId === ev.message_id) {
-          idx = i;
-          break;
-        }
-      }
-    } else {
-      for (let i = cur.items.length - 1; i >= 0; i--) {
-        const it = cur.items[i];
-        if (it.type === 'assistant' && it.turnId === turnId && it.streaming) {
-          idx = i;
-          break;
-        }
-      }
-    }
-
-    if (idx >= 0) {
-      const target = cur.items[idx] as AssistantItem;
-      if (ev.text) target.text += ev.text;
-      if (ev.images?.length) appendUniqueImages(target, ev.images);
-      if (!target.streaming) target.streaming = true;
-      if (ev.seq > 0) {
-        if (target.seqs) target.seqs.push(ev.seq);
-        else target.seqs = [ev.seq];
-      }
-    } else {
-      const mid = ev.message_id || `live:${turnId}:${cur.items.length}`;
-      const item: AssistantItem = {
-        type: 'assistant',
-        key: `a:${mid}`,
-        turnId,
-        messageId: mid,
-        text: ev.text ?? '',
-        images: ev.images?.length ? [...ev.images] : undefined,
-        streaming: true,
-        at,
-        seqs: ev.seq > 0 ? [ev.seq] : undefined,
-      };
-      cur.items.push(item);
-    }
-
-    if (turnId && cur.currentTurnId !== turnId) cur.currentTurnId = turnId;
-    if (cur.subtitle !== '') cur.subtitle = '';
-    if (cur.status !== 'awaiting_decision' && cur.status !== 'working') cur.status = 'working';
-    return true;
-  }
-
-  // AGENT_EVENT.thoughtDelta
-  const last = cur.items[cur.items.length - 1] as TranscriptItem | undefined;
-  if (last && last.type === 'thought' && last.streaming && last.turnId === turnId) {
-    if (ev.text) last.text += ev.text;
-  } else {
-    cur.items.push({
-      type: 'thought',
-      key: `th:${turnId}:${ev.seq || cur.items.length}`,
-      turnId,
-      text: ev.text ?? '',
-      streaming: true,
-      at,
-    });
-  }
-  if (turnId && cur.currentTurnId !== turnId) cur.currentTurnId = turnId;
-  if (cur.subtitle !== '') cur.subtitle = '';
-  if (cur.status !== 'awaiting_decision' && cur.status !== 'working') cur.status = 'working';
-  return true;
-}
-
-function appendUniqueImages(target: AssistantItem, next: AgentImage[]): void {
-  if (!target.images) {
-    target.images = [...next];
-    return;
-  }
-  for (const img of next) {
-    const dup = target.images.some(
-      (x) => (img.id && x.id === img.id) || (img.path && x.path === img.path),
-    );
-    if (!dup) target.images.push(img);
-  }
-}
-
-/**
  * Agent chat state: one TranscriptState per chat, fed by `agent.chat.event` frames and
  * REST catch-up (after_seq). Backed by Solid 2.0 draft-first `createStore` so `message_delta`
  * token updates mutate the active streaming item in place without cloning the parent map or
@@ -216,6 +108,8 @@ export class AgentChatStore {
   readonly scopes: Accessor<Record<string, ChatScopeView>>;
 
   private readonly loading = new Map<string, Promise<void>>();
+  /** Live events that arrived while a chat's catch-up was in flight, applied when it lands. */
+  private readonly held = new Map<string, AgentChatEvent[]>();
 
   /** Paging counts per chat, for the scroll surface (the events themselves are in windows). */
   private readonly pagingStore: Record<string, ChatPaging>;
@@ -328,41 +222,65 @@ export class AgentChatStore {
     if (inflight) return inflight;
     const p = (async () => {
       try {
-        if (!this.windows.has(chatId)) {
-          await this.loadTail(chatId);
-          return;
-        }
-        const after = this.lastSeqByChat.get(chatId) ?? this.transcriptsStore[chatId]?.lastSeq ?? 0;
-        const page = await this.api.pageAgentChatEvents(chatId, { after, limit: CATCH_UP_LIMIT });
-        if (page.events.length >= CATCH_UP_LIMIT) {
-          await this.loadTail(chatId);
-          return;
-        }
-        for (const ev of [...page.events].sort((a, b) => a.seq - b.seq)) this.applyLive(chatId, ev);
-        const w = this.windows.get(chatId);
-        if (w && w.after > 0) {
-          this.setWindow(chatId, { ...w, after: Math.max(1, page.history.total - w.before - w.events.length) });
-        }
+        await this.fetchMissed(chatId);
       } catch (err) {
         this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
         // Keep an (empty) transcript so the view renders.
         this.update(chatId, (s) => s);
+        // Held events stay held: they follow the gap, and the next catch-up fills it.
+        return;
       } finally {
         this.loading.delete(chatId);
       }
+      // Events held during the fetch follow what it returned; one already applied is skipped.
+      const held = this.held.get(chatId) ?? [];
+      this.held.delete(chatId);
+      for (const ev of held.sort((a, b) => a.seq - b.seq)) this.deliver(ev);
     })();
     this.loading.set(chatId, p);
     return p;
   }
 
+  private async fetchMissed(chatId: string): Promise<void> {
+    if (!this.windows.has(chatId)) {
+      await this.loadTail(chatId);
+      return;
+    }
+    const after = this.lastSeqByChat.get(chatId) ?? this.transcriptsStore[chatId]?.lastSeq ?? 0;
+    const page = await this.api.pageAgentChatEvents(chatId, { after, limit: CATCH_UP_LIMIT });
+    if (page.events.length >= CATCH_UP_LIMIT) {
+      await this.loadTail(chatId);
+      return;
+    }
+    for (const ev of [...page.events].sort((a, b) => a.seq - b.seq)) this.deliver(ev);
+    const w = this.windows.get(chatId);
+    if (w && w.after > 0) {
+      this.setWindow(chatId, { ...w, after: Math.max(1, page.history.total - w.before - w.events.length) });
+    }
+  }
+
   /** One `agent.chat.event` frame (the payload is the event). */
   onEvent(ev: AgentChatEvent): void {
     const curLastSeq = this.lastSeqByChat.get(ev.chat_id) ?? this.transcriptsStore[ev.chat_id]?.lastSeq ?? 0;
-    if (curLastSeq > 0 && ev.seq > curLastSeq + 1) {
-      // Missed events (e.g. dropped while switching): fetch the gap, which includes this one.
+    const gap = curLastSeq > 0 && ev.seq > curLastSeq + 1;
+    if (gap || this.loading.has(ev.chat_id)) {
+      // Missed events (e.g. dropped while switching), or a catch-up already in flight: hold
+      // this one until the fetch has filled in what came before it.
+      this.hold(ev);
       void this.catchUp(ev.chat_id);
       return;
     }
+    this.deliver(ev);
+  }
+
+  private hold(ev: AgentChatEvent): void {
+    const held = this.held.get(ev.chat_id);
+    if (held) held.push(ev);
+    else this.held.set(ev.chat_id, [ev]);
+  }
+
+  /** Applies an event in seq order and mirrors a status change onto the session list. */
+  private deliver(ev: AgentChatEvent): void {
     this.applyLive(ev.chat_id, ev);
     if (ev.kind === 'status' && isChatStatus(ev.status)) {
       this.orch.sessions.update((list) => list.map((x) => (x.id === ev.chat_id ? { ...x, status: ev.status } : x)));
@@ -556,7 +474,7 @@ export class AgentChatStore {
       this.setTranscriptsStore((draft) => {
         const cur = this.ensureDraft(draft, chatId);
         // Fast path: mutate streaming delta leaf in place when no window eviction refold is needed.
-        if (!trimmedWindow && applyDeltaToDraft(cur, ev)) return;
+        if (!trimmedWindow && applyDeltaInPlace(cur, ev)) return;
         let next = applyEvent(snapshot(cur), ev);
         if (trimmedWindow) {
           next = refoldItems(next, trimmedWindow.events, trimmedWindow.after === 0);
@@ -627,6 +545,7 @@ export class AgentChatStore {
   /** A chat deleted elsewhere: remove it from the list and drop its transcript. */
   async onSessionDeleted(chatId: string): Promise<void> {
     this.windows.delete(chatId);
+    this.held.delete(chatId);
     this.lastSeqByChat.delete(chatId);
     this.pagers.delete(chatId);
     this.focus.delete(chatId);

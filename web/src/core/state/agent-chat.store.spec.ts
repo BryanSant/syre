@@ -1,7 +1,18 @@
-import { createEffect, createRoot, flush } from 'solid-js';
-import { describe, expect, it } from 'vitest';
-import { createAppContainer } from '../app-context';
-import { AGENT_EVENT } from '../models/agent-chat.models';
+import { createEffect, createRoot, flush, snapshot } from 'solid-js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FIXTURE_CHAT_ID, ev, resetSeq } from '../../testing/agent-chat.fixtures';
+import { createAppContainer, type AppContainer } from '../app-context';
+import { AGENT_EVENT, type AgentChatEvent } from '../models/agent-chat.models';
+import type { ChatEventsPage } from './chat-window';
+import { applyEvents, emptyTranscript } from './chat-transcript';
+
+function page(events: AgentChatEvent[], total = events.length): ChatEventsPage {
+  return {
+    events,
+    offset: Math.max(0, total - events.length),
+    history: { first_seq: events[0]?.seq ?? 0, last_seq: events.at(-1)?.seq ?? 0, total },
+  };
+}
 
 describe('AgentChatStore (Solid 2.0 fine-grained streaming)', () => {
   it('isolates message_delta streaming updates so sibling chats do not re-evaluate', () => {
@@ -85,5 +96,94 @@ describe('AgentChatStore (Solid 2.0 fine-grained streaming)', () => {
 
     dispose();
     app.dispose();
+  });
+});
+
+describe('AgentChatStore catch-up and the streaming fast path', () => {
+  let app: AppContainer;
+  beforeEach(() => {
+    resetSeq();
+    app = createAppContainer({ hostWindow: null });
+  });
+  afterEach(() => app.dispose());
+
+  it('holds live events that arrive during a catch-up and applies them after it (F1)', async () => {
+    const all = [
+      ev('user_message', { text: 'go' }),
+      ev('status', { status: 'working' }),
+      ev('message_delta', { text: 'a' }),
+      ev('message_delta', { text: 'b' }),
+      ev('message_delta', { text: 'c' }),
+      ev('turn_end', { stop_reason: 'end_turn' }),
+    ];
+    const [e1, e2, e3, e4, e5, e6] = all;
+    let release!: (p: ChatEventsPage) => void;
+    const spy = vi
+      .spyOn(app.api, 'pageAgentChatEvents')
+      .mockResolvedValueOnce(page([e1]))
+      .mockImplementationOnce(() => new Promise((r) => (release = r)));
+
+    await app.agentChat.open(FIXTURE_CHAT_ID);
+    // e2 was missed; e3 shows the gap and starts a catch-up.
+    app.agentChat.onEvent(e3);
+    // These land while the fetch is in flight.
+    app.agentChat.onEvent(e4);
+    app.agentChat.onEvent(e5);
+    app.agentChat.onEvent(e6);
+    release(page([e2, e3], 3));
+    await app.agentChat.catchUp(FIXTURE_CHAT_ID);
+    flush();
+
+    expect(spy).toHaveBeenCalledTimes(2);
+    const t = app.agentChat.transcript(FIXTURE_CHAT_ID);
+    expect(t.lastSeq).toBe(6);
+    expect(t.status).toBe('done');
+    const reply = t.items.find((i) => i.type === 'assistant');
+    expect(reply && reply.type === 'assistant' && reply.text).toBe('abc');
+  });
+
+  it('keeps held events when the catch-up fails, and the next catch-up applies them', async () => {
+    const [e1, e2, e3, e4] = [
+      ev('user_message', { text: 'go' }),
+      ev('message_delta', { text: 'a' }),
+      ev('message_delta', { text: 'b' }),
+      ev('turn_end', { stop_reason: 'end_turn' }),
+    ];
+    vi.spyOn(app.api, 'pageAgentChatEvents')
+      .mockResolvedValueOnce(page([e1]))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(page([e2, e3, e4]));
+    await app.agentChat.open(FIXTURE_CHAT_ID);
+    app.agentChat.onEvent(e4);
+    await app.agentChat.catchUp(FIXTURE_CHAT_ID).catch(() => undefined);
+    expect(app.agentChat.transcript(FIXTURE_CHAT_ID).lastSeq).toBe(1);
+    await app.agentChat.catchUp(FIXTURE_CHAT_ID);
+    flush();
+    const t = app.agentChat.transcript(FIXTURE_CHAT_ID);
+    expect(t.lastSeq).toBe(4);
+    expect(t.status).toBe('done');
+  });
+
+  it('streams deltas live into exactly what a refold of the same events gives (F5)', async () => {
+    const events = [
+      ev('user_message', { text: 'go' }),
+      ev('thought_delta', { text: 'hmm ' }),
+      ev('thought_delta', { text: 'ok' }),
+      ev('message_delta', { text: 'Hel' }),
+      ev('message_delta', { text: 'lo' }),
+      ev('message_delta', { message_id: 'm2', text: 'Two' }),
+    ];
+    vi.spyOn(app.api, 'pageAgentChatEvents').mockResolvedValueOnce(page(events.slice(0, 1)));
+    await app.agentChat.open(FIXTURE_CHAT_ID);
+    for (const e of events.slice(1)) app.agentChat.onEvent(e);
+    flush();
+
+    const live = snapshot(app.agentChat.transcript(FIXTURE_CHAT_ID).items);
+    const folded = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), events).items;
+    expect(live).toEqual(folded);
+    const thought = live.find((i) => i.type === 'thought');
+    expect(thought && thought.type === 'thought' && thought.endedAt).toBe(events[2].at);
+    const reply = live.find((i) => i.type === 'assistant');
+    expect(reply && reply.type === 'assistant' && reply.endedAt).toBe(events[4].at);
   });
 });

@@ -248,36 +248,12 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       return next;
     }
 
-    case AGENT_EVENT.messageDelta: {
+    case AGENT_EVENT.messageDelta:
+    case AGENT_EVENT.thoughtDelta: {
       if (ev.parent_tool_call_id) return s;
-      const items = closeThoughts(s.items, turnId, at);
-      const idx = findAssistant(items, turnId, ev.message_id);
-      if (idx >= 0) {
-        const cur = items[idx] as AssistantItem;
-        items[idx] = {
-          ...cur,
-          text: cur.text + (ev.text ?? ''),
-          images: mergeImages(cur.images, ev.images),
-          streaming: true,
-          endedAt: ev.ended_at || at || cur.endedAt,
-          seqs: withSeq(cur.seqs, ev.seq),
-        };
-      } else {
-        const mid = ev.message_id || `live:${turnId}:${items.length}`;
-        items.push({
-          type: 'assistant',
-          key: `a:${mid}`,
-          turnId,
-          messageId: mid,
-          text: ev.text ?? '',
-          images: mergeImages(undefined, ev.images),
-          streaming: true,
-          at,
-          endedAt: ev.ended_at,
-          seqs: withSeq(undefined, ev.seq),
-        });
-      }
-      return working({ ...s, items, currentTurnId: turnId || s.currentTurnId, subtitle: '' });
+      s.items = [...s.items];
+      foldDelta(s, ev, turnId, at, COPY);
+      return s;
     }
 
     case AGENT_EVENT.message: {
@@ -310,30 +286,6 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         });
       }
       return { ...s, items };
-    }
-
-    case AGENT_EVENT.thoughtDelta: {
-      if (ev.parent_tool_call_id) return s;
-      const items = [...s.items];
-      const last = items[items.length - 1];
-      if (last && last.type === 'thought' && last.streaming && last.turnId === turnId) {
-        items[items.length - 1] = {
-          ...last,
-          text: last.text + (ev.text ?? ''),
-          endedAt: ev.ended_at || at || last.endedAt,
-        };
-      } else {
-        items.push({
-          type: 'thought',
-          key: `th:${turnId}:${ev.seq || items.length}`,
-          turnId,
-          text: ev.text ?? '',
-          streaming: true,
-          at,
-          endedAt: ev.ended_at,
-        });
-      }
-      return working({ ...s, items, currentTurnId: turnId || s.currentTurnId, subtitle: '' });
     }
 
     case AGENT_EVENT.toolCall: {
@@ -498,6 +450,104 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
 }
 
 /**
+ * How foldDelta writes an item: COPY replaces it with a copy first (the pure reducer, whose
+ * input must not change); IN_PLACE writes the item itself (a store draft, so only that
+ * item's fields notify).
+ */
+interface ItemWriter {
+  edit<T extends TranscriptItem>(items: TranscriptItem[], n: number): T;
+  inPlace: boolean;
+}
+const COPY: ItemWriter = {
+  edit: <T extends TranscriptItem>(items: TranscriptItem[], n: number) => (items[n] = { ...items[n] }) as T,
+  inPlace: false,
+};
+const IN_PLACE: ItemWriter = {
+  edit: <T extends TranscriptItem>(items: TranscriptItem[], n: number) => items[n] as T,
+  inPlace: true,
+};
+
+/**
+ * Applies a top-level streaming delta (`message_delta`, `thought_delta`) to a transcript in a
+ * store draft, mutating only the items it touches; false when the event is anything else
+ * (the caller then runs applyEvent). The result is what applyEvent gives.
+ */
+export function applyDeltaInPlace(s: TranscriptState, ev: AgentChatEvent): boolean {
+  if (ev.parent_tool_call_id) return false;
+  if (ev.kind !== AGENT_EVENT.messageDelta && ev.kind !== AGENT_EVENT.thoughtDelta) return false;
+  if (ev.seq > 0 && ev.seq <= s.lastSeq) return true;
+  if (ev.seq > 0) s.lastSeq = ev.seq;
+  foldDelta(s, ev, ev.turn_id || s.currentTurnId || '', ev.at || new Date().toISOString(), IN_PLACE);
+  return true;
+}
+
+/** The one implementation of the delta cases: writes s and its items through w. */
+function foldDelta(s: TranscriptState, ev: AgentChatEvent, turnId: string, at: string, w: ItemWriter): void {
+  const items = s.items;
+  if (ev.kind === AGENT_EVENT.messageDelta) {
+    for (let n = 0; n < items.length; n++) {
+      const it = items[n];
+      if (it.type === 'thought' && it.streaming && it.turnId === turnId) {
+        const t = w.edit<ThoughtItem>(items, n);
+        t.streaming = false;
+        if (!t.endedAt) t.endedAt = at;
+      }
+    }
+    const idx = findAssistant(items, turnId, ev.message_id);
+    if (idx >= 0) {
+      const cur = w.edit<AssistantItem>(items, idx);
+      if (ev.text) cur.text += ev.text;
+      if (ev.images?.length) cur.images = mergeImages(cur.images, ev.images);
+      if (!cur.streaming) cur.streaming = true;
+      cur.endedAt = ev.ended_at || at;
+      appendSeq(cur, ev.seq, w.inPlace);
+    } else {
+      const mid = ev.message_id || `live:${turnId}:${items.length}`;
+      items.push({
+        type: 'assistant',
+        key: `a:${mid}`,
+        turnId,
+        messageId: mid,
+        text: ev.text ?? '',
+        images: mergeImages(undefined, ev.images),
+        streaming: true,
+        at,
+        endedAt: ev.ended_at,
+        seqs: withSeq(undefined, ev.seq),
+      });
+    }
+  } else {
+    const n = items.length - 1;
+    const last = items[n] as TranscriptItem | undefined;
+    if (last && last.type === 'thought' && last.streaming && last.turnId === turnId) {
+      const t = w.edit<ThoughtItem>(items, n);
+      if (ev.text) t.text += ev.text;
+      t.endedAt = ev.ended_at || at;
+    } else {
+      items.push({
+        type: 'thought',
+        key: `th:${turnId}:${ev.seq || items.length}`,
+        turnId,
+        text: ev.text ?? '',
+        streaming: true,
+        at,
+        endedAt: ev.ended_at,
+      });
+    }
+  }
+  if (turnId && s.currentTurnId !== turnId) s.currentTurnId = turnId;
+  if (s.subtitle !== '') s.subtitle = '';
+  if (s.status !== 'awaiting_decision' && s.status !== 'working') s.status = 'working';
+}
+
+/** Adds a seq to an item's seqs: pushed in place in a draft, a new array otherwise. */
+function appendSeq(item: AssistantItem, seq: number, inPlace: boolean): void {
+  if (seq <= 0) return;
+  if (inPlace && item.seqs) item.seqs.push(seq);
+  else item.seqs = withSeq(item.seqs, seq);
+}
+
+/**
  * Rebuilds a transcript's items from its resident events after the window moved (a page
  * loaded or was evicted), keeping the header (status, model, lastSeq…) as it is. Local
  * marks (an answer being sent, a dismissed error) carry over, and so do pending prompts
@@ -627,11 +677,6 @@ export function endsWithQuestion(text: string): boolean {
 function withSeq(cur: number[] | undefined, seq: number): number[] | undefined {
   if (seq <= 0) return cur;
   return cur ? [...cur, seq] : [seq];
-}
-
-function working(s: TranscriptState): TranscriptState {
-  if (s.status === 'awaiting_decision' || s.status === 'working') return s;
-  return { ...s, status: 'working' };
 }
 
 function findAssistant(items: TranscriptItem[], turnId: string, messageId?: string, includeDone = false): number {
