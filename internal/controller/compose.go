@@ -442,25 +442,31 @@ func (h *Hub) compose(cc composeConfig) error {
 // mountModules mounts the domains' REST routes, each behind the authentication it names.
 func (s *Server) mountModules() {
 	for _, m := range s.hub.mods.rest {
-		// A person's routes see who they are (the identity requireBrowserAuth attached).
-		withPerson := func(w http.ResponseWriter, r *http.Request) {
-			if id := identityFrom(r.Context()); id.User != "" {
-				r = r.WithContext(hubapi.WithPersonName(r.Context(), id.User))
-			}
-			m.ServeHTTP(w, r)
+		s.mountModule(m)
+	}
+}
+
+// mountModule mounts one REST module's routes, each behind the authentication it names
+// (a split-out core package's registerXRoutes mounts its own this way).
+func (s *Server) mountModule(m hubapi.Module) {
+	// A person's routes see who they are (the identity requireBrowserAuth attached).
+	withPerson := func(w http.ResponseWriter, r *http.Request) {
+		if id := identityFrom(r.Context()); id.User != "" {
+			r = r.WithContext(hubapi.WithPersonName(r.Context(), id.User))
 		}
-		for _, r := range m.Routes() {
-			var next http.Handler
-			switch r.Access {
-			case hubapi.Machine:
-				next = s.requireMachine(m.ServeHTTP)
-			case hubapi.MachineOrPerson:
-				next = s.requireMachineOrBrowser(withPerson)
-			case hubapi.Person:
-				next = s.requireBrowserAuth(withPerson)
-			}
-			s.mux.Handle(r.Pattern, next)
+		m.ServeHTTP(w, r)
+	}
+	for _, r := range m.Routes() {
+		var next http.Handler
+		switch r.Access {
+		case hubapi.Machine:
+			next = s.requireMachine(m.ServeHTTP)
+		case hubapi.MachineOrPerson:
+			next = s.requireMachineOrBrowser(withPerson)
+		case hubapi.Person:
+			next = s.requireBrowserAuth(withPerson)
 		}
+		s.mux.Handle(r.Pattern, next)
 	}
 }
 
