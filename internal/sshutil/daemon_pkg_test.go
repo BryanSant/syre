@@ -27,12 +27,7 @@ func startTestReleaseHTTP(t *testing.T, site *release.TestSite) (*httptest.Serve
 
 func TestBootstrapMatchingReleaseVersionSkipsTransfer(t *testing.T) {
 	t.Setenv(SyredSourceEnv, "remote")
-	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, "--version") {
-			return "syred version 0.7.0\n", nil
-		}
-		return posixRemote(cmd, stdin)
-	}}
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syred: map[string]fakeCmd{"version": {out: "syred version 0.7.0\n"}}}
 	withFakeSSH(t, f)
 
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{
@@ -69,15 +64,10 @@ func TestBootstrapDownloadsCachesAndUpdatesOutdatedRemote(t *testing.T) {
 
 	// Run 1: remote has outdated 0.6.0 -> downloads 0.7.0 archive, extracts on hub, SCPs it.
 	var copiedBytes []byte
-	f1 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, "--version") {
-			return "syred version 0.6.0\n", nil
-		}
-		return posixRemote(cmd, stdin)
-	}}
+	f1 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syred: map[string]fakeCmd{"version": {out: "syred version 0.6.0\n"}}}
 	withFakeSSH(t, f1)
 	prevRun := run
-	run = func(ctx context.Context, name string, args []string, stdin []byte) (string, error) {
+	run = func(ctx context.Context, name string, args []string, stdin []byte, onLine func(string)) (string, error) {
 		if name == "scp" {
 			// Verify the extracted binary exists and has the expected contents while scp runs.
 			src := args[len(args)-2]
@@ -87,7 +77,7 @@ func TestBootstrapDownloadsCachesAndUpdatesOutdatedRemote(t *testing.T) {
 			}
 			copiedBytes = b
 		}
-		return prevRun(ctx, name, args, stdin)
+		return prevRun(ctx, name, args, stdin, onLine)
 	}
 	t.Cleanup(func() { run = prevRun })
 
@@ -121,12 +111,7 @@ func TestBootstrapDownloadsCachesAndUpdatesOutdatedRemote(t *testing.T) {
 
 	// Run 2: missing syred on a second Linux machine -> reuses cached compressed archive with ZERO HTTP requests.
 	hitsBefore := hits.Load()
-	f2 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, "command -v syred") {
-			return "missing:/home/me/.local/bin/syred\nmanaged:/home/me/.local/bin/syred\n", nil
-		}
-		return posixRemote(cmd, stdin)
-	}}
+	f2 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syredAt: fakeSyredMissing}
 	withFakeSSH(t, f2)
 	res2 := BootstrapRemoteWorker(context.Background(), BootstrapOptions{
 		Target:     "bocabox2",
@@ -163,12 +148,7 @@ func TestBootstrapDevHubForceRemoteFetchesLatest(t *testing.T) {
 	t.Setenv(release.ReleaseKeySPKIEnv, site.SPKI)
 	t.Setenv(SyredSourceEnv, "remote")
 
-	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, "command -v syred") {
-			return "missing:/home/me/.local/bin/syred\nmanaged:/home/me/.local/bin/syred\n", nil
-		}
-		return posixRemote(cmd, stdin)
-	}}
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syredAt: fakeSyredMissing}
 	withFakeSSH(t, f)
 
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{
@@ -188,15 +168,7 @@ func TestBootstrapEndUserErrorsHaveNoDevSlop(t *testing.T) {
 	t.Setenv(SyredSourceEnv, "remote")
 
 	// Case 1: Unsupported OS/arch (freebsd/amd64)
-	f1 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, "uname -s") {
-			return "FreeBSD\nx86_64\n", nil
-		}
-		if strings.Contains(cmd, "command -v syred") {
-			return "missing:/home/me/.local/bin/syred\nmanaged:/home/me/.local/bin/syred\n", nil
-		}
-		return posixRemote(cmd, stdin)
-	}}
+	f1 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syredAt: fakeSyredMissing, unameS: "FreeBSD"}
 	withFakeSSH(t, f1)
 	res1 := BootstrapRemoteWorker(context.Background(), BootstrapOptions{
 		Target:     "bsdbox",
@@ -220,12 +192,7 @@ func TestBootstrapEndUserErrorsHaveNoDevSlop(t *testing.T) {
 	t.Cleanup(emptySrv.Close)
 	t.Setenv("SYRE_DOWNLOAD_URL", emptySrv.URL)
 
-	f2 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, "command -v syred") {
-			return "missing:/home/me/.local/bin/syred\nmanaged:/home/me/.local/bin/syred\n", nil
-		}
-		return posixRemote(cmd, stdin)
-	}}
+	f2 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syredAt: fakeSyredMissing}
 	withFakeSSH(t, f2)
 	res2 := BootstrapRemoteWorker(context.Background(), BootstrapOptions{
 		Target:     "bocabox",

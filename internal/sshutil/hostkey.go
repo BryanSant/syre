@@ -8,11 +8,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-
-	"github.com/BryanSant/syre/internal/executil"
 	"path/filepath"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // HostKey is a remote SSH host key offered for operator confirmation.
@@ -23,21 +24,31 @@ type HostKey struct {
 }
 
 // runFunc executes name with args, feeding stdin (may be nil), and returns stdout.
-// On failure the error message is the trimmed stderr when available.
-type runFunc func(ctx context.Context, name string, args []string, stdin []byte) (string, error)
+// onLine, if set, is also told each stdout line as it arrives. On failure the error
+// message is the trimmed stderr when available.
+type runFunc func(ctx context.Context, name string, args []string, stdin []byte, onLine func(string)) (string, error)
 
 // run is replaced in tests to capture argv/stdin without invoking ssh.
 var run runFunc = execRun
 
-func execRun(ctx context.Context, name string, args []string, stdin []byte) (string, error) {
+func execRun(ctx context.Context, name string, args []string, stdin []byte, onLine func(string)) (string, error) {
 	cmd := executil.CommandContext(ctx, name, args...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
+	var lines *lineWriter
+	if onLine != nil {
+		lines = &lineWriter{fn: onLine}
+		cmd.Stdout = io.MultiWriter(&stdout, lines)
+	}
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if lines != nil {
+		lines.flush()
+	}
+	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
@@ -92,7 +103,7 @@ func resolveTarget(ctx context.Context, t Target) (resolvedHost, error) {
 		args = append(args, "-p", t.Port)
 	}
 	args = append(args, "--", t.Destination())
-	out, err := run(ctx, "ssh", args, nil)
+	out, err := run(ctx, "ssh", args, nil, nil)
 	if err != nil {
 		return resolvedHost{}, fmt.Errorf("resolve ssh config for %s: %w", t, err)
 	}
@@ -143,7 +154,7 @@ func scanHostKeys(ctx context.Context, t Target) ([]HostKey, error) {
 		args = append(args, "-p", rh.port)
 	}
 	args = append(args, "--", rh.hostname)
-	out, err := run(ctx, "ssh-keyscan", args, nil)
+	out, err := run(ctx, "ssh-keyscan", args, nil, nil)
 	keys := parseKeyscan(out, rh.knownHostsName())
 	if len(keys) == 0 {
 		if err != nil {

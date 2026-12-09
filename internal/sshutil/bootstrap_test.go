@@ -1,12 +1,19 @@
 package sshutil
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -125,7 +132,10 @@ func TestClassifyHostKeyError(t *testing.T) {
 	}
 }
 
-// fakeSSH records every invocation and simulates a remote host.
+// fakeSSH records every invocation and simulates a remote host. A POSIX host runs the
+// scripts with the real sh, in a home of its own, with a fake uname, sha256sum and
+// syred (fakeSyredScript); a Windows host (windows set) answers each PowerShell step
+// from windows.
 type fakeSSH struct {
 	mu        sync.Mutex
 	calls     [][]string
@@ -133,11 +143,92 @@ type fakeSSH struct {
 	knownKey  bool // host key already trusted
 	hostBlob  string
 	trustFile string // set when UserKnownHostsFile override is used
-	// remote answers remote commands once the host key is trusted (default posixRemote).
-	remote func(cmd string, stdin []byte) (string, error)
+
+	// unreachable fails every ssh connection with this error.
+	unreachable error
+	// unameS and unameM are what uname prints (default Linux, x86_64).
+	unameS, unameM string
+	// syredAt is where the host's syred is.
+	syredAt fakeSyredPlace
+	// syred answers the fake syred by subcommand ("id", "install", "status",
+	// "version" for --version, "install-hooks", "hub-key", "uninstall",
+	// "start-detached"); "id" defaults to testWorkerID.
+	syred map[string]fakeCmd
+	// hash is what sha256sum prints for the found syred.
+	hash string
+	// windows answers a Windows host's steps.
+	windows map[scriptStep]fakeCmd
+
+	home, bin, log, answersDir string
 }
 
-func (f *fakeSSH) run(_ context.Context, name string, args []string, stdin []byte) (string, error) {
+// fakeSyredPlace is where a fake host has syred.
+type fakeSyredPlace int
+
+const (
+	fakeSyredManaged fakeSyredPlace = iota // ~/.local/bin/syred
+	fakeSyredOnPath                        // only on PATH
+	fakeSyredMissing                       // none
+)
+
+// fakeCmd is a fake command's answer.
+type fakeCmd struct {
+	out  string
+	code int
+}
+
+// fakeSyredScript logs its arguments (and a hub key's stdin) and answers from
+// $FAKE_DIR/<subcommand>.out and .code.
+const fakeSyredScript = `#!/bin/sh
+printf '%s\n' "$*" >> "$FAKE_LOG"
+if [ "$1" = hub-key ]; then IFS= read -r k; printf 'stdin:%s\n' "$k" >> "$FAKE_LOG"; fi
+k=$1
+[ "$k" = --version ] && k=version
+[ -f "$FAKE_DIR/$k.out" ] && cat "$FAKE_DIR/$k.out"
+[ -f "$FAKE_DIR/$k.code" ] && exit "$(cat "$FAKE_DIR/$k.code")"
+exit 0
+`
+
+// syredPath is the managed syred on the fake host.
+func (f *fakeSSH) syredPath() string { return filepath.Join(f.home, ".local", "bin", "syred") }
+
+// setup creates the fake POSIX host.
+func (f *fakeSSH) setup(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	f.home, f.bin, f.log = filepath.Join(root, "home"), filepath.Join(root, "bin"), filepath.Join(root, "syred.log")
+	answers := filepath.Join(root, "answers")
+	for _, d := range []string{filepath.Join(f.home, ".local", "bin"), f.bin, answers} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, body string, mode os.FileMode) {
+		if err := os.WriteFile(path, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unameS, unameM := cmp.Or(f.unameS, "Linux"), cmp.Or(f.unameM, "x86_64")
+	write(filepath.Join(f.bin, "uname"), "#!/bin/sh\ncase \"$1\" in -s) echo "+unameS+";; -m) echo "+unameM+";; esac\n", 0o755)
+	write(filepath.Join(f.bin, "sha256sum"), "#!/bin/sh\n[ -n '"+f.hash+"' ] && echo '"+f.hash+"  '\"$2\"\nexit 0\n", 0o755)
+	switch f.syredAt {
+	case fakeSyredManaged:
+		write(f.syredPath(), fakeSyredScript, 0o755)
+	case fakeSyredOnPath:
+		write(filepath.Join(f.bin, "syred"), fakeSyredScript, 0o755)
+	case fakeSyredMissing:
+	}
+	syred := map[string]fakeCmd{"id": {out: testWorkerID + "\n"}}
+	maps.Copy(syred, f.syred)
+	for k, a := range syred {
+		write(filepath.Join(answers, k+".out"), a.out, 0o644)
+		write(filepath.Join(answers, k+".code"), strconv.Itoa(a.code), 0o644)
+	}
+	f.syred = syred
+	f.answersDir = answers
+}
+
+func (f *fakeSSH) run(_ context.Context, name string, args []string, stdin []byte, onLine func(string)) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, append([]string{name}, args...))
@@ -146,6 +237,12 @@ func (f *fakeSSH) run(_ context.Context, name string, args []string, stdin []byt
 	case "ssh-keyscan":
 		return "# box:22 SSH-2.0-OpenSSH\nbox ssh-ed25519 " + f.hostBlob + "\n", nil
 	case "scp":
+		// The copy lands as ~/.local/bin/syred.new: a fake syred, whatever was sent.
+		if f.windows == nil {
+			if err := os.WriteFile(f.syredPath()+".new", []byte(fakeSyredScript), 0o644); err != nil {
+				return "", err
+			}
+		}
 		return "", nil
 	}
 	if slices.Contains(args, "-G") {
@@ -163,30 +260,88 @@ func (f *fakeSSH) run(_ context.Context, name string, args []string, stdin []byt
 	if !trusted {
 		return "", errors.New("No ED25519 host key is known for box and you have requested strict checking.\nHost key verification failed.")
 	}
-	cmd := args[len(args)-1]
-	if f.remote != nil {
-		return f.remote(cmd, stdin)
+	if f.unreachable != nil {
+		return "", f.unreachable
 	}
-	return posixRemote(cmd, stdin)
+	out, err := f.remote(args[len(args)-1], stdin)
+	if onLine != nil {
+		for _, l := range strings.Split(out, "\n") {
+			onLine(l)
+		}
+	}
+	return out, err
+}
+
+// remote runs one remote command with its stdin.
+func (f *fakeSSH) remote(cmd string, stdin []byte) (string, error) {
+	if f.windows != nil {
+		script, ok := decodeWindowsScript(stdin)
+		if _, isPS := decodePS(cmd); !isPS || !ok {
+			return "", errors.New("'sh' is not recognized as an internal or external command")
+		}
+		return psAnswers(script, f.windows), nil
+	}
+	if cmd != (posixShell{}).command() {
+		return "", fmt.Errorf("unexpected remote command %q", cmd)
+	}
+	c := exec.Command("sh", "-s")
+	c.Stdin = bytes.NewReader(stdin)
+	c.Env = []string{"HOME=" + f.home, "PATH=" + f.bin + ":/usr/bin:/bin", "FAKE_LOG=" + f.log, "FAKE_DIR=" + f.answersDir}
+	var stderr bytes.Buffer
+	c.Stderr = &stderr
+	out, err := c.Output()
+	if err != nil {
+		return string(out), fmt.Errorf("%w: %s", err, stderr.String())
+	}
+	return string(out), nil
+}
+
+var psStepRe = regexp.MustCompile(`(if \(\()?Step '([a-z_]+)' \{`)
+
+// psAnswers plays a PowerShell script of steps (psScript) against answers: each step
+// prints its answer, a failed fatal step ends the script, and so does a find that
+// reports syred missing.
+func psAnswers(script string, answers map[scriptStep]fakeCmd) string {
+	var b strings.Builder
+	for _, m := range psStepRe.FindAllStringSubmatch(script, -1) {
+		st := scriptStep(m[2])
+		a := answers[st]
+		fmt.Fprintf(&b, "\r\n%s%s\r\n%s\r\n%s%s %d\r\n", markerBegin, st, strings.TrimRight(a.out, "\r\n"), markerEnd, st, a.code)
+		if (m[1] != "" && a.code != 0) || (st == stepFind && strings.HasPrefix(a.out, "missing:")) {
+			break
+		}
+	}
+	return b.String()
+}
+
+// syredCalls is every fake syred invocation's arguments (and "stdin:<line>" after a
+// hub-key add), in order.
+func (f *fakeSSH) syredCalls() []string {
+	b, _ := os.ReadFile(f.log)
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+// sshConnections counts the ssh connections that ran a remote command.
+func (f *fakeSSH) sshConnections() int {
+	n := 0
+	for _, c := range f.calls {
+		if c[0] == "ssh" && !slices.Contains(c, "-G") {
+			n++
+		}
+	}
+	return n
 }
 
 const testWorkerID = "01890a5d-ac96-774b-bcce-b302099a8057"
 
-// posixRemote simulates a Linux host with syred in ~/.local/bin and a user systemd.
-func posixRemote(cmd string, _ []byte) (string, error) {
-	switch {
-	case strings.HasPrefix(cmd, "uname"):
-		return "Linux\nx86_64\n", nil
-	case strings.Contains(cmd, "command -v syred"):
-		return "found:/home/me/.local/bin/syred\nmanaged:/home/me/.local/bin/syred\n", nil
-	case strings.HasPrefix(cmd, "/home/me/.local/bin/syred id "):
-		return testWorkerID + "\n", nil
-	}
-	return "", nil
-}
-
 func withFakeSSH(t *testing.T, f *fakeSSH) {
 	t.Helper()
+	if f.windows == nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("the fake POSIX host runs sh")
+		}
+		f.setup(t)
+	}
 	prevRun, prevKH := run, userKnownHostsPath
 	kh := filepath.Join(t.TempDir(), "known_hosts")
 	run = f.run
@@ -206,35 +361,58 @@ func TestBootstrapAllowsHubKeyOverStdin(t *testing.T) {
 	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob}
 	withFakeSSH(t, f)
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "me@box", HubKey: testGrant()})
-	if !res.OK || res.SyredPath != "/home/me/.local/bin/syred" {
+	if !res.OK || res.SyredPath != f.syredPath() {
 		t.Fatalf("bootstrap failed: %+v", res)
 	}
-	keyCall, installCall := -1, -1
-	for i, c := range f.calls {
+	for _, c := range f.calls {
 		for _, a := range c {
 			if strings.Contains(a, "AAAAC3NzaC1lZDI1NTE5") {
 				t.Fatalf("hub key in argv: %q", c)
-			}
-		}
-		cmd := c[len(c)-1]
-		if strings.Contains(cmd, " hub-key add --hub hub1 --worker "+testWorkerID) {
-			keyCall = i
-			if string(f.stdins[i]) != testHubPub+"\n" {
-				t.Fatalf("hub-key add stdin = %q", f.stdins[i])
-			}
-		}
-		if strings.Contains(cmd, " install --name box") {
-			installCall = i
-			if strings.Contains(cmd, "--controller") || strings.Contains(cmd, "--credential") || f.stdins[i] != nil {
-				t.Fatalf("install must not get a controller URL or credential: %q stdin=%q", cmd, f.stdins[i])
 			}
 		}
 		if c[0] == "ssh" && !slices.Contains(c, "--") {
 			t.Fatalf("ssh invocation without --: %q", c)
 		}
 	}
-	if keyCall < 0 || installCall < 0 || keyCall > installCall {
-		t.Fatalf("want hub-key add before install; calls %q", f.calls)
+	calls := f.syredCalls()
+	key := slices.Index(calls, "hub-key add --hub hub1 --worker "+testWorkerID)
+	inst := slices.Index(calls, "install --name box --host-group box")
+	if key < 0 || inst < 0 || key > inst || calls[key+1] != "stdin:"+testHubPub {
+		t.Fatalf("want hub-key add (the key on stdin) before install; calls %q", calls)
+	}
+	for _, c := range calls {
+		if strings.Contains(c, "--controller") || strings.Contains(c, "--credential") {
+			t.Fatalf("install must not get a controller URL or credential: %q", c)
+		}
+	}
+}
+
+// A bootstrap of a host that has syred takes two connections, one per script, and
+// reports each stage as its step starts.
+func TestBootstrapTakesTwoConnections(t *testing.T) {
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob}
+	withFakeSSH(t, f)
+	var stages []string
+	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{
+		Target: "me@box", HubKey: testGrant(),
+		OnStage: func(stage, _, _ string) { stages = append(stages, stage) },
+	})
+	if !res.OK {
+		t.Fatalf("bootstrap failed: %+v", res)
+	}
+	if n := f.sshConnections(); n != 2 {
+		t.Fatalf("ssh connections = %d, want 2: %q", n, f.calls)
+	}
+	want := []string{"connecting", "installing_daemon", "installing_hooks", "authorizing_hub", "configuring_service", "ready"}
+	if !slices.Equal(stages, want) {
+		t.Fatalf("stages = %q, want %q", stages, want)
+	}
+	var recorded []string
+	for _, st := range res.Stages {
+		recorded = append(recorded, st.Stage+"="+string(st.Status))
+	}
+	if !slices.Equal(recorded, []string{"connecting=ok", "installing_daemon=ok", "installing_hooks=ok", "authorizing_hub=ok", "configuring_service=ok"}) {
+		t.Fatalf("recorded stages = %q", recorded)
 	}
 }
 
@@ -292,12 +470,35 @@ func TestBootstrapChangedHostKeyIsFatal(t *testing.T) {
 	prev := run
 	t.Cleanup(func() { run = prev })
 	var calls int
-	run = func(_ context.Context, name string, _ []string, _ []byte) (string, error) {
+	run = func(context.Context, string, []string, []byte, func(string)) (string, error) {
 		calls++
 		return "", errors.New("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.")
 	}
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "box", AcceptHostKey: "SHA256:anything"})
 	if res.OK || !strings.Contains(res.Error, "CHANGED") || calls != 1 {
 		t.Fatalf("changed host key must abort without keyscan: res=%+v calls=%d", res, calls)
+	}
+}
+
+// scriptRun collects each step's output and exit code from the marker lines, telling
+// onBegin as each starts; lines outside a step are ignored.
+func TestScriptRunParsesSteps(t *testing.T) {
+	var begun []scriptStep
+	r := &scriptRun{onBegin: func(s scriptStep) { begun = append(begun, s) }}
+	r.parse("noise\n\n@@syre:begin id\r\n" + testWorkerID + "\r\n\n@@syre:end id 0\n@@syre:begin install\nboom\n@@syre:end install 3\n@@syre:begin hooks\npartial")
+	if !slices.Equal(begun, []scriptStep{stepID, stepInstall, stepHooks}) {
+		t.Fatalf("begun = %q", begun)
+	}
+	if res, ok := r.step(stepID); !ok || res.code != 0 || strings.TrimSpace(res.out) != testWorkerID {
+		t.Fatalf("id = %+v %v", res, ok)
+	}
+	if res, ok := r.step(stepInstall); !ok || res.code != 3 || res.failure() != "boom" {
+		t.Fatalf("install = %+v %v", res, ok)
+	}
+	if _, ok := r.step(stepHooks); ok || r.ok(stepHooks) {
+		t.Fatal("a step without its end marker did not finish")
+	}
+	if (stepResult{code: 2}).failure() != "exit status 2" {
+		t.Fatal("an empty failure names its exit code")
 	}
 }

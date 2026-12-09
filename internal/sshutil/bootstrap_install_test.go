@@ -2,31 +2,32 @@ package sshutil
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/release"
 )
 
-// remoteCmds returns the remote command of every ssh call (PowerShell scripts decoded).
-func (f *fakeSSH) remoteCmds() []string {
+// scripts returns the script every ssh connection ran (a Windows one decoded).
+func (f *fakeSSH) scripts() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []string
-	for _, c := range f.calls {
+	for i, c := range f.calls {
 		if c[0] != "ssh" || slices.Contains(c, "-G") {
 			continue
 		}
-		cmd := c[len(c)-1]
-		if s, ok := decodePS(cmd); ok {
-			cmd = "PS> " + s
+		if _, ps := decodePS(c[len(c)-1]); ps {
+			if s, ok := decodeWindowsScript(f.stdins[i]); ok {
+				out = append(out, "PS> "+s)
+				continue
+			}
 		}
-		out = append(out, cmd)
+		out = append(out, string(f.stdins[i]))
 	}
 	return out
 }
@@ -68,15 +69,14 @@ func TestBootstrapUsesSyredInstall(t *testing.T) {
 	if !res.OK || res.WorkerID != testWorkerID || res.Name != "box" || res.ServiceMode != "systemd" || res.StartDeferred {
 		t.Fatalf("result = %+v", res)
 	}
-	cmds := f.remoteCmds()
-	const bin = "/home/me/.local/bin/syred"
-	id := indexOf(cmds, bin+" id --name box --host-group box")
-	hooks := indexOf(cmds, bin+" install-hooks")
-	inst := slices.Index(cmds, bin+" install --name box --host-group box --sandbox")
+	calls := f.syredCalls()
+	id := slices.Index(calls, "id --name box --host-group box")
+	hooks := slices.Index(calls, "install-hooks")
+	inst := slices.Index(calls, "install --name box --host-group box --sandbox")
 	if id < 0 || hooks < 0 || inst < 0 || id > inst {
-		t.Fatalf("want syred id, install-hooks, then install; got %q", cmds)
+		t.Fatalf("want syred id, install-hooks, then install; got %q", calls)
 	}
-	for _, c := range cmds {
+	for _, c := range f.scripts() {
 		if strings.Contains(c, "systemctl") || strings.Contains(c, "nohup") || strings.Contains(c, "worker.toml") {
 			t.Fatalf("bootstrap must leave the service to syred install, ran %q", c)
 		}
@@ -85,111 +85,86 @@ func TestBootstrapUsesSyredInstall(t *testing.T) {
 
 func TestBootstrapCopiesMissingBinary(t *testing.T) {
 	writeDist(t, "syred-linux-amd64")
-	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, "command -v syred") {
-			return "missing:/home/me/.local/bin/syred\nmanaged:/home/me/.local/bin/syred\n", nil
-		}
-		return posixRemote(cmd, stdin)
-	}}
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syredAt: fakeSyredMissing}
 	withFakeSSH(t, f)
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "box"})
-	if !res.OK {
+	if !res.OK || res.SyredPath != f.syredPath() || res.WorkerID != testWorkerID {
 		t.Fatalf("bootstrap failed: %+v", res)
 	}
 	scp := lastSCP(f)
 	if scp == nil || !strings.HasSuffix(scp[len(scp)-2], filepath.Join("dist", "syred-linux-amd64")) || scp[len(scp)-1] != "box:~/.local/bin/syred.new" {
 		t.Fatalf("scp = %q", scp)
 	}
-	cmds := f.remoteCmds()
-	if indexOf(cmds, `chmod +x /home/me/.local/bin/syred.new && mv -f /home/me/.local/bin/syred.new /home/me/.local/bin/syred`) < 0 {
-		t.Fatalf("copied binary not moved into place: %q", cmds)
+	// The setup script moved the copy into place (and ran it).
+	if _, err := os.Stat(f.syredPath() + ".new"); !os.IsNotExist(err) {
+		t.Fatalf("copied binary not moved into place: %v", err)
+	}
+	if info, err := os.Stat(f.syredPath()); err != nil || info.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("copied binary not executable: %v %v", info, err)
+	}
+	if n := f.sshConnections(); n != 2 {
+		t.Fatalf("ssh connections = %d, want 2 (and a scp)", n)
 	}
 }
 
 // A syred that differs from the hub's build is replaced (renamed over, so a running
 // daemon is unaffected); a matching one is left alone.
 func TestBootstrapUpdatesDifferentBinary(t *testing.T) {
-	writeDist(t, "syred-linux-amd64")                                                  // contents "bin"
-	const binHash = "9e8e1b5a6d4ffdc52ac7a0d1e2c4dd1b3d5a2b4f5e9d2a4e6b8c0d1e2f3a4b5c" // not "bin"
+	writeDist(t, "syred-linux-amd64") // contents "bin"
+	want, _ := release.FileSHA256(filepath.Join("dist", "syred-linux-amd64"))
 	for _, tc := range []struct {
 		remoteHash string
 		wantCopy   bool
 	}{
-		{binHash, true},
-		{"5551c2a1c4c1b1a4d0e6b0f1a1fa38d1b1f5b9ec9c94e2cb0b4cf6ec1ebb0b8e", true},
+		{"9e8e1b5a6d4ffdc52ac7a0d1e2c4dd1b3d5a2b4f5e9d2a4e6b8c0d1e2f3a4b5c", true},
+		{strings.ToUpper(want), false},
 		{"", false},
 	} {
-		want, _ := release.FileSHA256(filepath.Join("dist", "syred-linux-amd64"))
-		remote := tc.remoteHash
-		f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-			if strings.Contains(cmd, "sha256sum") {
-				return remote + "  /usr/local/bin/syred\n", nil
-			}
-			if strings.Contains(cmd, "command -v syred") {
-				return "found:/usr/local/bin/syred\nmanaged:/home/me/.local/bin/syred\n", nil
-			}
-			return posixRemote(strings.ReplaceAll(cmd, "/usr/local/bin/syred", "/home/me/.local/bin/syred"), stdin)
-		}}
+		f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syredAt: fakeSyredOnPath, hash: tc.remoteHash}
 		withFakeSSH(t, f)
 		res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "box"})
 		if !res.OK {
 			t.Fatalf("bootstrap failed: %+v", res)
 		}
+		onPath := filepath.Join(f.bin, "syred")
 		copied := lastSCP(f) != nil
-		if copied != tc.wantCopy || (copied && res.SyredPath != "/home/me/.local/bin/syred") || (!copied && res.SyredPath != "/usr/local/bin/syred") {
+		if copied != tc.wantCopy || (copied && res.SyredPath != f.syredPath()) || (!copied && res.SyredPath != onPath) {
 			t.Fatalf("remote hash %q: copied=%v path=%s", tc.remoteHash, copied, res.SyredPath)
-		}
-		// Same hash: nothing to do.
-		f2 := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-			if strings.Contains(cmd, "sha256sum") {
-				return strings.ToUpper(want) + "\n", nil
-			}
-			return posixRemote(cmd, stdin)
-		}}
-		withFakeSSH(t, f2)
-		if res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "box"}); !res.OK || lastSCP(f2) != nil {
-			t.Fatalf("matching binary must not be copied: %+v", res)
 		}
 	}
 }
 
 func TestBootstrapFallsBackToNohupWithoutUserSystemd(t *testing.T) {
-	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, " install --name") {
-			return "", errors.New("Error: no systemd user instance is reachable (exit status 1).")
-		}
-		return posixRemote(cmd, stdin)
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syred: map[string]fakeCmd{
+		"install": {out: "Error: " + install.NoUserManagerText + " (exit status 1).", code: 1},
 	}}
 	withFakeSSH(t, f)
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "box", HubKey: testGrant()})
 	if !res.OK || res.ServiceMode != "nohup" || res.WorkerID != testWorkerID {
 		t.Fatalf("result = %+v", res)
 	}
-	cmds := f.remoteCmds()
 	// install failed before writing anything; an uninstall would remove the config and
 	// unit of a host sharing this home directory.
-	if indexOf(cmds, " uninstall") >= 0 {
-		t.Fatalf("the nohup fallback must not run uninstall: %q", cmds)
+	calls := f.syredCalls()
+	if indexOf(calls, "uninstall") >= 0 {
+		t.Fatalf("the nohup fallback must not run uninstall: %q", calls)
 	}
-	cfg := indexOf(cmds, "syred-nohup-box.toml.tmp")
-	start := indexOf(cmds, "'/home/me/.local/bin/syred' start-detached --config")
-	if cfg < 0 || start < 0 || !(cfg < start) || !strings.Contains(cmds[start], "syred-nohup-box.toml") {
-		t.Fatalf("nohup fallback sequence wrong: %q", cmds)
+	cfgPath := filepath.Join(f.home, ".syre", "syred-nohup-box.toml")
+	cfg, err := os.ReadFile(cfgPath)
+	if err != nil || !strings.Contains(string(cfg), "name = 'box'") || strings.Contains(string(cfg), "controller") {
+		t.Fatalf("nohup config %q (err %v): the daemon serves the hub on its local socket, no controller URL", cfg, err)
 	}
-	for i, c := range f.calls {
-		// The nohup daemon serves the hub on its local socket too: no controller URL.
-		if strings.Contains(c[len(c)-1], "syred-nohup-box.toml.tmp") && strings.Contains(string(f.stdins[i]), "controller") {
-			t.Fatalf("nohup config must not carry a controller URL, got %q", f.stdins[i])
-		}
+	if info, _ := os.Stat(cfgPath); info.Mode().Perm() != 0o600 {
+		t.Fatalf("nohup config mode = %o", info.Mode().Perm())
+	}
+	if last := calls[len(calls)-1]; last != "start-detached --config "+cfgPath {
+		t.Fatalf("nohup start = %q; calls %q", last, calls)
 	}
 }
 
 func TestBootstrapInstallFailureIsReported(t *testing.T) {
-	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, remote: func(cmd string, stdin []byte) (string, error) {
-		if strings.Contains(cmd, " install --name") {
-			return "", errors.New("Error: launchctl bootstrap gui/501: Bootstrap failed: 125")
-		}
-		return posixRemote(cmd, stdin)
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syred: map[string]fakeCmd{
+		"install": {out: "Error: launchctl bootstrap gui/501: Bootstrap failed: 125", code: 1},
 	}}
 	withFakeSSH(t, f)
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "box"})
@@ -198,36 +173,38 @@ func TestBootstrapInstallFailureIsReported(t *testing.T) {
 	}
 }
 
+// A failed step stops the script: no step after it runs.
+func TestBootstrapIDFailureStopsTheScript(t *testing.T) {
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, syred: map[string]fakeCmd{
+		"id": {out: "unknown command \"id\"", code: 2},
+	}}
+	withFakeSSH(t, f)
+	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "box", HubKey: testGrant()})
+	if res.OK || res.Stage != "installing_daemon" || !strings.Contains(res.Error, `unknown command "id"`) {
+		t.Fatalf("result = %+v", res)
+	}
+	if calls := f.syredCalls(); calls[len(calls)-1] != "id --name box --host-group box" {
+		t.Fatalf("steps ran after the failed id: %q", calls)
+	}
+}
+
+// windowsAnswers is a Windows host where syred is missing.
+func windowsAnswers(exe string) map[scriptStep]fakeCmd {
+	return map[scriptStep]fakeCmd{
+		stepWinArch: {out: "Win32NT\r\nAMD64\r\n"},
+		stepFind:    {out: "missing:" + exe + "\r\nmanaged:" + exe + "\r\n"},
+		stepID:      {out: testWorkerID + "\r\n"},
+		stepHubKey:  {out: `hub key allowed in C:\ProgramData\ssh\administrators_authorized_keys`},
+		stepInstall: {out: "Registered scheduled task"},
+	}
+}
+
 func TestBootstrapWindows(t *testing.T) {
 	writeDist(t, "syred-windows-amd64.exe")
 	const exe = `C:\Users\me\AppData\Local\Programs\syred\syred.exe`
-	var keyStdin []byte
-	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob}
-	f.remote = func(cmd string, stdin []byte) (string, error) {
-		if strings.HasPrefix(cmd, "uname") {
-			return "", errors.New("uname : The term 'uname' is not recognized as the name of a cmdlet")
-		}
-		script, ok := decodePS(cmd)
-		if !ok {
-			return "", fmt.Errorf("non-PowerShell command sent to Windows: %q", cmd)
-		}
-		switch {
-		case script == windowsProbeScript:
-			return "Win32NT\r\nAMD64\r\n", nil
-		case strings.Contains(script, "Test-Path -LiteralPath $p) { \"found"):
-			return "missing:" + exe + "\r\nmanaged:" + exe + "\r\n", nil
-		case strings.Contains(script, "'id'"):
-			return testWorkerID + "\r\n", nil
-		case strings.Contains(script, "'hub-key'"):
-			keyStdin = stdin
-			return `hub key allowed in C:\ProgramData\ssh\administrators_authorized_keys`, nil
-		case strings.Contains(script, "'install'"):
-			return "Registered scheduled task", nil
-		case strings.Contains(script, "'status'"):
-			return "syred \\syred\r\n  Installed  : yes\r\n  Running    : no\r\n", nil
-		}
-		return "", nil
-	}
+	answers := windowsAnswers(exe)
+	answers[stepStartWait] = fakeCmd{out: "syred \\syred\r\n  Installed  : yes\r\n  Running    : no\r\n"}
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, windows: answers}
 	withFakeSSH(t, f)
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "bryan@winbox", HubKey: testGrant()})
 	if !res.OK || res.RemoteOS != "windows" || res.RemoteArch != "amd64" || res.ServiceMode != "schtasks" ||
@@ -238,22 +215,31 @@ func TestBootstrapWindows(t *testing.T) {
 	if scp == nil || scp[len(scp)-1] != "bryan@winbox:/C:/Users/me/AppData/Local/Programs/syred/syred.exe.new" {
 		t.Fatalf("scp = %q", scp)
 	}
-	cmds := f.remoteCmds()
-	key := indexOf(cmds, "'hub-key' 'add' '--hub' 'hub1' '--worker' '"+testWorkerID+"'")
-	inst := indexOf(cmds, "& '"+exe+"' 'install' '--name' 'winbox' '--host-group' 'winbox'")
-	if key < 0 || inst < 0 || key > inst || !strings.Contains(cmds[key], "$line = [Console]::In.ReadLine()") ||
-		!strings.Contains(cmds[key], "$line | & '"+exe+"'") || strings.Contains(cmds[inst], "--controller") {
-		t.Fatalf("scripts = %q", cmds)
+	// The POSIX probe, the Windows probe and the setup script.
+	scripts := f.scripts()
+	if len(scripts) != 3 {
+		t.Fatalf("scripts = %q", scripts)
 	}
-	if string(keyStdin) != testHubPub+"\n" {
-		t.Fatalf("hub key stdin = %q", keyStdin)
+	probe, setup := scripts[1], scripts[2]
+	if !strings.Contains(probe, "New-Item -ItemType Directory") {
+		t.Fatalf("the probe creates syred's directory: %q", probe)
 	}
-	if indexOf(cmds, "New-Item -ItemType Directory") < 0 || indexOf(cmds, "'install-hooks'") < 0 || indexOf(cmds, `Move-Item -LiteralPath "$p.new"`) < 0 {
-		t.Fatalf("missing mkdir, move into place or install-hooks: %q", cmds)
+	key := strings.Index(setup, "'"+testHubPub+"' | & $x 'hub-key' 'add' '--hub' 'hub1' '--worker' $w")
+	inst := strings.Index(setup, "& $x 'install' '--name' 'winbox' '--host-group' 'winbox'")
+	if key < 0 || inst < 0 || key > inst || strings.Contains(setup, "--controller") {
+		t.Fatalf("setup script = %q", setup)
+	}
+	if !strings.Contains(setup, "$x = '"+exe+"'") || !strings.Contains(setup, `Move-Item -LiteralPath "$x.new"`) || !strings.Contains(setup, "'install-hooks'") {
+		t.Fatalf("missing the move into place or install-hooks: %q", setup)
 	}
 	// The status check starts the task now and waits for the daemon.
-	if st := indexOf(cmds, "'status' '--name' 'winbox' '--start' '--wait' '20s'"); st < inst {
-		t.Fatalf("no status --start after install: %q", cmds)
+	if st := strings.Index(setup, "'status' '--name' 'winbox' '--start' '--wait' '20s'"); st < inst {
+		t.Fatalf("no status --start after install: %q", setup)
+	}
+	for _, c := range f.calls {
+		if c[0] == "ssh" && strings.Contains(strings.Join(c, " "), "AAAAC3NzaC1lZDI1NTE5") {
+			t.Fatalf("hub key in argv: %q", c)
+		}
 	}
 }
 
@@ -262,26 +248,9 @@ func TestBootstrapWindows(t *testing.T) {
 func TestBootstrapWindowsReportsRunning(t *testing.T) {
 	writeDist(t, "syred-windows-amd64.exe")
 	const exe = `C:\Users\me\AppData\Local\Programs\syred\syred.exe`
-	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob}
-	f.remote = func(cmd string, stdin []byte) (string, error) {
-		if strings.HasPrefix(cmd, "uname") {
-			return "", errors.New("uname : The term 'uname' is not recognized")
-		}
-		script, _ := decodePS(cmd)
-		switch {
-		case script == windowsProbeScript:
-			return "Win32NT\r\nAMD64\r\n", nil
-		case strings.Contains(script, "Test-Path -LiteralPath $p) { \"found"):
-			return "missing:" + exe + "\r\nmanaged:" + exe + "\r\n", nil
-		case strings.Contains(script, "'id'"):
-			return testWorkerID + "\r\n", nil
-		case strings.Contains(script, "'status'") && strings.Contains(script, "'--start'"):
-			return "syred \\syred-winbox\r\n  Installed  : yes\r\n  Running    : yes\r\n  State      : Ready (daemon answering)\r\n", nil
-		case strings.Contains(script, "'status'"):
-			return "syred \\syred-winbox\r\n  Installed  : yes\r\n  Running    : no\r\n", nil
-		}
-		return "", nil
-	}
+	answers := windowsAnswers(exe)
+	answers[stepStartWait] = fakeCmd{out: "syred \\syred-winbox\r\n  Installed  : yes\r\n  Running    : yes\r\n  State      : Ready (daemon answering)\r\n"}
+	f := &fakeSSH{knownKey: true, hostBlob: testHostBlob, windows: answers}
 	withFakeSSH(t, f)
 	res := BootstrapRemoteWorker(context.Background(), BootstrapOptions{Target: "bryan@winbox"})
 	if !res.OK || res.StartDeferred || strings.Contains(res.Message, "next Windows login") {
@@ -298,20 +267,20 @@ func TestBootstrapWindowsReportsRunning(t *testing.T) {
 	}
 }
 
-func TestParseWindowsProbe(t *testing.T) {
+func TestParseWindowsArch(t *testing.T) {
 	cases := map[string]string{
 		"Win32NT\r\nAMD64\r\n":   "amd64",
 		"  Win32NT\nARM64\n":     "arm64",
 		"Win32NT\r\n\r\nx86\r\n": "386",
 	}
 	for in, want := range cases {
-		if got, ok := parseWindowsProbe(in); !ok || got != want {
-			t.Errorf("parseWindowsProbe(%q) = %q, %v; want %q", in, got, ok, want)
+		if got, ok := parseWindowsArch(in); !ok || got != want {
+			t.Errorf("parseWindowsArch(%q) = %q, %v; want %q", in, got, ok, want)
 		}
 	}
 	for _, bad := range []string{"", "Unix\nx86_64", "Win32NT"} {
-		if _, ok := parseWindowsProbe(bad); ok {
-			t.Errorf("parseWindowsProbe(%q) accepted", bad)
+		if _, ok := parseWindowsArch(bad); ok {
+			t.Errorf("parseWindowsArch(%q) accepted", bad)
 		}
 	}
 	if s, ok := decodePS(encodePS("é $env:X 'q'")); !ok || s != "é $env:X 'q'" {

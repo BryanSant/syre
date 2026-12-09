@@ -21,23 +21,22 @@ var ErrUnreachable = errors.New("host unreachable")
 func UninstallRemote(parent context.Context, target, hubID, workerID string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
-	r, err := findRemoteSyred(ctx, target)
-	if err != nil {
-		return "", err
-	}
-	if r.exe == "" {
-		return "syred is not installed on " + target, nil
-	}
 	args := []string{"uninstall", "--worker", workerID}
 	if hubID != "" {
 		args = append(args, "--hub", hubID)
 	}
-	res, err := r.sess.ssh(ctx, r.sh.syred(r.exe, args, false), nil)
-	res = strings.TrimSpace(res)
+	found, res, err := runRemoteSyred(ctx, target, args)
 	if err != nil {
-		return res, fmt.Errorf("syred uninstall on %s: %w", target, err)
+		return "", err
 	}
-	return res, nil
+	if !found {
+		return "syred is not installed on " + target, nil
+	}
+	out := strings.TrimSpace(res.out)
+	if res.code != 0 {
+		return out, fmt.Errorf("syred uninstall on %s: %s", target, res.failure())
+	}
+	return out, nil
 }
 
 // ErrNoSyred marks a host where syred is not installed.
@@ -50,58 +49,54 @@ var ErrNoSyred = errors.New("syred is not installed there")
 func StatusRemote(parent context.Context, target, name string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
-	r, err := findRemoteSyred(ctx, target)
-	if err != nil {
-		return "", err
-	}
-	if r.exe == "" {
-		return "", fmt.Errorf("%s: %w", target, ErrNoSyred)
-	}
 	args := []string{"status", "--json"}
 	if name != "" {
 		args = append(args, "--name", name)
 	}
-	out, err := r.sess.ssh(ctx, r.sh.syred(r.exe, args, false), nil)
+	found, res, err := runRemoteSyred(ctx, target, args)
 	if err != nil {
-		return strings.TrimSpace(out), fmt.Errorf("syred status on %s: %w", target, err)
+		return "", err
 	}
-	return strings.TrimSpace(out), nil
+	if !found {
+		return "", fmt.Errorf("%s: %w", target, ErrNoSyred)
+	}
+	out := strings.TrimSpace(res.out)
+	if res.code != 0 {
+		return out, fmt.Errorf("syred status on %s: %s", target, res.failure())
+	}
+	return out, nil
 }
 
-// remoteSyred is an SSH session to a host, its shell, and its syred ("" when none).
-type remoteSyred struct {
-	sess *session
-	sh   remoteShell
-	exe  string
-}
-
-// findRemoteSyred opens target over the user's SSH, detects its OS and looks for syred.
-func findRemoteSyred(ctx context.Context, target string) (remoteSyred, error) {
+// runRemoteSyred opens target over the user's SSH and runs syred with args in the
+// probe that detects its OS and looks for syred: one connection (a second for a
+// Windows host). found is false when the host has no syred.
+func runRemoteSyred(ctx context.Context, target string, args []string) (found bool, res stepResult, err error) {
 	t, err := ParseTarget(target)
 	if err != nil {
-		return remoteSyred{}, err
+		return false, stepResult{}, err
 	}
-	r := remoteSyred{sess: &session{t: t}, sh: posixShell{}}
-	out, err := r.sess.ssh(ctx, "uname -s", nil)
+	sess := &session{t: t}
+	spec := probeSpec{steps: []probeStep{{step: stepAction, args: args}}}
+	posixRun, err := sess.runScript(ctx, posixShell{}, posixShell{}.probe(spec), nil)
 	if classifyHostKeyError(err) != hostKeyOK {
-		return remoteSyred{}, fmt.Errorf("ssh %s: %w", target, err)
+		return false, stepResult{}, fmt.Errorf("ssh %s: %w", target, err)
 	}
-	if err != nil || isWindowsUname(strings.ToLower(strings.TrimSpace(out))) {
-		probe, perr := r.sess.ssh(ctx, encodePS(windowsProbeScript), nil)
-		if _, ok := parseWindowsProbe(probe); perr != nil || !ok {
-			if err != nil {
-				return remoteSyred{}, fmt.Errorf("ssh %s: %w: %w", target, ErrUnreachable, err)
-			}
-			return remoteSyred{}, fmt.Errorf("ssh %s: unable to detect the remote OS", target)
+	p, ok := sess.identify(ctx, spec, posixRun, err)
+	if !ok {
+		if err != nil {
+			return false, stepResult{}, fmt.Errorf("ssh %s: %w: %w", target, ErrUnreachable, err)
 		}
-		r.sh = windowsShell{}
+		return false, stepResult{}, fmt.Errorf("ssh %s: unable to detect the remote OS", target)
 	}
-	findOut, err := r.sess.ssh(ctx, r.sh.findSyred(), nil)
-	if err != nil {
-		return remoteSyred{}, fmt.Errorf("look for syred on %s: %w", target, err)
+	if _, done := p.run.step(stepFind); !done {
+		return false, stepResult{}, fmt.Errorf("look for syred on %s: the connection ended before it answered", target)
 	}
-	if exe, found, _ := parseFind(findOut); found {
-		r.exe = exe
+	if _, found, _ := p.find(); !found {
+		return false, stepResult{}, nil
 	}
-	return r, nil
+	res, done := p.run.step(stepAction)
+	if !done {
+		return true, stepResult{}, fmt.Errorf("syred %s on %s: the connection ended before it ran", args[0], target)
+	}
+	return true, res, nil
 }

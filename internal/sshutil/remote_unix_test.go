@@ -5,6 +5,7 @@ package sshutil
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/executil"
@@ -24,13 +25,17 @@ func TestPosixFindSyredPrefersManagedCopy(t *testing.T) {
 		}
 	}
 	find := func() (string, bool) {
-		cmd := executil.Command("/bin/sh", "-c", posixShell{}.findSyred())
+		cmd := executil.Command("/bin/sh", "-s")
+		cmd.Stdin = strings.NewReader(posixShell{}.probe(probeSpec{}))
 		cmd.Env = []string{"HOME=" + home, "PATH=" + onPath + ":/usr/bin:/bin"}
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
-		exe, found, _ := parseFind(string(out))
+		var r scriptRun
+		r.parse(string(out))
+		res, _ := r.step(stepFind)
+		exe, found, _ := parseFind(res.out)
 		return exe, found
 	}
 	managed := filepath.Join(home, ".local", "bin", "syred")
