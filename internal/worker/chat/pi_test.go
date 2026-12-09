@@ -94,7 +94,12 @@ func TestHelperPiRPC(t *testing.T) {
 			}
 			fmt.Printf(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":%q}}`+"\n", got)
 			fmt.Println(`{"type":"agent_settled","aborted":false}`)
-		case "set_model", "set_thinking_level", "abort", "clear_queue":
+		case "set_thinking_level":
+			if cmd.Level == "hang" {
+				continue // never answered
+			}
+			fmt.Printf(`{"id":%q,"type":"response","command":%q,"success":true}`+"\n", cmd.ID, cmd.Type)
+		case "set_model", "abort", "clear_queue":
 			fmt.Printf(`{"id":%q,"type":"response","command":%q,"success":true}`+"\n", cmd.ID, cmd.Type)
 		}
 	}
@@ -414,5 +419,31 @@ func TestPiProcessUsesChatGuard(t *testing.T) {
 	g := s.procSpec("").Guard
 	if g == nil || g.Owner != "c1" || g.Kind != protocol.ShedSessionChat || g.Container != ctr {
 		t.Fatalf("guard = %+v", g)
+	}
+}
+
+// A Pi RPC call Pi never answers gives up instead of holding the chat's op queue.
+func TestPiRPCCallTimesOut(t *testing.T) {
+	old := piRPCTimeout
+	piRPCTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { piRPCTimeout = old })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	sess, err := NewPiEngine().Open(ctx, fakePiAccount(t), protocol.AgentChatOpen{
+		ChatID: "c1", Agent: "pi", Cwd: t.TempDir(), ApprovalMode: protocol.ApprovalModeFullAccess,
+	}, func(protocol.AgentChatEvent) {})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer sess.Close()
+	res := make(chan error, 1)
+	go func() { res <- sess.Control(context.Background(), protocol.AgentChatControl{Effort: "hang"}) }()
+	select {
+	case err := <-res:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Control = %v; want a deadline error", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("the unanswered call never gave up")
 	}
 }

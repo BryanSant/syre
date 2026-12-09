@@ -32,9 +32,13 @@ import (
 const (
 	piPlanTools    = "read,grep,find,ls"
 	piProbeTimeout = 30 * time.Second
-	piRPCTimeout   = 30 * time.Second
 	piKillGrace    = 3 * time.Second
 )
+
+// piRPCTimeout bounds every Pi RPC call: they run on the chat's op queue, so one Pi
+// never answers would hold back everything queued after it, a cancel included (a
+// variable so tests can shorten it).
+var piRPCTimeout = 30 * time.Second
 
 // piApprovals are the only approval modes Pi genuinely enforces natively.
 var piApprovals = []protocol.AgentApprovalMode{
@@ -332,9 +336,7 @@ func (s *piSession) startProcess(ctx context.Context) error {
 		Model         piModelInfo `json:"model"`
 		ThinkingLevel string      `json:"thinkingLevel"`
 	}
-	sctx, cancel := context.WithTimeout(ctx, piRPCTimeout)
-	defer cancel()
-	if err := cli.call(sctx, "get_state", nil, &state); err != nil {
+	if err := cli.call(ctx, "get_state", nil, &state); err != nil {
 		cli.close()
 		proc.Kill(piKillGrace)
 		return s.startErr(proc, err)
@@ -1150,6 +1152,8 @@ func (c *piRPCClient) sendRaw(obj map[string]any) error {
 }
 
 func (c *piRPCClient) call(ctx context.Context, command string, params map[string]any, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, piRPCTimeout)
+	defer cancel()
 	id := fmt.Sprintf("syre-%d", c.seq.Add(1))
 	ch := make(chan piRPCResponse, 1)
 	c.mu.Lock()
@@ -1191,7 +1195,7 @@ func (c *piRPCClient) call(ctx context.Context, command string, params map[strin
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-		return ctx.Err()
+		return fmt.Errorf("awaiting pi %s: %w", command, ctx.Err())
 	}
 }
 
