@@ -196,7 +196,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 	switch r.Kind {
 	case "issue":
 		if norm := ids.Normalize(r.Ref); ids.Valid(ids.Issue, norm) {
-			if tk, err := h.store.GetIssue(ctx, resolveRef(ctx, h.store, ids.Issue, norm)); err == nil {
+			if tk, err := h.store.GetIssue(ctx, ids.Resolve(ctx, h.store, ids.Issue, norm)); err == nil {
 				r.Title, r.Status, r.Resolved = tk.Title, tk.Status, true
 				r.Excerpt = issueExcerpt(tk.Body)
 				return r
@@ -238,22 +238,22 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		r.Title, r.Status, r.URL, r.Resolved = pr.Title, strings.ToLower(pr.State), pr.URL, true
 		r.Excerpt = issueExcerpt(pr.Body)
 	case "task":
-		if t, err := h.store.GetTask(ctx, resolveRef(ctx, h.store, ids.Task, r.Ref)); err == nil {
+		if t, err := h.store.GetTask(ctx, ids.Resolve(ctx, h.store, ids.Task, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = textutil.Clip(textutil.FirstNonBlank(t.Summary, t.Prompt), 120), t.Status, true
 			r.Excerpt = textutil.Clip(t.Prompt, 240)
 		}
 	case "chat":
-		if cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, r.Ref)); err == nil {
+		if cs, err := h.store.GetChatSession(ctx, ids.Resolve(ctx, h.store, ids.Chat, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = cs.Title, string(cs.Status), true
 			r.Excerpt = agentLabel(cs) + " on " + h.workerLabel(ctx, cs.WorkerID)
 		}
 	case "machine":
-		if w, err := h.store.GetWorker(ctx, resolveRef(ctx, h.store, ids.Machine, r.Ref)); err == nil {
+		if w, err := h.store.GetWorker(ctx, ids.Resolve(ctx, h.store, ids.Machine, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = w.Name, string(w.Status), true
 			r.Excerpt = strings.TrimSpace(w.OS + " " + w.Arch)
 		}
 	case "question":
-		if other, err := h.store.GetQuestion(ctx, resolveRef(ctx, h.store, ids.Question, r.Ref)); err == nil {
+		if other, err := h.store.GetQuestion(ctx, ids.Resolve(ctx, h.store, ids.Question, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = textutil.Clip(other.Prompt, 120), other.Status, true
 		}
 	case "file":

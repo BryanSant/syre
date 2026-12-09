@@ -21,6 +21,7 @@
 package ids
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"regexp"
@@ -231,4 +232,35 @@ func lowEntropy(s string) bool {
 		down = down && b == a-1
 	}
 	return up || down
+}
+
+// Resolver finds the id of a kind's record named by ref (its id or its sid);
+// store.Store is one.
+type Resolver interface {
+	ResolveID(ctx context.Context, kind Kind, ref string) (string, error)
+}
+
+// Resolve returns the id of the kind's record named by ref (its id or its sid). A ref
+// that matches nothing is returned unchanged, so the caller's own lookup reports it as
+// not found (and tests may use arbitrary id strings).
+func Resolve(ctx context.Context, r Resolver, kind Kind, ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || r == nil {
+		return ref
+	}
+	if id, err := r.ResolveID(ctx, kind, ref); err == nil {
+		return id
+	}
+	return ref
+}
+
+// ResolveAll resolves each pointed-to ref in place.
+func ResolveAll(ctx context.Context, r Resolver, refs map[Kind][]*string) {
+	for kind, ptrs := range refs {
+		for _, p := range ptrs {
+			if p != nil {
+				*p = Resolve(ctx, r, kind, *p)
+			}
+		}
+	}
 }

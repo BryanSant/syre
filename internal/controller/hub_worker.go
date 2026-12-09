@@ -975,7 +975,7 @@ func (h *Hub) RequestWorker(ctx context.Context, workerID, msgType string, paylo
 	if !ok {
 		// Callers (REST, MCP, orchestrator tools) may name the worker by its sid.
 		h.mu.RLock()
-		wc, ok = h.workers[resolveRef(ctx, h.store, ids.Machine, workerID)]
+		wc, ok = h.workers[ids.Resolve(ctx, h.store, ids.Machine, workerID)]
 		h.mu.RUnlock()
 	}
 	if !ok {

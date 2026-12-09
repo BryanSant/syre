@@ -121,7 +121,7 @@ func (s *FleetService) createNewTaskIssue(ctx context.Context, projectRef, repoR
 	}
 
 	// The project: the request's, else its repo's.
-	projectID := resolveRef(ctx, s.store, ids.Project, strings.TrimSpace(projectRef))
+	projectID := ids.Resolve(ctx, s.store, ids.Project, strings.TrimSpace(projectRef))
 	repoIDs := append([]string(nil), nt.RepoIDs...)
 	if len(repoIDs) == 0 && strings.TrimSpace(repoRef) != "" {
 		repoIDs = []string{repoRef}

@@ -66,13 +66,13 @@ func (s *FleetService) RecentEvents(ctx context.Context, in RecentEventsInput) (
 func (s *FleetService) SuspendSession(ctx context.Context, in SessionRefInput) (any, error) {
 	switch {
 	case in.TaskID != "":
-		t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, in.TaskID))
+		t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, in.TaskID))
 		if err != nil {
 			return nil, err
 		}
 		return s.hub.suspendTask(ctx, t, store.SuspendedByUser)
 	case in.ChatID != "":
-		cs, err := s.store.GetChatSession(ctx, resolveRef(ctx, s.store, ids.Chat, in.ChatID))
+		cs, err := s.store.GetChatSession(ctx, ids.Resolve(ctx, s.store, ids.Chat, in.ChatID))
 		if err != nil {
 			return nil, err
 		}
@@ -85,13 +85,13 @@ func (s *FleetService) SuspendSession(ctx context.Context, in SessionRefInput) (
 func (s *FleetService) ResumeSession(ctx context.Context, in SessionRefInput) (any, error) {
 	switch {
 	case in.TaskID != "":
-		t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, in.TaskID))
+		t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, in.TaskID))
 		if err != nil {
 			return nil, err
 		}
 		return s.hub.resumeTask(ctx, t)
 	case in.ChatID != "":
-		cs, err := s.store.GetChatSession(ctx, resolveRef(ctx, s.store, ids.Chat, in.ChatID))
+		cs, err := s.store.GetChatSession(ctx, ids.Resolve(ctx, s.store, ids.Chat, in.ChatID))
 		if err != nil {
 			return nil, err
 		}
@@ -102,7 +102,7 @@ func (s *FleetService) ResumeSession(ctx context.Context, in SessionRefInput) (a
 }
 
 func (s *FleetService) VetoTask(ctx context.Context, in VetoInput) (ActionResult, error) {
-	return s.hub.VetoTask(ctx, resolveRef(ctx, s.store, ids.Task, in.TaskID), in.Reason, in.Note)
+	return s.hub.VetoTask(ctx, ids.Resolve(ctx, s.store, ids.Task, in.TaskID), in.Reason, in.Note)
 }
 
 func (s *FleetService) DrainMachine(ctx context.Context, in DrainInput) (WorkerControlResult, error) {
@@ -277,7 +277,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 		Description: "Release a hold (h…) ONLY when the user has told you to (e.g. 'go ahead and restart it'). Syre asks the user to confirm in the chat before releasing. " +
 			"Never call it on your own initiative to get around a hold.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in releaseHoldInput) (*mcp.CallToolResult, any, error) {
-		id := resolveRef(ctx, h.store, ids.Hold, in.HoldID)
+		id := ids.Resolve(ctx, h.store, ids.Hold, in.HoldID)
 		hd, err := h.store.GetHold(ctx, id)
 		if err != nil {
 			return nil, nil, fmt.Errorf("hold %q not found", in.HoldID)

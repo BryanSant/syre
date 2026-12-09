@@ -584,7 +584,7 @@ func (h *Hub) resolveProjectID(ctx context.Context, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	if id := resolveRef(ctx, h.store, ids.Project, ref); id != "" {
+	if id := ids.Resolve(ctx, h.store, ids.Project, ref); id != "" {
 		if _, err := h.store.GetProject(ctx, id); err == nil {
 			return id
 		}
@@ -962,10 +962,10 @@ func parseDirectiveUntil(s string) (time.Time, error) {
 // resolveDirectiveTarget maps an id, sid or machine/project name to an id.
 // An unknown ref is returned unchanged so the list filter simply matches nothing.
 func (s *Server) resolveDirectiveTarget(ctx context.Context, ref string) string {
-	if id := resolveRef(ctx, s.store, ids.Machine, ref); id != ref {
+	if id := ids.Resolve(ctx, s.store, ids.Machine, ref); id != ref {
 		return id
 	}
-	if id := resolveRef(ctx, s.store, ids.Project, ref); id != ref {
+	if id := ids.Resolve(ctx, s.store, ids.Project, ref); id != ref {
 		return id
 	}
 	if id := s.hub.resolveMachine(ctx, ref); id != ref {

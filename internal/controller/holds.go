@@ -652,10 +652,10 @@ func (s *Server) handleListHolds(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.HoldFilter{
 		ActiveOnly: q.Get("active") == "1" || q.Get("active") == "true",
-		WorkerID:   resolveRef(r.Context(), s.store, ids.Machine, strings.TrimSpace(q.Get("worker_id"))),
-		TaskID:     resolveRef(r.Context(), s.store, ids.Task, strings.TrimSpace(q.Get("task_id"))),
-		ChatID:     resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
-		IssueID:    resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("issue_id"))),
+		WorkerID:   ids.Resolve(r.Context(), s.store, ids.Machine, strings.TrimSpace(q.Get("worker_id"))),
+		TaskID:     ids.Resolve(r.Context(), s.store, ids.Task, strings.TrimSpace(q.Get("task_id"))),
+		ChatID:     ids.Resolve(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
+		IssueID:    ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("issue_id"))),
 	}
 	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
 		f.Limit = n
@@ -721,7 +721,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 	var label string
 	switch {
 	case strings.TrimSpace(body.TaskID) != "":
-		t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID)))
+		t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID)))
 		if err != nil {
 			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
@@ -729,7 +729,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		label = fmt.Sprintf("task %s on %s", t.SID, s.hub.workerLabel(ctx, t.WorkerID))
 		spec = holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID, summary: summary(label)}
 	case strings.TrimSpace(body.ChatID) != "":
-		cs, err := s.store.GetChatSession(ctx, resolveRef(ctx, s.store, ids.Chat, strings.TrimSpace(body.ChatID)))
+		cs, err := s.store.GetChatSession(ctx, ids.Resolve(ctx, s.store, ids.Chat, strings.TrimSpace(body.ChatID)))
 		if err != nil {
 			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 			return
@@ -737,7 +737,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		label = fmt.Sprintf("chat %s (%s)", cs.SID, cs.Title)
 		spec = holdSpec{scope: store.HoldScopeSession, workerID: cs.WorkerID, chatID: cs.ID, summary: summary(label)}
 	case strings.TrimSpace(body.WorkerID) != "":
-		wk, err := s.store.GetWorker(ctx, resolveRef(ctx, s.store, ids.Machine, strings.TrimSpace(body.WorkerID)))
+		wk, err := s.store.GetWorker(ctx, ids.Resolve(ctx, s.store, ids.Machine, strings.TrimSpace(body.WorkerID)))
 		if err != nil {
 			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
 			return
@@ -745,7 +745,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		label = wk.Name
 		spec = holdSpec{scope: store.HoldScopeMachine, workerID: wk.ID, summary: summary(wk.Name)}
 	case strings.TrimSpace(body.IssueID) != "":
-		tk, err := s.store.GetIssue(ctx, resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID)))
+		tk, err := s.store.GetIssue(ctx, ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID)))
 		if err != nil {
 			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
 			return

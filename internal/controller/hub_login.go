@@ -111,7 +111,7 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 		wc = h.workers[workerRef]
 		h.mu.RUnlock()
 		if wc == nil {
-			resolved := resolveRef(ctx, h.store, ids.Machine, workerRef)
+			resolved := ids.Resolve(ctx, h.store, ids.Machine, workerRef)
 			h.mu.RLock()
 			wc = h.workers[resolved]
 			h.mu.RUnlock()

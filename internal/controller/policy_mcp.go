@@ -227,7 +227,7 @@ func (h *Hub) setPolicyEnd(ctx context.Context, in SetPolicyInput) (SetPolicyRes
 	if ref == "" {
 		return SetPolicyResult{}, errors.New("target (the directive id) is required to end a directive")
 	}
-	id := resolveRef(ctx, h.store, ids.Directive, ref)
+	id := ids.Resolve(ctx, h.store, ids.Directive, ref)
 	d, err := h.store.GetDirective(ctx, id)
 	if err != nil {
 		return SetPolicyResult{}, err
@@ -437,7 +437,7 @@ func (h *Hub) DenyPolicyProposal(ctx context.Context, id string) (store.PolicyPr
 }
 
 func (h *Hub) policyProposal(ctx context.Context, ref string) (store.PolicyProposal, error) {
-	id := resolveRef(ctx, h.store, ids.Policy, strings.TrimSpace(ref))
+	id := ids.Resolve(ctx, h.store, ids.Policy, strings.TrimSpace(ref))
 	return h.store.GetPolicyProposal(ctx, id)
 }
 

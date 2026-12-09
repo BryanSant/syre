@@ -93,7 +93,7 @@ func (h *Hub) publishChatDeleted(ctx context.Context, cs store.ChatSession) {
 type coreSnapshotChats struct{ h *Hub }
 
 func (c coreSnapshotChats) chat(ctx context.Context, ref string) (store.ChatSession, error) {
-	id := resolveRef(ctx, c.h.store, ids.Chat, strings.TrimSpace(ref))
+	id := ids.Resolve(ctx, c.h.store, ids.Chat, strings.TrimSpace(ref))
 	cs, err := c.h.store.GetChatSession(ctx, id)
 	if err != nil {
 		return store.ChatSession{}, notFoundAs(snapshot.ErrNotFound, fmt.Errorf("chat %s: %w", ref, err))
@@ -206,7 +206,7 @@ func (c coreSnapshotRepos) Machine(ctx context.Context, ref string) (string, err
 }
 
 func (c coreSnapshotRepos) RepoID(ctx context.Context, ref string) (string, error) {
-	id := resolveRef(ctx, c.h.store, ids.Repo, ref)
+	id := ids.Resolve(ctx, c.h.store, ids.Repo, ref)
 	if _, err := c.h.store.GetRepo(ctx, id); err != nil {
 		return "", notFoundAs(snapshot.ErrNotFound, fmt.Errorf("repo %s: %w", ref, err))
 	}

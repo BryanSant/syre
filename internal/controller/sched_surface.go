@@ -63,7 +63,7 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 		}
 	}
 	if ref := strings.TrimSpace(item.ID); ref != "" {
-		tkID := resolveRef(ctx, s.store, ids.Issue, ref)
+		tkID := ids.Resolve(ctx, s.store, ids.Issue, ref)
 		if tk, err := s.store.GetIssue(ctx, tkID); err == nil {
 			req.IssueID = tk.ID
 			req.IssueTitle = textutil.Clip(tk.Title, 160)
@@ -121,7 +121,7 @@ func (s *FleetService) RequeueTask(ctx context.Context, ref, note string) (any, 
 	if ref == "" {
 		return nil, errors.New("id is required for requeue")
 	}
-	tkID := resolveRef(ctx, s.store, ids.Issue, ref)
+	tkID := ids.Resolve(ctx, s.store, ids.Issue, ref)
 	if _, err := s.store.GetIssue(ctx, tkID); err == nil {
 		updated, err := s.hub.RequeueIssue(ctx, tkID, note)
 		if err != nil {
@@ -129,7 +129,7 @@ func (s *FleetService) RequeueTask(ctx context.Context, ref, note string) (any, 
 		}
 		return map[string]any{"id": updated.ID, "sid": updated.SID, "status": updated.Status}, nil
 	}
-	t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, ref))
+	t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, ref))
 	if err != nil {
 		return nil, fmt.Errorf("task %s: %w", ref, err)
 	}
@@ -259,7 +259,7 @@ func (s *FleetService) switchItem(ctx context.Context, item WorkItemInput) (Swit
 
 // migrationTask resolves a migrate target: a task, or an issue (its latest task).
 func (s *FleetService) migrationTask(ctx context.Context, ref string) (store.Task, error) {
-	t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, ref))
+	t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, ref))
 	if err == nil || !errors.Is(err, store.ErrNotFound) {
 		return t, err
 	}

@@ -179,7 +179,7 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 	if err != nil {
 		return store.Task{}, err
 	}
-	repoID := resolveRef(ctx, h.store, ids.Repo, strings.TrimSpace(repoRef))
+	repoID := ids.Resolve(ctx, h.store, ids.Repo, strings.TrimSpace(repoRef))
 	branch := ""
 	if bindings, err := h.store.ListIssueRepoBindings(ctx, issue.ID); err == nil && len(bindings) > 0 {
 		b := bindings[0]

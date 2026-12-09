@@ -263,7 +263,7 @@ func workerHasAgent(w store.Worker, agent string) bool {
 // ResolveSessionDefaults resolves Machine (default localhost), Agent (default -> last used -> guess),
 // and Model (default -> last used -> the agent account's reported default) for a new Chat session.
 func (s *FleetService) ResolveSessionDefaults(ctx context.Context, reqMachine, reqAgent, reqModel string) (SessionDefaultsResult, error) {
-	reqMachine = resolveRef(ctx, s.store, ids.Machine, reqMachine)
+	reqMachine = ids.Resolve(ctx, s.store, ids.Machine, reqMachine)
 	saved, _ := s.store.GetAllSettings(ctx)
 	workers, err := s.store.ListWorkers(ctx)
 	if err != nil {
@@ -497,7 +497,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if req.DryRun {
 		ctx = withDryRun(ctx)
 	}
-	resolveRefs(ctx, s.store, map[ids.Kind][]*string{
+	ids.ResolveAll(ctx, s.store, map[ids.Kind][]*string{
 		ids.Machine: {&req.WorkerSelector.WorkerID},
 		ids.Project: {&req.ProjectID},
 		ids.Repo:    {&req.RepoID},
@@ -1126,7 +1126,7 @@ type TaskListItem struct {
 }
 
 func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID string, limit int) ([]TaskListItem, error) {
-	workerID = resolveRef(ctx, s.store, ids.Machine, workerID)
+	workerID = ids.Resolve(ctx, s.store, ids.Machine, workerID)
 	tasks, err := s.store.ListTasks(ctx, statusFilter, workerID, limit)
 	if err != nil {
 		return nil, err
@@ -1205,7 +1205,7 @@ type TaskResult struct {
 }
 
 func (s *FleetService) GetTaskResult(ctx context.Context, taskID string, wait bool, timeoutSeconds int) (TaskResult, error) {
-	taskID = resolveRef(ctx, s.store, ids.Task, taskID)
+	taskID = ids.Resolve(ctx, s.store, ids.Task, taskID)
 	t, err := s.store.GetTask(ctx, taskID)
 	if err != nil {
 		return TaskResult{}, err
@@ -1304,7 +1304,7 @@ type ActionResult struct {
 }
 
 func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, appendNewline bool) (ActionResult, error) {
-	taskID = resolveRef(ctx, s.store, ids.Task, taskID)
+	taskID = ids.Resolve(ctx, s.store, ids.Task, taskID)
 	t, err := s.store.GetTask(ctx, taskID)
 	if err != nil {
 		return ActionResult{}, err
@@ -1363,11 +1363,11 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 }
 
 func (s *FleetService) CancelTask(ctx context.Context, taskID string) (ActionResult, error) {
-	return s.hub.cancelTaskWithGrace(ctx, resolveRef(ctx, s.store, ids.Task, taskID), "", protocol.DefaultStopGraceS)
+	return s.hub.cancelTaskWithGrace(ctx, ids.Resolve(ctx, s.store, ids.Task, taskID), "", protocol.DefaultStopGraceS)
 }
 
 func (s *FleetService) CancelTaskWithGrace(ctx context.Context, taskID string, graceS int) (ActionResult, error) {
-	return s.hub.cancelTaskWithGrace(ctx, resolveRef(ctx, s.store, ids.Task, taskID), "", graceS)
+	return s.hub.cancelTaskWithGrace(ctx, ids.Resolve(ctx, s.store, ids.Task, taskID), "", graceS)
 }
 
 // cancelTask cancels a task with the cause in ctx using the default grace period.

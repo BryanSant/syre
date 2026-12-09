@@ -322,7 +322,7 @@ func (f *evalFleet) waitTask(ref string, d time.Duration) (store.Task, error) {
 	deadline := time.Now().Add(d)
 	var tk store.Task
 	for time.Now().Before(deadline) {
-		id := resolveRef(ctx, f.st, ids.Task, ref)
+		id := ids.Resolve(ctx, f.st, ids.Task, ref)
 		if id == "" {
 			id = ref
 		}

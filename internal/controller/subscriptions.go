@@ -647,7 +647,7 @@ func (s *Server) handleImportSubscriptionFromMachine(w http.ResponseWriter, r *h
 		wc = s.hub.workers[req.WorkerID]
 		s.hub.mu.RUnlock()
 		if wc == nil {
-			resolved := resolveRef(r.Context(), s.store, ids.Machine, req.WorkerID)
+			resolved := ids.Resolve(r.Context(), s.store, ids.Machine, req.WorkerID)
 			s.hub.mu.RLock()
 			wc = s.hub.workers[resolved]
 			s.hub.mu.RUnlock()

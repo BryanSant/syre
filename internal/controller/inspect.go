@@ -231,7 +231,7 @@ func (s *FleetService) inspectRun(ctx context.Context, req InspectRequest) (Insp
 func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (InspectResult, error) {
 	in := RecentEventsInput{Limit: req.MaxLines}
 	if req.Target != "" {
-		taskID := resolveRef(ctx, s.store, ids.Task, req.Target)
+		taskID := ids.Resolve(ctx, s.store, ids.Task, req.Target)
 		if _, err := s.store.GetTask(ctx, taskID); err == nil {
 			// One task's timeline: its own transitions matter, not only user-caused ones.
 			in.TaskID, in.All = taskID, true
@@ -259,7 +259,7 @@ func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (I
 func (s *FleetService) inspectAudit(ctx context.Context, req InspectRequest) (InspectResult, error) {
 	in := ListAuditInput{Limit: req.MaxLines}
 	if req.Target != "" {
-		taskID := resolveRef(ctx, s.store, ids.Task, req.Target)
+		taskID := ids.Resolve(ctx, s.store, ids.Task, req.Target)
 		if _, err := s.store.GetTask(ctx, taskID); err == nil {
 			in.TaskID = taskID
 		} else {
@@ -283,7 +283,7 @@ func (s *FleetService) inspectAudit(ctx context.Context, req InspectRequest) (In
 }
 
 func (s *FleetService) resolveInspectTarget(ctx context.Context, target string) (store.Task, string, error) {
-	taskID := resolveRef(ctx, s.store, ids.Task, target)
+	taskID := ids.Resolve(ctx, s.store, ids.Task, target)
 	task, err := s.store.GetTask(ctx, taskID)
 	if err == nil {
 		return task, task.IssueID, nil
@@ -291,7 +291,7 @@ func (s *FleetService) resolveInspectTarget(ctx context.Context, target string) 
 	if !errors.Is(err, store.ErrNotFound) {
 		return store.Task{}, "", err
 	}
-	issueID := resolveRef(ctx, s.store, ids.Issue, target)
+	issueID := ids.Resolve(ctx, s.store, ids.Issue, target)
 	tk, err := s.store.GetIssue(ctx, issueID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -370,7 +370,7 @@ func (s *FleetService) inspectChat(ctx context.Context, task store.Task, issueID
 		}
 	}
 	if task.ParentChatID != "" {
-		cs, err := s.store.GetChatSession(ctx, resolveRef(ctx, s.store, ids.Chat, task.ParentChatID))
+		cs, err := s.store.GetChatSession(ctx, ids.Resolve(ctx, s.store, ids.Chat, task.ParentChatID))
 		if err == nil {
 			return cs, true, nil
 		}

@@ -98,8 +98,8 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 			cs.Title = "Orchestrator Session"
 		}
 		cs.TitleSource = store.ChatTitleSourceUser
-		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
-		cs.IssueID = resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
+		cs.TaskID = ids.Resolve(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
+		cs.IssueID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
 	case "", store.ChatBackendAgent:
 		cs.Backend = store.ChatBackendAgent
 		if body.NewTask != nil {
@@ -114,7 +114,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 				cs.TitleSource = store.ChatTitleSourceUser
 			}
 		}
-		cs.WorkerID = resolveRef(ctx, s.store, ids.Machine, body.WorkerID)
+		cs.WorkerID = ids.Resolve(ctx, s.store, ids.Machine, body.WorkerID)
 		cs.Agent = strings.TrimSpace(body.Agent)
 		cs.AccountID = strings.TrimSpace(body.AccountID)
 		cs.Model = strings.TrimSpace(body.Model)
@@ -122,9 +122,9 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		cs.ApprovalMode = protocol.CanonicalApprovalMode(body.ApprovalMode)
 		cs.Cwd = strings.TrimSpace(body.Cwd)
 		cs.FleetTools = body.FleetTools
-		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
+		cs.TaskID = ids.Resolve(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
 		if cs.IssueID == "" {
-			cs.IssueID = resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
+			cs.IssueID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
 		}
 		cs.Status = protocol.ChatStatusReady
 		// An Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
@@ -142,7 +142,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 			}
 		}
 		if cs.ProjectID == "" && strings.TrimSpace(body.ProjectID) != "" {
-			cs.ProjectID = resolveRef(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
+			cs.ProjectID = ids.Resolve(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
 		}
 		s.hub.resolveChatTarget(ctx, &cs)
 		if cs.Cwd == "" {

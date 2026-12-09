@@ -350,8 +350,8 @@ func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.UserRequestFilter{
 		Status:   strings.TrimSpace(q.Get("status")),
-		WorkerID: resolveRef(r.Context(), s.store, ids.Machine, strings.TrimSpace(q.Get("worker_id"))),
-		ChatID:   resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
+		WorkerID: ids.Resolve(r.Context(), s.store, ids.Machine, strings.TrimSpace(q.Get("worker_id"))),
+		ChatID:   ids.Resolve(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
 	}
 	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
 		f.Limit = n
@@ -401,9 +401,9 @@ func (s *Server) handleResolveRequest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListFleetEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.FleetEventFilter{
-		WorkerID: resolveRef(r.Context(), s.store, ids.Machine, strings.TrimSpace(q.Get("worker_id"))),
-		TaskID:   resolveRef(r.Context(), s.store, ids.Task, strings.TrimSpace(q.Get("task_id"))),
-		ChatID:   resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
+		WorkerID: ids.Resolve(r.Context(), s.store, ids.Machine, strings.TrimSpace(q.Get("worker_id"))),
+		TaskID:   ids.Resolve(r.Context(), s.store, ids.Task, strings.TrimSpace(q.Get("task_id"))),
+		ChatID:   ids.Resolve(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
 		Kind:     strings.TrimSpace(q.Get("kind")),
 		Actor:    strings.TrimSpace(q.Get("actor")),
 		Notable:  q.Get("notable") == "1" || q.Get("notable") == "true",

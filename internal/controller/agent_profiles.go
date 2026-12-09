@@ -558,11 +558,11 @@ func (h *Hub) agentSetupScope(ctx context.Context, target string) (store.SetupSc
 		return w.ID, err == nil
 	}
 	project := func(ref string) (string, bool) {
-		p, err := h.store.GetProject(ctx, resolveRef(ctx, h.store, ids.Project, ref))
+		p, err := h.store.GetProject(ctx, ids.Resolve(ctx, h.store, ids.Project, ref))
 		return p.ID, err == nil
 	}
 	issue := func(ref string) (string, bool) {
-		tk, err := h.store.GetIssue(ctx, resolveRef(ctx, h.store, ids.Issue, ref))
+		tk, err := h.store.GetIssue(ctx, ids.Resolve(ctx, h.store, ids.Issue, ref))
 		return tk.ID, err == nil
 	}
 	if pref, rest, ok := strings.Cut(target, ":"); ok {

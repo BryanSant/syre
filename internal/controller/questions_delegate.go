@@ -325,7 +325,7 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 	if projectID == "" {
 		for _, r := range q.Refs {
 			if r.Kind == "issue" && r.Ref != "" {
-				id := resolveRef(ctx, h.store, ids.Issue, r.Ref)
+				id := ids.Resolve(ctx, h.store, ids.Issue, r.Ref)
 				if t, err := h.store.GetIssue(ctx, id); err == nil {
 					if issue == nil {
 						issue = &t
@@ -738,7 +738,7 @@ type answerQuestionInput struct {
 // delivered to the agent after the grace period unless the user overrides it.
 func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQuestionInput) (string, error) {
 	ctx = context.WithoutCancel(ctx)
-	id := resolveRef(ctx, h.store, ids.Question, strings.TrimSpace(in.Question))
+	id := ids.Resolve(ctx, h.store, ids.Question, strings.TrimSpace(in.Question))
 	if strings.TrimSpace(in.Rationale) == "" {
 		return "", errors.New("rationale is required: say in one or two sentences why you chose this (the user sees it as the receipt)")
 	}
@@ -816,7 +816,7 @@ func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escal
 	if rawID == "" {
 		return "", errors.New("question is required")
 	}
-	id := resolveRef(ctx, h.store, ids.Question, rawID)
+	id := ids.Resolve(ctx, h.store, ids.Question, rawID)
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
 	if err != nil {

@@ -809,8 +809,8 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resolveGitTarget(ctx context.Context, workerID, workdir, taskID string) (string, string, error) {
-	workerID = resolveRef(ctx, s.store, ids.Machine, workerID)
-	taskID = resolveRef(ctx, s.store, ids.Task, taskID)
+	workerID = ids.Resolve(ctx, s.store, ids.Machine, workerID)
+	taskID = ids.Resolve(ctx, s.store, ids.Task, taskID)
 	if taskID != "" {
 		t, err := s.store.GetTask(ctx, taskID)
 		if err != nil {
@@ -866,7 +866,7 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
-	body.TaskID = resolveRef(r.Context(), s.store, ids.Task, body.TaskID)
+	body.TaskID = ids.Resolve(r.Context(), s.store, ids.Task, body.TaskID)
 	workerID, workdir, err := s.resolveGitTarget(r.Context(), body.WorkerID, body.Workdir, body.TaskID)
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

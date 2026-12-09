@@ -78,7 +78,7 @@ func (s *FleetService) SetNarration(ctx context.Context, in SetNarrationInput) (
 	at := time.Now().UTC()
 	var task *store.Task
 	if ref := strings.TrimSpace(in.Task); ref != "" {
-		t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, ref))
+		t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, ref))
 		if err != nil {
 			return SetNarrationResult{}, fmt.Errorf("task %q not found", ref)
 		}
@@ -123,7 +123,7 @@ func (s *FleetService) SetNarration(ctx context.Context, in SetNarrationInput) (
 
 // resolveProjectRef resolves a project id, sid or (case-insensitive) name.
 func (s *FleetService) resolveProjectRef(ctx context.Context, ref string) string {
-	if id := resolveRef(ctx, s.store, ids.Project, ref); id != "" {
+	if id := ids.Resolve(ctx, s.store, ids.Project, ref); id != "" {
 		if _, err := s.store.GetProject(ctx, id); err == nil {
 			return id
 		}

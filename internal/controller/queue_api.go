@@ -481,7 +481,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 
 // handleQueue serves GET /api/queue.
 func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
-	projectID := resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(r.URL.Query().Get("project_id")))
+	projectID := ids.Resolve(r.Context(), s.store, ids.Project, strings.TrimSpace(r.URL.Query().Get("project_id")))
 	items, err := s.hub.buildQueue(r.Context(), projectID)
 	if err != nil {
 		writeWorkError(w, err)
@@ -562,7 +562,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	getIssue := func(ref string) (store.Issue, error) {
-		return s.store.GetIssue(ctx, resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(ref)))
+		return s.store.GetIssue(ctx, ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(ref)))
 	}
 
 	var order []store.Issue // issues to pin first, in order
@@ -616,7 +616,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	projectID := resolveRef(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
+	projectID := ids.Resolve(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
 	items, err := s.hub.buildQueue(ctx, projectID)
 	if err != nil {
 		writeWorkError(w, err)

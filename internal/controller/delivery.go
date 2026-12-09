@@ -660,7 +660,7 @@ func (h *Hub) RecentEvents(ctx context.Context, in RecentEventsInput, forChat *s
 		f.WorkerID = h.resolveMachine(ctx, m)
 	}
 	if t := strings.TrimSpace(in.TaskID); t != "" {
-		f.TaskID = resolveRef(ctx, h.store, ids.Task, t)
+		f.TaskID = ids.Resolve(ctx, h.store, ids.Task, t)
 	}
 	evs, err := h.store.ListFleetEvents(ctx, f)
 	if err != nil {
@@ -708,7 +708,7 @@ func (h *Hub) RecentEvents(ctx context.Context, in RecentEventsInput, forChat *s
 
 // resolveMachine resolves a machine reference: id, sid or name.
 func (h *Hub) resolveMachine(ctx context.Context, ref string) string {
-	if id := resolveRef(ctx, h.store, ids.Machine, ref); id != ref {
+	if id := ids.Resolve(ctx, h.store, ids.Machine, ref); id != ref {
 		return id
 	}
 	if ws, err := h.store.ListWorkers(ctx); err == nil {

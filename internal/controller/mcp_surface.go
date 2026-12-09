@@ -631,10 +631,10 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 		if p, err := s.hub.resolveProject(ctx, ref); err == nil {
 			projID = p.ID
 		} else {
-			projID = resolveRef(ctx, s.store, ids.Project, ref)
+			projID = ids.Resolve(ctx, s.store, ids.Project, ref)
 		}
 	}
-	parentID := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(in.Parent))
+	parentID := ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(in.Parent))
 
 	projects, _ := s.store.ListProjects(ctx)
 	projNames := map[string]string{}
@@ -851,7 +851,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 		if id, ok := batchByRef[ref]; ok {
 			return id
 		}
-		return resolveRef(ctx, s.store, ids.Issue, ref)
+		return ids.Resolve(ctx, s.store, ids.Issue, ref)
 	}
 
 	// resolveBlockers resolves blocked_by refs to existing issues, before anything is written.
@@ -941,7 +941,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 
 	case WorkActionUpdate:
 		for _, item := range in.Items {
-			id := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(item.ID))
+			id := ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(item.ID))
 			if id == "" {
 				return out, errors.New("id is required for update")
 			}
@@ -1037,7 +1037,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if ref == "" {
 				return out, errors.New("id is required for cancel")
 			}
-			tkID := resolveRef(ctx, s.store, ids.Issue, ref)
+			tkID := ids.Resolve(ctx, s.store, ids.Issue, ref)
 			if _, err := s.store.GetIssue(ctx, tkID); err == nil {
 				updated, err := s.hub.CancelIssue(ctx, tkID, item.Note)
 				if err != nil {
@@ -1350,9 +1350,9 @@ func (s *FleetService) Control(ctx context.Context, in ControlInput, confirm con
 		if target == "" {
 			return nil, errors.New("target (task or chat id/sid) is required for scope session")
 		}
-		taskID := resolveRef(ctx, s.store, ids.Task, target)
+		taskID := ids.Resolve(ctx, s.store, ids.Task, target)
 		if action == "allow_wait" {
-			chatID := resolveRef(ctx, s.store, ids.Chat, target)
+			chatID := ids.Resolve(ctx, s.store, ids.Chat, target)
 			if cs, err := s.store.GetChatSessionByTaskID(ctx, taskID); err == nil {
 				chatID = cs.ID
 			}
@@ -1376,7 +1376,7 @@ func (s *FleetService) Control(ctx context.Context, in ControlInput, confirm con
 				return nil, fmt.Errorf("unsupported action %q for scope session", in.Action)
 			}
 		}
-		chatID := resolveRef(ctx, s.store, ids.Chat, target)
+		chatID := ids.Resolve(ctx, s.store, ids.Chat, target)
 		cs, err := s.store.GetChatSession(ctx, chatID)
 		if err != nil {
 			return nil, fmt.Errorf("session %q not found", target)
@@ -1406,7 +1406,7 @@ func (s *FleetService) Control(ctx context.Context, in ControlInput, confirm con
 		if target == "" {
 			return nil, errors.New("target (issue id or sid) is required for scope issue")
 		}
-		tkID := resolveRef(ctx, s.store, ids.Issue, target)
+		tkID := ids.Resolve(ctx, s.store, ids.Issue, target)
 		tk, err := s.store.GetIssue(ctx, tkID)
 		if err != nil {
 			return nil, err
@@ -1464,17 +1464,17 @@ func (s *FleetService) Reply(ctx context.Context, in ReplyInput, confirm confirm
 	}
 
 	// 1. Question target: enforce answer_question delegation rules.
-	qID := resolveRef(ctx, s.store, ids.Question, target)
+	qID := ids.Resolve(ctx, s.store, ids.Question, target)
 	if q, err := s.store.GetQuestion(ctx, qID); err == nil {
 		return s.replyToQuestion(ctx, q, msg)
 	}
 
 	// 2. Task target (direct or via issue).
-	taskID := resolveRef(ctx, s.store, ids.Task, target)
+	taskID := ids.Resolve(ctx, s.store, ids.Task, target)
 	if t, err := s.store.GetTask(ctx, taskID); err == nil {
 		return s.replyToTask(ctx, t, msg, in.Resume, confirm)
 	}
-	tkID := resolveRef(ctx, s.store, ids.Issue, target)
+	tkID := ids.Resolve(ctx, s.store, ids.Issue, target)
 	if tk, err := s.store.GetIssue(ctx, tkID); err == nil {
 		if tk.Lease != nil && tk.Lease.TaskID != "" {
 			if t, tErr := s.store.GetTask(ctx, tk.Lease.TaskID); tErr == nil {
@@ -1485,7 +1485,7 @@ func (s *FleetService) Reply(ctx context.Context, in ReplyInput, confirm confirm
 	}
 
 	// 3. Chat target: check for pending question first, then resume if requested.
-	chatID := resolveRef(ctx, s.store, ids.Chat, target)
+	chatID := ids.Resolve(ctx, s.store, ids.Chat, target)
 	if cs, err := s.store.GetChatSession(ctx, chatID); err == nil {
 		if qs, qErr := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50}); qErr == nil {
 			for _, q := range qs {

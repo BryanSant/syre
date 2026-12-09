@@ -39,7 +39,7 @@ func (c coreReviewWork) Subject(ctx context.Context, ref review.SubjectRef) (rev
 	h := c.h
 	switch {
 	case strings.TrimSpace(ref.Task) != "":
-		id := resolveRef(ctx, h.store, ids.Task, strings.TrimSpace(ref.Task))
+		id := ids.Resolve(ctx, h.store, ids.Task, strings.TrimSpace(ref.Task))
 		t, err := h.store.GetTask(ctx, id)
 		if err != nil {
 			return review.Subject{}, reviewErr(fmt.Errorf("task %s: %w", ref.Task, err))
@@ -51,7 +51,7 @@ func (c coreReviewWork) Subject(ctx context.Context, ref review.SubjectRef) (rev
 		}
 		return c.taskSubject(ctx, t), nil
 	case strings.TrimSpace(ref.Issue) != "":
-		id := resolveRef(ctx, h.store, ids.Issue, strings.TrimSpace(ref.Issue))
+		id := ids.Resolve(ctx, h.store, ids.Issue, strings.TrimSpace(ref.Issue))
 		tk, err := h.store.GetIssue(ctx, id)
 		if err != nil {
 			return review.Subject{}, reviewErr(fmt.Errorf("issue %s: %w", ref.Issue, err))

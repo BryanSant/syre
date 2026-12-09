@@ -81,7 +81,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 			o.Rules = rules
 		}
 	case store.OverrideScopeHold:
-		hd, err := h.store.GetHold(ctx, resolveRef(ctx, h.store, ids.Hold, target))
+		hd, err := h.store.GetHold(ctx, ids.Resolve(ctx, h.store, ids.Hold, target))
 		if err != nil {
 			return store.Override{}, fmt.Errorf("hold %q not found", target)
 		}
@@ -90,11 +90,11 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 		}
 		o.HoldID, o.WorkerID, o.TaskID, o.TargetChatID = hd.ID, hd.WorkerID, hd.TaskID, hd.ChatID
 	case store.OverrideScopeSession:
-		if t, err := h.store.GetTask(ctx, resolveRef(ctx, h.store, ids.Task, target)); err == nil {
+		if t, err := h.store.GetTask(ctx, ids.Resolve(ctx, h.store, ids.Task, target)); err == nil {
 			o.TaskID, o.WorkerID = t.ID, t.WorkerID
 			break
 		}
-		cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, target))
+		cs, err := h.store.GetChatSession(ctx, ids.Resolve(ctx, h.store, ids.Chat, target))
 		if err != nil {
 			return store.Override{}, fmt.Errorf("no task or chat %q", target)
 		}
@@ -395,7 +395,7 @@ func (s *Server) handleListOverrides(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.OverrideFilter{
 		Status: strings.TrimSpace(q.Get("status")),
-		ChatID: resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
+		ChatID: ids.Resolve(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
 	}
 	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
 		f.Limit = n

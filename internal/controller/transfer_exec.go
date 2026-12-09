@@ -326,8 +326,8 @@ type TransferProbe struct {
 // ProbeTransfer reports whether from can ssh to to with its transfer key (adding the
 // peer line first), from the cache when fresh. fresh skips the cache.
 func (h *Hub) ProbeTransfer(ctx context.Context, fromRef, toRef, directTarget string, fresh bool) (TransferProbe, error) {
-	from := resolveRef(ctx, h.store, ids.Machine, fromRef)
-	to := resolveRef(ctx, h.store, ids.Machine, toRef)
+	from := ids.Resolve(ctx, h.store, ids.Machine, fromRef)
+	to := ids.Resolve(ctx, h.store, ids.Machine, toRef)
 	if from == "" || to == "" || from == to {
 		return TransferProbe{}, errors.New("a probe needs two different machines")
 	}
@@ -374,8 +374,8 @@ func (h *Hub) MoveFiles(ctx context.Context, req MoveRequest) (res MoveResult, _
 	start := time.Now()
 	ctx = audit.WithDefaultActor(ctx, "system", audit.SourceWS)
 	res = MoveResult{MoveID: ids.UUID(), Kind: protocol.TransferKindFiles, Attempts: []TransferAttempt{}}
-	from := resolveRef(ctx, h.store, ids.Machine, req.From)
-	to := resolveRef(ctx, h.store, ids.Machine, req.To)
+	from := ids.Resolve(ctx, h.store, ids.Machine, req.From)
+	to := ids.Resolve(ctx, h.store, ids.Machine, req.To)
 	var refusal error
 	defer func() {
 		res.Duration = time.Since(start)

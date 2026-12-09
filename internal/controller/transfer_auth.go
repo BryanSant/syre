@@ -247,8 +247,8 @@ type TransferRequest struct {
 // spendable once. The grant goes to both ends (transfer.expect, SYR-M32P9).
 func (h *Hub) AuthorizeTransfer(ctx context.Context, req TransferRequest) (protocol.SignedTransferGrant, protocol.TransferGrant, error) {
 	var none protocol.SignedTransferGrant
-	from := resolveRef(ctx, h.store, ids.Machine, req.From)
-	to := resolveRef(ctx, h.store, ids.Machine, req.To)
+	from := ids.Resolve(ctx, h.store, ids.Machine, req.From)
+	to := ids.Resolve(ctx, h.store, ids.Machine, req.To)
 	if from == "" || to == "" || from == to {
 		return none, protocol.TransferGrant{}, errors.New("a transfer needs two different machines")
 	}

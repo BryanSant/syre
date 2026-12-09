@@ -1,6 +1,7 @@
 package ids
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -131,5 +132,32 @@ func TestNewAvoidsTwoLetterPrefixes(t *testing.T) {
 				t.Fatalf("New(%s) = %q parses as %q %v", k, id, got, ok)
 			}
 		}
+	}
+}
+
+type fakeResolver map[string]string
+
+func (f fakeResolver) ResolveID(_ context.Context, _ Kind, ref string) (string, error) {
+	if id, ok := f[ref]; ok {
+		return id, nil
+	}
+	return "", errors.New("not found")
+}
+
+func TestResolve(t *testing.T) {
+	r := fakeResolver{"t-abc": "0190-uuid"}
+	ctx := context.Background()
+	for ref, want := range map[string]string{" t-abc ": "0190-uuid", "t-zzz": "t-zzz", "": ""} {
+		if got := Resolve(ctx, r, Task, ref); got != want {
+			t.Errorf("Resolve(%q) = %q, want %q", ref, got, want)
+		}
+	}
+	if got := Resolve(ctx, nil, Task, "t-abc"); got != "t-abc" {
+		t.Errorf("Resolve with no resolver = %q", got)
+	}
+	a, b := "t-abc", "t-zzz"
+	ResolveAll(ctx, r, map[Kind][]*string{Task: {&a, &b, nil}})
+	if a != "0190-uuid" || b != "t-zzz" {
+		t.Errorf("ResolveAll = %q, %q", a, b)
 	}
 }

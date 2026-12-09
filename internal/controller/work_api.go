@@ -721,8 +721,8 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.IssueFilter{
-		ProjectID: resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(q.Get("project_id"))),
-		ParentID:  resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("parent_id"))),
+		ProjectID: ids.Resolve(r.Context(), s.store, ids.Project, strings.TrimSpace(q.Get("project_id"))),
+		ParentID:  ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("parent_id"))),
 		RootOnly:  q.Get("root") == "true" || q.Get("root") == "1",
 		Status:    strings.TrimSpace(q.Get("status")),
 		Kind:      strings.TrimSpace(q.Get("kind")),
@@ -817,11 +817,11 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	projID := resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(body.ProjectID))
+	projID := ids.Resolve(r.Context(), s.store, ids.Project, strings.TrimSpace(body.ProjectID))
 	if projID == "" {
 		projID = store.DefaultProjectID
 	}
-	parentID := resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(body.ParentID))
+	parentID := ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(body.ParentID))
 	tk, err := s.store.CreateIssue(r.Context(), store.Issue{
 		ProjectID:    projID,
 		ParentID:     parentID,
@@ -937,7 +937,7 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.ParentID != nil {
-		parentID = resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(*body.ParentID))
+		parentID = ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(*body.ParentID))
 	}
 	if body.Status != nil && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(*body.Status))) {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown status %q", *body.Status)})
@@ -1076,7 +1076,7 @@ func (s *Server) handleGetIssueRollup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetIssuePacket(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	workerID := resolveRef(r.Context(), s.store, ids.Machine, strings.TrimSpace(r.URL.Query().Get("worker_id")))
+	workerID := ids.Resolve(r.Context(), s.store, ids.Machine, strings.TrimSpace(r.URL.Query().Get("worker_id")))
 	pkt, err := s.hub.CompileDispatchPacket(r.Context(), id, PacketOptions{WorkerID: workerID})
 	if err != nil {
 		writeWorkError(w, err)
@@ -1212,7 +1212,7 @@ func (s *Server) handleAddIssueEdge(w http.ResponseWriter, r *http.Request) {
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
-	blockerID := resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(body.BlockedByID))
+	blockerID := ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(body.BlockedByID))
 	if err := s.store.AddIssueEdge(r.Context(), id, blockerID); err != nil {
 		writeWorkError(w, err)
 		return
@@ -1225,7 +1225,7 @@ func (s *Server) handleAddIssueEdge(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRemoveIssueEdge(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	blockerID := resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(r.PathValue("blockerId")))
+	blockerID := ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(r.PathValue("blockerId")))
 	if err := s.store.RemoveIssueEdge(r.Context(), id, blockerID); err != nil {
 		writeWorkError(w, err)
 		return

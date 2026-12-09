@@ -140,7 +140,7 @@ func (c *chatSwitches) switching(chatID string) bool {
 // SwitchChatMachine moves an idle chat to another machine in place (see the top of
 // this file).
 func (h *Hub) SwitchChatMachine(ctx context.Context, chatRef string, req SwitchRequest) (SwitchResult, error) {
-	cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, strings.TrimSpace(chatRef)))
+	cs, err := h.store.GetChatSession(ctx, ids.Resolve(ctx, h.store, ids.Chat, strings.TrimSpace(chatRef)))
 	if err != nil {
 		return SwitchResult{}, fmt.Errorf("chat %s: %w", chatRef, err)
 	}

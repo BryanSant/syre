@@ -80,7 +80,7 @@ func (c coreProvenanceIssues) Work(ctx context.Context, taskID, issueID string) 
 type coreProvenanceChats struct{ h *Hub }
 
 func (c coreProvenanceChats) Chat(ctx context.Context, ref string) (provenance.ChatInfo, error) {
-	cs, err := c.h.store.GetChatSession(ctx, resolveRef(ctx, c.h.store, ids.Chat, strings.TrimSpace(ref)))
+	cs, err := c.h.store.GetChatSession(ctx, ids.Resolve(ctx, c.h.store, ids.Chat, strings.TrimSpace(ref)))
 	if err != nil {
 		return provenance.ChatInfo{}, notFoundAs(provenance.ErrNotFound, fmt.Errorf("chat %s: %w", ref, err))
 	}
@@ -110,7 +110,7 @@ func (c coreProvenanceChats) Prompts(ctx context.Context, chatID string) (map[st
 type coreProvenanceRepos struct{ h *Hub }
 
 func (c coreProvenanceRepos) Repo(ctx context.Context, ref string) (provenance.Repo, error) {
-	r, err := c.h.store.GetRepo(ctx, resolveRef(ctx, c.h.store, ids.Repo, ref))
+	r, err := c.h.store.GetRepo(ctx, ids.Resolve(ctx, c.h.store, ids.Repo, ref))
 	if err != nil {
 		return provenance.Repo{}, notFoundAs(provenance.ErrNotFound, fmt.Errorf("repo %s: %w", ref, err))
 	}

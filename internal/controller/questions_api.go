@@ -133,7 +133,7 @@ func decisionTime(q store.Question) time.Time {
 
 func (s *Server) handleListQuestions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	chatID := resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
+	chatID := ids.Resolve(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
 	all := q.Get("status") == "all"
 	views, err := s.hub.questionQueue(r.Context(), all, chatID)
 	if err != nil {
@@ -149,7 +149,7 @@ func (s *Server) handleListQuestionDecisions(w http.ResponseWriter, r *http.Requ
 	if n, err := strconv.Atoi(q.Get("days")); err == nil && n > 0 && n <= 365 {
 		days = n
 	}
-	chatID := resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
+	chatID := ids.Resolve(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
 	views, err := s.hub.questionDecisions(r.Context(), days, chatID)
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

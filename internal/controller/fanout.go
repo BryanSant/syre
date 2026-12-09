@@ -80,7 +80,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 	default:
 		return FanOutResult{}, fmt.Errorf("unknown fan-out kind %q", req.Kind)
 	}
-	req.WorkerSelector.WorkerID = resolveRef(ctx, s.store, ids.Machine, req.WorkerSelector.WorkerID)
+	req.WorkerSelector.WorkerID = ids.Resolve(ctx, s.store, ids.Machine, req.WorkerSelector.WorkerID)
 	permMode := store.PermissionMode(req.PermissionMode)
 	if permMode == "" {
 		permMode = store.PermissionFullAccess

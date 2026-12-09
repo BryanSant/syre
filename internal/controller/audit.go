@@ -307,8 +307,8 @@ func (in ListAuditInput) query() map[string][]string {
 
 // ListAudit implements AuditBackend on the local FleetService.
 func (s *FleetService) ListAudit(ctx context.Context, in ListAuditInput) (AuditListResponse, error) {
-	in.WorkerID = resolveRef(ctx, s.store, ids.Machine, in.WorkerID)
-	in.TaskID = resolveRef(ctx, s.store, ids.Task, in.TaskID)
+	in.WorkerID = ids.Resolve(ctx, s.store, ids.Machine, in.WorkerID)
+	in.TaskID = ids.Resolve(ctx, s.store, ids.Task, in.TaskID)
 	f, err := auditFilterFromQuery(in.query())
 	if err != nil {
 		return AuditListResponse{}, err
