@@ -584,14 +584,25 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, chan
 	if t.WorkerID == "" || t.ExternalID == "" {
 		return "", "", fmt.Errorf("external task needs worker_id and external_id")
 	}
+	id, prev, created, err := s.upsertExternalTask(ctx, t, change)
+	if created && isUniqueConstraint(err) {
+		// Another report of the same session created its row since the lookup: update it.
+		id, prev, _, err = s.upsertExternalTask(ctx, t, change)
+	}
+	return id, prev, err
+}
+
+// upsertExternalTask is one try of UpsertExternalTask; created reports that it tried to
+// insert a new row.
+func (s *SQLiteStore) upsertExternalTask(ctx context.Context, t store.Task, change store.ConversationChange) (id, prev string, created bool, err error) {
 	t.ID, t.SID = "", ""
-	prev := ""
-	err := s.queryRow(ctx, `SELECT id, sid, status FROM tasks WHERE worker_id = ? AND external_id = ?`, t.WorkerID, t.ExternalID).Scan(&t.ID, &t.SID, &prev)
+	err = s.queryRow(ctx, `SELECT id, sid, status FROM tasks WHERE worker_id = ? AND external_id = ?`, t.WorkerID, t.ExternalID).Scan(&t.ID, &t.SID, &prev)
 	if errors.Is(err, sql.ErrNoRows) {
+		created = true
 		err = s.assignIDs(ctx, ids.Task, &t.ID, &t.SID)
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", created, err
 	}
 	now := time.Now().UTC()
 	if t.CreatedAt.IsZero() {
@@ -663,9 +674,9 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, chan
 		formatTime(t.CreatedAt), startedAt, completedAt, t.Client, t.ParentTaskID, t.ContinuedInTaskID,
 		replace, replace, replace, restart)
 	if err != nil {
-		return "", "", err
+		return "", "", created, err
 	}
-	return t.ID, prev, nil
+	return t.ID, prev, created, nil
 }
 
 func (s *SQLiteStore) UpdateTaskAssignment(ctx context.Context, id, workerID, effectiveDir string) error {

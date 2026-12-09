@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -261,6 +262,31 @@ func TestUpsertExternalTaskStableIdentity(t *testing.T) {
 	got, err := st.GetTask(ctx, id1)
 	if err != nil || !ids.IsUUIDv7(got.ID) || !ids.Valid(ids.Task, got.SID) || got.Status != "completed" || got.Client != "vscode-agent-host" {
 		t.Fatalf("external task = %+v, %v", got, err)
+	}
+}
+
+// Concurrent first reports of one discovered session make one task, none failing.
+func TestUpsertExternalTaskConcurrentFirstReports(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	wid := ids.UUID()
+	if err := st.UpsertWorker(ctx, store.Worker{ID: wid, Name: "w", HostGroup: "w", OS: "linux", Arch: "amd64", Status: "online"}); err != nil {
+		t.Fatal(err)
+	}
+	const n = 8
+	var wg sync.WaitGroup
+	got := make([]string, n)
+	errs := make([]error, n)
+	for i := range n {
+		wg.Go(func() {
+			got[i], _, errs[i] = st.UpsertExternalTask(ctx, store.Task{WorkerID: wid, ExternalID: "claude:race", Agent: "claude", Workdir: "/x", Status: "running"}, store.ConversationSame)
+		})
+	}
+	wg.Wait()
+	for i := range n {
+		if errs[i] != nil || got[i] != got[0] {
+			t.Fatalf("report %d = %q, %v; want %q", i, got[i], errs[i], got[0])
+		}
 	}
 }
 
