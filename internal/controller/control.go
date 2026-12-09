@@ -412,6 +412,10 @@ func (h *Hub) SuspendChat(ctx context.Context, chatID string) (store.ChatSession
 	return h.suspendChat(ctx, cs, store.SuspendedByUser)
 }
 
+// errChatControlUndelivered is a suspend or resume the chat's connected machine
+// could not be sent; the chat's state is left as it was.
+var errChatControlUndelivered = errors.New("could not reach the chat's machine; try again")
+
 func (h *Hub) suspendChat(ctx context.Context, cs store.ChatSession, by string) (store.ChatSession, error) {
 	if cs.Backend != store.ChatBackendAgent {
 		return cs, errors.New("only agent chats can be suspended")
@@ -420,8 +424,8 @@ func (h *Hub) suspendChat(ctx context.Context, cs store.ChatSession, by string) 
 		return cs, nil
 	}
 	cause := causeFrom(ctx)
-	if wc := h.workerConnFor(cs.WorkerID); wc != nil {
-		h.sendWorkerJSON(wc, protocol.MsgAgentChatSuspend, protocol.AgentChatSuspend{ChatID: cs.ID})
+	if wc := h.workerConnFor(cs.WorkerID); wc != nil && !h.sendWorkerJSON(wc, protocol.MsgAgentChatSuspend, protocol.AgentChatSuspend{ChatID: cs.ID}) {
+		return cs, errChatControlUndelivered
 	}
 	prev := cs.Status
 	updated, _ := h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusSuspended,
@@ -463,8 +467,8 @@ func (h *Hub) resumeChat(ctx context.Context, cs store.ChatSession) (store.ChatS
 	if prev == "" || prev == protocol.ChatStatusSuspended {
 		prev = protocol.ChatStatusIdle
 	}
-	if wc := h.workerConnFor(cs.WorkerID); wc != nil {
-		h.sendWorkerJSON(wc, protocol.MsgAgentChatResume, protocol.AgentChatSuspend{ChatID: cs.ID})
+	if wc := h.workerConnFor(cs.WorkerID); wc != nil && !h.sendWorkerJSON(wc, protocol.MsgAgentChatResume, protocol.AgentChatSuspend{ChatID: cs.ID}) {
+		return cs, errChatControlUndelivered
 	}
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: prev, Text: "Resumed by " + describeActor(cause)}, emitOpts{
 		cause: &cause,
@@ -517,25 +521,17 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 			return cs, err
 		}
 	} else {
-		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
+		wc := h.workerConnFor(cs.WorkerID)
+		if wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatClose, protocol.AgentChatClose{
 				ChatID:     cs.ID,
 				CancelTurn: true,
 				GraceS:     graceS,
 			})
-		} else if chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
-				Kind:   protocol.EventStatus,
-				Status: protocol.ChatStatusIdle,
-				Text:   "Stopped by " + describeActor(cause),
-			}, emitOpts{
-				cause: &cause,
-				update: func(s *store.ChatSession) {
-					s.SuspendedBy, s.SuspendedPrev = "", ""
-				},
-			})
 		}
-		if cs.Status == protocol.ChatStatusSuspended {
+		// A suspended chat, or a busy one whose machine is offline, is idle now; the
+		// daemon reports a connected busy chat's end itself.
+		if cs.Status == protocol.ChatStatusSuspended || (wc == nil && chatBusy(cs.Status)) {
 			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 				Kind:   protocol.EventStatus,
 				Status: protocol.ChatStatusIdle,

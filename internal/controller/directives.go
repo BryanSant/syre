@@ -246,7 +246,10 @@ func (h *Hub) CreateDirective(ctx context.Context, in DirectiveInput) (store.Dir
 	d.Provenance = directiveProvenance(cause)
 	d.Actor = directiveActor(cause)
 	d.CreatedAt = h.directiveClock()
-	stored, err := h.store.CreateDirective(context.WithoutCancel(ctx), d)
+	// Once stored, the directive's effects (events, pushes to daemons, suspends)
+	// must not be lost to a client that disconnects.
+	ctx = context.WithoutCancel(ctx)
+	stored, err := h.store.CreateDirective(ctx, d)
 	if err != nil {
 		return store.Directive{}, err
 	}
@@ -276,7 +279,8 @@ func (h *Hub) closeDirective(ctx context.Context, id, endedBy, action, auditActi
 		return cur, false, nil
 	}
 	now := h.directiveClock()
-	ok, err := h.store.EndDirective(context.WithoutCancel(ctx), cur.ID, endedBy, now)
+	ctx = context.WithoutCancel(ctx)
+	ok, err := h.store.EndDirective(ctx, cur.ID, endedBy, now)
 	if err != nil {
 		return store.Directive{}, false, err
 	}
