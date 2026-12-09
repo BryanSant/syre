@@ -188,3 +188,29 @@ describe('NewIssueDialog', () => {
     expect(app.api.createIssue).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Plan board', () => {
+  it('keeps a card\'s element when the board is rebuilt', () => {
+    const app = createAppContainer({ hostWindow: null });
+    app.fleet.mergeProjects([
+      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z' },
+    ]);
+    app.issues.upsert(makeIssue({ id: 'a', sid: 'ta', title: 'Schema' }));
+    app.issues.setLoaded(true);
+    flush();
+    const { container, unmount } = render(() => (
+      <AppContext value={app}>
+        <PlanView />
+      </AppContext>
+    ));
+    const card = container.querySelector('[data-card="ta"]');
+    expect(card).toBeTruthy();
+
+    app.issues.upsert(makeIssue({ id: 'b', sid: 'tb', title: 'Store' }));
+    flush();
+    expect(container.querySelector('[data-card="tb"]')).toBeTruthy();
+    expect(container.querySelector('[data-card="ta"]')).toBe(card);
+    unmount();
+    app.dispose();
+  });
+});

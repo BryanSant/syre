@@ -482,26 +482,26 @@ export function PlanView() {
                           {COLUMN_LABELS[c]} · {countOf(c)}
                         </th>
                       </tr>
-                      <For each={columnCards(c)}>
+                      <For each={columnCards(c)} keyed={(card) => card.id}>
                         {(card) => (
                           <tr
                             class={[
                               'cursor-pointer hover:bg-[var(--sy-raised)]',
                               {
-                                'bg-[var(--sy-blue-soft)]': isSelected(card),
-                                'opacity-55': card.blocked,
+                                'bg-[var(--sy-blue-soft)]': isSelected(card()),
+                                'opacity-55': card().blocked,
                               },
                             ]}
-                            data-row={card.sid}
-                            data-blocked={card.blocked ? 'true' : undefined}
-                            onClick={() => selectCard(card)}
+                            data-row={card().sid}
+                            data-blocked={card().blocked ? 'true' : undefined}
+                            onClick={() => selectCard(card())}
                           >
                             <td>
                               <Show
-                                when={card.work}
+                                when={card().work}
                                 fallback={
                                   <span class="text-[var(--sy-text-secondary)]">
-                                    {card.priority}
+                                    {card().priority}
                                   </span>
                                 }
                               >
@@ -514,42 +514,42 @@ export function PlanView() {
                                 class="sy-focusable text-left text-[var(--sy-text)] rounded-sm"
                                 onClick={(ev) => {
                                   ev.stopPropagation();
-                                  selectCard(card);
+                                  selectCard(card());
                                 }}
                               >
                                 <IssueId
                                   class="fs-10.5 text-[var(--sy-text-muted)] mr-1.5"
-                                  label={card.label}
-                                  note={card.labelNote}
+                                  label={card().label}
+                                  note={card().labelNote}
                                 />
-                                {card.title}
+                                {card().title}
                               </button>
-                              <For each={card.blockers}>
+                              <For each={card().blockers} keyed={(b) => b.id}>
                                 {(b) => (
                                   <span
                                     class="ml-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]"
                                     data-testid="blocker-chip"
                                   >
-                                    blocked by <IssueId label={b.label} />
+                                    blocked by <IssueId label={b().label} />
                                   </span>
                                 )}
                               </For>
                             </td>
                             <td class="text-[var(--sy-text-secondary)]">
-                              {card.priority === 'P0' ||
-                              (card.work && app.work.isExpedited(card.id))
+                              {card().priority === 'P0' ||
+                              (card().work && app.work.isExpedited(card().id))
                                 ? '⚑ '
                                 : ''}
-                              {card.laneName}
+                              {card().laneName}
                             </td>
-                            <td class="text-[var(--sy-text-secondary)]">{card.agent}</td>
+                            <td class="text-[var(--sy-text-secondary)]">{card().agent}</td>
                             <td class="text-[var(--sy-text-secondary)]">
-                              {card.machine || card.leaseMachine}
+                              {card().machine || card().leaseMachine}
                             </td>
                             <td class="text-[var(--sy-text-muted)] max-w-[320px] truncate">
-                              {card.waiting
+                              {card().waiting
                                 ? 'Waiting for you'
-                                : card.stall || card.digest || card.now}
+                                : card().stall || card().digest || card().now}
                             </td>
                           </tr>
                         )}
@@ -596,21 +596,21 @@ export function PlanView() {
                 </For>
               </div>
 
-              <For each={board().lanes}>
+              <For each={board().lanes} keyed={(lane) => lane.key}>
                 {(lane) => (
-                  <div role="row" class="contents" data-lane={lane.name}>
+                  <div role="row" class="contents" data-lane={lane().name}>
                     <div
                       role="rowheader"
                       class={[
                         'pt-2.5 fs-12.5 font-medium',
                         {
-                          'text-[var(--sy-amber)]': lane.expedite,
-                          'text-[var(--sy-text)]': !lane.expedite,
+                          'text-[var(--sy-amber)]': lane().expedite,
+                          'text-[var(--sy-text)]': !lane().expedite,
                         },
                       ]}
                     >
-                      <div class="truncate">{lane.expedite ? '⚑ Expedite' : lane.name}</div>
-                      <Show when={lane.rollup}>
+                      <div class="truncate">{lane().expedite ? '⚑ Expedite' : lane().name}</div>
+                      <Show when={lane().rollup}>
                         {(roll) => (
                           <div
                             class="mt-0.5 fs-10.5 font-normal text-[var(--sy-text-muted)]"
@@ -630,25 +630,25 @@ export function PlanView() {
                           class="pt-1.5 min-h-[44px] flex flex-col gap-1.5"
                           data-cell={c}
                         >
-                          <For each={lane.cells[c]}>
+                          <For each={lane().cells[c]} keyed={(card) => card.id}>
                             {(card) => (
                               <button
                                 type="button"
                                 class={[
                                   'sy-work-card',
                                   {
-                                    'sy-work-card-selected': isSelected(card),
-                                    'sy-work-card-blocked': card.blocked,
+                                    'sy-work-card-selected': isSelected(card()),
+                                    'sy-work-card-blocked': card().blocked,
                                   },
                                 ]}
-                                aria-current={isSelected(card) ? 'true' : undefined}
-                                data-card={card.sid}
-                                data-flip-id={card.id}
-                                data-blocked={card.blocked ? 'true' : undefined}
-                                onClick={() => selectCard(card)}
+                                aria-current={isSelected(card()) ? 'true' : undefined}
+                                data-card={card().sid}
+                                data-flip-id={card().id}
+                                data-blocked={card().blocked ? 'true' : undefined}
+                                onClick={() => selectCard(card())}
                               >
                                 <span class="flex items-center gap-1.5 w-full">
-                                  <Show when={card.work}>
+                                  <Show when={card().work}>
                                     {(w) => (
                                       <ItemSpinner
                                         item={w()}
@@ -662,9 +662,9 @@ export function PlanView() {
                                     class="inline-flex items-center shrink-0 fs-10.5 text-[var(--sy-text-muted)]"
                                     data-testid="card-label"
                                   >
-                                    <IssueId label={card.label} note={card.labelNote} />
+                                    <IssueId label={card().label} note={card().labelNote} />
                                   </span>
-                                  <Show when={card.priority}>
+                                  <Show when={card().priority}>
                                     {(pri) => (
                                       <span
                                         class={[
@@ -677,48 +677,48 @@ export function PlanView() {
                                     )}
                                   </Show>
                                   <span class="flex-1" />
-                                  <Show when={card.work}>
+                                  <Show when={card().work}>
                                     {(w) => <ControlLabel label={w().control} />}
                                   </Show>
-                                  <Show when={card.acceptanceTotal > 0}>
+                                  <Show when={card().acceptanceTotal > 0}>
                                     <span
                                       class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]"
                                       data-testid="acceptance-progress"
                                     >
-                                      {card.acceptanceDone}/{card.acceptanceTotal}
+                                      {card().acceptanceDone}/{card().acceptanceTotal}
                                     </span>
                                   </Show>
                                 </span>
 
                                 <span class="block mt-1 fs-12.5 text-[var(--sy-text)] line-clamp-2">
-                                  {card.title}
+                                  {card().title}
                                 </span>
 
                                 <Show
-                                  when={card.kind === 'issue'}
+                                  when={card().kind === 'issue'}
                                   fallback={
                                     <span
                                       class={[
                                         'block mt-0.5 fs-11 truncate',
                                         {
-                                          'text-[var(--sy-amber)]': !!card.work?.stale,
-                                          'text-[var(--sy-text-muted)]': !card.work?.stale,
+                                          'text-[var(--sy-amber)]': !!card().work?.stale,
+                                          'text-[var(--sy-text-muted)]': !card().work?.stale,
                                         },
                                       ]}
                                     >
-                                      {cardSub(card)}
+                                      {cardSub(card())}
                                     </span>
                                   }
                                 >
                                   <Show
-                                    when={card.waiting}
+                                    when={card().waiting}
                                     fallback={
-                                      <Show when={card.stall}>
+                                      <Show when={card().stall}>
                                         {(stall) => (
                                           <span
                                             class="block mt-0.5 fs-11 text-[var(--sy-amber)] line-clamp-2"
                                             data-testid="card-stall"
-                                            title={card.stallTitle}
+                                            title={card().stallTitle}
                                           >
                                             {stall()}
                                           </span>
@@ -733,23 +733,23 @@ export function PlanView() {
                                       Waiting for you
                                     </span>
                                   </Show>
-                                  <Show when={card.leaseMachine || card.leaseAgent}>
+                                  <Show when={card().leaseMachine || card().leaseAgent}>
                                     <span
                                       class="block mt-0.5 fs-11 text-[var(--sy-text-muted)] truncate"
                                       data-testid="lease"
                                     >
-                                      {leaseLine(card)}
+                                      {leaseLine(card())}
                                     </span>
                                   </Show>
-                                  <Show when={card.attempt > 1}>
+                                  <Show when={card().attempt > 1}>
                                     <span
                                       class="block mt-0.5 fs-11 text-[var(--sy-text-muted)]"
                                       data-testid="attempt-count"
                                     >
-                                      attempt {card.attempt}
+                                      attempt {card().attempt}
                                     </span>
                                   </Show>
-                                  <Show when={card.digest}>
+                                  <Show when={card().digest}>
                                     {(d) => (
                                       <span
                                         class="block mt-0.5 fs-11 text-[var(--sy-text-muted)] truncate"
@@ -759,15 +759,15 @@ export function PlanView() {
                                       </span>
                                     )}
                                   </Show>
-                                  <Show when={card.blockers.length > 0}>
+                                  <Show when={card().blockers.length > 0}>
                                     <span class="mt-1 flex flex-wrap gap-1">
-                                      <For each={card.blockers}>
+                                      <For each={card().blockers} keyed={(b) => b.id}>
                                         {(b) => (
                                           <span
                                             class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]"
                                             data-testid="blocker-chip"
                                           >
-                                            blocked by <IssueId label={b.label} />
+                                            blocked by <IssueId label={b().label} />
                                           </span>
                                         )}
                                       </For>

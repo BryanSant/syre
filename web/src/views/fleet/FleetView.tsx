@@ -817,75 +817,75 @@ export function FleetView() {
                       class="m-0 p-0 list-none flex flex-wrap items-start gap-2"
                       aria-label={`Sessions on ${r().w.name}`}
                     >
-                      <For each={r().sessions}>
+                      <For each={r().sessions} keyed={(s) => s.key}>
                         {(s) => (
                           <li
                             class={[
                               'sy-sess-li',
                               {
-                                'sy-sess-li-wide': !!s.detail,
-                                'sy-sess-done': s.done,
+                                'sy-sess-li-wide': !!s().detail,
+                                'sy-sess-done': s().done,
                               },
                             ]}
-                            data-session-card={s.sid}
+                            data-session-card={s().sid}
                           >
                             <button
                               type="button"
                               class={[
                                 'sy-focusable sy-sess',
-                                { 'sy-sess-left': s.done && !!s.detail?.shells },
+                                { 'sy-sess-left': s().done && !!s().detail?.shells },
                               ]}
-                              data-session={s.sid}
-                              data-state={s.state}
-                              disabled={!s.item}
-                              onClick={() => openSession(s)}
+                              data-session={s().sid}
+                              data-state={s().state}
+                              disabled={!s().item}
+                              onClick={() => openSession(s())}
                             >
                               <ActivitySpinner
-                                state={s.state}
+                                state={s().state}
                                 machines={[machineOf(r())]}
                                 glyph={true}
-                                agent={s.agent}
-                                coarse={s.coarse}
-                                tps={s.tps}
-                                detail={s.detail}
+                                agent={s().agent}
+                                coarse={s().coarse}
+                                tps={s().tps}
+                                detail={s().detail}
                               />
                               <span class="min-w-0 flex-1">
                                 <span class="flex items-center gap-1.5 fs-11 text-[var(--sy-text-secondary)] min-w-0">
                                   <span
                                     class="w-[7px] h-[7px] rounded-[2px] shrink-0"
-                                    style={{ background: s.projectColor }}
+                                    style={{ background: s().projectColor }}
                                     aria-hidden="true"
                                   />
                                   <span class="truncate">
-                                    {s.project} · {s.agent}
+                                    {s().project} · {s().agent}
                                   </span>
                                 </span>
                                 <span class="block truncate fs-12.5 text-[var(--sy-text)]">
-                                  {s.title}
+                                  {s().title}
                                 </span>
-                                <Tooltip text={s.nowTitle} triggerClass="block min-w-0 max-w-full">
+                                <Tooltip text={s().nowTitle} triggerClass="block min-w-0 max-w-full">
                                   <span
                                     class="block truncate fs-11.5"
-                                    style={{ color: SPINNER_LABEL_COLORS[s.state] }}
+                                    style={{ color: SPINNER_LABEL_COLORS[s().state] }}
                                     data-testid="fleet-now"
                                   >
-                                    <span class="sy-sr-only">{SPINNER_WORDS[s.state]}: </span>
-                                    {s.now}
+                                    <span class="sy-sr-only">{SPINNER_WORDS[s().state]}: </span>
+                                    {s().now}
                                   </span>
                                 </Tooltip>
                               </span>
                             </button>
 
-                            <Show when={s.detail}>
+                            <Show when={s().detail}>
                               {(det) => (
                                 <div class="sy-sess-detail" data-testid="session-detail">
                                   <div class="flex flex-wrap gap-1.5">
-                                    <Show when={shellChip(det(), s.done)}>
+                                    <Show when={shellChip(det(), s().done)}>
                                       {(c) => (
                                         <span
                                           class={[
                                             'sy-fleet-chip',
-                                            { 'sy-fleet-chip-left': s.done },
+                                            { 'sy-fleet-chip-left': s().done },
                                           ]}
                                           data-testid="shell-chip"
                                         >
@@ -907,16 +907,16 @@ export function FleetView() {
 
                                   <Collapse
                                     when={
-                                      (s.shellList.length > 0 || s.subagents.length > 0) && {
-                                        shells: [...s.shellList],
-                                        subagents: [...s.subagents],
+                                      (s().shellList.length > 0 || s().subagents.length > 0) && {
+                                        shells: [...s().shellList],
+                                        subagents: [...s().subagents],
                                       }
                                     }
                                   >
                                     {(nodes) => (
                                       <ul
                                         class="m-0 p-0 list-none"
-                                        aria-label={`Shells and sub-agents of ${s.title}`}
+                                        aria-label={`Shells and sub-agents of ${s().title}`}
                                       >
                                         <PresenceList
                                           each={shellRows(nodes().shells, clock())}
@@ -950,16 +950,16 @@ export function FleetView() {
                                                 {sh().age}
                                               </span>
                                               <span class="flex gap-1 shrink-0">
-                                                <Tooltip text={askAvailability(s).why}>
+                                                <Tooltip text={askAvailability(s()).why}>
                                                   <button
                                                     type="button"
                                                     class="sy-btn sy-btn-sm sy-row-btn"
                                                     data-testid="shell-ask"
                                                     disabled={
-                                                      !askAvailability(s).ok || isBusy(s.key)
+                                                      !askAvailability(s()).ok || isBusy(s().key)
                                                     }
                                                     aria-label={`Ask the agent to stop ${sh().text}`}
-                                                    onClick={() => void ask(s, [sh()])}
+                                                    onClick={() => void ask(s(), [sh()])}
                                                   >
                                                     Ask to stop
                                                   </button>
@@ -971,9 +971,9 @@ export function FleetView() {
                                                     type="button"
                                                     class="sy-btn sy-btn-sm sy-row-btn sy-row-kill"
                                                     data-testid="shell-kill"
-                                                    disabled={isBusy(s.key)}
+                                                    disabled={isBusy(s().key)}
                                                     aria-label={`Kill ${sh().text}`}
-                                                    onClick={() => void kill(s, [sh()])}
+                                                    onClick={() => void kill(s(), [sh()])}
                                                   >
                                                     Kill
                                                   </button>
@@ -1035,18 +1035,18 @@ export function FleetView() {
                                         type="button"
                                         class="sy-btn sy-btn-sm sy-row-kill"
                                         data-testid="shell-kill-all"
-                                        disabled={isBusy(s.key)}
-                                        onClick={() => void kill(s, [])}
+                                        disabled={isBusy(s().key)}
+                                        onClick={() => void kill(s(), [])}
                                       >
                                         Clean up all ({det().shells})
                                       </button>
-                                      <Tooltip text={askAvailability(s).why}>
+                                      <Tooltip text={askAvailability(s()).why}>
                                         <button
                                           type="button"
                                           class="sy-btn sy-btn-sm"
                                           data-testid="shell-ask-all"
-                                          disabled={!askAvailability(s).ok || isBusy(s.key)}
-                                          onClick={() => void ask(s, [])}
+                                          disabled={!askAvailability(s()).ok || isBusy(s().key)}
+                                          onClick={() => void ask(s(), [])}
                                         >
                                           Ask the agent to clean up
                                         </button>
@@ -1054,7 +1054,7 @@ export function FleetView() {
                                     </div>
                                   </Show>
 
-                                  <Show when={notes()[s.key]}>
+                                  <Show when={notes()[s().key]}>
                                     {(n) => (
                                       <p
                                         class={[

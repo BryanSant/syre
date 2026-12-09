@@ -265,15 +265,15 @@ export function QuickPalette(props: QuickPaletteProps) {
             Nothing matches.
           </p>
         </Show>
-        <For each={items()}>
+        <For each={items()} keyed={(it) => it.id}>
           {(it, i) => (
             <>
-              <Show when={i() === 0 || items()[i() - 1]?.group !== it.group}>
+              <Show when={i() === 0 || items()[i() - 1]?.group !== it().group}>
                 <div
                   class="px-2.5 pt-2 pb-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]"
                   aria-hidden="true"
                 >
-                  {it.group}
+                  {it().group}
                 </div>
               </Show>
               <button
@@ -287,23 +287,23 @@ export function QuickPalette(props: QuickPaletteProps) {
                   { 'bg-[var(--sy-raised-strong)]': active() === i() },
                 ]}
                 onMouseEnter={() => setActive(i())}
-                onClick={() => run(it)}
+                onClick={() => run(it())}
               >
-                <Icon name={it.icon} size={14} />
-                <Show when={it.issueRef}>
+                <Icon name={it().icon} size={14} />
+                <Show when={it().issueRef}>
                   <IssueId
                     class="fs-11.5 text-[var(--sy-text-muted)]"
-                    label={it.issueRef}
-                    note={it.issueNote}
+                    label={it().issueRef}
+                    note={it().issueNote}
                   />
                 </Show>
-                <span class="truncate text-[var(--sy-text)]">{it.label}</span>
-                <Show when={it.sub}>
-                  <span class="truncate fs-11.5 text-[var(--sy-text-muted)]">{it.sub}</span>
+                <span class="truncate text-[var(--sy-text)]">{it().label}</span>
+                <Show when={it().sub}>
+                  <span class="truncate fs-11.5 text-[var(--sy-text-muted)]">{it().sub}</span>
                 </Show>
                 <span class="flex-1" />
-                <Show when={it.keys}>
-                  <span class="sy-kbd">{it.keys}</span>
+                <Show when={it().keys}>
+                  <span class="sy-kbd">{it().keys}</span>
                 </Show>
               </button>
             </>

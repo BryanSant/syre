@@ -401,6 +401,7 @@ export function FooterUsage(props: FooterUsageProps) {
             <span class="sy-sr-only">Usage:</span>
             <For
               each={entries()}
+              keyed={(e) => e.key}
               fallback={
                 <Show
                   when={rows().length === 0}
@@ -413,29 +414,29 @@ export function FooterUsage(props: FooterUsageProps) {
               }
             >
               {(e, i) => {
-                const tip = createMemo(() => entryTooltip(e, app.fleet.directives()));
+                const tip = createMemo(() => entryTooltip(e(), app.fleet.directives()));
                 return (
                 <Tooltip title={tip().title} text={tip().text} triggerClass={entryFitClass(i())}>
                   <span
                     class="inline-flex items-center gap-1 shrink-0"
-                    data-usage-account={e.row ? e.row.account.id : undefined}
-                    data-usage-agent={e.agent}
-                    data-muted={e.reason ? 'true' : undefined}
+                    data-usage-account={e().row?.account.id}
+                    data-usage-agent={e().agent}
+                    data-muted={e().reason ? 'true' : undefined}
                   >
-                    <Icon name={e.agent} size={11} class={e.reason ? 'opacity-50' : undefined} />
+                    <Icon name={e().agent} size={11} class={e().reason ? 'opacity-50' : undefined} />
                     <span
                       class={{
                         'text-[var(--sy-text-secondary)]':
-                          !e.reason && e.row?.health !== 'exhausted',
-                        'text-[var(--sy-text-muted)]': !!e.reason,
-                        'text-[var(--sy-red)] line-through': e.row?.health === 'exhausted',
+                          !e().reason && e().row?.health !== 'exhausted',
+                        'text-[var(--sy-text-muted)]': !!e().reason,
+                        'text-[var(--sy-red)] line-through': e().row?.health === 'exhausted',
                       }}
-                      data-exhausted={e.row?.health === 'exhausted' ? 'true' : undefined}
+                      data-exhausted={e().row?.health === 'exhausted' ? 'true' : undefined}
                     >
-                      {e.label}
+                      {e().label}
                     </span>
                     <Switch>
-                      <Match when={e.value}>
+                      <Match when={e().value}>
                         {(val) => (
                           <span
                             class="font-mono-ide rounded-[var(--sy-radius-sm)] bg-[var(--sy-raised)] px-1 text-[var(--sy-text-secondary)]"
@@ -445,7 +446,7 @@ export function FooterUsage(props: FooterUsageProps) {
                           </span>
                         )}
                       </Match>
-                      <Match when={e.row && !e.reason ? e.row : null}>
+                      <Match when={e().row && !e().reason ? e().row : null}>
                         {(row) => (
                           <>
                             <UsageRing percent={row().percent ?? 0} tone={row().health} size={11} />
@@ -470,7 +471,7 @@ export function FooterUsage(props: FooterUsageProps) {
                       </Match>
                       <Match when={true}>
                         <span class="text-[var(--sy-text-muted)]" data-testid="usage-muted-reason">
-                          {e.reason}
+                          {e().reason}
                         </span>
                       </Match>
                     </Switch>
@@ -530,6 +531,7 @@ export function FooterUsage(props: FooterUsageProps) {
         <div class="max-h-[340px] overflow-y-auto px-2 pb-2 space-y-0.5" data-testid="usage-list">
           <For
             each={rows()}
+            keyed={(r) => r.account.id}
             fallback={
               <div class="px-2 py-3 fs-12 text-[var(--sy-text-muted)]">
                 No agent is signed in on any machine yet. Syre adds each one it finds there.
@@ -537,32 +539,32 @@ export function FooterUsage(props: FooterUsageProps) {
             }
           >
             {(r) => {
-              const b = () => billingLabel(r.account);
+              const b = () => billingLabel(r().account);
               const note = () =>
-                accountProviderNote(r.account.id, r.account.agent, app.fleet.directives());
-              const sp = () => spendText(r.account);
-              const ao = () => usageAsOf(r.account);
+                accountProviderNote(r().account.id, r().account.agent, app.fleet.directives());
+              const sp = () => spendText(r().account);
+              const ao = () => usageAsOf(r().account);
               const activeXai = () => {
                 const f = xaiForm();
-                return f && f.id === r.account.id ? f : null;
+                return f && f.id === r().account.id ? f : null;
               };
               return (
                 <div
                   class="rounded-[var(--sy-radius-md)] px-2 py-2 hover:bg-[var(--sy-raised)]"
-                  data-account-row={r.account.id}
-                  data-health={r.health}
+                  data-account-row={r().account.id}
+                  data-health={r().health}
                 >
                   <div class="flex items-center gap-2">
-                    <Icon name={r.account.agent} size={14} />
+                    <Icon name={r().account.agent} size={14} />
                     <span class="flex-1 min-w-0">
                       <span class="block truncate fs-12.5 font-medium text-[var(--sy-text)]">
                         <span
                           class={{
-                            'line-through text-[var(--sy-red)]': r.health === 'exhausted',
+                            'line-through text-[var(--sy-red)]': r().health === 'exhausted',
                           }}
                           data-testid="usage-account-name"
                         >
-                          {r.account.label}
+                          {r().account.label}
                         </span>
                         <Show when={b()}>
                           {(plan) => (
@@ -581,15 +583,15 @@ export function FooterUsage(props: FooterUsageProps) {
                           'block truncate fs-11.5',
                           {
                             'text-[var(--sy-red)]':
-                              r.health === 'exhausted' || r.health === 'logged_out',
-                            'text-[var(--sy-amber)]': r.health === 'warning',
+                              r().health === 'exhausted' || r().health === 'logged_out',
+                            'text-[var(--sy-amber)]': r().health === 'warning',
                             'text-[var(--sy-text-muted)]':
-                              r.health === 'ok' || r.health === 'unknown',
+                              r().health === 'ok' || r().health === 'unknown',
                           },
                         ]}
                         data-testid="usage-state"
                       >
-                        {r.state}
+                        {r().state}
                       </span>
                       <Show when={note()}>
                         {(n) => (
@@ -601,7 +603,7 @@ export function FooterUsage(props: FooterUsageProps) {
                           </span>
                         )}
                       </Show>
-                      <Show when={r.health === 'unknown' && r.account.auth?.detail}>
+                      <Show when={r().health === 'unknown' && r().account.auth?.detail}>
                         {(detail) => (
                           <span
                             class="block whitespace-normal fs-11 text-[var(--sy-text-muted)]"
@@ -613,31 +615,31 @@ export function FooterUsage(props: FooterUsageProps) {
                       </Show>
                     </span>
                     <Switch>
-                      <Match when={r.health === 'logged_out'}>
+                      <Match when={r().health === 'logged_out'}>
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm sy-btn-soft"
-                          onClick={() => relogin(r)}
+                          onClick={() => relogin(r())}
                         >
                           Sign in
                         </button>
                       </Match>
-                      <Match when={r.health === 'unknown'}>
+                      <Match when={r().health === 'unknown'}>
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm sy-btn-soft"
                           data-testid="usage-check-again"
                           disabled={app.agentAccounts.refreshing()}
-                          onClick={() => void app.agentAccounts.refresh(r.account.id)}
+                          onClick={() => void app.agentAccounts.refresh(r().account.id)}
                         >
                           Check again
                         </button>
                       </Match>
-                      <Match when={r.percent !== null}>
-                        <UsageRing percent={r.percent ?? 0} tone={r.health} size={16} />
+                      <Match when={r().percent !== null}>
+                        <UsageRing percent={r().percent ?? 0} tone={r().health} size={16} />
                       </Match>
                     </Switch>
-                    <Show when={isCreditsExhausted(r.account) ? providerBillingUrl(r.account.agent) : undefined}>
+                    <Show when={isCreditsExhausted(r().account) ? providerBillingUrl(r().account.agent) : undefined}>
                       {(billingUrl) => (
                         <a
                           href={billingUrl()}
@@ -652,18 +654,18 @@ export function FooterUsage(props: FooterUsageProps) {
                     </Show>
                   </div>
 
-                  <Show when={r.windows.length > 0}>
+                  <Show when={r().windows.length > 0}>
                     <div class="mt-1.5 ml-[22px] space-y-1" data-testid="usage-windows">
-                      <For each={r.windows}>
+                      <For each={r().windows} keyed={(w) => w.window}>
                         {(w) => {
-                          const exhausted = () => isExhausted(w);
-                          const pct = () => windowPct(w);
+                          const exhausted = () => isExhausted(w());
+                          const pct = () => windowPct(w());
                           return (
-                            <Tooltip text={windowResetText(w)} triggerClass="block">
+                            <Tooltip text={windowResetText(w())} triggerClass="block">
                               <div
                                 class="flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]"
                                 data-testid="usage-window"
-                                data-window={w.window}
+                                data-window={w().window}
                               >
                                 <span
                                   class={[
@@ -671,7 +673,7 @@ export function FooterUsage(props: FooterUsageProps) {
                                     { 'line-through text-[var(--sy-red)]': exhausted() },
                                   ]}
                                 >
-                                  {windowDisplayName(w)}
+                                  {windowDisplayName(w())}
                                 </span>
                                 <span class="h-1 flex-1 rounded-full bg-[var(--sy-raised-strong)] overflow-hidden">
                                   <span
@@ -694,7 +696,7 @@ export function FooterUsage(props: FooterUsageProps) {
                                 >
                                   <Show when={exhausted()} fallback={<>{pct()}%</>}>
                                     <span class="sy-sr-only">exhausted, resets </span>
-                                    {formatCountdown(w.resets_at) || 'exhausted'}
+                                    {formatCountdown(w().resets_at) || 'exhausted'}
                                   </Show>
                                 </span>
                               </div>
@@ -710,11 +712,11 @@ export function FooterUsage(props: FooterUsageProps) {
                               data-testid="usage-as-of"
                             >
                               {asOfText()}
-                              {r.account.usage_note ? ` · ${r.account.usage_note}` : ''}
+                              {r().account.usage_note ? ` · ${r().account.usage_note}` : ''}
                             </div>
                           )}
                         </Match>
-                        <Match when={r.account.usage_note}>
+                        <Match when={r().account.usage_note}>
                           {(usageNote) => (
                             <div
                               class="fs-10.5 text-[var(--sy-text-muted)]"
@@ -728,7 +730,7 @@ export function FooterUsage(props: FooterUsageProps) {
                     </div>
                   </Show>
 
-                  <Show when={isTokenAccount(r)}>
+                  <Show when={isTokenAccount(r())}>
                     <div class="mt-1.5 ml-[22px] flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
                       <span class="flex-1 min-w-0" data-testid="usage-token-note">
                         {TOKEN_NOTE}
@@ -738,7 +740,7 @@ export function FooterUsage(props: FooterUsageProps) {
                         class="sy-btn sy-btn-sm sy-btn-soft shrink-0"
                         data-testid="usage-refresh-usage"
                         disabled={app.agentAccounts.refreshing()}
-                        onClick={() => refreshUsage(r)}
+                        onClick={() => refreshUsage(r())}
                       >
                         Refresh usage
                       </button>
@@ -756,7 +758,7 @@ export function FooterUsage(props: FooterUsageProps) {
                     )}
                   </Show>
 
-                  <Show when={r.account.credits}>
+                  <Show when={r().account.credits}>
                     {(c) => (
                       <div
                         class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]"
@@ -774,8 +776,8 @@ export function FooterUsage(props: FooterUsageProps) {
                     )}
                   </Show>
 
-                  <Show when={r.account.agent === 'grok'}>
-                    <Show when={r.account.balance_note}>
+                  <Show when={r().account.agent === 'grok'}>
+                    <Show when={r().account.balance_note}>
                       {(bn) => (
                         <div
                           class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]"
@@ -825,7 +827,7 @@ export function FooterUsage(props: FooterUsageProps) {
                                   disabled={
                                     form().saving || !form().team.trim() || !form().key.trim()
                                   }
-                                  onClick={() => void saveXaiKey(r)}
+                                  onClick={() => void saveXaiKey(r())}
                                 >
                                   Save
                                 </button>
@@ -840,12 +842,12 @@ export function FooterUsage(props: FooterUsageProps) {
                             </div>
                           )}
                         </Match>
-                        <Match when={r.account.xai_management_key}>
+                        <Match when={r().account.xai_management_key}>
                           <button
                             type="button"
                             class="sy-btn sy-btn-sm sy-btn-soft"
                             data-testid="xai-key-remove"
-                            onClick={() => void removeXaiKey(r)}
+                            onClick={() => void removeXaiKey(r())}
                           >
                             Remove xAI management key
                           </button>
@@ -855,7 +857,7 @@ export function FooterUsage(props: FooterUsageProps) {
                             type="button"
                             class="sy-btn sy-btn-sm sy-btn-soft"
                             data-testid="xai-key-add"
-                            onClick={() => openXaiForm(r)}
+                            onClick={() => openXaiForm(r())}
                           >
                             Show prepaid balance
                           </button>
