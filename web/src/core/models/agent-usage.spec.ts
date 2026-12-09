@@ -90,7 +90,7 @@ describe('billing (SYR-BA6HV)', () => {
   });
 
   it('shows spend for API-key accounts', () => {
-    expect(spendText({ spend: { today_usd: 0.75, month_usd: 123.4 } })).toBe('$0.75 today · $123 this month');
+    expect(spendText({ spend: { today_usd: 0.75, month_usd: 123.4, as_of: '2026-11-28T05:00:00Z' } })).toBe('$0.75 today · $123 this month');
     expect(spendText({})).toBe('');
   });
 

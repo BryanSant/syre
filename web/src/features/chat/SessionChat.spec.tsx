@@ -3,7 +3,7 @@ import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { ChatSession } from '../../core/models/syre.models';
-import { claudeAccount } from '../../testing/agent-chat.fixtures';
+import { claudeAccount, fleetAccount } from '../../testing/agent-chat.fixtures';
 import { SessionChat } from './SessionChat';
 
 const sampleChat: ChatSession = {
@@ -44,7 +44,7 @@ describe('SessionChat /clear', () => {
     vi.spyOn(app.agentChat, 'open').mockResolvedValue();
     vi.spyOn(app.agentChat, 'close').mockReturnValue(true);
     vi.spyOn(app.ui, 'openInWork').mockImplementation(() => undefined);
-    app.agentAccounts.apply([{ ...claudeAccount(), worker_id: 'w-1' }]);
+    app.agentAccounts.apply([fleetAccount(claudeAccount(), 'w-1')]);
     app.orchestrator.sessions.set([sampleChat]);
     app.workTabs.tabs.set([{ kind: 'session', id: 'c-0' }, { kind: 'session', id: 'c-1' }]);
     flush();
@@ -116,7 +116,7 @@ describe('SessionChat on a row that is replaced', () => {
     app = createAppContainer({ hostWindow: null });
     vi.spyOn(app.socket, 'watchChat').mockReturnValue(() => undefined);
     vi.spyOn(app.agentChat, 'open').mockResolvedValue();
-    app.agentAccounts.apply([{ ...claudeAccount(), worker_id: 'w-1' }]);
+    app.agentAccounts.apply([fleetAccount(claudeAccount(), 'w-1')]);
     app.orchestrator.sessions.set([sampleChat]);
     flush();
   });

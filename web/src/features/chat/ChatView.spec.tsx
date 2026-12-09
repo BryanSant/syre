@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { ChatStatus } from '../../core/models/agent-chat.models';
 import type { ChatSession, Worker } from '../../core/models/syre.models';
-import { claudeAccount } from '../../testing/agent-chat.fixtures';
+import { claudeAccount, fleetAccount } from '../../testing/agent-chat.fixtures';
 import { ChatView } from './ChatView';
 
 const sampleChat: ChatSession = {
@@ -57,7 +57,7 @@ describe('ChatView: + New chat and /clear start an untitled New session', () => 
       status: 'ready',
       fleet_tools: req.fleet_tools ?? true,
     }));
-    app.agentAccounts.apply([{ ...claudeAccount(), worker_id: 'w-1' }]);
+    app.agentAccounts.apply([fleetAccount(claudeAccount(), 'w-1')]);
     app.orchestrator.sessions.set([sampleChat]);
     app.orchestrator.activeSessionId.set('c-1');
     flush();

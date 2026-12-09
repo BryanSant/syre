@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentAccount } from '../core/models/agent-chat.models';
+import type { FleetAccount } from '../core/models/agent-chat.models';
 import {
   type FooterAccountRow,
   accountIdentifier,
@@ -7,8 +7,12 @@ import {
   footerEntries,
 } from './FooterUsage';
 
-function makeAccount(overrides: Partial<AgentAccount> = {}): AgentAccount {
+function makeAccount(overrides: Partial<FleetAccount> = {}): FleetAccount {
   return {
+    worker_id: 'w-1',
+    worker_online: true,
+    updated_at: '2026-11-28T05:00:00Z',
+    exhausted: false,
     id: 'acc-1',
     agent: 'claude',
     label: 'claude · dev@example.com',
@@ -22,7 +26,7 @@ function makeAccount(overrides: Partial<AgentAccount> = {}): AgentAccount {
   };
 }
 
-function makeRow(account: AgentAccount, percent: number | null = 37): FooterAccountRow {
+function makeRow(account: FleetAccount, percent: number | null = 37): FooterAccountRow {
   return {
     account,
     health: 'ok',

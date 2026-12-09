@@ -1,5 +1,5 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import type { AgentAccount } from '../../../core/models/agent-chat.models';
+import type { AgentAccount, FleetAccount } from '../../../core/models/agent-chat.models';
 import {
   accountHealth,
   billingLabel,
@@ -21,7 +21,8 @@ function capitalize(s: string): string {
 }
 
 /** One line describing an account's state (usage, login, exhausted until X). */
-export function accountStateLine(a: AgentAccount, now = new Date()): string {
+/** The account's state; an account as the hub lists it also shows its spend. */
+export function accountStateLine(a: AgentAccount & Partial<Pick<FleetAccount, 'spend'>>, now = new Date()): string {
   const health = accountHealth(a);
   if (health === 'logged_out') return 'Signed out · re-login needed';
   if (a.chat_supported === false) return 'Chat not supported by this CLI';

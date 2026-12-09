@@ -1,6 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../core/app-context';
-import type { AgentAccount, AgentRateLimit } from '../core/models/agent-chat.models';
+import type { AgentRateLimit, FleetAccount } from '../core/models/agent-chat.models';
 import {
   accountHealth,
   billingLabel,
@@ -55,7 +55,7 @@ export interface FooterEntry {
 }
 
 export interface FooterAccountRow {
-  account: AgentAccount;
+  account: FleetAccount;
   health: ReturnType<typeof accountHealth>;
   percent: number | null;
   /** One line: "42% of 5-hour · resets 3:40 PM", "Exhausted until Tue 3:40 PM", ... */
@@ -64,12 +64,12 @@ export interface FooterAccountRow {
 }
 
 /** A dollar balance (xAI prepaid, SYR-WKC7A) such as "12.34", or '' (pure). */
-function usdBalance(a: AgentAccount): string {
+function usdBalance(a: FleetAccount): string {
   return a.credits?.currency === 'USD' ? (a.credits.balance?.trim() ?? '') : '';
 }
 
 /** "$12.40" this month, or a credit balance, for an account with no window (pure). */
-function accountValue(a: AgentAccount): string {
+function accountValue(a: FleetAccount): string {
   if (usdBalance(a)) return `$${usdBalance(a)} left`;
   if (a.spend) {
     return a.spend.month_usd >= 100
@@ -83,7 +83,7 @@ function accountValue(a: AgentAccount): string {
 }
 
 /** Extract the account's email or handle (stripping any leading "<agent> · " prefix from label). */
-export function accountIdentifier(a: AgentAccount): string {
+export function accountIdentifier(a: FleetAccount): string {
   const email = a.auth?.email?.trim();
   if (email) return email;
   const raw = a.label.trim();
@@ -223,14 +223,14 @@ function overflowChips(total: number): { more: number; cls: string }[] {
 }
 
 /** An exhausted account in words, for screen readers (SYR-8EGC1). */
-function exhaustedLabel(a: AgentAccount, now = new Date()): string {
+function exhaustedLabel(a: FleetAccount, now = new Date()): string {
   const w = bindingWindow(a.usage);
   const reset = w ? formatResetTime(w.resets_at, now) : '';
   return `${a.label}, usage exhausted${reset ? `, resets ${reset}` : ''}`;
 }
 
 /** The account state line for the footer. */
-function footerStateLine(a: AgentAccount, now = new Date()): string {
+function footerStateLine(a: FleetAccount, now = new Date()): string {
   const health = accountHealth(a);
   if (health === 'logged_out') return 'Signed out';
   const w = bindingWindow(a.usage);
@@ -255,7 +255,7 @@ function windowPct(w: AgentRateLimit): number {
   return isExhausted(w) ? 100 : Math.round(Math.max(0, Math.min(100, w.used_percent ?? 0)));
 }
 
-function isCreditsExhausted(a: AgentAccount): boolean {
+function isCreditsExhausted(a: FleetAccount): boolean {
   if (a.credits && !a.credits.unlimited && a.credits.balance !== undefined) {
     const num = Number.parseFloat(a.credits.balance.trim());
     if (Number.isFinite(num) && num <= 0) return true;

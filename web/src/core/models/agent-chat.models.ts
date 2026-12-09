@@ -30,6 +30,8 @@ export const AGENT_EVENT = {
   steerHeard: 'steer_heard',
   /** The hub moved the idle chat to another machine (text: a one-line summary). */
   machineSwitched: 'machine_switched',
+  /** An observed session carried on in another of the agent's sessions (continued_in). */
+  continued: 'continued',
 } as const;
 /** What an AgentChatEvent says (ChatEventKind in Go). */
 export type ChatEventKind = (typeof AGENT_EVENT)[keyof typeof AGENT_EVENT];
@@ -90,6 +92,10 @@ export interface AgentChatEvent {
 
   /** On machine_switched: where the chat moved and how its conversation came along. */
   switch?: MachineSwitch;
+  /** On continued: the agent's id of the session this one carries on in. */
+  continued_in?: string;
+  /** On session_ready for an issue-backed chat: its working directory. */
+  workdir?: string;
 }
 
 /** How a chat's agent conversation followed it to another machine (SwitchSession in Go). */
@@ -203,6 +209,9 @@ export interface AgentElicitation {
   allow_text?: boolean;
   /** The hub's question (q…) this card shows; answered through the question queue. */
   question_id?: string;
+  /** A hard stop (destructive or irreversible) that no auto-approval may answer. */
+  hard_stop?: boolean;
+  hard_stop_reason?: string;
 }
 
 export interface AgentElicitationOption {
@@ -360,12 +369,8 @@ export interface AgentAccount {
   chat_supported: boolean;
   /** The plan's prepaid credit balance, when it has one (codex). */
   credits?: { balance?: string; unlimited?: boolean; currency?: string };
-  /** A management key is stored on the hub for this Grok account (never the key; SYR-WKC7A). */
-  xai_management_key?: boolean;
-  /** Why the xAI prepaid balance is missing, when a management key is set. */
-  balance_note?: string;
-  /** An API-key account's cost so far (no subscription windows; SYR-BA6HV). */
-  spend?: { today_usd: number; month_usd: number; as_of?: string };
+  /** The engine can fork a session (a copy that runs on its own). */
+  fork?: boolean;
 }
 
 export interface AgentAuthStatus {
@@ -420,7 +425,18 @@ export interface AgentApprovalMode {
 export interface FleetAccount extends AgentAccount {
   worker_id: string;
   worker_name?: string;
-  worker_online?: boolean;
+  worker_online: boolean;
+  updated_at: string;
+  /** A usage window is used up (exhausted_window, until exhausted_until when known). */
+  exhausted: boolean;
+  exhausted_window?: string;
+  exhausted_until?: string;
+  /** A management key is stored on the hub for this Grok account (never the key; SYR-WKC7A). */
+  xai_management_key?: boolean;
+  /** Why the xAI prepaid balance is missing, when a management key is set. */
+  balance_note?: string;
+  /** An API-key account's cost so far (no subscription windows; SYR-BA6HV). */
+  spend?: { today_usd: number; month_usd: number; as_of: string };
 }
 
 // --- Hub chat sessions (browser-facing) ---------------------------------------------

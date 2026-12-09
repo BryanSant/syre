@@ -175,13 +175,14 @@ export function copilotAccount(over: Partial<AgentAccount> = {}): AgentAccount {
   };
 }
 
+/** An account as the hub lists it, kept by workerId (online). */
+export function fleetAccount(a: AgentAccount, workerId = FIXTURE_WORKER_ID, over: Partial<FleetAccount> = {}): FleetAccount {
+  return { ...a, worker_id: workerId, worker_online: true, updated_at: a.checked_at, exhausted: false, ...over };
+}
+
 /** The fleet's subscriptions as GET /api/agents/accounts lists them (keeper: workerId). */
 export function fleetAccounts(workerId = FIXTURE_WORKER_ID): FleetAccount[] {
-  return [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()].map((a) => ({
-    ...a,
-    worker_id: workerId,
-    worker_online: true,
-  }));
+  return [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()].map((a) => fleetAccount(a, workerId));
 }
 
 let seq = 0;

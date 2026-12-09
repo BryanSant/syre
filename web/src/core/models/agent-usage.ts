@@ -1,5 +1,5 @@
 /** Helpers for subscription usage windows, auth state and reset times (pure, testable). */
-import { AgentAccount, AgentRateLimit, RATE_LIMIT_WINDOW_CREDITS } from './agent-chat.models';
+import { AgentAccount, AgentRateLimit, FleetAccount, RATE_LIMIT_WINDOW_CREDITS } from './agent-chat.models';
 
 /** Near-limit threshold for the amber state. */
 export const USAGE_WARN_PERCENT = 80;
@@ -181,7 +181,7 @@ export function billingLabel(a: Pick<AgentAccount, 'plan' | 'auth'>): string {
 }
 
 /** "$0.75 today · $12.40 this month" for an API-key account. */
-export function spendText(a: Pick<AgentAccount, 'spend'>): string {
+export function spendText(a: Pick<FleetAccount, 'spend'>): string {
   const s = a.spend;
   if (!s) return '';
   const usd = (n: number) => (n >= 100 ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`);

@@ -31,6 +31,9 @@ function account(id: string, models: string[]): FleetAccount {
     checked_at: '2026-12-01T00:00:00Z',
     chat_supported: true,
     worker_id: 'w1',
+    worker_online: true,
+    updated_at: '2026-12-01T00:00:00Z',
+    exhausted: false,
   };
 }
 
