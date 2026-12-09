@@ -168,6 +168,16 @@ func hasEnv(env []string, want string) bool {
 
 func TestAgyOAuthTokenHarvestAndSlotRoundTrip(t *testing.T) {
 	home := t.TempDir()
+	// The user's own home, whose git config the slot's git keeps.
+	userHome := t.TempDir()
+	t.Setenv("HOME", userHome)
+	t.Setenv("USERPROFILE", userHome)
+	t.Setenv("GIT_CONFIG_GLOBAL", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	userGit := filepath.Join(userHome, ".gitconfig")
+	if err := os.WriteFile(userGit, []byte("[user]\n\tname = Dev\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tokPath := filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
 	if err := os.MkdirAll(filepath.Dir(tokPath), 0o700); err != nil {
 		t.Fatal(err)
@@ -198,6 +208,9 @@ func TestAgyOAuthTokenHarvestAndSlotRoundTrip(t *testing.T) {
 	m := envOf(env)
 	if m["HOME"] != filepath.Join(slot, "xdg") || m["USERPROFILE"] != filepath.Join(slot, "xdg") {
 		t.Fatalf("PrepareSlot HOME/USERPROFILE = %q/%q, want %q", m["HOME"], m["USERPROFILE"], filepath.Join(slot, "xdg"))
+	}
+	if m["GIT_CONFIG_GLOBAL"] != userGit {
+		t.Fatalf("GIT_CONFIG_GLOBAL = %q, want the user's %q", m["GIT_CONFIG_GLOBAL"], userGit)
 	}
 	gotRaw, err := os.ReadFile(filepath.Join(m["HOME"], ".gemini", "antigravity-cli", "antigravity-oauth-token"))
 	if err != nil || string(gotRaw) != wantJSON {

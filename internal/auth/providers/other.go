@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -216,10 +217,16 @@ func (p *AgyProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBun
 		makeCleanup(slotDir, authFiles, opts.PersistentDir)()
 		return nil, func() {}, err
 	}
+	// Antigravity reads its sign-in from <home>/.gemini/antigravity-cli and has no
+	// variable that moves it, so it runs with the slot as its home. Its git commands
+	// keep the user's own global config (name, email, signing) all the same.
 	baseEnv := map[string]string{
 		"XDG_CONFIG_HOME": xdgDir,
 		"HOME":            xdgDir,
 		"USERPROFILE":     xdgDir,
+	}
+	if gc := userGitConfig(); gc != "" {
+		baseEnv["GIT_CONFIG_GLOBAL"] = gc
 	}
 	if _, ok := bundle.Files["gcloud/application_default_credentials.json"]; ok {
 		baseEnv["GOOGLE_APPLICATION_CREDENTIALS"] = filepath.Join(xdgDir, "gcloud", "application_default_credentials.json")
@@ -555,4 +562,27 @@ func (p *PiProvider) StripForLease(bundle *protocol.CredentialBundle) *protocol.
 
 func (p *PiProvider) Refresh(context.Context, *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
 	return nil, nil, ErrUnsupported
+}
+
+// userGitConfig is the user's global git config file, for an agent run with another
+// home: $GIT_CONFIG_GLOBAL, else ~/.gitconfig, else $XDG_CONFIG_HOME/git/config (or
+// ~/.config/git/config); "" when there is none.
+func userGitConfig() string {
+	if v := os.Getenv("GIT_CONFIG_GLOBAL"); v != "" {
+		return v
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	xdg := os.Getenv("XDG_CONFIG_HOME")
+	if xdg == "" {
+		xdg = filepath.Join(home, ".config")
+	}
+	for _, p := range []string{filepath.Join(home, ".gitconfig"), filepath.Join(xdg, "git", "config")} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
