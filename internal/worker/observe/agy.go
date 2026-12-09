@@ -245,6 +245,16 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 	return out, nil
 }
 
+// agyMatch is the state AgySource.match carries through its matching passes.
+type agyMatch struct {
+	a       *AgySource
+	probe   func(string) agyLock
+	convs   []*agyConv
+	procs   []agentProc
+	cands   []*agyConv
+	claimed map[int]bool
+}
+
 // match decides which conversations an agy holds, setting each one's lock and proc:
 //
 //  1. candidates: the presence lock; then the process holding the database or lock open
@@ -261,135 +271,173 @@ func (a *AgySource) match(convs []*agyConv, procs []agentProc) {
 	if probe == nil {
 		probe = agyLockProbe
 	}
-	claimed := map[int]bool{}
-	claim := func(c *agyConv, p *agentProc) {
-		c.proc, claimed[p.pid] = p, true
-	}
-	// inCwd is the only unclaimed agy in cwd (nil: none or several).
-	inCwd := func(cwd string) *agentProc {
-		var found *agentProc
-		for i := range procs {
-			p := &procs[i]
-			if claimed[p.pid] || p.cwd == "" || !pathutil.SameDir(p.cwd, cwd) {
-				continue
-			}
-			if found != nil {
-				return nil // two in one dir: which conversation is whose is unknown
-			}
-			found = p
-		}
-		return found
-	}
-	var cands []*agyConv
-	for _, c := range convs {
-		if c.candidate {
-			c.lock = probe(c.lockPath)
-			cands = append(cands, c)
-		}
-	}
-	for _, c := range cands {
-		if c.lock == agyLockHeld && c.s.Cwd == "" {
-			// It may be matched to the only unmatched agy below, and the cached process list
-			// may be older than the conversation: an agy started since would be missing, and
-			// another (Syre's agy -p /usage, say) mistaken for it.
-			procs = a.interactive(true)
-			break
-		}
-	}
-	if len(procs) == 0 {
+	m := &agyMatch{a: a, probe: probe, convs: convs, procs: procs, claimed: map[int]bool{}}
+	m.probeCandidates()
+	if len(m.procs) == 0 {
 		return
 	}
 	// Newest first: an agy in a dir is matched to the conversation it wrote last.
-	slices.SortStableFunc(cands, func(x, y *agyConv) int { return y.s.ModTime.Compare(x.s.ModTime) })
+	slices.SortStableFunc(m.cands, func(x, y *agyConv) int { return y.s.ModTime.Compare(x.s.ModTime) })
 	if a.OpenFiles != nil {
-		byOpen := slices.Clone(cands)
-		for _, c := range convs {
-			if !c.candidate {
-				byOpen = append(byOpen, c) // a file held open needs no probe
-			}
-		}
-		for _, c := range byOpen {
-			if c.lock == agyLockFree {
-				continue
-			}
-			for i := range procs {
-				p := &procs[i]
-				if claimed[p.pid] {
-					continue
-				}
-				if slices.ContainsFunc(p.open, func(f string) bool {
-					return strings.HasPrefix(f, c.s.Path) || f == c.lockPath
-				}) {
-					claim(c, p)
-					break
-				}
-			}
-		}
+		m.byOpenFiles()
 	}
 	if holders := a.FileHolders; holders != nil || a.OpenFiles == nil {
 		if holders == nil {
 			holders = fileHolderPIDs
 		}
-		byPID := make(map[int]*agentProc, len(procs))
-		for i := range procs {
-			byPID[procs[i].pid] = &procs[i]
+		m.byLockHolders(holders)
+	}
+	m.byCwd()
+	m.loneNoCwd()
+	m.idleProcs()
+}
+
+// claim matches conversation c to process p.
+func (m *agyMatch) claim(c *agyConv, p *agentProc) {
+	c.proc, m.claimed[p.pid] = p, true
+}
+
+// inCwd is the only unclaimed agy in cwd (nil: none or several).
+func (m *agyMatch) inCwd(cwd string) *agentProc {
+	var found *agentProc
+	for i := range m.procs {
+		p := &m.procs[i]
+		if m.claimed[p.pid] || p.cwd == "" || !pathutil.SameDir(p.cwd, cwd) {
+			continue
 		}
-		for _, c := range cands {
-			if c.proc != nil || c.lock != agyLockHeld {
+		if found != nil {
+			return nil // two in one dir: which conversation is whose is unknown
+		}
+		found = p
+	}
+	return found
+}
+
+// probeCandidates probes each candidate's lock, and refreshes the process list
+// when a held candidate has no cwd.
+func (m *agyMatch) probeCandidates() {
+	for _, c := range m.convs {
+		if c.candidate {
+			c.lock = m.probe(c.lockPath)
+			m.cands = append(m.cands, c)
+		}
+	}
+	for _, c := range m.cands {
+		if c.lock == agyLockHeld && c.s.Cwd == "" {
+			// It may be matched to the only unmatched agy below, and the cached process list
+			// may be older than the conversation: an agy started since would be missing, and
+			// another (Syre's agy -p /usage, say) mistaken for it.
+			m.procs = m.a.interactive(true)
+			break
+		}
+	}
+}
+
+// byOpenFiles claims, for each conversation whose lock isn't free, the unclaimed
+// process holding its database or lock open.
+func (m *agyMatch) byOpenFiles() {
+	byOpen := slices.Clone(m.cands)
+	for _, c := range m.convs {
+		if !c.candidate {
+			byOpen = append(byOpen, c) // a file held open needs no probe
+		}
+	}
+	for _, c := range byOpen {
+		if c.lock == agyLockFree {
+			continue
+		}
+		for i := range m.procs {
+			p := &m.procs[i]
+			if m.claimed[p.pid] {
 				continue
 			}
-			for _, pid := range holders(c.lockPath) {
-				if p := byPID[pid]; p != nil && !claimed[p.pid] {
-					claim(c, p)
-					break
-				}
+			if slices.ContainsFunc(p.open, func(f string) bool {
+				return strings.HasPrefix(f, c.s.Path) || f == c.lockPath
+			}) {
+				m.claim(c, p)
+				break
 			}
 		}
 	}
-	for _, c := range cands {
+}
+
+// byLockHolders claims, for each unmatched candidate with a held lock, the first
+// unclaimed process holders reports holding its lock file.
+func (m *agyMatch) byLockHolders(holders func(string) []int) {
+	byPID := make(map[int]*agentProc, len(m.procs))
+	for i := range m.procs {
+		byPID[m.procs[i].pid] = &m.procs[i]
+	}
+	for _, c := range m.cands {
+		if c.proc != nil || c.lock != agyLockHeld {
+			continue
+		}
+		for _, pid := range holders(c.lockPath) {
+			if p := byPID[pid]; p != nil && !m.claimed[p.pid] {
+				m.claim(c, p)
+				break
+			}
+		}
+	}
+}
+
+// byCwd claims, for each unmatched candidate with a cwd whose lock isn't free,
+// the only unclaimed agy in that cwd.
+func (m *agyMatch) byCwd() {
+	for _, c := range m.cands {
 		if c.proc != nil || c.lock == agyLockFree || c.s.Cwd == "" {
 			continue
 		}
-		if p := inCwd(c.s.Cwd); p != nil {
-			claim(c, p)
+		if p := m.inCwd(c.s.Cwd); p != nil {
+			m.claim(c, p)
 		}
 	}
+}
+
+// loneNoCwd claims the only unclaimed agy for the only unmatched held candidate
+// without a cwd.
+func (m *agyMatch) loneNoCwd() {
 	var noCwd []*agyConv
-	for _, c := range cands {
+	for _, c := range m.cands {
 		if c.proc == nil && c.lock == agyLockHeld && c.s.Cwd == "" {
 			noCwd = append(noCwd, c)
 		}
 	}
 	if len(noCwd) == 1 {
 		var free []*agentProc
-		for i := range procs {
-			if !claimed[procs[i].pid] {
-				free = append(free, &procs[i])
+		for i := range m.procs {
+			if !m.claimed[m.procs[i].pid] {
+				free = append(free, &m.procs[i])
 			}
 		}
 		if len(free) == 1 {
-			claim(noCwd[0], free[0])
+			m.claim(noCwd[0], free[0])
 		}
 	}
+}
+
+// idleProcs matches each agy still unmatched (and alone in its cwd) to the newest
+// unchanged conversation in its cwd, if that conversation's lock isn't free.
+func (m *agyMatch) idleProcs() {
 	// Conversations that didn't change, for agy processes still unmatched.
 	var rest []*agyConv
-	for _, c := range convs {
+	for _, c := range m.convs {
 		if !c.candidate && c.s.Cwd != "" {
 			rest = append(rest, c)
 		}
 	}
 	slices.SortStableFunc(rest, func(x, y *agyConv) int { return y.s.ModTime.Compare(x.s.ModTime) })
-	for i := range procs {
-		p := &procs[i]
-		if claimed[p.pid] || p.cwd == "" || inCwd(p.cwd) == nil {
+	for i := range m.procs {
+		p := &m.procs[i]
+		if m.claimed[p.pid] || p.cwd == "" || m.inCwd(p.cwd) == nil {
 			continue
 		}
 		for _, c := range rest {
 			if c.proc != nil || !pathutil.SameDir(c.s.Cwd, p.cwd) {
 				continue
 			}
-			if c.lock = probe(c.lockPath); c.lock != agyLockFree {
-				claim(c, p)
+			if c.lock = m.probe(c.lockPath); c.lock != agyLockFree {
+				m.claim(c, p)
 			}
 			break // only the newest in its cwd
 		}
