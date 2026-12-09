@@ -493,3 +493,29 @@ func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 		}
 	})
 }
+
+// A larger machine counts only if it is connected and can run the issue: a bigger Mac does
+// not take a Linux issue that ran out of memory, nor does an offline Linux box.
+func TestLargerMachineMustBeAbleToRunTheIssue(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	put := func(id, osName string, status store.WorkerStatus, ramMB uint64) {
+		t.Helper()
+		facts, _ := json.Marshal(protocol.MachineFacts{OSName: osName, RAMTotalMB: ramMB})
+		if err := th.st.UpsertWorker(ctx, store.Worker{ID: id, Name: id, OS: osName, Status: status, FactsJSON: string(facts)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sel := WorkerSelector{OS: "linux", MinRAMMB: 32769}
+	put("w-small", "linux", store.WorkerOnline, 32768)
+	put("w-mac", "darwin", store.WorkerOnline, 131072)
+	put("w-big-off", "linux", store.WorkerOffline, 131072)
+	if th.h.largerMachineExists(ctx, sel) {
+		t.Fatal("a Mac or an offline box counted as a larger machine for a Linux issue")
+	}
+	put("w-big", "linux", store.WorkerOnline, 131072)
+	if !th.h.largerMachineExists(ctx, sel) {
+		t.Fatal("a connected larger Linux machine did not count")
+	}
+}

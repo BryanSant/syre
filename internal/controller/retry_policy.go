@@ -294,15 +294,17 @@ func (h *Hub) largerClass(ctx context.Context, tk store.Issue, sel *WorkerSelect
 	}
 }
 
-// largerMachineExists reports whether some machine meets the raised selector.
+// largerMachineExists reports whether a connected machine can take the issue's next run
+// under the raised selector: the scheduler's own match (OS, arch, tools, pins, container,
+// RAM and disk), so an issue is never requeued for a machine that can't run it and left
+// in ready forever.
 func (h *Hub) largerMachineExists(ctx context.Context, sel WorkerSelector) bool {
 	workers, err := h.store.ListWorkers(ctx)
 	if err != nil {
 		return false
 	}
 	for _, w := range workers {
-		f := workerFacts(w)
-		if (sel.MinRAMMB == 0 || f.RAMTotalMB >= sel.MinRAMMB) && (sel.MinDiskFreeGB == 0 || f.DiskFreeGB >= sel.MinDiskFreeGB) {
+		if selectorMismatch(w, sel, "", "") == "" {
 			return true
 		}
 	}
