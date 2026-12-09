@@ -15,6 +15,9 @@ import type { ShellReminder } from '../models/activity.models';
 import type { PolicyDirective, PolicyProposal } from '../models/syre.models';
 import type { ApiClientService } from '../services/api-client.service';
 import { compareTimes } from '../../shared/time-order';
+import { LocalWrites, mergeFresh } from './local-writes';
+
+const PAUSE_KEY = 'pause';
 
 /** Page size for the Actions timeline. */
 export const TIMELINE_PAGE_SIZE = 60;
@@ -60,6 +63,9 @@ export class ControlStore {
 
   readonly paused: Accessor<boolean>;
   readonly attentionCount: Accessor<number>;
+
+  /** Pushes by record key, so a reload in flight neither wipes nor resurrects them. */
+  private readonly writes = new LocalWrites();
 
   constructor(private readonly api: ApiClientService) {
     const [pause, setPause] = createSignal<FleetPause>({ paused: false });
@@ -135,7 +141,9 @@ export class ControlStore {
 
   async loadPause(): Promise<void> {
     try {
-      this.setPause(normalizePause(await this.api.getFleetPause()));
+      const mark = this.writes.mark();
+      const p = await this.api.getFleetPause();
+      if (!this.writes.since(mark)(PAUSE_KEY)) this.setPause(normalizePause(p));
     } catch {
       // transient: keep the current state
     }
@@ -143,8 +151,10 @@ export class ControlStore {
 
   async loadHolds(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listHolds({ active: true });
-      this.setHolds(sortNewest((res.holds ?? []).filter((h) => !h.released_at)));
+      const server = (res.holds ?? []).filter((h) => !h.released_at);
+      this.setHolds((cur) => sortNewest(mergeFresh(server, cur, (h) => `hold:${h.id}`, this.writes.since(mark))));
     } catch {
       // keep
     }
@@ -152,8 +162,10 @@ export class ControlStore {
 
   async loadRequests(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listRequests({ status: 'open' });
-      this.setRequests(sortNewest((res.requests ?? []).filter((r) => r.status === 'open')));
+      const server = (res.requests ?? []).filter((r) => r.status === 'open');
+      this.setRequests((cur) => sortNewest(mergeFresh(server, cur, (r) => `request:${r.id}`, this.writes.since(mark))));
     } catch {
       // keep
     }
@@ -161,8 +173,10 @@ export class ControlStore {
 
   async loadProposals(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listPolicyProposals({ status: 'pending' });
-      this.setProposals(sortNewest((res.proposals ?? []).filter((p) => p.status === 'pending')));
+      const server = (res.proposals ?? []).filter((p) => p.status === 'pending');
+      this.setProposals((cur) => sortNewest(mergeFresh(server, cur, (p) => `proposal:${p.id}`, this.writes.since(mark))));
     } catch {
       // keep
     }
@@ -170,8 +184,10 @@ export class ControlStore {
 
   async loadOverrides(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listOverrides({ status: 'pending' });
-      this.setOverrides(sortNewest((res.overrides ?? []).filter((o) => o.status === 'pending')));
+      const server = (res.overrides ?? []).filter((o) => o.status === 'pending');
+      this.setOverrides((cur) => sortNewest(mergeFresh(server, cur, (o) => `override:${o.id}`, this.writes.since(mark))));
     } catch {
       // keep
     }
@@ -179,8 +195,10 @@ export class ControlStore {
 
   async loadVetoes(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listVetoes({ open: true });
-      this.setVetoes(sortNewest((res.vetoes ?? []).filter(vetoOpen)));
+      const server = (res.vetoes ?? []).filter(vetoOpen);
+      this.setVetoes((cur) => sortNewest(mergeFresh(server, cur, (v) => `veto:${v.id}`, this.writes.since(mark))));
     } catch {
       // keep
     }
@@ -188,8 +206,13 @@ export class ControlStore {
 
   async loadShellReminders(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listShellReminders();
-      this.setShellReminders(res.reminders ?? []);
+      this.setShellReminders((cur) =>
+        mergeFresh(res.reminders ?? [], cur, (r) => `reminder:${r.id}`, this.writes.since(mark)).sort((a, b) =>
+          compareTimes(a.created_at, b.created_at),
+        ),
+      );
     } catch {
       // keep
     }
@@ -197,8 +220,16 @@ export class ControlStore {
 
   async loadEvents(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listFleetEvents({ notable: true, limit: TIMELINE_PAGE_SIZE });
-      this.setEvents(mergeFleetEvents([], (res.events ?? []).filter(isTimelineEvent)));
+      const fresh = this.writes.since(mark);
+      // The first page again, plus events pushed while it was in flight.
+      this.setEvents((cur) =>
+        mergeFleetEvents(
+          cur.filter((e) => fresh(`event:${e.id}`)),
+          (res.events ?? []).filter(isTimelineEvent),
+        ),
+      );
       this.setEventsCursor(res.next_cursor || undefined);
     } catch {
       // keep
@@ -226,11 +257,14 @@ export class ControlStore {
   // --- live updates (fleet.update) ---
 
   applyPause(p: FleetPause | undefined | null): void {
-    if (p) this.setPause(normalizePause(p));
+    if (!p) return;
+    this.writes.touch(PAUSE_KEY);
+    this.setPause(normalizePause(p));
   }
 
   applyHold(h: Hold | undefined | null): void {
     if (!h?.id) return;
+    this.writes.touch(`hold:${h.id}`);
     this.setHolds((list) => {
       const rest = list.filter((x) => x.id !== h.id);
       return h.released_at ? rest : sortNewest([h, ...rest]);
@@ -239,6 +273,7 @@ export class ControlStore {
 
   applyRequest(r: UserRequest | undefined | null): void {
     if (!r?.id) return;
+    this.writes.touch(`request:${r.id}`);
     this.setRequests((list) => {
       const rest = list.filter((x) => x.id !== r.id);
       return r.status === 'open' ? sortNewest([r, ...rest]) : rest;
@@ -247,6 +282,7 @@ export class ControlStore {
 
   applyProposal(p: PolicyProposal | undefined | null): void {
     if (!p?.id) return;
+    this.writes.touch(`proposal:${p.id}`);
     this.setProposals((list) => {
       const rest = list.filter((x) => x.id !== p.id);
       return p.status === 'pending' ? sortNewest([p, ...rest]) : rest;
@@ -255,6 +291,7 @@ export class ControlStore {
 
   applyOverride(o: OverrideRequest | undefined | null): void {
     if (!o?.id) return;
+    this.writes.touch(`override:${o.id}`);
     this.setOverrides((list) => {
       const rest = list.filter((x) => x.id !== o.id);
       return o.status === 'pending' ? sortNewest([o, ...rest]) : rest;
@@ -263,6 +300,7 @@ export class ControlStore {
 
   applyVeto(v: Veto | undefined | null): void {
     if (!v?.id) return;
+    this.writes.touch(`veto:${v.id}`);
     this.setVetoes((list) => {
       const rest = list.filter((x) => x.id !== v.id);
       return vetoOpen(v) ? sortNewest([v, ...rest]) : rest;
@@ -271,6 +309,7 @@ export class ControlStore {
 
   applyShellReminder(r: ShellReminder | undefined | null): void {
     if (!r?.id) return;
+    this.writes.touch(`reminder:${r.id}`);
     this.setShellReminders((list) => {
       const rest = list.filter((x) => x.id !== r.id);
       return r.resolved ? rest : [...rest, r].sort((a, b) => compareTimes(a.created_at, b.created_at));
@@ -279,6 +318,7 @@ export class ControlStore {
 
   applyEvent(ev: FleetEvent | undefined | null): void {
     if (!ev?.id || !isTimelineEvent(ev)) return;
+    this.writes.touch(`event:${ev.id}`);
     this.setEvents((cur) => mergeFleetEvents(cur, [ev]));
   }
 
@@ -308,19 +348,19 @@ export class ControlStore {
 
   async pauseEverything(): Promise<boolean> {
     const res = await this.run('fleet', 'Could not pause the fleet', () => this.api.pauseFleet());
-    if (res) this.setPause(normalizePause(res));
+    if (res) this.applyPause(res);
     return !!res;
   }
 
   async stopEverything(graceS = 10): Promise<boolean> {
     const res = await this.run('fleet', 'Could not stop the fleet', () => this.api.stopFleet(graceS));
-    if (res) this.setPause(normalizePause(res));
+    if (res) this.applyPause(res);
     return !!res;
   }
 
   async resumeEverything(): Promise<boolean> {
     const res = await this.run('fleet', 'Could not resume the fleet', () => this.api.resumeFleet());
-    if (res) this.setPause(normalizePause(res));
+    if (res) this.applyPause(res);
     return !!res;
   }
 

@@ -1,5 +1,6 @@
 import { createMemo, createSignal, type Accessor, type Setter } from 'solid-js';
 import type { SessionStall } from '../models/activity.models';
+import { LocalWrites, mergeFresh } from './local-writes';
 
 /**
  * Stall records of agent sessions (docs/design/stall-handling.md), keyed by chat id, from
@@ -14,6 +15,8 @@ export class StallStore {
   readonly now: Accessor<number>;
   private readonly setNow: Setter<number>;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Pushes by chat id, so a snapshot in flight neither wipes nor resurrects them. */
+  private readonly writes = new LocalWrites();
 
   readonly byTask: Accessor<Record<string, SessionStall>>;
   readonly byIssue: Accessor<Record<string, SessionStall>>;
@@ -43,7 +46,12 @@ export class StallStore {
     });
   }
 
-  private tick(): void {
+  /** Runs the clock while there is a record to time, and stops it when the last one goes. */
+  private syncClock(records: Record<string, SessionStall>): void {
+    if (!Object.keys(records).length) {
+      this.dispose();
+      return;
+    }
     this.setNow(Date.now());
     if (this.timer || typeof setInterval !== 'function') return;
     this.timer = setInterval(() => this.setNow(Date.now()), 15_000);
@@ -66,23 +74,36 @@ export class StallStore {
 
   apply(s: SessionStall): void {
     if (!s?.chat_id || !s.state) return;
-    this.setByChat((m) => ({ ...m, [s.chat_id as string]: s }));
-    this.tick();
+    this.writes.touch(s.chat_id);
+    this.syncClock(this.setByChat((m) => ({ ...m, [s.chat_id as string]: s })));
   }
 
-  applySnapshot(list: SessionStall[] | undefined): void {
-    const next: Record<string, SessionStall> = {};
-    for (const s of list ?? []) if (s?.chat_id && s.state) next[s.chat_id] = s;
-    this.setByChat(next);
-    if (Object.keys(next).length) this.tick();
+  /** Where pushes stand before a snapshot is requested (pass it to applySnapshot). */
+  mark(): number {
+    return this.writes.mark();
+  }
+
+  /** A fleet snapshot's stalls; a push since mark (a newer stall, or one cleared) wins. */
+  applySnapshot(list: SessionStall[] | undefined, mark: number): void {
+    const server = (list ?? []).filter((s) => s?.chat_id && s.state);
+    const fresh = this.writes.since(mark);
+    this.syncClock(
+      this.setByChat((cur) => {
+        const merged = mergeFresh(server, Object.values(cur), (s) => s.chat_id as string, fresh);
+        return Object.fromEntries(merged.map((s) => [s.chat_id as string, s]));
+      }),
+    );
   }
 
   forget(chatId: string): void {
-    this.setByChat((m) => {
-      if (!(chatId in m)) return m;
-      const next = { ...m };
-      delete next[chatId];
-      return next;
-    });
+    this.writes.touch(chatId);
+    this.syncClock(
+      this.setByChat((m) => {
+        if (!(chatId in m)) return m;
+        const next = { ...m };
+        delete next[chatId];
+        return next;
+      }),
+    );
   }
 }

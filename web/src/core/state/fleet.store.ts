@@ -365,6 +365,7 @@ export class FleetStore {
     this.refreshesInFlight++;
     const logStart = this.liveLog.length;
     const seq = ++this.refreshSeq;
+    const stallMark = this.stalls.mark();
     try {
       const snap = await this.api.getFleet();
       // A newer refresh already landed; this snapshot is older than what we show.
@@ -394,7 +395,7 @@ export class FleetStore {
       if (snap.activity) {
         this.activity.applySnapshot(snap.activity);
       }
-      this.stalls.applySnapshot(snap.stalls);
+      this.stalls.applySnapshot(snap.stalls, stallMark);
       if (snap.reviews) {
         this.setReviews(Object.fromEntries(snap.reviews.map((r) => [reviewKey(r), r])));
       }

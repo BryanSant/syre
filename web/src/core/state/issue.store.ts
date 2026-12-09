@@ -10,6 +10,7 @@ import type {
 import type { ApiClientService } from '../services/api-client.service';
 import { digestLineFromJSON } from '../../views/plan/board-logic';
 import { issueMatchesId } from '../models/issue-label';
+import { LocalWrites, mergeFresh } from './local-writes';
 
 /**
  * Issues, blocked_by edges and the latest digest line for each issue.
@@ -24,10 +25,8 @@ export class IssueStore {
   private readonly setDigests: Setter<Record<string, IssueDigestLine>>;
   readonly loaded: Accessor<boolean>;
   private readonly setLoadedSignal: Setter<boolean>;
-  /** Bumped by every local mutation; touchedAt says which record each bump was for. */
-  private rev = 0;
-  /** The rev of each record's last local write (an issue, edge or digest key), so a list in flight neither wipes nor resurrects it. */
-  private readonly touchedAt = new Map<string, number>();
+  /** Local writes by issue, edge and digest key, so a list in flight neither wipes nor resurrects them. */
+  private readonly writes = new LocalWrites();
 
   constructor(private readonly api: ApiClientService) {
     const [issues, setIssues] = createSignal<Issue[]>([]);
@@ -54,9 +53,9 @@ export class IssueStore {
    * stays removed. A row the hub no longer has is dropped.
    */
   async load(): Promise<void> {
-    const rev = this.rev;
+    const mark = this.writes.mark();
     const res = await this.api.listIssues();
-    const fresh = (key: string) => (this.touchedAt.get(key) ?? 0) > rev;
+    const fresh = this.writes.since(mark);
     this.setIssues((cur) => mergeFresh(res.issues ?? [], cur, (t) => issueKey(t.id), fresh));
     this.setEdges((cur) => mergeFresh(res.edges ?? [], cur, edgeKey, fresh));
     this.setDigests((cur) => {
@@ -67,8 +66,7 @@ export class IssueStore {
   }
 
   private touch(key: string): void {
-    this.rev++;
-    this.touchedAt.set(key, this.rev);
+    this.writes.touch(key);
   }
 
   /** The issue named by its internal SID or ID, or its external ID (SYR-0Q9FS). */
@@ -176,21 +174,3 @@ export class IssueStore {
 const issueKey = (id: string) => `i:${id}`;
 const edgeKey = (e: Pick<IssueEdge, 'issue_id' | 'blocked_by_id'>) => `e:${e.issue_id}\0${e.blocked_by_id}`;
 const digestKey = (issueId: string) => `d:${issueId}`;
-
-/**
- * The hub's list with local writes made while it was in flight laid over it: a fresh local
- * record replaces the hub's, a fresh removal drops it, a fresh addition is appended.
- */
-function mergeFresh<T>(server: readonly T[], local: readonly T[], key: (t: T) => string, fresh: (key: string) => boolean): T[] {
-  const localBy = new Map(local.map((t) => [key(t), t]));
-  const out: T[] = [];
-  const listed = new Set<string>();
-  for (const t of server) {
-    const k = key(t);
-    listed.add(k);
-    if (!fresh(k)) out.push(t);
-    else if (localBy.has(k)) out.push(localBy.get(k)!);
-  }
-  for (const [k, t] of localBy) if (!listed.has(k) && fresh(k)) out.push(t);
-  return out;
-}

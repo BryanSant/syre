@@ -6,6 +6,7 @@ import {
   isSilentAutopilot,
 } from '../models/question.models';
 import type { ApiClientService } from '../services/api-client.service';
+import { LocalWrites } from './local-writes';
 import { writableSignal } from './orchestrator.store';
 import {
   type QuestionGroup,
@@ -66,6 +67,8 @@ export class QuestionsStore {
   private latestById: Record<string, QuestionView> = {};
   private latestPanelOpen = false;
   private readonly busyIds = new Set<string>();
+  /** Pushes by question id, so a load in flight does not drop a question that arrived meanwhile. */
+  private readonly writes = new LocalWrites();
 
   constructor(private readonly api: ApiClientService) {
     this.all = createMemo(() => sortQuestions(Object.values(this.byId()), this.now()));
@@ -151,19 +154,22 @@ export class QuestionsStore {
 
   async load(): Promise<void> {
     try {
+      const mark = this.writes.mark();
       const res = await this.api.listQuestions();
+      const fresh = this.writes.since(mark);
       const next: Record<string, QuestionView> = {};
       const currentById = this.latestById;
       const recent = this.recent();
       const selected = this.selectedId();
-      // Keep closed questions answered from this page (their receipt) and the selection.
+      // Keep closed questions answered from this page (their receipt), the selection, and
+      // questions pushed while the list was in flight.
       for (const [id, q] of Object.entries(currentById)) {
-        if (recent.has(id) || id === selected) next[id] = q;
+        if (recent.has(id) || id === selected || fresh(id)) next[id] = q;
       }
       for (const q of res.questions ?? []) {
         // A push that arrived while the request was in flight may be newer.
         const cur = currentById[q.id];
-        next[q.id] = cur && Date.parse(cur.updated_at) > Date.parse(q.updated_at) ? cur : normalize(q);
+        next[q.id] = cur && (fresh(q.id) || Date.parse(cur.updated_at) > Date.parse(q.updated_at)) ? cur : normalize(q);
       }
       this.latestById = next;
       this.byId.set(next);
@@ -179,6 +185,7 @@ export class QuestionsStore {
     if (!q?.id) return;
     const prev = this.latestById[q.id];
     const normalized = normalize(q);
+    this.writes.touch(q.id);
     this.latestById = { ...this.latestById, [q.id]: normalized };
     this.byId.set(this.latestById);
     if (isPending(normalized) && !isSilentAutopilot(normalized)) {
