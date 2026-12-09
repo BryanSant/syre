@@ -229,7 +229,8 @@ func writeTempKnownHosts(line string) (path string, cleanup func(), err error) {
 	return path, cleanup, nil
 }
 
-// appendKnownHost persists a confirmed host key to the user's known_hosts.
+// appendKnownHost persists a confirmed host key to the user's known_hosts, on a line of
+// its own even when the file does not end with a newline.
 func appendKnownHost(line string) error {
 	path, err := userKnownHostsPath()
 	if err != nil {
@@ -238,9 +239,15 @@ func appendKnownHost(line string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
+	}
+	if fi, err := f.Stat(); err == nil && fi.Size() > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, fi.Size()-1); err == nil && last[0] != '\n' {
+			line = "\n" + line
+		}
 	}
 	if _, err := f.WriteString(line + "\n"); err != nil {
 		_ = f.Close()

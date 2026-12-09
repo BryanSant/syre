@@ -43,7 +43,9 @@ func ParseSSHConfigFile(path string) ([]SSHHost, error) {
 func ParseSSHConfig(r *bytes.Reader) []SSHHost {
 	var hosts []SSHHost
 	seen := make(map[string]bool)
-	var current []*SSHHost
+	// current indexes the hosts the settings being read apply to: those of the last
+	// Host line, none after a Match line (whose conditions this parser does not evaluate).
+	var current []int
 
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
@@ -62,6 +64,10 @@ func ParseSSHConfig(r *bytes.Reader) []SSHHost {
 		key := strings.ToLower(fields[0])
 		val := strings.Join(fields[1:], " ")
 
+		if key == "match" {
+			current = nil
+			continue
+		}
 		if key == "host" {
 			current = nil
 			for _, pattern := range fields[1:] {
@@ -73,12 +79,13 @@ func ParseSSHConfig(r *bytes.Reader) []SSHHost {
 				}
 				seen[pattern] = true
 				hosts = append(hosts, SSHHost{Alias: pattern})
-				current = append(current, &hosts[len(hosts)-1])
+				current = append(current, len(hosts)-1)
 			}
 			continue
 		}
 
-		for _, h := range current {
+		for _, i := range current {
+			h := &hosts[i]
 			switch key {
 			case "hostname":
 				if h.HostName == "" {
