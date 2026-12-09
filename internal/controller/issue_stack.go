@@ -36,8 +36,29 @@ func (h *Hub) resolveRepoStack(ctx context.Context, issueID, repoID, repoName, b
 	}
 	baseBranch = strings.TrimSpace(baseBranch)
 
-	// Walk blocked_by edges transitively from issueID.
-	edgesByIssue := make(map[string][]string)
+	graph, ancestors := h.walkBlockers(ctx, issueID)
+	if len(ancestors) == 0 {
+		return nil
+	}
+	candidates := make(map[string]stackedBlocker)
+	for _, ancID := range ancestors {
+		if cand, ok := h.stackCandidate(ctx, ancID, repoID, repoName, baseBranch); ok {
+			candidates[ancID] = cand
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	return graph.uncovered(candidates)
+}
+
+// blockerGraph is the blocked_by edges walked from an issue: each issue's blockers.
+type blockerGraph map[string][]string
+
+// walkBlockers walks blocked_by edges transitively from issueID: the edges, and every
+// blocker reached, in the order reached.
+func (h *Hub) walkBlockers(ctx context.Context, issueID string) (blockerGraph, []string) {
+	edgesByIssue := make(blockerGraph)
 	visited := map[string]bool{issueID: true}
 	queue := []string{issueID}
 	var ancestors []string
@@ -61,78 +82,79 @@ func (h *Hub) resolveRepoStack(ctx context.Context, issueID, repoID, repoName, b
 			}
 		}
 	}
-	if len(ancestors) == 0 {
-		return nil
+	return edgesByIssue, ancestors
+}
+
+// stackCandidate is blocker ancID's unmerged branch on the repo, when it is done or in
+// review, bound to the repo, and its latest task left a branch other than baseBranch
+// that delivery has not merged.
+func (h *Hub) stackCandidate(ctx context.Context, ancID, repoID, repoName, baseBranch string) (stackedBlocker, bool) {
+	blk, err := h.store.GetIssue(ctx, ancID)
+	if err != nil {
+		return stackedBlocker{}, false
+	}
+	if blk.Status != store.IssueStatusDone && blk.Status != store.IssueStatusReview {
+		return stackedBlocker{}, false
+	}
+	blkBindings, err := h.store.ListIssueRepoBindings(ctx, ancID)
+	if err != nil {
+		return stackedBlocker{}, false
+	}
+	var matchedBinding *store.IssueRepoBinding
+	for i := range blkBindings {
+		if blkBindings[i].RepoID == repoID {
+			matchedBinding = &blkBindings[i]
+			break
+		}
+	}
+	if matchedBinding == nil {
+		return stackedBlocker{}, false
 	}
 
-	candidates := make(map[string]stackedBlocker)
-	for _, ancID := range ancestors {
-		blk, err := h.store.GetIssue(ctx, ancID)
-		if err != nil {
-			continue
-		}
-		if blk.Status != store.IssueStatusDone && blk.Status != store.IssueStatusReview {
-			continue
-		}
-		blkBindings, err := h.store.ListIssueRepoBindings(ctx, ancID)
-		if err != nil {
-			continue
-		}
-		var matchedBinding *store.IssueRepoBinding
-		for i := range blkBindings {
-			if blkBindings[i].RepoID == repoID {
-				matchedBinding = &blkBindings[i]
-				break
+	tasks, err := h.store.ListTasksByIssue(ctx, ancID)
+	if err != nil || len(tasks) == 0 {
+		return stackedBlocker{}, false
+	}
+	latest := tasks[0]
+	if h.isTaskMergedByDelivery(ctx, latest) {
+		return stackedBlocker{}, false
+	}
+	branch := recordedTaskRepoBranch(latest, repoID, repoName, matchedBinding.TargetBranch, h.issueBranch(ctx, blk))
+	if branch == "" || (baseBranch != "" && branch == baseBranch) {
+		return stackedBlocker{}, false
+	}
+	return stackedBlocker{
+		IssueID:  ancID,
+		IssueSID: blk.SID,
+		IssueRef: store.IssueRef(blk),
+		Branch:   branch,
+	}, true
+}
+
+// reaches reports that wantAnc is a transitive blocker of start.
+func (g blockerGraph) reaches(wantAnc, start string) bool {
+	seen := map[string]bool{start: true}
+	q := []string{start}
+	for len(q) > 0 {
+		cur := q[0]
+		q = q[1:]
+		for _, next := range g[cur] {
+			if next == wantAnc {
+				return true
+			}
+			if !seen[next] {
+				seen[next] = true
+				q = append(q, next)
 			}
 		}
-		if matchedBinding == nil {
-			continue
-		}
-
-		tasks, err := h.store.ListTasksByIssue(ctx, ancID)
-		if err != nil || len(tasks) == 0 {
-			continue
-		}
-		latest := tasks[0]
-		if h.isTaskMergedByDelivery(ctx, latest) {
-			continue
-		}
-		branch := recordedTaskRepoBranch(latest, repoID, repoName, matchedBinding.TargetBranch, h.issueBranch(ctx, blk))
-		if branch == "" || (baseBranch != "" && branch == baseBranch) {
-			continue
-		}
-		candidates[ancID] = stackedBlocker{
-			IssueID:  ancID,
-			IssueSID: blk.SID,
-			IssueRef: store.IssueRef(blk),
-			Branch:   branch,
-		}
 	}
-	if len(candidates) == 0 {
-		return nil
-	}
+	return false
+}
 
-	// Remove any candidate that is a transitive blocker of another candidate, because
-	// the downstream candidate's branch already stacked on the upstream one.
-	isAncestor := func(wantAnc, start string) bool {
-		seen := map[string]bool{start: true}
-		q := []string{start}
-		for len(q) > 0 {
-			cur := q[0]
-			q = q[1:]
-			for _, next := range edgesByIssue[cur] {
-				if next == wantAnc {
-					return true
-				}
-				if !seen[next] {
-					seen[next] = true
-					q = append(q, next)
-				}
-			}
-		}
-		return false
-	}
-
+// uncovered is the candidates no other candidate stacks on (a downstream candidate's
+// branch already includes its blockers' commits), sorted by SID then id, one per
+// branch name.
+func (g blockerGraph) uncovered(candidates map[string]stackedBlocker) []stackedBlocker {
 	out := make([]stackedBlocker, 0, len(candidates))
 	for id, cand := range candidates {
 		covered := false
@@ -140,7 +162,7 @@ func (h *Hub) resolveRepoStack(ctx context.Context, issueID, repoID, repoName, b
 			if otherID == id {
 				continue
 			}
-			if isAncestor(id, otherID) {
+			if g.reaches(id, otherID) {
 				covered = true
 				break
 			}
