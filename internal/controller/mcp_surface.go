@@ -1457,7 +1457,8 @@ func (s *FleetService) Reply(ctx context.Context, in ReplyInput, confirm confirm
 			if err := confirm(ctx, "Resume suspended chat "+cs.SID+"?"); err != nil {
 				return nil, err
 			}
-			if _, err := s.hub.resumeChat(ctx, cs); err != nil {
+			// Send with the session as resumed, not the suspended copy read above.
+			if cs, err = s.hub.resumeChat(ctx, cs); err != nil {
 				return nil, err
 			}
 		}
