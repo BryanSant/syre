@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -313,13 +314,13 @@ func (h *Hub) storeLateVitals(ctx context.Context, wc *workerConn, p protocol.Wo
 	if p.Metrics == nil || p.At.IsZero() {
 		return
 	}
-	comps := LoadComponents(p.Metrics)
-	score, cause := rawLoad(comps)
+	comps := capacity.LoadComponents(p.Metrics, nil)
+	score, cause := capacity.RawLoad(comps)
 	m := p.Metrics
 	s := store.VitalsSample{
 		WorkerID: wc.id, At: wc.hubTime(p.At).UTC(), N: max(p.Samples, 1),
 		CPU: m.CPUPercent, LoadAvg: m.LoadAvg, Mem: float64(m.MemUsedMB), MemTotal: m.MemTotalMB, Swap: float64(m.SwapUsedMB),
-		Load: clamp01(score), LoadMax: clamp01(score), Cause: string(cause), SpoolSeq: seq,
+		Load: capacity.Clamp01(score), LoadMax: capacity.Clamp01(score), Cause: string(cause), SpoolSeq: seq,
 	}
 	if m.GPUPercent != nil {
 		g := *m.GPUPercent

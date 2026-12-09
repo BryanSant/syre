@@ -16,7 +16,7 @@ func TestAdmissionPacingAndBypass(t *testing.T) {
 
 	// Tight host (32G total, 12G headroom < 50%): second launch within 60s enters pacing.
 	tightHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 12000}
-	lightLoad := &WorkerLoad{Score: 0.25, Cause: LoadCauseCPU}
+	lightLoad := &WorkerLoad{Score: 0.25, Cause: capacity.LoadCauseCPU}
 
 	tr.recordLaunch("w1", 0, t0)
 	adm := tr.evaluate("w1", 1, 4, tightHR, lightLoad, capacity.UnknownTaskPeakMB, "", t0.Add(20*time.Second))
@@ -45,14 +45,14 @@ func TestAdmissionWatermarkHysteresisAndCooldown(t *testing.T) {
 
 	// Hold band on load >= 0.70 even when RAM headroom still fits.
 	hr := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 10000}
-	adm := tr.evaluate("w1", 1, 4, hr, &WorkerLoad{Score: 0.72, Cause: LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	adm := tr.evaluate("w1", 1, 4, hr, &WorkerLoad{Score: 0.72, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
 	if adm.State != AdmissionHolding {
 		t.Fatalf("load 0.72 should hold, got %+v", adm)
 	}
 
 	// Hold band on RAM headroom < launch reserve.
 	lowHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 2048}
-	adm = tr.evaluate("w1", 0, 4, lowHR, &WorkerLoad{Score: 0.30, Cause: LoadCauseMem}, capacity.UnknownTaskPeakMB, "", t0)
+	adm = tr.evaluate("w1", 0, 4, lowHR, &WorkerLoad{Score: 0.30, Cause: capacity.LoadCauseMem}, capacity.UnknownTaskPeakMB, "", t0)
 	if adm.State != AdmissionHolding {
 		t.Fatalf("RAM headroom below 3072 MB reserve should hold, got %+v", adm)
 	}
@@ -60,7 +60,7 @@ func TestAdmissionWatermarkHysteresisAndCooldown(t *testing.T) {
 	// Hold band on disk free below survival reserve.
 	lowDisk := -2
 	lowDiskHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000, DiskFreeGB: 3, DiskTotalGB: 500, DiskHeadroomGB: &lowDisk}
-	adm = tr.evaluate("w1", 0, 4, lowDiskHR, &WorkerLoad{Score: 0.10, Cause: LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	adm = tr.evaluate("w1", 0, 4, lowDiskHR, &WorkerLoad{Score: 0.10, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
 	if adm.State != AdmissionHolding {
 		t.Fatalf("low disk should hold, got %+v", adm)
 	}
@@ -68,18 +68,18 @@ func TestAdmissionWatermarkHysteresisAndCooldown(t *testing.T) {
 	// Shed cooldown takes precedence over everything.
 	until := t0.Add(2 * time.Minute)
 	coolHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000, ShedCooldownUntil: &until}
-	adm = tr.evaluate("w1", 0, 4, coolHR, &WorkerLoad{Score: 0.10, Cause: LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	adm = tr.evaluate("w1", 0, 4, coolHR, &WorkerLoad{Score: 0.10, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
 	if adm.State != AdmissionCoolingDown || adm.CooldownUntil == nil {
 		t.Fatalf("shed cooldown should return cooling_down, got %+v", adm)
 	}
 
 	// Explicit operator throttle limit (explicitCap > 0).
-	adm = tr.evaluate("w1", 4, 4, hr, &WorkerLoad{Score: 0.20, Cause: LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	adm = tr.evaluate("w1", 4, 4, hr, &WorkerLoad{Score: 0.20, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
 	if adm.State != AdmissionFull {
 		t.Fatalf("active == explicitCap should return full, got %+v", adm)
 	}
 	// With explicitCap == 0 (unbounded), load & headroom govern — 10 active on light load accepts.
-	adm = tr.evaluate("w1", 10, 0, hr, &WorkerLoad{Score: 0.20, Cause: LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	adm = tr.evaluate("w1", 10, 0, hr, &WorkerLoad{Score: 0.20, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
 	if adm.State != AdmissionAccepting {
 		t.Fatalf("unbounded machine with healthy load/headroom should accept, got %+v", adm)
 	}
@@ -93,7 +93,7 @@ func TestAdmissionLimitsModeSkipsTheEstimates(t *testing.T) {
 	var tr admissionTracker
 	t0 := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	limits := protocol.AdmissionLimits
-	hot := &WorkerLoad{Score: 0.95, Cause: LoadCauseCPU}
+	hot := &WorkerLoad{Score: 0.95, Cause: capacity.LoadCauseCPU}
 	tr.recordLaunch("w1", 0, t0)
 	for name, hr := range map[string]*capacity.Headroom{
 		"RAM headroom below the launch reserve": {TotalRAMMB: 7168, RAMMB: 100},

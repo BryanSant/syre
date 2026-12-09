@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
@@ -103,8 +103,8 @@ func spokeTraySnapshot(home string) tray.Snapshot {
 	if l := ls.Load; l != nil {
 		m.Active = l.Active
 		if l.Metrics != nil {
-			score, cause := controller.RawLoad(controller.LoadComponents(l.Metrics))
-			m.LoadScore, m.LoadLevel, m.LoadCause = score, string(controller.LoadLevelOf(score)), string(cause)
+			score, cause := capacity.RawLoad(capacity.LoadComponents(l.Metrics, nil))
+			m.LoadScore, m.LoadLevel, m.LoadCause = score, string(capacity.LoadLevelOf(score)), string(cause)
 		}
 		// A spoke's own row shows its load even while the link is down.
 		m.Status = "online"

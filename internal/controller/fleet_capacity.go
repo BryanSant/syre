@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -202,7 +203,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			switch {
 			case v.Headroom != nil && !v.Headroom.DiskFits():
 				holdingDisk++
-			case v.Load != nil && v.Load.Cause == LoadCauseCPU:
+			case v.Load != nil && v.Load.Cause == capacity.LoadCauseCPU:
 				holdingCPU++
 			default:
 				holdingRAM++

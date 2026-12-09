@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -111,7 +112,7 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	if fc.MachineStates["offline"] != 1 || fc.MachineStates[AdmissionAccepting] != 2 {
 		t.Fatalf("machine states = %+v", fc.MachineStates)
 	}
-	if !fc.Accepting || fc.Load == nil || fc.Load.Level != LoadLight {
+	if !fc.Accepting || fc.Load == nil || fc.Load.Level != capacity.LoadLight {
 		t.Fatalf("expected accepting fleet with light load, got accepting=%v load=%+v", fc.Accepting, fc.Load)
 	}
 	if fc.Bottleneck != BottleneckNone {
@@ -132,7 +133,7 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	}
 	fc = FleetCapacity{}
 	_ = json.Unmarshal(raw, &fc, protocol.JSONOptions)
-	if fc.Accepting || fc.Bottleneck != BottleneckRAM || fc.Load == nil || fc.Load.Level != LoadHeavy {
+	if fc.Accepting || fc.Bottleneck != BottleneckRAM || fc.Load == nil || fc.Load.Level != capacity.LoadHeavy {
 		t.Fatalf("expected accepting=false bottleneck=ram load=heavy, got accepting=%v bottleneck=%s (%s) load=%+v",
 			fc.Accepting, fc.Bottleneck, fc.BottleneckSummary, fc.Load)
 	}
@@ -205,10 +206,10 @@ type fleetLoadVector struct {
 	Name     string `json:"name"`
 	Blocked  bool   `json:"blocked"`
 	Machines []struct {
-		Score  *float64  `json:"score"`
-		Cause  LoadCause `json:"cause"`
-		RAMMB  float64   `json:"ram_mb"`
-		Paused bool      `json:"paused"`
+		Score  *float64           `json:"score"`
+		Cause  capacity.LoadCause `json:"cause"`
+		RAMMB  float64            `json:"ram_mb"`
+		Paused bool               `json:"paused"`
 	} `json:"machines"`
 	Want *FleetLoad `json:"want"`
 }
@@ -231,7 +232,7 @@ func TestFleetLoadSharedVectors(t *testing.T) {
 		for _, m := range v.Machines {
 			fm := fleetLoadMachine{ramMB: m.RAMMB, paused: m.Paused}
 			if m.Score != nil {
-				fm.load = &WorkerLoad{Score: *m.Score, Level: LoadLevelOf(*m.Score), Cause: m.Cause}
+				fm.load = &WorkerLoad{Score: *m.Score, Level: capacity.LoadLevelOf(*m.Score), Cause: m.Cause}
 			}
 			machines = append(machines, fm)
 		}

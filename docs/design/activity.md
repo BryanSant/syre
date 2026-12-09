@@ -444,7 +444,7 @@ chat status, so every session has one.
 ## Machine load
 
 One smoothed 0..1 score per machine with its dominant cause, computed by the hub from the
-heartbeat metrics (`internal/controller/load.go`):
+heartbeat metrics (`internal/capacity/load.go`):
 
 | Component | Value (0..1) |
 |---|---|

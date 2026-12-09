@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -170,7 +171,7 @@ func TestHeartbeatReportsLoadToBrowsers(t *testing.T) {
 		}
 		hh := p.Worker.Load
 		// CPU 20 % is used directly; LoadAvg 7 on 8 cores does not inflate CPU load.
-		if hh.Cause != LoadCauseCPU || hh.Raw != 0.2 || hh.Level == "" {
+		if hh.Cause != capacity.LoadCauseCPU || hh.Raw != 0.2 || hh.Level == "" {
 			t.Fatalf("load %+v", hh)
 		}
 		fs, err := th.svc.FleetStatus(context.Background())

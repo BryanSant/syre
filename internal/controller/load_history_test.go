@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -16,10 +17,10 @@ import (
 func TestBucketLoad(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	cell := func(m int, avg, mx float64, cause LoadCause) loadCell {
+	cell := func(m int, avg, mx float64, cause capacity.LoadCause) loadCell {
 		return loadCell{at: start.Add(time.Duration(m) * time.Minute), n: 4, sum: avg * 4, max: mx, cause: cause}
 	}
-	p := func(score, mx float64, cause LoadCause) *LoadPoint {
+	p := func(score, mx float64, cause capacity.LoadCause) *LoadPoint {
 		return &LoadPoint{Score: score, Max: mx, Cause: cause}
 	}
 	cases := []struct {
@@ -182,7 +183,7 @@ func TestFleetLoadEndpoint(t *testing.T) {
 	if last == nil {
 		last = w1[46] // the clock crossed a step edge between the heartbeat and the request
 	}
-	if last == nil || last.Cause != LoadCauseCPU || last.Max != 0.5 {
+	if last == nil || last.Cause != capacity.LoadCauseCPU || last.Max != 0.5 {
 		t.Fatalf("live point = %+v", last)
 	}
 	idx := int(past.Sub(res.Start) / (900 * time.Second))
@@ -327,7 +328,7 @@ func TestVitalsBucketFlushedAndKeptAcrossShutdown(t *testing.T) {
 	th.h.updateLoad("w1", m, false, t0.Add(20*time.Second))
 	th.h.flushVitals(ctx, false)
 	got, _ := th.st.ListVitals(ctx, t0, t0.Add(time.Hour))
-	if len(got) != 1 || got[0].N != 2 || got[0].LoadMax != 0.4 || got[0].CPU != 40 || got[0].Cause != string(LoadCauseCPU) {
+	if len(got) != 1 || got[0].N != 2 || got[0].LoadMax != 0.4 || got[0].CPU != 40 || got[0].Cause != string(capacity.LoadCauseCPU) {
 		t.Fatalf("after flush: %+v", got)
 	}
 	// Shutdown flushes the in-progress bucket.

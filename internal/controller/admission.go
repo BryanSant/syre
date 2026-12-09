@@ -229,7 +229,7 @@ func (a *admissionTracker) evaluate(
 				// paced, and that heartbeat runs the scheduler again.
 				plentyRAM := hr != nil && hr.TotalRAMMB > 0 && hr.RAMMB > hr.TotalRAMMB/2
 				diskOK := hr == nil || hr.DiskFits()
-				lightLoad := load == nil || load.holdScore() < LoadMediumAt
+				lightLoad := load == nil || load.holdScore() < capacity.LoadMediumAt
 				if !(plentyRAM && diskOK && lightLoad) {
 					wa.State = AdmissionPacing
 					wa.NextAdmitAt = &next

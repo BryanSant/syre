@@ -164,9 +164,9 @@ func cpuMeter(in meterInputs) ResourceMeter {
 	rm.split(used, agentCPU(m, cores))
 	var rules []meterRule
 	if in.mode != protocol.AdmissionLimits {
-		// The hold band's CPU component is CPUPercent/100 (LoadComponentsWithHeadroom).
+		// The hold band's CPU component is CPUPercent/100 (capacity.LoadComponents).
 		rules = append(rules, meterRule{rule: RuleHoldBand, room: HoldLoadThreshold*cores - used,
-			full: clamp01(m.CPUPercent/100) >= HoldLoadThreshold})
+			full: capacity.Clamp01(m.CPUPercent/100) >= HoldLoadThreshold})
 	}
 	if in.loadAvg {
 		if in.lim.MaxLoadAvg > 0 {
@@ -220,8 +220,8 @@ func memoryMeter(in meterInputs) ResourceMeter {
 		headroom := float64(hr.RAMMB)
 		rules = append(rules,
 			meterRule{rule: RuleLaunchReserve, room: headroom - float64(in.launchMB), full: hr.RAMMB < in.launchMB},
-			meterRule{rule: RuleHoldBand, room: headroom - memHoldHeadroomMB(HoldLoadThreshold, m),
-				full: memPressure(headroom, m) >= HoldLoadThreshold})
+			meterRule{rule: RuleHoldBand, room: headroom - capacity.MemHoldHeadroomMB(HoldLoadThreshold, m),
+				full: capacity.MemPressure(headroom, m) >= HoldLoadThreshold})
 	}
 	rm.HeldBack = clampTo(rm.HeldBack, total)
 	rm.limit(rules, 0)

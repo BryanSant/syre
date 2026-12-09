@@ -257,16 +257,16 @@ func TestMetersPreviewUsesTheDraftPolicy(t *testing.T) {
 	}
 }
 
-// memHoldHeadroomMB is memPressure's inverse at the hold band's line, with and without swap.
+// capacity.MemHoldHeadroomMB is capacity.MemPressure's inverse at the hold band's line, with and without swap.
 func TestMemHoldHeadroomInvertsMemPressure(t *testing.T) {
 	t.Parallel()
 	for _, m := range []*protocol.WorkerMetrics{
 		{MemTotalMB: 32768}, {MemTotalMB: 8192}, {MemTotalMB: 16384, SwapTotalMB: 4096, SwapUsedMB: 1024},
 		{MemTotalMB: 16384, SwapTotalMB: 4096, SwapUsedMB: 4096},
 	} {
-		h := memHoldHeadroomMB(HoldLoadThreshold, m)
-		if memPressure(h-1, m) < HoldLoadThreshold || memPressure(h+1, m) >= HoldLoadThreshold {
-			t.Fatalf("%+v: line %.0f: below %.3f above %.3f", m, h, memPressure(h-1, m), memPressure(h+1, m))
+		h := capacity.MemHoldHeadroomMB(HoldLoadThreshold, m)
+		if capacity.MemPressure(h-1, m) < HoldLoadThreshold || capacity.MemPressure(h+1, m) >= HoldLoadThreshold {
+			t.Fatalf("%+v: line %.0f: below %.3f above %.3f", m, h, capacity.MemPressure(h-1, m), capacity.MemPressure(h+1, m))
 		}
 	}
 }
