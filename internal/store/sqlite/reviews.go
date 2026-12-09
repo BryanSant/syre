@@ -122,6 +122,12 @@ func (s *SQLiteStore) MarkReviewCommentSeen(ctx context.Context, taskID, comment
 	return n > 0, err
 }
 
+func (s *SQLiteStore) ReviewCommentSeen(ctx context.Context, taskID, commentID string) (bool, error) {
+	var n int
+	err := s.queryRow(ctx, `SELECT COUNT(*) FROM review_seen_comments WHERE task_id = ? AND comment_id = ?`, taskID, commentID).Scan(&n)
+	return n > 0, err
+}
+
 func repoPRsJSON(prs []store.RepoPR) string {
 	if len(prs) == 0 {
 		return "[]"

@@ -429,13 +429,12 @@ func (h *Hub) notifyOrchestrators(ctx context.Context) {
 			continue // told before its next prompt instead
 		}
 		dctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "delivery", Confidence: store.ConfidenceCertain})
-		turnID := ids.UUID()
-		note := h.takeNote(dctx, cs.ID, turnID)
-		if note == "" {
+		note := h.prepareNote(dctx, cs.ID)
+		if note.text == "" {
 			continue
 		}
-		note += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
-		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note, TurnID: turnID}); err != nil {
+		content := note.text + "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
+		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: content, TurnID: ids.UUID(), note: &note}); err != nil {
 			h.logger.Warn("orchestrator notification failed", "chat_id", cs.ID, "err", err)
 			continue
 		}
@@ -469,36 +468,37 @@ func (h *Hub) undeliveredEvents(ctx context.Context, cs store.ChatSession) []sto
 	return out
 }
 
-// takeNote builds the note for chat chatID's turn turnID from the events it hasn't been
-// told about and advances its cursor (so each event is told once). Vetoes in the note are
-// marked delivered in that turn (its normal end acknowledges them). "" when there is
-// nothing to tell.
-func (h *Hub) takeNote(ctx context.Context, chatID, turnID string) string {
+// eventNote is the note of fleet events a chat's next turn carries, built but not told
+// yet: commitNote records it as told only as the turn's prompt goes out, so a send that
+// is refused leaves the events (and the vetoes in them) to the next turn.
+type eventNote struct {
+	text string
+	// cursor is the chat's notes cursor once the note is told.
+	cursor int64
+	// vetoes are the veto events in the note, delivered with the turn.
+	vetoes []store.FleetEvent
+}
+
+// prepareNote builds the note for chat chatID's next turn from the events it hasn't been
+// told about. Its text is "" when there is nothing to tell (its cursor may still move
+// past events the chat need not hear of).
+func (h *Hub) prepareNote(ctx context.Context, chatID string) eventNote {
 	ctx = context.WithoutCancel(ctx)
-	rt := h.chatRT(chatID)
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
 	cs, err := h.store.GetChatSession(ctx, chatID)
 	if err != nil {
-		return ""
+		return eventNote{}
 	}
 	// Snapshot MaxFleetEventID BEFORE querying undeliveredEvents so a fleet event
 	// committed concurrently after the query can never be skipped by advancing the cursor
 	// past it.
 	maxID, _ := h.store.MaxFleetEventID(ctx)
 	events := h.undeliveredEvents(ctx, cs)
-	nextCursor := maxID
-	if len(events) > 0 && events[len(events)-1].ID > nextCursor {
-		nextCursor = events[len(events)-1].ID
-	}
-	if nextCursor > cs.NotesCursor {
-		cs.NotesCursor = nextCursor
-		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
-			h.logger.Warn("advance notes cursor failed", "chat_id", chatID, "err", err)
-		}
+	n := eventNote{cursor: maxID}
+	if len(events) > 0 && events[len(events)-1].ID > n.cursor {
+		n.cursor = events[len(events)-1].ID
 	}
 	if len(events) == 0 {
-		return ""
+		return n
 	}
 	var otherEvents, pulseEvents []store.FleetEvent
 	var router *pulseRouter
@@ -519,13 +519,57 @@ func (h *Hub) takeNote(ctx context.Context, chatID, turnID string) string {
 	}
 	var parts []string
 	if len(otherEvents) > 0 {
-		h.markVetoesDelivered(ctx, otherEvents[max(0, len(otherEvents)-maxNoteLines):], chatID, turnID)
+		n.vetoes = otherEvents[max(0, len(otherEvents)-maxNoteLines):]
 		parts = append(parts, h.formatNote(ctx, otherEvents))
 	}
 	if len(pulseEvents) > 0 {
 		parts = append(parts, h.buildBoardPulse(ctx, pulseEvents).Text())
 	}
-	return strings.Join(parts, "\n\n")
+	n.text = strings.Join(parts, "\n\n")
+	return n
+}
+
+// commitNote records n as told to chat chatID in its turn turnID, whose prompt is about
+// to go out (after every check that could refuse it, so the turn's end can't come before
+// it): the chat's cursor moves past its events (so each is told once) and its vetoes are
+// marked delivered in that turn (its normal end acknowledges them). It returns the cursor
+// it moved from, for uncommitNote.
+func (h *Hub) commitNote(ctx context.Context, chatID, turnID string, n eventNote) int64 {
+	ctx = context.WithoutCancel(ctx)
+	rt := h.chatRT(chatID)
+	rt.mu.Lock()
+	prev := n.cursor
+	if cs, err := h.store.GetChatSession(ctx, chatID); err == nil {
+		prev = cs.NotesCursor
+		if n.cursor > cs.NotesCursor {
+			cs.NotesCursor = n.cursor
+			if err := h.store.UpdateChatSession(ctx, cs); err != nil {
+				h.logger.Warn("advance notes cursor failed", "chat_id", chatID, "err", err)
+			}
+		}
+	}
+	rt.mu.Unlock()
+	h.markVetoesDelivered(ctx, n.vetoes, chatID, turnID)
+	return prev
+}
+
+// uncommitNote takes back commitNote when the prompt could not be sent after all: the
+// cursor goes back to prev (unless another turn moved it since), so the events go with
+// the next turn, which marks the vetoes delivered in it again.
+func (h *Hub) uncommitNote(ctx context.Context, chatID string, n eventNote, prev int64) {
+	if n.cursor <= prev {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	rt := h.chatRT(chatID)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if cs, err := h.store.GetChatSession(ctx, chatID); err == nil && cs.NotesCursor == n.cursor {
+		cs.NotesCursor = prev
+		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
+			h.logger.Warn("restore notes cursor failed", "chat_id", chatID, "err", err)
+		}
+	}
 }
 
 // formatNote renders events as a concise note for an agent.

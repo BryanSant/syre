@@ -59,6 +59,9 @@ type chatSendRequest struct {
 	// TurnID is the client's id for this turn (it shows the prompt optimistically and
 	// replaces it when the recorded user_message with the same turn id arrives).
 	TurnID string `json:"turn_id,omitempty"`
+	// note is the fleet-event note Content already carries (Syre's own turns): told once
+	// the prompt goes out, instead of the note the send would build.
+	note *eventNote
 }
 
 type chatRespondRequest struct {
@@ -1411,9 +1414,14 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 		text = note + "\n\n" + text
 	}
-	if note := h.takeNote(ctx, cs.ID, turnID); note != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
-		text = note + "\n\n" + text
+	events := req.note
+	if events == nil {
+		n := h.prepareNote(ctx, cs.ID)
+		events = &n
+		if n.text != "" {
+			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: n.text}, emitOpts{})
+			text = n.text + "\n\n" + text
+		}
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.
 	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
@@ -1427,9 +1435,11 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: history}, emitOpts{})
 		text = history + "\n\n" + text
 	}
+	notesFrom := h.commitNote(ctx, cs.ID, turnID, *events)
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{
 		ChatID: cs.ID, TurnID: turnID, Text: text, Attachments: req.Attachments, TurnSeq: h.beginSnapshotTurn(ctx, cs, open),
 	}) {
+		h.uncommitNote(ctx, cs.ID, *events, notesFrom)
 		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "The worker's send queue is full; try again.", Retryable: true}
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turnID, Error: &e}, emitOpts{})
 		return errors.New(e.Message)

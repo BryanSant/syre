@@ -510,14 +510,14 @@ func TestPulseProjectLevelRoutesOnlyToDesignatedOrchestrator(t *testing.T) {
 		t.Fatalf("historical fleet_tools=1 chats unexpectedly woke on ProjectLevel pulse: got %d extra prompt(s)", len(extra))
 	}
 
-	// Sending a manual prompt to old1 must NOT prepend the ProjectLevel pulse via takeNote.
+	// Sending a manual prompt to old1 must NOT prepend the ProjectLevel pulse (prepareNote).
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: old1.ID, Content: "hello old1"})
 	pOld1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return pr.ChatID == old1.ID
 	}))
 	if strings.Contains(pOld1.Text, "[SYRE PULSE |") {
-		t.Fatalf("historical chat old1 unexpectedly received ProjectLevel pulse in takeNote:\n%s", pOld1.Text)
+		t.Fatalf("historical chat old1 unexpectedly received ProjectLevel pulse in its note:\n%s", pOld1.Text)
 	}
 }
 
@@ -990,5 +990,52 @@ func TestPulseCursorRestoredAfterRestart(t *testing.T) {
 	cs.h.pulse.mu.Unlock()
 	if !strings.Contains(latest, "inew00001") || strings.Contains(latest, "iold00001") {
 		t.Fatalf("the pulse after the restart:\n%s", latest)
+	}
+}
+
+// A pulse whose turn could not be sent is not lost: the chat's notes cursor stays, and
+// the pulse goes with its next prompt.
+func TestPulseNotSentStaysForTheNextTurn(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 50 * time.Millisecond
+	ctx := context.Background()
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+
+	cmdr := cs.createChat(t, map[string]any{"title": "cmdr", "fleet_tools": true})
+	if err := cs.st.SetSettings(ctx, map[string]string{orchestratorChatSetting: cmdr.ID}); err != nil {
+		t.Fatal(err)
+	}
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdr.ID, Content: "init"})
+	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return p.ChatID == cmdr.ID
+	}))
+	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: cmdr.ID, Seq: 1, Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: p0.TurnID})
+	waitFor(t, 3*time.Second, "turn end", func() bool { return mustSession(t, cs.st, cmdr.ID).Status == protocol.ChatStatusDone })
+	before := mustSession(t, cs.st, cmdr.ID).NotesCursor
+
+	// The chat is moving machines: the pulse's turn is refused.
+	cs.h.switches.begin(cmdr.ID)
+	cs.h.NotifyDirectiveExpiring(ctx, "", "", "directive mini-mac.throttle expiring")
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 300*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("a turn went out to a switching chat: %d", len(extra))
+	}
+	if got := mustSession(t, cs.st, cmdr.ID).NotesCursor; got != before {
+		t.Fatalf("notes cursor moved past an unsent pulse: %d -> %d", before, got)
+	}
+	cs.h.switches.end(cmdr.ID)
+
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdr.ID, Content: "what next?"})
+	pNext, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return p.ChatID == cmdr.ID
+	}))
+	if !strings.Contains(pNext.Text, "directive mini-mac.throttle expiring") || !strings.HasSuffix(pNext.Text, "what next?") {
+		t.Fatalf("the unsent pulse did not go with the next prompt:\n%s", pNext.Text)
+	}
+	if mustSession(t, cs.st, cmdr.ID).NotesCursor <= before {
+		t.Fatal("the notes cursor did not move once the pulse was told")
 	}
 }

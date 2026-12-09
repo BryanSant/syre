@@ -938,7 +938,7 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 // deliverPulses runs after the pulse debounce window expires:
 //   - updates the latest pulse and pushes MCP notifications to external MCP orchestrators;
 //   - starts a turn in every idle internal Orchestrator chat whose work or projects are affected
-//     (busy orchestrators receive it prepended to their next prompt via takeNote).
+//     (busy orchestrators receive it prepended to their next prompt: prepareNote).
 func (h *Hub) deliverPulses(ctx context.Context) {
 	// One delivery at a time. A trigger recorded just as the debounce of earlier ones ran
 	// out schedules a delivery of its own; when the first is slower than the debounce the
@@ -973,7 +973,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		h.notifyPulseMCPServers(ctx, servers)
 	}
 
-	// 2. Internal Orchestrator / spawning chats (idle -> new turn; busy -> left for takeNote).
+	// 2. Internal Orchestrator / spawning chats (idle -> new turn; busy -> left for their next prompt: prepareNote).
 	// ProjectLevel and unscoped pulses route exclusively to the single designated orchestrator chat;
 	// task- and issue-scoped pulses route to their spawning chat (ParentChatID), falling back
 	// to the designated orchestrator if none.
@@ -1007,15 +1007,15 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 			continue
 		}
 		dctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "pulse", Confidence: store.ConfidenceCertain})
-		turnID := ids.UUID()
-		note := h.takeNote(dctx, cs.ID, turnID)
-		if note == "" {
+		note := h.prepareNote(dctx, cs.ID)
+		if note.text == "" {
 			continue
 		}
+		content := note.text
 		if hasNonPulse {
-			note += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
+			content += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
 		}
-		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note, TurnID: turnID}); err != nil {
+		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: content, TurnID: ids.UUID(), note: &note}); err != nil {
 			h.logger.Warn("orchestrator pulse delivery failed", "chat_id", cs.ID, "err", err)
 			continue
 		}

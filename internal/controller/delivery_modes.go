@@ -1038,15 +1038,15 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 		return
 	}
 
-	now := h.deliveryClock()
+	// Comments are marked seen only once they reached the agent: a delivery that fails
+	// leaves them for the next poll.
 	var fresh []forge.ReviewComment
 	var latest time.Time
 	for _, c := range comments {
 		if !c.ChangesRequested || strings.TrimSpace(c.Body) == "" || c.ID == "" {
 			continue
 		}
-		inserted, err := h.store.MarkReviewCommentSeen(ctx, r.TaskID, c.ID, now)
-		if err != nil || !inserted {
+		if seen, err := h.store.ReviewCommentSeen(ctx, r.TaskID, c.ID); err != nil || seen {
 			continue
 		}
 		fresh = append(fresh, c)
@@ -1063,6 +1063,13 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 	_, followID, _, delErr := h.deliverChanges(ctx, svc, task, note)
 	if delErr != nil {
 		h.logger.Warn("could not deliver PR review comments to agent", "task_id", task.ID, "pr", r.PRNumber, "err", delErr)
+		return
+	}
+	now := h.deliveryClock()
+	for _, c := range fresh {
+		if _, err := h.store.MarkReviewCommentSeen(ctx, r.TaskID, c.ID, now); err != nil {
+			h.logger.Warn("mark PR review comment seen failed", "task_id", task.ID, "comment_id", c.ID, "err", err)
+		}
 	}
 	h.appendTaskEvent(ctx, task.ID, "review", "PR review changes requested: "+oneLine(note, 200))
 	_, _ = h.saveReview(ctx, r.TaskID, "", func(rv *store.Review) {

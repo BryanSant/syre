@@ -497,6 +497,19 @@ func TestDeliveryModePROpenForkPathAndTrackingAndCommentDedupe(t *testing.T) {
 	}
 	ff.mu.Unlock()
 
+	// A delivery that fails (no dispatcher for the follow-up) leaves the comment unseen.
+	e.th.h.mu.Lock()
+	svc := e.th.h.deliverySvc
+	e.th.h.deliverySvc = nil
+	e.th.h.mu.Unlock()
+	e.th.h.PollOpenPRs(ctx)
+	if seen, err := e.th.st.ReviewCommentSeen(ctx, "t-fork", "cm-2"); err != nil || seen {
+		t.Fatalf("an undelivered comment was marked seen (err %v)", err)
+	}
+	e.th.h.mu.Lock()
+	e.th.h.deliverySvc = svc
+	e.th.h.mu.Unlock()
+
 	e.th.h.PollOpenPRs(ctx)
 	rv1, _ := e.th.st.GetReview(ctx, "t-fork", "")
 	if rv1.FollowUpTaskID == "" || !strings.Contains(rv1.Note, "Handle nil pointer") || !strings.Contains(rv1.Note, "lib.go:42") {

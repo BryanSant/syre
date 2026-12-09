@@ -1211,6 +1211,8 @@ type Store interface {
 	// MarkReviewCommentSeen records a PR/MR review comment as processed for taskID.
 	// Returns true if it was not seen before, false if already recorded.
 	MarkReviewCommentSeen(ctx context.Context, taskID, commentID string, at time.Time) (bool, error)
+	// ReviewCommentSeen reports whether a PR/MR review comment was processed for taskID.
+	ReviewCommentSeen(ctx context.Context, taskID, commentID string) (bool, error)
 	// AddReviewDecision records a Review decision for the decision timing; its Round is
 	// assigned (1 + the decisions recorded before on its Subject).
 	AddReviewDecision(ctx context.Context, d ReviewDecision) (ReviewDecision, error)
