@@ -101,13 +101,6 @@ func (h *Hub) hubTransferID(ctx context.Context) (string, error) {
 	return id, err
 }
 
-func (h *Hub) workerSID(ctx context.Context, id string) string {
-	if w, err := h.store.GetWorker(ctx, id); err == nil {
-		return w.SID
-	}
-	return ""
-}
-
 // onTransferHello registers the key a daemon sent in worker.hello and sends it the
 // fleet's keys. A new or rotated key is sent to every other connected daemon too.
 func (h *Hub) onTransferHello(ctx context.Context, wc *workerConn, pub string) {

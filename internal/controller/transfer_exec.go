@@ -202,18 +202,6 @@ func selectPaths(in pathInput) ([]protocol.TransferPath, []TransferAttempt) {
 	return plan, skipped
 }
 
-// request sends msgType to a worker and decodes its answer as T.
-func requestAs[T any](ctx context.Context, h *Hub, workerID, msgType string, payload any, timeout time.Duration) (T, error) {
-	var zero T
-	rctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	env, err := h.RequestWorker(rctx, workerID, msgType, payload)
-	if err != nil {
-		return zero, err
-	}
-	return protocol.DecodePayload[T](env)
-}
-
 // knownHostsFor is the host key lines the hub's own known_hosts has for target (A
 // trusts them on top of its own, so a pair needs no prior ssh between them).
 var knownHostsFor = func(ctx context.Context, target string) []string {
@@ -431,16 +419,6 @@ func (h *Hub) MoveFiles(ctx context.Context, req MoveRequest) (res MoveResult, _
 		return fail(err)
 	}
 	return res, nil
-}
-
-// sendWorkerJSONTo queues a message for a connected worker (dropped if it is gone).
-func (h *Hub) sendWorkerJSONTo(workerID, msgType string, payload any) {
-	h.mu.RLock()
-	wc := h.workers[workerID]
-	h.mu.RUnlock()
-	if wc != nil {
-		h.sendWorkerJSON(wc, msgType, payload)
-	}
 }
 
 // grantFor authorizes one attempt of a move.
