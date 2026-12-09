@@ -57,14 +57,12 @@ func (s *Spool) Compact() CompactResult {
 		s.full = ""
 		return res
 	}
-	// Seal the active segment so everything unsent can be compacted.
-	if n := len(s.segs); n > 0 && !s.segs[n-1].sealed && len(s.segs[n-1].entries) > 0 {
-		s.sealLocked(s.segs[n-1])
-	}
+	// The active segment is compacted in place, not sealed: sealing it on every run
+	// while over budget would leave a new file (and open fd) per run.
 	for level := levelVitalsMinute; level <= maxLevel && why != ""; level++ {
 		res.Level = level
 		for _, g := range s.segs {
-			if g.level >= level || !g.sealed || g.last() <= s.sent {
+			if g.level >= level || g.last() <= s.sent {
 				continue
 			}
 			merged, dropped, err := s.rewriteLocked(g, level)
@@ -252,6 +250,9 @@ func (s *Spool) replaceLocked(g *segment, recs []Record) error {
 		return err
 	}
 	s.bytes += off - g.size
+	if !g.sealed {
+		s.dirty = false // the rewrite was fsynced whole
+	}
 	// An emptied segment stays (its name orders the segments) until acknowledged.
 	g.f, g.size, g.entries = nf, off, entries
 	return nil

@@ -525,6 +525,9 @@ func (s *Spool) Append(class Class, key string, data []byte) (uint64, error) {
 	if key != "" {
 		s.latest[key] = r.Seq
 	}
+	if class.Compactable() {
+		g.level = 0 // the active segment has something new to compact
+	}
 	s.dirty = true
 	s.writeErr = nil
 	if class.SyncNow() {
@@ -721,9 +724,13 @@ func (s *Spool) loop() {
 	t := time.NewTimer(s.opts.SyncEvery)
 	t.Stop()
 	var pending <-chan time.Time
-	// Compaction runs when an append finds the spool over budget, at most this often.
+	// Compaction runs when an append finds the spool over budget, at most this often: a
+	// request inside the window arms one timer for the window's end.
 	const compactEvery = 5 * time.Second
 	var lastCompact time.Time
+	ct := time.NewTimer(compactEvery)
+	ct.Stop()
+	var compactDue <-chan time.Time
 	for {
 		select {
 		case <-s.stop:
@@ -737,16 +744,18 @@ func (s *Spool) loop() {
 			pending = nil
 			s.Sync()
 		case <-s.compactCh:
-			if time.Since(lastCompact) < compactEvery {
-				go func() {
-					time.Sleep(compactEvery)
-					select {
-					case s.compactCh <- struct{}{}:
-					default:
-					}
-				}()
+			if compactDue != nil {
+				continue // already armed
+			}
+			if wait := compactEvery - time.Since(lastCompact); wait > 0 {
+				ct.Reset(wait)
+				compactDue = ct.C
 				continue
 			}
+			lastCompact = time.Now()
+			s.Compact()
+		case <-compactDue:
+			compactDue = nil
 			lastCompact = time.Now()
 			s.Compact()
 		}

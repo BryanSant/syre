@@ -807,3 +807,57 @@ func TestFailedSyncIsNotReportedDurable(t *testing.T) {
 		t.Fatalf("status error after a successful sync = %v", err)
 	}
 }
+
+// Compaction while over budget rewrites the active segment in place: repeated runs do
+// not leave a new segment file (and fd) each.
+func TestCompactionDoesNotSealTheActiveSegment(t *testing.T) {
+	dir, c := t.TempDir(), newClock()
+	s := open(t, dir, c, func(o *Options) { o.MaxBytes = 300 })
+	defer s.Close()
+	for i := 0; i < 50; i++ {
+		mustAppend(t, s, ClassActivity, "activity:chat:c", fmt.Sprintf("act%d", i))
+		if res := s.Compact(); res.Full != "" {
+			t.Fatalf("spool full at %d: %+v", i, res)
+		}
+		c.add(time.Second)
+	}
+	if n := len(s.segs); n != 1 {
+		t.Fatalf("%d segments after repeated compaction, want 1", n)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.seg"))
+	if len(files) != 1 {
+		t.Fatalf("%d segment files, want 1", len(files))
+	}
+	// Superseded activity in the active segment was still compacted.
+	var acts int
+	for _, e := range s.segs[0].entries {
+		if e.class == ClassActivity {
+			acts++
+		}
+	}
+	if acts > 5 {
+		t.Fatalf("%d activity records left in the active segment: superseded ones not dropped", acts)
+	}
+}
+
+// Appends while over budget inside the compaction window arm one timer, not a goroutine
+// each.
+func TestOverBudgetAppendsDoNotSpawnGoroutines(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(Options{Dir: dir, MaxBytes: 10, SyncEvery: time.Hour,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	mustAppend(t, s, ClassChat, "", "first")
+	time.Sleep(50 * time.Millisecond) // the first compaction runs
+	before := runtime.NumGoroutine()
+	for i := 0; i < 200; i++ {
+		mustAppend(t, s, ClassChat, "", "x")
+		time.Sleep(100 * time.Microsecond)
+	}
+	if after := runtime.NumGoroutine(); after > before+5 {
+		t.Fatalf("goroutines grew from %d to %d while over budget", before, after)
+	}
+}
