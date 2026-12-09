@@ -1,4 +1,4 @@
-import { type Api, type E2EEnv, expect, signIn, test } from './fixtures';
+import { type Api, type E2EEnv, SIGNED_OUT, expect, signIn, test } from './fixtures';
 
 async function dispatchWaiting(api: Api, env: E2EEnv, title: string): Promise<{ id: string; sid: string }> {
   const res = await api<{ task_id: string }>('POST', '/api/tasks', {
@@ -45,7 +45,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
     try {
       // Each fresh context is signed out on purpose: the deep link must survive sign-in.
       // 1. Fresh context (empty localStorage, signed out): /work/<taskSid> opens the tab after sign-in and survives reload.
-      const ctx1 = await browser.newContext({ baseURL: env.baseURL, viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+      const ctx1 = await browser.newContext({ baseURL: env.baseURL, storageState: SIGNED_OUT, viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
       try {
         const p1 = await ctx1.newPage();
         await signIn(p1, `/work/${task.sid}`);
@@ -69,7 +69,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
       }
 
       // 2. Fresh context: mode-agnostic /<taskSid> redirects to /work/<taskSid> and opens the tab.
-      const ctx2 = await browser.newContext({ baseURL: env.baseURL, viewport: { width: 1440, height: 900 } });
+      const ctx2 = await browser.newContext({ baseURL: env.baseURL, storageState: SIGNED_OUT, viewport: { width: 1440, height: 900 } });
       try {
         const p2 = await ctx2.newPage();
         await signIn(p2, `/${task.sid}`);
@@ -82,7 +82,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
       // 2b. IDs are shown uppercase (SYR-B98N4): a pasted /TXXXXX link and /work/TXXXXX
       // open the same session, the short link lands on the lowercase route, and the API
       // finds the task by its uppercase ID.
-      const ctx2b = await browser.newContext({ baseURL: env.baseURL, viewport: { width: 1440, height: 900 } });
+      const ctx2b = await browser.newContext({ baseURL: env.baseURL, storageState: SIGNED_OUT, viewport: { width: 1440, height: 900 } });
       try {
         const p2b = await ctx2b.newPage();
         const upper = task.sid.toUpperCase();
@@ -99,7 +99,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
       }
 
       // 3. Fresh context: mode-agnostic /<chatSid> redirects to /work/<chatSid> and opens the chat tab.
-      const ctx3 = await browser.newContext({ baseURL: env.baseURL, viewport: { width: 1440, height: 900 } });
+      const ctx3 = await browser.newContext({ baseURL: env.baseURL, storageState: SIGNED_OUT, viewport: { width: 1440, height: 900 } });
       try {
         const p3 = await ctx3.newPage();
         await signIn(p3, `/${chat.sid}`);
@@ -110,7 +110,7 @@ test.describe('PWA deep links by sid (desktop)', () => {
       }
 
       // 4. Fresh context: mode-agnostic /<workerSid> redirects to /fleet/<workerSid>, highlights the machine, and Copy link in machine detail works.
-      const ctx4 = await browser.newContext({ baseURL: env.baseURL, viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+      const ctx4 = await browser.newContext({ baseURL: env.baseURL, storageState: SIGNED_OUT, viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
       try {
         const p4 = await ctx4.newPage();
         await signIn(p4, `/${env.workerSid}`);
@@ -153,6 +153,7 @@ test.describe('PWA deep links by sid (mobile)', () => {
     try {
       const ctx = await browser.newContext({
         baseURL: env.baseURL,
+        storageState: SIGNED_OUT,
         viewport: { width: 390, height: 844 },
         isMobile: true,
         hasTouch: true,
