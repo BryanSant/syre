@@ -1601,11 +1601,11 @@
     },
     "controller.FleetLoad": {
       "cause": {
-        "type": "controller.LoadCause",
+        "type": "capacity.LoadCause",
         "optional": true
       },
       "level": {
-        "type": "controller.LoadLevel"
+        "type": "capacity.LoadLevel"
       },
       "score": {
         "type": "float64"
@@ -2517,7 +2517,7 @@
     },
     "controller.LoadPoint": {
       "cause": {
-        "type": "controller.LoadCause"
+        "type": "capacity.LoadCause"
       },
       "max": {
         "type": "float64"
@@ -5632,10 +5632,10 @@
     },
     "controller.WorkerLoad": {
       "cause": {
-        "type": "controller.LoadCause"
+        "type": "capacity.LoadCause"
       },
       "components": {
-        "type": "map[controller.LoadCause]float64",
+        "type": "map[capacity.LoadCause]float64",
         "optional": true
       },
       "full": {
@@ -5643,7 +5643,7 @@
         "optional": true
       },
       "level": {
-        "type": "controller.LoadLevel"
+        "type": "capacity.LoadLevel"
       },
       "raw": {
         "type": "float64"
@@ -22550,6 +22550,17 @@
       "datadog",
       "grafana"
     ],
+    "capacity.LoadCause": [
+      "cpu",
+      "disk",
+      "gpu",
+      "mem"
+    ],
+    "capacity.LoadLevel": [
+      "heavy",
+      "light",
+      "medium"
+    ],
     "controller.AgentPinScope": [
       "fleet",
       "machine"
@@ -22614,17 +22625,6 @@
       "expired",
       "pending",
       "used"
-    ],
-    "controller.LoadCause": [
-      "cpu",
-      "disk",
-      "gpu",
-      "mem"
-    ],
-    "controller.LoadLevel": [
-      "heavy",
-      "light",
-      "medium"
     ],
     "controller.MachineUpdateState": [
       "current",
