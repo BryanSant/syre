@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/fleetapi"
+	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/mcpbridge"
@@ -451,7 +452,7 @@ func newStatusCmd() *cobra.Command {
 			w := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
 			fmt.Fprintln(w, "ID\tNAME\tHOST_GROUP\tOS/ARCH\tISOLATION\tPERMISSION\tAGENTS\tACTIVE\tSTATUS\tVERSION")
 			for _, wk := range res.Workers {
-				if controller.VersionMismatch(res.ControllerVersion, wk.Version) {
+				if fleetupdate.VersionMismatch(res.ControllerVersion, wk.Version) {
 					mismatches++
 				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s/%s\t%s\t%s\t%v\t%d\t%s\t%s\n",

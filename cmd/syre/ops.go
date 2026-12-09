@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/fleetapi"
+	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/spf13/cobra"
@@ -244,13 +244,13 @@ func writeJSONOut(w io.Writer, v any) error {
 // mismatch against the controller's version ("dev"/empty count as unknown).
 func workerVersionLabel(controllerVersion, workerVersion string) string {
 	v := strings.TrimSpace(workerVersion)
-	if controller.NormalizeVersion(v) == "" {
+	if fleetupdate.NormalizeVersion(v) == "" {
 		if v == "" {
 			return "unknown"
 		}
 		return v
 	}
-	if controller.VersionMismatch(controllerVersion, v) {
+	if fleetupdate.VersionMismatch(controllerVersion, v) {
 		return v + " (mismatch)"
 	}
 	return v

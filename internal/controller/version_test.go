@@ -10,34 +10,10 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/fleetapi"
+	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
-
-func TestVersionMismatch(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		ctrl, worker string
-		want         bool
-	}{
-		{"1.2.0", "1.2.0", false},
-		{"v1.2.0", "1.2.0", false},
-		{"1.2.0", " v1.2.0 ", false},
-		{"1.2.0", "1.1.9", true},
-		{"1.2.0", "", false},
-		{"1.2.0", "dev", false},
-		{"1.2.0", "DEV", false},
-		{"dev", "1.2.0", false},
-		{"", "1.2.0", false},
-		{"dev", "dev", false},
-		{"", "", false},
-	}
-	for _, c := range cases {
-		if got := VersionMismatch(c.ctrl, c.worker); got != c.want {
-			t.Errorf("VersionMismatch(%q, %q) = %v, want %v", c.ctrl, c.worker, got, c.want)
-		}
-	}
-}
 
 // TestWorkerVersionFlowsToFleetAPI runs a real syred daemon against a real
 // Server and checks that the version from worker.hello reaches GET /api/fleet
@@ -109,7 +85,7 @@ func TestWorkerVersionFlowsToFleetAPI(t *testing.T) {
 			if w.Version != "1.4.2" {
 				t.Errorf("worker version = %q, want 1.4.2", w.Version)
 			}
-			if !VersionMismatch(res.ControllerVersion, w.Version) {
+			if !fleetupdate.VersionMismatch(res.ControllerVersion, w.Version) {
 				t.Error("expected a version mismatch")
 			}
 		}
