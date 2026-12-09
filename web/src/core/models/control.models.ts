@@ -399,7 +399,7 @@ export type AdoptMode = 'auto' | 'interrupt' | 'when_idle';
 
 export interface AdoptObservedResult {
   ok: boolean;
-  state: 'adopted' | 'waiting' | 'conflict' | 'cannot_stop' | (string & {});
+  state: 'adopted' | 'waiting' | 'conflict' | 'cannot_stop';
   task_id?: string;
   chat_id?: string;
   chat_sid?: string;
@@ -415,7 +415,7 @@ export interface AdoptObservedResult {
 
 export interface ObservedAdoptUpdate {
   task_id: string;
-  state: 'waiting' | 'adopted' | 'canceled' | 'failed' | (string & {});
+  state: 'waiting' | 'adopted' | 'canceled' | 'failed';
   chat_id?: string;
   chat_sid?: string;
   reason?: string;

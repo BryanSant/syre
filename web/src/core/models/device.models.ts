@@ -38,7 +38,7 @@ export interface QrSvg {
 
 /** One reachable address + QR code for a newly minted pairing code. */
 export interface PairingCandidate {
-  kind: 'public_url' | 'request' | 'lan' | 'tailscale' | 'public_ip' | string;
+  kind: 'public_url' | 'request' | 'lan' | 'tailscale' | 'public_ip';
   label: string;
   base_url: string;
   url: string;

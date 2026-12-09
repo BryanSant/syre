@@ -441,10 +441,13 @@ export interface FleetAccount extends AgentAccount {
 
 // --- Hub chat sessions (browser-facing) ---------------------------------------------
 
+/** Where a chat's title came from (ChatTitleSource* in Go). */
+export type ChatTitleSource = 'default' | 'prompt' | 'agent' | 'user';
+
 /** Fields the PWA sends when creating an agent chat. */
 export interface AgentChatCreateRequest {
   title?: string;
-  title_source?: 'default' | 'prompt' | 'agent' | 'user' | string;
+  title_source?: ChatTitleSource;
   worker_id?: string;
   agent?: string;
   account_id?: string;

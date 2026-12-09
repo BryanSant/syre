@@ -661,7 +661,7 @@ export class FleetStore {
     }
 
     let model = '';
-    let modelSource: SessionDefaults['model_source'] = 'guess';
+    let modelSource: SessionDefaults['model_source'] = '';
     if (explicitModel) {
       model = explicitModel;
       modelSource = 'explicit';

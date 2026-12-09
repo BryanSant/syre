@@ -52,7 +52,7 @@ describe('QueueRail Up next', () => {
       host_group: '',
       os: 'linux',
       arch: 'amd64',
-      isolation: 'host',
+      isolation: 'host' as const,
       permission_mode: 'sandboxed' as const,
       tags: {},
       status: 'online' as const,

@@ -6,7 +6,7 @@ import {
   MERGE_STYLE_OPTIONS,
   type MergeStyle,
 } from '../core/models/review.models';
-import type { AppSettings, PermissionMode } from '../core/models/syre.models';
+import type { AppSettings, OrchestratorPolicyWrites, PermissionMode } from '../core/models/syre.models';
 import type { ActivityDisplayMode } from '../core/services/chat-activity-preference.service';
 import type { CodeAccent, ThemePreference } from '../core/services/theme.service';
 import { DEFAULT_CHAT_FONT_SIZE, clampChatFontSize } from '../core/state/fleet.store';
@@ -118,7 +118,7 @@ export function SettingsModal(props: SettingsModalProps) {
   const [deviceIdleDays, setDeviceIdleDays] = createSignal(90);
   const [defaultDeliveryMode, setDefaultDeliveryMode] = createSignal<DeliveryMode>('');
   const [defaultMergeStyle, setDefaultMergeStyle] = createSignal<MergeStyle>('squash');
-  const [orchestratorPolicyWrites, setOrchestratorPolicyWrites] = createSignal('tighten');
+  const [orchestratorPolicyWrites, setOrchestratorPolicyWrites] = createSignal<OrchestratorPolicyWrites>('tighten');
   const [workspaceFolder, setWorkspaceFolder] = createSignal('');
   const [branchTemplate, setBranchTemplate] = createSignal('');
   const [branchUser, setBranchUser] = createSignal('');
@@ -1011,7 +1011,7 @@ export function SettingsModal(props: SettingsModalProps) {
                 name="orchestratorPolicyWrites"
                 data-testid="settings-orchestrator-policy-writes"
                 value={orchestratorPolicyWrites()}
-                onChange={(e) => setOrchestratorPolicyWrites(e.currentTarget.value)}
+                onChange={(e) => setOrchestratorPolicyWrites(e.currentTarget.value as OrchestratorPolicyWrites)}
                 class="sy-field w-full"
               >
                 <option value="tighten">Tighten immediately (default)</option>

@@ -3,7 +3,7 @@ import type { AgentPins } from './agent-update.models';
 import type { Device } from './device.models';
 import type { LoadCause, LoadLevel, SessionActivity, SessionStall, WorkerLoad } from './activity.models';
 import type { RecoveryPolicy, RoutingPolicy } from './autopilot-policy.models';
-import type { ApprovalMode, ChatStatus, ErrorKind } from './agent-chat.models';
+import type { ApprovalMode, ChatStatus, ChatTitleSource, ErrorKind } from './agent-chat.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
 import type { BlobCollection, RegistryCounts } from '../../features/registry/registry.models';
@@ -75,7 +75,27 @@ export type FleetKind =
 export type WorkerStatus = 'online' | 'offline';
 /** How a task started (protocol.TaskOrigin* in Go). */
 export type TaskOrigin = 'orchestrator' | 'direct' | 'scratch' | 'external';
+
+/** What the Orchestrator's set_policy may do (setting orchestrator_policy_writes). */
+export type OrchestratorPolicyWrites = 'tighten' | 'confirm' | 'none';
+
 export type SessionKind = 'chat' | 'terminal';
+
+/** A task's session kind: an agent chat, a terminal, or an epic's delivery (consolidation) run. */
+export type TaskSessionKind = SessionKind | 'delivery';
+
+/** What a task event records (worker telemetry, and the hub's control, command and migration notes). */
+export type TaskEventKind =
+  | 'milestone'
+  | 'tool_call'
+  | 'file_edit'
+  | 'control'
+  | 'error'
+  | 'exit'
+  | 'waiting_input'
+  | 'summary'
+  | 'command'
+  | 'migration';
 
 export type TaskStatus =
   | 'queued'
@@ -340,7 +360,7 @@ export interface Worker {
   host_group: string;
   os: string;
   arch: string;
-  isolation: 'host' | 'container' | 'vm' | string;
+  isolation: 'host' | 'container' | 'vm';
   permission_mode: PermissionMode;
   agents: string[];
   tags: Record<string, string>;
@@ -478,7 +498,7 @@ export interface MachineMeters {
 export type AdmissionState = 'accepting' | 'pacing' | 'holding' | 'cooling_down' | 'full' | 'paused' | 'offline';
 
 export interface WorkerAdmission {
-  state: AdmissionState | string;
+  state: AdmissionState;
   reason?: string;
   next_admit_at?: string;
   cooldown_until?: string;
@@ -517,7 +537,7 @@ export interface NodeCapacitySummary {
   status: WorkerStatus;
   active: number;
   load?: WorkerLoad;
-  admission_state: AdmissionState | string;
+  admission_state: AdmissionState;
   admission_reason?: string;
   ram_total_mb: number;
   ram_used_mb: number;
@@ -1222,11 +1242,12 @@ export interface IssueRollup {
 
 export interface SessionDefaults {
   machine_id: string;
-  machine_source: 'explicit' | 'localhost' | 'last_used' | 'guess' | string;
+  machine_source: 'explicit' | 'localhost' | 'last_used' | 'guess';
   agent: string;
-  agent_source: 'explicit' | 'default' | 'last_used' | 'guess' | string;
+  agent_source: 'explicit' | 'default' | 'last_used' | 'guess';
   model: string;
-  model_source: 'explicit' | 'default' | 'last_used' | 'guess' | string;
+  /** '' when the agent's own default model applies. */
+  model_source: 'explicit' | 'default' | 'last_used' | 'capabilities' | '';
   available_agents: string[];
 }
 
@@ -1360,7 +1381,7 @@ export interface AppSettings {
   /** Global Autopilot Play switch: every project plays unless explicitly paused. */
   autopilot_global?: boolean;
   /** Orchestrator set_policy: tighten (default), confirm (approval card), or none (read-only). */
-  orchestrator_policy_writes?: 'tighten' | 'confirm' | 'none' | string;
+  orchestrator_policy_writes?: OrchestratorPolicyWrites;
   /** The machine new Orchestrator chats run on ('' = the hub's own machine; SYR-CNMDK). */
   orchestrator_worker_id?: string;
   /** The fleet workspace folder, home-relative ('' until the user picks one; SYR-W3SVZ). */
@@ -1478,11 +1499,11 @@ export interface Task {
   repo_id?: string;
   agent: string;
   model?: string;
-  session_kind?: SessionKind | string;
+  session_kind?: TaskSessionKind;
   workdir: string;
   effective_dir: string;
   branch: string;
-  mode: 'oneshot' | 'interactive' | string;
+  mode: 'oneshot' | 'interactive' | 'chat';
   origin: TaskOrigin;
   /** The app that started an observed session, as its agent records it ("vscode-agent-host", "github/cli", ...). */
   client?: string;
@@ -1541,7 +1562,7 @@ export interface Task {
 export interface TaskEvent {
   id: number;
   task_id: string;
-  kind: 'milestone' | 'tool_call' | 'file_edit' | 'control' | 'error' | 'exit' | 'waiting_input' | 'summary' | string;
+  kind: TaskEventKind;
   message: string;
   meta_json?: string;
   created_at: string;
@@ -1615,7 +1636,7 @@ export interface ChatSession {
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
   sid: string;
   title: string;
-  title_source?: 'default' | 'prompt' | 'agent' | 'user' | string;
+  title_source?: ChatTitleSource;
   provider: string;
   model: string;
   created_at: string;
@@ -1632,7 +1653,7 @@ export interface ChatSession {
   task_id?: string;
   issue_id?: string;
   /** Who launched this chat ("direct", "orchestrator", "autopilot", "review"). */
-  origin?: 'direct' | 'orchestrator' | 'autopilot' | 'review' | string;
+  origin?: 'direct' | 'orchestrator' | 'autopilot' | 'review';
   /** Orchestrator chat that spawned this session, when origin === 'orchestrator'. */
   parent_chat_id?: string;
   agent_session_id?: string;
@@ -1703,7 +1724,7 @@ export interface DirectiveParams {
   /** provider.disable: agent to prefer when the target is skipped. */
   fallback?: string;
   /** provider.disable: "agent" (a whole provider) or "account" (one account id). */
-  scope?: 'agent' | 'account' | string;
+  scope?: 'agent' | 'account';
   /** machine.guardrails: passthrough | adaptive | adaptive_strict. */
   guardrails?: string;
 }
@@ -1750,7 +1771,7 @@ export interface PolicyProposal {
   until?: string;
   reason?: string;
   summary: string;
-  status: 'pending' | 'approved' | 'denied' | string;
+  status: 'pending' | 'approved' | 'denied';
   actor_id?: string;
   created_at: string;
   decided_at?: string;
@@ -1835,7 +1856,7 @@ export interface WorkspaceTab {
   workerId?: string;
   agent?: string;
   model?: string;
-  sessionKind?: SessionKind | string;
+  sessionKind?: TaskSessionKind;
   origin?: TaskOrigin;
   interactiveMode: boolean;
 }
@@ -1899,7 +1920,7 @@ export interface StorageStats {
   wal_bytes: number;
   free_bytes: number;
   page_size: number;
-  method: 'dbstat' | 'estimate' | string;
+  method: 'dbstat' | 'estimate';
   breakdown: StorageKind[];
   auto_vacuum: string;
   measured_at: string;
@@ -2007,7 +2028,7 @@ export interface PlacementLogEntry {
   at: string;
   subject: string;
   work_key?: string;
-  decider: 'scheduler' | 'orchestrator' | 'user' | string;
+  decider: 'scheduler' | 'orchestrator' | 'user';
   worker_id?: string;
   detail: {
     ranked: PlacementScored[];

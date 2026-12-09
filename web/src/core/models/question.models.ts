@@ -22,7 +22,7 @@ export interface QuestionOption {
 }
 
 export interface QuestionRef {
-  kind: 'issue' | 'pr' | 'file' | 'task' | 'chat' | 'machine' | 'question' | (string & {});
+  kind: 'issue' | 'pr' | 'file' | 'task' | 'chat' | 'machine' | 'question';
   ref: string;
   title?: string;
   status?: string;
@@ -45,7 +45,7 @@ export interface QuestionAnswer {
   summary?: string;
   by: QuestionCause;
   at: string;
-  delivery?: 'tool' | 'worker' | 'note' | 'chat' | (string & {});
+  delivery?: 'tool' | 'worker' | 'note' | 'chat';
   delivered_at?: string;
   correction?: boolean;
   reverted?: boolean;
@@ -56,13 +56,16 @@ export type QuestionAutonomyLevel = 'manual' | 'auto_override' | 'full_autopilot
 
 export type QuestionAnswerSource = 'recommendation' | 'orchestrator';
 
+/** Who decided a delegated question: a configured answer source, or the Auto-mode permission countdown. */
+export type DelegationSource = QuestionAnswerSource | 'auto_permission';
+
 export interface QuestionDelegation {
-  state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'escalated' | 'failed' | (string & {});
+  state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'escalated' | 'failed';
   requested_at: string;
   requested_by: QuestionCause;
   auto?: boolean;
-  source?: QuestionAnswerSource | (string & {});
-  autonomy_level?: QuestionAutonomyLevel | (string & {});
+  source?: DelegationSource;
+  autonomy_level?: QuestionAutonomyLevel;
   chat_id?: string;
   sent_at?: string;
   option_id?: string;
@@ -85,11 +88,11 @@ export interface QuestionDraft {
 
 export interface QuestionThread {
   chat_id: string;
-  answerer: 'fork' | 'orchestrator' | (string & {});
+  answerer: 'fork' | 'orchestrator';
   agent?: string;
   account_id?: string;
   worker_id?: string;
-  status: 'working' | 'idle' | 'failed' | (string & {});
+  status: 'working' | 'idle' | 'failed';
   note?: string;
   draft?: QuestionDraft;
   started_at: string;
@@ -99,7 +102,7 @@ export interface QuestionThread {
 export interface QuestionMessage {
   question_id: string;
   seq: number;
-  role: 'user' | 'answerer' | 'system' | (string & {});
+  role: 'user' | 'answerer' | 'system';
   text: string;
   turn_id?: string;
   created_at: string;
@@ -125,8 +128,8 @@ export interface Question {
   worker_id?: string;
   agent?: string;
   account_id?: string;
-  kind: 'question' | 'permission' | (string & {});
-  source: 'ask_user' | 'elicitation' | 'prose' | (string & {});
+  kind: 'question' | 'permission';
+  source: 'ask_user' | 'elicitation' | 'prose';
   elicitation_id?: string;
   hard_stop?: boolean;
   hard_stop_reason?: string;
@@ -139,8 +142,8 @@ export interface Question {
   recommendation?: string;
   rationale?: string;
   category?: string;
-  impact?: QuestionImpact | (string & {});
-  reversibility?: QuestionReversibility | (string & {});
+  impact?: QuestionImpact;
+  reversibility?: QuestionReversibility;
   blocks?: string[];
   group_key?: string;
   refs?: QuestionRef[];
