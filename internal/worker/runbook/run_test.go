@@ -238,7 +238,7 @@ func TestOnApplyRefusesAnUnsafeApplicationID(t *testing.T) {
 			if r, ok := p.(protocol.RunbookResult); ok {
 				sent = append(sent, r)
 			}
-		}}, logger: slog.New(slog.DiscardHandler), apps: map[string]bool{}, proofs: map[string]bool{}}
+		}}, logger: slog.New(slog.DiscardHandler)}
 	raw, err := protocol.NewEnvelope(protocol.MsgRunbookApply, "", protocol.RunbookApply{ApplicationID: ".."})
 	if err != nil {
 		t.Fatal(err)

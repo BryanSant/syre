@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -43,8 +42,9 @@ type Module struct {
 	ap     *Applier
 	logger *slog.Logger
 
-	mu     sync.Mutex
-	active map[string]bool // deploys being applied or repaired here
+	active hublink.ActiveSet // deploys being applied or repaired here
+
+	mu sync.Mutex
 	// asked are the deploy.credential requests waiting for the hub's answer, by id.
 	asked map[string]chan protocol.DeployCredential
 }
@@ -59,7 +59,7 @@ func NewModule(r *hublink.Registry, host Host, cfg Config, logger *slog.Logger) 
 	cfg.Download = host.Download
 	cfg.Report = func(res protocol.DeployResult) { host.Send(protocol.MsgDeployResult, res) }
 	cfg.Status = func(st protocol.DeployStatus) { host.Send(protocol.MsgDeployStatus, st) }
-	m := &Module{host: host, logger: logger, active: map[string]bool{}, asked: map[string]chan protocol.DeployCredential{}}
+	m := &Module{host: host, logger: logger, asked: map[string]chan protocol.DeployCredential{}}
 	cfg.Credential = m.credential
 	m.ap = NewApplier(cfg)
 	r.Handle(protocol.MsgDeployApply, m.onApply)
@@ -67,7 +67,7 @@ func NewModule(r *hublink.Registry, host Host, cfg Config, logger *slog.Logger) 
 	r.Handle(protocol.MsgDeployCredentialResult, m.onCredential)
 	r.Spool(protocol.MsgDeployStatus, spool.ClassTaskEvent)
 	r.Spool(protocol.MsgDeployResult, spool.ClassFinalStatus)
-	r.ReportActive(ActiveKind, m.ids)
+	r.ReportActive(ActiveKind, m.active.IDs)
 	return m
 }
 
@@ -80,48 +80,15 @@ func (m *Module) Start(ctx context.Context) {
 	if len(ids) == 0 {
 		return
 	}
-	m.mu.Lock()
 	for _, id := range ids {
-		m.active[id] = true
+		m.active.Add(id)
 	}
-	m.mu.Unlock()
 	go func() {
 		m.ap.Recover(ctx)
-		m.mu.Lock()
 		for _, id := range ids {
-			delete(m.active, id)
+			m.active.Remove(id)
 		}
-		m.mu.Unlock()
 	}()
-}
-
-// ids lists the deploys being applied (worker.hello).
-func (m *Module) ids() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]string, 0, len(m.active))
-	for id := range m.active {
-		out = append(out, id)
-	}
-	slices.Sort(out)
-	return out
-}
-
-// add records a deploy being applied; false when it is already (a repeated apply).
-func (m *Module) add(id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.active[id] {
-		return false
-	}
-	m.active[id] = true
-	return true
-}
-
-func (m *Module) remove(id string) {
-	m.mu.Lock()
-	delete(m.active, id)
-	m.mu.Unlock()
 }
 
 // onApply handles deploy.apply: admitted like any new work (directives, the machine
@@ -138,11 +105,11 @@ func (m *Module) onApply(ctx context.Context, env protocol.Envelope) {
 		m.host.Send(protocol.MsgDeployResult, protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployFailed, Error: msg, StartedAt: now, FinishedAt: now})
 		return
 	}
-	if !m.add(p.DeployID) {
+	if !m.active.Add(p.DeployID) {
 		return
 	}
 	go func() {
-		defer m.remove(p.DeployID)
+		defer m.active.Remove(p.DeployID)
 		m.ap.Apply(ctx, p)
 	}()
 }

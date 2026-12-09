@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/maintenance/probe"
@@ -48,8 +47,7 @@ type Module struct {
 	cfg    Config
 	logger *slog.Logger
 
-	mu      sync.Mutex
-	running map[string]bool
+	running hublink.ActiveSet
 }
 
 // NewModule returns the module, registered with r.
@@ -69,7 +67,7 @@ func NewModule(r *hublink.Registry, host hublink.Sender, cfg Config, logger *slo
 	if cfg.Disk == nil {
 		cfg.Disk = probe.Disk
 	}
-	m := &Module{host: host, cfg: cfg, logger: logger, running: map[string]bool{}}
+	m := &Module{host: host, cfg: cfg, logger: logger}
 	r.Handle(protocol.MsgMaintenanceCheck, m.onCheck)
 	r.Spool(protocol.MsgMaintenanceResult, spool.ClassFinalStatus)
 	return m
@@ -84,19 +82,11 @@ func (m *Module) onCheck(ctx context.Context, env protocol.Envelope) {
 		m.logger.Warn("decode maintenance.check failed", "err", err)
 		return
 	}
-	m.mu.Lock()
-	if m.running[p.RunID] {
-		m.mu.Unlock()
+	if !m.running.Add(p.RunID) {
 		return
 	}
-	m.running[p.RunID] = true
-	m.mu.Unlock()
 	go func() {
-		defer func() {
-			m.mu.Lock()
-			delete(m.running, p.RunID)
-			m.mu.Unlock()
-		}()
+		defer m.running.Remove(p.RunID)
 		res := m.Measure(ctx, p)
 		m.logger.Info("maintenance check measured", "run", p.RunID, "kind", p.Kind, "err", res.Error)
 		m.host.Send(protocol.MsgMaintenanceResult, res)

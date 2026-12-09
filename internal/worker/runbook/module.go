@@ -5,9 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -54,9 +52,8 @@ type Module struct {
 	cfg    Config
 	logger *slog.Logger
 
-	mu     sync.Mutex
-	apps   map[string]bool
-	proofs map[string]bool
+	apps   hublink.ActiveSet
+	proofs hublink.ActiveSet
 }
 
 // NewModule returns the module, registered with r.
@@ -76,43 +73,15 @@ func NewModule(r *hublink.Registry, host Host, cfg Config, logger *slog.Logger) 
 			return guest.NewDisposable(ctx, ps, img)
 		}
 	}
-	m := &Module{host: host, cfg: cfg, logger: logger, apps: map[string]bool{}, proofs: map[string]bool{}}
+	m := &Module{host: host, cfg: cfg, logger: logger}
 	r.Handle(protocol.MsgRunbookApply, m.onApply)
 	r.Handle(protocol.MsgRunbookProve, m.onProve)
 	r.Spool(protocol.MsgRunbookStep, spool.ClassTaskEvent)
 	r.Spool(protocol.MsgRunbookResult, spool.ClassFinalStatus)
 	r.Spool(protocol.MsgRunbookProof, spool.ClassFinalStatus)
-	r.ReportActive(ActiveKind, func() []string { return m.ids(m.apps) })
-	r.ReportActive(ProofActiveKind, func() []string { return m.ids(m.proofs) })
+	r.ReportActive(ActiveKind, m.apps.IDs)
+	r.ReportActive(ProofActiveKind, m.proofs.IDs)
 	return m
-}
-
-func (m *Module) ids(set map[string]bool) []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]string, 0, len(set))
-	for id := range set {
-		out = append(out, id)
-	}
-	slices.Sort(out)
-	return out
-}
-
-// add records id as running in set; false when it is already (a repeated message).
-func (m *Module) add(set map[string]bool, id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if set[id] {
-		return false
-	}
-	set[id] = true
-	return true
-}
-
-func (m *Module) remove(set map[string]bool, id string) {
-	m.mu.Lock()
-	delete(set, id)
-	m.mu.Unlock()
 }
 
 // onApply handles runbook.apply: admitted like a deploy (directives, the machine policy
@@ -142,11 +111,11 @@ func (m *Module) onApply(ctx context.Context, env protocol.Envelope) {
 		refuse(msg)
 		return
 	}
-	if !m.add(m.apps, p.ApplicationID) {
+	if !m.apps.Add(p.ApplicationID) {
 		return
 	}
 	go func() {
-		defer m.remove(m.apps, p.ApplicationID)
+		defer m.apps.Remove(p.ApplicationID)
 		res := m.apply(ctx, p)
 		m.logger.Info("runbook applied", "application", p.ApplicationSID, "repo", p.Repo, "outcome", res.Outcome, "err", res.Error)
 		m.host.Send(protocol.MsgRunbookResult, res)
@@ -267,11 +236,11 @@ func (m *Module) onProve(ctx context.Context, env protocol.Envelope) {
 			Error: msg, StartedAt: now, FinishedAt: now})
 		return
 	}
-	if !m.add(m.proofs, p.ProofID) {
+	if !m.proofs.Add(p.ProofID) {
 		return
 	}
 	go func() {
-		defer m.remove(m.proofs, p.ProofID)
+		defer m.proofs.Remove(p.ProofID)
 		res := Prove(ctx, m.cfg.Guests, p)
 		m.logger.Info("runbook proven", "proof", p.ProofSID, "image", p.Image, "state", res.State, "backend", res.Backend, "err", res.Error)
 		m.host.Send(protocol.MsgRunbookProof, res)
