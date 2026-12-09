@@ -34,7 +34,7 @@ func addQueueWorker(t *testing.T, cs *chatServer, id, name string) store.Worker 
 	t.Helper()
 	wk := store.Worker{
 		ID: id, Name: name, OS: "linux", Arch: "amd64", Isolation: "host",
-		PermissionMode: store.PermissionFullAccess, Agents: []string{"claude", "codex"},
+		PermissionMode: protocol.PermissionFullAccess, Agents: []string{"claude", "codex"},
 		Status: store.WorkerOnline, LastSeenAt: time.Now().UTC(),
 	}
 	if err := cs.st.UpsertWorker(context.Background(), wk); err != nil {
