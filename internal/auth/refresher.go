@@ -198,11 +198,12 @@ func (r *Refresher) Tick(ctx context.Context) {
 		if p.ExpiresAt.After(cutoff) || r.backingOff(p.ID, now) {
 			continue
 		}
-		if updated, err := r.RefreshSubscription(ctx, p.ID); err != nil {
+		// A rejected refresh both errs and changes the row (it is now expired).
+		updated, err := r.RefreshSubscription(ctx, p.ID)
+		if err != nil {
 			r.logger.Warn("credential refresh failed", "subscription", p.Name, "provider", p.Provider, "err", err)
-		} else if updated {
-			changed = true
 		}
+		changed = changed || updated
 	}
 	if changed && r.onUpdated != nil {
 		r.onUpdated(ctx)
@@ -255,8 +256,11 @@ func (r *Refresher) RefreshSubscription(ctx context.Context, subscriptionID stri
 		// signs in again. Any other failure is retried with a doubling wait.
 		if rejected, ok := errors.AsType[*providers.RefreshRejectedError](err); ok {
 			r.clearBackoff(p.ID)
+			expired := false
 			_, merr := store.MutateSubscription(ctx, r.store, p.ID, func(cur *store.Subscription) (bool, error) {
-				if !sameBundle(cur) || cur.Status == protocol.SubscriptionStatusExpired {
+				// A new login stored meanwhile, or an expiry another caller already
+				// recorded, leaves nothing for this rejection to change.
+				if expired = sameBundle(cur) && cur.Status != protocol.SubscriptionStatusExpired; !expired {
 					return false, nil
 				}
 				cur.Status = protocol.SubscriptionStatusExpired
@@ -264,10 +268,13 @@ func (r *Refresher) RefreshSubscription(ctx context.Context, subscriptionID stri
 				cur.UpdatedAt = r.now()
 				return true, nil
 			})
-			if merr == nil && r.onSubscriptionExpired != nil {
+			if merr != nil {
+				return false, errors.Join(err, merr)
+			}
+			if expired && r.onSubscriptionExpired != nil {
 				r.onSubscriptionExpired(ctx, p.ID, p.Provider, p.Name, rejected.Error())
 			}
-			return merr == nil, err
+			return expired, err
 		}
 		r.noteFailure(p.ID)
 		return false, err

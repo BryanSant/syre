@@ -127,6 +127,9 @@ func TestRefresherRotatesExpiringAndRecoversCooldown(t *testing.T) {
 	if got1After.Status != protocol.SubscriptionStatusExpired {
 		t.Fatalf("p1 status after 401 = %q, want expired", got1After.Status)
 	}
+	if updatedCalls != 2 {
+		t.Fatalf("updatedCalls after the expiry = %d, want 2", updatedCalls)
+	}
 }
 
 func sealBundle(t *testing.T, box *secrets.Box, id, token string) string {
@@ -221,11 +224,18 @@ func TestRefresherDropsResultWhenBundleReplaced(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		ref := NewRefresher(RefresherOptions{Store: st, Box: box, ProviderOverride: map[string]providers.CredentialProvider{"claude": stub}})
-		_, _ = ref.RefreshSubscription(ctx, p.ID)
+		expiredCalls := 0
+		ref := NewRefresher(RefresherOptions{
+			Store: st, Box: box, ProviderOverride: map[string]providers.CredentialProvider{"claude": stub},
+			OnSubscriptionExpired: func(context.Context, string, string, string, string) { expiredCalls++ },
+		})
+		updated, _ := ref.RefreshSubscription(ctx, p.ID)
 		got, _ := st.GetSubscription(ctx, p.ID)
 		if tok := openToken(t, box, got); tok != "new-login" || got.Status != protocol.SubscriptionStatusActive {
 			t.Fatalf("fail=%v: token %q, status %q; want the new login, active", fail, tok, got.Status)
+		}
+		if updated || expiredCalls != 0 {
+			t.Fatalf("fail=%v: updated=%v, %d sign-in-expired callbacks; want no change reported", fail, updated, expiredCalls)
 		}
 	}
 }
