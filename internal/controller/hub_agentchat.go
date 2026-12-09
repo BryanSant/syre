@@ -669,7 +669,8 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 
 // failInterruptedChats runs when a worker (re)connects: a chat that was working on
 // it lost its turn with the old connection, so it gets a "connection lost" error.
-// A chat blocked only on a hub-side ask_user question is left alone.
+// A chat blocked only on a hub-side ask_user question is left alone; one whose turn
+// survived gets the answers to its own prompts that could not reach it.
 func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 	sessions, err := h.store.ListChatSessionsByWorker(ctx, wc.id)
 	if err != nil {
@@ -688,7 +689,10 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 			continue
 		}
 		if wc.isChatActive(cs.ID) {
-			continue // the turn still runs on the daemon (from hello or started on this conn)
+			// The turn still runs on the daemon (from hello or started on this conn): an
+			// answer to one of its own prompts given while the machine was away goes now.
+			h.forwardUndeliveredAnswers(ctx, cs.ID)
+			continue
 		}
 		rt := h.chatRT(cs.ID)
 		rt.mu.Lock()
@@ -710,6 +714,20 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 			Message:   "Lost the connection to the worker while the agent was working; the turn was interrupted. Send your message again to continue the conversation.",
 			Retryable: true,
 		})
+	}
+}
+
+// forwardUndeliveredAnswers sends a reconnected machine the answers to a chat's own
+// prompts (worker elicitations) that could not reach it while it was away.
+func (h *Hub) forwardUndeliveredAnswers(ctx context.Context, chatID string) {
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, UndeliveredOnly: true, Statuses: []string{store.QuestionAnswered}, Limit: 20})
+	if err != nil {
+		return
+	}
+	for _, q := range qs {
+		if q.Source == store.QuestionSourceElicitation && q.Answer != nil && !q.Answer.Correction {
+			h.deliverAnswer(ctx, q)
+		}
 	}
 }
 

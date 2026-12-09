@@ -512,3 +512,41 @@ func TestSpoolDoesNotReplayAcrossHubs(t *testing.T) {
 		t.Fatalf("active spool.json not bound to hub B %q: %s (%v)", hubIDB, rawMeta, err)
 	}
 }
+
+// An answer to a chat's own prompt given while its machine was away is sent to the
+// machine when it reconnects with the chat's turn still running.
+func TestReconnectForwardsUndeliveredElicitationAnswer(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	const wid, chatID = "w-elicit", "chat-elicit"
+	th.connectWorker(t, testWorkerInfo(wid, wid), nil, wid).close()
+	waitFor(t, 3*time.Second, "disconnect", func() bool { return !th.h.IsWorkerConnected(wid) })
+	if err := th.st.CreateChatSession(ctx, store.ChatSession{ID: chatID, Title: chatID, Backend: store.ChatBackendAgent, WorkerID: wid, Agent: "claude", Status: protocol.ChatStatusAwaitingDecision}); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := th.st.GetChatSession(ctx, chatID)
+	qid := th.h.questionForElicitation(ctx, cs, &protocol.AgentElicitation{
+		ID: "el-1", Kind: protocol.ElicitQuestion, Title: "Which database?",
+		Options: []protocol.AgentElicitationOption{{ID: "pg", Label: "Postgres"}, {ID: "lite", Label: "SQLite"}},
+	})
+	if qid == "" {
+		t.Fatal("no question for the elicitation")
+	}
+	if _, err := th.h.answerQuestion(withCause(ctx, store.Cause{Actor: store.ActorUser}), qid, questionAnswerInput{OptionID: "lite"}); err != nil {
+		t.Fatal(err)
+	}
+	if q, _ := th.st.GetQuestion(ctx, qid); q.Answer == nil || q.Answer.DeliveredAt != nil {
+		t.Fatalf("answer must be undelivered while the machine is away: %+v", q.Answer)
+	}
+	fw, _ := th.dialSpoolWorker(t, wid, "e", 0, []protocol.ActiveChatInfo{{ChatID: chatID, TurnActive: true}})
+	fw.send(protocol.MsgWorkerSpoolCaughtUp, protocol.SpoolAck{Seq: 0})
+	r, err := protocol.DecodePayload[protocol.AgentChatRespond](fw.expect(protocol.MsgAgentChatRespond, 3*time.Second))
+	if err != nil || r.ChatID != chatID || r.ElicitationID != "el-1" || r.OptionID != "lite" {
+		t.Fatalf("forwarded %+v (err %v)", r, err)
+	}
+	waitFor(t, 3*time.Second, "answer delivered", func() bool {
+		q, _ := th.st.GetQuestion(ctx, qid)
+		return q.Answer != nil && q.Answer.DeliveredAt != nil && q.Answer.Delivery == store.DeliveryWorker
+	})
+}
