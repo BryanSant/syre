@@ -495,20 +495,34 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 
 func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 	t.Parallel()
-	cs, acct := mockFleet(t)
+	cs, _ := mockFleet(t)
+	// A subscription whose agent can't fork (as for cursor or copilot): its keeper reports
+	// so, as every report after it does.
+	ctx := context.Background()
+	const acct = "mock-nofork"
+	sealed, err := cs.h.SealCredentialBundle(acct, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": acct, "SYRE_MOCK_FORK": "off"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.st.CreateSubscription(ctx, store.Subscription{
+		ID: acct, Name: "Mock (no fork)", Provider: "mock", AuthType: protocol.SubscriptionAuthAPIKey,
+		EncryptedPayload: sealed, Status: protocol.SubscriptionStatusActive, MaxConcurrentSlots: 64,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cs.h.assignKeepersSoon()
+	waitFor(t, 10*time.Second, "no-fork account", func() bool {
+		views, _ := cs.h.agentAccountViews(ctx)
+		for _, v := range views {
+			if v.ID == acct && v.ChatSupported && !v.Fork {
+				return true
+			}
+		}
+		return false
+	})
 	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 	cs.send(t, chat, "please remember the deploy freeze, then ASK_USER")
 	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
-	// This account can't fork (as for cursor or copilot).
-	recs, _ := cs.st.ListAgentAccounts(context.Background())
-	for _, r := range recs {
-		if a, ok := decodeAccount(r); ok && a.ID == acct {
-			a.Fork = false
-			b, _ := json.Marshal(a, protocol.JSONOptions)
-			r.JSON = string(b)
-			_ = cs.st.UpsertAgentAccount(context.Background(), r)
-		}
-	}
 	cs.postQuestion(t, q, "ask", map[string]any{"text": "Why now?"})
 	q = cs.waitQuestion(t, chat.ID, "orchestrator answered", func(x store.Question) bool { return x.Thread != nil && x.Thread.Status == "idle" })
 	if q.Thread.Answerer != store.AnswererOrchestrator || !strings.Contains(q.Thread.Note, "can't fork") {

@@ -412,12 +412,18 @@ func TestIssueVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	// Wait a bit more to make sure no second pulse arrives.
 	time.Sleep(300 * time.Millisecond)
 
+	// Only failure pulses count: the board going idle afterwards is a pulse of its own.
 	mu.Lock()
-	got := append([]string(nil), pulses...)
+	var got []string
+	for _, p := range pulses {
+		if !strings.Contains(p, "board idle") {
+			got = append(got, p)
+		}
+	}
 	mu.Unlock()
 
 	if len(got) != 1 {
-		t.Fatalf("expected exactly 1 pulse after 2 verify failures, got %d:\n%v", len(got), got)
+		t.Fatalf("expected exactly 1 failure pulse after 2 verify failures, got %d:\n%v", len(got), got)
 	}
 	if !strings.Contains(got[0], tkFail.SID+" → failed (verify)") {
 		t.Fatalf("expected failed (verify) trigger for %s, got:\n%s", tkFail.SID, got[0])

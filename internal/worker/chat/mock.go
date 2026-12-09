@@ -177,6 +177,10 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 		},
 		CheckedAt: now, ChatSupported: true, Fork: true,
 	}
+	// A subscription whose agent can't fork (as for cursor or copilot).
+	if acct.Env["SYRE_MOCK_FORK"] == "off" {
+		out.Fork = false
+	}
 	if acct.Env["SYRE_MOCK_ACCOUNT"] == "mock2" || acct.ID == "mock2" {
 		out.Plan = "pro"
 		out.Auth.Email = "mock2@example.com"
