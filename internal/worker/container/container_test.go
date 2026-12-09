@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -405,18 +407,66 @@ func TestDetect(t *testing.T) {
 			return "[name=seccomp,profile=builtin name=rootless name=cgroupns]", nil
 		}
 	}
-	got := probeRuntimes(context.Background())
-	if len(got) != 1 || got[0].Name != "podman" || !got[0].Rootless || got[0].Version != "6.2.0" {
+	got, complete := probeRuntimes(context.Background())
+	if len(got) != 1 || got[0].Name != "podman" || !got[0].Rootless || got[0].Version != "6.2.0" || !complete {
 		t.Fatalf("podman with podman-docker's shim: %+v", got)
 	}
 	shim = false
-	got = probeRuntimes(context.Background())
-	if len(got) != 2 || got[0].Name != "podman" || got[1].Name != "docker" || !got[1].Rootless {
+	got, complete = probeRuntimes(context.Background())
+	if len(got) != 2 || got[0].Name != "podman" || got[1].Name != "docker" || !got[1].Rootless || !complete {
 		t.Fatalf("both: %+v", got)
 	}
 	goos = "darwin"
 	if rs := Detect(context.Background()); rs != nil {
 		t.Fatalf("not offered off Linux: %+v", rs)
+	}
+}
+
+// A cancelled or failed probe must not hide an installed runtime for detectTTL.
+func TestDetectDoesNotKeepAFailedProbe(t *testing.T) {
+	withLinux(t)
+	oldLook, oldRun := lookPath, runProbe
+	t.Cleanup(func() {
+		lookPath, runProbe = oldLook, oldRun
+		detectAt = time.Time{}
+	})
+	detectAt = time.Time{}
+	lookPath = func(name string) (string, error) {
+		if name == "podman" {
+			return "/usr/bin/podman", nil
+		}
+		return "", exec.ErrNotFound
+	}
+	fail := true
+	runProbe = func(ctx context.Context, _ string, args ...string) (string, error) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if fail {
+			return "", errors.New("timed out")
+		}
+		if args[0] == "version" {
+			return "6.2.0", nil
+		}
+		return "true", nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if rs := Detect(ctx); len(rs) != 0 {
+		t.Fatalf("cancelled: %+v", rs)
+	}
+	fail = false
+	if rs := Detect(context.Background()); len(rs) != 1 {
+		t.Fatalf("after a cancelled probe: %+v", rs)
+	}
+
+	detectAt, fail = time.Time{}, true
+	if rs := Detect(context.Background()); len(rs) != 0 {
+		t.Fatalf("failing probe: %+v", rs)
+	}
+	if detectFor != detectRetryTTL {
+		t.Fatalf("a failed probe is kept for %s, want %s", detectFor, detectRetryTTL)
 	}
 }
 

@@ -24,9 +24,14 @@ const probeTimeout = 15 * time.Second
 // are collected often.
 const detectTTL = 10 * time.Minute
 
+// detectRetryTTL is how long a detection in which an installed runtime's probe failed
+// (a slow `podman info` on a busy machine) is reused before probing again.
+const detectRetryTTL = 30 * time.Second
+
 var (
 	detectMu   sync.Mutex
 	detectAt   time.Time
+	detectFor  time.Duration // how long detectList is reused
 	detectList []protocol.ContainerRuntime
 )
 
@@ -62,16 +67,24 @@ func Detect(ctx context.Context) []protocol.ContainerRuntime {
 	}
 	detectMu.Lock()
 	defer detectMu.Unlock()
-	if !detectAt.IsZero() && time.Since(detectAt) < detectTTL {
+	if !detectAt.IsZero() && time.Since(detectAt) < detectFor {
 		return detectList
 	}
-	detectList = probeRuntimes(ctx)
-	detectAt = time.Now()
+	list, complete := probeRuntimes(ctx)
+	if ctx.Err() != nil {
+		return list // the caller gave up: the probes say nothing about the host
+	}
+	detectList, detectAt, detectFor = list, time.Now(), detectTTL
+	if !complete {
+		detectFor = detectRetryTTL
+	}
 	return detectList
 }
 
-func probeRuntimes(ctx context.Context) []protocol.ContainerRuntime {
-	var out []protocol.ContainerRuntime
+// probeRuntimes lists the runtimes that answered; complete is false when a runtime on
+// PATH did not answer its probes.
+func probeRuntimes(ctx context.Context) (out []protocol.ContainerRuntime, complete bool) {
+	complete = true
 	if p, err := lookPath("podman"); err == nil {
 		c, cancel := context.WithTimeout(ctx, probeTimeout)
 		ver, verr := runProbe(c, p, "version", "--format", "{{.Client.Version}}")
@@ -79,6 +92,8 @@ func probeRuntimes(ctx context.Context) []protocol.ContainerRuntime {
 		cancel()
 		if verr == nil {
 			out = append(out, protocol.ContainerRuntime{Name: "podman", Path: p, Version: ver, Rootless: rl == "true"})
+		} else {
+			complete = false
 		}
 	}
 	if p, err := lookPath("docker"); err == nil && !podmanShim(p) {
@@ -88,10 +103,12 @@ func probeRuntimes(ctx context.Context) []protocol.ContainerRuntime {
 		cancel()
 		if verr == nil && ierr == nil {
 			out = append(out, protocol.ContainerRuntime{Name: "docker", Path: p, Version: ver, Rootless: strings.Contains(sec, "rootless")})
+		} else {
+			complete = false
 		}
 	}
 	sortRuntimes(out)
-	return out
+	return out, complete
 }
 
 // rank orders runtimes: rootless Podman, Podman, rootless Docker, Docker.
