@@ -544,4 +544,20 @@ describe('chat statuses', () => {
     const s = applyEvent(emptyTranscript(FIXTURE_CHAT_ID, 'done'), ev('status', { status: 'dormant' }));
     expect(s.status).toBe('dormant');
   });
+
+  it("puts a sub-agent's message and tool call seqs on the card it ran under, so find lands on it (F9)", () => {
+    const events = [
+      ev('user_message', { turn_id: 't1', text: 'Check' }),
+      ev('tool_call', { turn_id: 't1', tool_call: { id: 'agent-1', name: 'Agent', status: 'running' } }),
+      ev('tool_call', { turn_id: 't1', parent_tool_call_id: 'agent-1', tool_call: { id: 'agent-2', name: 'Task', status: 'running' } }),
+      ev('tool_call', { turn_id: 't1', parent_tool_call_id: 'agent-2', tool_call: { id: 'sub-2', name: 'Read', status: 'running' } }),
+      ev('tool_call', { turn_id: 't1', tool_call: { id: 'sub-2', name: 'Read', status: 'completed', output: 'needle' } }),
+      ev('message', { turn_id: 't1', parent_tool_call_id: 'agent-2', text: 'found the needle' }),
+    ];
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), events);
+    const card = s.items.find((i) => i.type === 'tool') as ToolItem;
+    expect(card.call.id).toBe('agent-1');
+    expect(card.seqs).toEqual([2, 3, 4, 5, 6]);
+    expect(s.items.filter((i) => i.type === 'assistant')).toHaveLength(0);
+  });
 });

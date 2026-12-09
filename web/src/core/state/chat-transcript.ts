@@ -257,7 +257,9 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     }
 
     case AGENT_EVENT.message: {
-      if (ev.parent_tool_call_id) return s;
+      // A sub-agent's message is not shown in the transcript; its seq goes on the card of
+      // the call it ran under, so a find hit in it lands there.
+      if (ev.parent_tool_call_id) return { ...s, items: seqOnAncestor(s.items, ev.parent_tool_call_id, ev.seq) };
       const items = closeThoughts(s.items, turnId, at);
       const idx = findAssistant(items, turnId, ev.message_id, true);
       if (idx >= 0) {
@@ -314,10 +316,10 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       };
       if (parentId) {
         const nested = upsertNestedTool(s.items, parentId, call, turnId, at);
-        if (nested) return applyRunning(nested.items, nested.merged);
+        if (nested) return applyRunning(seqOnAncestor(nested.items, call.id, ev.seq), nested.merged);
       }
       const existing = updateExistingNestedTool(s.items, call, at);
-      if (existing) return applyRunning(existing.items, existing.merged);
+      if (existing) return applyRunning(seqOnAncestor(existing.items, call.id, ev.seq), existing.merged);
 
       const items = closeThoughts(s.items, turnId, at);
       const idx = items.findIndex((i) => i.type === 'tool' && i.call.id === call.id);
@@ -721,6 +723,22 @@ function finishToolItem(item: ToolItem, turnId: string, at?: string): ToolItem {
     ...(cancelSelf ? { call: { ...item.call, status: 'cancelled' }, endedAt: item.endedAt || at } : {}),
     ...(childrenChanged ? { children: nextChildren } : {}),
   };
+}
+
+/**
+ * Adds seq to the top-level tool item whose subtree holds the call toolId (the card a
+ * sub-agent's events are shown under), so find-in-chat can land on it.
+ */
+function seqOnAncestor(items: TranscriptItem[], toolId: string, seq: number): TranscriptItem[] {
+  if (seq <= 0) return items;
+  const holds = (t: ToolItem): boolean => t.call.id === toolId || !!t.children?.some(holds);
+  const n = items.findIndex((i) => i.type === 'tool' && holds(i));
+  if (n < 0) return items;
+  const top = items[n] as ToolItem;
+  if (top.seqs?.includes(seq)) return items;
+  const next = [...items];
+  next[n] = { ...top, seqs: withSeq(top.seqs, seq) };
+  return next;
 }
 
 /** Inserts or updates a sub-agent tool call under its parent tool item (recursively). */

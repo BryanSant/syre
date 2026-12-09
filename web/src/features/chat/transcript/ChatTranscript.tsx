@@ -700,6 +700,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
           setScrollTop(Math.max(0, top));
           pendingMatch = null;
         }
+      } else {
+        // The page holding the hit is loaded and no item shows it: stop looking, so
+        // paging and follow are not held by a hit that cannot land.
+        pendingMatch = null;
       }
     } else if (pendingScroll === 'top' && pg.before === 0 && !pg.loading) {
       pendingScroll = null;
