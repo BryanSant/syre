@@ -30,6 +30,29 @@ func deriveRepoName(remoteURL string) string {
 	return trimmed
 }
 
+// normalizeAutonomy normalizes an autonomy policy from a request in place, and says
+// which of its fields is invalid.
+func normalizeAutonomy(a *store.AutonomyPolicy) error {
+	a.ApprovalMode = strings.ToLower(strings.TrimSpace(a.ApprovalMode))
+	if !store.ValidAutonomyApprovalMode(a.ApprovalMode) {
+		return errors.New("invalid autonomy.approval_mode")
+	}
+	a.QuestionAutonomy = store.NormalizeQuestionAutonomy(a.QuestionAutonomy)
+	if !store.ValidQuestionAutonomy(a.QuestionAutonomy) {
+		return errors.New("invalid autonomy.question_autonomy")
+	}
+	return nil
+}
+
+// normalizeDeliveryMode is a request's delivery_mode, trimmed, or why it is invalid.
+func normalizeDeliveryMode(mode string) (string, error) {
+	mode = strings.TrimSpace(mode)
+	if !store.ValidDeliveryMode(mode) {
+		return "", errors.New("invalid delivery_mode")
+	}
+	return mode, nil
+}
+
 func writeWorkError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -84,10 +107,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
-	body.DeliveryMode = strings.TrimSpace(body.DeliveryMode)
 	body.MergeStyle = strings.TrimSpace(body.MergeStyle)
-	if !store.ValidDeliveryMode(body.DeliveryMode) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode"})
+	var err error
+	if body.DeliveryMode, err = normalizeDeliveryMode(body.DeliveryMode); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if !store.ValidMergeStyle(body.MergeStyle) {
@@ -107,14 +130,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
 		return
 	}
-	body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
-	if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
-		return
-	}
-	body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
-	if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
+	if err := normalizeAutonomy(&body.Autonomy); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	projectSID, err := s.store.NewSID(r.Context(), ids.Project)
@@ -225,14 +242,8 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.Autonomy != nil {
-		body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
-		if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
-			return
-		}
-		body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
-		if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
+		if err := normalizeAutonomy(body.Autonomy); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		proj.Autonomy = *body.Autonomy
@@ -248,9 +259,9 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		autopilotChanged = true
 	}
 	if body.DeliveryMode != nil {
-		mode := strings.TrimSpace(*body.DeliveryMode)
-		if !store.ValidDeliveryMode(mode) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode"})
+		mode, err := normalizeDeliveryMode(*body.DeliveryMode)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		proj.DeliveryMode = mode
@@ -470,10 +481,10 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url or repo_id is required"})
 		return
 	}
-	body.DeliveryMode = strings.TrimSpace(body.DeliveryMode)
 	body.MergeStyle = strings.TrimSpace(body.MergeStyle)
-	if !store.ValidDeliveryMode(body.DeliveryMode) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode"})
+	var err error
+	if body.DeliveryMode, err = normalizeDeliveryMode(body.DeliveryMode); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if !store.ValidMergeStyle(body.MergeStyle) {
@@ -612,9 +623,9 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		repo.Pipeline = text
 	}
 	if body.DeliveryMode != nil {
-		mode := strings.TrimSpace(*body.DeliveryMode)
-		if !store.ValidDeliveryMode(mode) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode"})
+		mode, err := normalizeDeliveryMode(*body.DeliveryMode)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		if repo.Hosted() && !hostedDeliveryMode(mode) {
@@ -778,14 +789,8 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
-	if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
-		return
-	}
-	body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
-	if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
+	if err := normalizeAutonomy(&body.Autonomy); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	projID := resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(body.ProjectID))
@@ -919,14 +924,8 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Autonomy != nil {
-		body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
-		if !store.ValidAutonomyApprovalMode(body.Autonomy.ApprovalMode) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.approval_mode"})
-			return
-		}
-		body.Autonomy.QuestionAutonomy = store.NormalizeQuestionAutonomy(body.Autonomy.QuestionAutonomy)
-		if !store.ValidQuestionAutonomy(body.Autonomy.QuestionAutonomy) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
+		if err := normalizeAutonomy(body.Autonomy); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 	}
