@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, flush, onSettled, untrack } from '
 import { useApp } from '../core/app-context';
 import { displayId } from '../core/models/issue-label';
 import type { AuditEvent, AuditQuery } from '../core/models/syre.models';
-import { basenamePath } from '../core/state/fleet.store';
+import { basename } from '../shared/path';
 import { policyChangeLines } from '../features/policy/machine-policy';
 import { Tooltip } from '../shared/Tooltip';
 
@@ -210,7 +210,7 @@ export function AuditLog(props: AuditLogProps) {
     const taskId = ev.task_id ?? '';
     const t = app.fleet.tasksById()[taskId];
     const sid = t?.sid || ev.task_sid || taskId;
-    const name = t ? basenamePath(t.workdir) || t.agent : '';
+    const name = t ? basename(t.workdir) || t.agent : '';
     return name ? `${name} · ${displayId(sid)}` : displayId(sid);
   }
 

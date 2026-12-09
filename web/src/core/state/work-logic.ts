@@ -254,13 +254,6 @@ export function startOfToday(now = Date.now()): number {
   return d.getTime();
 }
 
-export function basename(p: string | undefined): string {
-  if (!p) return '';
-  const clean = p.replace(/[\\/]+$/, '');
-  const i = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
-  return i >= 0 ? clean.slice(i + 1) : clean;
-}
-
 export function firstLine(text: string | undefined, max = 90): string {
   const line = (text ?? '').split('\n').map((l) => l.trim()).find((l) => l) ?? '';
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;

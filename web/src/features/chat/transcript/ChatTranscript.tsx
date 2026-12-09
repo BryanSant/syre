@@ -50,6 +50,7 @@ import {
 } from '../../../core/state/chat-window';
 import { isApplePlatform, shortcutLabel } from '../../../layout/hotkey.service';
 import { createCopied } from '../../../shared/copied';
+import { uploadName } from '../../../shared/path';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { TranscriptHostContext } from '../../../shared/file-viewer/transcript-source';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
@@ -114,12 +115,6 @@ export function compactedNote(
   return `Detailed events (tool calls, reasoning, plans) ${scope}were compacted on ${day(at)} to save space. The conversation itself is kept.`;
 }
 
-function basenameOf(p: string): string {
-  const base = p.split(/[\\/]/).pop() || p;
-  const parts = base.split('-');
-  if (parts.length >= 3 && /^\d{9,}$/.test(parts[0])) return parts.slice(2).join('-');
-  return base;
-}
 
 function nonImageFilesOf(item: UserItem): string[] {
   if (!item.files.length) return [];
@@ -1479,7 +1474,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                           <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-card)] px-2 py-0.5 fs-11 font-mono-ide text-[var(--sy-text)]">
                             <Icon name="paperclip" size={14} />
                             <Tooltip text={f} wrap>
-                              <span class="max-w-[200px] truncate">{basenameOf(f)}</span>
+                              <span class="max-w-[200px] truncate">{uploadName(f)}</span>
                             </Tooltip>
                           </span>
                         )}

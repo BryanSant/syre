@@ -1,6 +1,7 @@
 /** Pure selection logic for the composer pickers (driven by AgentAccount capabilities). */
 import { AgentAccount, AgentApprovalMode, AgentEffort, AgentModel, ApprovalIcon, ApprovalMode } from '../../../core/models/agent-chat.models';
 import { accountHealth } from '../../../core/models/agent-usage';
+import { PREFERRED_AGENTS } from '../../../core/state/fleet.store';
 
 export interface ComposerSelection {
   workerId: string;
@@ -140,9 +141,6 @@ export function pickDefaultAccount(
   const ranked = [...usable].sort((a, b) => agentRank(a.agent) - agentRank(b.agent));
   return ranked.find((a) => a.is_default && healthy(a)) ?? ranked.find(healthy) ?? ranked[0] ?? null;
 }
-
-/** Default-choice order of agents when the user hasn't picked one yet. */
-export const PREFERRED_AGENTS = ['claude', 'codex', 'grok', 'copilot', 'agy', 'muse', 'opencode', 'kiro', 'pi'];
 
 function agentRank(agent: string | undefined): number {
   const i = PREFERRED_AGENTS.indexOf((agent ?? '').toLowerCase());

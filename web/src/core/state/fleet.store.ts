@@ -31,8 +31,11 @@ import type { ControlStore } from './control.store';
 import { fleetLoadOf } from './fleet-load';
 import { sumMeters } from '../../shared/machine-meters';
 
-/** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
-export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'muse', 'opencode', 'kiro', 'pi', 'mock'];
+/**
+ * The agent order when nothing else decides: a new chat's guess and account, and the
+ * footer's ties. The most capable chat agents first, not alphabetical.
+ */
+export const PREFERRED_AGENTS = ['claude', 'codex', 'grok', 'copilot', 'agy', 'muse', 'opencode', 'kiro', 'pi', 'mock'];
 
 export const DEFAULT_CHAT_FONT_SIZE = 14;
 export const MIN_CHAT_FONT_SIZE = 11;
@@ -761,10 +764,3 @@ export class FleetStore {
   }
 }
 
-export function basenamePath(p: string): string {
-  if (!p) return '';
-  if (p === '~') return '~';
-  const cleaned = p.replace(/[\\/]+$/, '');
-  const parts = cleaned.split(/[\\/]/);
-  return parts[parts.length - 1] || cleaned;
-}

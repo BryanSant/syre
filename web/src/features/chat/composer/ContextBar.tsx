@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../../core/app-context';
 import type { FSEntry } from '../../../core/models/syre.models';
-import { basenamePath } from '../../../core/state/fleet.store';
+import { basename } from '../../../shared/path';
 import { Icon } from '../../../shared/Icon';
 import { ALL_MACHINES, type MachineTarget } from '../../../shared/machines/machine-target';
 import { MachineTargetPicker } from '../../../shared/machines/MachineTargetPicker';
@@ -89,7 +89,7 @@ export function ContextBar(props: ContextBarProps) {
   const homeOnly = createMemo(() => !!props.scopeMode && scope().kind !== 'machine');
   const folderLabel = createMemo(() => {
     const p = cwd();
-    return p === '~' ? 'Home folder' : basenamePath(p);
+    return p === '~' ? 'Home folder' : basename(p);
   });
 
   // Live directory suggestions while the folder popover is open

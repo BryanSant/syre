@@ -7,6 +7,7 @@ import {
   isAutoPermissionDelegation,
   questionEscalationReason,
 } from '../state/questions-logic';
+import { basename } from '../../shared/path';
 import type { HostService } from './host.service';
 import { DESKTOP_NOTIFY_KEY } from './push.service';
 
@@ -476,7 +477,7 @@ export class NotificationService {
   }
 
   private describe(task: Task, workerName: string, kind: 'waiting' | 'completed' | 'failed'): { title: string; body: string } {
-    const dir = basenamePath(task.effective_dir || task.workdir) || task.agent;
+    const dir = basename(task.effective_dir || task.workdir) || task.agent;
     const title =
       kind === 'waiting'
         ? `${task.agent} needs your input`
@@ -488,13 +489,6 @@ export class NotificationService {
   }
 }
 
-function basenamePath(p: string): string {
-  if (!p) return '';
-  if (p === '~') return '~';
-  const cleaned = p.replace(/[\\/]+$/, '');
-  const parts = cleaned.split(/[\\/]/);
-  return parts[parts.length - 1] || cleaned;
-}
 
 function desktopNotificationsOn(): boolean {
   try {

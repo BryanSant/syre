@@ -57,11 +57,11 @@ describe('FooterUsage compact labels and multi-line tooltips', () => {
     ];
 
     const entries = footerEntries(rows, new Set());
-    expect(entries.map((e) => e.label)).toEqual(['Antigravity', 'Claude', 'Grok']);
+    expect(entries.map((e) => e.label)).toEqual(['Claude', 'Grok', 'Antigravity']);
     expect(entries.map((e) => e.accountName)).toEqual([
       'dev@example.com',
-      'dev@example.com',
       'devhandle',
+      'dev@example.com',
     ]);
   });
 

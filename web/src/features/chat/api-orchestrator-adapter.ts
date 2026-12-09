@@ -4,19 +4,13 @@
  */
 import { ChatMessage, ChatToolCard } from '../../core/models/syre.models';
 import { TranscriptItem, splitAttachments } from '../../core/state/chat-transcript';
+import { uploadName } from '../../shared/path';
 
 export function parseUserMessageWithAttachments(content: string): { text: string; files: string[] } {
   const { text, files } = splitAttachments(content);
   return {
     text,
-    files: files.map((fullPath) => {
-      const base = fullPath.split(/[\\/]/).pop() || fullPath;
-      // Strip the upload's "<session>-<unix>-<rand>-" prefix.
-      const parts = base.split('-');
-      if (parts.length >= 3 && /^\d{9,}$/.test(parts[0])) return parts.slice(2).join('-');
-      if (parts.length >= 4 && /^\d{9,}$/.test(parts[1])) return parts.slice(3).join('-');
-      return base;
-    }),
+    files: files.map(uploadName),
   };
 }
 

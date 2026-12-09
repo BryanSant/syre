@@ -4,6 +4,7 @@
  * summaries shared by both Compact and Live Preview modes. No Angular.
  */
 import { ShownToolCall, type ToolCallKind } from '../models/agent-chat.models';
+import { basename } from '../../shared/path';
 import { cleanProse, stripTerminal } from './agent-text';
 import { TranscriptItem } from './chat-transcript';
 import { TurnBlock, turnDuration } from './chat-turns';
@@ -104,9 +105,7 @@ export function isPromotedItem(item: TranscriptItem): boolean {
 
 /** Short basename for readable tool labels (strips long paths and upload timestamps). */
 function shortPath(p: string): string {
-  const clean = p.trim().replace(/[\\/]+$/, '');
-  const base = clean.split(/[\\/]/).pop() || clean;
-  return truncate(base, 44);
+  return truncate(basename(p.trim()), 44);
 }
 
 function truncate(s: string, max: number): string {

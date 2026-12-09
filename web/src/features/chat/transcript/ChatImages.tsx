@@ -4,6 +4,7 @@ import type { AgentImage } from '../../../core/models/agent-chat.models';
 import type { TranscriptSource } from '../../../core/models/file-view.models';
 import { useTranscriptHost } from '../../../shared/file-viewer/transcript-source';
 import { formatBytes } from '../../../shared/format-bytes';
+import { basename } from '../../../shared/path';
 import { Icon } from '../../../shared/Icon';
 
 /** Builds the hub image URL for an AgentImage, or null when it cannot be fetched. */
@@ -21,7 +22,7 @@ export function chatImageUrl(
 /** Readable label for an image reference (its name, path basename, or "image"). */
 export function chatImageLabel(img: AgentImage): string {
   if (img.name) return img.name;
-  if (img.path) return img.path.replace(/\\/g, '/').split('/').pop() || img.path;
+  if (img.path) return basename(img.path);
   return 'image';
 }
 
