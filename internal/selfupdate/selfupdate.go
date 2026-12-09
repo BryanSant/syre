@@ -275,10 +275,16 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 	}
 	deadline := time.Now().Add(timeout)
 	// The binary this watch is about: a later update that replaces it owns the target
-	// from then on (its own watch), so this one stands down.
-	watched, _ := FileSHA256(w.Target)
+	// from then on (its own watch), so this one stands down. Replaced is told from the
+	// file's identity, size and time, not by hashing the whole binary every poll.
+	watched, _ := os.Stat(w.Target)
+	superseded := func() bool {
+		cur, err := os.Stat(w.Target)
+		return err == nil && watched != nil &&
+			(!os.SameFile(watched, cur) || cur.Size() != watched.Size() || !cur.ModTime().Equal(watched.ModTime()))
+	}
 	for time.Now().Before(deadline) {
-		if cur, err := FileSHA256(w.Target); err == nil && watched != "" && cur != watched {
+		if superseded() {
 			return nil // superseded by a newer update
 		}
 		if Confirmed(w.Confirm, w.Version) {
@@ -291,7 +297,7 @@ func (h Helper) watch(ctx context.Context, alive func(int) bool) error {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-	if cur, err := FileSHA256(w.Target); err == nil && watched != "" && cur != watched {
+	if superseded() {
 		return nil // superseded at the last moment
 	}
 	// The new binary did not come up: stop it, put the old binary back, and start the old
