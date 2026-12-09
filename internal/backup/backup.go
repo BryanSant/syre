@@ -183,31 +183,9 @@ func Create(ctx context.Context, l Layout, opts Options) (string, Manifest, erro
 		return "", Manifest{}, err
 	}
 	for _, r := range repos {
-		dir := filepath.Join(l.GitDir, filepath.FromSlash(r.Dir))
-		if _, err := os.Stat(dir); err != nil {
-			return "", Manifest{}, fmt.Errorf("hosted repo %s: %w", r.Dir, err)
-		}
-		refs, err := githost.ReadRefs(ctx, dir)
+		entry, err := bundleRepo(ctx, l.GitDir, stage, r)
 		if err != nil {
 			return "", Manifest{}, err
-		}
-		head, _ := githost.Head(ctx, dir) //nolint:errcheck // a repo with no HEAD branch is restored on main
-		entry := Repo{RepoID: r.RepoID, Dir: r.Dir, Head: head, Refs: refs}
-		file := filepath.Join(stage, "git", filepath.FromSlash(r.Dir)+bundleSuffix)
-		if err := os.MkdirAll(filepath.Dir(file), restoreDirPerm); err != nil {
-			return "", Manifest{}, err
-		}
-		ok, err := githost.WriteBundle(ctx, dir, file, nil)
-		if err != nil {
-			return "", Manifest{}, fmt.Errorf("bundle %s: %w", r.Dir, err)
-		}
-		if ok {
-			entry.Bundle = archivePrefixGit + r.Dir + bundleSuffix
-			// The bundle was written after the refs were read: it may hold newer ones (a
-			// push in between). Its own refs are what a restore gets.
-			if entry.Refs, err = bundleRefs(ctx, file); err != nil {
-				return "", Manifest{}, err
-			}
 		}
 		m.Repos = append(m.Repos, entry)
 	}
@@ -233,30 +211,7 @@ func Create(ctx context.Context, l Layout, opts Options) (string, Manifest, erro
 	tw := tar.NewWriter(zw)
 	a := &archive{tw: tw, now: now}
 
-	if err := a.addFile(ctx, &m, archivePrefixHub+"syre.db", RoleDatabase, snap); err != nil {
-		return "", Manifest{}, err
-	}
-	if l.Config != "" {
-		if err := a.addIfExists(ctx, &m, archivePrefixHub+"hub.toml", RoleConfig, l.Config); err != nil {
-			return "", Manifest{}, err
-		}
-	}
-	for _, role := range keyRoles {
-		if p := l.Files[role]; p != "" {
-			if err := a.addIfExists(ctx, &m, archivePrefixHub+filepath.Base(p), role, p); err != nil {
-				return "", Manifest{}, err
-			}
-		}
-	}
-	for _, r := range m.Repos {
-		if r.Bundle == "" {
-			continue
-		}
-		if err := a.addFile(ctx, &m, r.Bundle, RoleBundle, filepath.Join(stage, filepath.FromSlash(r.Bundle))); err != nil {
-			return "", Manifest{}, err
-		}
-	}
-	if err := a.addBlobs(ctx, &m, l.BlobsDir, opts.Blobs); err != nil {
+	if err := a.addHub(ctx, &m, l, stage, opts.Blobs); err != nil {
 		return "", Manifest{}, err
 	}
 	raw, err := json.Marshal(m, json.Deterministic(true))
@@ -283,6 +238,68 @@ func Create(ctx context.Context, l Layout, opts Options) (string, Manifest, erro
 	}
 	written = true
 	return final, m, nil
+}
+
+// bundleRepo bundles the hosted repo r of gitDir into stage and answers its
+// manifest entry, with the refs its bundle carries.
+func bundleRepo(ctx context.Context, gitDir, stage string, r githost.Repo) (Repo, error) {
+	dir := filepath.Join(gitDir, filepath.FromSlash(r.Dir))
+	if _, err := os.Stat(dir); err != nil {
+		return Repo{}, fmt.Errorf("hosted repo %s: %w", r.Dir, err)
+	}
+	refs, err := githost.ReadRefs(ctx, dir)
+	if err != nil {
+		return Repo{}, err
+	}
+	head, _ := githost.Head(ctx, dir) //nolint:errcheck // a repo with no HEAD branch is restored on main
+	entry := Repo{RepoID: r.RepoID, Dir: r.Dir, Head: head, Refs: refs}
+	file := filepath.Join(stage, "git", filepath.FromSlash(r.Dir)+bundleSuffix)
+	if err := os.MkdirAll(filepath.Dir(file), restoreDirPerm); err != nil {
+		return Repo{}, err
+	}
+	ok, err := githost.WriteBundle(ctx, dir, file, nil)
+	if err != nil {
+		return Repo{}, fmt.Errorf("bundle %s: %w", r.Dir, err)
+	}
+	if ok {
+		entry.Bundle = archivePrefixGit + r.Dir + bundleSuffix
+		// The bundle was written after the refs were read: it may hold newer ones (a
+		// push in between). Its own refs are what a restore gets.
+		if entry.Refs, err = bundleRefs(ctx, file); err != nil {
+			return Repo{}, err
+		}
+	}
+	return entry, nil
+}
+
+// addHub adds the hub's files to the archive, recording them in m: the
+// database snapshot, the configuration, the key files, the repos' bundles
+// staged in stage, and the blob store (its blobs when withBlobs).
+func (a *archive) addHub(ctx context.Context, m *Manifest, l Layout, stage string, withBlobs bool) error {
+	if err := a.addFile(ctx, m, archivePrefixHub+"syre.db", RoleDatabase, filepath.Join(stage, "syre.db")); err != nil {
+		return err
+	}
+	if l.Config != "" {
+		if err := a.addIfExists(ctx, m, archivePrefixHub+"hub.toml", RoleConfig, l.Config); err != nil {
+			return err
+		}
+	}
+	for _, role := range keyRoles {
+		if p := l.Files[role]; p != "" {
+			if err := a.addIfExists(ctx, m, archivePrefixHub+filepath.Base(p), role, p); err != nil {
+				return err
+			}
+		}
+	}
+	for _, r := range m.Repos {
+		if r.Bundle == "" {
+			continue
+		}
+		if err := a.addFile(ctx, m, r.Bundle, RoleBundle, filepath.Join(stage, filepath.FromSlash(r.Bundle))); err != nil {
+			return err
+		}
+	}
+	return a.addBlobs(ctx, m, l.BlobsDir, withBlobs)
 }
 
 // hostedRepos lists the hosted repos the database snapshot records.
