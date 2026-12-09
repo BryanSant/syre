@@ -1502,8 +1502,8 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	}
 	if err != nil {
 		ce := ec.classify(err)
+		// The error ends the turn (as every engine's does): no turn_end besides.
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: ce})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopError})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusFailed})
 		return
 	}

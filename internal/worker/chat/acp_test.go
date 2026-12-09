@@ -306,6 +306,11 @@ func TestACPAuthRequiredOnOpen(t *testing.T) {
 				t.Fatalf("error = %+v", e)
 			}
 			rec.wait(t, "failed", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusFailed })
+			for _, ev := range rec.all() {
+				if ev.Kind == protocol.EventTurnEnd {
+					t.Fatalf("a failed turn ended twice, with a turn_end after its error: %+v", ev)
+				}
+			}
 		})
 	}
 }
@@ -323,12 +328,15 @@ func TestACPUnexpectedExitDuringTurn(t *testing.T) {
 	if !strings.Contains(e.Message, "code 3") {
 		t.Errorf("message = %q", e.Message)
 	}
-	if end := turnEnd(t, rec); end.StopReason != "error" {
-		t.Errorf("stop = %q", end.StopReason)
-	}
 	// The partial message is still delivered.
 	if m := rec.waitKind(t, protocol.EventMessage); m.Text != "about to fail" {
 		t.Errorf("partial message = %q", m.Text)
+	}
+	rec.wait(t, "failed", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusFailed })
+	for _, ev := range rec.all() {
+		if ev.Kind == protocol.EventTurnEnd {
+			t.Fatalf("the error ends the turn; a turn_end followed it: %+v", ev)
+		}
 	}
 }
 
@@ -363,6 +371,11 @@ func TestACPTurnErrorsClassified(t *testing.T) {
 				tc.check(t, e)
 			}
 			rec.wait(t, "failed", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusFailed })
+			for _, ev := range rec.all() {
+				if ev.Kind == protocol.EventTurnEnd {
+					t.Fatalf("a failed turn ended twice, with a turn_end after its error: %+v", ev)
+				}
+			}
 		})
 	}
 }
