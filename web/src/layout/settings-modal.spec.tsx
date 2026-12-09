@@ -90,4 +90,16 @@ describe('SettingsModal', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(update).not.toHaveBeenCalled();
   });
+
+  it('lists every section in the nav', async () => {
+    open();
+    await screen.findByLabelText('Default model');
+    const sections = [
+      ...screen.getByTestId('settings-sections').querySelectorAll(':scope > [id^="settings-"]'),
+    ].map((el) => el.id.replace(/^settings-/, ''));
+    const nav = [...screen.getByTestId('settings-nav').querySelectorAll('[data-section]')].map(
+      (el) => el.getAttribute('data-section'),
+    );
+    expect(sections.filter((id) => !nav.includes(id))).toEqual([]);
+  });
 });

@@ -142,6 +142,7 @@ export function SettingsModal(props: SettingsModalProps) {
     ...(ownerLogin() ? [{ id: 'name', label: 'Your name' }] : []),
     { id: 'workspace', label: 'Fleet' },
     { id: 'autopilot', label: 'Autopilot' },
+    { id: 'stall', label: 'Stalls' },
     { id: 'policy', label: 'Policy' },
     { id: 'environments', label: 'Environments' },
     { id: 'maintenance', label: 'Maintenance' },
