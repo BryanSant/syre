@@ -505,22 +505,26 @@ func (u *updateMgr) setPhase(phase UpdatePhase, detail, errText string) {
 }
 
 // applyRelease stages version and restarts the hub on it.
+// A hub a package manager installed is updated through it, but only after the staged
+// release has shown it can open this hub's database.
 func (u *updateMgr) applyRelease(ctx context.Context, version string) {
-	exe, err := u.exe()
-	if err == nil {
-		if pkg, ok := selfupdate.DetectPackage(exe); ok {
-			u.applyPackage(ctx, version, pkg)
-			return
+	apply := u.applyHub
+	if apply == nil {
+		apply = u.applyHubBinary
+		if exe, err := u.exe(); err == nil {
+			if pkg, ok := selfupdate.DetectPackage(exe); ok {
+				if !pkg.CanUpgrade() {
+					u.setPhase(UpdatePhaseUnsupported, pkg.Manager+" installed Syre; update it with "+pkg.Hint()+".", "")
+					return
+				}
+				apply = func(ctx context.Context, s *stagedRelease) error { return u.applyPackage(ctx, s, pkg) }
+			}
 		}
 	}
 	s, err := u.stage(ctx, version, true)
 	if err != nil {
 		u.setPhase(UpdatePhaseFailed, "", "Could not download Syre "+version+": "+err.Error())
 		return
-	}
-	apply := u.applyHub
-	if apply == nil {
-		apply = u.applyHubBinary
 	}
 	if err := apply(ctx, s); err != nil {
 		if u.needsFreshHome(version, err) {
@@ -684,29 +688,39 @@ func (u *updateMgr) pruneStaged(keep string) {
 	}
 }
 
+// stagedHubBinary extracts the staged release's syre and checks that it runs here and
+// can open this hub's database (its schema is the hub's).
+func (u *updateMgr) stagedHubBinary(ctx context.Context, s *stagedRelease) (string, error) {
+	plat := release.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	if s.hub == "" {
+		return "", fmt.Errorf("no archive staged for %s", plat)
+	}
+	bin := filepath.Join(s.dir, "hub")
+	name := release.ExeName("syre", plat)
+	if err := release.ExtractBinaries(s.hub, bin, name); err != nil {
+		return "", err
+	}
+	newBin := filepath.Join(bin, name)
+	if out, err := selfupdate.BinaryVersion(ctx, newBin); err != nil || !strings.Contains(out, s.version) {
+		return "", fmt.Errorf("the new syre does not run here (%w): %s", err, out)
+	}
+	if err := u.sameSchema(ctx, newBin, s.version); err != nil {
+		return "", err
+	}
+	return newBin, nil
+}
+
 // applyHubBinary swaps the hub's binary for the staged one and asks runServe to restart.
 func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error {
-	plat := release.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
-	archive := s.hub
-	if archive == "" {
-		return fmt.Errorf("no archive staged for %s", plat)
-	}
 	exe, err := u.exe()
 	if err != nil {
 		return err
 	}
-	bin := filepath.Join(s.dir, "hub")
-	name := release.ExeName("syre", plat)
-	if err := release.ExtractBinaries(archive, bin, name); err != nil {
+	newBin, err := u.stagedHubBinary(ctx, s)
+	if err != nil {
 		return err
 	}
-	newBin := filepath.Join(bin, name)
-	if out, err := selfupdate.BinaryVersion(ctx, newBin); err != nil || !strings.Contains(out, s.version) {
-		return fmt.Errorf("the new syre does not run here (%w): %s", err, out)
-	}
-	if err := u.sameSchema(ctx, newBin, s.version); err != nil {
-		return err
-	}
+	name := filepath.Base(newBin)
 	prev := filepath.Join(u.dataDir(), "updates", "previous", name)
 	if err := selfupdate.SavePrevious(exe, prev); err != nil {
 		return fmt.Errorf("keep a copy of the running syre: %w", err)
@@ -764,9 +778,6 @@ func schemaChangeErr(version, home, have, got string, err error) error {
 // Syre home is home.
 type schemaChangeError struct {
 	version, home string
-	// manager: a package manager that has already put the release in place (its next
-	// start refuses this hub's database).
-	manager string
 }
 
 func (e *schemaChangeError) Error() string {
@@ -777,18 +788,11 @@ func (e *schemaChangeError) Error() string {
 // detail is what the update dialog shows under "Syre <version> is available.".
 func (e *schemaChangeError) detail() string {
 	why := "It uses a different database schema and cannot open this hub's database, so it is not installed automatically. "
-	if e.manager != "" {
-		why = "It uses a different database schema and cannot open this hub's database. " + e.manager +
-			" has installed it, so the hub refuses its database the next time it starts. "
-	}
 	r := e.remedy()
 	return why + strings.ToUpper(r[:1]) + r[1:] + "."
 }
 
 func (e *schemaChangeError) remedy() string {
-	if e.manager != "" {
-		return fmt.Sprintf("to move to it, delete your Syre home (%s) and re-run `syre setup`", e.home)
-	}
 	return fmt.Sprintf("to move to it, install Syre %s, delete your Syre home (%s) and re-run `syre setup`", e.version, e.home)
 }
 
@@ -799,35 +803,27 @@ func SetupPendingFile(home string) string {
 	return filepath.Join(running.RunDir(home), "update-setup-pending")
 }
 
-// applyPackage updates a hub a package manager installed through that package manager.
-func (u *updateMgr) applyPackage(ctx context.Context, version string, pkg selfupdate.Package) {
-	if !pkg.CanUpgrade() {
-		u.setPhase(UpdatePhaseUnsupported, pkg.Manager+" installed Syre; update it with "+pkg.Hint()+".", "")
-		return
+// applyPackage updates a hub a package manager installed through that package manager,
+// once the staged release has passed stagedHubBinary: a release with another schema is
+// never handed to the package manager (which would leave a binary that refuses the
+// hub's database on its next start).
+func (u *updateMgr) applyPackage(ctx context.Context, s *stagedRelease, pkg selfupdate.Package) error {
+	if _, err := u.stagedHubBinary(ctx, s); err != nil {
+		return err
 	}
 	u.setPhase(UpdatePhaseDownloading, "Updating Syre with "+pkg.Manager, "")
 	if _, err := pkg.RunUpgrade(ctx); err != nil {
-		u.setPhase(UpdatePhaseFailed, "", err.Error())
-		return
+		return err
 	}
 	out, err := selfupdate.BinaryVersion(ctx, pkg.Syre)
-	if err != nil || !strings.Contains(out, version) {
-		u.setPhase(UpdatePhaseFailed, "", fmt.Sprintf("%s does not have Syre %s yet (%s); it is tried again later.", pkg.Manager, version, out))
-		return
-	}
-	if err := u.sameSchema(ctx, pkg.Syre, version); err != nil {
-		if sc := (*schemaChangeError)(nil); errors.As(err, &sc) {
-			sc.manager = pkg.Manager
-		}
-		if !u.needsFreshHome(version, err) {
-			u.setPhase(UpdatePhaseFailed, "", "Could not install Syre "+version+": "+err.Error())
-		}
-		return
+	if err != nil || !strings.Contains(out, s.version) {
+		return fmt.Errorf("%s does not have Syre %s yet (%s); it is tried again later", pkg.Manager, s.version, out)
 	}
 	u.mu.Lock()
 	host := u.host
 	u.mu.Unlock()
-	u.requestRestart(&selfupdate.Restarter{Exe: pkg.Syre, Args: os.Args[1:], Service: host.Service, Home: host.Home}, version)
+	u.requestRestart(&selfupdate.Restarter{Exe: pkg.Syre, Args: os.Args[1:], Service: host.Service, Home: host.Home}, s.version)
+	return nil
 }
 
 func (u *updateMgr) requestRestart(r *selfupdate.Restarter, version string) {
