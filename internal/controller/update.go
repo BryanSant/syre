@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/running"
@@ -206,7 +207,7 @@ type machineUpdate struct {
 
 type queuedSend struct {
 	chatID string
-	req    chatSendRequest
+	req    hubchat.SendRequest
 	cause  store.Cause
 }
 
@@ -1414,7 +1415,7 @@ func (u *updateMgr) resumeInterrupted(ctx context.Context, workerID string) {
 		}
 		u.h.logger.Info("resuming a chat the update interrupted", "chat_id", chatID, "worker_id", workerID)
 		rctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "update", Confidence: store.ConfidenceCertain})
-		if err := u.h.sendAgentChat(rctx, cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
+		if err := u.h.sendAgentChat(rctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: note}); err != nil {
 			u.h.logger.Warn("could not resume a chat after the update", "chat_id", chatID, "err", err)
 		}
 	}
@@ -1435,7 +1436,7 @@ func (u *updateMgr) taskStoppedByUpdate(taskID string) bool {
 
 // hold keeps a prompt for a chat whose machine is closed for an update; it reports
 // whether it did. The prompt is sent when the machine is back on the new version.
-func (u *updateMgr) hold(ctx context.Context, cs store.ChatSession, req chatSendRequest) bool {
+func (u *updateMgr) hold(ctx context.Context, cs store.ChatSession, req hubchat.SendRequest) bool {
 	if cs.WorkerID == "" || !u.closed(cs.WorkerID) {
 		return false
 	}
@@ -1454,7 +1455,7 @@ func (u *updateMgr) hold(ctx context.Context, cs store.ChatSession, req chatSend
 	u.mu.Unlock()
 	machine := u.h.workerLabel(ctx, cs.WorkerID)
 	u.h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote,
-		Text: fmt.Sprintf("Syre is updating %s. Your message is sent as soon as it is back on the new version.", machine)}, emitOpts{})
+		Text: fmt.Sprintf("Syre is updating %s. Your message is sent as soon as it is back on the new version.", machine)}, hubchat.EmitOpts{})
 	u.broadcast()
 	return true
 }

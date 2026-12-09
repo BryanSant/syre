@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -302,7 +303,7 @@ func (cs *chatServer) askWaiting(chatID, questionID string) bool {
 
 func (cs *chatServer) send(t *testing.T, chat store.ChatSession, text string) {
 	t.Helper()
-	if err := cs.h.sendAgentChat(audit.WithActor(context.Background(), "tester", audit.SourceWS), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: text}); err != nil {
+	if err := cs.h.sendAgentChat(audit.WithActor(context.Background(), "tester", audit.SourceWS), mustSession(t, cs.st, chat.ID), hubchat.SendRequest{SessionID: chat.ID, Content: text}); err != nil {
 		t.Fatalf("send %q: %v", text, err)
 	}
 }
@@ -417,7 +418,7 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 
 	// The agent asks the same question again on a system-initiated turn: same card, now answered in-turn.
 	cs.h.AskUserTimeout = 20 * time.Second
-	if err := cs.h.sendAgentChat(cause.With(context.Background(), store.Cause{Actor: store.ActorSystem, Source: "test"}), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: "ASK_USER"}); err != nil {
+	if err := cs.h.sendAgentChat(cause.With(context.Background(), store.Cause{Actor: store.ActorSystem, Source: "test"}), mustSession(t, cs.st, chat.ID), hubchat.SendRequest{SessionID: chat.ID, Content: "ASK_USER"}); err != nil {
 		t.Fatalf("system send: %v", err)
 	}
 	again := cs.waitQuestion(t, chat.ID, "re-ask", func(x store.Question) bool { return x.ID == q.ID && x.AskCount == 2 && !x.Abandoned })

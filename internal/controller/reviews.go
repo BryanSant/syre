@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/decision"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
@@ -268,7 +269,7 @@ func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Tas
 		if cs.IssueID != "" {
 			err = h.SendIssueTurn(ctx, cs.IssueID, note)
 		} else {
-			err = h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: note})
+			err = h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: note})
 		}
 		if err != nil {
 			return "", "", "", err

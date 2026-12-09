@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
+	"github.com/BryanSant/syre/internal/hubchat"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -64,7 +65,7 @@ func (r *chatMigrateRig) say(t *testing.T, chatID, text string) {
 		t.Fatal(err)
 	}
 	before := len(r.chatEvents(t, chatID, protocol.EventTurnEnd))
-	if err := r.h.sendAgentChat(audit.WithActor(ctx, "tester", audit.SourceREST), cs, chatSendRequest{SessionID: cs.ID, Content: text}); err != nil {
+	if err := r.h.sendAgentChat(audit.WithActor(ctx, "tester", audit.SourceREST), cs, hubchat.SendRequest{SessionID: cs.ID, Content: text}); err != nil {
 		t.Fatal(err)
 	}
 	waitForState(t, 30*time.Second, "the turn of "+text[:min(len(text), 20)], func() bool {

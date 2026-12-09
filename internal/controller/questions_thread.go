@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -95,7 +96,7 @@ func (h *Hub) askAboutQuestion(ctx context.Context, id, text string) (store.Ques
 	h.broadcastQuestion(ctx, q)
 
 	prompt := h.threadPrompt(ctx, q, text, first)
-	if err := h.sendAgentChat(ctx, answerer, chatSendRequest{SessionID: answerer.ID, Content: prompt}); err != nil {
+	if err := h.sendAgentChat(ctx, answerer, hubchat.SendRequest{SessionID: answerer.ID, Content: prompt}); err != nil {
 		h.threadFailed(ctx, q.ID, err.Error())
 		return h.questionByID(ctx, q.ID), err
 	}
@@ -468,7 +469,7 @@ func (h *Hub) fallbackToOrchestrator(ctx context.Context, id, reason string) {
 		}
 	}
 	text := strings.Join(asked, "\n")
-	if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: h.threadPrompt(ctx, q, text, true)}); err != nil {
+	if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: h.threadPrompt(ctx, q, text, true)}); err != nil {
 		h.threadFailed(ctx, id, err.Error())
 	}
 }
@@ -539,7 +540,7 @@ func (h *Hub) threadSummary(ctx context.Context, q store.Question) string {
 	prompt := fmt.Sprintf("[Syre] The user has now answered the original question with %s. Write the note the original agent will receive with the answer: "+
 		"one or two sentences, in the form \"The user asked <what they asked>; after learning <the key fact>, chose <the answer> because <their reason, if given or implied>.\" "+
 		"Reply with only that note.", answerChoiceText(q.Answer))
-	if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
+	if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
 		h.dropSummaryWaiter(cs.ID)
 		return fallback
 	}

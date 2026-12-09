@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -40,7 +41,7 @@ func snoozeFixture(t *testing.T) (*chatServer, store.ChatSession, store.Question
 
 func (cs *chatServer) emit(t *testing.T, chatID string, ev protocol.AgentChatEvent) {
 	t.Helper()
-	if _, ok := cs.h.emitChatEvent(context.Background(), chatID, ev, emitOpts{}); !ok {
+	if _, ok := cs.h.emitChatEvent(context.Background(), chatID, ev, hubchat.EmitOpts{}); !ok {
 		t.Fatalf("emit %s failed", ev.Kind)
 	}
 }

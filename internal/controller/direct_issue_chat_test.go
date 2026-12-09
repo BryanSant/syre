@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -67,7 +68,7 @@ func (d *directChatHarness) start(t *testing.T, title, issueID string) store.Cha
 // turn sends a prompt into the chat and returns the turn the worker was given.
 func (d *directChatHarness) turn(t *testing.T, chat store.ChatSession, text string) string {
 	t.Helper()
-	d.b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: text})
+	d.b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: text})
 	d.fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	p, err := protocol.DecodePayload[protocol.AgentChatPrompt](d.fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
 	if err != nil {

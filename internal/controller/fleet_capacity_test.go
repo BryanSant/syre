@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -152,7 +153,7 @@ func TestOrchestratorChatPassesMachinePolicyAndHoldsNoSession(t *testing.T) {
 	}
 
 	user := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude"})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: user.ID, Content: "hi"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: user.ID, Content: "hi"})
 	if ev := expectChatEvent(t, b, protocol.EventError); ev.Error == nil || !strings.Contains(ev.Error.Message, "box:") {
 		t.Fatalf("a person's chat on a serving machine: %+v", ev.Error)
 	}
@@ -161,7 +162,7 @@ func TestOrchestratorChatPassesMachinePolicyAndHoldsNoSession(t *testing.T) {
 	}
 
 	orch := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude", "fleet_tools": true})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: orch.ID, Content: "status check"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: orch.ID, Content: "status check"})
 	if open := decodeOpen(t, w); open.ChatID != orch.ID || !open.FleetTools {
 		t.Fatalf("orchestrator open: %+v", open)
 	}

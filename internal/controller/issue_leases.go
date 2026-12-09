@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/signals"
@@ -682,7 +683,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			h.closeChat(ctx, cs.ID)
 			return
 		}
-		if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
+		if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
 			h.abandonAttempt(ctx, tk.ID, taskID, attemptN)
 			h.logger.Warn("dispatch of issue chat failed; releasing issue back to ready",
 				"issue_id", tk.ID, "task_id", taskID, "chat_id", chatID, "worker_id", w.ID, "err", err)
@@ -810,7 +811,7 @@ func (h *Hub) SendIssueTurn(ctx context.Context, issueID, text string) error {
 	if err != nil {
 		return err
 	}
-	if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text}); err != nil {
+	if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: text}); err != nil {
 		return err
 	}
 	if tk.Status == store.IssueStatusReview {

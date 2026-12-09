@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -104,7 +105,7 @@ func (h *Hub) startTaskChat(ctx context.Context, task store.Task, p protocol.Tas
 		return store.ChatSession{}, err
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
-	if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: p.Prompt}); err != nil {
+	if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: p.Prompt}); err != nil {
 		_, uErr := h.store.UpdateTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause)
 		h.warnOnErr(uErr, "could not fail a task whose chat was not sent", "task_id", task.ID)
 		return store.ChatSession{}, err

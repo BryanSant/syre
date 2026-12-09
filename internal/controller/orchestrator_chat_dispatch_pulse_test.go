@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -53,7 +54,7 @@ func newChatDispatchRig(t *testing.T) *chatDispatchRig {
 	// The Orchestrator chat that dispatches, idle so a pulse starts a turn in it.
 	b := cs.dialBrowser(t)
 	r.orch = cs.createChat(t, map[string]any{"title": "orchestrator", "fleet_tools": true})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: r.orch.ID, Content: "ready"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: r.orch.ID, Content: "ready"})
 	p := r.expectPrompt(t, r.orch.ID)
 	r.endTurn(t, r.orch.ID, p.TurnID, "")
 	return r

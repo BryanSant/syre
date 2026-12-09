@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -135,7 +136,7 @@ func (h *Hub) noteDirectChatSessionEnd(chatID, note string) {
 		if _, err := h.store.GetChatSession(ctx, chatID); err != nil {
 			return
 		}
-		h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: note}, emitOpts{})
+		h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: note}, hubchat.EmitOpts{})
 	})
 }
 

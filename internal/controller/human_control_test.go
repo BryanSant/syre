@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -265,7 +266,7 @@ func TestChatSuspendResumeMidTurn(t *testing.T) {
 	}
 	// The frozen engine's stale reports don't un-suspend it; new prompts are refused.
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: chat.ID, Seq: 2, Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking, TurnID: turn})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hello?"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "hello?"})
 	expectChatEvent(t, b, protocol.EventError)
 	if got := w.drain(protocol.MsgAgentChatPrompt, 300*time.Millisecond); len(got) != 0 {
 		t.Fatalf("prompt forwarded to a suspended chat: %d", len(got))
@@ -850,13 +851,13 @@ func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var orch store.ChatSession
 	_ = json.Unmarshal(raw, &orch)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: orch.ID, Content: "deploy the site"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: orch.ID, Content: "deploy the site"})
 	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
 	finishTurn(orch.ID, p1.TurnID)
 	startTask(t, cs.svc, w, orchestratorCtx(orch.ID), "w1", "serve the site with nginx", nil)
 	// Another agent chat on the same machine, idle.
 	chat := cs.createChat(t, map[string]any{"title": "worker chat"})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "tail the logs"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "tail the logs"})
 	p2, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == chat.ID
@@ -901,7 +902,7 @@ func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 	}
 
 	// (b) The other chat on box is told before its next prompt (once).
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "continue"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "continue"})
 	p3, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == chat.ID
@@ -910,7 +911,7 @@ func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 		t.Fatalf("next-turn note: %q", p3.Text)
 	}
 	finishTurn(chat.ID, p3.TurnID)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "again"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "again"})
 	p4, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == chat.ID

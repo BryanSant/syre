@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -691,7 +692,7 @@ func (h *Hub) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
 	}
 	h.broadcastQuestion(ctx, q)
 	dctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "delegation", Confidence: store.ConfidenceCertain})
-	if err := h.sendAgentChat(dctx, orch, chatSendRequest{SessionID: orch.ID, Content: h.delegationPrompt(ctx, q)}); err != nil {
+	if err := h.sendAgentChat(dctx, orch, hubchat.SendRequest{SessionID: orch.ID, Content: h.delegationPrompt(ctx, q)}); err != nil {
 		h.delegationFailed(ctx, q.ID, "Syre could not reach the orchestrator: "+err.Error())
 	}
 }

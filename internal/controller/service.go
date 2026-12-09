@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/policy"
@@ -1332,7 +1333,7 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 			rt.mu.Lock()
 			rt.followUps = append(rt.followUps, inputText)
 			rt.mu.Unlock()
-		} else if err := s.hub.sendAgentChat(ctx, linkedChat, chatSendRequest{SessionID: linkedChat.ID, Content: inputText}); err != nil {
+		} else if err := s.hub.sendAgentChat(ctx, linkedChat, hubchat.SendRequest{SessionID: linkedChat.ID, Content: inputText}); err != nil {
 			return ActionResult{}, err
 		}
 	} else if err := s.hub.SendSteer(taskID, inputText, appendNewline); err != nil {

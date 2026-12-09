@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -190,7 +191,7 @@ func TestAgentChatRoundTripPersistenceAndResume(t *testing.T) {
 		t.Fatalf("defaults not taken from capabilities: %+v", chat)
 	}
 	b := cs.dialBrowser(t)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hi"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "hi"})
 
 	open := decodeOpen(t, w)
 	if open.ChatID != chat.ID || open.Agent != "claude" || open.Model != "opus" || open.AgentSessionID != "" ||
@@ -256,7 +257,7 @@ func TestAgentChatRoundTripPersistenceAndResume(t *testing.T) {
 	}
 
 	// Second turn starts, then the worker connection drops mid-turn.
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "more"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "more"})
 	decodeOpen(t, w)
 	w.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	w.close()
@@ -270,7 +271,7 @@ func TestAgentChatRoundTripPersistenceAndResume(t *testing.T) {
 		t.Fatalf("session after connection loss: %+v", s)
 	}
 	// The next message resumes the CLI session.
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "again"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "again"})
 	if open := decodeOpen(t, w2); open.AgentSessionID != "sess-1" {
 		t.Fatalf("resume open: %+v", open)
 	}
@@ -289,7 +290,7 @@ func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
 
 	// Logged out: auth error pointing at Subscriptions, nothing sent to the worker.
 	chat := cs.createChat(t, map[string]any{"account_id": "claude2"})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hi"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "hi"})
 	ev := expectChatEvent(t, b, protocol.EventError)
 	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindAuth || !strings.Contains(ev.Error.Message, "Subscriptions") {
 		t.Fatalf("logged-out refusal: %+v", ev.Error)
@@ -300,7 +301,7 @@ func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
 
 	// Exhausted with a reset: placement substitutes the logged-in account and does not hint rate_limit.
 	chat3 := cs.createChat(t, map[string]any{"account_id": "claude3"})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat3.ID, Content: "hi"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat3.ID, Content: "hi"})
 	open := decodeOpen(t, w)
 	if open.Agent != "claude" || open.AccountID != "claude" {
 		t.Fatalf("substituted open: %+v", open)
@@ -359,7 +360,7 @@ func TestExplicitChatKeepsUsageHeldAccount(t *testing.T) {
 	w := cs.connectAgentWorker(t, "w1", "box", tired("mock"), tired("mock2"))
 	b := cs.dialBrowser(t)
 	chat := cs.createChat(t, map[string]any{"account_id": "mock2"})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "still send"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "still send"})
 	open := decodeOpen(t, w)
 	if open.AccountID != "mock2" || open.Agent != "mock" {
 		t.Fatalf("open: %+v", open)
@@ -373,7 +374,7 @@ func TestExplicitChatKeepsUsageHeldAccount(t *testing.T) {
 	until := time.Now().Add(time.Hour).UTC()
 	mustDirective(t, cs.h, DirectiveInput{Kind: store.DirectiveProviderDisable, Target: "mock", Until: &until})
 	chat2 := cs.createChat(t, map[string]any{"account_id": "mock2"})
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat2.ID, Content: "nope"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat2.ID, Content: "nope"})
 	ev := expectChatEvent(t, b, protocol.EventError)
 	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindUsageLimit || !strings.Contains(ev.Error.Message, "disabled") {
 		t.Fatalf("operator disable: %+v", ev.Error)
@@ -407,7 +408,7 @@ func TestChatSwitchedToUsageHeldAccountKeepsItsAgent(t *testing.T) {
 	if s := mustSession(t, cs.st, chat.ID); s.Agent != "mock" || s.AccountID != "mock2" || s.WorkerID != "w1" {
 		t.Fatalf("after the switch: agent=%q account=%q worker=%q", s.Agent, s.AccountID, s.WorkerID)
 	}
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hello"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "hello"})
 	open := decodeOpen(t, w)
 	if open.Agent != "mock" || open.AccountID != "mock2" {
 		t.Fatalf("open: %+v", open)
@@ -481,7 +482,7 @@ func connectChatMCP(t *testing.T, url, tok string) (*mcp.ClientSession, error) {
 func openChat(t *testing.T, cs *chatServer, w, b *fakeWorker, body map[string]any) (store.ChatSession, protocol.AgentChatOpen, string) {
 	t.Helper()
 	chat := cs.createChat(t, body)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "go"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "go"})
 	open := decodeOpen(t, w)
 	prompt, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
 	return chat, open, prompt.TurnID
@@ -646,7 +647,7 @@ func TestRelayedChatMCPAuthIsolation(t *testing.T) {
 	open := func(workerID string, w *fakeWorker) (store.ChatSession, protocol.AgentMCPServer, string) {
 		t.Helper()
 		chat := cs.createChat(t, map[string]any{"worker_id": workerID})
-		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "go"})
+		b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "go"})
 		o := decodeOpen(t, w)
 		if o.ChatID != chat.ID || len(o.MCPServers) != 1 || !o.MCPServers[0].Relay {
 			t.Fatalf("open for %s: %+v", workerID, o)
@@ -855,7 +856,7 @@ func TestOrchestratorIsAgentChatWithFleetTools(t *testing.T) {
 	}
 
 	b := cs.dialBrowser(t)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: orch.ID, Content: "status?"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: orch.ID, Content: "status?"})
 	open := decodeOpen(t, w)
 	if !strings.Contains(open.SystemPrompt, "Syre Orchestrator") || !strings.Contains(open.SystemPrompt, "ask_user") {
 		t.Fatalf("orchestrator system prompt: %q", open.SystemPrompt)
@@ -1006,7 +1007,7 @@ func TestAgentChatTokenUsageAccumulatesOnSession(t *testing.T) {
 	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	chat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude", "title": "Token meter"})
 	b := cs.dialBrowser(t)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hi"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "hi"})
 	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
@@ -1044,7 +1045,7 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 	}
 
 	// Bare /compact does not hijack a blank chat title.
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "/compact"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "/compact"})
 	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	waitFor(t, 3*time.Second, "compact prompt recorded", func() bool {
@@ -1056,7 +1057,7 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 	}
 
 	// 2. First real prompt upgrades "New session" -> trimmed first line (title_source "prompt").
-	b.send(protocol.MsgChatSend, chatSendRequest{
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{
 		SessionID: chat.ID,
 		Content:   "\n   Fix   websocket reconnect loop\nwith detailed stack trace",
 	})
@@ -1068,7 +1069,7 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 	})
 
 	// Follow-up prompt does NOT overwrite prompt-derived title.
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "Also check tests"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "Also check tests"})
 	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	if got, _ := cs.st.GetChatSession(context.Background(), chat.ID); got.Title != "Fix websocket reconnect loop" {
@@ -1121,7 +1122,7 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 
 	// 5. Attachment-only first prompt uses filename.
 	attChat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude"})
-	b.send(protocol.MsgChatSend, chatSendRequest{
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{
 		SessionID:   attChat.ID,
 		Content:     "   ",
 		Attachments: []string{"/tmp/uploads/crash-report.log"},
@@ -1185,7 +1186,7 @@ func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
 	if used.Title != "New session" || used.TitleSource != store.ChatTitleSourceDefault {
 		t.Fatalf("blank orchestrator chat = %q (%q), want New session (default)", used.Title, used.TitleSource)
 	}
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: used.ID, Content: "Investigate flaky test"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: used.ID, Content: "Investigate flaky test"})
 	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
@@ -1224,7 +1225,7 @@ func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
 	}
 
 	// Sending a new prompt revives the dormant chat.
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: used.ID, Content: "Continue from earlier"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: used.ID, Content: "Continue from earlier"})
 	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	waitFor(t, 3*time.Second, "dormant chat revived", func() bool {

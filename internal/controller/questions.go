@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -909,7 +910,7 @@ func (h *Hub) showQuestionInChat(ctx context.Context, q store.Question) {
 			ID: questionElicitationID(q.ID), Kind: protocol.ElicitQuestion, Title: q.Prompt, Detail: questionDetail(q),
 			Options: elicitationOptions(q), AllowText: q.AllowText, QuestionID: q.ID,
 		},
-	}, emitOpts{})
+	}, hubchat.EmitOpts{})
 }
 
 // afterQuestionCreated runs the asynchronous follow-ups of a new question: reference
@@ -1239,7 +1240,7 @@ func (h *Hub) resolveQuestionCard(ctx context.Context, q store.Question) {
 	h.emitChatEvent(ctx, q.ChatID, protocol.AgentChatEvent{
 		Kind:        protocol.EventElicitationOK,
 		Elicitation: &protocol.AgentElicitation{ID: questionElicitationID(q.ID), Kind: protocol.ElicitQuestion, Title: q.Prompt, QuestionID: q.ID},
-	}, emitOpts{})
+	}, hubchat.EmitOpts{})
 }
 
 // scheduleAnswerNotes delivers a chat's undelivered answers now if its engine turn is
@@ -1263,7 +1264,7 @@ func (h *Hub) deliverAnswerNotesTurn(ctx context.Context, chatID string) {
 		return
 	}
 	dctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "question", Confidence: store.ConfidenceCertain})
-	if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
+	if err := h.sendAgentChat(dctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: note}); err != nil {
 		h.logger.Warn("answer note delivery failed", "chat_id", chatID, "err", err)
 	}
 }

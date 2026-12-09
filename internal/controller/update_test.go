@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/store"
@@ -296,11 +297,11 @@ func TestUpdateHoldsPromptsForClosedMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs, _ := th.st.GetChatSession(ctx, "c-1")
-	if u.hold(ctx, cs, chatSendRequest{SessionID: "c-1", Content: "hi"}) {
+	if u.hold(ctx, cs, hubchat.SendRequest{SessionID: "c-1", Content: "hi"}) {
 		t.Fatal("held a prompt for a machine that is not updating")
 	}
 	u.setMachine("w-1", MachineUpdateRestarting, "", 0, 0)
-	if !u.hold(ctx, cs, chatSendRequest{SessionID: "c-1", Content: "hi"}) {
+	if !u.hold(ctx, cs, hubchat.SendRequest{SessionID: "c-1", Content: "hi"}) {
 		t.Fatal("did not hold a prompt for a restarting machine")
 	}
 	if n := u.Status(ctx); len(u.queued["w-1"]) != 1 {

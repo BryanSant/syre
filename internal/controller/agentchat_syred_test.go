@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -83,7 +84,7 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		return nil
 	}
 	send := func(text string) {
-		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: text})
+		b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: text})
 	}
 	last := func(evs []protocol.AgentChatEvent) protocol.AgentChatEvent { return evs[len(evs)-1] }
 

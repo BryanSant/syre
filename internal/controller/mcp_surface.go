@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -1506,7 +1507,7 @@ func (s *FleetService) Reply(ctx context.Context, in ReplyInput, confirm confirm
 				return nil, err
 			}
 		}
-		if err := s.hub.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: msg}); err != nil {
+		if err := s.hub.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: msg}); err != nil {
 			return nil, err
 		}
 		return chatActionResult(cs), nil

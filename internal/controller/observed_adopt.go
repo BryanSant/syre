@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/shellquote"
@@ -364,7 +365,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 			protocol.EventToolCall, protocol.EventPlan, protocol.EventTurnEnd, protocol.EventError:
 			ev.ChatID = cs.ID
 			ev.Seq = 0
-			h.emitChatEvent(ctx, cs.ID, ev, emitOpts{})
+			h.emitChatEvent(ctx, cs.ID, ev, hubchat.EmitOpts{})
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
 			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 			protocol.EventSubagent, protocol.EventJob, protocol.EventTitle, protocol.EventNotice,
@@ -375,9 +376,9 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 	if res.StoppedPID > 0 {
 		notice = fmt.Sprintf("Adopted into Syre (stopped CLI PID %d).", res.StoppedPID)
 	}
-	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: notice}, emitOpts{
-		cause: &causedBy,
-		update: func(s *store.ChatSession) {
+	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: notice}, hubchat.EmitOpts{
+		Cause: &causedBy,
+		Update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusIdle
 			s.AgentSessionID = res.SessionID
 		},
@@ -699,14 +700,14 @@ func (h *Hub) ReleaseChat(ctx context.Context, chatID string, force bool) (Relea
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind: protocol.EventNotice,
 		Text: "Released from Syre — another client can now resume this session.",
-	}, emitOpts{cause: &causedBy})
+	}, hubchat.EmitOpts{Cause: &causedBy})
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind:   protocol.EventStatus,
 		Status: protocol.ChatStatusReleased,
 		Text:   "Released by " + cause.DescribeActor(causedBy),
-	}, emitOpts{
-		cause: &causedBy,
-		update: func(s *store.ChatSession) {
+	}, hubchat.EmitOpts{
+		Cause: &causedBy,
+		Update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusReleased
 			s.SuspendedBy, s.SuspendedPrev = "", ""
 		},
@@ -824,14 +825,14 @@ func (h *Hub) ReadoptChat(ctx context.Context, chatID, mode string) (AdoptObserv
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind: protocol.EventNotice,
 		Text: "Re-adopted into Syre.",
-	}, emitOpts{cause: &causedBy})
+	}, hubchat.EmitOpts{Cause: &causedBy})
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind:   protocol.EventStatus,
 		Status: protocol.ChatStatusIdle,
 		Text:   "Re-adopted by " + cause.DescribeActor(causedBy),
-	}, emitOpts{
-		cause: &causedBy,
-		update: func(s *store.ChatSession) {
+	}, hubchat.EmitOpts{
+		Cause: &causedBy,
+		Update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusIdle
 		},
 	})

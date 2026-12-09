@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
@@ -212,7 +213,7 @@ func (c coreReviewers) Send(ctx context.Context, chatID, prompt string) error {
 	if err != nil {
 		return reviewErr(err)
 	}
-	return c.h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: prompt})
+	return c.h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: prompt})
 }
 
 // State reads a reviewer chat: working while its turn runs (a chat still starting only

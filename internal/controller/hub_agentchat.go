@@ -17,6 +17,8 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -54,19 +56,7 @@ const (
 	orchestratorChatSetting = "orchestrator_chat_id"
 )
 
-// chatSendRequest is the browser chat.send payload (protocol.ChatSendPayload plus attachments).
-type chatSendRequest struct {
-	SessionID   string   `json:"session_id"`
-	Content     string   `json:"content"`
-	Attachments []string `json:"attachments,omitempty"`
-	// TurnID is the client's id for this turn (it shows the prompt optimistically and
-	// replaces it when the recorded user_message with the same turn id arrives).
-	TurnID string `json:"turn_id,omitempty"`
-	// note is the fleet-event note Content already carries (Syre's own turns): told once
-	// the prompt goes out, instead of the note the send would build.
-	note *eventNote
-}
-
+// hubchat.SendRequest is the browser chat.send payload (protocol.ChatSendPayload plus attachments).
 type chatRespondRequest struct {
 	SessionID     string `json:"session_id"`
 	ElicitationID string `json:"elicitation_id"`
@@ -114,7 +104,7 @@ type agentChatRT struct {
 	seqLoaded bool
 	// lastWorkerSeq de-duplicates worker events per worker connection.
 	lastWorkerSeq int64
-	seqConn       *workerConn
+	seqConn       fleet.Link
 	turnID        string // the turn in flight (for hub events raised during it)
 	turnActive    bool   // whether the underlying engine is currently running a turn
 	token         string // plaintext MCP bearer token (memory only)
@@ -186,21 +176,11 @@ type AgentAccountView struct {
 
 // --- event emission -------------------------------------------------------------
 
-// emitOpts tunes emitChatEvent.
-type emitOpts struct {
-	// fromWorker de-duplicates by the event's worker seq on this connection.
-	fromWorker *workerConn
-	// update mutates the session alongside the event's own state changes.
-	update func(*store.ChatSession)
-	// cause attributes a status change the event makes (default: derived from the event).
-	cause *store.Cause
-}
-
 // emitChatEvent assigns the next hub seq, persists ev, applies its state to the
 // session, coalesces the turn when it ends, and fans it out to chat subscribers
 // as agent.chat.event. It reports false when the event was a duplicate or the
 // chat does not exist.
-func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o emitOpts) (protocol.AgentChatEvent, bool) {
+func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o hubchat.EmitOpts) (protocol.AgentChatEvent, bool) {
 	ctx = context.WithoutCancel(ctx)
 	cs, out, ok := h.emitChatEventLocked(ctx, chatID, ev, o)
 	if ok && out.Kind == protocol.EventUserMessage && cs.QuestionID == "" {
@@ -212,7 +192,7 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	if ok {
 		h.stallOnChatEvent(cs, out)
 	}
-	if ok && o.fromWorker != nil {
+	if ok && o.FromMachine() {
 		// The agent reported something: the user's open session on an issue records it.
 		h.noteDirectChatActivity(ctx, cs, out.At, out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError)
 	}
@@ -311,16 +291,16 @@ func chatTaskDigest(cs store.ChatSession, ev protocol.AgentChatEvent, summary st
 	return d
 }
 
-func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o emitOpts) (store.ChatSession, protocol.AgentChatEvent, bool) {
+func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o hubchat.EmitOpts) (store.ChatSession, protocol.AgentChatEvent, bool) {
 	rt := h.chatRT(chatID)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 
-	if o.fromWorker != nil && ev.Seq > 0 {
-		if rt.seqConn == o.fromWorker && ev.Seq <= rt.lastWorkerSeq {
+	if o.FromMachine() && ev.Seq > 0 {
+		if rt.seqConn == o.FromWorker && ev.Seq <= rt.lastWorkerSeq {
 			return store.ChatSession{}, ev, false
 		}
-		rt.seqConn, rt.lastWorkerSeq = o.fromWorker, ev.Seq
+		rt.seqConn, rt.lastWorkerSeq = o.FromWorker, ev.Seq
 	}
 	cs, err := h.store.GetChatSession(ctx, chatID)
 	if err != nil {
@@ -340,8 +320,8 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	if ev.At.IsZero() {
 		ev.At = time.Now().UTC()
-	} else if o.fromWorker != nil {
-		ev = normalizeWorkerEventTimes(ev, o.fromWorker)
+	} else if o.FromMachine() {
+		ev = normalizeWorkerEventTimes(ev, h.dispatch.conn(o.FromWorker))
 	}
 	ev.ChatID = chatID
 	ev.Seq = rt.seq + 1
@@ -402,8 +382,8 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 
 	before := cs
 	applyEventToSession(&cs, ev)
-	if o.update != nil {
-		o.update(&cs)
+	if o.Update != nil {
+		o.Update(&cs)
 	}
 	// Preserve honest waiting status (awaiting_decision / ActivityAsking) while any open/pending
 	// question exists, hiding per-agent MCP call limits and underlying engine dormancy.
@@ -442,14 +422,14 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
 	// last reported.
-	if before.Status == protocol.ChatStatusSuspended && cs.SuspendedBy != "" && o.cause == nil {
+	if before.Status == protocol.ChatStatusSuspended && cs.SuspendedBy != "" && o.Cause == nil {
 		cs.Status = protocol.ChatStatusSuspended
 	}
 	// A released or dormant chat keeps its status against what the engine we just closed
 	// reports as it shuts down (Manager.closeSession): the idle status, and a cancelled
 	// turn's end when one ran. A dormant chat revived by a new message is working first
 	// (sendAgentChat), so later reports apply again.
-	if (before.Status == protocol.ChatStatusReleased || before.Status == protocol.ChatStatusDormant) && o.fromWorker != nil &&
+	if (before.Status == protocol.ChatStatusReleased || before.Status == protocol.ChatStatusDormant) && o.FromMachine() &&
 		(ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusIdle || ev.Kind == protocol.EventTurnEnd) {
 		cs.Status = before.Status
 	}
@@ -502,7 +482,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	if cs.QuestionID != "" {
 		h.onThreadChatEvent(ctx, cs, ev)
-	} else if o.fromWorker != nil && ev.Kind == protocol.EventElicitationOK && ev.Elicitation != nil {
+	} else if o.FromMachine() && ev.Kind == protocol.EventElicitationOK && ev.Elicitation != nil {
 		h.goBackground(func(bctx context.Context) { h.onElicitationResolved(bctx, cs.ID, ev.Elicitation.ID) })
 	}
 	if ev.TurnID != "" && (ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError) {
@@ -522,7 +502,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	if keepAsking != nil {
 		h.setAskingActivity(cs, *keepAsking)
-	} else if o.fromWorker == nil {
+	} else if !o.FromMachine() {
 		h.hubChatActivity(cs, ev)
 	}
 	// Broadcast under the chat lock so subscribers see events in seq order
@@ -589,7 +569,7 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 
 // hubError emits a hub-generated EventError for a chat.
 func (h *Hub) hubError(ctx context.Context, chatID string, e protocol.AgentChatError) {
-	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, emitOpts{})
+	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, hubchat.EmitOpts{})
 }
 
 // --- worker messages --------------------------------------------------------------
@@ -632,7 +612,7 @@ func (h *Hub) onAgentChatEvent(ctx context.Context, wc *workerConn, env protocol
 	if ev.Kind == protocol.EventToolCall {
 		h.noteAgentCommand(wc.id, cs, ev)
 	}
-	h.emitChatEvent(ctx, ev.ChatID, ev, emitOpts{fromWorker: wc})
+	h.emitChatEvent(ctx, ev.ChatID, ev, hubchat.EmitOpts{FromWorker: linkOf(wc)})
 }
 
 // onAgentCapabilities stores what a keeper read for the subscriptions it keeps and pushes
@@ -1261,7 +1241,14 @@ func (h *Hub) workerLabel(ctx context.Context, workerID string) string {
 }
 
 // sendAgentChat runs chat.send for an agent-backend session.
-func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatSendRequest) error {
+func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req hubchat.SendRequest) error {
+	return h.sendAgentChatNote(ctx, cs, req, nil)
+}
+
+// sendAgentChatNote is sendAgentChat for a turn whose Content already carries the
+// fleet-event note told (Syre's own turns): told is that note, given once the prompt
+// goes out instead of the note the send would build (nil: build it).
+func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req hubchat.SendRequest, told *eventNote) error {
 	if note, blocked := h.retargetChat(ctx, &cs); blocked != "" {
 		e := protocol.AgentChatError{Kind: protocol.ErrKindUsageLimit, Message: blocked}
 		h.hubError(ctx, cs.ID, e)
@@ -1302,8 +1289,8 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			Message:   "This session was released from Syre so another client can open it. Re-adopt it to send messages here.",
 			Retryable: false,
 		}
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, emitOpts{
-			update: func(s *store.ChatSession) { s.Status = protocol.ChatStatusReleased },
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, hubchat.EmitOpts{
+			Update: func(s *store.ChatSession) { s.Status = protocol.ChatStatusReleased },
 		})
 		return errors.New(e.Message)
 	}
@@ -1412,8 +1399,8 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		Attachments: req.Attachments,
 		Images:      h.stagedImages.Lookup(req.Attachments),
 	}
-	h.emitChatEvent(ctx, cs.ID, userEv, emitOpts{
-		update: func(s *store.ChatSession) {
+	h.emitChatEvent(ctx, cs.ID, userEv, hubchat.EmitOpts{
+		Update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusWorking
 			s.LastErrorJSON = ""
 			if chatTitleAcceptsPrompt(*s) {
@@ -1426,34 +1413,34 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	})
 	if exhausted != nil {
 		exhausted.TurnID = turnID
-		h.emitChatEvent(ctx, cs.ID, *exhausted, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, *exhausted, hubchat.EmitOpts{})
 	}
 	// Tell the agent what the user (or Syre) did since its last turn that concerns it.
 	text := req.Content
 	// What an update cut off, when the chat did not resume on its own (update.go).
 	if note := h.updates.takeNote(ctx, cs.ID); note != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
 		text = note + "\n\n" + text
 	}
-	events := req.note
+	events := told
 	if events == nil {
 		n := h.prepareNote(ctx, cs.ID)
 		events = &n
 		if n.text != "" {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: n.text}, emitOpts{})
+			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: n.text}, hubchat.EmitOpts{})
 			text = n.text + "\n\n" + text
 		}
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.
 	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
 		if note := h.takeAnswerNotes(ctx, cs.ID); note != "" {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
 			text = note + "\n\n" + text
 		}
 	}
 	// A forked chat's first prompt carries the conversation it was forked from.
 	if history := h.forkPreamble(ctx, cs.ID); history != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: history}, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: history}, hubchat.EmitOpts{})
 		text = history + "\n\n" + text
 	}
 	notesFrom := h.commitNote(ctx, cs.ID, turnID, *events)
@@ -1462,7 +1449,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	}) {
 		h.uncommitNote(ctx, cs.ID, *events, notesFrom)
 		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "The worker's send queue is full; try again.", Retryable: true}
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turnID, Error: &e}, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turnID, Error: &e}, hubchat.EmitOpts{})
 		return errors.New(e.Message)
 	}
 	return nil
@@ -1472,7 +1459,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 // their worker; API-backend (and unknown, auto-created) sessions run the API-key
 // orchestrator.
 func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol.Envelope) {
-	p, err := protocol.DecodePayload[chatSendRequest](env)
+	p, err := protocol.DecodePayload[hubchat.SendRequest](env)
 	if err != nil || p.SessionID == "" || (strings.TrimSpace(p.Content) == "" && len(p.Attachments) == 0) {
 		return
 	}
@@ -1935,7 +1922,7 @@ func (h *Hub) detachChat(ctx context.Context, chatID string) error {
 		Kind:   protocol.EventStatus,
 		Status: protocol.ChatStatusDormant,
 		Text:   "Detached: a new session started from it. Send a message to continue this one.",
-	}, emitOpts{update: func(s *store.ChatSession) {
+	}, hubchat.EmitOpts{Update: func(s *store.ChatSession) {
 		s.Status = protocol.ChatStatusDormant
 		s.SuspendedBy, s.SuspendedPrev = "", ""
 	}})

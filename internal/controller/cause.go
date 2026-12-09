@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -181,14 +182,14 @@ func (h *Hub) takePendingCause(taskID, status string) (store.Cause, bool) {
 }
 
 // chatEventCause attributes the chat status change an event makes.
-func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent, o emitOpts) store.Cause {
-	if o.cause != nil {
-		return *o.cause
+func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent, o hubchat.EmitOpts) store.Cause {
+	if o.Cause != nil {
+		return *o.Cause
 	}
 	if c, ok := h.takePendingCause("chat:"+cs.ID, string(cs.Status)); ok {
 		return c
 	}
-	if o.fromWorker == nil {
+	if !o.FromMachine() {
 		// Hub-generated events (the user's message, ask_user questions, refusals) carry
 		// the caller's cause.
 		return cause.From(ctx)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,7 +56,7 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var cmdr store.ChatSession
 	_ = json.Unmarshal(raw, &cmdr)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdr.ID, Content: "watch billing"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdr.ID, Content: "watch billing"})
 	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
 	finishTurn(cmdr.ID, p0.TurnID)
 
@@ -177,14 +178,14 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-b", SID: "tb", WorkerID: "w1", ProjectID: projB.ID, ParentChatID: cmdrB.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
 
 	// Start a turn on cmdrA and leave it BUSY (working).
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdrA.ID, Content: "working on projA"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdrA.ID, Content: "working on projA"})
 	_, _ = protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == cmdrA.ID
 	}))
 
 	// Put cmdrB in idle state after a completed turn.
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdrB.ID, Content: "init projB"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdrB.ID, Content: "init projB"})
 	pb0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == cmdrB.ID
@@ -202,7 +203,7 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 	}
 
 	// Now send next prompt to cmdrA -> pulse must be prepended to its prompt!
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdrA.ID, Content: "what next?"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdrA.ID, Content: "what next?"})
 	pNext, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == cmdrA.ID
@@ -446,7 +447,7 @@ func TestPulseProjectLevelRoutesOnlyToDesignatedOrchestrator(t *testing.T) {
 	b := cs.dialBrowser(t)
 	var seq atomic.Int64
 	makeIdle := func(chatID string) {
-		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chatID, Content: "init"})
+		b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chatID, Content: "init"})
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 			pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 			return pr.ChatID == chatID
@@ -513,7 +514,7 @@ func TestPulseProjectLevelRoutesOnlyToDesignatedOrchestrator(t *testing.T) {
 	}
 
 	// Sending a manual prompt to old1 must NOT prepend the ProjectLevel pulse (prepareNote).
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: old1.ID, Content: "hello old1"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: old1.ID, Content: "hello old1"})
 	pOld1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return pr.ChatID == old1.ID
@@ -541,7 +542,7 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 		})
 	}
 	makeIdle := func(chatID string) {
-		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chatID, Content: "init"})
+		b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chatID, Content: "init"})
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 			pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 			return pr.ChatID == chatID
@@ -643,7 +644,7 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 	_ = json.Unmarshal(raw, &exec)
 
 	// Start a turn on the orchestrator so it is mid-turn (Status == ChatStatusWorking).
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "create issues"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: exec.ID, Content: "create issues"})
 	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return pr.ChatID == exec.ID
@@ -759,7 +760,7 @@ func TestManageWorkDispatchIssueBindsAndPulsesOrchestrator(t *testing.T) {
 	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var exec store.ChatSession
 	_ = json.Unmarshal(raw, &exec)
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "watch board"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: exec.ID, Content: "watch board"})
 	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return pr.ChatID == exec.ID
@@ -872,7 +873,7 @@ func TestManageWorkDispatchAdHocPulsesOrchestrator(t *testing.T) {
 		})
 	}
 	primeIdle := func(chatID string) {
-		b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chatID, Content: "ready"})
+		b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chatID, Content: "ready"})
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 			pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 			return pr.ChatID == chatID
@@ -1009,7 +1010,7 @@ func TestPulseNotSentStaysForTheNextTurn(t *testing.T) {
 	if err := cs.st.SetSettings(ctx, map[string]string{orchestratorChatSetting: cmdr.ID}); err != nil {
 		t.Fatal(err)
 	}
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdr.ID, Content: "init"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdr.ID, Content: "init"})
 	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == cmdr.ID
@@ -1038,7 +1039,7 @@ func TestPulseNotSentStaysForTheNextTurn(t *testing.T) {
 	}
 	cs.h.switches.end(cmdr.ID)
 
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdr.ID, Content: "what next?"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdr.ID, Content: "what next?"})
 	pNext, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == cmdr.ID

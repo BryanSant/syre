@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
@@ -1206,7 +1207,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 	m.res.NewChatID, m.res.NewChatSID = cs.ID, cs.SID
 	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	m.newAttempt(ctx, old, task, cs.ID, cs.AccountID)
-	if err := h.sendAgentChat(cause.With(ctx, m.cause), cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
+	if err := h.sendAgentChat(cause.With(ctx, m.cause), cs, hubchat.SendRequest{SessionID: cs.ID, Content: note}); err != nil {
 		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause) //nolint:errcheck // the send's error is the one reported
 		m.closeAttempt(ctx, task.ID, err)
 		h.closeChat(ctx, cs.ID)

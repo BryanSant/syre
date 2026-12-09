@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -1050,7 +1051,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		if hasNonPulse {
 			content += "\nThe user is in charge: don't undo or work around their actions. If this affects work you started, tell the user what is paused or blocked and ask (ask_user) whether to restart, wait or change plans."
 		}
-		if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: content, TurnID: ids.UUID(), note: &note}); err != nil {
+		if err := h.sendAgentChatNote(dctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: content, TurnID: ids.UUID()}, &note); err != nil {
 			h.logger.Warn("orchestrator pulse delivery failed", "chat_id", cs.ID, "err", err)
 			continue
 		}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -770,7 +771,7 @@ func (h *Hub) deliverProseAnswer(ctx context.Context, q store.Question) {
 		return
 	}
 	dctx := cause.With(ctx, cur.Answer.By)
-	if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: content}); err != nil {
+	if err := h.sendAgentChat(dctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: content}); err != nil {
 		h.logger.Warn("prose question answer delivery failed; it goes with the chat's next prompt", "question", cur.SID, "chat_id", cs.ID, "err", err)
 		if back, ok := h.unclaimDelivery(ctx, cur.ID, store.DeliveryChat); ok {
 			h.broadcastQuestion(ctx, back)

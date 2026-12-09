@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
@@ -585,7 +586,7 @@ func (sw *chatSwitch) record(ctx context.Context) {
 		From: sw.from, To: sw.to, FromName: sw.fromName, ToName: sw.toName, Session: sw.res.Session, Cwd: sw.res.Cwd,
 		AccountID: sw.res.AccountID, Model: sw.res.Model, FromOffline: sw.res.FromOffline, Repos: repos,
 		ReplayTurns: sw.res.ReplayTurns, ReplayOmitted: sw.res.ReplayOmitted,
-	}}, emitOpts{cause: &sw.cause})
+	}}, hubchat.EmitOpts{Cause: &sw.cause})
 	if sw.task != nil {
 		prev, _ := h.migrationAttemptNumber(ctx, *sw.task)
 		now := time.Now().UTC()

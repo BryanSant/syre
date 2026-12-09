@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -180,7 +181,7 @@ func (h *Hub) AskStopShells(ctx context.Context, taskID, chatID string, idents [
 			rt.mu.Unlock()
 			res.Delivery = "after_turn"
 		default:
-			if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text}); err != nil {
+			if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: text}); err != nil {
 				return ShellActionResult{}, err
 			}
 			res.Delivery = "now"
@@ -225,7 +226,7 @@ func (h *Hub) takeFollowUpsLocked(rt *agentChatRT, chatID string) {
 		if err != nil || cs.Status == protocol.ChatStatusSuspended {
 			return
 		}
-		if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: chatID, Content: text}); err != nil {
+		if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: chatID, Content: text}); err != nil {
 			h.logger.Warn("queued shell follow-up not sent", "chat_id", chatID, "err", err)
 		}
 	})

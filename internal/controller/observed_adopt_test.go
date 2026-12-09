@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -299,7 +300,7 @@ func TestReleaseAndReadoptChat(t *testing.T) {
 	}
 
 	// Sending a prompt to a released chat is refused.
-	if err := cs.h.sendAgentChat(userCtx(), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: "hi"}); err == nil {
+	if err := cs.h.sendAgentChat(userCtx(), mustSession(t, cs.st, chat.ID), hubchat.SendRequest{SessionID: chat.ID, Content: "hi"}); err == nil {
 		t.Fatal("expected sendAgentChat to refuse released chat")
 	}
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,7 +56,7 @@ func newOrchestratorSetup(t *testing.T, maxConcurrent int) orchestratorSetup {
 	if err := json.Unmarshal(raw, &orch); err != nil || orch.ID == "" {
 		t.Fatalf("orchestrator chat: %v %s", err, raw)
 	}
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: orch.ID, Content: "keep the fleet busy"})
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: orch.ID, Content: "keep the fleet busy"})
 	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
 	finish(orch.ID, p1.TurnID)
 	return orchestratorSetup{cs: cs, w: w, b: b, orch: orch, finish: finish}
@@ -413,7 +414,7 @@ func TestVetoEscalatesWhenNotAcknowledgedAndCanBeDismissed(t *testing.T) {
 		t.Fatalf("zero ack minutes accepted: %d", code)
 	}
 	// The orchestrator is busy with a turn of its own.
-	o.b.send(protocol.MsgChatSend, chatSendRequest{SessionID: o.orch.ID, Content: "plan the release"})
+	o.b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: o.orch.ID, Content: "plan the release"})
 	busy := o.nextOrchestratorPrompt(t)
 	task := startTask(t, cs.svc, o.w, userCtx(), "w1", "rewrite the parser", nil)
 	if code, raw := cs.api(t, http.MethodPost, "/api/tasks/"+task.ID+"/veto", map[string]string{"reason": "wrong_approach"}); code != 200 {

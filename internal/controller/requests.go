@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -162,7 +163,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: &protocol.AgentElicitation{
 		ID: askID, Kind: protocol.ElicitQuestion, Title: title, Options: opts, AllowText: true,
 		Detail: "Syre resolves this automatically when you do it in a Syre terminal on " + where + ".",
-	}}, emitOpts{})
+	}}, hubchat.EmitOpts{})
 
 	timeout := h.AskUserTimeout
 	if timeout <= 0 {
@@ -184,7 +185,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	delete(rt.asks, askID)
 	rt.mu.Unlock()
 	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK,
-		Elicitation: &protocol.AgentElicitation{ID: askID, Kind: protocol.ElicitQuestion, Title: title}}, emitOpts{})
+		Elicitation: &protocol.AgentElicitation{ID: askID, Kind: protocol.ElicitQuestion, Title: title}}, hubchat.EmitOpts{})
 
 	if ans.reason == "" {
 		// Answered on the chat card: resolve the request unless another path already did.

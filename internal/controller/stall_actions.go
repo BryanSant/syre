@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -115,7 +116,7 @@ func (h *Hub) stallSendTurn(ctx context.Context, chatID, turnID, text string) {
 		unclaim()
 		return
 	}
-	if err := h.sendAgentChat(cause.With(ctx, stallCause), cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: turnID}); err != nil {
+	if err := h.sendAgentChat(cause.With(ctx, stallCause), cs, hubchat.SendRequest{SessionID: cs.ID, Content: text, TurnID: turnID}); err != nil {
 		h.logger.Info("stall note not delivered", "chat_id", chatID, "err", err)
 		unclaim()
 	}
@@ -137,7 +138,7 @@ func (h *Hub) stallSteer(ctx context.Context, cs store.ChatSession, text, steerI
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{ChatID: cs.ID, TurnID: turnID, Text: text, Steer: true, SteerID: steerID}) {
 		return errStallNotSteered
 	}
-	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: text}, emitOpts{})
+	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: text}, hubchat.EmitOpts{})
 	return nil
 }
 
@@ -169,7 +170,7 @@ func (h *Hub) stallDeliver(ctx context.Context, cs store.ChatSession, text strin
 	rt.mu.Unlock()
 	switch {
 	case !mid:
-		return h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: ids.UUID()})
+		return h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: text, TurnID: ids.UUID()})
 	case protocol.EngineCanSteer(cs.Agent):
 		return h.stallSteer(ctx, cs, text, "tell-"+ids.UUID())
 	default:
@@ -180,7 +181,7 @@ func (h *Hub) stallDeliver(ctx context.Context, cs store.ChatSession, text strin
 
 // stallNotice shows a line in the session's transcript.
 func (h *Hub) stallNotice(ctx context.Context, chatID, text string) {
-	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: text}, emitOpts{})
+	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: text}, hubchat.EmitOpts{})
 }
 
 // stallAudit records a stall action in the audit log, with the facts.

@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -435,9 +436,9 @@ func (h *Hub) suspendChat(ctx context.Context, cs store.ChatSession, by string) 
 	}
 	prev := cs.Status
 	updated, _ := h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusSuspended,
-		Text: "Suspended by " + cause.DescribeActor(causedBy)}, emitOpts{
-		cause: &causedBy,
-		update: func(s *store.ChatSession) {
+		Text: "Suspended by " + cause.DescribeActor(causedBy)}, hubchat.EmitOpts{
+		Cause: &causedBy,
+		Update: func(s *store.ChatSession) {
 			s.SuspendedBy, s.SuspendedPrev = by, prev
 		},
 	})
@@ -476,9 +477,9 @@ func (h *Hub) resumeChat(ctx context.Context, cs store.ChatSession) (store.ChatS
 	if wc := h.workerConnFor(cs.WorkerID); wc != nil && !h.sendWorkerJSON(wc, protocol.MsgAgentChatResume, protocol.AgentChatSuspend{ChatID: cs.ID}) {
 		return cs, errChatControlUndelivered
 	}
-	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: prev, Text: "Resumed by " + cause.DescribeActor(causedBy)}, emitOpts{
-		cause: &causedBy,
-		update: func(s *store.ChatSession) {
+	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: prev, Text: "Resumed by " + cause.DescribeActor(causedBy)}, hubchat.EmitOpts{
+		Cause: &causedBy,
+		Update: func(s *store.ChatSession) {
 			s.SuspendedBy, s.SuspendedPrev = "", ""
 		},
 	})
@@ -542,9 +543,9 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 				Kind:   protocol.EventStatus,
 				Status: protocol.ChatStatusIdle,
 				Text:   "Stopped by " + cause.DescribeActor(causedBy),
-			}, emitOpts{
-				cause: &causedBy,
-				update: func(s *store.ChatSession) {
+			}, hubchat.EmitOpts{
+				Cause: &causedBy,
+				Update: func(s *store.ChatSession) {
 					s.SuspendedBy, s.SuspendedPrev = "", ""
 				},
 			})
