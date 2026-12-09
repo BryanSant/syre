@@ -57,11 +57,13 @@ func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 
-	// Create an Auto-mode chat (default approval mode).
+	// Create an Auto-mode chat (default approval mode) on a connected machine.
+	w := cs.connectAgentWorker(t, "worker-auto-90", "auto-box", claudeAccount("claude", true))
 	chat := store.ChatSession{
 		ID:           "chat-auto-90",
 		Title:        "Auto 90s chat",
 		Backend:      store.ChatBackendAgent,
+		WorkerID:     "worker-auto-90",
 		Agent:        "claude",
 		ApprovalMode: protocol.ApprovalModeAuto,
 	}
@@ -148,6 +150,10 @@ func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 			item.Delegation != nil &&
 			item.Delegation.State == store.DelegationDelivered
 	})
+	resp, err := protocol.DecodePayload[protocol.AgentChatRespond](w.expect(protocol.MsgAgentChatRespond, 3*time.Second))
+	if err != nil || resp.ElicitationID != "perm-fast" || resp.OptionID != "once" {
+		t.Fatalf("the machine got %+v (err %v)", resp, err)
+	}
 }
 
 func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
@@ -247,8 +253,9 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	cs.h.questions.autoPermTimeoutOverride = 220 * time.Millisecond
 	cs.h.questions.mu.Unlock()
 
+	cs.connectAgentWorker(t, "worker-hold", "hold-box", claudeAccount("claude", true))
 	chat := store.ChatSession{
-		ID: "chat-hold", Title: "Hold chat", Backend: store.ChatBackendAgent, Agent: "claude",
+		ID: "chat-hold", Title: "Hold chat", Backend: store.ChatBackendAgent, WorkerID: "worker-hold", Agent: "claude",
 		ApprovalMode: protocol.ApprovalModeAuto,
 	}
 	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
