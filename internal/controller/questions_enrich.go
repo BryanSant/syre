@@ -139,8 +139,9 @@ func (h *Hub) enrichQuestion(ctx context.Context, id string) {
 	}
 	resolved := make([]store.QuestionRef, len(q.Refs))
 	changed := false
+	calls := &chatToolCalls{h: h, chatID: q.ChatID}
 	for i, r := range q.Refs {
-		resolved[i] = h.resolveRefCached(ctx, q, r)
+		resolved[i] = h.resolveRefCached(ctx, q, r, calls)
 		if resolved[i] != r {
 			changed = true
 		}
@@ -161,7 +162,7 @@ func (h *Hub) enrichQuestion(ctx context.Context, id string) {
 	}
 }
 
-func (h *Hub) resolveRefCached(ctx context.Context, q store.Question, r store.QuestionRef) store.QuestionRef {
+func (h *Hub) resolveRefCached(ctx context.Context, q store.Question, r store.QuestionRef, calls *chatToolCalls) store.QuestionRef {
 	key := r.Kind + ":" + r.Ref
 	if r.Kind == "file" || r.Kind == "pr" {
 		key += "@" + q.ChatID // relative to the asking session's repository
@@ -174,16 +175,23 @@ func (h *Hub) resolveRefCached(ctx context.Context, q store.Question, r store.Qu
 	}
 	h.questions.mu.Unlock()
 	rctx, cancel := context.WithTimeout(ctx, refResolveTimeout)
-	out := h.resolveRef(rctx, q, r)
+	out := h.resolveRef(rctx, q, r, calls)
 	cancel()
+	now := time.Now()
 	h.questions.mu.Lock()
-	h.questions.refCache[key] = refCacheEntry{ref: out, at: time.Now()}
+	// Expired entries go as new ones come, so the cache holds only the last TTL's refs.
+	for k, e := range h.questions.refCache {
+		if now.Sub(e.at) >= refCacheTTL {
+			delete(h.questions.refCache, k)
+		}
+	}
+	h.questions.refCache[key] = refCacheEntry{ref: out, at: now}
 	h.questions.mu.Unlock()
 	return out
 }
 
 // resolveRef resolves one reference; unresolvable ones are returned as they are.
-func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.QuestionRef) store.QuestionRef {
+func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.QuestionRef, calls *chatToolCalls) store.QuestionRef {
 	switch r.Kind {
 	case "issue":
 		if norm := ids.Normalize(r.Ref); ids.Valid(ids.Issue, norm) {
@@ -248,7 +256,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 			r.Title, r.Status, r.Resolved = oneLine(other.Prompt, 120), other.Status, true
 		}
 	case "file":
-		if desc := h.fileActivity(ctx, q.ChatID, r.Ref); desc != "" {
+		if desc := fileActivity(calls.get(ctx), r.Ref); desc != "" {
 			r.Excerpt, r.Resolved = desc, true
 			r.Title = r.Ref
 		}
@@ -291,19 +299,24 @@ func githubSlug(remote string) string {
 	return m[1] + "/" + m[2]
 }
 
-// fileActivity describes what the asking session did with a file ("edited 2× in this
-// session"), from its tool calls.
-func (h *Hub) fileActivity(ctx context.Context, chatID, path string) string {
-	evs, err := h.store.ListChatEvents(ctx, chatID, 0, 5000)
+// chatToolCalls are a chat's tool-call events (a call's updates included), read once per
+// enrichment however many file refs the question has.
+type chatToolCalls struct {
+	h      *Hub
+	chatID string
+	loaded bool
+	calls  []*protocol.AgentToolCall
+}
+
+func (c *chatToolCalls) get(ctx context.Context) []*protocol.AgentToolCall {
+	if c.loaded {
+		return c.calls
+	}
+	c.loaded = true
+	evs, err := c.h.store.ListChatEvents(ctx, c.chatID, 0, 5000)
 	if err != nil {
-		return ""
+		return nil
 	}
-	clean := strings.TrimPrefix(path, "./")
-	if i := strings.LastIndex(clean, ":"); i > 0 && strings.Trim(clean[i+1:], "0123456789") == "" {
-		clean = clean[:i]
-	}
-	counts := map[protocol.ToolCallKind]int{}
-	seen := map[string]bool{}
 	for _, e := range evs {
 		if e.Kind != protocol.EventToolCall {
 			continue
@@ -312,7 +325,21 @@ func (h *Hub) fileActivity(ctx context.Context, chatID, path string) string {
 		if json.Unmarshal([]byte(e.JSON), &ev) != nil || ev.ToolCall == nil {
 			continue
 		}
-		tc := ev.ToolCall
+		c.calls = append(c.calls, ev.ToolCall)
+	}
+	return c.calls
+}
+
+// fileActivity describes what the asking session did with a file ("edited 2× in this
+// session"), from its tool calls.
+func fileActivity(calls []*protocol.AgentToolCall, path string) string {
+	clean := strings.TrimPrefix(path, "./")
+	if i := strings.LastIndex(clean, ":"); i > 0 && strings.Trim(clean[i+1:], "0123456789") == "" {
+		clean = clean[:i]
+	}
+	counts := map[protocol.ToolCallKind]int{}
+	seen := map[string]bool{}
+	for _, tc := range calls {
 		if seen[tc.ID] {
 			continue
 		}
