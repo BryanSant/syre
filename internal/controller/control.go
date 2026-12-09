@@ -115,21 +115,18 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 		return FleetPauseState{}, err
 	}
 	affected := 0
-	if tasks, err := h.store.ListTasks(ctx, "", "", 500); err == nil {
-		for _, t := range tasks {
-			if suspendable(t) {
-				if _, err := h.suspendTask(ctx, t, store.SuspendedByPause); err == nil {
-					affected++
-				}
+	tasks, chats := h.liveSessions(ctx, "")
+	for _, t := range tasks {
+		if suspendable(t) {
+			if _, err := h.suspendTask(ctx, t, store.SuspendedByPause); err == nil {
+				affected++
 			}
 		}
 	}
-	if chats, err := h.store.ListChatSessions(ctx, 500); err == nil {
-		for _, cs := range chats {
-			if cs.Backend == store.ChatBackendAgent && chatBusy(cs.Status) {
-				if _, err := h.suspendChat(ctx, cs, store.SuspendedByPause); err == nil {
-					affected++
-				}
+	for _, cs := range chats {
+		if chatBusy(cs.Status) {
+			if _, err := h.suspendChat(ctx, cs, store.SuspendedByPause); err == nil {
+				affected++
 			}
 		}
 	}
@@ -149,23 +146,20 @@ func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
 		return FleetPauseState{}, err
 	}
 	affected := 0
-	if tasks, err := h.store.ListTasks(ctx, protocol.TaskStatusSuspended, "", 500); err == nil {
-		for _, t := range tasks {
-			if t.SuspendedBy == store.SuspendedByPause {
-				if _, err := h.resumeTask(ctx, t); err == nil {
-					affected++
-				}
+	// A task the pause asked to suspend may still be running if the worker never
+	// confirmed; resumeTask clears its marker so it isn't resumed by surprise later.
+	tasks, chats := h.liveSessions(ctx, "")
+	for _, t := range tasks {
+		if t.SuspendedBy == store.SuspendedByPause {
+			if _, err := h.resumeTask(ctx, t); err == nil {
+				affected++
 			}
 		}
 	}
-	// A task the pause asked to suspend may still be running if the worker never
-	// confirmed; clear its marker so it isn't resumed by surprise later.
-	if chats, err := h.store.ListChatSessions(ctx, 500); err == nil {
-		for _, cs := range chats {
-			if cs.SuspendedBy == store.SuspendedByPause {
-				if _, err := h.resumeChat(ctx, cs); err == nil {
-					affected++
-				}
+	for _, cs := range chats {
+		if cs.SuspendedBy == store.SuspendedByPause {
+			if _, err := h.resumeChat(ctx, cs); err == nil {
+				affected++
 			}
 		}
 	}
@@ -194,21 +188,16 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 		return FleetPauseState{}, err
 	}
 	affected := 0
-	if tasks, err := h.store.ListTasks(ctx, "", "", 500); err == nil {
-		for _, t := range tasks {
-			if t.Origin != protocol.TaskOriginExternal && !protocol.IsTerminalTaskStatus(t.Status) {
-				if _, err := h.cancelTaskWithGrace(ctx, t.ID, "stop everything", graceS); err == nil {
-					affected++
-				}
-			}
+	tasks, chats := h.liveSessions(ctx, "")
+	for _, t := range tasks {
+		if _, err := h.cancelTaskWithGrace(ctx, t.ID, "stop everything", graceS); err == nil {
+			affected++
 		}
 	}
-	if chats, err := h.store.ListChatSessions(ctx, 500); err == nil {
-		for _, cs := range chats {
-			if cs.Backend == store.ChatBackendAgent && (chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended) {
-				if _, err := h.stopChatWithGrace(ctx, cs, graceS, false); err == nil {
-					affected++
-				}
+	for _, cs := range chats {
+		if chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended {
+			if _, err := h.stopChatWithGrace(ctx, cs, graceS, false); err == nil {
+				affected++
 			}
 		}
 	}
@@ -650,15 +639,63 @@ func (h *Hub) broadcastWorker(ctx context.Context, workerID string) {
 
 // machineSessions lists a machine's live managed tasks and agent chats.
 func (h *Hub) machineSessions(ctx context.Context, workerID string) ([]store.Task, []store.ChatSession) {
+	if workerID == "" {
+		return nil, nil
+	}
+	live, chats := h.liveSessions(ctx, workerID)
+	tasks := live[:0]
+	for _, t := range live {
+		if t.Status != protocol.TaskStatusQueued {
+			tasks = append(tasks, t)
+		}
+	}
+	return tasks, chats
+}
+
+// liveTaskStatuses are the task statuses that are not terminal: queued, or holding a
+// slot.
+var liveTaskStatuses = append([]string{protocol.TaskStatusQueued}, slotTaskStatuses...)
+
+// liveTaskLimit bounds one status's read; live tasks never come near it.
+const liveTaskLimit = 1 << 20
+
+// liveSessions lists the managed tasks that are not terminal and the agent chats on
+// workerID, or across the fleet when workerID is "". It reads by status and by
+// machine, so no amount of finished work pushes a live session out of a page.
+func (h *Hub) liveSessions(ctx context.Context, workerID string) ([]store.Task, []store.ChatSession) {
 	var tasks []store.Task
-	if ts, err := h.store.ListTasks(ctx, "", workerID, 500); err == nil {
+	for _, status := range liveTaskStatuses {
+		ts, err := h.store.ListTasks(ctx, status, workerID, liveTaskLimit)
+		if err != nil {
+			h.logger.Warn("list live tasks failed", "status", status, "worker_id", workerID, "err", err)
+			continue
+		}
 		for _, t := range ts {
-			if t.Origin != protocol.TaskOriginExternal && !protocol.IsTerminalTaskStatus(t.Status) && t.Status != protocol.TaskStatusQueued {
+			if t.Origin != protocol.TaskOriginExternal {
 				tasks = append(tasks, t)
 			}
 		}
 	}
-	chats, _ := h.store.ListChatSessionsByWorker(ctx, workerID)
+	workers := []string{workerID}
+	if workerID == "" {
+		ws, err := h.store.ListWorkers(ctx)
+		if err != nil {
+			h.logger.Warn("list workers for live chats failed", "err", err)
+		}
+		workers = workers[:0]
+		for _, w := range ws {
+			workers = append(workers, w.ID)
+		}
+	}
+	var chats []store.ChatSession
+	for _, id := range workers {
+		cs, err := h.store.ListChatSessionsByWorker(ctx, id)
+		if err != nil {
+			h.logger.Warn("list live chats failed", "worker_id", id, "err", err)
+			continue
+		}
+		chats = append(chats, cs...)
+	}
 	return tasks, chats
 }
 
@@ -787,26 +824,23 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 	cause := causeFrom(ctx)
 	defer h.beginDeliveryBatch()()
 	n := 0
-	if tasks, err := h.store.ListTasks(ctx, "", "", 500); err == nil {
-		for _, t := range tasks {
-			if t.ProjectID == proj.ID && t.Origin != protocol.TaskOriginExternal && !protocol.IsTerminalTaskStatus(t.Status) {
-				if _, err := h.cancelTaskWithGrace(ctx, t.ID, "stop project", graceS); err == nil {
-					n++
-				}
+	tasks, chats := h.liveSessions(ctx, "")
+	for _, t := range tasks {
+		if t.ProjectID == proj.ID {
+			if _, err := h.cancelTaskWithGrace(ctx, t.ID, "stop project", graceS); err == nil {
+				n++
 			}
 		}
 	}
-	if issues, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: proj.ID, Limit: 500}); err == nil {
-		for _, tk := range issues {
-			if sessions, sErr := h.store.ListChatSessionsByIssue(ctx, tk.ID); sErr == nil {
-				for _, cs := range sessions {
-					if cs.Backend == store.ChatBackendAgent && cs.QuestionID == "" && (chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended) {
-						if _, err := h.stopChatWithGrace(ctx, cs, graceS, false); err == nil {
-							n++
-						}
-					}
-				}
-			}
+	for _, cs := range chats {
+		if cs.IssueID == "" || cs.QuestionID != "" || (!chatBusy(cs.Status) && cs.Status != protocol.ChatStatusSuspended) {
+			continue
+		}
+		if tk, err := h.store.GetIssue(ctx, cs.IssueID); err != nil || tk.ProjectID != proj.ID {
+			continue
+		}
+		if _, err := h.stopChatWithGrace(ctx, cs, graceS, false); err == nil {
+			n++
 		}
 	}
 	msg := fmt.Sprintf("%s stopped project %s (%s): %d active session(s) stopped (grace %ds)",

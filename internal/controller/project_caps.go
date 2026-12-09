@@ -17,10 +17,12 @@ type projectCaps struct {
 	caps    map[string]int
 	running map[string]int
 	names   map[string]string
+	// unknown: live work could not be counted, so every capped project is full.
+	unknown bool
 }
 
-// liveTaskStatuses are the statuses that hold one of a project's slots.
-var liveTaskStatuses = []string{protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusWaitingInput, protocol.TaskStatusIdle, protocol.TaskStatusSuspended}
+// slotTaskStatuses are the statuses that hold one of a project's slots.
+var slotTaskStatuses = []string{protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusWaitingInput, protocol.TaskStatusIdle, protocol.TaskStatusSuspended}
 
 // loadProjectCaps reads the capped projects and counts their live work; nil when no
 // project has a cap.
@@ -39,10 +41,14 @@ func (h *Hub) loadProjectCaps(ctx context.Context) *projectCaps {
 	if len(pc.caps) == 0 {
 		return nil
 	}
-	for _, st := range liveTaskStatuses {
-		tasks, err := h.store.ListTasks(ctx, st, "", 5000)
+	for _, st := range slotTaskStatuses {
+		tasks, err := h.store.ListTasks(ctx, st, "", liveTaskLimit)
 		if err != nil {
-			continue
+			// Live work cannot be counted: every capped project counts as full rather
+			// than letting its cap be exceeded.
+			h.logger.Warn("count live work for project caps failed", "status", st, "err", err)
+			pc.unknown = true
+			return pc
 		}
 		for _, t := range tasks {
 			// An observed session is not Syre's work; the user's chat session on an issue
@@ -64,6 +70,9 @@ func (pc *projectCaps) full(project string) (string, bool) {
 		return "", false
 	}
 	limit, capped := pc.caps[project]
+	if capped && pc.unknown {
+		return fmt.Sprintf("project %s has a limit of %d running at once and its running work could not be counted", pc.names[project], limit), true
+	}
 	if !capped || pc.running[project] < limit {
 		return "", false
 	}
