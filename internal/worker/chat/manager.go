@@ -1155,10 +1155,11 @@ func (m *Manager) watchDone(c *chatState, gen int, done <-chan struct{}) {
 		c.mu.Unlock()
 		return
 	}
+	agent := c.opts.Agent
 	c.mu.Unlock()
 	m.onEngineEvent(c, gen, protocol.AgentChatEvent{
 		Kind:  protocol.EventError,
-		Error: &protocol.AgentChatError{Kind: protocol.ErrKindExit, Message: c.opts.Agent + " exited unexpectedly"},
+		Error: &protocol.AgentChatError{Kind: protocol.ErrKindExit, Message: agent + " exited unexpectedly"},
 	})
 }
 
