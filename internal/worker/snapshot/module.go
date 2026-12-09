@@ -417,13 +417,19 @@ func (m *Module) checkouts(ctx context.Context, p protocol.SnapshotRestore) []pr
 	out := make([]protocol.SnapshotRestoredRepo, len(p.Repos))
 	// abort answers the restore failed at repo failed (its error err; nil: recorded
 	// already): every repo without an error of its own was not restored because of it.
+	// A reused checkout stays where the restore moved it (only checkouts it made are
+	// removed), so its answer keeps its path and the stash holding what it had.
 	abort := func(failed int, err error) []protocol.SnapshotRestoredRepo {
 		if err != nil {
 			out[failed] = restoreFailure(p.Repos[failed].Repo, err)
 		}
 		for i, r := range p.Repos {
 			if out[i].Error == "" {
-				out[i] = protocol.SnapshotRestoredRepo{Repo: r.Repo, Aborted: true, Error: "not restored: " + p.Repos[failed].Repo + " failed"}
+				res := protocol.SnapshotRestoredRepo{Repo: r.Repo, Aborted: true, Error: "not restored: " + p.Repos[failed].Repo + " failed"}
+				if out[i].Reused {
+					res.Path, res.Source, res.Reused, res.Stashed = out[i].Path, out[i].Source, true, out[i].Stashed
+				}
+				out[i] = res
 			}
 		}
 		return out

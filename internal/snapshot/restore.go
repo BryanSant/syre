@@ -352,6 +352,12 @@ func (s *Service) restore(ctx context.Context, machine string, msg protocol.Snap
 			continue
 		}
 		if len(errs) > 0 {
+			// A checkout the failed restore reused stays moved: say where its work went.
+			for _, r := range res.Repos {
+				if r.Stashed != "" {
+					errs = append(errs, fmt.Errorf("%s: what its checkout had uncommitted is in the stash %q", r.Repo, r.Stashed))
+				}
+			}
 			return protocol.SnapshotRestored{}, fmt.Errorf("%w: %w", ErrConflict, errors.Join(errs...))
 		}
 		return res, nil
