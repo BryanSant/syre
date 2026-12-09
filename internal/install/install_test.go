@@ -132,7 +132,7 @@ func TestRenderPlist(t *testing.T) {
 func TestRenderUnit(t *testing.T) {
 	u := string(RenderUnit("Syre worker daemon (t)",
 		[]string{"/home/a/bin/syred", "run", "--config", "/home/a/.syre/syred-t.toml", "--tag=x=100%"},
-		map[string]string{"PATH": "/home/a/.local/bin:/usr/bin"}, "/home/a", 0))
+		map[string]string{"PATH": "/home/a/.local/bin:/usr/bin", "PS1": "$ 100%"}, "/home/a", 0))
 	if strings.Contains(u, "RestartPreventExitStatus") {
 		t.Errorf("syred's unit stops restarting on an exit status:\n%s", u)
 	}
@@ -143,6 +143,8 @@ func TestRenderUnit(t *testing.T) {
 		"Description=Syre worker daemon (t)\n",
 		`ExecStart="/home/a/bin/syred" "run" "--config" "/home/a/.syre/syred-t.toml" "--tag=x=100%%"` + "\n",
 		`Environment="PATH=/home/a/.local/bin:/usr/bin"` + "\n",
+		// systemd expands specifiers in Environment=, not variables: "$" stays single.
+		`Environment="PS1=$ 100%%"` + "\n",
 		"WorkingDirectory=/home/a\n",
 		"Restart=always\n",
 		"KillMode=mixed\n",

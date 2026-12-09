@@ -28,6 +28,13 @@ func systemdQuote(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
+// systemdEnvQuote quotes one Environment= assignment. systemd expands specifiers there
+// but not variables, so "$" stays as is (doubled, it would reach the daemon doubled).
+func systemdEnvQuote(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%")
+	return `"` + r.Replace(s) + `"`
+}
+
 // RenderUnit renders the systemd user unit. terminalExit, when not 0, is an exit status
 // after which the unit is not restarted (RestartPreventExitStatus): running.ExitRefused,
 // a refusal (a hub's of its database, a syred's without a credential) no restart changes.
@@ -48,7 +55,7 @@ func RenderUnit(description string, argv []string, env map[string]string, workDi
 		b.WriteString("WorkingDirectory=" + strings.ReplaceAll(workDir, "%", "%%") + "\n")
 	}
 	for _, k := range sortedKeys(env) {
-		b.WriteString("Environment=" + systemdQuote(k+"="+env[k]) + "\n")
+		b.WriteString("Environment=" + systemdEnvQuote(k+"="+env[k]) + "\n")
 	}
 	b.WriteString("ExecStart=" + strings.Join(words, " ") + "\n")
 	b.WriteString("Restart=always\n")
