@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // globalConfig is the global config every test git reads in place of the host's.
@@ -73,7 +75,7 @@ func Env(t testing.TB, extra ...string) []string {
 // Command is git with args in dir ("": the test's working directory), hermetic. Callers
 // that add to its environment or input use it; the rest use Run or Try.
 func Command(t testing.TB, dir string, args ...string) *exec.Cmd {
-	cmd := exec.Command("git", args...)
+	cmd := executil.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = Env(t)
 	return cmd
