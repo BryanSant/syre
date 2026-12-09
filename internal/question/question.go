@@ -479,10 +479,26 @@ func (s *Service) AskUserAnswer(ctx context.Context, chatID string, raw AskUserI
 // AskUserWait runs ask_user and returns the tool result text and, when the call ended
 // with an answer, the question id.
 func (s *Service) AskUserWait(ctx context.Context, chatID string, raw AskUserInput) (string, string, error) {
+	cs, q, reused, err := s.createAsk(ctx, chatID, raw)
+	if err != nil {
+		return "", "", err
+	}
+	if text, qid, ok := s.answerAskAtOnce(ctx, q, reused); ok {
+		return text, qid, nil
+	}
+	w := s.registerAsk(chatID, q.ID)
+	s.showAsk(ctx, cs, q, reused)
+	return s.askOutcome(ctx, q, s.waitAsk(ctx, w, cs.Agent))
+}
+
+// createAsk validates an ask_user call (an under-specified one is recorded as a reject
+// and its error goes back to the agent) and creates its question, or re-attaches to the
+// chat's open one with the same prompt and options (reused).
+func (s *Service) createAsk(ctx context.Context, chatID string, raw AskUserInput) (store.ChatSession, store.Question, bool, error) {
 	in := normalizeAskInput(raw)
 	cs, err := s.store.GetChatSession(ctx, chatID)
 	if err != nil {
-		return "", "", errors.New("chat not found")
+		return cs, store.Question{}, false, errors.New("chat not found")
 	}
 	if verr := validateAsk(in); verr != nil {
 		if err := s.store.AddQuestionReject(context.WithoutCancel(ctx), store.QuestionReject{
@@ -490,7 +506,7 @@ func (s *Service) AskUserWait(ctx context.Context, chatID string, raw AskUserInp
 		}); err != nil {
 			s.logger.Warn("record question reject failed", "chat_id", chatID, "err", err)
 		}
-		return "", "", verr
+		return cs, store.Question{}, false, verr
 	}
 	allowText := len(in.Options) == 0
 	if in.AllowText != nil {
@@ -512,64 +528,81 @@ func (s *Service) AskUserWait(ctx context.Context, chatID string, raw AskUserInp
 		Recommendation: recID, Rationale: in.Rationale, Category: in.Category, Impact: in.Impact, Reversibility: in.Reversibility, Blocks: in.Blocks,
 	}
 	q, reused, err := s.CreateOrReuse(ctx, cs, q)
-	if err != nil {
-		return "", "", err
-	}
-	// An identical re-ask after the answer arrived but before it was delivered gets it now.
+	return cs, q, reused, err
+}
+
+// answerAskAtOnce answers an ask_user call without waiting: an identical re-ask whose
+// answer arrived but was not delivered yet gets it, and a new question that Level 2
+// (full_autopilot) answers with its recommendation commits with zero grace, never
+// entering Needs You or showing an inline card. ok reports that it answered.
+func (s *Service) answerAskAtOnce(ctx context.Context, q store.Question, reused bool) (text, questionID string, ok bool) {
 	if reused && q.Status == store.QuestionAnswered {
 		if cur, ok := s.claimDelivery(ctx, q.ID, store.DeliveryTool); ok {
-			return answerResultText(cur), q.ID, nil
+			return answerResultText(cur), q.ID, true
 		}
 	}
-	// Level 2 (full_autopilot) with recommendation-first commits immediately with zero
-	// grace wait and never enters Needs You or shows an inline elicitation.
 	if !reused && q.Status == store.QuestionOpen {
 		if answered, ok := s.TryImmediateAutopilot(ctx, q, true); ok {
 			s.bg.Go(func(bctx context.Context) { s.Enrich(bctx, answered.ID) })
-			return answerResultText(answered), answered.ID, nil
+			return answerResultText(answered), answered.ID, true
 		}
 	}
+	return "", "", false
+}
 
-	elID := ElicitationID(q.ID)
-	ask := NewPendingAsk(q.ID)
-	rt := s.chats.Runtime(chatID)
-	rt.Locked(func(st RuntimeState) {
-		if old := st.Asks[elID]; old != nil {
-			// A previous call for the same card is superseded by this one.
+// askWaiter is an ask_user call waiting on its question's card in a chat.
+type askWaiter struct {
+	rt   Runtime
+	elID string
+	ask  *PendingAsk
+}
+
+// registerAsk makes the call the waiter of question questionID's card in chatID; a
+// previous call for the same card is superseded by this one.
+func (s *Service) registerAsk(chatID, questionID string) askWaiter {
+	w := askWaiter{rt: s.chats.Runtime(chatID), elID: ElicitationID(questionID), ask: NewPendingAsk(questionID)}
+	w.rt.Locked(func(st RuntimeState) {
+		if old := st.Asks[w.elID]; old != nil {
 			old.Answer <- AskAnswer{Reason: AskSuperseded}
 		}
-		st.Asks[elID] = ask
+		st.Asks[w.elID] = w.ask
 	})
-	silentAutopilot := false
+	return w
+}
+
+// showAsk shows a waiting ask_user question: its card in the chat, the chat's asking
+// activity and, for a new question, its follow-ups (AfterCreated). A new question that
+// full autopilot hands to the Orchestrator is delegated first instead and never shown,
+// so it never appears in Needs You.
+func (s *Service) showAsk(ctx context.Context, cs store.ChatSession, q store.Question, reused bool) {
 	if !reused {
 		level, _ := s.EffectiveAutonomy(ctx, q)
 		if level == store.QuestionAutonomyFullAutopilot {
-			// Full autopilot falling back to orchestrator: transition to delegated before
-			// broadcasting so the question never appears in Needs You.
 			if _, derr := s.DelegateWithLevel(cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); derr == nil {
-				silentAutopilot = true
 				s.bg.Go(func(bctx context.Context) { s.Enrich(bctx, q.ID) })
+				return
 			}
 		}
 	}
-	if !silentAutopilot {
-		s.showQuestionInChat(ctx, q)
-		// The hub knows best that the agent now waits for the user (its tool call shows as
-		// running to the worker).
-		s.activity.Set(protocol.SessionActivity{ChatID: chatID, WorkerID: cs.WorkerID, State: protocol.ActivityAsking,
-			Tool: "ask_user", Label: textutil.Clip(q.Prompt, 160), Source: protocol.ActivitySourceHub})
-		if !reused {
-			s.AfterCreated(q)
-		}
+	s.showQuestionInChat(ctx, q)
+	// The hub knows best that the agent now waits for the user (its tool call shows as
+	// running to the worker).
+	s.activity.Set(protocol.SessionActivity{ChatID: q.ChatID, WorkerID: cs.WorkerID, State: protocol.ActivityAsking,
+		Tool: "ask_user", Label: textutil.Clip(q.Prompt, 160), Source: protocol.ActivitySourceHub})
+	if !reused {
+		s.AfterCreated(q)
 	}
+}
 
-	timer := time.NewTimer(s.askWait(cs.Agent))
+// waitAsk waits for w's answer until the agent's call limit (askWait), the call's ctx or
+// the hub's lifetime ends. A waiter someone took out to answer gets that answer.
+func (s *Service) waitAsk(ctx context.Context, w askWaiter, agent string) AskAnswer {
+	timer := time.NewTimer(s.askWait(agent))
 	defer timer.Stop()
 	var ans AskAnswer
-	received := false
 	select {
-	case ans = <-ask.Answer:
-		received = true
+	case ans = <-w.ask.Answer:
+		return ans
 	case <-timer.C:
 		ans = AskAnswer{Reason: AskTimeout}
 	case <-ctx.Done():
@@ -577,24 +610,28 @@ func (s *Service) AskUserWait(ctx context.Context, chatID string, raw AskUserInp
 	case <-s.life.Done():
 		ans = AskAnswer{Reason: AskShutdown}
 	}
-	if !received {
-		var taken bool
-		rt.Locked(func(st RuntimeState) {
-			taken = st.Asks[elID] != ask
-			if !taken {
-				delete(st.Asks, elID)
-			}
-		})
-		if taken {
-			// Someone took this waiter out to answer it: whoever did sends exactly once,
-			// so the answer is (about to be) in the channel.
-			select {
-			case a := <-ask.Answer:
-				ans = a
-			case <-time.After(2 * time.Second):
-			}
+	var taken bool
+	w.rt.Locked(func(st RuntimeState) {
+		taken = st.Asks[w.elID] != w.ask
+		if !taken {
+			delete(st.Asks, w.elID)
+		}
+	})
+	if taken {
+		// Someone took this waiter out to answer it: whoever did sends exactly once,
+		// so the answer is (about to be) in the channel.
+		select {
+		case a := <-w.ask.Answer:
+			ans = a
+		case <-time.After(2 * time.Second):
 		}
 	}
+	return ans
+}
+
+// askOutcome is the tool result of an ask_user call that ended with ans, and the
+// question id when it carries the answer.
+func (s *Service) askOutcome(ctx context.Context, q store.Question, ans AskAnswer) (string, string, error) {
 	if ans.Final {
 		return ans.Text, q.ID, nil
 	}
