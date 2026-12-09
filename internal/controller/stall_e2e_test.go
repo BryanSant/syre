@@ -349,6 +349,11 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	if v := cs.stallView(chat.ID); v.Wait.Label() != "CI checks of PR 12" || v.Wait.Until.Sub(v.Wait.DeclaredAt) != 2*time.Hour {
 		t.Fatalf("wait = %+v", v.Wait)
 	}
+	// The run ends its turn before the quiet starts: checks that finish while the turn
+	// still runs are steered into it as a note, not sent as the wake this test is about.
+	waitFor(t, 30*time.Second, "the declaring turn ends", func() bool {
+		return len(cs.chatTexts(t, chat.ID, protocol.EventTurnEnd)) == 1
+	})
 	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second, Orchestrator: 2 * time.Second, End: 2 * time.Second})
 	// Quiet well past every threshold of the ladder: no note, no interrupt, the run open.
 	clock.quietFor(cs, time.Minute, 2*time.Second)
