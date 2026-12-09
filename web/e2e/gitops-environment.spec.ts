@@ -64,7 +64,7 @@ async function setUpProject(api: Api, name: string): Promise<{ id: string }> {
 test.use({ serviceWorkers: 'block' });
 
 test.describe('Gitops environments', () => {
-  test('Settings → Environments makes a gitops environment; Ship shows it and its deploy', async ({ page, isMobile, env, api }) => {
+  test('Settings → Environments makes a gitops environment; Ship shows it and its deploy', async ({ page, isMobile, api }) => {
     test.skip(isMobile, 'Settings is a desktop dialog; the phone test below reads Ship');
     await page.goto('/work');
     const name = `Gitops ${Date.now()}`;
@@ -123,7 +123,7 @@ test.describe('Gitops environments', () => {
     }
   });
 
-  test('the phone’s Ship shows a gitops environment and its deploy, in one column', async ({ page, isMobile, env, api }) => {
+  test('the phone’s Ship shows a gitops environment and its deploy, in one column', async ({ page, isMobile, api }) => {
     test.skip(!isMobile, 'the desktop test above makes it in Settings');
     await page.goto('/inbox');
     const name = `Gitops phone ${Date.now()}`;

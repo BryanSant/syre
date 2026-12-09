@@ -78,7 +78,7 @@ test.describe('Background jobs dock', () => {
 test.describe('Background jobs of an observed session', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('expanding a job shows what its machine reads: a shell’s output, a sub-agent’s steps', async ({ page, env, api }) => {
+  test('expanding a job shows what its machine reads: a shell’s output, a sub-agent’s steps', async ({ page, env }) => {
     const sock = await proxySocket(page);
     const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
     const now = new Date().toISOString();

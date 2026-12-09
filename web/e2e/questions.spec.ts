@@ -62,7 +62,9 @@ async function expectOrchestratorAnswered(api: Api, sid: string): Promise<void> 
     await expect.poll(async () => (await find())?.answer?.by?.actor, { timeout: 60_000 }).toBe('orchestrator');
   } catch (err) {
     const q = await find().catch(() => undefined);
-    throw new Error(`${(err as Error).message}\nquestion ${sid}: status=${q?.status} delegation=${JSON.stringify(q?.delegation)}`);
+    throw new Error(`${(err as Error).message}\nquestion ${sid}: status=${q?.status} delegation=${JSON.stringify(q?.delegation)}`, {
+      cause: err,
+    });
   }
 }
 

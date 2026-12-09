@@ -545,7 +545,7 @@ test.describe('Work context (desktop)', () => {
     }
   });
 
-  test("Work's + asks for a new chat; the palette's Open terminal on a machine is one click", async ({ page, api }) => {
+  test("Work's + asks for a new chat; the palette's Open terminal on a machine is one click", async ({ page }) => {
     const posts = recordSessions(page);
     await page.goto('/work');
 

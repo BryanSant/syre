@@ -83,7 +83,7 @@ test('Work board: an issue blocked by another stays dimmed until that blocker is
   await expect.poll(() => columnOf(cardB)).toBe('queued');
 });
 
-test('an issue shows its external tracker ID, live, and either ID finds it (SYR-0Q9FS)', async ({ page, env, api }) => {
+test('an issue shows its external tracker ID, live, and either ID finds it (SYR-0Q9FS)', async ({ page, api }) => {
   await page.goto('/plan');
   const created = await api<{ id: string; sid: string; slug: string } | { issue: { id: string; sid: string; slug: string } }>('POST', '/api/issues', {
     kind: 'feature',

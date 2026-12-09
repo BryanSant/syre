@@ -4,7 +4,7 @@ import solidV2Strict from 'eslint-plugin-solid/configs/v2-strict';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'public/**', 'e2e/**', 'test-results/**', 'playwright.config.ts'],
+    ignores: ['dist/**', 'node_modules/**', 'public/**', 'test-results/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -31,6 +31,14 @@ export default tseslint.config(
     ],
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
+    },
+  },
+  {
+    // Playwright reads a fixture's dependencies from its destructured first parameter, so a
+    // fixture with none is written `async ({}, use) => …`.
+    files: ['e2e/fixtures.ts'],
+    rules: {
+      'no-empty-pattern': 'off',
     },
   },
   {

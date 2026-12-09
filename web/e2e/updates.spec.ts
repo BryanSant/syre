@@ -23,7 +23,7 @@ test.describe('Check for Updates', () => {
     await expect(dialog).toBeHidden();
   });
 
-  test('the /updates deep link opens it over Command', async ({ page, env }) => {
+  test('the /updates deep link opens it over Command', async ({ page }) => {
     await page.goto('/work');
     await page.goto('/updates');
     await expect(page.getByRole('dialog', { name: 'Software update' })).toBeVisible();
