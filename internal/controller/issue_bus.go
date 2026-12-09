@@ -1761,16 +1761,23 @@ func (h *Hub) SignalPromote(ctx context.Context, c IssueCaller, seq int64, comme
 
 // --- Query Parser & Helpers ---
 
+// issueQueryFilters are the field filters of one sign in an issue query.
+type issueQueryFilters struct {
+	projects   []string
+	kinds      []string
+	statuses   []string
+	priorities []string
+	labels     []string
+	assignees  []string
+	ancestors  []string // epic:/initiative:/parent:
+	isFlags    []string
+}
+
+// parsedIssueQuery is an issue query: an issue matches when it passes every filter in
+// include and no filter in exclude (a field prefixed with "-", e.g. -status:done).
 type parsedIssueQuery struct {
-	projects       []string
-	kinds          []string
-	statuses       []string
-	priorities     []string
-	labels         []string
-	excludeLabels  []string
-	assignees      []string
-	ancestors      []string // epic:/initiative:/parent:
-	isFlags        []string
+	include        issueQueryFilters
+	exclude        issueQueryFilters
 	terms          []string
 	explicitStatus bool
 	wantClosed     bool
@@ -1790,31 +1797,31 @@ func parseIssueQuery(q string) parsedIssueQuery {
 			continue
 		}
 		vals := strings.Split(v, ",")
+		f := &pq.include
+		if neg {
+			f = &pq.exclude
+		}
 		switch strings.ToLower(k) {
 		case "project":
-			pq.projects = append(pq.projects, vals...)
+			f.projects = append(f.projects, vals...)
 		case "kind":
-			pq.kinds = append(pq.kinds, vals...)
+			f.kinds = append(f.kinds, vals...)
 		case "status":
-			pq.explicitStatus = true
-			pq.statuses = append(pq.statuses, vals...)
+			pq.explicitStatus = pq.explicitStatus || !neg
+			f.statuses = append(f.statuses, vals...)
 		case "priority":
-			pq.priorities = append(pq.priorities, vals...)
+			f.priorities = append(f.priorities, vals...)
 		case "label":
-			if neg {
-				pq.excludeLabels = append(pq.excludeLabels, vals...)
-			} else {
-				pq.labels = append(pq.labels, vals...)
-			}
+			f.labels = append(f.labels, vals...)
 		case "assignee":
-			pq.assignees = append(pq.assignees, vals...)
+			f.assignees = append(f.assignees, vals...)
 		case "epic", "initiative", "parent":
-			pq.ancestors = append(pq.ancestors, vals...)
+			f.ancestors = append(f.ancestors, vals...)
 		case "is":
-			for _, f := range vals {
-				fl := strings.ToLower(f)
-				pq.isFlags = append(pq.isFlags, fl)
-				if fl == "closed" || fl == "done" || fl == "all" {
+			for _, flag := range vals {
+				fl := strings.ToLower(flag)
+				f.isFlags = append(f.isFlags, fl)
+				if !neg && (fl == "closed" || fl == "done" || fl == "all") {
 					pq.wantClosed = true
 				}
 			}
@@ -1849,105 +1856,41 @@ func splitQueryTokens(q string) []string {
 }
 
 func matchesIssueQuery(tk store.Issue, pq parsedIssueQuery, blocked bool, byID map[string]store.Issue, projs map[string]store.Project) bool {
-	if len(pq.projects) > 0 {
-		pName := ""
-		pSID := ""
-		if p, ok := projs[tk.ProjectID]; ok {
-			pName = p.Name
-			pSID = p.SID
-		}
-		matched := false
-		for _, want := range pq.projects {
-			if strings.EqualFold(want, tk.ProjectID) || strings.EqualFold(want, pName) || strings.EqualFold(want, pSID) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
-		}
+	in, ex := pq.include, pq.exclude
+	project := func(want string) bool {
+		p := projs[tk.ProjectID]
+		return strings.EqualFold(want, tk.ProjectID) || (p.Name != "" && strings.EqualFold(want, p.Name)) || (p.SID != "" && strings.EqualFold(want, p.SID))
 	}
-	if len(pq.kinds) > 0 && !sliceContainsFold(pq.kinds, tk.Kind) {
+	kind := func(want string) bool { return strings.EqualFold(want, tk.Kind) }
+	status := func(want string) bool { return strings.EqualFold(want, tk.Status) }
+	priority := func(want string) bool { return strings.EqualFold(want, tk.Priority) }
+	label := func(want string) bool { return sliceContainsFold(tk.Labels, want) }
+	assignee := func(want string) bool {
+		if prefix, ok := strings.CutSuffix(want, "*"); ok {
+			return strings.HasPrefix(strings.ToLower(tk.Assignee), strings.ToLower(prefix))
+		}
+		return strings.EqualFold(tk.Assignee, want)
+	}
+	ancestor := func(ref string) bool { return hasAncestorRef(tk, ref, byID) }
+	// An unknown is: flag (done, all) constrains nothing either way.
+	flag := func(f string) bool { has, _ := issueHasFlag(tk, f, blocked); return has }
+	notFlag := func(f string) bool { has, known := issueHasFlag(tk, f, blocked); return known && has }
+
+	// Included: any of a field's values matches (all of them, for labels, ancestors
+	// and is: flags). Excluded: none of any field's values matches.
+	if (len(in.projects) > 0 && !slices.ContainsFunc(in.projects, project)) ||
+		(len(in.kinds) > 0 && !slices.ContainsFunc(in.kinds, kind)) ||
+		(len(in.statuses) > 0 && !slices.ContainsFunc(in.statuses, status)) ||
+		(len(in.priorities) > 0 && !slices.ContainsFunc(in.priorities, priority)) ||
+		(len(in.assignees) > 0 && !slices.ContainsFunc(in.assignees, assignee)) ||
+		!allMatch(in.labels, label) || !allMatch(in.ancestors, ancestor) || !allMatch(in.isFlags, flag) {
 		return false
 	}
-	if len(pq.statuses) > 0 && !sliceContainsFold(pq.statuses, tk.Status) {
+	if slices.ContainsFunc(ex.projects, project) || slices.ContainsFunc(ex.kinds, kind) ||
+		slices.ContainsFunc(ex.statuses, status) || slices.ContainsFunc(ex.priorities, priority) ||
+		slices.ContainsFunc(ex.assignees, assignee) || slices.ContainsFunc(ex.labels, label) ||
+		slices.ContainsFunc(ex.ancestors, ancestor) || slices.ContainsFunc(ex.isFlags, notFlag) {
 		return false
-	}
-	if len(pq.priorities) > 0 && !sliceContainsFold(pq.priorities, tk.Priority) {
-		return false
-	}
-	for _, req := range pq.labels {
-		if !sliceContainsFold(tk.Labels, req) {
-			return false
-		}
-	}
-	for _, exc := range pq.excludeLabels {
-		if sliceContainsFold(tk.Labels, exc) {
-			return false
-		}
-	}
-	if len(pq.assignees) > 0 {
-		matched := false
-		for _, want := range pq.assignees {
-			if strings.HasSuffix(want, "*") {
-				prefix := strings.TrimSuffix(want, "*")
-				if strings.HasPrefix(strings.ToLower(tk.Assignee), strings.ToLower(prefix)) {
-					matched = true
-					break
-				}
-			} else if strings.EqualFold(tk.Assignee, want) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
-		}
-	}
-	for _, ancRef := range pq.ancestors {
-		if !hasAncestorRef(tk, ancRef, byID) {
-			return false
-		}
-	}
-	for _, flag := range pq.isFlags {
-		switch flag {
-		case "ready":
-			if tk.Status != store.IssueStatusReady || blocked || tk.Lease != nil || store.IsContainerKind(tk.Kind) {
-				return false
-			}
-		case "blocked":
-			if !blocked {
-				return false
-			}
-		case "claimed":
-			if tk.Lease == nil {
-				return false
-			}
-		case "unclaimed":
-			if tk.Lease != nil {
-				return false
-			}
-		case "open":
-			if isClosedStatus(tk.Status) {
-				return false
-			}
-		case "closed":
-			if !isClosedStatus(tk.Status) {
-				return false
-			}
-		case "container":
-			if !store.IsContainerKind(tk.Kind) {
-				return false
-			}
-		case "epic":
-			if tk.Kind != store.IssueKindEpic {
-				return false
-			}
-		case "initiative":
-			if tk.Kind != store.IssueKindInitiative {
-				return false
-			}
-		}
 	}
 	if len(pq.terms) > 0 {
 		haystack := strings.ToLower(tk.Title + " " + tk.Body + " " + tk.SID + " " + tk.Slug + " " + tk.ExternalID + " " + tk.DisplayID + " " + store.IssueRef(tk))
@@ -1958,6 +1901,40 @@ func matchesIssueQuery(tk store.Issue, pq parsedIssueQuery, blocked bool, byID m
 		}
 	}
 	return true
+}
+
+func allMatch(vals []string, match func(string) bool) bool {
+	for _, v := range vals {
+		if !match(v) {
+			return false
+		}
+	}
+	return true
+}
+
+// issueHasFlag reports whether tk has the is: flag f, and whether f is a flag it knows.
+func issueHasFlag(tk store.Issue, f string, blocked bool) (has, known bool) {
+	switch f {
+	case "ready":
+		return tk.Status == store.IssueStatusReady && !blocked && tk.Lease == nil && !store.IsContainerKind(tk.Kind), true
+	case "blocked":
+		return blocked, true
+	case "claimed":
+		return tk.Lease != nil, true
+	case "unclaimed":
+		return tk.Lease == nil, true
+	case "open":
+		return !isClosedStatus(tk.Status), true
+	case "closed":
+		return isClosedStatus(tk.Status), true
+	case "container":
+		return store.IsContainerKind(tk.Kind), true
+	case "epic":
+		return tk.Kind == store.IssueKindEpic, true
+	case "initiative":
+		return tk.Kind == store.IssueKindInitiative, true
+	}
+	return true, false
 }
 
 func sliceContainsFold(list []string, target string) bool {
