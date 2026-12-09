@@ -1089,6 +1089,34 @@ func (d *Daemon) sendPorts(ctx context.Context, reqID string) {
 	d.sendJSONWithID(protocol.MsgWorkerPorts, reqID, protocol.WorkerPortsPayload{Ports: ports, CollectedAt: time.Now().UTC()})
 }
 
+// serveWorkdir answers a request about a working directory (git, checkpoints) in its own
+// goroutine within timeout: the request's directory (workdir) must be one syred may work
+// in (allowed_roots), then run answers it. A malformed request gets no answer; an invalid
+// directory, or run's error, gets refused's answer.
+func serveWorkdir[Req, Res any](d *Daemon, daemonCtx context.Context, env protocol.Envelope, resultType string, timeout time.Duration,
+	workdir func(Req) string, refused func(error) Res, run func(ctx context.Context, dir string, req Req) (Res, error),
+) {
+	req, err := protocol.DecodePayload[Req](env)
+	if err != nil {
+		return
+	}
+	go func(reqID string) {
+		ctx, cancel := context.WithTimeout(daemonCtx, timeout)
+		defer cancel()
+		dir, err := gitutil.ValidateWorkdir(workdir(req), d.cfg.AllowedRoots)
+		if err != nil {
+			d.sendJSONWithID(resultType, reqID, refused(err))
+			return
+		}
+		res, err := run(ctx, dir, req)
+		if err != nil {
+			d.sendJSONWithID(resultType, reqID, refused(err))
+			return
+		}
+		d.sendJSONWithID(resultType, reqID, res)
+	}(env.ID)
+}
+
 func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.Envelope) {
 	if d.mcp.Deliver(env) {
 		return
@@ -1325,163 +1353,89 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		}
 
 	case protocol.MsgGitInspect:
-		p, err := protocol.DecodePayload[protocol.GitInspectRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.GitInspectRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 10*time.Second)
-			defer cancel()
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				d.sendJSONWithID(protocol.MsgGitInspectResult, reqID, protocol.GitInspectResult{Error: vErr.Error(), Files: []protocol.GitChangedFile{}})
-				return
-			}
-			res, iErr := gitutil.InspectWorkingTree(ctx, dir)
-			if iErr != nil {
-				d.sendJSONWithID(protocol.MsgGitInspectResult, reqID, protocol.GitInspectResult{Error: iErr.Error(), Files: []protocol.GitChangedFile{}})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgGitInspectResult, reqID, res)
-		}(env.ID, p)
+		serveWorkdir(d, daemonCtx, env, protocol.MsgGitInspectResult, 10*time.Second,
+			func(r protocol.GitInspectRequest) string { return r.Workdir },
+			func(err error) *protocol.GitInspectResult {
+				return &protocol.GitInspectResult{Error: err.Error(), Files: []protocol.GitChangedFile{}}
+			},
+			func(ctx context.Context, dir string, _ protocol.GitInspectRequest) (*protocol.GitInspectResult, error) {
+				return gitutil.InspectWorkingTree(ctx, dir)
+			})
 
 	case protocol.MsgGitCommit:
-		p, err := protocol.DecodePayload[protocol.GitCommitRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.GitCommitRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
-			defer cancel()
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				d.sendJSONWithID(protocol.MsgGitCommitResult, reqID, protocol.GitCommitResult{OK: false, Error: vErr.Error()})
-				return
-			}
-			res, cErr := gitutil.CommitChanges(ctx, dir, req.Message, req.StageAll)
-			if cErr != nil {
-				d.sendJSONWithID(protocol.MsgGitCommitResult, reqID, protocol.GitCommitResult{OK: false, Error: cErr.Error()})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgGitCommitResult, reqID, res)
-		}(env.ID, p)
+		serveWorkdir(d, daemonCtx, env, protocol.MsgGitCommitResult, 15*time.Second,
+			func(r protocol.GitCommitRequest) string { return r.Workdir },
+			func(err error) *protocol.GitCommitResult { return &protocol.GitCommitResult{Error: err.Error()} },
+			func(ctx context.Context, dir string, r protocol.GitCommitRequest) (*protocol.GitCommitResult, error) {
+				return gitutil.CommitChanges(ctx, dir, r.Message, r.StageAll)
+			})
 
 	case protocol.MsgGitInfo:
-		p, err := protocol.DecodePayload[protocol.GitInfoRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.GitInfoRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
-			defer cancel()
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				d.sendJSONWithID(protocol.MsgGitInfoResult, reqID, protocol.GitInfoResult{Error: vErr.Error()})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgGitInfoResult, reqID, gitutil.RepoGitInfo(ctx, dir))
-		}(env.ID, p)
+		serveWorkdir(d, daemonCtx, env, protocol.MsgGitInfoResult, 15*time.Second,
+			func(r protocol.GitInfoRequest) string { return r.Workdir },
+			func(err error) protocol.GitInfoResult { return protocol.GitInfoResult{Error: err.Error()} },
+			func(ctx context.Context, dir string, _ protocol.GitInfoRequest) (protocol.GitInfoResult, error) {
+				return gitutil.RepoGitInfo(ctx, dir), nil
+			})
 
 	case protocol.MsgGitPush:
-		p, err := protocol.DecodePayload[protocol.GitPushRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.GitPushRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 60*time.Second)
-			defer cancel()
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				d.sendJSONWithID(protocol.MsgGitPushResult, reqID, protocol.GitPushResult{Error: vErr.Error()})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgGitPushResult, reqID, gitutil.PushBranch(ctx, dir, req))
-		}(env.ID, p)
+		serveWorkdir(d, daemonCtx, env, protocol.MsgGitPushResult, 60*time.Second,
+			func(r protocol.GitPushRequest) string { return r.Workdir },
+			func(err error) protocol.GitPushResult { return protocol.GitPushResult{Error: err.Error()} },
+			func(ctx context.Context, dir string, r protocol.GitPushRequest) (protocol.GitPushResult, error) {
+				return gitutil.PushBranch(ctx, dir, r), nil
+			})
 
 	case protocol.MsgGitMerge:
-		p, err := protocol.DecodePayload[protocol.GitMergeRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.GitMergeRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 60*time.Second)
-			defer cancel()
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				d.sendJSONWithID(protocol.MsgGitMergeResult, reqID, protocol.GitMergeResult{Error: vErr.Error()})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgGitMergeResult, reqID, gitutil.MergeBranch(ctx, dir, req))
-		}(env.ID, p)
+		serveWorkdir(d, daemonCtx, env, protocol.MsgGitMergeResult, 60*time.Second,
+			func(r protocol.GitMergeRequest) string { return r.Workdir },
+			func(err error) protocol.GitMergeResult { return protocol.GitMergeResult{Error: err.Error()} },
+			func(ctx context.Context, dir string, r protocol.GitMergeRequest) (protocol.GitMergeResult, error) {
+				return gitutil.MergeBranch(ctx, dir, r), nil
+			})
 
 	case protocol.MsgGitCheckoutCleanup:
-		p, err := protocol.DecodePayload[protocol.GitCheckoutCleanupRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.GitCheckoutCleanupRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
-			defer cancel()
-			// The checkout need not exist (cleanup is idempotent), but its work root must be
-			// one syred may work in; RemoveCheckout refuses anything that is not a checkout's
-			// directory under a work root's .syre.
-			dir := filepath.Clean(gitutil.ExpandHome(req.Workdir))
-			l, ok := gitutil.SplitCheckoutPath(dir)
-			if !ok {
-				d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: false, Error: fmt.Sprintf("%s is not a checkout Syre made", dir)})
-				return
-			}
-			if _, err := gitutil.ValidateWorkdir(l.Root, d.cfg.AllowedRoots); err != nil {
-				d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: false, Error: err.Error()})
-				return
-			}
-			if err := gitutil.RemoveCheckout(ctx, dir, true); err != nil {
-				d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: false, Error: err.Error()})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: true})
-		}(env.ID, p)
+		// The checkout need not exist (cleanup is idempotent), but its work root must be one
+		// syred may work in; RemoveCheckout refuses anything that is not a checkout's
+		// directory under a work root's .syre.
+		serveWorkdir(d, daemonCtx, env, protocol.MsgGitCheckoutCleanupResult, 15*time.Second,
+			func(r protocol.GitCheckoutCleanupRequest) string {
+				if l, ok := gitutil.SplitCheckoutPath(filepath.Clean(gitutil.ExpandHome(r.Workdir))); ok {
+					return l.Root
+				}
+				return r.Workdir
+			},
+			func(err error) protocol.GitCheckoutCleanupResult {
+				return protocol.GitCheckoutCleanupResult{Error: err.Error()}
+			},
+			func(ctx context.Context, _ string, r protocol.GitCheckoutCleanupRequest) (protocol.GitCheckoutCleanupResult, error) {
+				dir := filepath.Clean(gitutil.ExpandHome(r.Workdir))
+				if _, ok := gitutil.SplitCheckoutPath(dir); !ok {
+					return protocol.GitCheckoutCleanupResult{}, fmt.Errorf("%s is not a checkout Syre made", dir)
+				}
+				return protocol.GitCheckoutCleanupResult{OK: true}, gitutil.RemoveCheckout(ctx, dir, true)
+			})
 
 	case protocol.MsgCheckpointCreate:
-		p, err := protocol.DecodePayload[protocol.CheckpointCreateRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.CheckpointCreateRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 10*time.Second)
-			defer cancel()
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				d.sendJSONWithID(protocol.MsgCheckpointCreateResult, reqID, protocol.CheckpointCreateResult{OK: false, Error: vErr.Error()})
-				return
-			}
-			ref, sha, cErr := gitutil.CreateDecisionCheckpoint(ctx, dir, req.QuestionSID)
-			if cErr != nil {
-				d.sendJSONWithID(protocol.MsgCheckpointCreateResult, reqID, protocol.CheckpointCreateResult{OK: false, Error: cErr.Error()})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgCheckpointCreateResult, reqID, protocol.CheckpointCreateResult{OK: true, Ref: ref, SHA: sha})
-		}(env.ID, p)
+		serveWorkdir(d, daemonCtx, env, protocol.MsgCheckpointCreateResult, 10*time.Second,
+			func(r protocol.CheckpointCreateRequest) string { return r.Workdir },
+			func(err error) protocol.CheckpointCreateResult {
+				return protocol.CheckpointCreateResult{Error: err.Error()}
+			},
+			func(ctx context.Context, dir string, r protocol.CheckpointCreateRequest) (protocol.CheckpointCreateResult, error) {
+				ref, sha, err := gitutil.CreateDecisionCheckpoint(ctx, dir, r.QuestionSID)
+				return protocol.CheckpointCreateResult{OK: true, Ref: ref, SHA: sha}, err
+			})
 
 	case protocol.MsgCheckpointRevert:
-		p, err := protocol.DecodePayload[protocol.CheckpointRevertRequest](env)
-		if err != nil {
-			return
-		}
-		go func(reqID string, req protocol.CheckpointRevertRequest) {
-			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
-			defer cancel()
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				d.sendJSONWithID(protocol.MsgCheckpointRevertResult, reqID, protocol.CheckpointRevertResult{OK: false, Error: vErr.Error()})
-				return
-			}
-			if rErr := gitutil.RevertToDecisionCheckpoint(ctx, dir, req.Ref); rErr != nil {
-				d.sendJSONWithID(protocol.MsgCheckpointRevertResult, reqID, protocol.CheckpointRevertResult{OK: false, Error: rErr.Error()})
-				return
-			}
-			d.sendJSONWithID(protocol.MsgCheckpointRevertResult, reqID, protocol.CheckpointRevertResult{OK: true})
-		}(env.ID, p)
+		serveWorkdir(d, daemonCtx, env, protocol.MsgCheckpointRevertResult, 15*time.Second,
+			func(r protocol.CheckpointRevertRequest) string { return r.Workdir },
+			func(err error) protocol.CheckpointRevertResult {
+				return protocol.CheckpointRevertResult{Error: err.Error()}
+			},
+			func(ctx context.Context, dir string, r protocol.CheckpointRevertRequest) (protocol.CheckpointRevertResult, error) {
+				return protocol.CheckpointRevertResult{OK: true}, gitutil.RevertToDecisionCheckpoint(ctx, dir, r.Ref)
+			})
 
 	case protocol.MsgArtifactFetch:
 		p, err := protocol.DecodePayload[protocol.ArtifactFetchRequest](env)
