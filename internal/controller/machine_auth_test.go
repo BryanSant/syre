@@ -399,3 +399,23 @@ func TestJoinHubURL(t *testing.T) {
 		t.Fatalf("public url: %q", got)
 	}
 }
+
+// A browser (any request with an Origin) cannot open /ws/worker, even under --no-auth.
+func TestWorkerSocketRefusesBrowserOrigin(t *testing.T) {
+	t.Parallel()
+	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h := http.Header{"Origin": []string{ts.URL}}
+	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/worker", &websocket.DialOptions{HTTPHeader: h})
+	if err == nil {
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+		t.Fatal("a browser upgrade to /ws/worker was accepted")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("upgrade with Origin: resp=%v err=%v, want 403", resp, err)
+	}
+	if _, code := dialWorker(t, ts, "", wA); code != 0 {
+		t.Fatalf("syred (no Origin) refused under --no-auth: %d", code)
+	}
+}

@@ -1495,6 +1495,14 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
+	// syred never sends an Origin; a browser always does on a websocket. Without this a
+	// web page could register as a machine under --no-auth and receive task prompts and
+	// credential leases.
+	if r.Header.Get("Origin") != "" {
+		s.logger.Warn("rejected browser /ws/worker upgrade", "origin", r.Header.Get("Origin"), "host", r.Host)
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "machines connect without an Origin"})
+		return
+	}
 	bound, ok := s.authenticateMachine(r)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid machine credential"})
