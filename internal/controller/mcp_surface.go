@@ -508,182 +508,233 @@ func splitVetoReason(raw string) (reason, note string) {
 }
 
 func (s *FleetService) Control(ctx context.Context, in fleetapi.ControlInput, confirm fleetapi.ConfirmFunc) (any, error) {
-	scope := strings.ToLower(strings.TrimSpace(in.Scope))
-	action := strings.ToLower(strings.TrimSpace(in.Action))
-	target := strings.TrimSpace(in.Target)
-
-	needConfirm := func(question string) error {
-		if confirm == nil {
-			return errNeedsUI
-		}
-		return confirm(ctx, question)
+	c := &controlRun{
+		s: s, in: in, confirm: confirm,
+		action: strings.ToLower(strings.TrimSpace(in.Action)),
+		target: strings.TrimSpace(in.Target),
 	}
-
-	switch scope {
+	switch strings.ToLower(strings.TrimSpace(in.Scope)) {
 	case "fleet":
-		switch action {
-		case "pause":
-			return s.hub.PauseEverything(ctx)
-		case "stop":
-			return s.hub.StopEverything(ctx, in.GraceS)
-		case "resume":
-			if err := needConfirm("Resume everything (restart dispatching and resume what Pause everything suspended)?"); err != nil {
-				return nil, err
-			}
-			return s.hub.ResumeEverything(ctx)
-		case "autopilot_play":
-			return s.hub.Autopilot(ctx, fleetapi.AutopilotInput{Action: "play"})
-		case "autopilot_pause":
-			return s.hub.Autopilot(ctx, fleetapi.AutopilotInput{Action: "pause"})
-		default:
-			return nil, fmt.Errorf("unsupported action %q for scope fleet", in.Action)
-		}
-
+		return c.fleet(ctx)
 	case "project":
-		switch action {
-		case "autopilot_play":
-			return s.hub.Autopilot(ctx, fleetapi.AutopilotInput{Project: target, Action: "play"})
-		case "autopilot_pause", "pause":
-			return s.hub.Autopilot(ctx, fleetapi.AutopilotInput{Project: target, Action: "pause"})
-		case "stop":
-			if target == "" {
-				return nil, errors.New("target (project id, sid or name) is required for scope project stop")
-			}
-			return s.hub.StopProject(ctx, target, in.Reason, in.GraceS)
-		default:
-			return nil, fmt.Errorf("unsupported action %q for scope project", in.Action)
-		}
-
+		return c.project(ctx)
 	case "machine":
-		if target == "" {
-			return nil, errors.New("target (machine id, sid or name) is required for scope machine")
-		}
-		workerID := s.hub.resolveMachine(ctx, target)
-		switch action {
-		case "drain":
-			return s.hub.DrainWorker(ctx, workerID, true)
-		case "undrain":
-			if err := needConfirm("Undrain " + target + " so it accepts new work again?"); err != nil {
-				return nil, err
-			}
-			return s.hub.DrainWorker(ctx, workerID, false)
-		case "suspend", "pause":
-			return s.hub.SuspendAll(ctx, workerID)
-		case "resume":
-			if err := needConfirm("Resume suspended sessions on " + target + "?"); err != nil {
-				return nil, err
-			}
-			return s.hub.ResumeAll(ctx, workerID)
-		case "stop":
-			return s.hub.StopAllWithGrace(ctx, workerID, in.GraceS)
-		default:
-			return nil, fmt.Errorf("unsupported action %q for scope machine", in.Action)
-		}
-
+		return c.machine(ctx)
 	case "session":
-		if target == "" {
-			return nil, errors.New("target (task or chat id/sid) is required for scope session")
-		}
-		taskID := ids.Resolve(ctx, s.store, ids.Task, target)
-		if action == "allow_wait" {
-			chatID := ids.Resolve(ctx, s.store, ids.Chat, target)
-			if cs, err := s.store.GetChatSessionByTaskID(ctx, taskID); err == nil {
-				chatID = cs.ID
-			}
-			return s.hub.stalls.AllowWait(ctx, chatID, in.Minutes, in.Reason)
-		}
-		if t, err := s.store.GetTask(ctx, taskID); err == nil {
-			switch action {
-			case "suspend", "pause":
-				return s.hub.suspendTask(ctx, t, store.SuspendedByUser)
-			case "resume":
-				if err := needConfirm("Resume suspended session " + target + "?"); err != nil {
-					return nil, err
-				}
-				return s.hub.resumeTask(ctx, t)
-			case "stop":
-				return s.hub.cancelTaskWithGrace(ctx, t.ID, in.Reason, in.GraceS)
-			case "veto":
-				reason, note := splitVetoReason(in.Reason)
-				return s.hub.VetoTask(ctx, t.ID, reason, note)
-			default:
-				return nil, fmt.Errorf("unsupported action %q for scope session", in.Action)
-			}
-		}
-		chatID := ids.Resolve(ctx, s.store, ids.Chat, target)
-		cs, err := s.store.GetChatSession(ctx, chatID)
-		if err != nil {
-			return nil, fmt.Errorf("session %q not found", target)
-		}
-		switch action {
-		case "suspend", "pause":
-			updated, err := s.hub.suspendChat(ctx, cs, store.SuspendedByUser)
-			return chatActionResult(updated), err
-		case "resume":
-			if err := needConfirm("Resume suspended session " + target + "?"); err != nil {
-				return nil, err
-			}
-			updated, err := s.hub.resumeChat(ctx, cs)
-			return chatActionResult(updated), err
-		case "stop":
-			updated, err := s.hub.StopChatWithGrace(ctx, cs.ID, in.GraceS)
-			return chatActionResult(updated), err
-		case "veto":
-			reason, note := splitVetoReason(in.Reason)
-			updated, err := s.hub.VetoChat(ctx, cs.ID, reason, note)
-			return chatActionResult(updated), err
-		default:
-			return nil, fmt.Errorf("unsupported action %q for scope session", in.Action)
-		}
-
+		return c.session(ctx)
 	case "issue":
-		if target == "" {
-			return nil, errors.New("target (issue id or sid) is required for scope issue")
-		}
-		tkID := ids.Resolve(ctx, s.store, ids.Issue, target)
-		tk, err := s.store.GetIssue(ctx, tkID)
-		if err != nil {
-			return nil, err
-		}
-		switch action {
-		case "allow_wait":
-			if tk.Lease == nil || tk.Lease.TaskID == "" {
-				return nil, fmt.Errorf("issue %s has no running session", tk.SID)
-			}
-			cs, err := s.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID)
-			if err != nil {
-				return nil, fmt.Errorf("issue %s runs no agent chat", tk.SID)
-			}
-			return s.hub.stalls.AllowWait(ctx, cs.ID, in.Minutes, in.Reason)
-		case "stop":
-			return s.hub.CancelIssueWithGrace(ctx, tk.ID, in.Reason, in.GraceS)
-		case "pause", "suspend":
-			if tk.Lease == nil || tk.Lease.TaskID == "" {
-				return nil, fmt.Errorf("issue %s has no running session to suspend", tk.SID)
-			}
-			return s.hub.SuspendTask(ctx, tk.Lease.TaskID)
-		case "resume":
-			if tk.Lease == nil || tk.Lease.TaskID == "" {
-				return nil, fmt.Errorf("issue %s has no suspended session to resume", tk.SID)
-			}
-			if err := needConfirm("Resume suspended issue " + tk.SID + "?"); err != nil {
-				return nil, err
-			}
-			return s.hub.ResumeTask(ctx, tk.Lease.TaskID)
-		case "veto":
-			reason, note := splitVetoReason(in.Reason)
-			if tk.Lease != nil && tk.Lease.TaskID != "" {
-				if _, err := s.hub.VetoTask(ctx, tk.Lease.TaskID, reason, note); err != nil {
-					return nil, err
-				}
-			}
-			return s.hub.CancelIssue(ctx, tk.ID, in.Reason)
-		default:
-			return nil, fmt.Errorf("unsupported action %q for scope issue", in.Action)
-		}
-
+		return c.issue(ctx)
 	default:
 		return nil, fmt.Errorf("invalid scope %q (want issue, session, machine, project, or fleet)", in.Scope)
+	}
+}
+
+// controlRun is one Control call: the input, its normalised action and target, and
+// the confirmation the resuming actions ask for.
+type controlRun struct {
+	s       *FleetService
+	in      fleetapi.ControlInput
+	action  string
+	target  string
+	confirm fleetapi.ConfirmFunc
+}
+
+// needConfirm asks the user the question; errNeedsUI when the caller has no UI.
+func (c *controlRun) needConfirm(ctx context.Context, question string) error {
+	if c.confirm == nil {
+		return errNeedsUI
+	}
+	return c.confirm(ctx, question)
+}
+
+// fleet runs a fleet-scope action: pause, stop, resume and the autopilot.
+func (c *controlRun) fleet(ctx context.Context) (any, error) {
+	h := c.s.hub
+	switch c.action {
+	case "pause":
+		return h.PauseEverything(ctx)
+	case "stop":
+		return h.StopEverything(ctx, c.in.GraceS)
+	case "resume":
+		if err := c.needConfirm(ctx, "Resume everything (restart dispatching and resume what Pause everything suspended)?"); err != nil {
+			return nil, err
+		}
+		return h.ResumeEverything(ctx)
+	case "autopilot_play":
+		return h.Autopilot(ctx, fleetapi.AutopilotInput{Action: "play"})
+	case "autopilot_pause":
+		return h.Autopilot(ctx, fleetapi.AutopilotInput{Action: "pause"})
+	default:
+		return nil, fmt.Errorf("unsupported action %q for scope fleet", c.in.Action)
+	}
+}
+
+// project runs a project-scope action: the autopilot and stop.
+func (c *controlRun) project(ctx context.Context) (any, error) {
+	h := c.s.hub
+	switch c.action {
+	case "autopilot_play":
+		return h.Autopilot(ctx, fleetapi.AutopilotInput{Project: c.target, Action: "play"})
+	case "autopilot_pause", "pause":
+		return h.Autopilot(ctx, fleetapi.AutopilotInput{Project: c.target, Action: "pause"})
+	case "stop":
+		if c.target == "" {
+			return nil, errors.New("target (project id, sid or name) is required for scope project stop")
+		}
+		return h.StopProject(ctx, c.target, c.in.Reason, c.in.GraceS)
+	default:
+		return nil, fmt.Errorf("unsupported action %q for scope project", c.in.Action)
+	}
+}
+
+// machine runs a machine-scope action: drain, undrain, suspend, resume and stop.
+func (c *controlRun) machine(ctx context.Context) (any, error) {
+	h := c.s.hub
+	if c.target == "" {
+		return nil, errors.New("target (machine id, sid or name) is required for scope machine")
+	}
+	workerID := h.resolveMachine(ctx, c.target)
+	switch c.action {
+	case "drain":
+		return h.DrainWorker(ctx, workerID, true)
+	case "undrain":
+		if err := c.needConfirm(ctx, "Undrain "+c.target+" so it accepts new work again?"); err != nil {
+			return nil, err
+		}
+		return h.DrainWorker(ctx, workerID, false)
+	case "suspend", "pause":
+		return h.SuspendAll(ctx, workerID)
+	case "resume":
+		if err := c.needConfirm(ctx, "Resume suspended sessions on "+c.target+"?"); err != nil {
+			return nil, err
+		}
+		return h.ResumeAll(ctx, workerID)
+	case "stop":
+		return h.StopAllWithGrace(ctx, workerID, c.in.GraceS)
+	default:
+		return nil, fmt.Errorf("unsupported action %q for scope machine", c.in.Action)
+	}
+}
+
+// session runs a session-scope action on the task the target names, else on the chat
+// it names; allow_wait always acts on the chat.
+func (c *controlRun) session(ctx context.Context) (any, error) {
+	s := c.s
+	if c.target == "" {
+		return nil, errors.New("target (task or chat id/sid) is required for scope session")
+	}
+	taskID := ids.Resolve(ctx, s.store, ids.Task, c.target)
+	if c.action == "allow_wait" {
+		chatID := ids.Resolve(ctx, s.store, ids.Chat, c.target)
+		if cs, err := s.store.GetChatSessionByTaskID(ctx, taskID); err == nil {
+			chatID = cs.ID
+		}
+		return s.hub.stalls.AllowWait(ctx, chatID, c.in.Minutes, c.in.Reason)
+	}
+	if t, err := s.store.GetTask(ctx, taskID); err == nil {
+		return c.task(ctx, t)
+	}
+	chatID := ids.Resolve(ctx, s.store, ids.Chat, c.target)
+	cs, err := s.store.GetChatSession(ctx, chatID)
+	if err != nil {
+		return nil, fmt.Errorf("session %q not found", c.target)
+	}
+	return c.chat(ctx, cs)
+}
+
+// task runs a session-scope action on a task: suspend, resume, stop and veto.
+func (c *controlRun) task(ctx context.Context, t store.Task) (any, error) {
+	h := c.s.hub
+	switch c.action {
+	case "suspend", "pause":
+		return h.suspendTask(ctx, t, store.SuspendedByUser)
+	case "resume":
+		if err := c.needConfirm(ctx, "Resume suspended session "+c.target+"?"); err != nil {
+			return nil, err
+		}
+		return h.resumeTask(ctx, t)
+	case "stop":
+		return h.cancelTaskWithGrace(ctx, t.ID, c.in.Reason, c.in.GraceS)
+	case "veto":
+		reason, note := splitVetoReason(c.in.Reason)
+		return h.VetoTask(ctx, t.ID, reason, note)
+	default:
+		return nil, fmt.Errorf("unsupported action %q for scope session", c.in.Action)
+	}
+}
+
+// chat runs a session-scope action on an agent chat: suspend, resume, stop and veto.
+func (c *controlRun) chat(ctx context.Context, cs store.ChatSession) (any, error) {
+	h := c.s.hub
+	switch c.action {
+	case "suspend", "pause":
+		updated, err := h.suspendChat(ctx, cs, store.SuspendedByUser)
+		return chatActionResult(updated), err
+	case "resume":
+		if err := c.needConfirm(ctx, "Resume suspended session "+c.target+"?"); err != nil {
+			return nil, err
+		}
+		updated, err := h.resumeChat(ctx, cs)
+		return chatActionResult(updated), err
+	case "stop":
+		updated, err := h.StopChatWithGrace(ctx, cs.ID, c.in.GraceS)
+		return chatActionResult(updated), err
+	case "veto":
+		reason, note := splitVetoReason(c.in.Reason)
+		updated, err := h.VetoChat(ctx, cs.ID, reason, note)
+		return chatActionResult(updated), err
+	default:
+		return nil, fmt.Errorf("unsupported action %q for scope session", c.in.Action)
+	}
+}
+
+// issue runs an issue-scope action: allow_wait, stop, suspend, resume and veto, the
+// session ones on the issue's leased task.
+func (c *controlRun) issue(ctx context.Context) (any, error) {
+	s, h := c.s, c.s.hub
+	if c.target == "" {
+		return nil, errors.New("target (issue id or sid) is required for scope issue")
+	}
+	tkID := ids.Resolve(ctx, s.store, ids.Issue, c.target)
+	tk, err := s.store.GetIssue(ctx, tkID)
+	if err != nil {
+		return nil, err
+	}
+	switch c.action {
+	case "allow_wait":
+		if tk.Lease == nil || tk.Lease.TaskID == "" {
+			return nil, fmt.Errorf("issue %s has no running session", tk.SID)
+		}
+		cs, err := s.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID)
+		if err != nil {
+			return nil, fmt.Errorf("issue %s runs no agent chat", tk.SID)
+		}
+		return h.stalls.AllowWait(ctx, cs.ID, c.in.Minutes, c.in.Reason)
+	case "stop":
+		return h.CancelIssueWithGrace(ctx, tk.ID, c.in.Reason, c.in.GraceS)
+	case "pause", "suspend":
+		if tk.Lease == nil || tk.Lease.TaskID == "" {
+			return nil, fmt.Errorf("issue %s has no running session to suspend", tk.SID)
+		}
+		return h.SuspendTask(ctx, tk.Lease.TaskID)
+	case "resume":
+		if tk.Lease == nil || tk.Lease.TaskID == "" {
+			return nil, fmt.Errorf("issue %s has no suspended session to resume", tk.SID)
+		}
+		if err := c.needConfirm(ctx, "Resume suspended issue "+tk.SID+"?"); err != nil {
+			return nil, err
+		}
+		return h.ResumeTask(ctx, tk.Lease.TaskID)
+	case "veto":
+		reason, note := splitVetoReason(c.in.Reason)
+		if tk.Lease != nil && tk.Lease.TaskID != "" {
+			if _, err := h.VetoTask(ctx, tk.Lease.TaskID, reason, note); err != nil {
+				return nil, err
+			}
+		}
+		return h.CancelIssue(ctx, tk.ID, c.in.Reason)
+	default:
+		return nil, fmt.Errorf("unsupported action %q for scope issue", c.in.Action)
 	}
 }
 
