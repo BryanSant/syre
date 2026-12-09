@@ -55,6 +55,14 @@ func simulateWake(t *testing.T, h *Hub, d time.Duration) {
 	}
 }
 
+// endWakeGrace ends the hub's wake grace now, as its clock running out would.
+func endWakeGrace(h *Hub) {
+	h.sleepWake.mu.Lock()
+	defer h.sleepWake.mu.Unlock()
+	h.sleepWake.until = time.Now().Round(0)
+	h.sleepWake.notifyLocked()
+}
+
 // After a hub wake, no task or machine is treated as lost during the grace (the links
 // have not had a chance to re-attach), but real-time deadlines still fire; once the
 // grace is over, a machine that did not come back is handled as before.
@@ -65,7 +73,8 @@ func TestWakeGraceDefersLostActionsButNotDeadlines(t *testing.T) {
 	h.ReapInterval = 30 * time.Millisecond
 	h.StaleWorkerTimeout = 150 * time.Millisecond
 	h.LostTaskGrace = 50 * time.Millisecond
-	h.WakeGrace = 1500 * time.Millisecond
+	// Far longer than the test waits inside it: it ends by endWakeGrace, not the clock.
+	h.WakeGrace = time.Minute
 	ctx := context.Background()
 
 	const wid = "w-wake"
@@ -85,11 +94,26 @@ func TestWakeGraceDefersLostActionsButNotDeadlines(t *testing.T) {
 	// when the hub goes to sleep, and it wakes up with every link stale.
 	fw := th.connectWorker(t, testWorkerInfo(wid, "box"), nil, wid)
 	simulateWake(t, h, 10*time.Minute)
+	// A deadline past the stale-machine timeout and the lost-task grace: once the reaper
+	// has expired this marker override, it has run its reaping step after both were over.
+	markerAt := time.Now().Add(2 * (h.StaleWorkerTimeout + h.LostTaskGrace)).UTC()
+	marker, err := th.st.CreateOverride(ctx, store.Override{ScopeKind: "worker", WorkerID: wid, DurationSeconds: 60, Reason: "marker", Status: store.OverridePending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := th.st.DecideOverride(ctx, marker.ID, store.OverrideApproved, "tester", "", time.Now().UTC(), &markerAt); err != nil || !ok {
+		t.Fatalf("approve marker override: %v %v", ok, err)
+	}
 	rctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go h.RunReaper(rctx)
 
-	time.Sleep(600 * time.Millisecond)
+	waitFor(t, 20*time.Second, "reaper pass after the stale and lost-task timeouts", func() bool {
+		return mustOverride(t, th.st, marker.ID).Status == store.OverrideExpired
+	})
+	if !h.sleepWake.active(time.Now()) {
+		t.Fatal("the wake grace ended before the checks inside it")
+	}
 	if got := mustTask(t, th.st, "t-wake"); got.Status != protocol.TaskStatusRunning {
 		t.Fatalf("task treated as lost during the wake grace: %s", got.Status)
 	}
@@ -105,6 +129,7 @@ func TestWakeGraceDefersLostActionsButNotDeadlines(t *testing.T) {
 	}
 
 	// The machine never comes back: after the grace the usual handling applies.
+	endWakeGrace(h)
 	waitFor(t, 5*time.Second, "lost task after the grace", func() bool {
 		return mustTask(t, th.st, "t-wake").Status == protocol.TaskStatusFailed
 	})

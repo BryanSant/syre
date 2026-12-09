@@ -318,7 +318,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	// The issue's own merge does not run twice: approving again finds the live run gone
 	// (ended) and a re-sent result changes nothing.
 	build.send(protocol.MsgPipelineResult, protocol.PipelineResult{RunID: run.ID, SHA: mergeSHA, State: protocol.PipelinePassed})
-	time.Sleep(100 * time.Millisecond)
+	waitWorkerHandled(t, cs.h, build, "w-build")
 	if r, _ := cs.h.mods.pipelines.Get(ctx, run.ID); r.State != protocol.PipelineFailed {
 		t.Fatalf("a late result changed an ended run: %s", r.State)
 	}
@@ -489,4 +489,17 @@ func TestPipelineRunLostAndCanceled(t *testing.T) {
 	if code != http.StatusOK || json.Unmarshal(raw, &view) != nil || view.State != protocol.PipelineCanceled || view.Repo != "api" {
 		t.Fatalf("detail: %d %s", code, raw)
 	}
+}
+
+// waitWorkerHandled waits until the hub has handled every message fw sent before it. The
+// hub handles a machine's messages one at a time, in order: once a marker ports list sent
+// after them is stored, they have been handled.
+func waitWorkerHandled(t *testing.T, h *Hub, fw *fakeWorker, workerID string) {
+	t.Helper()
+	marker := time.Now().UTC()
+	fw.send(protocol.MsgWorkerPorts, protocol.WorkerPortsPayload{CollectedAt: marker})
+	waitFor(t, 20*time.Second, "machine "+workerID+"'s messages handled", func() bool {
+		p, ok := h.ports.get(workerID)
+		return ok && p.CollectedAt.Equal(marker)
+	})
 }

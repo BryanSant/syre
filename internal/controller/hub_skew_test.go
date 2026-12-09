@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"testing"
 	"time"
 
@@ -86,6 +87,7 @@ func TestSkewedMachineStaysOnline(t *testing.T) {
 		{"10 minutes fast", 10 * time.Minute},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			th := newTestHub(t)
 			ctx := context.Background()
 			th.h.StaleWorkerTimeout = time.Second
@@ -110,11 +112,13 @@ func TestSkewedMachineStaysOnline(t *testing.T) {
 
 			registered := workerOf(t, th, wid).LastSeenAt
 			// Three stale-worker timeouts with a heartbeat every 400 ms; the reaper runs
-			// after each one.
+			// once the hub has applied each one. The reaper judges last_seen_at by the
+			// hub's real clock, so the 400 ms are wall time that has to pass.
 			for range 8 {
+				time.Sleep(400 * time.Millisecond)
 				seq++
 				sw.heartbeat(seq)
-				time.Sleep(400 * time.Millisecond)
+				waitSpoolApplied(t, th.h, wid, seq)
 				th.h.reapStaleWorkers(ctx)
 				if !th.h.IsWorkerConnected(wid) || workerOf(t, th, wid).Status != store.WorkerOnline {
 					t.Fatalf("machine reaped after heartbeat %d", seq)
@@ -202,4 +206,20 @@ func TestReplayedHeartbeatsStayHistoryWithSkew(t *testing.T) {
 	// The next live one counts.
 	sw.heartbeat(5)
 	waitFor(t, 5*time.Second, "live heartbeat", func() bool { return th.h.WorkerMetrics(wid) != nil })
+}
+
+// waitSpoolApplied waits until the hub has applied workerID's spooled record seq.
+func waitSpoolApplied(t *testing.T, h *Hub, workerID string, seq uint64) {
+	t.Helper()
+	waitFor(t, 20*time.Second, fmt.Sprintf("record %d of %s applied", seq, workerID), func() bool {
+		h.mu.RLock()
+		wc := h.workers[workerID]
+		h.mu.RUnlock()
+		if wc == nil || wc.spool == nil {
+			return false
+		}
+		wc.spool.mu.Lock()
+		defer wc.spool.mu.Unlock()
+		return wc.spool.applied >= seq
+	})
 }

@@ -184,9 +184,18 @@ func TestAttachSSHMachineWithoutCredential(t *testing.T) {
 	if v := toWorkerView(lt.worker(t, remoteID), 0, nil); v.Transport != TransportSSH || v.Status != store.WorkerOnline {
 		t.Fatalf("view = %+v", v)
 	}
-	// ensure is idempotent: one loop, one link.
+	// ensure is idempotent: one loop, one link. It decides before it returns: a second
+	// loop would have replaced the first one's entry.
+	loops := func() (int, *attachLoop) {
+		lt.srv.attach.mu.Lock()
+		defer lt.srv.attach.mu.Unlock()
+		return len(lt.srv.attach.loops), lt.srv.attach.loops[remoteID]
+	}
+	_, first := loops()
 	lt.srv.attach.ensure(w)
-	time.Sleep(100 * time.Millisecond)
+	if n, loop := loops(); n != 1 || first == nil || loop != first {
+		t.Fatalf("a second ensure started another attach loop: %d loops, %p after %p", n, loop, first)
+	}
 	if n := lt.daemons.dialCount(remoteID); n != 1 {
 		t.Fatalf("dials = %d", n)
 	}

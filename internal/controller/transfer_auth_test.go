@@ -191,14 +191,15 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 	}
 
 	// An expired grant is refused.
-	_, short, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindFiles, TTL: 20 * time.Millisecond})
+	_, short, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindFiles, TTL: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if short.Encoding != protocol.TransferEncodingZstd {
 		t.Fatalf("a checkout grant's encoding is %q, want zstd", short.Encoding)
 	}
-	time.Sleep(40 * time.Millisecond)
+	// The hub reads expiry off the real clock (no seam): wait out the grant's own deadline.
+	waitFor(t, 10*time.Second, "the short grant's deadline", func() bool { return time.Now().After(short.NotAfter) })
 	if _, err := th.h.RedeemTransfer(ctx, short.TransferID, xferA, fp); !errors.Is(err, transferkey.ErrExpired) {
 		t.Fatalf("expired: %v", err)
 	}

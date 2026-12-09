@@ -218,9 +218,9 @@ func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 		cur, _ := cs.st.GetIssue(ctx, tk.ID)
 		return cur.Status == store.IssueStatusReady
 	})
-	// The machine is cooling down: the issue must not land on it again yet.
+	// The machine is cooling down: the issue must not land on it again yet. A scheduling
+	// pass claims the issues it places before it returns.
 	cs.h.SchedulePending(ctx)
-	time.Sleep(300 * time.Millisecond)
 	if cur, _ := cs.st.GetIssue(ctx, tk.ID); cur.Status != store.IssueStatusReady {
 		t.Fatalf("issue re-leased during the shed cooldown: %s", cur.Status)
 	}

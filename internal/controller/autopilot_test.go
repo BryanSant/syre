@@ -140,7 +140,13 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 		}
 		return false
 	})
-	time.Sleep(250 * time.Millisecond)
+	// Play went off before the final pulse was recorded, and idle checks run one at a time
+	// reading Play, so no later check records another board_idle. Once every recorded
+	// pulse has been delivered, the pulses received so far are all there are.
+	waitPulsesDelivered(t, cs.h)
+	if n := countPulseEvents(t, cs.st, protocol.PulseTriggerBoardIdle); n != 1 {
+		t.Fatalf("expected exactly 1 board_idle pulse trigger recorded, got %d", n)
+	}
 
 	mu.Lock()
 	idlePulses := 0
@@ -436,8 +442,9 @@ func TestAutopilotStaysOnWhileDependentWaitsOnReview(t *testing.T) {
 		cur, err := cs.st.GetIssue(ctx, a.ID)
 		return err == nil && cur.Status == store.IssueStatusReview
 	})
-	// Give any idle check time to run, then Play must still be on.
-	time.Sleep(300 * time.Millisecond)
+	// The idle check the review transition runs reads only the board, which stays as it
+	// is until the blocker is marked done: run that check now, then Play must still be on.
+	cs.h.checkProjectBoardIdle(ctx, proj.ID)
 	if p, _ := cs.st.GetProject(ctx, proj.ID); !p.Autopilot {
 		t.Fatal("Play turned off while a dependent was waiting on an issue in review")
 	}
@@ -452,4 +459,41 @@ func TestAutopilotStaysOnWhileDependentWaitsOnReview(t *testing.T) {
 	if env.Type != protocol.MsgAgentChatOpen {
 		t.Fatalf("dependent was not dispatched after its blocker was done")
 	}
+}
+
+// waitPulsesDelivered waits until the hub has delivered every pulse trigger recorded so
+// far: no delivery is pending and the MCP cursor is at the newest pulse event. Taking
+// the delivery lock then waits out a delivery still notifying its MCP servers.
+func waitPulsesDelivered(t *testing.T, h *Hub) {
+	t.Helper()
+	ctx := context.Background()
+	waitFor(t, 20*time.Second, "every recorded pulse delivered", func() bool {
+		h.pulse.mu.Lock()
+		pending, cursor := h.pulse.pending, h.pulse.mcpCursor
+		h.pulse.mu.Unlock()
+		if pending {
+			return false
+		}
+		newest, err := h.store.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 1})
+		return err == nil && (len(newest) == 0 || newest[0].ID <= cursor)
+	})
+	h.pulse.deliverMu.Lock()
+	//nolint:staticcheck // SA2001: the lock is taken only as a barrier: it waits for a delivery under way
+	h.pulse.deliverMu.Unlock()
+}
+
+// countPulseEvents counts the recorded pulse triggers of kind.
+func countPulseEvents(t *testing.T, st store.Store, kind string) int {
+	t.Helper()
+	evs, err := st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range evs {
+		if e.Action == kind {
+			n++
+		}
+	}
+	return n
 }

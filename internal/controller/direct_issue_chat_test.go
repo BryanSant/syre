@@ -518,7 +518,15 @@ func TestDirectChatSurvivesHubRestart(t *testing.T) {
 	d2 := &directChatHarness{cs: cs2, fw: fw2, b: cs2.dialBrowser(t), proj: d.proj, repos: d.repos}
 
 	d2.waitTask(t, busy.TaskID, protocol.TaskStatusIdle)
-	time.Sleep(500 * time.Millisecond) // well past the lost-task grace
+	// The lost-task grace over: reconcile the tasks the machine did not list on its hello
+	// now, as the check that grace schedules does.
+	cs2.h.mu.RLock()
+	wc := cs2.h.workers["w1"]
+	cs2.h.mu.RUnlock()
+	if wc == nil {
+		t.Fatal("w1 is not linked to the restarted hub")
+	}
+	cs2.h.reconcileLostTasks(context.Background(), wc, []string{idle.TaskID, busy.TaskID})
 	for _, chat := range []store.ChatSession{idle, busy} {
 		if got := mustTask(t, cs2.st, chat.TaskID); got.Status != protocol.TaskStatusIdle {
 			t.Fatalf("chat task after the restart: %s (%s), want idle", got.Status, got.Summary)

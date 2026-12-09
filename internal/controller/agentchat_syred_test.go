@@ -134,10 +134,15 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 	}
 
 	// SLOW_TURN can be cancelled.
+	// Cancelled once the engine streams its first tick: the turn is under way.
 	send("SLOW_TURN")
-	time.Sleep(300 * time.Millisecond)
-	b.send(msgChatControl, chatControlRequest{SessionID: chat.ID, Cancel: true})
-	ev := last(waitTurn(nil))
+	cancelSent := false
+	ev := last(waitTurn(func(ev protocol.AgentChatEvent) {
+		if ev.Kind == protocol.EventMessageDelta && !cancelSent {
+			cancelSent = true
+			b.send(msgChatControl, chatControlRequest{SessionID: chat.ID, Cancel: true})
+		}
+	}))
 	if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" {
 		t.Fatalf("slow turn after cancel: %+v", ev)
 	}
