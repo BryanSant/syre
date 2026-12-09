@@ -446,6 +446,10 @@ What the controller gives a core package:
   `hubapi` (JSON in and out of handlers), `audit` (actions, sources, the actor in a
   context), `cause` (the cause model's context and phrasing), `hubchat`, `textutil`,
   `ids.Resolve` (a ref to an id, behind `ids.Resolver`).
+- **Pure libraries** the controller calls directly, with no `Service`, no state and no
+  `wire_<name>.go`: `placement` (the scorer), `routing` (machine selection, the provider
+  index and decision, the routing policy's evaluator), `capacity` and `policy`. The hub
+  gathers their inputs (directives, accounts, the placement gate) and calls them.
 - **`fleetapi`**, the fleet contract: the request, result and view types the MCP and
   REST surfaces share (`DispatchRequest`, `WorkerStatusView`, `InspectResult`,
   `ManageWorkInput`, …), the backend interfaces (`FleetBackend`, `SurfaceBackend`, …),
