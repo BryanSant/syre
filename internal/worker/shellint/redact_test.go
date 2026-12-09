@@ -43,6 +43,15 @@ func TestRedact(t *testing.T) {
 		{`curl --header="X-Api-Key: k1" https://api.example`, "curl '--header=X-Api-Key: …' https://api.example"},
 		{`curl -H "Accept: application/json" https://api.example`, `curl -H "Accept: application/json" https://api.example`},
 		{"ConvertTo-SecureString 'hunter2' -AsPlainText -Force", "ConvertTo-SecureString … -AsPlainText -Force"},
+		{"curl -uadmin:pass https://x.example", "curl -uadmin:… https://x.example"},
+		{`curl -H"Authorization: Bearer abc" https://x.example`, "curl '-HAuthorization: …' https://x.example"},
+		{`wget --header "Authorization: Bearer ghp_abcdefghijklmnopqrstuvwxyz0123456789" https://x.example`, "wget --header 'Authorization: …' https://x.example"},
+		{`wget --header="Cookie: s=1" https://x.example`, "wget '--header=Cookie: …' https://x.example"},
+
+		// Secrets inside larger values.
+		{`curl -d '{"api_key":"sk-abcdefghijklmnopqrstuv"}' https://x.example`, `curl -d '{"api_key":"…"}' https://x.example`},
+		{`curl -d '{"user":"bob","password":"hunter2"}' https://x.example`, `curl -d '{"user":"bob","password":"…"}' https://x.example`},
+		{`mytool --note "use ghp_abcdefghijklmnopqrstuvwxyz0123456789 here"`, `mytool --note 'use … here'`},
 
 		// Assignments.
 		{"GITHUB_TOKEN=abc ./deploy.sh", "GITHUB_TOKEN=… ./deploy.sh"},

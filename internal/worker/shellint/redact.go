@@ -209,6 +209,19 @@ func redactFlag(w, program, sub string) (string, bool, nextKind) {
 			return w, false, nextSecret
 		}
 	}
+	if program == "curl" && dashes == 1 && len(body) > 1 && (body[0] == 'u' || body[0] == 'H') && !strings.HasPrefix(body[1:], "=") {
+		// curl -uuser:pass, -H"Authorization: x": the value is attached without "=".
+		name, val, attached, sep = body[:1], body[1:], true, ""
+	}
+	if program == "wget" && lname == "header" {
+		if attached {
+			if r, changed := redactHeader(val); changed {
+				return w[:dashes] + name + sep + r, true, nextNone
+			}
+			return w, false, nextNone
+		}
+		return w, false, nextHeader
+	}
 	if program == "curl" || program == "http" || program == "https" {
 		switch {
 		case (dashes == 1 && name == "H") || lname == "header":
@@ -279,7 +292,14 @@ func redactHeader(h string) (string, bool) {
 var (
 	urlCredRe   = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://)([^/@:\s]*)(:[^/@\s]*)?@`)
 	queryRe     = regexp.MustCompile(`([?&;])([A-Za-z0-9_.\-]+)=([^&#\s]*)`)
-	tokenRe     = regexp.MustCompile(`^(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_\-]{16,}|xox[abposr]-[A-Za-z0-9\-]{10,}|glpat-[A-Za-z0-9_\-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{30,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*)$`)
+	// tokenFormats are credential formats recognisable on their own.
+	tokenFormats = `(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_\-]{16,}|xox[abposr]-[A-Za-z0-9\-]{10,}|glpat-[A-Za-z0-9_\-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}\b|AIza[0-9A-Za-z_\-]{30,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*)`
+	tokenRe      = regexp.MustCompile(`^` + tokenFormats + `$`)
+	// embeddedTokenRe finds a known-format token inside a larger value: a header, a
+	// JSON body, "Bearer ghp_…".
+	embeddedTokenRe = regexp.MustCompile(`\b` + tokenFormats)
+	// jsonFieldRe is a JSON string field ("api_key": "x") whose name may be secret.
+	jsonFieldRe = regexp.MustCompile(`"([A-Za-z0-9_.\-]+)"(\s*:\s*)"((?:[^"\\]|\\.)*)"`)
 	hexRe       = regexp.MustCompile(`^(?:0x)?[0-9a-fA-F]{32,}$`)
 	base64ishRe = regexp.MustCompile(`^[A-Za-z0-9+_\-]{24,}={0,2}$`)
 )
@@ -316,6 +336,16 @@ func redactValue(v, program string) (string, bool) {
 			return m
 		})
 	}
+	if strings.Contains(out, `"`) {
+		out = jsonFieldRe.ReplaceAllStringFunc(out, func(m string) string {
+			sm := jsonFieldRe.FindStringSubmatch(m)
+			if sm[3] != "" && sm[3] != Redacted && (secretName(sm[1]) || looksLikeToken(sm[3], "")) {
+				return `"` + sm[1] + `"` + sm[2] + `"` + Redacted + `"`
+			}
+			return m
+		})
+	}
+	out = embeddedTokenRe.ReplaceAllString(out, Redacted)
 	return out, out != v
 }
 
