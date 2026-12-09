@@ -9,7 +9,6 @@ package chat
 // a chat or task requests Ask or Auto.
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -1095,41 +1094,33 @@ func newPiRPCClient(proc *Proc, onEvent func([]byte), onExit func(*piRPCClient))
 }
 
 func (c *piRPCClient) readLoop() {
-	r := bufio.NewReaderSize(c.proc.Stdout, 64*1024)
-	for {
-		// Split strictly on LF ('\n') per Pi RPC framing rules (never U+2028/U+2029).
-		line, err := r.ReadBytes('\n')
-		line = bytes.TrimSuffix(line, []byte{'\n'})
-		line = bytes.TrimSuffix(line, []byte{'\r'})
-		if len(bytes.TrimSpace(line)) > 0 {
-			line = validUTF8(line)
-			var head struct {
-				Type string `json:"type"`
-				ID   string `json:"id"`
-			}
-			if unmarshal(line, &head) == nil && head.Type == "response" && head.ID != "" {
-				var resp piRPCResponse
-				if unmarshal(line, &resp) == nil {
-					c.mu.Lock()
-					ch := c.pending[resp.ID]
-					delete(c.pending, resp.ID)
-					c.mu.Unlock()
-					if ch != nil {
-						ch <- resp
-					}
+	// Split strictly on LF ('\n') per Pi RPC framing rules (never U+2028/U+2029).
+	lr := newLineReader(c.proc.Stdout, maxProtocolLine)
+	for lr.Scan() {
+		line := lr.Bytes()
+		var head struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		}
+		if unmarshal(line, &head) == nil && head.Type == "response" && head.ID != "" {
+			var resp piRPCResponse
+			if unmarshal(line, &resp) == nil {
+				c.mu.Lock()
+				ch := c.pending[resp.ID]
+				delete(c.pending, resp.ID)
+				c.mu.Unlock()
+				if ch != nil {
+					ch <- resp
 				}
-			} else if c.onEvent != nil {
-				c.onEvent(line)
 			}
+		} else if c.onEvent != nil {
+			c.onEvent(line)
 		}
-		if err != nil {
-			// EOF or a broken pipe: the process is gone. Wake pending callers.
-			c.failPending()
-			if c.onExit != nil {
-				c.onExit(c)
-			}
-			return
-		}
+	}
+	// EOF or a broken pipe: the process is gone. Wake pending callers.
+	c.failPending()
+	if c.onExit != nil {
+		c.onExit(c)
 	}
 }
 

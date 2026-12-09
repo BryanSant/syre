@@ -5,7 +5,6 @@ package chat
 // private to these two engines on purpose; see procutil.go for the package-wide versions.
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -237,15 +236,8 @@ func ccEnvValue(overrides map[string]string, key string) string {
 	return shellenv.LookupEnv(shellenv.Environ(), key)
 }
 
-// ccLineReader returns a scanner for newline-delimited JSON with a large buffer.
-// Lines are repaired to valid UTF-8 so one bad byte in agent output cannot make
-// a whole protocol line undecodable.
-func ccLineReader(r io.Reader) *bufio.Scanner {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 256<<10), 64<<20)
-	sc.Split(scanValidUTF8Lines)
-	return sc
-}
+// ccLineReader reads newline-delimited JSON (see lineReader).
+func ccLineReader(r io.Reader) *lineReader { return newLineReader(r, maxProtocolLine) }
 
 // ccTitle turns "xhigh" into "Xhigh", "medium" into "Medium".
 func ccTitle(s string) string {

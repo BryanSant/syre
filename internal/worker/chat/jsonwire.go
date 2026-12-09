@@ -15,6 +15,8 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json/jsontext"
+	"errors"
+	"io"
 	"encoding/json/v2"
 	"unicode/utf8"
 )
@@ -30,13 +32,70 @@ func validUTF8(line []byte) []byte {
 	return bytes.ToValidUTF8(line, replacementChar)
 }
 
-// scanValidUTF8Lines is bufio.ScanLines whose tokens are always valid UTF-8.
-func scanValidUTF8Lines(data []byte, atEOF bool) (int, []byte, error) {
-	adv, tok, err := bufio.ScanLines(data, atEOF)
-	if tok != nil {
-		tok = validUTF8(tok)
+// maxProtocolLine caps one line of an agent's stdio protocol.
+const maxProtocolLine = 64 << 20
+
+// lineReader reads an agent's line-delimited stdio protocol. Lines split on LF (never
+// U+2028/U+2029), lose a trailing CR, and are repaired to valid UTF-8. A line longer
+// than its cap is drained and skipped, not fatal: the reader keeps reading, so the agent
+// never blocks writing to a pipe nobody reads, and a buffered line costs at most the cap.
+// Its API is bufio.Scanner's.
+type lineReader struct {
+	br      *bufio.Reader
+	max     int
+	buf     []byte
+	line    []byte
+	err     error
+	skipped int // lines over the cap
+}
+
+func newLineReader(r io.Reader, max int) *lineReader {
+	return &lineReader{br: bufio.NewReaderSize(r, 64<<10), max: max}
+}
+
+// Scan advances to the next non-empty line; false at the end of the input.
+func (l *lineReader) Scan() bool {
+	for l.err == nil {
+		l.buf = l.buf[:0]
+		over := false
+		for {
+			chunk, err := l.br.ReadSlice('\n')
+			if !over && len(l.buf)+len(chunk) > l.max+2 { // +2: the CRLF is not the line's
+				over, l.buf = true, l.buf[:0]
+			}
+			if !over {
+				l.buf = append(l.buf, chunk...)
+			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
+			}
+			l.err = err
+			break
+		}
+		if over {
+			l.skipped++
+			continue
+		}
+		line := bytes.TrimSuffix(bytes.TrimSuffix(l.buf, []byte{'\n'}), []byte{'\r'})
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		l.line = validUTF8(line)
+		return true
 	}
-	return adv, tok, err
+	l.line = nil
+	return false
+}
+
+// Bytes is the current line, valid until the next Scan.
+func (l *lineReader) Bytes() []byte { return l.line }
+
+// Err is the read error that ended the input; nil at a clean EOF.
+func (l *lineReader) Err() error {
+	if errors.Is(l.err, io.EOF) {
+		return nil
+	}
+	return l.err
 }
 
 // agentDecodeOpts decode JSON produced by agent CLIs and their protocols.

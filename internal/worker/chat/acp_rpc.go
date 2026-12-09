@@ -6,7 +6,6 @@ package chat
 // pending calls.
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
@@ -111,20 +110,13 @@ func (c *rpcConn) Done() <-chan struct{} { return c.done }
 
 func (c *rpcConn) readLoop(r io.Reader) {
 	defer c.shutdown()
-	br := bufio.NewReaderSize(r, 64<<10)
-	for {
-		line, err := br.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			c.dispatch(line)
-		}
-		if err != nil {
-			return
-		}
+	lr := newLineReader(r, maxProtocolLine)
+	for lr.Scan() {
+		c.dispatch(lr.Bytes())
 	}
 }
 
 func (c *rpcConn) dispatch(line []byte) {
-	line = validUTF8(line)
 	var m rpcMessage
 	if err := unmarshal(line, &m); err != nil || (m.Method == "" && len(m.ID) == 0) {
 		c.mu.Lock()

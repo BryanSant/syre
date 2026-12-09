@@ -175,3 +175,35 @@ func TestIDKeys(t *testing.T) {
 		t.Error("codexIDKey")
 	}
 }
+
+// A line over the cap is skipped and the lines after it still read (the agent must not
+// block on a pipe nobody reads); CRLF endings, blank lines and a last line with no
+// newline are handled, and a decoded value outlives the reader's buffer.
+func TestLineReaderSkipsOversizedLines(t *testing.T) {
+	in := "{\"a\":1}\r\n" + strings.Repeat("x", 300) + "\n\n{\"b\":[2]}\n" + "{\"c\":3}"
+	lr := newLineReader(strings.NewReader(in), 100)
+	lr.br = bufio.NewReaderSize(strings.NewReader(in), 16) // chunks smaller than a line
+	var got []string
+	var kept jsontext.Value
+	for lr.Scan() {
+		got = append(got, string(lr.Bytes()))
+		if kept == nil {
+			var v struct {
+				A jsontext.Value `json:"a"`
+			}
+			if err := unmarshal(lr.Bytes(), &v); err != nil {
+				t.Fatal(err)
+			}
+			kept = v.A
+		}
+	}
+	if lr.Err() != nil {
+		t.Fatal(lr.Err())
+	}
+	if strings.Join(got, "|") != `{"a":1}|{"b":[2]}|{"c":3}` || lr.skipped != 1 {
+		t.Fatalf("lines = %q, skipped %d", got, lr.skipped)
+	}
+	if string(kept) != "1" {
+		t.Fatalf("decoded value changed under the reader: %q", kept)
+	}
+}
