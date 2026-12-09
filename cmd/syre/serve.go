@@ -71,14 +71,7 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	if err != nil {
 		return err
 	}
-	if update != nil {
-		host := *update
-		if host.DataDir == "" {
-			host.DataDir = filepath.Dir(cfg.DBPath)
-		}
-		host.SchemaChecksum = sqlite.SchemaChecksum()
-		srv.ConfigureUpdates(host)
-	}
+	configureServeUpdates(srv, cfg, update)
 	var bg sync.WaitGroup
 	bg.Go(srv.PruneRemoteCopies) // read-only copies of other machines' files, after 7 days
 	if v := os.Getenv(stall.MinuteEnv); v != "" {
@@ -124,23 +117,7 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 		logger.Info("This machine's syred uses the Syre home " + cfg.SyredHome + " (syred_home / $" + syrehome.SyredHomeEnv + ")")
 	}
 	srv.SetListenAddr(ln.Addr().String())
-	hubCfgPath := filepath.Join(filepath.Dir(cfg.DBPath), hubConfigName)
-	srv.SetNetworkRebinder(func(target string) (string, error) {
-		newAddr, err := ln.Rebind(target)
-		if err != nil {
-			return "", err
-		}
-		logger.Info("Rebound listener to " + newAddr.String())
-		if err := setup.SetHubListenAddr(hubCfgPath, target); err != nil {
-			logger.Warn("could not persist listen_addr to hub.toml", "path", hubCfgPath, "err", err)
-		}
-		if !cfg.NoAuth {
-			if err := recordLocalHub(newAddr.String(), resolveTokensFile(cfg)); err != nil {
-				logger.Debug("could not update local-hub.json after rebind", "err", err)
-			}
-		}
-		return newAddr.String(), nil
-	})
+	srv.SetNetworkRebinder(serveRebinder(ln, cfg, logger))
 	if cfg.RecoveryKeyInTokensFile {
 		path := resolveTokensFile(cfg)
 		srv.SetRecoveryKeyRotator(func(k string) error { return rotateRecoveryKeyInFile(path, k) })
@@ -156,6 +133,52 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	// Up and serving: confirm an update to its rollback watch.
 	srv.UpdateStarted()
 
+	runErr := awaitServeEnd(ctx, srv, serveErr)
+
+	logger.Info("syre controller shutting down")
+	shutdownServe(srv, httpSrv, cancelLife, logger)
+	bg.Wait()
+	return runErr
+}
+
+// configureServeUpdates tells srv how the hub runs, so it can update itself (update nil:
+// it cannot).
+func configureServeUpdates(srv *controller.Server, cfg config.ControllerConfig, update *fleetupdate.UpdateHost) {
+	if update != nil {
+		host := *update
+		if host.DataDir == "" {
+			host.DataDir = filepath.Dir(cfg.DBPath)
+		}
+		host.SchemaChecksum = sqlite.SchemaChecksum()
+		srv.ConfigureUpdates(host)
+	}
+}
+
+// serveRebinder moves the hub's listener to a new address, recording it in hub.toml and
+// (with auth) in local-hub.json for the CLI.
+func serveRebinder(ln *controller.SwapListener, cfg config.ControllerConfig, logger *slog.Logger) func(target string) (string, error) {
+	hubCfgPath := filepath.Join(filepath.Dir(cfg.DBPath), hubConfigName)
+	return func(target string) (string, error) {
+		newAddr, err := ln.Rebind(target)
+		if err != nil {
+			return "", err
+		}
+		logger.Info("Rebound listener to " + newAddr.String())
+		if err := setup.SetHubListenAddr(hubCfgPath, target); err != nil {
+			logger.Warn("could not persist listen_addr to hub.toml", "path", hubCfgPath, "err", err)
+		}
+		if !cfg.NoAuth {
+			if err := recordLocalHub(newAddr.String(), resolveTokensFile(cfg)); err != nil {
+				logger.Debug("could not update local-hub.json after rebind", "err", err)
+			}
+		}
+		return newAddr.String(), nil
+	}
+}
+
+// awaitServeEnd waits until ctx ends, the HTTP server stops (its error, unless it was
+// closed) or an update asks for a restart (kept in pendingRestart).
+func awaitServeEnd(ctx context.Context, srv *controller.Server, serveErr <-chan error) error {
 	var runErr error
 	select {
 	case <-ctx.Done():
@@ -167,8 +190,12 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 		// A self-update swapped the binary (internal/fleetupdate): shut down, then restart on it.
 		pendingRestart = r
 	}
+	return runErr
+}
 
-	logger.Info("syre controller shutting down")
+// shutdownServe shuts the hub down in order, within shutdownTimeout: the server-lifetime
+// context, the hub's sockets, then the HTTP handlers.
+func shutdownServe(srv *controller.Server, httpSrv *http.Server, cancelLife context.CancelFunc, logger *slog.Logger) {
 	shCtx, shCancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer shCancel()
 	// Cancel the server-lifetime context first: request contexts derive from it
@@ -182,8 +209,6 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	if err := srv.WaitIdle(shCtx); err != nil {
 		logger.Warn("request handlers still running at shutdown deadline", "err", err)
 	}
-	bg.Wait()
-	return runErr
 }
 
 // noteHubRefusal makes a hub that refuses its database (made by a different Syre build)
