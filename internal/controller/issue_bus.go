@@ -19,21 +19,21 @@ import (
 // IssueError is a structured, actionable error returned by issue-bus and signal operations.
 // Inspired by KanArtist's engine.Error so any agent can self-correct on the first retry.
 type IssueError struct {
-	Code    string         `json:"code"`
+	Code    IssueErrorCode `json:"code"`
 	Message string         `json:"message"`
 	Fix     string         `json:"fix,omitempty"`
 	Data    map[string]any `json:"data,omitempty"`
 }
 
 func (e *IssueError) Error() string {
-	s := e.Code + ": " + e.Message
+	s := string(e.Code) + ": " + e.Message
 	if e.Fix != "" {
 		s += " (fix: " + e.Fix + ")"
 	}
 	return s
 }
 
-func issueErrf(code, fix, format string, args ...any) *IssueError {
+func issueErrf(code IssueErrorCode, fix, format string, args ...any) *IssueError {
 	return &IssueError{Code: code, Message: fmt.Sprintf(format, args...), Fix: fix}
 }
 
@@ -65,21 +65,27 @@ func asIssueError(err error) *IssueError {
 	if errors.Is(err, store.ErrInvalidWork) || errors.Is(err, signals.ErrInvalid) {
 		return issueErrf(ErrCodeInvalid, "check the argument values against issue_schema", "%v", err)
 	}
-	return &IssueError{Code: "internal", Message: err.Error()}
+	return &IssueError{Code: ErrCodeInternal, Message: err.Error()}
 }
 
-// Structured error codes shared across issue_* and signal_* tools.
+// IssueErrorCode is a structured error code shared across issue_* and signal_* tools.
+type IssueErrorCode string
+
 const (
-	ErrCodeNotFound           = "not_found"
-	ErrCodeInvalid            = "invalid_argument"
-	ErrCodeClaimLost          = "claim_lost"
-	ErrCodeNotYourClaim       = "not_your_claim"
-	ErrCodeResolutionRequired = "resolution_required"
-	ErrCodeThrottled          = "progress_throttled"
-	ErrCodeCycle              = "cycle"
-	ErrCodeDuplicate          = "duplicate"
-	ErrCodeNoCandidates       = "no_candidates"
-	ErrCodeForbidden          = "forbidden"
+	ErrCodeNotFound           IssueErrorCode = "not_found"
+	ErrCodeInvalid            IssueErrorCode = "invalid_argument"
+	ErrCodeClaimLost          IssueErrorCode = "claim_lost"
+	ErrCodeNotYourClaim       IssueErrorCode = "not_your_claim"
+	ErrCodeResolutionRequired IssueErrorCode = "resolution_required"
+	ErrCodeThrottled          IssueErrorCode = "progress_throttled"
+	ErrCodeCycle              IssueErrorCode = "cycle"
+	ErrCodeDuplicate          IssueErrorCode = "duplicate"
+	ErrCodeNoCandidates       IssueErrorCode = "no_candidates"
+	ErrCodeForbidden          IssueErrorCode = "forbidden"
+	// ErrCodeUnavailable: a store the operation needs is not running.
+	ErrCodeUnavailable IssueErrorCode = "unavailable"
+	// ErrCodeInternal: an unexpected failure.
+	ErrCodeInternal IssueErrorCode = "internal"
 )
 
 // IssueCaller identifies the agent or user invoking an issue-bus or signal tool.
@@ -1742,7 +1748,7 @@ func (h *Hub) SignalSend(ctx context.Context, c IssueCaller, scopeRef, kind, bod
 	c = c.normalized()
 	st := h.SignalsStore()
 	if st == nil {
-		return signals.Signal{}, store.Issue{}, issueErrf("unavailable", "restart the hub", "signal store is not initialized")
+		return signals.Signal{}, store.Issue{}, issueErrf(ErrCodeUnavailable, "restart the hub", "signal store is not initialized")
 	}
 	tk, err := h.resolveSignalScope(ctx, c, scopeRef)
 	if err != nil {
@@ -1767,7 +1773,7 @@ func (h *Hub) SignalRead(ctx context.Context, c IssueCaller, scopeRef string, si
 	c = c.normalized()
 	st := h.SignalsStore()
 	if st == nil {
-		return nil, sinceSeq, store.Issue{}, issueErrf("unavailable", "restart the hub", "signal store is not initialized")
+		return nil, sinceSeq, store.Issue{}, issueErrf(ErrCodeUnavailable, "restart the hub", "signal store is not initialized")
 	}
 	tk, err := h.resolveSignalScope(ctx, c, scopeRef)
 	if err != nil {
@@ -1795,7 +1801,7 @@ func (h *Hub) SignalPromote(ctx context.Context, c IssueCaller, seq int64, comme
 	c = c.normalized()
 	st := h.SignalsStore()
 	if st == nil {
-		return store.IssueComment{}, store.Issue{}, issueErrf("unavailable", "restart the hub", "signal store is not initialized")
+		return store.IssueComment{}, store.Issue{}, issueErrf(ErrCodeUnavailable, "restart the hub", "signal store is not initialized")
 	}
 	sig, err := st.Get(ctx, seq)
 	if err != nil {

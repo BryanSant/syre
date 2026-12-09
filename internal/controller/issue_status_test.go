@@ -41,7 +41,7 @@ func leasedIssue(t *testing.T, th *testHub, taskID string) store.Issue {
 	return claimed
 }
 
-func issueErrCode(err error) string {
+func issueErrCode(err error) IssueErrorCode {
 	var ie *IssueError
 	if errors.As(err, &ie) {
 		return ie.Code
