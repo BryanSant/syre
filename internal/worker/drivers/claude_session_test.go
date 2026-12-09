@@ -95,3 +95,32 @@ func TestClaudeWatchTelemetryIsolatedPerSession(t *testing.T) {
 		t.Fatalf("summary = %q, want only this session's text", got)
 	}
 }
+
+// A task on a second account (CLAUDE_CONFIG_DIR in its env) is tailed in that account's
+// config folder, not ~/.claude.
+func TestClaudeWatchTelemetryUsesConfigDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	cfg := t.TempDir()
+	workdir := t.TempDir()
+	d := &ClaudeDriver{}
+	d.BuildCommand(LaunchOptions{TaskID: "two", Prompt: "x", Env: []string{"CLAUDE_CONFIG_DIR=" + cfg}})
+	projDir := filepath.Join(cfg, "projects", encodeClaudeProjectDir(workdir))
+	if err := os.MkdirAll(projDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"second account"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(projDir, d.sessionFor("two")+".jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := make(chan string)
+	close(lines)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d.WatchTelemetry(ctx, WatchOptions{TaskID: "two", Workdir: workdir, OutputLines: lines}, func(TelemetryEvent) {})
+	if got := d.ExtractSummary(ctx, SummaryOptions{TaskID: "two"}); got != "second account" {
+		t.Fatalf("summary = %q, want the second account's session text", got)
+	}
+}

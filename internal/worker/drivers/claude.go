@@ -28,33 +28,44 @@ type usageCounter struct {
 // In default full_access mode, it passes `--dangerously-skip-permissions`.
 //
 // Each launch gets a fresh `--session-id <uuid>`, and telemetry tails only that session's
-// ~/.claude/projects/<dir>/<uuid>.jsonl, so concurrent tasks (or the user's own session) in
+// <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<dir>/<uuid>.jsonl, so concurrent tasks (or the user's own session) in
 // the same directory never mix usage or summaries.
 type ClaudeDriver struct {
 	mu          sync.Mutex
 	lastSummary map[string]string
 	seenUsage   map[string]map[string]usageCounter // taskID -> model -> last reported cumulative totals
-	sessions    map[string]string                  // taskID -> claude session UUID
+	sessions    map[string]claudeTask              // taskID -> its claude session
+}
+
+// claudeTask is the claude session a task runs: its UUID and the config folder
+// (CLAUDE_CONFIG_DIR, else ~/.claude) whose projects/ holds its log.
+type claudeTask struct {
+	sessionID string
+	configDir string
 }
 
 // sessionFor returns the Claude session UUID assigned to taskID ("" if none).
 func (d *ClaudeDriver) sessionFor(taskID string) string {
+	return d.task(taskID).sessionID
+}
+
+func (d *ClaudeDriver) task(taskID string) claudeTask {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.sessions[taskID]
 }
 
-func (d *ClaudeDriver) newSession(taskID string) string {
-	id := ids.UUID()
+func (d *ClaudeDriver) newSession(taskID string, env []string) string {
+	t := claudeTask{sessionID: ids.UUID(), configDir: agentHomeDir(env, "CLAUDE_CONFIG_DIR", ".claude")}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.sessions == nil {
-		d.sessions = make(map[string]string)
+		d.sessions = make(map[string]claudeTask)
 	}
 	if taskID != "" {
-		d.sessions[taskID] = id
+		d.sessions[taskID] = t
 	}
-	return id
+	return t.sessionID
 }
 
 func (d *ClaudeDriver) Name() string { return "claude" }
@@ -84,7 +95,7 @@ func (d *ClaudeDriver) buildCommand(l shellLookup, opts LaunchOptions) LaunchSpe
 	if e := flagValue(opts.Effort); e != "" {
 		args = append(args, "--effort", e)
 	}
-	args = append(args, "--session-id", d.newSession(opts.TaskID))
+	args = append(args, "--session-id", d.newSession(opts.TaskID, opts.Env))
 	var cleanupFiles []string
 	if len(opts.MCPServers) > 0 {
 		if path, err := WritePrivateMCPConfig(opts.MCPServers, false); err == nil && path != "" {
@@ -131,12 +142,13 @@ func encodeClaudeProjectDir(workdir string) string {
 	return b.String()
 }
 
-func claudeCandidateProjectDirs(workdir string) []string {
-	home, _ := os.UserHomeDir()
-	if home == "" || workdir == "" {
+// claudeCandidateProjectDirs are the folders under configDir/projects that may hold the
+// logs of sessions run in workdir (as given, and with its symlinks resolved).
+func claudeCandidateProjectDirs(configDir, workdir string) []string {
+	if configDir == "" || workdir == "" {
 		return nil
 	}
-	base := filepath.Join(home, ".claude", "projects")
+	base := filepath.Join(configDir, "projects")
 	seen := make(map[string]bool)
 	var dirs []string
 	add := func(p string) {
@@ -211,8 +223,9 @@ func (d *ClaudeDriver) computeUsageDelta(taskID, model string, cumIn, cumOut int
 }
 
 func (d *ClaudeDriver) WatchTelemetry(ctx context.Context, opts WatchOptions, emit func(TelemetryEvent)) {
-	projectDirs := claudeCandidateProjectDirs(opts.Workdir)
-	sessionID := d.sessionFor(opts.TaskID)
+	task := d.task(opts.TaskID)
+	projectDirs := claudeCandidateProjectDirs(task.configDir, opts.Workdir)
+	sessionID := task.sessionID
 
 	offsets := make(map[string]int64)
 	ticker := time.NewTicker(600 * time.Millisecond)
