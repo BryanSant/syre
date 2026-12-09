@@ -5,10 +5,14 @@ import type { JSX } from '@solidjs/web';
 export type TooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
 
 export interface TooltipProps {
-  /** Body text of the tooltip. When both text and title are empty, no tooltip opens. */
+  /** Body text of the tooltip. When text, title, and content are all empty, no tooltip opens. */
   text?: string | null;
   /** Optional bold header line rendered above the tooltip text. */
   title?: string | null;
+  /** Optional rich JSX body rendered lazily while the tooltip is open. */
+  content?: () => JSX.Element;
+  /** Plain-text accessible description when using `content` (defaults to title + text). */
+  ariaText?: string | null;
   /** Preferred side; flips automatically when it would leave the viewport. Default: 'top'. */
   placement?: TooltipPlacement;
   /** Wrap long single-line text across multiple lines instead of truncating at 280px. */
@@ -86,12 +90,21 @@ export function Tooltip(props: TooltipProps) {
 
   const trimmedTitle = createMemo(() => (props.title ?? '').trim());
   const trimmedText = createMemo(() => (props.text ?? '').trim());
+  const hasRichContent = createMemo(() => typeof props.content === 'function');
   const hasContent = createMemo(
-    () => !props.disabled && (trimmedTitle().length > 0 || trimmedText().length > 0),
+    () => !props.disabled && (trimmedTitle().length > 0 || trimmedText().length > 0 || hasRichContent()),
   );
-  const description = createMemo(() => [trimmedTitle(), trimmedText()].filter(Boolean).join('\n'));
+  const description = createMemo(() => {
+    const explicit = (props.ariaText ?? '').trim();
+    if (explicit) return explicit;
+    return [trimmedTitle(), trimmedText()].filter(Boolean).join('\n');
+  });
   const isMultiline = createMemo(
-    () => !!props.wrap || trimmedText().includes('\n') || (trimmedTitle().length > 0 && trimmedText().length > 0),
+    () =>
+      !!props.wrap ||
+      hasRichContent() ||
+      trimmedText().includes('\n') ||
+      (trimmedTitle().length > 0 && trimmedText().length > 0),
   );
 
   const allowed = () => hasContent() && (!props.whenTruncated || isTruncated(trigger));
@@ -176,6 +189,22 @@ export function Tooltip(props: TooltipProps) {
               >
                 {text()}
               </span>
+            )}
+          </Show>
+          <Show when={props.content}>
+            {(render) => (
+              <div
+                class="sy-tip-rich"
+                style={{
+                  '--sy-text': 'var(--sy-tip-fg)',
+                  '--sy-text-secondary': 'color-mix(in srgb, var(--sy-tip-fg) 78%, transparent)',
+                  '--sy-text-muted': 'color-mix(in srgb, var(--sy-tip-fg) 62%, transparent)',
+                  '--sy-text-code': 'var(--sy-tip-fg)',
+                  '--sy-bg-canvas': 'var(--sy-tip-bg)',
+                }}
+              >
+                {render()()}
+              </div>
             )}
           </Show>
         </KTooltip.Content>

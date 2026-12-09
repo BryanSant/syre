@@ -39,7 +39,10 @@ import {
 export interface FooterEntry {
   key: string;
   agent: string;
+  /** Compact footer chip label (title-cased agent name, disambiguated only when >1 account shares an agent). */
   label: string;
+  /** Account identifier (email or handle) shown in the multi-line hover tooltip. */
+  accountName?: string;
   row?: FooterAccountRow;
   /** Why there is no usage number ("" when there is one). */
   reason: string;
@@ -79,6 +82,24 @@ export function accountValue(a: AgentAccount): string {
   return '';
 }
 
+/** Extract the account's email or handle (stripping any leading "<agent> · " prefix from label). */
+export function accountIdentifier(a: AgentAccount): string {
+  const email = a.auth?.email?.trim();
+  if (email) return email;
+  const raw = a.label.trim();
+  if (!raw) return '';
+  const sep = raw.indexOf(' · ');
+  if (sep !== -1) {
+    const rest = raw.slice(sep + 3).trim();
+    if (rest) return rest;
+  }
+  const lower = raw.toLowerCase();
+  if (lower === a.agent.trim().toLowerCase() || lower === providerAgentLabel(a.agent).toLowerCase()) {
+    return '';
+  }
+  return raw;
+}
+
 /**
  * The footer's entries (pure, for tests), most used agent first (SYR-EJN4F).
  */
@@ -88,12 +109,21 @@ export function footerEntries(
   use: Record<string, number> = {},
 ): FooterEntry[] {
   const signedIn = rows.filter((r) => r.health !== 'logged_out');
+  const countByAgent = new Map<string, number>();
+  for (const r of signedIn) {
+    countByAgent.set(r.account.agent, (countByAgent.get(r.account.agent) ?? 0) + 1);
+  }
   const accounts: FooterEntry[] = signedIn.map((r) => {
     const value = r.percent === null ? accountValue(r.account) : '';
+    const agentName = providerAgentLabel(r.account.agent);
+    const accountName = accountIdentifier(r.account);
+    const multi = (countByAgent.get(r.account.agent) ?? 0) > 1;
+    const label = multi && accountName ? `${agentName} · ${accountName}` : agentName;
     return {
       key: 'account/' + r.account.id,
       agent: r.account.agent,
-      label: r.account.label,
+      label,
+      ...(accountName ? { accountName } : {}),
       row: r,
       reason: r.percent === null && !value ? 'no usage data' : '',
       ...(value ? { value } : {}),
@@ -126,29 +156,43 @@ export function footerEntries(
  */
 export const FOOTER_FITS = [2, 4, 6, 8] as const;
 
+export interface FooterEntryTooltip {
+  title: string;
+  text: string;
+}
+
 /**
- * An entry's tooltip (pure, for tests): a provider disable that applies, with its
- * fallback and reason (SYR-H7Z9S); else the account's state line; else why it has none.
+ * An entry's multi-line tooltip (pure, for tests): title-cased agent (+ plan), account/email,
+ * usage state, and any active provider policy directive (SYR-H7Z9S).
  */
 export function entryTooltip(
   e: FooterEntry,
   directives: readonly PolicyDirective[] | undefined,
   now = new Date(),
-): string {
+): FooterEntryTooltip {
+  const agentTitle = providerAgentLabel(e.agent);
+  const plan = e.row ? billingLabel(e.row.account) : '';
+  const title = plan ? `${agentTitle} · ${plan}` : agentTitle;
+  const lines: string[] = [];
+  if (e.accountName) lines.push(e.accountName);
+
+  if (e.row && e.value) {
+    const a = e.row.account;
+    if (usdBalance(a)) lines.push(`$${usdBalance(a)} prepaid balance left`);
+    else if (a.spend) lines.push(`${spendText(a)} (API billing, as Syre counted it)`);
+    else lines.push(a.credits?.unlimited ? 'Unlimited credits' : `${a.credits?.balance} credits left`);
+  } else if (e.row) {
+    lines.push(footerStateLine(e.row.account, now));
+  } else {
+    lines.push('Not signed in · Click to set up');
+  }
+
   const d = e.row
     ? accountProviderDirective(e.row.account.id, e.agent, directives, now.getTime())
     : agentProviderDirective(e.agent, directives, now.getTime());
-  if (d) return providerDirectiveTooltip(d, now.getTime());
-  if (e.row && e.value) {
-    const a = e.row.account;
-    if (usdBalance(a)) return `${e.label} · $${usdBalance(a)} prepaid balance left`;
-    if (a.spend) return `${e.label} · ${spendText(a)} (API billing, as Syre counted it)`;
-    return a.credits?.unlimited
-      ? `${e.label} · unlimited credits`
-      : `${e.label} · ${a.credits?.balance} credits left`;
-  }
-  if (e.row) return `${e.label}: ${footerStateLine(e.row.account, now)}`;
-  return `${e.label}: not signed in. Click to set it up.`;
+  if (d) lines.push(providerDirectiveTooltip(d, now.getTime()));
+
+  return { title, text: lines.join('\n') };
 }
 
 const FIT_CLASSES = [
@@ -368,8 +412,10 @@ export function FooterUsage(props: FooterUsageProps) {
                 </Show>
               }
             >
-              {(e, i) => (
-                <Tooltip text={entryTooltip(e, app.fleet.directives())} triggerClass={entryFitClass(i())}>
+              {(e, i) => {
+                const tip = () => entryTooltip(e, app.fleet.directives());
+                return (
+                <Tooltip title={tip().title} text={tip().text} triggerClass={entryFitClass(i())}>
                   <span
                     class="inline-flex items-center gap-1 shrink-0"
                     data-usage-account={e.row ? e.row.account.id : undefined}
@@ -430,7 +476,8 @@ export function FooterUsage(props: FooterUsageProps) {
                     </Switch>
                   </span>
                 </Tooltip>
-              )}
+                );
+              }}
             </For>
             <For each={overflow()}>
               {(c) => (

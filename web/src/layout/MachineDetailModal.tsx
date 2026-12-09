@@ -19,6 +19,7 @@ import { Icon } from '../shared/Icon';
 import { LabelChips } from '../shared/machines/LabelChips';
 import { diskText, formatMB, osText } from '../shared/machines/machine-specs';
 import { ModalDialog } from '../shared/ModalDialog';
+import { ShareDial } from '../shared/ShareDial';
 import { Tooltip } from '../shared/Tooltip';
 import {
   MACHINE_ROLES,
@@ -519,6 +520,14 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 />
                 {props.worker.status}
               </span>
+              <Show when={props.worker.status === 'online'}>
+                <ShareDial
+                  worker={props.worker}
+                  onPatchShare={(id, patch) =>
+                    app.api.patchWorkerShare(id, patch).then(() => undefined)
+                  }
+                />
+              </Show>
             </div>
             <div class="fs-11.5 text-[var(--sy-text-muted)] font-mono-ide mt-0.5 truncate">
               {props.worker.os}/{props.worker.arch} · {props.worker.isolation} ·{' '}

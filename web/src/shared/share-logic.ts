@@ -35,3 +35,20 @@ export function sharePillLabel(share: ShareResolution | undefined): string {
   }
   return `${name} ${base}%`;
 }
+
+/** One-line Syre Share summary for machine tooltips ("Dedicated 100%", "Shared 50% · Boosts to 100% after 5m idle", etc.). */
+export function shareDetailText(
+  share: ShareResolution | undefined,
+  policySharePct?: number,
+): string {
+  const base = share?.share_pct ?? policySharePct ?? 100;
+  if (share?.boost_active) {
+    const mins = Math.max(1, Math.round((share.user_idle_s ?? 0) / 60));
+    return `Boosted ${share.effective_share_pct}% (away ${mins}m; normal ${share.share_pct}%)`;
+  }
+  const name = sharePresetName(base);
+  if (share?.boost_when_away && base < (share.away_share_pct || 100)) {
+    return `${name} ${share.share_pct}% · Boosts to ${share.away_share_pct}% after ${Math.round(share.away_after_s / 60)}m idle`;
+  }
+  return `${name} ${base}%`;
+}
