@@ -7,9 +7,9 @@ import { IssueId } from '../../shared/IssueId';
 import { ToneChip } from '../../shared/ToneChip';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { StepChips } from '../runbook/RunbookParts';
-import { absoluteTime, ago } from '../ship/ship.models';
 import { type MaintenanceResult, type ScheduleView, verdictLabel, verdictTone } from './maintenance.models';
 import { ScheduleDialog } from './ScheduleDialog';
+import { absoluteTime, timeAgo } from '../../shared/duration';
 
 /** Where a schedule's issue opens in Plan, and the issue when the app holds it. */
 export function scheduleIssueLink(
@@ -40,7 +40,7 @@ function ResultRow(props: { result: MaintenanceResult; now: number }) {
     <li class="flex flex-col gap-1 py-1 border-b border-[var(--sy-hairline)] min-w-0" data-testid="maint-result" data-verdict={props.result.verdict ?? ''}>
       <div class="flex flex-wrap items-center gap-2 fs-11.5">
         <time class="text-[var(--sy-text-muted)] min-w-[5.5rem]" datetime={at()} title={absoluteTime(at())}>
-          {ago(at(), props.now)}
+          {timeAgo(at(), props.now)}
         </time>
         <Show when={props.result.state === 'pending'} fallback={<ToneChip tone={verdictTone(props.result.verdict)}>{verdictLabel(props.result.verdict)}</ToneChip>}>
           <ToneChip tone="active">measuring</ToneChip>
@@ -130,7 +130,7 @@ function ScheduleRow(props: {
             <span>
               ran{' '}
               <time datetime={t()} title={absoluteTime(t())}>
-                {ago(t(), props.now)}
+                {timeAgo(t(), props.now)}
               </time>
             </span>
           )}
@@ -148,7 +148,7 @@ function ScheduleRow(props: {
             <span class={props.schedule.level === 'fail' ? 'text-[var(--sy-red)]' : 'text-[var(--sy-amber)]'} data-testid="maint-tripped">
               {props.schedule.level === 'fail' ? 'failing' : 'warning'} since{' '}
               <time datetime={t()} title={absoluteTime(t())}>
-                {ago(t(), props.now)}
+                {timeAgo(t(), props.now)}
               </time>{' '}
               ×{props.schedule.count}
             </span>

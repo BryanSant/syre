@@ -4,7 +4,8 @@
  */
 import { cleanProse } from './agent-text';
 import { AssistantItem, ElicitationItem, TranscriptItem, TurnEndItem, UserItem } from './chat-transcript';
-import { durationMsBetween, formatDurationMs, formatTurnDuration } from '../../shared/activity-time';
+import { durationMsBetween, formatTurnDuration } from '../../shared/activity-time';
+import { formatDuration } from '../../shared/duration';
 
 /** Items a finished turn can fold into its one-line work summary. */
 const FOLDABLE = new Set<TranscriptItem['type']>(['tool', 'thought', 'plan', 'assistant', 'notice']);
@@ -157,7 +158,7 @@ export function turnMarkdown(t: TurnBlock): string {
     .join('\n\n');
 }
 
-/** "4 tool calls · 2m 05s": what a folded turn did. */
+/** "4 tool calls · 2m 5s": what a folded turn did. */
 export function workSummary(t: TurnBlock): string {
   const parts: string[] = [];
   if (t.toolCount) parts.push(`${t.toolCount} tool ${t.toolCount === 1 ? 'call' : 'calls'}`);
@@ -176,5 +177,5 @@ export function turnDuration(t: TurnBlock): string {
 
 /** A short duration between two times ("" when unknown or under a second). */
 export function duration(from: string, to: string): string {
-  return formatDurationMs(durationMsBetween(from, to));
+  return formatDuration(durationMsBetween(from, to));
 }

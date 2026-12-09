@@ -6,7 +6,7 @@ import {
   isLauncherLink,
   normalizeCode,
 } from './device-name';
-import { ago, claudeMcpCommand, expiresIn, mcpJsonSnippet, whereFrom } from './devices-logic';
+import { claudeMcpCommand, expiresIn, mcpJsonSnippet, whereFrom } from './devices-logic';
 
 describe('pairing codes and device names', () => {
   it('normalizes typed codes the way the hub does', () => {
@@ -48,14 +48,11 @@ describe('pairing codes and device names', () => {
     expect(defaultDeviceName('')).toBe('Browser');
   });
 
-  it('formats countdowns and ages', () => {
+  it('formats countdowns and expiry', () => {
     expect(formatCountdown(600_000)).toBe('10:00');
     expect(formatCountdown(59_001)).toBe('1:00');
     expect(formatCountdown(-5)).toBe('0:00');
     const now = Date.parse('2026-11-23T12:00:00Z');
-    expect(ago('2026-11-23T11:59:30Z', now)).toBe('just now');
-    expect(ago('2026-11-23T11:55:00Z', now)).toBe('5 min ago');
-    expect(ago('2026-11-22T11:00:00Z', now)).toBe('yesterday');
     expect(expiresIn('2027-02-21T12:00:00Z', now)).toBe('in 90 days');
     expect(whereFrom({ last_user_agent: 'Safari on iPhone', last_ip: '10.0.0.2' })).toBe(
       'Safari on iPhone · 10.0.0.2',

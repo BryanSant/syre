@@ -1,3 +1,4 @@
+import { formatDuration } from '../../shared/duration';
 /**
  * The Ship view (docs/design/factory.md): each project's environments with the release
  * they run, its recent deploys, its open incidents and the deploys waiting for approval,
@@ -29,21 +30,14 @@ export interface DecisionSummary {
   median_seconds: number;
 }
 
-/** A duration in seconds, short: "45s", "4m", "1h 5m", "2d 3h". */
-export function shortDuration(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  if (s < 60) return `${s}s`;
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
-  const d = Math.floor(h / 24);
-  return h % 24 ? `${d}d ${h % 24}h` : `${d}d`;
-}
-
 /** The share of first looks approved, as "83%", or "—" with no first look. */
 export function firstLookPercent(s: DecisionSummary): string {
   return s.first_looks > 0 ? `${Math.round((100 * s.approved_first_look) / s.first_looks)}%` : '—';
+}
+
+/** A median decision time: "4m", "0s" when decided at once. */
+function medianText(seconds: number): string {
+  return formatDuration(seconds * 1000, { coarse: true }) || '0s';
 }
 
 function plural(n: number, word: string): string {
@@ -60,37 +54,17 @@ export function decisionTimingLine(review: DecisionSummary | null, deploy: Decis
   if (review) {
     parts.push(
       review.decisions
-        ? `Review: ${plural(review.decisions, 'decision')}, median ${shortDuration(review.median_seconds)}, ${firstLookPercent(review)} approved without changes`
+        ? `Review: ${plural(review.decisions, 'decision')}, median ${medianText(review.median_seconds)}, ${firstLookPercent(review)} approved without changes`
         : 'Review: no decisions',
     );
   }
   if (deploy) {
     parts.push(
       deploy.decisions
-        ? `Deploy approvals: ${deploy.decisions}, median ${shortDuration(deploy.median_seconds)}, ${firstLookPercent(deploy)} approved`
+        ? `Deploy approvals: ${deploy.decisions}, median ${medianText(deploy.median_seconds)}, ${firstLookPercent(deploy)} approved`
         : 'Deploy approvals: none',
     );
   }
   return parts.length ? [`Last ${days} days`, ...parts].join(' · ') : '';
 }
 
-/** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago". */
-export function ago(iso: string | undefined, now = Date.now()): string {
-  if (!iso) return '';
-  const ms = now - Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  if (ms < 60_000) return 'just now';
-  const min = Math.floor(ms / 60_000);
-  if (min < 60) return `${min} min ago`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} h ago`;
-  const d = Math.floor(h / 24);
-  return d === 1 ? 'yesterday' : `${d} days ago`;
-}
-
-/** A timestamp in full, for a title. */
-export function absoluteTime(iso: string | undefined): string {
-  if (!iso) return '';
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t).toLocaleString() : '';
-}

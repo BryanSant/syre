@@ -1,10 +1,10 @@
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
-import { ago } from '../auth/devices-logic';
 import { SSH_KEY_HINT } from './githost';
 import type { GitSsh, SshKey } from './githost.models';
 import { errorText } from '../../shared/error-text';
+import { timeAgo } from '../../shared/duration';
 
 /**
  * Settings → Devices, "Git over SSH": whether the hub serves its hosted repos over SSH
@@ -106,7 +106,7 @@ export function GitSshKeys() {
                 <div class="truncate font-medium text-[var(--sy-text)]">{k().name}</div>
                 <div class="fs-11 text-[var(--sy-text-muted)] truncate">
                   <span class="font-mono-ide">{k().fingerprint}</span> ·{' '}
-                  {k().last_used_at ? `used ${ago(k().last_used_at ?? '')}` : 'never used'}
+                  {k().last_used_at ? `used ${timeAgo(k().last_used_at ?? '')}` : 'never used'}
                 </div>
               </div>
               <button

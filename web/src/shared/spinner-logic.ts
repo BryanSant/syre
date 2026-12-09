@@ -2,6 +2,7 @@ import { ACTIVITY_READY_LABEL, ActivityState, LoadCause, SessionActivity, Subage
 import { loadLevelOf } from '../core/state/activity-logic';
 import { ControlLabel } from '../core/state/work-logic';
 import { AGENT_MARKS } from './agent-marks';
+import { formatDuration } from './duration';
 
 /**
  * The activity spinner (signed-off design, style A): the avatar fill is the machine and how
@@ -265,14 +266,7 @@ export function epochMs(iso: string | null | undefined): number {
 }
 
 export function formatElapsed(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 30_000) return '';
-  const totalSec = Math.floor(ms / 1000);
-  if (totalSec < 60) return `${totalSec}s`;
-  const totalMin = Math.floor(totalSec / 60);
-  if (totalMin < 60) return `${totalMin}m`;
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
+  return Number.isFinite(ms) && ms >= 30_000 ? formatDuration(ms, { coarse: true }) : '';
 }
 
 /**

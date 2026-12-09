@@ -2,7 +2,7 @@ import {  describe, expect, it } from 'vitest';
 import { Issue } from '../../core/models/syre.models';
 import { DeployState, deployTone, shortDigest } from '../deploy/deploy.models';
 import {  IncidentView, incidentDecisionLabel, incidentTitle } from '../incident/incident.models';
-import { DecisionSummary, ago, decisionTimingLine, firstLookPercent, shortDuration } from './ship.models';
+import { DecisionSummary, decisionTimingLine, firstLookPercent } from './ship.models';
 import { deployGlyph, incidentIssueLink } from './ShipView';
 
 const incident: IncidentView = {
@@ -41,12 +41,7 @@ const summary = (s: Partial<DecisionSummary>): DecisionSummary => ({
 });
 
 describe('ship models', () => {
-  it('formats durations and first-look percentages', () => {
-    expect(shortDuration(42)).toBe('42s');
-    expect(shortDuration(240)).toBe('4m');
-    expect(shortDuration(3900)).toBe('1h 5m');
-    expect(shortDuration(7200)).toBe('2h');
-    expect(shortDuration(2 * 86400 + 3 * 3600)).toBe('2d 3h');
+  it('formats first-look percentages', () => {
     expect(firstLookPercent(summary({ first_looks: 12, approved_first_look: 10 }))).toBe('83%');
     expect(firstLookPercent(summary({ first_looks: 0 }))).toBe('—');
   });
@@ -62,14 +57,6 @@ describe('ship models', () => {
       'Last 30 days · Review: 1 decision, median 0s, — approved without changes · Deploy approvals: none',
     );
     expect(decisionTimingLine(null, null)).toBe('');
-  });
-
-  it('shows relative times', () => {
-    const now = Date.parse('2026-12-06T12:00:00Z');
-    expect(ago('2026-12-06T11:59:30Z', now)).toBe('just now');
-    expect(ago('2026-12-06T11:45:00Z', now)).toBe('15 min ago');
-    expect(ago('2026-12-05T11:00:00Z', now)).toBe('yesterday');
-    expect(ago(undefined, now)).toBe('');
   });
 
   it('reads a deploy state, a digest and an incident at a glance', () => {

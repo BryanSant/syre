@@ -12,7 +12,6 @@ import {
   type PipelineStep,
   type PipelineStepState,
   artifactDownloadUrl,
-  formatPipelineDuration,
   pipelineAt,
   pipelineFailingStep,
   pipelineRunDuration,
@@ -22,6 +21,7 @@ import {
 } from './pipeline.models';
 import { errorText } from '../../shared/error-text';
 import { formatBytes } from '../../shared/format-bytes';
+import { formatDuration } from '../../shared/duration';
 
 const STATE_TONE: Record<PipelineRunState | PipelineStepState, string> = {
   queued: 'var(--sy-text-muted)',
@@ -123,12 +123,17 @@ export function PipelineRunsDialog(props: PipelineRunsDialogProps) {
     return STATE_TONE[state] ?? 'var(--sy-text-muted)';
   }
 
+  /** How long it took: '' before it started. */
+  function took(ms: number | undefined): string {
+    return ms ? formatDuration(ms, { subsecond: true }) : '';
+  }
+
   function duration(run: PipelineRun): string {
-    return formatPipelineDuration(pipelineRunDuration(run));
+    return took(pipelineRunDuration(run));
   }
 
   function stepDuration(step: PipelineStep): string {
-    return formatPipelineDuration(step.duration_ms);
+    return took(step.duration_ms);
   }
 
   function when(iso: string): string {

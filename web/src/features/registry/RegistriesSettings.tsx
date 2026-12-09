@@ -2,7 +2,6 @@ import { For, Show, createMemo, createSignal, createUniqueId, onSettled } from '
 import { useApp } from '../../core/app-context';
 import { ApiError } from '../../core/services/api-client.service';
 import { ToneChip } from '../../shared/ToneChip';
-import { absoluteTime, ago } from '../ship/ship.models';
 import {
   type CredentialForm,
   type ExternalRegistry,
@@ -16,6 +15,7 @@ import {
   validateCredential,
 } from './registry.models';
 import { errorText } from '../../shared/error-text';
+import { absoluteTime, timeAgo } from '../../shared/duration';
 
 /** A registry's credential form: the kind's fields; secrets write-only (a stored one is kept when left empty). */
 function CredentialEditor(props: { existing?: ExternalRegistry; onSaved: (r: ExternalRegistry) => void; onCancel: () => void }) {
@@ -292,7 +292,7 @@ export function RegistriesSettings() {
                           <span>
                             used{' '}
                             <time datetime={t()} title={absoluteTime(t())}>
-                              {ago(t())}
+                              {timeAgo(t())}
                             </time>
                           </span>
                         )}

@@ -137,7 +137,7 @@ export function parseDurationMs(raw: string): number {
 }
 
 /** "60s", "2m", "1h": how an interval reads back. */
-export function formatDurationMs(ms: number): string {
+export function intervalText(ms: number): string {
   if (ms % 3_600_000 === 0) return `${ms / 3_600_000}h`;
   if (ms % 60_000 === 0) return `${ms / 60_000}m`;
   return `${Math.round(ms / 1000)}s`;
@@ -220,7 +220,7 @@ export function sourceFormOf(s: AlertSource, envName: (id: string) => string): S
     name: s.name,
     url: s.url,
     environment: s.environment_id ? envName(s.environment_id) : '',
-    interval: formatDurationMs(s.interval_ms),
+    interval: intervalText(s.interval_ms),
     enabled: s.enabled,
     username: s.username ?? '',
     routes: s.routes.filter((r) => !isDefaultRoute(r)).map((r) => newRoute(r)),

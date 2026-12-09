@@ -2,7 +2,6 @@ import { For, Show, createMemo } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
 import { type Environment, shortSha } from '../deploy/deploy.models';
-import { absoluteTime, ago } from '../ship/ship.models';
 import { ProofLine, StepChips, ToneChip } from './RunbookParts';
 import {
   type ApplicationView,
@@ -14,6 +13,7 @@ import {
   targetTone,
 } from './runbook.models';
 import './runbook.css';
+import { absoluteTime, timeAgo } from '../../shared/duration';
 
 /** One environment's latest application of a runbook: its state, and each machine's steps. */
 export function ApplicationSummary(props: { application: ApplicationView; now: number; selected?: boolean }) {
@@ -42,7 +42,7 @@ export function ApplicationSummary(props: { application: ApplicationView; now: n
           datetime={props.application.updated_at}
           title={absoluteTime(props.application.updated_at)}
         >
-          {ago(props.application.updated_at, props.now)}
+          {timeAgo(props.application.updated_at, props.now)}
         </time>
         <Show when={props.application.state === 'awaiting_approval'}>
           <button

@@ -23,11 +23,12 @@ import {
   checkKindLabel,
   incidentDecisionLabel,
 } from '../incident/incident.models';
-import { RECENT_DEPLOYS, absoluteTime, ago, decisionTimingLine } from './ship.models';
+import { RECENT_DEPLOYS, decisionTimingLine } from './ship.models';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { ShipOps, hasShipOps, useShipOpsLoad } from '../ops/ShipOps';
 import { GitOpsDeployInfo } from '../deploy/DeployOpsParts';
 import { gitopsSummary } from '../deploy/deploy.models';
+import { absoluteTime, timeAgo } from '../../shared/duration';
 
 /** A glyph beside a deploy's state, so the state never rests on color alone. */
 export function deployGlyph(state: DeployState): string {
@@ -205,7 +206,7 @@ export function ShipView(props: ShipViewProps) {
   }
 
   function when(iso: string | undefined): string {
-    return ago(iso, now());
+    return timeAgo(iso, now());
   }
 
   return (

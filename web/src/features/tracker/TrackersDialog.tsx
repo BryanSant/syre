@@ -8,7 +8,6 @@ import { Contained } from '../../shared/Contained';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { ToneChip } from '../../shared/ToneChip';
-import { absoluteTime, ago } from '../ship/ship.models';
 import {
   TRACKER_KINDS,
   type Tracker,
@@ -22,6 +21,7 @@ import {
   validateConfig,
 } from './tracker.models';
 import { errorText } from '../../shared/error-text';
+import { absoluteTime, timeAgo } from '../../shared/duration';
 
 /** The tracker REST routes (internal/controller/tracker_api.go; a person's session only). */
 export class TrackerApiService {
@@ -337,7 +337,7 @@ export function TrackersDialog(props: TrackersDialogProps) {
                         pulled{' '}
                         {t().last_pull_at ? (
                           <time datetime={t().last_pull_at} title={absoluteTime(t().last_pull_at)}>
-                            {ago(t().last_pull_at, now())}
+                            {timeAgo(t().last_pull_at, now())}
                           </time>
                         ) : (
                           'never'
@@ -347,7 +347,7 @@ export function TrackersDialog(props: TrackersDialogProps) {
                         pushed{' '}
                         {t().last_push_at ? (
                           <time datetime={t().last_push_at} title={absoluteTime(t().last_push_at)}>
-                            {ago(t().last_push_at, now())}
+                            {timeAgo(t().last_push_at, now())}
                           </time>
                         ) : (
                           'never'

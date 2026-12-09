@@ -11,8 +11,8 @@ import {
   SAFETY_VALVE_CATEGORIES,
 } from '../../core/models/question.models';
 import type { Project } from '../../core/models/syre.models';
-import { formatDuration } from '../../core/state/questions-logic';
 import { useApp } from '../../core/app-context';
+import { formatDuration } from '../../shared/duration';
 
 export interface QuestionInsightsProps {
   class?: string;
@@ -201,8 +201,8 @@ export function QuestionInsights(props: QuestionInsightsProps) {
               <div>
                 <dt class="fs-10.5 text-[var(--sy-text-muted)]">Blocked (median / p90)</dt>
                 <dd class="fs-13 text-[var(--sy-text)]">
-                  {formatDuration(m().median_blocked_seconds)} /{' '}
-                  {formatDuration(m().p90_blocked_seconds)}
+                  {formatDuration(m().median_blocked_seconds * 1000) || '0s'} /{' '}
+                  {formatDuration(m().p90_blocked_seconds * 1000) || '0s'}
                 </dd>
               </div>
               <div>

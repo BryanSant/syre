@@ -3,7 +3,6 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from
 import {
   type UserRequest,
   type Veto,
-  formatDuration,
   resourceLabel,
 } from '../../core/models/control.models';
 import { isPending } from '../../core/models/question.models';
@@ -29,6 +28,7 @@ import { Contained } from '../../shared/Contained';
 import { RunbookApprovalCard } from '../runbook/RunbookApprovalCard';
 import { PrepareDecisionCard } from '../checkout/PrepareDecisionCard';
 import './DecisionsDialog.css';
+import { formatDuration } from '../../shared/duration';
 
 /**
  * The one Decisions dialog every page opens: a carousel over the whole queue that starts on
@@ -667,7 +667,7 @@ export function DecisionsDialog() {
                               <dd data-testid="override-scope">{scope(e())}</dd>
                               <dt>Duration</dt>
                               <dd data-testid="override-duration">
-                                {formatDuration(o().duration_seconds)} from when you approve, then
+                                {formatDuration(o().duration_seconds * 1000)} from when you approve, then
                                 it expires by itself
                               </dd>
                               <dt>Reason</dt>
@@ -706,7 +706,7 @@ export function DecisionsDialog() {
                                   onClick={() => void decideOverride(e(), 'approve')}
                                 >
                                   <Icon name="check" size={12} />
-                                  Approve for {formatDuration(o().duration_seconds)}
+                                  Approve for {formatDuration(o().duration_seconds * 1000)}
                                 </button>
                                 <button
                                   type="button"

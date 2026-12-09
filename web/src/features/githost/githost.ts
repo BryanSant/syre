@@ -1,6 +1,6 @@
 import { DELIVERY_MODE_OPTIONS, DeliveryMode } from '../../core/models/review.models';
 import { Repo, RepoMirror } from '../../core/models/syre.models';
-import { ago } from '../auth/devices-logic';
+import { timeAgo } from '../../shared/duration';
 
 /**
  * Repos the hub hosts (docs/design/githost.md): served over git's smart HTTP at
@@ -33,14 +33,14 @@ export function mirrorSummary(m: RepoMirror, now = Date.now()): string {
   const where = `Mirrored on ${m.machine || m.machine_id}`;
   switch (m.state) {
     case 'synced':
-      return `${where}: in sync${m.synced_at ? `, ${ago(m.synced_at, now)}` : ''}`;
+      return `${where}: in sync${m.synced_at ? `, ${timeAgo(m.synced_at, now)}` : ''}`;
     case 'pending':
-      return `${where}: catching up${m.requested_at ? ` since ${ago(m.requested_at, now)}` : ''}${
-        m.synced_at ? ` (last in sync ${ago(m.synced_at, now)})` : ''
+      return `${where}: catching up${m.requested_at ? ` since ${timeAgo(m.requested_at, now)}` : ''}${
+        m.synced_at ? ` (last in sync ${timeAgo(m.synced_at, now)})` : ''
       }`;
     case 'failed':
       return `${where}: the last sync failed${m.error ? `: ${m.error}` : ''}${
-        m.synced_at ? ` (last in sync ${ago(m.synced_at, now)})` : ''
+        m.synced_at ? ` (last in sync ${timeAgo(m.synced_at, now)})` : ''
       }`;
   }
 }

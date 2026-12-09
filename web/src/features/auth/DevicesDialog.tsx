@@ -10,13 +10,13 @@ import { formatCountdown } from './device-name';
 import {
   KIND_ICON,
   KIND_LABEL,
-  ago,
   claudeMcpCommand,
   expiresIn,
   mcpJsonSnippet,
   whereFrom,
 } from './devices-logic';
 import { errorText } from '../../shared/error-text';
+import { timeAgo } from '../../shared/duration';
 
 export type DevicesView = 'list' | 'add' | 'mcp';
 
@@ -471,7 +471,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                         </Show>
 
                         <div class="mt-0.5 fs-11.5 text-[var(--sy-text-muted)] truncate">
-                          {kindLabel(d.kind)} · {displayId(d.sid)} · used {ago(d.last_used_at)}
+                          {kindLabel(d.kind)} · {displayId(d.sid)} · used {timeAgo(d.last_used_at)}
                           <Show when={from()}>{(loc) => <> · {loc()}</>}</Show>
                         </div>
 

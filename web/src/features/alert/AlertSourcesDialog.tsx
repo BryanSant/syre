@@ -7,7 +7,6 @@ import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { ToneChip } from '../../shared/ToneChip';
 import { safeHttpUrl } from '../../shared/safe-url';
-import { absoluteTime, ago } from '../ship/ship.models';
 import {
   ALERT_SOURCE_KINDS,
   type AlertSource,
@@ -17,7 +16,7 @@ import {
   type SourceForm,
   credentialFields,
   emptySourceForm,
-  formatDurationMs,
+  intervalText,
   labelPairs,
   matcherText,
   newMatcher,
@@ -30,6 +29,7 @@ import {
   urlPlaceholder,
   validateSourceForm,
 } from './alert.models';
+import { absoluteTime, timeAgo } from '../../shared/duration';
 
 const SECRET_LABELS = {
   username: 'User name',
@@ -399,14 +399,14 @@ function SourceRow(props: { project: Project; source: AlertSource; now: number; 
         </Show>
         <span>{envName() ? `in ${envName()}` : 'no environment of its own'}</span>
         <span>
-          every <span class="font-mono-ide">{formatDurationMs(props.source.interval_ms)}</span>
+          every <span class="font-mono-ide">{intervalText(props.source.interval_ms)}</span>
         </span>
         <Show when={props.source.last_poll_at}>
           {(t) => (
             <span data-testid="alert-last-poll">
               polled{' '}
               <time datetime={t()} title={absoluteTime(t())}>
-                {ago(t(), props.now)}
+                {timeAgo(t(), props.now)}
               </time>
             </span>
           )}
@@ -462,7 +462,7 @@ function SourceRow(props: { project: Project; source: AlertSource; now: number; 
                   <span class="text-[var(--sy-text-muted)]">
                     since{' '}
                     <time datetime={f().since} title={absoluteTime(f().since)}>
-                      {ago(f().since, props.now)}
+                      {timeAgo(f().since, props.now)}
                     </time>
                   </span>
                   <Show when={f().incident_id}>

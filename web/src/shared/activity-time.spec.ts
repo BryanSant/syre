@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   durationMsBetween,
   formatDayDivider,
-  formatDurationMs,
   formatLocalTime,
   formatSpanTooltip,
   formatTurnDuration,
@@ -16,19 +15,10 @@ describe('activity-time', () => {
     expect(durationMsBetween('', '2026-12-08T18:00:00Z')).toBeUndefined();
   });
 
-  it('formats durations cleanly across scales', () => {
-    expect(formatDurationMs(500)).toBe('');
-    expect(formatDurationMs(500, { showSubsecond: true })).toBe('0.5s');
-    expect(formatDurationMs(50, { showSubsecond: true })).toBe('<0.1s');
-    expect(formatDurationMs(14_000)).toBe('14s');
-    expect(formatDurationMs(125_000)).toBe('2m 05s');
-    expect(formatDurationMs(3_840_000)).toBe('1h 04m');
-  });
-
   it('splits working vs waiting time on turns with elicitations', () => {
     expect(formatTurnDuration(134_000, undefined)).toBe('2m 14s');
     expect(formatTurnDuration(134_000, 500)).toBe('2m 14s');
-    expect(formatTurnDuration(134_000, 60_000)).toBe('1m 14s working · 1m 00s waiting');
+    expect(formatTurnDuration(134_000, 60_000)).toBe('1m 14s working · 1m waiting');
     expect(formatTurnDuration(10_000, 10_000)).toBe('10s waiting');
   });
 

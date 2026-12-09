@@ -15,18 +15,6 @@ export const KIND_LABEL: Record<DeviceKind, string> = {
   mcp: 'MCP client',
 };
 
-/** "just now", "5 min ago", "3 h ago", "2 days ago". */
-export function ago(iso: string, now = Date.now()): string {
-  const ms = now - Date.parse(iso);
-  if (!Number.isFinite(ms) || ms < 60_000) return 'just now';
-  const min = Math.floor(ms / 60_000);
-  if (min < 60) return `${min} min ago`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} h ago`;
-  const d = Math.floor(h / 24);
-  return d === 1 ? 'yesterday' : `${d} days ago`;
-}
-
 /** "in 89 days" until a device's sliding expiry. */
 export function expiresIn(iso: string, now = Date.now()): string {
   const days = Math.floor((Date.parse(iso) - now) / 86_400_000);

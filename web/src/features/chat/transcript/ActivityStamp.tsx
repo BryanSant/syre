@@ -1,10 +1,6 @@
 import { Show, createMemo } from 'solid-js';
-import {
-  durationMsBetween,
-  formatDurationMs,
-  formatLocalTime,
-  formatSpanTooltip,
-} from '../../../shared/activity-time';
+import { durationMsBetween, formatLocalTime, formatSpanTooltip } from '../../../shared/activity-time';
+import { formatDuration } from '../../../shared/duration';
 import { Tooltip } from '../../../shared/Tooltip';
 
 export interface ActivityStampProps {
@@ -36,7 +32,7 @@ export function ActivityStamp(props: ActivityStampProps) {
   );
   const durText = createMemo(() =>
     props.showDuration
-      ? formatDurationMs(durMs(), { showSubsecond: !!props.showSubsecond })
+      ? formatDuration(durMs(), { subsecond: !!props.showSubsecond })
       : '',
   );
   const tooltip = createMemo(() =>

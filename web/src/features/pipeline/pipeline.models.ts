@@ -105,17 +105,6 @@ export function pipelineFailingStep(r: PipelineRun): PipelineStep | undefined {
   return r.steps?.find((s) => s.state === 'failed');
 }
 
-/** A duration in ms as "2m 14s", "12s" or "0.4s". */
-export function formatPipelineDuration(ms?: number): string {
-  if (!ms || ms <= 0) return '';
-  if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
-}
-
 /** How long a run took (or has been running), in ms. */
 export function pipelineRunDuration(r: PipelineRun, now = Date.now()): number {
   if (!r.started_at) return 0;

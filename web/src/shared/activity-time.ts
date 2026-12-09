@@ -1,3 +1,4 @@
+import { formatDuration } from './duration';
 /**
  * Pure UTC-to-local timestamp and duration formatters for chat transcripts and activity traces.
  * All stored timestamps are RFC 3339 UTC strings; display uses the viewer's local timezone.
@@ -18,29 +19,6 @@ export function durationMsBetween(from: string | undefined, to: string | undefin
 }
 
 /**
- * Formats a duration in milliseconds as a concise human string:
- * - under 1s: "" by default (or "<1s" when showSubsecond is true)
- * - 1s..59s: "14s"
- * - 1m..59m: "2m 05s"
- * - 1h+: "1h 04m"
- */
-export function formatDurationMs(
-  ms: number | undefined,
-  opts: { showSubsecond?: boolean } = {},
-): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 1000) {
-    if (!opts.showSubsecond) return '';
-    return ms < 100 ? '<0.1s' : `${(ms / 1000).toFixed(1)}s`;
-  }
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
-}
-
-/**
  * Formats a turn's duration, splitting agent working time from waiting-on-user time when
  * the user spent at least 1s answering elicitations.
  */
@@ -53,12 +31,12 @@ export function formatTurnDuration(
     waitDurationMs !== undefined && Number.isFinite(waitDurationMs) && waitDurationMs >= 1000
       ? Math.min(waitDurationMs, durationMs)
       : 0;
-  if (wait <= 0) return formatDurationMs(durationMs);
+  if (wait <= 0) return formatDuration(durationMs);
   const work = Math.max(0, durationMs - wait);
-  const workStr = formatDurationMs(work, { showSubsecond: work > 0 });
-  const waitStr = formatDurationMs(wait);
+  const workStr = formatDuration(work, { subsecond: work > 0 });
+  const waitStr = formatDuration(wait);
   if (workStr && waitStr) return `${workStr} working · ${waitStr} waiting`;
-  return waitStr ? `${waitStr} waiting` : formatDurationMs(durationMs);
+  return waitStr ? `${waitStr} waiting` : formatDuration(durationMs);
 }
 
 /** Formats a UTC ISO timestamp in the user's local timezone as a compact wall-clock time. */
@@ -110,7 +88,7 @@ export function formatSpanTooltip(opts: {
     opts.durationMs !== undefined
       ? opts.durationMs
       : durationMsBetween(opts.startedAt, opts.endedAt);
-  const durText = formatTurnDuration(dur, opts.waitDurationMs) || formatDurationMs(dur, { showSubsecond: true });
+  const durText = formatTurnDuration(dur, opts.waitDurationMs) || formatDuration(dur, { subsecond: true });
   if (durText) lines.push(`Duration: ${durText}`);
 
   const utcRef = opts.startedAt || opts.endedAt;

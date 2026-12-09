@@ -3,8 +3,8 @@ import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { ToneChip } from '../../shared/ToneChip';
-import { absoluteTime, ago } from '../ship/ship.models';
 import { pushStateTone, shortDigest } from './registry.models';
+import { absoluteTime, timeAgo } from '../../shared/duration';
 
 /**
  * Projects and repos → Images → Publish to (docs/design/registry.md, "External registries"):
@@ -75,7 +75,7 @@ export function PushTargets(props: { projectId: string; images: readonly string[
                       </span>
                       <Show when={p().run_sid}>{(s) => <span class="text-[var(--sy-text-muted)]">run {displayId(s())}</span>}</Show>
                       <time class="text-[var(--sy-text-muted)]" datetime={p().updated_at} title={absoluteTime(p().updated_at)}>
-                        {ago(p().updated_at)}
+                        {timeAgo(p().updated_at)}
                       </time>
                       <Show when={p().state === 'failed'}>
                         <button

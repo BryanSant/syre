@@ -97,7 +97,7 @@ describe('groupTurns', () => {
     const [t] = groupTurns(items());
     expect(turnMarkdown(t)).toBe(t.answer!.text);
     expect(workSummary(t)).toBe('1 tool call · 11s');
-    expect(duration('2026-01-01T00:00:00Z', '2026-01-01T01:02:03Z')).toBe('1h 02m');
+    expect(duration('2026-01-01T00:00:00Z', '2026-01-01T01:02:03Z')).toBe('1h 2m');
     expect(duration('2026-01-01T00:00:00Z', '2026-01-01T00:00:00.5Z')).toBe('');
   });
 
