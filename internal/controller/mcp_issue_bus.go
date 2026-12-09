@@ -206,28 +206,65 @@ func (h *Hub) IssueMCPHTTPHandler(version string, opts IssueMCPOptions) (http.Ha
 
 // AddIssueBusTools registers the full unified issue_* and signal_* toolset on srv.
 func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
-	addTool := func(name, desc string, schema issueSchemaObj, readOnly bool, fn func(ctx context.Context, c IssueCaller, args json.RawMessage) (*mcp.CallToolResult, string, error)) {
-		t := &mcp.Tool{Name: name, Description: desc, InputSchema: schema}
-		if readOnly {
-			t.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true}
-		}
-		srv.AddTool(t, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			c := callerFromMCPRequest(req, opts)
-			// Auto-renew any active external leases held by this session on MCP activity.
-			if now := time.Now().UTC(); c.SessionID != "" && c.ScopedIssueID == "" && h.issuePresence.renewDue(c.SessionID, now) {
-				_, _ = h.store.RenewExternalLease(ctx, c.SessionID, now, store.DefaultExternalIssueLeaseTTL)
-			}
-			res, issueRef, err := fn(ctx, c, req.Params.Arguments)
-			h.issuePresence.Touch(c, name, issueRef)
-			if err != nil {
-				return issueErrResult(err), nil
-			}
-			return res, nil
-		})
+	t := issueBusTools{
+		h:         h,
+		srv:       srv,
+		opts:      opts,
+		idProp:    tsStr("issue ID, SID, external ID, or ID-slug reference (e.g. I7QK3M, I7QK3M-auth-fix, or PLAT-1043-auth-fix)"),
+		queryProp: tsStr("filter query, e.g. `project:syre kind:bug -label:wip priority:P0,P1 is:ready epic:I7QK3M free text`"),
 	}
+	t.addReadTools()
+	t.addWriteTools()
+	t.addClaimTools()
+	t.addProgressTools()
+	t.addAskTools()
 
-	idProp := tsStr("issue ID, SID, external ID, or ID-slug reference (e.g. I7QK3M, I7QK3M-auth-fix, or PLAT-1043-auth-fix)")
-	queryProp := tsStr("filter query, e.g. `project:syre kind:bug -label:wip priority:P0,P1 is:ready epic:I7QK3M free text`")
+	if opts.IncludeSignals {
+		h.AddSignalTools(srv, opts)
+	}
+	h.addCodeBlameTool(srv, "", opts.AllowedProjects)
+}
+
+// issueToolFn runs one issue-bus tool for a caller and returns its result and the
+// ref of the issue it touched (for presence).
+type issueToolFn func(ctx context.Context, c IssueCaller, args json.RawMessage) (*mcp.CallToolResult, string, error)
+
+// issueBusTools is what AddIssueBusTools' families share while registering: the
+// server, the caller options and the id and query schema properties.
+type issueBusTools struct {
+	h         *Hub
+	srv       *mcp.Server
+	opts      IssueMCPOptions
+	idProp    issueSchemaObj
+	queryProp issueSchemaObj
+}
+
+// add registers one tool whose calls renew the session's external leases, record
+// presence and turn an error into an issue error result.
+func (t issueBusTools) add(name, desc string, schema issueSchemaObj, readOnly bool, fn issueToolFn) {
+	h, opts := t.h, t.opts
+	tool := &mcp.Tool{Name: name, Description: desc, InputSchema: schema}
+	if readOnly {
+		tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true}
+	}
+	t.srv.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		c := callerFromMCPRequest(req, opts)
+		// Auto-renew any active external leases held by this session on MCP activity.
+		if now := time.Now().UTC(); c.SessionID != "" && c.ScopedIssueID == "" && h.issuePresence.renewDue(c.SessionID, now) {
+			_, _ = h.store.RenewExternalLease(ctx, c.SessionID, now, store.DefaultExternalIssueLeaseTTL)
+		}
+		res, issueRef, err := fn(ctx, c, req.Params.Arguments)
+		h.issuePresence.Touch(c, name, issueRef)
+		if err != nil {
+			return issueErrResult(err), nil
+		}
+		return res, nil
+	})
+}
+
+// addReadTools registers issue_next, issue_get, issue_search and issue_tree.
+func (t issueBusTools) addReadTools() {
+	h, idProp, queryProp, addTool := t.h, t.idProp, t.queryProp, t.add
 
 	addTool("issue_next",
 		"Atomically find and claim the best ready, unblocked, unclaimed issue (highest priority, oldest first). Returns a token-budgeted context digest including upstream blocker decisions/resolutions. Pass claim=false to peek.",
@@ -319,6 +356,12 @@ func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
 			return issueTextResult(renderIssueTree(out), out), in.ID, nil
 		})
 
+}
+
+// addWriteTools registers issue_create and issue_update.
+func (t issueBusTools) addWriteTools() {
+	h, idProp, addTool := t.h, t.idProp, t.add
+
 	createItemSchema := tsObj(issueSchemaObj{
 		"project":     tsStr("project name, SID, or ID"),
 		"title":       tsStr("one-line issue title"),
@@ -408,6 +451,12 @@ func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
 			return issueTextResult(strings.Join(lines, "\n"), issueSchemaObj{"issues": updated}), lastRef, nil
 		})
 
+}
+
+// addClaimTools registers issue_claim, issue_release and issue_transition.
+func (t issueBusTools) addClaimTools() {
+	h, idProp, addTool := t.h, t.idProp, t.add
+
 	addTool("issue_claim",
 		"Atomically claim a specific ready or backlog issue. Fails with claim_lost if another agent or fleet worker holds it.",
 		tsObj(issueSchemaObj{"id": idProp}, "id"),
@@ -471,6 +520,12 @@ func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
 			return issueTextResult(fmt.Sprintf("%s -> %s", ref, tk.Status), tk), ref, nil
 		})
 
+}
+
+// addProgressTools registers issue_comment and issue_check.
+func (t issueBusTools) addProgressTools() {
+	h, idProp, addTool := t.h, t.idProp, t.add
+
 	addTool("issue_comment",
 		"Post a durable, typed comment on an issue: note, progress (short, throttled), or decision (pinned in digests and propagated to dependent issues).",
 		tsObj(issueSchemaObj{
@@ -520,6 +575,12 @@ func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
 			ref := store.IssueRef(tk)
 			return issueTextResult(fmt.Sprintf("%s acceptance %s", ref, prog), issueSchemaObj{"issue": tk, "acceptance": prog}), ref, nil
 		})
+
+}
+
+// addAskTools registers issue_ask, issue_inbox and issue_schema.
+func (t issueBusTools) addAskTools() {
+	h, idProp, addTool := t.h, t.idProp, t.add
 
 	addTool("issue_ask",
 		"Ask a human a question or request approval on an issue. Routes directly into Syre's unified Needs-You queue (desktop + phone). Optional wait blocks until answered or timeout.",
@@ -607,11 +668,6 @@ func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
 			}
 			return issueTextResult(renderIssueSchema(out), out), "", nil
 		})
-
-	if opts.IncludeSignals {
-		h.AddSignalTools(srv, opts)
-	}
-	h.addCodeBlameTool(srv, "", opts.AllowedProjects)
 }
 
 // AddSignalTools registers the ephemeral agent-coordination sub-channel tools
