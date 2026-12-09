@@ -441,17 +441,6 @@
         "type": "string"
       }
     },
-    "controller.AccountSpend": {
-      "as_of": {
-        "type": "time.Time"
-      },
-      "month_usd": {
-        "type": "float64"
-      },
-      "today_usd": {
-        "type": "float64"
-      }
-    },
     "controller.AgentAccountView": {
       "agent": {
         "type": "string"
@@ -522,7 +511,7 @@
         "optional": true
       },
       "spend": {
-        "type": "*controller.AccountSpend",
+        "type": "*subscription.AccountSpend",
         "optional": true
       },
       "updated_at": {
@@ -3372,37 +3361,6 @@
         "type": "string"
       }
     },
-    "controller.createSubscriptionRequest": {
-      "api_key": {
-        "type": "string",
-        "optional": true
-      },
-      "auth_type": {
-        "type": "protocol.SubscriptionAuthType"
-      },
-      "bundle": {
-        "type": "*protocol.CredentialBundle",
-        "optional": true
-      },
-      "expires_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "max_concurrent_slots": {
-        "type": "int",
-        "optional": true
-      },
-      "name": {
-        "type": "string"
-      },
-      "provider": {
-        "type": "string"
-      },
-      "refresh_supported": {
-        "type": "bool",
-        "optional": true
-      }
-    },
     "controller.desktopNotification": {
       "body": {
         "type": "string"
@@ -3658,21 +3616,6 @@
         "type": "forge.Kind"
       }
     },
-    "controller.importSubscriptionFromMachineRequest": {
-      "max_concurrent_slots": {
-        "type": "int",
-        "optional": true
-      },
-      "name": {
-        "type": "string"
-      },
-      "provider": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string"
-      }
-    },
     "controller.issueCheckInput": {
       "index": {
         "type": "*int",
@@ -3779,32 +3722,6 @@
       },
       "worker_id": {
         "type": "string"
-      }
-    },
-    "controller.patchAgentProfileRequest": {
-      "directives_md": {
-        "type": "*string",
-        "optional": true
-      },
-      "mcp_secrets": {
-        "type": "map[string]string",
-        "optional": true
-      },
-      "mcp_servers": {
-        "type": "map[string]protocol.AgentProfileMCPServer",
-        "optional": true
-      },
-      "name": {
-        "type": "*string",
-        "optional": true
-      },
-      "plugins": {
-        "type": "map[string][]protocol.AgentProfilePlugin",
-        "optional": true
-      },
-      "skills": {
-        "type": "[]protocol.AgentProfileSkill",
-        "optional": true
       }
     },
     "controller.personView": {
@@ -4166,84 +4083,6 @@
         "type": "bool"
       }
     },
-    "controller.updateSubscriptionRequest": {
-      "api_key": {
-        "type": "*string",
-        "optional": true
-      },
-      "bundle": {
-        "type": "*protocol.CredentialBundle",
-        "optional": true
-      },
-      "clear_cooldown": {
-        "type": "bool",
-        "optional": true
-      },
-      "cooldown_reason": {
-        "type": "*string",
-        "optional": true
-      },
-      "cooldown_until": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "expires_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "max_concurrent_slots": {
-        "type": "*int",
-        "optional": true
-      },
-      "name": {
-        "type": "*string",
-        "optional": true
-      },
-      "status": {
-        "type": "*protocol.SubscriptionStatus",
-        "optional": true
-      }
-    },
-    "controller.upsertAgentProfileRequest": {
-      "directives_md": {
-        "type": "string"
-      },
-      "mcp_secrets": {
-        "type": "map[string]string",
-        "optional": true
-      },
-      "mcp_servers": {
-        "type": "map[string]protocol.AgentProfileMCPServer",
-        "optional": true
-      },
-      "name": {
-        "type": "string"
-      },
-      "plugins": {
-        "type": "map[string][]protocol.AgentProfilePlugin",
-        "optional": true
-      },
-      "skills": {
-        "type": "[]protocol.AgentProfileSkill",
-        "optional": true
-      }
-    },
-    "controller.upsertAgentSetupRequest": {
-      "profile_id": {
-        "type": "string",
-        "optional": true
-      },
-      "scope_id": {
-        "type": "string"
-      },
-      "scope_type": {
-        "type": "store.SetupScope"
-      },
-      "setup_mode": {
-        "type": "protocol.AgentSetupMode",
-        "optional": true
-      }
-    },
     "controller.vetoRequest": {
       "note": {
         "type": "string"
@@ -4283,14 +4122,6 @@
       },
       "total": {
         "type": "int"
-      }
-    },
-    "controller.xaiCreds": {
-      "key": {
-        "type": "string"
-      },
-      "team_id": {
-        "type": "string"
       }
     },
     "decision.Summary": {
@@ -22359,6 +22190,175 @@
       "version": {
         "type": "string",
         "optional": true
+      }
+    },
+    "subscription.AccountSpend": {
+      "as_of": {
+        "type": "time.Time"
+      },
+      "month_usd": {
+        "type": "float64"
+      },
+      "today_usd": {
+        "type": "float64"
+      }
+    },
+    "subscription.createSubscriptionRequest": {
+      "api_key": {
+        "type": "string",
+        "optional": true
+      },
+      "auth_type": {
+        "type": "protocol.SubscriptionAuthType"
+      },
+      "bundle": {
+        "type": "*protocol.CredentialBundle",
+        "optional": true
+      },
+      "expires_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "max_concurrent_slots": {
+        "type": "int",
+        "optional": true
+      },
+      "name": {
+        "type": "string"
+      },
+      "provider": {
+        "type": "string"
+      },
+      "refresh_supported": {
+        "type": "bool",
+        "optional": true
+      }
+    },
+    "subscription.importSubscriptionFromMachineRequest": {
+      "max_concurrent_slots": {
+        "type": "int",
+        "optional": true
+      },
+      "name": {
+        "type": "string"
+      },
+      "provider": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "subscription.patchAgentProfileRequest": {
+      "directives_md": {
+        "type": "*string",
+        "optional": true
+      },
+      "mcp_secrets": {
+        "type": "map[string]string",
+        "optional": true
+      },
+      "mcp_servers": {
+        "type": "map[string]protocol.AgentProfileMCPServer",
+        "optional": true
+      },
+      "name": {
+        "type": "*string",
+        "optional": true
+      },
+      "plugins": {
+        "type": "map[string][]protocol.AgentProfilePlugin",
+        "optional": true
+      },
+      "skills": {
+        "type": "[]protocol.AgentProfileSkill",
+        "optional": true
+      }
+    },
+    "subscription.updateSubscriptionRequest": {
+      "api_key": {
+        "type": "*string",
+        "optional": true
+      },
+      "bundle": {
+        "type": "*protocol.CredentialBundle",
+        "optional": true
+      },
+      "clear_cooldown": {
+        "type": "bool",
+        "optional": true
+      },
+      "cooldown_reason": {
+        "type": "*string",
+        "optional": true
+      },
+      "cooldown_until": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "expires_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "max_concurrent_slots": {
+        "type": "*int",
+        "optional": true
+      },
+      "name": {
+        "type": "*string",
+        "optional": true
+      },
+      "status": {
+        "type": "*protocol.SubscriptionStatus",
+        "optional": true
+      }
+    },
+    "subscription.upsertAgentProfileRequest": {
+      "directives_md": {
+        "type": "string"
+      },
+      "mcp_secrets": {
+        "type": "map[string]string",
+        "optional": true
+      },
+      "mcp_servers": {
+        "type": "map[string]protocol.AgentProfileMCPServer",
+        "optional": true
+      },
+      "name": {
+        "type": "string"
+      },
+      "plugins": {
+        "type": "map[string][]protocol.AgentProfilePlugin",
+        "optional": true
+      },
+      "skills": {
+        "type": "[]protocol.AgentProfileSkill",
+        "optional": true
+      }
+    },
+    "subscription.upsertAgentSetupRequest": {
+      "profile_id": {
+        "type": "string",
+        "optional": true
+      },
+      "scope_id": {
+        "type": "string"
+      },
+      "scope_type": {
+        "type": "store.SetupScope"
+      },
+      "setup_mode": {
+        "type": "protocol.AgentSetupMode",
+        "optional": true
+      }
+    },
+    "subscription.xaiCreds": {
+      "key": {
+        "type": "string"
+      },
+      "team_id": {
+        "type": "string"
       }
     },
     "tracker.Claim": {

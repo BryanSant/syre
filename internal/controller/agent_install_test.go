@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/agentupdate"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 )
 
 // The Add Agent install: the hub asks the machine, relays its progress to browsers, and
@@ -85,7 +86,7 @@ func TestAutoProvisionFleetAgents(t *testing.T) {
 	mustSeedSub := func(name, provider string, status protocol.SubscriptionStatus) {
 		t.Helper()
 		id := store.NewSubscriptionID()
-		sealed, err := th.h.SealCredentialBundle(id, &protocol.CredentialBundle{EnvVars: map[string]string{"KEY": "secret-1234567890"}})
+		sealed, err := th.h.subscriptions.SealCredentialBundle(id, &protocol.CredentialBundle{EnvVars: map[string]string{"KEY": "secret-1234567890"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,8 +125,7 @@ func TestAutoProvisionFleetAgents(t *testing.T) {
 
 	// Adding a new codex subscription auto-provisions codex on both workers, while NOT
 	// re-requesting claude on worker B.
-	if _, err := th.h.saveHarvestedSubscription(ctx, "codex · dev@example.com", "codex", protocol.SubscriptionAuthAPIKey,
-		&protocol.CredentialBundle{EnvVars: map[string]string{"OPENAI_API_KEY": "sk-1234567890abcdef"}}, nil, false, 2, harvestReplace); err != nil {
+	if _, err := th.h.subscriptions.SaveHarvested(ctx, "codex · dev@example.com", "codex", protocol.HarvestedCredential{AuthType: protocol.SubscriptionAuthAPIKey, Bundle: &protocol.CredentialBundle{EnvVars: map[string]string{"OPENAI_API_KEY": "sk-1234567890abcdef"}}}, 2, subscription.HarvestReplace); err != nil {
 		t.Fatal(err)
 	}
 	installA := fwA.expect(protocol.MsgWorkerAgentInstall, 5*time.Second)

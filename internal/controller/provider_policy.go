@@ -100,7 +100,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 		key := strings.ToLower(d.Target)
 		idx.agents[key] = preferDirective(idx.agents[key], d)
 	}
-	for _, a := range h.fleetAccounts(ctx) {
+	for _, a := range h.subscriptions.FleetAccounts(ctx) {
 		idx.reported = append(idx.reported, a)
 		if _, exists := idx.accounts[a.ID]; exists {
 			continue

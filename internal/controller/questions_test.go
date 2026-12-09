@@ -433,7 +433,7 @@ func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 	// so, as every report after it does.
 	ctx := context.Background()
 	const acct = "mock-nofork"
-	sealed, err := cs.h.SealCredentialBundle(acct, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": acct, "SYRE_MOCK_FORK": "off"}})
+	sealed, err := cs.h.subscriptions.SealCredentialBundle(acct, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": acct, "SYRE_MOCK_FORK": "off"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cs.h.assignKeepersSoon()
+	cs.h.subscriptions.AssignKeepersSoon()
 	waitFor(t, 10*time.Second, "no-fork account", func() bool {
 		views, _ := cs.h.agentAccountViews(ctx)
 		for _, v := range views {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
@@ -210,7 +211,7 @@ func (h *Hub) questionIsP1(ctx context.Context, q store.Question) bool {
 // pushCredentialExpired notifies devices when a subscription's auth expires or
 // its OAuth refresh token is rejected, so the user can reconnect before sessions stall.
 func (h *Hub) pushCredentialExpired(profileID, provider, name, reason string) {
-	label := cmp.Or(strings.TrimSpace(name), providerAgentName(provider))
+	label := cmp.Or(strings.TrimSpace(name), subscription.AgentName(provider))
 	body := cmp.Or(textutil.EllipsizeRunes(textutil.FirstLine(reason), 160), "Sign in again so chats and runs can continue.")
 	h.notifyDevices(pushMessage{
 		Category: PushWaiting,
@@ -238,7 +239,7 @@ func (h *Hub) pushCredentialExpiring(profileID, provider, name string, expiresAt
 	h.pushedQuestions.credWarned[key] = now
 	h.pushedQuestions.mu.Unlock()
 
-	label := cmp.Or(strings.TrimSpace(name), providerAgentName(provider))
+	label := cmp.Or(strings.TrimSpace(name), subscription.AgentName(provider))
 	title, body := label+" sign-in expired", "Sign in again so chats and runs can continue."
 	if rem := time.Until(expiresAt).Round(time.Minute); rem > 0 {
 		title, body = label+" sign-in expires soon", "Expires in "+rem.String()+". Reconnect soon to avoid interrupting sessions."

@@ -124,7 +124,7 @@ type CredentialLease struct {
 
 ### 4. Relayed Onboarding & Credential Harvest
 
-Extends `internal/worker/login` and `internal/controller/hub_login.go`:
+Extends `internal/worker/login` and `internal/subscription/login.go`:
 
 - **Isolated staging dir:** Subscription sign-in launches the CLI login flow inside a temporary `0700` staging directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`, `MUSE_AUTH_PATH`, `XDG_CONFIG_HOME`) so host logins are never mutated.
 - **Device-code & paste-code flows:** Existing declarative PTY flows (`internal/worker/login/flows/*.json`) extract verification URLs, device user codes, and paste prompts and stream `AgentLoginEvent` to the requesting browser over WebSocket.
@@ -171,7 +171,7 @@ model's help; only a login that can't be renewed comes back to the user.
   `PrepareSlot` and the refresh alike.
 - **Detecting a lost login at run time.** A task or chat failing with `ErrKindAuth` (each
   agent's own auth error, classified in `internal/worker/digest` and `internal/worker/chat`)
-  marks its subscription `expired` (`HandleSubscriptionRunFailure`), pushes "needs reauthorization",
+  marks its subscription `expired` (`subscription.Service.HandleRunFailure`), pushes "needs reauthorization",
   and the task requeues on a healthy sibling if there is one. An expired subscription is never
   leased again, so there is no retry loop on a dead login.
 - **Logins the hub doesn't renew.** opencode and pi refresh each provider's OAuth
@@ -194,16 +194,16 @@ Subscriptions are the fleet's only agent accounts. Each subscription is one acco
 the subscription id, its label the subscription name), listed once however many machines can run it,
 and usable on every machine with its CLI installed.
 
-- **Keepers (`internal/controller/subscription_keepers.go`):** for each subscription that isn't disabled, the hub picks one connected machine with the CLI (the current keeper while it stays eligible; else the hub's own machine, then by name) and sends each machine the full set it keeps (`credential.keep`, probe leases that take no slot). Reassigned on worker connect/disconnect and on every subscription change.
+- **Keepers (`internal/subscription/keepers.go`):** for each subscription that isn't disabled, the hub picks one connected machine with the CLI (the current keeper while it stays eligible; else the hub's own machine, then by name) and sends each machine the full set it keeps (`credential.keep`, probe leases that take no slot). Reassigned on worker connect/disconnect and on every subscription change.
 - **Probing (`internal/worker/chat/accounts.go`):** the keeper writes each kept lease into a probe slot under `<state dir>/subscription-keep/` (wiped at start and shutdown) and probes login, plan, models and usage on its usage schedule, reporting them in `agent.capabilities`. The hub accepts only accounts that machine keeps and stores one `agent_accounts` row per subscription.
 - **Shared usage:** a chat on any other machine that sees usage sends `agent.usage.observed`; the hub forwards it to the keeper as `agent.usage.shared`, which takes it as a rider.
 - **Sign-in:** always subscription sign-in, per subscription (provider + subscription name); the harvested login replaces the subscription's bundle, keepers get the new lease, and the account turns healthy everywhere.
-- **Detection (`internal/controller/subscription_detect.go`):** every machine that connects is asked for the sign-ins of each agent CLI it has; one the fleet doesn't hold yet becomes a subscription named `<agent> · <account>` (section 7).
+- **Detection (`internal/subscription/detect.go`):** every machine that connects is asked for the sign-ins of each agent CLI it has; one the fleet doesn't hold yet becomes a subscription named `<agent> · <account>` (section 7).
 - **Web:** the top-level **Subscriptions** view (`/subscriptions`, next to Fleet) lists them with their keeper, status and slots, and holds every action: **Add agent**, sign in, API key, import from a machine, edit and remove.
 
 ---
 
-### 7. Finding and adding agents (`subscription_detect.go`, `internal/agentupdate/install.go`)
+### 7. Finding and adding agents (`internal/subscription/detect.go`, `internal/agentupdate/install.go`)
 
 Nobody imports or unlocks a subscription by hand:
 

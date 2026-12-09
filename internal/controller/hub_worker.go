@@ -41,8 +41,8 @@ func (h *Hub) disconnectWorkerWith(workerID string, code int, reason string) {
 	h.mu.Unlock()
 	h.forgetLoad(workerID)
 	h.observed.ForgetPorts(workerID)
-	h.keepers.forget(workerID)
-	h.assignKeepersSoon()
+	h.subscriptions.ForgetKeeper(workerID)
+	h.subscriptions.AssignKeepersSoon()
 	if ok && wc != nil {
 		// Send the WebSocket close frame BEFORE canceling connCtx so coder/websocket doesn't hard-abort TCP with EOF.
 		_ = wc.conn.Close(websocket.StatusCode(code), reason) // dropping the link: a failed close handshake changes nothing
@@ -621,7 +621,7 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 	case protocol.MsgAgentCapabilities:
 		h.onAgentCapabilities(ctx, wc, env)
 	case protocol.MsgAgentUsageObserved:
-		h.onAgentUsageObserved(ctx, wc, env)
+		h.subscriptions.OnUsageObserved(wc.id, env)
 	case protocol.MsgSessionActivity:
 		h.onSessionActivity(ctx, wc, env)
 	}
@@ -900,11 +900,11 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 			if reason == "" {
 				reason = p.Digest.Summary
 			}
-			if h.HandleSubscriptionRunFailure(ctx, "task:"+p.TaskID, p.Digest.Failure.Category, reason, nil) {
+			if h.subscriptions.HandleRunFailure(ctx, "task:"+p.TaskID, p.Digest.Failure.Category, reason, nil) {
 				defer h.kickScheduler()
 			}
 		} else {
-			h.ReleaseSubscriptionLease(ctx, "task:"+p.TaskID)
+			h.subscriptions.ReleaseLease(ctx, "task:"+p.TaskID)
 		}
 	}
 
@@ -1015,8 +1015,8 @@ func (h *Hub) broadcastUsageSummary(ctx context.Context) {
 // ptyOwnerLocked is the machine whose PTY frames for taskID are accepted: a login
 // terminal's machine, else the task's.
 func (h *Hub) ptyOwnerLocked(taskID string) string {
-	if ls, ok := h.loginPtys[taskID]; ok {
-		return ls.workerID
+	if machine, ok := h.subscriptions.LoginPtyMachine(taskID); ok {
+		return machine
 	}
 	return h.taskWorker[taskID]
 }

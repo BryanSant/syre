@@ -333,7 +333,7 @@ func (d *dispatchRun) evaluateRouting(ctx context.Context) {
 		Excluded:      d.switchExcluded,
 	}
 	if d.pinnedID != "" {
-		in.MachineAccounts = h.workerAccounts(ctx, d.pinnedID)
+		in.MachineAccounts = h.subscriptions.WorkerAccounts(ctx, d.pinnedID)
 		for _, w := range d.workers {
 			if w.ID == d.pinnedID {
 				in.MachineAgents = w.Agents
@@ -485,7 +485,7 @@ func (d *dispatchRun) routeOnMachine(ctx context.Context) {
 		Issue:           d.routingIssueCtx,
 		ProviderIndex:   idx,
 		ActiveCounts:    h.activeRoutingCounts(ctx),
-		MachineAccounts: h.workerAccounts(ctx, d.selected.ID),
+		MachineAccounts: h.subscriptions.WorkerAccounts(ctx, d.selected.ID),
 		MachineAgents:   d.selected.Agents,
 		Excluded:        d.switchExcluded,
 	})

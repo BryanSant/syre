@@ -58,7 +58,7 @@ func TestSubscriptionsAPIMetadataOnlyAndEncryption(t *testing.T) {
 	}
 
 	// OpenCredentialBundle decrypts the exact key.
-	bundle, err := srv.hub.OpenCredentialBundle(stored)
+	bundle, err := srv.hub.subscriptions.OpenCredentialBundle(stored)
 	if err != nil {
 		t.Fatalf("OpenCredentialBundle: %v", err)
 	}

@@ -26,18 +26,21 @@ type directivePart struct {
 func (p *directivePart) init(h *Hub) {
 	h.setDirectiveClock(time.Now)
 	p.directives = directive.New(directive.Deps{
-		Store:      h.store,
-		Links:      directiveLinks{hubLinks{h.dispatch}},
-		Timeline:   hubTimeline{h},
-		Audit:      directiveAudit{h},
-		Updates:    browserUpdates{h},
-		Machines:   directiveMachines{h},
-		Sessions:   directiveSessions{h},
-		Providers:  directiveProviders{h},
-		Hub:        directiveHub{h},
-		AgentSetup: h.setPolicyAgentSetup,
-		Now:        h.directiveClock,
-		Logger:     h.logger,
+		Store:     h.store,
+		Links:     directiveLinks{hubLinks{h.dispatch}},
+		Timeline:  hubTimeline{h},
+		Audit:     directiveAudit{h},
+		Updates:   browserUpdates{h},
+		Machines:  directiveMachines{h},
+		Sessions:  directiveSessions{h},
+		Providers: directiveProviders{h},
+		Hub:       directiveHub{h},
+		// Read at call time: the parts are built in no fixed order.
+		AgentSetup: func(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
+			return h.subscriptions.SetPolicyAgentSetup(ctx, in)
+		},
+		Now:    h.directiveClock,
+		Logger: h.logger,
 	})
 }
 
@@ -186,7 +189,7 @@ func (directiveProviders) Canonical(name string) (string, bool) { return canonic
 
 // Apply follows a provider.disable that began or ended.
 func (p directiveProviders) Apply(ctx context.Context, d store.Directive, ended bool) {
-	p.h.applyCredentialDirective(ctx, d, ended)
+	p.h.subscriptions.ApplyCredentialDirective(ctx, d, ended)
 }
 
 // directiveHub is the scheduler, the autopilot view and the board pulse.

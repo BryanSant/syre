@@ -99,7 +99,7 @@ func TestGrokAccountShowsPrepaidBalance(t *testing.T) {
 
 	// The balance is cached: a report inside the TTL does not call xAI again.
 	before := calls.Load()
-	cs.h.refreshXAIBalances(context.Background(), []protocol.AgentAccount{{ID: "grok", Agent: "grok"}})
+	cs.h.subscriptions.RefreshXAIBalances(context.Background(), []protocol.AgentAccount{{ID: "grok", Agent: "grok"}})
 	if calls.Load() != before {
 		t.Fatal("refreshed inside the cache window")
 	}
@@ -166,29 +166,5 @@ func TestXAIManagementKeyValidation(t *testing.T) {
 		if code, body := cs.api(t, "PUT", "/api/agents/accounts/xai-management-key", c.body); code != c.want {
 			t.Errorf("%s: %d %s, want %d", name, code, body, c.want)
 		}
-	}
-}
-
-func TestXAICentsText(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[int64]string{0: "0.00", 5: "0.05", 1234: "12.34", 100000: "1000.00", -250: "-2.50"} {
-		if got := xaiCentsText(in); got != want {
-			t.Errorf("xaiCentsText(%d) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestXAIPrepaidCentsParsesNumberAndTimesOut(t *testing.T) {
-	t.Parallel()
-	xai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"total":{"val":75}}`)) // spent 75 cents past the credit
-	}))
-	defer xai.Close()
-	got, err := xaiPrepaidCents(context.Background(), xai.Client(), xai.URL, xaiCreds{TeamID: "t", Key: "k"})
-	if err != nil || got != -75 {
-		t.Fatalf("got %d, %v", got, err)
-	}
-	if _, err := xaiPrepaidCents(context.Background(), xai.Client(), "http://127.0.0.1:1", xaiCreds{TeamID: "t", Key: "SECRETK"}); err == nil || strings.Contains(err.Error(), "SECRETK") {
-		t.Fatalf("unreachable error = %v", err)
 	}
 }

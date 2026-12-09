@@ -178,7 +178,7 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 	if agent == "" || agent == "shell" {
 		return "", 0, false, "", accountMissNone
 	}
-	accts := h.workerAccounts(ctx, w.ID)
+	accts := h.subscriptions.WorkerAccounts(ctx, w.ID)
 	if accountID != "" {
 		a, ok := findAccount(accts, agent, accountID)
 		if !ok {

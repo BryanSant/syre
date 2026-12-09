@@ -66,7 +66,7 @@ func (h *Hub) pickReviewerForIssue(ctx context.Context, tk store.Issue, author s
 			Issue:           h.routingIssueContext(ctx, tk, nil),
 			ProviderIndex:   idx,
 			ActiveCounts:    h.activeRoutingCounts(ctx),
-			MachineAccounts: h.workerAccounts(ctx, author.WorkerID),
+			MachineAccounts: h.subscriptions.WorkerAccounts(ctx, author.WorkerID),
 			MachineAgents:   workerAgents,
 		})
 		if rd.Matched {

@@ -114,7 +114,7 @@ func (a questionAccounts) Lookup(ctx context.Context, workerID, agent, accountID
 
 // Fleet lists every account the fleet keeps.
 func (a questionAccounts) Fleet(ctx context.Context) []protocol.AgentAccount {
-	return a.h.fleetAccounts(ctx)
+	return a.h.subscriptions.FleetAccounts(ctx)
 }
 
 // questionWork is the work core and the Orchestrator's delivery.

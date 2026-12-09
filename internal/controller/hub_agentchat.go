@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -153,7 +154,7 @@ type AgentAccountView struct {
 	ExhaustedWindow string     `json:"exhausted_window,omitempty"`
 	ExhaustedUntil  *time.Time `json:"exhausted_until,omitzero"`
 	// Spend is what an API-key account's chats cost (no subscription windows; SYR-BA6HV).
-	Spend *AccountSpend `json:"spend,omitzero"`
+	Spend *subscription.AccountSpend `json:"spend,omitzero"`
 	// XAIManagementKey says a management key is stored for this Grok account (never the key
 	// itself); BalanceNote says why its prepaid balance is missing (SYR-WKC7A).
 	XAIManagementKey bool   `json:"xai_management_key,omitzero"`
@@ -612,7 +613,7 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 	now := time.Now().UTC()
 	var kept []protocol.AgentAccount
 	for _, a := range rep.Accounts {
-		if a.ID == "" || h.keepers.keeperOf(a.ID) != wc.id {
+		if a.ID == "" || h.subscriptions.KeeperOf(a.ID) != wc.id {
 			continue
 		}
 		b, err := json.Marshal(a, protocol.JSONOptions)
@@ -629,7 +630,7 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 	h.storeCapabilityQuotas(ctx, wc.id, kept)
 	// The prepaid balance comes from xAI over the network: read it off this path.
 	go func() {
-		if h.refreshXAIBalances(h.ctx, kept) {
+		if h.subscriptions.RefreshXAIBalances(h.ctx, kept) {
 			h.broadcastAccounts(h.ctx)
 		}
 	}()
@@ -702,17 +703,6 @@ func (h *Hub) forwardUndeliveredAnswers(ctx context.Context, chatID string) {
 
 // --- accounts ---------------------------------------------------------------------
 
-func decodeAccount(rec store.AgentAccountRecord) (protocol.AgentAccount, bool) {
-	var a protocol.AgentAccount
-	if err := json.Unmarshal([]byte(rec.JSON), &a); err != nil {
-		return a, false
-	}
-	if a.ID == "" {
-		a.ID = rec.AccountID
-	}
-	return a, true
-}
-
 // agentAccountViews lists the fleet's accounts: one per subscription, with the
 // machine keeping it.
 func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error) {
@@ -731,10 +721,10 @@ func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error)
 			read[r.AccountID] = r
 		}
 	}
-	accts := h.fleetAccounts(ctx)
+	accts := h.subscriptions.FleetAccounts(ctx)
 	out := make([]AgentAccountView, 0, len(accts))
 	for _, a := range accts {
-		keeper := h.keepers.keeperOf(a.ID)
+		keeper := h.subscriptions.KeeperOf(a.ID)
 		v := AgentAccountView{
 			WorkerID: keeper, WorkerName: names[keeper], WorkerOnline: keeper != "",
 			AgentAccount: a, UpdatedAt: read[a.ID].UpdatedAt,
@@ -743,7 +733,7 @@ func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error)
 			v.Exhausted, v.ExhaustedWindow, v.ExhaustedUntil = true, u.Window, u.ResetsAt
 		}
 		if a.Auth.Method == protocol.AuthAPIKey {
-			sp := h.accountSpend(ctx, a.ID)
+			sp := h.subscriptions.Spend(ctx, a.ID)
 			v.Spend = &sp
 		}
 		h.applyXAIBalance(ctx, &v)
@@ -786,7 +776,7 @@ func findAccount(accts []protocol.AgentAccount, agent, accountID string) (protoc
 
 // lookupAccount returns the stored account for (worker, agent, accountID).
 func (h *Hub) lookupAccount(ctx context.Context, workerID, agent, accountID string) (protocol.AgentAccount, bool) {
-	return findAccount(h.workerAccounts(ctx, workerID), agent, accountID)
+	return findAccount(h.subscriptions.WorkerAccounts(ctx, workerID), agent, accountID)
 }
 
 // errAccountLoggedOut is returned when work targets a logged-out account.
@@ -878,7 +868,7 @@ func (h *Hub) defaultAgentTarget(ctx context.Context) (string, protocol.AgentAcc
 		if !h.IsWorkerConnected(w.ID) {
 			continue
 		}
-		if accts := h.workerAccounts(ctx, w.ID); len(accts) > 0 {
+		if accts := h.subscriptions.WorkerAccounts(ctx, w.ID); len(accts) > 0 {
 			cands = append(cands, cand{w, accts})
 		}
 	}
@@ -993,7 +983,7 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 		}
 		return
 	}
-	all := h.workerAccounts(ctx, cs.WorkerID)
+	all := h.subscriptions.WorkerAccounts(ctx, cs.WorkerID)
 	accts := all
 	idx, idxErr := h.loadProviderIndex(ctx)
 	if idxErr == nil {
@@ -1120,13 +1110,13 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		SystemPrompt:   orchestrator.AgentSystemPrompt(cs.FleetTools, cs.Agent),
 		FleetTools:     cs.FleetTools,
 	}
-	lease, lErr := h.chatSubscriptionLease(ctx, cs.Agent, cs.AccountID)
+	lease, lErr := h.subscriptions.ChatLease(ctx, cs.Agent, cs.AccountID)
 	if lErr != nil {
 		return protocol.AgentChatOpen{}, lErr
 	}
 	open.CredentialLease = lease
 	open.AccountID = lease.SubscriptionID
-	if setup, sErr := h.ResolveAgentSetup(ctx, cs.IssueID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
+	if setup, sErr := h.subscriptions.ResolveAgentSetup(ctx, cs.IssueID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
 		open.AgentSetup = setup
 	}
 	var workerPermMode store.PermissionMode
@@ -1951,7 +1941,7 @@ func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClien
 // asked.
 func (h *Hub) RefreshAgentCapabilities(workerID, accountID, usage string) ([]string, error) {
 	if accountID != "" {
-		workerID = h.keepers.keeperOf(accountID)
+		workerID = h.subscriptions.KeeperOf(accountID)
 		if workerID == "" {
 			return nil, fmt.Errorf("no connected machine has the CLI for subscription %s", accountID)
 		}

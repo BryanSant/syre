@@ -68,7 +68,7 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 	}
 
 	if payload.CredentialLease == nil && payload.Agent != "shell" && payload.SessionKind != "terminal" {
-		lease, lErr := h.AcquireSubscriptionLease(h.ctx, payload.Agent, payload.AccountID, "task:"+payload.TaskID)
+		lease, lErr := h.subscriptions.AcquireLease(h.ctx, payload.Agent, payload.AccountID, "task:"+payload.TaskID)
 		if lErr != nil {
 			wc.mu.Lock()
 			delete(wc.activeTasks, payload.TaskID)
@@ -96,13 +96,13 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 				}
 			}
 		}
-		if setup, err := h.ResolveAgentSetup(h.ctx, issueID, projectID, workerID, nil); err == nil && setup != nil {
+		if setup, err := h.subscriptions.ResolveAgentSetup(h.ctx, issueID, projectID, workerID, nil); err == nil && setup != nil {
 			payload.AgentSetup = setup
 		}
 	}
 
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskStart, payload) {
-		h.ReleaseSubscriptionLease(h.ctx, "task:"+payload.TaskID)
+		h.subscriptions.ReleaseLease(h.ctx, "task:"+payload.TaskID)
 		wc.mu.Lock()
 		delete(wc.activeTasks, payload.TaskID)
 		wc.mu.Unlock()

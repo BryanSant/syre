@@ -74,6 +74,7 @@ var wirePackages = []string{
 	"snapshot/snapshothttp",
 	"stall",
 	"store",
+	"subscription",
 	"tracker",
 	"transfer/broker",
 }

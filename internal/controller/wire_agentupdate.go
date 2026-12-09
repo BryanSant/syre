@@ -63,11 +63,11 @@ func (h *Hub) onWorkerAgentsChanged(ctx context.Context, from fleet.Link, w stor
 	if len(added) == 0 {
 		return
 	}
-	h.ensureMockSubscriptions(ctx, added)
+	h.subscriptions.EnsureMockSubscriptions(ctx, added)
 	if wc := h.dispatch.conn(from); wc != nil {
-		h.detectSubscriptions(wc, added)
+		h.subscriptions.Detect(fleet.Machine{ID: wc.id, Name: wc.name}, added)
 	}
-	h.assignKeepersSoon()
+	h.subscriptions.AssignKeepersSoon()
 }
 
 // REST API routes for fleet coding-agent CLI updates.

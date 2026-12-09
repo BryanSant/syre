@@ -87,8 +87,8 @@ func (h *Hub) reapStaleWorkers(ctx context.Context) {
 			delete(h.workers, wid)
 		}
 		h.mu.Unlock()
-		h.keepers.forget(wid)
-		h.assignKeepersSoon()
+		h.subscriptions.ForgetKeeper(wid)
+		h.subscriptions.AssignKeepersSoon()
 
 		if w, err := h.store.GetWorker(ctx, wid); err == nil {
 			// The view, as every worker update: the UI reads an absent field as cleared.

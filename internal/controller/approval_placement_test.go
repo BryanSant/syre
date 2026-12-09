@@ -59,7 +59,7 @@ func TestPlacementSkipsAccountsThatCantEnforceTheApprovalMode(t *testing.T) {
 	fw := th.connectWorker(t, info, nil, "w1")
 	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{pi}})
 	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		a, ok := findAccount(th.h.workerAccounts(t.Context(), "w1"), "pi", "pi")
+		a, ok := findAccount(th.h.subscriptions.WorkerAccounts(t.Context(), "w1"), "pi", "pi")
 		return ok && len(a.Approvals) == 2
 	})
 

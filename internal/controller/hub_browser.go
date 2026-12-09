@@ -133,7 +133,7 @@ func (h *Hub) handleBrowserMessage(ctx context.Context, c *browserClient, env pr
 		}
 
 	case protocol.MsgAgentLoginStart, protocol.MsgAgentLoginCode, protocol.MsgAgentLoginCancel, protocol.MsgAgentLoginCallback:
-		h.handleAgentLoginBrowserMessage(ctx, c, env)
+		h.subscriptions.HandleLoginMessage(ctx, loginBrowser{h, c}, env)
 
 	case protocol.MsgChatSend:
 		h.handleChatSend(ctx, c, env)
@@ -390,7 +390,7 @@ func (h *Hub) cleanupBrowserClient(c *browserClient) {
 	for _, tid := range subIDs {
 		h.unsubscribeBrowserPty(c, tid)
 	}
-	h.cleanupClientLogins(c)
+	h.subscriptions.BrowserGone(loginBrowser{h, c})
 
 	h.mu.Lock()
 	delete(h.clients, c)

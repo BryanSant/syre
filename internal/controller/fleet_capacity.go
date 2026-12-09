@@ -119,7 +119,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []fleetap
 		fc.Nodes = append(fc.Nodes, node)
 
 		if s.hub != nil {
-			for _, acct := range s.hub.workerAccounts(ctx, v.ID) {
+			for _, acct := range s.hub.subscriptions.WorkerAccounts(ctx, v.ID) {
 				if acct.Auth.State == protocol.AuthLoggedOut {
 					continue
 				}

@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 )
 
 func TestAgentProfilesAPIAndSecretSealing(t *testing.T) {
@@ -70,7 +71,7 @@ func TestAgentProfilesAPIAndSecretSealing(t *testing.T) {
 	if !secrets.IsSealed(stored.MCPSecretsEncrypted) || strings.Contains(stored.MCPSecretsEncrypted, secretVal) {
 		t.Fatalf("MCP secrets were not properly sealed")
 	}
-	opened, err := srv.hub.openMCPSecrets(stored.ID, stored.MCPSecretsEncrypted)
+	opened, err := srv.hub.subscriptions.OpenMCPSecrets(stored.ID, stored.MCPSecretsEncrypted)
 	if err != nil || opened["github:GITHUB_TOKEN"] != secretVal {
 		t.Fatalf("openMCPSecrets = (%v, %v)", opened, err)
 	}
@@ -109,7 +110,7 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeIssue, ScopeID: "issue-1", SetupMode: protocol.SetupHostSpecific})
 
 	// Issue wins mode (host_specific), Project wins profile (proj-prof).
-	res, err := srv.hub.ResolveAgentSetup(ctx, "issue-1", "proj-1", "w-mac", []string{"golang"})
+	res, err := srv.hub.subscriptions.ResolveAgentSetup(ctx, "issue-1", "proj-1", "w-mac", []string{"golang"})
 	if err != nil || res == nil {
 		t.Fatalf("ResolveAgentSetup = (%v, %v)", res, err)
 	}
@@ -118,7 +119,7 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	}
 
 	// Without issue override, Machine wins mode (layered), Project wins profile (proj-prof).
-	res2, err := srv.hub.ResolveAgentSetup(ctx, "", "proj-1", "w-mac", nil)
+	res2, err := srv.hub.subscriptions.ResolveAgentSetup(ctx, "", "proj-1", "w-mac", nil)
 	if err != nil || res2 == nil || res2.Mode != protocol.SetupLayered || res2.ProfileID != pProj.ID {
 		t.Fatalf("ResolveAgentSetup(no issue) = (%+v, %v)", res2, err)
 	}
@@ -138,7 +139,7 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	if err != nil || !strings.Contains(polRes.Message, "layered") {
 		t.Fatalf("SetPolicy(agent.setup) = (%+v, %v)", polRes, err)
 	}
-	res3, _ := srv.hub.ResolveAgentSetup(ctx, "", "", "w-linux", nil)
+	res3, _ := srv.hub.subscriptions.ResolveAgentSetup(ctx, "", "", "w-linux", nil)
 	if res3 == nil || res3.Mode != protocol.SetupLayered || res3.ProfileID != pGlobal.ID {
 		t.Fatalf("ResolveAgentSetup(w-linux) = %+v", res3)
 	}
@@ -193,7 +194,7 @@ func TestSetPolicyAgentSetupHonoursPolicyWrites(t *testing.T) {
 	if err != nil || b.SetupMode != protocol.SetupLayered {
 		t.Fatalf("binding = (%+v, %v)", b, err)
 	}
-	evs, _ := srv.store.ListAudit(ctx, store.AuditFilter{Action: AuditAgentSetupSet})
+	evs, _ := srv.store.ListAudit(ctx, store.AuditFilter{Action: subscription.AuditAgentSetupSet})
 	if len(evs) != 1 {
 		t.Fatalf("audit rows = %d, want 1", len(evs))
 	}

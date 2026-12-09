@@ -211,7 +211,7 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 		fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: accts})
 		// Wait for this report, not just as many accounts as before.
 		waitFor(t, 3*time.Second, "accounts stored", func() bool {
-			got := th.h.workerAccounts(t.Context(), "w1")
+			got := th.h.subscriptions.WorkerAccounts(t.Context(), "w1")
 			if len(got) != len(accts) {
 				return false
 			}

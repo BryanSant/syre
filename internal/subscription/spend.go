@@ -1,4 +1,4 @@
-package controller
+package subscription
 
 import (
 	"context"
@@ -23,30 +23,31 @@ type AccountSpend struct {
 	AsOf     time.Time `json:"as_of"`
 }
 
+// spendCache is the accounts' spend as last summed, by account id.
 type spendCache struct {
 	mu sync.Mutex
 	m  map[string]AccountSpend
 }
 
-// accountSpend sums the cost of the chats on accountID, on every machine, since the
-// start of this month (and of today), in the hub's local time.
-func (h *Hub) accountSpend(ctx context.Context, accountID string) AccountSpend {
+// Spend sums the cost of the chats on accountID, on every machine, since the start of
+// this month (and of today), in the hub's local time.
+func (s *Service) Spend(ctx context.Context, accountID string) AccountSpend {
 	key := accountID
 	now := time.Now()
-	h.spend.mu.Lock()
-	if s, ok := h.spend.m[key]; ok && now.Sub(s.AsOf) < accountSpendTTL {
-		h.spend.mu.Unlock()
-		return s
+	s.spend.mu.Lock()
+	if sp, ok := s.spend.m[key]; ok && now.Sub(sp.AsOf) < accountSpendTTL {
+		s.spend.mu.Unlock()
+		return sp
 	}
-	h.spend.mu.Unlock()
+	s.spend.mu.Unlock()
 
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	out := AccountSpend{AsOf: now}
 	var chats []store.ChatSession
-	if ws, err := h.store.ListWorkers(ctx); err == nil {
+	if ws, err := s.st.ListWorkers(ctx); err == nil {
 		for _, w := range ws {
-			cs, _ := h.store.ListChatSessionsByWorker(ctx, w.ID)
+			cs, _ := s.st.ListChatSessionsByWorker(ctx, w.ID)
 			chats = append(chats, cs...)
 		}
 	}
@@ -54,7 +55,7 @@ func (h *Hub) accountSpend(ctx context.Context, accountID string) AccountSpend {
 		if cs.AccountID != accountID || cs.UpdatedAt.Before(monthStart) {
 			continue
 		}
-		evs, err := h.store.ListChatEvents(ctx, cs.ID, 0, 5000)
+		evs, err := s.st.ListChatEvents(ctx, cs.ID, 0, 5000)
 		if err != nil {
 			continue
 		}
@@ -72,11 +73,11 @@ func (h *Hub) accountSpend(ctx context.Context, accountID string) AccountSpend {
 			}
 		}
 	}
-	h.spend.mu.Lock()
-	if h.spend.m == nil {
-		h.spend.m = map[string]AccountSpend{}
+	s.spend.mu.Lock()
+	if s.spend.m == nil {
+		s.spend.m = map[string]AccountSpend{}
 	}
-	h.spend.m[key] = out
-	h.spend.mu.Unlock()
+	s.spend.m[key] = out
+	s.spend.mu.Unlock()
 	return out
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 )
 
 // TestSwappedCredentialPayloadsDoNotLease: with two subscriptions' encrypted payloads
@@ -30,11 +31,11 @@ func TestSwappedCredentialPayloadsDoNotLease(t *testing.T) {
 	b := addSubscription(t, h, "cred_b", "claude", "Claude B", now.Add(time.Millisecond))
 
 	// Before the swap each leases its own bundle.
-	lease, err := h.AcquireSubscriptionLease(ctx, "claude", a.ID, "task-ok")
+	lease, err := h.subscriptions.AcquireLease(ctx, "claude", a.ID, "task-ok")
 	if err != nil || lease.EnvVars["SYRE_TEST_ACCOUNT"] != "cred_a" {
 		t.Fatalf("lease of A before the swap = %+v, %v", lease, err)
 	}
-	h.ReleaseSubscriptionLease(ctx, "task-ok")
+	h.subscriptions.ReleaseLease(ctx, "task-ok")
 
 	a, _ = th.st.GetSubscription(ctx, a.ID)
 	b, _ = th.st.GetSubscription(ctx, b.ID)
@@ -50,9 +51,9 @@ func TestSwappedCredentialPayloadsDoNotLease(t *testing.T) {
 			var lease *protocol.CredentialLease
 			var err error
 			if chat {
-				lease, err = h.chatSubscriptionLease(ctx, "claude", p.ID)
+				lease, err = h.subscriptions.ChatLease(ctx, "claude", p.ID)
 			} else {
-				lease, err = h.AcquireSubscriptionLease(ctx, "claude", p.ID, "task-"+p.ID)
+				lease, err = h.subscriptions.AcquireLease(ctx, "claude", p.ID, "task-"+p.ID)
 			}
 			if lease != nil || !errors.Is(err, secrets.ErrWrongRecord) {
 				t.Fatalf("lease of %s (chat %v) after the swap = %+v, %v; want ErrWrongRecord", p.ID, chat, lease, err)
@@ -66,7 +67,7 @@ func TestSwappedCredentialPayloadsDoNotLease(t *testing.T) {
 		}
 	}
 	// Automatic selection does not fall back to the other account's bundle either.
-	if lease, err := h.AcquireSubscriptionLease(ctx, "claude", "", "task-any"); lease != nil || !errors.Is(err, secrets.ErrWrongRecord) {
+	if lease, err := h.subscriptions.AcquireLease(ctx, "claude", "", "task-any"); lease != nil || !errors.Is(err, secrets.ErrWrongRecord) {
 		t.Fatalf("automatic lease after the swap = %+v, %v; want ErrWrongRecord", lease, err)
 	}
 }
@@ -82,22 +83,27 @@ func TestSwappedSealedSettingsDoNotOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	xaiKey := "xai-mgmt-secret-value"
-	if err := srv.hub.putXAICreds(ctx, "grok", xaiCreds{Key: xaiKey, TeamID: "team"}); err != nil {
+	// The xAI management key of Grok account "grok", sealed as the subscriptions seal it.
+	xaiSetting := "xai_mgmt:grok"
+	sealedXAI, err := srv.hub.secretBox.Seal(secrets.Setting(xaiSetting), `{"team_id":"team","key":"`+xaiKey+`"}`)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if c, ok := srv.hub.xaiCreds(ctx, "grok"); !ok || c.Key != xaiKey {
-		t.Fatalf("xAI key before the swap = %+v, %v", c, ok)
+	if err := srv.store.SetSettings(ctx, map[string]string{xaiSetting: sealedXAI}); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.hub.subscriptions.XAIBalance(ctx, "grok", "grok").Configured {
+		t.Fatal("xAI key before the swap does not open")
 	}
 
 	all, _ := srv.store.GetAllSettings(ctx)
-	xaiSetting := xaiSettingPrefix + "grok"
 	swapped := map[string]string{llmAPIKeySetting: all[xaiSetting], xaiSetting: all[llmAPIKeySetting]}
 	if err := srv.store.SetSettings(ctx, swapped); err != nil {
 		t.Fatal(err)
 	}
 
-	if c, ok := srv.hub.xaiCreds(ctx, "grok"); ok || c.Key != "" {
-		t.Fatalf("xAI key opened from the LLM key's ciphertext: %+v", c)
+	if srv.hub.subscriptions.XAIBalance(ctx, "grok", "grok").Configured {
+		t.Fatal("xAI key opened from the LLM key's ciphertext")
 	}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
@@ -132,7 +138,7 @@ func TestSwappedMCPSecretsDoNotOpen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := srv.hub.openMCPSecrets(p.ID, p.MCPSecretsEncrypted); err != nil || got["gh:TOKEN"] != secret {
+		if got, err := srv.hub.subscriptions.OpenMCPSecrets(p.ID, p.MCPSecretsEncrypted); err != nil || got["gh:TOKEN"] != secret {
 			t.Fatalf("secrets of %s = %v, %v", name, got, err)
 		}
 		return p
@@ -145,7 +151,7 @@ func TestSwappedMCPSecretsDoNotOpen(t *testing.T) {
 		}
 	}
 	for _, p := range []store.AgentProfileRecord{a, b} {
-		if got, err := srv.hub.openMCPSecrets(p.ID, p.MCPSecretsEncrypted); got != nil || !errors.Is(err, secrets.ErrWrongRecord) {
+		if got, err := srv.hub.subscriptions.OpenMCPSecrets(p.ID, p.MCPSecretsEncrypted); got != nil || !errors.Is(err, secrets.ErrWrongRecord) {
 			t.Fatalf("secrets of %s after the swap = %v, %v; want ErrWrongRecord", p.Name, got, err)
 		}
 		rec := httptest.NewRecorder()
@@ -169,20 +175,20 @@ func TestHarvestReplacingBundleSealsForThatProfile(t *testing.T) {
 	ctx := context.Background()
 	existing := addSubscription(t, h, "cred_x", "claude", "Claude X", time.Now().UTC())
 	fresh := &protocol.CredentialBundle{EnvVars: map[string]string{"ANTHROPIC_API_KEY": "new-login"}}
-	saved, err := h.saveHarvestedSubscription(ctx, "Claude X", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2, harvestReplace)
+	saved, err := h.subscriptions.SaveHarvested(ctx, "Claude X", "claude", protocol.HarvestedCredential{AuthType: protocol.SubscriptionAuthAPIKey, Bundle: fresh}, 2, subscription.HarvestReplace)
 	if err != nil || saved.ID != existing.ID {
 		t.Fatalf("harvest over Claude X = %+v, %v; want profile %s updated", saved, err, existing.ID)
 	}
-	lease, err := h.AcquireSubscriptionLease(ctx, "claude", existing.ID, "t1")
+	lease, err := h.subscriptions.AcquireLease(ctx, "claude", existing.ID, "t1")
 	if err != nil || lease.EnvVars["ANTHROPIC_API_KEY"] != "new-login" {
 		t.Fatalf("lease after harvest = %+v, %v", lease, err)
 	}
-	created, err := h.saveHarvestedSubscription(ctx, "Claude Y", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2, harvestReplace)
+	created, err := h.subscriptions.SaveHarvested(ctx, "Claude Y", "claude", protocol.HarvestedCredential{AuthType: protocol.SubscriptionAuthAPIKey, Bundle: fresh}, 2, subscription.HarvestReplace)
 	if err != nil || created.ID == "" || created.ID == existing.ID {
 		t.Fatalf("harvest of a new name = %+v, %v", created, err)
 	}
 	stored, _ := th.st.GetSubscription(ctx, created.ID)
-	if b, err := h.OpenCredentialBundle(stored); err != nil || b.EnvVars["ANTHROPIC_API_KEY"] != "new-login" {
+	if b, err := h.subscriptions.OpenCredentialBundle(stored); err != nil || b.EnvVars["ANTHROPIC_API_KEY"] != "new-login" {
 		t.Fatalf("new profile's bundle = %+v, %v", b, err)
 	}
 }
@@ -196,7 +202,7 @@ func TestCredentialPatchKeepsConcurrentRefresh(t *testing.T) {
 	ctx := context.Background()
 	p := addSubscription(t, th.h, "cred_r", "claude", "Claude R", time.Now().UTC())
 	stale := p
-	rotated, err := th.h.SealCredentialBundle(p.ID, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": "rotated"}})
+	rotated, err := th.h.subscriptions.SealCredentialBundle(p.ID, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": "rotated"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +224,7 @@ func TestCredentialPatchKeepsConcurrentRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	cur, _ := th.st.GetSubscription(ctx, p.ID)
-	b, err := th.h.OpenCredentialBundle(cur)
+	b, err := th.h.subscriptions.OpenCredentialBundle(cur)
 	if err != nil || cur.Name != "Renamed" || b.EnvVars["SYRE_TEST_ACCOUNT"] != "rotated" {
 		t.Fatalf("after rename: name %q, bundle %+v, %v; want both changes", cur.Name, b, err)
 	}

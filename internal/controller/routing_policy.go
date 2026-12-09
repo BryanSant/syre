@@ -889,7 +889,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 			Issue:           tkCtx,
 			ProviderIndex:   idx,
 			ActiveCounts:    activeCounts,
-			MachineAccounts: h.workerAccounts(ctx, w.ID),
+			MachineAccounts: h.subscriptions.WorkerAccounts(ctx, w.ID),
 			MachineAgents:   w.Agents,
 		})
 		return StageRoutingResult{Decision: rd, WorkerID: w.ID}
@@ -930,7 +930,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 				Issue:           tkCtx,
 				ProviderIndex:   idx,
 				ActiveCounts:    activeCounts,
-				MachineAccounts: h.workerAccounts(ctx, w.ID),
+				MachineAccounts: h.subscriptions.WorkerAccounts(ctx, w.ID),
 				MachineAgents:   w.Agents,
 			})
 			return StageRoutingResult{Decision: rd, WorkerID: w.ID}
@@ -963,7 +963,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 				Issue:           tkCtx,
 				ProviderIndex:   idx,
 				ActiveCounts:    activeCounts,
-				MachineAccounts: h.workerAccounts(ctx, w.ID),
+				MachineAccounts: h.subscriptions.WorkerAccounts(ctx, w.ID),
 				MachineAgents:   w.Agents,
 			})
 			if local.Selected.Agent != "" || local.Selected.AccountID != "" {

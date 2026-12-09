@@ -12,12 +12,13 @@ import (
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 )
 
 // addSubscription puts subscription id (agent provider, shown as name) to the hub.
 func addSubscription(t testing.TB, h *Hub, id, provider, name string, createdAt time.Time) store.Subscription {
 	t.Helper()
-	sealed, err := h.SealCredentialBundle(id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": id}})
+	sealed, err := h.subscriptions.SealCredentialBundle(id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": id}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func waitKeepers(t testing.TB, h *Hub, ids ...string) map[string]string {
 	for {
 		all := true
 		for _, id := range ids {
-			out[id] = h.keepers.keeperOf(id)
+			out[id] = h.subscriptions.KeeperOf(id)
 			if out[id] == "" {
 				all = false
 			}
@@ -111,13 +112,13 @@ func (th *testHub) provideSubscriptions(t *testing.T, workerID string, agents []
 			continue
 		}
 		if agent == "mock" {
-			for _, m := range mockSubscriptions {
-				sealed, err := th.h.SealCredentialBundle(m.id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.id}})
+			for _, m := range subscription.MockSubscriptions {
+				sealed, err := th.h.subscriptions.SealCredentialBundle(m.ID, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.ID}})
 				if err != nil {
 					t.Fatal(err)
 				}
 				if _, err := th.st.CreateSubscription(ctx, store.Subscription{
-					ID: m.id, Name: m.name, Provider: "mock", AuthType: protocol.SubscriptionAuthAPIKey,
+					ID: m.ID, Name: m.Name, Provider: "mock", AuthType: protocol.SubscriptionAuthAPIKey,
 					EncryptedPayload: sealed, Status: protocol.SubscriptionStatusActive, MaxConcurrentSlots: 64,
 				}); err != nil {
 					t.Fatal(err)
@@ -128,7 +129,7 @@ func (th *testHub) provideSubscriptions(t *testing.T, workerID string, agents []
 		if _, err := th.st.GetSubscription(ctx, agent); err == nil {
 			continue
 		}
-		addSubscription(t, th.h, agent, agent, "Test "+providerAgentName(agent), time.Now().UTC())
+		addSubscription(t, th.h, agent, agent, "Test "+subscription.AgentName(agent), time.Now().UTC())
 	}
 	subs, err := th.st.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
@@ -197,7 +198,7 @@ func (th *testHub) markChatCapable(t *testing.T, agents ...string) {
 	}
 	for _, p := range subs {
 		if slices.Contains(agents, p.Provider) {
-			th.putReading(t, th.h.keepers.keeperOf(p.ID), p, true)
+			th.putReading(t, th.h.subscriptions.KeeperOf(p.ID), p, true)
 		}
 	}
 }

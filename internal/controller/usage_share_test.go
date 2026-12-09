@@ -15,7 +15,7 @@ func TestUsageObservedForwardsToKeeper(t *testing.T) {
 	cs := newChatServer(t)
 	keeper := cs.connectAgentWorker(t, "w1", "box1", claudeAccount("claude", true))
 	other := cs.connectAgentWorker(t, "w2", "box2", claudeAccount("claude", true))
-	if k := cs.h.keepers.keeperOf("claude"); k != "w1" {
+	if k := cs.h.subscriptions.KeeperOf("claude"); k != "w1" {
 		t.Fatalf("keeper = %q, want w1", k)
 	}
 

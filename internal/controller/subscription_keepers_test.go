@@ -74,11 +74,11 @@ func TestSubscriptionKeeperAssignment(t *testing.T) {
 		t.Fatalf("alpha keeps %v, want [x1]", got)
 	}
 	waitKeepers(t, th.h, "c1", "x1")
-	if k := th.h.keepers.keeperOf("c1"); k != "w-beta" {
+	if k := th.h.subscriptions.KeeperOf("c1"); k != "w-beta" {
 		t.Fatalf("c1 keeper = %q, want w-beta (sticky)", k)
 	}
 	for _, id := range []string{"g1", "off"} {
-		if k := th.h.keepers.keeperOf(id); k != "" {
+		if k := th.h.subscriptions.KeeperOf(id); k != "" {
 			t.Fatalf("%s kept by %q; want no keeper", id, k)
 		}
 	}
@@ -87,7 +87,7 @@ func TestSubscriptionKeeperAssignment(t *testing.T) {
 	// have sent a set twice; let those through first.)
 	beta.drain(protocol.MsgCredentialKeep, 200*time.Millisecond)
 	alpha.drain(protocol.MsgCredentialKeep, 50*time.Millisecond)
-	th.h.assignKeepers(ctx)
+	th.h.subscriptions.AssignKeepers(ctx)
 	if got := beta.drain(protocol.MsgCredentialKeep, 200*time.Millisecond); len(got) != 0 {
 		t.Fatalf("beta resent an unchanged set (%d)", len(got))
 	}
@@ -100,12 +100,12 @@ func TestSubscriptionKeeperAssignment(t *testing.T) {
 	if got := expectKeep(t, alpha); !slices.Equal(got, []string{"c1", "x1"}) {
 		t.Fatalf("alpha keeps %v after beta left, want [c1 x1]", got)
 	}
-	if k := th.h.keepers.keeperOf("c1"); k != "w-alpha" {
+	if k := th.h.subscriptions.KeeperOf("c1"); k != "w-alpha" {
 		t.Fatalf("c1 keeper = %q after disconnect", k)
 	}
 
 	// A probe lease carries the subscription and takes no run slot.
-	th.h.assignKeepers(ctx)
+	th.h.subscriptions.AssignKeepers(ctx)
 	p, _ := th.st.GetSubscription(ctx, "c1")
 	if p.ActiveSlots != 0 {
 		t.Fatalf("keeping took a run slot: %d", p.ActiveSlots)
@@ -130,7 +130,7 @@ func TestSubscriptionKeeperPrefersHubMachine(t *testing.T) {
 	alpha.drain(protocol.MsgCredentialKeep, 200*time.Millisecond)
 	zulu.drain(protocol.MsgCredentialKeep, 50*time.Millisecond)
 	addSubscription(t, th.h, "c1", "claude", "Claude 1", time.Now().UTC())
-	th.h.assignKeepers(context.Background())
+	th.h.subscriptions.AssignKeepers(context.Background())
 	k, err := protocol.DecodePayload[protocol.CredentialKeep](zulu.expect(protocol.MsgCredentialKeep, 3*time.Second))
 	if err != nil || len(k.Leases) != 1 {
 		t.Fatalf("zulu keep = %+v %v", k, err)
@@ -184,7 +184,7 @@ func TestFleetAccountsOnePerSubscription(t *testing.T) {
 		}
 	}
 
-	accts := th.h.fleetAccounts(ctx)
+	accts := th.h.subscriptions.FleetAccounts(ctx)
 	byID := map[string]protocol.AgentAccount{}
 	for _, a := range accts {
 		if _, dup := byID[a.ID]; dup {
@@ -210,7 +210,7 @@ func TestFleetAccountsOnePerSubscription(t *testing.T) {
 
 	// A machine runs every subscription whose CLI it has.
 	var ids []string
-	for _, a := range th.h.workerAccounts(ctx, "w1") {
+	for _, a := range th.h.subscriptions.WorkerAccounts(ctx, "w1") {
 		ids = append(ids, a.ID)
 	}
 	slices.Sort(ids)

@@ -284,11 +284,11 @@ func (sw *chatSwitch) target(ctx context.Context) (string, string, error) {
 	h, cs := sw.h, sw.cs
 	account := strings.TrimSpace(sw.req.AccountID)
 	if account == "" {
-		if _, err := h.chatSubscriptionLease(ctx, cs.Agent, cs.AccountID); err == nil {
+		if _, err := h.subscriptions.ChatLease(ctx, cs.Agent, cs.AccountID); err == nil {
 			account = cs.AccountID
 		}
 	}
-	lease, err := h.chatSubscriptionLease(ctx, cs.Agent, account)
+	lease, err := h.subscriptions.ChatLease(ctx, cs.Agent, account)
 	if err != nil {
 		return "", "", fmt.Errorf("%w: no %s subscription for %s: %w", errSwitchRefused, cs.Agent, sw.toName, err)
 	}
@@ -465,7 +465,7 @@ func (sw *chatSwitch) moveSession(ctx context.Context, cwd string) (protocol.Swi
 // hostSpecific reports whether the chat's agent keeps its files in the user's own config
 // folder on machine (an account set up host-specific), not in the chat's slot.
 func (sw *chatSwitch) hostSpecific(ctx context.Context, machine string) bool {
-	setup, err := sw.h.ResolveAgentSetup(ctx, sw.cs.IssueID, sw.cs.ProjectID, machine, nil)
+	setup, err := sw.h.subscriptions.ResolveAgentSetup(ctx, sw.cs.IssueID, sw.cs.ProjectID, machine, nil)
 	return err == nil && setup != nil && setup.Mode == protocol.SetupHostSpecific
 }
 

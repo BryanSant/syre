@@ -300,7 +300,7 @@ func (p *issuePass) resolveOnMachine(ctx context.Context, w store.Worker, r *iss
 			Issue:           r.issueCtx,
 			ProviderIndex:   idx,
 			ActiveCounts:    p.routingCounts,
-			MachineAccounts: p.h.workerAccounts(ctx, w.ID),
+			MachineAccounts: p.h.subscriptions.WorkerAccounts(ctx, w.ID),
 			MachineAgents:   w.Agents,
 			Excluded:        r.excluded,
 		})

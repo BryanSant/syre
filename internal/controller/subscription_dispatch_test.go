@@ -10,6 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 )
 
 func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
@@ -30,28 +31,28 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 			".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"tok-2","refreshToken":"secret-ref-2"}}`),
 		},
 	}
-	p1, err := srv.hub.saveHarvestedSubscription(ctx, "claude-personal", "claude", protocol.SubscriptionAuthOAuthBundle, bundle1, nil, true, 2, harvestReplace)
+	p1, err := srv.hub.subscriptions.SaveHarvested(ctx, "claude-personal", "claude", protocol.HarvestedCredential{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: bundle1, RefreshSupported: true}, 2, subscription.HarvestReplace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, err := srv.hub.saveHarvestedSubscription(ctx, "claude-work", "claude", protocol.SubscriptionAuthOAuthBundle, bundle2, nil, true, 2, harvestReplace)
+	p2, err := srv.hub.subscriptions.SaveHarvested(ctx, "claude-work", "claude", protocol.HarvestedCredential{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: bundle2, RefreshSupported: true}, 2, subscription.HarvestReplace)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Lease #1 picks one subscription and strips refreshToken from worker lease.
-	lease1, err := srv.hub.AcquireSubscriptionLease(ctx, "claude", "", "task:t1")
+	lease1, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t1")
 	if err != nil || lease1 == nil {
-		t.Fatalf("AcquireSubscriptionLease #1 = (%v, %v)", lease1, err)
+		t.Fatalf("AcquireLease #1 = (%v, %v)", lease1, err)
 	}
 	if strings.Contains(string(lease1.Files[".credentials.json"]), "secret-ref-") {
 		t.Fatalf("worker lease leaked refreshToken")
 	}
 
 	// Lease #2 picks the OTHER subscription (least-loaded first: 0 slots < 1 slot).
-	lease2, err := srv.hub.AcquireSubscriptionLease(ctx, "claude", "", "task:t2")
+	lease2, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t2")
 	if err != nil || lease2 == nil {
-		t.Fatalf("AcquireSubscriptionLease #2 = (%v, %v)", lease2, err)
+		t.Fatalf("AcquireLease #2 = (%v, %v)", lease2, err)
 	}
 	if lease2.SubscriptionID == lease1.SubscriptionID {
 		t.Fatalf("expected least-loaded sibling subscription, both leases picked %s", lease1.SubscriptionID)
@@ -59,7 +60,7 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 
 	// Simulate 429 rate limit on task:t1 -> marks lease1's subscription cooling_down and reports healthy sibling.
 	resetAt := time.Now().UTC().Add(45 * time.Minute)
-	hasSibling := srv.hub.HandleSubscriptionRunFailure(ctx, "task:t1", protocol.ErrKindRateLimit, "429 limit reached", &resetAt)
+	hasSibling := srv.hub.subscriptions.HandleRunFailure(ctx, "task:t1", protocol.ErrKindRateLimit, "429 limit reached", &resetAt)
 	if !hasSibling {
 		t.Fatalf("expected hasHealthySibling=true when sibling has free slot")
 	}
@@ -69,12 +70,12 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 	}
 
 	// Requeued task:t3 immediately leases the healthy sibling (lease2's subscription).
-	lease3, err := srv.hub.AcquireSubscriptionLease(ctx, "claude", "", "task:t3")
+	lease3, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t3")
 	if err != nil || lease3 == nil || lease3.SubscriptionID != lease2.SubscriptionID {
 		t.Fatalf("expected failover lease onto %s, got (%v, %v)", lease2.SubscriptionID, lease3, err)
 	}
-	srv.hub.ReleaseSubscriptionLease(ctx, "task:t2")
-	srv.hub.ReleaseSubscriptionLease(ctx, "task:t3")
+	srv.hub.subscriptions.ReleaseLease(ctx, "task:t2")
+	srv.hub.subscriptions.ReleaseLease(ctx, "task:t3")
 
 	// set_policy provider.disable targeting claude-work disables it; ending the directive restores it.
 	until := time.Now().UTC().Add(3 * time.Hour).Format(time.RFC3339)
@@ -116,40 +117,40 @@ func TestSubscriptionLeaseErrorsAndSlots(t *testing.T) {
 
 	bare := NewHub(th.st, nil)
 	t.Cleanup(func() { _ = bare.Shutdown(context.Background()) })
-	if l, err := bare.AcquireSubscriptionLease(ctx, "claude", "", "task:x"); err == nil || l != nil {
+	if l, err := bare.subscriptions.AcquireLease(ctx, "claude", "", "task:x"); err == nil || l != nil {
 		t.Fatalf("lease without a secret box = (%v, %v), want an error", l, err)
 	}
 
-	if _, err := th.h.AcquireSubscriptionLease(ctx, "claude", "", "task:none"); err == nil || !strings.Contains(err.Error(), "no Claude Code subscription") {
+	if _, err := th.h.subscriptions.AcquireLease(ctx, "claude", "", "task:none"); err == nil || !strings.Contains(err.Error(), "no Claude Code subscription") {
 		t.Fatalf("no subscription: %v", err)
 	}
-	if _, err := th.h.chatSubscriptionLease(ctx, "claude", ""); err == nil || !strings.Contains(err.Error(), "no Claude Code subscription") {
+	if _, err := th.h.subscriptions.ChatLease(ctx, "claude", ""); err == nil || !strings.Contains(err.Error(), "no Claude Code subscription") {
 		t.Fatalf("chat, no subscription: %v", err)
 	}
 	addSubscription(t, th.h, "c1", "claude", "Claude 1", time.Now().UTC())
 	addSubscription(t, th.h, "x1", "codex", "Codex 1", time.Now().UTC())
-	if _, err := th.h.AcquireSubscriptionLease(ctx, "claude", "nope", "task:missing"); err == nil || !strings.Contains(err.Error(), "there is no subscription") {
+	if _, err := th.h.subscriptions.AcquireLease(ctx, "claude", "nope", "task:missing"); err == nil || !strings.Contains(err.Error(), "there is no subscription") {
 		t.Fatalf("missing requested subscription: %v", err)
 	}
-	if _, err := th.h.chatSubscriptionLease(ctx, "claude", "x1"); err == nil || !strings.Contains(err.Error(), "is for Codex") {
+	if _, err := th.h.subscriptions.ChatLease(ctx, "claude", "x1"); err == nil || !strings.Contains(err.Error(), "is for Codex") {
 		t.Fatalf("requested subscription of another agent: %v", err)
 	}
 
-	chat, err := th.h.chatSubscriptionLease(ctx, "claude", "")
+	chat, err := th.h.subscriptions.ChatLease(ctx, "claude", "")
 	if err != nil || chat == nil || chat.SubscriptionID != "c1" || chat.EnvVars["SYRE_TEST_ACCOUNT"] != "c1" {
 		t.Fatalf("chat lease = (%+v, %v)", chat, err)
 	}
 	if p, _ := th.st.GetSubscription(ctx, "c1"); p.ActiveSlots != 0 {
 		t.Fatalf("a chat lease took a run slot: %d", p.ActiveSlots)
 	}
-	task, err := th.h.AcquireSubscriptionLease(ctx, "claude", "c1", "task:t1")
+	task, err := th.h.subscriptions.AcquireLease(ctx, "claude", "c1", "task:t1")
 	if err != nil || task == nil || task.SubscriptionID != "c1" {
 		t.Fatalf("task lease = (%+v, %v)", task, err)
 	}
 	if p, _ := th.st.GetSubscription(ctx, "c1"); p.ActiveSlots != 1 {
 		t.Fatalf("task lease slots = %d, want 1", p.ActiveSlots)
 	}
-	th.h.ReleaseSubscriptionLease(ctx, "task:t1")
+	th.h.subscriptions.ReleaseLease(ctx, "task:t1")
 	if p, _ := th.st.GetSubscription(ctx, "c1"); p.ActiveSlots != 0 {
 		t.Fatalf("released slots = %d, want 0", p.ActiveSlots)
 	}
