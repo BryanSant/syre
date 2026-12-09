@@ -8,8 +8,9 @@
 //
 // A link that drops (the hub slept, the network changed) fails the attempt; the upload
 // waits for the next link and starts again, without counting it against the attempts.
-// A hub that refuses an upload is retried with backoff blobUploadAttempts times. The
-// run's context bounds it all: cancel or syred stopping ends the run.
+// Any other failure (a refusal, a hub that stops answering, a file that changed) is
+// retried with backoff, blobAttempts tries in all (links.retry). The run's context
+// bounds it all: cancel or syred stopping ends the run.
 package blob
 
 import (
@@ -34,8 +35,9 @@ const (
 	blobWindow = 8
 	// blobStall fails an attempt whose hub stops answering.
 	blobStall = 60 * time.Second
-	// blobUploadAttempts is how many refusals an upload survives.
-	blobUploadAttempts = 5
+	// blobAttempts is how many failed attempts (not counting dropped links) an upload or
+	// download makes before it fails.
+	blobAttempts = 5
 	// blobRetryMin and blobRetryMax bound the wait between attempts.
 	blobRetryMin = time.Second
 	blobRetryMax = 30 * time.Second
@@ -132,6 +134,43 @@ func (k *links) wait(ctx context.Context) (*blobLink, error) {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
+	}
+}
+
+// retry runs try on the current hub link until it succeeds, waiting for a link while
+// there is none and backing off from retryMin (0: blobRetryMin) between attempts. A
+// dropped link waits for the next one; anything else (a refusal, a stall, bytes that do
+// not match) counts against blobAttempts. what and attrs name it in the log.
+func (k *links) retry(ctx context.Context, retryMin time.Duration, logger *slog.Logger, what string, attrs []any, try func(*blobLink) error) error {
+	wait := retryMin
+	if wait <= 0 {
+		wait = blobRetryMin
+	}
+	failures := 0
+	for {
+		link, err := k.wait(ctx)
+		if err != nil {
+			return err
+		}
+		err = try(link)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !errors.Is(err, errBlobLinkGone) {
+			if failures++; failures >= blobAttempts {
+				return err
+			}
+		}
+		logger.Info(what+" interrupted; retrying", append(attrs, "err", err, "in", wait)...)
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		wait = min(2*wait, blobRetryMax)
 	}
 }
 
@@ -232,39 +271,11 @@ type File struct {
 
 // Upload puts f into the hub's blob store for scope (the pipeline run it belongs to:
 // the hub accepts uploads only for work running here), waiting for links and retrying
-// refusals with backoff. It returns once the hub confirmed the blob.
+// with backoff (links.retry). It returns once the hub confirmed the blob.
 func (b *Uploader) Upload(ctx context.Context, scope string, f File) error {
-	wait := b.RetryMin
-	if wait <= 0 {
-		wait = blobRetryMin
-	}
-	refusals := 0
-	for {
-		link, err := b.links.wait(ctx)
-		if err != nil {
-			return err
-		}
-		err = b.attempt(ctx, link, scope, f)
-		if err == nil {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		var refused *blobRefused
-		if errors.As(err, &refused) {
-			if refusals++; refusals >= blobUploadAttempts {
-				return err
-			}
-		}
-		b.logger.Info("blob upload interrupted; retrying", "scope", scope, "file", f.Name, "err", err, "in", wait)
-		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		wait = min(2*wait, blobRetryMax)
-	}
+	return b.links.retry(ctx, b.RetryMin, b.logger, "blob upload", []any{"scope", scope, "file", f.Name}, func(link *blobLink) error {
+		return b.attempt(ctx, link, scope, f)
+	})
 }
 
 // attempt is one try at uploading a on link.

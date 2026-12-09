@@ -92,45 +92,23 @@ func (d *Downloader) attempt(id string) *getAttempt {
 
 // Download fetches the blob digest into the file dst (mode 0600), for scope (the deploy
 // it belongs to: the hub serves only blobs that work on this machine needs), waiting for
-// links and retrying refusals with backoff. dst exists only once its bytes matched the
-// digest. It returns the blob's size.
+// links and retrying with backoff (links.retry). dst exists only once its bytes matched
+// the digest. It returns the blob's size.
 func (d *Downloader) Download(ctx context.Context, scope, digest, dst string) (int64, error) {
 	dg, err := blob.ParseDigest(digest)
 	if err != nil {
 		return 0, err
 	}
-	wait := d.RetryMin
-	if wait <= 0 {
-		wait = blobRetryMin
+	var n int64
+	err = d.links.retry(ctx, d.RetryMin, d.logger, "blob download", []any{"scope", scope, "digest", dg}, func(link *blobLink) error {
+		var err error
+		n, err = d.get(ctx, link, scope, dg, dst)
+		return err
+	})
+	if err != nil {
+		return 0, err
 	}
-	refusals := 0
-	for {
-		link, err := d.links.wait(ctx)
-		if err != nil {
-			return 0, err
-		}
-		n, err := d.get(ctx, link, scope, dg, dst)
-		if err == nil {
-			return n, nil
-		}
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
-		}
-		// A dropped link waits for the next one; anything else (a refusal, bytes that do
-		// not match) counts against the attempts.
-		if !errors.Is(err, errBlobLinkGone) {
-			if refusals++; refusals >= blobUploadAttempts {
-				return 0, err
-			}
-		}
-		d.logger.Info("blob download interrupted; retrying", "scope", scope, "digest", dg, "err", err, "in", wait)
-		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		}
-		wait = min(2*wait, blobRetryMax)
-	}
+	return n, nil
 }
 
 // get is one try at fetching dg on link.

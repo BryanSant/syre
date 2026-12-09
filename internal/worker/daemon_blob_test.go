@@ -219,7 +219,7 @@ func TestArtifactUploadOverTheLink(t *testing.T) {
 		t.Fatalf("after the drop: stored %d bytes, want %d", len(got), len(libData))
 	}
 
-	// Refused every time: the upload fails after blobUploadAttempts tries.
+	// Refused every time: the upload fails after blobAttempts tries.
 	sink.mu.Lock()
 	sink.refuse = "the blob is larger than this hub accepts"
 	sink.mu.Unlock()
@@ -230,6 +230,23 @@ func TestArtifactUploadOverTheLink(t *testing.T) {
 	}
 	if _, _, refusals := sink.counts(); refusals != 5 /* the uploader's attempts */ {
 		t.Fatalf("refusals %d", refusals)
+	}
+
+	// A file that changed since it was hashed fails after blobAttempts tries too, instead
+	// of being sent again forever.
+	sink.mu.Lock()
+	sink.refuse = ""
+	sink.mu.Unlock()
+	changed, _ := testArtifact(t, "changed", 10)
+	if err := os.WriteFile(changed.File, []byte("longer than it was"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	puts, _, _ := sink.counts()
+	if err := (pipelineHost{d}).Upload(ctx, "run-4b", []pipeline.Artifact{changed}); err == nil || !strings.Contains(err.Error(), "changed since it was hashed") {
+		t.Fatalf("changed file: %v", err)
+	}
+	if after, _, _ := sink.counts(); after-puts != 5 {
+		t.Fatalf("a changed file was tried %d times, want 5", after-puts)
 	}
 
 	// A canceled run stops waiting.
