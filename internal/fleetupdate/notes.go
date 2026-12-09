@@ -36,7 +36,7 @@ func (u *Service) recordInterrupted(ctx context.Context, workerID string, st pro
 		if a.ChatID == "" {
 			continue
 		}
-		notes[a.ChatID] = interruptNote(u.notePrefix, a, st.Version, at, machine)
+		notes[a.ChatID] = interruptNote(a, st.Version, at, machine)
 	}
 	u.saveNotes(ctx, notes)
 }
@@ -76,10 +76,9 @@ func (u *Service) TakeNote(ctx context.Context, chatID string) string {
 }
 
 // interruptNote is the message an interrupted chat resumes with: what the update cut off.
-// prefix marks it as Syre's note.
-func interruptNote(prefix string, a protocol.SessionActivity, version string, at time.Time, machine string) string {
+func interruptNote(a protocol.SessionActivity, version string, at time.Time, machine string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s Syre restarted %s at %s to update to %s.", prefix, machine, at.Local().Format("15:04"), version)
+	fmt.Fprintf(&b, "%s Syre restarted %s at %s to update to %s.", hubchat.NotePrefix, machine, at.Local().Format("15:04"), version)
 	switch {
 	case a.Label != "":
 		fmt.Fprintf(&b, " Your previous turn was interrupted during: %s.", strings.TrimSuffix(a.Label, "."))

@@ -163,7 +163,7 @@ func newTestUpdate(t *testing.T, site *release.TestSite, version string) *testUp
 	tu.Service = New(Deps{
 		Store: st, Links: tu.links, Chats: tu.chats, Sessions: tu.sessions, Browsers: nopBrowsers{},
 		Background: inlineBackground{}, Logger: slog.New(slog.DiscardHandler), Context: ctx,
-		Version: func() string { return tu.version }, NotePrefix: "[Syre]",
+		Version: func() string { return tu.version },
 	})
 	c := release.NewClient("test")
 	c.Bases = []string{site.URL()}
@@ -383,7 +383,7 @@ func TestInterruptNote(t *testing.T) {
 			{ID: "c", Kind: protocol.NodeShell, Command: "ls", State: protocol.NodeDone},
 		},
 	}
-	n := interruptNote("[Syre]", a, "0.6.0", time.Date(2026, 12, 1, 14, 2, 0, 0, time.Local), "box")
+	n := interruptNote(a, "0.6.0", time.Date(2026, 12, 1, 14, 2, 0, 0, time.Local), "box")
 	for _, want := range []string{"[Syre]", "box", "0.6.0", "npm test", "`npm run dev`", "`refactor-auth`", "continue"} {
 		if !strings.Contains(n, want) {
 			t.Errorf("note lacks %q: %s", want, n)

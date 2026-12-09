@@ -704,7 +704,7 @@ func (s *Service) sendNextDelegation(ctx context.Context, orch store.ChatSession
 // delegationPrompt asks the orchestrator to decide a question.
 func (s *Service) delegationPrompt(ctx context.Context, q store.Question) string {
 	var b strings.Builder
-	b.WriteString(notePrefix + " The user delegated a question to you (\"Let the orchestrator decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
+	b.WriteString(hubchat.NotePrefix + " The user delegated a question to you (\"Let the orchestrator decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
 	fmt.Fprintf(&b, "question %q, the option you choose (its label or number) or a text answer, and a rationale: one or two sentences the user sees as the receipt of your decision. ", q.SID)
 	b.WriteString("Decide from what you know and the context below; you may check the fleet first. If you are uncertain or this requires human judgment, call escalate_to_human with the question and a reason instead of guessing. The user can override you.\n\n")
 	b.WriteString(questionText(q))

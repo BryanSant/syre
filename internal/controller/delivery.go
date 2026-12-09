@@ -30,9 +30,6 @@ var deliveryDebounce = 1500 * time.Millisecond
 // maxNoteLines bounds a note.
 const maxNoteLines = 12
 
-// eventNotePrefix marks Syre's notes in prompts.
-const eventNotePrefix = "[Syre]"
-
 type deliveryState struct {
 	mu      sync.Mutex
 	pending bool
@@ -565,7 +562,7 @@ func (h *Hub) uncommitNote(ctx context.Context, chatID string, n eventNote, prev
 // formatNote renders events as a concise note for an agent.
 func (h *Hub) formatNote(ctx context.Context, events []store.FleetEvent) string {
 	var b strings.Builder
-	b.WriteString(eventNotePrefix + " Since your last turn:\n")
+	b.WriteString(hubchat.NotePrefix + " Since your last turn:\n")
 	start := 0
 	if len(events) > maxNoteLines {
 		start = len(events) - maxNoteLines

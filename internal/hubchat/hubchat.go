@@ -31,5 +31,10 @@ type EmitOpts struct {
 	Cause *store.Cause
 }
 
+// NotePrefix starts a note Syre adds to an agent's prompt: the hub's event notes, a
+// question's answer, a stall nudge and an update's interrupt note all carry it, and the
+// sessions and the mock engine look for it.
+const NotePrefix = "[Syre]"
+
 // FromMachine reports whether the event arrived from a machine.
 func (o EmitOpts) FromMachine() bool { return o.FromWorker != fleet.Link{} }

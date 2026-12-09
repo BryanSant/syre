@@ -8,15 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // forgetAfter drops the record of a chat its (connected) machine stopped reporting.
 const forgetAfter = 15 * time.Minute
-
-// notePrefix marks Syre's notes in prompts: the hub's own mark (the controller's
-// eventNotePrefix), which the sessions and the mock engine look for.
-const notePrefix = "[Syre]"
 
 // record is one chat's record: the persisted document and what only memory holds.
 type record struct {
@@ -560,28 +557,28 @@ func commandFacts(in input, q time.Duration, now time.Time) (subject string, cmd
 
 func noteText(q time.Duration, now time.Time, facts string) string {
 	return fmt.Sprintf("%s No progress for %s (now %s). %s Act on it, or declare what you are waiting for and until when: waiting_on (you keep watching) or wait_for (Syre watches and wakes you).",
-		notePrefix, fmtDur(q), clockHHMM(now), facts)
+		hubchat.NotePrefix, fmtDur(q), clockHHMM(now), facts)
 }
 
 func interruptText(q time.Duration, now time.Time, facts string) string {
 	return fmt.Sprintf("%s Syre interrupted your turn after %s with no progress (now %s). %s The interrupt ended only the watcher: what it waited on keeps running. To wait for something, call wait_for (Syre checks the condition and wakes you) and end your turn, or declare it with waiting_on.",
-		notePrefix, fmtDur(q), clockHHMM(now), facts)
+		hubchat.NotePrefix, fmtDur(q), clockHHMM(now), facts)
 }
 
 func wakeText(w protocol.DeclaredWait, now time.Time) string {
 	what := w.Label()
 	switch w.Outcome {
 	case protocol.WaitTimedOut:
-		return fmt.Sprintf("%s wait_for: %s timed out after %s (now %s).", notePrefix, what, fmtDur(w.Until.Sub(w.DeclaredAt)), clockHHMM(now))
+		return fmt.Sprintf("%s wait_for: %s timed out after %s (now %s).", hubchat.NotePrefix, what, fmtDur(w.Until.Sub(w.DeclaredAt)), clockHHMM(now))
 	case protocol.WaitFailed:
-		return fmt.Sprintf("%s wait_for: %s failed at %s: %s", notePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
+		return fmt.Sprintf("%s wait_for: %s failed at %s: %s", hubchat.NotePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
 	case protocol.WaitMet, protocol.WaitEnded, "":
 	}
-	return fmt.Sprintf("%s wait_for: %s met at %s: %s", notePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
+	return fmt.Sprintf("%s wait_for: %s met at %s: %s", hubchat.NotePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
 }
 
 func tellText(w protocol.DeclaredWait) string {
-	return fmt.Sprintf("%s The %s you declared with waiting_on resolved at %s: %s", notePrefix, w.Label(), clockHHMM(w.ResolvedAt), w.Detail)
+	return fmt.Sprintf("%s The %s you declared with waiting_on resolved at %s: %s", hubchat.NotePrefix, w.Label(), clockHHMM(w.ResolvedAt), w.Detail)
 }
 
 func stalledText(v protocol.SessionStall, q time.Duration) string {

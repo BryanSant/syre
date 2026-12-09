@@ -255,7 +255,7 @@ func (s *Service) contextPack(ctx context.Context, q store.Question) string {
 		switch ev.Kind {
 		case protocol.EventUserMessage:
 			t := ev.Text
-			if strings.HasPrefix(t, notePrefix) {
+			if strings.HasPrefix(t, hubchat.NotePrefix) {
 				continue
 			}
 			if goal == "" {

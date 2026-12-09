@@ -863,7 +863,7 @@ func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == chat.ID
 	}))
-	if strings.Contains(p2.Text, eventNotePrefix) {
+	if strings.Contains(p2.Text, hubchat.NotePrefix) {
 		t.Fatalf("first prompt carried an old note: %q", p2.Text)
 	}
 	finishTurn(chat.ID, p2.TurnID)
@@ -878,7 +878,7 @@ func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 		return p.ChatID == orch.ID
 	})
 	op, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
-	if !strings.HasPrefix(op.Text, eventNotePrefix) || !strings.Contains(op.Text, "nginx") || !strings.Contains(op.Text, "Hold") || !strings.Contains(op.Text, "ask") {
+	if !strings.HasPrefix(op.Text, hubchat.NotePrefix) || !strings.Contains(op.Text, "nginx") || !strings.Contains(op.Text, "Hold") || !strings.Contains(op.Text, "ask") {
 		t.Fatalf("orchestrator note: %q", op.Text)
 	}
 	// The notice is recorded right after the prompt goes out: wait for it.
@@ -908,7 +908,7 @@ func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return p.ChatID == chat.ID
 	}))
-	if !strings.HasPrefix(p3.Text, eventNotePrefix) || !strings.Contains(p3.Text, "stopped service nginx") || !strings.HasSuffix(p3.Text, "continue") {
+	if !strings.HasPrefix(p3.Text, hubchat.NotePrefix) || !strings.Contains(p3.Text, "stopped service nginx") || !strings.HasSuffix(p3.Text, "continue") {
 		t.Fatalf("next-turn note: %q", p3.Text)
 	}
 	finishTurn(chat.ID, p3.TurnID)

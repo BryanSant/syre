@@ -1556,7 +1556,7 @@ func (h *Hub) chatPromptText(ctx context.Context, cs store.ChatSession, req hubc
 		}
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.
-	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
+	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, hubchat.NotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, hubchat.NotePrefix+" Correction to your question") {
 		if note := h.questions.TakeAnswerNotes(ctx, cs.ID); note != "" {
 			prepend(note)
 		}

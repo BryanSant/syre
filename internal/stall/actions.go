@@ -89,7 +89,7 @@ func (s *Service) actResolved(ctx context.Context, cs store.ChatSession, v proto
 	if a.kind == actTell {
 		verb = "Told"
 	}
-	s.audit(ctx, cs, AuditWaitResolved, fmt.Sprintf("%s chat %s: %s", verb, cs.SID, strings.TrimPrefix(a.text, notePrefix+" ")), v, map[string]any{"outcome": a.reason})
+	s.audit(ctx, cs, AuditWaitResolved, fmt.Sprintf("%s chat %s: %s", verb, cs.SID, strings.TrimPrefix(a.text, hubchat.NotePrefix+" ")), v, map[string]any{"outcome": a.reason})
 }
 
 // sendNote sends text as a new turn Syre started (its answer is not progress).
@@ -178,7 +178,7 @@ func (s *Service) deliver(ctx context.Context, cs store.ChatSession, text string
 	case protocol.EngineCanSteer(cs.Agent):
 		return s.steer(ctx, cs, text, "tell-"+ids.UUID())
 	default:
-		s.notice(ctx, cs.ID, "Syre queued a message for the end of the turn: "+strings.TrimPrefix(text, notePrefix+" "))
+		s.notice(ctx, cs.ID, "Syre queued a message for the end of the turn: "+strings.TrimPrefix(text, hubchat.NotePrefix+" "))
 		return nil
 	}
 }

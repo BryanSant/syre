@@ -34,7 +34,6 @@ func (p *updatePart) init(h *Hub) {
 		Logger:     h.logger,
 		Context:    h.ctx,
 		Version:    func() string { return h.version },
-		NotePrefix: eventNotePrefix,
 	})
 	h.dispatch.Handle(protocol.MsgWorkerUpdateStatus, h.onConn(func(ctx context.Context, wc *workerConn, env protocol.Envelope) {
 		h.updates.OnStatus(ctx, linkOf(wc), env)

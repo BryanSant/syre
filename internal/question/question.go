@@ -31,10 +31,6 @@ import (
 // The answer goes back to the agent's pending tool call; if the agent's MCP client gave
 // up waiting, it is delivered as a "[Syre]" note before (or as) its next turn.
 
-// notePrefix starts a note Syre adds to an agent's prompt (the hub's event notes use the
-// same prefix).
-const notePrefix = "[Syre]"
-
 // ElicitationID is the id of the chat elicitation (the inline card) that shows question
 // questionID.
 func ElicitationID(questionID string) string { return "q-" + questionID }
@@ -1265,7 +1261,7 @@ func (s *Service) TakeAnswerNotes(ctx context.Context, chatID string) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return notePrefix + " " + strings.Join(lines, "\n"+notePrefix+" ")
+	return hubchat.NotePrefix + " " + strings.Join(lines, "\n"+hubchat.NotePrefix+" ")
 }
 
 // --- cancel / expire --------------------------------------------------------------------

@@ -223,8 +223,6 @@ type Deps struct {
 	Context context.Context
 	// Version is the hub's own version as built ("dev" for a development build).
 	Version func() string
-	// NotePrefix marks Syre's notes in prompts ("[Syre]").
-	NotePrefix string
 }
 
 type stagedRelease struct {
@@ -267,7 +265,6 @@ type Service struct {
 	logger     *slog.Logger
 	hubCtx     context.Context
 	hubVersion func() string
-	notePrefix string
 
 	mu       sync.Mutex
 	host     UpdateHost
@@ -318,7 +315,6 @@ func New(d Deps) *Service {
 		logger:     d.Logger,
 		hubCtx:     d.Context,
 		hubVersion: d.Version,
-		notePrefix: d.NotePrefix,
 		phase:      UpdatePhaseIdle,
 		machines:   map[string]*machineUpdate{},
 		queued:     map[string][]queuedSend{},
