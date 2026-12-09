@@ -485,3 +485,46 @@ func TestPackageUpdateChecksSchemaBeforeUpgrading(t *testing.T) {
 		t.Fatal("the package manager upgraded to a release that cannot open the hub's database")
 	}
 }
+
+// lockCheckStore fails the test when the update window setting is read or written while
+// the service's mutex is held.
+type lockCheckStore struct {
+	Store
+	t *testing.T
+	u *Service
+}
+
+func (s lockCheckStore) held(op string) {
+	if s.u.mu.TryLock() {
+		s.u.mu.Unlock()
+		return
+	}
+	s.t.Errorf("%s while the update mutex is held", op)
+}
+
+func (s lockCheckStore) GetSetting(ctx context.Context, key string) (string, bool, error) {
+	if key == updateWindowSetting {
+		s.held("read " + key)
+	}
+	return s.Store.GetSetting(ctx, key)
+}
+
+func (s lockCheckStore) SetSettings(ctx context.Context, kv map[string]string) error {
+	if _, ok := kv[updateWindowSetting]; ok {
+		s.held("wrote " + updateWindowSetting)
+	}
+	return s.Store.SetSettings(ctx, kv)
+}
+
+// Status shows a waiting machine's deadline, starting the update window if needed,
+// without touching the store under the update mutex.
+func TestStatusDeadlineReadsTheWindowOutsideTheLock(t *testing.T) {
+	site := updateSite(t)
+	u := newTestUpdate(t, site, "0.6.0")
+	u.store = lockCheckStore{Store: u.store, t: t, u: u.Service}
+	u.sessions.pty = map[string]int{"w-busy": 1}
+	u.link(t, "w-busy", "0.5.0")
+	if st := u.Status(context.Background()); st.Deadline == nil {
+		t.Fatalf("no deadline for a waiting machine: %+v", st)
+	}
+}

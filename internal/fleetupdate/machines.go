@@ -64,21 +64,21 @@ func (u *Service) busyByWorker(ctx context.Context) map[string]busyCount {
 	return out
 }
 
-// deadlineLocked is when busy machines are updated anyway (nil when no machine waits).
-func (u *Service) deadlineLocked(ctx context.Context, st UpdateSettings) *time.Time {
-	waiting := false
+// waitingLocked reports whether a machine waits for its turn to update.
+func (u *Service) waitingLocked() bool {
 	for _, m := range u.machines {
 		if m.state == MachineUpdateWaiting {
-			waiting = true
-			break
+			return true
 		}
 	}
-	if !waiting {
-		return nil
-	}
-	start := u.windowStart(ctx)
-	dl := start.Add(time.Duration(st.DeadlineMinutes) * time.Minute)
-	return &dl
+	return false
+}
+
+// deadline is when busy machines are updated anyway: the update window's start plus the
+// configured deadline. It reads (and may start) the window in the store, so the caller
+// does not hold u.mu.
+func (u *Service) deadline(ctx context.Context, st UpdateSettings) time.Time {
+	return u.windowStart(ctx).Add(time.Duration(st.DeadlineMinutes) * time.Minute)
 }
 
 // windowStart is when the current update window began: persisted, so a hub restart does
@@ -193,7 +193,7 @@ func (u *Service) advanceMachines(ctx context.Context) {
 	}
 	u.mu.Unlock()
 	st := u.settings(ctx)
-	deadline := u.windowStart(ctx).Add(time.Duration(st.DeadlineMinutes) * time.Minute)
+	deadline := u.deadline(ctx, st)
 	past := !u.now().Before(deadline)
 	busy := u.busyByWorker(ctx)
 	changed := false

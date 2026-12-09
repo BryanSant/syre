@@ -430,6 +430,23 @@ func (u *Service) Status(ctx context.Context) UpdateStatus {
 	st := u.settings(ctx)
 	workers, _ := u.store.ListWorkers(ctx)
 	busy := u.busyByWorker(ctx)
+	out := u.statusLocked(st, workers, busy)
+	if out.waiting {
+		dl := u.deadline(ctx, st)
+		out.Deadline = &dl
+	}
+	return out.UpdateStatus
+}
+
+// statusSnapshot is the update status read under u.mu, and whether a machine waits
+// (Status adds its deadline once the lock is released).
+type statusSnapshot struct {
+	UpdateStatus
+	waiting bool
+}
+
+// statusLocked reads the update status from memory under u.mu.
+func (u *Service) statusLocked(st UpdateSettings, workers []store.Worker, busy map[string]busyCount) statusSnapshot {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	out := UpdateStatus{
@@ -450,9 +467,6 @@ func (u *Service) Status(ctx context.Context) UpdateStatus {
 	if v := u.latest; v != "" {
 		out.NotesURL = "https://github.com/BryanSant/syre/releases/tag/v" + v
 	}
-	if dl := u.deadlineLocked(ctx, st); dl != nil {
-		out.Deadline = dl
-	}
 	for _, w := range workers {
 		m := UpdateMachine{WorkerID: w.ID, SID: w.SID, Name: w.Name, Version: release.Normalize(w.Version), State: MachineUpdateCurrent}
 		b := busy[w.ID]
@@ -466,7 +480,7 @@ func (u *Service) Status(ctx context.Context) UpdateStatus {
 		out.Machines = append(out.Machines, m)
 	}
 	sort.Slice(out.Machines, func(i, j int) bool { return out.Machines[i].Name < out.Machines[j].Name })
-	return out
+	return statusSnapshot{UpdateStatus: out, waiting: u.waitingLocked()}
 }
 
 // Broadcast sends every browser the current status (update.status).
