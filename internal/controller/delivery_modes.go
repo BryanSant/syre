@@ -990,62 +990,23 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 		return
 	}
 
-	task, taskErr := h.store.GetTask(ctx, r.TaskID)
+	p := prPoll{r: r, pr: pr, repoPRs: r.RepoPRs, allRepos: true}
+	p.task, p.taskErr = h.store.GetTask(ctx, r.TaskID)
 
 	stateChanged := string(pr.State) != r.PRState || string(pr.Checks) != r.PRChecks || pr.AutoMerge != r.PRAutoMerge
 	// A multi-repo issue is delivered only when every repo's PR has merged.
-	allRepos, anyRepoClosed, repoPRs, reposChanged := true, false, r.RepoPRs, false
+	reposChanged := false
 	if len(r.RepoPRs) > 0 {
-		allRepos, anyRepoClosed, repoPRs, reposChanged = h.pollRepoPRs(ctx, resolver, r)
+		p.allRepos, p.anyRepoClosed, p.repoPRs, reposChanged = h.pollRepoPRs(ctx, resolver, r)
 	}
 	if stateChanged || reposChanged {
-		var status, msg string
-		switch {
-		case pr.State == forge.PRClosed:
-			status = store.DeliveryStatusClosed
-			msg = fmt.Sprintf("PR #%d closed without merging.", pr.Number)
-		case anyRepoClosed:
-			status = store.DeliveryStatusClosed
-			msg = "A repo's PR was closed without merging."
-		case pr.State == forge.PRMerged && allRepos:
-			status = store.DeliveryStatusDelivered
-			msg = fmt.Sprintf("PR #%d merged.", pr.Number)
-			if len(r.RepoPRs) > 0 {
-				msg = "All repos' PRs merged."
-			}
-		case pr.State == forge.PRMerged:
-			status = store.DeliveryStatusPROpen
-			msg = fmt.Sprintf("PR #%d merged; waiting for %s.", pr.Number, repoPRSummary(repoPRs))
-		}
-		_, _ = h.saveReview(ctx, r.TaskID, "", func(rv *store.Review) {
-			rv.PRState = string(pr.State)
-			rv.PRChecks = string(pr.Checks)
-			rv.PRAutoMerge = pr.AutoMerge
-			if pr.URL != "" {
-				rv.PRURL = pr.URL
-			}
-			if len(repoPRs) > 0 {
-				rv.RepoPRs = repoPRs
-			}
-			if status != "" {
-				rv.DeliveryStatus = status
-				rv.DeliveryMessage = msg
-			}
-		})
-		if msg != "" && taskErr == nil {
-			h.recordDeliveryOutcome(ctx, task, r.DeliveryMode, status, msg, map[string]any{"pr_number": pr.Number, "pr_url": pr.URL})
-		}
-		// The delivery event of a PR merged outside Syre's own merge (by a person, or by
-		// the forge's auto-merge): a merge into the default branch starts a pipeline run.
-		if pr.State == forge.PRMerged && r.PRState != string(forge.PRMerged) && taskErr == nil {
-			h.onMerged(ctx, task, h.repoOfRemote(ctx, task, r.PRRemoteURL), cmp.Or(pr.Base, r.PRBase), "", pr.MergeSHA)
-		}
+		h.recordPRState(ctx, p)
 	}
 
-	if pr.State != forge.PROpen || taskErr != nil {
+	if pr.State != forge.PROpen || p.taskErr != nil {
 		return
 	}
-	h.retargetStackedPR(ctx, client, fRepo, r, task)
+	h.retargetStackedPR(ctx, client, fRepo, r, p.task)
 
 	var since time.Time
 	if r.PRLastCommentAt != nil {
@@ -1055,16 +1016,90 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 	if err != nil || len(comments) == 0 {
 		return
 	}
+	fresh, latest := h.freshReviewComments(ctx, r.TaskID, comments)
+	if len(fresh) == 0 {
+		return
+	}
+	h.deliverPRReviewComments(ctx, p, fresh, latest)
+}
 
-	// Comments are marked seen only once they reached the agent: a delivery that fails
-	// leaves them for the next poll.
+// prPoll is one tracked PR as pollOnePR read it: the review, the PR, the review's task
+// (or why it could not be read), and the repos' PRs of a multi-repo issue.
+type prPoll struct {
+	r             store.Review
+	pr            forge.PR
+	task          store.Task
+	taskErr       error
+	repoPRs       []store.RepoPR
+	allRepos      bool
+	anyRepoClosed bool
+}
+
+// deliveryOutcome is the delivery status and message the PR's state gives ("" when it
+// changes neither).
+func (p prPoll) deliveryOutcome() (status, msg string) {
+	pr := p.pr
+	switch {
+	case pr.State == forge.PRClosed:
+		status = store.DeliveryStatusClosed
+		msg = fmt.Sprintf("PR #%d closed without merging.", pr.Number)
+	case p.anyRepoClosed:
+		status = store.DeliveryStatusClosed
+		msg = "A repo's PR was closed without merging."
+	case pr.State == forge.PRMerged && p.allRepos:
+		status = store.DeliveryStatusDelivered
+		msg = fmt.Sprintf("PR #%d merged.", pr.Number)
+		if len(p.r.RepoPRs) > 0 {
+			msg = "All repos' PRs merged."
+		}
+	case pr.State == forge.PRMerged:
+		status = store.DeliveryStatusPROpen
+		msg = fmt.Sprintf("PR #%d merged; waiting for %s.", pr.Number, repoPRSummary(p.repoPRs))
+	}
+	return status, msg
+}
+
+// recordPRState saves the PR's changed state on the review with its delivery outcome,
+// records the outcome, and runs the merge event of a PR merged outside Syre.
+func (h *Hub) recordPRState(ctx context.Context, p prPoll) {
+	pr, r := p.pr, p.r
+	status, msg := p.deliveryOutcome()
+	_, _ = h.saveReview(ctx, r.TaskID, "", func(rv *store.Review) {
+		rv.PRState = string(pr.State)
+		rv.PRChecks = string(pr.Checks)
+		rv.PRAutoMerge = pr.AutoMerge
+		if pr.URL != "" {
+			rv.PRURL = pr.URL
+		}
+		if len(p.repoPRs) > 0 {
+			rv.RepoPRs = p.repoPRs
+		}
+		if status != "" {
+			rv.DeliveryStatus = status
+			rv.DeliveryMessage = msg
+		}
+	})
+	if msg != "" && p.taskErr == nil {
+		h.recordDeliveryOutcome(ctx, p.task, r.DeliveryMode, status, msg, map[string]any{"pr_number": pr.Number, "pr_url": pr.URL})
+	}
+	// The delivery event of a PR merged outside Syre's own merge (by a person, or by
+	// the forge's auto-merge): a merge into the default branch starts a pipeline run.
+	if pr.State == forge.PRMerged && r.PRState != string(forge.PRMerged) && p.taskErr == nil {
+		h.onMerged(ctx, p.task, h.repoOfRemote(ctx, p.task, r.PRRemoteURL), cmp.Or(pr.Base, r.PRBase), "", pr.MergeSHA)
+	}
+}
+
+// freshReviewComments is the changes-requested comments the task has not seen yet, and
+// the newest one's time. Comments are marked seen only once they reached the agent: a
+// delivery that fails leaves them for the next poll.
+func (h *Hub) freshReviewComments(ctx context.Context, taskID string, comments []forge.ReviewComment) ([]forge.ReviewComment, time.Time) {
 	var fresh []forge.ReviewComment
 	var latest time.Time
 	for _, c := range comments {
 		if !c.ChangesRequested || strings.TrimSpace(c.Body) == "" || c.ID == "" {
 			continue
 		}
-		if seen, err := h.store.ReviewCommentSeen(ctx, r.TaskID, c.ID); err != nil || seen {
+		if seen, err := h.store.ReviewCommentSeen(ctx, taskID, c.ID); err != nil || seen {
 			continue
 		}
 		fresh = append(fresh, c)
@@ -1072,10 +1107,13 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 			latest = c.CreatedAt
 		}
 	}
-	if len(fresh) == 0 {
-		return
-	}
+	return fresh, latest
+}
 
+// deliverPRReviewComments delivers the fresh comments to the agent as requested
+// changes, then marks them seen and records the review decision.
+func (h *Hub) deliverPRReviewComments(ctx context.Context, p prPoll, fresh []forge.ReviewComment, latest time.Time) {
+	r, task := p.r, p.task
 	note := formatPRReviewComments(r.PRNumber, fresh)
 	svc := h.deliveryService()
 	_, followID, _, delErr := h.deliverChanges(ctx, svc, task, note)
