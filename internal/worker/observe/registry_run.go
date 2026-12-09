@@ -62,7 +62,7 @@ func (r *Registry) Run(ctx context.Context, around func(pass func()) bool) {
 	defer timer.Stop()
 	for {
 		now := r.cfg.Now()
-		timer.Reset(max(rs.next(now).Sub(now), time.Millisecond))
+		timer.Reset(max(rs.next().Sub(now), time.Millisecond))
 		var events <-chan string
 		var errs <-chan error
 		if rs.w != nil {
@@ -227,7 +227,7 @@ func (rs *runState) sessions(now time.Time) []liveInfo {
 }
 
 // next is when Run should look again at the latest.
-func (rs *runState) next(now time.Time) time.Time {
+func (rs *runState) next() time.Time {
 	cfg := rs.r.cfg
 	full := cfg.SlowInterval
 	if rs.w == nil {
@@ -247,26 +247,26 @@ func (rs *runState) next(now time.Time) time.Time {
 	for agent, t := range rs.dirty {
 		earlier(maxTime(t.Add(watchDebounce), rs.nextEvent(agent)))
 	}
-	rs.r.mu.Lock()
-	graceAt := rs.r.graceAt
-	for agent := range rs.r.more {
-		earlier(rs.last[agent].Add(watchMinGap))
-	}
-	rs.r.mu.Unlock()
-	if !graceAt.IsZero() {
-		earlier(graceAt)
-	}
 	if rs.keepHot {
 		earlier(rs.lastPass.Add(cfg.PollInterval))
 	}
-	for _, s := range rs.sessions(now) {
-		if !s.live {
+	// Run asks after every watcher event: read the sessions in place, no copy.
+	rs.r.mu.Lock()
+	defer rs.r.mu.Unlock()
+	if !rs.r.graceAt.IsZero() {
+		earlier(rs.r.graceAt)
+	}
+	for agent := range rs.r.more {
+		earlier(rs.last[agent].Add(watchMinGap))
+	}
+	for _, t := range rs.r.sessions {
+		if t.managed || !t.s.Live() {
 			continue
 		}
-		if s.pid > 0 {
+		if t.s.PID > 0 {
 			earlier(rs.lastCheck.Add(cfg.CheckInterval))
 		} else {
-			earlier(rs.last[s.agent].Add(cfg.PollInterval))
+			earlier(rs.last[t.s.Agent].Add(cfg.PollInterval))
 		}
 	}
 	return at
