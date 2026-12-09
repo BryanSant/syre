@@ -114,8 +114,8 @@ func (h *Hub) pushQuestionSweep(ctx context.Context, now time.Time) int {
 		return 0
 	}
 	after := defaultPushQuestionAfter
-	if kv, err := h.store.GetAllSettings(ctx); err == nil {
-		if n, err := strconv.Atoi(strings.TrimSpace(kv[settingPushQuestionAfter])); err == nil && n > 0 {
+	if raw, _, err := h.store.GetSetting(ctx, settingPushQuestionAfter); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {
 			after = time.Duration(n) * time.Minute
 		}
 	}

@@ -231,8 +231,7 @@ func (s *Server) handleCreateChatSession(w http.ResponseWriter, r *http.Request)
 func (s *Server) ensureOrchestratorChat(ctx context.Context) (store.ChatSession, error) {
 	s.orchChatMu.Lock()
 	defer s.orchChatMu.Unlock()
-	saved, _ := s.store.GetAllSettings(ctx)
-	designated := saved[orchestratorChatSetting]
+	designated, _, _ := s.store.GetSetting(ctx, orchestratorChatSetting)
 	if cs, ok := s.hub.orchestratorChat(ctx); ok && designated != "" {
 		if cs.ID != designated {
 			if err := s.store.SetSettings(ctx, map[string]string{orchestratorChatSetting: cs.ID}); err != nil {

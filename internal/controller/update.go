@@ -464,8 +464,8 @@ func (u *updateMgr) check(ctx context.Context, manual bool) {
 		u.setPhase(UpdatePhaseFailed, "", "Could not check for updates: "+err.Error())
 		return
 	}
-	saved, _ := u.h.store.GetAllSettings(ctx)
-	if prev, perr := strconv.ParseInt(saved[updateIssuedSetting], 10, 64); perr == nil && p.Issued.Unix() < prev {
+	issued, _, _ := u.h.store.GetSetting(ctx, updateIssuedSetting)
+	if prev, perr := strconv.ParseInt(issued, 10, 64); perr == nil && p.Issued.Unix() < prev {
 		u.setPhase(UpdatePhaseFailed, "", "The latest-release pointer is older than one seen before; refusing a rolled-back release.")
 		return
 	}
@@ -489,7 +489,7 @@ func (u *updateMgr) check(ctx context.Context, manual bool) {
 		u.setPhase(UpdatePhaseUnsupported, freshDetail, "")
 		return
 	}
-	if !manual && saved[updateSkipSetting] == p.Version {
+	if skip, _, _ := u.h.store.GetSetting(ctx, updateSkipSetting); !manual && skip == p.Version {
 		u.setPhase(UpdatePhaseFailed, "", "Syre "+p.Version+" did not start on the hub before and was rolled back. Use Update now to try again.")
 		return
 	}
@@ -908,8 +908,8 @@ func (u *updateMgr) deadlineLocked(ctx context.Context, st UpdateSettings) *time
 // windowStart is when the current update window began: persisted, so a hub restart does
 // not postpone the deadline.
 func (u *updateMgr) windowStart(ctx context.Context) time.Time {
-	saved, _ := u.h.store.GetAllSettings(ctx)
-	v, at, ok := strings.Cut(saved[updateWindowSetting], " ")
+	window, _, _ := u.h.store.GetSetting(ctx, updateWindowSetting)
+	v, at, ok := strings.Cut(window, " ")
 	if ok && v == u.version() {
 		if t, err := time.Parse(time.RFC3339, at); err == nil {
 			return t
@@ -1273,9 +1273,8 @@ func (u *updateMgr) recordInterrupted(ctx context.Context, workerID string, st p
 }
 
 func (u *updateMgr) loadNotes(ctx context.Context) map[string]string {
-	saved, _ := u.h.store.GetAllSettings(ctx)
 	notes := map[string]string{}
-	if raw := saved[updateNotesSetting]; raw != "" {
+	if raw, _, _ := u.h.store.GetSetting(ctx, updateNotesSetting); raw != "" {
 		_ = json.Unmarshal([]byte(raw), &notes)
 	}
 	return notes

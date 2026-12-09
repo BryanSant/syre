@@ -221,9 +221,11 @@ type Hub struct {
 	// Scheduler single-flight: schedMu serializes SchedulePending runs and
 	// schedRunning/schedDirty coalesce kicks into at most one queued rerun.
 	// identityMu serializes worker identity resolution and registration on hello.
-	// hubIDMu serializes creating the hub's persistent hub_id setting.
-	identityMu sync.Mutex
-	hubIDMu    sync.Mutex
+	// hubIDMu serializes creating the hub's persistent hub_id setting; hubIDCached
+	// holds it once read (it never changes while the hub runs).
+	identityMu  sync.Mutex
+	hubIDMu     sync.Mutex
+	hubIDCached string
 
 	// transferSigner signs transfer grants (transfer_auth.go); transferSignerLoad, when
 	// set, loads it on first use (nil: a key for this process only).

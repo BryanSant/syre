@@ -143,17 +143,20 @@ func (h *Hub) hubID(ctx context.Context) (string, error) {
 	}
 	h.hubIDMu.Lock()
 	defer h.hubIDMu.Unlock()
-	saved, err := h.store.GetAllSettings(ctx)
+	if h.hubIDCached != "" {
+		return h.hubIDCached, nil
+	}
+	id, _, err := h.store.GetSetting(ctx, hubIDSetting)
 	if err != nil {
 		return "", err
 	}
-	if id := saved[hubIDSetting]; hubkey.ValidHubID(id) {
-		return id, nil
+	if !hubkey.ValidHubID(id) {
+		id = ids.UUID()
+		if err := h.store.SetSettings(ctx, map[string]string{hubIDSetting: id}); err != nil {
+			return "", err
+		}
 	}
-	id := ids.UUID()
-	if err := h.store.SetSettings(ctx, map[string]string{hubIDSetting: id}); err != nil {
-		return "", err
-	}
+	h.hubIDCached = id
 	return id, nil
 }
 
