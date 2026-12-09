@@ -78,7 +78,17 @@ async function pairVia(page: Page, url: string, name: string): Promise<void> {
   await expect(page).not.toHaveURL(/\/pair\//);
 }
 
+/** A fresh hub opens Add Machine on the first load after signing in; closing it dismisses setup. */
+async function closeFirstRunMachines(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Machines' });
+  await expect(dialog.getByRole('heading', { name: 'Add your first machine' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** Opens Settings → Devices on the first load after signing in to a fresh hub. */
 async function openDevices(page: Page): Promise<void> {
+  await closeFirstRunMachines(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByTestId('settings-devices').click();
   await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
@@ -249,6 +259,7 @@ test.describe('Device sign-in (auth on)', () => {
     await page.locator('#token').fill(recoveryKey(hub));
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page.getByTestId('open-palette')).toBeVisible();
+    await closeFirstRunMachines(page);
     // It signed this browser in as a device of its own.
     await page.getByTestId('open-palette').click();
     await page.getByRole('combobox').fill('devices');

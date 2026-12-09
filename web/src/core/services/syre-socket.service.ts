@@ -1,3 +1,4 @@
+import type { AgentInstallStatus } from '../models/agent-install.models';
 import { createEffect, createRoot, createSignal, getOwner, type Accessor, type Setter } from 'solid-js';
 import type { ChatScopeView, MachineGroup } from '../../shared/machines/machine-target';
 import {
@@ -156,6 +157,7 @@ export class SyreSocketService {
   private readonly subscribedChats = new Set<string>();
   private readonly ptyListeners = new Map<string, Set<PtyListener>>();
   private readonly agentLoginListeners = new Set<AgentLoginListener>();
+  private readonly agentInstallListeners = new Set<(st: AgentInstallStatus) => void>();
   private readonly fleetUpdateListeners = new Set<FleetUpdateListener>();
   private readonly encoder = new TextEncoder();
   private readonly decoder = new TextDecoder();
@@ -565,6 +567,12 @@ export class SyreSocketService {
         d.agentUpdates.apply(env.payload as AgentUpdateFleetStatus);
         break;
       }
+      case 'agent_install.status': {
+        const st = env.payload as AgentInstallStatus | undefined;
+        if (!st) break;
+        for (const fn of this.agentInstallListeners) fn(st);
+        break;
+      }
       case 'agent.login.event': {
         const ev = env.payload as AgentLoginEvent | undefined;
         if (!ev) break;
@@ -638,6 +646,14 @@ export class SyreSocketService {
 
   sendPtyResize(taskId: string, cols: number, rows: number): void {
     this.sendJSON('pty.resize', { task_id: taskId, cols, rows });
+  }
+
+  /** Machines' progress installing agent CLIs (the Add Agent wizard). */
+  onAgentInstallStatus(listener: (st: AgentInstallStatus) => void): () => void {
+    this.agentInstallListeners.add(listener);
+    return () => {
+      this.agentInstallListeners.delete(listener);
+    };
   }
 
   onAgentLoginEvent(listener: AgentLoginListener): () => void {

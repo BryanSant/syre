@@ -1352,6 +1352,13 @@ export class ApiClientService {
   }
 
   /** Retries starting a hub-managed machine's syred. */
+  /** Asks a machine to install an agent's CLI (Add Agent); progress comes as agent_install.status. */
+  installAgent(workerId: string, agent: string): Promise<{ state: string }> {
+    return this.request(`/api/workers/${encodeURIComponent(workerId)}/agents/${encodeURIComponent(agent)}/install`, {
+      method: 'POST',
+    });
+  }
+
   startWorker(workerId: string): Promise<{ worker_id: string; state: string }> {
     return this.request(`/api/workers/${encodeURIComponent(workerId)}/start`, { method: 'POST' });
   }

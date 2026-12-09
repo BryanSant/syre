@@ -203,6 +203,22 @@ and usable on every machine with its CLI installed.
 
 ---
 
+### 7. Finding and adding agents (`subscription_detect.go`, `agent_install.go`)
+
+Nobody imports or unlocks a subscription by hand:
+
+- **Detected.** A machine that connects (or installs an agent, `worker.agents`) is asked
+  for each of its agents' sign-ins. One the fleet lacks becomes a subscription named
+  "agent · account" for the account the agent's own files record
+  (`providers.BundleAccount`), so one account signed in on several machines is one
+  subscription. A store with no sign-in in it adds nothing.
+- **Add Agent wizard** (`web/src/features/agents/AddAgentWizard.tsx`): pick an agent and a
+  machine; Syre installs the CLI there with its official installer when it's missing
+  (`worker.agent_install`, see agent-cli-updates.md); sign in with a subscription (the
+  relayed sign-in above) or paste an API key; then wait until a keeper reports it signed
+  in and able to chat. It opens from Subscriptions' Add agent, and by itself on first run
+  (after Add Machine) when no agent is signed in on any machine.
+
 ## Implementation Plan (KanArtist Issues)
 
 - **Epic:** `SYR-N1YZ4`

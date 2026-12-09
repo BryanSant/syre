@@ -6,20 +6,10 @@ import {
   type SubscriptionMeta,
   type SubscriptionProviderId,
   type SubscriptionStatus,
-  SIGN_IN_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
 } from '../../core/models/subscription.models';
 import { Icon } from '../../shared/Icon';
 import { UsageRing } from '../../shared/UsageRing';
-
-/** How a subscription is added: a sign-in on a machine, an API key, or a machine's own sign-in. */
-type AddMode = 'sign_in' | 'api_key' | 'import';
-
-const ADD_MODES: ReadonlyArray<{ id: AddMode; label: string }> = [
-  { id: 'sign_in', label: 'Sign in' },
-  { id: 'api_key', label: 'API key' },
-  { id: 'import', label: 'Import from a machine' },
-];
 
 function statusLabel(status: SubscriptionStatus): string {
   switch (status) {
@@ -58,20 +48,12 @@ function errorText(err: unknown): string {
 /**
  * The Subscriptions view: the fleet's agent accounts, each one signed in once and shared by
  * every machine with its CLI. Syre adds the sign-ins it finds on connecting machines; here a
- * person adds more (sign in, API key, import from a machine), edits, pauses and removes them.
+ * person adds more (Add agent: the wizard), edits, pauses and removes them.
  */
 export function SubscriptionsView() {
   const app = useApp();
 
-  const [mode, setMode] = createSignal<AddMode>('sign_in');
-  const [busy, setBusy] = createSignal(false);
   const [errorMsg, setErrorMsg] = createSignal<string | null>(null);
-
-  const [formProvider, setFormProvider] = createSignal<SubscriptionProviderId>('claude');
-  const [formName, setFormName] = createSignal('');
-  const [formApiKey, setFormApiKey] = createSignal('');
-  const [formSlots, setFormSlots] = createSignal(2);
-  const [formWorkerId, setFormWorkerId] = createSignal('');
 
   /** The subscription being edited, and its draft. */
   const [editing, setEditing] = createSignal<string | null>(null);
@@ -80,8 +62,6 @@ export function SubscriptionsView() {
   const [editApiKey, setEditApiKey] = createSignal('');
   /** The subscription whose Remove asks to be confirmed. */
   const [confirmRemove, setConfirmRemove] = createSignal<string | null>(null);
-
-  const onlineWorkers = createMemo(() => app.fleet.workers().filter((w) => w.status === 'online'));
 
   const accountsById = createMemo(() => {
     const out: Record<string, FleetAccount> = {};
@@ -98,91 +78,6 @@ export function SubscriptionsView() {
   onSettled(() => {
     void app.subscriptions.refresh();
   });
-
-  function pickMode(next: AddMode): void {
-    setErrorMsg(null);
-    setMode(next);
-    // A provider picked for an API key may have no sign-in to harvest (Kiro).
-    if (next !== 'api_key' && !SIGN_IN_SUBSCRIPTION_PROVIDERS.some((p) => p.id === formProvider())) {
-      setFormProvider(SIGN_IN_SUBSCRIPTION_PROVIDERS[0].id);
-    }
-  }
-
-  function closeAdd(): void {
-    setErrorMsg(null);
-    setFormName('');
-    setFormApiKey('');
-    app.subscriptions.closeAddAgent();
-  }
-
-  async function saveApiKey(): Promise<void> {
-    setErrorMsg(null);
-    const name = formName().trim();
-    const apiKey = formApiKey().trim();
-    if (!name || !apiKey) {
-      setErrorMsg('A name and an API key are required.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await app.subscriptions.create({
-        name,
-        provider: formProvider(),
-        auth_type: 'api_key',
-        api_key: apiKey,
-        max_concurrent_slots: formSlots(),
-      });
-      closeAdd();
-    } catch (err) {
-      setErrorMsg(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function importFromMachine(): Promise<void> {
-    setErrorMsg(null);
-    const name = formName().trim();
-    if (!name) {
-      setErrorMsg('A name is required.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await app.subscriptions.importFromMachine({
-        worker_id: formWorkerId() || undefined,
-        provider: formProvider(),
-        name,
-        max_concurrent_slots: formSlots(),
-      });
-      closeAdd();
-    } catch (err) {
-      setErrorMsg(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function startSignIn(): void {
-    setErrorMsg(null);
-    const name = formName().trim();
-    if (!name) {
-      setErrorMsg('A name is required.');
-      return;
-    }
-    app.relogin.show({
-      accountId: '',
-      provider: formProvider(),
-      subscriptionName: name,
-      label: name,
-      mode: 'add',
-      workerId: formWorkerId() || undefined,
-      onDone: () => {
-        closeAdd();
-        void app.subscriptions.refresh();
-      },
-    });
-  }
 
   function signInAgain(p: SubscriptionMeta): void {
     app.relogin.show({
@@ -293,166 +188,6 @@ export function SubscriptionsView() {
               {err()}
             </div>
           )}
-        </Show>
-
-        <Show when={app.subscriptions.addAgentOpen()}>
-          <section
-            aria-label="Add agent"
-            class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] shadow-[inset_0_0_0_1px_var(--sy-border-subtle)] p-3.5 space-y-3"
-            data-testid="subscriptions-add-panel"
-          >
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="fs-12.5 font-semibold text-[var(--sy-text)]">Add agent</span>
-              <div class="inline-flex gap-1" role="group" aria-label="How to add it">
-                <For each={ADD_MODES}>
-                  {(m) => (
-                    <button
-                      type="button"
-                      class={[
-                        'sy-btn sy-btn-sm sy-btn-soft',
-                        { '!bg-[var(--sy-blue-soft)] !text-[var(--sy-blue)]': mode() === m.id },
-                      ]}
-                      aria-pressed={mode() === m.id ? 'true' : 'false'}
-                      onClick={() => pickMode(m.id)}
-                    >
-                      {m.label}
-                    </button>
-                  )}
-                </For>
-              </div>
-              <span class="flex-1" />
-              <button type="button" class="sy-btn sy-btn-sm" onClick={closeAdd}>
-                Cancel
-              </button>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
-              <Show when={mode() === 'import'}>
-                <label class="space-y-1">
-                  <span class="fs-11 text-[var(--sy-text-muted)]">Machine</span>
-                  <select
-                    class="sy-field w-full"
-                    name="sub_import_worker"
-                    value={formWorkerId()}
-                    onChange={(e) => setFormWorkerId(e.currentTarget.value)}
-                  >
-                    <option value="">First online machine</option>
-                    <For each={onlineWorkers()} keyed={(w) => w.id}>
-                      {(w) => <option value={w().id}>{w().name}</option>}
-                    </For>
-                  </select>
-                </label>
-              </Show>
-              <label class="space-y-1">
-                <span class="fs-11 text-[var(--sy-text-muted)]">Agent</span>
-                <select
-                  class="sy-field w-full"
-                  name="sub_provider"
-                  value={formProvider()}
-                  onChange={(e) => setFormProvider(e.currentTarget.value as SubscriptionProviderId)}
-                >
-                  <For each={mode() === 'api_key' ? SUBSCRIPTION_PROVIDERS : SIGN_IN_SUBSCRIPTION_PROVIDERS}>
-                    {(p) => <option value={p.id}>{p.label}</option>}
-                  </For>
-                </select>
-              </label>
-              <label class="space-y-1">
-                <span class="fs-11 text-[var(--sy-text-muted)]">Name</span>
-                <input
-                  class="sy-field w-full"
-                  type="text"
-                  placeholder="e.g. claude-work"
-                  name="sub_name"
-                  value={formName()}
-                  onInput={(e) => setFormName(e.currentTarget.value)}
-                />
-              </label>
-              <Show when={mode() === 'sign_in'}>
-                <label class="space-y-1">
-                  <span class="fs-11 text-[var(--sy-text-muted)]">Sign in on (optional)</span>
-                  <select
-                    class="sy-field w-full"
-                    name="sub_sign_in_worker"
-                    value={formWorkerId()}
-                    onChange={(e) => setFormWorkerId(e.currentTarget.value)}
-                  >
-                    <option value="">Any online machine</option>
-                    <For each={onlineWorkers()} keyed={(w) => w.id}>
-                      {(w) => <option value={w().id}>{w().name}</option>}
-                    </For>
-                  </select>
-                </label>
-              </Show>
-              <Show when={mode() === 'api_key'}>
-                <label class="space-y-1">
-                  <span class="fs-11 text-[var(--sy-text-muted)]">Runs at once</span>
-                  <input
-                    class="sy-field w-full"
-                    type="number"
-                    min="1"
-                    max="32"
-                    name="sub_slots"
-                    value={formSlots()}
-                    onInput={(e) => setFormSlots(Number(e.currentTarget.value) || 2)}
-                  />
-                </label>
-              </Show>
-            </div>
-
-            <Show when={mode() === 'api_key'}>
-              <label class="block space-y-1">
-                <span class="fs-11 text-[var(--sy-text-muted)]">
-                  API key (encrypted at rest; never shown again)
-                </span>
-                <input
-                  class="sy-field w-full font-mono-ide"
-                  type="password"
-                  autocomplete="off"
-                  placeholder="sk-..."
-                  name="sub_api_key"
-                  value={formApiKey()}
-                  onInput={(e) => setFormApiKey(e.currentTarget.value)}
-                />
-              </label>
-            </Show>
-
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="fs-11.5 text-[var(--sy-text-secondary)]">
-                <Show when={mode() === 'sign_in'}>
-                  Runs the agent&apos;s own sign-in on a machine in a throwaway folder and keeps the
-                  result here.
-                </Show>
-                <Show when={mode() === 'import'}>
-                  Copies the sign-in the agent already has on that machine.
-                </Show>
-              </span>
-              <Show when={mode() === 'sign_in'}>
-                <button type="button" class="sy-btn sy-btn-primary fs-12 shrink-0" onClick={startSignIn}>
-                  Sign in
-                </button>
-              </Show>
-              <Show when={mode() === 'api_key'}>
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-primary fs-12 shrink-0"
-                  disabled={busy()}
-                  onClick={() => void saveApiKey()}
-                >
-                  {busy() ? 'Saving…' : 'Save API key'}
-                </button>
-              </Show>
-              <Show when={mode() === 'import'}>
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-primary fs-12 shrink-0"
-                  disabled={busy()}
-                  onClick={() => void importFromMachine()}
-                >
-                  {busy() ? 'Importing…' : 'Import'}
-                </button>
-              </Show>
-            </div>
-          </section>
         </Show>
 
         <Show

@@ -15,7 +15,10 @@ export class SubscriptionsStore {
   private readonly setLoading: Setter<boolean>;
   readonly error: Accessor<string | null>;
   private readonly setError: Setter<string | null>;
-  /** Whether the add-agent flow is open (the Subscriptions view's "Add agent"). */
+  /** Whether the list has been fetched once (first run waits for it). */
+  readonly loaded: Accessor<boolean>;
+  private readonly setLoaded: Setter<boolean>;
+  /** Whether the Add Agent wizard is open. */
   readonly addAgentOpen: Accessor<boolean>;
   private readonly setAddAgentOpen: Setter<boolean>;
 
@@ -29,12 +32,15 @@ export class SubscriptionsStore {
     const [error, setError] = createSignal<string | null>(null);
     this.error = error;
     this.setError = setError;
+    const [loaded, setLoaded] = createSignal(false);
+    this.loaded = loaded;
+    this.setLoaded = setLoaded;
     const [addAgentOpen, setAddAgentOpen] = createSignal(false);
     this.addAgentOpen = addAgentOpen;
     this.setAddAgentOpen = setAddAgentOpen;
   }
 
-  /** Opens the add-agent flow. Every "Add agent" entry point goes through here. */
+  /** Opens the Add Agent wizard. Every "Add agent" entry point goes through here. */
   openAddAgent(): void {
     this.setAddAgentOpen(true);
   }
@@ -49,6 +55,7 @@ export class SubscriptionsStore {
     try {
       const res = await this.api.listSubscriptions();
       this.setList(res.subscriptions ?? []);
+      this.setLoaded(true);
     } catch (err) {
       this.setError(err instanceof Error ? err.message : String(err));
     } finally {

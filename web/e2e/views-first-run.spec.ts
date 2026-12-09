@@ -6,10 +6,11 @@ import { expect, Page, test } from '@playwright/test';
 import { getFreePort, keepOutput, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
- * First run in the mode UI: a fresh hub (no machines) opens Command on the welcome, never a
- * blank screen; "Add this machine" uses the hub's auto-start (SYRE_INSTALL_DRY_RUN keeps
- * it from registering a real service: the daemon runs as the hub's child and dies with it).
- * A phone gets the inbox with an Add a machine card. Each test has its own empty hub.
+ * First run in the mode UI: a fresh hub (no machines) opens Add Machine over Command's
+ * welcome (never a blank screen behind it); "Add this machine" uses the hub's auto-start
+ * (SYRE_INSTALL_DRY_RUN keeps it from registering a real service: the daemon runs as the
+ * hub's child and dies with it); its mock agent brings subscriptions, so Add Agent stays
+ * closed. A phone gets the inbox with an Add a machine card. Each test has its own empty hub.
  */
 
 interface Hub {
@@ -73,6 +74,14 @@ async function login(page: Page, hub: Hub): Promise<void> {
   await expect(page.locator('#token')).toBeHidden();
 }
 
+/** First run opens Add Machine by itself; closing it dismisses setup. */
+async function closeFirstRunMachines(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: /Add (your first|a) machine/ })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
 async function api<T>(page: Page, url: string): Promise<T> {
   return page.evaluate(async (u) => {
     const res = await fetch(u, { credentials: 'same-origin' });
@@ -95,6 +104,7 @@ test.describe('Mode UI first run', () => {
     test.skip(isMobile, 'desktop first run');
     await login(page, hub);
     await expect(page).toHaveURL(/\/work$/);
+    await closeFirstRunMachines(page);
     const welcome = page.getByTestId('first-run');
     await expect(welcome.getByRole('heading', { name: 'Welcome to Syre' })).toBeVisible();
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: no machines yet');
@@ -103,8 +113,6 @@ test.describe('Mode UI first run', () => {
     await expect(page.getByTestId('decisions-rail')).toContainText('Ask about this');
     await expect(page.getByTestId('first-run-composer')).toBeDisabled();
     await expect(page.getByTestId('pause-everything')).toHaveCount(0);
-    // No Add Machine dialog pops up over the welcome.
-    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await expect(page.getByTestId('first-run-local')).toHaveText(/Will start syred/);
     await page.getByTestId('first-run-add-local').click();
@@ -142,12 +150,8 @@ test.describe('Mode UI first run', () => {
   test('desktop: closing Add Machine leaves a control-plane-only hub; the welcome stays, the dialog does not reopen', async ({ page, isMobile }) => {
     test.skip(isMobile, 'desktop first run');
     await login(page, hub);
+    await closeFirstRunMachines(page);
     await expect(page.getByTestId('first-run')).toBeVisible();
-    await page.getByTestId('first-run-ssh').click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: /Add (your first|a) machine/ })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await expect.poll(async () => (await api<{ needs_setup: boolean }>(page, '/api/setup')).needs_setup).toBe(false);
     await page.reload({ waitUntil: 'networkidle' });
@@ -161,6 +165,7 @@ test.describe('Mode UI first run', () => {
     test.skip(!isMobile, 'phone first run');
     await login(page, hub);
     await expect(page).toHaveURL(/\/inbox$/);
+    await closeFirstRunMachines(page);
     await expect(page.getByTestId('mobile-fleet-state')).toHaveText('FLEET: no machines');
     await expect(page.getByRole('button', { name: 'Add a machine' })).toBeVisible();
     await expect(page.getByTestId('mobile-pause')).toHaveCount(0);

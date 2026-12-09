@@ -282,6 +282,25 @@ func (s *SQLiteStore) UpdateWorkerFacts(ctx context.Context, id, factsJSON strin
 	return nil
 }
 
+// SetWorkerAgents replaces the agents a connected worker reports (one was installed).
+func (s *SQLiteStore) SetWorkerAgents(ctx context.Context, id string, agents []string) error {
+	if agents == nil {
+		agents = []string{}
+	}
+	agentsJSON, err := json.Marshal(agents)
+	if err != nil {
+		return err
+	}
+	res, err := s.exec(ctx, `UPDATE workers SET agents_json = ? WHERE id = ?`, string(agentsJSON), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
 func (s *SQLiteStore) SetWorkerDefaultShell(ctx context.Context, id, shell string) error {
 	res, err := s.exec(ctx, `UPDATE workers SET default_shell = ? WHERE id = ?`, shell, id)
 	if err != nil {

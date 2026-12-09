@@ -736,6 +736,8 @@ type Store interface {
 	RedeemMachineJoinCode(ctx context.Context, codeHash, workerID string, at time.Time) (MachineJoinCode, error)
 	CountActiveMachineJoinCodes(ctx context.Context, at time.Time) (int, error)
 	UpdateWorkerFacts(ctx context.Context, id, factsJSON string, updatedAt time.Time) error
+	// SetWorkerAgents replaces the agents a connected worker reports (one was installed).
+	SetWorkerAgents(ctx context.Context, id string, agents []string) error
 	// TouchWorker marks an existing worker online at seenAt. Unlike UpsertWorker it
 	// never recreates a row, so a heartbeat racing a fleet removal can't resurrect it.
 	TouchWorker(ctx context.Context, id string, seenAt time.Time) error

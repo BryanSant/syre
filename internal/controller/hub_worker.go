@@ -529,6 +529,10 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onSessionActivity(ctx, wc, env)
 	case protocol.MsgWorkerUpdateStatus:
 		h.updates.onStatus(ctx, wc, env)
+	case protocol.MsgWorkerAgentInstallStatus:
+		h.onWorkerAgentInstallStatus(wc, env)
+	case protocol.MsgWorkerAgents:
+		h.onWorkerAgents(ctx, wc, env)
 	case protocol.MsgWorkerAgentUpdateStatus:
 		h.agentUpdates.onStatus(ctx, wc, env)
 	case protocol.MsgWorkerUpdateChunkRequest:

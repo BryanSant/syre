@@ -1,5 +1,5 @@
 import { useInRouter, useNavigate } from '@solidjs/router';
-import { Loading, Show, createEffect, createMemo, lazy, onSettled } from 'solid-js';
+import { Loading, Show, createEffect, createMemo, createSignal, lazy, onSettled } from 'solid-js';
 import { Contained } from '../shared/Contained';
 import type { JSX } from '@solidjs/web';
 import { useApp } from '../core/app-context';
@@ -8,6 +8,7 @@ import { ConfirmDialogHost } from '../shared/confirm-dialog/ConfirmDialogHost';
 import { ToastHost } from '../shared/toast/ToastHost';
 import { Icon } from '../shared/Icon';
 import { ModalDialog } from '../shared/ModalDialog';
+import { shouldOfferAddAgent } from '../features/agents/add-agent-logic';
 import { machineContext, repoContext } from './session-entry';
 import type { WorkTab } from './work/work-tabs.store';
 
@@ -18,6 +19,10 @@ const ChangesHost = lazy(() => import('../features/changes/ChangesHost'));
 const DecisionsDialog = lazy(() => import('../features/decisions/DecisionsDialog'));
 const MachinesDialog = lazy(() => import('../shared/machines/MachinesDialog'));
 const AddMachinePanel = lazy(() => import('../layout/AddMachinePanel'));
+const AddAgentWizard = lazy(() => import('../features/agents/AddAgentWizard'));
+
+/** How long first run lets connected machines' sign-ins be found before offering Add Agent. */
+const ADD_AGENT_SETTLE_MS = 6000;
 const SettingsModal = lazy(() => import('../layout/SettingsModal'));
 const SessionDispatchModal = lazy(() => import('../layout/SessionDispatchModal'));
 const MachineDetailModal = lazy(() => import('../layout/MachineDetailModal'));
@@ -52,6 +57,8 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
   };
 
   let lastOnlineWorkerCount = -1;
+  /** This load found the hub needing setup: first run's dialogs open by themselves. */
+  const [firstRunLoad, setFirstRunLoad] = createSignal(false);
 
   const inspectedWorker = createMemo(() => {
     const id = app.ui.inspectedWorkerId();
@@ -136,7 +143,15 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
       .init()
       .catch(bootFailed('chats'))
       .finally(() => app.ui.chatsLoaded.set(true));
-    void app.setup.load().catch(bootFailed('setup'));
+    void app.setup
+      .load()
+      .then((st) => {
+        // First run: pick the machines of the fleet before anything else.
+        if (!st?.needs_setup) return;
+        setFirstRunLoad(true);
+        app.ui.openMachines('add');
+      })
+      .catch(bootFailed('setup'));
     void app.updates.load().catch(bootFailed('updates'));
     void app.people.load().catch(bootFailed('people'));
     void app.agentAccounts.load().catch(bootFailed('agent accounts'));
@@ -165,6 +180,32 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
       if (onlineCount > 0) {
         void app.projectDiscovery.refresh({ autoOpenOnboarding: !needsSetup });
       }
+    },
+  );
+
+  // First run with no agent signed in on any machine (once the machines are picked and
+  // their sign-ins had time to be found): offer the Add Agent wizard, once.
+  let offeredAddAgent = false;
+  createEffect(
+    () =>
+      shouldOfferAddAgent({
+        loaded:
+          firstRunLoad() &&
+          app.ui.fleetLoaded() &&
+          app.subscriptions.loaded() &&
+          app.setup.status() !== null &&
+          !app.setup.needsSetup() &&
+          !app.ui.machinesDialog(),
+        onlineMachines: app.fleet.workers().filter((w) => w.status === 'online').length,
+        subscriptions: app.subscriptions.list().length,
+      }),
+    (offer) => {
+      if (!offer || offeredAddAgent) return;
+      const t = setTimeout(() => {
+        offeredAddAgent = true;
+        app.subscriptions.openAddAgent();
+      }, ADD_AGENT_SETTLE_MS);
+      return () => clearTimeout(t);
     },
   );
 
@@ -260,6 +301,14 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
             </Loading>
           </Contained>
         )}
+      </Show>
+
+      <Show when={app.subscriptions.addAgentOpen()}>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <AddAgentWizard onClose={() => app.subscriptions.closeAddAgent()} />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.ui.settingsOpen()}>

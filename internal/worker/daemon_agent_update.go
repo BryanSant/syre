@@ -499,6 +499,10 @@ type agentUpdateSpec struct {
 	// lkgExtras are the agent's own files beside the binary that select the version
 	// it runs (pointer files, the versioned binary a launcher runs).
 	lkgExtras func(resolved, version string) []string
+	// installFromNPM installs the CLI from packages[0] even where it has an installer;
+	// npmInstallFlags are added to that npm install.
+	installFromNPM  bool
+	npmInstallFlags []string
 }
 
 // agentUpdateSpecs are the agents whose CLIs Syre updates. An agent not listed here is
@@ -527,31 +531,40 @@ var agentUpdateSpecs = map[protocol.AgentCLI]agentUpdateSpec{
 	protocol.AgentCLIGrok: {
 		native:      &AgentCommand{Args: []string{"update"}},
 		nativeExact: []string{"update", "--version", "{version}"},
+		installer:   agentInstaller{unix: "https://x.ai/cli/install.sh", windows: "https://x.ai/cli/install.ps1"},
 	},
 	protocol.AgentCLIAgy: {
-		native: &AgentCommand{Args: []string{"update"}},
+		native:    &AgentCommand{Args: []string{"update"}},
+		installer: agentInstaller{unix: "https://antigravity.google/cli/install.sh", windows: "https://antigravity.google/cli/install.ps1"},
 	},
 	// muse has no update command: its launcher is its installer, and with
 	// MUSE_LAUNCHER_INSTALL=1 it installs the latest binary and exits. It installs no
 	// given version.
+	// Its Windows installer refuses Windows (muse runs in WSL there).
 	protocol.AgentCLIMuse: {
 		native:    &AgentCommand{Env: []string{"MUSE_LAUNCHER_INSTALL=1"}},
+		installer: agentInstaller{unix: "https://dev.meta.ai/install.sh"},
 		lkgExtras: museLKGExtras,
 	},
+	// No Windows installer: there it installs from npm.
 	protocol.AgentCLIOpenCode: {
 		packages:    []string{"opencode-ai"},
 		native:      &AgentCommand{Args: []string{"upgrade"}},
 		nativeExact: []string{"upgrade", "{version}"},
+		installer:   agentInstaller{unix: "https://opencode.ai/install"},
 	},
 	protocol.AgentCLIKiro: {
 		native:    &AgentCommand{Args: []string{"update"}},
 		installer: agentInstaller{unix: "https://cli.kiro.dev/install", unixVersionArgs: []string{"--version", "{version}", "--force"}},
 	},
+	// pi installs from npm (its own advice): its installers prompt without a terminal.
 	protocol.AgentCLIPi: {
-		packages:  []string{"@earendil-works/pi-coding-agent"},
-		native:    &AgentCommand{Args: []string{"update", "self"}},
-		pkgMoved:  map[string]string{"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent"},
-		lkgExtras: piLKGExtras,
+		packages:        []string{"@earendil-works/pi-coding-agent"},
+		installFromNPM:  true,
+		npmInstallFlags: []string{"--ignore-scripts"},
+		native:          &AgentCommand{Args: []string{"update", "self"}},
+		pkgMoved:        map[string]string{"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent"},
+		lkgExtras:       piLKGExtras,
 	},
 }
 

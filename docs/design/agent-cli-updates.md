@@ -146,7 +146,9 @@ pinned agent use it too, so they see the version a session would run.
    Windows the PowerShell installer). Installers: claude `claude.ai/install.sh|ps1` (version
    as its argument), codex `chatgpt.com/codex/install.sh|ps1` (`CODEX_RELEASE`,
    `CODEX_NON_INTERACTIVE=1`), copilot `gh.io/copilot-install` (`VERSION`), kiro
-   `cli.kiro.dev/install` (`--version`).
+   `cli.kiro.dev/install` (`--version`), grok `x.ai/cli/install.sh|ps1`, agy
+   `antigravity.google/cli/install.sh|ps1`, muse `dev.meta.ai/install.sh`, opencode
+   `opencode.ai/install`.
 3. **Claim the agent.** `agentUpdater` refuses the update while a launch of the agent is
    starting, and from then on refuses chat opens and task starts of that agent with a
    retryable "being updated" error.
@@ -188,6 +190,24 @@ pinned agent use it too, so they see the version a session would run.
      no LKG (Homebrew, mise) is `failed` saying there is no rollback.
 8. On Windows nothing is swapped while the agent runs (step 4), and every replacement is a
    rename in the destination's own directory.
+
+## Installing (`internal/worker/daemon_agent_install.go`)
+
+The Add Agent wizard installs an agent's CLI on a machine that lacks it
+(`worker.agent_install` → `worker.agent_install.status`). An installed CLI is never
+installed again (`present`); updates keep it current from then on. The install is the
+agent's official installer from the table above, run without a terminal, else its npm
+package when npm is on `PATH`:
+
+- pi always installs from npm (`npm install -g --ignore-scripts
+  @earendil-works/pi-coding-agent`, its own advice): its installers prompt even without a
+  terminal.
+- Windows: copilot and opencode install from npm (their installers are Unix-only); muse
+  and kiro are `unsupported` with "install it in WSL".
+
+After it runs, syred re-reads the login shell's PATH (the registry's on Windows), finds the
+CLI, checks `--version`, and sends `worker.agents` (the hello's agent lists), so the hub
+detects its sign-in and the agent joins the pickers without a reconnect.
 
 ## Supply chain
 
