@@ -66,19 +66,6 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, maintenance.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, maintenance.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, maintenance.ErrConflict):
-		hubapi.WriteError(w, http.StatusConflict, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 // decode reads the body strictly: an unknown member (a misspelt threshold) is refused
 // rather than silently dropping a check.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -105,7 +92,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(q.Get("project")); ref != "" {
 		p, err := h.svc.FindProject(ctx, ref)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.ProjectID = p.ID
@@ -122,7 +109,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := h.svc.List(ctx, f)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	out := make([]maintenance.ScheduleView, 0, len(list))
@@ -140,7 +127,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	req.CreatedBy = hubapi.PersonName(r.Context())
 	v, err := h.svc.Create(r.Context(), req)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusCreated, v)
@@ -149,7 +136,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	s, err := h.svc.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.svc.View(r.Context(), s, true))
@@ -172,7 +159,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.svc.Update(r.Context(), r.PathValue("id"), c)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -180,7 +167,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.Delete(r.Context(), r.PathValue("id")); err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -189,7 +176,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.RunNow(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusAccepted, v)
@@ -198,7 +185,7 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.FileIssue(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -211,7 +198,7 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 	}
 	rs, err := h.svc.Results(r.Context(), r.PathValue("id"), limit)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if rs == nil {

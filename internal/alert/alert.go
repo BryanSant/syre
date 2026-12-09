@@ -27,12 +27,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/hubapi"
 )
 
 // Errors of the Service. Wrapped errors say what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid alert source request")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid alert source request")
 )
 
 // SourceKind is the alerting system a source polls.

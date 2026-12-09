@@ -29,20 +29,20 @@
 package deploy
 
 import (
-	"errors"
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Errors of the Service. Wrapped errors say what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid deploy request")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid deploy request")
 	// ErrConflict: the record is not in a state that allows the change (a deploy already
 	// decided, an environment name taken).
-	ErrConflict = errors.New("conflict")
+	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
 )
 
 // EnvironmentKind is what an environment is for.

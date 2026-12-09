@@ -13,7 +13,6 @@
 package githostapi
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
@@ -53,18 +52,6 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-// writeError answers err with the status its kind calls for.
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, githost.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, githost.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 // SSHView is GET /api/git/ssh: Enabled is false until [git] ssh_listen is set.
 type SSHView struct {
 	Enabled         bool `json:"enabled"`
@@ -79,7 +66,7 @@ func (h *Handler) ssh(w http.ResponseWriter, _ *http.Request) {
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 	keys, err := h.svc.ListSSHKeys(r.Context())
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"keys": keys})
@@ -95,7 +82,7 @@ func (h *Handler) addKey(w http.ResponseWriter, r *http.Request) {
 	}
 	k, err := h.svc.AddSSHKey(r.Context(), body.Name, body.PublicKey, hubapi.PersonName(r.Context()))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusCreated, k)
@@ -104,7 +91,7 @@ func (h *Handler) addKey(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request) {
 	k, err := h.svc.DeleteSSHKey(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": k.ID})
@@ -113,12 +100,12 @@ func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) mirror(w http.ResponseWriter, r *http.Request) {
 	repo := r.PathValue("repo")
 	if _, err := h.svc.Get(r.Context(), repo); err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	v, ok, err := h.svc.Mirror(r.Context(), repo)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	writeMirror(w, v, ok)
@@ -133,7 +120,7 @@ func (h *Handler) setMirror(w http.ResponseWriter, r *http.Request) {
 	}
 	v, ok, err := h.svc.SetMirror(r.Context(), r.PathValue("repo"), strings.TrimSpace(body.Machine))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	writeMirror(w, v, ok)

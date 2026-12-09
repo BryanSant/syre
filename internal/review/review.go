@@ -13,23 +13,23 @@ package review
 
 import (
 	"context"
-	"errors"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
 
 // Errors of the Service; wrapped with what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid")
 	// ErrConflict: the request does not fit the review's state (no snapshots to read, a
 	// guide is being written, no run to decide on).
-	ErrConflict = errors.New("conflict")
+	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
 	// ErrUnavailable: no reviewer can run now (the routing policy waits for a reset, no
 	// machine has an agent).
-	ErrUnavailable = errors.New("unavailable")
+	ErrUnavailable = hubapi.NewError(hubapi.Unavailable, "unavailable")
 )
 
 // SubjectKind is what a review is about.

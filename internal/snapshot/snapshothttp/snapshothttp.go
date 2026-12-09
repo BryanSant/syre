@@ -55,24 +55,10 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-// writeError answers err with the status its kind calls for.
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, snapshot.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, snapshot.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, snapshot.ErrConflict):
-		hubapi.WriteError(w, http.StatusConflict, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.List(r.Context(), r.PathValue("chat"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -101,12 +87,12 @@ func diffRequest(r *http.Request) (snapshot.DiffRequest, error) {
 func (h *Handler) diff(w http.ResponseWriter, r *http.Request) {
 	req, err := diffRequest(r)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	v, err := h.svc.Diff(r.Context(), req)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -115,12 +101,12 @@ func (h *Handler) diff(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 	req, err := diffRequest(r)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	v, err := h.svc.File(r.Context(), req, r.URL.Query().Get("path"), r.URL.Query().Get("old_path"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -136,7 +122,7 @@ func (h *Handler) fork(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.svc.Fork(r.Context(), snapshot.ForkRequest{Chat: r.PathValue("chat"), Seq: body.Seq, Machine: body.Machine})
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusCreated, res)
@@ -151,7 +137,7 @@ func (h *Handler) revert(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.svc.Revert(r.Context(), r.PathValue("chat"), body.Seq)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, res)
@@ -160,7 +146,7 @@ func (h *Handler) revert(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.RepoSettings(r.Context(), r.PathValue("repo"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -175,7 +161,7 @@ func (h *Handler) setSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.svc.SetRepoSettings(r.Context(), snapshot.RepoSettings{RepoID: r.PathValue("repo"), Direct: body.Direct})
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)

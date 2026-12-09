@@ -28,7 +28,6 @@
 package deployhttp
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -89,20 +88,6 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-// writeError answers err with the status its kind calls for.
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, deploy.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, deploy.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, deploy.ErrConflict):
-		hubapi.WriteError(w, http.StatusConflict, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 func limitOf(r *http.Request) int {
 	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
 		return min(n, maxList)
@@ -112,7 +97,7 @@ func limitOf(r *http.Request) int {
 
 func (h *Handler) envView(w http.ResponseWriter, r *http.Request, e deploy.Environment, err error, status int) {
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, status, h.svc.EnvironmentView(r.Context(), e))
@@ -122,12 +107,12 @@ func (h *Handler) listEnvironments(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	proj, err := h.svc.FindProject(ctx, r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	envs, err := h.svc.Environments(ctx, proj.ID)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	out := make([]deploy.EnvironmentView, 0, len(envs))
@@ -157,7 +142,7 @@ func (h *Handler) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.DeleteEnvironment(r.Context(), r.PathValue("id")); err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -190,7 +175,7 @@ func (h *Handler) putSecretSet(w http.ResponseWriter, r *http.Request) {
 	}
 	set, err := h.svc.PutSecretSet(r.Context(), r.PathValue("id"), r.PathValue("name"), in)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, set)
@@ -198,7 +183,7 @@ func (h *Handler) putSecretSet(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deleteSecretSet(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.DeleteSecretSet(r.Context(), r.PathValue("id"), r.PathValue("name")); err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -206,7 +191,7 @@ func (h *Handler) deleteSecretSet(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deployView(w http.ResponseWriter, r *http.Request, d deploy.Deploy, err error, status int) {
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, status, h.svc.View(r.Context(), d))
@@ -226,12 +211,12 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	proj, err := h.svc.FindProject(ctx, r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	rels, err := h.svc.Releases(ctx, proj.ID, limitOf(r))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if rels == nil {
@@ -243,7 +228,7 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getRelease(w http.ResponseWriter, r *http.Request) {
 	rel, err := h.svc.Release(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, rel)
@@ -256,7 +241,7 @@ func (h *Handler) listDeploys(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(q.Get("project")); ref != "" {
 		proj, err := h.svc.FindProject(ctx, ref)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.ProjectID = proj.ID
@@ -264,7 +249,7 @@ func (h *Handler) listDeploys(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(q.Get("environment")); ref != "" {
 		e, err := h.svc.Environment(ctx, q.Get("project"), ref)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.EnvironmentID = e.ID
@@ -281,7 +266,7 @@ func (h *Handler) listDeploys(w http.ResponseWriter, r *http.Request) {
 	}
 	ds, err := h.svc.Deploys(ctx, f)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	out := make([]deploy.DeployView, 0, len(ds))
@@ -322,7 +307,7 @@ func (h *Handler) decisions(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(r.URL.Query().Get("project")); ref != "" {
 		proj, err := h.svc.FindProject(ctx, ref)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		projectID = proj.ID
@@ -330,7 +315,7 @@ func (h *Handler) decisions(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.URL.Query().Get("days")) // absent or not a number: the default window
 	sum, err := h.svc.DecisionSummary(ctx, projectID, decision.Window(days))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, sum)
@@ -342,17 +327,17 @@ func (h *Handler) releaseGates(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	proj, err := h.svc.FindProject(ctx, r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	gates, err := h.svc.ReleaseGates(ctx, proj.ID)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	heads, err := h.svc.Heads(ctx, proj.ID)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if gates == nil {
@@ -377,7 +362,7 @@ func (h *Handler) setReleaseGate(w http.ResponseWriter, r *http.Request) {
 	}
 	g, err := h.svc.SetReleaseGate(r.Context(), r.PathValue("id"), r.PathValue("repo"), *body.ExternalChecks, hubapi.PersonName(r.Context()))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, g)

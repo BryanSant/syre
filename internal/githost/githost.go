@@ -24,13 +24,13 @@ import (
 
 // Errors of the domain. Each is wrapped with what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid")
 	// ErrForbidden: a known principal that may not do this (HTTP 403).
 	ErrForbidden = errors.New("forbidden")
 	// ErrConflict: the branch moved on since the clone a push comes from (not a
 	// fast-forward); fetch again and redo the change.
-	ErrConflict = errors.New("conflict")
+	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
 )
 
 // Service names the two git services a client asks for.

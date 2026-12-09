@@ -22,17 +22,17 @@
 package pipeline
 
 import (
-	"errors"
 	"time"
 
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Errors of the Service. Wrapped errors say what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid pipeline run request")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid pipeline run request")
 )
 
 // Run triggers.

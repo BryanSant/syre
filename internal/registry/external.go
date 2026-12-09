@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/gcpauth"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -64,7 +65,7 @@ func (k CredentialKind) Valid() bool {
 }
 
 // ErrInvalid: a request the registry's settings refuse (a wrapped error says why).
-var ErrInvalid = errors.New("invalid registry request")
+var ErrInvalid = hubapi.NewError(hubapi.Invalid, "invalid registry request")
 
 // NormalizeHost is a registry host as references name it: lower case, no scheme or path;
 // Docker Hub's API names are docker.io.

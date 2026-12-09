@@ -12,20 +12,20 @@ package snapshot
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Errors of the Service; wrapped with what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid")
 	// ErrConflict: the request does not fit the chat's state now (a turn runs, a turn's
 	// snapshots are not stored yet, the machine is offline).
-	ErrConflict = errors.New("conflict")
+	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
 )
 
 // State is where one turn's snapshots of one repo are.

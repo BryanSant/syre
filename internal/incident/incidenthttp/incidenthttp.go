@@ -13,12 +13,10 @@
 package incidenthttp
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/incident"
 )
@@ -58,20 +56,6 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-// writeError answers err with the status its kind calls for.
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, incident.ErrNotFound), errors.Is(err, deploy.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, incident.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, incident.ErrConflict):
-		hubapi.WriteError(w, http.StatusConflict, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
@@ -83,7 +67,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if project != "" {
 		p, err := h.svc.FindProject(ctx, project)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.ProjectID = p.ID
@@ -91,7 +75,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if env := strings.TrimSpace(q.Get("environment")); env != "" {
 		e, err := h.svc.Environment(ctx, project, env)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.EnvironmentID = e.ID
@@ -108,7 +92,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	incs, err := h.svc.List(ctx, f)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	out := make([]incident.IncidentView, 0, len(incs))
@@ -121,7 +105,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	inc, err := h.svc.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.svc.View(r.Context(), inc, true))
@@ -130,7 +114,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 	inc, err := h.svc.FileIssue(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.svc.View(r.Context(), inc, true))
@@ -139,7 +123,7 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) {
 	inc, err := h.svc.ResolveByPerson(r.Context(), r.PathValue("id"), hubapi.PersonName(r.Context()))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.svc.View(r.Context(), inc, true))

@@ -19,19 +19,19 @@ package provenance
 
 import (
 	"context"
-	"errors"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
 
 // Errors of the Service; wrapped with what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid")
 	// ErrConflict: the request does not fit what the hub has (no shadow repos, a commit
 	// it lacks).
-	ErrConflict = errors.New("conflict")
+	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
 )
 
 // Trailer keys Syre's direct merges and auto-commits carry (unless the repo opted out).

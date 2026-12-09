@@ -8,7 +8,6 @@
 package epichttp
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/BryanSant/syre/internal/epic"
@@ -43,23 +42,10 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, epic.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, epic.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, epic.ErrConflict):
-		hubapi.WriteError(w, http.StatusConflict, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.Get(r.Context(), r.PathValue("epic"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -68,7 +54,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) retry(w http.ResponseWriter, r *http.Request) {
 	f, err := h.svc.RetryGate(r.Context(), r.PathValue("epic"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusAccepted, f)

@@ -9,7 +9,6 @@
 package registryapi
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/BryanSant/syre/internal/hubapi"
@@ -44,18 +43,10 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-func writeError(w http.ResponseWriter, err error) {
-	if errors.Is(err, registry.ErrNotFound) {
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-}
-
 func (h *Handler) project(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.Project(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -63,7 +54,7 @@ func (h *Handler) project(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.DeleteTag(r.Context(), r.PathValue("repo"), r.PathValue("tag")); err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

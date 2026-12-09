@@ -56,17 +56,6 @@ func (h *ExternalsHandler) Routes() []hubapi.Route { return h.routes }
 
 func (h *ExternalsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-func writeExternalError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, registry.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, registry.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 // decodeStrict reads a body, refusing unknown members (a misspelt secret field would
 // otherwise be dropped silently).
 func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -84,7 +73,7 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
 func (h *ExternalsHandler) list(w http.ResponseWriter, r *http.Request) {
 	list, err := h.ext.Registries(r.Context())
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if list == nil {
@@ -104,7 +93,7 @@ func (h *ExternalsHandler) setCredential(w http.ResponseWriter, r *http.Request)
 	}
 	got, err := h.ext.SetCredential(r.Context(), r.PathValue("host"), in)
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, got)
@@ -112,7 +101,7 @@ func (h *ExternalsHandler) setCredential(w http.ResponseWriter, r *http.Request)
 
 func (h *ExternalsHandler) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	if err := h.ext.DeleteCredential(r.Context(), r.PathValue("host")); err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -122,7 +111,7 @@ func (h *ExternalsHandler) check(w http.ResponseWriter, r *http.Request) {
 	got, err := h.ext.CheckCredential(r.Context(), r.PathValue("host"))
 	switch {
 	case errors.Is(err, registry.ErrNotFound) && got.Host == "":
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 	case err != nil:
 		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "registry": got})
 	default:
@@ -134,18 +123,18 @@ func (h *ExternalsHandler) targets(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, err := h.ext.FindProject(ctx, r.PathValue("id"))
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	targets, err := h.ext.PushTargets(ctx, p.ID)
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit")) //nolint:errcheck // no number: the default
 	pushes, err := h.ext.Pushes(ctx, registry.ImagePushFilter{ProjectID: p.ID, Limit: min(max(limit, 0), 500)})
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if targets == nil {
@@ -168,12 +157,12 @@ func (h *ExternalsHandler) addTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.ext.FindProject(ctx, r.PathValue("id"))
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	t, err := h.ext.AddPushTarget(ctx, p.ID, in.Image, in.Repository, hubapi.PersonName(ctx))
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusCreated, t)
@@ -181,7 +170,7 @@ func (h *ExternalsHandler) addTarget(w http.ResponseWriter, r *http.Request) {
 
 func (h *ExternalsHandler) deleteTarget(w http.ResponseWriter, r *http.Request) {
 	if err := h.ext.DeletePushTarget(r.Context(), r.PathValue("id")); err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -191,11 +180,11 @@ func (h *ExternalsHandler) retry(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, err := h.ext.GetPush(ctx, r.PathValue("id"))
 	if err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if p, err = h.ext.RetryPush(ctx, p); err != nil {
-		writeExternalError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, p)

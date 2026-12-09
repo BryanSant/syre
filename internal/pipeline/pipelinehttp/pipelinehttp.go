@@ -12,7 +12,6 @@
 package pipelinehttp
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -54,23 +53,11 @@ func (h *Handler) Routes() []hubapi.Route { return routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-// writeError answers err with the status its kind calls for.
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, pipeline.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, pipeline.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	proj, err := h.svc.FindProject(ctx, r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	f := pipeline.RunFilter{ProjectID: proj.ID, Limit: defaultList}
@@ -78,7 +65,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(q.Get("repo")); ref != "" {
 		repo, err := h.svc.FindRepo(ctx, proj.ID, ref)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.RepoID = repo.ID
@@ -88,7 +75,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	runs, err := h.svc.List(ctx, f)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	out := make([]pipeline.RunView, 0, len(runs))
@@ -102,12 +89,12 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	proj, err := h.svc.FindProject(ctx, r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	repo, err := h.svc.FindRepo(ctx, proj.ID, r.PathValue("repoId"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	var body struct {
@@ -124,7 +111,7 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
 		ProjectID: proj.ID, RepoID: repo.ID, Ref: body.Ref, SHA: body.SHA, Trigger: pipeline.TriggerManual,
 	})
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusCreated, h.svc.View(ctx, run, false))
@@ -133,7 +120,7 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	run, err := h.svc.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.svc.View(r.Context(), run, false))
@@ -156,7 +143,7 @@ func (h *Handler) tail(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := h.svc.StepTail(r.Context(), r.PathValue("id"), index)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, StepTail{RunID: st.RunID, Index: st.Index, Name: st.Name, State: st.State, Tail: st.OutputTail})
@@ -165,7 +152,7 @@ func (h *Handler) tail(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) cancel(w http.ResponseWriter, r *http.Request) {
 	run, err := h.svc.Cancel(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.svc.View(r.Context(), run, false))

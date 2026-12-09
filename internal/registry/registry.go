@@ -65,7 +65,7 @@ func errorf(code ErrorCode, format string, args ...any) error {
 var (
 	// ErrNotFound: no such repository, manifest, tag or upload (the REST handler's 404;
 	// the protocol answers carry a spec code too).
-	ErrNotFound = errors.New("not found")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
 	// ErrOutOfOrder: a chunk that does not start where the upload is (HTTP 416).
 	ErrOutOfOrder = errors.New("the chunk does not start where the upload is")
 	// ErrTooLarge: more bytes than the blob store takes (HTTP 413).

@@ -15,7 +15,6 @@
 package runbookhttp
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -63,22 +62,9 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, runbook.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, runbook.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, runbook.ErrConflict):
-		hubapi.WriteError(w, http.StatusConflict, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 func (h *Handler) view(w http.ResponseWriter, r *http.Request, a runbook.Application, err error, status int) {
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, status, h.svc.View(r.Context(), a))
@@ -87,7 +73,7 @@ func (h *Handler) view(w http.ResponseWriter, r *http.Request, a runbook.Applica
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	out, err := h.svc.Runbooks(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, out)
@@ -115,7 +101,7 @@ func (h *Handler) applications(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(q.Get("project")); ref != "" {
 		proj, err := h.svc.FindProject(ctx, ref)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.ProjectID = proj.ID
@@ -133,7 +119,7 @@ func (h *Handler) applications(w http.ResponseWriter, r *http.Request) {
 	}
 	apps, err := h.svc.Applications(ctx, f)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	out := make([]runbook.ApplicationView, 0, len(apps))
@@ -155,7 +141,7 @@ func (h *Handler) application(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) card(w http.ResponseWriter, r *http.Request) {
 	c, err := h.svc.Card(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, c)
@@ -180,7 +166,7 @@ func (h *Handler) deny(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) proof(w http.ResponseWriter, r *http.Request) {
 	p, err := h.svc.Proof(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, p)

@@ -13,7 +13,6 @@ package alerthttp
 
 import (
 	"encoding/json/v2"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -54,17 +53,6 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, alert.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, alert.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 // decode reads the body strictly: a misspelt key would otherwise be dropped silently.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
@@ -97,14 +85,14 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if ref := strings.TrimSpace(r.URL.Query().Get("project")); ref != "" {
 		id, err := h.svc.FindProject(r.Context(), ref)
 		if err != nil {
-			writeError(w, err)
+			hubapi.WriteDomainError(w, err)
 			return
 		}
 		f.ProjectID = id
 	}
 	srcs, err := h.svc.Sources(r.Context(), f)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if srcs == nil {
@@ -120,7 +108,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := h.svc.CreateSource(r.Context(), in, hubapi.PersonName(r.Context()))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusCreated, src)
@@ -129,7 +117,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	src, err := h.svc.Source(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.view(r, src))
@@ -146,7 +134,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := h.svc.UpdateSource(r.Context(), r.PathValue("id"), in)
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, src)
@@ -154,7 +142,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.DeleteSource(r.Context(), r.PathValue("id")); err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -164,7 +152,7 @@ func (h *Handler) poll(w http.ResponseWriter, r *http.Request) {
 	src, err := h.svc.Poll(r.Context(), r.PathValue("id"))
 	switch {
 	case src.ID == "" && err != nil:
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 	case err != nil:
 		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "source": src})
 	default:

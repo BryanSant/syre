@@ -26,20 +26,20 @@
 package runbook
 
 import (
-	"errors"
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Errors of the Service. Wrapped errors say what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid runbook request")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid runbook request")
 	// ErrConflict: the record is not in a state that allows the change (an application
 	// already decided).
-	ErrConflict = errors.New("conflict")
+	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
 )
 
 // Script is one script a revision's steps name, pinned by its digest. Content is left

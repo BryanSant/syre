@@ -52,36 +52,22 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-// writeError answers err with the status its kind calls for.
-func writeError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, provenance.ErrNotFound):
-		hubapi.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, provenance.ErrInvalid):
-		hubapi.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, provenance.ErrConflict):
-		hubapi.WriteError(w, http.StatusConflict, err.Error())
-	default:
-		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
-	}
-}
-
 func (h *Handler) blame(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	line, err := strconv.Atoi(q.Get("line"))
 	if err != nil || line < 1 {
-		writeError(w, errors.Join(provenance.ErrInvalid, errors.New("line is a line number from 1")))
+		hubapi.WriteDomainError(w, errors.Join(provenance.ErrInvalid, errors.New("line is a line number from 1")))
 		return
 	}
 	before, after := q["before"], q["after"]
 	if len(before) > 3 || len(after) > 3 {
-		writeError(w, errors.Join(provenance.ErrInvalid, errors.New("at most three lines before and after")))
+		hubapi.WriteDomainError(w, errors.Join(provenance.ErrInvalid, errors.New("at most three lines before and after")))
 		return
 	}
 	res, err := h.svc.BlameLine(r.Context(), provenance.LineQuery{Repo: r.PathValue("repo"), Path: q.Get("path"), Line: line,
 		Commit: q.Get("commit"), Chat: q.Get("chat"), Text: q.Get("text"), Before: before, After: after})
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, res)
@@ -91,7 +77,7 @@ func (h *Handler) blameFile(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res, err := h.svc.BlameFile(r.Context(), r.PathValue("repo"), q.Get("path"), q.Get("commit"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, res)
@@ -100,7 +86,7 @@ func (h *Handler) blameFile(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) merge(w http.ResponseWriter, r *http.Request) {
 	m, hunks, err := h.svc.Merge(r.Context(), r.PathValue("merge"), r.URL.Query().Get("path"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	if hunks == nil {
@@ -112,7 +98,7 @@ func (h *Handler) merge(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.RepoSettings(r.Context(), r.PathValue("repo"))
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)
@@ -127,7 +113,7 @@ func (h *Handler) setSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.svc.SetRepoSettings(r.Context(), provenance.RepoSettings{RepoID: r.PathValue("repo"), Trailers: body.Trailers})
 	if err != nil {
-		writeError(w, err)
+		hubapi.WriteDomainError(w, err)
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, v)

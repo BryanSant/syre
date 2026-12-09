@@ -29,18 +29,18 @@
 package maintenance
 
 import (
-	"errors"
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Errors of the Service. Wrapped errors say what was wrong.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrInvalid  = errors.New("invalid maintenance request")
-	ErrConflict = errors.New("conflict")
+	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
+	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid maintenance request")
+	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
 )
 
 // Label is the label of the issues maintenance files.
