@@ -1,17 +1,18 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../core/app-context';
-import type { MachineCredentialInfo, Worker } from '../core/models/syre.models';
+import type { MachineCredentialInfo, MachineCredentialSource, Worker } from '../core/models/syre.models';
 import { displayId } from '../shared/DisplayId';
 import { timeAgo } from '../shared/duration';
 
-const SOURCE_LABELS: Record<string, string> = {
+const SOURCE_LABELS: Record<MachineCredentialSource, string> = {
   join: 'joined with a code',
-  local: 'installed by the hub',
-  ssh: 'installed over ssh',
+  rotate: 'rotated by the hub',
+  git: 'issued by the hub for git',
 };
 
-function sourceLabel(src: string): string {
-  return SOURCE_LABELS[src] ?? src;
+/** How the credential reached the machine, as the details line says it. */
+export function credentialSourceLabel(src: MachineCredentialSource): string {
+  return SOURCE_LABELS[src];
 }
 
 export interface MachineCredentialProps {
@@ -115,7 +116,7 @@ export function MachineCredential(props: MachineCredentialProps) {
                     <span class="font-mono-ide">{displayId(c.sid)}</span>
                     <span class="text-[var(--sy-text-muted)]">
                       {' '}
-                      · {sourceLabel(c.source)} · issued {timeAgo(c.created_at) || 'never'} · last used{' '}
+                      · {credentialSourceLabel(c.source)} · issued {timeAgo(c.created_at) || 'never'} · last used{' '}
                       {timeAgo(c.last_used_at) || 'never'}
                     </span>
                   </div>

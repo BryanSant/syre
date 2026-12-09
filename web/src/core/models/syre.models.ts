@@ -770,11 +770,14 @@ export interface JoinCodeStatus {
   worker_name?: string;
 }
 
+/** How a machine credential reached its machine (MachineCred* in Go). */
+export type MachineCredentialSource = 'join' | 'rotate' | 'git';
+
 export interface MachineCredential {
   id: string;
   sid: string;
   worker_id: string;
-  source: 'join' | 'local' | 'ssh' | string;
+  source: MachineCredentialSource;
   created_at: string;
   last_used_at?: string;
   revoked_at?: string;
