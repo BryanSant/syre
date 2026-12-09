@@ -85,6 +85,11 @@ func TestParseDraft(t *testing.T) {
 			t.Errorf("parseDraft(%q) = %q, %+v; want %+v", in, display, d, want)
 		}
 	}
+	// The longest label the draft starts with wins, whatever the options' order.
+	keep := store.Question{Options: []store.QuestionOption{{ID: "option_1", Label: "Keep"}, {ID: "option_2", Label: "Keep strict"}}}
+	if _, d := parseDraft("x\nDRAFT ANSWER: Keep strict, it is safer", keep); d == nil || d.OptionID != "option_2" || d.Text != "it is safer" {
+		t.Errorf("parseDraft(Keep strict) = %+v", d)
+	}
 	if _, d := parseDraft("No draft here.", q); d != nil {
 		t.Errorf("unexpected draft %+v", d)
 	}

@@ -491,23 +491,33 @@ func parseDraft(text string, q store.Question) (string, *store.QuestionDraft) {
 	}
 	d := &store.QuestionDraft{}
 	low := strings.ToLower(raw)
-	for i, o := range q.Options {
+	// An exact label or number wins; otherwise the longest label the draft starts with
+	// ("Keep strict, ..." is "Keep strict", not "Keep").
+	var best *store.QuestionOption
+	for i := range q.Options {
+		o := &q.Options[i]
 		n := strconv.Itoa(i + 1)
-		if strings.EqualFold(o.Label, raw) || low == n || low == "option "+n || strings.HasPrefix(low, strings.ToLower(o.Label)+" ") || strings.HasPrefix(low, strings.ToLower(o.Label)+" —") {
+		if strings.EqualFold(o.Label, raw) || low == n || low == "option "+n {
 			d.OptionID, d.Label = o.ID, o.Label
-			if rest := strings.TrimSpace(raw[min(len(raw), len(o.Label)):]); rest != "" && strings.HasPrefix(low, strings.ToLower(o.Label)) {
-				rest = strings.TrimSpace(strings.TrimLeft(rest, " -—:,"))
-				for _, sfx := range recommendedSuffixes {
-					if strings.EqualFold(rest, sfx) || strings.EqualFold(rest, strings.Trim(sfx, "()[]- ")) {
-						rest = ""
-					}
-				}
-				d.Text = rest
-			}
 			return display, d
 		}
+		label := strings.ToLower(o.Label)
+		if (strings.HasPrefix(low, label+" ") || strings.HasPrefix(low, label+",")) && (best == nil || len(o.Label) > len(best.Label)) {
+			best = o
+		}
 	}
-	d.Text = raw
+	if best == nil {
+		d.Text = raw
+		return display, d
+	}
+	d.OptionID, d.Label = best.ID, best.Label
+	rest := strings.TrimSpace(strings.TrimLeft(raw[len(best.Label):], " -—:,"))
+	for _, sfx := range recommendedSuffixes {
+		if strings.EqualFold(rest, sfx) || strings.EqualFold(rest, strings.Trim(sfx, "()[]- ")) {
+			rest = ""
+		}
+	}
+	d.Text = rest
 	return display, d
 }
 
