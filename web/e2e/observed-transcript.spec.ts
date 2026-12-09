@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import { expect, Page, WebSocketRoute, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { WebSocketRoute } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 /**
  * An observed session's tab streams its transcript (SYR-XHAHC). The e2e daemon runs with
@@ -8,23 +7,11 @@ import { E2E_STATE_FILE } from './global-setup';
  * transcript is served for GET /api/tasks/{id}/transcript, and a live push follows.
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-  workerName: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
 test.use({ serviceWorkers: 'block' });
 
 test.skip(({ isMobile }) => isMobile, 'observed sessions are a desktop Work view');
 
-test('an observed session tab shows its transcript and follows it live', async ({ page }) => {
-  const env = loadEnv();
+test('an observed session tab shows its transcript and follows it live', async ({ page, env }) => {
   let client: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/ws\/client/, (ws) => {
     const server = ws.connectToServer();
@@ -64,11 +51,7 @@ test('an observed session tab shows its transcript and follows it live', async (
     }),
   );
 
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+  await page.goto('/work');
   await expect.poll(() => client !== null).toBe(true);
 
   push('fleet.update', {
@@ -123,8 +106,7 @@ test('an observed session tab shows its transcript and follows it live', async (
   await expect(page.getByTestId('session-adopt')).toBeVisible();
 });
 
-test('a /clear in an observed session replaces its open transcript with the new conversation', async ({ page }) => {
-  const env = loadEnv();
+test('a /clear in an observed session replaces its open transcript with the new conversation', async ({ page, env }) => {
   let client: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/ws\/client/, (ws) => {
     const server = ws.connectToServer();
@@ -153,11 +135,7 @@ test('a /clear in an observed session replaces its open transcript with the new 
     });
   });
 
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+  await page.goto('/work');
   await expect.poll(() => client !== null).toBe(true);
 
   const task = {
@@ -206,10 +184,7 @@ test('a /clear in an observed session replaces its open transcript with the new 
   expect(fetches).toBe(1);
 });
 
-test('the machine list shows managed and observed sessions; an observed one opens read-only', async ({
-  page,
-}) => {
-  const env = loadEnv();
+test('the machine list shows managed and observed sessions; an observed one opens read-only', async ({ page, env }) => {
   let client: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/ws\/client/, (ws) => {
     const server = ws.connectToServer();
@@ -240,11 +215,7 @@ test('the machine list shows managed and observed sessions; an observed one open
     }),
   );
 
-  await page.goto(`${env.baseURL}/fleet`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+  await page.goto('/fleet');
   await expect.poll(() => client !== null).toBe(true);
 
   const task = (id: string, sid: string, title: string, origin: string) => ({
@@ -281,10 +252,7 @@ test('the machine list shows managed and observed sessions; an observed one open
   await expect(transcript.locator('textarea')).toHaveCount(0);
 });
 
-test('observed session Adopt when idle switches to adopted chat and Release shows generic banner', async ({
-  page,
-}) => {
-  const env = loadEnv();
+test('observed session Adopt when idle switches to adopted chat and Release shows generic banner', async ({ page, env }) => {
   let client: WebSocketRoute | null = null;
   await page.routeWebSocket(/\/ws\/client/, (ws) => {
     const server = ws.connectToServer();
@@ -339,11 +307,7 @@ test('observed session Adopt when idle switches to adopted chat and Release show
     }),
   );
 
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+  await page.goto('/work');
   await expect.poll(() => client !== null).toBe(true);
 
   push('fleet.update', {

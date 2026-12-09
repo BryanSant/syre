@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, Locator, Page, test } from '@playwright/test';
-import { E2E_MACHINE_POLICY, E2E_STATE_FILE, setMachinePolicy } from './global-setup';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { E2E_MACHINE_POLICY, setMachinePolicy } from './global-setup';
 
 /**
  * The machine meters (cell meters): the Fleet header's pool meters with their legend, the
@@ -11,29 +12,15 @@ import { E2E_MACHINE_POLICY, E2E_STATE_FILE, setMachinePolicy } from './global-s
  * of each place in dark and light, at 1440 and 390 px.
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-  workerSid: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
 const RESOURCES = ['cpu', 'memory', 'disk'] as const;
 type Theme = 'dark' | 'light';
 
-async function signIn(page: Page, env: E2EEnv, theme: Theme = 'dark'): Promise<void> {
+/** Opens Fleet in a theme (kept across reloads unless setTheme changes it). */
+async function openFleet(page: Page, theme: Theme = 'dark'): Promise<void> {
   await page.addInitScript((t) => {
     if (!localStorage.getItem('syre.theme')) localStorage.setItem('syre.theme', t);
   }, theme);
-  await page.goto(`${env.baseURL}/fleet`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+  await page.goto('/fleet');
 }
 
 async function setTheme(page: Page, theme: Theme): Promise<void> {
@@ -112,9 +99,8 @@ async function waitForSplit(root: Locator): Promise<void> {
 
 test.use({ serviceWorkers: 'block' });
 
-test('the Fleet header and machine rows show cell meters with a legend and a card', async ({ page, isMobile }) => {
+test('the Fleet header and machine rows show cell meters with a legend and a card', async ({ page, isMobile, env }) => {
   test.setTimeout(90_000);
-  const env = loadEnv();
   // Fleet updates about the suite machine, to check its row outlives them.
   let machineUpdates = 0;
   page.on('websocket', (ws) => {
@@ -124,7 +110,7 @@ test('the Fleet header and machine rows show cell meters with a legend and a car
       }
     });
   });
-  await signIn(page, env);
+  await openFleet(page);
   const header = page.getByTestId('fleet-capacity');
   const pool = header.getByTestId('fleet-meters');
   await expectMeters(pool);
@@ -193,15 +179,14 @@ test('the Fleet header and machine rows show cell meters with a legend and a car
   }
 });
 
-test("machine detail and the policy preview draw the gate's limits", async ({ page, isMobile }) => {
+test("machine detail and the policy preview draw the gate's limits", async ({ page, isMobile, env }) => {
   test.skip(isMobile, 'machine details is a desktop dialog (shot at 390 px below)');
   test.setTimeout(120_000);
-  const env = loadEnv();
   // The measured admission (the default): RAM and load hold bands, so CPU and memory
   // have limits, and the Syre Share holds memory back.
   await setMachinePolicy(env.baseURL, env.adminToken, env.workerId, {});
   try {
-    await signIn(page, env);
+    await openFleet(page);
     const openDetail = async () => {
       await page.locator(`[data-machine="${env.workerSid}"]`).getByTestId(`machine-details-${env.workerSid}`).click();
       const modal = page.getByTestId('machine-detail-modal');

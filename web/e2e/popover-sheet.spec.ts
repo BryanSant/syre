@@ -1,6 +1,4 @@
-import fs from 'node:fs';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import { test, expect } from './fixtures';
 
 /**
  * Anchored popovers (pickers, menus): on a phone a bottom sheet over a scrim, in thumb
@@ -8,27 +6,9 @@ import { E2E_STATE_FILE } from './global-setup';
  * a desktop they hang off their trigger. ArrowDown on a trigger opens one.
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
-
 test.describe('popover presentation', () => {
   test.beforeEach(async ({ page }) => {
-    await signIn(page, loadEnv());
+    await page.goto('/');
   });
 
   test('pickers are bottom sheets on a phone and anchored on a desktop', async ({ page, isMobile }) => {

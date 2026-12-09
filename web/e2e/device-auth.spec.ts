@@ -2,7 +2,8 @@ import { ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Browser, expect, Page, test } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+import { SIGNED_OUT, expect, test } from './fixtures';
 import { getFreePort, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
@@ -70,7 +71,7 @@ function recoveryKey(hub: Hub): string {
 
 /** Opens a pairing link, names the device and signs in. */
 async function pairVia(page: Page, url: string, name: string): Promise<void> {
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url);
   await expect(page.getByRole('heading', { name: 'Sign in to Syre' })).toBeVisible();
   await page.locator('#device-name').fill(name);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -106,6 +107,8 @@ const PHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 
 test.describe('Device sign-in (auth on)', () => {
+  // Each test has its own hub with no session yet: the suite's cookie is not for it.
+  test.use({ storageState: SIGNED_OUT });
   let hub: Hub;
 
   test.beforeEach(async ({ isMobile }) => {
@@ -123,7 +126,7 @@ test.describe('Device sign-in (auth on)', () => {
 
     // Signed out, the app explains how to sign in instead of asking for a token. On
     // this machine's own hub it offers the launcher first, the code a click away.
-    await page.goto(hub.baseURL, { waitUntil: 'networkidle' });
+    await page.goto(hub.baseURL);
     await expect(page.getByTestId('sign-in-here')).toBeVisible();
     await expect(page.getByLabel('Have a code?')).toHaveCount(0);
     await page.getByRole('button', { name: 'Use a code' }).click();
@@ -138,7 +141,7 @@ test.describe('Device sign-in (auth on)', () => {
 
     // Single use: the same link no longer works in another browser.
     const other = await newPage(page.context().browser()!);
-    await other.goto(hub.signInURL, { waitUntil: 'networkidle' });
+    await other.goto(hub.signInURL);
     await other.getByRole('button', { name: 'Sign in' }).click();
     await expect(other.getByRole('alert')).toContainText(/invalid, expired or already used/);
     await other.context().close();
@@ -204,7 +207,7 @@ test.describe('Device sign-in (auth on)', () => {
 
     // The "phone" opens the link (as if it scanned the QR code).
     const phone = await newPage(page.context().browser()!, PHONE_UA);
-    await phone.goto(link, { waitUntil: 'networkidle' });
+    await phone.goto(link);
     await expect(phone.locator('#device-name')).toHaveValue('Safari on iPhone');
     await pairVia(phone, link, 'E2E phone');
 
@@ -240,7 +243,7 @@ test.describe('Device sign-in (auth on)', () => {
   test('Sign in on this machine waits for the launcher and takes its sign-in', async ({ page }) => {
     // SYR-RAA5X. The button opens syre://open; headless Chromium has no handler for
     // it, so nothing opens and the page says what to run instead.
-    await page.goto(hub.baseURL, { waitUntil: 'networkidle' });
+    await page.goto(hub.baseURL);
     await page.getByTestId('sign-in-here').click();
     await expect(page.getByTestId('launch-hint')).toContainText('syre open', { timeout: 8000 });
     // The launcher's link may land in another tab: this window takes the session.
@@ -251,7 +254,7 @@ test.describe('Device sign-in (auth on)', () => {
   });
 
   test('the recovery key is a fallback on the login page', async ({ page }) => {
-    await page.goto(hub.baseURL, { waitUntil: 'networkidle' });
+    await page.goto(hub.baseURL);
     await page.getByRole('button', { name: 'Use recovery key' }).click();
     await page.locator('#token').fill('not-the-key');
     await page.getByRole('button', { name: 'Sign In' }).click();
@@ -277,7 +280,7 @@ test.describe('Device sign-in (auth on)', () => {
         body: JSON.stringify({ name: 'syre CLI on laptop' }),
       })
     ).json();
-    await page.goto(start.verify_url, { waitUntil: 'networkidle' });
+    await page.goto(start.verify_url);
     await expect(page.getByTestId('approve-hint')).toBeVisible();
     await expect(page.getByTestId('approve-name')).toHaveCount(0);
     await page.getByRole('button', { name: 'Use recovery key' }).click();
@@ -295,7 +298,7 @@ test.describe('Device sign-in (auth on)', () => {
         body: JSON.stringify({ name: 'syre CLI on buildbox' }),
       })
     ).json();
-    await page.goto(start.verify_url, { waitUntil: 'networkidle' });
+    await page.goto(start.verify_url);
     await expect(page.getByTestId('approve-name')).toHaveText('syre CLI on buildbox');
     await page.getByRole('button', { name: 'Approve' }).click();
     await expect(page.getByRole('status')).toContainText('Approved');

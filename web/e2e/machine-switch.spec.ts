@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import { expect, test } from '@playwright/test';
-import { api, loadEnv, signIn } from './changes-fixture';
+import { expect, loadEnv, test } from './fixtures';
 import { createJoinCode, spawnJoin, stopProcess, waitFor } from './global-setup';
 
 /**
@@ -20,9 +19,9 @@ let proc: ChildProcess | null = null;
 let box = { id: '', sid: '', name: '' };
 
 test.afterAll(async () => {
-  const env = loadEnv();
   if (proc) await stopProcess(proc);
   if (box.sid) {
+    const env = loadEnv();
     const login = await fetch(`${env.baseURL}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -41,10 +40,9 @@ test.afterAll(async () => {
   }
 });
 
-test('the machine pill moves an idle chat to another machine', async ({ page }) => {
+test('the machine pill moves an idle chat to another machine', async ({ page, env, api }) => {
   test.setTimeout(180_000);
-  const env = loadEnv();
-  await signIn(page, env, '/work');
+  await page.goto('/work');
 
   // A second machine with the mock driver.
   const stamp = Date.now().toString(36);
@@ -70,7 +68,7 @@ test('the machine pill moves an idle chat to another machine', async ({ page }) 
   await expect
     .poll(
       async () => {
-        const f = await api<{ workers?: { id: string; sid: string; name: string; status: string }[] }>(page, 'GET', '/api/fleet');
+        const f = await api<{ workers?: { id: string; sid: string; name: string; status: string }[] }>('GET', '/api/fleet');
         const w = f.workers?.find((x) => x.name === name && x.status === 'online');
         if (w) box = { id: w.id, sid: w.sid, name };
         return !!w;
@@ -82,7 +80,7 @@ test('the machine pill moves an idle chat to another machine', async ({ page }) 
   await expect
     .poll(
       async () => {
-        const f = await api<{ workers?: { id: string; agents?: string[] }[] }>(page, 'GET', '/api/fleet');
+        const f = await api<{ workers?: { id: string; agents?: string[] }[] }>('GET', '/api/fleet');
         return !!f.workers?.find((w) => w.id === box.id)?.agents?.includes('mock');
       },
       { timeout: 30_000, message: `${name} has the mock agent` },
@@ -90,12 +88,12 @@ test('the machine pill moves an idle chat to another machine', async ({ page }) 
     .toBe(true);
 
   // A direct chat on the suite's machine, one turn.
-  const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
+  const chat = await api<{ id: string; sid: string }>('POST', '/api/chats', {
     title: `Switch me ${stamp}`,
     agent: 'mock',
     worker_id: env.workerId,
   });
-  await page.goto(`${env.baseURL}/work/${chat.sid}`);
+  await page.goto(`/work/${chat.sid}`);
   const tab = page.locator('[data-testid="session-tab"]');
   const reply = tab.getByTestId('composer-input');
   await reply.fill('hello from the first machine');
@@ -118,7 +116,7 @@ test('the machine pill moves an idle chat to another machine', async ({ page }) 
   const divider = tab.getByTestId('machine-switched');
   await expect(divider).toContainText(`Moved from ${env.workerName} to ${name}`, { timeout: 20_000 });
   await expect(pill).toContainText(name, { timeout: 20_000 });
-  const moved = await api<{ worker_id?: string }>(page, 'GET', `/api/chats/${chat.id}`);
+  const moved = await api<{ worker_id?: string }>('GET', `/api/chats/${chat.id}`);
   expect(moved.worker_id).toBe(box.id);
 
   // The next turn runs there.

@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, type Locator, type Page, test } from '@playwright/test';
-import { api, loadEnv, runIssue, signIn, type E2EEnv, type IssueRun } from './changes-fixture';
+import { type Locator, type Page } from '@playwright/test';
+import { type E2EEnv, expect, test } from './fixtures';
+import { runIssue, type IssueRun } from './changes-fixture';
 
 /**
  * The desktop test's issue, for the phone test: the mobile project runs after the desktop
@@ -25,10 +26,10 @@ const file = (drawer: Locator, path: string) => drawer.locator(`[data-testid="ch
 
 async function openReviewOn(page: Page, env: E2EEnv, run: IssueRun, phone: boolean): Promise<Locator> {
   if (phone) {
-    await page.goto(`${env.baseURL}/inbox/${run.chat.sid}`);
+    await page.goto(`/inbox/${run.chat.sid}`);
     await page.getByTestId('mobile-review-changes').click();
   } else {
-    await page.goto(`${env.baseURL}/work/${run.chat.sid}`);
+    await page.goto(`/work/${run.chat.sid}`);
     await page.locator('[data-testid="session-tab"]').getByTestId('session-review').click();
   }
   const drawer = page.getByTestId('review-drawer');
@@ -36,12 +37,11 @@ async function openReviewOn(page: Page, env: E2EEnv, run: IssueRun, phone: boole
   return drawer;
 }
 
-test('comment on a line, Request changes, and the next turn makes the changed file unseen', async ({ page, isMobile }) => {
+test('comment on a line, Request changes, and the next turn makes the changed file unseen', async ({ page, isMobile, env, api }) => {
   test.skip(isMobile, 'the phone test below covers the sheet; this one is the desktop drawer');
   test.setTimeout(240_000);
-  const env = loadEnv();
-  await signIn(page, env, '/work');
-  const run = await runIssue(page, env, {
+  await page.goto('/work');
+  const run = await runIssue(api, env, {
     name: 'review',
     body: 'mock_write notes.md turn one',
     acceptance: ['mock_write keep.txt keep'],
@@ -79,7 +79,7 @@ test('comment on a line, Request changes, and the next turn makes the changed fi
 
   // Turn 2 rewrote notes.md: unseen again, its comment outdated; keep.txt stays seen.
   await expect
-    .poll(async () => (await api<{ issue: { status: string } }>(page, 'GET', `/api/issues/${run.issue.id}`)).issue.status, { timeout: 90_000 })
+    .poll(async () => (await api<{ issue: { status: string } }>('GET', `/api/issues/${run.issue.id}`)).issue.status, { timeout: 90_000 })
     .toBe('review');
   await expect(file(drawer, 'notes.md')).toHaveAttribute('data-seen', 'false', { timeout: 60_000 });
   await expect(file(drawer, 'keep.txt')).toHaveAttribute('data-seen', 'true');
@@ -96,14 +96,13 @@ test('comment on a line, Request changes, and the next turn makes the changed fi
   await expect(drawer.getByTestId('review-seen-progress')).toHaveText('2/2 seen');
 });
 
-test('on a phone the review is a full-screen sheet with the files as a list', async ({ page, isMobile }) => {
+test('on a phone the review is a full-screen sheet with the files as a list', async ({ page, isMobile, env, api }) => {
   test.skip(!isMobile, 'the phone layout');
   test.setTimeout(180_000);
-  const env = loadEnv();
-  await signIn(page, env, '/inbox');
+  await page.goto('/inbox');
   const run: IssueRun = fs.existsSync(runFile(env))
     ? (JSON.parse(fs.readFileSync(runFile(env), 'utf8')) as IssueRun)
-    : await runIssue(page, env, { name: 'review-phone', body: 'mock_write notes.md turn one', acceptance: ['mock_write keep.txt keep'] });
+    : await runIssue(api, env, { name: 'review-phone', body: 'mock_write notes.md turn one', acceptance: ['mock_write keep.txt keep'] });
   const drawer = await openReviewOn(page, env, run, true);
   const viewport = page.viewportSize()!;
   // The whole screen (a sheet, not a centred dialog), once its opening animation is done.

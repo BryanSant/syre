@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { api, loadEnv, runIssue, signIn } from './changes-fixture';
+import { expect, test } from './fixtures';
+import { runIssue } from './changes-fixture';
 
 /**
  * Agent Blame (D5, docs/design/provenance.md), end to end: an issue's work is approved
@@ -13,16 +13,15 @@ import { api, loadEnv, runIssue, signIn } from './changes-fixture';
 test.use({ serviceWorkers: 'block' });
 test.skip(({ isMobile }) => isMobile, 'the jump to the chat turn lands in the desktop transcript');
 
-test('Blame labels a file’s lines with the work that wrote them and jumps to the turn', async ({ page }) => {
+test('Blame labels a file’s lines with the work that wrote them and jumps to the turn', async ({ page, env, api }) => {
   test.setTimeout(240_000);
-  const env = loadEnv();
-  await signIn(page, env, '/work');
-  const run = await runIssue(page, env, { name: 'blame', body: 'mock_write notes.md turn one written by the agent' });
-  const diff = await api<{ repos: { to: string; repo_id: string }[] }>(page, 'GET', `/api/tasks/${run.task.id}/review/diff?scope=merge_base`);
+  await page.goto('/work');
+  const run = await runIssue(api, env, { name: 'blame', body: 'mock_write notes.md turn one written by the agent' });
+  const diff = await api<{ repos: { to: string; repo_id: string }[] }>('GET', `/api/tasks/${run.task.id}/review/diff?scope=merge_base`);
   const to = diff.repos[0].to;
 
   // A reviewer's comment on the line, resolved: it lands with the merge.
-  const comment = await api<{ id: string }>(page, 'POST', `/api/tasks/${run.task.id}/review/comments`, {
+  const comment = await api<{ id: string }>('POST', `/api/tasks/${run.task.id}/review/comments`, {
     repo: 'api',
     path: 'notes.md',
     side: 'new',
@@ -32,10 +31,10 @@ test('Blame labels a file’s lines with the work that wrote them and jumps to t
     to,
     body: 'Say who wrote this line.',
   });
-  await api(page, 'PATCH', `/api/review-comments/${comment.id}`, { status: 'resolved' });
+  await api('PATCH', `/api/review-comments/${comment.id}`, { status: 'resolved' });
 
   // Approve: direct delivery lands the work; the merge is recorded on the hub.
-  const decided = await api<{ review?: { delivery_status?: string } }>(page, 'POST', `/api/tasks/${run.task.id}/review`, {
+  const decided = await api<{ review?: { delivery_status?: string } }>('POST', `/api/tasks/${run.task.id}/review`, {
     decision: 'approved',
     note: '',
   });
@@ -44,7 +43,6 @@ test('Blame labels a file’s lines with the work that wrote them and jumps to t
     .poll(
       async () => {
         const b = await api<{ ranges: { confidence: string }[] }>(
-          page,
           'GET',
           `/api/provenance/repos/${run.repo.id}/blame-file?path=notes.md&commit=${to}`,
         ).catch(() => ({ ranges: [] }));
@@ -55,7 +53,7 @@ test('Blame labels a file’s lines with the work that wrote them and jumps to t
     .toBe(true);
 
   // The chat's changes, Blame on.
-  await page.goto(`${env.baseURL}/work/${run.chat.sid}`);
+  await page.goto(`/work/${run.chat.sid}`);
   await page.locator('[data-testid="session-tab"]').getByTestId('session-changes').click();
   const drawer = page.getByTestId('changes-drawer');
   await drawer.locator('[data-testid="changes-file"][data-path="notes.md"] [data-rail-file]').click();

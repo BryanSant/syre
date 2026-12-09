@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
-import { api, expectNoHorizontalOverflow, loadEnv, login, openSettingsSection, shot } from './ops-helpers';
+import { type Page } from '@playwright/test';
+import { type Api, expect, test } from './fixtures';
+import { expectNoHorizontalOverflow, openSettingsSection, shot } from './ops-helpers';
 
 /**
  * Gitops environments (docs/design/gitops.md): Settings → Environments makes one that
@@ -49,9 +50,9 @@ async function fakeGitOpsDeploy(page: Page, projectId: string, envId: string): P
   );
 }
 
-async function setUpProject(page: Page, name: string): Promise<{ id: string }> {
-  const proj = await api<{ id: string }>(page, 'POST', '/api/projects', { name });
-  await api(page, 'POST', `/api/projects/${proj.id}/repos`, {
+async function setUpProject(api: Api, name: string): Promise<{ id: string }> {
+  const proj = await api<{ id: string }>('POST', '/api/projects', { name });
+  await api('POST', `/api/projects/${proj.id}/repos`, {
     name: 'deploy',
     remote_url: 'https://github.com/acme/deploy.git',
     default_branch: 'main',
@@ -63,12 +64,11 @@ async function setUpProject(page: Page, name: string): Promise<{ id: string }> {
 test.use({ serviceWorkers: 'block' });
 
 test.describe('Gitops environments', () => {
-  test('Settings → Environments makes a gitops environment; Ship shows it and its deploy', async ({ page, isMobile }) => {
+  test('Settings → Environments makes a gitops environment; Ship shows it and its deploy', async ({ page, isMobile, env, api }) => {
     test.skip(isMobile, 'Settings is a desktop dialog; the phone test below reads Ship');
-    const env = loadEnv();
-    await login(page, env, '/work');
+    await page.goto('/work');
     const name = `Gitops ${Date.now()}`;
-    const proj = await setUpProject(page, name);
+    const proj = await setUpProject(api, name);
     try {
       await openSettingsSection(page, 'Environments', 'settings-environments');
       const section = page.getByTestId('settings-environments');
@@ -97,7 +97,6 @@ test.describe('Gitops environments', () => {
       await expect(row.getByTestId('env-gitops-summary')).toHaveText('gitops → deploy@main /apps/api');
       await expect(row.getByTestId('env-targets')).toHaveCount(0);
       const envs = await api<{ id: string; name: string; deployer: string; gitops?: { edits: { service: string; file?: string }[] } }[]>(
-        page,
         'GET',
         `/api/projects/${proj.id}/environments`,
       );
@@ -108,7 +107,7 @@ test.describe('Gitops environments', () => {
       await page.keyboard.press('Escape');
 
       await fakeGitOpsDeploy(page, proj.id, created?.id ?? '');
-      await page.goto(`${env.baseURL}/ship`);
+      await page.goto('/ship');
       const ship = page.locator(`[data-testid="ship-project"][data-project="${name}"]`);
       await expect(ship.locator('[data-env="prod-gitops"]').getByTestId('env-gitops')).toContainText('gitops → deploy@main');
       const deploy = ship.getByTestId('gitops-deploy');
@@ -120,32 +119,31 @@ test.describe('Gitops environments', () => {
       );
       await shot(page, 'gitops-ship-1440.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
     }
   });
 
-  test('the phone’s Ship shows a gitops environment and its deploy, in one column', async ({ page, isMobile }) => {
+  test('the phone’s Ship shows a gitops environment and its deploy, in one column', async ({ page, isMobile, env, api }) => {
     test.skip(!isMobile, 'the desktop test above makes it in Settings');
-    const env = loadEnv();
-    await login(page, env, '/inbox');
+    await page.goto('/inbox');
     const name = `Gitops phone ${Date.now()}`;
-    const proj = await setUpProject(page, name);
+    const proj = await setUpProject(api, name);
     try {
-      const created = await api<{ id: string }>(page, 'POST', `/api/projects/${proj.id}/environments`, {
+      const created = await api<{ id: string }>('POST', `/api/projects/${proj.id}/environments`, {
         name: 'prod-gitops',
         kind: 'staging',
         deployer: 'gitops',
         gitops: { repo: 'deploy', branch: 'main', edits: [{ rule: 'yaml', service: 'api', file: 'values.yaml', key: 'image.tag' }] },
       });
       await fakeGitOpsDeploy(page, proj.id, created.id);
-      await page.goto(`${env.baseURL}/inbox/ship`);
+      await page.goto('/inbox/ship');
       const ship = page.locator(`[data-testid="ship-project"][data-project="${name}"]`);
       await expect(ship.getByTestId('env-gitops')).toContainText('gitops → deploy@main', { timeout: 20_000 });
       await expect(ship.getByTestId('gitops-deploy').getByTestId('gitops-argo-health')).toHaveText('Healthy');
       await expectNoHorizontalOverflow(page, `[data-testid="ship-project"][data-project="${name}"]`);
       await shot(page, 'gitops-ship-390.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
     }
   });
 });

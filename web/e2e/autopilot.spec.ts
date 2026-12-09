@@ -1,54 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import { type E2EEnv, expect, test } from './fixtures';
 
 /**
  * Autopilot Play/Pause (SYR-08DMH): creates a project, repo, and ready issue with a mock
  * agent hint via REST, presses Play in the Work mode header, observes the issue run to
  * review, and verifies Play turns off automatically (state: finished) when done.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerName: string;
-  workerId: string;
-  workerSid: string;
-  workdir: string;
-  /** Where specs create the git repositories they dispatch into (an allowed root). */
-  reposDir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
-
-async function apiJSON<T>(page: Page, method: string, urlPath: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, urlPath, body }) => {
-      const res = await fetch(urlPath, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
-      if (!res.ok) throw new Error(`${method} ${urlPath} failed: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, urlPath, body },
-  ) as Promise<T>;
-}
 
 function initLocalGitRepo(env: E2EEnv): string {
   const dir = fs.mkdtempSync(path.join(env.reposDir, 'autopilot-'));
@@ -64,22 +23,22 @@ function initLocalGitRepo(env: E2EEnv): string {
 test.skip(({ isMobile }) => isMobile, 'the Autopilot header toggle is a desktop Plan view');
 
 test.describe('Autopilot Play/Pause (mock engine)', () => {
-  test('plays a ready issue to completion and turns Play off automatically', async ({ page }) => {
-    const env = loadEnv();
-    await signIn(page, env);
+  test('plays a ready issue to completion and turns Play off automatically', async ({ page, env, api }) => {
+    await page.goto('/work');
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 
     const repoDir = initLocalGitRepo(env);
     try {
       const projName = `AutopilotE2E-${Date.now()}`;
-      const proj = await apiJSON<{ id: string; sid: string; name: string }>(page, 'POST', '/api/projects', {
+      const proj = await api<{ id: string; sid: string; name: string }>('POST', '/api/projects', {
         name: projName,
       });
-      const repo = await apiJSON<{ id: string }>(page, 'POST', `/api/projects/${proj.id}/repos`, {
+      const repo = await api<{ id: string }>('POST', `/api/projects/${proj.id}/repos`, {
         name: 'app',
         remote_url: repoDir,
         default_branch: 'main',
       });
-      const issue = await apiJSON<{ id: string; sid: string }>(page, 'POST', '/api/issues', {
+      const issue = await api<{ id: string; sid: string }>('POST', '/api/issues', {
         project_id: proj.id,
         kind: 'feature',
         title: 'Autopilot mock job',
@@ -87,7 +46,7 @@ test.describe('Autopilot Play/Pause (mock engine)', () => {
         status: 'ready',
         hints: { agent: 'mock' },
       });
-      await apiJSON(page, 'PUT', `/api/issues/${issue.id}/repos/${repo.id}`, {
+      await api('PUT', `/api/issues/${issue.id}/repos/${repo.id}`, {
         base_branch: 'main',
         target_branch: 'feat/autopilot-e2e',
       });
@@ -112,7 +71,7 @@ test.describe('Autopilot Play/Pause (mock engine)', () => {
       await expect
         .poll(
           async () =>
-            (await apiJSON<{ issue: { status: string } }>(page, 'GET', `/api/issues/${issue.id}`)).issue.status,
+            (await api<{ issue: { status: string } }>('GET', `/api/issues/${issue.id}`)).issue.status,
           { timeout: 20_000 },
         )
         .toBe('review');
@@ -124,9 +83,7 @@ test.describe('Autopilot Play/Pause (mock engine)', () => {
       await expect(page.getByTestId('autopilot-count-running')).toContainText('0 running');
       await expect(page.getByTestId('autopilot-count-decisions')).toContainText('0 decisions');
 
-      const finalState = await apiJSON<{ play: boolean; state: string }>(
-        page,
-        'GET',
+      const finalState = await api<{ play: boolean; state: string }>('GET',
         `/api/projects/${proj.id}/autopilot`,
       );
       expect(finalState.play).toBe(false);

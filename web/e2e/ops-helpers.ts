@@ -4,46 +4,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
 
 /** Shared by the operations specs (runbooks, maintenance, release gates, alert sources, gitops). */
-
-export interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerName: string;
-  workerId: string;
-}
-
-export function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-/** Signs in with the recovery key at a route. */
-export async function login(page: Page, env: E2EEnv, at: string): Promise<void> {
-  await page.goto(`${env.baseURL}${at}`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
-
-/** A JSON call from the signed-in page (its session cookie). */
-export async function api<T>(page: Page, method: string, urlPath: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, urlPath, body }) => {
-      const res = await fetch(urlPath, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${urlPath}: ${res.status} ${await res.text()}`);
-      return res.status === 204 ? (undefined as T) : res.json();
-    },
-    { method, urlPath, body },
-  );
-}
 
 /** Polls a check until it holds (hub-side state the page does not show yet). */
 export async function eventually<T>(fn: () => Promise<T | undefined>, timeoutMs: number, what: string): Promise<T> {

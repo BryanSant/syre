@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import { expect, Page, WebSocketRoute, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page, WebSocketRoute } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * The background-jobs dock above a chat's composer (SYR-SWDVX), against the suite's hub:
@@ -8,32 +7,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * page's socket give it shells and sub-agents. The dock shows a row for each, three at a
  * time; a row expands to its details; a job that leaves the activity shows finished.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, path, body }) => {
-      const res = await fetch(path, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, path, body },
-  ) as Promise<T>;
-}
 
 async function proxySocket(page: Page): Promise<{ push: (type: string, payload: unknown) => void }> {
   let client: WebSocketRoute | null = null;
@@ -49,17 +22,10 @@ async function proxySocket(page: Page): Promise<{ push: (type: string, payload: 
 test.skip(({ isMobile }) => isMobile, 'the jobs dock is a desktop Work view');
 
 test.describe('Background jobs dock', () => {
-  test('shows a chat’s shells and sub-agents as rows above the composer', async ({ page }) => {
-    const env = loadEnv();
+  test('shows a chat’s shells and sub-agents as rows above the composer', async ({ page, env, api }) => {
     const sock = await proxySocket(page);
-    await page.goto(env.baseURL);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
-
-    const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', { title: 'Dock check', agent: 'mock' });
-    await page.goto(`${env.baseURL}/work/${chat.sid}`);
+    const chat = await api<{ id: string; sid: string }>('POST', '/api/chats', { title: 'Dock check', agent: 'mock' });
+    await page.goto(`/work/${chat.sid}`);
     await expect(page.locator('[data-testid="session-tab"]').getByTestId('composer-input')).toBeVisible();
     await expect(page.getByRole('region', { name: /^Running in the background/ })).toHaveCount(0);
 
@@ -112,8 +78,7 @@ test.describe('Background jobs dock', () => {
 test.describe('Background jobs of an observed session', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('expanding a job shows what its machine reads: a shell’s output, a sub-agent’s steps', async ({ page }) => {
-    const env = loadEnv();
+  test('expanding a job shows what its machine reads: a shell’s output, a sub-agent’s steps', async ({ page, env, api }) => {
     const sock = await proxySocket(page);
     const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
     const now = new Date().toISOString();
@@ -139,11 +104,7 @@ test.describe('Background jobs of an observed session', () => {
       }),
     );
 
-    await page.goto(`${env.baseURL}/work`);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
+    await page.goto('/work');
     await expect(page.getByTestId('connection-dot')).toBeVisible();
     sock.push('fleet.update', {
       kind: 'task',

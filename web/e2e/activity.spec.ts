@@ -1,6 +1,4 @@
-import fs from 'node:fs';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import { expect, test } from './fixtures';
 
 /**
  * Activity data end to end (SYR-NAYVC, SYR-RJ8P7): a mock chat turn with the SHOW_ACTIVITY
@@ -9,14 +7,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * carries the activity set and every online machine's load. No UI is asserted: this is the
  * data the Work and Fleet modes render.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerName: string;
-  workerId: string;
-  workdir: string;
-}
 
 interface Activity {
   chat_id?: string;
@@ -30,22 +20,9 @@ interface Activity {
   source?: string;
 }
 
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function getJSON<T>(page: Page, path: string): Promise<T> {
-  return page.evaluate(async (p) => {
-    const res = await fetch(p, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error(`${p}: ${res.status}`);
-    return res.json();
-  }, path) as Promise<T>;
-}
-
 test.skip(({ isMobile }) => isMobile, 'data only: the phone layout adds nothing');
 
-test('activity states and machine load reach the browser', async ({ page }) => {
-  const env = loadEnv();
+test('activity states and machine load reach the browser', async ({ page, env, api }) => {
   const frames: Activity[] = [];
   page.on('websocket', (ws) => {
     ws.on('framereceived', (f) => {
@@ -61,12 +38,7 @@ test('activity states and machine load reach the browser', async ({ page }) => {
     });
   });
 
-  await page.goto(env.baseURL);
-  // Signed out, the login page offers pairing; the recovery key is the fallback.
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+  await page.goto('/');
   const view = page.locator('[data-testid="chat-view"]');
   await expect(view).toBeVisible();
 
@@ -107,10 +79,10 @@ test('activity states and machine load reach the browser', async ({ page }) => {
   // Rate-limited: a few frames for a ~4 s turn, not one per streamed word.
   expect(mine.length).toBeLessThan(20);
 
-  const snap = await getJSON<{
+  const snap = await api<{
     activity?: Activity[];
     workers: { id: string; status: string; load?: { score: number; level: string; cause: string } }[];
-  }>(page, '/api/fleet');
+  }>('GET', '/api/fleet');
   expect(snap.activity?.find((a) => a.chat_id === chat.id)?.state).toBe('done');
   const w = snap.workers.find((x) => x.id === env.workerId);
   expect(w?.status).toBe('online');

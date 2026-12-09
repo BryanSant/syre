@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 /**
  * A repo's pipeline runs (docs/design/factory.md, "Pipeline runs"): Projects and repos →
@@ -64,15 +64,6 @@ function gitRepo(lines: string[]): string {
   return dir;
 }
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['SYRE_SHOTS_DIR'];
   if (!dir) return;
@@ -80,44 +71,19 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, (process.env['SYRE_SHOT_PREFIX'] ?? '') + name) });
 }
 
-async function api<T>(page: Page, method: string, urlPath: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, urlPath, body }) => {
-      const res = await fetch(urlPath, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${urlPath}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, urlPath, body },
-  );
-}
-
-async function login(page: Page, env: E2EEnv, at: string): Promise<void> {
-  await page.goto(`${env.baseURL}${at}`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
-
 test.describe('Pipeline runs', () => {
   test.skip(({ isMobile }) => isMobile, 'Projects and repos is a desktop dialog');
 
-  test("Projects and repos → Runs shows a repo's runs live and starts one", async ({ page }) => {
-    const env = loadEnv();
-    await login(page, env, '/plan');
-    const proj = await api<{ id: string; sid: string }>(page, 'POST', '/api/projects', { name: `Pipelines ${Date.now()}` });
+  test("Projects and repos → Runs shows a repo's runs live and starts one", async ({ page, api }) => {
+    await page.goto('/plan');
+    const proj = await api<{ id: string; sid: string }>('POST', '/api/projects', { name: `Pipelines ${Date.now()}` });
     try {
-      const repo = await api<{ id: string; sid: string }>(page, 'POST', `/api/projects/${proj.id}/repos`, {
+      const repo = await api<{ id: string; sid: string }>('POST', `/api/projects/${proj.id}/repos`, {
         name: 'api',
         remote_url: `https://example.invalid/acme/api-${Date.now()}.git`,
         default_branch: 'main',
       });
-      await api(page, 'POST', `/api/projects/${proj.id}/repos/${repo.id}/pipeline-runs`, { sha: '4f2a9c1d7e3b5a6c' });
+      await api('POST', `/api/projects/${proj.id}/repos/${repo.id}/pipeline-runs`, { sha: '4f2a9c1d7e3b5a6c' });
 
       await page.getByTestId('open-projects').click();
       await page.getByTestId(`repo-pipeline-runs-${repo.sid}`).click();
@@ -134,18 +100,17 @@ test.describe('Pipeline runs', () => {
       await expect(page.getByTestId('pipeline-run-error')).toBeVisible();
       await shot(page, 'pipeline-runs-1440.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
     }
   });
 
-  test("a repo's pipeline runs its steps on a machine, and a failing step shows its output", async ({ page }) => {
+  test("a repo's pipeline runs its steps on a machine, and a failing step shows its output", async ({ page, api }) => {
     test.setTimeout(90_000);
-    const env = loadEnv();
-    await login(page, env, '/plan');
+    await page.goto('/plan');
     const origin = pipelineRepo();
-    const proj = await api<{ id: string; sid: string }>(page, 'POST', '/api/projects', { name: `Pipeline steps ${Date.now()}` });
+    const proj = await api<{ id: string; sid: string }>('POST', '/api/projects', { name: `Pipeline steps ${Date.now()}` });
     try {
-      const repo = await api<{ id: string; sid: string }>(page, 'POST', `/api/projects/${proj.id}/repos`, {
+      const repo = await api<{ id: string; sid: string }>('POST', `/api/projects/${proj.id}/repos`, {
         name: 'app',
         remote_url: origin,
         default_branch: 'main',
@@ -166,19 +131,18 @@ test.describe('Pipeline runs', () => {
       await expect(page.getByTestId('pipeline-step-tail-1')).toContainText('dist/api missing');
       await shot(page, 'pipeline-run-failed-1440.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
       fs.rmSync(origin, { recursive: true, force: true });
     }
   });
 
-  test("a passed run lists its artifact, and the link downloads the blob's bytes", async ({ page }) => {
+  test("a passed run lists its artifact, and the link downloads the blob's bytes", async ({ page, api }) => {
     test.setTimeout(90_000);
-    const env = loadEnv();
-    await login(page, env, '/plan');
+    await page.goto('/plan');
     const origin = artifactRepo();
-    const proj = await api<{ id: string; sid: string }>(page, 'POST', '/api/projects', { name: `Pipeline artifacts ${Date.now()}` });
+    const proj = await api<{ id: string; sid: string }>('POST', '/api/projects', { name: `Pipeline artifacts ${Date.now()}` });
     try {
-      const repo = await api<{ id: string; sid: string }>(page, 'POST', `/api/projects/${proj.id}/repos`, {
+      const repo = await api<{ id: string; sid: string }>('POST', `/api/projects/${proj.id}/repos`, {
         name: 'api',
         remote_url: origin,
         default_branch: 'main',
@@ -197,7 +161,7 @@ test.describe('Pipeline runs', () => {
       expect(download.suggestedFilename()).toBe('api');
       expect(fs.readFileSync(await download.path(), 'utf8').trim()).toBe(ARTIFACT_TEXT);
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
       fs.rmSync(origin, { recursive: true, force: true });
     }
   });

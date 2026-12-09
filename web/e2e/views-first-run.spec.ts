@@ -2,7 +2,8 @@ import { ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { SIGNED_OUT, expect, signIn, test } from './fixtures';
 import { getFreePort, keepOutput, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
@@ -65,15 +66,6 @@ async function stopHub(hub: Hub): Promise<void> {
   await fs.promises.rm(hub.tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
-async function login(page: Page, hub: Hub): Promise<void> {
-  await page.goto(hub.baseURL, { waitUntil: 'networkidle' });
-  // Signed out, the login page offers pairing; the recovery key is the fallback.
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(ADMIN);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
-
 /** First run opens Add Machine by itself; closing it dismisses setup. */
 async function closeFirstRunMachines(page: Page): Promise<void> {
   const dialog = page.getByRole('dialog');
@@ -82,14 +74,9 @@ async function closeFirstRunMachines(page: Page): Promise<void> {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-async function api<T>(page: Page, url: string): Promise<T> {
-  return page.evaluate(async (u) => {
-    const res = await fetch(u, { credentials: 'same-origin' });
-    return (await res.json()) as T;
-  }, url) as Promise<T>;
-}
-
 test.describe('Mode UI first run', () => {
+  // Each test signs in to its own fresh hub, from a browser that never signed in.
+  test.use({ storageState: SIGNED_OUT });
   let hub: Hub;
 
   test.beforeEach(async () => {
@@ -100,9 +87,9 @@ test.describe('Mode UI first run', () => {
     if (hub) await stopHub(hub);
   });
 
-  test('desktop: Command welcomes, adds this machine, then the orchestrator chat takes over', async ({ page, isMobile }) => {
+  test('desktop: Command welcomes, adds this machine, then the orchestrator chat takes over', async ({ page, isMobile, api }) => {
     test.skip(isMobile, 'desktop first run');
-    await login(page, hub);
+    await signIn(page, hub.baseURL, ADMIN);
     await expect(page).toHaveURL(/\/work$/);
     await closeFirstRunMachines(page);
     const welcome = page.getByTestId('first-run');
@@ -138,32 +125,32 @@ test.describe('Mode UI first run', () => {
 
     // The hub runs the daemon itself ("local" launch); setup is complete, so a reload goes
     // straight to the orchestrator chat with no welcome and no Add Machine dialog.
-    const fleet = await api<{ workers: Array<{ status: string; launch?: string }> }>(page, '/api/fleet');
+    const fleet = await api<{ workers: Array<{ status: string; launch?: string }> }>('GET', `${hub.baseURL}/api/fleet`);
     expect(fleet.workers).toHaveLength(1);
     expect(fleet.workers[0]).toMatchObject({ status: 'online', launch: 'local' });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
     await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
     await expect(page.getByTestId('first-run')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('desktop: closing Add Machine leaves a control-plane-only hub; the welcome stays, the dialog does not reopen', async ({ page, isMobile }) => {
+  test('desktop: closing Add Machine leaves a control-plane-only hub; the welcome stays, the dialog does not reopen', async ({ page, isMobile, api }) => {
     test.skip(isMobile, 'desktop first run');
-    await login(page, hub);
+    await signIn(page, hub.baseURL, ADMIN);
     await closeFirstRunMachines(page);
     await expect(page.getByTestId('first-run')).toBeVisible();
 
-    await expect.poll(async () => (await api<{ needs_setup: boolean }>(page, '/api/setup')).needs_setup).toBe(false);
-    await page.reload({ waitUntil: 'networkidle' });
+    await expect.poll(async () => (await api<{ needs_setup: boolean }>('GET', `${hub.baseURL}/api/setup`)).needs_setup).toBe(false);
+    await page.reload();
     // Never a blank screen: with no machines Command still welcomes, and nothing pops up.
     await expect(page.getByTestId('first-run').getByRole('heading', { name: 'Welcome to Syre' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    expect((await api<{ workers: unknown[] }>(page, '/api/fleet')).workers).toHaveLength(0);
+    expect((await api<{ workers: unknown[] }>('GET', `${hub.baseURL}/api/fleet`)).workers).toHaveLength(0);
   });
 
   test('phone: the inbox explains itself and offers Add a machine, never a blank screen', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'phone first run');
-    await login(page, hub);
+    await signIn(page, hub.baseURL, ADMIN);
     await expect(page).toHaveURL(/\/inbox$/);
     await closeFirstRunMachines(page);
     await expect(page.getByTestId('mobile-fleet-state')).toHaveText('FLEET: no machines');

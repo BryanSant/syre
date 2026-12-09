@@ -2,7 +2,7 @@ import { ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { SIGNED_OUT, expect, signIn, test } from './fixtures';
 import { getFreePort, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } from './global-setup';
 
 /**
@@ -47,6 +47,9 @@ async function healthy(baseURL: string): Promise<string> {
 }
 
 test.describe('Desktop app reload (hub restart)', () => {
+  // Its own hub, on its own key: the suite's session is not for it.
+  test.use({ storageState: SIGNED_OUT });
+
   test.beforeEach(({ isMobile }) => {
     test.skip(isMobile, 'the desktop app has no phone form');
   });
@@ -77,11 +80,7 @@ test.describe('Desktop app reload (hub restart)', () => {
         };
       });
       const { recovery_key: key } = JSON.parse(fs.readFileSync(path.join(tmpDir, 'syre-tokens.json'), 'utf8'));
-      await page.goto(baseURL);
-      await page.getByRole('button', { name: 'Use recovery key' }).click();
-      await page.locator('#token').fill(key);
-      await page.getByRole('button', { name: 'Sign In' }).click();
-      await expect(page.locator('#token')).toBeHidden();
+      await signIn(page, baseURL, key);
       // Something only this page load has.
       await page.evaluate(() => ((window as unknown as Record<string, unknown>)['__beforeRestart'] = true));
 

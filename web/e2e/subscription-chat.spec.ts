@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import { expect, Locator, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * Subscription-only acceptance flow (SYR-8Y5PS): chat with a logged-in agent CLI account and
@@ -15,37 +14,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * window is only a warning (the turn still runs), so the tests after the usage-limit ones,
  * and the phone project after the desktop one, do not depend on which accounts it used up.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerName: string;
-  workerId: string;
-  workdir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  // Signed out, the login page offers pairing; the recovery key is the fallback.
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  // (The login card's "Syre" heading also matches a case-insensitive "SYRE".)
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
-
-async function getJSON<T>(page: Page, path: string): Promise<T> {
-  return page.evaluate(async (p) => {
-    const res = await fetch(p, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error(`${p}: ${res.status}`);
-    return res.json();
-  }, path) as Promise<T>;
-}
 
 /** Opens a fresh new-chat draft with the given mock account selected. */
 async function newChat(page: Page, accountId: 'mock' | 'mock2' = 'mock'): Promise<Locator> {
@@ -112,14 +80,12 @@ async function send(chat: Locator, text: string): Promise<void> {
 
 test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
   test.beforeEach(async ({ page }) => {
-    const env = loadEnv();
-    await signIn(page, env);
+    await page.goto('/work');
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
 
-  test('no API key is configured and the composer offers the mock account, models, efforts and approvals', async ({
-    page,
-  }) => {
-    const settings = await getJSON<{ llm_api_key_set: boolean }>(page, '/api/settings');
+  test('no API key is configured and the composer offers the mock account, models, efforts and approvals', async ({ page, api }) => {
+    const settings = await api<{ llm_api_key_set: boolean }>('GET', '/api/settings');
     expect(settings.llm_api_key_set).toBe(false);
 
     const chat = await newChat(page, 'mock');
@@ -181,9 +147,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Ask');
   });
 
-  test('a normal prompt streams a reply and a tool card; status goes working to done', async ({
-    page,
-  }) => {
+  test('a normal prompt streams a reply and a tool card; status goes working to done', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
     const statuses = await recordStatuses(page);
     // A long prompt makes the streamed echo take a while (one delta per word).
@@ -233,9 +197,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(chat.locator('[data-elicitation-state="resolved"]')).toBeVisible();
   });
 
-  test('ask_user: the question card takes a typed answer and the turn continues', async ({
-    page,
-  }) => {
+  test('ask_user: the question card takes a typed answer and the turn continues', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
     await send(chat, 'ASK_QUESTION which color to use');
 
@@ -330,6 +292,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
   // Runs late on purpose: it leaves "mock" exhausted for the rest of the syred's life.
   test('usage limit: limit card, exhausted account, switch to mock2 and continue', async ({
     page,
+    api,
   }, testInfo) => {
     test.skip(
       testInfo.project.name !== 'desktop',
@@ -348,9 +311,9 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     // reports the account exhausted.
     await expect
       .poll(async () => {
-        const { accounts } = await getJSON<{
+        const { accounts } = await api<{
           accounts: Array<{ id: string; exhausted?: boolean }>;
-        }>(page, '/api/agents/accounts');
+        }>('GET', '/api/agents/accounts');
         return accounts.find((a) => a.id === 'mock')?.exhausted;
       })
       .toBe(true);
@@ -387,9 +350,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     ).toBeVisible();
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'done');
     // The hub moved the chat itself to mock2 (not just the composer).
-    const { sessions } = await getJSON<{ sessions: Array<{ title: string; account_id?: string }> }>(
-      page,
-      '/api/chats',
+    const { sessions } = await api<{ sessions: Array<{ title: string; account_id?: string }> }>('GET', '/api/chats',
     );
     expect(sessions.filter((s) => s.title === 'HIT_LIMIT').map((s) => s.account_id)).toContain('mock2');
   });

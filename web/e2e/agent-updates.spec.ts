@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_MACHINE_POLICY, E2E_STATE_FILE, createJoinCode, spawnJoin, stopProcess, waitFor } from './global-setup';
+import type { Page } from '@playwright/test';
+import { expect, loadEnv, test } from './fixtures';
+import { E2E_MACHINE_POLICY, createJoinCode, spawnJoin, stopProcess, waitFor } from './global-setup';
 
 /**
  * Agent CLI auto-updates (docs/design/agent-cli-updates.md), against the suite's hub.
@@ -15,16 +16,6 @@ import { E2E_MACHINE_POLICY, E2E_STATE_FILE, createJoinCode, spawnJoin, stopProc
  * unsupported) without touching anything. The Go tests cover snapshots and rollbacks.
  * Set SYRE_SHOTS_DIR to save screenshots.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-  workerSid: string;
-  syredBin: string;
-  repoRoot: string;
-  tmpDir: string;
-}
 
 type AgentPins = Record<string, string>;
 
@@ -41,26 +32,6 @@ interface AgentUpdateEntry {
   detail?: string;
 }
 
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, p, body }) => {
-      const res = await fetch(p, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, p, body },
-  ) as Promise<T>;
-}
-
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['SYRE_SHOTS_DIR'];
   if (!dir) return;
@@ -68,16 +39,8 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, name) });
 }
 
-async function signIn(page: Page, env: E2EEnv, at: string): Promise<void> {
-  await page.goto(`${env.baseURL}${at}`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
-
-async function openSettings(page: Page, env: E2EEnv, isMobile: boolean) {
-  await page.goto(`${env.baseURL}/settings`);
+async function openSettings(page: Page, isMobile: boolean) {
+  await page.goto('/settings');
   if (!isMobile) {
     await page.getByTestId('settings-nav').getByRole('button', { name: 'Agent updates' }).click();
   }
@@ -91,14 +54,13 @@ const defaults: AgentUpdateSettings = { enabled: true, interval_hours: 6, pin: {
 
 test.use({ serviceWorkers: 'block' });
 
-test('Settings → Agent updates pins agents on every machine, then turns the fleet switch off', async ({ page, isMobile }) => {
-  const env = loadEnv();
-  await signIn(page, env, '/work');
-  const before = await api<{ settings: AgentUpdateSettings }>(page, 'GET', '/api/agent-updates');
+test('Settings → Agent updates pins agents on every machine, then turns the fleet switch off', async ({ page, isMobile, api }) => {
+  await page.goto('/work');
+  const before = await api<{ settings: AgentUpdateSettings }>('GET', '/api/agent-updates');
   // A hub that never stored the setting keeps agent CLIs current, nothing pinned.
   expect(before.settings).toEqual(defaults);
   try {
-    const sec = await openSettings(page, env, isMobile);
+    const sec = await openSettings(page, isMobile);
     await expect(sec.getByRole('button', { name: /apply|update now/i })).toHaveCount(0);
     const enabled = sec.getByRole('switch', { name: 'Keep agent CLIs up to date' });
     await expect(enabled).toBeChecked();
@@ -116,7 +78,7 @@ test('Settings → Agent updates pins agents on every machine, then turns the fl
     await sec.getByTestId('agent-updates-save').click();
     await expect(sec.getByRole('status')).toHaveText('Saved');
     await expect
-      .poll(async () => (await api<{ settings: AgentUpdateSettings }>(page, 'GET', '/api/agent-updates')).settings.pin)
+      .poll(async () => (await api<{ settings: AgentUpdateSettings }>('GET', '/api/agent-updates')).settings.pin)
       .toEqual({ claude: '', pi: '0.80.1' });
     await shot(page, `settings-agent-updates-${isMobile ? 'phone' : 'desktop'}.png`);
 
@@ -125,25 +87,24 @@ test('Settings → Agent updates pins agents on every machine, then turns the fl
     await expect(pi).toBeEnabled();
     await sec.getByTestId('agent-updates-save').click();
     await expect
-      .poll(async () => (await api<{ settings: AgentUpdateSettings }>(page, 'GET', '/api/agent-updates')).settings)
+      .poll(async () => (await api<{ settings: AgentUpdateSettings }>('GET', '/api/agent-updates')).settings)
       .toEqual({ enabled: false, interval_hours: 6, pin: { claude: '', pi: '0.80.1' } });
 
     // A reopened Settings reads what was saved.
-    const again = await openSettings(page, env, isMobile);
+    const again = await openSettings(page, isMobile);
     await expect(again.getByRole('switch', { name: 'Keep agent CLIs up to date' })).not.toBeChecked();
     await expect(again.getByLabel('Pi updates')).toHaveValue('version');
     await expect(again.getByLabel('Pi pinned version')).toHaveValue('0.80.1');
     await expect(again.getByLabel('Claude updates')).toHaveValue('hold');
     await expect(again.getByLabel('Codex updates')).toHaveValue('unpinned');
   } finally {
-    await api(page, 'PUT', '/api/agent-updates/settings', defaults);
+    await api('PUT', '/api/agent-updates/settings', defaults);
   }
 });
 
-test("a machine's policy pins an agent on that machine", async ({ page, isMobile }) => {
+test("a machine's policy pins an agent on that machine", async ({ page, isMobile, env, api }) => {
   test.skip(isMobile, 'machine details is a desktop dialog');
-  const env = loadEnv();
-  await signIn(page, env, '/fleet');
+  await page.goto('/fleet');
   const row = page.locator(`[data-machine="${env.workerSid}"]`);
   await expect(row).toBeVisible();
   try {
@@ -162,14 +123,14 @@ test("a machine's policy pins an agent on that machine", async ({ page, isMobile
     await editor.getByTestId('policy-save').click();
     await expect(editor.getByTestId('policy-saved')).toBeVisible();
     await expect
-      .poll(async () => (await api<{ policy: { agent_update_pin?: AgentPins } }>(page, 'GET', `/api/workers/${env.workerId}/policy`)).policy.agent_update_pin)
+      .poll(async () => (await api<{ policy: { agent_update_pin?: AgentPins } }>('GET', `/api/workers/${env.workerId}/policy`)).policy.agent_update_pin)
       .toEqual({ claude: '2.1.0', codex: '' });
     await shot(page, 'machine-policy-agent-updates.png');
     // The fleet-wide settings are untouched: the pins are this machine's.
-    const st = await api<{ settings: AgentUpdateSettings }>(page, 'GET', '/api/agent-updates');
+    const st = await api<{ settings: AgentUpdateSettings }>('GET', '/api/agent-updates');
     expect(st.settings.pin).toEqual({});
   } finally {
-    await api(page, 'PUT', `/api/workers/${env.workerId}/policy`, E2E_MACHINE_POLICY);
+    await api('PUT', `/api/workers/${env.workerId}/policy`, E2E_MACHINE_POLICY);
   }
 });
 
@@ -200,10 +161,9 @@ test.afterAll(async () => {
   box = { id: '', sid: '' };
 });
 
-test("each machine's update state follows the hub live as pins change", async ({ page, isMobile }) => {
+test("each machine's update state follows the hub live as pins change", async ({ page, isMobile, env, api }) => {
   test.setTimeout(120_000);
-  const env = loadEnv();
-  await signIn(page, env, '/work');
+  await page.goto('/work');
 
   // A machine whose PATH has a stub kiro-cli: it advertises kiro, and (with agent
   // discovery off) answers every update request without running anything.
@@ -230,7 +190,7 @@ test("each machine's update state follows the hub live as pins change", async ({
   await expect
     .poll(
       async () => {
-        const f = await api<{ workers?: { id: string; sid: string; name: string; status: string; agents?: string[] }[] }>(page, 'GET', '/api/fleet');
+        const f = await api<{ workers?: { id: string; sid: string; name: string; status: string; agents?: string[] }[] }>('GET', '/api/fleet');
         const w = f.workers?.find((x) => x.name === name && x.status === 'online');
         if (w) box = { id: w.id, sid: w.sid };
         return !!w?.agents?.includes('kiro');
@@ -240,23 +200,23 @@ test("each machine's update state follows the hub live as pins change", async ({
     .toBe(true);
 
   try {
-    const sec = await openSettings(page, env, isMobile);
+    const sec = await openSettings(page, isMobile);
     const line = sec.getByTestId(`agent-updates-entry-${box.id}-kiro`);
     await expect(line).toBeVisible();
 
     // Pinned through the API (not this page): the broadcast shows it here.
-    await api(page, 'PUT', '/api/agent-updates/settings', { ...defaults, pin: { kiro: '' } });
+    await api('PUT', '/api/agent-updates/settings', { ...defaults, pin: { kiro: '' } });
     await expect(line).toHaveAttribute('data-state', 'pinned');
     await expect(line).toHaveAttribute('title', 'Pinned at the installed version on every machine');
 
     // Unpinned: the hub asks the machine at once, and its answers arrive live.
-    await api(page, 'PUT', '/api/agent-updates/settings', defaults);
+    await api('PUT', '/api/agent-updates/settings', defaults);
     await expect(line).toHaveAttribute('data-state', 'unsupported', { timeout: 30_000 });
     await expect(line).toHaveAttribute('title', /SYRE_DISABLE_AGENT_DISCOVERY/);
     await shot(page, `agent-updates-live-${isMobile ? 'phone' : 'desktop'}.png`);
-    const st = await api<{ entries: AgentUpdateEntry[] }>(page, 'GET', '/api/agent-updates');
+    const st = await api<{ entries: AgentUpdateEntry[] }>('GET', '/api/agent-updates');
     expect(st.entries.find((e) => e.worker_id === box.id && e.agent === 'kiro')?.state).toBe('unsupported');
   } finally {
-    await api(page, 'PUT', '/api/agent-updates/settings', defaults);
+    await api('PUT', '/api/agent-updates/settings', defaults);
   }
 });

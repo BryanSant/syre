@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * The desktop app (SYR-MAZXQ): the same UI inside the OS's web view, which injects
@@ -8,17 +7,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * in for the app with an init script that records what the page posts and answers
  * permission questions, as the WebKit hosts (macOS, Linux) do.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-  workdir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
 
 type Posted = { type: string; [k: string]: unknown };
 
@@ -60,14 +48,6 @@ async function posted(page: Page): Promise<Posted[]> {
   return page.evaluate(() => (window as unknown as { __posted: Posted[] }).__posted.slice());
 }
 
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(env.baseURL);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
-
 async function openDevices(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByTestId('settings-devices').click();
@@ -82,17 +62,12 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
   test('registers no service worker; a browser still gets the installable PWA', async ({
     page,
     browser,
+    env,
   }) => {
     test.setTimeout(60_000);
-    const env = loadEnv();
     await asDesktopApp(page);
-    await signIn(page, env);
-    // Angular registers the worker once the app is stable (at most 30 s); the app's
-    // flag is decided at bootstrap, so a short wait is enough to see nothing appears.
-    await page.waitForTimeout(1500);
-    expect(
-      await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
-    ).toBe(0);
+    await page.goto('/');
+    await expect(page.locator('#root')).not.toBeEmpty();
 
     // The PWA is unchanged in a browser: the manifest is linked and served.
     const ctx = await browser.newContext();
@@ -114,12 +89,17 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
       )
       .toBeGreaterThan(0);
     await ctx.close();
+
+    // The desktop window loaded first, so it has had at least as long as the browser
+    // took to register one: it has none (asserted only now, so it can fail).
+    expect(
+      await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
+    ).toBe(0);
   });
 
-  test('notifications come from the hub over the socket and open the session', async ({ page }) => {
-    const env = loadEnv();
+  test('notifications come from the hub over the socket and open the session', async ({ page, env, api }) => {
     await asDesktopApp(page);
-    await signIn(page, env);
+    await page.goto('/');
     await openDevices(page);
     const box = page.getByTestId('push-settings');
     await expect(box).toContainText('while the Syre app runs');
@@ -139,25 +119,14 @@ test.describe('Desktop app (SYR-MAZXQ)', () => {
 
     // A session that waits: the hub's notification carries its path, and a click
     // (the host's "open" event) shows it in the window.
-    const res = await page.evaluate(
-      async ({ workerId, workdir }) => {
-        const r = await fetch('/api/tasks', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-          body: JSON.stringify({
-            worker_selector: { worker_id: workerId },
-            agent: 'mock',
-            repo_path: workdir,
-            prompt: 'Desktop notify\nWAIT_INPUT',
-            mode: 'interactive',
-            origin: 'orchestrator',
-          }),
-        });
-        return (await r.json()) as { task_id: string };
-      },
-      { workerId: env.workerId, workdir: env.workdir },
-    );
+    const res = await api<{ task_id: string }>('POST', '/api/tasks', {
+      worker_selector: { worker_id: env.workerId },
+      agent: 'mock',
+      repo_path: env.workdir,
+      prompt: 'Desktop notify\nWAIT_INPUT',
+      mode: 'interactive',
+      origin: 'orchestrator',
+    });
     let note: Posted | undefined;
     await expect
       .poll(

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page } from '@playwright/test';
+import { type Api, test, expect } from './fixtures';
 
 /**
  * History retention (SYR-CSCWP): an old chat whose detailed events were compacted still
@@ -13,41 +13,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * the hub's SQLite file (WAL mode allows a second process; the hub's busy timeout covers
  * the brief lock). Set SYRE_SHOTS_DIR to save screenshots.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  tmpDir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
-
-async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, p, body }) => {
-      const res = await fetch(p, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, p, body },
-  ) as Promise<T>;
-}
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['SYRE_SHOTS_DIR'];
@@ -65,9 +30,9 @@ interface ChatEvents {
   events: Array<{ kind: string }>;
 }
 
-async function waitForCompaction(page: Page): Promise<void> {
+async function waitForCompaction(api: Api): Promise<void> {
   await expect
-    .poll(async () => (await api<{ compaction: { running: boolean; finished_at?: string } }>(page, 'GET', '/api/storage/compact')).compaction, {
+    .poll(async () => (await api<{ compaction: { running: boolean; finished_at?: string } }>('GET', '/api/storage/compact')).compaction, {
       timeout: 20_000,
     })
     .toMatchObject({ running: false, finished_at: expect.any(String) });
@@ -77,11 +42,10 @@ test.skip(({ isMobile }) => isMobile, 'desktop Work and Settings');
 
 test.describe('History retention', () => {
   test.beforeEach(async ({ page }) => {
-    await signIn(page, loadEnv());
+    await page.goto('/');
   });
 
-  test('an old compacted chat shows its transcript and the compacted note; Keep pins it', async ({ page }) => {
-    const env = loadEnv();
+  test('an old compacted chat shows its transcript and the compacted note; Keep pins it', async ({ page, env, api }) => {
     const chat = page.locator('[data-testid="chat-view"]');
     await chat.getByTestId('new-chat').click();
     const chip = chat.getByTestId('account-chip');
@@ -97,7 +61,7 @@ test.describe('History retention', () => {
     await expect(chat.getByTestId('assistant-message').last()).toBeVisible();
     await expect(chat.getByTestId('turn-end').last()).toBeAttached();
 
-    const sessions = await api<Array<{ id: string; title: string }>>(page, 'GET', '/api/chats');
+    const sessions = await api<Array<{ id: string; title: string }>>('GET', '/api/chats');
     const list = Array.isArray(sessions) ? sessions : ((sessions as unknown as { sessions: Array<{ id: string }> }).sessions ?? []);
     // Find this test's chat (other specs leave chats behind), then wait until its turn is fully
     // persisted: the UI shows the turn end slightly before the hub has stored every event, and
@@ -107,7 +71,7 @@ test.describe('History retention', () => {
       .poll(
         async () => {
           for (const s of list) {
-            const events = (await api<ChatEvents>(page, 'GET', `/api/chats/${s.id}/events`)).events;
+            const events = (await api<ChatEvents>('GET', `/api/chats/${s.id}/events`)).events;
             const kinds = events.map((e) => e.kind);
             const sent = events.some((e) => e.kind === 'user_message' && JSON.stringify(e).includes(prompt));
             if (sent && kinds.includes('tool_call') && kinds[kinds.length - 1] === 'turn_end') {
@@ -129,9 +93,9 @@ test.describe('History retention', () => {
     db.prepare('UPDATE chat_sessions SET compact_next_at = ?, created_at = ? WHERE id = ?').run(old, old, id);
     db.close();
 
-    await api(page, 'POST', '/api/storage/compact');
-    await waitForCompaction(page);
-    const after = await api<ChatEvents>(page, 'GET', `/api/chats/${id}/events`);
+    await api('POST', '/api/storage/compact');
+    await waitForCompaction(api);
+    const after = await api<ChatEvents>('GET', `/api/chats/${id}/events`);
     const kinds = after.events.map((e) => e.kind);
     expect(kinds).not.toContain('tool_call');
     expect(kinds).toEqual(expect.arrayContaining(['user_message', 'message', 'turn_end']));
@@ -151,19 +115,19 @@ test.describe('History retention', () => {
     await expect(keep).toHaveAttribute('aria-pressed', 'false');
     await keep.click();
     await expect(keep).toHaveAttribute('aria-pressed', 'true');
-    const pinned = await api<{ keep: boolean }>(page, 'GET', `/api/chats/${id}`);
+    const pinned = await api<{ keep: boolean }>('GET', `/api/chats/${id}`);
     expect(pinned.keep).toBe(true);
     await keep.click();
     await expect(keep).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('Settings → Storage shows size, breakdown and retention, and Compact now runs', async ({ page }) => {
+  test('Settings → Storage shows size, breakdown and retention, and Compact now runs', async ({ page, api }) => {
     await page.getByRole('button', { name: 'Settings' }).click();
     const storage = page.getByTestId('settings-storage');
     await storage.scrollIntoViewIfNeeded();
     await expect(storage.getByTestId('storage-total')).toContainText(/B$/);
     // One row per kind the hub measures (its domains add kinds over time).
-    const kinds = (await api<{ stats: { breakdown: unknown[] } }>(page, 'GET', '/api/storage')).stats.breakdown.length;
+    const kinds = (await api<{ stats: { breakdown: unknown[] } }>('GET', '/api/storage')).stats.breakdown.length;
     expect(kinds).toBeGreaterThanOrEqual(10);
     await expect(storage.getByTestId('storage-breakdown').locator('li')).toHaveCount(kinds);
     // Agent-chat conversations are counted as conversations, not hidden in the event bulk.
@@ -172,22 +136,22 @@ test.describe('History retention', () => {
     const tipId = await conv.getAttribute('aria-describedby');
     await expect(page.locator(`[id="${tipId}"]`)).toHaveText(/Compaction keeps these/);
     await expect(storage.locator('[data-kind="session_detail"]')).toContainText('Session detail');
-    const st = await api<{ stats: { breakdown: Array<{ kind: string; rows: number }> } }>(page, 'GET', '/api/storage?fresh=1');
+    const st = await api<{ stats: { breakdown: Array<{ kind: string; rows: number }> } }>('GET', '/api/storage?fresh=1');
     const convRows = st.stats.breakdown.find((k) => k.kind === 'conversations')?.rows ?? 0;
     expect(convRows).toBeGreaterThan(0);
     await expect(storage.getByTestId('storage-retention-text')).toContainText('30 days');
-    const prev = (await api<{ compaction: { started_at?: string } }>(page, 'GET', '/api/storage/compact')).compaction.started_at ?? '';
+    const prev = (await api<{ compaction: { started_at?: string } }>('GET', '/api/storage/compact')).compaction.started_at ?? '';
     await storage.getByTestId('compact-now').click();
     // A new pass ran to the end (the panel polls it and re-measures).
     await expect
       .poll(async () => {
-        const c = (await api<{ compaction: { started_at?: string; running: boolean } }>(page, 'GET', '/api/storage/compact')).compaction;
+        const c = (await api<{ compaction: { started_at?: string; running: boolean } }>('GET', '/api/storage/compact')).compaction;
         return c.started_at !== prev && !c.running;
       }, { timeout: 20_000 })
       .toBe(true);
     await expect(storage.getByTestId('compact-now')).toBeEnabled({ timeout: 10_000 });
     await expect(storage.getByTestId('compact-status')).toContainText('Last pass (Compact now)');
-    const audit = await api<{ events: Array<{ action: string }> }>(page, 'GET', '/api/audit?action=storage.compact');
+    const audit = await api<{ events: Array<{ action: string }> }>('GET', '/api/audit?action=storage.compact');
     expect(audit.events.length).toBeGreaterThan(0);
     await storage.scrollIntoViewIfNeeded();
     await shot(page, 'settings-storage.png');

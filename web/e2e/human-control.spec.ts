@@ -1,59 +1,12 @@
-import fs from 'node:fs';
-import { expect, Locator, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
+import type { Locator, Page } from '@playwright/test';
+import { type Api, type E2EEnv, expect, test } from './fixtures';
+import { resumeFleetIfPaused } from './global-setup';
 
 /**
  * Human control (SYR-H6HJN, PRD §5.8a) against the mock engine: suspend/resume a chat
  * mid-turn, veto with a reason, drain a machine, Pause everything, release a hold.
  * Shares the hub and syred started by global-setup (--enable-mock-driver).
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerName: string;
-  workerId: string;
-  workerSid: string;
-  workdir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  // Signed out, the login page offers pairing; the recovery key is the fallback.
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
-
-async function getJSON<T>(page: Page, path: string): Promise<T> {
-  return page.evaluate(async (p) => {
-    const res = await fetch(p, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error(`${p}: ${res.status}`);
-    return res.json();
-  }, path) as Promise<T>;
-}
-
-async function postJSON<T>(page: Page, path: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ path, body }) => {
-      const res = await fetch(path, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: JSON.stringify(body ?? {}),
-      });
-      if (!res.ok) throw new Error(`${path} failed: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { path, body },
-  ) as Promise<T>;
-}
 
 /** Opens a fresh new-chat draft with a mock account selected ("mock2": never exhausted). */
 async function newChat(page: Page): Promise<Locator> {
@@ -84,10 +37,10 @@ async function transcriptText(chat: Locator): Promise<string> {
 }
 
 async function dispatchMockTask(
-  page: Page,
+  api: Api,
   env: E2EEnv,
 ): Promise<{ task_id: string; task_sid: string; status: string }> {
-  return postJSON<{ task_id: string; task_sid: string; status: string }>(page, '/api/tasks', {
+  return api<{ task_id: string; task_sid: string; status: string }>('POST', '/api/tasks', {
     worker_selector: { worker_id: env.workerSid },
     agent: 'mock',
     repo_path: env.workdir,
@@ -97,18 +50,18 @@ async function dispatchMockTask(
   });
 }
 
-async function taskStatus(page: Page, id: string): Promise<string> {
-  return (await getJSON<{ status: string }>(page, `/api/tasks/${id}`)).status;
+async function taskStatus(api: Api, id: string): Promise<string> {
+  return (await api<{ status: string }>('GET', `/api/tasks/${id}`)).status;
 }
 
 test.skip(({ isMobile }) => isMobile, 'desktop Work, Fleet and Decisions');
 
 test.describe('Human control (mock engine)', () => {
   test.beforeEach(async ({ page }) => {
-    await signIn(page, loadEnv());
+    await page.goto('/work');
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
-  test.afterEach(async () => {
-    const env = loadEnv();
+  test.afterEach(async ({ env }) => {
     await resumeFleetIfPaused(env.baseURL, env.adminToken);
   });
 
@@ -122,6 +75,7 @@ test.describe('Human control (mock engine)', () => {
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'suspended');
     // Frozen: no progress while suspended.
     const frozen = await transcriptText(chat);
+    // Kept on purpose: a window in which nothing may change.
     await page.waitForTimeout(1200);
     expect(await transcriptText(chat)).toBe(frozen);
     // The composer refuses new turns while suspended.
@@ -137,7 +91,7 @@ test.describe('Human control (mock engine)', () => {
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'cancelled');
   });
 
-  test('vetoes a running chat with a reason the orchestrator can see', async ({ page }) => {
+  test('vetoes a running chat with a reason the orchestrator can see', async ({ page, api }) => {
     const chat = await newChat(page);
     await send(chat, 'SLOW_TURN veto test');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
@@ -154,9 +108,9 @@ test.describe('Human control (mock engine)', () => {
 
     await expect
       .poll(async () => {
-        const res = await getJSON<{
+        const res = await api<{
           events: Array<{ kind: string; summary: string; meta_json?: string }>;
-        }>(page, '/api/events?limit=50');
+        }>('GET', '/api/events?limit=50');
         return res.events.some(
           (e) =>
             e.kind === 'veto' &&
@@ -171,53 +125,59 @@ test.describe('Human control (mock engine)', () => {
     );
   });
 
-  test('drains a machine so it receives no new work, then undrains it', async ({ page }) => {
-    const env = loadEnv();
+  test('drains a machine so it receives no new work, then undrains it', async ({ page, env, api }) => {
     await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="fleet"]').click();
     const row = page.getByTestId('fleet-machines').locator(`[data-machine="${env.workerSid}"]`);
     const badge = row.locator('.sy-badge').first();
     await expect(badge).not.toHaveText('DRAINING');
 
     await row.getByRole('button', { name: 'Drain', exact: true }).click();
-    await expect(badge).toHaveText('DRAINING');
-    await expect(row.getByRole('button', { name: 'Undrain', exact: true })).toBeVisible();
-    await expect
-      .poll(
-        async () =>
-          (
-            await getJSON<{ workers: Array<{ id: string; drained?: boolean }> }>(page, '/api/fleet')
-          ).workers.find((w) => w.id === env.workerId)?.drained,
-      )
-      .toBe(true);
+    let taskId = '';
+    // The suite has one machine: it is undrained (and the task cancelled) whatever fails.
+    try {
+      await expect(badge).toHaveText('DRAINING');
+      await expect(row.getByRole('button', { name: 'Undrain', exact: true })).toBeVisible();
+      await expect
+        .poll(
+          async () =>
+            (
+              await api<{ workers: Array<{ id: string; drained?: boolean }> }>('GET', '/api/fleet')
+            ).workers.find((w) => w.id === env.workerId)?.drained,
+        )
+        .toBe(true);
 
-    // A task pinned to the drained machine waits in the queue.
-    const t = await dispatchMockTask(page, env);
-    await page.waitForTimeout(800);
-    expect(await taskStatus(page, t.task_id)).toBe('queued');
-    // Fleet's queue says it is waiting.
-    await expect(
-      page.getByTestId('fleet-queue').locator(`[data-queued="${t.task_sid}"]`),
-    ).toBeVisible();
+      // A task pinned to the drained machine waits in the queue.
+      const t = await dispatchMockTask(api, env);
+      taskId = t.task_id;
+      // Kept on purpose: a window in which the drained machine must not take the task.
+      await page.waitForTimeout(800);
+      expect(await taskStatus(api, t.task_id)).toBe('queued');
+      // Fleet's queue says it is waiting.
+      await expect(
+        page.getByTestId('fleet-queue').locator(`[data-queued="${t.task_sid}"]`),
+      ).toBeVisible();
 
-    // The machine's Details dialog shows the drain too, and undrains.
-    await page.getByTestId(`machine-details-${env.workerSid}`).click();
-    const modal = page.locator('[data-testid="machine-detail-modal"]');
-    await expect(modal.getByTestId('machine-drained')).toBeVisible();
-    await expect(modal.getByTestId('machine-drain')).toHaveText(/Undrain/);
-    await modal.getByTestId('machine-drain').click();
-    await expect(modal.getByTestId('machine-drained')).toBeHidden();
-    await page.keyboard.press('Escape');
-    await expect(modal).toBeHidden();
-    await expect(badge).not.toHaveText('DRAINING');
-    await expect.poll(() => taskStatus(page, t.task_id), { timeout: 10_000 }).not.toBe('queued');
-    await expect(
-      page.getByTestId('fleet-queue').locator(`[data-queued="${t.task_sid}"]`),
-    ).toHaveCount(0);
-
-    await postJSON(page, `/api/tasks/${t.task_id}/cancel`);
+      // The machine's Details dialog shows the drain too, and undrains.
+      await page.getByTestId(`machine-details-${env.workerSid}`).click();
+      const modal = page.locator('[data-testid="machine-detail-modal"]');
+      await expect(modal.getByTestId('machine-drained')).toBeVisible();
+      await expect(modal.getByTestId('machine-drain')).toHaveText(/Undrain/);
+      await modal.getByTestId('machine-drain').click();
+      await expect(modal.getByTestId('machine-drained')).toBeHidden();
+      await page.keyboard.press('Escape');
+      await expect(modal).toBeHidden();
+      await expect(badge).not.toHaveText('DRAINING');
+      await expect.poll(() => taskStatus(api, t.task_id), { timeout: 10_000 }).not.toBe('queued');
+      await expect(
+        page.getByTestId('fleet-queue').locator(`[data-queued="${t.task_sid}"]`),
+      ).toHaveCount(0);
+    } finally {
+      await api('POST', `/api/workers/${encodeURIComponent(env.workerId)}/drain`, { drained: false });
+      if (taskId) await api('POST', `/api/tasks/${taskId}/cancel`, {}).catch(() => undefined);
+    }
   });
 
-  test('pauses everything with a banner and resumes what the pause suspended', async ({ page }) => {
+  test('pauses everything with a banner and resumes what the pause suspended', async ({ page, api }) => {
     const chat = await newChat(page);
     await send(chat, 'SLOW_TURN pause test');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
@@ -230,7 +190,7 @@ test.describe('Human control (mock engine)', () => {
     await expect(banner).toContainText('Everything is paused');
     // The pause suspends running sessions one by one: allow a slow CI machine.
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'suspended', { timeout: 15_000 });
-    expect((await getJSON<{ paused: boolean }>(page, '/api/fleet/pause')).paused).toBe(true);
+    expect((await api<{ paused: boolean }>('GET', '/api/fleet/pause')).paused).toBe(true);
 
     // Survives a reload (persisted on the hub).
     await page.reload();
@@ -239,15 +199,14 @@ test.describe('Human control (mock engine)', () => {
     await page.getByTestId('resume-everything').click();
     await expect(page.getByTestId('paused-banner')).toBeHidden();
     await expect(page.getByTestId('pause-everything')).toBeVisible();
-    expect((await getJSON<{ paused: boolean }>(page, '/api/fleet/pause')).paused).toBe(false);
+    expect((await api<{ paused: boolean }>('GET', '/api/fleet/pause')).paused).toBe(false);
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
     await chat.getByTestId('header-stop').click();
   });
 
-  test('approves and denies the orchestrator’s override requests from Decisions', async ({ page }) => {
-    const env = loadEnv();
+  test('approves and denies the orchestrator’s override requests from Decisions', async ({ page, env, api }) => {
     const ask = (reason: string) =>
-      postJSON<{ id: string; sid: string }>(page, '/api/overrides', {
+      api<{ id: string; sid: string }>('POST', '/api/overrides', {
         scope: 'policy',
         rules: ['max_sessions'],
         target: env.workerSid,
@@ -296,7 +255,7 @@ test.describe('Human control (mock engine)', () => {
     await expect(rail.locator(`[data-override="${second.sid}"]`)).toHaveCount(0);
 
     // Enforced and measured on the hub: approved with an expiry, the note kept; denied.
-    const { overrides } = await getJSON<{
+    const { overrides } = await api<{
       overrides: Array<{
         id: string;
         status: string;
@@ -304,7 +263,7 @@ test.describe('Human control (mock engine)', () => {
         expires_at?: string;
         use_count: number;
       }>;
-    }>(page, '/api/overrides');
+    }>('GET', '/api/overrides');
     const a = overrides.find((o) => o.id === first.id)!;
     expect(a.status).toBe('approved');
     expect(a.decision_note).toBe('today only');
@@ -314,14 +273,15 @@ test.describe('Human control (mock engine)', () => {
 
   test('a vetoed task: the orchestrator acknowledges it on its next turn and Decisions clears by itself', async ({
     page,
+    env,
+    api,
   }) => {
-    const env = loadEnv();
-    await postJSON(page, '/api/chats/orchestrator', {});
-    const t = await dispatchMockTask(page, env);
+    await api('POST', '/api/chats/orchestrator', {});
+    const t = await dispatchMockTask(api, env);
     await expect
-      .poll(() => taskStatus(page, t.task_id), { timeout: 10_000 })
+      .poll(() => taskStatus(api, t.task_id), { timeout: 10_000 })
       .not.toMatch(/queued|assigned/);
-    await postJSON(page, `/api/tasks/${t.task_id}/veto`, {
+    await api('POST', `/api/tasks/${t.task_id}/veto`, {
       reason: 'not_now',
       note: 'after the release',
     });
@@ -334,7 +294,7 @@ test.describe('Human control (mock engine)', () => {
       acked_by?: string;
     };
     const vetoFor = async () =>
-      (await getJSON<{ vetoes: VetoRow[] }>(page, '/api/vetoes')).vetoes.find(
+      (await api<{ vetoes: VetoRow[] }>('GET', '/api/vetoes')).vetoes.find(
         (v) => v.task_id === t.task_id,
       );
     // Syre tells the orchestrator in a turn of its own; that turn ending acknowledges it.
@@ -347,29 +307,28 @@ test.describe('Human control (mock engine)', () => {
     await expect(page.getByTestId('decisions-rail').locator(`[data-veto="${v.sid}"]`)).toHaveCount(
       0,
     );
-    const open = await getJSON<{ vetoes: VetoRow[] }>(page, '/api/vetoes?open=1');
+    const open = await api<{ vetoes: VetoRow[] }>('GET', '/api/vetoes?open=1');
     expect(open.vetoes.some((x) => x.sid === v.sid)).toBe(false);
     // The timeline records the acknowledgement.
     await expect
       .poll(async () => {
-        const res = await getJSON<{
+        const res = await api<{
           events: Array<{ kind: string; action?: string; summary: string }>;
-        }>(page, '/api/events?limit=100');
+        }>('GET', '/api/events?limit=100');
         return res.events.some((e) => e.action === 'veto_ack' && e.summary.includes(v.sid));
       })
       .toBe(true);
   });
 
-  test('releases a hold placed by taking control of a terminal task', async ({ page }) => {
-    const env = loadEnv();
-    const t = await dispatchMockTask(page, env);
-    const res = await postJSON<{ hold_id?: string }>(page, `/api/tasks/${t.task_id}/control`, {
+  test('releases a hold placed by taking control of a terminal task', async ({ page, env, api }) => {
+    const t = await dispatchMockTask(api, env);
+    const res = await api<{ hold_id?: string }>('POST', `/api/tasks/${t.task_id}/control`, {
       enabled: true,
     });
     expect(res.hold_id).toBeTruthy();
-    const { holds } = await getJSON<{
+    const { holds } = await api<{
       holds: Array<{ id: string; sid: string; task_id?: string }>;
-    }>(page, '/api/holds?active=1');
+    }>('GET', '/api/holds?active=1');
     const hold = holds.find((h) => h.task_id === t.task_id);
     expect(hold).toBeTruthy();
 
@@ -379,8 +338,8 @@ test.describe('Human control (mock engine)', () => {
     await list.getByTestId(`hold-release-${hold!.sid}`).click();
     await expect(list.locator(`[data-hold="${hold!.sid}"]`)).toHaveCount(0);
 
-    const after = await getJSON<{ holds: Array<{ id: string }> }>(page, '/api/holds?active=1');
+    const after = await api<{ holds: Array<{ id: string }> }>('GET', '/api/holds?active=1');
     expect(after.holds.some((h) => h.id === hold!.id)).toBe(false);
-    await postJSON(page, `/api/tasks/${t.task_id}/cancel`);
+    await api('POST', `/api/tasks/${t.task_id}/cancel`, {});
   });
 });

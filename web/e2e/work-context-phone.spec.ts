@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
+import { expect, test } from './fixtures';
+import { resumeFleetIfPaused } from './global-setup';
 
 /**
  * The New session dialog on a phone (SYR-F74TA): the work context goes one step per
@@ -10,47 +10,20 @@ import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
  * what and Start. One flow from nothing known to a started session, and the inbox's own
  * New session entry point (SYR-NNM5M), which knows nothing either. New session starts an
  * agent chat (POST /api/chats); terminals have their own one-click entry points.
+ *
+ * Each test makes what it needs (its project, its folder) and picks the e2e machine
+ * itself, so neither depends on what the desktop project's specs left behind.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerName: string;
-  workerId: string;
-  workerSid: string;
-  workdir: string;
-}
 
 /** Where the issue's evidence screenshots go: SYRE_E2E_SHOTS, else the test's output. */
 function shotsDir(): string {
   return process.env['SYRE_E2E_SHOTS'] ?? test.info().outputPath('shots');
 }
 
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function api<T>(page: Page, method: string, url: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, url, body }) => {
-      const res = await fetch(url, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, url, body },
-  ) as Promise<T>;
-}
-
 test.describe('work context on a phone', () => {
   test.skip(({ isMobile }) => !isMobile, 'phone layout');
 
-  test('nothing known: project, work item, folder, then where, what and Start', async ({ page }) => {
-    const env = loadEnv();
+  test('nothing known: project, work item, folder, then where, what and Start', async ({ page, env, api }) => {
     await resumeFleetIfPaused(env.baseURL, env.adminToken);
     const stamp = Date.now().toString(36);
     const projectName = `Phone ${stamp}`;
@@ -59,14 +32,9 @@ test.describe('work context on a phone', () => {
     fs.mkdirSync(folder, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: folder });
 
-    await page.goto(`${env.baseURL}/work`);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
-    const project = await api<{ id: string }>(page, 'POST', '/api/projects', { name: projectName });
-    await page.reload();
-
+    const project = await api<{ id: string }>('POST', '/api/projects', { name: projectName });
+    await page.goto('/work');
+    // The signed-in Work view is up (its New session button), with the project loaded.
     await page.getByTestId('work-new').click();
     const dialog = page.getByRole('dialog', { name: 'New session' });
 
@@ -127,17 +95,12 @@ test.describe('work context on a phone', () => {
     await expect(dialog).toBeHidden();
   });
 
-  test('inbox New session: knows nothing, asks project then folder, and starts a chat there', async ({ page }) => {
-    const env = loadEnv();
+  test('inbox New session: knows nothing, asks project then folder, and starts a chat there', async ({ page, env }) => {
     await resumeFleetIfPaused(env.baseURL, env.adminToken);
     const SHOTS = shotsDir();
     fs.mkdirSync(SHOTS, { recursive: true });
 
-    await page.goto(`${env.baseURL}/inbox`);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
+    await page.goto('/inbox');
 
     // The signed-in inbox, with the fleet loaded (no New session on first run).
     const btn = page.getByTestId('mobile-new-session');

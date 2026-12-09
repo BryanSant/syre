@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { api, expectNoHorizontalOverflow, fakeServer, loadEnv, login, shot } from './ops-helpers';
+import { expect, test } from './fixtures';
+import { expectNoHorizontalOverflow, fakeServer, shot } from './ops-helpers';
 
 /**
  * Alert sources (docs/design/alerts.md), with the real hub polling a fake Alertmanager (the
@@ -38,15 +38,14 @@ function alertmanager(seen: { auth: string[] }) {
 test.describe('Alert sources', () => {
   test.setTimeout(90_000);
 
-  test('add a source with a sealed password, poll it, and see what fires', async ({ page, isMobile }) => {
+  test('add a source with a sealed password, poll it, and see what fires', async ({ page, isMobile, api }) => {
     test.skip(isMobile, 'Projects and repos is a desktop dialog; the phone test below reads Ship');
-    const env = loadEnv();
     const seen = { auth: [] as string[] };
     const am = await alertmanager(seen);
-    await login(page, env, '/plan');
-    const proj = await api<{ id: string; sid: string }>(page, 'POST', '/api/projects', { name: `Alerts ${Date.now()}` });
+    await page.goto('/plan');
+    const proj = await api<{ id: string; sid: string }>('POST', '/api/projects', { name: `Alerts ${Date.now()}` });
     try {
-      await api(page, 'POST', `/api/projects/${proj.id}/environments`, { name: 'staging', kind: 'staging' });
+      await api('POST', `/api/projects/${proj.id}/environments`, { name: 'staging', kind: 'staging' });
       await page.getByTestId('open-projects').click();
       await page.getByTestId(`project-alerts-${proj.sid}`).click();
       const dialog = page.getByTestId('alert-sources-dialog');
@@ -87,20 +86,19 @@ test.describe('Alert sources', () => {
       await expect(dialog.getByTestId('alert-source')).toContainText('credentials stored');
       await shot(page, 'alert-source-1440.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
       await am.close();
     }
   });
 
-  test('the phone’s Ship lists a project’s alert source with its last poll', async ({ page, isMobile }) => {
+  test('the phone’s Ship lists a project’s alert source with its last poll', async ({ page, isMobile, api }) => {
     test.skip(!isMobile, 'the desktop test above adds it in Projects and repos');
-    const env = loadEnv();
     const am = await alertmanager({ auth: [] });
-    await login(page, env, '/inbox');
-    const proj = await api<{ id: string }>(page, 'POST', '/api/projects', { name: `Alerts phone ${Date.now()}` });
+    await page.goto('/inbox');
+    const proj = await api<{ id: string }>('POST', '/api/projects', { name: `Alerts phone ${Date.now()}` });
     try {
-      await api(page, 'POST', `/api/projects/${proj.id}/environments`, { name: 'staging', kind: 'staging' });
-      const src = await api<{ id: string; sid: string }>(page, 'POST', '/api/alert-sources', {
+      await api('POST', `/api/projects/${proj.id}/environments`, { name: 'staging', kind: 'staging' });
+      const src = await api<{ id: string; sid: string }>('POST', '/api/alert-sources', {
         project: proj.id,
         name: 'prom',
         kind: 'alertmanager',
@@ -108,14 +106,14 @@ test.describe('Alert sources', () => {
         environment: 'staging',
         interval: '30s',
       });
-      await api(page, 'POST', `/api/alert-sources/${src.id}/poll`);
-      await page.goto(`${env.baseURL}/inbox/ship`);
+      await api('POST', `/api/alert-sources/${src.id}/poll`);
+      await page.goto('/inbox/ship');
       const chip = page.getByTestId('ship-alerts').locator(`[data-source="${src.sid}"]`);
       await expect(chip).toContainText('1 firing', { timeout: 20_000 });
       await expectNoHorizontalOverflow(page, '[data-testid="ship-alerts"]');
       await shot(page, 'alert-source-390.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
       await am.close();
     }
   });

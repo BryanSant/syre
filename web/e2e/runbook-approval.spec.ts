@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { expect, test } from '@playwright/test';
-import { api, eventually, expectNoHorizontalOverflow, gitRepo, loadEnv, login, shot } from './ops-helpers';
+import { type Api, type E2EEnv, expect, test } from './fixtures';
+import { eventually, expectNoHorizontalOverflow, gitRepo, shot } from './ops-helpers';
 
 /**
  * A runbook's approval card (docs/design/runbooks.md), end to end with the real hub and the
@@ -34,36 +34,36 @@ interface Ids {
 test.describe('Runbook approval card', () => {
   test.setTimeout(240_000);
 
-  async function setUp(page: import('@playwright/test').Page, env: ReturnType<typeof loadEnv>): Promise<Ids> {
+  async function setUp(api: Api, env: E2EEnv): Promise<Ids> {
     const origin = gitRepo('syre-e2e-runbook-', { '.syre/host.toml': HOST_TOML, '.syre/host/hello.sh': SCRIPT });
     const projectName = `Runbooks ${Date.now()}`;
-    const proj = await api<{ id: string }>(page, 'POST', '/api/projects', { name: projectName });
-    const repo = await api<{ id: string }>(page, 'POST', `/api/projects/${proj.id}/repos`, {
+    const proj = await api<{ id: string }>('POST', '/api/projects', { name: projectName });
+    const repo = await api<{ id: string }>('POST', `/api/projects/${proj.id}/repos`, {
       name: 'infra',
       remote_url: origin,
       default_branch: 'main',
     });
-    const envRow = await api<{ id: string }>(page, 'POST', `/api/projects/${proj.id}/environments`, {
+    const envRow = await api<{ id: string }>('POST', `/api/projects/${proj.id}/environments`, {
       name: 'staging',
       kind: 'staging',
       requires_approval: true,
     });
-    await api(page, 'POST', `/api/environments/${envRow.id}/targets`, { machine: env.workerId });
-    await api(page, 'POST', `/api/projects/${proj.id}/repos/${repo.id}/pipeline-runs`, {});
+    await api('POST', `/api/environments/${envRow.id}/targets`, { machine: env.workerId });
+    await api('POST', `/api/projects/${proj.id}/repos/${repo.id}/pipeline-runs`, {});
     await eventually(
       async () => {
-        const list = await api<{ revision: { problem?: string } }[]>(page, 'GET', `/api/projects/${proj.id}/runbooks`);
+        const list = await api<{ revision: { problem?: string } }[]>('GET', `/api/projects/${proj.id}/runbooks`);
         return list.length ? list : undefined;
       },
       120_000,
       'the runbook revision of the passed run',
     );
-    const app = await api<{ id: string; sid: string }>(page, 'POST', `/api/projects/${proj.id}/runbooks/${repo.id}/apply`, {
+    const app = await api<{ id: string; sid: string }>('POST', `/api/projects/${proj.id}/runbooks/${repo.id}/apply`, {
       environment: envRow.id,
     });
     await eventually(
       async () => {
-        const a = await api<{ state: string }>(page, 'GET', `/api/runbook-applications/${app.id}`);
+        const a = await api<{ state: string }>('GET', `/api/runbook-applications/${app.id}`);
         return a.state === 'awaiting_approval' ? a : undefined;
       },
       150_000,
@@ -72,11 +72,10 @@ test.describe('Runbook approval card', () => {
     return { projectId: proj.id, projectName, appSid: app.sid, appId: app.id, origin };
   }
 
-  test('Ship opens the card in Decisions: reasons, proof, grant, whole files; deny ends it', async ({ page, isMobile }) => {
+  test('Ship opens the card in Decisions: reasons, proof, grant, whole files; deny ends it', async ({ page, isMobile, env, api }) => {
     test.skip(isMobile, 'the phone test below opens the card from the inbox');
-    const env = loadEnv();
-    await login(page, env, '/ship');
-    const ids = await setUp(page, env);
+    await page.goto('/ship');
+    const ids = await setUp(api, env);
     try {
       const section = page.locator(`[data-testid="ship-project"][data-project="${ids.projectName}"]`);
       const runbook = section.getByTestId('ship-runbooks').locator('[data-testid="runbook"][data-repo="infra"]');
@@ -91,10 +90,15 @@ test.describe('Runbook approval card', () => {
       await expect(card.getByTestId('runbook-title')).toContainText("infra's runbook");
       await expect(card.getByTestId('runbook-reasons')).toContainText('as root');
       await expect(card.getByTestId('runbook-reasons')).toContainText('staging asks a person');
-      const proof = card.getByTestId('runbook-proof-state').first();
-      await expect(proof).toBeVisible();
-      if ((await proof.textContent())?.includes('unavailable')) {
-        await expect(card.getByTestId('runbook-unproven')).toContainText('Not proven on a disposable guest');
+      // Whether a guest can prove it depends on the machine; either way the card must
+      // say which, and warn exactly when a proof was unavailable.
+      const proofs = card.getByTestId('runbook-proof-state');
+      await expect(proofs.first()).toHaveText(/^(queued|running|passed|failed|error|unavailable: not proven)$/);
+      const unproven = card.getByTestId('runbook-unproven');
+      if ((await proofs.filter({ hasText: 'unavailable' }).count()) > 0) {
+        await expect(unproven).toContainText('Not proven on a disposable guest');
+      } else {
+        await expect(unproven).toHaveCount(0);
       }
       await expect(card.getByTestId('runbook-grant')).toContainText('staging run infra');
       await expect(card.getByTestId('runbook-against')).toContainText('first apply');
@@ -109,16 +113,15 @@ test.describe('Runbook approval card', () => {
       await page.getByTestId('questions-close').click();
       await expect(application.getByTestId('runbook-application-state')).toHaveText('Canceled');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${ids.projectId}`);
+      await api('DELETE', `/api/projects/${ids.projectId}`);
       fs.rmSync(ids.origin, { recursive: true, force: true });
     }
   });
 
-  test('the phone opens the card full screen from the inbox, and it fits', async ({ page, isMobile }) => {
+  test('the phone opens the card full screen from the inbox, and it fits', async ({ page, isMobile, env, api }) => {
     test.skip(!isMobile, 'the desktop test above opens it from Ship');
-    const env = loadEnv();
-    await login(page, env, '/inbox');
-    const ids = await setUp(page, env);
+    await page.goto('/inbox');
+    const ids = await setUp(api, env);
     try {
       const item = page.locator(`[data-testid="decision-item"][data-runbook="${ids.appSid}"]`);
       await expect(item).toBeVisible({ timeout: 20_000 });
@@ -132,7 +135,7 @@ test.describe('Runbook approval card', () => {
       await card.getByTestId('runbook-deny').click();
       await expect(card.getByTestId('runbook-decided')).toContainText('Denied');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${ids.projectId}`);
+      await api('DELETE', `/api/projects/${ids.projectId}`);
       fs.rmSync(ids.origin, { recursive: true, force: true });
     }
   });

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * Settings → Forges (SYR-CK7S2): reach Forges via ⌘K, detect and add a self-hosted Forgejo
@@ -10,24 +10,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * "token you pasted", remove the stored token with confirmation, and verify "not connected".
  * Set SYRE_SHOTS_DIR to capture 1440px and 390px screenshots.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
 
 function startFakeForgejo(): Promise<{ url: string; host: string; close: () => Promise<void> }> {
   return new Promise((resolve, reject) => {
@@ -68,13 +50,13 @@ test.skip(({ isMobile }) => isMobile, 'desktop Settings');
 
 test.describe('Settings → Forges', () => {
   test('add fake Forgejo host, paste token, remove token, and capture screenshots', async ({ page }) => {
-    const env = loadEnv();
     const fakeForge = await startFakeForgejo();
     const secretToken = 'fj_e2e_secret_token_never_rendered_42';
 
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await signIn(page, env);
+      await page.goto('/work');
+      await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 
       // Reach Forges through ⌘K command palette.
       await page.getByTestId('open-palette').click();

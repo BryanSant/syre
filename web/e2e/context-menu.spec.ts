@@ -1,15 +1,5 @@
-import fs from 'node:fs';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
+import type { Page } from '@playwright/test';
+import { SIGNED_OUT, expect, test } from './fixtures';
 
 type Posted = { type: string; [k: string]: unknown };
 
@@ -49,16 +39,19 @@ async function posted(page: Page): Promise<Posted[]> {
 }
 
 test.describe('Custom Syre context menu (SYR-434MH / SYR-18NWS)', () => {
+  // Starts on the login page: its recovery-key input is the first edit field.
+  test.use({ storageState: SIGNED_OUT });
+
   test.beforeEach(({ isMobile }) => {
     test.skip(isMobile, 'right-click context menu is desktop-only');
   });
 
   test('renders custom edit menu on inputs, posts native paste on macOS, and renders tab context menu', async ({
     page,
+    env,
   }) => {
-    const env = loadEnv();
     await asDesktopApp(page);
-    await page.goto(env.baseURL);
+    await page.goto('/');
 
     // Right-click inside the recovery key input
     await page.getByRole('button', { name: 'Use recovery key' }).click();

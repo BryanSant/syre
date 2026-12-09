@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, Locator, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Locator, Page } from '@playwright/test';
+import { type E2EEnv, test, expect } from './fixtures';
 
 /**
  * Infinite scrollback for chats (SYR-HXACJ): a 5,000-event chat keeps only a window of
@@ -15,46 +15,9 @@ import { E2E_STATE_FILE } from './global-setup';
  * trip; set SYRE_SHOTS_DIR to save screenshots.
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-  workdir: string;
-  tmpDir: string;
-}
-
 /** CHAT_MAX_RESIDENT in chat-window.ts, plus one live page of slack. */
 const BUDGET = 600 + 100;
 const TURNS = 1667; // 3 events each: 5,001 events
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
-
-async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, p, body }) => {
-      const res = await fetch(p, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, p, body },
-  ) as Promise<T>;
-}
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['SYRE_SHOTS_DIR'];
@@ -146,12 +109,12 @@ test.describe('Chat scrollback', () => {
   test('a 5,000-event chat pages its history in and out and stays under its budget', async ({
     page,
     context,
+    env,
+    api,
   }) => {
-    const env = loadEnv();
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await signIn(page, env);
 
-    const created = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
+    const created = await api<{ id: string; sid: string }>('POST', '/api/chats', {
       title: 'Long history',
       backend: 'agent',
       worker_id: env.workerId,
@@ -161,7 +124,6 @@ test.describe('Chat scrollback', () => {
     const id = created.id;
     const total = seedHistory(env, id);
     const span = await api<{ history: { total: number }; events: unknown[]; offset: number }>(
-      page,
       'GET',
       `/api/chats/${id}/events?before_seq=0&limit=10`,
     );
@@ -169,7 +131,7 @@ test.describe('Chat scrollback', () => {
     expect(span.offset).toBe(total - 10);
 
     // An agent chat on a machine opens as its own Work tab.
-    await page.goto(`${env.baseURL}/work/${created.sid}`);
+    await page.goto(`/work/${created.sid}`);
     const chat = page.locator('[data-testid="session-tab"]');
     await expect(chat).toBeVisible();
     const transcript = chat.locator('[data-testid="chat-transcript"]');
@@ -218,8 +180,13 @@ test.describe('Chat scrollback', () => {
       const p = await probe(transcript);
       max = { resident: Math.max(max.resident, p.resident), nodes: Math.max(max.nodes, p.nodes) };
       if (p.before === 0 && p.scrollTop === 0) break;
-      await scroller.evaluate((s) => s.scrollBy(0, -s.clientHeight * 1.5));
-      await page.waitForTimeout(20);
+      // One frame for the transcript to react (page in, re-anchor) before the next scroll.
+      await scroller.evaluate(
+        (s) => new Promise<void>((resolve) => {
+          s.scrollBy(0, -s.clientHeight * 1.5);
+          requestAnimationFrame(() => resolve());
+        }),
+      );
     }
     await expect(chat.getByTestId('user-bubble').first()).toHaveText('The very first question');
     await expect(

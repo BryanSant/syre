@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { api, loadEnv, runIssue, signIn } from './changes-fixture';
+import { expect, test } from './fixtures';
+import { runIssue } from './changes-fixture';
 
 /**
  * Turn snapshots in the transcript (D1, docs/design/snapshots.md), end to end against the
@@ -11,17 +11,16 @@ import { api, loadEnv, runIssue, signIn } from './changes-fixture';
 test.use({ serviceWorkers: 'block' });
 test.skip(({ isMobile }) => isMobile, 'the transcript with its turn badges is the desktop Work view');
 
-test('a turn’s badge opens its diff, and Fork from here starts a chat at that turn', async ({ page }) => {
+test('a turn’s badge opens its diff, and Fork from here starts a chat at that turn', async ({ page, env, api }) => {
   test.setTimeout(180_000);
-  const env = loadEnv();
-  await signIn(page, env, '/work');
-  const run = await runIssue(page, env, {
+  await page.goto('/work');
+  const run = await runIssue(api, env, {
     name: 'turns',
     body: 'mock_write notes.md turn one',
     acceptance: ['mock_write keep.txt keep'],
   });
 
-  await page.goto(`${env.baseURL}/work/${run.chat.sid}`);
+  await page.goto(`/work/${run.chat.sid}`);
   const tab = page.locator('[data-testid="session-tab"]');
   const badge = tab.getByTestId('turn-change-badge').first();
   await expect(badge).toContainText('2 files', { timeout: 30_000 });
@@ -64,6 +63,6 @@ test('a turn’s badge opens its diff, and Fork from here starts a chat at that 
   await expect(page).not.toHaveURL(new RegExp(`/work/${run.chat.sid}$`), { timeout: 20_000 });
   const forkSid = new URL(page.url()).pathname.split('/').pop()!;
   await expect(page.locator('[data-testid="session-tab"]').getByTestId('transcript-forked-from')).toContainText('turn 1', { timeout: 20_000 });
-  const view = await api<{ fork?: { from_chat_id: string; from_seq: number } }>(page, 'GET', `/api/chats/${forkSid}/snapshots`);
+  const view = await api<{ fork?: { from_chat_id: string; from_seq: number } }>('GET', `/api/chats/${forkSid}/snapshots`);
   expect(view.fork).toMatchObject({ from_chat_id: run.chat.id, from_seq: 1 });
 });

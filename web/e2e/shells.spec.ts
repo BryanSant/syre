@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import { expect, Page, WebSocketRoute, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page, WebSocketRoute } from '@playwright/test';
+import { type Api, type E2EEnv, test, expect } from './fixtures';
 
 /**
  * Shells and sub-agents on Fleet session cards (SYR-ZAY87), against the suite's hub and
@@ -9,33 +8,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * call the cleanup API (Kill really terminates it, so the count falls). Sub-agents are
  * driven by fleet.update frames injected into the browser's socket.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-  workdir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, path, body }) => {
-      const res = await fetch(path, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, path, body },
-  ) as Promise<T>;
-}
 
 /** Proxies the browser's hub socket so a test can push extra frames to the page. */
 async function proxySocket(
@@ -54,22 +26,13 @@ async function proxySocket(
   };
 }
 
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(env.baseURL);
-  // Signed out, the login page offers pairing; the recovery key is the fallback.
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
-
 async function dispatch(
-  page: Page,
+  api: Api,
   env: E2EEnv,
   prompt: string,
   interactive: boolean,
 ): Promise<{ id: string; sid: string }> {
-  const res = await api<{ task_id: string; task_sid: string }>(page, 'POST', '/api/tasks', {
+  const res = await api<{ task_id: string; task_sid: string }>('POST', '/api/tasks', {
     worker_selector: { worker_id: env.workerId },
     agent: 'mock',
     repo_path: env.workdir,
@@ -79,19 +42,17 @@ async function dispatch(
     // runs as an agent chat, and this needs the mock's scripted terminal session.
     origin: 'direct',
   });
-  const t = await api<{ task_sid: string }>(page, 'GET', `/api/tasks/${res.task_id}`);
+  const t = await api<{ task_sid: string }>('GET', `/api/tasks/${res.task_id}`);
   return { id: res.task_id, sid: t.task_sid };
 }
 
 test.describe('Shells and sub-agents (desktop)', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop Fleet');
 
-  test('a background shell shows on its Fleet card; ask and kill clean it up', async ({ page }) => {
-    const env = loadEnv();
+  test('a background shell shows on its Fleet card; ask and kill clean it up', async ({ page, env, api }) => {
     const sock = await proxySocket(page);
-    await signIn(page, env);
-    const task = await dispatch(page, env, 'Serve the docs BG_SHELL=300\nWAIT_INPUT', true);
-    await page.goto(`${env.baseURL}/fleet`);
+    const task = await dispatch(api, env, 'Serve the docs BG_SHELL=300\nWAIT_INPUT', true);
+    await page.goto('/fleet');
     const card = page.locator(`[data-session-card="${task.sid}"]`);
 
     // syred counts the shell from the process tree (~1 s poll + debounce).
@@ -108,7 +69,6 @@ test.describe('Shells and sub-agents (desktop)', () => {
 
     // Sub-agents from fleet.update frames: chip, rows and orbiting dots.
     const snap = await api<{ activity?: Array<Record<string, unknown>> }>(
-      page,
       'GET',
       '/api/fleet',
     );
@@ -197,30 +157,30 @@ test.describe('Shells and sub-agents (desktop)', () => {
     await expect(card.getByTestId('shell-chip')).toHaveCount(0, { timeout: 15_000 });
     await expect(card.getByTestId('spinner-shells')).toHaveCount(0);
 
-    await api(page, 'POST', `/api/tasks/${task.id}/steer`, { input_text: 'exit' }).catch(
+    await api('POST', `/api/tasks/${task.id}/steer`, { input_text: 'exit' }).catch(
       () => undefined,
     );
   });
 
   test('a shell left running after the session ended keeps the card and can be killed', async ({
     page,
+    env,
+    api,
   }) => {
     // Windows has no such shell: a session's Job Object (KILL_ON_JOB_CLOSE) ends every
     // process the session started when it ends.
     test.skip(process.platform === 'win32', 'on Windows the Job Object of a finished session ends its shells');
-    const env = loadEnv();
-    await signIn(page, env);
-    const task = await dispatch(page, env, 'Leave a server running BG_SHELL=300 SLEEP=3', false);
+    const task = await dispatch(api, env, 'Leave a server running BG_SHELL=300 SLEEP=3', false);
     await expect
       .poll(
         async () =>
           ['completed', 'idle'].includes(
-            (await api<{ status: string }>(page, 'GET', `/api/tasks/${task.id}`)).status,
+            (await api<{ status: string }>('GET', `/api/tasks/${task.id}`)).status,
           ),
         { timeout: 15_000 },
       )
       .toBe(true);
-    await page.goto(`${env.baseURL}/fleet`);
+    await page.goto('/fleet');
     const card = page.locator(`[data-session-card="${task.sid}"]`);
     await expect(card.getByTestId('shell-chip')).toHaveText('❯ 1 shell left running', {
       timeout: 15_000,

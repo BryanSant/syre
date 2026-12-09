@@ -1,36 +1,15 @@
 import { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE, spawnJoin } from './global-setup';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { spawnJoin } from './global-setup';
 
 /**
  * Manual machines join with a one-time code (SYR-RK9YD): Add machine → Manual shows one
  * `syred join` command; a syred started with it appears live; Fleet → Details →
  * Revoke credential disconnects it; Settings → Security rotation lists joined machines.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerName: string;
-  workerSid: string;
-  syredBin: string;
-  repoRoot: string;
-  tmpDir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function login(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(env.baseURL, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
 
 const shots = process.env['SYRE_UI_SHOTS'];
 if (shots) fs.mkdirSync(shots, { recursive: true });
@@ -46,10 +25,8 @@ test.describe('Manual machine join', () => {
     for (const p of procs) p.kill('SIGTERM');
   });
 
-  test('Manual shows a join command; a syred started with it appears; revoke disconnects it', async ({ page }) => {
-    const env = loadEnv();
-    await login(page, env);
-    await page.goto(`${env.baseURL}/fleet`);
+  test('Manual shows a join command; a syred started with it appears; revoke disconnects it', async ({ page, env, api }) => {
+    await page.goto('/fleet');
     await page.getByTestId('fleet-add-machine').click();
     const modal = page.locator('[data-testid="add-machine-panel"]');
     await modal.getByTestId('add-machine-tab-manual').click();
@@ -95,17 +72,14 @@ test.describe('Manual machine join', () => {
 
     // Remove the revoked machine so later specs see only the suite's worker.
     for (const p of procs.splice(0)) p.kill('SIGTERM');
-    await page.evaluate(async (ref) => {
-      const res = await fetch(`/api/workers/${ref}`, { method: 'DELETE', headers: { 'X-Syre-Request': '1' } });
-      if (!res.ok) throw new Error(`remove ${ref}: ${res.status}`);
-    }, sid);
+    await api('DELETE', `/api/workers/${sid}`);
   });
 
   test('Settings → Security rotation needs confirmation and lists joined machines', async ({ page }) => {
-    const env = loadEnv();
-    await login(page, env);
     // Rotation would disconnect the suite's worker; check the dialog, then cancel.
-    await page.goto(`${env.baseURL}/fleet`, { waitUntil: 'networkidle' });
+    await page.goto('/fleet');
+    // The app is up (its hotkeys too) once Fleet renders.
+    await expect(page.getByTestId('fleet-add-machine')).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
     const palette = page.getByRole('dialog', { name: 'Search and commands' });
     await palette.getByRole('combobox').fill('Settings');

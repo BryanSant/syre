@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { api, expectNoHorizontalOverflow, loadEnv, login, openSettingsSection, shot } from './ops-helpers';
+import { expect, test } from './fixtures';
+import { expectNoHorizontalOverflow, openSettingsSection, shot } from './ops-helpers';
 
 /**
  * Scheduled maintenance (docs/design/maintenance.md), with the real hub's timers: a disk
@@ -18,12 +18,11 @@ interface Schedule {
 test.describe('Maintenance', () => {
   test.setTimeout(120_000);
 
-  test('a disk check made in Settings runs, and Ship shows its verdict and results', async ({ page, isMobile }) => {
+  test('a disk check made in Settings runs, and Ship shows its verdict and results', async ({ page, isMobile, api }) => {
     test.skip(isMobile, 'Settings is a desktop dialog; the phone test below reads Ship');
-    const env = loadEnv();
-    await login(page, env, '/work');
+    await page.goto('/work');
     const name = `Maintenance ${Date.now()}`;
-    const proj = await api<{ id: string }>(page, 'POST', '/api/projects', { name });
+    const proj = await api<{ id: string }>('POST', '/api/projects', { name });
     try {
       await openSettingsSection(page, 'Maintenance', 'settings-maintenance');
       const section = page.getByTestId('settings-maintenance');
@@ -52,7 +51,7 @@ test.describe('Maintenance', () => {
       await shot(page, 'maintenance-settings-1440.png');
       await page.keyboard.press('Escape');
 
-      await page.goto(`${env.baseURL}/ship`);
+      await page.goto('/ship');
       const ship = page.locator(`[data-testid="ship-project"][data-project="${name}"]`).getByTestId('ship-maintenance');
       const shipRow = ship.locator('[data-testid="maint-schedule"][data-kind="disk"]');
       await expect(shipRow).toBeVisible();
@@ -64,19 +63,18 @@ test.describe('Maintenance', () => {
       await expect(results.getByTestId('maint-result').first()).toContainText('used');
       await shot(page, 'maintenance-ship-1440.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
     }
   });
 
-  test('the phone’s Ship lists the check with its verdict and results', async ({ page, isMobile }) => {
+  test('the phone’s Ship lists the check with its verdict and results', async ({ page, isMobile, api }) => {
     test.skip(!isMobile, 'the desktop test above makes it in Settings');
-    const env = loadEnv();
-    await login(page, env, '/inbox');
+    await page.goto('/inbox');
     const name = `Maintenance phone ${Date.now()}`;
-    const proj = await api<{ id: string }>(page, 'POST', '/api/projects', { name });
+    const proj = await api<{ id: string }>('POST', '/api/projects', { name });
     try {
-      const sch = await api<Schedule>(page, 'POST', '/api/maintenance', { project: proj.id, kind: 'disk', interval: '1h' });
-      await page.goto(`${env.baseURL}/inbox/ship`);
+      const sch = await api<Schedule>('POST', '/api/maintenance', { project: proj.id, kind: 'disk', interval: '1h' });
+      await page.goto('/inbox/ship');
       const row = page.locator(`[data-schedule="${sch.sid}"]`);
       await expect(row).toBeVisible({ timeout: 20_000 });
       await expect(row.getByTestId('maint-verdict')).not.toHaveText('not run yet', { timeout: 45_000 });
@@ -85,7 +83,7 @@ test.describe('Maintenance', () => {
       await expectNoHorizontalOverflow(page, `[data-schedule="${sch.sid}"]`);
       await shot(page, 'maintenance-ship-390.png');
     } finally {
-      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      await api('DELETE', `/api/projects/${proj.id}`);
     }
   });
 });

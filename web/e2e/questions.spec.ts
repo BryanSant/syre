@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import { expect, Locator, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Locator, Page } from '@playwright/test';
+import { type Api, expect, test } from './fixtures';
 
 /**
  * Questions and steering (SYR-2Q0CH, PRD §5.8b) against the mock engine, which calls
@@ -10,43 +9,7 @@ import { E2E_STATE_FILE } from './global-setup';
  * the orchestrator decide.
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-}
-
 const QUESTION = 'Accept the shortened exit criteria on SYR-2Q0CH?';
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv): Promise<void> {
-  await page.goto(`${env.baseURL}/work`);
-  // Signed out, the login page offers pairing; the recovery key is the fallback.
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
-}
-
-async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, path, body }) => {
-      const res = await fetch(path, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, path, body },
-  ) as Promise<T>;
-}
 
 async function newChat(page: Page): Promise<Locator> {
   const chat = page.locator('[data-testid="chat-view"]');
@@ -104,9 +67,9 @@ interface QuestionRow {
  * answer. A timeout reports the question's delegation state, so a stall says which hop
  * (orchestrator turn, decision, delivery) it was stuck on.
  */
-async function expectOrchestratorAnswered(page: Page, sid: string): Promise<void> {
+async function expectOrchestratorAnswered(api: Api, sid: string): Promise<void> {
   const find = async () =>
-    (await api<{ questions: QuestionRow[] }>(page, 'GET', '/api/questions?status=all')).questions.find((x) => x.sid === sid);
+    (await api<{ questions: QuestionRow[] }>('GET', '/api/questions?status=all')).questions.find((x) => x.sid === sid);
   try {
     await expect.poll(async () => (await find())?.answer?.by?.actor, { timeout: 60_000 }).toBe('orchestrator');
   } catch (err) {
@@ -121,7 +84,8 @@ function assistant(chat: Locator, text: string): Locator {
 
 test.describe('Questions (mock engine)', () => {
   test.beforeEach(async ({ page }) => {
-    await signIn(page, loadEnv());
+    await page.goto('/work');
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
 
   test('answer via an option: the card explains the question; the agent gets the answer in-turn', async ({ page }) => {
@@ -141,6 +105,10 @@ test.describe('Questions (mock engine)', () => {
 
     await card.getByTestId('question-option-option_2').click();
     await expect(card.getByTestId('question-receipt')).toContainText('Sent “No, keep the strict exit criteria”');
+    // Answering moves the dialog on (or says All caught up and closes).
+    await expect(panel.getByTestId('questions-detail').locator(`[data-question="${sid}"]`)).toHaveCount(0, {
+      timeout: 5000,
+    });
     await closeDialog(panel);
     await expect(assistant(chat, 'Ask result: The user chose: "No, keep the strict exit criteria".')).toBeVisible();
   });
@@ -194,13 +162,13 @@ test.describe('Questions (mock engine)', () => {
     await expect(assistant(chat, 'Side conversation: The user asked what SYR-2Q0CH is')).toBeVisible();
   });
 
-  test('let the orchestrator decide: a receipt with its reason, then the agent gets it', async ({ page }) => {
+  test('let the orchestrator decide: a receipt with its reason, then the agent gets it', async ({ page, api }) => {
     // The orchestrator's turn starts a fresh agent session and its MCP connection, then the
     // decision waits out the grace period: three hops that can each be slow on a loaded
     // machine. Give the whole test room so the 30s default never cuts the wait short.
     test.setTimeout(90_000);
-    await api(page, 'PUT', '/api/questions/settings', { auto_delegate: [], delegation_grace_seconds: 1 });
-    await api(page, 'POST', '/api/chats/orchestrator', {});
+    await api('PUT', '/api/questions/settings', { auto_delegate: [], delegation_grace_seconds: 1 });
+    await api('POST', '/api/chats/orchestrator', {});
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
     const panel = await openQueue(page, sid);
@@ -209,7 +177,7 @@ test.describe('Questions (mock engine)', () => {
     // Handing it to the orchestrator moves the dialog on; the answer arrives in the chat.
     await expect(panel.getByTestId('questions-detail').locator(`[data-question="${sid}"]`)).toHaveCount(0, { timeout: 15_000 });
     await closeDialog(panel);
-    await expectOrchestratorAnswered(page, sid);
+    await expectOrchestratorAnswered(api, sid);
     await expect(assistant(chat, "The orchestrator answered on the user's behalf")).toBeVisible();
   });
 });
@@ -217,7 +185,8 @@ test.describe('Questions (mock engine)', () => {
 test.describe('Questions on a phone (390px)', () => {
   test.skip(({ isMobile }) => !isMobile, 'phone layout');
   test.beforeEach(async ({ page }) => {
-    await signIn(page, loadEnv());
+    await page.goto('/work');
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
 
   test('inbox, full-screen question, side-conversation sheet with pinned options, answer', async ({ page }) => {

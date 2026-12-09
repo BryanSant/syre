@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
-import { api, loadEnv, makeOrigin, signIn, type E2EEnv } from './changes-fixture';
+import { type Page } from '@playwright/test';
+import { type Api, type E2EEnv, expect, test } from './fixtures';
+import { makeOrigin } from './changes-fixture';
 
 /**
  * The epic consolidator in Plan (docs/design/epic-consolidator.md), end to end: an epic's
@@ -34,13 +35,13 @@ interface EpicRun {
  */
 const runFile = (env: E2EEnv) => path.join(env.tmpDir, 'epic-integration-run.json');
 
-async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
+async function runEpic(api: Api, env: E2EEnv): Promise<EpicRun> {
   const stamp = `epic-${Date.now().toString(36)}`;
   const origin = makeOrigin(env, 'epic');
-  const project = await api<{ id: string; sid: string }>(page, 'POST', '/api/projects', { name: `E2E ${stamp}` });
+  const project = await api<{ id: string; sid: string }>('POST', '/api/projects', { name: `E2E ${stamp}` });
   // A repo name of its own: the machine keeps one clone per repo name, and another spec's
   // "api" clone would be another origin.
-  const repo = await api<{ id: string }>(page, 'POST', `/api/projects/${project.id}/repos`, {
+  const repo = await api<{ id: string }>('POST', `/api/projects/${project.id}/repos`, {
     name: stamp,
     remote_url: origin,
     default_branch: 'main',
@@ -48,7 +49,7 @@ async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
     merge_style: 'squash',
   });
   const issue = (body: Record<string, unknown>) =>
-    api<{ id: string; sid: string }>(page, 'POST', '/api/issues', { project_id: project.id, status: 'ready', ...body });
+    api<{ id: string; sid: string }>('POST', '/api/issues', { project_id: project.id, status: 'ready', ...body });
   const epic = await issue({ kind: 'epic', title: `Checkout ${stamp}` });
   const child = await issue({
     kind: 'feature',
@@ -57,7 +58,7 @@ async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
     body: 'mock_write epic.txt from the child',
     hints: { agent: 'mock', machine: env.workerName },
   });
-  await api(page, 'PUT', `/api/issues/${child.id}/repos/${repo.id}`, {});
+  await api('PUT', `/api/issues/${child.id}/repos/${repo.id}`, {});
   await issue({ kind: 'chore', parent_id: epic.id, title: `Hold ${stamp}`, hints: { agent: 'mock', machine: 'nowhere' } });
   const other = await issue({
     kind: 'feature',
@@ -65,11 +66,11 @@ async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
     body: 'mock_write main.txt from main',
     hints: { agent: 'mock', machine: env.workerName },
   });
-  await api(page, 'PUT', `/api/issues/${other.id}/repos/${repo.id}`, {});
-  await api(page, 'POST', `/api/projects/${project.id}/autopilot`, { play: true });
+  await api('PUT', `/api/issues/${other.id}/repos/${repo.id}`, {});
+  await api('POST', `/api/projects/${project.id}/autopilot`, { play: true });
 
   try {
-    const integration = () => api<Integration>(page, 'GET', `/api/epics/${epic.id}/integration`);
+    const integration = () => api<Integration>('GET', `/api/epics/${epic.id}/integration`);
     await expect
       .poll(async () => (await integration()).merges.find((m) => m.issue_id === child.id)?.state, {
         timeout: 120_000,
@@ -77,7 +78,7 @@ async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
       })
       .toBe('merged');
     await expect
-      .poll(async () => (await api<{ issue: { status: string } }>(page, 'GET', `/api/issues/${other.id}`)).issue.status, {
+      .poll(async () => (await api<{ issue: { status: string } }>('GET', `/api/issues/${other.id}`)).issue.status, {
         timeout: 120_000,
         message: 'the other issue reaches review',
       })
@@ -86,7 +87,7 @@ async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
     await expect
       .poll(
         async () => {
-          const f = await api<{ tasks?: { id: string; issue_id?: string }[] }>(page, 'GET', '/api/fleet');
+          const f = await api<{ tasks?: { id: string; issue_id?: string }[] }>('GET', '/api/fleet');
           taskId = (f.tasks ?? []).find((t) => t.issue_id === other.id)?.id ?? '';
           return taskId;
         },
@@ -95,7 +96,7 @@ async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
       .not.toBe('');
 
     // The other issue lands on main: the epic's integration branch takes main's new head in.
-    const decided = await api<{ review?: { delivery_status?: string } }>(page, 'POST', `/api/tasks/${taskId}/review`, {
+    const decided = await api<{ review?: { delivery_status?: string } }>('POST', `/api/tasks/${taskId}/review`, {
       decision: 'approved',
       note: '',
     });
@@ -110,13 +111,13 @@ async function runEpic(page: Page, env: E2EEnv): Promise<EpicRun> {
     return { epicSid: epic.sid, childSid: child.sid, head };
   } finally {
     // Paused, the held child waits for no one: the epic stays open, its gate never runs.
-    await api(page, 'POST', `/api/projects/${project.id}/autopilot`, { play: false }).catch(() => undefined);
+    await api('POST', `/api/projects/${project.id}/autopilot`, { play: false }).catch(() => undefined);
   }
 }
 
 /** The epic's panel in Plan: the child's fan-in and main's head merged in. */
 async function expectEpicPanel(page: Page, env: E2EEnv, run: EpicRun): Promise<void> {
-  await page.goto(`${env.baseURL}/plan/${run.epicSid}`);
+  await page.goto(`/plan/${run.epicSid}`);
   // The desktop side panel, or the phone's sheet (the hidden one is in the page too).
   const panel = page.getByTestId('epic-integration').filter({ visible: true });
   await expect(panel).toBeVisible({ timeout: 20_000 });
@@ -130,23 +131,21 @@ async function expectEpicPanel(page: Page, env: E2EEnv, run: EpicRun): Promise<v
   await expect(sync.getByTestId('epic-sync-state')).toHaveText('merged');
 }
 
-test('an open epic’s integration branch takes in main’s new head', async ({ page, isMobile }) => {
+test('an open epic’s integration branch takes in main’s new head', async ({ page, isMobile, env, api }) => {
   test.skip(isMobile, 'the phone test below opens this epic in the sheet');
   test.setTimeout(300_000);
-  const env = loadEnv();
-  await signIn(page, env, '/plan');
-  const run = await runEpic(page, env);
+  await page.goto('/plan');
+  const run = await runEpic(api, env);
   fs.writeFileSync(runFile(env), JSON.stringify(run));
   await expectEpicPanel(page, env, run);
 });
 
-test('on a phone the epic’s sheet shows its integration', async ({ page, isMobile }) => {
+test('on a phone the epic’s sheet shows its integration', async ({ page, isMobile, env, api }) => {
   test.skip(!isMobile, 'the phone layout');
   test.setTimeout(300_000);
-  const env = loadEnv();
-  await signIn(page, env, '/plan');
+  await page.goto('/plan');
   const run: EpicRun = fs.existsSync(runFile(env))
     ? (JSON.parse(fs.readFileSync(runFile(env), 'utf8')) as EpicRun)
-    : await runEpic(page, env);
+    : await runEpic(api, env);
   await expectEpicPanel(page, env, run);
 });

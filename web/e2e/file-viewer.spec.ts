@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import { expect, test } from './fixtures';
 
 /**
  * Files from the chat (SYR-X0SMK), end to end against the suite's hub and syred: the mock
@@ -14,56 +13,23 @@ import { E2E_STATE_FILE } from './global-setup';
  * that survives a reload (SYR-48ZVG).
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workdir: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, p, body }) => {
-      const res = await fetch(p, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, p, body },
-  ) as Promise<T>;
-}
-
 test.use({ serviceWorkers: 'block' });
 
 test.skip(({ isMobile }) => isMobile, 'the file viewer is a desktop Work view');
 
-test('a written and edited file opens in the viewer, as a diff, as it is now, and docked', async ({ page }) => {
+test('a written and edited file opens in the viewer, as a diff, as it is now, and docked', async ({ page, env, api }) => {
   test.setTimeout(90_000);
-  const env = loadEnv();
   const repo = path.join(env.workdir, 'fileviewer-repo');
   fs.rmSync(repo, { recursive: true, force: true });
   fs.mkdirSync(repo, { recursive: true });
   execFileSync('git', ['init', '-q', repo]);
 
-  await page.goto(env.baseURL);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-
-  const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
+  const chat = await api<{ id: string; sid: string }>('POST', '/api/chats', {
     title: 'File viewer check',
     agent: 'mock',
     cwd: repo,
   });
-  await page.goto(`${env.baseURL}/work/${chat.sid}`);
+  await page.goto(`/work/${chat.sid}`);
   const reply = page.locator('[data-testid="session-tab"]').getByTestId('composer-input');
   await reply.fill('mock_edit_file please');
   await reply.press('Enter');
@@ -155,9 +121,8 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   await expect(fileTab).toHaveCount(0);
 });
 
-test('README previews render linked media, charts, and other file types', async ({ page }) => {
+test('README previews render linked media, charts, and other file types', async ({ page, env, api }) => {
   test.setTimeout(90_000);
-  const env = loadEnv();
   const repo = fs.mkdtempSync(path.join(env.workdir, 'file-previews-'));
   execFileSync('git', ['init', '-q', repo]);
   fs.writeFileSync(
@@ -211,18 +176,12 @@ test('README previews render linked media, charts, and other file types', async 
     '= AsciiDoc guide\n\nimage::assets/icon.svg[AsciiDoc icon]\n',
   );
 
-  await page.goto(env.baseURL);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-
-  const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', {
+  const chat = await api<{ id: string; sid: string }>('POST', '/api/chats', {
     title: 'File previews',
     agent: 'mock',
     cwd: repo,
   });
-  await page.goto(`${env.baseURL}/work/${chat.sid}`);
+  await page.goto(`/work/${chat.sid}`);
   const reply = page.locator('[data-testid="session-tab"]').getByTestId('composer-input');
   await reply.fill('Read the media guide');
   await reply.press('Enter');

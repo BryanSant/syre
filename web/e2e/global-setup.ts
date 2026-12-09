@@ -5,13 +5,14 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { request } from '@playwright/test';
 
 // One state file per checkout, so suites running in two checkouts at once never read each
 // other's hub.
-export const E2E_STATE_FILE = path.join(
-  os.tmpdir(),
-  `syre-playwright-e2e-${createHash('sha256').update(import.meta.dirname).digest('hex').slice(0, 12)}.json`,
-);
+const E2E_STATE_KEY = createHash('sha256').update(import.meta.dirname).digest('hex').slice(0, 12);
+export const E2E_STATE_FILE = path.join(os.tmpdir(), `syre-playwright-e2e-${E2E_STATE_KEY}.json`);
+/** The browser state of a session signed in with the recovery key (fixtures.ts's storageState). */
+export const E2E_AUTH_FILE = path.join(os.tmpdir(), `syre-playwright-e2e-${E2E_STATE_KEY}-auth.json`);
 
 /** The path of a binary built into <repo>/bin (`bin/syre`, `bin/syre.exe` on Windows). */
 export function repoBinary(repoRoot: string, name: 'syre' | 'syred'): string {
@@ -309,6 +310,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     try {
       await fs.promises.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       fs.rmSync(E2E_STATE_FILE, { force: true });
+      fs.rmSync(E2E_AUTH_FILE, { force: true });
     } catch {
       // ignore cleanup errors
     }
@@ -422,6 +424,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     );
   }
   await setMachinePolicy(baseURL, adminToken, workerId, E2E_MACHINE_POLICY).catch(failed);
+
+  // One signed-in session for every test (fixtures.ts): its cookie, as a browser keeps it.
+  const auth = await request.newContext({ baseURL });
+  const signIn = await auth.post('/api/auth/login', { data: { token: adminToken } });
+  if (!signIn.ok()) await failed(new Error(`POST /api/auth/login: ${signIn.status()} ${await signIn.text()}`));
+  await auth.storageState({ path: E2E_AUTH_FILE });
+  await auth.dispose();
 
   fs.writeFileSync(
     E2E_STATE_FILE,

@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, Locator, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
+import type { Locator, Page } from '@playwright/test';
+import { type Api, type E2EEnv, expect, loadEnv, test } from './fixtures';
+import { resumeFleetIfPaused } from './global-setup';
 
 /**
  * The mode UI (SYR-88NN9): users land in Work on desktop and in the Decisions inbox on a
@@ -12,55 +13,15 @@ import { E2E_STATE_FILE, resumeFleetIfPaused } from './global-setup';
  * Runs against the suite's hub with the mock worker.
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-  workerName: string;
-  workerSid: string;
-  workdir: string;
-  /** Where specs create the git repositories they dispatch into (an allowed root). */
-  reposDir: string;
-}
-
 const QUESTION = 'Accept the shortened exit criteria on SYR-2Q0CH?';
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function signIn(page: Page, env: E2EEnv, path = '/'): Promise<void> {
-  await page.goto(`${env.baseURL}${path}`);
-  // Signed out, the login page offers pairing; the recovery key is the fallback.
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
-}
-
-async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, path, body }) => {
-      const res = await fetch(path, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, path, body },
-  ) as Promise<T>;
-}
 
 /** Dispatches a mock task that waits for input (so it stays live) and returns its sid. */
 async function dispatchWaiting(
-  page: Page,
+  api: Api,
   env: E2EEnv,
   title: string,
 ): Promise<{ id: string; sid: string }> {
-  const res = await api<{ task_id: string }>(page, 'POST', '/api/tasks', {
+  const res = await api<{ task_id: string }>('POST', '/api/tasks', {
     worker_selector: { worker_id: env.workerId },
     agent: 'mock',
     repo_path: env.workdir,
@@ -73,9 +34,7 @@ async function dispatchWaiting(
   let sid = '';
   await expect
     .poll(async () => {
-      const t = await api<{ task_sid: string; status: string }>(
-        page,
-        'GET',
+      const t = await api<{ task_sid: string; status: string }>('GET',
         `/api/tasks/${res.task_id}`,
       );
       sid = t.task_sid;
@@ -85,8 +44,8 @@ async function dispatchWaiting(
   return { id: res.task_id, sid };
 }
 
-async function cancel(page: Page, id: string): Promise<void> {
-  await api(page, 'POST', `/api/tasks/${id}/cancel`).catch(() => undefined);
+async function cancel(api: Api, id: string): Promise<void> {
+  await api('POST', `/api/tasks/${id}/cancel`).catch(() => undefined);
 }
 
 /**
@@ -108,7 +67,7 @@ async function deleteOrchestratorChats(env: E2EEnv): Promise<void> {
 }
 
 /** Starts a mock agent chat in the orchestrator tab and has it ask the canned question. */
-async function askFromOrchestrator(page: Page): Promise<string> {
+async function askFromOrchestrator(page: Page, api: Api): Promise<string> {
   const chat = page.locator('[data-testid="chat-view"]');
   await chat.getByTestId('new-chat').click();
   const chip = chat.getByTestId('account-chip');
@@ -132,7 +91,7 @@ async function askFromOrchestrator(page: Page): Promise<string> {
           status: string;
           created_at: string;
         }>;
-      }>(page, 'GET', '/api/questions');
+      }>('GET', '/api/questions');
       const q = res.questions
         .filter((x) => x.prompt === QUESTION && x.status === 'open')
         .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
@@ -157,11 +116,8 @@ test.describe('Mode UI (desktop)', () => {
   });
   test.skip(({ isMobile }) => isMobile, 'desktop modes');
 
-  test('lands in Command with the mode header; keys 1–4 switch modes and the URL follows', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env);
+  test('lands in Command with the mode header; keys 1–4 switch modes and the URL follows', async ({ page }) => {
+    await page.goto('/');
     await expect(page).toHaveURL(/\/work$/);
     const nav = page.getByRole('navigation', { name: 'Views' });
     // The Nav Bar's links are icons, named by aria-label, with keys 1–6.
@@ -223,11 +179,8 @@ test.describe('Mode UI (desktop)', () => {
     await expect(page).toHaveURL(/\/fleet$/);
   });
 
-  test('the header\'s layout buttons hide and show the side panels, like VS Code\'s', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/work');
+  test('the header\'s layout buttons hide and show the side panels, like VS Code\'s', async ({ page }) => {
+    await page.goto('/work');
     const layout = page.getByRole('group', { name: 'Layout' });
     const left = layout.getByRole('button', { name: 'Work Queue panel' });
     const right = layout.getByRole('button', { name: 'Decisions panel' });
@@ -265,12 +218,9 @@ test.describe('Mode UI (desktop)', () => {
     await expect(rail(page)).toBeVisible();
   });
 
-  test('Command: a session opens as a closable tab with GOAL/NOW and controls; holds land in the rail', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env);
-    const task = await dispatchWaiting(page, env, 'Tidy the release notes');
+  test('Command: a session opens as a closable tab with GOAL/NOW and controls; holds land in the rail', async ({ page, env, api }) => {
+    await page.goto('/');
+    const task = await dispatchWaiting(api, env, 'Tidy the release notes');
     try {
       // Queue is the project story: the line sits in its project's section with the
       // spinner; a task waiting for input is asking and offers "→ Decisions".
@@ -376,16 +326,15 @@ test.describe('Mode UI (desktop)', () => {
         page.getByTestId('work-tabs').locator(`[data-tab="${task.sid}"]`),
       ).toHaveCount(0);
     } finally {
-      await cancel(page, task.id);
+      await cancel(api, task.id);
     }
   });
 
-  test('Decisions: every item opens the one dialog; it walks the queue and answering moves on', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env);
-    const sid = await askFromOrchestrator(page);
+  // Answering from the dialog (the agent gets the answer, the dialog moves on) is
+  // questions.spec.ts's; this is how every way in reaches the one dialog.
+  test('Decisions: every item opens the one dialog on its question, with its place in the queue', async ({ page, api }) => {
+    await page.goto('/');
+    const sid = await askFromOrchestrator(page, api);
 
     // The rail lists it as the shared compact item; the left pane carries none.
     const item = rail(page).locator(`[data-testid="decision-item"][data-question="${sid}"]`);
@@ -422,27 +371,22 @@ test.describe('Mode UI (desktop)', () => {
     await page.keyboard.press('Escape'); // closes the side conversation first
     await expect(dialog.getByTestId('side-conversation')).toHaveCount(0);
 
-    // The header count opens it too; answering moves on (or says All caught up and closes).
+    // The header count opens it too.
     await page.getByTestId('questions-close').click();
+    await expect(dialog).toBeHidden();
     await page.getByTestId('decisions-count').click();
+    await expect(dialog).toBeVisible();
     await dialog.locator(`[data-queue-item="${sid}"]`).click();
-    await dialog.getByTestId('questions-detail').getByTestId('question-option-option_2').click();
     await expect(
-      dialog.getByTestId('questions-detail').locator(`[data-question="${sid}"]`),
-    ).toHaveCount(0, { timeout: 5000 });
-    await expect(
-      chat
-        .getByTestId('assistant-message')
-        .filter({ hasText: 'The user chose: "No, keep the strict exit criteria"' }),
-    ).toBeVisible();
-    if (await dialog.isVisible()) await page.keyboard.press('Escape');
+      dialog.getByTestId('questions-detail').getByTestId('question-card'),
+    ).toHaveAttribute('data-question', sid);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
   });
 
-  test('Work: board with lanes and columns, review panel, board/list toggle', async ({ page }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/plan');
-    const task = await dispatchWaiting(
-      page,
+  test('Work: board with lanes and columns, review panel, board/list toggle', async ({ page, env, api }) => {
+    await page.goto('/plan');
+    const task = await dispatchWaiting(api,
       env,
       'Write the migration guide\n- cover the new config keys\n- link the changelog',
     );
@@ -478,7 +422,7 @@ test.describe('Mode UI (desktop)', () => {
       ).toBeVisible();
       const reviews = await api<{
         reviews: Array<{ task_id?: string; expedite: boolean; sid: string }>;
-      }>(page, 'GET', '/api/reviews');
+      }>('GET', '/api/reviews');
       expect(reviews.reviews.find((r) => r.task_id === task.id)).toMatchObject({
         expedite: true,
         sid: expect.stringMatching(/^rv[0-9a-z]{5,12}$/),
@@ -504,15 +448,12 @@ test.describe('Mode UI (desktop)', () => {
       await page.keyboard.press('ControlOrMeta+b');
       await expect(page.getByTestId('work-board')).toBeVisible();
     } finally {
-      await cancel(page, task.id);
+      await cancel(api, task.id);
     }
   });
 
-  test('Work: a finished change waits in Review; Approve moves it to Done today', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/plan');
+  test('Work: a finished change waits in Review; Approve moves it to Done today', async ({ page, env, api }) => {
+    await page.goto('/plan');
     // A git checkout for the agent to change (the mock touches a file and leaves it uncommitted).
     const repo = fs.mkdtempSync(path.join(env.reposDir, 'review-'));
     try {
@@ -524,7 +465,7 @@ test.describe('Mode UI (desktop)', () => {
       fs.writeFileSync(path.join(repo, 'README.md'), '# demo\n');
       git('add', 'README.md');
       git('commit', '-qm', 'init');
-      const res = await api<{ task_id: string }>(page, 'POST', '/api/tasks', {
+      const res = await api<{ task_id: string }>('POST', '/api/tasks', {
         worker_selector: { worker_id: env.workerId },
         agent: 'mock',
         repo_path: repo,
@@ -539,9 +480,7 @@ test.describe('Mode UI (desktop)', () => {
       let sid = '';
       await expect
         .poll(async () => {
-          const t = await api<{ task_sid: string; status: string }>(
-            page,
-            'GET',
+          const t = await api<{ task_sid: string; status: string }>('GET',
             `/api/tasks/${res.task_id}`,
           );
           sid = t.task_sid;
@@ -580,11 +519,8 @@ test.describe('Mode UI (desktop)', () => {
     }
   });
 
-  test('Work: Approve in direct mode pushes to a local bare remote; pr_merge without forge shows compare URL text', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/plan');
+  test('Work: Approve in direct mode pushes to a local bare remote; pr_merge without forge shows compare URL text', async ({ page, env, api }) => {
+    await page.goto('/plan');
     const base = fs.mkdtempSync(path.join(env.reposDir, 'delivery-'));
     const bare = path.join(base, 'origin.git');
     const repoDirect = path.join(base, 'repo-direct');
@@ -608,7 +544,7 @@ test.describe('Mode UI (desktop)', () => {
       gitIn(repoDirect, 'remote', 'add', 'origin', bare);
       gitIn(repoDirect, 'push', '-u', 'origin', 'main');
 
-      const createdDirect = await api<{ id: string }>(page, 'POST', '/api/projects/p00000/repos', {
+      const createdDirect = await api<{ id: string }>('POST', '/api/projects/p00000/repos', {
         name: 'e2e-direct',
         remote_url: bare,
         default_branch: 'main',
@@ -617,7 +553,7 @@ test.describe('Mode UI (desktop)', () => {
       });
       repoDirectId = createdDirect.id;
 
-      const directTask = await api<{ task_id: string }>(page, 'POST', '/api/tasks', {
+      const directTask = await api<{ task_id: string }>('POST', '/api/tasks', {
         worker_selector: { worker_id: env.workerId },
         repo_id: repoDirectId,
         agent: 'mock',
@@ -633,9 +569,7 @@ test.describe('Mode UI (desktop)', () => {
       let directSid = '';
       await expect
         .poll(async () => {
-          const t = await api<{ task_sid: string; status: string }>(
-            page,
-            'GET',
+          const t = await api<{ task_sid: string; status: string }>('GET',
             `/api/tasks/${directTask.task_id}`,
           );
           directSid = t.task_sid;
@@ -672,7 +606,7 @@ test.describe('Mode UI (desktop)', () => {
       gitIn(repoPR, 'commit', '-qm', 'init');
       gitIn(repoPR, 'remote', 'add', 'origin', bare);
 
-      const createdPR = await api<{ id: string }>(page, 'POST', '/api/projects/p00000/repos', {
+      const createdPR = await api<{ id: string }>('POST', '/api/projects/p00000/repos', {
         name: 'e2e-pr-merge',
         remote_url: `${bare}#pr`,
         default_branch: 'main',
@@ -681,7 +615,7 @@ test.describe('Mode UI (desktop)', () => {
       });
       repoPRId = createdPR.id;
 
-      const prTask = await api<{ task_id: string }>(page, 'POST', '/api/tasks', {
+      const prTask = await api<{ task_id: string }>('POST', '/api/tasks', {
         worker_selector: { worker_id: env.workerId },
         repo_id: repoPRId,
         agent: 'mock',
@@ -697,9 +631,7 @@ test.describe('Mode UI (desktop)', () => {
       let prSid = '';
       await expect
         .poll(async () => {
-          const t = await api<{ task_sid: string; status: string }>(
-            page,
-            'GET',
+          const t = await api<{ task_sid: string; status: string }>('GET',
             `/api/tasks/${prTask.task_id}`,
           );
           prSid = t.task_sid;
@@ -717,22 +649,19 @@ test.describe('Mode UI (desktop)', () => {
       if (await dialog.isVisible()) await page.keyboard.press('Escape');
     } finally {
       if (repoDirectId)
-        await api(page, 'DELETE', `/api/projects/p00000/repos/${repoDirectId}`).catch(
+        await api('DELETE', `/api/projects/p00000/repos/${repoDirectId}`).catch(
           () => undefined,
         );
       if (repoPRId)
-        await api(page, 'DELETE', `/api/projects/p00000/repos/${repoPRId}`).catch(() => undefined);
+        await api('DELETE', `/api/projects/p00000/repos/${repoPRId}`).catch(() => undefined);
       // Retried: on Windows a git the machine ran in these checkouts can still be exiting.
       await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
   });
 
-  test('Fleet: machine rows with sessions, load strips over the range picker (12h default), the queue', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/fleet');
-    const task = await dispatchWaiting(page, env, 'Fleet row session');
+  test('Fleet: machine rows with sessions, load strips over the range picker (12h default), the queue', async ({ page, env, api }) => {
+    await page.goto('/fleet');
+    const task = await dispatchWaiting(api, env, 'Fleet row session');
     try {
       const row = page.getByTestId('fleet-machines').locator(`[data-machine="${env.workerSid}"]`);
       await expect(row.getByRole('heading', { name: env.workerName })).toBeVisible();
@@ -784,19 +713,16 @@ test.describe('Mode UI (desktop)', () => {
       await card.click();
       await expect(page).toHaveURL(new RegExp(`/work/${task.sid}$`));
     } finally {
-      await cancel(page, task.id);
+      await cancel(api, task.id);
     }
   });
 
-  test('Wall: tiles stream live sessions, layouts and pins; tiles stay where they are', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env);
-    const a = await dispatchWaiting(page, env, 'Wall tile A');
-    const b = await dispatchWaiting(page, env, 'Wall tile B');
+  test('Wall: tiles stream live sessions, layouts and pins; tiles stay where they are', async ({ page, env, api }) => {
+    await page.goto('/');
+    const a = await dispatchWaiting(api, env, 'Wall tile A');
+    const b = await dispatchWaiting(api, env, 'Wall tile B');
     try {
-      await page.goto(`${env.baseURL}/observe`);
+      await page.goto('/observe');
       const grid = page.getByTestId('observe-grid');
       await expect(grid.locator(`[data-tile="${a.sid}"]`)).toBeVisible();
       await expect(grid.locator(`[data-tile="${b.sid}"]`)).toBeVisible();
@@ -814,7 +740,7 @@ test.describe('Mode UI (desktop)', () => {
       expect(before.indexOf(b.sid)).toBeLessThan(before.indexOf(a.sid));
 
       // Tiles don't move when a session changes state.
-      await api(page, 'POST', '/api/holds', { task_id: a.id });
+      await api('POST', '/api/holds', { task_id: a.id });
       await expect(grid.locator(`[data-tile="${a.sid}"] [data-control="HELD"]`)).toBeVisible();
       expect(await order()).toEqual(before);
 
@@ -844,16 +770,13 @@ test.describe('Mode UI (desktop)', () => {
       await grid.getByTestId(`remove-${b.sid}`).click();
       await expect(page.getByTestId('observe-summary')).toContainText('pinned 0');
     } finally {
-      await cancel(page, a.id);
-      await cancel(page, b.id);
+      await cancel(api, a.id);
+      await cancel(api, b.id);
     }
   });
 
-  test('Pause all is quiet and asks first (Cancel is the default); Resume needs no confirmation', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/plan');
+  test('Pause all is quiet and asks first (Cancel is the default); Resume needs no confirmation', async ({ page }) => {
+    await page.goto('/plan');
     await page.getByTestId('pause-everything').click();
     const dialog = page.getByRole('dialog', { name: 'Pause everything?' });
     await expect(dialog).toBeVisible();
@@ -868,11 +791,8 @@ test.describe('Mode UI (desktop)', () => {
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
   });
 
-  test('desktop keeps its compact sizes: the touch tokens stay off (SYR-9JXAV)', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/work');
+  test('desktop keeps its compact sizes: the touch tokens stay off (SYR-9JXAV)', async ({ page }) => {
+    await page.goto('/work');
     const chat = page.locator('[data-testid="chat-view"]');
     const fs = await chat
       .getByTestId('composer-input')
@@ -896,14 +816,11 @@ test.describe('Mode UI (phone)', () => {
   });
   test.skip(({ isMobile }) => !isMobile, 'phone inbox');
 
-  test('lands in the Decisions inbox; session detail has big controls; fleet is read-only', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env);
+  test('lands in the Decisions inbox; session detail has big controls; fleet is read-only', async ({ page, env, api }) => {
+    await page.goto('/');
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(page.getByTestId('mobile-banner')).toBeVisible();
-    const task = await dispatchWaiting(page, env, 'Phone check task');
+    const task = await dispatchWaiting(api, env, 'Phone check task');
     try {
       await page.getByTestId('mobile-working').click();
       const line = page.locator(`[data-work-item="${task.sid}"]`);
@@ -933,15 +850,12 @@ test.describe('Mode UI (phone)', () => {
         page.getByTestId('mobile-fleet').locator(`[data-machine="${env.workerName}"]`),
       ).toBeVisible();
     } finally {
-      await cancel(page, task.id);
+      await cancel(api, task.id);
     }
   });
 
-  test('the emergency pause is a quiet link behind a confirm sheet with Cancel first', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env);
+  test('the emergency pause is a quiet link behind a confirm sheet with Cancel first', async ({ page }) => {
+    await page.goto('/');
     const link = page.getByTestId('mobile-pause');
     await expect(link).toHaveText(/Emergency: pause everything/);
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -953,14 +867,11 @@ test.describe('Mode UI (phone)', () => {
     await expect(page.getByTestId('mobile-fleet-state')).toHaveText('FLEET: RUNNING');
   });
 
-  test('nothing floats over the terminal quick keys after Take control (SYR-WKJM6)', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env);
-    const task = await dispatchWaiting(page, env, 'Phone quick keys task');
+  test('nothing floats over the terminal quick keys after Take control (SYR-WKJM6)', async ({ page, env, api }) => {
+    await page.goto('/');
+    const task = await dispatchWaiting(api, env, 'Phone quick keys task');
     try {
-      await page.goto(`${env.baseURL}/work/${task.sid}`);
+      await page.goto(`/work/${task.sid}`);
       await page.getByTestId('take-control').click();
       for (const name of ['Ctrl+C', 'Esc', 'Tab', 'Enter']) {
         const key = page.getByRole('button', { name, exact: true });
@@ -974,33 +885,34 @@ test.describe('Mode UI (phone)', () => {
         expect(topmost, `${name} key is covered`).toBe(true);
       }
     } finally {
-      await cancel(page, task.id);
+      await cancel(api, task.id);
     }
   });
 
-  test('touch sizing: 16px type, 44px composer and session controls along the bottom (SYR-9JXAV)', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/work');
+  test('touch sizing: 16px type, 44px composer and session controls along the bottom (SYR-9JXAV)', async ({ page, env, api }) => {
+    await page.goto('/work');
     const chat = page.locator('[data-testid="chat-view"]');
     // 16px fields, so iOS doesn't zoom in on focus.
     const fs = await chat
       .getByTestId('composer-input')
       .evaluate((el) => getComputedStyle(el).fontSize);
     expect(parseFloat(fs)).toBeGreaterThanOrEqual(16);
-    const targets = [chat.getByTestId('send-button')];
-    if ((await chat.getByTestId('mic-button').count()) > 0)
-      targets.push(chat.getByTestId('mic-button'));
+    // The mic shows exactly where the browser can dictate, and is then a 44px target too.
+    const canDictate = await page.evaluate(
+      () => 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window,
+    );
+    const mic = chat.getByTestId('mic-button');
+    await expect(mic).toHaveCount(canDictate ? 1 : 0);
+    const targets = canDictate ? [chat.getByTestId('send-button'), mic] : [chat.getByTestId('send-button')];
     for (const t of targets) {
       const box = (await t.boundingBox())!;
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);
     }
 
-    const task = await dispatchWaiting(page, env, 'Phone sizing task');
+    const task = await dispatchWaiting(api, env, 'Phone sizing task');
     try {
-      await page.goto(`${env.baseURL}/work/${task.sid}`);
+      await page.goto(`/work/${task.sid}`);
       // The session's actions sit along the bottom, in thumb reach, every one 44px.
       const bar = page.getByTestId('session-actions');
       await expect(bar.getByTestId('take-control')).toBeVisible();
@@ -1013,17 +925,14 @@ test.describe('Mode UI (phone)', () => {
         await expect.poll(async () => (await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
     } finally {
-      await cancel(page, task.id);
+      await cancel(api, task.id);
     }
   });
 
-  test('a decision item opens the dialog as a full-screen sheet; answering moves on', async ({
-    page,
-  }) => {
-    const env = loadEnv();
-    await signIn(page, env, '/work');
-    const sid = await askFromOrchestrator(page);
-    await page.goto(`${env.baseURL}/inbox`);
+  test('a decision item opens the dialog as a full-screen sheet; answering moves on', async ({ page, api }) => {
+    await page.goto('/work');
+    const sid = await askFromOrchestrator(page, api);
+    await page.goto('/inbox');
     const item = page.locator(`[data-testid="mobile-decisions"] [data-question="${sid}"]`);
     expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await item.click();

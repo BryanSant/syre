@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * Settings → Editor (SYR-1KFC1, SYR-X4DDA), against the suite's hub: the browser is on the
@@ -11,38 +11,12 @@ import { E2E_STATE_FILE } from './global-setup';
  * Set SYRE_SHOTS_DIR to save screenshots.
  */
 
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-}
-
 interface EditorSettings {
   app: string;
   command: string;
   local: boolean;
   resolved: { kind: string; name: string };
   machines: { worker_id: string; local: boolean }[];
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
-
-async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ method, p, body }) => {
-      const res = await fetch(p, {
-        method,
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${await res.text()}`);
-      return res.json();
-    },
-    { method, p, body },
-  ) as Promise<T>;
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -56,16 +30,11 @@ test.use({ serviceWorkers: 'block' });
 
 test.skip(({ isMobile }) => isMobile, 'desktop Settings');
 
-test('Settings → Editor picks the editor the hub opens files in', async ({ page }) => {
-  const env = loadEnv();
-  await page.goto(`${env.baseURL}/work`);
-  await page.getByRole('button', { name: 'Use recovery key' }).click();
-  await page.locator('#token').fill(env.adminToken);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('#token')).toBeHidden();
+test('Settings → Editor picks the editor the hub opens files in', async ({ page, env, api }) => {
+  await page.goto('/work');
   await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 
-  const before = await api<EditorSettings>(page, 'GET', '/api/settings/editor');
+  const before = await api<EditorSettings>('GET', '/api/settings/editor');
   expect(before.local).toBe(true);
   try {
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -80,7 +49,7 @@ test('Settings → Editor picks the editor the hub opens files in', async ({ pag
     await sec.getByTestId('editor-save').click();
     await expect(sec.getByTestId('editor-resolved')).toHaveText('Opens in the system default app');
     // With no editor installed (CI), Automatic already reads so: wait for the save itself.
-    await expect.poll(async () => (await api<EditorSettings>(page, 'GET', '/api/settings/editor')).app).toBe('system');
+    await expect.poll(async () => (await api<EditorSettings>('GET', '/api/settings/editor')).app).toBe('system');
 
     await sec.getByTestId('editor-app').selectOption('custom');
     await sec.getByTestId('editor-command').fill('myedit --goto {path}:{line}');
@@ -88,10 +57,10 @@ test('Settings → Editor picks the editor the hub opens files in', async ({ pag
     await expect(sec.getByTestId('editor-resolved')).toHaveText('Opens in your editor command');
     await shot(page, 'settings-editor.png');
 
-    const saved = await api<EditorSettings>(page, 'GET', '/api/settings/editor');
+    const saved = await api<EditorSettings>('GET', '/api/settings/editor');
     expect(saved.app).toBe('custom');
     expect(saved.command).toBe('myedit --goto {path}:{line}');
   } finally {
-    await api(page, 'PUT', '/api/settings/editor', { app: before.app === 'custom' ? 'auto' : before.app });
+    await api('PUT', '/api/settings/editor', { app: before.app === 'custom' ? 'auto' : before.app });
   }
 });

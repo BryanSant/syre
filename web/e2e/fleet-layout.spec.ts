@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, Page, WebSocketRoute, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import type { Page, WebSocketRoute } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * Fleet machine rows with a long machine name: the name gets the room, the transport
@@ -10,16 +10,6 @@ import { E2E_STATE_FILE } from './global-setup';
  * name arrives as a fleet.update frame for the suite's real machine. Set
  * SYRE_SHOTS_DIR (and SYRE_SHOT_PREFIX) to save screenshots.
  */
-
-interface E2EEnv {
-  baseURL: string;
-  adminToken: string;
-  workerId: string;
-}
-
-function loadEnv(): E2EEnv {
-  return JSON.parse(fs.readFileSync(E2E_STATE_FILE, 'utf8')) as E2EEnv;
-}
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['SYRE_SHOTS_DIR'];
@@ -33,8 +23,7 @@ const LONG_NAME = 'mac-studio-build-farm-rack-03';
 test.skip(({ isMobile }) => isMobile, 'desktop Fleet (it checks the 390 px row itself)');
 
 test.describe('Fleet machine row layout', () => {
-  test('a long machine name is not truncated by its badges at 1440 and 390 px', async ({ page }) => {
-    const env = loadEnv();
+  test('a long machine name is not truncated by its badges at 1440 and 390 px', async ({ page, env }) => {
     // The machine keeps reporting (load, facts): every copy of it the hub sends, over the
     // socket or in a fleet snapshot, carries the long name and the SSH transport, so a
     // real update can never put the short name back mid-test.
@@ -66,11 +55,7 @@ test.describe('Fleet machine row layout', () => {
       const res = await route.fetch();
       await route.fulfill({ response: res, body: rewrite(await res.text()) as string });
     });
-    await page.goto(`${env.baseURL}/fleet`);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
+    await page.goto('/fleet');
 
     const snap = await page.evaluate(async () => (await fetch('/api/fleet', { credentials: 'same-origin' })).json());
     const worker = (snap.workers as Array<Record<string, unknown>>).find((w) => w['id'] === env.workerId)!;
@@ -100,8 +85,7 @@ test.describe('Fleet machine row layout', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
-  test('a machine pause shows a paused-until badge and ends from the machine detail', async ({ page }) => {
-    const env = loadEnv();
+  test('a machine pause shows a paused-until badge and ends from the machine detail', async ({ page, env }) => {
     let markConnected: () => void = () => {};
     const socketUp = new Promise<void>((resolve) => {
       markConnected = resolve;
@@ -112,11 +96,7 @@ test.describe('Fleet machine row layout', () => {
       ws.onMessage((m) => server.send(m));
       server.onMessage((m) => ws.send(m));
     });
-    await page.goto(`${env.baseURL}/fleet`);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
+    await page.goto('/fleet');
     await socketUp;
 
     const snap = await page.evaluate(async () => (await fetch('/api/fleet', { credentials: 'same-origin' })).json());
@@ -165,8 +145,7 @@ test.describe('Fleet machine row layout', () => {
     }
   });
 
-  test('a provider disable shows on the fleet until it ends', async ({ page }) => {
-    const env = loadEnv();
+  test('a provider disable shows on the fleet until it ends', async ({ page, env }) => {
     let markConnected: () => void = () => {};
     const socketUp = new Promise<void>((resolve) => {
       markConnected = resolve;
@@ -177,11 +156,7 @@ test.describe('Fleet machine row layout', () => {
       ws.onMessage((m) => server.send(m));
       server.onMessage((m) => ws.send(m));
     });
-    await page.goto(`${env.baseURL}/fleet`);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
+    await page.goto('/fleet');
     await socketUp;
 
     const snap = await page.evaluate(async () => (await fetch('/api/fleet', { credentials: 'same-origin' })).json());
@@ -249,13 +224,8 @@ test.describe('Fleet machine row layout', () => {
       }
     }
   });
-  test('the machine role is shown and editable from the machine details (SYR-FSQP8)', async ({ page }) => {
-    const env = loadEnv();
-    await page.goto(`${env.baseURL}/fleet`);
-    await page.getByRole('button', { name: 'Use recovery key' }).click();
-    await page.locator('#token').fill(env.adminToken);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.locator('#token')).toBeHidden();
+  test('the machine role is shown and editable from the machine details (SYR-FSQP8)', async ({ page, env }) => {
+    await page.goto('/fleet');
     const snap = await page.evaluate(async () => (await fetch('/api/fleet', { credentials: 'same-origin' })).json());
     const worker = (snap.workers as Array<Record<string, unknown>>).find((w) => w['id'] === env.workerId)!;
     const sid = worker['sid'] as string;
