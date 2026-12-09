@@ -174,16 +174,27 @@ func (s *Service) Uninstall(ctx context.Context, w store.Worker, connected bool,
 	actx := audit.WithActor(context.WithoutCancel(ctx), actor.User, actor.Source)
 	switch w.Launch {
 	case store.LaunchLocal, store.LaunchSSH:
-		s.background.Go(func(hctx context.Context) {
+		// A hub that stops before the uninstall runs keeps it pending, due when it next
+		// starts (RunRemovals).
+		stopped := func() {
+			rec.NextAt = rec.RemovedAt
+			s.putRemoval(actx, rec)
+			s.auditUninstall(actx, rec, false, "The hub stopped before it could uninstall syred from "+machineLabel(rec)+"; it tries again when it next starts", "")
+		}
+		started := s.background.Go(func(hctx context.Context) {
 			if connected {
 				select {
 				case <-hctx.Done():
+					stopped()
 					return
 				case <-time.After(removalSettle):
 				}
 			}
 			s.attemptUninstall(audit.WithActor(hctx, actor.User, actor.Source), rec)
 		})
+		if !started {
+			stopped()
+		}
 	default:
 		if connected {
 			s.auditUninstall(actx, rec, true, "syred on "+machineLabel(rec)+" uninstalls itself (the hub closed its connection with code 4001)", "")
@@ -331,7 +342,7 @@ func (s *Service) auditUninstall(ctx context.Context, rec PendingRemoval, ok boo
 	})
 }
 
-// retryRemovals runs the due ssh removals and expires old manual ones.
+// retryRemovals runs the due ssh and local removals and expires old manual ones.
 func (s *Service) retryRemovals(ctx context.Context) {
 	now := s.clock()
 	var due []PendingRemoval
@@ -339,11 +350,12 @@ func (s *Service) retryRemovals(ctx context.Context) {
 	s.updateRemovals(ctx, func(list []PendingRemoval) []PendingRemoval {
 		out := list[:0]
 		for _, p := range list {
+			hubInstalled := p.Launch == store.LaunchSSH || p.Launch == store.LaunchLocal
 			switch {
-			case p.Launch != store.LaunchSSH && now.Sub(p.RemovedAt) >= removalExpiry:
+			case !hubInstalled && now.Sub(p.RemovedAt) >= removalExpiry:
 				expired = append(expired, p)
 				continue
-			case p.Launch == store.LaunchSSH && !now.Before(p.NextAt):
+			case hubInstalled && !now.Before(p.NextAt):
 				due = append(due, p)
 			}
 			out = append(out, p)

@@ -205,6 +205,31 @@ func TestRemoveSSHMachineRetriesWhenUnreachable(t *testing.T) {
 	}
 }
 
+// stopping is a hub that is shutting down: it starts no background work.
+type stopping struct{}
+
+func (stopping) Go(func(ctx context.Context)) bool { return false }
+
+// An uninstall the hub stops before running stays pending, recorded, and runs when the
+// hub next starts.
+func TestUninstallAtShutdownStaysPending(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.svc.background = stopping{}
+	ctx := context.Background()
+	r.svc.Uninstall(ctx, store.Worker{ID: remoteID, Name: "box", Launch: store.LaunchSSH, SSHTarget: "me@box"}, false, nil)
+	if p := r.pending(t); len(p) != 1 || p[0].WorkerID != remoteID {
+		t.Fatalf("pending = %+v, want box's uninstall", p)
+	}
+	if msgs := r.audit.messages(AuditUninstall); len(msgs) != 1 || !strings.Contains(msgs[0], "tries again when it next starts") {
+		t.Fatalf("audits = %q", msgs)
+	}
+	r.svc.retryRemovals(ctx)
+	if r.un.n() != 1 || len(r.pending(t)) != 0 {
+		t.Fatalf("after the next start: calls=%d pending=%+v", r.un.n(), r.pending(t))
+	}
+}
+
 // Even a stray attempt checks first that the machine is gone: one in use again is
 // never uninstalled, and its pending removal is dropped.
 func TestAttemptLeavesMachineInUse(t *testing.T) {
