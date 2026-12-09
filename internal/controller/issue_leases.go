@@ -547,10 +547,20 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		if err != nil || !claimed {
 			continue
 		}
+		dispatchUnit := effectiveDispatchUnitForProject(fleetUnit, autopilotProjects[tk.ProjectID])
+		pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
+		if err != nil {
+			// The issue goes back to ready, and inspect says why it waits.
+			h.logger.Warn("compile dispatch packet failed; releasing lease", "issue_id", tk.ID, "err", err)
+			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
+			h.noteWaiting(ctx, "issue:"+tk.ID, issueKey, PlacementOutcome{Rejected: []Rejection{{
+				WorkerID: w.ID, WorkerName: w.Name, Reason: "dispatch packet: " + err.Error(),
+			}}}, placementWorkInfo{peak: peak, routing: routingDec, dispatchUnit: dispatchUnit})
+			continue
+		}
 		if affPlan.epicID != "" {
 			passEpicWorkers[affPlan.epicID] = w.ID
 		}
-		dispatchUnit := effectiveDispatchUnitForProject(fleetUnit, autopilotProjects[tk.ProjectID])
 		h.logPlacement(ctx, "issue:"+tk.ID, issueKey, "scheduler", w.ID, pout, placementWorkInfo{
 			peak:         peak,
 			dispatchUnit: dispatchUnit,
@@ -558,13 +568,6 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			routing:      routingDec,
 		})
 		h.notePlaced("issue:" + tk.ID)
-
-		pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
-		if err != nil {
-			h.logger.Warn("compile dispatch packet failed; releasing lease", "issue_id", tk.ID, "err", err)
-			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			continue
-		}
 		prompt := FormatDispatchPrompt(pkt)
 
 		branch := firstBinding.TargetBranch
