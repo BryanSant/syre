@@ -46,7 +46,8 @@ func TestHubKeepsQuietButLiveWorker(t *testing.T) {
 	th.h.LinkDead = time.Second
 	const id = "quiet-worker"
 	th.connectWorker(t, testWorkerInfo(id, "quiet"), nil, id)
-	time.Sleep(3 * time.Second) // 3x LinkDead
+	// Real pings over a real socket: the link has to outlive LinkDead in wall time.
+	time.Sleep(2 * th.h.LinkDead)
 	if !th.h.IsWorkerConnected(id) {
 		t.Fatal("a live link was dropped")
 	}

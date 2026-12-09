@@ -150,7 +150,18 @@ func TestRefPollingEndToEnd(t *testing.T) {
 	if sent, err := protocol.DecodePayload[protocol.PipelineRun](build.expect(protocol.MsgPipelineRun, 5*time.Second)); err != nil || sent.SHA != pushed {
 		t.Fatalf("pipeline.run %+v %v", sent, err)
 	}
-	time.Sleep(2500 * time.Millisecond) // two more polls of an unchanged remote
+	// Two more polls of the unchanged remote, run here rather than waited for: each is
+	// due (its time is past the last poll's next), and from now on only these poll.
+	later := time.Now()
+	poll := func() {
+		t.Helper()
+		later = later.Add(time.Hour)
+		if err := cs.h.mods.githost.PollRemotes(ctx, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll()
+	poll()
 	if got := runs(); len(got) != 1 {
 		t.Fatalf("an unchanged remote started more runs: %+v", got)
 	}
@@ -166,11 +177,11 @@ func TestRefPollingEndToEnd(t *testing.T) {
 	}
 	waitFor(t, 10*time.Second, "the merge's run", func() bool { return len(runs()) == 2 })
 	gittest.Run(t, work, "push", "-q", "origin", "HEAD:main")
-	waitFor(t, 10*time.Second, "a poll that sees the merge on the remote", func() bool {
-		heads, _ := cs.h.mods.githost.RemoteHeads(ctx)
-		return len(heads) == 1 && heads[0].SHA == merged
-	})
-	time.Sleep(1500 * time.Millisecond) // more polls of the merged remote
+	poll() // sees the merge on the remote
+	if heads, _ := cs.h.mods.githost.RemoteHeads(ctx); len(heads) != 1 || heads[0].SHA != merged {
+		t.Fatalf("the poll after the merge's push saw %+v", heads)
+	}
+	poll() // and again
 	got := runs()
 	if len(got) != 2 || got[0].SHA != merged || got[0].Trigger != pipeline.TriggerMerge || got[1].SHA != pushed {
 		t.Fatalf("runs after Syre's own merge: %+v", got)
