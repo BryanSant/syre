@@ -38,13 +38,7 @@ func (s *SQLiteStore) UpsertAttempt(ctx context.Context, a store.Attempt) (store
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var out store.Attempt
-	for try := 0; try < 2; try++ {
-		out, err = upsertAttemptTx(ctx, tx, a)
-		if err == nil || !IsUnique(err) || try == 1 {
-			break
-		}
-	}
+	out, err := upsertAttemptTx(ctx, tx, a)
 	if err != nil {
 		return store.Attempt{}, err
 	}

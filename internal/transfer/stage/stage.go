@@ -195,11 +195,11 @@ func Prune(stateDir string, maxAge time.Duration) {
 	}
 	for _, e := range ents {
 		n := e.Name()
-		if !strings.HasSuffix(n, ".partial") && !strings.HasSuffix(n, ".receipt.json") && !strings.HasPrefix(n, ".verify-") {
+		if !strings.HasSuffix(n, ".partial") && !strings.HasSuffix(n, ".receipt.json") {
 			continue
 		}
 		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > maxAge {
-			_ = os.RemoveAll(filepath.Join(Dir(stateDir), n))
+			_ = os.Remove(filepath.Join(Dir(stateDir), n))
 		}
 	}
 }
