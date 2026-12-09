@@ -195,27 +195,51 @@ func Proxied(r *http.Request) bool {
 
 // NewPairingCode returns a random XXXX-XXXX code (40 bits) and its hash.
 func NewPairingCode() (code, hash string, err error) {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
+	display, canon, err := newCode()
+	if err != nil {
 		return "", "", err
 	}
-	for i, c := range b {
-		b[i] = codeAlphabet[int(c)%32] // 256 is a multiple of 32: no modulo bias
-	}
-	canon := string(b)
-	return canon[:4] + "-" + canon[4:], HashPairingCode(canon), nil
+	return display, HashPairingCode(canon), nil
 }
 
 // ErrBadCode is returned for input that cannot be a pairing code.
 var ErrBadCode = errors.New("not a pairing code")
 
 // NormalizePairingCode turns user input ("7kq2 m9tx", "7KQ2-M9TX") into the canonical
-// 8-character code, applying Crockford's substitutions (I, L → 1; O → 0).
+// 8-character code (see normalizeCode).
 func NormalizePairingCode(s string) (string, error) {
+	canon, ok := normalizeCode(s)
+	if !ok {
+		return "", ErrBadCode
+	}
+	return canon, nil
+}
+
+// codeLength is the number of significant characters in a pairing or join code.
+const codeLength = 8
+
+// newCode returns a random code of codeLength characters of codeAlphabet (40 bits):
+// its display form "ABCD-EFGH" and its canonical form "ABCDEFGH".
+func newCode() (display, canon string, err error) {
+	b := make([]byte, codeLength)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", err
+	}
+	for i, c := range b {
+		b[i] = codeAlphabet[int(c)%len(codeAlphabet)] // 256 is a multiple of 32: no modulo bias
+	}
+	canon = string(b)
+	return canon[:codeLength/2] + "-" + canon[codeLength/2:], canon, nil
+}
+
+// normalizeCode turns user input into a canonical code: case, spaces, tabs and dashes do
+// not matter, and Crockford's look-alikes read as digits (I, L as 1; O as 0). ok is
+// false when the input cannot be a code.
+func normalizeCode(s string) (string, bool) {
 	var b strings.Builder
 	for _, r := range strings.ToUpper(s) {
 		switch {
-		case r == '-' || r == ' ':
+		case r == '-' || r == ' ' || r == '\t':
 			continue
 		case r == 'I' || r == 'L':
 			r = '1'
@@ -223,17 +247,17 @@ func NormalizePairingCode(s string) (string, error) {
 			r = '0'
 		}
 		if r > 127 || !strings.ContainsRune(codeAlphabet, r) {
-			return "", ErrBadCode
+			return "", false
 		}
 		b.WriteRune(r)
-		if b.Len() > 8 {
-			return "", ErrBadCode
+		if b.Len() > codeLength {
+			return "", false
 		}
 	}
-	if b.Len() != 8 {
-		return "", ErrBadCode
+	if b.Len() != codeLength {
+		return "", false
 	}
-	return b.String(), nil
+	return b.String(), true
 }
 
 // HashPairingCode returns the stored hash of a canonical code.

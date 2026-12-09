@@ -73,55 +73,19 @@ func VerifyMachineSecret(secret, storedHash string) bool {
 // BearerToken returns the request's Authorization: Bearer credential ("" if none).
 func BearerToken(r *http.Request) string { return extractBearer(r) }
 
-// Join codes: 8 characters of upper-case Crockford base32 (40 bits), shown as
-// "ABCD-EFGH". They live 15 minutes, are single use, and the hub stores only their hash
-// and rate-limits redemption.
-
-const joinAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-// JoinCodeLength is the number of significant characters in a join code.
-const JoinCodeLength = 8
+// Join codes are codes (see newCode): 8 characters of upper-case Crockford base32 (40
+// bits), shown as "ABCD-EFGH". They live 15 minutes, are single use, and the hub stores
+// only their hash and rate-limits redemption.
 
 // NewJoinCode returns a random join code formatted as "ABCD-EFGH".
 func NewJoinCode() (string, error) {
-	b := make([]byte, JoinCodeLength)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	out := make([]byte, 0, JoinCodeLength+1)
-	for i, v := range b {
-		if i == JoinCodeLength/2 {
-			out = append(out, '-')
-		}
-		out = append(out, joinAlphabet[v&31])
-	}
-	return string(out), nil
+	display, _, err := newCode()
+	return display, err
 }
 
-// NormalizeJoinCode canonicalizes user input: case, separators and the Crockford
-// look-alikes (I and L read as 1, O as 0) do not matter. ok is false when the input
-// cannot be a join code.
-func NormalizeJoinCode(in string) (string, bool) {
-	var b strings.Builder
-	for _, r := range strings.ToUpper(in) {
-		switch {
-		case r == '-' || r == ' ' || r == '\t':
-			continue
-		case r == 'I' || r == 'L':
-			r = '1'
-		case r == 'O':
-			r = '0'
-		}
-		if !strings.ContainsRune(joinAlphabet, r) {
-			return "", false
-		}
-		b.WriteRune(r)
-	}
-	if b.Len() != JoinCodeLength {
-		return "", false
-	}
-	return b.String(), true
-}
+// NormalizeJoinCode canonicalizes user input (see normalizeCode); ok is false when the
+// input cannot be a join code.
+func NormalizeJoinCode(in string) (string, bool) { return normalizeCode(in) }
 
 // JoinCodeHash is the hex SHA-256 the hub stores for a normalized join code.
 func JoinCodeHash(normalized string) string {
