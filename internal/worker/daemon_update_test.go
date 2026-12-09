@@ -162,6 +162,32 @@ func TestDaemonSelfUpdateDevBuildUnsupported(t *testing.T) {
 	}
 }
 
+// A validly signed release no newer than the running one is refused: no downgrades.
+func TestDaemonSelfUpdateRefusesDowngrade(t *testing.T) {
+	for _, running := range []string{"0.6.0", "0.7.0"} {
+		t.Run(running, func(t *testing.T) {
+			exe := fakeInstall(t)
+			_, signed, archive := publishTestRelease(t)
+			hub := newFakeHub(t)
+			_, _ = startTestDaemonWith(t, hub, nil, func(d *Daemon) { d.SetVersion(running) })
+			hc := hub.accept(t)
+			hc.waitFor(t, 10*time.Second, "hello", isType(protocol.MsgWorkerHello))
+			fi, _ := os.Stat(archive)
+			hc.send(t, protocol.MsgWorkerUpdate, "", protocol.WorkerUpdate{
+				Version: "0.6.0", Archive: filepath.Base(archive), Size: fi.Size(),
+				Sums: string(signed.Raw), SumsSig: signed.Sig,
+			})
+			st := serveChunks(t, hc, archive, protocol.UpdateStateUnsupported, protocol.UpdateStateFailed, protocol.UpdateStateRestarting)
+			if st.State != protocol.UpdateStateUnsupported {
+				t.Fatalf("state %s (%s), want unsupported", st.State, st.Error)
+			}
+			if got, _ := os.ReadFile(exe); string(got) != "old syred" {
+				t.Fatalf("installed syred changed: %q", got)
+			}
+		})
+	}
+}
+
 func waitForCond(t *testing.T, d time.Duration, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(d)

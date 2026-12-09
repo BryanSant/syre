@@ -182,6 +182,11 @@ func (d *Daemon) runUpdate(req protocol.WorkerUpdate) error {
 	if !release.Updatable(d.version) {
 		return unsupportedErr(fmt.Sprintf("this syred is a development build (%s); update it from source", cmpOr(d.version, "dev")))
 	}
+	// A validly signed older release is still older: a hub (compromised, or downgraded)
+	// cannot take this machine back to one with fixed bugs.
+	if !release.Updatable(req.Version) || release.Compare(req.Version, d.version) <= 0 {
+		return unsupportedErr(fmt.Sprintf("this syred is %s; it updates only to a newer release, not %s (downgrade it by hand)", d.version, req.Version))
+	}
 	plat := updatePlatform()
 	want := release.SyredArchiveName(req.Version, plat)
 	if req.Archive != want {
