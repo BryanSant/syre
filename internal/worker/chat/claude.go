@@ -713,12 +713,8 @@ func claudeValidateAnswer(p *claudePending, r protocol.AgentChatRespond) error {
 		if r.OptionID == "" || r.OptionID == "reject" || strings.TrimSpace(r.Text) != "" {
 			return nil
 		}
-		for _, q := range p.questions {
-			for i := range q.Options {
-				if r.OptionID == fmt.Sprintf("opt_%d", i) {
-					return nil
-				}
-			}
+		if _, ok := claudeChosenOption(p, r.OptionID); ok {
+			return nil
 		}
 		return fmt.Errorf("unknown option %q for question %s", r.OptionID, p.id)
 	}
@@ -727,6 +723,20 @@ func claudeValidateAnswer(p *claudePending, r protocol.AgentChatRespond) error {
 		return nil
 	}
 	return fmt.Errorf("unknown option %q for permission request %s (want allow_once, allow_always or reject)", r.OptionID, p.id)
+}
+
+// claudeChosenOption is the label of the option optionID names. A question elicitation
+// offers the first question's options (the others are listed in its detail).
+func claudeChosenOption(p *claudePending, optionID string) (string, bool) {
+	if len(p.questions) == 0 {
+		return "", false
+	}
+	for i, o := range p.questions[0].Options {
+		if optionID == fmt.Sprintf("opt_%d", i) {
+			return o.Label, true
+		}
+	}
+	return "", false
 }
 
 // claudePermissionAnswer builds the can_use_tool response for the user's choice.
@@ -739,24 +749,20 @@ func claudePermissionAnswer(p *claudePending, r protocol.AgentChatRespond) map[s
 		if r.OptionID == "reject" {
 			return map[string]any{"behavior": "deny", "message": "The user dismissed the question."}
 		}
-		answer := strings.TrimSpace(r.Text)
-		if answer == "" {
-			for _, q := range p.questions {
-				for i, o := range q.Options {
-					if r.OptionID == fmt.Sprintf("opt_%d", i) {
-						answer = o.Label
-					}
-				}
-			}
-		}
 		var in map[string]any
 		_ = unmarshal(input, &in)
 		if in == nil {
 			in = map[string]any{}
 		}
 		answers := map[string]string{}
-		for _, q := range p.questions {
-			answers[q.Question] = answer
+		if text := strings.TrimSpace(r.Text); text != "" {
+			// One free-form reply, written with every question in view, answers them all.
+			for _, q := range p.questions {
+				answers[q.Question] = text
+			}
+		} else if label, ok := claudeChosenOption(p, r.OptionID); ok {
+			// The options offered are the first question's: the choice answers that one.
+			answers[p.questions[0].Question] = label
 		}
 		in["answers"] = answers
 		return map[string]any{"behavior": "allow", "updatedInput": in}

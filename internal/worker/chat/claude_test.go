@@ -838,3 +838,26 @@ func TestClaudeToolResultTextToolReferences(t *testing.T) {
 		t.Fatalf("got %q want %q", got, want)
 	}
 }
+
+// A multi-question AskUserQuestion offers the first question's options: a chosen option
+// answers that question with its own label, not a later question's label for all of them.
+func TestClaudeMultiQuestionAnswer(t *testing.T) {
+	p := &claudePending{id: "r1", kind: protocol.ElicitQuestion, questions: claudeQuestions(jsontext.Value(
+		`{"questions":[{"question":"Color?","options":[{"label":"Red"},{"label":"Blue"}]},{"question":"Size?","options":[{"label":"S"},{"label":"M"}]}]}`))}
+	answers := func(r protocol.AgentChatRespond) map[string]string {
+		t.Helper()
+		if err := claudeValidateAnswer(p, r); err != nil {
+			t.Fatal(err)
+		}
+		return claudePermissionAnswer(p, r)["updatedInput"].(map[string]any)["answers"].(map[string]string)
+	}
+	if got := answers(protocol.AgentChatRespond{OptionID: "opt_0"}); len(got) != 1 || got["Color?"] != "Red" {
+		t.Fatalf("option answers = %v; want only Color?=Red", got)
+	}
+	if got := answers(protocol.AgentChatRespond{Text: "blue, medium"}); got["Color?"] != "blue, medium" || got["Size?"] != "blue, medium" {
+		t.Fatalf("text answers = %v", got)
+	}
+	if err := claudeValidateAnswer(p, protocol.AgentChatRespond{OptionID: "opt_2"}); err == nil {
+		t.Fatal("an option past the first question's accepted")
+	}
+}
