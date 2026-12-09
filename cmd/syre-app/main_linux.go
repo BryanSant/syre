@@ -216,6 +216,30 @@ func gbool(b bool) uintptr {
 // start makes the window and begins signing it in.
 func (a *app) start(lib webkitLib) error {
 	theApp, a.lib = a, lib
+	if err := a.initGTK(); err != nil {
+		return err
+	}
+	a.loop = gMainLoopNew(0, 0)
+
+	dirs := a.prepareDirs()
+	st := host.LoadState(a.statePath)
+	a.makeWindow(st)
+	titleBarCfg := a.makeTitleBar()
+	ucm := a.newUserContent(titleBarCfg)
+	if err := a.makeView(dirs, ucm); err != nil {
+		return err
+	}
+	a.configureView()
+	a.connectView()
+	logf("WebKitGTK %s (%s), version %s, overlay=%v", lib.api, lib.file, version, a.overlay)
+
+	webkitWebViewLoadHTML(a.view, statusPage("Starting Syre…", "", a.overlay), "about:blank")
+	a.signIn()
+	return nil
+}
+
+// initGTK names the app and opens the display with GTK 4 or 3.
+func (a *app) initGTK() error {
 	gSetPrgname("syre") // the Wayland app_id and X11 WM_CLASS: syre.desktop's StartupWMClass
 	gSetApplicationName("Syre")
 	// Only DISPLAY: X11. GDK would otherwise try Wayland's default socket, wayland-0,
@@ -223,7 +247,7 @@ func (a *app) start(lib webkitLib) error {
 	if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("GDK_BACKEND") == "" {
 		gdkSetAllowedBackends("x11")
 	}
-	if lib.gtk4 {
+	if a.lib.gtk4 {
 		if gtk4InitCheck() == 0 {
 			return fmt.Errorf("GTK 4 could not open the display")
 		}
@@ -233,8 +257,12 @@ func (a *app) start(lib webkitLib) error {
 			return fmt.Errorf("GTK 3 could not open the display")
 		}
 	}
-	a.loop = gMainLoopNew(0, 0)
+	return nil
+}
 
+// prepareDirs makes the app's state, data and cache directories (purging the cache for
+// a new syre build) and sets the window state's file.
+func (a *app) prepareDirs() host.Dirs {
 	home, _ := os.UserHomeDir()
 	dirs := host.UserDirs(os.Getenv, home)
 	// Purge WebKitGTK's HTTP disk cache whenever the installed syre binary changes
@@ -250,9 +278,12 @@ func (a *app) start(lib webkitLib) error {
 		_ = os.MkdirAll(d, 0o700)
 	}
 	a.statePath = host.StateFile(dirs.State)
-	st := host.LoadState(a.statePath)
+	return dirs
+}
 
-	if lib.gtk4 {
+// makeWindow makes the top-level window at its saved size (and place, on GTK 3).
+func (a *app) makeWindow(st host.WindowState) {
+	if a.lib.gtk4 {
 		a.win = gtk4WindowNew()
 	} else {
 		a.win = gtk3WindowNew(0) // GTK_WINDOW_TOPLEVEL
@@ -260,41 +291,49 @@ func (a *app) start(lib webkitLib) error {
 	gtkWindowSetTitle(a.win, "Syre")
 	gtkWindowSetIconName(a.win, "syre")
 	gtkWindowSetDefaultSize(a.win, int32(st.Width), int32(st.Height))
-	if st.Placed && !lib.gtk4 {
+	if st.Placed && !a.lib.gtk4 {
 		gtkWindowMove(a.win, int32(st.X), int32(st.Y))
 	}
 	if st.Maximized {
 		gtkWindowMaximize(a.win)
 	}
+}
 
+// makeTitleBar sets up the overlay title bar where the desktop supports it, and returns
+// its config for the page (nil: none).
+func (a *app) makeTitleBar() map[string]any {
 	a.titleBarHeight = defaultTitleBarHeight
-	a.overlay = lib.gtk4 && hasGTK4Overlay && host.SupportsGTK4TitleBar(os.Getenv)
-	var titleBarCfg map[string]any
-	if a.overlay {
-		// Hidden empty titlebar keeps GTK 4 CSD (rounded corners, drop shadow,
-		// resize borders) while taking 0px at the top of the window.
-		emptyTitlebar := gtkBoxNew(gtkOrientationHorizontal, 0)
-		gtkWidgetSetVisible(emptyTitlebar, 0)
-		gtkWindowSetTitlebar(a.win, emptyTitlebar)
-
-		a.controlsStart = gtkWindowControlsNew(gtkPackStart)
-		gtkWidgetSetHalign(a.controlsStart, gtkAlignStart)
-		gtkWidgetSetValign(a.controlsStart, gtkAlignStart)
-		gtkWidgetSetMarginStart(a.controlsStart, titleBarEdgeMargin)
-
-		a.controlsEnd = gtkWindowControlsNew(gtkPackEnd)
-		gtkWidgetSetHalign(a.controlsEnd, gtkAlignEnd)
-		gtkWidgetSetValign(a.controlsEnd, gtkAlignStart)
-		gtkWidgetSetMarginEnd(a.controlsEnd, titleBarEdgeMargin)
-
-		a.layoutTitleBar(false, false)
-		titleBarCfg = map[string]any{
-			"style":      "overlay",
-			"insetLeft":  a.lastInsetLeft,
-			"insetRight": a.lastInsetRight,
-		}
+	a.overlay = a.lib.gtk4 && hasGTK4Overlay && host.SupportsGTK4TitleBar(os.Getenv)
+	if !a.overlay {
+		return nil
 	}
+	// Hidden empty titlebar keeps GTK 4 CSD (rounded corners, drop shadow,
+	// resize borders) while taking 0px at the top of the window.
+	emptyTitlebar := gtkBoxNew(gtkOrientationHorizontal, 0)
+	gtkWidgetSetVisible(emptyTitlebar, 0)
+	gtkWindowSetTitlebar(a.win, emptyTitlebar)
 
+	a.controlsStart = gtkWindowControlsNew(gtkPackStart)
+	gtkWidgetSetHalign(a.controlsStart, gtkAlignStart)
+	gtkWidgetSetValign(a.controlsStart, gtkAlignStart)
+	gtkWidgetSetMarginStart(a.controlsStart, titleBarEdgeMargin)
+
+	a.controlsEnd = gtkWindowControlsNew(gtkPackEnd)
+	gtkWidgetSetHalign(a.controlsEnd, gtkAlignEnd)
+	gtkWidgetSetValign(a.controlsEnd, gtkAlignStart)
+	gtkWidgetSetMarginEnd(a.controlsEnd, titleBarEdgeMargin)
+
+	a.layoutTitleBar(false, false)
+	return map[string]any{
+		"style":      "overlay",
+		"insetLeft":  a.lastInsetLeft,
+		"insetRight": a.lastInsetRight,
+	}
+}
+
+// newUserContent makes the web view's user content manager: the injected host script
+// and the "syre" script message handler.
+func (a *app) newUserContent(titleBarCfg map[string]any) uintptr {
 	ucm := webkitUserContentManagerNew()
 	inject := desktop.InjectScriptWithOptions("linux", "webkit", version, desktop.HostOptions{
 		TitleBar:       titleBarCfg,
@@ -304,14 +343,18 @@ func (a *app) start(lib webkitLib) error {
 	webkitUserContentManagerAddScript(ucm, script)
 	webkitUserScriptUnref(script)
 	connect(ucm, "script-message-received::syre", cbScriptMessage)
-	if lib.gtk4 {
+	if a.lib.gtk4 {
 		webkitRegisterScriptMessageHandler6(ucm, "syre", 0)
 	} else {
 		webkitRegisterScriptMessageHandler4(ucm, "syre")
 	}
+	return ucm
+}
 
+// makeView makes the web view with persistent data, cache and cookies in dirs.
+func (a *app) makeView(dirs host.Dirs, ucm uintptr) error {
 	cookies := dirs.Data + "/cookies.sqlite"
-	if lib.gtk4 {
+	if a.lib.gtk4 {
 		session := webkitNetworkSessionNew(dirs.Data, dirs.Cache)
 		webkitCookieManagerSetPersistent(webkitNetworkSessionGetCookieManager(session), cookies, cookieStorageSQLite)
 		a.view = gObjectNew2(webkitWebViewGetType(), "network-session", session, "user-content-manager", ucm, 0)
@@ -322,9 +365,14 @@ func (a *app) start(lib webkitLib) error {
 		a.view = gObjectNew2(webkitWebViewGetType(), "web-context", ctx, "user-content-manager", ucm, 0)
 	}
 	if a.view == 0 {
-		return fmt.Errorf("WebKitGTK %s could not make a web view", lib.api)
+		return fmt.Errorf("WebKitGTK %s could not make a web view", a.lib.api)
 	}
+	return nil
+}
 
+// configureView sets the web view's settings and spell checking, and makes the bridge
+// to the page.
+func (a *app) configureView() {
 	settings := webkitWebViewGetSettings(a.view)
 	webkitSettingsSetUserAgentWithAppInfo(settings, "SyreDesktop", version)
 	if version == "dev" || os.Getenv("SYRE_APP_INSPECTOR") != "" {
@@ -353,60 +401,65 @@ func (a *app) start(lib webkitLib) error {
 		},
 		Logf: logf,
 	}
+}
 
+// connectView connects the web view's and window's signals, puts the view in the
+// window and shows it.
+func (a *app) connectView() {
 	connect(a.view, "decide-policy", cbDecidePolicy)
 	connect(a.view, "create", cbCreate)
 	connect(a.view, "web-process-terminated", cbProcessTerminated)
-	if lib.gtk4 {
+	if a.lib.gtk4 {
 		connect(a.view, "context-menu", cbContextMenu6)
 	} else {
 		connect(a.view, "context-menu", cbContextMenu4)
 	}
-	if lib.gtk4 {
-		ctrl := gtkEventControllerKeyNew()
-		gtkEventControllerSetPropagationPhase(ctrl, gtkPhaseCapture)
-		connect(ctrl, "key-pressed", cbKeyPressed4)
-		gtkWidgetAddController(a.win, ctrl)
-		after := gtkEventControllerKeyNew() // the bubble phase: after the web view
-		connect(after, "key-pressed", cbKeyUnhandled4)
-		gtkWidgetAddController(a.win, after)
-		connect(a.win, "close-request", cbCloseRequest4)
-		if a.overlay {
-			legacy := gtkEventControllerLegacyNew()
-			gtkEventControllerSetPropagationPhase(legacy, gtkPhaseCapture)
-			connect(legacy, "event", cbLegacyEvent)
-			gtkWidgetAddController(a.view, legacy)
-
-			overlay := gtkOverlayNew()
-			gtkOverlaySetChild(overlay, a.view)
-			gtkOverlayAddOverlay(overlay, a.controlsStart)
-			gtkOverlayAddOverlay(overlay, a.controlsEnd)
-			gtkWindowSetChild(a.win, overlay)
-
-			connect(a.controlsStart, "notify::empty", cbTitleBarNotify)
-			connect(a.controlsEnd, "notify::empty", cbTitleBarNotify)
-			connect(a.win, "notify::fullscreened", cbTitleBarNotify)
-			connect(a.view, "notify::zoom-level", cbTitleBarNotify)
-			connect(a.view, "load-changed", cbLoadChanged)
-			if settings := gtkSettingsGetDefault(); settings != 0 {
-				connect(settings, "notify::gtk-decoration-layout", cbTitleBarNotify)
-			}
-		} else {
-			gtkWindowSetChild(a.win, a.view)
-		}
-		gtkWindowPresent(a.win)
-	} else {
+	if !a.lib.gtk4 {
 		connect(a.win, "key-press-event", cbKeyPress3)
 		gSignalConnectData(a.win, "key-press-event", cbKeyUnhandled3, 0, 0, gConnectAfter)
 		connect(a.win, "delete-event", cbDeleteEvent3)
 		gtkContainerAdd(a.win, a.view)
 		gtkWidgetShowAll(a.win)
+		return
 	}
-	logf("WebKitGTK %s (%s), version %s, overlay=%v", lib.api, lib.file, version, a.overlay)
+	ctrl := gtkEventControllerKeyNew()
+	gtkEventControllerSetPropagationPhase(ctrl, gtkPhaseCapture)
+	connect(ctrl, "key-pressed", cbKeyPressed4)
+	gtkWidgetAddController(a.win, ctrl)
+	after := gtkEventControllerKeyNew() // the bubble phase: after the web view
+	connect(after, "key-pressed", cbKeyUnhandled4)
+	gtkWidgetAddController(a.win, after)
+	connect(a.win, "close-request", cbCloseRequest4)
+	if a.overlay {
+		a.connectOverlay()
+	} else {
+		gtkWindowSetChild(a.win, a.view)
+	}
+	gtkWindowPresent(a.win)
+}
 
-	webkitWebViewLoadHTML(a.view, statusPage("Starting Syre…", "", a.overlay), "about:blank")
-	a.signIn()
-	return nil
+// connectOverlay puts the web view and the window controls in an overlay as the
+// window's child, and connects what lays the title bar out again (GTK 4).
+func (a *app) connectOverlay() {
+	legacy := gtkEventControllerLegacyNew()
+	gtkEventControllerSetPropagationPhase(legacy, gtkPhaseCapture)
+	connect(legacy, "event", cbLegacyEvent)
+	gtkWidgetAddController(a.view, legacy)
+
+	overlay := gtkOverlayNew()
+	gtkOverlaySetChild(overlay, a.view)
+	gtkOverlayAddOverlay(overlay, a.controlsStart)
+	gtkOverlayAddOverlay(overlay, a.controlsEnd)
+	gtkWindowSetChild(a.win, overlay)
+
+	connect(a.controlsStart, "notify::empty", cbTitleBarNotify)
+	connect(a.controlsEnd, "notify::empty", cbTitleBarNotify)
+	connect(a.win, "notify::fullscreened", cbTitleBarNotify)
+	connect(a.view, "notify::zoom-level", cbTitleBarNotify)
+	connect(a.view, "load-changed", cbLoadChanged)
+	if settings := gtkSettingsGetDefault(); settings != 0 {
+		connect(settings, "notify::gtk-decoration-layout", cbTitleBarNotify)
+	}
 }
 
 // onMain runs f on the GTK thread (from any goroutine).
