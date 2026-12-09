@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
 func TestShellCommand(t *testing.T) {
@@ -161,6 +163,29 @@ func TestRunTimeout(t *testing.T) {
 		t.Fatalf("digest = %+v", d)
 	}
 	if out := string(res.Output()); !strings.Contains(out, "timed out") || !strings.Contains(out, "starting") {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+// A process the step leaves holding its output pipe must not keep the step running.
+func TestRunLeftoverProcessDoesNotHangStep(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		if _, ok := drivers.DetectGitBash(); !ok {
+			t.Skip("uses sh syntax and Git Bash is not installed")
+		}
+	}
+	dir := t.TempDir()
+	start := time.Now()
+	res := Run(context.Background(), []Step{
+		{Name: "daemon", Run: "sleep 15 & echo started", Dir: dir, Timeout: time.Minute},
+	}, Options{})
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("the step waited %s for its leftover process", took)
+	}
+	if res.Failure() != nil || len(res.Steps) != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	if out := string(res.Output()); !strings.Contains(out, "started") {
 		t.Fatalf("output = %q", out)
 	}
 }

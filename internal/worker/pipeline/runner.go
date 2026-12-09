@@ -230,6 +230,11 @@ func runStep(ctx context.Context, step Step, opts Options) (StepResult, bool, *g
 	cmd.Dir = step.Dir
 	cmd.Env = append(shellenv.Environ(), step.Env...)
 	launch.SetGroup(cmd)
+	// A process the step leaves behind (a build daemon, `server &`) holds the output
+	// pipe open after the step's own process exits; Wait stops waiting for it after
+	// WaitDelay instead of hanging the run until the timeout, or forever on Windows,
+	// where taskkill cannot find an orphaned descendant.
+	cmd.WaitDelay = killGrace
 	buf := launch.NewTailBuffer(outputCap)
 	cmd.Stdout = buf
 	cmd.Stderr = buf
@@ -254,6 +259,9 @@ func runStep(ctx context.Context, step Step, opts Options) (StepResult, bool, *g
 			launch.KillGroup(cmd, true)
 			waitErr = <-done
 		}
+	}
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		waitErr = nil // the step exited 0; only a leftover process held its output
 	}
 	usage := gsess.Release(cmd.ProcessState)
 	sr.Duration = time.Since(started)
