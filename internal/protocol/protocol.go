@@ -833,13 +833,13 @@ type TaskStartPayload struct {
 	UseCheckout bool              `json:"use_checkout"`
 	// CreateWorkdir asks the worker to create a missing home-relative Workdir ("~/src")
 	// first: the fleet workspace folder is made only where work lands (SYR-W3SVZ).
-	CreateWorkdir  bool   `json:"create_workdir,omitzero"`
-	Prompt         string `json:"prompt"`
-	Mode           string `json:"mode"`
+	CreateWorkdir  bool           `json:"create_workdir,omitzero"`
+	Prompt         string         `json:"prompt"`
+	Mode           string         `json:"mode"`
 	PermissionMode PermissionMode `json:"permission_mode"`
-	TimeoutSeconds int    `json:"timeout_seconds"`
-	Cols           uint16 `json:"cols,omitzero"`
-	Rows           uint16 `json:"rows,omitzero"`
+	TimeoutSeconds int            `json:"timeout_seconds"`
+	Cols           uint16         `json:"cols,omitzero"`
+	Rows           uint16         `json:"rows,omitzero"`
 	// AccountID selects a worker-local agent account (AgentAccount.ID); "" = the
 	// daemon's own environment (the agent's default login).
 	AccountID string `json:"account_id,omitempty"`

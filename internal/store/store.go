@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -33,20 +34,20 @@ const (
 )
 
 type Worker struct {
-	ID             string            `json:"id"`
-	SID            string            `json:"sid"`
-	Name           string            `json:"name"`
-	HostGroup      string            `json:"host_group"`
-	OS             string            `json:"os"`
-	Arch           string            `json:"arch"`
-	Isolation      string            `json:"isolation"`       // "vm", "container", "host"
+	ID             string                  `json:"id"`
+	SID            string                  `json:"sid"`
+	Name           string                  `json:"name"`
+	HostGroup      string                  `json:"host_group"`
+	OS             string                  `json:"os"`
+	Arch           string                  `json:"arch"`
+	Isolation      string                  `json:"isolation"` // "vm", "container", "host"
 	PermissionMode protocol.PermissionMode `json:"permission_mode"`
-	Agents         []string          `json:"agents"`
-	Tags           map[string]string `json:"tags"`
-	Status         WorkerStatus      `json:"status"`
-	LastSeenAt     time.Time         `json:"last_seen_at"`
-	FactsJSON      string            `json:"facts_json,omitempty"`
-	FactsUpdatedAt *time.Time        `json:"facts_updated_at,omitzero"`
+	Agents         []string                `json:"agents"`
+	Tags           map[string]string       `json:"tags"`
+	Status         WorkerStatus            `json:"status"`
+	LastSeenAt     time.Time               `json:"last_seen_at"`
+	FactsJSON      string                  `json:"facts_json,omitempty"`
+	FactsUpdatedAt *time.Time              `json:"facts_updated_at,omitzero"`
 	// Version is the syred build version last reported in worker.hello.
 	Version string `json:"version,omitempty"`
 
@@ -287,31 +288,31 @@ type IgnoredRepo struct {
 }
 
 type Task struct {
-	ID                 string         `json:"id"`
-	SID                string         `json:"sid"`
-	ExternalID         string         `json:"external_id,omitempty"` // worker's key for a discovered session
-	WorkerID           string         `json:"worker_id"`
-	ProjectID          string         `json:"project_id,omitempty"`
-	RepoID             string         `json:"repo_id,omitempty"`
-	Agent              string         `json:"agent"`
-	Model              string         `json:"model,omitempty"`
-	SessionKind        string         `json:"session_kind,omitempty"` // "chat" | "terminal"
-	Workdir            string         `json:"workdir"`
-	EffectiveDir       string         `json:"effective_dir"`
-	Branch             string         `json:"branch"`
-	Mode               string         `json:"mode"`            // "oneshot" | "interactive"
-	Origin             string         `json:"origin"`          // "orchestrator" | "direct" | "scratch"
+	ID                 string                  `json:"id"`
+	SID                string                  `json:"sid"`
+	ExternalID         string                  `json:"external_id,omitempty"` // worker's key for a discovered session
+	WorkerID           string                  `json:"worker_id"`
+	ProjectID          string                  `json:"project_id,omitempty"`
+	RepoID             string                  `json:"repo_id,omitempty"`
+	Agent              string                  `json:"agent"`
+	Model              string                  `json:"model,omitempty"`
+	SessionKind        string                  `json:"session_kind,omitempty"` // "chat" | "terminal"
+	Workdir            string                  `json:"workdir"`
+	EffectiveDir       string                  `json:"effective_dir"`
+	Branch             string                  `json:"branch"`
+	Mode               string                  `json:"mode"`   // "oneshot" | "interactive"
+	Origin             string                  `json:"origin"` // "orchestrator" | "direct" | "scratch"
 	PermissionMode     protocol.PermissionMode `json:"permission_mode"`
-	OrphanPolicy       string         `json:"orphan_policy"`   // "fail" | "requeue"
-	Prompt             string         `json:"prompt"`
-	Status             string         `json:"status"` // "queued","assigned","running","idle","waiting_input","suspended","completed","failed","canceled"
-	Summary            string         `json:"summary"`
-	GitSummaryJSON     string         `json:"git_summary_json,omitempty"`
-	DigestJSON         string         `json:"digest_json,omitempty"`
-	Followups          []TaskFollowup `json:"followups,omitempty"`
-	Checkouts          []TaskCheckout `json:"checkouts,omitempty"`
-	CheckoutsCleanedAt *time.Time     `json:"checkouts_cleaned_at,omitzero"`
-	ExitCode           *int           `json:"exit_code,omitzero"`
+	OrphanPolicy       string                  `json:"orphan_policy"` // "fail" | "requeue"
+	Prompt             string                  `json:"prompt"`
+	Status             string                  `json:"status"` // "queued","assigned","running","idle","waiting_input","suspended","completed","failed","canceled"
+	Summary            string                  `json:"summary"`
+	GitSummaryJSON     string                  `json:"git_summary_json,omitempty"`
+	DigestJSON         string                  `json:"digest_json,omitempty"`
+	Followups          []TaskFollowup          `json:"followups,omitempty"`
+	Checkouts          []TaskCheckout          `json:"checkouts,omitempty"`
+	CheckoutsCleanedAt *time.Time              `json:"checkouts_cleaned_at,omitzero"`
+	ExitCode           *int                    `json:"exit_code,omitzero"`
 	// Cause attributes the last status transition.
 	Cause *Cause `json:"cause,omitzero"`
 	// SuspendedBy is "user" or "pause" while the task is suspended ("" otherwise).
@@ -389,17 +390,17 @@ type TaskEvent struct {
 // callers, "mcp" for MCP clients), what (Action, Message), when, and which host
 // and task it touched. MetaJSON never carries secret values.
 type AuditEvent struct {
-	ID        int64     `json:"id"`
-	CreatedAt time.Time `json:"created_at"`
-	User      string    `json:"user"`
-	Source    string    `json:"source,omitempty"` // "rest" | "ws" | "mcp" | "orchestrator" | "cli" | "autopilot"
-	Action    string    `json:"action"`           // e.g. "task.steer", "task.cancel", "task.take_control"
-	WorkerID  string    `json:"worker_id,omitempty"`
-	WorkerSID string    `json:"worker_sid,omitempty"`
-	TaskID    string    `json:"task_id,omitempty"`
-	TaskSID   string    `json:"task_sid,omitempty"`
-	Message   string    `json:"message,omitempty"`
-	MetaJSON  string    `json:"meta_json,omitempty"`
+	ID        int64        `json:"id"`
+	CreatedAt time.Time    `json:"created_at"`
+	User      string       `json:"user"`
+	Source    audit.Source `json:"source,omitempty"`
+	Action    string       `json:"action"` // e.g. "task.steer", "task.cancel", "task.take_control"
+	WorkerID  string       `json:"worker_id,omitempty"`
+	WorkerSID string       `json:"worker_sid,omitempty"`
+	TaskID    string       `json:"task_id,omitempty"`
+	TaskSID   string       `json:"task_sid,omitempty"`
+	Message   string       `json:"message,omitempty"`
+	MetaJSON  string       `json:"meta_json,omitempty"`
 	// Cause attributes the action (actor kind, path, confidence, correlation).
 	Cause *Cause `json:"cause,omitzero"`
 }

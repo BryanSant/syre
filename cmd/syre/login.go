@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/firewall"
@@ -55,7 +56,7 @@ func newPairCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			t := resolveHub(urlFlag, token, tokensFile)
-			client := newHubClient(t, auditSourceCLI)
+			client := newHubClient(t, audit.SourceCLI)
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			errOut := cmd.ErrOrStderr()
@@ -166,9 +167,6 @@ func matchPairingCandidate(cands []controller.PairingCandidate, query string) in
 	return -1
 }
 
-// auditSourceCLI labels CLI requests in the hub's audit log.
-const auditSourceCLI = "cli"
-
 type loginStart struct {
 	Code      string    `json:"code"`
 	SID       string    `json:"sid"`
@@ -225,7 +223,7 @@ func newLoginCmd() *cobra.Command {
 
 // runLogin performs the device-code flow against hubURL and saves the credential.
 func runLogin(ctx context.Context, out io.Writer, hubURL, name string, sleep func(time.Duration)) error {
-	client := newHubClient(hubTarget{URL: hubURL}, auditSourceCLI)
+	client := newHubClient(hubTarget{URL: hubURL}, audit.SourceCLI)
 	var start loginStart
 	if err := client.DoJSON(ctx, http.MethodPost, "/api/auth/device-code", map[string]string{"name": name, "kind": "cli"}, &start); err != nil {
 		return friendlyAPIError(err)
@@ -295,7 +293,7 @@ func newLogoutCmd() *cobra.Command {
 				return errors.New("not signed in to that hub (see syre login)")
 			}
 			out := cmd.OutOrStdout()
-			client := newHubClient(hubTarget{URL: hubURL, Token: saved.Token}, auditSourceCLI)
+			client := newHubClient(hubTarget{URL: hubURL, Token: saved.Token}, audit.SourceCLI)
 			if err := client.DoJSON(cmd.Context(), http.MethodPost, "/api/auth/logout", struct{}{}, nil); err != nil {
 				fmt.Fprintf(out, "warning: could not reach %s to revoke this device (%v); revoke %s in Settings → Devices\n", hubURL, err, saved.DeviceSID)
 			}
@@ -353,7 +351,7 @@ func rotateRecovery(ctx context.Context, out io.Writer, urlFlag, path string) er
 	if !isLoopbackURL(hubURL) {
 		return errors.New("run this on the hub's machine: the recovery key is only sent to a local hub")
 	}
-	client := newHubClient(hubTarget{URL: hubURL, Token: saved.RecoveryKey}, auditSourceCLI)
+	client := newHubClient(hubTarget{URL: hubURL, Token: saved.RecoveryKey}, audit.SourceCLI)
 	err = client.DoJSON(ctx, http.MethodPost, "/api/auth/recovery-key/rotate", struct{}{}, nil)
 	var netErr net.Error
 	var opErr *net.OpError

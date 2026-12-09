@@ -1568,14 +1568,17 @@ export interface TaskEvent {
   created_at: string;
 }
 
+/** The path an audited action arrived through (Go audit.Source). */
+export type AuditSource = 'rest' | 'ws' | 'cli' | 'mcp' | 'orchestrator' | 'autopilot' | 'incident';
+
 /** One operator control action from the fleet-wide audit log (GET /api/audit). */
 export interface AuditEvent {
   id: number;
   created_at: string;
   /** Authenticated identity: session user, Tailscale login, "token", "mcp", "orchestrator". */
   user: string;
-  /** Path the action came through: "rest" | "ws" | "cli" | "mcp" | "orchestrator" | "autopilot". */
-  source?: string;
+  /** Path the action came through; absent when the hub acted on its own. */
+  source?: AuditSource;
   action: string;
   worker_id?: string;
   worker_sid?: string;

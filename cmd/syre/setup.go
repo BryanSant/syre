@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
@@ -348,7 +349,7 @@ func (p systemPorts) Holder(ctx context.Context, port int) setup.PortHolder {
 		if err != nil || saved.RecoveryKey == "" {
 			continue
 		}
-		c := newHubClient(hubTarget{URL: url, Token: saved.RecoveryKey}, auditSourceCLI)
+		c := newHubClient(hubTarget{URL: url, Token: saved.RecoveryKey}, audit.SourceCLI)
 		if _, err := c.FleetStatus(ctx); err == nil {
 			return setup.PortOwnHub
 		}
@@ -428,7 +429,7 @@ func (h localHubAPI) LocalMachine(ctx context.Context) (setup.MachineState, erro
 	if !h.Healthy(ctx) {
 		return setup.MachineState{}, fmt.Errorf("the hub is not running")
 	}
-	fleet, err := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI).FleetStatus(ctx)
+	fleet, err := newHubClient(resolveHub(h.url(), "", ""), audit.SourceCLI).FleetStatus(ctx)
 	if err != nil {
 		return setup.MachineState{}, err
 	}
@@ -441,7 +442,7 @@ func (h localHubAPI) LocalMachine(ctx context.Context) (setup.MachineState, erro
 }
 
 func (h localHubAPI) AddLocalMachine(ctx context.Context) (bool, error) {
-	c := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI)
+	c := newHubClient(resolveHub(h.url(), "", ""), audit.SourceCLI)
 	var res struct {
 		State string `json:"state"`
 	}

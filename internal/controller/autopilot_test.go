@@ -387,13 +387,13 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources := map[string]bool{}
+	sources := map[audit.Source]bool{}
 	for _, a := range audits {
 		if a.Action == audit.AutopilotPlay || a.Action == audit.AutopilotPause {
 			sources[a.Source] = true
 		}
 	}
-	for _, want := range []string{audit.SourceREST, audit.SourceMCP, audit.SourceOrchestrator} {
+	for _, want := range []audit.Source{audit.SourceREST, audit.SourceMCP, audit.SourceOrchestrator} {
 		if !sources[want] {
 			t.Fatalf("expected audit source %q in autopilot audits, got sources=%v audits=%+v", want, sources, audits)
 		}

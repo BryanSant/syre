@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/desktop"
@@ -178,7 +179,7 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		}
 	}
 
-	client := newHubClient(resolveHub(r.hubURL, "", ""), auditSourceCLI)
+	client := newHubClient(resolveHub(r.hubURL, "", ""), audit.SourceCLI)
 	if note := ensureLocalMachine(ctx, client); note != "" {
 		r.logf("%s", note)
 	}

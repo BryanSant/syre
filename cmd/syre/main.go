@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/fleetapi"
@@ -442,7 +443,7 @@ func newTokenCmd() *cobra.Command {
 // remoteClientFromFlags returns a client for the hub named by --url/--token or found
 // automatically (see creds.go).
 func remoteClientFromFlags(url, token string) *fleetapi.RemoteFleetClient {
-	return newHubClient(resolveHub(url, token, ""), auditSourceCLI)
+	return newHubClient(resolveHub(url, token, ""), audit.SourceCLI)
 }
 
 func newStatusCmd() *cobra.Command {

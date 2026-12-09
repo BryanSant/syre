@@ -83,9 +83,9 @@ type RemoteFleetClient struct {
 	BaseURL string
 	Token   string
 	Client  *http.Client
-	// Source optionally labels this client ("cli" or "mcp") in the hub's audit
-	// log via the X-Syre-Client header. Identity still comes from Token.
-	Source string
+	// Source optionally labels this client (audit.SourceCLI or audit.SourceMCP) in the
+	// hub's audit log via the X-Syre-Client header. Identity still comes from Token.
+	Source audit.Source
 	// UserAgent, when set, identifies this client (shown in Settings → Devices).
 	UserAgent string
 }
@@ -199,7 +199,7 @@ func (c *RemoteFleetClient) doJSON(ctx context.Context, method, path string, req
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	if c.Source != "" {
-		req.Header.Set(audit.ClientKindHeader, c.Source)
+		req.Header.Set(audit.ClientKindHeader, string(c.Source))
 	}
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)

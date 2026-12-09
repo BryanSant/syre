@@ -73,7 +73,7 @@ func (h *Hub) resumeAutopilotForIncident(ctx context.Context, _ events.Meta, ev 
 	if !h.isProjectAutopilotFinished(ev.ProjectID) {
 		return nil
 	}
-	sysCtx := cause.With(audit.WithActor(ctx, "system", "incident"),
+	sysCtx := cause.With(audit.WithActor(ctx, "system", audit.SourceIncident),
 		store.Cause{Actor: store.ActorSystem, Source: "incident", Confidence: store.ConfidenceCertain})
 	if _, err := h.SetProjectAutopilot(sysCtx, ev.ProjectID, true); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

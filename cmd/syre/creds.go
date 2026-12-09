@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/syrehome"
@@ -230,7 +231,7 @@ func resolveHub(urlFlag, tokenFlag, tokensFileFlag string) hubTarget {
 }
 
 // newHubClient returns a REST client for a resolved hub.
-func newHubClient(t hubTarget, source string) *fleetapi.RemoteFleetClient {
+func newHubClient(t hubTarget, source audit.Source) *fleetapi.RemoteFleetClient {
 	c := fleetapi.NewRemoteFleetClient(t.URL, t.Token)
 	c.Source = source
 	c.UserAgent = "syre/" + version

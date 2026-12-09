@@ -503,7 +503,7 @@ func (s *FleetService) RequestOverride(ctx context.Context, in fleetapi.RequestO
 }
 
 func (b serverControlPlane) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
-	return b.FleetService.RequestOverride(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
+	return b.FleetService.RequestOverride(audit.WithDefaultActor(ctx, string(audit.SourceMCP), audit.SourceMCP), in)
 }
 
 // requeue is manage_work requeue: it requeues the task or issue the item names.

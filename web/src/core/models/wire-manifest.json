@@ -19406,7 +19406,7 @@
         "optional": true
       },
       "source": {
-        "type": "string",
+        "type": "audit.Source",
         "optional": true
       },
       "task_id": {
@@ -22704,6 +22704,15 @@
       "alertmanager",
       "datadog",
       "grafana"
+    ],
+    "audit.Source": [
+      "autopilot",
+      "cli",
+      "incident",
+      "mcp",
+      "orchestrator",
+      "rest",
+      "ws"
     ],
     "capacity.LoadCause": [
       "cpu",

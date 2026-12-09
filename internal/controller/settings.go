@@ -488,11 +488,11 @@ type serverControlPlane struct {
 // SteerTask and CancelTask attribute MCP-initiated control actions to the calling MCP
 // credential (or "mcp" when there is none) in the audit log.
 func (b serverControlPlane) SteerTask(ctx context.Context, taskID, inputText string, appendNewline bool) (fleetapi.ActionResult, error) {
-	return b.FleetService.SteerTask(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), taskID, inputText, appendNewline)
+	return b.FleetService.SteerTask(audit.WithDefaultActor(ctx, string(audit.SourceMCP), audit.SourceMCP), taskID, inputText, appendNewline)
 }
 
 func (b serverControlPlane) CancelTask(ctx context.Context, taskID string) (fleetapi.ActionResult, error) {
-	return b.FleetService.CancelTask(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), taskID)
+	return b.FleetService.CancelTask(audit.WithDefaultActor(ctx, string(audit.SourceMCP), audit.SourceMCP), taskID)
 }
 
 // writeSettingsError maps applySettings errors to HTTP statuses.

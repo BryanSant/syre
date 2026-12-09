@@ -48,13 +48,18 @@ const (
 	AutopilotFinish = "autopilot.finished"
 )
 
-// Audit sources: the path an action arrived through.
+// Source is the path an action arrived through ("" when the hub acted on its own).
+type Source string
+
 const (
-	SourceREST         = "rest"
-	SourceCLI          = "cli"
-	SourceWS           = "ws"
-	SourceMCP          = "mcp"
-	SourceOrchestrator = "orchestrator"
+	SourceREST         Source = "rest"
+	SourceCLI          Source = "cli"
+	SourceWS           Source = "ws"
+	SourceMCP          Source = "mcp"
+	SourceOrchestrator Source = "orchestrator"
+	// SourceAutopilot and SourceIncident are the hub's own loops acting as "system".
+	SourceAutopilot Source = "autopilot"
+	SourceIncident  Source = "incident"
 )
 
 // ClientKindHeader optionally labels first-party API clients ("cli", "mcp") so the
@@ -65,18 +70,18 @@ const ClientKindHeader = "X-Syre-Client"
 // Actor identifies who performed an action and through which path.
 type Actor struct {
 	User   string
-	Source string
+	Source Source
 }
 
 type actorKey struct{}
 
 // WithActor attaches the acting identity to ctx for audit recording.
-func WithActor(ctx context.Context, user, source string) context.Context {
+func WithActor(ctx context.Context, user string, source Source) context.Context {
 	return context.WithValue(ctx, actorKey{}, Actor{User: user, Source: source})
 }
 
 // WithDefaultActor attaches the identity only when ctx carries none yet.
-func WithDefaultActor(ctx context.Context, user, source string) context.Context {
+func WithDefaultActor(ctx context.Context, user string, source Source) context.Context {
 	if _, ok := AttachedActor(ctx); ok {
 		return ctx
 	}
@@ -99,12 +104,14 @@ func ActorFrom(ctx context.Context) Actor {
 }
 
 // RESTSource maps a REST request's optional client-kind header to a known source.
-func RESTSource(r *http.Request) string {
-	switch strings.ToLower(strings.TrimSpace(r.Header.Get(ClientKindHeader))) {
+func RESTSource(r *http.Request) Source {
+	switch Source(strings.ToLower(strings.TrimSpace(r.Header.Get(ClientKindHeader)))) {
 	case SourceCLI:
 		return SourceCLI
 	case SourceMCP:
 		return SourceMCP
+	case SourceREST, SourceWS, SourceOrchestrator, SourceAutopilot, SourceIncident:
+		return SourceREST
 	default:
 		return SourceREST
 	}

@@ -347,7 +347,7 @@ func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) bo
 	h.broadcastAutopilotUpdate(wctx)
 
 	sysCtx := cause.With(
-		audit.WithActor(wctx, "system", "autopilot"),
+		audit.WithActor(wctx, "system", audit.SourceAutopilot),
 		store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain},
 	)
 	msg := fmt.Sprintf("Autopilot finished for project %s (%s)", proj.Name, proj.SID)
@@ -438,7 +438,7 @@ func (s *FleetService) Autopilot(ctx context.Context, in fleetapi.AutopilotInput
 }
 
 func (b serverControlPlane) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
-	return b.FleetService.Autopilot(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
+	return b.FleetService.Autopilot(audit.WithDefaultActor(ctx, string(audit.SourceMCP), audit.SourceMCP), in)
 }
 
 // --- REST handlers ---

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/selfupdate"
@@ -62,7 +63,7 @@ func hubTraySnapshot(ctx context.Context) tray.Snapshot {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	t := resolveHub("", "", "")
-	c := newHubClient(t, auditSourceCLI)
+	c := newHubClient(t, audit.SourceCLI)
 	s := tray.Snapshot{Mode: tray.ModeHub, HubConnected: true}
 	if u, err := url.Parse(t.URL); err == nil {
 		s.HubHost = u.Host

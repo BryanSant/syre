@@ -173,7 +173,7 @@ func (e *auditEnv) latest(t *testing.T, action string) store.AuditEvent {
 	return out.Events[0]
 }
 
-func expectAudit(t *testing.T, got store.AuditEvent, action, user, source, workerID, taskID string) {
+func expectAudit(t *testing.T, got store.AuditEvent, action, user string, source audit.Source, workerID, taskID string) {
 	t.Helper()
 	if got.Action != action || got.User != user || got.Source != source || got.WorkerID != workerID || got.TaskID != taskID {
 		t.Fatalf("audit = %+v; want action=%s user=%s source=%s worker=%s task=%s", got, action, user, source, workerID, taskID)

@@ -69,8 +69,9 @@ func From(ctx context.Context) store.Cause {
 		}
 		// An external MCP client (syre mcp, the /mcp endpoint) is almost always an agent.
 		return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: a.User, Confidence: store.ConfidenceLikely}
+	case audit.SourceAutopilot, audit.SourceIncident:
 	}
-	return store.Cause{Actor: store.ActorUnknown, Source: a.Source, ActorID: a.User, Confidence: store.ConfidenceUnknown}
+	return store.Cause{Actor: store.ActorUnknown, Source: string(a.Source), ActorID: a.User, Confidence: store.ConfidenceUnknown}
 }
 
 // Causes of transitions nobody requested through the API.

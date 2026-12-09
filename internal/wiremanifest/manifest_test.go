@@ -32,6 +32,7 @@ var wirePackages = []string{
 	"agentupdate",
 	"alert",
 	"alert/alerthttp",
+	"audit",
 	"capacity",
 	"controller",
 	"decision",

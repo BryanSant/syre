@@ -859,7 +859,7 @@ func (s *FleetService) ToolDefinitions() []orchestrator.ToolDef {
 
 func (s *FleetService) ExecuteTool(ctx context.Context, name string, args jsontext.Value) (any, error) {
 	// Tool calls made by the Orchestrator LLM are audited as "orchestrator".
-	ctx = audit.WithDefaultActor(ctx, audit.SourceOrchestrator, audit.SourceOrchestrator)
+	ctx = audit.WithDefaultActor(ctx, string(audit.SourceOrchestrator), audit.SourceOrchestrator)
 	switch name {
 	case "fleet_status":
 		var in fleetapi.FleetStatusInput
