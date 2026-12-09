@@ -134,7 +134,16 @@ func (e *Error) HasCode(code string) bool {
 // the one it has.
 var ErrUnauthorized = errors.New("the registry refused the credential (or none was given)")
 
-func (c *Client) http() *http.Client { return cmp.Or(c.HTTP, http.DefaultClient) }
+func (c *Client) http() *http.Client { return cmp.Or(c.HTTP, defaultHTTP) }
+
+// defaultHTTP talks to registries when the Client has no HTTP client: no overall timeout
+// (a layer may take long to move), but a registry that stops answering does not hold a
+// pull or push forever.
+var defaultHTTP = func() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = 2 * time.Minute
+	return &http.Client{Transport: tr}
+}()
 
 func (c *Client) chunkSize() int64 { return cmp.Or(c.ChunkSize, DefaultChunkSize) }
 

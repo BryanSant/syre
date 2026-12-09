@@ -174,11 +174,20 @@ func newObject(kind ObjectKind, endpoint, bucket, prefix string, pathStyle bool,
 		prefix += "/"
 	}
 	if hc == nil {
-		hc = &http.Client{}
+		hc = defaultObjectClient
 	}
 	return &Object{kind: kind, endpoint: u, bucket: bucket, pathStyle: pathStyle, prefix: prefix, maxSize: maxSize,
 		partSize: DefaultPartSize, hc: hc, now: time.Now}, nil
 }
+
+// defaultObjectClient talks to an object store when no client is given: no overall
+// timeout (a part may take long to send), but a store that stops answering does not hold
+// a Put or Get forever.
+var defaultObjectClient = func() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = 2 * time.Minute
+	return &http.Client{Transport: tr}
+}()
 
 func validBucket(b string) bool {
 	if len(b) < 3 || len(b) > 63 {
