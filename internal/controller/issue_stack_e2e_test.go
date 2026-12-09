@@ -120,7 +120,7 @@ func TestIssueStackingEndToEndWithMockEngine(t *testing.T) {
 	cs.h.SchedulePending(ctx)
 
 	// Wait for B to dispatch and reach review.
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(minWait)
 	for {
 		cur, err := cs.st.GetIssue(ctx, tkB.ID)
 		if err == nil && cur.Status == store.IssueStatusReview {

@@ -409,8 +409,8 @@ func TestIssueVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 		defer mu.Unlock()
 		return len(pulses) >= 1
 	})
-	// Wait a bit more to make sure no second pulse arrives.
-	time.Sleep(300 * time.Millisecond)
+	// A second pulse would follow within a few debounce windows.
+	time.Sleep(3 * cs.h.PulseDebounce)
 
 	// Only pulses naming the failure count: the board going idle afterwards may be a pulse
 	// of its own.

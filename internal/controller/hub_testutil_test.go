@@ -341,7 +341,7 @@ func (fw *fakeWorker) sendWithID(msgType, id string, payload any) {
 // expect returns the next frame of msgType, skipping others, or fails after timeout.
 func (fw *fakeWorker) expect(msgType string, timeout time.Duration) protocol.Envelope {
 	fw.t.Helper()
-	deadline := time.After(timeout)
+	deadline := time.After(waitTimeout(timeout))
 	for {
 		select {
 		case env := <-fw.frames:
@@ -376,7 +376,7 @@ func (fw *fakeWorker) waitClosed(timeout time.Duration) websocket.StatusCode {
 	fw.t.Helper()
 	select {
 	case <-fw.done:
-	case <-time.After(timeout):
+	case <-time.After(waitTimeout(timeout)):
 		fw.t.Fatal("timed out waiting for hub to close the worker connection")
 	}
 	fw.mu.Lock()
@@ -402,9 +402,19 @@ func startedTaskIDs(t *testing.T, envs []protocol.Envelope) []string {
 	return ids
 }
 
+// minWait is the least any wait in these tests allows. The hub, the fake or real syred
+// and the rest of the parallel suite share the machine, and a deadline of a few seconds
+// fails a loaded machine rather than the code. A wait returns as soon as its condition
+// holds, so the floor costs nothing when a test passes; it only delays the report of a
+// real failure.
+const minWait = 30 * time.Second
+
+// waitTimeout is the time a wait asked for d allows.
+func waitTimeout(d time.Duration) time.Duration { return max(d, minWait) }
+
 func waitFor(t *testing.T, timeout time.Duration, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(waitTimeout(timeout))
 	for time.Now().Before(deadline) {
 		if cond() {
 			return

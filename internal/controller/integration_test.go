@@ -44,7 +44,7 @@ func initTempGitRepo(t *testing.T) string {
 
 func waitForWorkerOnline(t *testing.T, svc *FleetService, workerID string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(minWait)
 	for time.Now().Before(deadline) {
 		fs, err := svc.FleetStatus(context.Background())
 		if err == nil {
@@ -63,7 +63,7 @@ func waitForWorkerOnline(t *testing.T, svc *FleetService, workerID string) {
 // default model for the agent's default account.
 func waitForAccountDefaultModel(t *testing.T, svc *FleetService, workerID, agent string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(minWait)
 	for time.Now().Before(deadline) {
 		if a, ok := svc.hub.lookupAccount(context.Background(), workerID, agent, ""); ok && a.DefaultModel != "" {
 			return

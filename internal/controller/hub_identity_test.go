@@ -114,12 +114,20 @@ func TestWorkerCannotClaimOrUpdateAnotherWorkersTask(t *testing.T) {
 	code := 1
 	b.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: "t-owned", Status: protocol.TaskStatusFailed, ExitCode: &code})
 
-	// A later status from the real owner is applied, which also orders the check after w-b's frames.
-	a.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: "t-owned", Status: protocol.TaskStatusRunning, Summary: "owner update"})
-	waitFor(t, 3*time.Second, "owner status to apply", func() bool { return mustTask(t, th.st, "t-owned").Summary == "owner update" })
+	// w-b's frames are handled in order: once an event w-b sends next for its own task is
+	// stored, its status for t-owned was handled.
+	if err := th.st.CreateTask(ctx, store.Task{ID: "t-b", WorkerID: "w-b", Agent: "mock", Workdir: "/r", Status: protocol.TaskStatusRunning}); err != nil {
+		t.Fatal(err)
+	}
+	b.send(protocol.MsgTaskEvent, protocol.TaskEventPayload{TaskID: "t-b", Kind: "log", Message: "after"})
+	waitFor(t, 10*time.Second, "w-b's frames handled", func() bool {
+		evs, _ := th.st.ListEvents(ctx, "t-b", 0, 10)
+		return len(evs) > 0
+	})
 
-	// Give w-b's frames (sent before the owner's on a separate connection) time to land.
-	time.Sleep(200 * time.Millisecond)
+	// A later status from the real owner is applied.
+	a.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: "t-owned", Status: protocol.TaskStatusRunning, Summary: "owner update"})
+	waitFor(t, 10*time.Second, "owner status to apply", func() bool { return mustTask(t, th.st, "t-owned").Summary == "owner update" })
 	got := mustTask(t, th.st, "t-owned")
 	if got.WorkerID != "w-a" || got.Status != protocol.TaskStatusRunning {
 		t.Fatalf("foreign worker changed the task: worker=%s status=%s", got.WorkerID, got.Status)

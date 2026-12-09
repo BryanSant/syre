@@ -268,7 +268,7 @@ func (r *migrateRig) checkNewTaskLive(t *testing.T, id string) {
 // waitForState is waitFor with what the task looked like when it timed out.
 func waitForState(t *testing.T, timeout time.Duration, what string, cond func() bool, state func() string) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(waitTimeout(timeout))
 	for time.Now().Before(deadline) {
 		if cond() {
 			return

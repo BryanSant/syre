@@ -98,6 +98,19 @@ func sendAllRecordTypes(fw *fakeWorker, chatID, taskID string, now time.Time) {
 	fw.sendSeq(11, protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{Metrics: m, At: now})
 }
 
+// spoolDups is how many replayed records the hub skipped as already applied.
+func spoolDups(th *testHub, id string) int {
+	th.h.spoolMu.Lock()
+	ws := th.h.spools[id]
+	th.h.spoolMu.Unlock()
+	if ws == nil {
+		return 0
+	}
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	return int(ws.dups)
+}
+
 func appliedSeq(th *testHub, id string) uint64 {
 	th.h.spoolMu.Lock()
 	ws := th.h.spools[id]
@@ -180,7 +193,7 @@ func TestSpoolReplayIsIdempotent(t *testing.T) {
 	sendAllRecordTypes(fw3, chatID, taskID, now)
 	fw3.sendSeq(12, protocol.MsgTaskEvent, protocol.TaskEventPayload{TaskID: taskID, Kind: "log", Message: "new"})
 	fw3.sendSeq(13, protocol.MsgWorkerSpoolCaughtUp, protocol.SpoolAck{Seq: 12})
-	time.Sleep(300 * time.Millisecond)
+	waitFor(t, 10*time.Second, "the replay skipped", func() bool { return spoolDups(th2, wid) == 12 })
 	if got := countSpoolEffects(t, th2, chatID, taskID); got != want {
 		t.Fatalf("replay after hub restart changed state:\n got %+v\nwant %+v", got, want)
 	}
@@ -448,10 +461,10 @@ func TestSpoolDoesNotReplayAcrossHubs(t *testing.T) {
 	waitFor(t, 5*time.Second, "worker connected to hub B", func() bool {
 		return thB.h.IsWorkerConnected(wid)
 	})
-	// Slow CI runners under -race need more than the usual 5 s here; on timeout, say
-	// which condition was missing (no new epoch adopted vs. no live record applied).
+	// On timeout, say which condition was missing (no new epoch adopted vs. no live
+	// record applied).
 	var last string
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(minWait)
 	for {
 		thB.h.spoolMu.Lock()
 		ws := thB.h.spools[wid]
