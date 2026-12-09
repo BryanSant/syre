@@ -6,12 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
@@ -455,5 +457,20 @@ func TestDevicelessPushCallerLeavesDevicesAlone(t *testing.T) {
 	subs, _ := cs.st.ListDevicePushSubscriptions(ctx, d.ID)
 	if len(subs) != 1 || subs[0].PrefsJSON != `{"tasks":true}` {
 		t.Fatalf("the device's subscription was changed: %+v", subs)
+	}
+}
+
+// A long first line is cut on a character boundary, so the push still marshals.
+func TestPushTextIsCutOnRunes(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 159) + "é" + strings.Repeat("b", 10)
+	if got := pushFirstLine(long); !utf8.ValidString(got) || got != strings.Repeat("a", 159)+"é…" {
+		t.Fatalf("pushFirstLine = %q", got)
+	}
+	if got := cleanLabel(strings.Repeat("a", 63)+"日本", "def"); !utf8.ValidString(got) || got != strings.Repeat("a", 63)+"日" {
+		t.Fatalf("cleanLabel = %q", got)
+	}
+	if got := shortErr(errors.New(strings.Repeat("x", 199) + "ü!")); !utf8.ValidString(got) {
+		t.Fatalf("shortErr = %q", got)
 	}
 }

@@ -483,8 +483,8 @@ func cleanLabel(v, def string) string {
 		}
 		return r
 	}, strings.TrimSpace(v))
-	if len(v) > 64 {
-		v = v[:64]
+	if r := []rune(v); len(r) > 64 {
+		v = string(r[:64])
 	}
 	if v == "" {
 		return def

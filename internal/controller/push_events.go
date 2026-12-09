@@ -81,10 +81,7 @@ func pushFirstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]
 	}
-	if len(s) > 160 {
-		s = s[:160] + "…"
-	}
-	return s
+	return truncateRunes(s, 160)
 }
 
 // pushQuestions tracks the questions already pushed.

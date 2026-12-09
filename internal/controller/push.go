@@ -296,11 +296,7 @@ func (h *Hub) sendPush(ctx context.Context, s store.PushSubscription, m pushMess
 }
 
 func shortErr(err error) string {
-	msg := err.Error()
-	if len(msg) > 200 {
-		msg = msg[:200]
-	}
-	return msg
+	return truncateRunes(err.Error(), 200)
 }
 
 // pushSubscriber is the VAPID contact: the hub's public URL, else a neutral one (no
