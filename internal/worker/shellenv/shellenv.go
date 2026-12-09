@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +34,10 @@ const (
 
 	// DefaultTimeout bounds a login-shell probe.
 	DefaultTimeout = 5 * time.Second
+
+	// rcCheckEvery is how often the rc files are stat'ed for a change: Environ is
+	// called for every agent, check and step, and an rc edit is seen within this.
+	rcCheckEvery = time.Second
 
 	startMarker = "__SYRE_SHELLENV_START__"
 	endMarker   = "__SYRE_SHELLENV_END__"
@@ -75,9 +80,16 @@ type Resolver struct {
 
 	hasCache   bool
 	cached     map[string]string
+	gen        uint64 // bumped when cached is replaced
 	lastStamp  string
+	stampAt    time.Time // when lastStamp was read
 	lastStatus Status
 	inFlight   chan struct{}
+
+	// merged is Merge(mergedBase, cached) as of generation mergedGen.
+	merged     []string
+	mergedBase []string
+	mergedGen  uint64
 }
 
 // New creates a Resolver with platform defaults for any unset Options fields.
@@ -169,8 +181,19 @@ func (r *Resolver) SetDisabled(disabled bool) {
 // Environ returns the daemon's base environment overlaid with the cached (or
 // freshly captured) user shell environment.
 func (r *Resolver) Environ() []string {
-	overlay := r.getOverlay(false)
-	return Merge(r.base(), overlay)
+	overlay, gen := r.getOverlay(false)
+	base := r.base()
+	r.mu.Lock()
+	hit := r.merged != nil && r.mergedGen == gen && slices.Equal(r.mergedBase, base)
+	merged := r.merged
+	r.mu.Unlock()
+	if !hit {
+		merged = Merge(base, overlay)
+		r.mu.Lock()
+		r.merged, r.mergedBase, r.mergedGen = merged, base, gen
+		r.mu.Unlock()
+	}
+	return slices.Clone(merged) // callers append to it
 }
 
 // PATH returns the PATH value from r.Environ().
@@ -207,30 +230,35 @@ func (r *Resolver) Status() Status {
 	if has {
 		return st
 	}
-	_ = r.getOverlay(false)
+	_, _ = r.getOverlay(false)
 	r.mu.Lock()
 	st = r.lastStatus
 	r.mu.Unlock()
 	return st
 }
 
-func (r *Resolver) getOverlay(force bool) map[string]string {
+// getOverlay returns the captured overlay and its generation (0: none, as when
+// disabled), probing when the cache is stale.
+func (r *Resolver) getOverlay(force bool) (map[string]string, uint64) {
 	for {
 		r.mu.Lock()
 		if r.disabled {
 			r.mu.Unlock()
-			return nil
+			return nil, 0
 		}
-		stamp := r.rcStamp()
+		stamp := r.lastStamp
+		if now := r.now(); !r.hasCache || now.Sub(r.stampAt) >= rcCheckEvery || now.Before(r.stampAt) {
+			stamp, r.stampAt = r.rcStamp(), now
+		}
 		if !force && r.hasCache && stamp == r.lastStamp {
 			ttl := r.ttl
 			if r.lastStatus.Err != "" && ErrorBackoff < ttl {
 				ttl = ErrorBackoff
 			}
 			if r.now().Sub(r.lastStatus.CapturedAt) < ttl {
-				out := r.cached
+				out, gen := r.cached, r.gen
 				r.mu.Unlock()
-				return out
+				return out, gen
 			}
 		}
 		if ch := r.inFlight; ch != nil {
@@ -244,14 +272,13 @@ func (r *Resolver) getOverlay(force bool) map[string]string {
 		r.mu.Unlock()
 
 		ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
-		st := r.doProbeLockedRelease(ctx, stamp, ch)
+		r.doProbeLockedRelease(ctx, stamp, ch)
 		cancel()
-		_ = st
 
 		r.mu.Lock()
-		out := r.cached
+		out, gen := r.cached, r.gen
 		r.mu.Unlock()
-		return out
+		return out, gen
 	}
 }
 
@@ -315,6 +342,7 @@ func (r *Resolver) doProbeLockedRelease(ctx context.Context, stamp string, ch ch
 
 	r.mu.Lock()
 	r.cached = overlay
+	r.gen++
 	r.lastStamp = stamp
 	r.lastStatus = st
 	r.hasCache = true

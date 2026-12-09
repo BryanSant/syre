@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -167,8 +168,12 @@ func TestResolverCachingInvalidationAndDisable(t *testing.T) {
 		t.Fatalf("expected cached call, got %d probes", calls.Load())
 	}
 
-	// RC stamp change invalidates cache immediately.
+	// An rc file change is seen within rcCheckEvery and invalidates the cache.
 	stamp = "v2"
+	if env := r.Environ(); calls.Load() != 1 || LookupEnv(env, "CALL_NUM") != "1" {
+		t.Fatalf("rc files were stat'ed again within %s: calls=%d", rcCheckEvery, calls.Load())
+	}
+	now = now.Add(rcCheckEvery)
 	env2 := r.Environ()
 	if calls.Load() != 2 || LookupEnv(env2, "CALL_NUM") != "2" {
 		t.Fatalf("stamp invalidation failed: calls=%d CALL_NUM=%q", calls.Load(), LookupEnv(env2, "CALL_NUM"))
@@ -195,12 +200,36 @@ func TestResolverCachingInvalidationAndDisable(t *testing.T) {
 	}
 }
 
+// Environ reuses its merged environment until the overlay or the base changes, and
+// hands each caller its own copy.
+func TestResolverEnvironFollowsTheBase(t *testing.T) {
+	base := []string{"PATH=/usr/bin", "A=1"}
+	r := New(Options{
+		Base:    func() []string { return slices.Clone(base) },
+		RCStamp: func() string { return "" },
+		Probe: func(context.Context) (map[string]string, string, error) {
+			return map[string]string{"PATH": "/custom/bin"}, "test-probe", nil
+		},
+	})
+	env := r.Environ()
+	env[0] = "MUTATED=1"
+	if got := r.Environ(); LookupEnv(got, "A") != "1" || LookupEnv(got, "MUTATED") != "" || LookupEnv(got, "PATH") != "/custom/bin" {
+		t.Fatalf("env = %v", got)
+	}
+	base = append(base, "B=2")
+	if got := LookupEnv(r.Environ(), "B"); got != "2" {
+		t.Fatalf("a changed base was not merged: B=%q", got)
+	}
+}
+
 func TestResolverFailedProbeKeepsLastGoodEnv(t *testing.T) {
 	fail := false
 	stamp := "v1"
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	r := New(Options{
 		Base:    func() []string { return []string{"PATH=/usr/bin"} },
 		RCStamp: func() string { return stamp },
+		Now:     func() time.Time { return now },
 		Probe: func(_ context.Context) (map[string]string, string, error) {
 			if fail {
 				return nil, "fallback", errors.New("probe timed out")
@@ -211,7 +240,7 @@ func TestResolverFailedProbeKeepsLastGoodEnv(t *testing.T) {
 	if got := r.PATH(); got != "/custom/bin:/usr/bin" {
 		t.Fatalf("PATH = %q", got)
 	}
-	fail, stamp = true, "v2"
+	fail, stamp, now = true, "v2", now.Add(rcCheckEvery)
 	if got := r.PATH(); got != "/custom/bin:/usr/bin" {
 		t.Fatalf("after a failed probe PATH = %q, want the last good one", got)
 	}
