@@ -976,110 +976,46 @@ func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Issue) {
 	}
 }
 
+// issueUpdateRequest is the PATCH /api/issues/{id} body: each field set is changed.
+type issueUpdateRequest struct {
+	ProjectID    *string                 `json:"project_id"`
+	ParentID     *string                 `json:"parent_id"`
+	Kind         *string                 `json:"kind"`
+	Title        *string                 `json:"title"`
+	Slug         *string                 `json:"slug"`
+	ExternalID   *string                 `json:"external_id"`
+	Body         *string                 `json:"body"`
+	Acceptance   *[]store.AcceptanceItem `json:"acceptance"`
+	Labels       *[]string               `json:"labels"`
+	Priority     *string                 `json:"priority"`
+	Status       *string                 `json:"status"`
+	OrphanPolicy *string                 `json:"orphan_policy"`
+	Hints        *store.IssueHints       `json:"hints"`
+	SteeringNote *string                 `json:"steering_note"`
+	QueueRank    *int                    `json:"queue_rank"`
+	VerifyCmd    *string                 `json:"verify_cmd"`
+	Autonomy     *store.AutonomyPolicy   `json:"autonomy"`
+}
+
 func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var body struct {
-		ProjectID    *string                 `json:"project_id"`
-		ParentID     *string                 `json:"parent_id"`
-		Kind         *string                 `json:"kind"`
-		Title        *string                 `json:"title"`
-		Slug         *string                 `json:"slug"`
-		ExternalID   *string                 `json:"external_id"`
-		Body         *string                 `json:"body"`
-		Acceptance   *[]store.AcceptanceItem `json:"acceptance"`
-		Labels       *[]string               `json:"labels"`
-		Priority     *string                 `json:"priority"`
-		Status       *string                 `json:"status"`
-		OrphanPolicy *string                 `json:"orphan_policy"`
-		Hints        *store.IssueHints       `json:"hints"`
-		SteeringNote *string                 `json:"steering_note"`
-		QueueRank    *int                    `json:"queue_rank"`
-		VerifyCmd    *string                 `json:"verify_cmd"`
-		Autonomy     *store.AutonomyPolicy   `json:"autonomy"`
-	}
+	var body issueUpdateRequest
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
-	var projectID, parentID string
-	if body.ProjectID != nil {
-		projectID = store.DefaultProjectID
-		if ref := strings.TrimSpace(*body.ProjectID); ref != "" {
-			proj, perr := s.hub.resolveProject(r.Context(), ref)
-			if perr != nil {
-				writeWorkError(w, perr)
-				return
-			}
-			projectID = proj.ID
-		}
-	}
-	if body.ParentID != nil {
-		parentID = ids.Resolve(r.Context(), s.store, ids.Issue, strings.TrimSpace(*body.ParentID))
-	}
-	if body.Status != nil && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(*body.Status))) {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown status %q", *body.Status)})
+	projectID, parentID, err := s.issueUpdateRefs(r.Context(), body)
+	if err != nil {
+		writeWorkError(w, err)
 		return
 	}
-	if body.Slug != nil && strings.TrimSpace(*body.Slug) == "" {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "slug is required and cannot be empty"})
+	if err := body.validate(); err != nil {
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
-	}
-	if body.Autonomy != nil {
-		if err := normalizeAutonomy(body.Autonomy); err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
 	}
 	var prevProjectID string
 	updated, _, err := store.MutateIssue(r.Context(), s.store, id, func(tk *store.Issue) (bool, error) {
 		prevProjectID = tk.ProjectID
-		if body.ProjectID != nil {
-			tk.ProjectID = projectID
-		}
-		if body.ParentID != nil {
-			tk.ParentID = parentID
-		}
-		if body.Kind != nil {
-			tk.Kind = *body.Kind
-		}
-		if body.Title != nil {
-			tk.Title = *body.Title
-		}
-		if body.Slug != nil {
-			tk.Slug = *body.Slug
-		}
-		if body.ExternalID != nil {
-			tk.ExternalID = strings.TrimSpace(*body.ExternalID)
-		}
-		if body.Body != nil {
-			tk.Body = *body.Body
-		}
-		if body.Acceptance != nil {
-			tk.Acceptance = *body.Acceptance
-		}
-		if body.Labels != nil {
-			tk.Labels = *body.Labels
-		}
-		if body.Priority != nil {
-			tk.Priority = *body.Priority
-		}
-		if body.OrphanPolicy != nil {
-			tk.OrphanPolicy = *body.OrphanPolicy
-		}
-		if body.Hints != nil {
-			tk.Hints = *body.Hints
-		}
-		if body.SteeringNote != nil {
-			tk.SteeringNote = strings.TrimSpace(*body.SteeringNote)
-		}
-		if body.QueueRank != nil {
-			tk.QueueRank = *body.QueueRank
-		}
-		if body.VerifyCmd != nil {
-			tk.VerifyCmd = strings.TrimSpace(*body.VerifyCmd)
-		}
-		if body.Autonomy != nil {
-			tk.Autonomy = *body.Autonomy
-		}
+		body.applyTo(tk, projectID, parentID)
 		return true, nil
 	})
 	if err != nil {
@@ -1101,6 +1037,95 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		s.hub.kickScheduler()
 	}
 	hubapi.WriteJSON(w, http.StatusOK, updated)
+}
+
+// issueUpdateRefs resolves the project (the default project for an empty ref) and
+// parent the update moves the issue to, when it sets them.
+func (s *Server) issueUpdateRefs(ctx context.Context, u issueUpdateRequest) (projectID, parentID string, err error) {
+	if u.ProjectID != nil {
+		projectID = store.DefaultProjectID
+		if ref := strings.TrimSpace(*u.ProjectID); ref != "" {
+			proj, perr := s.hub.resolveProject(ctx, ref)
+			if perr != nil {
+				return "", "", perr
+			}
+			projectID = proj.ID
+		}
+	}
+	if u.ParentID != nil {
+		parentID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(*u.ParentID))
+	}
+	return projectID, parentID, nil
+}
+
+// validate checks the update's status, slug and autonomy (normalizing the autonomy);
+// the error is a 400.
+func (u issueUpdateRequest) validate() error {
+	if u.Status != nil && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(*u.Status))) {
+		return fmt.Errorf("unknown status %q", *u.Status)
+	}
+	if u.Slug != nil && strings.TrimSpace(*u.Slug) == "" {
+		return errors.New("slug is required and cannot be empty")
+	}
+	if u.Autonomy != nil {
+		if err := normalizeAutonomy(u.Autonomy); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// applyTo sets the issue's fields the update sets (the status is set afterwards,
+// through setIssueStatus).
+func (u issueUpdateRequest) applyTo(tk *store.Issue, projectID, parentID string) {
+	if u.ProjectID != nil {
+		tk.ProjectID = projectID
+	}
+	if u.ParentID != nil {
+		tk.ParentID = parentID
+	}
+	if u.Kind != nil {
+		tk.Kind = *u.Kind
+	}
+	if u.Title != nil {
+		tk.Title = *u.Title
+	}
+	if u.Slug != nil {
+		tk.Slug = *u.Slug
+	}
+	if u.ExternalID != nil {
+		tk.ExternalID = strings.TrimSpace(*u.ExternalID)
+	}
+	if u.Body != nil {
+		tk.Body = *u.Body
+	}
+	if u.Acceptance != nil {
+		tk.Acceptance = *u.Acceptance
+	}
+	if u.Labels != nil {
+		tk.Labels = *u.Labels
+	}
+	if u.Priority != nil {
+		tk.Priority = *u.Priority
+	}
+	if u.OrphanPolicy != nil {
+		tk.OrphanPolicy = *u.OrphanPolicy
+	}
+	if u.Hints != nil {
+		tk.Hints = *u.Hints
+	}
+	if u.SteeringNote != nil {
+		tk.SteeringNote = strings.TrimSpace(*u.SteeringNote)
+	}
+	if u.QueueRank != nil {
+		tk.QueueRank = *u.QueueRank
+	}
+	if u.VerifyCmd != nil {
+		tk.VerifyCmd = strings.TrimSpace(*u.VerifyCmd)
+	}
+	if u.Autonomy != nil {
+		tk.Autonomy = *u.Autonomy
+	}
 }
 
 // handleDeleteIssue serves DELETE /api/issues/{id}. A deleted issue's run ends with it:
