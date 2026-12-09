@@ -217,15 +217,21 @@ func (s *Service) PutBlob(ctx context.Context, name, digest string, size int64, 
 func (s *Service) store1(ctx context.Context, r Repository, d blob.Digest, size int64, body io.Reader) error {
 	s.keeper.Keep(d)
 	info, err := s.blobs.Put(ctx, d, size, body)
+	if err := blobPutError(err); err != nil {
+		return err
+	}
+	return s.store.LinkBlob(ctx, r.ID, d, info.Size, s.now().UTC())
+}
+
+// blobPutError is a blob store put's error as the registry reports it.
+func blobPutError(err error) error {
 	switch {
 	case errors.Is(err, blob.ErrDigestMismatch):
 		return errorf(CodeDigestInvalid, "%v", err)
 	case errors.Is(err, blob.ErrTooLarge):
 		return fmt.Errorf("%w: %w", ErrTooLarge, errorf(CodeSizeInvalid, "%v", err))
-	case err != nil:
-		return err
 	}
-	return s.store.LinkBlob(ctx, r.ID, d, info.Size, s.now().UTC())
+	return err
 }
 
 // UploadState is where an upload is.
@@ -405,17 +411,11 @@ func (s *Service) FinishUpload(ctx context.Context, name, id, digest string, bod
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(s.uploadPath(id))
-	if err != nil {
-		return err
+	s.keeper.Keep(d)
+	info, err := s.blobs.PutFile(ctx, s.uploadPath(id), d)
+	if err = blobPutError(err); err == nil {
+		err = s.store.LinkBlob(ctx, r.ID, d, info.Size, s.now().UTC())
 	}
-	fi, err := f.Stat()
-	if err != nil {
-		_ = f.Close() // the stat's error is the one to report
-		return err
-	}
-	err = s.store1(ctx, r, d, fi.Size(), f)
-	_ = f.Close() // read to its end
 	var e *Error
 	if err == nil || (errors.As(err, &e) && e.Code == CodeDigestInvalid) {
 		s.dropUpload(ctx, id)

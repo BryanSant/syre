@@ -107,6 +107,28 @@ func DigestReader(r io.Reader) (Digest, int64, error) {
 	return h.Digest(), n, err
 }
 
+// hashFile reads the file f to its end and returns its digest and size, failing with
+// ErrDigestMismatch when want is set and is not its digest, and ErrTooLarge when it is
+// larger than maxSize (0: no limit).
+func hashFile(ctx context.Context, f io.Reader, want Digest, maxSize int64) (Digest, int64, error) {
+	if want != "" {
+		if _, err := ParseDigest(string(want)); err != nil {
+			return "", 0, err
+		}
+	}
+	h := NewHasher()
+	n, err := io.Copy(h, ctxReader{ctx: ctx, r: f})
+	switch {
+	case err != nil:
+		return "", 0, err
+	case maxSize > 0 && n > maxSize:
+		return "", 0, fmt.Errorf("%w: %d bytes, at most %d", ErrTooLarge, n, maxSize)
+	case want != "" && h.Digest() != want:
+		return "", 0, fmt.Errorf("%w: the bytes are %s, not %s", ErrDigestMismatch, h.Digest(), want)
+	}
+	return h.Digest(), n, nil
+}
+
 // Info describes a stored blob.
 type Info struct {
 	Digest Digest `json:"digest"`
@@ -124,6 +146,13 @@ type Store interface {
 	// nothing behind. A blob already stored is not written again: r is not read and the
 	// stored blob's Info is returned.
 	Put(ctx context.Context, d Digest, size int64, r io.Reader) (Info, error)
+	// PutFile stores the file at path as a blob, finding its digest as it reads it, and
+	// removes the file. want, when set, is the digest the bytes must have: a mismatch is
+	// ErrDigestMismatch and, like ErrTooLarge, stores nothing and leaves the file. A disk
+	// store moves the file into place (one read, no copy) when it is on the same
+	// filesystem; an object store, which names a blob by its digest, reads it twice when
+	// want is unset.
+	PutFile(ctx context.Context, path string, want Digest) (Info, error)
 	// Get opens a blob for reading (ErrNotFound when there is none). The caller closes it.
 	Get(ctx context.Context, d Digest) (io.ReadSeekCloser, Info, error)
 	// Stat describes a blob (ErrNotFound when there is none).

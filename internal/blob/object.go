@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -378,6 +379,34 @@ func (o *Object) Put(ctx context.Context, d Digest, size int64, r io.Reader) (In
 		return o.Stat(ctx, d)
 	}
 	return o.multipart(ctx, d, size, src, h, first, &buf)
+}
+
+func (o *Object) PutFile(ctx context.Context, path string, want Digest) (Info, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Info{}, err
+	}
+	info, err := o.putOpenFile(ctx, f, want)
+	_ = f.Close() // read-only; closed before the remove (Windows)
+	if err != nil {
+		return Info{}, err
+	}
+	return info, os.Remove(path)
+}
+
+// putOpenFile puts f's bytes, hashing them first when want is unset.
+func (o *Object) putOpenFile(ctx context.Context, f *os.File, want Digest) (Info, error) {
+	d, size := want, int64(-1)
+	if d == "" {
+		var err error
+		if d, size, err = hashFile(ctx, f, "", o.maxSize); err != nil {
+			return Info{}, err
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return Info{}, err
+		}
+	}
+	return o.Put(ctx, d, size, f)
 }
 
 // readPart reads up to a part's bytes from src into buf (emptied first), hashing them,

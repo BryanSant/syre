@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -34,6 +37,67 @@ func runStoreContract(t *testing.T, open openStore) {
 	t.Run("RefusesBadLargeBytes", func(t *testing.T) { contractRefusesBadLargeBytes(t, open(t, int64(len(largeBlob)))) })
 	t.Run("ConcurrentPuts", func(t *testing.T) { contractConcurrentPuts(t, open(t, 0)) })
 	t.Run("Seek", func(t *testing.T) { contractSeek(t, open(t, 0)) })
+	t.Run("PutFile", func(t *testing.T) { contractPutFile(t, open(t, int64(len(largeBlob)))) })
+}
+
+// PutFile stores a file under the digest it finds, small or large, and removes it; a
+// file that is not the digest wanted, or too large, stores nothing and stays.
+func contractPutFile(t *testing.T, s storeUnderTest) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	write := func(name string, b []byte) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name string
+		body []byte
+		want Digest
+		err  error
+	}{
+		{"wrong digest", []byte("some bytes"), DigestOf([]byte("other bytes")), ErrDigestMismatch},
+		{"too large", append(bytes.Clone(largeBlob), 'x'), "", ErrTooLarge},
+	} {
+		p := write(tc.name, tc.body)
+		if _, err := s.PutFile(ctx, p, tc.want); !errors.Is(err, tc.err) {
+			t.Fatalf("%s: PutFile = %v, want %v", tc.name, err, tc.err)
+		}
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("%s: the refused file is gone: %v", tc.name, err)
+		}
+		noneLeft(t, s, tc.name)
+	}
+	for _, tc := range []struct {
+		name string
+		body []byte
+		want Digest
+	}{
+		{"small", []byte("bundle bytes"), ""},
+		{"large", largeBlob, DigestOf(largeBlob)},
+		{"already stored", []byte("bundle bytes"), DigestOf([]byte("bundle bytes"))},
+	} {
+		p := write(tc.name, tc.body)
+		info, err := s.PutFile(ctx, p, tc.want)
+		if err != nil {
+			t.Fatalf("%s: PutFile: %v", tc.name, err)
+		}
+		if info.Digest != DigestOf(tc.body) || info.Size != int64(len(tc.body)) {
+			t.Fatalf("%s: PutFile = %+v", tc.name, info)
+		}
+		if b, _ := readAll(t, s, info.Digest); !bytes.Equal(b, tc.body) {
+			t.Fatalf("%s: stored bytes differ", tc.name)
+		}
+		if _, err := os.Stat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s: the file stayed: %v", tc.name, err)
+		}
+	}
+	if got := s.leftovers(); len(got) != 0 {
+		t.Fatalf("PutFile left %v", got)
+	}
 }
 
 func noneLeft(t *testing.T, s storeUnderTest, what string) {

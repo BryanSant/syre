@@ -126,6 +126,45 @@ func (d *Disk) Put(ctx context.Context, dg Digest, size int64, r io.Reader) (Inf
 	return d.Stat(ctx, dg)
 }
 
+func (d *Disk) PutFile(ctx context.Context, path string, want Digest) (Info, error) {
+	// Opened for writing so its bytes can be synced before the file is moved into place.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return Info{}, err
+	}
+	dg, n, err := hashFile(ctx, f, want, d.maxSize)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return Info{}, err
+	}
+	if info, err := d.Stat(ctx, dg); err == nil {
+		return info, os.Remove(path)
+	}
+	final := d.path(dg)
+	if err := os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
+		return Info{}, err
+	}
+	if err := atomicfile.Replace(path, final); err == nil {
+		return d.Stat(ctx, dg)
+	}
+	// Not movable (another filesystem): copy the bytes in.
+	rf, err := os.Open(path)
+	if err != nil {
+		return Info{}, err
+	}
+	info, err := d.Put(ctx, dg, n, rf)
+	_ = rf.Close() // read-only
+	if err != nil {
+		return Info{}, err
+	}
+	return info, os.Remove(path)
+}
+
 func (d *Disk) Get(_ context.Context, dg Digest) (io.ReadSeekCloser, Info, error) {
 	if _, err := ParseDigest(string(dg)); err != nil {
 		return nil, Info{}, err

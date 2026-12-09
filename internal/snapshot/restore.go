@@ -397,26 +397,13 @@ func (s *Service) bundle(ctx context.Context, opID string, r PlaceRepo, have []s
 	return s.putBlob(ctx, name)
 }
 
-// putBlob puts the file into the blob store.
+// putBlob moves the file into the blob store.
 func (s *Service) putBlob(ctx context.Context, name string) (*protocol.SnapshotBundle, error) {
-	rf, err := os.Open(name)
+	info, err := s.blobs.PutFile(ctx, name, "")
 	if err != nil {
-		return nil, err
-	}
-	d, size, err := blob.DigestReader(rf)
-	_ = rf.Close() // read-only
-	if err != nil {
-		return nil, err
-	}
-	rf, err = os.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rf.Close() }() // read-only
-	if _, err := s.blobs.Put(ctx, d, size, rf); err != nil {
 		return nil, fmt.Errorf("keep the bundle: %w", err)
 	}
-	return &protocol.SnapshotBundle{Digest: string(d), Size: size}, nil
+	return &protocol.SnapshotBundle{Digest: string(info.Digest), Size: info.Size}, nil
 }
 
 // send sends a restore and waits for the machine's answer.
