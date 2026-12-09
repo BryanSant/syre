@@ -295,12 +295,12 @@ func TestSelfUpdateEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.post("/api/update/check")
-	s := e.waitFor("the broken update to roll back", 3*time.Minute, func(s status) bool {
-		return s.Current == "0.9.2" && len(s.Machines) == 1 && s.Machines[0].State == "failed" && s.Machines[0].Version == "0.9.1"
+	// The hub first sees syred reconnect on 0.9.1 ("came back on 0.9.1"); syred's own
+	// rollback report follows a moment later and is what the machine settles on.
+	e.waitFor("the broken update to roll back", 3*time.Minute, func(s status) bool {
+		return s.Current == "0.9.2" && len(s.Machines) == 1 && s.Machines[0].State == "failed" &&
+			s.Machines[0].Version == "0.9.1" && strings.Contains(s.Machines[0].Detail, "rolled back")
 	})
-	if !strings.Contains(s.Machines[0].Detail, "rolled back") {
-		t.Errorf("failure detail %q does not say it rolled back", s.Machines[0].Detail)
-	}
 	if v := e.version("syred"); !strings.Contains(v, "0.9.1") {
 		t.Fatalf("after the rollback syred reports %q", v)
 	}
