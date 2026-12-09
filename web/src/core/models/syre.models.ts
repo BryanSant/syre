@@ -322,6 +322,11 @@ export interface Worker {
   launch?: WorkerLaunch;
   /** SSH target the hub installs/starts syred through (launch 'ssh'). */
   ssh_target?: string;
+  /** A guest's host machine (launch 'guest'); absent when the hub's own machine hosts it. */
+  parent_worker_id?: string;
+  guest_kind?: GuestKind;
+  /** The guest's name on its host (WSL distro, container, VM). */
+  guest_target?: string;
   /**
    * How the machine reaches the hub: 'ssh' (the hub attaches over SSH with its own key),
    * 'local' (the hub's own machine, over syred's socket) or 'outbound' (syred dials
@@ -571,7 +576,10 @@ export interface WorkerSpool {
   error?: string;
 }
 
-export type WorkerLaunch = 'local' | 'ssh';
+/** How the hub (re)starts a machine's syred (store.Launch* in Go; absent when started by hand). */
+export type WorkerLaunch = 'local' | 'ssh' | 'guest';
+/** A guest machine's runtime (guest.Kind in Go). */
+export type GuestKind = 'wsl' | 'docker' | 'podman' | 'apple-container' | 'lima' | 'orbstack' | 'podman-machine';
 export type WorkerTransport = 'ssh' | 'local' | 'outbound';
 export type WorkerLaunchState = 'starting' | 'failed';
 

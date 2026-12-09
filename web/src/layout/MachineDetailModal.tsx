@@ -178,11 +178,23 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
   const transportHintText = createMemo(() => transportHint(props.worker));
   const windowsStart = createMemo(() => windowsStartText(props.worker));
   const restartText = createMemo(() => offlineText(props.worker, Date.now()));
-  const launchLabel = createMemo(() =>
-    props.worker.launch === 'ssh'
-      ? `over ssh (${props.worker.ssh_target || props.worker.name})`
-      : "on the hub's machine",
-  );
+  const launchLabel = createMemo(() => {
+    const w = props.worker;
+    switch (w.launch) {
+      case 'ssh':
+        return `over ssh (${w.ssh_target || w.name})`;
+      case 'guest': {
+        const host = w.parent_worker_id
+          ? app.fleet.workersById()[w.parent_worker_id]?.name || w.parent_worker_id
+          : "the hub's machine";
+        const what = w.guest_kind ? `a ${w.guest_kind} guest` : 'a guest';
+        return `as ${what}${w.guest_target ? ` (${w.guest_target})` : ''} on ${host}`;
+      }
+      case 'local':
+      case undefined:
+        return "on the hub's machine";
+    }
+  });
 
   async function loadDaemonStatus(id: string, fresh = false): Promise<void> {
     setDaemonStatusBusy(true);
