@@ -682,12 +682,7 @@ export function FleetView() {
                         >
                           {r().loadText}
                         </span>
-                        <ShareDial
-                          worker={r().w}
-                          onPatchShare={(id, patch) =>
-                            app.api.patchWorkerShare(id, patch).then(() => undefined)
-                          }
-                        />
+                        <ShareDial worker={r().w} />
                       </div>
 
                       <Show when={r().w.status === 'online'}>

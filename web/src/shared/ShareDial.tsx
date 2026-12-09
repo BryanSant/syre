@@ -4,6 +4,7 @@ import type { Worker } from '../core/models/syre.models';
 import { SHARE_PRESETS, sharePillLabel } from './share-logic';
 import { Tooltip } from './Tooltip';
 import { errorText } from './error-text';
+import { useApp } from '../core/app-context';
 
 export interface SharePatch {
   share_pct?: number;
@@ -16,27 +17,7 @@ export interface ShareDialProps {
   worker: Worker;
   dropUp?: boolean;
   align?: 'left' | 'right';
-  /** Optional custom handler to persist share updates; defaults to PATCH `/api/workers/:id/share`. */
-  onPatchShare?: (workerId: string, patch: SharePatch) => Promise<void>;
   class?: string;
-}
-
-async function defaultPatchWorkerShare(workerId: string, patch: SharePatch): Promise<void> {
-  const res = await fetch(`/api/workers/${encodeURIComponent(workerId)}/share`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(patch),
-  });
-  if (!res.ok) {
-    let msg = `Failed to update share (${res.status})`;
-    try {
-      const data = (await res.json()) as { error?: string; message?: string };
-      if (data.error || data.message) msg = data.error || data.message || msg;
-    } catch {
-      // keep default message
-    }
-    throw new Error(msg);
-  }
 }
 
 /**
@@ -44,6 +25,7 @@ async function defaultPatchWorkerShare(workerId: string, patch: SharePatch): Pro
  * "Boost when I'm away".
  */
 export function ShareDial(props: ShareDialProps) {
+  const app = useApp();
   const [open, setOpen] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal('');
@@ -92,8 +74,7 @@ export function ShareDial(props: ShareDialProps) {
     setSaving(true);
     setError('');
     try {
-      const fn = props.onPatchShare ?? defaultPatchWorkerShare;
-      await fn(props.worker.id, body);
+      await app.api.patchWorkerShare(props.worker.id, body);
     } catch (e) {
       setError(errorText(e, 'Failed to update share'));
     } finally {

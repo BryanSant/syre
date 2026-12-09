@@ -200,7 +200,6 @@ describe('Shared UI primitives (Solid 2.0)', () => {
   });
 
   it('renders UsageRing, SessionTokenMeter, and ShareDial', async () => {
-    const patchSpy = vi.fn().mockResolvedValue(undefined);
     const worker: Worker = {
       id: 'w-1',
       name: 'desk',
@@ -218,13 +217,14 @@ describe('Shared UI primitives (Solid 2.0)', () => {
       },
     } as unknown as Worker;
 
-    const { unmount } = render(() => (
+    const { app, unmount } = renderInApp(() => (
       <div>
         <UsageRing percent={75} tone="warning" />
         <SessionTokenMeter totals={{ input: 1200, output: 300 }} />
-        <ShareDial worker={worker} onPatchShare={patchSpy} />
+        <ShareDial worker={worker} />
       </div>
     ));
+    const patchSpy = vi.spyOn(app.api, 'patchWorkerShare').mockResolvedValue({} as Awaited<ReturnType<typeof app.api.patchWorkerShare>>);
 
     expect(screen.getByTestId('session-token-meter')).toHaveTextContent('1.2k in · 300 out');
 

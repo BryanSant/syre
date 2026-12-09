@@ -540,12 +540,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 {props.worker.status}
               </span>
               <Show when={props.worker.status === 'online'}>
-                <ShareDial
-                  worker={props.worker}
-                  onPatchShare={(id, patch) =>
-                    app.api.patchWorkerShare(id, patch).then(() => undefined)
-                  }
-                />
+                <ShareDial worker={props.worker} />
               </Show>
             </div>
             <div class="fs-11.5 text-[var(--sy-text-muted)] font-mono-ide mt-0.5 truncate">
