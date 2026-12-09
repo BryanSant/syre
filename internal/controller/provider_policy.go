@@ -19,19 +19,6 @@ import (
 // than the one requested.
 const AuditPlacementSubstitute = "placement.substitute"
 
-// knownProviderAgents are the agent names a provider.disable target can mean
-// as an agent-wide disable. Account ids that collide with these names are
-// agent-wide unless scope is explicitly account.
-var knownProviderAgents = []string{"claude", "codex", "grok", "agy", "copilot", "muse", "opencode", "kiro", "pi", "mock"}
-
-func canonicalAgent(name string) (string, bool) {
-	name = strings.ToLower(strings.TrimSpace(name))
-	if slices.Contains(knownProviderAgents, name) {
-		return name, true
-	}
-	return "", false
-}
-
 func providerAgentLabel(name string) string {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "claude":
@@ -105,7 +92,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 		if _, exists := idx.accounts[a.ID]; exists {
 			continue
 		}
-		u, exhausted := exhaustedWindow(a, idx.now)
+		u, exhausted := a.ExhaustedWindow(idx.now)
 		if !exhausted {
 			continue
 		}
@@ -288,13 +275,13 @@ func (idx providerIndex) otherAccount(agent, skipID string) (protocol.AgentAccou
 		if !strings.EqualFold(a.Agent, agent) || a.ID == skipID {
 			continue
 		}
-		if idx.accountDisabled(a.ID) || !accountChatUsable(a) {
+		if idx.accountDisabled(a.ID) || !a.ChatUsable() {
 			continue
 		}
-		if a.IsDefault && accountLoggedIn(a) {
+		if a.IsDefault && a.LoggedIn() {
 			return a, true
 		}
-		if accountLoggedIn(a) && loggedIn == nil {
+		if a.LoggedIn() && loggedIn == nil {
 			loggedIn = &idx.reported[i]
 		}
 		if anyUsable == nil {
@@ -344,7 +331,7 @@ type providerDecision struct {
 func decideProvider(idx providerIndex, agent, accountID string, pinned bool, workers []store.Worker) providerDecision {
 	agent = strings.TrimSpace(agent)
 	accountID = strings.TrimSpace(accountID)
-	if canon, ok := canonicalAgent(agent); ok {
+	if canon, ok := protocol.CanonicalAgent(agent); ok {
 		agent = canon
 	}
 	if agent == "shell" {
@@ -413,7 +400,7 @@ func decideProvider(idx providerIndex, agent, accountID string, pinned bool, wor
 func agentOfAccount(idx providerIndex, accountID string) string {
 	for _, a := range idx.reported {
 		if a.ID == accountID {
-			if canon, ok := canonicalAgent(a.Agent); ok {
+			if canon, ok := protocol.CanonicalAgent(a.Agent); ok {
 				return canon
 			}
 			return strings.ToLower(strings.TrimSpace(a.Agent))
@@ -427,7 +414,7 @@ func usableFallback(idx providerIndex, fb string, workers []store.Worker) string
 	if fb == "" {
 		return ""
 	}
-	canon, ok := canonicalAgent(fb)
+	canon, ok := protocol.CanonicalAgent(fb)
 	if !ok {
 		canon = strings.ToLower(fb)
 	}
@@ -752,7 +739,7 @@ func (h *Hub) syncUsageDirectives(ctx context.Context, accounts []protocol.Agent
 		if a.ID == "" {
 			continue
 		}
-		u, exhausted := exhaustedWindow(a, now)
+		u, exhausted := a.ExhaustedWindow(now)
 		want := exhausted && u.ResetsAt != nil && u.ResetsAt.After(now)
 		var keep *store.Directive
 		for i := range byAccount[a.ID] {
@@ -802,7 +789,7 @@ func (h *Hub) resolveProviderTarget(ctx context.Context, target, scope string) (
 	if scope == store.DirectiveScopeAccount {
 		return target, store.DirectiveScopeAccount, nil
 	}
-	if canon, ok := canonicalAgent(target); ok {
+	if canon, ok := protocol.CanonicalAgent(target); ok {
 		return canon, store.DirectiveScopeAgent, nil
 	}
 	if scope == store.DirectiveScopeAgent {

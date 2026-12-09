@@ -37,7 +37,7 @@ func NewFleetService(st store.Store, hub *Hub) *FleetService {
 // toWorkerView builds the API/WebSocket view of a worker row with its live
 // active-task count and latest metrics. Facts are decoded from the cached JSON.
 func toWorkerView(w store.Worker, active int, metrics *protocol.WorkerMetrics) fleetapi.WorkerStatusView {
-	facts := decodeWorkerFacts(w.FactsJSON)
+	facts := protocol.DecodeMachineFacts(w.FactsJSON)
 	return fleetapi.WorkerStatusView{
 		Policy:           workerPolicy(w),
 		PolicyRefusing:   policyRefusal(workerPolicy(w), active, metrics, facts, time.Now()),
@@ -71,17 +71,6 @@ func toWorkerView(w store.Worker, active int, metrics *protocol.WorkerMetrics) f
 		DefaultShell:     w.DefaultShell,
 		AgentsUseGitBash: w.AgentsUseGitBash,
 	}
-}
-
-func decodeWorkerFacts(raw string) *protocol.MachineFacts {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	var f protocol.MachineFacts
-	if err := json.Unmarshal([]byte(raw), &f); err != nil {
-		return nil
-	}
-	return &f
 }
 
 func (s *FleetService) FleetStatus(ctx context.Context) (fleetapi.FleetStatusResult, error) {

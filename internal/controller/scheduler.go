@@ -13,17 +13,6 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func normalizeOSName(osName string) string {
-	switch strings.ToLower(strings.TrimSpace(osName)) {
-	case "mac", "macos", "osx", "darwin":
-		return "darwin"
-	case "win", "win32", "windows":
-		return "windows"
-	default:
-		return strings.ToLower(strings.TrimSpace(osName))
-	}
-}
-
 // SelectWorker chooses the best online worker matching selector, cached machine
 // facts/capabilities, agent availability, tags, and permission compatibility. It asks
 // no placement gate: placement paths call SelectWorkerScored with one.
@@ -185,7 +174,7 @@ func SelectWorkerScored(
 				c.RuleBonus -= placement.RuleBonus
 			}
 		}
-		if f := decodeWorkerFacts(w.FactsJSON); f != nil {
+		if f := protocol.DecodeMachineFacts(w.FactsJSON); f != nil {
 			c.DiskFreeGB = f.DiskFreeGB
 		}
 		if opts.Headroom != nil {
@@ -254,8 +243,8 @@ func selectorMismatch(
 	if selector.HostGroup != "" && !strings.EqualFold(w.HostGroup, selector.HostGroup) {
 		return "not in host group " + selector.HostGroup
 	}
-	if selector.OS != "" && normalizeOSName(w.OS) != normalizeOSName(selector.OS) {
-		return "requires " + normalizeOSName(selector.OS)
+	if selector.OS != "" && protocol.NormalizeOS(w.OS) != protocol.NormalizeOS(selector.OS) {
+		return "requires " + protocol.NormalizeOS(selector.OS)
 	}
 	if selector.Arch != "" && !strings.EqualFold(w.Arch, strings.TrimSpace(selector.Arch)) {
 		return "requires " + strings.TrimSpace(selector.Arch)
@@ -271,7 +260,7 @@ func selectorMismatch(
 		return "tags don't match"
 	}
 	if selector.Container {
-		facts := decodeWorkerFacts(w.FactsJSON)
+		facts := protocol.DecodeMachineFacts(w.FactsJSON)
 		if facts == nil {
 			return "no machine facts yet"
 		}
@@ -290,7 +279,7 @@ func selectorMismatch(
 		selector.WantsGPU()
 
 	if needsFacts {
-		facts := decodeWorkerFacts(w.FactsJSON)
+		facts := protocol.DecodeMachineFacts(w.FactsJSON)
 		if facts == nil {
 			return "no machine facts yet"
 		}

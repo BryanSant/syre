@@ -99,7 +99,7 @@ func (h *Hub) workerCheckouts(ctx context.Context, workerID string) []protocol.R
 	if err != nil {
 		return nil
 	}
-	f := decodeWorkerFacts(w.FactsJSON)
+	f := protocol.DecodeMachineFacts(w.FactsJSON)
 	if f == nil {
 		return nil
 	}

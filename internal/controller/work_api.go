@@ -1411,7 +1411,7 @@ func (s *Server) handleGetWorkerFacts(w http.ResponseWriter, r *http.Request) {
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"worker_id":  wk.ID,
 		"name":       wk.Name,
-		"facts":      decodeWorkerFacts(wk.FactsJSON),
+		"facts":      protocol.DecodeMachineFacts(wk.FactsJSON),
 		"updated_at": wk.FactsUpdatedAt,
 	})
 }

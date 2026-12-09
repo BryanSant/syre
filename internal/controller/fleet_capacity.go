@@ -222,7 +222,7 @@ func providerQuotas(accts []protocol.AgentAccount, now time.Time) []fleetapi.Pro
 			byAgent[ag] = ps
 		}
 		ps.AccountsTotal++
-		if u, exhausted := exhaustedWindow(acct, now); exhausted {
+		if u, exhausted := acct.ExhaustedWindow(now); exhausted {
 			ps.AccountsExhausted++
 			ps.MinRemainingPct = 0
 			if u.ResetsAt != nil && (ps.NextResetAt == nil || u.ResetsAt.Before(*ps.NextResetAt)) {

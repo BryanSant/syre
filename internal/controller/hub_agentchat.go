@@ -815,7 +815,7 @@ func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error)
 			WorkerID: keeper, WorkerName: names[keeper], WorkerOnline: keeper != "",
 			AgentAccount: a, UpdatedAt: read[a.ID].UpdatedAt,
 		}
-		if u, ok := exhaustedWindow(a, time.Now()); ok {
+		if u, ok := a.ExhaustedWindow(time.Now()); ok {
 			v.Exhausted, v.ExhaustedWindow, v.ExhaustedUntil = true, u.Window, u.ResetsAt
 		}
 		if a.Auth.Method == protocol.AuthAPIKey {
@@ -892,14 +892,6 @@ func (h *Hub) checkAccountLoggedIn(ctx context.Context, workerID, agent, account
 	return errAccountLoggedOut{account: a, worker: workerID}
 }
 
-func accountLoggedIn(a protocol.AgentAccount) bool {
-	return a.Auth.State == protocol.AuthOK || a.Auth.State == protocol.AuthExpiring
-}
-
-func accountChatUsable(a protocol.AgentAccount) bool {
-	return a.ChatSupported && a.Auth.State != protocol.AuthLoggedOut
-}
-
 // bestAccount picks a worker's preferred chat account: a logged-in claude (the
 // default account first), then any logged-in chat-capable account (defaults
 // first), then a chat-capable account whose login state is unknown. Accounts
@@ -919,15 +911,15 @@ func bestAccount(accts []protocol.AgentAccount) (protocol.AgentAccount, bool) {
 
 func bestAccountTiered(accts []protocol.AgentAccount) (protocol.AgentAccount, bool) {
 	tiers := []func(protocol.AgentAccount) bool{
-		func(a protocol.AgentAccount) bool { return accountLoggedIn(a) && a.Agent == "claude" && a.IsDefault },
-		func(a protocol.AgentAccount) bool { return accountLoggedIn(a) && a.Agent == "claude" },
-		func(a protocol.AgentAccount) bool { return accountLoggedIn(a) && a.IsDefault },
-		accountLoggedIn,
+		func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.Agent == "claude" && a.IsDefault },
+		func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.Agent == "claude" },
+		func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.IsDefault },
+		protocol.AgentAccount.LoggedIn,
 		func(protocol.AgentAccount) bool { return true },
 	}
 	for _, tier := range tiers {
 		for _, a := range accts {
-			if accountChatUsable(a) && tier(a) {
+			if a.ChatUsable() && tier(a) {
 				return a, true
 			}
 		}
@@ -970,7 +962,7 @@ func (h *Hub) defaultAgentTarget(ctx context.Context) (string, protocol.AgentAcc
 			if idx.accountDisabled(a.ID) || idx.agentBlocked(a.Agent) {
 				return false
 			}
-			return accountChatUsable(a) && (allowExhausted || !accountExhausted(a))
+			return a.ChatUsable() && (allowExhausted || !accountExhausted(a))
 		}
 		for _, c := range cands {
 			if isLocalhostWorker(c.w, host) {
@@ -980,8 +972,8 @@ func (h *Hub) defaultAgentTarget(ctx context.Context) (string, protocol.AgentAcc
 			}
 		}
 		tiers := []func(protocol.AgentAccount) bool{
-			func(a protocol.AgentAccount) bool { return accountLoggedIn(a) && a.Agent == "claude" },
-			accountLoggedIn,
+			func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.Agent == "claude" },
+			protocol.AgentAccount.LoggedIn,
 			func(protocol.AgentAccount) bool { return true },
 		}
 		for _, tier := range tiers {
@@ -1055,7 +1047,7 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 					if !h.IsWorkerConnected(w.ID) {
 						continue
 					}
-					if a, ok := h.lookupAccount(ctx, w.ID, cs.Agent, cs.AccountID); ok && (!strict || accountChatUsable(a)) {
+					if a, ok := h.lookupAccount(ctx, w.ID, cs.Agent, cs.AccountID); ok && (!strict || a.ChatUsable()) {
 						cs.WorkerID = w.ID
 						applyAccountDefaults(cs, a)
 						return
@@ -1503,7 +1495,7 @@ func (h *Hub) checkChatAccount(ctx context.Context, cs store.ChatSession) (*prot
 	}
 	// An exhausted usage window is only a warning: the window may have reset
 	// early, so the prompt is still forwarded.
-	if u, ok := exhaustedWindow(a, time.Now()); ok {
+	if u, ok := a.ExhaustedWindow(time.Now()); ok {
 		return &protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &u, Text: exhaustedWarning(a, u)}, nil
 	}
 	return nil, nil
@@ -2117,19 +2109,8 @@ func (h *Hub) RefreshAgentCapabilities(workerID, accountID, usage string) ([]str
 
 // --- usage windows ----------------------------------------------------------------
 
-// exhaustedWindow returns the account's exhausted usage window whose reset time
-// is still in the future (or unknown), if any.
-func exhaustedWindow(a protocol.AgentAccount, now time.Time) (protocol.AgentRateLimit, bool) {
-	for _, u := range a.Usage {
-		if u.State == protocol.RateLimitExhausted && (u.ResetsAt == nil || u.ResetsAt.After(now)) {
-			return u, true
-		}
-	}
-	return protocol.AgentRateLimit{}, false
-}
-
 func accountExhausted(a protocol.AgentAccount) bool {
-	_, ok := exhaustedWindow(a, time.Now())
+	_, ok := a.ExhaustedWindow(time.Now())
 	return ok
 }
 

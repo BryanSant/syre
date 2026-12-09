@@ -190,7 +190,7 @@ func excludedAgentsModelsForSwitch(attempts []store.Attempt, policy *store.Recov
 		if agent == "" {
 			continue
 		}
-		if canon, ok := canonicalAgent(agent); ok {
+		if canon, ok := protocol.CanonicalAgent(agent); ok {
 			agent = canon
 		} else {
 			agent = strings.ToLower(agent)

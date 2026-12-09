@@ -128,10 +128,12 @@ func (m directiveMachines) Pins(ctx context.Context, w store.Worker) protocol.Ag
 }
 
 // Facts decodes a machine's facts JSON.
-func (directiveMachines) Facts(raw string) *protocol.MachineFacts { return decodeWorkerFacts(raw) }
+func (directiveMachines) Facts(raw string) *protocol.MachineFacts {
+	return protocol.DecodeMachineFacts(raw)
+}
 
 // OSName is the canonical name of an OS.
-func (directiveMachines) OSName(os string) string { return normalizeOSName(os) }
+func (directiveMachines) OSName(os string) string { return protocol.NormalizeOS(os) }
 
 // NoteBlock records that rule kept work off machine.
 func (m directiveMachines) NoteBlock(machine, rule, subject, msg string) {
@@ -185,7 +187,7 @@ func (p directiveProviders) ResolveTarget(ctx context.Context, target, scope str
 func (directiveProviders) Label(agent string) string { return providerAgentLabel(agent) }
 
 // Canonical is an agent name's canonical form.
-func (directiveProviders) Canonical(name string) (string, bool) { return canonicalAgent(name) }
+func (directiveProviders) Canonical(name string) (string, bool) { return protocol.CanonicalAgent(name) }
 
 // Apply follows a provider.disable that began or ended.
 func (p directiveProviders) Apply(ctx context.Context, d store.Directive, ended bool) {

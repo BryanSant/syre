@@ -203,7 +203,7 @@ func matchingRoutingRule(policy *store.RoutingPolicy, stage string, tk RoutingIs
 
 func resolveEntryAgent(entry store.RoutingEntry, idx providerIndex, machineAccounts []protocol.AgentAccount) string {
 	if a := strings.TrimSpace(entry.Agent); a != "" {
-		if canon, ok := canonicalAgent(a); ok {
+		if canon, ok := protocol.CanonicalAgent(a); ok {
 			return canon
 		}
 		return strings.ToLower(a)
@@ -214,7 +214,7 @@ func resolveEntryAgent(entry store.RoutingEntry, idx providerIndex, machineAccou
 		}
 		for _, ma := range machineAccounts {
 			if ma.ID == entry.AccountID {
-				if canon, ok := canonicalAgent(ma.Agent); ok {
+				if canon, ok := protocol.CanonicalAgent(ma.Agent); ok {
 					return canon
 				}
 				return strings.ToLower(strings.TrimSpace(ma.Agent))
@@ -265,7 +265,7 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 		// Fallback check against idx.reported in case idx was constructed directly with reported accounts.
 		for _, a := range idx.reported {
 			if a.ID == entry.AccountID {
-				if u, ex := exhaustedWindow(a, now); ex {
+				if u, ex := a.ExhaustedWindow(now); ex {
 					r := "usage window exhausted"
 					if u.Window != "" {
 						r = "usage window " + u.Window + " exhausted"
@@ -330,7 +330,7 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 			continue
 		}
 		matchedAccounts++
-		if u, ex := exhaustedWindow(a, now); ex {
+		if u, ex := a.ExhaustedWindow(now); ex {
 			exhaustedAccounts++
 			if u.Window != "" {
 				exhaustedReason = "usage window " + u.Window + " exhausted"
@@ -361,7 +361,7 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 				if resolvedAgent != "" && !strings.EqualFold(a.Agent, resolvedAgent) {
 					return "", false
 				}
-				if accountLoggedIn(a) && accountChatUsable(a) {
+				if a.LoggedIn() && a.ChatUsable() {
 					return a.ID, true
 				}
 				return "", false
@@ -390,7 +390,7 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 			if !strings.EqualFold(a.Agent, resolvedAgent) {
 				continue
 			}
-			if !accountLoggedIn(a) || !accountChatUsable(a) {
+			if !a.LoggedIn() || !a.ChatUsable() {
 				continue
 			}
 			if fallbackLoggedIn == nil {

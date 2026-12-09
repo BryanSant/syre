@@ -534,7 +534,7 @@ func (d *dispatchRun) settle(ctx context.Context) {
 	}
 	if d.ok {
 		if a, found := h.lookupAccount(ctx, d.selected.ID, req.Agent, req.AccountID); found {
-			if u, exhausted := exhaustedWindow(a, time.Now()); exhausted {
+			if u, exhausted := a.ExhaustedWindow(time.Now()); exhausted {
 				d.warnings = append(d.warnings, exhaustedWarning(a, u))
 			}
 		}

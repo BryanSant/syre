@@ -42,7 +42,7 @@ func (h *Hub) workerHeadroom(ctx context.Context, w store.Worker) *capacity.Head
 	in := capacity.Inputs{TotalRAMMB: int(m.MemTotalMB), AvailRAMMB: int(m.MemTotalMB) - int(m.MemUsedMB),
 		LoadAvg: m.LoadAvg, CPUPercent: m.CPUPercent,
 		DiskTotalGB: int(m.DiskTotalGB), DiskFreeGB: int(m.DiskFreeGB), Now: now}
-	if f := decodeWorkerFacts(w.FactsJSON); f != nil {
+	if f := protocol.DecodeMachineFacts(w.FactsJSON); f != nil {
 		in.CPUs, in.SurvivalReserveMB = f.CPUCores, int(f.SurvivalReserveMB)
 		if in.DiskTotalGB == 0 && f.DiskTotalGB > 0 {
 			in.DiskTotalGB, in.DiskFreeGB = int(f.DiskTotalGB), int(f.DiskFreeGB)
@@ -187,7 +187,7 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 		if !accountSupportsApprovalMode(a, approvalMode) {
 			return "", 0, false, unsupportedApprovalReason(a, approvalMode), accountMissApproval
 		}
-		if u, exhausted := exhaustedWindow(a, now); exhausted {
+		if u, exhausted := a.ExhaustedWindow(now); exhausted {
 			return "", 0, false, exhaustedReason(a, u), accountMissExhausted
 		}
 		q, known := accountRemaining(a)
@@ -205,7 +205,7 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 			unsupported = append(unsupported, unsupportedApprovalReason(a, approvalMode))
 			continue
 		}
-		if u, exhausted := exhaustedWindow(a, now); exhausted {
+		if u, exhausted := a.ExhaustedWindow(now); exhausted {
 			spent = append(spent, exhaustedReason(a, u))
 			continue
 		}

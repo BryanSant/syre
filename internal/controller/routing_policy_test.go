@@ -55,7 +55,7 @@ func testProviderIndex(now time.Time, accounts []protocol.AgentAccount, extraDir
 		if _, exists := idx.accounts[a.ID]; exists {
 			continue
 		}
-		if u, ex := exhaustedWindow(a, now); ex && u.ResetsAt != nil && u.ResetsAt.After(now) {
+		if u, ex := a.ExhaustedWindow(now); ex && u.ResetsAt != nil && u.ResetsAt.After(now) {
 			until := u.ResetsAt.UTC()
 			idx.accounts[a.ID] = store.Directive{
 				Kind:       store.DirectiveProviderDisable,

@@ -180,7 +180,7 @@ func (h *Hub) SwitchChatMachine(ctx context.Context, chatRef string, req SwitchR
 		return conflict("machine %s is not connected", h.workerLabel(ctx, to))
 	}
 	acct, ok := h.lookupAccount(ctx, to, cs.Agent, "")
-	if !ok || !accountChatUsable(acct) {
+	if !ok || !acct.ChatUsable() {
 		return refused("machine %s has no %s subscription that can chat", h.workerLabel(ctx, to), cs.Agent)
 	}
 	if !h.switches.begin(cs.ID) {

@@ -210,7 +210,7 @@ func (h *Hub) workerWorkdirRoot(ctx context.Context, workerID string) string {
 	if err != nil {
 		return ""
 	}
-	if f := decodeWorkerFacts(w.FactsJSON); f != nil && strings.TrimSpace(f.WorkdirRoot) != "" {
+	if f := protocol.DecodeMachineFacts(w.FactsJSON); f != nil && strings.TrimSpace(f.WorkdirRoot) != "" {
 		return strings.TrimSpace(f.WorkdirRoot)
 	}
 	return ""

@@ -73,7 +73,7 @@ type coreRunbookMachines struct{ h *Hub }
 
 func (c coreRunbookMachines) machine(id, name, goos, arch, facts string) runbook.Machine {
 	m := runbook.Machine{ID: id, Name: name, OS: goos, Arch: arch}
-	if f := decodeWorkerFacts(facts); f != nil {
+	if f := protocol.DecodeMachineFacts(facts); f != nil {
 		m.Distro, m.Version, m.ProofBackends = f.OSID, f.OSVersion, f.ProofBackends
 	}
 	return m
