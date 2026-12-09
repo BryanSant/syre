@@ -11,10 +11,15 @@
 package pkgmgr
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // Package managers Detect recognizes.
@@ -58,16 +63,27 @@ type Env struct {
 	SystemBinDir, SystemAppsDir string
 }
 
-// SystemEnv is the running system's Env (without owner queries: set Run for those).
+// SystemEnv is the running system's Env, owner queries included, so a .deb, .rpm or
+// Arch install is recognized.
 func SystemEnv() Env {
 	home, _ := os.UserHomeDir()
 	return Env{
 		GOOS:          runtime.GOOS,
 		Home:          home,
 		Getenv:        os.Getenv,
+		Run:           runQuery,
+		LookPath:      exec.LookPath,
 		SystemBinDir:  "/usr/bin",
 		SystemAppsDir: "/usr/share/applications",
 	}
+}
+
+// runQuery runs a package owner query, bounded so a wedged package database cannot
+// stall setup or an update.
+func runQuery(name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return executil.CommandContext(ctx, name, args...).Run()
 }
 
 func (e Env) getenv(k string) string {

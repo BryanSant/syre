@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+// The running system's Env asks the package databases, so self-update recognizes a
+// .deb, .rpm or Arch install (selfupdate.DetectPackage) instead of overwriting /usr/bin.
+func TestSystemEnvQueriesSystemPackages(t *testing.T) {
+	e := SystemEnv()
+	if e.Run == nil || e.LookPath == nil {
+		t.Fatal("SystemEnv has no owner queries: system packages are never recognized")
+	}
+}
+
 // touch creates the files (and their directories).
 func touch(t *testing.T, paths ...string) {
 	t.Helper()

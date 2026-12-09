@@ -1,16 +1,12 @@
 package setup
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
-	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/pkgmgr"
 )
 
@@ -150,12 +146,6 @@ type Binaries struct {
 var DetectManaged = func(l Layout, self string) (Binaries, bool) {
 	e := pkgmgr.SystemEnv()
 	e.GOOS, e.Home = l.GOOS, l.Home
-	e.LookPath = exec.LookPath
-	e.Run = func(name string, args ...string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return executil.CommandContext(ctx, name, args...).Run()
-	}
 	return FromPackage(e, self)
 }
 
