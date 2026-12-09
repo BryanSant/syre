@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	"path/filepath"
@@ -221,7 +222,7 @@ func (d *Daemon) transferPrepare(ctx context.Context, p protocol.TransferPrepare
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fail(err)
 	}
-	pruneDir(dir, outboxKeep)
+	d.pruneOutbox(dir)
 	out := filepath.Join(dir, p.TransferID)
 	var prep payload.Prepared
 	var err error
@@ -993,6 +994,19 @@ func (d *Daemon) transferDiscard(p protocol.TransferDiscardPayload) {
 		d.xfer.mu.Unlock()
 		if ok {
 			_ = os.Remove(prep.File)
+		}
+	}
+}
+
+// pruneOutbox removes abandoned payloads (older than outboxKeep) from the outbox dir and
+// forgets their entries, so a transfer never sent nor discarded leaves nothing behind.
+func (d *Daemon) pruneOutbox(dir string) {
+	pruneDir(dir, outboxKeep)
+	d.xfer.mu.Lock()
+	defer d.xfer.mu.Unlock()
+	for id, prep := range d.xfer.outbox {
+		if _, err := os.Stat(prep.File); errors.Is(err, fs.ErrNotExist) {
+			delete(d.xfer.outbox, id)
 		}
 	}
 }
