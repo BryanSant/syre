@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, flush, onSettled } from 'solid-js';
 import { useApp } from '../core/app-context';
 import {
   DELIVERY_MODE_OPTIONS,
@@ -236,6 +236,14 @@ export function SettingsModal(props: SettingsModalProps) {
     setOverrideSelfApprove(!!s.override_self_approve);
   }
 
+  /** Applies settings from the hub and records them as the clean state. */
+  function applySaved(s: AppSettings): void {
+    apply(s);
+    // Signal reads lag their writes until a flush; the baseline must see the applied values.
+    flush();
+    setBaseline(JSON.stringify(payload()));
+  }
+
   async function loadMyName(): Promise<void> {
     try {
       const { people, owner } = await app.api.getPeople();
@@ -258,8 +266,7 @@ export function SettingsModal(props: SettingsModalProps) {
       .then((s) => {
         if (!active) return;
         app.fleet.setSettings(s);
-        apply(s);
-        setBaseline(JSON.stringify(payload()));
+        applySaved(s);
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : 'Failed to load settings');
@@ -326,13 +333,18 @@ export function SettingsModal(props: SettingsModalProps) {
     const opt = accountOptions().find((o) => o.key === key);
     setDefaultAgent(opt?.agent ?? '');
     setDefaultAccountId(opt?.id ?? '');
-    if (!modelOptions().some((m) => m.id === defaultModelId())) setDefaultModelId('');
+    // Check against the newly picked account: the memos still hold the previous one's.
+    const account = opt ? app.agentAccounts.find(opt.id) : undefined;
+    const models = account && account.agent === opt?.agent ? (account.models ?? []) : [];
+    if (!models.some((m) => m.id === defaultModelId())) setDefaultModelId('');
     setDefaultEffort('');
   }
 
   function onModelChange(id: string): void {
     setDefaultModelId(id);
-    if (!effortOptions().some((e) => e.id === defaultEffort())) setDefaultEffort('');
+    const account = selectedAccount();
+    const efforts = effortsFor(findModel(account, id) ?? defaultModel(account));
+    if (!efforts.some((e) => e.id === defaultEffort())) setDefaultEffort('');
   }
 
   function onToggleDesktop(enabled: boolean): void {
@@ -357,11 +369,10 @@ export function SettingsModal(props: SettingsModalProps) {
     try {
       const updated = await app.api.updateSettings(payload());
       app.fleet.setSettings(updated);
-      apply(updated);
       void app.auth.refreshSignedIn();
       setApiKey('');
       setClearApiKey(false);
-      setBaseline(JSON.stringify(payload()));
+      applySaved(updated);
       if (myName().trim() !== savedMyName()) {
         const me = await app.api.setMyName(myName().trim());
         app.people.apply(me);
