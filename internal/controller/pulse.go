@@ -150,6 +150,19 @@ func (s *FleetService) RegisterPulseMCPServer(srv *mcp.Server) {
 	s.hub.RegisterPulseMCPServer(srv)
 }
 
+// restorePulseCursor starts the external MCP orchestrators' cursor at the newest pulse
+// trigger already stored, so the first pulse after a hub restart carries only what
+// happened since, not up to 200 old triggers.
+func (h *Hub) restorePulseCursor(ctx context.Context) {
+	evs, err := h.store.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 1})
+	if err != nil || len(evs) == 0 {
+		return
+	}
+	h.pulse.mu.Lock()
+	h.pulse.mcpCursor = max(h.pulse.mcpCursor, evs[0].ID)
+	h.pulse.mu.Unlock()
+}
+
 // recordPulseTrigger persists an actionable pulse trigger as a FleetEvent(kind="pulse")
 // and schedules debounced delivery.
 func (h *Hub) recordPulseTrigger(ctx context.Context, meta pulseTriggerMeta, workerID, taskID, chatID string) {

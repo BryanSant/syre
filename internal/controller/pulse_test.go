@@ -959,3 +959,36 @@ func TestManageWorkDispatchAdHocPulsesOrchestrator(t *testing.T) {
 	}
 	finishTurn(designated.ID, pFail.TurnID)
 }
+
+// After a hub restart the external MCP orchestrators' first pulse carries only the
+// triggers recorded since, not the old ones already sent.
+func TestPulseCursorRestoredAfterRestart(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	add := func(sid string) {
+		t.Helper()
+		meta, _ := json.Marshal(pulseTriggerMeta{Kind: protocol.PulseTriggerReview, IssueSID: sid, Summary: sid + " moved"}, protocol.JSONOptions)
+		if _, err := cs.st.AppendFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindPulse, Action: protocol.PulseTriggerReview,
+			Summary: sid, MetaJSON: string(meta)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("iold00001")
+	cs.h.restorePulseCursor(ctx)
+	cs.h.deliverPulses(ctx)
+	cs.h.pulse.mu.Lock()
+	latest := cs.h.pulse.latest
+	cs.h.pulse.mu.Unlock()
+	if latest != "" {
+		t.Fatalf("a restart replayed old triggers:\n%s", latest)
+	}
+	add("inew00001")
+	cs.h.deliverPulses(ctx)
+	cs.h.pulse.mu.Lock()
+	latest = cs.h.pulse.latest
+	cs.h.pulse.mu.Unlock()
+	if !strings.Contains(latest, "inew00001") || strings.Contains(latest, "iold00001") {
+		t.Fatalf("the pulse after the restart:\n%s", latest)
+	}
+}
