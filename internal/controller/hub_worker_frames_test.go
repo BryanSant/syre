@@ -63,3 +63,24 @@ func TestWorkerFramesForAnotherMachinesTaskAreDropped(t *testing.T) {
 		t.Fatal("the owner's PTY frame was not relayed")
 	}
 }
+
+// A syred reaching the hub over loopback counts as the hub's own machine only when it
+// reports the hub's hostname: one on another machine, tunnelled or reverse-proxied to
+// the hub's loopback, does not.
+func TestLoopbackWorkerIsLocalOnlyOnTheHubsHost(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	th.h.hostname = func() string { return "hubhost" }
+	here := testWorkerInfo("w-here", "here")
+	here.Hostname = "HubHost.local"
+	away := testWorkerInfo("w-away", "away")
+	away.Hostname = "laptop"
+	th.connectWorker(t, here, nil, "w-here")
+	th.connectWorker(t, away, nil, "w-away")
+	if !th.h.IsWorkerLocal("w-here") {
+		t.Fatal("the hub's own syred is not local")
+	}
+	if th.h.IsWorkerLocal("w-away") {
+		t.Fatal("a syred on another machine, connected through loopback, counts as local")
+	}
+}

@@ -162,15 +162,17 @@ const LaunchCodeTTL = 60 * time.Second
 // forwarding headers (a reverse proxy on this machine, such as `tailscale serve`, makes
 // remote requests arrive from loopback).
 func IsLocalRequest(r *http.Request) bool {
-	if !IsLoopbackRemote(r) {
-		return false
-	}
+	return IsLoopbackRemote(r) && !Proxied(r) && IsLoopbackHost(r.Host)
+}
+
+// Proxied reports whether r carries a reverse proxy's forwarding headers.
+func Proxied(r *http.Request) bool {
 	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
 		if r.Header.Get(h) != "" {
-			return false
+			return true
 		}
 	}
-	return IsLoopbackHost(r.Host)
+	return false
 }
 
 // NewPairingCode returns a random XXXX-XXXX code (40 bits) and its hash.

@@ -88,7 +88,9 @@ func TestOpenInEditorSessionFile(t *testing.T) {
 	ed := useFakeEditor(t, cs.srv, "sublime")
 	count := ed.count
 
-	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+	info := testWorkerInfo("w1", "box")
+	info.Hostname = "hub-host" // the hub's own machine (newChatServer's hub hostname)
+	fw := cs.connectWorker(t, info, nil, "w1")
 	chat := store.ChatSession{ID: "c-ed", Title: "ed", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude", Status: protocol.ChatStatusIdle, Cwd: "/work/repo"}
 	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
 		t.Fatal(err)

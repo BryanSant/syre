@@ -1529,7 +1529,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusCode(protocol.WSCloseWorkerRemoved), "worker removed from fleet")
 		return
 	}
-	ctx := withWorkerHubBase(withWorkerRemoteAddr(r.Context(), r.RemoteAddr), dialedBase(r))
+	ctx := withWorkerHubBase(withWorkerLoopback(r.Context(), auth.IsLoopbackRemote(r) && !auth.Proxied(r)), dialedBase(r))
 	if bound.workerID != "" {
 		ctx = withBoundMachine(ctx, bound)
 	}

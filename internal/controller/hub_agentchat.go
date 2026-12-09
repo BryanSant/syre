@@ -1091,16 +1091,17 @@ func (h *Hub) verifyChatToken(ctx context.Context, chatID, tok string) (store.Ch
 	return cs, true
 }
 
-type workerRemoteAddrKey struct{}
+type workerLoopbackKey struct{}
 
-// withWorkerRemoteAddr records the worker connection's peer address (host:port).
-func withWorkerRemoteAddr(ctx context.Context, addr string) context.Context {
-	return context.WithValue(ctx, workerRemoteAddrKey{}, addr)
+// withWorkerLoopback records that the worker connection came straight from a loopback
+// peer (not relayed by a reverse proxy on this host).
+func withWorkerLoopback(ctx context.Context, loopback bool) context.Context {
+	return context.WithValue(ctx, workerLoopbackKey{}, loopback)
 }
 
-func workerRemoteAddrFrom(ctx context.Context) string {
-	s, _ := ctx.Value(workerRemoteAddrKey{}).(string)
-	return s
+func workerLoopbackFrom(ctx context.Context) bool {
+	b, _ := ctx.Value(workerLoopbackKey{}).(bool)
+	return b
 }
 
 type workerHubBaseKey struct{}

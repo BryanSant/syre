@@ -114,6 +114,7 @@ func newLaunchTest(t *testing.T) *launchTest {
 	l.runner = lt.runner
 	l.findSyred = func() string { return "/opt/syre/bin/syred" }
 	l.hostname = func() string { return "hubhost" }
+	srv.hub.hostname = l.hostname
 	l.connectTimeout = 2 * time.Second
 	l.startChild = func(context.Context, string, []string, string) error {
 		t.Error("startChild called outside dry-run")

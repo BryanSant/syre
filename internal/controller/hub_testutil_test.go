@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"github.com/BryanSant/syre/internal/githost"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +11,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/githost"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/mcprelay"
@@ -89,7 +91,7 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 		if err != nil {
 			return
 		}
-		h.ServeWorkerConn(withWorkerRemoteAddr(r.Context(), r.RemoteAddr), conn, raw)
+		h.ServeWorkerConn(withWorkerLoopback(r.Context(), auth.IsLoopbackRemote(r)), conn, raw)
 	})
 	mux.HandleFunc("/ws/client", func(w http.ResponseWriter, r *http.Request) {
 		conn, raw, err := acceptWebSocket(w, r, nil)
