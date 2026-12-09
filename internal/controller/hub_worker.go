@@ -565,16 +565,16 @@ func effectiveDeadAfter(d time.Duration) time.Duration {
 // when a new hello arrives for the same worker.
 const supersedePingTimeout = 3 * time.Second
 
-// supersedeExistingConn reports whether a new connection may register as
-// workerID. If a connection is already registered, it is pinged: a live one
-// keeps its place (the newcomer is a duplicate daemon and should retry later),
-// while a dead or half-open one is replaced.
 // identityLock is the lock of one machine identity's hellos.
 func (h *Hub) identityLock(workerID string) *sync.Mutex {
 	m, _ := h.identityLocks.LoadOrStore(workerID, &sync.Mutex{})
 	return m.(*sync.Mutex)
 }
 
+// supersedeExistingConn reports whether a new connection may register as
+// workerID. If a connection is already registered, it is pinged: a live one
+// keeps its place (the newcomer is a duplicate daemon and should retry later),
+// while a dead or half-open one is replaced.
 func (h *Hub) supersedeExistingConn(ctx context.Context, workerID string) bool {
 	h.mu.RLock()
 	prev := h.workers[workerID]
