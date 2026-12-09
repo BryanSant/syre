@@ -43,7 +43,7 @@ import {
   windowFromPage,
   windowTotal,
 } from './chat-window';
-import { CHAT_NOT_CONNECTED_ERROR, OrchestratorStore, isAgentChat } from './orchestrator.store';
+import { CHAT_NOT_CONNECTED_ERROR, OrchestratorStore } from './orchestrator.store';
 
 let turnCounter = 0;
 export function newTurnId(): string {
@@ -51,8 +51,6 @@ export function newTurnId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `t-${Date.now().toString(36)}-${turnCounter}-${rand}`;
 }
-
-export { isAgentChat };
 
 /** Events replayed by one catch-up; a longer gap reloads the tail instead. */
 const CATCH_UP_LIMIT = 1000;

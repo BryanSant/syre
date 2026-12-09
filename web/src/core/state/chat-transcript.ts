@@ -917,7 +917,7 @@ function findLastIndex<T>(arr: T[], pred: (v: T) => boolean): number {
   return -1;
 }
 
-const ATTACHMENT_MARKER = '\n\n[Attached files on host]\n';
+export const ATTACHMENT_MARKER = '\n\n[Attached files on host]\n';
 
 /**
  * Splits the "[Attached files on host]" trailer off an API-key orchestrator user message
@@ -933,5 +933,3 @@ export function splitAttachments(content: string): { text: string; files: string
     .filter(Boolean);
   return { text: content.slice(0, idx).trim(), files };
 }
-
-export { ATTACHMENT_MARKER };
