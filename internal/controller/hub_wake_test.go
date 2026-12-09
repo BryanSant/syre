@@ -155,9 +155,10 @@ func TestWakeGraceEndsWhenMachineReattaches(t *testing.T) {
 	fw.close()
 	waitFor(t, 3*time.Second, "disconnect", func() bool { return !h.IsWorkerConnected(wid) })
 	th.connectWorker(t, testWorkerInfo(wid, "box"), nil, wid)
-	if h.sleepWake.machineInGrace(wid, time.Now()) {
-		t.Fatal("re-attached machine still in grace")
-	}
+	// The link is installed (which connectWorker waits for) just before its grace ends.
+	waitFor(t, 3*time.Second, "the re-attached machine to leave its grace", func() bool {
+		return !h.sleepWake.machineInGrace(wid, time.Now())
+	})
 	if !h.sleepWake.active(time.Now()) {
 		t.Fatal("the hub-wide grace (stale reaping) still runs for machines not back yet")
 	}
