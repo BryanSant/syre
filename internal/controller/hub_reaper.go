@@ -96,7 +96,7 @@ func (h *Hub) reapStaleWorkers(ctx context.Context) {
 }
 
 func (h *Hub) handleOrphanTasks(ctx context.Context, workerID string) {
-	tasks, err := h.store.ListTasks(ctx, "", workerID, 200)
+	tasks, err := h.store.ListLiveWorkerTasks(ctx, workerID)
 	if err != nil {
 		return
 	}

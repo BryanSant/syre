@@ -1054,6 +1054,28 @@ func (s *SQLiteStore) ListTasks(ctx context.Context, status, workerID string, li
 	query += " ORDER BY created_at DESC LIMIT ?"
 	args = append(args, limit)
 
+	return s.queryTasks(ctx, query, args...)
+}
+
+// ListOldestQueuedTasks implements store.Store.
+func (s *SQLiteStore) ListOldestQueuedTasks(ctx context.Context, limit int) ([]store.Task, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	return s.queryTasks(ctx, `SELECT `+taskSelectColumns+` FROM (
+		SELECT * FROM tasks WHERE status = ? ORDER BY created_at ASC LIMIT ?
+	) ORDER BY created_at DESC`, protocol.TaskStatusQueued, limit)
+}
+
+// ListLiveWorkerTasks implements store.Store.
+func (s *SQLiteStore) ListLiveWorkerTasks(ctx context.Context, workerID string) ([]store.Task, error) {
+	return s.queryTasks(ctx, `SELECT `+taskSelectColumns+` FROM tasks
+		WHERE worker_id = ? AND status NOT IN (?, ?, ?)
+		ORDER BY created_at DESC`,
+		workerID, protocol.TaskStatusCompleted, protocol.TaskStatusFailed, protocol.TaskStatusCanceled)
+}
+
+func (s *SQLiteStore) queryTasks(ctx context.Context, query string, args ...any) ([]store.Task, error) {
 	rows, err := s.query(ctx, query, args...)
 	if err != nil {
 		return nil, err

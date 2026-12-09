@@ -928,6 +928,12 @@ type Store interface {
 	// ErrNotFound when there is none.
 	GetExternalTask(ctx context.Context, workerID, externalID string) (Task, error)
 	ListTasks(ctx context.Context, status, workerID string, limit int) ([]Task, error)
+	// ListOldestQueuedTasks returns the limit longest-waiting queued tasks, newest
+	// first (ListTasks' order), so a long queue never starves its oldest.
+	ListOldestQueuedTasks(ctx context.Context, limit int) ([]Task, error)
+	// ListLiveWorkerTasks returns every task on a machine that has not ended
+	// (not completed, failed or canceled), however many and however old.
+	ListLiveWorkerTasks(ctx context.Context, workerID string) ([]Task, error)
 
 	// Task placement persistence and atomic scheduling transitions.
 	GetTaskStartSpec(ctx context.Context, taskID string) (TaskStartSpec, error)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -27,4 +28,46 @@ func TestListLatestEventsReturnsNewestOldestFirst(t *testing.T) {
 	if len(evs) != 2 || evs[0].Message != "3" || evs[1].Message != "4" {
 		t.Fatalf("latest = %+v, want 3 then 4", evs)
 	}
+}
+
+func TestTaskQueuesSeePastTheNewestPage(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := s.EnsureWorker(ctx, store.Worker{ID: "w1", Name: "w1"}); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(id, status, worker string, i int) {
+		t.Helper()
+		if err := s.CreateTask(ctx, store.Task{ID: id, SID: "s" + id, WorkerID: worker, Agent: "claude", Status: status, CreatedAt: base.Add(time.Duration(i) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("old-run", protocol.TaskStatusRunning, "w1", 0)
+	for i := range 5 {
+		mk("q"+strconv.Itoa(i), protocol.TaskStatusQueued, "", i+1)
+		mk("done"+strconv.Itoa(i), protocol.TaskStatusCompleted, "w1", i+10)
+	}
+	q, err := s.ListOldestQueuedTasks(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q) != 2 || q[0].ID != "q1" || q[1].ID != "q0" {
+		t.Fatalf("oldest queued = %v, want q1, q0", taskIDs(q))
+	}
+	live, err := s.ListLiveWorkerTasks(ctx, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 1 || live[0].ID != "old-run" {
+		t.Fatalf("live on w1 = %v, want old-run", taskIDs(live))
+	}
+}
+
+func taskIDs(ts []store.Task) []string {
+	out := make([]string, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, t.ID)
+	}
+	return out
 }

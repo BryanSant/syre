@@ -250,7 +250,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	// SessionDiscovery immediately re-reports any still-running external agents right after worker.hello.
 	// Hub-managed tasks this worker owns but did not list are checked again after
 	// LostTaskGrace (the worker may still deliver their final status from its outbox).
-	if prevTasks, err := h.store.ListTasks(ctx, "", wModel.ID, 200); err == nil {
+	if prevTasks, err := h.store.ListLiveWorkerTasks(ctx, wModel.ID); err == nil {
 		reported := make(map[string]bool, len(hello.ActiveTasks))
 		for _, at := range hello.ActiveTasks {
 			reported[at.TaskID] = true

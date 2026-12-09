@@ -172,7 +172,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 // scheduleQueuedTasks places the queued tasks it can; false when a fleet pause landed
 // during the pass.
 func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) bool {
-	tasks, err := h.store.ListTasks(ctx, protocol.TaskStatusQueued, "", 200)
+	tasks, err := h.store.ListOldestQueuedTasks(ctx, 200)
 	if err != nil || len(tasks) == 0 {
 		return true
 	}
