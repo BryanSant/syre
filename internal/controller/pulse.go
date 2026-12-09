@@ -697,6 +697,17 @@ func (h *Hub) projectHasWaitingIssues(ctx context.Context, projectID string) (bo
 	for _, e := range edges {
 		blockers[e.IssueID] = append(blockers[e.IssueID], e.BlockedByID)
 	}
+	// A blocker shared by several issues is read once.
+	dead := map[string]bool{}
+	blockerDead := func(id string) bool {
+		if d, ok := dead[id]; ok {
+			return d
+		}
+		blk, err := h.store.GetIssue(ctx, id)
+		d := err == nil && (blk.Status == store.IssueStatusFailed || blk.Status == store.IssueStatusCanceled)
+		dead[id] = d
+		return d
+	}
 	for _, tk := range ready {
 		if tk.Kind == store.IssueKindInitiative || tk.Kind == store.IssueKindEpic {
 			continue
@@ -706,8 +717,7 @@ func (h *Hub) projectHasWaitingIssues(ctx context.Context, projectID string) (bo
 		}
 		runnable := true
 		for _, id := range blockers[tk.ID] {
-			blk, err := h.store.GetIssue(ctx, id)
-			if err == nil && (blk.Status == store.IssueStatusFailed || blk.Status == store.IssueStatusCanceled) {
+			if blockerDead(id) {
 				runnable = false
 				break
 			}
