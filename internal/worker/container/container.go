@@ -2,8 +2,6 @@ package container
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -403,7 +401,7 @@ func within(base, p string) bool {
 
 // ensureImage returns a runnable image reference for spec: the named image (pulled
 // when missing), or the repo's Containerfile built as a local image tagged by its
-// content, so an unchanged Containerfile is built once.
+// content and its build inputs (imageTag), so an unchanged one is built once.
 func (m *Machine) ensureImage(ctx context.Context, rt protocol.ContainerRuntime, spec protocol.ContainerSpec, roots []string) (string, error) {
 	if spec.Image != "" {
 		img := strings.TrimSpace(spec.Image)
@@ -425,8 +423,10 @@ func (m *Machine) ensureImage(ctx context.Context, rt protocol.ContainerRuntime,
 	if err != nil {
 		return "", fmt.Errorf("hermetic_container: %w", err)
 	}
-	sum := sha256.Sum256(append([]byte(spec.Containerfile+"\x00"), raw...))
-	tag := "localhost/syre-hermetic:" + hex.EncodeToString(sum[:])[:12]
+	tag, err := imageTag(ctx, spec.Containerfile, raw, ctxDir)
+	if err != nil {
+		return "", fmt.Errorf("hermetic_container: reading %s's build inputs: %w", spec.Containerfile, err)
+	}
 	lock := m.buildLock(tag)
 	lock.Lock()
 	defer lock.Unlock()
