@@ -3,6 +3,7 @@ package observed
 import (
 	"cmp"
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -29,9 +30,13 @@ type pendingAdopt struct {
 	running    bool // adoption RPC in flight
 }
 
+// errShuttingDown refuses an "Adopt when idle" armed while the hub shuts down.
+var errShuttingDown = errors.New("the hub is shutting down")
+
 // armPendingAdopt arms an "Adopt when idle" watch of t, replacing any earlier one, and
-// starts its poll loop.
-func (s *Service) armPendingAdopt(t store.Task, causedBy store.Cause) {
+// starts its poll loop. It is false, with nothing armed, when the hub is shutting down
+// and the loop cannot start.
+func (s *Service) armPendingAdopt(t store.Task, causedBy store.Cause) bool {
 	s.pendingAdopts.mu.Lock()
 	if s.pendingAdopts.items == nil {
 		s.pendingAdopts.items = map[string]*pendingAdopt{}
@@ -51,7 +56,19 @@ func (s *Service) armPendingAdopt(t store.Task, causedBy store.Cause) {
 	s.pendingAdopts.mu.Unlock()
 
 	s.d.Browsers.Broadcast(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{TaskID: t.ID, State: "waiting"})
-	s.d.Background.Go(func(context.Context) { s.runPendingAdoptLoop(wctx, pa) })
+	if s.d.Background.Go(func(context.Context) { s.runPendingAdoptLoop(wctx, pa) }) {
+		return true
+	}
+	s.pendingAdopts.mu.Lock()
+	if s.pendingAdopts.items[t.ID] == pa {
+		delete(s.pendingAdopts.items, t.ID)
+	}
+	s.pendingAdopts.mu.Unlock()
+	cancel()
+	s.d.Browsers.Broadcast(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{
+		TaskID: t.ID, State: "canceled", Reason: errShuttingDown.Error(),
+	})
+	return false
 }
 
 // clearPendingAdopt disarms taskID's watch, telling browsers it was canceled for reason

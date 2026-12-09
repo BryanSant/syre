@@ -195,7 +195,9 @@ func (s *Service) adoptWhenIdle(ctx context.Context, t store.Task) (AdoptObserve
 		}
 		return adoptedResult(t.ID, cs, stopRes.StoppedPID), http.StatusOK, nil
 	}
-	s.armPendingAdopt(t, cause.From(ctx))
+	if !s.armPendingAdopt(t, cause.From(ctx)) {
+		return AdoptObservedResult{}, http.StatusServiceUnavailable, errShuttingDown
+	}
 	return AdoptObservedResult{
 		OK: true, State: "waiting", TaskID: t.ID, Live: res.Live, PID: res.PID, Status: res.Status, ActiveJobs: res.ActiveJobs, CanStop: res.CanStop,
 	}, http.StatusAccepted, nil
