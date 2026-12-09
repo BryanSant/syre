@@ -54,41 +54,13 @@ func NormalizePermission(el *AgentElicitation) {
 		p.URL = firstFieldString(fields, "url", "URL")
 	}
 	if len(p.Paths) == 0 {
-		if path := firstFieldString(fields,
-			"file_path", "path", "filePath", "target_path", "targetPath",
-			"TargetFile", "AbsolutePath", "notebook_path",
-		); path != "" {
-			p.Paths = []string{path}
-		} else if len(toolPaths) > 0 {
-			seen := map[string]struct{}{}
-			for _, tp := range toolPaths {
-				tp = strings.TrimSpace(tp)
-				if tp == "" {
-					continue
-				}
-				if _, dup := seen[tp]; !dup {
-					seen[tp] = struct{}{}
-					p.Paths = append(p.Paths, tp)
-				}
-			}
-		}
+		p.Paths = permissionPaths(p.Paths, fields, toolPaths)
 	}
 	if p.Tool == "" && toolName != "" {
 		p.Tool = toolName
 	}
 	if p.Summary == "" {
-		p.Summary = firstFieldString(fields, "toolSummary", "description", "summary", "intention")
-		if p.Summary == "" {
-			if cleaned := cleanElicitationFragment(el.Detail); cleaned != "" {
-				p.Summary = cleaned
-			}
-		}
-		if p.Summary == "" && toolTitle != "" && !strings.HasPrefix(toolTitle, "{") {
-			cleaned := cleanPermissionTitle(toolTitle)
-			if cleaned != "" && cleaned != p.Command && !strings.EqualFold(cleaned, "run "+p.Command) {
-				p.Summary = toolTitle
-			}
-		}
+		p.Summary = permissionSummary(fields, el.Detail, toolTitle, p.Command)
 	}
 	if p.Note == "" && firstFieldBool(fields, "BypassSandbox", "bypass_sandbox", "dangerouslyDisableSandbox") {
 		p.Note = "Outside sandbox"
@@ -101,37 +73,13 @@ func NormalizePermission(el *AgentElicitation) {
 		}
 	}
 	if p.Action == "" {
-		switch {
-		case p.Command != "":
-			p.Action = PermissionActionRun
-		case p.URL != "":
-			p.Action = PermissionActionFetch
-		case len(p.Paths) > 0:
-			if permissionVerbForPath(toolKind, strings.ToLower(toolName)) == "edit" {
-				p.Action = PermissionActionEdit
-			} else {
-				p.Action = PermissionActionRead
-			}
-		default:
-			p.Action = permissionActionForTool(toolKind)
-		}
+		p.Action = permissionAction(&p, toolKind, toolName)
 	}
 
 	// Avoid repeating the command, URL, or sole path as the summary.
 	p.Summary = collapseWhitespace(p.Summary)
-	if p.Summary != "" {
-		if p.Command != "" && (p.Summary == p.Command ||
-			strings.EqualFold(p.Summary, "run: "+p.Command) ||
-			strings.EqualFold(p.Summary, "run "+p.Command)) {
-			p.Summary = ""
-		} else if len(p.Paths) == 1 && (p.Summary == p.Paths[0] ||
-			strings.EqualFold(p.Summary, "edit "+p.Paths[0]) ||
-			strings.EqualFold(p.Summary, "write "+p.Paths[0]) ||
-			strings.EqualFold(p.Summary, "read "+p.Paths[0])) {
-			p.Summary = ""
-		} else if p.URL != "" && (p.Summary == p.URL || strings.EqualFold(p.Summary, "fetch "+p.URL)) {
-			p.Summary = ""
-		}
+	if p.Summary != "" && summaryRepeatsTarget(&p) {
+		p.Summary = ""
 	}
 	if p.Note != "" {
 		p.Note = collapseWhitespace(p.Note)
@@ -141,17 +89,103 @@ func NormalizePermission(el *AgentElicitation) {
 	el.Title = permissionHeadline(&p, el.Title)
 	el.Detail = ""
 
-	for i := range el.Options {
-		switch el.Options[i].Kind {
+	standardizePermissionOptions(el.Options)
+}
+
+// permissionPaths is paths (empty) given the path the tool input's fields name
+// or, failing that, the tool call's distinct non-empty paths appended.
+func permissionPaths(paths []string, fields map[string]any, toolPaths []string) []string {
+	if path := firstFieldString(fields,
+		"file_path", "path", "filePath", "target_path", "targetPath",
+		"TargetFile", "AbsolutePath", "notebook_path",
+	); path != "" {
+		return []string{path}
+	}
+	if len(toolPaths) == 0 {
+		return paths
+	}
+	seen := map[string]struct{}{}
+	for _, tp := range toolPaths {
+		tp = strings.TrimSpace(tp)
+		if tp == "" {
+			continue
+		}
+		if _, dup := seen[tp]; !dup {
+			seen[tp] = struct{}{}
+			paths = append(paths, tp)
+		}
+	}
+	return paths
+}
+
+// permissionSummary is the summary the tool input's fields give, else the
+// cleaned detail, else the tool call's title when it says more than the
+// command.
+func permissionSummary(fields map[string]any, detail, toolTitle, command string) string {
+	summary := firstFieldString(fields, "toolSummary", "description", "summary", "intention")
+	if summary == "" {
+		if cleaned := cleanElicitationFragment(detail); cleaned != "" {
+			summary = cleaned
+		}
+	}
+	if summary == "" && toolTitle != "" && !strings.HasPrefix(toolTitle, "{") {
+		cleaned := cleanPermissionTitle(toolTitle)
+		if cleaned != "" && cleaned != command && !strings.EqualFold(cleaned, "run "+command) {
+			summary = toolTitle
+		}
+	}
+	return summary
+}
+
+// permissionAction is the action p asks for: run a command, fetch a URL, read
+// or edit paths, or what the tool's kind implies.
+func permissionAction(p *AgentPermission, toolKind ToolCallKind, toolName string) PermissionAction {
+	switch {
+	case p.Command != "":
+		return PermissionActionRun
+	case p.URL != "":
+		return PermissionActionFetch
+	case len(p.Paths) > 0:
+		if permissionVerbForPath(toolKind, strings.ToLower(toolName)) == "edit" {
+			return PermissionActionEdit
+		}
+		return PermissionActionRead
+	default:
+		return permissionActionForTool(toolKind)
+	}
+}
+
+// summaryRepeatsTarget reports whether p's summary only repeats its command,
+// sole path or URL.
+func summaryRepeatsTarget(p *AgentPermission) bool {
+	if p.Command != "" && (p.Summary == p.Command ||
+		strings.EqualFold(p.Summary, "run: "+p.Command) ||
+		strings.EqualFold(p.Summary, "run "+p.Command)) {
+		return true
+	}
+	if len(p.Paths) == 1 && (p.Summary == p.Paths[0] ||
+		strings.EqualFold(p.Summary, "edit "+p.Paths[0]) ||
+		strings.EqualFold(p.Summary, "write "+p.Paths[0]) ||
+		strings.EqualFold(p.Summary, "read "+p.Paths[0])) {
+		return true
+	}
+	return p.URL != "" && (p.Summary == p.URL || strings.EqualFold(p.Summary, "fetch "+p.URL))
+}
+
+// standardizePermissionOptions gives the allow and reject options their
+// standard labels and drops every option's consequence.
+func standardizePermissionOptions(options []AgentElicitationOption) {
+	for i := range options {
+		switch options[i].Kind {
 		case OptionAllowOnce:
-			el.Options[i].Label = "Allow"
+			options[i].Label = "Allow"
 		case OptionAllowAlways:
-			el.Options[i].Label = "Always allow"
+			options[i].Label = "Always allow"
 		case OptionRejectOnce, OptionRejectAlways:
-			el.Options[i].Label = "Deny"
+			options[i].Label = "Deny"
 		case OptionChoice, "":
 		}
-		el.Options[i].Consequence = ""
+		options[i].Consequence = ""
 	}
 }
 
