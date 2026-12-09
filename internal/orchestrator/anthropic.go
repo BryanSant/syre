@@ -163,19 +163,62 @@ type anthropicBlock struct {
 	Data      string // redacted_thinking payload
 }
 
+// anthropicEvent is one decoded Messages API SSE payload.
+type anthropicEvent struct {
+	Type    string `json:"type"`
+	Index   int    `json:"index"`
+	Message *struct {
+		Usage *struct {
+			InputTokens              int64 `json:"input_tokens"`
+			CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+			CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+			OutputTokens             int64 `json:"output_tokens"`
+		} `json:"usage"`
+	} `json:"message"`
+	ContentBlock *struct {
+		Type      string         `json:"type"`
+		Text      string         `json:"text"`
+		ID        string         `json:"id"`
+		Name      string         `json:"name"`
+		Input     jsontext.Value `json:"input"`
+		Thinking  string         `json:"thinking"`
+		Signature string         `json:"signature"`
+		Data      string         `json:"data"`
+	} `json:"content_block"`
+	Delta *struct {
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		PartialJSON string `json:"partial_json"`
+		Thinking    string `json:"thinking"`
+		Signature   string `json:"signature"`
+		StopReason  string `json:"stop_reason"`
+	} `json:"delta"`
+	Usage *struct {
+		OutputTokens int64 `json:"output_tokens"`
+	} `json:"usage"`
+	Error *struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// anthropicStream is the state parseAnthropicStream accumulates across events.
+type anthropicStream struct {
+	onDelta      func(string)
+	blocks       map[int]*anthropicBlock
+	inputTokens  int64
+	outputTokens int64
+	stopped      bool
+	emittedText  bool
+}
+
 // parseAnthropicStream consumes a Messages API SSE stream. Text deltas are
 // forwarded to onDelta as they arrive; tool_use inputs are reassembled from
 // input_json_delta fragments; thinking blocks are kept (with signatures) for
 // same-turn replay. An "error" event, or a stream that ends before
 // message_stop, is returned as an error.
 func parseAnthropicStream(r io.Reader, onDelta func(string)) (Message, error) {
-	var (
-		blocks       = map[int]*anthropicBlock{}
-		inputTokens  int64
-		outputTokens int64
-		stopped      bool
-		emittedText  bool
-	)
+	s := &anthropicStream{onDelta: onDelta, blocks: map[int]*anthropicBlock{}}
 
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -188,131 +231,120 @@ func parseAnthropicStream(r io.Reader, onDelta func(string)) (Message, error) {
 		if payload == "" {
 			continue
 		}
-		var ev struct {
-			Type    string `json:"type"`
-			Index   int    `json:"index"`
-			Message *struct {
-				Usage *struct {
-					InputTokens              int64 `json:"input_tokens"`
-					CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
-					CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
-					OutputTokens             int64 `json:"output_tokens"`
-				} `json:"usage"`
-			} `json:"message"`
-			ContentBlock *struct {
-				Type      string         `json:"type"`
-				Text      string         `json:"text"`
-				ID        string         `json:"id"`
-				Name      string         `json:"name"`
-				Input     jsontext.Value `json:"input"`
-				Thinking  string         `json:"thinking"`
-				Signature string         `json:"signature"`
-				Data      string         `json:"data"`
-			} `json:"content_block"`
-			Delta *struct {
-				Type        string `json:"type"`
-				Text        string `json:"text"`
-				PartialJSON string `json:"partial_json"`
-				Thinking    string `json:"thinking"`
-				Signature   string `json:"signature"`
-				StopReason  string `json:"stop_reason"`
-			} `json:"delta"`
-			Usage *struct {
-				OutputTokens int64 `json:"output_tokens"`
-			} `json:"usage"`
-			Error *struct {
-				Type    string `json:"type"`
-				Message string `json:"message"`
-			} `json:"error"`
-		}
+		var ev anthropicEvent
 		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
 			continue
 		}
-		switch ev.Type {
-		case "message_start":
-			if ev.Message != nil && ev.Message.Usage != nil {
-				u := ev.Message.Usage
-				inputTokens = u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
-				outputTokens = u.OutputTokens
-			}
-		case "content_block_start":
-			if ev.ContentBlock == nil {
-				continue
-			}
-			cb := ev.ContentBlock
-			b := &anthropicBlock{Type: cb.Type, ID: cb.ID, Name: cb.Name, StartIn: cb.Input, Signature: cb.Signature, Data: cb.Data}
-			b.Thinking.WriteString(cb.Thinking)
-			blocks[ev.Index] = b
-			if cb.Type == "text" && cb.Text != "" {
-				if emittedText && onDelta != nil {
-					onDelta("\n")
-				}
-				b.Text.WriteString(cb.Text)
-				if onDelta != nil {
-					onDelta(cb.Text)
-				}
-				emittedText = true
-			}
-		case "content_block_delta":
-			b, ok := blocks[ev.Index]
-			if !ok || ev.Delta == nil {
-				continue
-			}
-			switch ev.Delta.Type {
-			case "text_delta":
-				if ev.Delta.Text == "" {
-					continue
-				}
-				if b.Text.Len() == 0 && emittedText && onDelta != nil {
-					onDelta("\n") // separator between text blocks, matching Content
-				}
-				b.Text.WriteString(ev.Delta.Text)
-				emittedText = true
-				if onDelta != nil {
-					onDelta(ev.Delta.Text)
-				}
-			case "input_json_delta":
-				b.InputJSON.WriteString(ev.Delta.PartialJSON)
-			case "thinking_delta":
-				b.Thinking.WriteString(ev.Delta.Thinking)
-			case "signature_delta":
-				b.Signature += ev.Delta.Signature
-			}
-		case "message_delta":
-			if ev.Usage != nil && ev.Usage.OutputTokens > 0 {
-				outputTokens = ev.Usage.OutputTokens
-			}
-		case "message_stop":
-			stopped = true
-		case "error":
-			msg := "unknown error"
-			if ev.Error != nil {
-				msg = strings.TrimSpace(ev.Error.Type + ": " + ev.Error.Message)
-			}
-			return Message{}, fmt.Errorf("anthropic stream error: %s", msg)
+		if err := s.apply(&ev); err != nil {
+			return Message{}, err
 		}
-		if stopped {
+		if s.stopped {
 			break
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return Message{}, fmt.Errorf("anthropic stream: %w", err)
 	}
-	if !stopped {
+	if !s.stopped {
 		return Message{}, errors.New("anthropic stream ended before message_stop; the response may be truncated")
 	}
+	return s.message(), nil
+}
 
-	idxs := make([]int, 0, len(blocks))
-	for i := range blocks {
+// apply folds one event into the stream state; an "error" event is returned
+// as an error.
+func (s *anthropicStream) apply(ev *anthropicEvent) error {
+	switch ev.Type {
+	case "message_start":
+		if ev.Message != nil && ev.Message.Usage != nil {
+			u := ev.Message.Usage
+			s.inputTokens = u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
+			s.outputTokens = u.OutputTokens
+		}
+	case "content_block_start":
+		s.blockStart(ev)
+	case "content_block_delta":
+		s.blockDelta(ev)
+	case "message_delta":
+		if ev.Usage != nil && ev.Usage.OutputTokens > 0 {
+			s.outputTokens = ev.Usage.OutputTokens
+		}
+	case "message_stop":
+		s.stopped = true
+	case "error":
+		msg := "unknown error"
+		if ev.Error != nil {
+			msg = strings.TrimSpace(ev.Error.Type + ": " + ev.Error.Message)
+		}
+		return fmt.Errorf("anthropic stream error: %s", msg)
+	}
+	return nil
+}
+
+// blockStart opens a content block, forwarding any initial text to onDelta.
+func (s *anthropicStream) blockStart(ev *anthropicEvent) {
+	if ev.ContentBlock == nil {
+		return
+	}
+	cb := ev.ContentBlock
+	b := &anthropicBlock{Type: cb.Type, ID: cb.ID, Name: cb.Name, StartIn: cb.Input, Signature: cb.Signature, Data: cb.Data}
+	b.Thinking.WriteString(cb.Thinking)
+	s.blocks[ev.Index] = b
+	if cb.Type == "text" && cb.Text != "" {
+		if s.emittedText && s.onDelta != nil {
+			s.onDelta("\n")
+		}
+		b.Text.WriteString(cb.Text)
+		if s.onDelta != nil {
+			s.onDelta(cb.Text)
+		}
+		s.emittedText = true
+	}
+}
+
+// blockDelta appends a delta to its open content block, forwarding text to
+// onDelta.
+func (s *anthropicStream) blockDelta(ev *anthropicEvent) {
+	b, ok := s.blocks[ev.Index]
+	if !ok || ev.Delta == nil {
+		return
+	}
+	switch ev.Delta.Type {
+	case "text_delta":
+		if ev.Delta.Text == "" {
+			return
+		}
+		if b.Text.Len() == 0 && s.emittedText && s.onDelta != nil {
+			s.onDelta("\n") // separator between text blocks, matching Content
+		}
+		b.Text.WriteString(ev.Delta.Text)
+		s.emittedText = true
+		if s.onDelta != nil {
+			s.onDelta(ev.Delta.Text)
+		}
+	case "input_json_delta":
+		b.InputJSON.WriteString(ev.Delta.PartialJSON)
+	case "thinking_delta":
+		b.Thinking.WriteString(ev.Delta.Thinking)
+	case "signature_delta":
+		b.Signature += ev.Delta.Signature
+	}
+}
+
+// message assembles the finished blocks, in index order, into the assistant
+// Message, with the replay content a tool-use turn needs.
+func (s *anthropicStream) message() Message {
+	idxs := make([]int, 0, len(s.blocks))
+	for i := range s.blocks {
 		idxs = append(idxs, i)
 	}
 	sort.Ints(idxs)
 
-	out := Message{Role: "assistant", InputTokens: inputTokens, OutputTokens: outputTokens}
+	out := Message{Role: "assistant", InputTokens: s.inputTokens, OutputTokens: s.outputTokens}
 	var textParts []string
 	var replay []map[string]any
 	for _, i := range idxs {
-		b := blocks[i]
+		b := s.blocks[i]
 		switch b.Type {
 		case "text":
 			t := b.Text.String()
@@ -342,5 +374,5 @@ func parseAnthropicStream(r io.Reader, onDelta func(string)) (Message, error) {
 			out.AnthropicContent = b
 		}
 	}
-	return out, nil
+	return out
 }
