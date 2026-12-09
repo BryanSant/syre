@@ -755,6 +755,47 @@ func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
 	}
 }
 
+// An ask_user call ended through its channel (the user stopped the turn) returns at once:
+// it does not wait for a second answer that never comes.
+func TestAskUserCancelledReturnsAtOnce(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	chat := store.ChatSession{ID: "chat-ask-cancel", Title: "chat", Backend: store.ChatBackendAgent, Agent: "claude"}
+	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	cs.h.AskUserTimeout = time.Minute
+	done := make(chan string, 1)
+	go func() {
+		text, _, _ := cs.h.askUserWait(ctx, chat.ID, askUserInput{
+			Question: "Deploy to staging?", Context: "Staging build is ready.", WhyNow: "Waiting for approval to deploy.",
+			Options:   []askOption{{Label: "Yes", Consequence: "Deploys now", Recommended: true}, {Label: "No", Consequence: "Holds deploy"}},
+			Rationale: "All checks passed",
+		})
+		done <- text
+	}()
+	waitFor(t, 3*time.Second, "the call waits", func() bool {
+		rt := cs.h.chatRT(chat.ID)
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		return len(rt.asks) == 1
+	})
+	start := time.Now()
+	cs.h.resolveAsks(chat.ID, "the user stopped the turn", true)
+	select {
+	case text := <-done:
+		if !strings.Contains(text, "the user stopped the turn") {
+			t.Fatalf("result %q", text)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("the cancelled call took %s to return", d)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cancelled call did not return")
+	}
+}
+
 func TestAutoExpireStaleQuestionsOnIssueSettlement(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)

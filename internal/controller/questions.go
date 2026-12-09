@@ -604,8 +604,10 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 	timer := time.NewTimer(h.askWait(cs.Agent))
 	defer timer.Stop()
 	var ans askAnswer
+	received := false
 	select {
 	case ans = <-ask.answer:
+		received = true
 	case <-timer.C:
 		ans = askAnswer{reason: "timeout"}
 	case <-ctx.Done():
@@ -613,18 +615,23 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 	case <-h.ctx.Done():
 		ans = askAnswer{reason: "shutdown"}
 	}
-	rt.mu.Lock()
-	if cur := rt.asks[elID]; cur == ask {
-		delete(rt.asks, elID)
-	} else if ans.reason != "" {
-		// Someone took this waiter out to answer it: the answer is (about to be) in the channel.
-		select {
-		case a := <-ask.answer:
-			ans = a
-		case <-time.After(2 * time.Second):
+	if !received {
+		rt.mu.Lock()
+		taken := rt.asks[elID] != ask
+		if !taken {
+			delete(rt.asks, elID)
+		}
+		rt.mu.Unlock()
+		if taken {
+			// Someone took this waiter out to answer it: whoever did sends exactly once,
+			// so the answer is (about to be) in the channel.
+			select {
+			case a := <-ask.answer:
+				ans = a
+			case <-time.After(2 * time.Second):
+			}
 		}
 	}
-	rt.mu.Unlock()
 	if ans.final {
 		return ans.text, q.ID, nil
 	}
