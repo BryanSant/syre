@@ -294,16 +294,18 @@ func (h *Hub) largerClass(ctx context.Context, tk store.Issue, sel *WorkerSelect
 	}
 }
 
-// largerMachineExists reports whether a connected machine can take the issue's next run
+// largerMachineExists reports whether a known machine could take the issue's next run
 // under the raised selector: the scheduler's own match (OS, arch, tools, pins, container,
 // RAM and disk), so an issue is never requeued for a machine that can't run it and left
-// in ready forever.
+// in ready forever. A matching machine that is offline counts: the issue waits in ready
+// for it to come back.
 func (h *Hub) largerMachineExists(ctx context.Context, sel WorkerSelector) bool {
 	workers, err := h.store.ListWorkers(ctx)
 	if err != nil {
 		return false
 	}
 	for _, w := range workers {
+		w.Status = store.WorkerOnline
 		if selectorMismatch(w, sel, "", "") == "" {
 			return true
 		}
@@ -349,7 +351,7 @@ func (h *Hub) retryOutcome(ctx context.Context, tk store.Issue, category protoco
 				return store.IssueStatusReady, fmt.Sprintf("Retrying on a larger machine after %s.", cat)
 			}
 			// No larger machine exists: fall through to the next step in the ladder.
-			noLargerNote = fmt.Sprintf("It failed with %s and no connected machine is larger than the one it ran on.", cat)
+			noLargerNote = fmt.Sprintf("It failed with %s and no machine that can run it is larger than the one it ran on.", cat)
 		case store.RecoveryActionEscalateToDecisions:
 			if noLargerNote != "" {
 				return store.IssueStatusAwaitingDecision, noLargerNote
