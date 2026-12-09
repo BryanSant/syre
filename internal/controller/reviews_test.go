@@ -322,26 +322,28 @@ func TestTaskAcceptanceComesFromTheIssueElseThePrompt(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	th.h.kaShowFn = func(_ context.Context, id string) ([]byte, error) {
-		if id != "SYR-H50YW" {
-			return nil, context.DeadlineExceeded
-		}
-		return []byte(`{"id":"SYR-H50YW","title":"Delivery modes","acceptance_items":[
-			{"text":"Request changes returns to agent","done":true},{"text":"Approve runs delivery mode","done":false}]}`), nil
+	if err := th.st.CreateProject(ctx, store.Project{Name: "Acc"}); err != nil {
+		t.Fatal(err)
 	}
-	got := th.h.TaskAcceptance(ctx, store.Task{IssueID: "SYR-H50YW", Prompt: "- prompt bullet"})
-	want := []AcceptanceItem{{Text: "Request changes returns to agent", Done: true}, {Text: "Approve runs delivery mode"}}
-	if got.Source != "issue" || got.IssueID != "SYR-H50YW" || got.IssueTitle != "Delivery modes" || !slices.Equal(got.Items, want) {
+	projs, _ := th.st.ListProjects(ctx)
+	tk, err := th.st.CreateIssue(ctx, store.Issue{ProjectID: projs[len(projs)-1].ID, Kind: store.IssueKindFeature, Title: "Delivery modes",
+		Acceptance: []store.AcceptanceItem{{Text: "Request changes returns to agent", Done: true}, {Text: " "}, {Text: "Approve runs delivery mode"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := th.h.TaskAcceptance(ctx, store.Task{IssueID: tk.ID, Prompt: "- prompt bullet"})
+	want := []store.AcceptanceItem{{Text: "Request changes returns to agent", Done: true}, {Text: "Approve runs delivery mode"}}
+	if got.Source != "issue" || got.IssueID != tk.ID || got.IssueTitle != "Delivery modes" || !slices.Equal(got.Items, want) {
 		t.Fatalf("issue acceptance %+v", got)
 	}
-	// An unknown issue (or ka missing) falls back to the prompt.
-	got = th.h.TaskAcceptance(ctx, store.Task{IssueID: "SYR-ZZZZZ", Prompt: "Do it\n- prompt bullet"})
-	if got.Source != "prompt" || !slices.Equal(got.Items, []AcceptanceItem{{Text: "prompt bullet"}}) {
+	// An unknown issue falls back to the prompt.
+	got = th.h.TaskAcceptance(ctx, store.Task{IssueID: "i-unknown", Prompt: "Do it\n- prompt bullet"})
+	if got.Source != "prompt" || !slices.Equal(got.Items, []store.AcceptanceItem{{Text: "prompt bullet"}}) {
 		t.Fatalf("fallback acceptance %+v", got)
 	}
 	// No bullets: the first line is the goal.
 	got = th.h.TaskAcceptance(ctx, store.Task{Prompt: "Fix the race in hub"})
-	if got.Source != "goal" || !slices.Equal(got.Items, []AcceptanceItem{{Text: "Fix the race in hub"}}) {
+	if got.Source != "goal" || !slices.Equal(got.Items, []store.AcceptanceItem{{Text: "Fix the race in hub"}}) {
 		t.Fatalf("goal acceptance %+v", got)
 	}
 }

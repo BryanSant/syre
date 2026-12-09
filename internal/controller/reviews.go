@@ -3,7 +3,6 @@ package controller
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -359,45 +358,31 @@ func (h *Hub) appendTaskEvent(ctx context.Context, taskID, kind, msg string) {
 
 // --- acceptance criteria --------------------------------------------------------------
 
-// AcceptanceItem is one acceptance criterion and whether it is met (issue items only).
-type AcceptanceItem struct {
-	Text string `json:"text"`
-	Done bool   `json:"done"`
-}
-
-// Acceptance is what a task was asked to achieve: the linked ka issue's acceptance
+// Acceptance is what a task was asked to achieve: its issue's acceptance
 // items, else the bullet lines of its prompt, else its goal.
 type Acceptance struct {
 	Source     string           `json:"source"` // issue | prompt | goal
 	IssueID    string           `json:"issue_id,omitempty"`
 	IssueTitle string           `json:"issue_title,omitempty"`
-	Items      []AcceptanceItem `json:"items"`
+	Items      []store.AcceptanceItem `json:"items"`
 }
 
 // maxAcceptance caps the criteria shown.
 const maxAcceptance = 20
 
-// TaskAcceptance returns the task's acceptance criteria.
+// TaskAcceptance returns the task's acceptance criteria: its issue's, as the hub stores
+// them, else its prompt's.
 func (h *Hub) TaskAcceptance(ctx context.Context, t store.Task) Acceptance {
 	if t.IssueID != "" {
-		rctx, cancel := context.WithTimeout(ctx, refResolveTimeout)
-		raw, err := h.kaShow(rctx, t.IssueID)
-		cancel()
-		if err == nil {
-			var tk struct {
-				Title string           `json:"title"`
-				Items []AcceptanceItem `json:"acceptance_items"`
+		if tk, err := h.store.GetIssue(ctx, t.IssueID); err == nil {
+			items := make([]store.AcceptanceItem, 0, min(len(tk.Acceptance), maxAcceptance))
+			for _, it := range tk.Acceptance {
+				if s := strings.TrimSpace(it.Text); s != "" && len(items) < maxAcceptance {
+					items = append(items, store.AcceptanceItem{Text: s, Done: it.Done})
+				}
 			}
-			if json.Unmarshal(raw, &tk) == nil && len(tk.Items) > 0 {
-				items := make([]AcceptanceItem, 0, min(len(tk.Items), maxAcceptance))
-				for _, it := range tk.Items[:min(len(tk.Items), maxAcceptance)] {
-					if s := strings.TrimSpace(it.Text); s != "" {
-						items = append(items, AcceptanceItem{Text: s, Done: it.Done})
-					}
-				}
-				if len(items) > 0 {
-					return Acceptance{Source: "issue", IssueID: t.IssueID, IssueTitle: firstNonEmpty(t.IssueTitle, tk.Title), Items: items}
-				}
+			if len(items) > 0 {
+				return Acceptance{Source: "issue", IssueID: t.IssueID, IssueTitle: firstNonEmpty(t.IssueTitle, tk.Title), Items: items}
 			}
 		}
 	}
@@ -412,7 +397,7 @@ var (
 // acceptanceFromPrompt takes the prompt's bullet, numbered and checkbox lines ("- [x]"
 // counts as met), else its first line as the goal.
 func acceptanceFromPrompt(prompt string) Acceptance {
-	var items []AcceptanceItem
+	var items []store.AcceptanceItem
 	for line := range strings.SplitSeq(prompt, "\n") {
 		l := strings.TrimSpace(line)
 		bullet := bulletRe.MatchString(l)
@@ -426,7 +411,7 @@ func acceptanceFromPrompt(prompt string) Acceptance {
 			continue
 		}
 		if l = strings.TrimSpace(l); l != "" {
-			items = append(items, AcceptanceItem{Text: l, Done: done})
+			items = append(items, store.AcceptanceItem{Text: l, Done: done})
 		}
 		if len(items) == maxAcceptance {
 			break
@@ -436,9 +421,9 @@ func acceptanceFromPrompt(prompt string) Acceptance {
 		return Acceptance{Source: "prompt", Items: items}
 	}
 	if goal := firstLine(prompt); goal != "" {
-		return Acceptance{Source: "goal", Items: []AcceptanceItem{{Text: goal}}}
+		return Acceptance{Source: "goal", Items: []store.AcceptanceItem{{Text: goal}}}
 	}
-	return Acceptance{Source: "goal", Items: []AcceptanceItem{}}
+	return Acceptance{Source: "goal", Items: []store.AcceptanceItem{}}
 }
 
 // --- HTTP -----------------------------------------------------------------------------
