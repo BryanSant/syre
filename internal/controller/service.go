@@ -176,37 +176,59 @@ func (s *FleetService) ResolveSessionDefaults(ctx context.Context, reqMachine, r
 		pool = workers
 	}
 
-	localHost, _ := os.Hostname()
-	res := SessionDefaultsResult{AvailableAgents: []string{}}
+	d := &sessionDefaults{saved: saved, res: SessionDefaultsResult{AvailableAgents: []string{}}}
+	d.machine(pool, reqMachine)
+	// Collect non-shell coding agents available on the resolved machine.
+	if d.chosen != nil {
+		for _, a := range d.chosen.Agents {
+			if a != "shell" {
+				d.res.AvailableAgents = append(d.res.AvailableAgents, a)
+			}
+		}
+	}
+	d.agent(reqAgent)
+	d.model(ctx, s, reqModel)
+	return d.res, nil
+}
 
-	// 1. Machine cascade: explicit -> localhost -> last_used -> first available
-	var chosenWorker *store.Worker
+// sessionDefaults is one ResolveSessionDefaults call: the saved settings, the machine
+// chosen, and the result as each cascade fills it.
+type sessionDefaults struct {
+	saved  map[string]string
+	chosen *store.Worker
+	res    SessionDefaultsResult
+}
+
+// machine runs the machine cascade: explicit -> localhost -> last_used -> first available.
+func (d *sessionDefaults) machine(pool []store.Worker, reqMachine string) {
+	res := &d.res
+	localHost, _ := os.Hostname()
 	if m := strings.TrimSpace(reqMachine); m != "" {
 		res.MachineID = m
 		res.MachineSource = "explicit"
 		for i := range pool {
 			if pool[i].ID == m || strings.EqualFold(pool[i].Name, m) {
-				chosenWorker = &pool[i]
+				d.chosen = &pool[i]
 				res.MachineID = pool[i].ID
 				break
 			}
 		}
 	}
-	if chosenWorker == nil && res.MachineID == "" {
+	if d.chosen == nil && res.MachineID == "" {
 		for i := range pool {
 			if isLocalhostWorker(pool[i], localHost) {
-				chosenWorker = &pool[i]
+				d.chosen = &pool[i]
 				res.MachineID = pool[i].ID
 				res.MachineSource = "localhost"
 				break
 			}
 		}
 	}
-	if chosenWorker == nil && res.MachineID == "" {
-		if last := strings.TrimSpace(saved["last_used_machine"]); last != "" {
+	if d.chosen == nil && res.MachineID == "" {
+		if last := strings.TrimSpace(d.saved["last_used_machine"]); last != "" {
 			for i := range pool {
 				if pool[i].ID == last {
-					chosenWorker = &pool[i]
+					d.chosen = &pool[i]
 					res.MachineID = pool[i].ID
 					res.MachineSource = "last_used"
 					break
@@ -214,69 +236,70 @@ func (s *FleetService) ResolveSessionDefaults(ctx context.Context, reqMachine, r
 			}
 		}
 	}
-	if chosenWorker == nil && res.MachineID == "" && len(pool) > 0 {
-		chosenWorker = &pool[0]
+	if d.chosen == nil && res.MachineID == "" && len(pool) > 0 {
+		d.chosen = &pool[0]
 		res.MachineID = pool[0].ID
 		res.MachineSource = "guess"
 	}
+}
 
-	// Collect non-shell coding agents available on the resolved machine.
-	if chosenWorker != nil {
-		for _, a := range chosenWorker.Agents {
-			if a != "shell" {
-				res.AvailableAgents = append(res.AvailableAgents, a)
-			}
-		}
-	}
-
-	// 2. Agent cascade: explicit -> configured default -> last used -> smart first-run guess
+// agent runs the agent cascade: explicit -> configured default -> last used -> smart
+// first-run guess.
+func (d *sessionDefaults) agent(reqAgent string) {
+	res, chosen := &d.res, d.chosen
 	if a := strings.TrimSpace(reqAgent); a != "" {
 		res.Agent = a
 		res.AgentSource = "explicit"
-	} else if defA := strings.TrimSpace(saved["default_agent"]); defA != "" && (chosenWorker == nil || workerHasAgent(*chosenWorker, defA)) {
+		return
+	}
+	if defA := strings.TrimSpace(d.saved["default_agent"]); defA != "" && (chosen == nil || workerHasAgent(*chosen, defA)) {
 		res.Agent = defA
 		res.AgentSource = "default"
-	} else if lastA := strings.TrimSpace(saved["last_used_agent"]); lastA != "" && lastA != "shell" && (chosenWorker == nil || workerHasAgent(*chosenWorker, lastA)) {
+		return
+	}
+	if lastA := strings.TrimSpace(d.saved["last_used_agent"]); lastA != "" && lastA != "shell" && (chosen == nil || workerHasAgent(*chosen, lastA)) {
 		res.Agent = lastA
 		res.AgentSource = "last_used"
-	} else {
-		for _, pref := range preferredAgentOrder {
-			if chosenWorker != nil && workerHasAgent(*chosenWorker, pref) {
-				res.Agent = pref
-				res.AgentSource = "guess"
-				break
-			}
-		}
-		if res.Agent == "" && len(res.AvailableAgents) > 0 {
-			res.Agent = res.AvailableAgents[0]
+		return
+	}
+	for _, pref := range preferredAgentOrder {
+		if chosen != nil && workerHasAgent(*chosen, pref) {
+			res.Agent = pref
 			res.AgentSource = "guess"
-		}
-		if res.Agent == "" {
-			res.Agent = "claude"
-			res.AgentSource = "guess"
+			break
 		}
 	}
+	if res.Agent == "" && len(res.AvailableAgents) > 0 {
+		res.Agent = res.AvailableAgents[0]
+		res.AgentSource = "guess"
+	}
+	if res.Agent == "" {
+		res.Agent = "claude"
+		res.AgentSource = "guess"
+	}
+}
 
-	// 3. Model cascade: explicit -> configured default -> last used -> capabilities
+// model runs the model cascade: explicit -> configured default -> last used ->
+// capabilities.
+func (d *sessionDefaults) model(ctx context.Context, s *FleetService, reqModel string) {
+	res := &d.res
 	if mod := strings.TrimSpace(reqModel); mod != "" {
 		res.Model = mod
 		res.ModelSource = "explicit"
-	} else if defM := strings.TrimSpace(saved["default_model"]); defM != "" {
+	} else if defM := strings.TrimSpace(d.saved["default_model"]); defM != "" {
 		res.Model = defM
 		res.ModelSource = "default"
-	} else if lastM := strings.TrimSpace(saved["last_used_model"]); lastM != "" {
+	} else if lastM := strings.TrimSpace(d.saved["last_used_model"]); lastM != "" {
 		res.Model = lastM
 		res.ModelSource = "last_used"
-	} else if chosenWorker != nil {
+	} else if d.chosen != nil {
 		// No guesses: the agent's own reported default model (capabilities), else
 		// empty so the agent CLI uses its default.
-		if a, ok := s.hub.lookupAccount(ctx, chosenWorker.ID, res.Agent, ""); ok && a.DefaultModel != "" {
+		if a, ok := s.hub.lookupAccount(ctx, d.chosen.ID, res.Agent, ""); ok && a.DefaultModel != "" {
 			res.Model = a.DefaultModel
 			res.ModelSource = "capabilities"
 		}
 	}
-
-	return res, nil
 }
 
 // dispatchParentChat is the chat a dispatch belongs to: the one named, else the chat it
