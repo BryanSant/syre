@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -148,11 +149,9 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		if rErr != nil {
 			return InspectResult{}, rErr
 		}
-		b, mErr := json.Marshal(tr, protocol.JSONOptions)
-		if mErr != nil {
-			return InspectResult{}, mErr
+		if err := pageJSON(&res, tr, req); err != nil {
+			return InspectResult{}, err
 		}
-		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 		return res, nil
 	case protocol.InspectKindDigest:
 		return s.inspectDigest(ctx, req, res, task, issueID), nil
@@ -250,12 +249,10 @@ func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (I
 	if err != nil {
 		return InspectResult{}, err
 	}
-	b, err := json.Marshal(evRes, protocol.JSONOptions)
-	if err != nil {
+	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	if err := pageJSON(&res, evRes, req); err != nil {
 		return InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
-	applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 	return res, nil
 }
 
@@ -278,12 +275,10 @@ func (s *FleetService) inspectAudit(ctx context.Context, req InspectRequest) (In
 	if err != nil {
 		return InspectResult{}, err
 	}
-	b, err := json.Marshal(auRes, protocol.JSONOptions)
-	if err != nil {
+	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	if err := pageJSON(&res, auRes, req); err != nil {
 		return InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
-	applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 	return res, nil
 }
 
@@ -578,6 +573,17 @@ func offlineFailure(ctx context.Context, h *Hub, workerID string) error {
 		return &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "the machine that ran this is offline"}
 	}
 	return &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "machine " + label + " is offline"}
+}
+
+// pageJSON pages v as indented JSON: one value or field per line, so paging by
+// line under the byte cap never cuts a record mid-JSON and later pages are not empty.
+func pageJSON(res *InspectResult, v any, req InspectRequest) error {
+	b, err := json.Marshal(v, protocol.JSONOptions, jsontext.WithIndent("  "))
+	if err != nil {
+		return err
+	}
+	applyPage(res, protocol.PageText(string(b), req.MaxLines, req.Offset))
+	return nil
 }
 
 func applyPage(res *InspectResult, page protocol.TextPage) {

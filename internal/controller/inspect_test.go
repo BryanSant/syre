@@ -307,3 +307,40 @@ func bufferedFrames(fw *fakeWorker, msgType string) []protocol.Envelope {
 		}
 	}
 }
+
+// inspect kinds that answer with JSON page through all of it: a body over the byte
+// cap is not one line cut mid-JSON with an empty next page.
+func TestInspectAuditPagesLargeJSON(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	msg := strings.Repeat("x", 2000)
+	for range 100 {
+		if _, err := th.st.AppendAudit(ctx, store.AuditEvent{Action: "task.steer", Message: msg, CreatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var all strings.Builder
+	offset := 0
+	for range 100 {
+		page, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindAudit, MaxLines: 2000, Offset: offset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.WriteString(page.Text)
+		if !page.Truncated {
+			break
+		}
+		if page.NextOffset <= offset {
+			t.Fatalf("next offset %d does not advance past %d", page.NextOffset, offset)
+		}
+		offset = page.NextOffset
+	}
+	var got AuditListResponse
+	if err := json.Unmarshal([]byte(all.String()), &got); err != nil {
+		t.Fatalf("pages do not reassemble into JSON: %v", err)
+	}
+	if len(got.Events) != 100 {
+		t.Fatalf("events = %d, want 100", len(got.Events))
+	}
+}
