@@ -29,6 +29,7 @@ import (
 	"github.com/BryanSant/syre/internal/transfer/stage"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker/ackwindow"
+	"github.com/BryanSant/syre/internal/worker/launch"
 )
 
 // Transfer execution on the daemon (SYR-M32P9, docs/design/transfer-channel.md; the
@@ -324,34 +325,13 @@ var dialTransferSSH = func(ctx context.Context, args []string) (*transferSSHConn
 	if err != nil {
 		return nil, err
 	}
-	var stderr tailWriter
-	cmd.Stderr = &stderr
+	stderr := launch.NewTailBuffer(4096)
+	cmd.Stderr = stderr
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &transferSSHConn{stdin: stdin, stdout: stdout, wait: cmd.Wait, stderr: stderr.String}, nil
-}
-
-type tailWriter struct {
-	mu  sync.Mutex
-	buf []byte
-}
-
-func (t *tailWriter) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if len(t.buf) > 4096 {
-		t.buf = t.buf[len(t.buf)-4096:]
-	}
-	return len(p), nil
-}
-
-func (t *tailWriter) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return strings.TrimSpace(string(t.buf))
+	return &transferSSHConn{stdin: stdin, stdout: stdout, wait: cmd.Wait, stderr: func() string { return strings.TrimSpace(stderr.String()) }}, nil
 }
 
 // transferSSHArgs is the ssh argv to target's syred receive with this daemon's
