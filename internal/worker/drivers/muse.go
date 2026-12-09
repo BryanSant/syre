@@ -518,15 +518,5 @@ func (d *MuseDriver) ExtractSummary(_ context.Context, opts SummaryOptions) stri
 		s = t.lastMessage
 	}
 	d.mu.Unlock()
-	if s != "" {
-		return truncateRunes(s, 2000)
-	}
-	// `muse exec` prints only the reply, so the PTY tail is a usable fallback; the TUI
-	// repaints with cursor addressing, so skip it for interactive tasks.
-	if opts.RingSnapshot != nil && (t == nil || !t.interactive) {
-		if tail := TailCleanSummary(opts.RingSnapshot(), 15, 1500); tail != "" {
-			return tail
-		}
-	}
-	return fmt.Sprintf("muse exited with code %d", opts.ExitCode)
+	return sessionSummary("muse", s, t != nil && t.interactive, opts)
 }

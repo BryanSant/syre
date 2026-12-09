@@ -129,20 +129,6 @@ func TestGrokInteractiveFixture(t *testing.T) {
 	}
 }
 
-func TestGrokSummaryFallbacks(t *testing.T) {
-	d := &GrokDriver{}
-	d.BuildCommand(LaunchOptions{TaskID: "h", Mode: protocol.TaskModeOneshot, Env: []string{"GROK_HOME=" + t.TempDir()}})
-	ring := readGrokFixture(t, "oneshot.pty")
-	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "h", RingSnapshot: func() []byte { return ring }}); got != "OK" {
-		t.Fatalf("headless fallback summary = %q, want OK", got)
-	}
-	d.BuildCommand(LaunchOptions{TaskID: "i", Mode: protocol.TaskModeInteractive, Env: []string{"GROK_HOME=" + t.TempDir()}})
-	tui := readGrokFixture(t, "interactive.pty")
-	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "i", ExitCode: 2, RingSnapshot: func() []byte { return tui }}); got != "grok exited with code 2" {
-		t.Fatalf("interactive fallback summary = %q", got)
-	}
-}
-
 func TestGrokToolEvents(t *testing.T) {
 	cases := []struct {
 		line, kind, msg string
@@ -244,16 +230,6 @@ func TestGrokWatchTelemetryIsolatedPerSession(t *testing.T) {
 	runGrokWatch(t, d, "mine")
 	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "mine"}); got != "mine" {
 		t.Fatalf("summary = %q, want only this session's text", got)
-	}
-}
-
-func TestGrokHomeDir(t *testing.T) {
-	t.Setenv("GROK_HOME", "/from/daemon")
-	if got := grokHomeDir([]string{"A=1", "GROK_HOME=/from/task"}); got != "/from/task" {
-		t.Fatalf("task env GROK_HOME not preferred: %q", got)
-	}
-	if got := grokHomeDir(nil); got != "/from/daemon" {
-		t.Fatalf("daemon GROK_HOME not used: %q", got)
 	}
 }
 

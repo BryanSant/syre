@@ -138,21 +138,6 @@ func TestCopilotInteractiveFixture(t *testing.T) {
 	}
 }
 
-func TestCopilotSummaryFallbacks(t *testing.T) {
-	d := &CopilotDriver{}
-	d.BuildCommand(LaunchOptions{TaskID: "h", Mode: protocol.TaskModeOneshot, Env: []string{"COPILOT_HOME=" + t.TempDir()}})
-	ring := readFixture(t, "copilot", "oneshot.pty")
-	// The usage stats printed after the reply are dropped.
-	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "h", RingSnapshot: func() []byte { return ring }}); got != "OK" {
-		t.Fatalf("prompt-mode fallback summary = %q, want OK", got)
-	}
-	d.BuildCommand(LaunchOptions{TaskID: "i", Mode: protocol.TaskModeInteractive, Env: []string{"COPILOT_HOME=" + t.TempDir()}})
-	tui := readFixture(t, "copilot", "interactive.pty")
-	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "i", ExitCode: 3, RingSnapshot: func() []byte { return tui }}); got != "copilot exited with code 3" {
-		t.Fatalf("interactive fallback summary = %q", got)
-	}
-}
-
 func TestCopilotEvents(t *testing.T) {
 	cases := []struct {
 		line, kind, msg string
@@ -295,5 +280,37 @@ func TestAgentHomeDirOverrides(t *testing.T) {
 	}
 	if got := agentHomeDir(nil, "COPILOT_HOME", ".copilot"); got != "/from/daemon" {
 		t.Fatalf("daemon env not used: %q", got)
+	}
+}
+
+// With no last message, a headless task's summary is its PTY tail (copilot's minus the
+// usage stats it prints after the reply), and an interactive task's, whose TUI repaints
+// with cursor addressing, is its exit code.
+func TestSummaryFallbacks(t *testing.T) {
+	cases := []struct {
+		name         string
+		driver       AgentDriver
+		homeEnv      string
+		headless     []byte
+		wantHeadless string
+		tui          []byte
+		wantTUI      string
+	}{
+		{"copilot", &CopilotDriver{}, "COPILOT_HOME", readFixture(t, "copilot", "oneshot.pty"), "OK", readFixture(t, "copilot", "interactive.pty"), "copilot exited with code 3"},
+		{"grok", &GrokDriver{}, "GROK_HOME", readFixture(t, "grok", "oneshot.pty"), "OK", readFixture(t, "grok", "interactive.pty"), "grok exited with code 3"},
+		{"muse", &MuseDriver{}, "XDG_DATA_HOME", []byte("muse: workspace root: /w\r\necho: hi there\r\n"), "muse: workspace root: /w\necho: hi there", []byte("muse: workspace root: /w\r\n"), "muse exited with code 3"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env := []string{c.homeEnv + "=" + t.TempDir()}
+			c.driver.BuildCommand(LaunchOptions{TaskID: "h", Mode: protocol.TaskModeOneshot, Env: env})
+			if got := c.driver.ExtractSummary(context.Background(), SummaryOptions{TaskID: "h", RingSnapshot: func() []byte { return c.headless }}); got != c.wantHeadless {
+				t.Errorf("headless summary = %q, want %q", got, c.wantHeadless)
+			}
+			c.driver.BuildCommand(LaunchOptions{TaskID: "i", Mode: protocol.TaskModeInteractive, Env: env})
+			if got := c.driver.ExtractSummary(context.Background(), SummaryOptions{TaskID: "i", ExitCode: 3, RingSnapshot: func() []byte { return c.tui }}); got != c.wantTUI {
+				t.Errorf("interactive summary = %q, want %q", got, c.wantTUI)
+			}
+		})
 	}
 }

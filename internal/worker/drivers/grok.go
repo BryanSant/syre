@@ -453,15 +453,5 @@ func (d *GrokDriver) ExtractSummary(_ context.Context, opts SummaryOptions) stri
 		s = t.lastMessage
 	}
 	d.mu.Unlock()
-	if s != "" {
-		return truncateRunes(s, 2000)
-	}
-	// Headless mode prints only the reply, so the PTY tail is a usable fallback. The TUI
-	// repaints with cursor addressing, so its tail is not; skip it for interactive tasks.
-	if opts.RingSnapshot != nil && (t == nil || !t.interactive) {
-		if tail := TailCleanSummary(opts.RingSnapshot(), 15, 1500); tail != "" {
-			return tail
-		}
-	}
-	return fmt.Sprintf("grok exited with code %d", opts.ExitCode)
+	return sessionSummary("grok", s, t != nil && t.interactive, opts)
 }

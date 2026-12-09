@@ -178,19 +178,6 @@ func TestMuseWatchIgnoresOtherSessions(t *testing.T) {
 	}
 }
 
-func TestMuseSummaryFallbacks(t *testing.T) {
-	d := &MuseDriver{}
-	d.BuildCommand(LaunchOptions{TaskID: "h", Mode: protocol.TaskModeOneshot, Env: []string{"XDG_DATA_HOME=" + t.TempDir()}})
-	ring := []byte("muse: workspace root: /w\r\necho: hi there\r\n")
-	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "h", RingSnapshot: func() []byte { return ring }}); got != "muse: workspace root: /w\necho: hi there" {
-		t.Fatalf("headless fallback summary = %q", got)
-	}
-	d.BuildCommand(LaunchOptions{TaskID: "i", Mode: protocol.TaskModeInteractive})
-	if got := d.ExtractSummary(context.Background(), SummaryOptions{TaskID: "i", ExitCode: 3, RingSnapshot: func() []byte { return ring }}); got != "muse exited with code 3" {
-		t.Fatalf("interactive summary = %q", got)
-	}
-}
-
 func TestMuseToolEvent(t *testing.T) {
 	cases := []struct {
 		raw  string

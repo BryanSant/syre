@@ -3,6 +3,7 @@ package drivers
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -121,4 +122,19 @@ func scanCLIOutput(line string) (TelemetryEvent, bool) {
 		return TelemetryEvent{Kind: "waiting_input", Message: truncateRunes(clean, 300)}, true
 	}
 	return TelemetryEvent{}, false
+}
+
+// sessionSummary is the summary of a task whose agent's last message was lastMessage: that
+// message, else the PTY tail of a headless run (it prints only the reply; a TUI repaints
+// with cursor addressing, so an interactive tail is not usable), else the exit code.
+func sessionSummary(agent, lastMessage string, interactive bool, opts SummaryOptions) string {
+	if lastMessage != "" {
+		return truncateRunes(lastMessage, 2000)
+	}
+	if opts.RingSnapshot != nil && !interactive {
+		if tail := TailCleanSummary(opts.RingSnapshot(), 15, 1500); tail != "" {
+			return tail
+		}
+	}
+	return fmt.Sprintf("%s exited with code %d", agent, opts.ExitCode)
 }
