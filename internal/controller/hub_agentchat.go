@@ -776,7 +776,7 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 // forwardUndeliveredAnswers sends a reconnected machine the answers to a chat's own
 // prompts (worker elicitations) that could not reach it while it was away.
 func (h *Hub) forwardUndeliveredAnswers(ctx context.Context, chatID string) {
-	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, UndeliveredOnly: true, Statuses: []string{store.QuestionAnswered}, Limit: 20})
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, UndeliveredOnly: true, Statuses: []store.QuestionStatus{store.QuestionAnswered}, Limit: 20})
 	if err != nil {
 		return
 	}

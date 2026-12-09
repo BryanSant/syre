@@ -162,7 +162,7 @@ func (s *SQLiteStore) UpdateQuestion(ctx context.Context, q store.Question) erro
 func (s *SQLiteStore) ListQuestions(ctx context.Context, f store.QuestionFilter) ([]store.Question, error) {
 	var where []string
 	var args []any
-	var statuses []string
+	var statuses []store.QuestionStatus
 	for _, st := range f.Statuses {
 		if st != "" {
 			statuses = append(statuses, st)

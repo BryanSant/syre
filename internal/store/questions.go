@@ -12,14 +12,16 @@ import (
 // object in one fleet-wide queue. It stays open until it is answered (reloads, side
 // conversations and abandoned tool calls don't dismiss it).
 
-// Question statuses.
+// QuestionStatus is where a question is in its life (Question.Status).
+type QuestionStatus string
+
 const (
-	QuestionOpen      = "open"
-	QuestionAnswered  = "answered"
-	QuestionDelegated = "delegated" // waiting for the orchestrator to decide
-	QuestionExpired   = "expired"   // the agent no longer needs an answer (its prompt went away)
-	QuestionCancelled = "cancelled" // the user stopped the turn, the chat was deleted, ...
-	QuestionDismissed = "dismissed" // user dismissed a heuristic prose question ("not waiting on me")
+	QuestionOpen      QuestionStatus = "open"
+	QuestionAnswered  QuestionStatus = "answered"
+	QuestionDelegated QuestionStatus = "delegated" // waiting for the orchestrator to decide
+	QuestionExpired   QuestionStatus = "expired"   // the agent no longer needs an answer (its prompt went away)
+	QuestionCanceled  QuestionStatus = "canceled"  // the user stopped the turn, the chat was deleted, ...
+	QuestionDismissed QuestionStatus = "dismissed" // user dismissed a heuristic prose question ("not waiting on me")
 )
 
 // Question kinds.
@@ -224,10 +226,10 @@ type Question struct {
 	Impact         string              `json:"impact,omitempty"`        // "" (treated as "medium") | "low" | "medium" | "high"
 	Reversibility  string              `json:"reversibility,omitempty"` // "" | "reversible" | "hard_to_reverse"
 	// Blocks lists what waits on the answer (declared by the agent and derived).
-	Blocks   []string      `json:"blocks,omitempty"`
-	GroupKey string        `json:"group_key,omitempty"`
-	Refs     []QuestionRef `json:"refs,omitempty"`
-	Status   string        `json:"status"`
+	Blocks   []string       `json:"blocks,omitempty"`
+	GroupKey string         `json:"group_key,omitempty"`
+	Refs     []QuestionRef  `json:"refs,omitempty"`
+	Status   QuestionStatus `json:"status"`
 	// BlockedSince is when the agent first asked (re-asks keep it).
 	BlockedSince time.Time  `json:"blocked_since"`
 	SnoozedUntil *time.Time `json:"snoozed_until,omitzero"`
@@ -274,7 +276,7 @@ func (q Question) IsHardToReverse() bool {
 // QuestionFilter selects questions, newest first. Zero values mean no filter.
 type QuestionFilter struct {
 	// Statuses limits to these statuses ("" entries ignored).
-	Statuses []string
+	Statuses []QuestionStatus
 	ChatID   string
 	// UndeliveredOnly keeps answered questions whose answer has not reached the agent.
 	UndeliveredOnly bool

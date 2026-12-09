@@ -906,7 +906,7 @@ CREATE TABLE questions (
     blocks_json     TEXT NOT NULL DEFAULT '',
     group_key       TEXT NOT NULL DEFAULT '',
     refs_json       TEXT NOT NULL DEFAULT '',
-    status          TEXT NOT NULL, -- open | answered | delegated | expired | cancelled
+    status          TEXT NOT NULL, -- open | answered | delegated | expired | canceled | dismissed
     blocked_since   TEXT NOT NULL,
     snoozed_until   TEXT,
     abandoned       INTEGER NOT NULL DEFAULT 0,

@@ -54,7 +54,7 @@ func TestHonestWaitingAskUserTimeoutReconnectWakeAndDone(t *testing.T) {
 	if err != nil || qid != "" || !strings.Contains(text, "STOP your turn immediately") {
 		t.Fatalf("askUserWait timeout: qid=%q err=%v text=%q", qid, err, text)
 	}
-	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
 	if len(qs) != 1 || !qs[0].Abandoned {
 		t.Fatalf("expected 1 open abandoned question, got %+v", qs)
 	}

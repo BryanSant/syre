@@ -607,7 +607,7 @@ func (s *Service) delegationTarget(ctx context.Context, askerID string, start bo
 // /clear or New chat, released, or deleted. One handed over mid-turn is sent again: the
 // turn it was in is gone with the chat's engine.
 func (s *Service) RedirectDelegations(ctx context.Context, chatID string) {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		s.logger.Warn("listing delegated questions to redirect failed", "chat_id", chatID, "err", err)
 		return
@@ -649,7 +649,7 @@ func (s *Service) RedirectDelegations(ctx context.Context, chatID string) {
 // OrchestratorIdle runs when an orchestrator chat's turn ended: a delegated question it
 // was given but didn't decide goes back to the user; the next waiting one is handed over.
 func (s *Service) OrchestratorIdle(ctx context.Context, orch store.ChatSession) {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
 	}
@@ -666,7 +666,7 @@ func (s *Service) OrchestratorIdle(ctx context.Context, orch store.ChatSession) 
 // sendNextDelegation starts an orchestrator turn for the oldest delegated question it
 // hasn't been given yet.
 func (s *Service) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
 	}
@@ -946,7 +946,7 @@ func (s *Service) DeliverDelegation(ctx context.Context, id string) {
 
 // ResumeDelegations re-arms decided (non-held) delegations after a hub restart.
 func (s *Service) ResumeDelegations(ctx context.Context) {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
 	}

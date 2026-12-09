@@ -223,7 +223,7 @@ func (s *Service) resolveRef(ctx context.Context, q store.Question, r store.Ques
 		}
 	case "question":
 		if other, err := s.store.GetQuestion(ctx, ids.Resolve(ctx, s.store, ids.Question, r.Ref)); err == nil {
-			r.Title, r.Status, r.Resolved = textutil.Clip(other.Prompt, 120), other.Status, true
+			r.Title, r.Status, r.Resolved = textutil.Clip(other.Prompt, 120), string(other.Status), true
 		}
 	case "file":
 		if desc := fileActivity(calls.get(ctx), r.Ref); desc != "" {

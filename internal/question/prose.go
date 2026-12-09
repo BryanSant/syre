@@ -573,7 +573,7 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 	s.mu.Lock()
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		ChatID:   cs.ID,
-		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
 		Limit:    50,
 	})
 	if err != nil {
@@ -645,7 +645,7 @@ func (s *Service) CloseProseOnTurnStart(ctx context.Context, chatID, text string
 	s.mu.Lock()
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		ChatID:   chatID,
-		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
 		Limit:    50,
 	})
 	if err != nil || len(existing) == 0 {

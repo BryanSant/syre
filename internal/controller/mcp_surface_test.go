@@ -401,7 +401,7 @@ func TestReplyEnforcesAnswerQuestionRules(t *testing.T) {
 	}()
 	var q store.Question
 	waitFor(t, 5*time.Second, "open question", func() bool {
-		qs, _ := cs.st.ListQuestions(context.Background(), store.QuestionFilter{Statuses: []string{store.QuestionOpen}})
+		qs, _ := cs.st.ListQuestions(context.Background(), store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionOpen}})
 		if len(qs) == 1 {
 			q = qs[0]
 			return true

@@ -6,7 +6,7 @@
 
 import type { OptionKind, PermissionAction } from './agent-chat.models';
 
-export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'cancelled' | 'dismissed';
+export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'canceled' | 'dismissed';
 
 export type QuestionImpact = 'low' | 'medium' | 'high';
 

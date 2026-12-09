@@ -817,7 +817,7 @@ func (s *FleetService) Reply(ctx context.Context, in fleetapi.ReplyInput, confir
 	// 3. Chat target: check for pending question first, then resume if requested.
 	chatID := ids.Resolve(ctx, s.store, ids.Chat, target)
 	if cs, err := s.store.GetChatSession(ctx, chatID); err == nil {
-		if qs, qErr := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50}); qErr == nil {
+		if qs, qErr := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}, Limit: 50}); qErr == nil {
 			for _, q := range qs {
 				if q.ChatID == cs.ID {
 					return s.replyToQuestion(ctx, q, msg)

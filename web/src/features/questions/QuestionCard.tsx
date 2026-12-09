@@ -149,7 +149,7 @@ export function QuestionCard(props: QuestionCardProps) {
 
   const closedText = createMemo(() => {
     switch (props.question.status) {
-      case 'cancelled':
+      case 'canceled':
         return 'Cancelled: the turn was stopped.';
       case 'expired':
         return 'No longer needed: the agent moved on.';

@@ -126,7 +126,7 @@ func (h *Hub) pushQuestionSweep(ctx context.Context, now time.Time) int {
 			after = time.Duration(n) * time.Minute
 		}
 	}
-	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen}, Limit: pushQuestionsLimit})
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionOpen}, Limit: pushQuestionsLimit})
 	if err != nil {
 		return 0
 	}

@@ -1678,11 +1678,11 @@ func (h *Hub) IssueAsk(ctx context.Context, c IssueCaller, in IssueAskIn) (*Issu
 
 // IssueInbox lists open and recently answered issue questions across the caller's allowed projects.
 func (h *Hub) IssueInbox(ctx context.Context, c IssueCaller, since time.Time) (*IssueInboxOut, error) {
-	openQ, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
+	openQ, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
 	if err != nil {
 		return nil, err
 	}
-	ansQ, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionAnswered}, Since: since, Limit: 50})
+	ansQ, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionAnswered}, Since: since, Limit: 50})
 	if err != nil {
 		return nil, err
 	}

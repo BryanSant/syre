@@ -483,7 +483,7 @@ func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 	if err := cs.h.controlChat(audit.WithActor(context.Background(), "tester", audit.SourceWS), chatControlRequest{SessionID: chat.ID, Cancel: true}); err != nil {
 		t.Fatal(err)
 	}
-	q = cs.waitQuestion(t, chat.ID, "cancelled", func(x store.Question) bool { return x.ID == q.ID && x.Status == store.QuestionCancelled })
+	q = cs.waitQuestion(t, chat.ID, "cancelled", func(x store.Question) bool { return x.ID == q.ID && x.Status == store.QuestionCanceled })
 	waitFor(t, 5*time.Second, "thread discarded", func() bool {
 		_, err := cs.st.GetChatSession(context.Background(), thread.ID)
 		return errors.Is(err, store.ErrNotFound)
@@ -645,7 +645,7 @@ func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
 			t.Errorf("timeout text missing %q: %s", want, text)
 		}
 	}
-	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
 	if len(qs) != 1 || !qs[0].Abandoned {
 		t.Fatalf("expected 1 abandoned open question, got %+v", qs)
 	}

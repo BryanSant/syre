@@ -16956,7 +16956,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.QuestionStatus"
       },
       "task_id": {
         "type": "string",
@@ -20919,7 +20919,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "store.QuestionStatus"
       },
       "task_id": {
         "type": "string",
@@ -23788,6 +23788,14 @@
       "same",
       "switched",
       "unused"
+    ],
+    "store.QuestionStatus": [
+      "answered",
+      "canceled",
+      "delegated",
+      "dismissed",
+      "expired",
+      "open"
     ],
     "store.RepoIdentity": [
       "hosted",

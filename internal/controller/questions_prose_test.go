@@ -34,7 +34,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 		StopReason: "end_turn",
 	}, hubchat.EmitOpts{})
 
-	qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
 	if err != nil || len(qs) != 1 {
 		t.Fatalf("expected 1 open prose question, got %d (err=%v)", len(qs), err)
 	}
@@ -78,7 +78,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 		StopReason: "end_turn",
 	}, hubchat.EmitOpts{})
 
-	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
 	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase" {
 		t.Fatalf("expected 1 handoff prose question, got %+v", qs)
 	}
@@ -110,7 +110,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 		StopReason: "end_turn",
 	}, hubchat.EmitOpts{})
 
-	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
 	if len(qs) != 1 {
 		t.Fatalf("expected 1 open prose question, got %d", len(qs))
 	}
@@ -145,7 +145,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	// A turn_end while ask_user is open must not create a second prose question.
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "turn-4", Text: "Which branch should I use?"}, hubchat.EmitOpts{})
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "turn-4", StopReason: "end_turn"}, hubchat.EmitOpts{})
-	openQs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	openQs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
 	if len(openQs) != 1 || openQs[0].ID != askQ.ID {
 		t.Fatalf("expected only the existing ask_user question to remain open, got %+v", openQs)
 	}
@@ -154,7 +154,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	chat2 := cs.createChat(t, map[string]any{"title": "cancel test"})
 	cs.h.emitChatEvent(ctx, chat2.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "tc", Text: "Want me to go ahead?"}, hubchat.EmitOpts{})
 	cs.h.emitChatEvent(ctx, chat2.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "tc", StopReason: "cancelled"}, hubchat.EmitOpts{})
-	if open2, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat2.ID, Statuses: []string{store.QuestionOpen}}); len(open2) != 0 {
+	if open2, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat2.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}}); len(open2) != 0 {
 		t.Fatalf("cancelled turn should not create prose question, got %+v", open2)
 	}
 
@@ -167,7 +167,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	}
 	cs.h.emitChatEvent(ctx, hidden.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "th", Text: "Want me to explain more?"}, hubchat.EmitOpts{})
 	cs.h.emitChatEvent(ctx, hidden.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "th", StopReason: "end_turn"}, hubchat.EmitOpts{})
-	if openH, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: hidden.ID, Statuses: []string{store.QuestionOpen}}); len(openH) != 0 {
+	if openH, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: hidden.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}}); len(openH) != 0 {
 		t.Fatalf("hidden side-conversation chat should not create prose question, got %+v", openH)
 	}
 
@@ -222,7 +222,7 @@ func TestProseAnswerWhileOfflineGoesWhenTheMachineIsBack(t *testing.T) {
 	chat := cs.createChat(t, map[string]any{"title": "prose offline"})
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "t1", Text: "Should I continue?"}, hubchat.EmitOpts{})
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "t1", StopReason: "end_turn"}, hubchat.EmitOpts{})
-	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
 	if len(qs) != 1 || qs[0].Source != store.QuestionSourceProse {
 		t.Fatalf("prose questions %+v", qs)
 	}

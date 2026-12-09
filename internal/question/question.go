@@ -1239,7 +1239,7 @@ func (s *Service) deliverAnswerNotesTurn(ctx context.Context, chatID string) {
 // TakeAnswerNotes claims every undelivered answer of a chat and renders them as one
 // "[Syre]" note ("" when there is none).
 func (s *Service) TakeAnswerNotes(ctx context.Context, chatID string) string {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, UndeliveredOnly: true, Statuses: []string{store.QuestionAnswered}, Limit: 20})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, UndeliveredOnly: true, Statuses: []store.QuestionStatus{store.QuestionAnswered}, Limit: 20})
 	if err != nil || len(qs) == 0 {
 		return ""
 	}
@@ -1267,7 +1267,7 @@ func (s *Service) TakeAnswerNotes(ctx context.Context, chatID string) string {
 // --- cancel / expire --------------------------------------------------------------------
 
 // closeQuestion ends a pending question without an answer (cancelled or expired).
-func (s *Service) closeQuestion(ctx context.Context, id, status, why string) {
+func (s *Service) closeQuestion(ctx context.Context, id string, status store.QuestionStatus, why string) {
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
 	q, err := s.store.GetQuestion(ctx, id)
@@ -1285,7 +1285,7 @@ func (s *Service) closeQuestion(ctx context.Context, id, status, why string) {
 
 // closeQuestionLocked ends pending q without an answer and stores it: a pending
 // delegation fails with why, a hold and the countdown end. Caller holds s.mu.
-func (s *Service) closeQuestionLocked(ctx context.Context, q *store.Question, status, why string) error {
+func (s *Service) closeQuestionLocked(ctx context.Context, q *store.Question, status store.QuestionStatus, why string) error {
 	now := time.Now().UTC()
 	q.Status = status
 	q.SnoozedUntil = nil
@@ -1316,13 +1316,13 @@ func (s *Service) afterQuestionClosed(ctx context.Context, q store.Question) {
 // ended: cancelled (the user stopped the turn, the chat was deleted) or kept open as
 // abandoned (the engine restarted), with the answer delivered as a note later.
 func (s *Service) EndChatQuestions(ctx context.Context, chatID string, cancel bool, why string) {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}})
 	if err != nil {
 		return
 	}
 	for _, q := range qs {
 		if cancel || q.Source == store.QuestionSourceElicitation {
-			status := store.QuestionCancelled
+			status := store.QuestionCanceled
 			if !cancel {
 				status = store.QuestionExpired
 			}
@@ -1390,7 +1390,7 @@ func (s *Service) ExpireSettledIssueQuestions(ctx context.Context, settled store
 	}
 	ctx = context.WithoutCancel(ctx)
 	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{
-		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
 		Limit:    500,
 	})
 	if err != nil || len(qs) == 0 {
@@ -1470,7 +1470,7 @@ func (s *Service) ForElicitation(ctx context.Context, cs store.ChatSession, el *
 	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
 	q.GroupKey = questionGroupKey(q, cs)
 	s.mu.Lock()
-	existing, _ := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: cs.ID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
+	existing, _ := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: cs.ID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
 	for _, e := range existing {
 		if e.ElicitationID == el.ID {
 			s.mu.Unlock()
@@ -1514,7 +1514,7 @@ func toStorePermission(p *protocol.AgentPermission) *store.QuestionPermission {
 // OnElicitationResolved closes the question of a worker elicitation that ended without
 // a Syre answer (answered in the agent, or its turn ended).
 func (s *Service) OnElicitationResolved(ctx context.Context, chatID, elicitationID string) {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
 	if err != nil {
 		return
 	}
@@ -1528,7 +1528,7 @@ func (s *Service) OnElicitationResolved(ctx context.Context, chatID, elicitation
 // ExpireElicitationQuestions closes a chat's pending worker-elicitation questions when its
 // turn ended (the agent's prompt is gone).
 func (s *Service) ExpireElicitationQuestions(ctx context.Context, chatID string) {
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
 	if err != nil {
 		return
 	}
@@ -1547,7 +1547,7 @@ func (s *Service) PendingChatQuestion(ctx context.Context, chatID string) (store
 	}
 	qs, err := s.store.ListQuestions(context.WithoutCancel(ctx), store.QuestionFilter{
 		ChatID:   chatID,
-		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
 		Limit:    1,
 	})
 	if err != nil || len(qs) == 0 {
@@ -1571,7 +1571,7 @@ func (s *Service) HasPendingHubQuestion(ctx context.Context, chatID string) bool
 	}
 	qs, err := s.store.ListQuestions(context.WithoutCancel(ctx), store.QuestionFilter{
 		ChatID:   chatID,
-		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
+		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
 		Limit:    50,
 	})
 	if err != nil {
@@ -1741,7 +1741,7 @@ func (s *Service) wakeSnoozedLocked(ctx context.Context, chatID, skipID, why str
 	if chatID == "" {
 		return nil
 	}
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
 	if err != nil {
 		return nil
 	}
@@ -1815,7 +1815,7 @@ func (s *Service) IssueCommented(ctx context.Context, issueID string) {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 500})
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}, Limit: 500})
 	if err != nil {
 		return
 	}
@@ -2078,6 +2078,6 @@ func (s *Service) ForChatElicitation(ctx context.Context, chatID, elicitationID 
 
 // PendingQuestions returns the open or delegated questions of a chat.
 func (s *Service) PendingQuestions(ctx context.Context, chatID string) []store.Question {
-	qs, _ := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}})
+	qs, _ := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}})
 	return qs
 }

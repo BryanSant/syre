@@ -18,7 +18,7 @@ func (s *Service) Get(ctx context.Context, id string) (store.Question, error) {
 func (s *Service) Queue(ctx context.Context, all bool, chatID string) ([]View, error) {
 	f := store.QuestionFilter{ChatID: chatID, Limit: 500}
 	if !all {
-		f.Statuses = []string{store.QuestionOpen, store.QuestionDelegated}
+		f.Statuses = []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}
 	} else {
 		f.Since = time.Now().Add(-7 * 24 * time.Hour)
 	}
