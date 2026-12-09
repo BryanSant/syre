@@ -3,6 +3,7 @@ package controller
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -1696,20 +1697,31 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 // (POST /api/surface/...), so a remote client takes every input the shared schema
 // advertises, exactly as the hub's own /mcp does. Undoing what the user did needs the
 // user's confirmation there too: a remote client has none to give (errNeedsUI).
+// The forwarders keep the hub's results as raw JSON, so the tool output is the
+// hub's bytes rather than a re-encoding of decoded maps.
 func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
-	var out ManageWorkResult
-	err := c.doJSON(ctx, http.MethodPost, "/api/surface/manage_work", in, &out)
-	return out, err
+	var raw struct {
+		Action  string           `json:"action"`
+		Results []jsontext.Value `json:"results"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/surface/manage_work", in, &raw); err != nil {
+		return ManageWorkResult{}, err
+	}
+	out := ManageWorkResult{Action: raw.Action, Results: make([]any, len(raw.Results))}
+	for i, r := range raw.Results {
+		out.Results[i] = r
+	}
+	return out, nil
 }
 
 func (c *RemoteFleetClient) Control(ctx context.Context, in ControlInput, _ confirmFunc) (any, error) {
-	var out any
+	var out jsontext.Value
 	err := c.doJSON(ctx, http.MethodPost, "/api/surface/control", in, &out)
 	return out, err
 }
 
 func (c *RemoteFleetClient) Reply(ctx context.Context, in ReplyInput, _ confirmFunc) (any, error) {
-	var out any
+	var out jsontext.Value
 	err := c.doJSON(ctx, http.MethodPost, "/api/surface/reply", in, &out)
 	return out, err
 }

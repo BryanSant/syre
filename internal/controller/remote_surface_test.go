@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"testing"
@@ -33,9 +34,14 @@ func TestRemoteFleetClientManageWorkKeepsEveryInput(t *testing.T) {
 	if len(res.Results) != 1 {
 		t.Fatalf("results = %+v", res.Results)
 	}
-	row, _ := res.Results[0].(map[string]any)
-	id, _ := row["id"].(string)
-	tk, err := st.GetIssue(ctx, id)
+	raw, _ := json.Marshal(res.Results[0])
+	var row struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &row); err != nil {
+		t.Fatalf("result %s: %v", raw, err)
+	}
+	tk, err := st.GetIssue(ctx, row.ID)
 	if err != nil {
 		t.Fatalf("created issue %v: %v", row, err)
 	}
