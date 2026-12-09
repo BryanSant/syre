@@ -330,7 +330,7 @@ func (o *observedSessions) handle(u observe.Update) {
 	if s.Client != "" {
 		p.Client = s.Client
 	}
-	if title := firstLine(s.Title, 160); title != "" && !isObservedPlaceholderTitle(title) {
+	if title := firstLine(s.Title, 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
 		p.Title, st.titled, st.hadWork = title, true, true
 	}
 	for _, ev := range u.Events {
@@ -344,12 +344,12 @@ func (o *observedSessions) handle(u observe.Update) {
 				st.hadWork = true
 			}
 		case protocol.EventTitle:
-			if title := firstLine(ev.Text, 160); title != "" && !isObservedPlaceholderTitle(title) {
+			if title := firstLine(ev.Text, 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
 				p.Title, st.titled, st.hadWork = title, true, true
 			}
 		case protocol.EventUserMessage:
 			st.lastMessage, st.hadWork, st.continuedIn = "", true, ""
-			if !st.titled && (p.Title == "" || isObservedPlaceholderTitle(p.Title)) {
+			if !st.titled && (p.Title == "" || protocol.IsPlaceholderChatTitle(p.Title)) {
 				p.Title = firstLine(ev.Text, 160)
 			}
 		case protocol.EventMessage:
@@ -741,12 +741,4 @@ func agyHomes() []observe.AgyDir {
 	return agentHomes(cands, holds("conversations"), func(account, dir string) observe.AgyDir {
 		return observe.AgyDir{Account: account, Dir: dir}
 	})
-}
-
-func isObservedPlaceholderTitle(title string) bool {
-	switch strings.ToLower(strings.TrimSpace(title)) {
-	case "", "new chat", "new session", "untitled":
-		return true
-	}
-	return false
 }

@@ -148,7 +148,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 			case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent, store.ChatTitleSourceUser:
 				cs.TitleSource = strings.ToLower(strings.TrimSpace(body.TitleSource))
 			default:
-				if cs.IssueID == "" && isPlaceholderChatTitle(cs.Title) {
+				if cs.IssueID == "" && protocol.IsPlaceholderChatTitle(cs.Title) {
 					cs.TitleSource = store.ChatTitleSourceDefault
 				} else {
 					cs.TitleSource = store.ChatTitleSourceUser

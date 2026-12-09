@@ -29,17 +29,6 @@ var adoptKiller = shells.OSKiller
 // adoptProcTable is replaced in tests to simulate process table lookups.
 var adoptProcTable = readProcTable
 
-// AdoptEligibleAgent reports whether agent supports adopting an observed CLI session
-// into a managed Syre Agent Chat by resuming its AgentSessionID.
-func AdoptEligibleAgent(agent string) (bool, string) {
-	switch strings.ToLower(strings.TrimSpace(agent)) {
-	case "claude", "codex", "grok", "agy", "copilot", "muse", "mock":
-		return true, ""
-	default:
-		return false, fmt.Sprintf("%s does not support adopting observed sessions.", cmp.Or(agent, "This agent"))
-	}
-}
-
 // IsIDEClient reports whether an observed session's client_name belongs to an IDE or
 // desktop host whose process Syre must never signal or terminate.
 func IsIDEClient(client string) bool {
@@ -121,7 +110,7 @@ func (d *Daemon) handleObservedAdopt(ctx context.Context, req protocol.ObservedA
 			res.Agent = req.Agent
 		}
 	}
-	if ok, why := AdoptEligibleAgent(res.Agent); !ok {
+	if ok, why := protocol.AdoptEligibleAgent(res.Agent); !ok {
 		res.OK = false
 		res.Reason = why
 		return res

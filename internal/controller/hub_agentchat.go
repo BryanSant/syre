@@ -2042,15 +2042,6 @@ const (
 	chatAgentTitleMaxRunes  = 120
 )
 
-// isPlaceholderChatTitle reports whether title is an empty or generic default name.
-func isPlaceholderChatTitle(title string) bool {
-	switch strings.ToLower(strings.TrimSpace(title)) {
-	case "", "new chat", "new session", "untitled":
-		return true
-	}
-	return false
-}
-
 // chatTitleAcceptsPrompt reports whether the first user prompt should replace cs.Title.
 // An Orchestrator chat is titled like any other: it starts as "New session" too.
 func chatTitleAcceptsPrompt(cs store.ChatSession) bool {
@@ -2058,7 +2049,7 @@ func chatTitleAcceptsPrompt(cs store.ChatSession) bool {
 		return false
 	}
 	return cs.TitleSource == store.ChatTitleSourceDefault ||
-		(cs.TitleSource == "" && isPlaceholderChatTitle(cs.Title))
+		(cs.TitleSource == "" && protocol.IsPlaceholderChatTitle(cs.Title))
 }
 
 // chatTitleAcceptsAgent reports whether an agent-suggested EventTitle may update cs.Title.
@@ -2073,7 +2064,7 @@ func chatTitleAcceptsAgent(cs store.ChatSession) bool {
 	case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent:
 		return true
 	case "":
-		return isPlaceholderChatTitle(cs.Title)
+		return protocol.IsPlaceholderChatTitle(cs.Title)
 	}
 	return false
 }
@@ -2135,7 +2126,7 @@ func chatTitleFromPrompt(content string, attachments []string) string {
 // cleanAgentSuggestedTitle normalizes an agent-emitted EventTitle, rejecting placeholders.
 func cleanAgentSuggestedTitle(raw string) string {
 	title := firstNonEmptyChatLine(raw, chatAgentTitleMaxRunes)
-	if isPlaceholderChatTitle(title) {
+	if protocol.IsPlaceholderChatTitle(title) {
 		return ""
 	}
 	return title

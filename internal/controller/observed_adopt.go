@@ -110,16 +110,6 @@ type pendingAdopt struct {
 	running    bool // adoption RPC in flight
 }
 
-// adoptEligibleAgent mirrors worker.AdoptEligibleAgent on the hub.
-func adoptEligibleAgent(agent string) (bool, string) {
-	switch strings.ToLower(strings.TrimSpace(agent)) {
-	case "claude", "codex", "grok", "agy", "copilot", "muse", "mock":
-		return true, ""
-	default:
-		return false, fmt.Sprintf("%s does not support adopting observed sessions.", cmp.Or(agent, "This agent"))
-	}
-}
-
 // --- Adopt (observed session -> managed Agent Chat) ------------------------------------
 
 // AdoptObservedTask adopts an observed external task into a managed Syre Agent Chat.
@@ -146,7 +136,7 @@ func (h *Hub) AdoptObservedTask(ctx context.Context, taskID, mode string) (Adopt
 	if t.Origin != protocol.TaskOriginExternal || t.ExternalID == "" {
 		return AdoptObservedResult{}, http.StatusBadRequest, fmt.Errorf("task %s is not an observed external session", t.SID)
 	}
-	if ok, why := adoptEligibleAgent(t.Agent); !ok {
+	if ok, why := protocol.AdoptEligibleAgent(t.Agent); !ok {
 		return AdoptObservedResult{TaskID: t.ID, State: "cannot_stop", Reason: why}, http.StatusBadRequest, errors.New(why)
 	}
 	if !h.IsWorkerConnected(t.WorkerID) {

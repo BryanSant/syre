@@ -109,16 +109,8 @@ func TestBuildCLIResumeHint(t *testing.T) {
 	}
 }
 
-func TestAdoptEligibleAndIDEClient(t *testing.T) {
+func TestIsIDEClient(t *testing.T) {
 	t.Parallel()
-	for _, a := range []string{"claude", "codex", "grok", "agy", "copilot", "muse", "mock"} {
-		if ok, why := AdoptEligibleAgent(a); !ok {
-			t.Fatalf("%s should be eligible, got %q", a, why)
-		}
-	}
-	if ok, _ := AdoptEligibleAgent("cursor"); ok {
-		t.Fatal("cursor should be gated until chats/ vs acp-sessions/ is verified")
-	}
 	if !IsIDEClient("vscode-agent-host") || !IsIDEClient("Claude Desktop") {
 		t.Fatal("expected IDE clients to be detected")
 	}
