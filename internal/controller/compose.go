@@ -196,247 +196,341 @@ func incidentConfig(c config.IncidentsConfig) incident.Config {
 	return out
 }
 
-// compose builds the factory domains over the hub's database.
+// compose builds the factory domains over the hub's database: each builder adds its
+// domains to a composition in dependency order, then their subscriptions, the
+// modules the hub keeps, and their background work.
 func (h *Hub) compose(cc composeConfig) error {
-	disk, maxBlob, incidents := cc.blobs, cc.maxBlob, cc.incidents
+	c, err := h.newComposition(cc)
+	if err != nil {
+		return err
+	}
+	c.buildDelivery()
+	if err := c.buildGitHost(); err != nil {
+		return err
+	}
+	c.buildOperations()
+	c.buildWorkHistory()
+	if err := c.buildStorage(); err != nil {
+		return err
+	}
+	c.subscribe()
+	h.mods = c.modules()
+	c.start()
+	return nil
+}
+
+// composition is the factory domains compose builds, in the order it builds them,
+// with what they share: the database and its outbox, the event bus, the blob pins
+// and the late-bound adapters that name domains built after their users.
+type composition struct {
+	h      *Hub
+	cc     composeConfig
+	disk   blob.Store
+	db     *sql.DB
+	outbox *eventsql.Outbox
+	bus    *events.Bus
+	pins   *blob.Pins
+	// images, pulls and manifests are filled once the registry, the external
+	// registries and the git host they front are built.
+	images    *registryImages
+	pulls     *registryPulls
+	manifests *manifestRepos
+
+	pipes     *pipeline.Service
+	deploys   *deploy.Service
+	incs      *incident.Service
+	git       *githost.Service
+	books     *runbook.Service
+	maint     *maintenance.Service
+	snaps     *snapshot.Service
+	revs      *review.Service
+	prov      *provenance.Service
+	epics     *epic.Service
+	blobs     *blob.Service
+	reg       *registry.Service
+	externals *registry.Externals
+	alerts    *alert.Service
+}
+
+// newComposition opens the event bus over the hub's database and the adapters the
+// domains share.
+func (h *Hub) newComposition(cc composeConfig) (*composition, error) {
 	sq, ok := h.store.(interface{ DB() *sql.DB })
 	if !ok {
-		return errors.New("the hub's factory domains need its SQLite database")
+		return nil, errors.New("the hub's factory domains need its SQLite database")
 	}
 	db := sq.DB()
 	outbox := eventsql.New(db)
-	bus := events.New(outbox, h.logger)
-	pins := &blob.Pins{}
-	images := &registryImages{}       // the registry is built below (it needs the blob domain)
-	pulls := &registryPulls{}         // the external registries too
-	manifests := &manifestRepos{h: h} // and the git host, gitops environments' manifests repos
+	return &composition{
+		h: h, cc: cc, disk: cc.blobs, db: db, outbox: outbox,
+		bus:       events.New(outbox, h.logger),
+		pins:      &blob.Pins{},
+		images:    &registryImages{},    // the registry is built below (it needs the blob domain)
+		pulls:     &registryPulls{},     // the external registries too
+		manifests: &manifestRepos{h: h}, // and the git host, gitops environments' manifests repos
+	}, nil
+}
 
-	pipes := pipeline.New(pipeline.Deps{
-		Store: pipelinesql.New(db, outbox), Repos: coreRepos{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
-		Events: bus, Blobs: disk, Keep: pins, Registry: images, Logger: h.logger,
+// buildDelivery builds the pipeline, deploy and incident domains.
+func (c *composition) buildDelivery() {
+	c.pipes = pipeline.New(pipeline.Deps{
+		Store: pipelinesql.New(c.db, c.outbox), Repos: coreRepos{c.h}, Fleet: c.h.dispatch, Updates: browserUpdates{c.h},
+		Events: c.bus, Blobs: c.disk, Keep: c.pins, Registry: c.images, Logger: c.h.logger,
 	})
-	deploys := deploy.New(deploy.Deps{
-		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes, Checks: forgeChecks{h},
-		Registries: pulls, Fleet: h.dispatch, Manifests: manifests, WorkDir: gitOpsWorkDir(cc.hubDir), Secrets: boxSealer{h, secrets.SecretSet}, Audit: hubAudit{h},
-		Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
+	c.deploys = deploy.New(deploy.Deps{
+		Store: deploysql.New(c.db, c.outbox), Projects: coreProjects{c.h}, Machines: coreMachines{c.h}, Artifacts: c.pipes, Checks: forgeChecks{c.h},
+		Registries: c.pulls, Fleet: c.h.dispatch, Manifests: c.manifests, WorkDir: gitOpsWorkDir(c.cc.hubDir), Secrets: boxSealer{c.h, secrets.SecretSet}, Audit: hubAudit{c.h},
+		Updates: browserUpdates{c.h}, Events: c.bus, Logger: c.h.logger,
 	})
-	pins.Add("releases", deploys)
-	incs := incident.New(incident.Deps{
-		Store: incidentsql.New(db, outbox), Deploys: deploys, Issues: coreIssues{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
-		Events: bus, Config: incidents, Logger: h.logger,
+	c.pins.Add("releases", c.deploys)
+	c.incs = incident.New(incident.Deps{
+		Store: incidentsql.New(c.db, c.outbox), Deploys: c.deploys, Issues: coreIssues{c.h}, Fleet: c.h.dispatch, Updates: browserUpdates{c.h},
+		Events: c.bus, Config: c.cc.incidents, Logger: c.h.logger,
 	})
+}
+
+// buildGitHost builds the git host (hosted repos, mirrors, shadow repos).
+func (c *composition) buildGitHost() error {
 	gitDeps := githost.Deps{
-		Store: githostsql.New(db, outbox), Repos: coreHostedRepos{h}, Events: bus, Fleet: h.dispatch, Machines: coreGitMachines{h},
-		Remotes: coreRemotes{h}, Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
+		Store: githostsql.New(c.db, c.outbox), Repos: coreHostedRepos{c.h}, Events: c.bus, Fleet: c.h.dispatch, Machines: coreGitMachines{c.h},
+		Remotes: coreRemotes{c.h}, Dir: c.cc.gitDir, Config: c.cc.git, Logger: c.h.logger,
 	}
-	if cc.credentials != nil {
-		gitDeps.Credentials = cc.credentials
+	if c.cc.credentials != nil {
+		gitDeps.Credentials = c.cc.credentials
 	}
-	if disk != nil {
-		gitDeps.Blobs = disk // the bundles mirrors fetch
+	if c.disk != nil {
+		gitDeps.Blobs = c.disk // the bundles mirrors fetch
 	}
 	git, err := githost.New(gitDeps)
 	if err != nil {
 		return fmt.Errorf("open the git host: %w", err)
 	}
-	pins.Add("mirrors", git)
-	manifests.git = git
-	books := runbook.New(runbook.Deps{
-		Store: runbooksql.New(db, outbox), Projects: coreRunbookProjects{h}, Environments: deployEnvironments{deploys},
-		Machines: coreRunbookMachines{h}, Fleet: h.dispatch, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
+	c.pins.Add("mirrors", git)
+	c.manifests.git = git
+	c.git = git
+	return nil
+}
+
+// buildOperations builds the runbook and maintenance domains.
+func (c *composition) buildOperations() {
+	c.books = runbook.New(runbook.Deps{
+		Store: runbooksql.New(c.db, c.outbox), Projects: coreRunbookProjects{c.h}, Environments: deployEnvironments{c.deploys},
+		Machines: coreRunbookMachines{c.h}, Fleet: c.h.dispatch, Updates: browserUpdates{c.h}, Events: c.bus, Logger: c.h.logger,
 	})
-	maint := maintenance.New(maintenance.Deps{
-		Store: maintenancesql.New(db, outbox), Projects: coreMaintenanceProjects{h}, Machines: coreMaintenanceMachines{h},
-		Issues: coreMaintenanceIssues{h}, Runbooks: runbookApplied{books}, Mirrors: hostedMirrors{h, git}, Fleet: h.dispatch,
-		Updates: browserUpdates{h}, Events: bus, Config: cc.maintenance, HubDir: cc.hubDir, Logger: h.logger,
+	c.maint = maintenance.New(maintenance.Deps{
+		Store: maintenancesql.New(c.db, c.outbox), Projects: coreMaintenanceProjects{c.h}, Machines: coreMaintenanceMachines{c.h},
+		Issues: coreMaintenanceIssues{c.h}, Runbooks: runbookApplied{c.books}, Mirrors: hostedMirrors{c.h, c.git}, Fleet: c.h.dispatch,
+		Updates: browserUpdates{c.h}, Events: c.bus, Config: c.cc.maintenance, HubDir: c.cc.hubDir, Logger: c.h.logger,
 	})
+}
+
+// buildWorkHistory builds the snapshot, review, provenance and epic domains.
+func (c *composition) buildWorkHistory() {
 	snapDeps := snapshot.Deps{
-		Store: snapshotsql.New(db, outbox), Chats: coreSnapshotChats{h}, Repos: coreSnapshotRepos{h}, Fleet: h.dispatch, Events: bus,
-		Updates: browserUpdates{h}, Config: cc.snapshots, Lifetime: h.ctx, Logger: h.logger,
+		Store: snapshotsql.New(c.db, c.outbox), Chats: coreSnapshotChats{c.h}, Repos: coreSnapshotRepos{c.h}, Fleet: c.h.dispatch, Events: c.bus,
+		Updates: browserUpdates{c.h}, Config: c.cc.snapshots, Lifetime: c.h.ctx, Logger: c.h.logger,
 	}
-	if cc.gitDir != "" {
-		snapDeps.Shadows = git // the shadow repos live with the hosted repos
+	if c.cc.gitDir != "" {
+		snapDeps.Shadows = c.git // the shadow repos live with the hosted repos
 	}
-	if disk != nil {
-		snapDeps.Blobs = disk // the bundles turns travel in
+	if c.disk != nil {
+		snapDeps.Blobs = c.disk // the bundles turns travel in
 	}
-	snaps := snapshot.New(snapDeps)
-	pins.Add("snapshots", snaps)
+	c.snaps = snapshot.New(snapDeps)
+	c.pins.Add("snapshots", c.snaps)
 	revDeps := review.Deps{
-		Store: reviewsql.New(db, outbox), Work: coreReviewWork{h}, Snapshots: snaps, Reviewers: coreReviewers{h}, Runs: coreReviewRuns{h},
-		Delivery: coreReviewDelivery{h}, CI: reviewCI{h}, Events: bus, Updates: browserUpdates{h}, Logger: h.logger,
+		Store: reviewsql.New(c.db, c.outbox), Work: coreReviewWork{c.h}, Snapshots: c.snaps, Reviewers: coreReviewers{c.h}, Runs: coreReviewRuns{c.h},
+		Delivery: coreReviewDelivery{c.h}, CI: reviewCI{c.h}, Events: c.bus, Updates: browserUpdates{c.h}, Logger: c.h.logger,
 	}
-	if cc.gitDir != "" {
-		revDeps.Shadows = git // the change is read from the shadow repos
+	if c.cc.gitDir != "" {
+		revDeps.Shadows = c.git // the change is read from the shadow repos
 	}
-	revs := review.New(revDeps)
+	c.revs = review.New(revDeps)
 	provDeps := provenance.Deps{
-		Store: provenancesql.New(db), Snapshots: snaps, Issues: coreProvenanceIssues{h}, Chats: coreProvenanceChats{h}, Repos: coreProvenanceRepos{h},
-		Reviews: reviewComments{revs}, Fleet: h.dispatch, Lifetime: h.ctx, Logger: h.logger,
+		Store: provenancesql.New(c.db), Snapshots: c.snaps, Issues: coreProvenanceIssues{c.h}, Chats: coreProvenanceChats{c.h}, Repos: coreProvenanceRepos{c.h},
+		Reviews: reviewComments{c.revs}, Fleet: c.h.dispatch, Lifetime: c.h.ctx, Logger: c.h.logger,
 	}
-	if cc.gitDir != "" {
-		provDeps.Shadows = git // the delivered patches are computed in the shadow repos
+	if c.cc.gitDir != "" {
+		provDeps.Shadows = c.git // the delivered patches are computed in the shadow repos
 	}
-	prov := provenance.New(provDeps)
-	epicDeps := epic.Deps{Store: epicsql.New(db), Work: coreEpicWork{h}, Snapshots: snaps, Fleet: h.dispatch, Updates: browserUpdates{h},
-		Lifetime: h.ctx, Logger: h.logger}
-	if cc.gitDir != "" {
-		epicDeps.Shadows = git // the integration branches live in the shadow repos
+	c.prov = provenance.New(provDeps)
+	epicDeps := epic.Deps{Store: epicsql.New(c.db), Work: coreEpicWork{c.h}, Snapshots: c.snaps, Fleet: c.h.dispatch, Updates: browserUpdates{c.h},
+		Lifetime: c.h.ctx, Logger: c.h.logger}
+	if c.cc.gitDir != "" {
+		epicDeps.Shadows = c.git // the integration branches live in the shadow repos
 	}
-	if disk != nil {
-		epicDeps.Blobs = disk // the fan-out bundles
+	if c.disk != nil {
+		epicDeps.Blobs = c.disk // the fan-out bundles
 	}
-	epics := epic.New(epicDeps)
-	blobs := blob.New(blob.Deps{
-		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps, &h.sessionMoves},
-		Downloads: downloadScopes{deploys, git, snaps, &h.sessionMoves, epics}, Referrers: []blob.Referrer{pipes, pins, &h.sessionMoves, epics}, Lifetime: h.ctx, Logger: h.logger,
+	c.epics = epic.New(epicDeps)
+}
+
+// buildStorage builds the blob domain, the registry (with a blob store), the
+// external registries and alerts.
+func (c *composition) buildStorage() error {
+	var err error
+	c.blobs = blob.New(blob.Deps{
+		Store: c.disk, MaxSize: c.cc.maxBlob, Fleet: c.h.dispatch, Scope: uploadScopes{c.pipes, c.snaps, &c.h.sessionMoves},
+		Downloads: downloadScopes{c.deploys, c.git, c.snaps, &c.h.sessionMoves, c.epics}, Referrers: []blob.Referrer{c.pipes, c.pins, &c.h.sessionMoves, c.epics}, Lifetime: c.h.ctx, Logger: c.h.logger,
 	})
-	var reg *registry.Service
-	if disk != nil {
-		if reg, err = registry.New(registry.Deps{
-			Store: registrysql.New(db), Projects: coreRegistryProjects{h}, Blobs: disk, Keeper: blobs, MaxBlob: maxBlob,
-			UploadDir: cc.registryUploads, Logger: h.logger,
+	if c.disk != nil {
+		if c.reg, err = registry.New(registry.Deps{
+			Store: registrysql.New(c.db), Projects: coreRegistryProjects{c.h}, Blobs: c.disk, Keeper: c.blobs, MaxBlob: c.cc.maxBlob,
+			UploadDir: c.cc.registryUploads, Logger: c.h.logger,
 		}); err != nil {
 			return fmt.Errorf("open the registry: %w", err)
 		}
-		pins.Add("registry", reg)
-		events.On(bus, "registry.forget-deleted-project", reg.OnProjectDeleted)
-		images.reg = reg
+		c.pins.Add("registry", c.reg)
+		events.On(c.bus, "registry.forget-deleted-project", c.reg.OnProjectDeleted)
+		c.images.reg = c.reg
 	}
-	extDeps := registry.ExternalDeps{Store: registrysql.New(db), Sealer: boxSealer{h, secrets.RegistryCredential}, Tokens: trackerCreds{h}, Projects: coreRegistryProjects{h},
-		Keeper: blobs, Updates: browserUpdates{h}, Logger: h.logger}
-	if disk != nil {
-		extDeps.Blobs = disk // the images pushed to external registries
+	extDeps := registry.ExternalDeps{Store: registrysql.New(c.db), Sealer: boxSealer{c.h, secrets.RegistryCredential}, Tokens: trackerCreds{c.h}, Projects: coreRegistryProjects{c.h},
+		Keeper: c.blobs, Updates: browserUpdates{c.h}, Logger: c.h.logger}
+	if c.disk != nil {
+		extDeps.Blobs = c.disk // the images pushed to external registries
 	}
-	externals := registry.NewExternals(extDeps)
-	pulls.ext = externals
-	alerts := alert.New(alert.Deps{Store: alertsql.New(db), Incidents: incs, Projects: alertProjects{h, deploys}, Sealer: boxSealer{h, secrets.AlertSource},
-		Updates: browserUpdates{h}, Logger: h.logger})
+	c.externals = registry.NewExternals(extDeps)
+	c.pulls.ext = c.externals
+	c.alerts = alert.New(alert.Deps{Store: alertsql.New(c.db), Incidents: c.incs, Projects: alertProjects{c.h, c.deploys}, Sealer: boxSealer{c.h, secrets.AlertSource},
+		Updates: browserUpdates{c.h}, Logger: c.h.logger})
+	return nil
+}
 
-	// Subscriptions. Names are stable: the outbox records which handled each event.
-	events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
-	events.On(bus, "pipeline.run-pushed-commit", pipes.OnRefsUpdated)
-	events.On(bus, "githost.keep-deleted-repo", git.OnRepoDeleted)
-	events.On(bus, "githost.mirror-pushed-refs", git.OnRefsUpdated)
-	events.On(bus, "githost.note-delivered-head", git.OnMergeLanded)
-	events.On(bus, "pipeline.forget-deleted-repo", pipes.OnRepoDeleted)
-	events.On(bus, "pipeline.forget-deleted-project", pipes.OnProjectDeleted)
-	events.On(bus, "pulse.pipeline-failed", h.onPipelineRunFinished)
-	events.On(bus, "deploy.release-passed-runs", deploys.OnRunFinished)
-	events.On(bus, "deploy.deploy-new-release", deploys.OnReleaseCreated)
-	events.On(bus, "deploy.promote-succeeded", deploys.OnDeployFinished)
-	events.On(bus, "deploy.forget-deleted-repo", deploys.OnRepoDeleted)
-	events.On(bus, "deploy.forget-deleted-project", deploys.OnProjectDeleted)
-	events.On(bus, "pulse.deploy-awaiting-approval", h.onDeployRequested)
-	events.On(bus, "pulse.deploy-rolled-back", h.onDeployFinished)
-	events.On(bus, "incident.respond-opened", incs.OnIncidentOpened)
-	events.On(bus, "incident.note-resolved", incs.OnIncidentResolved)
-	events.On(bus, "incident.record-fix", incs.OnMergeLanded)
-	events.On(bus, "incident.forget-deleted-project", incs.OnProjectDeleted)
-	events.On(bus, "incident.resolve-removed-services", incs.OnDeployFinished)
-	events.On(bus, "autopilot.resume-for-incident", h.resumeAutopilotForIncident)
-	events.On(bus, "pulse.incident-opened", h.onIncidentResponded)
-	events.On(bus, "pulse.incident-resolved", h.onIncidentResolved)
-	events.On(bus, "runbook.record-revision", books.OnRunFinished)
-	events.On(bus, "runbook.forget-deleted-repo", books.OnRepoDeleted)
-	events.On(bus, "runbook.forget-deleted-project", books.OnProjectDeleted)
-	events.On(bus, "maintenance.respond-tripped", maint.OnTripped)
-	events.On(bus, "maintenance.note-recovered", maint.OnRecovered)
-	events.On(bus, "maintenance.forget-deleted-project", maint.OnProjectDeleted)
-	events.On(bus, "pulse.maintenance-tripped", h.onMaintenanceResponded)
-	events.On(bus, "registry.push-external-images", externals.OnRunFinished)
-	events.On(bus, "registry.forget-deleted-project-pushes", externals.OnProjectDeleted)
-	events.On(bus, "alert.forget-deleted-project", alerts.OnProjectDeleted)
-	events.On(bus, "snapshot.clock-delivered-issue", snaps.OnMergeLanded)
-	events.On(bus, "snapshot.reap-deleted-chat", snaps.OnChatDeleted)
-	events.On(bus, "snapshot.reap-deleted-project", snaps.OnProjectDeleted)
-	events.On(bus, "snapshot.forget-deleted-repo", snaps.OnRepoDeleted)
-	events.On(bus, "review.outdate-comments", revs.OnTurnSnapshotted)
-	events.On(bus, "review.forget-deleted-project", revs.OnProjectDeleted)
-	events.On(bus, "review.forget-deleted-repo", revs.OnRepoDeleted)
-	events.On(bus, "provenance.record-merge", prov.OnMergeLanded)
-	events.On(bus, "provenance.forget-deleted-repo", prov.OnRepoDeleted)
-	events.On(bus, "provenance.forget-deleted-project", prov.OnProjectDeleted)
-	events.On(bus, "epic.merge-reviewed-child", epics.OnIssueReviewReady)
-	events.On(bus, "epic.merge-snapshotted-child", epics.OnTurnSnapshotted)
-	events.On(bus, "epic.follow-delivered-default", epics.OnMergeLanded)
-	events.On(bus, "epic.follow-pushed-default", epics.OnRefsUpdated)
-	events.On(bus, "epic.forget-deleted-project", epics.OnProjectDeleted)
-	events.On(bus, "epic.forget-deleted-repo", epics.OnRepoDeleted)
+// subscribe subscribes the domains' and the hub's handlers to the bus.
+func (c *composition) subscribe() {
+	// Names are stable: the outbox records which handled each event.
+	events.On(c.bus, "pipeline.run-merged-commit", c.pipes.OnMergeLanded)
+	events.On(c.bus, "pipeline.run-pushed-commit", c.pipes.OnRefsUpdated)
+	events.On(c.bus, "githost.keep-deleted-repo", c.git.OnRepoDeleted)
+	events.On(c.bus, "githost.mirror-pushed-refs", c.git.OnRefsUpdated)
+	events.On(c.bus, "githost.note-delivered-head", c.git.OnMergeLanded)
+	events.On(c.bus, "pipeline.forget-deleted-repo", c.pipes.OnRepoDeleted)
+	events.On(c.bus, "pipeline.forget-deleted-project", c.pipes.OnProjectDeleted)
+	events.On(c.bus, "pulse.pipeline-failed", c.h.onPipelineRunFinished)
+	events.On(c.bus, "deploy.release-passed-runs", c.deploys.OnRunFinished)
+	events.On(c.bus, "deploy.deploy-new-release", c.deploys.OnReleaseCreated)
+	events.On(c.bus, "deploy.promote-succeeded", c.deploys.OnDeployFinished)
+	events.On(c.bus, "deploy.forget-deleted-repo", c.deploys.OnRepoDeleted)
+	events.On(c.bus, "deploy.forget-deleted-project", c.deploys.OnProjectDeleted)
+	events.On(c.bus, "pulse.deploy-awaiting-approval", c.h.onDeployRequested)
+	events.On(c.bus, "pulse.deploy-rolled-back", c.h.onDeployFinished)
+	events.On(c.bus, "incident.respond-opened", c.incs.OnIncidentOpened)
+	events.On(c.bus, "incident.note-resolved", c.incs.OnIncidentResolved)
+	events.On(c.bus, "incident.record-fix", c.incs.OnMergeLanded)
+	events.On(c.bus, "incident.forget-deleted-project", c.incs.OnProjectDeleted)
+	events.On(c.bus, "incident.resolve-removed-services", c.incs.OnDeployFinished)
+	events.On(c.bus, "autopilot.resume-for-incident", c.h.resumeAutopilotForIncident)
+	events.On(c.bus, "pulse.incident-opened", c.h.onIncidentResponded)
+	events.On(c.bus, "pulse.incident-resolved", c.h.onIncidentResolved)
+	events.On(c.bus, "runbook.record-revision", c.books.OnRunFinished)
+	events.On(c.bus, "runbook.forget-deleted-repo", c.books.OnRepoDeleted)
+	events.On(c.bus, "runbook.forget-deleted-project", c.books.OnProjectDeleted)
+	events.On(c.bus, "maintenance.respond-tripped", c.maint.OnTripped)
+	events.On(c.bus, "maintenance.note-recovered", c.maint.OnRecovered)
+	events.On(c.bus, "maintenance.forget-deleted-project", c.maint.OnProjectDeleted)
+	events.On(c.bus, "pulse.maintenance-tripped", c.h.onMaintenanceResponded)
+	events.On(c.bus, "registry.push-external-images", c.externals.OnRunFinished)
+	events.On(c.bus, "registry.forget-deleted-project-pushes", c.externals.OnProjectDeleted)
+	events.On(c.bus, "alert.forget-deleted-project", c.alerts.OnProjectDeleted)
+	events.On(c.bus, "snapshot.clock-delivered-issue", c.snaps.OnMergeLanded)
+	events.On(c.bus, "snapshot.reap-deleted-chat", c.snaps.OnChatDeleted)
+	events.On(c.bus, "snapshot.reap-deleted-project", c.snaps.OnProjectDeleted)
+	events.On(c.bus, "snapshot.forget-deleted-repo", c.snaps.OnRepoDeleted)
+	events.On(c.bus, "review.outdate-comments", c.revs.OnTurnSnapshotted)
+	events.On(c.bus, "review.forget-deleted-project", c.revs.OnProjectDeleted)
+	events.On(c.bus, "review.forget-deleted-repo", c.revs.OnRepoDeleted)
+	events.On(c.bus, "provenance.record-merge", c.prov.OnMergeLanded)
+	events.On(c.bus, "provenance.forget-deleted-repo", c.prov.OnRepoDeleted)
+	events.On(c.bus, "provenance.forget-deleted-project", c.prov.OnProjectDeleted)
+	events.On(c.bus, "epic.merge-reviewed-child", c.epics.OnIssueReviewReady)
+	events.On(c.bus, "epic.merge-snapshotted-child", c.epics.OnTurnSnapshotted)
+	events.On(c.bus, "epic.follow-delivered-default", c.epics.OnMergeLanded)
+	events.On(c.bus, "epic.follow-pushed-default", c.epics.OnRefsUpdated)
+	events.On(c.bus, "epic.forget-deleted-project", c.epics.OnProjectDeleted)
+	events.On(c.bus, "epic.forget-deleted-repo", c.epics.OnRepoDeleted)
+}
 
-	h.mods = modules{
-		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, maintenance: maint, registry: reg,
-		snapshots: snaps, reviews: revs, provenance: prov, epics: epics, pins: pins,
+// modules are the built domains the hub keeps, with their retention steps and REST
+// handlers.
+func (c *composition) modules() modules {
+	m := modules{
+		bus: c.bus, pipelines: c.pipes, blobs: c.blobs, deploys: c.deploys, incidents: c.incs, githost: c.git, runbooks: c.books, maintenance: c.maint, registry: c.reg,
+		snapshots: c.snaps, reviews: c.revs, provenance: c.prov, epics: c.epics, pins: c.pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
-			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
+			res, err := c.pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
 				return store.CompactBatchResult{}, fmt.Errorf("%w: %w", errRetentionSkip, err)
 			}
 			return store.CompactBatchResult{Rows: res.Rows, Items: res.Items, Done: res.Done}, err
 		}}, {name: "deploys", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
-			res, err := deploys.Compact(ctx, deploy.DefaultRetention, limit)
+			res, err := c.deploys.Compact(ctx, deploy.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: res.Rows, Items: res.Items, Done: res.Done}, err
 		}}, {name: "incidents", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
-			n, done, err := incs.Compact(ctx, incident.DefaultRetention, limit)
+			n, done, err := c.incs.Compact(ctx, incident.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
 		}}, {name: "maintenance", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
-			n, done, err := maint.Compact(ctx, maintenance.DefaultRetention, limit)
+			n, done, err := c.maint.Compact(ctx, maintenance.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
 		}}, {name: "snapshots", batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
-			res, err := snaps.Compact(ctx, now, limit)
+			res, err := c.snaps.Compact(ctx, now, limit)
 			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}, {name: "provenance", batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
-			res, err := prov.Compact(ctx, now, limit)
+			res, err := c.prov.Compact(ctx, now, limit)
 			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}},
-		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
-			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts), reviewhttp.New(revs),
-			provenancehttp.New(prov), epichttp.New(epics)},
+		rest: []hubapi.Module{pipelinehttp.New(c.pipes), blobhttp.New(c.blobs), deployhttp.New(c.deploys), incidenthttp.New(c.incs), githostapi.New(c.git), runbookhttp.New(c.books),
+			maintenancehttp.New(c.maint), snapshothttp.New(c.snaps), registryapi.NewExternals(c.externals), alerthttp.New(c.alerts), reviewhttp.New(c.revs),
+			provenancehttp.New(c.prov), epichttp.New(c.epics)},
 	}
-	if reg != nil {
+	if c.reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
 		// here, the collector sweeps in the same pass.
-		h.mods.retention = append(h.mods.retention, retentionStep{name: "registry", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
-			res, err := reg.Compact(ctx, limit)
+		m.retention = append(m.retention, retentionStep{name: "registry", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			res, err := c.reg.Compact(ctx, limit)
 			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}})
-		h.mods.rest = append(h.mods.rest, registryapi.New(reg))
+		m.rest = append(m.rest, registryapi.New(c.reg))
 	}
-	h.goBackground(bus.Run)
-	h.goBackground(incs.Run)
-	h.goBackground(maint.Run)
-	h.goBackground(alerts.Run)
-	if disk != nil {
-		h.goBackground(externals.RunPushes)
+	return m
+}
+
+// start runs the domains' background work on the hub's lifetime.
+func (c *composition) start() {
+	h := c.h
+	h.goBackground(c.bus.Run)
+	h.goBackground(c.incs.Run)
+	h.goBackground(c.maint.Run)
+	h.goBackground(c.alerts.Run)
+	if c.disk != nil {
+		h.goBackground(c.externals.RunPushes)
 	}
-	h.goBackground(func(ctx context.Context) { deploys.WatchExternal(ctx, cc.externalInterval) })
-	h.goBackground(deploys.RunGitOps)
-	h.goBackground(git.RunPolls)
+	h.goBackground(func(ctx context.Context) { c.deploys.WatchExternal(ctx, c.cc.externalInterval) })
+	h.goBackground(c.deploys.RunGitOps)
+	h.goBackground(c.git.RunPolls)
 	h.goBackground(func(ctx context.Context) {
 		// Reviewers that answered (or died) while the hub was down are processed now.
-		if err := revs.Reconcile(ctx); err != nil {
+		if err := c.revs.Reconcile(ctx); err != nil {
 			h.logger.Warn("reconcile the pending review rounds failed", "err", err)
 		}
 	})
 	h.goBackground(func(ctx context.Context) {
 		// Merges that landed while their provenance was being computed are computed now.
-		if err := prov.Reconcile(ctx); err != nil {
+		if err := c.prov.Reconcile(ctx); err != nil {
 			h.logger.Warn("reconcile the pending merges' provenance failed", "err", err)
 		}
 	})
 	h.goBackground(func(ctx context.Context) {
 		// Children that reached review while the hub was down are merged now, and gates
 		// that were running start again.
-		epics.Reconcile(ctx)
+		c.epics.Reconcile(ctx)
 	})
 	h.goBackground(func(ctx context.Context) {
 		// A push recorded on disk but not in the database (the hub stopped between the
 		// two) is published now.
-		if err := git.Reconcile(ctx); err != nil {
+		if err := c.git.Reconcile(ctx); err != nil {
 			h.logger.Warn("reconcile the hosted repos' refs failed", "err", err)
 		}
 	})
-	return nil
 }
 
 // mountModules mounts the domains' REST routes, each behind the authentication it names.
