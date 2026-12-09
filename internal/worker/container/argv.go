@@ -13,6 +13,7 @@
 package container
 
 import (
+	"encoding/csv"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -143,11 +144,11 @@ func RunArgs(o RunOptions) []string {
 		args = append(args, "--label", k+"="+o.Labels[k])
 	}
 	for _, m := range o.Mounts {
-		v := "type=bind,source=" + m.Source + ",target=" + m.target()
+		fields := []string{"type=bind", "source=" + m.Source, "target=" + m.target()}
 		if m.ReadOnly {
-			v += ",readonly"
+			fields = append(fields, "readonly")
 		}
-		args = append(args, "--mount", v)
+		args = append(args, "--mount", csvLine(fields))
 	}
 	for _, k := range o.EnvKeys {
 		args = append(args, "--env", k)
@@ -157,6 +158,16 @@ func RunArgs(o RunOptions) []string {
 	}
 	args = append(args, "--entrypoint", "", o.Image, o.Binary)
 	return append(args, o.Args...)
+}
+
+// csvLine joins a --mount value's fields as Docker and Podman read it, a CSV record: a
+// field holding a comma or a quote (a path with a comma in it) is quoted.
+func csvLine(fields []string) string {
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	_ = w.Write(fields) // a strings.Builder does not fail
+	w.Flush()
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // BuildArgs is the runtime argv that builds containerfile (in contextDir) as tag.

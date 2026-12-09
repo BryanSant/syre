@@ -99,6 +99,16 @@ func TestRunArgsPodmanRootless(t *testing.T) {
 	}
 }
 
+// --mount is a CSV record: a path with a comma is quoted, not split into options.
+func TestRunArgsMountWithACommaInThePath(t *testing.T) {
+	args := RunArgs(RunOptions{Runtime: "podman", Image: "fedora:45", Name: "n", Binary: "sh",
+		Mounts: []Mount{{Source: "/home/u/src/a,b", ReadOnly: true}}})
+	want := `type=bind,"source=/home/u/src/a,b","target=/home/u/src/a,b",readonly`
+	if !pair(args, "--mount", want) {
+		t.Fatalf("mount: %v", args)
+	}
+}
+
 func TestRunArgsDocker(t *testing.T) {
 	rootful := RunArgs(RunOptions{Runtime: "docker", Image: "fedora:45", Name: "n", UID: 1000, GID: 100, Binary: "sh", Limits: DefaultLimits(8 << 30)})
 	if !pair(rootful, "--user", "1000:100") || slices.Contains(rootful, "--userns") {
