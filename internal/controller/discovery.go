@@ -117,41 +117,10 @@ func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryR
 	}
 	settings, _ := s.store.GetAllSettings(ctx)
 	savedRoots := parseSavedWorkspaceRoots(settings)
-	savedRootSet := make(map[string]bool, len(savedRoots))
-	for _, sr := range savedRoots {
-		savedRootSet[strings.ToLower(sr)] = true
-	}
-
-	registeredRemotes := make(map[string]bool, len(repos))
-	for _, repo := range repos {
-		if norm := gitutil.NormalizeRemoteURL(repo.RemoteURL); norm != "" {
-			registeredRemotes[norm] = true
-		}
-	}
 	// A clone of a hosted repo has the hub's URL (on whatever address) as its remote.
-	hosted := s.hub.hostedKeys(ctx, repos)
-
-	ignoredSet := make(map[string]bool, len(ignored)*2)
-	for _, ir := range ignored {
-		if ir.Key != "" {
-			ignoredSet[ir.Key] = true
-			if norm := gitutil.NormalizeRemoteURL(ir.Key); norm != "" {
-				ignoredSet[norm] = true
-			}
-		}
-		if ir.RemoteURL != "" {
-			ignoredSet[gitutil.NormalizeRemoteURL(ir.RemoteURL)] = true
-		}
-		if ir.Path != "" {
-			ignoredSet[ir.Path] = true
-		}
-	}
+	scan := newDiscoveryScan(savedRoots, repos, s.hub.hostedKeys(ctx, repos), ignored)
 
 	// Aggregate workspace roots and unregistered checkouts across online workers.
-	rootsByKey := map[string]*DiscoveredWorkspaceRoot{}
-	var rootOrder []string
-	proposalsByKey := map[string]*DiscoveredRepoProposal{}
-
 	for _, worker := range workers {
 		if worker.Status != store.WorkerOnline {
 			continue
@@ -160,87 +129,166 @@ func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryR
 		if worker.FactsJSON != "" {
 			_ = json.Unmarshal([]byte(worker.FactsJSON), &facts, protocol.JSONOptions)
 		}
-		candidates := facts.WorkspaceRoots
-		if len(candidates) == 0 {
-			candidates = facts.HomeFolders
-		}
-		for _, cand := range candidates {
-			p := strings.Trim(strings.TrimSpace(cand.Path), "/")
-			if p == "" {
-				continue
-			}
-			k := strings.ToLower(p)
-			entry, ok := rootsByKey[k]
-			if !ok {
-				entry = &DiscoveredWorkspaceRoot{
-					Path:       p,
-					WorkerIDs:  []string{},
-					Configured: savedRootSet[k],
-				}
-				rootsByKey[k] = entry
-				rootOrder = append(rootOrder, k)
-			}
-			if !slices.Contains(entry.WorkerIDs, worker.ID) {
-				entry.WorkerIDs = append(entry.WorkerIDs, worker.ID)
-			}
-			entry.Repos += cand.Repos
-		}
-
+		scan.addRoots(worker.ID, facts)
 		for _, co := range s.hub.workerCheckouts(ctx, worker.ID) {
-			norm := gitutil.NormalizeRemoteURL(co.RemoteURL)
-			if norm != "" && registeredRemotes[norm] {
-				continue
-			}
-			if _, ok := hosted[hostedPathKey(norm)]; ok {
-				continue
-			}
-			key := norm
-			if key == "" {
-				key = strings.TrimSpace(co.Path)
-			}
-			if key == "" || ignoredSet[key] || (co.Path != "" && ignoredSet[co.Path]) {
-				continue
-			}
+			scan.addCheckout(worker.ID, co)
+		}
+	}
+	proposals := scan.proposals()
 
-			prop, ok := proposalsByKey[key]
-			if !ok {
-				suggested := strings.TrimSpace(co.SuggestedName)
-				if suggested == "" {
-					suggested = gitutil.SuggestRepoName(norm, co.Path)
-				}
-				prop = &DiscoveredRepoProposal{
-					Key:           key,
-					SuggestedName: suggested,
-					Summary:       strings.TrimSpace(co.Summary),
-					RemoteURL:     norm,
-					DefaultBranch: strings.TrimSpace(co.Branch),
-					Paths:         []string{},
-					WorkerIDs:     []string{},
-				}
-				proposalsByKey[key] = prop
-			} else {
-				if prop.SuggestedName == "" && strings.TrimSpace(co.SuggestedName) != "" {
-					prop.SuggestedName = strings.TrimSpace(co.SuggestedName)
-				}
-				if prop.Summary == "" && strings.TrimSpace(co.Summary) != "" {
-					prop.Summary = strings.TrimSpace(co.Summary)
-				}
-				if prop.DefaultBranch == "" && strings.TrimSpace(co.Branch) != "" {
-					prop.DefaultBranch = strings.TrimSpace(co.Branch)
-				}
-			}
-			if co.Path != "" && !slices.Contains(prop.Paths, co.Path) {
-				prop.Paths = append(prop.Paths, co.Path)
-			}
-			if !slices.Contains(prop.WorkerIDs, worker.ID) {
-				prop.WorkerIDs = append(prop.WorkerIDs, worker.ID)
-			}
+	nonDefaultProjects := 0
+	for _, p := range projects {
+		if !p.IsDefault && p.ID != store.DefaultProjectID {
+			nonDefaultProjects++
 		}
 	}
 
-	wsRoots := make([]DiscoveredWorkspaceRoot, 0, len(rootOrder))
-	for _, k := range rootOrder {
-		entry := rootsByKey[k]
+	return ProjectDiscoveryResponse{
+		WorkspaceRoots:        scan.workspaceRoots(),
+		SavedWorkspaceRoots:   savedRoots,
+		Proposals:             proposals,
+		Ignored:               ignored,
+		OnboardingRecommended: nonDefaultProjects == 0 && len(proposals) > 0,
+	}, nil
+}
+
+// discoveryScan aggregates the online machines' workspace roots and the checkouts
+// whose repos are neither registered, hosted nor ignored into proposals.
+type discoveryScan struct {
+	savedRootSet      map[string]bool
+	registeredRemotes map[string]bool
+	hosted            map[string]string
+	ignoredSet        map[string]bool
+
+	rootsByKey     map[string]*DiscoveredWorkspaceRoot
+	rootOrder      []string
+	proposalsByKey map[string]*DiscoveredRepoProposal
+}
+
+// newDiscoveryScan indexes the saved roots, the registered repos' remotes and the
+// ignored repos' keys, remotes and paths.
+func newDiscoveryScan(savedRoots []string, repos []store.Repo, hosted map[string]string, ignored []store.IgnoredRepo) *discoveryScan {
+	d := &discoveryScan{
+		savedRootSet:      make(map[string]bool, len(savedRoots)),
+		registeredRemotes: make(map[string]bool, len(repos)),
+		hosted:            hosted,
+		ignoredSet:        make(map[string]bool, len(ignored)*2),
+		rootsByKey:        map[string]*DiscoveredWorkspaceRoot{},
+		proposalsByKey:    map[string]*DiscoveredRepoProposal{},
+	}
+	for _, sr := range savedRoots {
+		d.savedRootSet[strings.ToLower(sr)] = true
+	}
+	for _, repo := range repos {
+		if norm := gitutil.NormalizeRemoteURL(repo.RemoteURL); norm != "" {
+			d.registeredRemotes[norm] = true
+		}
+	}
+	for _, ir := range ignored {
+		if ir.Key != "" {
+			d.ignoredSet[ir.Key] = true
+			if norm := gitutil.NormalizeRemoteURL(ir.Key); norm != "" {
+				d.ignoredSet[norm] = true
+			}
+		}
+		if ir.RemoteURL != "" {
+			d.ignoredSet[gitutil.NormalizeRemoteURL(ir.RemoteURL)] = true
+		}
+		if ir.Path != "" {
+			d.ignoredSet[ir.Path] = true
+		}
+	}
+	return d
+}
+
+// addRoots adds a machine's workspace roots (else its home folders) to the roots,
+// case-insensitively, summing their repo counts.
+func (d *discoveryScan) addRoots(workerID string, facts protocol.MachineFacts) {
+	candidates := facts.WorkspaceRoots
+	if len(candidates) == 0 {
+		candidates = facts.HomeFolders
+	}
+	for _, cand := range candidates {
+		p := strings.Trim(strings.TrimSpace(cand.Path), "/")
+		if p == "" {
+			continue
+		}
+		k := strings.ToLower(p)
+		entry, ok := d.rootsByKey[k]
+		if !ok {
+			entry = &DiscoveredWorkspaceRoot{
+				Path:       p,
+				WorkerIDs:  []string{},
+				Configured: d.savedRootSet[k],
+			}
+			d.rootsByKey[k] = entry
+			d.rootOrder = append(d.rootOrder, k)
+		}
+		if !slices.Contains(entry.WorkerIDs, workerID) {
+			entry.WorkerIDs = append(entry.WorkerIDs, workerID)
+		}
+		entry.Repos += cand.Repos
+	}
+}
+
+// addCheckout adds a machine's checkout to the proposal for its repo (by remote,
+// else path), unless the repo is registered, hosted or ignored.
+func (d *discoveryScan) addCheckout(workerID string, co protocol.ReportedCheckout) {
+	norm := gitutil.NormalizeRemoteURL(co.RemoteURL)
+	if norm != "" && d.registeredRemotes[norm] {
+		return
+	}
+	if _, ok := d.hosted[hostedPathKey(norm)]; ok {
+		return
+	}
+	key := norm
+	if key == "" {
+		key = strings.TrimSpace(co.Path)
+	}
+	if key == "" || d.ignoredSet[key] || (co.Path != "" && d.ignoredSet[co.Path]) {
+		return
+	}
+
+	prop, ok := d.proposalsByKey[key]
+	if !ok {
+		suggested := strings.TrimSpace(co.SuggestedName)
+		if suggested == "" {
+			suggested = gitutil.SuggestRepoName(norm, co.Path)
+		}
+		prop = &DiscoveredRepoProposal{
+			Key:           key,
+			SuggestedName: suggested,
+			Summary:       strings.TrimSpace(co.Summary),
+			RemoteURL:     norm,
+			DefaultBranch: strings.TrimSpace(co.Branch),
+			Paths:         []string{},
+			WorkerIDs:     []string{},
+		}
+		d.proposalsByKey[key] = prop
+	} else {
+		if prop.SuggestedName == "" && strings.TrimSpace(co.SuggestedName) != "" {
+			prop.SuggestedName = strings.TrimSpace(co.SuggestedName)
+		}
+		if prop.Summary == "" && strings.TrimSpace(co.Summary) != "" {
+			prop.Summary = strings.TrimSpace(co.Summary)
+		}
+		if prop.DefaultBranch == "" && strings.TrimSpace(co.Branch) != "" {
+			prop.DefaultBranch = strings.TrimSpace(co.Branch)
+		}
+	}
+	if co.Path != "" && !slices.Contains(prop.Paths, co.Path) {
+		prop.Paths = append(prop.Paths, co.Path)
+	}
+	if !slices.Contains(prop.WorkerIDs, workerID) {
+		prop.WorkerIDs = append(prop.WorkerIDs, workerID)
+	}
+}
+
+// workspaceRoots are the roots, most machines first, then most repos, then by path.
+func (d *discoveryScan) workspaceRoots() []DiscoveredWorkspaceRoot {
+	wsRoots := make([]DiscoveredWorkspaceRoot, 0, len(d.rootOrder))
+	for _, k := range d.rootOrder {
+		entry := d.rootsByKey[k]
 		sort.Strings(entry.WorkerIDs)
 		wsRoots = append(wsRoots, *entry)
 	}
@@ -251,9 +299,13 @@ func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryR
 			cmp.Compare(strings.ToLower(a.Path), strings.ToLower(b.Path)),
 		)
 	})
+	return wsRoots
+}
 
-	proposals := make([]DiscoveredRepoProposal, 0, len(proposalsByKey))
-	for _, p := range proposalsByKey {
+// proposals are the repo proposals by suggested name, then key.
+func (d *discoveryScan) proposals() []DiscoveredRepoProposal {
+	proposals := make([]DiscoveredRepoProposal, 0, len(d.proposalsByKey))
+	for _, p := range d.proposalsByKey {
 		sort.Strings(p.Paths)
 		sort.Strings(p.WorkerIDs)
 		proposals = append(proposals, *p)
@@ -264,21 +316,7 @@ func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryR
 			cmp.Compare(a.Key, b.Key),
 		)
 	})
-
-	nonDefaultProjects := 0
-	for _, p := range projects {
-		if !p.IsDefault && p.ID != store.DefaultProjectID {
-			nonDefaultProjects++
-		}
-	}
-
-	return ProjectDiscoveryResponse{
-		WorkspaceRoots:        wsRoots,
-		SavedWorkspaceRoots:   savedRoots,
-		Proposals:             proposals,
-		Ignored:               ignored,
-		OnboardingRecommended: nonDefaultProjects == 0 && len(proposals) > 0,
-	}, nil
+	return proposals
 }
 
 type discoveryApplyItem struct {
