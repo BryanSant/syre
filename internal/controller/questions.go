@@ -707,11 +707,18 @@ func (h *Hub) mcpToolTimeoutSeconds() int {
 // same prompt and options (re-asks map to the same card; blocked time keeps running).
 func (h *Hub) createOrReuseQuestion(ctx context.Context, cs store.ChatSession, q store.Question) (store.Question, bool, error) {
 	ctx = context.WithoutCancel(ctx)
-	h.questions.mu.Lock()
-	defer h.questions.mu.Unlock()
+	// What a new question carries is read before taking the hub-wide questions lock (it
+	// depends only on the chat and the question).
+	q.Rejections = h.recentRejects(ctx, cs.ID)
+	q.Blocks = appendUniqueStrings(q.Blocks, h.derivedBlocks(ctx, cs)...)
+	q.Refs = h.questionRefs(ctx, q.Prompt, q.Context, q.WhyNow, q.Rationale, strings.Join(optionLabels(q.Options), " "))
+	q.GroupKey = questionGroupKey(q, cs)
 	key := normalizedPrompt(q.Prompt, optionLabels(q.Options))
+
+	h.questions.mu.Lock()
 	existing, err := h.store.ListQuestions(ctx, store.QuestionFilter{ChatID: cs.ID, Limit: 50})
 	if err != nil {
+		h.questions.mu.Unlock()
 		return q, false, err
 	}
 	for _, e := range existing {
@@ -734,17 +741,16 @@ func (h *Hub) createOrReuseQuestion(ctx context.Context, cs store.ChatSession, q
 			e.Options, e.Recommendation, e.AllowText = q.Options, q.Recommendation, q.AllowText
 			e.Impact, e.Reversibility = q.Impact, q.Reversibility
 		}
-		if err := h.store.UpdateQuestion(ctx, e); err != nil {
+		err := h.store.UpdateQuestion(ctx, e)
+		h.questions.mu.Unlock()
+		if err != nil {
 			return e, false, err
 		}
 		h.broadcastQuestion(ctx, e)
 		return e, true, nil
 	}
-	q.Rejections = h.recentRejects(ctx, cs.ID)
-	q.Blocks = appendUniqueStrings(q.Blocks, h.derivedBlocks(ctx, cs)...)
-	q.Refs = h.questionRefs(ctx, q.Prompt, q.Context, q.WhyNow, q.Rationale, strings.Join(optionLabels(q.Options), " "))
-	q.GroupKey = questionGroupKey(q, cs)
 	created, err := h.store.CreateQuestion(ctx, q)
+	h.questions.mu.Unlock()
 	if err != nil {
 		return q, false, err
 	}
@@ -1421,14 +1427,6 @@ func (h *Hub) questionForElicitation(ctx context.Context, cs store.ChatSession, 
 		return ""
 	}
 	ctx = context.WithoutCancel(ctx)
-	h.questions.mu.Lock()
-	existing, _ := h.store.ListQuestions(ctx, store.QuestionFilter{ChatID: cs.ID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
-	for _, e := range existing {
-		if e.ElicitationID == el.ID {
-			h.questions.mu.Unlock()
-			return e.ID
-		}
-	}
 	if el.Kind == protocol.ElicitPermission {
 		protocol.NormalizePermission(el)
 	}
@@ -1451,9 +1449,19 @@ func (h *Hub) questionForElicitation(ctx context.Context, cs store.ChatSession, 
 	for _, o := range el.Options {
 		q.Options = append(q.Options, store.QuestionOption{ID: o.ID, Label: o.Label, Kind: o.Kind, Consequence: o.Consequence})
 	}
+	// Read before taking the hub-wide questions lock, which only covers the replay check
+	// and the insert.
 	q.Blocks = h.derivedBlocks(ctx, cs)
 	q.Refs = h.questionRefs(ctx, q.Prompt, q.Context)
 	q.GroupKey = questionGroupKey(q, cs)
+	h.questions.mu.Lock()
+	existing, _ := h.store.ListQuestions(ctx, store.QuestionFilter{ChatID: cs.ID, Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
+	for _, e := range existing {
+		if e.ElicitationID == el.ID {
+			h.questions.mu.Unlock()
+			return e.ID
+		}
+	}
 	created, err := h.store.CreateQuestion(ctx, q)
 	h.questions.mu.Unlock()
 	if err != nil {
