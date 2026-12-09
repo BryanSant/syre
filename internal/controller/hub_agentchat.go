@@ -1770,11 +1770,54 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 		return cs, err
 	}
 	old := cs
+	targetChanged, err := h.applyChatPatch(ctx, &cs, p)
+	if err != nil {
+		rt.mu.Unlock()
+		return cs, err
+	}
+	restart := targetChanged || cs.Cwd != old.Cwd || cs.FleetTools != old.FleetTools
+	if restart {
+		cs.AgentSessionID = ""
+		rt.turnActive = false
+		rt.turnID = ""
+		if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusAwaitingDecision {
+			cs.Status = protocol.ChatStatusIdle
+		}
+		rt.mcp = nil
+	}
+	if cs != old {
+		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
+			rt.mu.Unlock()
+			return old, err
+		}
+	}
+	rt.mu.Unlock()
+
+	if cs.Backend != store.ChatBackendAgent {
+		return cs, nil
+	}
+	h.auditChatChanges(ctx, old, cs)
+	if restart {
+		h.resolveAsks(cs.ID, "the chat's settings changed", false)
+		if wc := h.workerConnFor(old.WorkerID); wc != nil {
+			h.sendWorkerJSON(wc, protocol.MsgAgentChatClose, protocol.AgentChatClose{ChatID: cs.ID})
+		}
+		return cs, nil
+	}
+	h.pushChatControl(old, cs)
+	return cs, nil
+}
+
+// applyChatPatch applies the patch's fields to cs; true when the chat's target (worker,
+// agent or account) changed, in which case an agent chat takes the new target's
+// defaults for what the patch leaves unnamed. The error is an empty title or an
+// unknown project.
+func (h *Hub) applyChatPatch(ctx context.Context, cs *store.ChatSession, p ChatSettingsPatch) (bool, error) {
+	old := *cs
 	trim := func(v *string) string { return strings.TrimSpace(*v) }
 	if p.Title != nil {
 		if trim(p.Title) == "" {
-			rt.mu.Unlock()
-			return cs, errEmptyTitle
+			return false, errEmptyTitle
 		}
 		cs.Title = trim(p.Title)
 		cs.TitleSource = store.ChatTitleSourceUser
@@ -1786,8 +1829,7 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 		} else {
 			proj, perr := h.resolveProject(ctx, ref)
 			if perr != nil {
-				rt.mu.Unlock()
-				return cs, fmt.Errorf("%w: %w", errInvalidProject, perr)
+				return false, fmt.Errorf("%w: %w", errInvalidProject, perr)
 			}
 			cs.ProjectID = proj.ID
 		}
@@ -1833,37 +1875,14 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 		cs.ApprovalMode = protocol.CanonicalApprovalMode(*p.ApprovalMode)
 	}
 	if targetChanged && cs.Backend == store.ChatBackendAgent {
-		h.resolveChatTarget(ctx, &cs)
+		h.resolveChatTarget(ctx, cs)
 	}
-	restart := targetChanged || cs.Cwd != old.Cwd || cs.FleetTools != old.FleetTools
-	if restart {
-		cs.AgentSessionID = ""
-		rt.turnActive = false
-		rt.turnID = ""
-		if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusAwaitingDecision {
-			cs.Status = protocol.ChatStatusIdle
-		}
-		rt.mcp = nil
-	}
-	if cs != old {
-		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
-			rt.mu.Unlock()
-			return old, err
-		}
-	}
-	rt.mu.Unlock()
+	return targetChanged, nil
+}
 
-	if cs.Backend != store.ChatBackendAgent {
-		return cs, nil
-	}
-	h.auditChatChanges(ctx, old, cs)
-	if restart {
-		h.resolveAsks(cs.ID, "the chat's settings changed", false)
-		if wc := h.workerConnFor(old.WorkerID); wc != nil {
-			h.sendWorkerJSON(wc, protocol.MsgAgentChatClose, protocol.AgentChatClose{ChatID: cs.ID})
-		}
-		return cs, nil
-	}
+// pushChatControl pushes the live settings that changed (model, effort, approval mode)
+// to the chat's engine with agent.chat.control.
+func (h *Hub) pushChatControl(old, cs store.ChatSession) {
 	ctl := protocol.AgentChatControl{ChatID: cs.ID}
 	if cs.Model != old.Model {
 		ctl.Model = cs.Model
@@ -1879,7 +1898,6 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, ctl)
 		}
 	}
-	return cs, nil
 }
 
 func (h *Hub) auditChatChanges(ctx context.Context, old, cs store.ChatSession) {
