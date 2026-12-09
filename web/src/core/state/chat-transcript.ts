@@ -154,10 +154,23 @@ export function emptyTranscript(chatId: string, status: ChatStatus = 'idle'): Tr
   return { chatId, items: [], lastSeq: 0, status, subtitle: '', currentTurnId: '', pendingUsage: {} };
 }
 
-const KNOWN_STATUSES = new Set<ChatStatus>(['starting', 'idle', 'working', 'awaiting_decision', 'done', 'failed', 'cancelled', 'suspended', 'released']);
+/** Every ChatStatus, checked against the union so a new status cannot be missed here. */
+const CHAT_STATUSES = {
+  starting: true,
+  ready: true,
+  idle: true,
+  working: true,
+  awaiting_decision: true,
+  done: true,
+  dormant: true,
+  failed: true,
+  cancelled: true,
+  suspended: true,
+  released: true,
+} as const satisfies Record<ChatStatus, true>;
 
 export function isChatStatus(s: string | undefined): s is ChatStatus {
-  return !!s && KNOWN_STATUSES.has(s as ChatStatus);
+  return !!s && Object.hasOwn(CHAT_STATUSES, s);
 }
 
 /** Applies every event in order. */

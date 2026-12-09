@@ -13,6 +13,7 @@ import {
   applyEvents,
   emptyTranscript,
   endsWithQuestion,
+  isChatStatus,
   markAnswering,
   pendingElicitations,
   refoldItems,
@@ -529,5 +530,18 @@ describe('refolding a moved window (SYR-HXACJ)', () => {
     const afterNewId = refoldItems(s, [first, echoedNewId], true);
     expect(afterNewId.items.filter((i) => i.type === 'user')).toHaveLength(2);
     expect(afterNewId.items.some((i) => i.type === 'user' && i.pending)).toBe(false);
+  });
+});
+
+describe('chat statuses', () => {
+  beforeEach(() => resetSeq());
+
+  it('knows ready and dormant, so a detached chat shows as dormant', () => {
+    expect(isChatStatus('ready')).toBe(true);
+    expect(isChatStatus('dormant')).toBe(true);
+    expect(isChatStatus('bogus')).toBe(false);
+    expect(isChatStatus('toString')).toBe(false);
+    const s = applyEvent(emptyTranscript(FIXTURE_CHAT_ID, 'done'), ev('status', { status: 'dormant' }));
+    expect(s.status).toBe('dormant');
   });
 });
