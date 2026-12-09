@@ -133,6 +133,10 @@ type Watcher struct {
 	Current func(ctx context.Context, link Link)
 	// Unlinked: the link ended.
 	Unlinked func(ctx context.Context, link Link)
+	// Disconnected: the link that ended was the machine's current one, so the machine
+	// has no link now (a link a newer one replaced ends without it). It runs after
+	// Unlinked.
+	Disconnected func(ctx context.Context, machine string)
 }
 
 // Errors of Send and Reply.

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
-	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/coder/websocket"
 

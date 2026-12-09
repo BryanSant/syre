@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/coder/websocket"
 

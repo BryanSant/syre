@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -40,15 +41,41 @@ type subscriptionPart struct {
 	credRefresherOnce  sync.Once
 }
 
-// init clears the subscriptions' active slots: slots left marked active by a hub that
-// stopped would keep subscriptions busy.
+// init clears the subscriptions' active slots (slots left marked active by a hub that
+// stopped would keep subscriptions busy) and registers the sign-in and harvest messages
+// and the link hooks.
 func (*subscriptionPart) init(h *Hub) {
-	if h.store == nil {
-		return
+	if h.store != nil {
+		if err := h.store.ResetAllSubscriptionActiveSlots(h.ctx); err != nil {
+			h.logger.Warn("could not reset the subscriptions' active slots", "err", err)
+		}
 	}
-	if err := h.store.ResetAllSubscriptionActiveSlots(h.ctx); err != nil {
-		h.logger.Warn("could not reset the subscriptions' active slots", "err", err)
-	}
+	h.dispatch.Handle(protocol.MsgAgentLoginEvent, h.onConn(func(_ context.Context, wc *workerConn, env protocol.Envelope) {
+		h.onAgentLoginEvent(wc, env)
+	}))
+	h.dispatch.Handle(protocol.MsgCredentialHarvestResult, h.onConn(h.onCredentialHarvestResult))
+	h.dispatch.watchAs(partSubscription, "", fleet.Watcher{
+		Linked:       h.onLinked(h.subscriptionsLinked),
+		Disconnected: h.subscriptionsDisconnected,
+	})
+}
+
+// subscriptionsLinked starts over the subscriptions a (re)connected machine keeps (a new
+// connection is a new syred state), creates the mock subscriptions and detects its
+// sign-ins.
+func (h *Hub) subscriptionsLinked(ctx context.Context, wc *workerConn) {
+	h.keepers.forget(wc.id)
+	h.ensureMockSubscriptions(ctx, wc.agents)
+	h.detectSubscriptions(wc, wc.agents)
+	h.assignKeepersSoon()
+}
+
+// subscriptionsDisconnected ends a machine's sign-ins; what it kept moves to another
+// machine with the CLI.
+func (h *Hub) subscriptionsDisconnected(_ context.Context, machine string) {
+	h.cleanupWorkerLogins(machine)
+	h.keepers.forget(machine)
+	h.assignKeepersSoon()
 }
 
 // knownSubscriptionProviders maps each agent CLI a person can add a subscription for to its

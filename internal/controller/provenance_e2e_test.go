@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
-	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"

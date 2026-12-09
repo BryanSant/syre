@@ -670,15 +670,14 @@ func (h *Hub) abortRelay(ctx context.Context, r *relayRoute, why string) {
 	}
 }
 
-// handleTransferRelay handles the relay's control messages; it reports whether env
-// was one. Open runs in the background (it waits on the receiver); the others are
+// handleTransferRelay handles the relay's control messages. Open runs in the background (it waits on the receiver); the others are
 // forwarded inline so they keep their order with the chunks.
-func (h *Hub) handleTransferRelay(ctx context.Context, wc *workerConn, env protocol.Envelope) bool {
+func (h *Hub) handleTransferRelay(ctx context.Context, wc *workerConn, env protocol.Envelope) {
 	switch env.Type {
 	case protocol.MsgTransferRelayOpen:
 		p, err := protocol.DecodePayload[protocol.TransferRelayPayload](env)
 		if err != nil {
-			return true
+			return
 		}
 		h.goBackground(func(context.Context) { h.openRelay(ctx, wc, p.TransferID) })
 	case protocol.MsgTransferRelayClose:
@@ -708,10 +707,7 @@ func (h *Hub) handleTransferRelay(ctx context.Context, wc *workerConn, env proto
 		if r := h.xfer.route(p.TransferID); err == nil && r != nil && (r.from == wc.id || r.to == wc.id) {
 			h.abortRelay(ctx, r, p.Error)
 		}
-	default:
-		return false
 	}
-	return true
 }
 
 // openRelay spends the grant for the sender on this connection (its registered key),

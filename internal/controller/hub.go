@@ -45,6 +45,10 @@ type workerConn struct {
 	// chatAgents are the agents the daemon runs as agent chats (its hello's chat_agents;
 	// read-only after registration): runsAsChat decides from them.
 	chatAgents map[string]bool
+	// agents and version are the agents and the syred version its hello reports
+	// (read-only after registration): the hub parts' hello hooks read them.
+	agents  []string
+	version string
 
 	mu          sync.Mutex
 	activeTasks map[string]bool
@@ -283,19 +287,25 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	// The parts register their machine messages and link hooks with the dispatcher in
 	// init, so it exists first; their order is the order their hooks run in.
 	h.dispatch = newFleetDispatcher(h)
+	// A linked machine's version is recorded (update) before the subscriptions it keeps
+	// start over and the agents it lacks are installed; a disconnect ends its sign-ins,
+	// kept subscriptions, install attempts, then pending adoptions. dispatch_order_test.go
+	// pins this order.
+	h.updatePart.init(h)
 	h.subscriptionPart.init(h)
+	h.agentUpdatePart.init(h)
+	h.observedPart.init(h)
+	h.interventionPart.init(h)
+	h.guestPart.init(h)
+	h.transferPart.init(h)
 	h.issueBusPart.init(h)
 	h.directivePart.init(h)
 	h.questionPart.init()
 	h.retentionPart.init()
-	h.interventionPart.init()
 	h.deliveryModePart.init()
 	h.pulsePart.init()
 	h.taskMCPPart.init()
 	h.trackerPart.init(h)
-	h.updatePart.init(h)
-	h.agentUpdatePart.init(h)
-	h.guestPart.init(h)
 	// Background loops, each tracked by the hub WaitGroup.
 	h.placementPart.start(h)
 	h.retentionPart.start(h)

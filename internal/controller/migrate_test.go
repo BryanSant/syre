@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"

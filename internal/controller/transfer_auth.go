@@ -29,6 +29,19 @@ type transferPart struct {
 	xfer hubTransfers
 }
 
+// transferRelayMessages are the relay's control messages (handleTransferRelay).
+var transferRelayMessages = []string{
+	protocol.MsgTransferRelayOpen, protocol.MsgTransferRelayClose, protocol.MsgTransferRelayAck,
+	protocol.MsgTransferRelayDone, protocol.MsgTransferRelayAbort,
+}
+
+// init registers the relay's control messages.
+func (*transferPart) init(h *Hub) {
+	for _, t := range transferRelayMessages {
+		h.dispatch.Handle(t, h.onConn(h.handleTransferRelay))
+	}
+}
+
 // Fleet transfer channel keys and grants (SYR-DRQAZ, docs/design/transfer-channel.md).
 //
 // Every syred registers its daemon public key in worker.hello; the hub keeps one per

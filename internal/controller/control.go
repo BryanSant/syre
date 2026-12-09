@@ -29,10 +29,13 @@ type interventionPart struct {
 	shellNow         func() time.Time
 }
 
-// init sets the shell policy's interval and clock.
-func (p *interventionPart) init() {
+// init sets the shell policy's interval and clock and registers the operator command
+// and process exit reports.
+func (p *interventionPart) init(h *Hub) {
 	p.ShellPolicyEvery = shellPolicyEvery
 	p.shellNow = time.Now
+	h.dispatch.Handle(protocol.MsgOperatorCommand, h.onConn(h.onOperatorCommand))
+	h.dispatch.Handle(protocol.MsgProcessExit, h.onConn(h.onProcessExit))
 }
 
 // start runs the loop for shells left running by finished sessions: remind, ask or stop

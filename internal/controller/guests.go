@@ -32,8 +32,16 @@ type guestPart struct {
 	restarts *restartTracker
 }
 
-// init creates the guest state.
-func (p *guestPart) init(h *Hub) { p.guests = newGuestMgr(h) }
+// init creates the guest state and registers its machine messages.
+func (p *guestPart) init(h *Hub) {
+	p.guests = newGuestMgr(h)
+	h.dispatch.Handle(protocol.MsgGuestBootstrapStage, h.onConn(func(_ context.Context, _ *workerConn, env protocol.Envelope) {
+		h.guests.onBootstrapStage(env)
+	}))
+	h.dispatch.Handle(protocol.MsgGuestBinaryRequest, h.onConn(func(ctx context.Context, wc *workerConn, env protocol.Envelope) {
+		h.goBackground(func(context.Context) { h.guests.onBinaryRequest(ctx, wc, env) })
+	}))
+}
 
 const (
 	guestDiscoverTimeout  = 3 * time.Second

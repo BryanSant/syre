@@ -121,9 +121,15 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		hostGroup:   hello.Worker.HostGroup,
 		hostname:    hello.Worker.Hostname,
 		chatAgents:  make(map[string]bool, len(hello.Worker.ChatAgents)),
+		agents:      hello.Worker.Agents,
+		version:     strings.TrimSpace(hello.Worker.Version),
 		wg:          &connWG,
 		linkSeq:     h.linkSeqs.Add(1),
 	}
+	// From here until the connection is done, its link resolves to wc for the hub
+	// parts' message handlers and link hooks.
+	h.dispatch.attach(wc)
+	defer h.dispatch.detach(wc)
 	for _, a := range hello.Worker.ChatAgents {
 		wc.chatAgents[a] = true
 	}
@@ -160,7 +166,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		LastSeenAt:     now,
 		FactsJSON:      factsJSON,
 		FactsUpdatedAt: factsUpdatedAt,
-		Version:        strings.TrimSpace(hello.Worker.Version),
+		Version:        wc.version,
 	}
 	// UpsertWorker mints the m- sid the first time this machine is seen and keeps it after.
 	if err := h.store.UpsertWorker(ctx, wModel); err != nil {
@@ -282,14 +288,11 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		"agents", wModel.Agents,
 		"readopted_tasks", readopted,
 	)
-	h.updates.onWorkerHello(ctx, wc, wModel.Version)
-	// The subscriptions this machine keeps (a new connection is a new syred state).
-	h.keepers.forget(wc.id)
-	h.agentInstalls.forget(wc.id)
-	h.ensureMockSubscriptions(ctx, wModel.Agents)
-	h.detectSubscriptions(wc, wModel.Agents)
-	h.reconcileWorkerAgents(ctx, wc, wModel.Agents)
-	h.assignKeepersSoon()
+	// The hub's parts (update, subscriptions, agent installs: their link hooks, in the
+	// order the parts registered) and then the domains: a machine linked, with the work
+	// of each domain's kind it still runs. The read loop has not started, so this is
+	// before the machine's replay is applied.
+	h.dispatch.linked(ctx, wc, hello.Active)
 	helloView := toWorkerView(wModel, h.slotUse(ctx)[wc.id], nil)
 	helloView.Facts = hello.Worker.Facts
 	h.broadcastFleetUpdate(protocol.FleetKindWorker, helloView)
@@ -300,7 +303,6 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	if wc.replayDone.Load() {
 		h.failInterruptedChats(ctx, wc)
 		h.dispatch.current(ctx, wc)
-		h.updates.onWorkerCurrent(ctx, wc)
 	}
 
 	// Active directives for this machine, then re-suspend if a suspend_running
@@ -397,12 +399,8 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	}
 	h.mu.Unlock()
 	if current {
-		h.cleanupWorkerLogins(wModel.ID)
-		h.cancelWorkerPendingAdopts(wModel.ID, "Machine disconnected")
-		// What it kept moves to another machine with the CLI.
-		h.keepers.forget(wModel.ID)
-		h.agentInstalls.forget(wModel.ID)
-		h.assignKeepersSoon()
+		// Its sign-ins, pending adoptions, kept subscriptions and install attempts.
+		h.dispatch.disconnected(context.WithoutCancel(ctx), wc)
 	}
 	if dead.Load() && current {
 		h.logger.Warn("link to "+wModel.Name+" is dead: nothing received for "+lv.Config().DeadAfter.String()+"; marking it offline", "worker_id", wModel.ID)
@@ -496,17 +494,15 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 	if wc.mcp != nil && wc.mcp.Handle(env) {
 		return
 	}
-	if h.handleTransferRelay(ctx, wc, env) {
-		return
-	}
+	// The hub parts' messages (update, agent update and install, guests, ports, observed
+	// events, process exits, operator commands, sign-ins, harvests, the transfer relay)
+	// and the domains' messages are registered with the dispatcher.
 	if h.dispatch.message(ctx, wc, env) {
 		return
 	}
 	switch env.Type {
 	case protocol.MsgWorkerHeartbeat:
 		h.onWorkerHeartbeat(ctx, wc, env)
-	case protocol.MsgWorkerPorts:
-		h.onWorkerPorts(wc, env)
 	case protocol.MsgWorkerFacts:
 		h.onWorkerFacts(ctx, wc, env)
 	case protocol.MsgExternalSession:
@@ -525,32 +521,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onAgentCapabilities(ctx, wc, env)
 	case protocol.MsgAgentUsageObserved:
 		h.onAgentUsageObserved(ctx, wc, env)
-	case protocol.MsgAgentLoginEvent:
-		h.onAgentLoginEvent(wc, env)
-	case protocol.MsgCredentialHarvestResult:
-		h.onCredentialHarvestResult(ctx, wc, env)
-	case protocol.MsgOperatorCommand:
-		h.onOperatorCommand(ctx, wc, env)
-	case protocol.MsgProcessExit:
-		h.onProcessExit(ctx, wc, env)
-	case protocol.MsgObservedEvents:
-		h.onObservedEvents(wc, env)
 	case protocol.MsgSessionActivity:
 		h.onSessionActivity(ctx, wc, env)
-	case protocol.MsgWorkerUpdateStatus:
-		h.updates.onStatus(ctx, wc, env)
-	case protocol.MsgWorkerAgentInstallStatus:
-		h.onWorkerAgentInstallStatus(wc, env)
-	case protocol.MsgWorkerAgents:
-		h.onWorkerAgents(ctx, wc, env)
-	case protocol.MsgWorkerAgentUpdateStatus:
-		h.agentUpdates.onStatus(ctx, wc, env)
-	case protocol.MsgWorkerUpdateChunkRequest:
-		h.updates.onChunkRequest(wc, env)
-	case protocol.MsgGuestBootstrapStage:
-		h.guests.onBootstrapStage(env)
-	case protocol.MsgGuestBinaryRequest:
-		h.goBackground(func(context.Context) { h.guests.onBinaryRequest(ctx, wc, env) })
 	}
 }
 

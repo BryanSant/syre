@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/running"
@@ -32,8 +33,22 @@ type updatePart struct {
 	updates *updateMgr
 }
 
-// init creates the self-update state.
-func (p *updatePart) init(h *Hub) { p.updates = newUpdateMgr(h) }
+// init creates the self-update state and registers its machine messages and link
+// hooks: a (re)connected syred's version, and the queued sends of a machine that is
+// current.
+func (p *updatePart) init(h *Hub) {
+	p.updates = newUpdateMgr(h)
+	h.dispatch.Handle(protocol.MsgWorkerUpdateStatus, h.onConn(func(ctx context.Context, wc *workerConn, env protocol.Envelope) {
+		h.updates.onStatus(ctx, wc, env)
+	}))
+	h.dispatch.Handle(protocol.MsgWorkerUpdateChunkRequest, h.onConn(func(_ context.Context, wc *workerConn, env protocol.Envelope) {
+		h.updates.onChunkRequest(wc, env)
+	}))
+	h.dispatch.watchAs(partUpdate, "", fleet.Watcher{
+		Linked:  h.onLinked(func(ctx context.Context, wc *workerConn) { h.updates.onWorkerHello(ctx, wc, wc.version) }),
+		Current: h.onCurrent(func(ctx context.Context, wc *workerConn) { h.updates.onWorkerCurrent(ctx, wc) }),
+	})
+}
 
 // Mandatory self-update (SYR-6CE34). The hub finds a newer release on syre.dev (the
 // signed latest-release pointer), downloads and verifies it, and restarts itself on it at

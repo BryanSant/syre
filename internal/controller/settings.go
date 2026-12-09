@@ -5,11 +5,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/BryanSant/syre/internal/branchtpl"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/branchtpl"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/orchestrator"

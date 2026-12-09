@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/epic"
 	"github.com/BryanSant/syre/internal/gitutil"

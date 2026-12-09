@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/shellquote"
@@ -22,6 +23,20 @@ type observedPart struct {
 	transcripts   transcriptCache
 	pendingAdopts pendingAdoptState
 	ports         portsCache
+}
+
+// init registers the observed part's machine messages and its disconnect hook: a
+// machine's pending adoptions end with its link.
+func (*observedPart) init(h *Hub) {
+	h.dispatch.Handle(protocol.MsgWorkerPorts, h.onConn(func(_ context.Context, wc *workerConn, env protocol.Envelope) {
+		h.onWorkerPorts(wc, env)
+	}))
+	h.dispatch.Handle(protocol.MsgObservedEvents, h.onConn(func(_ context.Context, wc *workerConn, env protocol.Envelope) {
+		h.onObservedEvents(wc, env)
+	}))
+	h.dispatch.watchAs(partObserved, "", fleet.Watcher{
+		Disconnected: func(_ context.Context, machine string) { h.cancelWorkerPendingAdopts(machine, "Machine disconnected") },
+	})
 }
 
 // Observed session Adopt & Chat Release (SYR-JN03G, SYR-HY0DX).

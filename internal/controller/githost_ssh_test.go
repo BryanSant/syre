@@ -8,7 +8,6 @@ import (
 	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
-	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"golang.org/x/crypto/ssh"
 

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -23,8 +24,26 @@ type agentUpdatePart struct {
 	agentInstalls agentInstallState
 }
 
-// init creates the agent update state.
-func (p *agentUpdatePart) init(h *Hub) { p.agentUpdates = newAgentUpdateMgr(h) }
+// init creates the agent update state and registers its machine messages and link
+// hooks: a new connection is a new syred state, so its install attempts start over and
+// the agents the fleet wants are installed.
+func (p *agentUpdatePart) init(h *Hub) {
+	p.agentUpdates = newAgentUpdateMgr(h)
+	h.dispatch.Handle(protocol.MsgWorkerAgentUpdateStatus, h.onConn(func(ctx context.Context, wc *workerConn, env protocol.Envelope) {
+		h.agentUpdates.onStatus(ctx, wc, env)
+	}))
+	h.dispatch.Handle(protocol.MsgWorkerAgentInstallStatus, h.onConn(func(_ context.Context, wc *workerConn, env protocol.Envelope) {
+		h.onWorkerAgentInstallStatus(wc, env)
+	}))
+	h.dispatch.Handle(protocol.MsgWorkerAgents, h.onConn(h.onWorkerAgents))
+	h.dispatch.watchAs(partAgentUpdate, "", fleet.Watcher{
+		Linked: h.onLinked(func(ctx context.Context, wc *workerConn) {
+			h.agentInstalls.forget(wc.id)
+			h.reconcileWorkerAgents(ctx, wc, wc.agents)
+		}),
+		Disconnected: func(_ context.Context, machine string) { h.agentInstalls.forget(machine) },
+	})
+}
 
 // MsgAgentUpdateStatus (hub -> browser) carries AgentUpdateFleetStatus when it changes.
 const MsgAgentUpdateStatus = "agent_update.status"

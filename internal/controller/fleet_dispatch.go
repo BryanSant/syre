@@ -25,17 +25,35 @@ type fleetDispatcher struct {
 	handlers map[string]fleet.Handler
 	frames   map[byte]fleet.FrameHandler
 	watchers []kindWatcher
+	// conns are the live connections by link Seq, so a hub part's handler or hook gets
+	// back the connection behind the fleet.Link it is given (conn).
+	conns map[uint64]*workerConn
 }
 
+// kindWatcher is one Watch registration. owner names the hub part that registered it
+// (watchAs; "" for a domain): the hub's parts run their link hooks in a fixed order.
 type kindWatcher struct {
-	kind string
-	w    fleet.Watcher
+	kind  string
+	owner hubPart
+	w     fleet.Watcher
 }
+
+// hubPart names a hub part that registers link hooks with watchAs.
+type hubPart string
+
+// The hub parts with link hooks.
+const (
+	partUpdate       hubPart = "update"
+	partSubscription hubPart = "subscription"
+	partAgentUpdate  hubPart = "agent update"
+	partObserved     hubPart = "observed"
+)
 
 var _ fleet.Dispatcher = (*fleetDispatcher)(nil)
 
 func newFleetDispatcher(h *Hub) *fleetDispatcher {
-	return &fleetDispatcher{h: h, handlers: map[string]fleet.Handler{}, frames: map[byte]fleet.FrameHandler{}}
+	return &fleetDispatcher{h: h, handlers: map[string]fleet.Handler{}, frames: map[byte]fleet.FrameHandler{},
+		conns: map[uint64]*workerConn{}}
 }
 
 // AddQueue places q's work in every scheduler pass.
@@ -104,9 +122,13 @@ func (d *fleetDispatcher) HandleFrame(kind byte, fn fleet.FrameHandler) {
 }
 
 // Watch tells w about machines linking and unlinking.
-func (d *fleetDispatcher) Watch(kind string, w fleet.Watcher) {
+func (d *fleetDispatcher) Watch(kind string, w fleet.Watcher) { d.watchAs("", kind, w) }
+
+// watchAs is Watch for a hub part: owner names it. The hub's parts register in NewHub,
+// before any domain, so their hooks run first and in the order the parts register.
+func (d *fleetDispatcher) watchAs(owner hubPart, kind string, w fleet.Watcher) {
 	d.mu.Lock()
-	d.watchers = append(d.watchers, kindWatcher{kind: kind, w: w})
+	d.watchers = append(d.watchers, kindWatcher{kind: kind, owner: owner, w: w})
 	d.mu.Unlock()
 }
 
@@ -125,6 +147,59 @@ func (d *fleetDispatcher) Machine(ctx context.Context, id string) (fleet.Machine
 // --- the hub's side ---------------------------------------------------------------
 
 func linkOf(wc *workerConn) fleet.Link { return fleet.Link{Machine: wc.id, Seq: wc.linkSeq} }
+
+// attach makes wc's link known to conn, from before its first message or hook until
+// detach.
+func (d *fleetDispatcher) attach(wc *workerConn) {
+	d.mu.Lock()
+	d.conns[wc.linkSeq] = wc
+	d.mu.Unlock()
+}
+
+// detach forgets wc's link once its connection is done.
+func (d *fleetDispatcher) detach(wc *workerConn) {
+	d.mu.Lock()
+	delete(d.conns, wc.linkSeq)
+	d.mu.Unlock()
+}
+
+// conn returns the connection behind link (nil once it is done).
+func (d *fleetDispatcher) conn(link fleet.Link) *workerConn {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if wc := d.conns[link.Seq]; wc != nil && wc.id == link.Machine {
+		return wc
+	}
+	return nil
+}
+
+// onConn adapts a hub part's message handler, which needs the connection the message
+// arrived on, to a fleet.Handler.
+func (h *Hub) onConn(fn func(ctx context.Context, wc *workerConn, env protocol.Envelope)) fleet.Handler {
+	return func(ctx context.Context, from fleet.Link, env protocol.Envelope) {
+		if wc := h.dispatch.conn(from); wc != nil {
+			fn(ctx, wc, env)
+		}
+	}
+}
+
+// onLinked adapts a hub part's hello hook to a fleet.Watcher's Linked.
+func (h *Hub) onLinked(fn func(ctx context.Context, wc *workerConn)) func(context.Context, fleet.Link, []string) {
+	return func(ctx context.Context, link fleet.Link, _ []string) {
+		if wc := h.dispatch.conn(link); wc != nil {
+			fn(ctx, wc)
+		}
+	}
+}
+
+// onCurrent adapts a hub part's replay-done hook to a fleet.Watcher's Current.
+func (h *Hub) onCurrent(fn func(ctx context.Context, wc *workerConn)) func(context.Context, fleet.Link) {
+	return func(ctx context.Context, link fleet.Link) {
+		if wc := h.dispatch.conn(link); wc != nil {
+			fn(ctx, wc)
+		}
+	}
+}
 
 // handles reports whether a domain handles msgType (the spool advances its applied seq
 // at once for such a record: a domain's spooled messages change state a replay must
@@ -193,6 +268,16 @@ func (d *fleetDispatcher) unlinked(ctx context.Context, wc *workerConn) {
 	for _, kw := range d.watching() {
 		if kw.w.Unlinked != nil {
 			kw.w.Unlinked(ctx, linkOf(wc))
+		}
+	}
+}
+
+// disconnected tells the watchers wc was its machine's current link, so the machine has
+// none now.
+func (d *fleetDispatcher) disconnected(ctx context.Context, wc *workerConn) {
+	for _, kw := range d.watching() {
+		if kw.w.Disconnected != nil {
+			kw.w.Disconnected(ctx, wc.id)
 		}
 	}
 }

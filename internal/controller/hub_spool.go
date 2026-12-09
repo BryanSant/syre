@@ -105,8 +105,6 @@ func (h *Hub) startSpool(ctx, connCtx context.Context, wc *workerConn, hello pro
 		}
 	}
 	wc.mu.Unlock()
-	// What the domains' work this machine still runs (before its replay is applied).
-	h.dispatch.linked(ctx, wc, hello.Active)
 	if hello.Spool == nil || h.store == nil {
 		wc.replayDone.Store(true)
 		close(wc.replayDoneCh)
@@ -216,7 +214,6 @@ func (h *Hub) finishReplay(ctx context.Context, wc *workerConn, dups uint64) {
 	h.logger.Info("machine finished replaying what it spooled", "worker_id", wc.id, "skipped_duplicates", dups)
 	h.failInterruptedChats(context.WithoutCancel(ctx), wc)
 	h.dispatch.current(context.WithoutCancel(ctx), wc)
-	h.updates.onWorkerCurrent(context.WithoutCancel(ctx), wc)
 	h.ackSpool(ctx, wc)
 	h.broadcastWorker(ctx, wc.id)
 }
