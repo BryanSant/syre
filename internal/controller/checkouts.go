@@ -122,120 +122,83 @@ func (h *Hub) WorkerCheckoutPath(ctx context.Context, workerID, remoteURL string
 	return "", false
 }
 
-// repoForPath maps a working directory on workerID to the registered store.Repo whose
-// reported checkout on that machine contains cwd (longest path prefix match).
-func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo, bool) {
+// reposForPath returns the registered repos behind the longest reported checkout on
+// workerID that contains cwd: every repo with that checkout's remote URL, or the
+// hosted repo a clone of the hub's URL belongs to. Empty when none matches.
+func (h *Hub) reposForPath(ctx context.Context, workerID, cwd string) []store.Repo {
 	if workerID == "" || strings.TrimSpace(cwd) == "" || h.store == nil {
-		return store.Repo{}, false
+		return nil
 	}
 	checkouts := h.workerCheckouts(ctx, workerID)
 	if len(checkouts) == 0 {
-		return store.Repo{}, false
+		return nil
 	}
 	repos, err := h.store.ListRepos(ctx, "")
 	if err != nil || len(repos) == 0 {
-		return store.Repo{}, false
+		return nil
 	}
-	// Index registered repos by normalized remote URL. Prefer repos linked to non-default projects on collision.
-	byRemote := make(map[string]store.Repo, len(repos))
+	byRemote := make(map[string][]store.Repo, len(repos))
 	byID := make(map[string]store.Repo, len(repos))
 	for _, r := range repos {
 		byID[r.ID] = r
-		norm := gitutil.NormalizeRemoteURL(r.RemoteURL)
-		if norm == "" {
-			continue
-		}
-		if existing, ok := byRemote[norm]; !ok || (len(existing.NonDefaultProjectIDs()) == 0 && len(r.NonDefaultProjectIDs()) > 0) {
-			byRemote[norm] = r
+		if norm := gitutil.NormalizeRemoteURL(r.RemoteURL); norm != "" {
+			byRemote[norm] = append(byRemote[norm], r)
 		}
 	}
 	// A clone of a hosted repo has the hub's URL, on whatever address it was cloned from.
 	hosted := h.hostedKeys(ctx, repos)
 
 	var (
-		bestRepo store.Repo
-		bestLen  int
-		matched  bool
+		best    []store.Repo
+		bestLen int
 	)
 	for _, co := range checkouts {
-		if !gitutil.PathContains(co.Path, cwd) {
+		if !gitutil.PathContains(co.Path, cwd) || (best != nil && len(co.Path) <= bestLen) {
 			continue
 		}
-		r, ok := byRemote[co.RemoteURL]
-		if id, isHosted := hosted[hostedPathKey(co.RemoteURL)]; !ok && isHosted {
-			r, ok = byID[id], true
+		matches := byRemote[co.RemoteURL]
+		if len(matches) == 0 {
+			if id, ok := hosted[hostedPathKey(co.RemoteURL)]; ok {
+				matches = []store.Repo{byID[id]}
+			}
 		}
-		if !ok {
-			continue
-		}
-		if !matched || len(co.Path) > bestLen {
-			bestRepo = r
-			bestLen = len(co.Path)
-			matched = true
+		if len(matches) > 0 {
+			best, bestLen = matches, len(co.Path)
 		}
 	}
-	return bestRepo, matched
+	return best
+}
+
+// repoForPath maps a working directory on workerID to the registered store.Repo whose
+// reported checkout on that machine contains cwd (longest path prefix match). Of
+// several repos with one remote, a repo linked to a non-default project wins.
+func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo, bool) {
+	repos := h.reposForPath(ctx, workerID, cwd)
+	if len(repos) == 0 {
+		return store.Repo{}, false
+	}
+	for _, r := range repos {
+		if len(r.NonDefaultProjectIDs()) > 0 {
+			return r, true
+		}
+	}
+	return repos[0], true
 }
 
 // unambiguousProjectForPath maps a working directory on workerID to a non-default project_id
-// when the longest matching reported checkout's remote URL is linked to exactly one
+// when the repos behind the longest matching reported checkout are linked to exactly one
 // non-default project. Shared repos (linked to >1 non-default projects) return ("", false).
 func (h *Hub) unambiguousProjectForPath(ctx context.Context, workerID, cwd string) (string, bool) {
-	if workerID == "" || strings.TrimSpace(cwd) == "" || h.store == nil {
-		return "", false
-	}
-	checkouts := h.workerCheckouts(ctx, workerID)
-	if len(checkouts) == 0 {
-		return "", false
-	}
-	repos, err := h.store.ListRepos(ctx, "")
-	if err != nil || len(repos) == 0 {
-		return "", false
-	}
-	projectsByRemote := make(map[string]map[string]struct{}, len(repos))
-	knownRemote := make(map[string]struct{}, len(repos))
-	for _, r := range repos {
-		norm := gitutil.NormalizeRemoteURL(r.RemoteURL)
-		if norm == "" {
-			continue
-		}
-		knownRemote[norm] = struct{}{}
+	project := ""
+	for _, r := range h.reposForPath(ctx, workerID, cwd) {
 		for _, pid := range r.NonDefaultProjectIDs() {
-			if projectsByRemote[norm] == nil {
-				projectsByRemote[norm] = map[string]struct{}{}
+			if project != "" && project != pid {
+				return "", false
 			}
-			projectsByRemote[norm][pid] = struct{}{}
+			project = pid
 		}
 	}
-	var (
-		bestRemote string
-		bestLen    int
-		matched    bool
-	)
-	for _, co := range checkouts {
-		if !gitutil.PathContains(co.Path, cwd) {
-			continue
-		}
-		if _, ok := knownRemote[co.RemoteURL]; !ok {
-			continue
-		}
-		if !matched || len(co.Path) > bestLen {
-			bestRemote = co.RemoteURL
-			bestLen = len(co.Path)
-			matched = true
-		}
-	}
-	if !matched {
-		return "", false
-	}
-	projs := projectsByRemote[bestRemote]
-	if len(projs) != 1 {
-		return "", false
-	}
-	for pid := range projs {
-		return pid, true
-	}
-	return "", false
+	return project, project != ""
 }
 
 // MachineCheckout is one machine's checkout of a repo (SYR-WCH0N).
