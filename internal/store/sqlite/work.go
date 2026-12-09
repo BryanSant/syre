@@ -1129,7 +1129,7 @@ func (s *SQLiteStore) SetIssueQueueRanks(ctx context.Context, ranks map[string]i
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	nowStr := formatTime(time.Now().UTC())
+	nowStr := FormatTime(time.Now().UTC())
 	out := make([]store.Issue, 0, len(ranks))
 	for id, rank := range ranks {
 		res, err := tx.ExecContext(ctx, `UPDATE issues SET queue_rank = ?, updated_at = ? WHERE id = ?`, rank, nowStr, id)
