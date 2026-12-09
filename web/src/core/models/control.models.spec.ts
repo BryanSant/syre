@@ -1,4 +1,4 @@
-import {  describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   Cause,
   FleetEvent,
@@ -6,7 +6,8 @@ import {
   causeLine,
   isTimelineEvent,
   mergeFleetEvents,
-  resourceLabel } from '../models/control.models';
+  resourceLabel,
+} from './control.models';
 
 const userUI: Cause = { actor: 'user', source: 'ui', confidence: 'certain' };
 
