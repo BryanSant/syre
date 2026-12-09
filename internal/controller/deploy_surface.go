@@ -25,7 +25,7 @@ func (h *Hub) onDeployRequested(ctx context.Context, _ events.Meta, ev deploy.De
 	if !ev.AwaitsApproval() {
 		return nil
 	}
-	h.recordDeployPulse(ctx, protocol.PulseTriggerDeployAwaitingApproval, ev.ProjectID,
+	h.recordProjectPulse(ctx, protocol.PulseTriggerDeployAwaitingApproval, ev.ProjectID, "",
 		fmt.Sprintf("%s → %s (%s)", ev.ReleaseSID, ev.Environment, ev.DeploySID))
 	return nil
 }
@@ -48,16 +48,18 @@ func (h *Hub) onDeployFinished(ctx context.Context, _ events.Meta, ev deploy.Dep
 	if ev.Error != "" {
 		s += ": " + oneLine(ev.Error, 120)
 	}
-	h.recordDeployPulse(ctx, protocol.PulseTriggerDeployRolledBack, ev.ProjectID, s)
+	h.recordProjectPulse(ctx, protocol.PulseTriggerDeployRolledBack, ev.ProjectID, "", s)
 	return nil
 }
 
-func (h *Hub) recordDeployPulse(ctx context.Context, kind, projectID, summary string) {
+// recordProjectPulse records a project-level pulse trigger (a deploy, incident,
+// pipeline or maintenance event), named for its project, on workerID when one ran it.
+func (h *Hub) recordProjectPulse(ctx context.Context, kind, projectID, workerID, summary string) {
 	meta := pulseTriggerMeta{Kind: kind, ProjectID: projectID, ProjectLevel: true, Summary: summary}
 	if p, err := h.store.GetProject(ctx, projectID); err == nil {
 		meta.ProjectName = p.Name
 	}
-	h.recordPulseTrigger(ctx, meta, "", "", "")
+	h.recordPulseTrigger(ctx, meta, workerID, "", "")
 }
 
 // deployRequest answers manage_work action=promote|rollback for one item: project names

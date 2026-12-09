@@ -24,12 +24,7 @@ func (h *Hub) onPipelineRunFinished(ctx context.Context, _ events.Meta, ev pipel
 	if ev.State != protocol.PipelineFailed || !ev.DefaultBranch {
 		return nil
 	}
-	meta := pulseTriggerMeta{Kind: protocol.PulseTriggerPipelineFailed, ProjectID: ev.ProjectID, ProjectLevel: true,
-		Summary: pipelineFailureSummary(ev)}
-	if p, err := h.store.GetProject(ctx, ev.ProjectID); err == nil {
-		meta.ProjectName = p.Name
-	}
-	h.recordPulseTrigger(ctx, meta, ev.MachineID, "", "")
+	h.recordProjectPulse(ctx, protocol.PulseTriggerPipelineFailed, ev.ProjectID, ev.MachineID, pipelineFailureSummary(ev))
 	return nil
 }
 

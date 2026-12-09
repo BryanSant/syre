@@ -148,10 +148,6 @@ func (h *Hub) onMaintenanceResponded(ctx context.Context, _ events.Meta, ev main
 	} else {
 		s = "failed: " + s
 	}
-	meta := pulseTriggerMeta{Kind: protocol.PulseTriggerMaintenanceTripped, ProjectID: ev.ProjectID, ProjectLevel: true, Summary: s}
-	if p, err := h.store.GetProject(ctx, ev.ProjectID); err == nil {
-		meta.ProjectName = p.Name
-	}
-	h.recordPulseTrigger(ctx, meta, "", "", "")
+	h.recordProjectPulse(ctx, protocol.PulseTriggerMaintenanceTripped, ev.ProjectID, "", s)
 	return nil
 }

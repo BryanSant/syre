@@ -51,7 +51,7 @@ func (h *Hub) onIncidentResponded(ctx context.Context, _ events.Meta, ev inciden
 	case incident.IssueLeft:
 		s += "; " + ev.IssueRef + " stays canceled"
 	}
-	h.recordIncidentPulse(ctx, protocol.PulseTriggerIncidentOpened, ev.ProjectID, s)
+	h.recordProjectPulse(ctx, protocol.PulseTriggerIncidentOpened, ev.ProjectID, "", s)
 	return nil
 }
 
@@ -92,16 +92,8 @@ func (h *Hub) onIncidentResolved(ctx context.Context, _ events.Meta, ev incident
 	if ev.IssueRef != "" {
 		s += "; " + ev.IssueRef + " stays open"
 	}
-	h.recordIncidentPulse(ctx, protocol.PulseTriggerIncidentResolved, ev.ProjectID, s)
+	h.recordProjectPulse(ctx, protocol.PulseTriggerIncidentResolved, ev.ProjectID, "", s)
 	return nil
-}
-
-func (h *Hub) recordIncidentPulse(ctx context.Context, kind, projectID, summary string) {
-	meta := pulseTriggerMeta{Kind: kind, ProjectID: projectID, ProjectLevel: true, Summary: summary}
-	if p, err := h.store.GetProject(ctx, projectID); err == nil {
-		meta.ProjectName = p.Name
-	}
-	h.recordPulseTrigger(ctx, meta, "", "", "")
 }
 
 // incidentListLimit bounds the incidents inspect lists.
