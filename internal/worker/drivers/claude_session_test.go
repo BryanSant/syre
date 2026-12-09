@@ -34,34 +34,6 @@ func TestClaudeSessionIDPerLaunch(t *testing.T) {
 	}
 }
 
-func TestClaudePollJSONLFileKeepsPartialLines(t *testing.T) {
-	d := &ClaudeDriver{}
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	line := `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}` + "\n"
-	half := len(line) / 2
-	if err := os.WriteFile(path, []byte(line[:half]), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var events []TelemetryEvent
-	emit := func(ev TelemetryEvent) { events = append(events, ev) }
-
-	off := d.pollJSONLFile("t", path, 0, emit)
-	if off != 0 || len(events) != 0 {
-		t.Fatalf("partial line must not be consumed: off=%d events=%v", off, events)
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = f.WriteString(line[half:])
-	_ = f.Close()
-
-	off = d.pollJSONLFile("t", path, off, emit)
-	if off != int64(len(line)) || len(events) != 1 || events[0].Message != "Bash: ls" {
-		t.Fatalf("completed line not processed on next poll: off=%d events=%+v", off, events)
-	}
-}
-
 // Telemetry must come only from the task's own session file, not from another session
 // (a concurrent task or the user's own claude) in the same project directory.
 func TestClaudeWatchTelemetryIsolatedPerSession(t *testing.T) {

@@ -1,16 +1,12 @@
 package drivers
 
 import (
-	"bufio"
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
 )
@@ -228,48 +224,35 @@ func (d *ClaudeDriver) WatchTelemetry(ctx context.Context, opts WatchOptions, em
 	sessionID := task.sessionID
 
 	offsets := make(map[string]int64)
-	ticker := time.NewTicker(600 * time.Millisecond)
-	defer ticker.Stop()
-
-	pollAll := func() {
+	poll := func() {
 		if sessionID == "" {
 			return // no session of our own to tail; never read other sessions' logs
 		}
 		for _, dir := range projectDirs {
 			path := filepath.Join(dir, sessionID+".jsonl")
-			offsets[path] = d.pollJSONLFile(opts.TaskID, path, offsets[path], emit)
+			offsets[path] = tailJSONL(path, offsets[path], func(line []byte) { d.parseJSONLLine(opts.TaskID, line, emit) })
 		}
 	}
+	watchLoop(ctx, opts.OutputLines, poll, func(line string) {
+		if ev, ok := claudeScanOutput(line); ok {
+			emit(ev)
+		}
+	})
+}
 
-	for {
-		select {
-		case <-ctx.Done():
-			pollAll()
-			return
-		case line, ok := <-opts.OutputLines:
-			if !ok {
-				pollAll()
-				return
-			}
-			clean := strings.TrimSpace(StripANSI(line))
-			if clean == "" {
-				continue
-			}
-			lower := strings.ToLower(clean)
-			if strings.Contains(lower, "do you want to") ||
-				strings.Contains(lower, "allow this") ||
-				strings.Contains(lower, "yes, allow") ||
-				strings.Contains(lower, "allow once") ||
-				strings.Contains(lower, "[y/n]") {
-				emit(TelemetryEvent{
-					Kind:    "waiting_input",
-					Message: clean,
-				})
-			}
-		case <-ticker.C:
-			pollAll()
+// claudeScanOutput finds claude's permission prompts in a PTY output line.
+func claudeScanOutput(line string) (TelemetryEvent, bool) {
+	clean := strings.TrimSpace(StripANSI(line))
+	if clean == "" {
+		return TelemetryEvent{}, false
+	}
+	lower := strings.ToLower(clean)
+	for _, prompt := range []string{"do you want to", "allow this", "yes, allow", "allow once", "[y/n]"} {
+		if strings.Contains(lower, prompt) {
+			return TelemetryEvent{Kind: "waiting_input", Message: clean}, true
 		}
 	}
+	return TelemetryEvent{}, false
 }
 
 type claudeJSONLLine struct {
@@ -292,36 +275,6 @@ type claudeContentBlock struct {
 	Text  string         `json:"text"`
 	Name  string         `json:"name"`
 	Input map[string]any `json:"input"`
-}
-
-// pollJSONLFile parses complete lines appended to path since offset and returns the new
-// offset. The offset only advances past a trailing '\n': a record that is still being
-// written is re-read in full on the next poll instead of being lost or split.
-func (d *ClaudeDriver) pollJSONLFile(taskID, path string, offset int64, emit func(TelemetryEvent)) int64 {
-	f, err := os.Open(path)
-	if err != nil {
-		return offset
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil || info.Size() < offset {
-		offset = 0 // truncated or replaced
-	}
-	if offset > 0 {
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
-			return offset
-		}
-	}
-	reader := bufio.NewReader(f)
-	for {
-		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 && line[len(line)-1] == '\n' {
-			offset += int64(len(line))
-			d.parseJSONLLine(taskID, line, emit)
-		}
-		if err != nil {
-			return offset
-		}
-	}
 }
 
 func (d *ClaudeDriver) parseJSONLLine(taskID string, raw []byte, emit func(TelemetryEvent)) {
