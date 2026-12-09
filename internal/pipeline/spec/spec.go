@@ -239,143 +239,16 @@ var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 const nameRule = "letters, digits, '.', '_' and '-', starting with a letter or digit, at most 64 characters"
 
 func build(f file) (Pipeline, error) {
-	var errs []error
-	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-
+	c := &pipelineCheck{f: &f}
 	if len(f.Steps) == 0 && len(f.Images) == 0 {
-		bad("the pipeline has no [[step]]")
+		c.bad("the pipeline has no [[step]]")
 	}
-	index := make(map[string]int, len(f.Steps))
-	artifactNames := map[string]string{} // name -> the path that names it
-	for i := range f.Steps {
-		s := &f.Steps[i]
-		s.Name = strings.TrimSpace(s.Name)
-		s.Run = strings.TrimSpace(s.Run)
-		label := fmt.Sprintf("step %d", i+1)
-		if s.Name != "" {
-			label = fmt.Sprintf("step %q", s.Name)
-		}
-		switch {
-		case s.Name == "":
-			bad("%s has no name", label)
-		case !nameRe.MatchString(s.Name):
-			bad("%s: a name uses %s", label, nameRule)
-		default:
-			if _, dup := index[s.Name]; dup {
-				bad("two steps are named %q", s.Name)
-			} else {
-				index[s.Name] = i
-			}
-		}
-		if s.Run == "" {
-			bad("%s has an empty run", label)
-		}
-		r := s.Requires
-		if r.Agent != "" || r.Model != "" || r.Effort != "" {
-			bad("%s: requires names a machine (os, arch, gpu, min_ram_gb, tools, machine), not an agent, model or effort", label)
-		}
-		if r.MinRAMGB < 0 {
-			bad("%s: requires.min_ram_gb is negative", label)
-		}
-		for _, a := range s.Artifacts {
-			if msg := repoPathProblem(a); msg != "" {
-				bad("%s: artifact %q %s", label, a, msg)
-				continue
-			}
-			if _, err := path.Match(slashPath(a), ""); err != nil {
-				bad("%s: artifact %q is not a valid glob pattern", label, a)
-				continue
-			}
-			if IsArtifactGlob(a) {
-				continue
-			}
-			name := ArtifactName(a)
-			if prev, dup := artifactNames[name]; dup {
-				bad("%s: artifacts %q and %q are both named %q; an artifact is named by its file name, which is unique in a pipeline", label, prev, a, name)
-				continue
-			}
-			artifactNames[name] = a
-		}
-	}
-	for i := range f.Steps {
-		s := f.Steps[i]
-		seen := map[string]bool{}
-		for _, n := range s.Needs {
-			j, ok := index[n]
-			switch {
-			case n == s.Name:
-				bad("step %q needs itself", s.Name)
-			case seen[n]:
-				bad("step %q needs %q twice", s.Name, n)
-			case !ok:
-				bad("step %q needs unknown step %q", s.Name, n)
-			case !s.Release && f.Steps[j].Release:
-				bad("step %q is a gate step but needs release step %q; a gate step can only need gate steps", s.Name, n)
-			}
-			seen[n] = true
-		}
-	}
-	// One machine runs a whole pipeline run, so steps that name an os, arch or machine
-	// must name the same one.
-	for _, key := range []struct {
-		name string
-		get  func(fileRequires) string
-	}{
-		{"os", func(h fileRequires) string { return h.OS }},
-		{"arch", func(h fileRequires) string { return h.Arch }},
-		{"machine", func(h fileRequires) string { return h.Machine }},
-	} {
-		first, firstStep := "", ""
-		for _, s := range f.Steps {
-			v := strings.TrimSpace(key.get(s.Requires))
-			switch {
-			case v == "":
-			case first == "":
-				first, firstStep = v, s.Name
-			case !strings.EqualFold(v, first):
-				bad("steps %q and %q require different %s (%s, %s); one machine runs a whole pipeline run", firstStep, s.Name, key.name, first, v)
-			}
-		}
-	}
-	imgSeen := map[string]bool{}
-	for i := range f.Images {
-		im := &f.Images[i]
-		im.Name = strings.TrimSpace(im.Name)
-		im.Containerfile = strings.TrimSpace(im.Containerfile)
-		label := fmt.Sprintf("image %d", i+1)
-		if im.Name != "" {
-			label = fmt.Sprintf("image %q", im.Name)
-		}
-		switch {
-		case im.Name == "":
-			bad("%s has no name", label)
-		case !ValidImageName(im.Name) || len(im.Name) > 64:
-			bad("%s: an image name is lower-case letters and digits, with '.', '_' or '-' between them, at most 64 characters (an OCI repository name)", label)
-		case imgSeen[im.Name]:
-			bad("two images are named %q", im.Name)
-		}
-		imgSeen[im.Name] = true
-		if im.Containerfile == "" {
-			bad("%s has no containerfile", label)
-		} else if msg := repoPathProblem(im.Containerfile); msg != "" {
-			bad("%s: containerfile %q %s", label, im.Containerfile, msg)
-		}
-		if im.Context = strings.TrimSpace(im.Context); im.Context != "" && im.Context != "." {
-			if msg := repoPathProblem(im.Context); msg != "" {
-				bad("%s: context %q %s", label, im.Context, msg)
-			}
-		}
-		if im.Target = strings.TrimSpace(im.Target); im.Target != "" && !stageRe.MatchString(im.Target) {
-			bad("%s: target %q is not a stage name", label, im.Target)
-		}
-		for k := range im.Args {
-			if !argNameRe.MatchString(k) {
-				bad("%s: build argument %q is not a variable name", label, k)
-			}
-		}
-	}
-	if len(errs) > 0 {
-		return Pipeline{}, errors.Join(errs...)
+	c.steps()
+	c.needs()
+	c.oneMachine()
+	c.images()
+	if len(c.errs) > 0 {
+		return Pipeline{}, errors.Join(c.errs...)
 	}
 	parsed := make([]Step, len(f.Steps))
 	for i, s := range f.Steps {
@@ -386,6 +259,173 @@ func build(f file) (Pipeline, error) {
 		return Pipeline{}, err
 	}
 	return Pipeline{Steps: steps, Images: f.Images}, nil
+}
+
+// pipelineCheck is build's validation of a decoded pipeline: each phase trims
+// the fields it checks in place and adds every problem it finds to errs.
+type pipelineCheck struct {
+	f     *file
+	errs  []error
+	index map[string]int // step name -> its index in f.Steps
+}
+
+// bad records one problem.
+func (c *pipelineCheck) bad(format string, args ...any) {
+	c.errs = append(c.errs, fmt.Errorf(format, args...))
+}
+
+// steps checks each step's name, run, requires and artifacts, and indexes the
+// steps by name.
+func (c *pipelineCheck) steps() {
+	c.index = make(map[string]int, len(c.f.Steps))
+	artifactNames := map[string]string{} // name -> the path that names it
+	for i := range c.f.Steps {
+		s := &c.f.Steps[i]
+		s.Name = strings.TrimSpace(s.Name)
+		s.Run = strings.TrimSpace(s.Run)
+		label := fmt.Sprintf("step %d", i+1)
+		if s.Name != "" {
+			label = fmt.Sprintf("step %q", s.Name)
+		}
+		switch {
+		case s.Name == "":
+			c.bad("%s has no name", label)
+		case !nameRe.MatchString(s.Name):
+			c.bad("%s: a name uses %s", label, nameRule)
+		default:
+			if _, dup := c.index[s.Name]; dup {
+				c.bad("two steps are named %q", s.Name)
+			} else {
+				c.index[s.Name] = i
+			}
+		}
+		if s.Run == "" {
+			c.bad("%s has an empty run", label)
+		}
+		r := s.Requires
+		if r.Agent != "" || r.Model != "" || r.Effort != "" {
+			c.bad("%s: requires names a machine (os, arch, gpu, min_ram_gb, tools, machine), not an agent, model or effort", label)
+		}
+		if r.MinRAMGB < 0 {
+			c.bad("%s: requires.min_ram_gb is negative", label)
+		}
+		c.artifacts(label, s.Artifacts, artifactNames)
+	}
+}
+
+// artifacts checks one step's artifact paths; a non-glob artifact's name must
+// be unique across the pipeline (artifactNames maps each name taken so far to
+// its path).
+func (c *pipelineCheck) artifacts(label string, artifacts []string, artifactNames map[string]string) {
+	for _, a := range artifacts {
+		if msg := repoPathProblem(a); msg != "" {
+			c.bad("%s: artifact %q %s", label, a, msg)
+			continue
+		}
+		if _, err := path.Match(slashPath(a), ""); err != nil {
+			c.bad("%s: artifact %q is not a valid glob pattern", label, a)
+			continue
+		}
+		if IsArtifactGlob(a) {
+			continue
+		}
+		name := ArtifactName(a)
+		if prev, dup := artifactNames[name]; dup {
+			c.bad("%s: artifacts %q and %q are both named %q; an artifact is named by its file name, which is unique in a pipeline", label, prev, a, name)
+			continue
+		}
+		artifactNames[name] = a
+	}
+}
+
+// needs checks each step's needs: no self, duplicate or unknown step, and a
+// gate step needs only gate steps.
+func (c *pipelineCheck) needs() {
+	for i := range c.f.Steps {
+		s := c.f.Steps[i]
+		seen := map[string]bool{}
+		for _, n := range s.Needs {
+			j, ok := c.index[n]
+			switch {
+			case n == s.Name:
+				c.bad("step %q needs itself", s.Name)
+			case seen[n]:
+				c.bad("step %q needs %q twice", s.Name, n)
+			case !ok:
+				c.bad("step %q needs unknown step %q", s.Name, n)
+			case !s.Release && c.f.Steps[j].Release:
+				c.bad("step %q is a gate step but needs release step %q; a gate step can only need gate steps", s.Name, n)
+			}
+			seen[n] = true
+		}
+	}
+}
+
+// oneMachine checks that steps naming an os, arch or machine name the same
+// one: one machine runs a whole pipeline run.
+func (c *pipelineCheck) oneMachine() {
+	for _, key := range []struct {
+		name string
+		get  func(fileRequires) string
+	}{
+		{"os", func(h fileRequires) string { return h.OS }},
+		{"arch", func(h fileRequires) string { return h.Arch }},
+		{"machine", func(h fileRequires) string { return h.Machine }},
+	} {
+		first, firstStep := "", ""
+		for _, s := range c.f.Steps {
+			v := strings.TrimSpace(key.get(s.Requires))
+			switch {
+			case v == "":
+			case first == "":
+				first, firstStep = v, s.Name
+			case !strings.EqualFold(v, first):
+				c.bad("steps %q and %q require different %s (%s, %s); one machine runs a whole pipeline run", firstStep, s.Name, key.name, first, v)
+			}
+		}
+	}
+}
+
+// images checks each image's name, containerfile, context, target and build
+// arguments.
+func (c *pipelineCheck) images() {
+	imgSeen := map[string]bool{}
+	for i := range c.f.Images {
+		im := &c.f.Images[i]
+		im.Name = strings.TrimSpace(im.Name)
+		im.Containerfile = strings.TrimSpace(im.Containerfile)
+		label := fmt.Sprintf("image %d", i+1)
+		if im.Name != "" {
+			label = fmt.Sprintf("image %q", im.Name)
+		}
+		switch {
+		case im.Name == "":
+			c.bad("%s has no name", label)
+		case !ValidImageName(im.Name) || len(im.Name) > 64:
+			c.bad("%s: an image name is lower-case letters and digits, with '.', '_' or '-' between them, at most 64 characters (an OCI repository name)", label)
+		case imgSeen[im.Name]:
+			c.bad("two images are named %q", im.Name)
+		}
+		imgSeen[im.Name] = true
+		if im.Containerfile == "" {
+			c.bad("%s has no containerfile", label)
+		} else if msg := repoPathProblem(im.Containerfile); msg != "" {
+			c.bad("%s: containerfile %q %s", label, im.Containerfile, msg)
+		}
+		if im.Context = strings.TrimSpace(im.Context); im.Context != "" && im.Context != "." {
+			if msg := repoPathProblem(im.Context); msg != "" {
+				c.bad("%s: context %q %s", label, im.Context, msg)
+			}
+		}
+		if im.Target = strings.TrimSpace(im.Target); im.Target != "" && !stageRe.MatchString(im.Target) {
+			c.bad("%s: target %q is not a stage name", label, im.Target)
+		}
+		for k := range im.Args {
+			if !argNameRe.MatchString(k) {
+				c.bad("%s: build argument %q is not a variable name", label, k)
+			}
+		}
+	}
 }
 
 // IsArtifactGlob reports whether an artifact path is a glob pattern.
