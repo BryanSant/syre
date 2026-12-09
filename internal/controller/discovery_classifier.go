@@ -206,11 +206,11 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 	}()
 
 	open := protocol.AgentChatOpen{
-		ChatID:       chatID,
-		Agent:        acct.Agent,
-		AccountID:    acct.ID,
-		Model:        model,
-		Effort:       effort,
+		ChatID:    chatID,
+		Agent:     acct.Agent,
+		AccountID: acct.ID,
+		Model:     model,
+		Effort:    effort,
 		// The prompt carries untrusted repo text: the account's least-privileged mode, never
 		// its default, so the turn cannot edit or run anything on its say-so.
 		ApprovalMode: readOnlyMode(acct),
