@@ -1,0 +1,59 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/BryanSant/syre/internal/store"
+)
+
+// The remote client (syre mcp, syred mcp) takes every input the shared schema advertises:
+// it used to drop acceptance, blocked_by, repos and hints on create, and report success.
+func TestRemoteFleetClientManageWorkKeepsEveryInput(t *testing.T) {
+	e := newAuditEnv(t)
+	ctx := context.Background()
+	st := e.th.st
+	if err := st.CreateRepo(ctx, store.Repo{ID: "repo-remote", ProjectIDs: []string{store.DefaultProjectID}, Name: "remote", RemoteURL: "https://example.com/remote.git"}); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Kind: store.IssueKindFeature, Title: "Blocker", Status: store.IssueStatusReady})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := NewRemoteFleetClient(e.api.URL, auditAdminTok)
+	res, err := cli.ManageWork(ctx, ManageWorkInput{Action: "create", Items: []WorkItemInput{{
+		Title: "Remote", Kind: store.IssueKindFeature, Status: store.IssueStatusBacklog,
+		Acceptance: []string{"it works"}, BlockedBy: []string{blocker.ID}, Repos: []string{"remote"}, Agent: "claude",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Results) != 1 {
+		t.Fatalf("results = %+v", res.Results)
+	}
+	row, _ := res.Results[0].(map[string]any)
+	id, _ := row["id"].(string)
+	tk, err := st.GetIssue(ctx, id)
+	if err != nil {
+		t.Fatalf("created issue %v: %v", row, err)
+	}
+	if len(tk.Acceptance) != 1 || tk.Hints.Agent != "claude" {
+		t.Fatalf("acceptance=%+v hints=%+v", tk.Acceptance, tk.Hints)
+	}
+	if edges, _ := st.ListIssueEdges(ctx, tk.ID); len(edges) != 1 || edges[0].BlockedByID != blocker.ID {
+		t.Fatalf("edges = %+v", edges)
+	}
+	if b, _ := st.ListIssueRepoBindings(ctx, tk.ID); len(b) != 1 || b[0].RepoID != "repo-remote" {
+		t.Fatalf("repo bindings = %+v", b)
+	}
+
+	// Undoing what the user did needs the user's confirmation, which a remote client
+	// cannot give.
+	_, err = cli.Control(ctx, ControlInput{Scope: "fleet", Action: "resume"}, nil)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote fleet resume: err = %v, want 403", err)
+	}
+}

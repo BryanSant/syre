@@ -14,11 +14,9 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
-	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/runbook"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -1676,275 +1674,67 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 	return out, nil
 }
 
+// ManageWork, Control and Reply forward their input whole to the hub's FleetService
+// (POST /api/surface/...), so a remote client takes every input the shared schema
+// advertises, exactly as the hub's own /mcp does. Undoing what the user did needs the
+// user's confirmation there too: a remote client has none to give (errNeedsUI).
 func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
-	action := strings.ToLower(strings.TrimSpace(in.Action))
-	out := ManageWorkResult{Action: action, Results: make([]any, 0, len(in.Items))}
-	if err := checkWorkItemFields(action, in.Items); err != nil {
-		return out, err
-	}
-	for _, item := range in.Items {
-		switch action {
-		case "create":
-			var tk store.Issue
-			if err := c.doJSON(ctx, http.MethodPost, "/api/issues", map[string]any{
-				"project_id": item.Project, "parent_id": item.Parent, "kind": item.Kind,
-				"title": item.Title, "body": item.Body, "priority": item.Priority,
-				"status": item.Status, "labels": item.Labels, "verify_cmd": item.VerifyCmd,
-			}, &tk); err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, tk)
-		case "update":
-			var tk store.Issue
-			var h store.IssueHints
-			if item.Hints != nil {
-				h = *item.Hints
-			}
-			if item.Agent != "" || item.Model != "" || item.Machine != "" {
-				applyWorkItemHints(&h, item)
-				item.Hints = &h
-			}
-			// The REST patch moves an issue with project_id.
-			patch := struct {
-				WorkItemInput `json:",inline"`
-				ProjectID     string `json:"project_id,omitempty"`
-			}{item, item.Project}
-			if err := c.doJSON(ctx, http.MethodPatch, "/api/issues/"+url.PathEscape(item.ID), patch, &tk); err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, tk)
-		case "cancel":
-			var res any
-			if err := c.doJSON(ctx, http.MethodPost, "/api/issues/"+url.PathEscape(item.ID)+"/cancel", map[string]string{"note": item.Note}, &res); err != nil {
-				ar, tErr := c.CancelTask(ctx, item.ID)
-				if tErr != nil {
-					return out, err
-				}
-				res = ar
-			}
-			out.Results = append(out.Results, res)
-		case "requeue":
-			res, err := c.remoteRequeue(ctx, item)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		case "migrate":
-			res, err := c.remoteMigrate(ctx, item)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		case "switch_machine":
-			res, err := c.remoteSwitch(ctx, item)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		case "promote", "rollback":
-			if strings.TrimSpace(item.ID) == "" {
-				return out, fmt.Errorf("%s needs id: the environment (and project when id is its name)", action)
-			}
-			q := ""
-			if p := strings.TrimSpace(item.Project); p != "" {
-				q = "?project=" + url.QueryEscape(p)
-			}
-			var v deploy.DeployView
-			if err := c.doJSON(ctx, http.MethodPost, "/api/environments/"+url.PathEscape(strings.TrimSpace(item.ID))+"/"+action+q, map[string]any{}, &v); err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, deployResult(v))
-		case "apply_runbook":
-			if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Repo) == "" {
-				return out, errors.New(runbookRequestMsg)
-			}
-			var v runbook.ApplicationView
-			path := "/api/projects/" + url.PathEscape(strings.TrimSpace(item.Project)) + "/runbooks/" + url.PathEscape(strings.TrimSpace(item.Repo)) + "/apply"
-			if err := c.doJSON(ctx, http.MethodPost, path, map[string]any{"environment": strings.TrimSpace(item.ID)}, &v); err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, runbookResult(v))
-		case "dispatch", "explain":
-			req := DispatchRequest{
-				ProjectID:      item.Project,
-				IssueID:        item.ID,
-				Title:          item.Title,
-				Agent:          item.Agent,
-				Model:          item.Model,
-				RepoPath:       firstNonEmpty(item.Repo, "~"),
-				Prompt:         item.Prompt,
-				Mode:           item.Mode,
-				Kind:           item.Kind,
-				WorkKey:        item.WorkKey,
-				Requirements:   item.Requirements,
-				WorkerSelector: WorkerSelector{WorkerID: item.Machine},
-			}
-			var res any
-			var err error
-			if action == "explain" {
-				res, err = c.remoteExplain(ctx, req)
-			} else {
-				res, err = c.DispatchTask(ctx, req)
-			}
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		case "create_project":
-			var p store.Project
-			if err := c.doJSON(ctx, http.MethodPost, "/api/projects", map[string]any{
-				"name": firstNonEmpty(item.Title, item.Project), "delivery_mode": item.DeliveryMode,
-			}, &p); err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, p)
-		case "add_repo":
-			var r store.Repo
-			proj := firstNonEmpty(item.Project, store.DefaultProjectID)
-			if err := c.doJSON(ctx, http.MethodPost, "/api/projects/"+url.PathEscape(proj)+"/repos", map[string]any{
-				"name": firstNonEmpty(item.Title, item.Repo), "remote_url": item.RemoteURL,
-				"default_branch": item.DefaultBranch,
-			}, &r); err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, r)
-		case "label", "unlabel":
-			if strings.TrimSpace(item.Machine) == "" || len(item.Labels) == 0 {
-				return out, errors.New(action + " needs machine and labels")
-			}
-			var res machineLabelsUpdate
-			base := "/api/workers/" + url.PathEscape(strings.TrimSpace(item.Machine)) + "/labels"
-			for _, l := range item.Labels {
-				var err error
-				if action == "label" {
-					err = c.doJSON(ctx, http.MethodPost, base, map[string]string{"label": l}, &res)
-				} else {
-					err = c.doJSON(ctx, http.MethodDelete, base+"/"+url.PathEscape(l), nil, &res)
-				}
-				if err != nil {
-					return out, err
-				}
-			}
-			out.Results = append(out.Results, res)
-		case "group", "ungroup":
-			ref := strings.TrimSpace(item.ID)
-			if action == "ungroup" {
-				ref = firstNonEmpty(ref, strings.TrimSpace(item.Title))
-			}
-			id := ""
-			if ref != "" {
-				var list struct {
-					Groups []store.MachineGroup `json:"groups"`
-				}
-				if err := c.doJSON(ctx, http.MethodGet, "/api/machine-groups", nil, &list); err != nil {
-					return out, err
-				}
-				for _, g := range list.Groups {
-					if g.ID == ref || strings.EqualFold(g.Name, ref) {
-						id = g.ID
-					}
-				}
-				if id == "" {
-					return out, fmt.Errorf("no machine group %q", ref)
-				}
-			}
-			var res any
-			var err error
-			switch {
-			case action == "ungroup":
-				err = c.doJSON(ctx, http.MethodDelete, "/api/machine-groups/"+url.PathEscape(id), nil, &res)
-			case id == "":
-				err = c.doJSON(ctx, http.MethodPost, "/api/machine-groups", map[string]any{"name": item.Title, "worker_ids": item.groupMachines()}, &res)
-			default:
-				err = c.doJSON(ctx, http.MethodPut, "/api/machine-groups/"+url.PathEscape(id), map[string]any{"name": item.Title, "worker_ids": item.groupMachines()}, &res)
-			}
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		default:
-			return out, fmt.Errorf("invalid manage_work action %q", in.Action)
-		}
-	}
-	return out, nil
+	var out ManageWorkResult
+	err := c.doJSON(ctx, http.MethodPost, "/api/surface/manage_work", in, &out)
+	return out, err
 }
 
-func (c *RemoteFleetClient) Control(ctx context.Context, in ControlInput, confirm confirmFunc) (any, error) {
-	scope := strings.ToLower(strings.TrimSpace(in.Scope))
-	action := strings.ToLower(strings.TrimSpace(in.Action))
-	if action == "resume" || action == "undrain" {
-		if confirm == nil {
-			return nil, errNeedsUI
-		}
-		if err := confirm(ctx, fmt.Sprintf("%s %s %s?", action, scope, in.Target)); err != nil {
-			return nil, err
-		}
-	}
-	switch scope {
-	case "fleet":
-		switch action {
-		case "pause":
-			return c.PauseEverything(ctx)
-		case "stop":
-			var res FleetPauseState
-			return res, c.doJSON(ctx, http.MethodPost, "/api/fleet/stop", map[string]any{"grace_s": in.GraceS}, &res)
-		case "resume":
-			return c.ResumeEverything(ctx)
-		case "autopilot_play":
-			return c.Autopilot(ctx, AutopilotInput{Action: "play"})
-		case "autopilot_pause":
-			return c.Autopilot(ctx, AutopilotInput{Action: "pause"})
-		}
-	case "project":
-		switch action {
-		case "autopilot_play":
-			return c.Autopilot(ctx, AutopilotInput{Project: in.Target, Action: "play"})
-		case "autopilot_pause", "pause":
-			return c.Autopilot(ctx, AutopilotInput{Project: in.Target, Action: "pause"})
-		case "stop":
-			var res ProjectStopResult
-			return res, c.doJSON(ctx, http.MethodPost, "/api/projects/"+url.PathEscape(in.Target)+"/stop", map[string]any{"grace_s": in.GraceS, "reason": in.Reason}, &res)
-		}
-	case "machine":
-		switch action {
-		case "drain":
-			t := true
-			return c.DrainMachine(ctx, DrainInput{Machine: in.Target, Drained: &t})
-		case "undrain":
-			f := false
-			return c.DrainMachine(ctx, DrainInput{Machine: in.Target, Drained: &f})
-		case "stop":
-			var res WorkerControlResult
-			return res, c.doJSON(ctx, http.MethodPost, "/api/workers/"+url.PathEscape(in.Target)+"/stop-all", map[string]any{"grace_s": in.GraceS}, &res)
-		}
-	case "session":
-		switch action {
-		case "suspend", "pause":
-			return c.SuspendSession(ctx, SessionRefInput{TaskID: in.Target})
-		case "resume":
-			return c.ResumeSession(ctx, SessionRefInput{TaskID: in.Target})
-		case "stop":
-			var res ActionResult
-			if err := c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(in.Target)+"/cancel", map[string]any{"grace_s": in.GraceS}, &res); err == nil {
-				return res, nil
-			}
-			var chatRes map[string]any
-			return chatRes, c.doJSON(ctx, http.MethodPost, "/api/chats/"+url.PathEscape(in.Target)+"/stop", map[string]any{"grace_s": protocol.NormalizeStopGraceS(in.GraceS)}, &chatRes)
-		case "veto":
-			reason, note := splitVetoReason(in.Reason)
-			return c.VetoTask(ctx, VetoInput{TaskID: in.Target, Reason: reason, Note: note})
-		}
-	case "issue":
-		if action == "stop" {
-			var res any
-			return res, c.doJSON(ctx, http.MethodPost, "/api/issues/"+url.PathEscape(in.Target)+"/cancel", map[string]any{"note": in.Reason, "grace_s": in.GraceS}, &res)
-		}
-	}
-	return nil, fmt.Errorf("unsupported control scope=%q action=%q", in.Scope, in.Action)
+func (c *RemoteFleetClient) Control(ctx context.Context, in ControlInput, _ confirmFunc) (any, error) {
+	var out any
+	err := c.doJSON(ctx, http.MethodPost, "/api/surface/control", in, &out)
+	return out, err
 }
 
 func (c *RemoteFleetClient) Reply(ctx context.Context, in ReplyInput, _ confirmFunc) (any, error) {
-	return c.SteerTask(ctx, in.Target, in.Message, true)
+	var out any
+	err := c.doJSON(ctx, http.MethodPost, "/api/surface/reply", in, &out)
+	return out, err
+}
+
+// handleSurfaceManageWork serves POST /api/surface/manage_work for RemoteFleetClient.
+func (s *Server) handleSurfaceManageWork(w http.ResponseWriter, r *http.Request) {
+	var in ManageWorkInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	out, err := s.service.ManageWork(r.Context(), in)
+	writeSurfaceResult(w, out, err)
+}
+
+// handleSurfaceControl serves POST /api/surface/control for RemoteFleetClient.
+func (s *Server) handleSurfaceControl(w http.ResponseWriter, r *http.Request) {
+	var in ControlInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	out, err := s.service.Control(r.Context(), in, nil)
+	writeSurfaceResult(w, out, err)
+}
+
+// handleSurfaceReply serves POST /api/surface/reply for RemoteFleetClient.
+func (s *Server) handleSurfaceReply(w http.ResponseWriter, r *http.Request) {
+	var in ReplyInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	out, err := s.service.Reply(r.Context(), in, nil)
+	writeSurfaceResult(w, out, err)
+}
+
+func writeSurfaceResult(w http.ResponseWriter, out any, err error) {
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, out)
+	case errors.Is(err, errNeedsUI):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	default:
+		writeWorkError(w, err)
+	}
 }
 
 func (c *RemoteFleetClient) Memory(ctx context.Context, in MemoryInput) (any, error) {

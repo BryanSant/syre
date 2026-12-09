@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -251,19 +250,6 @@ func (s *FleetService) switchItem(ctx context.Context, item WorkItemInput) (Swit
 	}
 	return SwitchSummary{ChatSID: res.ChatSID, From: s.hub.workerLabel(ctx, res.From), To: s.hub.workerLabel(ctx, res.To),
 		Session: res.Session, Repos: len(res.Repos), FromOffline: res.FromOffline}, nil
-}
-
-// remoteSwitch is POST /api/chats/{id}/switch-machine.
-func (c *RemoteFleetClient) remoteSwitch(ctx context.Context, item WorkItemInput) (any, error) {
-	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
-	if ref == "" || to == "" {
-		return nil, errors.New("switch_machine needs id (the chat) and machine (where to)")
-	}
-	var res SwitchResult
-	if err := c.doJSON(ctx, http.MethodPost, "/api/chats/"+url.PathEscape(ref)+"/switch-machine", SwitchRequest{WorkerID: to}, &res); err != nil {
-		return nil, err
-	}
-	return SwitchSummary{ChatSID: res.ChatSID, From: res.From, To: res.To, Session: res.Session, Repos: len(res.Repos), FromOffline: res.FromOffline}, nil
 }
 
 // migrationTask resolves a migrate target: a task, or an issue (its latest task).
@@ -575,52 +561,6 @@ func registerRequestOverrideTool(srv *mcp.Server, b OverrideBackend) {
 }
 
 // --- RemoteFleetClient (syre mcp over REST) ---------------------------------------------
-
-// remoteRequeue requeues an issue, else a task, over REST.
-func (c *RemoteFleetClient) remoteRequeue(ctx context.Context, item WorkItemInput) (any, error) {
-	ref := strings.TrimSpace(item.ID)
-	if ref == "" {
-		return nil, errors.New("id is required for requeue")
-	}
-	var res any
-	err := c.doJSON(ctx, http.MethodPost, "/api/issues/"+url.PathEscape(ref)+"/requeue", map[string]string{"note": item.Note}, &res)
-	var apiErr *APIError
-	if err != nil && errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-		res = nil
-		err = c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(ref)+"/requeue", nil, &res)
-	}
-	return res, err
-}
-
-// remoteMigrate is POST /api/tasks/{id}/migrate, summarized like manage_work's.
-func (c *RemoteFleetClient) remoteMigrate(ctx context.Context, item WorkItemInput) (any, error) {
-	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
-	if ref == "" {
-		return nil, errors.New("id (the task or issue) is required for migrate")
-	}
-	if to == "" {
-		return nil, errors.New("machine (where to move it) is required for migrate")
-	}
-	var res MigrateResult
-	if err := c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(ref)+"/migrate", MigrateRequest{To: to, Reason: item.Note}, &res); err != nil {
-		return nil, err
-	}
-	return MigrateSummary{TaskSID: res.TaskSID, NewTaskID: res.NewTaskID, NewTaskSID: res.NewTaskSID, From: res.From, To: res.To,
-		Status: res.Status, Attempt: res.Attempt, Branch: res.Branch, NewChatSID: res.NewChatSID, Repos: len(res.Repos),
-		FromOffline: res.FromOffline, ResumeNote: res.ResumeNote}, nil
-}
-
-// remoteExplain is POST /api/placement/explain.
-func (c *RemoteFleetClient) remoteExplain(ctx context.Context, req DispatchRequest) (any, error) {
-	var res DispatchResult
-	if err := c.doJSON(ctx, http.MethodPost, "/api/placement/explain", req, &res); err != nil {
-		return nil, err
-	}
-	if res.Placement != nil {
-		return res.Placement, nil
-	}
-	return res, nil
-}
 
 // remoteRules is GET /api/placement/rules (inspect kind=rules with no target).
 func (c *RemoteFleetClient) remoteRules(ctx context.Context, req InspectRequest) (InspectResult, error) {
