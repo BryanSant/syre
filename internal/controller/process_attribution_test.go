@@ -133,6 +133,9 @@ func TestNamesProcess(t *testing.T) {
 		{"kill $(pgrep nginx)", "nginx", true},
 		{"tail -f /var/log/nginx-access.log", "nginx", false},
 		{"brew services stop postgresql@16", "postgresql", true},
+		{"cat nginx-old.conf; systemctl stop nginx", "nginx", true},
+		{"mynginx", "nginx", false},
+		{"nginx", "nginx", true},
 	} {
 		if got := namesProcess(c.cmd, c.name); got != c.want {
 			t.Errorf("%q names %q = %v, want %v", c.cmd, c.name, got, c.want)

@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -94,8 +93,18 @@ func namesProcess(cmd, name string) bool {
 	if name == "" {
 		return false
 	}
-	re := regexp.MustCompile(`(^|[\s/'"=])` + regexp.QuoteMeta(name) + `($|[\s.'"@:;|&)])`)
-	return re.MatchString(cmd)
+	for from := 0; ; {
+		i := strings.Index(cmd[from:], name)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(name)
+		if (start == 0 || strings.IndexByte(" \t\n\f\r/'\"=", cmd[start-1]) >= 0) &&
+			(end == len(cmd) || strings.IndexByte(" \t\n\f\r.'\"@:;|&)", cmd[end]) >= 0) {
+			return true
+		}
+		from = start + 1
+	}
 }
 
 func (h *Hub) onProcessExit(ctx context.Context, wc *workerConn, env protocol.Envelope) {
