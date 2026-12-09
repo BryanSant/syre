@@ -90,7 +90,16 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	if err := cs.st.SetSettings(ctx, map[string]string{"default_agent": "mock"}); err != nil {
 		t.Fatal(err)
 	}
-	rootA, stateA, rootB := t.TempDir(), t.TempDir(), t.TempDir()
+	// syred names checkouts under its roots resolved: on macOS /var is a link to /private/var.
+	resolved := func() string {
+		t.Helper()
+		d, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	rootA, stateA, rootB := resolved(), t.TempDir(), resolved()
 	stopA := startSnapshotDaemon(t, cs, "w-a", rootA, stateA)
 
 	// Turn 1: the issue's run writes notes.md.
