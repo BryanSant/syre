@@ -252,3 +252,32 @@ func TestCodexDiscoverSkipsHistoryWithoutReadingIt(t *testing.T) {
 		t.Fatalf("%d rollout heads read for history nothing holds", n)
 	}
 }
+
+// A turn that ends with several calls open closes them in one order, every time.
+func TestCodexTurnEndClosesOpenCallsInOrder(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"timestamp":"2026-11-28T03:14:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}` + "\n")
+	ids := []string{"call_h", "call_c", "call_f", "call_a", "call_g", "call_d", "call_b", "call_e"}
+	for _, id := range ids {
+		b.WriteString(`{"timestamp":"2026-11-28T03:14:31.000Z","type":"response_item","payload":{"type":"function_call","call_id":"` + id + `","name":"exec_command","arguments":"{\"cmd\":\"run ` + id + `\"}"}}` + "\n")
+	}
+	b.WriteString(`{"timestamp":"2026-11-28T03:14:32.000Z","type":"event_msg","payload":{"type":"turn_aborted"}}` + "\n")
+	closed := func() string {
+		var out []string
+		for _, ev := range CodexEvents("s", []byte(b.String())) {
+			if ev.Kind == protocol.EventToolCall && ev.ToolCall.Status == protocol.ToolFailed {
+				out = append(out, ev.ToolCall.Title)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	first := closed()
+	if n := strings.Count(first, ",") + 1; n != len(ids) {
+		t.Fatalf("closed calls = %q, want %d", first, len(ids))
+	}
+	for range 20 {
+		if got := closed(); got != first {
+			t.Fatalf("closed calls in a different order: %q then %q", first, got)
+		}
+	}
+}

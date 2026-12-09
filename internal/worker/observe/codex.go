@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -556,10 +558,11 @@ func (c *codexConv) working(at time.Time) {
 	c.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
 }
 
-// turnEnd completes the calls still open (failed when cancelled) and, unless
-// already idle, ends the turn with reason and goes idle.
+// turnEnd completes the calls still open (failed when cancelled), in call id order, and,
+// unless already idle, ends the turn with reason and goes idle.
 func (c *codexConv) turnEnd(reason protocol.StopReason, at time.Time) {
-	for id, tc := range c.tools {
+	for _, id := range slices.Sorted(maps.Keys(c.tools)) {
+		tc := c.tools[id]
 		delete(c.tools, id)
 		tc.Status = protocol.ToolCompleted
 		if reason == "cancelled" {
