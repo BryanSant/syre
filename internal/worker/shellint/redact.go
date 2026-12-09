@@ -34,144 +34,183 @@ const maxRedactedLen = 1000
 // Text the user pipes in (echo secret | docker login --password-stdin) cannot be told
 // apart from ordinary arguments and is kept.
 func Redact(cmd string) string {
-	toks := tokenize(cmd)
-	repl := make(map[int]string) // token index -> replacement text
-	var (
-		program    string
-		sub        string
-		wrapper    string // sudo/env/... seen at command start
-		skipNext   bool   // wrapper option argument (sudo -u root)
-		await      bool   // next word is the value of a secret flag
-		awaitHdr   bool   // next word is an HTTP header (curl -H)
-		awaitUser  bool   // next word is user:password (curl -u)
-		positional int
-	)
-	reset := func() {
-		program, sub, wrapper, skipNext, await, awaitHdr, awaitUser, positional = "", "", "", false, false, false, false, 0
-	}
-	for i, t := range toks {
+	r := &redactor{toks: tokenize(cmd), repl: make(map[int]string)}
+	for i, t := range r.toks {
 		if t.op {
-			reset()
+			r.reset()
 			continue
 		}
-		w := t.val
-		if program == "" {
-			if skipNext {
-				skipNext = false
-				continue
-			}
-			if name, val, ok := assignment(w); ok {
-				if r, changed := redactAssignment(name, val, "="); changed {
-					repl[i] = r
-				}
-				continue
-			}
-			if wrapper != "" && strings.HasPrefix(w, "-") {
-				if wrapper == "sudo" && (w == "-u" || w == "-g" || w == "-C" || w == "-D" || w == "-h" || w == "-p" || w == "-U") {
-					skipNext = true
-				}
-				continue
-			}
-			base := progName(w)
-			switch base {
-			case "sudo", "doas", "env", "time", "nohup", "nice", "exec", "command", "builtin", "xargs", "caffeinate", "stdbuf", "ionice":
-				wrapper = base
-				continue
-			}
-			program = base
-			if strings.HasPrefix(w, "$") && i+1 < len(toks) && !toks[i+1].op && toks[i+1].val == "=" {
-				// PowerShell assignment: $env:GITHUB_TOKEN = 'x'
-				if secretName(psVarName(w)) {
-					await = true
-				}
-			}
-			if r, changed := redactValue(w, program); changed {
-				repl[i] = r
-			}
-			continue
-		}
-
-		if isRedirect(w) {
-			// "< file", "2>&1": not an argument (and not a flag's value).
-			await, awaitHdr, awaitUser = false, false, false
-			continue
-		}
-		switch {
-		case await:
-			await = false
-			if w == "=" {
-				await = true // "$x = value": the value follows
-				continue
-			}
-			if !looksLikeFlag(w) {
-				repl[i] = Redacted
-				continue
-			}
-		case awaitHdr:
-			awaitHdr = false
-			if r, changed := redactHeader(w); changed {
-				repl[i] = r
-			}
-			continue
-		case awaitUser:
-			awaitUser = false
-			if u, _, ok := strings.Cut(w, ":"); ok {
-				repl[i] = u + ":" + Redacted
-			}
-			continue
-		}
-
-		if looksLikeFlag(w) {
-			r, changed, next := redactFlag(w, program, sub)
-			if changed {
-				repl[i] = r
-			}
-			switch next {
-			case nextSecret:
-				await = true
-			case nextHeader:
-				awaitHdr = true
-			case nextUser:
-				awaitUser = true
-			case nextNone:
-			}
-			continue
-		}
-
-		positional++
-		if positional == 1 && isWord(w) {
-			sub = strings.ToLower(w)
-		}
-		if program == "convertto-securestring" && positional == 1 {
-			repl[i] = Redacted
-			continue
-		}
-		if name, val, ok := strings.Cut(w, "="); ok && name != "" && !strings.Contains(name, "://") {
-			if r, changed := redactAssignment(name, val, "="); changed {
-				repl[i] = r
-				continue
-			}
-		}
-		if r, changed := redactValue(w, program); changed {
-			repl[i] = r
-		}
+		r.word(i, t.val)
 	}
-	if len(repl) == 0 {
+	if len(r.repl) == 0 {
 		return truncateRunes(cmd, maxRedactedLen)
 	}
+	return truncateRunes(r.splice(cmd), maxRedactedLen)
+}
+
+// redactor is Redact's walk over a command line's tokens: the replacements so far and
+// the state of the simple command being read.
+type redactor struct {
+	toks       []token
+	repl       map[int]string // token index -> replacement text
+	program    string
+	sub        string
+	wrapper    string // sudo/env/... seen at command start
+	skipNext   bool   // wrapper option argument (sudo -u root)
+	await      bool   // next word is the value of a secret flag
+	awaitHdr   bool   // next word is an HTTP header (curl -H)
+	awaitUser  bool   // next word is user:password (curl -u)
+	positional int
+}
+
+// reset starts a new simple command (after a control operator).
+func (r *redactor) reset() {
+	r.program, r.sub, r.wrapper, r.skipNext, r.await, r.awaitHdr, r.awaitUser, r.positional = "", "", "", false, false, false, false, 0
+}
+
+// word reads token i, the word w: the command's words before its program, else one of
+// the program's arguments.
+func (r *redactor) word(i int, w string) {
+	if r.program == "" {
+		r.commandWord(i, w)
+		return
+	}
+	if isRedirect(w) {
+		// "< file", "2>&1": not an argument (and not a flag's value).
+		r.await, r.awaitHdr, r.awaitUser = false, false, false
+		return
+	}
+	if r.awaited(i, w) {
+		return
+	}
+	if looksLikeFlag(w) {
+		r.flag(i, w)
+		return
+	}
+	r.positionalWord(i, w)
+}
+
+// commandWord reads a word before the program is known: a wrapper's option argument,
+// an assignment, a wrapper's option, a wrapper, or the program itself.
+func (r *redactor) commandWord(i int, w string) {
+	if r.skipNext {
+		r.skipNext = false
+		return
+	}
+	if name, val, ok := assignment(w); ok {
+		if s, changed := redactAssignment(name, val, "="); changed {
+			r.repl[i] = s
+		}
+		return
+	}
+	if r.wrapper != "" && strings.HasPrefix(w, "-") {
+		if r.wrapper == "sudo" && (w == "-u" || w == "-g" || w == "-C" || w == "-D" || w == "-h" || w == "-p" || w == "-U") {
+			r.skipNext = true
+		}
+		return
+	}
+	base := progName(w)
+	switch base {
+	case "sudo", "doas", "env", "time", "nohup", "nice", "exec", "command", "builtin", "xargs", "caffeinate", "stdbuf", "ionice":
+		r.wrapper = base
+		return
+	}
+	r.program = base
+	if strings.HasPrefix(w, "$") && i+1 < len(r.toks) && !r.toks[i+1].op && r.toks[i+1].val == "=" {
+		// PowerShell assignment: $env:GITHUB_TOKEN = 'x'
+		if secretName(psVarName(w)) {
+			r.await = true
+		}
+	}
+	if s, changed := redactValue(w, r.program); changed {
+		r.repl[i] = s
+	}
+}
+
+// awaited reads w as the value a previous word awaits (a secret flag's value, an HTTP
+// header, user:password); done is false when w is still to be read as a flag or an
+// argument.
+func (r *redactor) awaited(i int, w string) (done bool) {
+	switch {
+	case r.await:
+		r.await = false
+		if w == "=" {
+			r.await = true // "$x = value": the value follows
+			return true
+		}
+		if !looksLikeFlag(w) {
+			r.repl[i] = Redacted
+			return true
+		}
+	case r.awaitHdr:
+		r.awaitHdr = false
+		if s, changed := redactHeader(w); changed {
+			r.repl[i] = s
+		}
+		return true
+	case r.awaitUser:
+		r.awaitUser = false
+		if u, _, ok := strings.Cut(w, ":"); ok {
+			r.repl[i] = u + ":" + Redacted
+		}
+		return true
+	}
+	return false
+}
+
+// flag reads a flag word and what the next word is to it.
+func (r *redactor) flag(i int, w string) {
+	s, changed, next := redactFlag(w, r.program, r.sub)
+	if changed {
+		r.repl[i] = s
+	}
+	switch next {
+	case nextSecret:
+		r.await = true
+	case nextHeader:
+		r.awaitHdr = true
+	case nextUser:
+		r.awaitUser = true
+	case nextNone:
+	}
+}
+
+// positionalWord reads an ordinary argument: the first may be the subcommand.
+func (r *redactor) positionalWord(i int, w string) {
+	r.positional++
+	if r.positional == 1 && isWord(w) {
+		r.sub = strings.ToLower(w)
+	}
+	if r.program == "convertto-securestring" && r.positional == 1 {
+		r.repl[i] = Redacted
+		return
+	}
+	if name, val, ok := strings.Cut(w, "="); ok && name != "" && !strings.Contains(name, "://") {
+		if s, changed := redactAssignment(name, val, "="); changed {
+			r.repl[i] = s
+			return
+		}
+	}
+	if s, changed := redactValue(w, r.program); changed {
+		r.repl[i] = s
+	}
+}
+
+// splice is cmd with every replaced token's text swapped for its replacement.
+func (r *redactor) splice(cmd string) string {
 	var b strings.Builder
 	last := 0
-	for i, t := range toks {
-		r, ok := repl[i]
+	for i, t := range r.toks {
+		s, ok := r.repl[i]
 		if !ok {
 			continue
 		}
 		b.WriteString(cmd[last:t.start])
-		b.WriteString(quoteIfNeeded(r))
+		b.WriteString(quoteIfNeeded(s))
 		last = t.end
 	}
 	b.WriteString(cmd[last:])
-	return truncateRunes(b.String(), maxRedactedLen)
+	return b.String()
 }
 
 type nextKind int
