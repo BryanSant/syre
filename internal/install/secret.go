@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // WriteSecretFile atomically writes data (a config or a machine credential) to path so
@@ -42,11 +44,14 @@ func writeRestricted(path string, data []byte, restrict func(string) error) erro
 	if _, err := f.Write(data); err != nil {
 		return cleanup(fmt.Errorf("write %s: %w", tmp, err))
 	}
+	if err := f.Sync(); err != nil {
+		return cleanup(fmt.Errorf("write %s: %w", tmp, err))
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("write %s: %w", tmp, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicfile.Replace(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("install %s: %w", path, err)
 	}
