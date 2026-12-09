@@ -8,7 +8,9 @@ import { test, expect } from './fixtures';
 
 test.describe('popover presentation', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/');
+    // A phone lands on its inbox at /; the composer's pickers are in the Work view.
+    await page.goto('/work');
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
 
   test('pickers are bottom sheets on a phone and anchored on a desktop', async ({ page, isMobile }) => {

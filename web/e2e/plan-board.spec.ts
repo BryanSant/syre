@@ -34,7 +34,7 @@ async function createIssue(page: Page, opts: { kind: string; title: string; pare
 test.skip(({ isMobile }) => isMobile, 'the board is a desktop view');
 
 test('Work board: an issue blocked by another stays dimmed until that blocker is done', async ({ page, api }) => {
-  await page.goto('/');
+  await page.goto('/plan');
   const stamp = Date.now().toString(36);
   const epicTitle = `Checkout ${stamp}`;
   const titleA = `Schema ${stamp}`;
@@ -84,7 +84,7 @@ test('Work board: an issue blocked by another stays dimmed until that blocker is
 });
 
 test('an issue shows its external tracker ID, live, and either ID finds it (SYR-0Q9FS)', async ({ page, env, api }) => {
-  await page.goto('/');
+  await page.goto('/plan');
   const created = await api<{ id: string; sid: string; slug: string } | { issue: { id: string; sid: string; slug: string } }>('POST', '/api/issues', {
     kind: 'feature',
     title: 'Label by tracker ID',
