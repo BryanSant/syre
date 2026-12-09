@@ -206,9 +206,13 @@ func DecodeHubKey(s string) (ed25519.PublicKey, error) {
 func EncodeHubKey(pk ed25519.PublicKey) string { return base64.StdEncoding.EncodeToString(pk) }
 
 // LoadOrCreateSigner returns the hub's grant signing key at path (a raw ed25519 seed,
-// readable only by the hub's user), generating it the first time.
+// readable only by the hub's user), generating it the first time. A key file open to
+// other users is refused.
 func LoadOrCreateSigner(path string) (ed25519.PrivateKey, error) {
 	if b, err := os.ReadFile(path); err == nil {
+		if err := hubkey.CheckKeyFileMode(path); err != nil {
+			return nil, err
+		}
 		seed, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
 		if derr == nil && len(seed) == ed25519.SeedSize {
 			return ed25519.NewKeyFromSeed(seed), nil

@@ -23,11 +23,13 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/install"
 	"github.com/google/uuid"
+
+	"github.com/BryanSant/syre/internal/install"
 )
 
 // MarkerPrefix starts the comment of every authorized_keys line a hub manages.
@@ -321,11 +323,32 @@ func marshalPrivate(pk ed25519.PublicKey, sk ed25519.PrivateKey, comment string)
 	return pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: b})
 }
 
+// CheckKeyFileMode fails when the private key file at path is open to other users
+// (any group or other permission bit). Windows keeps a key private by its ACL
+// (install.WriteSecretFile), which this does not read.
+func CheckKeyFileMode(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if perm := info.Mode().Perm(); perm&0o077 != 0 {
+		return fmt.Errorf("private key %s is accessible by other users (mode %04o); run chmod 600 on it", path, perm)
+	}
+	return nil
+}
+
 // LoadOrCreate returns the public key of the hub key at path, generating the pair
 // (private key readable only by this user, public key at path+".pub") the first time.
+// An existing private key open to other users is refused, not used or replaced.
 func LoadOrCreate(path, comment string) (string, error) {
 	if pub, err := os.ReadFile(path + ".pub"); err == nil {
 		if _, err := os.Stat(path); err == nil {
+			if err := CheckKeyFileMode(path); err != nil {
+				return "", err
+			}
 			if s := strings.TrimSpace(string(pub)); strings.HasPrefix(s, "ssh-ed25519 ") {
 				return s, nil
 			}

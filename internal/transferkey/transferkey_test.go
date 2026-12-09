@@ -277,6 +277,26 @@ func TestHubKeyFiles(t *testing.T) {
 		if fi, _ := os.Stat(filepath.Join(dir, "grant-key")); fi.Mode().Perm() != 0o600 {
 			t.Fatalf("grant key mode %o", fi.Mode().Perm())
 		}
+		// A key other users can read is refused, as the secrets key file is.
+		if err := os.Chmod(filepath.Join(dir, "grant-key"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadOrCreateSigner(filepath.Join(dir, "grant-key")); err == nil {
+			t.Fatal("a world-readable grant key was used")
+		}
+		if err := os.Chmod(filepath.Join(dir, "grant-key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		daemonKey := DaemonKeyPath(dir, idA)
+		if _, err := LoadOrCreate(dir, idA); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(daemonKey, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadOrCreate(dir, idA); err == nil {
+			t.Fatal("a group-readable daemon key was used")
+		}
 	}
 	pub := EncodeHubKey(sk.Public().(ed25519.PublicKey))
 	if err := SaveHubKey(dir, "hub1", pub); err != nil {
