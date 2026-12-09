@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { E2E_AUTH_FILE, E2E_STATE_FILE } from './global-setup';
 
 /**
@@ -48,6 +48,28 @@ export async function signIn(page: Page, at = '/', key = loadEnv().adminToken): 
   await page.locator('#token').fill(key);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
+}
+
+/**
+ * Opens a fresh new-chat draft in the Work view's chat with a mock account selected
+ * ("mock2" by default: never exhausted).
+ */
+export async function newChat(page: Page, accountId: 'mock' | 'mock2' = 'mock2'): Promise<Locator> {
+  const chat = page.locator('[data-testid="chat-view"]');
+  await chat.getByTestId('new-chat').click();
+  // The page opens on the last chat, whose turn (the previous test's) may still be running:
+  // the new chat is then queued until it ends, and starting it clears the composer.
+  await expect(chat.getByTestId('new-chat')).toHaveAttribute('aria-label', 'New chat', { timeout: 15_000 });
+  await expect(chat.locator('[data-testid="status-pill"]:visible [data-status]').first()).toHaveAttribute('data-status', 'ready');
+  const chip = chat.getByTestId('account-chip');
+  // Capabilities arrive over the socket: wait until the mock accounts are known.
+  await expect(chip).toContainText('Mock');
+  await chip.click();
+  const menu = page.getByRole('menu', { name: 'Agent account' });
+  await menu.locator(`[data-account="${accountId}"]`).click();
+  await expect(menu).toBeHidden();
+  await expect(chip).toContainText(accountId === 'mock' ? /Mock(?! 2)/ : /Mock 2/);
+  return chat;
 }
 
 export const test = base.extend<{ env: E2EEnv; api: Api }>({

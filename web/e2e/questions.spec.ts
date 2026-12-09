@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { type Api, expect, test } from './fixtures';
+import { type Api, expect, newChat, test } from './fixtures';
 
 /**
  * Questions and steering (SYR-2Q0CH, PRD §5.8b) against the mock engine, which calls
@@ -10,22 +10,6 @@ import { type Api, expect, test } from './fixtures';
  */
 
 const QUESTION = 'Accept the shortened exit criteria on SYR-2Q0CH?';
-
-async function newChat(page: Page): Promise<Locator> {
-  const chat = page.locator('[data-testid="chat-view"]');
-  await chat.getByTestId('new-chat').click();
-  // The page opens on the last chat, whose turn (the previous test's) may still be running:
-  // the new chat is then queued until it ends, and starting it clears the composer.
-  await expect(chat.getByTestId('new-chat')).toHaveAttribute('aria-label', 'New chat', { timeout: 15_000 });
-  await expect(chat.locator('[data-testid="status-pill"]:visible [data-status]').first()).toHaveAttribute('data-status', 'ready');
-  const chip = chat.getByTestId('account-chip');
-  await expect(chip).toContainText('Mock');
-  await chip.click();
-  const menu = page.getByRole('menu', { name: 'Agent account' });
-  await menu.locator('[data-account="mock2"]').click();
-  await expect(menu).toBeHidden();
-  return chat;
-}
 
 async function send(chat: Locator, text: string): Promise<void> {
   await chat.getByTestId('composer-input').fill(text);

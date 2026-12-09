@@ -1,5 +1,5 @@
-import type { Locator, Page } from '@playwright/test';
-import { type Api, type E2EEnv, expect, test } from './fixtures';
+import type { Locator } from '@playwright/test';
+import { type Api, type E2EEnv, expect, newChat, test } from './fixtures';
 import { resumeFleetIfPaused } from './global-setup';
 
 /**
@@ -7,19 +7,6 @@ import { resumeFleetIfPaused } from './global-setup';
  * mid-turn, veto with a reason, drain a machine, Pause everything, release a hold.
  * Shares the hub and syred started by global-setup (--enable-mock-driver).
  */
-
-/** Opens a fresh new-chat draft with a mock account selected ("mock2": never exhausted). */
-async function newChat(page: Page): Promise<Locator> {
-  const chat = page.locator('[data-testid="chat-view"]');
-  await chat.getByTestId('new-chat').click();
-  const chip = chat.getByTestId('account-chip');
-  await expect(chip).toContainText('Mock');
-  await chip.click();
-  const menu = page.getByRole('menu', { name: 'Agent account' });
-  await menu.locator('[data-account="mock2"]').click();
-  await expect(menu).toBeHidden();
-  return chat;
-}
 
 async function send(chat: Locator, text: string): Promise<void> {
   await chat.getByTestId('composer-input').fill(text);

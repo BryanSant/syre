@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, newChat, test } from './fixtures';
 
 /**
  * Subscription-only acceptance flow (SYR-8Y5PS): chat with a logged-in agent CLI account and
@@ -14,21 +14,6 @@ import { expect, test } from './fixtures';
  * window is only a warning (the turn still runs), so the tests after the usage-limit ones,
  * and the phone project after the desktop one, do not depend on which accounts it used up.
  */
-
-/** Opens a fresh new-chat draft with the given mock account selected. */
-async function newChat(page: Page, accountId: 'mock' | 'mock2' = 'mock'): Promise<Locator> {
-  const chat = page.locator('[data-testid="chat-view"]');
-  await chat.getByTestId('new-chat').click();
-  const chip = chat.getByTestId('account-chip');
-  // Capabilities arrive over the socket: wait until the mock accounts are known.
-  await expect(chip).toContainText('Mock');
-  await chip.click();
-  const menu = page.getByRole('menu', { name: 'Agent account' });
-  await menu.locator(`[data-account="${accountId}"]`).click();
-  await expect(menu).toBeHidden();
-  await expect(chip).toContainText(accountId === 'mock' ? /Mock(?! 2)/ : /Mock 2/);
-  return chat;
-}
 
 /** The visible status pill (header on desktop, under the header on mobile). */
 function statusPill(chat: Locator): Locator {
