@@ -211,6 +211,23 @@ var defaultToolProbes = []toolProbe{
 	{name: "pi", bin: "pi", args: []string{"--version"}},
 }
 
+// authCheck is one safe auth/daemon readiness probe: a boolean only, never a secret
+// or an email.
+type authCheck struct {
+	name string
+	fn   func(context.Context) bool
+}
+
+// defaultAuthChecks are the auth/daemon readiness probes collectToolAndAuthCapabilities runs.
+var defaultAuthChecks = []authCheck{
+	{name: "gcloud", fn: gcloudAuthReady},
+	{name: "gh", fn: ghAuthReady},
+	{name: "kubectl", fn: kubectlContextReady},
+	{name: "aws", fn: awsCredentialsReady},
+	{name: "podman", fn: podmanReady},
+	{name: "docker", fn: dockerReady},
+}
+
 // collectToolAndAuthCapabilities runs the tool version probes and the auth readiness
 // checks in parallel. A probe that times out reports the tool as not available (it is
 // left out); executil logs the timeout.
@@ -245,87 +262,7 @@ func collectToolAndAuthCapabilities(ctx context.Context) (map[string]string, map
 	}
 
 	// Safe auth/daemon readiness probes (booleans ONLY — never inspect or transmit secrets/emails).
-	authChecks := []struct {
-		name string
-		fn   func(context.Context) bool
-	}{
-		{
-			name: "gcloud",
-			fn: func(ctx context.Context) bool {
-				bin, ok := drivers.FindBinary("gcloud")
-				if !ok {
-					return false
-				}
-				out, err := executil.Probe(ctx, 800*time.Millisecond, bin, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)")
-				return err == nil && strings.TrimSpace(string(out)) != ""
-			},
-		},
-		{
-			name: "gh",
-			fn: func(ctx context.Context) bool {
-				bin, ok := drivers.FindBinary("gh")
-				if !ok {
-					return false
-				}
-				_, err := executil.Probe(ctx, 800*time.Millisecond, bin, "auth", "status")
-				return err == nil
-			},
-		},
-		{
-			name: "kubectl",
-			fn: func(ctx context.Context) bool {
-				bin, ok := drivers.FindBinary("kubectl")
-				if !ok {
-					return false
-				}
-				out, err := executil.Probe(ctx, 600*time.Millisecond, bin, "config", "current-context")
-				return err == nil && strings.TrimSpace(string(out)) != ""
-			},
-		},
-		{
-			name: "aws",
-			fn: func(_ context.Context) bool {
-				if os.Getenv("AWS_PROFILE") != "" || os.Getenv("AWS_ACCESS_KEY_ID") != "" {
-					return true
-				}
-				home, _ := os.UserHomeDir()
-				if home == "" {
-					return false
-				}
-				if info, err := os.Stat(filepath.Join(home, ".aws", "credentials")); err == nil && info.Size() > 0 {
-					return true
-				}
-				if info, err := os.Stat(filepath.Join(home, ".aws", "config")); err == nil && info.Size() > 0 {
-					return true
-				}
-				return false
-			},
-		},
-		{
-			name: "podman",
-			fn: func(ctx context.Context) bool {
-				bin, ok := drivers.FindBinary("podman")
-				if !ok {
-					return false
-				}
-				_, err := executil.Probe(ctx, 700*time.Millisecond, bin, "info", "--format", "{{.Host.Arch}}")
-				return err == nil
-			},
-		},
-		{
-			name: "docker",
-			fn: func(ctx context.Context) bool {
-				bin, ok := drivers.FindBinary("docker")
-				if !ok {
-					return false
-				}
-				_, err := executil.Probe(ctx, 700*time.Millisecond, bin, "info", "--format", "{{.OSType}}")
-				return err == nil
-			},
-		},
-	}
-
-	for _, ac := range authChecks {
+	for _, ac := range defaultAuthChecks {
 		wg.Go(func() {
 			if ac.fn(ctx) {
 				mu.Lock()
@@ -343,6 +280,75 @@ func collectToolAndAuthCapabilities(ctx context.Context) (map[string]string, map
 		}
 	}
 	return tools, auth
+}
+
+// gcloudAuthReady reports whether gcloud has an active account.
+func gcloudAuthReady(ctx context.Context) bool {
+	bin, ok := drivers.FindBinary("gcloud")
+	if !ok {
+		return false
+	}
+	out, err := executil.Probe(ctx, 800*time.Millisecond, bin, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)")
+	return err == nil && strings.TrimSpace(string(out)) != ""
+}
+
+// ghAuthReady reports whether gh is logged in.
+func ghAuthReady(ctx context.Context) bool {
+	bin, ok := drivers.FindBinary("gh")
+	if !ok {
+		return false
+	}
+	_, err := executil.Probe(ctx, 800*time.Millisecond, bin, "auth", "status")
+	return err == nil
+}
+
+// kubectlContextReady reports whether kubectl has a current context.
+func kubectlContextReady(ctx context.Context) bool {
+	bin, ok := drivers.FindBinary("kubectl")
+	if !ok {
+		return false
+	}
+	out, err := executil.Probe(ctx, 600*time.Millisecond, bin, "config", "current-context")
+	return err == nil && strings.TrimSpace(string(out)) != ""
+}
+
+// awsCredentialsReady reports whether AWS credentials are configured: in the
+// environment, or a non-empty ~/.aws/credentials or ~/.aws/config.
+func awsCredentialsReady(_ context.Context) bool {
+	if os.Getenv("AWS_PROFILE") != "" || os.Getenv("AWS_ACCESS_KEY_ID") != "" {
+		return true
+	}
+	home, _ := os.UserHomeDir()
+	if home == "" {
+		return false
+	}
+	if info, err := os.Stat(filepath.Join(home, ".aws", "credentials")); err == nil && info.Size() > 0 {
+		return true
+	}
+	if info, err := os.Stat(filepath.Join(home, ".aws", "config")); err == nil && info.Size() > 0 {
+		return true
+	}
+	return false
+}
+
+// podmanReady reports whether podman's service answers.
+func podmanReady(ctx context.Context) bool {
+	bin, ok := drivers.FindBinary("podman")
+	if !ok {
+		return false
+	}
+	_, err := executil.Probe(ctx, 700*time.Millisecond, bin, "info", "--format", "{{.Host.Arch}}")
+	return err == nil
+}
+
+// dockerReady reports whether docker's daemon answers.
+func dockerReady(ctx context.Context) bool {
+	bin, ok := drivers.FindBinary("docker")
+	if !ok {
+		return false
+	}
+	_, err := executil.Probe(ctx, 700*time.Millisecond, bin, "info", "--format", "{{.OSType}}")
+	return err == nil
 }
 
 func isProbeTimeout(err error) bool {
