@@ -1083,142 +1083,177 @@ func (s *Server) handleListChatMessages(w http.ResponseWriter, r *http.Request) 
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }
 
+// attachmentUpload is one uploaded attachment: the machine and session it is for, its
+// name, and its bytes raw and base64-encoded.
+type attachmentUpload struct {
+	workerID   string
+	sessionID  string
+	filename   string
+	dataBase64 string
+	rawBytes   []byte
+}
+
 func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
-	var (
-		workerID   string
-		sessionID  string
-		filename   string
-		dataBase64 string
-		rawBytes   []byte
-	)
-
-	ct := r.Header.Get("Content-Type")
-	if strings.HasPrefix(ct, "multipart/form-data") {
-		if err := r.ParseMultipartForm(worker.MaxAttachmentBytes + 1024*1024); err != nil {
-			if isBodyTooLarge(err) {
-				hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
-				return
-			}
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart upload: " + err.Error()})
-			return
-		}
-		workerID = strings.TrimSpace(r.FormValue("worker_id"))
-		sessionID = strings.TrimSpace(r.FormValue("session_id"))
-		file, hdr, err := r.FormFile("file")
-		if err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "missing file field"})
-			return
-		}
-		defer file.Close()
-		limited := io.LimitReader(file, worker.MaxAttachmentBytes+1)
-		rawBytes, err = io.ReadAll(limited)
-		if err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		if len(rawBytes) > worker.MaxAttachmentBytes {
-			hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
-			return
-		}
-		filename = hdr.Filename
-		dataBase64 = base64.StdEncoding.EncodeToString(rawBytes)
+	var up attachmentUpload
+	var ok bool
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		up, ok = readMultipartAttachment(w, r)
 	} else {
-		var body struct {
-			WorkerID   string `json:"worker_id"`
-			SessionID  string `json:"session_id"`
-			Filename   string `json:"filename"`
-			DataBase64 string `json:"data_base64"`
-		}
-		if !hubapi.DecodeJSON(w, r, &body) {
-			return
-		}
-		workerID = strings.TrimSpace(body.WorkerID)
-		sessionID = strings.TrimSpace(body.SessionID)
-		filename = strings.TrimSpace(body.Filename)
-		dataBase64 = strings.TrimSpace(body.DataBase64)
-		var err error
-		rawBytes, err = base64.StdEncoding.DecodeString(dataBase64)
-		if err != nil || len(rawBytes) == 0 {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or empty base64 file data"})
-			return
-		}
-		if len(rawBytes) > worker.MaxAttachmentBytes {
-			hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
-			return
-		}
+		up, ok = readJSONAttachment(w, r)
 	}
-
-	// Resolve target worker (explicit -> localhost -> first online worker).
-	if workerID == "" {
-		workers, _ := s.store.ListWorkers(r.Context())
-		for _, wk := range workers {
-			if wk.Status == store.WorkerOnline && s.hub.IsWorkerConnected(wk.ID) &&
-				(strings.EqualFold(wk.Name, "localhost") || strings.EqualFold(wk.HostGroup, "localhost") || wk.Tags["local"] == "true") {
-				workerID = wk.ID
-				break
-			}
-		}
-		if workerID == "" {
-			for _, wk := range workers {
-				if wk.Status == store.WorkerOnline && s.hub.IsWorkerConnected(wk.ID) {
-					workerID = wk.ID
-					break
-				}
-			}
-		}
-	}
-
-	if workerID != "" && s.hub.IsWorkerConnected(workerID) {
-		rpcCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		env, err := s.hub.RequestWorker(rpcCtx, workerID, protocol.MsgFileUpload, protocol.FileUploadRequest{
-			SessionID:  sessionID,
-			Filename:   filename,
-			DataBase64: dataBase64,
-		})
-		if err != nil {
-			hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-			return
-		}
-		res, err := protocol.DecodePayload[protocol.FileUploadResult](env)
-		if err != nil {
-			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		if !res.OK {
-			hubapi.WriteJSON(w, http.StatusBadRequest, res)
-			return
-		}
-		out := map[string]any{
-			"ok":          true,
-			"worker_id":   workerID,
-			"remote_path": res.RemotePath,
-			"filename":    res.Filename,
-			"size":        res.Size,
-		}
-		if mt, ok := s.hub.stagedImages.Stage(res.RemotePath, res.Filename, rawBytes); ok {
-			out["is_image"] = true
-			out["media_type"] = mt
-		}
-		hubapi.WriteJSON(w, http.StatusCreated, out)
+	if !ok {
 		return
 	}
-
+	// Resolve target worker (explicit -> localhost -> first online worker).
+	if up.workerID == "" {
+		up.workerID = s.defaultAttachmentWorker(r.Context())
+	}
+	if up.workerID != "" && s.hub.IsWorkerConnected(up.workerID) {
+		s.uploadAttachmentToWorker(w, r, up)
+		return
+	}
 	// Local controller fallback when no worker daemon is currently connected.
-	savedPath, err := worker.SaveScratchAttachment("", sessionID, filename, rawBytes)
+	s.saveLocalAttachment(w, up)
+}
+
+// readMultipartAttachment reads a multipart upload's machine, session and file; false
+// when it answered an error.
+func readMultipartAttachment(w http.ResponseWriter, r *http.Request) (attachmentUpload, bool) {
+	var up attachmentUpload
+	if err := r.ParseMultipartForm(worker.MaxAttachmentBytes + 1024*1024); err != nil {
+		if isBodyTooLarge(err) {
+			hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
+			return up, false
+		}
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart upload: " + err.Error()})
+		return up, false
+	}
+	up.workerID = strings.TrimSpace(r.FormValue("worker_id"))
+	up.sessionID = strings.TrimSpace(r.FormValue("session_id"))
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "missing file field"})
+		return up, false
+	}
+	defer file.Close()
+	limited := io.LimitReader(file, worker.MaxAttachmentBytes+1)
+	up.rawBytes, err = io.ReadAll(limited)
+	if err != nil {
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return up, false
+	}
+	if len(up.rawBytes) > worker.MaxAttachmentBytes {
+		hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
+		return up, false
+	}
+	up.filename = hdr.Filename
+	up.dataBase64 = base64.StdEncoding.EncodeToString(up.rawBytes)
+	return up, true
+}
+
+// readJSONAttachment reads a JSON upload's machine, session and base64 file; false when
+// it answered an error.
+func readJSONAttachment(w http.ResponseWriter, r *http.Request) (attachmentUpload, bool) {
+	var body struct {
+		WorkerID   string `json:"worker_id"`
+		SessionID  string `json:"session_id"`
+		Filename   string `json:"filename"`
+		DataBase64 string `json:"data_base64"`
+	}
+	if !hubapi.DecodeJSON(w, r, &body) {
+		return attachmentUpload{}, false
+	}
+	up := attachmentUpload{
+		workerID:   strings.TrimSpace(body.WorkerID),
+		sessionID:  strings.TrimSpace(body.SessionID),
+		filename:   strings.TrimSpace(body.Filename),
+		dataBase64: strings.TrimSpace(body.DataBase64),
+	}
+	var err error
+	up.rawBytes, err = base64.StdEncoding.DecodeString(up.dataBase64)
+	if err != nil || len(up.rawBytes) == 0 {
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or empty base64 file data"})
+		return up, false
+	}
+	if len(up.rawBytes) > worker.MaxAttachmentBytes {
+		hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
+		return up, false
+	}
+	return up, true
+}
+
+// defaultAttachmentWorker is the machine an upload naming none goes to: a connected
+// local machine, else the first connected one ("" when none is).
+func (s *Server) defaultAttachmentWorker(ctx context.Context) string {
+	workers, _ := s.store.ListWorkers(ctx)
+	for _, wk := range workers {
+		if wk.Status == store.WorkerOnline && s.hub.IsWorkerConnected(wk.ID) &&
+			(strings.EqualFold(wk.Name, "localhost") || strings.EqualFold(wk.HostGroup, "localhost") || wk.Tags["local"] == "true") {
+			return wk.ID
+		}
+	}
+	for _, wk := range workers {
+		if wk.Status == store.WorkerOnline && s.hub.IsWorkerConnected(wk.ID) {
+			return wk.ID
+		}
+	}
+	return ""
+}
+
+// uploadAttachmentToWorker sends the upload to its machine and answers where it was
+// saved, staging it when it is an image.
+func (s *Server) uploadAttachmentToWorker(w http.ResponseWriter, r *http.Request, up attachmentUpload) {
+	rpcCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	env, err := s.hub.RequestWorker(rpcCtx, up.workerID, protocol.MsgFileUpload, protocol.FileUploadRequest{
+		SessionID:  up.sessionID,
+		Filename:   up.filename,
+		DataBase64: up.dataBase64,
+	})
+	if err != nil {
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	res, err := protocol.DecodePayload[protocol.FileUploadResult](env)
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	safeName := worker.SanitizeAttachmentFilename(filename)
+	if !res.OK {
+		hubapi.WriteJSON(w, http.StatusBadRequest, res)
+		return
+	}
+	out := map[string]any{
+		"ok":          true,
+		"worker_id":   up.workerID,
+		"remote_path": res.RemotePath,
+		"filename":    res.Filename,
+		"size":        res.Size,
+	}
+	if mt, ok := s.hub.stagedImages.Stage(res.RemotePath, res.Filename, up.rawBytes); ok {
+		out["is_image"] = true
+		out["media_type"] = mt
+	}
+	hubapi.WriteJSON(w, http.StatusCreated, out)
+}
+
+// saveLocalAttachment saves the upload in the hub's own scratch directory and answers
+// where, staging it when it is an image.
+func (s *Server) saveLocalAttachment(w http.ResponseWriter, up attachmentUpload) {
+	savedPath, err := worker.SaveScratchAttachment("", up.sessionID, up.filename, up.rawBytes)
+	if err != nil {
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	safeName := worker.SanitizeAttachmentFilename(up.filename)
 	out := map[string]any{
 		"ok":          true,
 		"worker_id":   "controller-local",
 		"remote_path": savedPath,
 		"filename":    safeName,
-		"size":        int64(len(rawBytes)),
+		"size":        int64(len(up.rawBytes)),
 	}
-	if mt, ok := s.hub.stagedImages.Stage(savedPath, safeName, rawBytes); ok {
+	if mt, ok := s.hub.stagedImages.Stage(savedPath, safeName, up.rawBytes); ok {
 		out["is_image"] = true
 		out["media_type"] = mt
 	}
