@@ -373,43 +373,59 @@ func (c *Client) FindPR(ctx context.Context, r forge.Repo, head, base string) (f
 	if len(list) == 0 {
 		return forge.PR{}, fmt.Errorf("%w: no open MR for %s -> %s", forge.ErrNotFound, head, base)
 	}
-	checks := c.checksForMR(ctx, r, list[0])
+	checks, _ := c.checksForMR(ctx, r, list[0]) // informational: none when unread
 	return list[0].toForgePR(checks), nil
 }
 
 func (c *Client) GetPR(ctx context.Context, r forge.Repo, number int) (forge.PR, error) {
-	endpoint := fmt.Sprintf("%s%s/merge_requests/%d", c.apiBase, projectPath(r.FullName()), number)
-	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
+	raw, err := c.getMRRaw(ctx, r, number)
 	if err != nil {
 		return forge.PR{}, err
 	}
-	if status != http.StatusOK {
-		return forge.PR{}, mapHTTPError(status, data, "get MR")
-	}
-	var raw glMR
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return forge.PR{}, fmt.Errorf("gitlab: decode MR: %w", err)
-	}
-	checks := c.checksForMR(ctx, r, raw)
+	checks, _ := c.checksForMR(ctx, r, raw) // informational: none when unread
 	return raw.toForgePR(checks), nil
 }
 
-func (c *Client) checksForMR(ctx context.Context, r forge.Repo, mr glMR) forge.ChecksState {
+func (c *Client) getMRRaw(ctx context.Context, r forge.Repo, number int) (glMR, error) {
+	endpoint := fmt.Sprintf("%s%s/merge_requests/%d", c.apiBase, projectPath(r.FullName()), number)
+	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return glMR{}, err
+	}
+	if status != http.StatusOK {
+		return glMR{}, mapHTTPError(status, data, "get MR")
+	}
+	var raw glMR
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return glMR{}, fmt.Errorf("gitlab: decode MR: %w", err)
+	}
+	return raw, nil
+}
+
+// checksForMR is the state of an MR's head pipeline (none when it has none; none, with
+// the error, when it cannot be read).
+func (c *Client) checksForMR(ctx context.Context, r forge.Repo, mr glMR) (forge.ChecksState, error) {
 	if mr.HeadPipeline != nil && mr.HeadPipeline.Status != "" {
-		return mapPipelineStatus(mr.HeadPipeline.Status)
+		return mapPipelineStatus(mr.HeadPipeline.Status), nil
 	}
 	endpoint := fmt.Sprintf("%s%s/merge_requests/%d/pipelines?per_page=1", c.apiBase, projectPath(r.FullName()), mr.IID)
 	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
-	if err != nil || status != http.StatusOK {
-		return forge.ChecksNone
+	if err != nil {
+		return forge.ChecksNone, err
+	}
+	if status != http.StatusOK {
+		return forge.ChecksNone, mapHTTPError(status, data, "list MR pipelines")
 	}
 	var pipelines []struct {
 		Status string `json:"status"`
 	}
-	if json.Unmarshal(data, &pipelines) != nil || len(pipelines) == 0 {
-		return forge.ChecksNone
+	if err := json.Unmarshal(data, &pipelines); err != nil {
+		return forge.ChecksNone, fmt.Errorf("gitlab: decode MR pipelines: %w", err)
 	}
-	return mapPipelineStatus(pipelines[0].Status)
+	if len(pipelines) == 0 {
+		return forge.ChecksNone, nil
+	}
+	return mapPipelineStatus(pipelines[0].Status), nil
 }
 
 type glPipeline struct {
@@ -512,13 +528,16 @@ func (c *Client) MergePR(ctx context.Context, r forge.Repo, number int, req forg
 
 	mwps := false
 	if req.WhenChecksPass {
-		pr, err := c.GetPR(ctx, r, number)
+		raw, err := c.getMRRaw(ctx, r, number)
 		if err != nil {
 			return forge.MergeResult{}, err
 		}
-		if pr.Checks == forge.ChecksPending {
-			mwps = true
+		checks, err := c.checksForMR(ctx, r, raw)
+		if err != nil {
+			// Unread checks may be running: merging now would skip them.
+			return forge.MergeResult{}, fmt.Errorf("gitlab: read the MR's pipeline before merging: %w", err)
 		}
+		mwps = checks == forge.ChecksPending
 	}
 
 	payload := map[string]any{

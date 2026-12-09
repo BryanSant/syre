@@ -78,7 +78,7 @@ func TestCommitChecks(t *testing.T) {
 	}
 
 	// The PR view's checks are the same combined state.
-	if got := c.checksForSHA(context.Background(), forge.Repo{Owner: "acme", Name: "api"}, sha); got != forge.ChecksFailed {
+	if got, err := c.checksForSHA(context.Background(), forge.Repo{Owner: "acme", Name: "api"}, sha); err != nil || got != forge.ChecksFailed {
 		t.Fatalf("checksForSHA = %s", got)
 	}
 }

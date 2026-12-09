@@ -351,7 +351,8 @@ func (c *Client) FindPR(ctx context.Context, r forge.Repo, head, base string) (f
 		return forge.PR{}, fmt.Errorf("%w: no open PR for %s -> %s", forge.ErrNotFound, head, base)
 	}
 	pr := list.Values[0]
-	return pr.toForgePR(c.prChecks(ctx, r, pr.ID)), nil
+	checks, _ := c.prChecks(ctx, r, pr.ID) // informational: none when unread
+	return pr.toForgePR(checks), nil
 }
 
 func (c *Client) getPR(ctx context.Context, r forge.Repo, number int) (bbPR, error) {
@@ -365,16 +366,18 @@ func (c *Client) GetPR(ctx context.Context, r forge.Repo, number int) (forge.PR,
 	if err != nil {
 		return forge.PR{}, err
 	}
-	return pr.toForgePR(c.prChecks(ctx, r, number)), nil
+	checks, _ := c.prChecks(ctx, r, number) // informational: none when unread
+	return pr.toForgePR(checks), nil
 }
 
-// prChecks is the combined state of a PR's statuses (none when they cannot be read).
-func (c *Client) prChecks(ctx context.Context, r forge.Repo, number int) forge.ChecksState {
+// prChecks is the combined state of a PR's statuses (none, with the error, when they
+// cannot be read).
+func (c *Client) prChecks(ctx context.Context, r forge.Repo, number int) (forge.ChecksState, error) {
 	statuses, err := all[bbStatus](ctx, c, fmt.Sprintf("%s%s/pullrequests/%d/statuses?pagelen=100", c.apiBase, repoPath(r), number), "PR statuses")
 	if err != nil {
-		return forge.ChecksNone
+		return forge.ChecksNone, err
 	}
-	return forge.Combine(checksOf(statuses))
+	return forge.Combine(checksOf(statuses)), nil
 }
 
 // strategy is Bitbucket's name for a merge method.
@@ -398,8 +401,15 @@ func (c *Client) MergePR(ctx context.Context, r forge.Repo, number int, req forg
 	if method == "" {
 		method = forge.Squash
 	}
-	if req.WhenChecksPass && c.prChecks(ctx, r, number) == forge.ChecksPending {
-		return forge.MergeResult{}, fmt.Errorf("%w: checks are still running and Bitbucket cannot merge when they pass; approve again once they passed", forge.ErrNotMergeable)
+	if req.WhenChecksPass {
+		checks, err := c.prChecks(ctx, r, number)
+		if err != nil {
+			// Unread checks may be running: merging now would skip them.
+			return forge.MergeResult{}, fmt.Errorf("bitbucket: read the PR's checks before merging: %w", err)
+		}
+		if checks == forge.ChecksPending {
+			return forge.MergeResult{}, fmt.Errorf("%w: checks are still running and Bitbucket cannot merge when they pass; approve again once they passed", forge.ErrNotMergeable)
+		}
 	}
 	payload := map[string]any{"merge_strategy": strategy(method), "close_source_branch": false}
 	if msg := strings.TrimSpace(strings.Join([]string{req.CommitTitle, req.CommitMessage}, "\n\n")); msg != "" {

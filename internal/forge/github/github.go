@@ -321,7 +321,7 @@ func (c *Client) FindPR(ctx context.Context, r forge.Repo, head, base string) (f
 	if len(list) == 0 {
 		return forge.PR{}, fmt.Errorf("%w: no open PR for %s -> %s", forge.ErrNotFound, head, base)
 	}
-	checks := c.checksForSHA(ctx, r, list[0].Head.SHA)
+	checks, _ := c.checksForSHA(ctx, r, list[0].Head.SHA) // informational: none when unread
 	return list[0].toForgePR(checks), nil
 }
 
@@ -346,21 +346,21 @@ func (c *Client) GetPR(ctx context.Context, r forge.Repo, number int) (forge.PR,
 	if err != nil {
 		return forge.PR{}, err
 	}
-	checks := c.checksForSHA(ctx, r, raw.Head.SHA)
+	checks, _ := c.checksForSHA(ctx, r, raw.Head.SHA) // informational: none when unread
 	return raw.toForgePR(checks), nil
 }
 
-// checksForSHA is the combined state of a PR head's checks (none when they cannot be
-// read: a PR's checks are informational).
-func (c *Client) checksForSHA(ctx context.Context, r forge.Repo, sha string) forge.ChecksState {
+// checksForSHA is the combined state of a PR head's checks (none, with the error, when
+// they cannot be read).
+func (c *Client) checksForSHA(ctx context.Context, r forge.Repo, sha string) (forge.ChecksState, error) {
 	if sha == "" {
-		return forge.ChecksNone
+		return forge.ChecksNone, nil
 	}
 	st, err := c.commitStatus(ctx, r, sha, false)
 	if err != nil {
-		return forge.ChecksNone
+		return forge.ChecksNone, err
 	}
-	return st.State
+	return st.State, nil
 }
 
 // statusState is a commit status's state.
@@ -550,7 +550,11 @@ func (c *Client) MergePR(ctx context.Context, r forge.Repo, number int, req forg
 		if err != nil {
 			return forge.MergeResult{}, err
 		}
-		checks := c.checksForSHA(ctx, r, raw.Head.SHA)
+		checks, err := c.checksForSHA(ctx, r, raw.Head.SHA)
+		if err != nil {
+			// Unread checks may be running: merging now would skip them.
+			return forge.MergeResult{}, fmt.Errorf("github: read the PR's checks before merging: %w", err)
+		}
 		if checks == forge.ChecksPending {
 			if err := c.enableAutoMerge(ctx, raw.NodeID, method, req.CommitTitle, req.CommitMessage); err != nil {
 				return forge.MergeResult{}, err

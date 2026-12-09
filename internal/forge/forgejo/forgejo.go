@@ -317,7 +317,7 @@ func (c *Client) FindPR(ctx context.Context, r forge.Repo, head, base string) (f
 			if wantOwner != "" && p.Head.Repo != nil && !strings.EqualFold(p.Head.Repo.Owner.Login, wantOwner) {
 				continue
 			}
-			checks := c.checksForSHA(ctx, r, p.Head.SHA)
+			checks, _ := c.checksForSHA(ctx, r, p.Head.SHA) // informational: none when unread
 			return p.toForgePR(checks), nil
 		}
 		if len(list) < pageLimit {
@@ -328,33 +328,41 @@ func (c *Client) FindPR(ctx context.Context, r forge.Repo, head, base string) (f
 }
 
 func (c *Client) GetPR(ctx context.Context, r forge.Repo, number int) (forge.PR, error) {
-	endpoint := fmt.Sprintf("%s%s/pulls/%d", c.apiBase, repoPath(r), number)
-	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
+	raw, err := c.getPRRaw(ctx, r, number)
 	if err != nil {
 		return forge.PR{}, err
 	}
-	if status != http.StatusOK {
-		return forge.PR{}, mapHTTPError(status, data, "get PR")
-	}
-	var raw fjPR
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return forge.PR{}, fmt.Errorf("forgejo: decode PR: %w", err)
-	}
-	checks := c.checksForSHA(ctx, r, raw.Head.SHA)
+	checks, _ := c.checksForSHA(ctx, r, raw.Head.SHA) // informational: none when unread
 	return raw.toForgePR(checks), nil
 }
 
-// checksForSHA is the combined state of a PR head's statuses (none when they cannot be
-// read: a PR's checks are informational).
-func (c *Client) checksForSHA(ctx context.Context, r forge.Repo, sha string) forge.ChecksState {
+func (c *Client) getPRRaw(ctx context.Context, r forge.Repo, number int) (fjPR, error) {
+	endpoint := fmt.Sprintf("%s%s/pulls/%d", c.apiBase, repoPath(r), number)
+	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fjPR{}, err
+	}
+	if status != http.StatusOK {
+		return fjPR{}, mapHTTPError(status, data, "get PR")
+	}
+	var raw fjPR
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fjPR{}, fmt.Errorf("forgejo: decode PR: %w", err)
+	}
+	return raw, nil
+}
+
+// checksForSHA is the combined state of a PR head's statuses (none, with the error, when
+// they cannot be read).
+func (c *Client) checksForSHA(ctx context.Context, r forge.Repo, sha string) (forge.ChecksState, error) {
 	if sha == "" {
-		return forge.ChecksNone
+		return forge.ChecksNone, nil
 	}
 	st, err := c.CommitChecks(ctx, r, sha)
 	if err != nil {
-		return forge.ChecksNone
+		return forge.ChecksNone, err
 	}
-	return st.State
+	return st.State, nil
 }
 
 // statusState is a commit status's state.
@@ -427,13 +435,16 @@ func (c *Client) MergePR(ctx context.Context, r forge.Repo, number int, req forg
 
 	whenChecks := false
 	if req.WhenChecksPass {
-		pr, err := c.GetPR(ctx, r, number)
+		raw, err := c.getPRRaw(ctx, r, number)
 		if err != nil {
 			return forge.MergeResult{}, err
 		}
-		if pr.Checks == forge.ChecksPending {
-			whenChecks = true
+		checks, err := c.checksForSHA(ctx, r, raw.Head.SHA)
+		if err != nil {
+			// Unread checks may be running: merging now would skip them.
+			return forge.MergeResult{}, fmt.Errorf("forgejo: read the PR's checks before merging: %w", err)
 		}
+		whenChecks = checks == forge.ChecksPending
 	}
 
 	payload := map[string]any{
