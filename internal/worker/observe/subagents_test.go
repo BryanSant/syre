@@ -136,3 +136,28 @@ func TestSubagentDetailKeepsSeqWhenCut(t *testing.T) {
 		}
 	}
 }
+
+// A Codex sub-agent's rollout is found in its parent's day directory, or a day after
+// when the session ran past midnight.
+func TestFindCodexSubagentRolloutLooksInTheParentsDays(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "sessions")
+	write := func(rel string) string {
+		p := filepath.Join(home, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	parent := write("2026/12/31/rollout-2026-12-31T23-00-00-parent.jsonl")
+	same := write("2026/12/31/rollout-2026-12-31T23-10-00-t1.jsonl")
+	next := write("2027/01/01/rollout-2027-01-01T00-10-00-t2.jsonl")
+	write("2026/11/01/rollout-2026-11-01T00-00-00-t3.jsonl") // before the parent: not its
+	for id, want := range map[string]string{"t1": same, "t2": next, "t3": ""} {
+		if got := findCodexSubagentRollout(parent, id); got != want {
+			t.Errorf("thread %s: %q, want %q", id, got, want)
+		}
+	}
+}

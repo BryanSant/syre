@@ -413,22 +413,37 @@ func findCodexSubagentRollout(sessionPath, threadID string) string {
 	if sessionPath == "" || threadID == "" || strings.ContainsAny(threadID, `/\`) {
 		return ""
 	}
-	// sessionPath = <home>/sessions/YYYY/MM/DD/rollout-...jsonl -> 4 levels up is <home>/sessions
-	sessionsDir := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(sessionPath))))
+	// The thread starts during its parent's session: nearly always in the parent's day
+	// directory, so that is looked in first (every poll asks; the whole tree is years).
+	name := "rollout-*-" + threadID + ".jsonl"
+	if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(sessionPath), name)); len(matches) > 0 {
+		return matches[0]
+	}
+	// A session running past midnight: the next days' directories
+	// (sessionPath = <home>/sessions/YYYY/MM/DD/rollout-...jsonl).
+	dayDir := filepath.Dir(sessionPath)
+	monthDir := filepath.Dir(dayDir)
+	yearDir := filepath.Dir(monthDir)
+	sessionsDir := filepath.Dir(yearDir)
 	if filepath.Base(sessionsDir) != "sessions" {
-		// Fall back to sibling search in the same day directory (tests).
-		matches, _ := filepath.Glob(filepath.Join(filepath.Dir(sessionPath), "rollout-*-"+threadID+".jsonl"))
-		if len(matches) > 0 {
-			return matches[0]
-		}
 		return ""
 	}
-	matches, _ := filepath.Glob(filepath.Join(sessionsDir, "*", "*", "*", "rollout-*-"+threadID+".jsonl"))
-	if len(matches) > 0 {
-		return matches[0]
+	day, err := time.Parse("2006/01/02", filepath.Base(yearDir)+"/"+filepath.Base(monthDir)+"/"+filepath.Base(dayDir))
+	if err != nil {
+		return ""
+	}
+	for n := 1; n <= codexSubagentLaterDays; n++ {
+		d := day.AddDate(0, 0, n)
+		if matches, _ := filepath.Glob(filepath.Join(sessionsDir, d.Format("2006"), d.Format("01"), d.Format("02"), name)); len(matches) > 0 {
+			return matches[0]
+		}
 	}
 	return ""
 }
+
+// codexSubagentLaterDays is how many days after its parent's a sub-agent's rollout is
+// looked for.
+const codexSubagentLaterDays = 2
 
 type codexSubagentReader struct{}
 
