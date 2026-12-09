@@ -419,6 +419,51 @@ controller keeps `h.mods` (bus, services, pins) for the surfaces that are its ow
 `inspect`, pulse, Settings → Storage. Code outside the root reaches a domain through its
 `Service` only.
 
+## Core packages
+
+The legacy core in `internal/controller` is split, cluster by cluster, into sibling core
+packages (`internal/<name>`, singular; `internal/<name>http` only where REST handlers
+move). A core package is not a factory domain: it has no store of its own and no events,
+and it may use `store` types behind a narrow `Store` interface it declares (which
+`store.Store` satisfies), as `internal/tracker` and `internal/orchestrator` do. Like a
+domain it has one `Service`, built by `New(Deps)`, and it never imports
+`internal/controller`, `internal/worker` or another core package: every cross-package
+edge is an adapter in the controller.
+
+What the controller gives a core package:
+
+- **Kernel adapters** (`internal/controller/kernel.go`): `hubLinks` (`fleet.Links` and
+  `Send`, `Disconnect`), `hubChats` (send a chat a turn, emit an event into it, with
+  `hubchat.SendRequest` and `hubchat.EmitOpts`), `hubTimeline` (record a fleet event),
+  `hubBackground` (run work on the hub's lifetime), `browserUpdates` and `hubAudit`.
+  A package's own adapters, which bridge it to the controller's other clusters, live in
+  `internal/controller/wire_<name>.go`.
+- **`fleet.Links`** (`Linked`, `Request`, `Label`) beside `fleet.Dispatcher`. Machine
+  messages are registered with `Dispatcher.Handle`, link hooks with `Watch`
+  (`Watcher.Disconnected` runs when the machine's current link ends). `fleettest` fakes
+  both.
+- **Leaf packages** for what every cluster used from the controller's helpers:
+  `hubapi` (JSON in and out of handlers), `audit` (actions, sources, the actor in a
+  context), `cause` (the cause model's context and phrasing), `hubchat`, `textutil`,
+  `ids.Resolve` (a ref to an id, behind `ids.Resolver`).
+
+Inside the controller, every cluster already has the shape it will have once it moves,
+so an extraction edits only its own files:
+
+- its `Hub` (or `Server`) state is a part struct declared in its own file and embedded
+  in `Hub`; `NewHub` and `Shutdown` call the parts' `init`, `start` and `stop` in a fixed
+  order;
+- its machine messages and link hooks are registered with the dispatcher in its part's
+  `init` (`dispatch_order_test.go` pins the order the parts' hooks run in);
+- its routes are registered by its own `registerXRoutes`; an extraction replaces the body
+  with a `hubapi.Module` mounted through `mountModules`;
+- its per-chat MCP tools are a provider its part registers with `addChatTools`.
+
+`TestHubImportBoundaries` (`internal/controller/import_guard_test.go`) derives its
+package sets from `go list`: nothing under `internal/` outside the controller's tree
+imports it, and nothing the hub links in, other than the daemon's own tree, imports
+`internal/worker`. A new core package is guarded without being added to a list.
+
 ## Deliberately not done
 
 - **No network layer.** No gRPC, no service discovery, no second binary. In-process calls
