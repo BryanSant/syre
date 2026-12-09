@@ -28,7 +28,7 @@ Every Syre-managed run resolves an `AgentSetupMode` with precedence **Issue > Pr
    - Uses the host user's native CLI configuration directly, injecting subscription env-based auth only when explicitly overridden.
    - Aligns cleanly with host-native observation and resuming external (non-Syre) sessions.
 
-### 2. Hub Database Schema (`internal/store/sqlite/migrations/001_schema.sql`)
+### 2. Hub Database Schema (`internal/store/sqlite/schema/base.sql`)
 
 Add `agent_profiles` directly to the base SQLite schema (pre-1.0.0 policy: no migrations):
 

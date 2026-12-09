@@ -1,5 +1,5 @@
 -- Syre schema: the only schema file. Schema changes edit this file in place; a database
--- created from any other version of it is refused (see migrate.go), never upgraded.
+-- created from any other version of it is refused (see schema.go), never upgraded.
 --
 -- IDs: every entity table has two identifiers.
 --   id  UUIDv7 primary key. Every foreign key column holds one, as do the hub<->worker

@@ -21,9 +21,9 @@ var ErrIncompatibleSchema = errors.New("this database was made by a different Sy
 	"delete your Syre home (~/.syre, or the directory --home / $SYRE_HOME names) and re-run `syre setup`")
 
 // schemaFile is the base schema file. Schema changes edit it in place.
-const schemaFile = "001_schema.sql"
+const schemaFile = "base.sql"
 
-//go:embed migrations/001_schema.sql
+//go:embed schema/base.sql
 var schemaSQL string
 
 // Schema is a factory domain's own schema file (docs/design/modules.md, "Stores and
@@ -32,7 +32,7 @@ var schemaSQL string
 // (RegisterSchema), so every build that links the domain creates and accepts its
 // tables. Like the base schema it is edited in place; there are no upgrade files.
 type Schema struct {
-	// File names it in schema_migrations ("pipeline.sql").
+	// File names it in schema_files ("pipeline.sql").
 	File string
 	SQL  string
 	// Storage puts its tables in the Settings → Storage breakdown.
@@ -107,20 +107,20 @@ func applySchema(ctx context.Context, db *sql.DB) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `
-		CREATE TABLE schema_migrations (
-			name TEXT PRIMARY KEY,
-			applied_at TEXT NOT NULL,
-			checksum TEXT NOT NULL
+		CREATE TABLE schema_files (
+			file       TEXT PRIMARY KEY,
+			created_at TEXT NOT NULL,
+			checksum   TEXT NOT NULL
 		)
 	`); err != nil {
-		return fmt.Errorf("create schema_migrations table: %w", err)
+		return fmt.Errorf("create schema_files table: %w", err)
 	}
 	for _, f := range files {
 		if _, err := tx.ExecContext(ctx, f.SQL); err != nil {
 			return fmt.Errorf("apply %s: %w", f.File, err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations (name, applied_at, checksum) VALUES (?, ?, ?)`,
+			`INSERT INTO schema_files (file, created_at, checksum) VALUES (?, ?, ?)`,
 			f.File, FormatTime(time.Now()), checksumOf(f.SQL),
 		); err != nil {
 			return fmt.Errorf("record %s: %w", f.File, err)
@@ -132,12 +132,12 @@ func applySchema(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// checkSchema refuses a non-empty database unless schema_migrations records exactly
+// checkSchema refuses a non-empty database unless schema_files records exactly
 // files with the checksums of the schema this build ships.
 func checkSchema(ctx context.Context, db *sql.DB, files []Schema) error {
-	rows, err := db.QueryContext(ctx, `SELECT name, checksum FROM schema_migrations`)
+	rows, err := db.QueryContext(ctx, `SELECT file, checksum FROM schema_files`)
 	if err != nil {
-		// No schema_migrations table (or not this shape): not a database this build made.
+		// No schema_files table (or not this shape): not a database this build made.
 		return ErrIncompatibleSchema
 	}
 	defer rows.Close()
@@ -149,7 +149,7 @@ func checkSchema(ctx context.Context, db *sql.DB, files []Schema) error {
 	for rows.Next() {
 		var name, sum string
 		if err := rows.Scan(&name, &sum); err != nil {
-			return fmt.Errorf("read schema_migrations: %w", err)
+			return fmt.Errorf("read schema_files: %w", err)
 		}
 		n++
 		if w, ok := want[name]; !ok || sum != w {
@@ -157,7 +157,7 @@ func checkSchema(ctx context.Context, db *sql.DB, files []Schema) error {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read schema_migrations: %w", err)
+		return fmt.Errorf("read schema_files: %w", err)
 	}
 	if n != len(files) {
 		return ErrIncompatibleSchema

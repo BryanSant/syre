@@ -8,7 +8,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestMigration024DiscoveryIgnoredRepos(t *testing.T) {
+func TestDiscoveryIgnoredRepos(t *testing.T) {
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

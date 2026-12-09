@@ -2,7 +2,7 @@
 
 This document is the engineering blueprint for **Syre** as specified in [prd.md](./prd.md).
 
-> **Status (2026-11-25).** Sections 1–7 are the original MVP blueprint. Phases 1–4 are built, but the code has moved on: subscription-first agent chat ([design/agent-chat.md](./design/agent-chat.md)), UUIDv7 `id` + short `sid` on every record, a single squashed schema (`internal/store/sqlite/migrations/001_schema.sql`), `encoding/json/v2`, hub-managed daemons. Where sections 1–7 disagree with the code, the code wins. **Section 8 is the forward roadmap** for the three pillars in the PRD: Autopilot, total visibility, and intelligent scheduling.
+> **Status (2026-11-25).** Sections 1–7 are the original MVP blueprint. Phases 1–4 are built, but the code has moved on: subscription-first agent chat ([design/agent-chat.md](./design/agent-chat.md)), UUIDv7 `id` + short `sid` on every record, a single squashed schema (`internal/store/sqlite/schema/base.sql`), `encoding/json/v2`, hub-managed daemons. Where sections 1–7 disagree with the code, the code wins. **Section 8 is the forward roadmap** for the three pillars in the PRD: Autopilot, total visibility, and intelligent scheduling.
 
 ---
 
@@ -43,9 +43,9 @@ syre/
 │   │   ├── store.go              # Swappable Store interfaces & domain models
 │   │   └── sqlite/
 │   │       ├── sqlite.go         # modernc.org/sqlite implementation + PRAGMA setup
-│   │       ├── migrate.go        # Creates the one embedded schema; refuses any other database
-│   │       └── migrations/
-│   │           └── 001_schema.sql
+│   │       ├── schema.go         # Creates the one embedded schema; refuses any other database
+│   │       └── schema/
+│   │           └── base.sql
 │   ├── controller/
 │   │   ├── hub.go                # Worker registry, browser subscriber fan-out, ref-counted PTY streams
 │   │   ├── scheduler.go          # Capability/selector task routing & concurrency accounting
@@ -203,7 +203,7 @@ type Store interface {
 }
 ```
 
-### 3.2 Schema (`internal/store/sqlite/migrations/001_schema.sql`)
+### 3.2 Schema (`internal/store/sqlite/schema/base.sql`)
 
 The one embedded schema file is the schema; a build creates it in a new database and
 refuses any other database. SQLite startup PRAGMAs:

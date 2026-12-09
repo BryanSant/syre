@@ -126,7 +126,7 @@ func init() {
 ```
 
 Every database is created with the base schema and every registered file and recorded in
-`schema_migrations` with their checksums; a database that records another set or another
+`schema_files` with their checksums; a database that records another set or another
 checksum is refused, exactly as for the base schema. `sqlite.SchemaChecksum` covers them
 all, so a self-update that changes a domain's tables is a schema change. Schema files are
 edited in place: there are no migrations. `Storage` puts the tables on their own line of

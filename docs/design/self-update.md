@@ -83,7 +83,7 @@ A hub that a package manager installed updates through it when that needs no ele
 shows the command to run.
 
 Syre never upgrades a database (AGENTS.md): a build creates its schema
-(`internal/store/sqlite/migrations/001_schema.sql`, the only schema file) in a new
+(`internal/store/sqlite/schema/base.sql`, the only schema file) in a new
 database and refuses any database whose recorded schema checksum differs. So a release
 whose schema checksum differs from the running hub's is a clean break: the hub does not
 install it (and with a package manager, does not restart on it), and the Update dialog

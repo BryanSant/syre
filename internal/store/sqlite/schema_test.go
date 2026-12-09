@@ -16,10 +16,10 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// The schema is one file, edited in place. A second file in migrations/ would be an
+// The schema is one file, edited in place. A second file in schema/ would be an
 // upgrade path, which Syre does not have.
 func TestSchemaIsOneFile(t *testing.T) {
-	entries, err := os.ReadDir("migrations")
+	entries, err := os.ReadDir("schema")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestSchemaIsOneFile(t *testing.T) {
 		names = append(names, e.Name())
 	}
 	if len(names) != 1 || names[0] != schemaFile {
-		t.Fatalf("migrations/ holds %v; want only %s: edit the schema in place, never add an upgrade file", names, schemaFile)
+		t.Fatalf("schema/ holds %v; want only %s: edit the schema in place, never add an upgrade file", names, schemaFile)
 	}
 }
 
@@ -38,7 +38,7 @@ func TestSchemaIsOneFile(t *testing.T) {
 func TestSchemaHasNoCarriageReturn(t *testing.T) {
 	if i := strings.IndexByte(schemaSQL, '\r'); i >= 0 {
 		line := strings.Count(schemaSQL[:i], "\n") + 1
-		t.Fatalf("migrations/%s has a carriage return on line %d: the schema must be LF only "+
+		t.Fatalf("schema/%s has a carriage return on line %d: the schema must be LF only "+
 			"(check .gitattributes and core.autocrlf, then check the file out again)", schemaFile, line)
 	}
 }
@@ -48,10 +48,10 @@ func TestSchemaHasNoCarriageReturn(t *testing.T) {
 func TestOpenRefusesOtherSchemaUntouched(t *testing.T) {
 	ctx := context.Background()
 	for name, setup := range map[string]string{
-		"different checksum":  `UPDATE schema_migrations SET checksum = 'deadbeef'`,
-		"extra recorded file": `INSERT INTO schema_migrations VALUES ('002_extra.sql', '2026-01-01T00:00:00Z', 'x')`,
-		"other recorded file": `UPDATE schema_migrations SET name = '001_init.sql'`,
-		"no schema record":    `DROP TABLE schema_migrations`,
+		"different checksum":  `UPDATE schema_files SET checksum = 'deadbeef'`,
+		"extra recorded file": `INSERT INTO schema_files VALUES ('extra.sql', '2026-01-01T00:00:00Z', 'x')`,
+		"other recorded file": `UPDATE schema_files SET file = 'init.sql'`,
+		"no schema record":    `DROP TABLE schema_files`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "other.db")
@@ -94,7 +94,7 @@ func dumpDB(t *testing.T, db *sql.DB) string {
 	var b strings.Builder
 	for _, q := range []string{
 		`SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master ORDER BY type, name`,
-		`SELECT name || ' ' || checksum FROM schema_migrations ORDER BY name`,
+		`SELECT file || ' ' || checksum FROM schema_files ORDER BY file`,
 		`SELECT key || '=' || value FROM settings ORDER BY key`,
 	} {
 		rows, err := db.Query(q)

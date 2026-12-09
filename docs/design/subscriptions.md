@@ -29,7 +29,7 @@ Running coding agent CLIs (`claude`, `codex`, `copilot`, `grok`, `agy`, `muse`, 
 
 ### 1. Hub subscriptions store (`internal/store`, `internal/store/sqlite`, `internal/secrets`)
 
-Add a `subscriptions` table directly to the base SQLite schema (`internal/store/sqlite/migrations/001_schema.sql`, per pre-1.0.0 policy):
+Add a `subscriptions` table directly to the base SQLite schema (`internal/store/sqlite/schema/base.sql`, per pre-1.0.0 policy):
 
 ```sql
 CREATE TABLE IF NOT EXISTS subscriptions (
