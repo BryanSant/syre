@@ -20,7 +20,7 @@ import (
 
 const (
 	adoptEvery = time.Second // background scan rate (forced scans run on shed, kill and release)
-	knownCap   = 4096        // processes remembered per session
+	knownCap   = 4096        // live processes (and dead parents of live ones) remembered per session
 	adoptRight = windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.PROCESS_SET_QUOTA |
 		windows.PROCESS_TERMINATE | windows.PROCESS_SUSPEND_RESUME
 )
@@ -106,9 +106,17 @@ func (ws *winSess) adopt(force bool) {
 		parentCT := ws.known[parent]
 		// If the parent's PID now belongs to a different process, only children
 		// created before that process can be ours.
+		now := pidCreationTime(parent)
 		reusedAt := uint64(0)
-		if now := pidCreationTime(parent); now != 0 && now != parentCT {
+		if now != 0 && now != parentCT {
 			reusedAt = now
+		}
+		if now != parentCT && len(kids[parent]) == 0 {
+			// Dead (or its PID reused) with no process naming it as parent: it can
+			// lead to nothing more, and a stale entry would keep a reused PID from
+			// being adopted (and fill the cap).
+			delete(ws.known, parent)
+			continue
 		}
 		for _, c := range kids[parent] {
 			if _, ok := ws.known[c]; ok {

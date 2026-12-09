@@ -82,3 +82,35 @@ func TestKillTakesOtherGroupsAndOrphans(t *testing.T) {
 	}
 	s.Release(root.ProcessState)
 }
+
+// Dead descendants are forgotten: a long session that started more than treeKnownCap
+// short-lived processes still tracks new ones, including one on a reused PID.
+func TestTreeForgetsDeadDescendants(t *testing.T) {
+	const root = 100
+	procs := []procInfo{{pid: root, ppid: 1, pgid: root, start: 1}}
+	tr := newProcTree(root)
+	tr.list = func() ([]procInfo, error) { return procs, nil }
+	tr.members(true)
+	// Many short-lived children in their own groups, each seen once and then gone.
+	for i := 0; i < treeKnownCap+10; i++ {
+		pid := 1000 + i
+		procs = []procInfo{{pid: root, ppid: 1, pgid: root, start: 1}, {pid: pid, ppid: root, pgid: pid, start: uint64(10 + i)}}
+		tr.members(true)
+	}
+	// A new child in its own group on the PID of the first (dead) one.
+	reused := procInfo{pid: 1000, ppid: root, pgid: 1000, start: 1 << 40}
+	procs = []procInfo{{pid: root, ppid: 1, pgid: root, start: 1}, reused}
+	got := tr.members(true)
+	found := false
+	for _, pid := range got {
+		if pid == reused.pid {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("new descendant on a reused PID not tracked: members %v", got)
+	}
+	if n := len(tr.known); n != 2 {
+		t.Fatalf("%d processes remembered, want 2 (root and the live child)", n)
+	}
+}

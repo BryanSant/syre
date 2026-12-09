@@ -18,9 +18,11 @@ import (
 type procTree struct {
 	mu     sync.Mutex
 	root   int
-	known  map[int]uint64 // pid -> start time of every descendant seen
+	known  map[int]uint64 // pid -> start time of every live descendant seen
 	groups map[int]bool   // process groups started by descendants
+	seeded bool           // the root was looked for (only on the first scan: its PID may be reused later)
 	last   time.Time
+	list   func() ([]procInfo, error) // listProcs; replaced by tests
 }
 
 const (
@@ -36,7 +38,7 @@ type procInfo struct {
 }
 
 func newProcTree(root int) *procTree {
-	return &procTree{root: root, known: map[int]uint64{}, groups: map[int]bool{}}
+	return &procTree{root: root, known: map[int]uint64{}, groups: map[int]bool{}, list: listProcs}
 }
 
 // members scans (unforced: at most once per treeScanEvery, else it returns nil) and
@@ -52,7 +54,7 @@ func (t *procTree) members(force bool) []int {
 		return nil
 	}
 	t.last = time.Now()
-	procs, err := listProcs()
+	procs, err := t.list()
 	if err != nil {
 		return nil
 	}
@@ -62,14 +64,19 @@ func (t *procTree) members(force bool) []int {
 		byPID[p.pid] = p
 		kids[p.ppid] = append(kids[p.ppid], p)
 	}
-	if r, ok := byPID[t.root]; ok && len(t.known) == 0 {
+	if r, ok := byPID[t.root]; ok && !t.seeded {
 		t.known[t.root] = r.start
 	}
-	// Walk from every tracked process that is still the same process.
+	t.seeded = true
+	// Forget processes that died or whose PID now names another process: Unix reparents
+	// a dead process's children, so it can no longer be anyone's parent, and a stale
+	// entry would keep a reused PID from being tracked (and fill the cap).
 	queue := make([]int, 0, len(t.known))
 	for pid, start := range t.known {
 		if p, ok := byPID[pid]; ok && p.start == start {
 			queue = append(queue, pid)
+		} else {
+			delete(t.known, pid)
 		}
 	}
 	for i := 0; i < len(queue); i++ {
