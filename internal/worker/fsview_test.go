@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -89,10 +90,10 @@ func TestFSRootsCheckoutName(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, repo, "init", "-q")
-	runGit(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
+	gittest.Run(t, repo, "init", "-q")
+	gittest.Run(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
 	wt := filepath.Join(base, "issues", "T1", "wt-folder")
-	runGit(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
+	gittest.Run(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
 	plain := filepath.Join(base, "plain")
 	if err := os.MkdirAll(plain, 0o755); err != nil {
 		t.Fatal(err)

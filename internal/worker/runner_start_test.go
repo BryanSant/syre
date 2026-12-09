@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -48,15 +49,8 @@ func initGitRepo(t *testing.T) string {
 		t.Skip("git not installed")
 	}
 	repo := t.TempDir()
-	for _, args := range [][]string{
-		{"init", "-q"},
-		{"-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"},
-	} {
-		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gittest.Run(t, repo, "init", "-q")
+	gittest.Run(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
 	return repo
 }
 
@@ -145,8 +139,7 @@ func TestRunnerRemovesCheckoutOnLaunchFailure(t *testing.T) {
 	if _, statErr := os.Stat(gitutil.CheckoutWorkdir(resolved, id)); !os.IsNotExist(statErr) {
 		t.Fatalf("checkout left behind after launch failure (stat err=%v)", statErr)
 	}
-	out, _ := exec.Command("git", "-C", repo, "branch", "--list", "syre/launch-fail").Output()
-	if strings.TrimSpace(string(out)) != "" {
+	if out := gittest.Run(t, repo, "branch", "--list", "syre/launch-fail"); out != "" {
 		t.Fatalf("branch created for the task was left behind: %q", out)
 	}
 }

@@ -18,22 +18,12 @@ import (
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/snapshot/snapshotsql"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
-
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com"}, args...)...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 func write(t *testing.T, dir, name, content string) {
 	t.Helper()
@@ -158,11 +148,11 @@ func newWorld(t *testing.T) *world {
 		Blobs: disk, Events: w.bus, Config: snapshot.Config{RestoreTimeout: 20 * time.Second}})
 	w.fleet.NameMachines(func(id string) string { return id })
 	w.fleet.Respond(w.machineAnswers(t))
-	git(t, w.work, "init", "-q", "-b", "main")
+	gittest.Run(t, w.work, "init", "-q", "-b", "main")
 	write(t, w.work, "main.go", "package main\n")
 	write(t, w.work, "logo.png", "\x89PNG\x00\x01")
-	git(t, w.work, "add", "-A")
-	git(t, w.work, "commit", "-q", "-m", "init")
+	gittest.Run(t, w.work, "add", "-A")
+	gittest.Run(t, w.work, "commit", "-q", "-m", "init")
 	return w
 }
 
@@ -313,7 +303,7 @@ func (w *world) waitState(t *testing.T, seq int, want snapshot.State) snapshot.S
 func TestTurnsAreStoredAndServed(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	base := git(t, w.work, "rev-parse", "HEAD")
+	base := gittest.Run(t, w.work, "rev-parse", "HEAD")
 	rec1 := w.turn(t, "turn-1", func() {
 		write(t, w.work, "main.go", "package main\n\nfunc main() {}\n")
 		write(t, w.work, "notes.md", "# notes\n")
@@ -323,7 +313,7 @@ func TestTurnsAreStoredAndServed(t *testing.T) {
 		t.Fatalf("turn 1 %+v", r1)
 	}
 	dir, _ := w.shadows.Shadow(ctx, "repo-1")
-	if got := git(t, dir, "rev-parse", "refs/syre/turns/c1abc/1/api/after"); got != rec1.Repos[0].After {
+	if got := gittest.Run(t, dir, "rev-parse", "refs/syre/turns/c1abc/1/api/after"); got != rec1.Repos[0].After {
 		t.Fatalf("shadow ref %s", got)
 	}
 	if w.fleet.Count(protocol.MsgSnapshotStored) != 1 {
@@ -331,8 +321,8 @@ func TestTurnsAreStoredAndServed(t *testing.T) {
 	}
 
 	rec2 := w.turn(t, "turn-2", func() {
-		git(t, w.work, "add", "-A")
-		git(t, w.work, "commit", "-q", "-m", "turn 2 commits")
+		gittest.Run(t, w.work, "add", "-A")
+		gittest.Run(t, w.work, "commit", "-q", "-m", "turn 2 commits")
 		write(t, w.work, "notes.md", "# notes\nmore\n")
 		write(t, w.work, "logo.png", "\x89PNG\x00\x02")
 	})
@@ -474,7 +464,7 @@ func TestForkRevertAndReap(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(res.Cwd, "junk.txt")); !os.IsNotExist(err) {
 		t.Fatal("the fork has turn 2's file")
 	}
-	if head := git(t, res.Cwd, "rev-parse", "HEAD"); head != rec1.Repos[0].AfterHead {
+	if head := gittest.Run(t, res.Cwd, "rev-parse", "HEAD"); head != rec1.Repos[0].AfterHead {
 		t.Fatalf("fork HEAD %s", head)
 	}
 	if len(w.chats.created) != 1 || w.chats.created[0].Native || w.chats.created[0].Cwd != res.Cwd {
@@ -541,7 +531,7 @@ func TestForkRevertAndReap(t *testing.T) {
 		t.Fatalf("compact %+v %v", res, err)
 	}
 	dir, _ := w.shadows.Shadow(ctx, "repo-1")
-	if refs := git(t, dir, "for-each-ref", "refs/syre/turns/c1abc/"); refs != "" {
+	if refs := gittest.Run(t, dir, "for-each-ref", "refs/syre/turns/c1abc/"); refs != "" {
 		t.Fatalf("refs left: %s", refs)
 	}
 
@@ -565,9 +555,9 @@ func TestFetchCommits(t *testing.T) {
 	ctx := context.Background()
 	w.turn(t, "turn-1", func() { write(t, w.work, "main.go", "package main\n\nfunc main() {}\n") })
 	w.waitState(t, 1, snapshot.StateStored)
-	git(t, w.work, "add", "-A")
-	git(t, w.work, "commit", "-q", "-m", "delivered")
-	merged := git(t, w.work, "rev-parse", "HEAD")
+	gittest.Run(t, w.work, "add", "-A")
+	gittest.Run(t, w.work, "commit", "-q", "-m", "delivered")
+	merged := gittest.Run(t, w.work, "rev-parse", "HEAD")
 	pin := "refs/syre/provenance/" + merged
 	fetch := snapshot.CommitFetch{RepoID: "repo-1", Chats: []string{"chat-1"}, Branch: "main", Commits: []string{merged}, Pins: map[string]string{pin: merged}}
 
@@ -581,10 +571,10 @@ func TestFetchCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, _ := w.shadows.Shadow(ctx, "repo-1")
-	if got := git(t, dir, "rev-parse", pin); got != merged {
+	if got := gittest.Run(t, dir, "rev-parse", pin); got != merged {
 		t.Fatalf("pin %s", got)
 	}
-	if left := git(t, dir, "for-each-ref", "refs/syre/fetch/"); left != "" {
+	if left := gittest.Run(t, dir, "for-each-ref", "refs/syre/fetch/"); left != "" {
 		t.Fatalf("the pull's refs stayed in the shadow repo: %s", left)
 	}
 	pulls := w.fleet.Count(protocol.MsgSnapshotPull)

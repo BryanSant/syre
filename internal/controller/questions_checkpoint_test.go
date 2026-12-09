@@ -3,9 +3,9 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,22 +18,15 @@ import (
 func initControllerCheckpointRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, string(out))
-		}
-	}
-	run("init", "-b", "main")
-	run("config", "user.name", "Test User")
-	run("config", "user.email", "test@example.com")
+	gittest.Run(t, dir, "init", "-b", "main")
+	// The checkpoint commits with the repo's own identity.
+	gittest.Run(t, dir, "config", "user.name", "Test User")
+	gittest.Run(t, dir, "config", "user.email", "test@example.com")
 	if err := os.WriteFile(filepath.Join(dir, "app.txt"), []byte("before-decision\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run("add", "-A")
-	run("commit", "-m", "initial commit")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-m", "initial commit")
 	return dir
 }
 
@@ -102,14 +95,8 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repoDir, "unwanted.txt"), []byte("should be cleaned\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("git", "-C", repoDir, "add", "app.txt")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v\n%s", err, string(out))
-	}
-	cmd = exec.Command("git", "-C", repoDir, "commit", "-m", "post-decision work")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git commit: %v\n%s", err, string(out))
-	}
+	gittest.Run(t, repoDir, "add", "app.txt")
+	gittest.Run(t, repoDir, "commit", "-m", "post-decision work")
 
 	// Revert to checkpoint and re-run with option_2 ("No").
 	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/revert", map[string]any{

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 func writeSnapFile(t *testing.T, dir, name, content string) {
@@ -20,15 +22,6 @@ func writeSnapFile(t *testing.T, dir, name, content string) {
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func mustRunGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := runGit(context.Background(), dir, args...)
-	if err != nil {
-		t.Fatalf("git %v: %v", args, err)
-	}
-	return out
 }
 
 func turnRef(t *testing.T, seq int, kind SnapshotKind) string {
@@ -45,15 +38,15 @@ func TestSnapshotCleanTreeIsHead(t *testing.T) {
 	t.Parallel()
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()
-	head := mustRunGit(t, dir, "rev-parse", "HEAD")
+	head := gittest.Run(t, dir, "rev-parse", "HEAD")
 	snap, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Commit != head || snap.Head != head || snap.Dirty() || snap.Tree != mustRunGit(t, dir, "rev-parse", "HEAD^{tree}") {
+	if snap.Commit != head || snap.Head != head || snap.Dirty() || snap.Tree != gittest.Run(t, dir, "rev-parse", "HEAD^{tree}") {
 		t.Fatalf("clean snapshot %+v, HEAD %s", snap, head)
 	}
-	if got := mustRunGit(t, dir, "rev-parse", snap.Ref); got != head {
+	if got := gittest.Run(t, dir, "rev-parse", snap.Ref); got != head {
 		t.Fatalf("ref points at %s", got)
 	}
 	assertNoGitTags(t, dir)
@@ -66,32 +59,32 @@ func TestSnapshotDirtyTreeAndDiff(t *testing.T) {
 	t.Parallel()
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()
-	head := mustRunGit(t, dir, "rev-parse", "HEAD")
+	head := gittest.Run(t, dir, "rev-parse", "HEAD")
 	writeSnapFile(t, dir, "base.txt", "v2\n")
 	writeSnapFile(t, dir, "staged.txt", "staged\n")
-	mustRunGit(t, dir, "add", "staged.txt")
+	gittest.Run(t, dir, "add", "staged.txt")
 	writeSnapFile(t, dir, "new dir/untracked file.txt", "new\n")
 	if err := os.Remove(filepath.Join(dir, "delete-me.txt")); err != nil {
 		t.Fatal(err)
 	}
 	writeSnapFile(t, dir, ".gitignore", "*.log\n")
 	writeSnapFile(t, dir, "ignored.log", "noise\n")
-	statusBefore := mustRunGit(t, dir, "status", "--porcelain")
+	statusBefore := gittest.Run(t, dir, "status", "--porcelain")
 
 	snap, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Label: "c1abc/1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !snap.Dirty() || snap.Head != head || mustRunGit(t, dir, "rev-parse", snap.Commit+"^") != head {
+	if !snap.Dirty() || snap.Head != head || gittest.Run(t, dir, "rev-parse", snap.Commit+"^") != head {
 		t.Fatalf("dirty snapshot %+v", snap)
 	}
 	if ok, err := IsSnapshotCommit(ctx, dir, snap.Commit); err != nil || !ok {
 		t.Fatalf("snapshot commit not marked: %v %v", ok, err)
 	}
-	if got := mustRunGit(t, dir, "status", "--porcelain"); got != statusBefore || mustRunGit(t, dir, "rev-parse", "HEAD") != head {
+	if got := gittest.Run(t, dir, "status", "--porcelain"); got != statusBefore || gittest.Run(t, dir, "rev-parse", "HEAD") != head {
 		t.Fatalf("the snapshot changed the checkout:\n%s\nwas\n%s", got, statusBefore)
 	}
-	files := mustRunGit(t, dir, "ls-tree", "-r", "--name-only", snap.Commit)
+	files := gittest.Run(t, dir, "ls-tree", "-r", "--name-only", snap.Commit)
 	for _, want := range []string{"base.txt", "staged.txt", "new dir/untracked file.txt", ".gitignore"} {
 		if !strings.Contains(files, want) {
 			t.Fatalf("%s missing from the snapshot:\n%s", want, files)
@@ -192,11 +185,11 @@ func TestSnapshotCaps(t *testing.T) {
 	if reasons["big.bin"] != SkipFileTooLarge || reasons["base.txt"] != SkipFileTooLarge || len(snap.Skipped) != 3 || snap.Bytes != 600 {
 		t.Fatalf("skipped %+v, bytes %d", snap.Skipped, snap.Bytes)
 	}
-	files := mustRunGit(t, dir, "ls-tree", "-r", "--name-only", snap.Commit)
+	files := gittest.Run(t, dir, "ls-tree", "-r", "--name-only", snap.Commit)
 	if strings.Contains(files, "big.bin") || (strings.Contains(files, "a.txt") == strings.Contains(files, "b.txt")) {
 		t.Fatalf("files in the snapshot:\n%s", files)
 	}
-	if got := mustRunGit(t, dir, "show", snap.Commit+":base.txt"); got != "v1" {
+	if got := gittest.Run(t, dir, "show", snap.Commit+":base.txt"); got != "v1" {
 		t.Fatalf("a skipped tracked file kept %q", got)
 	}
 
@@ -204,7 +197,7 @@ func TestSnapshotCaps(t *testing.T) {
 	dir2 := initCheckpointTestRepo(t)
 	writeSnapFile(t, dir2, "big.bin", strings.Repeat("x", 2000))
 	only, err := CreateCheckoutSnapshot(ctx, dir2, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Limits: SnapshotLimits{MaxFileBytes: 1000}})
-	if err != nil || !only.Dirty() || only.Tree != mustRunGit(t, dir2, "rev-parse", "HEAD^{tree}") || len(only.Skipped) != 1 {
+	if err != nil || !only.Dirty() || only.Tree != gittest.Run(t, dir2, "rev-parse", "HEAD^{tree}") || len(only.Skipped) != 1 {
 		t.Fatalf("only skipped: %+v %v", only, err)
 	}
 }
@@ -237,7 +230,7 @@ func TestRevertKeepsSkippedFiles(t *testing.T) {
 		if len(big) != 2000 || len(base) != 2000 {
 			t.Fatalf("only skipped %v: big.bin %d bytes, base.txt %d bytes", onlySkipped, len(big), len(base))
 		}
-		if gitDir := mustRunGit(t, dir, "rev-parse", "--absolute-git-dir"); func() bool {
+		if gitDir := gittest.Run(t, dir, "rev-parse", "--absolute-git-dir"); func() bool {
 			m, _ := filepath.Glob(filepath.Join(gitDir, "syre-revert-keep-*"))
 			return len(m) > 0
 		}() {
@@ -276,7 +269,7 @@ func TestRevertToSnapshot(t *testing.T) {
 	t.Parallel()
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()
-	mustRunGit(t, dir, "checkout", "-q", "-b", "syre/issue-1")
+	gittest.Run(t, dir, "checkout", "-q", "-b", "syre/issue-1")
 	writeSnapFile(t, dir, "base.txt", "turn1\n")
 	writeSnapFile(t, dir, "wip.txt", "wip\n")
 	turn1, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter})
@@ -284,15 +277,15 @@ func TestRevertToSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Turn 2 commits, edits and adds more.
-	mustRunGit(t, dir, "add", "-A")
-	mustRunGit(t, dir, "commit", "-q", "-m", "turn 2")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "turn 2")
 	writeSnapFile(t, dir, "later.txt", "later\n")
 	writeSnapFile(t, dir, "base.txt", "turn2\n")
 
 	if err := RevertToSnapshot(ctx, dir, turn1.Ref); err != nil {
 		t.Fatal(err)
 	}
-	if head := mustRunGit(t, dir, "rev-parse", "HEAD"); head != turn1.Head {
+	if head := gittest.Run(t, dir, "rev-parse", "HEAD"); head != turn1.Head {
 		t.Fatalf("HEAD %s, want %s", head, turn1.Head)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "later.txt")); !os.IsNotExist(err) {
@@ -303,18 +296,18 @@ func TestRevertToSnapshot(t *testing.T) {
 	if string(b) != "turn1\n" || string(w) != "wip\n" {
 		t.Fatalf("restored %q %q", b, w)
 	}
-	status := mustRunGit(t, dir, "status", "--porcelain")
+	status := gittest.Run(t, dir, "status", "--porcelain")
 	if !strings.Contains(status, "M base.txt") || !strings.Contains(status, "?? wip.txt") {
 		t.Fatalf("the changes are not uncommitted again:\n%s", status)
 	}
 
 	// A branch merged into main is not rewritten.
 	writeSnapFile(t, dir, "wip.txt", "x\n")
-	mustRunGit(t, dir, "add", "-A")
-	mustRunGit(t, dir, "commit", "-q", "-m", "done")
-	mustRunGit(t, dir, "checkout", "-q", "main")
-	mustRunGit(t, dir, "merge", "-q", "--ff-only", "syre/issue-1")
-	mustRunGit(t, dir, "checkout", "-q", "syre/issue-1")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "done")
+	gittest.Run(t, dir, "checkout", "-q", "main")
+	gittest.Run(t, dir, "merge", "-q", "--ff-only", "syre/issue-1")
+	gittest.Run(t, dir, "checkout", "-q", "syre/issue-1")
 	if err := RevertToSnapshot(ctx, dir, turn1.Ref); err == nil || !strings.Contains(err.Error(), "already merged") {
 		t.Fatalf("revert of a merged branch: %v", err)
 	}
@@ -332,10 +325,10 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 	t.Parallel()
 	src := initCheckpointTestRepo(t)
 	ctx := context.Background()
-	base := mustRunGit(t, src, "rev-parse", "HEAD")
+	base := gittest.Run(t, src, "rev-parse", "HEAD")
 	writeSnapFile(t, src, "base.txt", "changed\n")
 	writeSnapFile(t, src, "new.txt", "new\n")
-	mustRunGit(t, src, "add", "new.txt")
+	gittest.Run(t, src, "add", "new.txt")
 	before, err := CreateCheckoutSnapshot(ctx, src, turnRef(t, 1, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore})
 	if err != nil {
 		t.Fatal(err)
@@ -348,8 +341,8 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 
 	// A bare shadow that has the base: an incremental bundle.
 	shadow := filepath.Join(t.TempDir(), "shadow.git")
-	mustRunGit(t, filepath.Dir(shadow), "init", "-q", "--bare", shadow)
-	mustRunGit(t, src, "push", "-q", shadow, "main")
+	gittest.Run(t, filepath.Dir(shadow), "init", "-q", "--bare", shadow)
+	gittest.Run(t, src, "push", "-q", shadow, "main")
 	file := filepath.Join(t.TempDir(), "turn.bundle")
 	ok, err := WriteSnapshotBundle(ctx, src, file, []string{before.Ref, after.Ref}, []string{base, strings.Repeat("b", 40)})
 	if err != nil || !ok {
@@ -358,7 +351,7 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 	if err := FetchSnapshotBundle(ctx, shadow, file); err != nil {
 		t.Fatal(err)
 	}
-	if got := mustRunGit(t, shadow, "rev-parse", after.Ref); got != after.Commit {
+	if got := gittest.Run(t, shadow, "rev-parse", after.Ref); got != after.Commit {
 		t.Fatalf("shadow has %s", got)
 	}
 	// Everything there: no bundle.
@@ -367,7 +360,7 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 	}
 	// A repository without the base cannot take the incremental bundle.
 	empty := filepath.Join(t.TempDir(), "empty.git")
-	mustRunGit(t, filepath.Dir(empty), "init", "-q", "--bare", empty)
+	gittest.Run(t, filepath.Dir(empty), "init", "-q", "--bare", empty)
 	if err := FetchSnapshotBundle(ctx, empty, file); !errors.Is(err, ErrBundlePrerequisite) {
 		t.Fatalf("missing prerequisite: %v", err)
 	}
@@ -380,7 +373,7 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 
 	// Another clone checks the snapshot out: the files equal the source's.
 	other := filepath.Join(t.TempDir(), "other")
-	mustRunGit(t, filepath.Dir(other), "clone", "-q", src, other)
+	gittest.Run(t, filepath.Dir(other), "clone", "-q", src, other)
 	full := filepath.Join(t.TempDir(), "full.bundle")
 	if ok, err := WriteSnapshotBundle(ctx, shadow, full, []string{after.Ref}, []string{base}); err != nil || !ok {
 		t.Fatalf("bundle from the shadow: %v %v", ok, err)
@@ -402,10 +395,10 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wt, "delete-me.txt")); err != nil {
 		t.Fatalf("delete-me.txt: %v", err)
 	}
-	if head := mustRunGit(t, wt, "rev-parse", "HEAD"); head != base {
+	if head := gittest.Run(t, wt, "rev-parse", "HEAD"); head != base {
 		t.Fatalf("fork HEAD %s, want %s", head, base)
 	}
-	if branch := mustRunGit(t, wt, "rev-parse", "--abbrev-ref", "HEAD"); branch != "syre/fork/c2" {
+	if branch := gittest.Run(t, wt, "rev-parse", "--abbrev-ref", "HEAD"); branch != "syre/fork/c2" {
 		t.Fatalf("fork branch %s", branch)
 	}
 
@@ -413,14 +406,14 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 	if err := DeleteTurnSnapshots(ctx, src, "c1abc", 1, "other"); err != nil {
 		t.Fatal(err)
 	}
-	refs := mustRunGit(t, src, "for-each-ref", "--format=%(refname)", TurnSnapshotRefPrefix)
+	refs := gittest.Run(t, src, "for-each-ref", "--format=%(refname)", TurnSnapshotRefPrefix)
 	if !slices.Contains(strings.Split(refs, "\n"), after.Ref) {
 		t.Fatalf("another repo's delete removed %s", refs)
 	}
 	if err := ReapTurnSnapshots(ctx, src, "c1abc"); err != nil {
 		t.Fatal(err)
 	}
-	if refs := mustRunGit(t, src, "for-each-ref", "--format=%(refname)", TurnSnapshotRefPrefix); refs != "" {
+	if refs := gittest.Run(t, src, "for-each-ref", "--format=%(refname)", TurnSnapshotRefPrefix); refs != "" {
 		t.Fatalf("left after reaping: %s", refs)
 	}
 	if err := ReapTurnSnapshots(ctx, filepath.Join(t.TempDir(), "gone"), "c1abc"); err != nil {

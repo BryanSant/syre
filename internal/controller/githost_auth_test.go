@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,17 +18,6 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
-
-// tryGit runs git with no credential helper and no prompt; it returns the output and
-// whether git succeeded.
-func tryGit(t *testing.T, dir string, args ...string) (string, bool) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "credential.helper=", "-c", "user.name=P", "-c", "user.email=p@example.com"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
-	out, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out)), err == nil
-}
 
 // With authentication on, the hub's git host takes the credentials its REST API does,
 // as HTTP Basic passwords: a person's device credential and the recovery key read and
@@ -86,21 +75,21 @@ func TestHostedRepoCredentials(t *testing.T) {
 
 	// A person clones the empty repo and pushes.
 	work := filepath.Join(t.TempDir(), "work")
-	if out, ok := tryGit(t, t.TempDir(), "clone", "-q", repoURL(person), work); !ok {
+	if out, err := gittest.Try(t, t.TempDir(), "clone", "-q", repoURL(person), work); err != nil {
 		t.Fatalf("person clone: %s", out)
 	}
 	if err := os.WriteFile(filepath.Join(work, "README.md"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tryGit(t, work, "add", "README.md")
-	tryGit(t, work, "commit", "-q", "-m", "first")
-	if out, ok := tryGit(t, work, "push", "-q", "origin", "main"); !ok {
+	gittest.Run(t, work, "add", "README.md")
+	gittest.Run(t, work, "commit", "-q", "-m", "first")
+	if out, err := gittest.Try(t, work, "push", "-q", "origin", "main"); err != nil {
 		t.Fatalf("person push: %s", out)
 	}
 
 	// No credential, a wrong one: refused.
 	for _, tok := range []string{"", "sdv_" + strings.Repeat("0", 40), "smc_nope"} {
-		if out, ok := tryGit(t, t.TempDir(), "ls-remote", repoURL(tok)); ok {
+		if out, err := gittest.Try(t, t.TempDir(), "ls-remote", repoURL(tok)); err == nil {
 			t.Fatalf("ls-remote with %q: %s", tok, out)
 		}
 	}
@@ -114,28 +103,28 @@ func TestHostedRepoCredentials(t *testing.T) {
 	// The recovery key and a machine read and write; an MCP credential only reads.
 	for name, tok := range map[string]string{"recovery key": machineAdminTok, "machine": machine} {
 		dir := filepath.Join(t.TempDir(), "c")
-		if out, ok := tryGit(t, t.TempDir(), "clone", "-q", repoURL(tok), dir); !ok {
+		if out, err := gittest.Try(t, t.TempDir(), "clone", "-q", repoURL(tok), dir); err != nil {
 			t.Fatalf("%s clone: %s", name, out)
 		}
-		tryGit(t, dir, "commit", "-q", "--allow-empty", "-m", name)
-		if out, ok := tryGit(t, dir, "push", "-q", "origin", "main"); !ok {
+		gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", name)
+		if out, err := gittest.Try(t, dir, "push", "-q", "origin", "main"); err != nil {
 			t.Fatalf("%s push: %s", name, out)
 		}
 	}
 	mcpDir := filepath.Join(t.TempDir(), "m")
-	if out, ok := tryGit(t, t.TempDir(), "clone", "-q", repoURL(mcp), mcpDir); !ok {
+	if out, err := gittest.Try(t, t.TempDir(), "clone", "-q", repoURL(mcp), mcpDir); err != nil {
 		t.Fatalf("mcp clone: %s", out)
 	}
-	tryGit(t, mcpDir, "commit", "-q", "--allow-empty", "-m", "mcp")
-	if out, ok := tryGit(t, mcpDir, "push", "-q", "origin", "main"); ok || !strings.Contains(out, "403") {
-		t.Fatalf("mcp push: %v %s", ok, out)
+	gittest.Run(t, mcpDir, "commit", "-q", "--allow-empty", "-m", "mcp")
+	if out, err := gittest.Try(t, mcpDir, "push", "-q", "origin", "main"); err == nil || !strings.Contains(out, "403") {
+		t.Fatalf("mcp push: %v %s", err, out)
 	}
 
 	// A revoked machine is refused.
 	if _, err := srv.revokeAndDisconnect(ctx, wA, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if out, ok := tryGit(t, t.TempDir(), "ls-remote", repoURL(machine)); ok {
+	if out, err := gittest.Try(t, t.TempDir(), "ls-remote", repoURL(machine)); err == nil {
 		t.Fatalf("revoked machine: %s", out)
 	}
 
@@ -155,10 +144,10 @@ func TestHostedRepoCredentials(t *testing.T) {
 		t.Fatalf("local machine: %v %v", ok, err)
 	}
 	second, _, _ := creds.ForMachine(ctx, local)
-	if out, ok := tryGit(t, t.TempDir(), "ls-remote", repoURL(second)); !ok {
+	if out, err := gittest.Try(t, t.TempDir(), "ls-remote", repoURL(second)); err != nil {
 		t.Fatalf("the newest git credential: %s", out)
 	}
-	if out, ok := tryGit(t, t.TempDir(), "ls-remote", repoURL(first)); ok {
+	if out, err := gittest.Try(t, t.TempDir(), "ls-remote", repoURL(first)); err == nil {
 		t.Fatalf("the replaced git credential still works: %s", out)
 	}
 	list, _ := srv.store.ListMachineCredentials(ctx, local)

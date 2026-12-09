@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,16 +72,16 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 
 	// An external repo: a bare repository the machines clone by its path.
 	origin := filepath.Join(t.TempDir(), "api.git")
-	personGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
+	gittest.Run(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
 	seed := filepath.Join(t.TempDir(), "seed")
-	personGit(t, t.TempDir(), "clone", "-q", origin, seed)
+	gittest.Run(t, t.TempDir(), "clone", "-q", origin, seed)
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("api\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	personGit(t, seed, "add", "-A")
-	personGit(t, seed, "commit", "-q", "-m", "init")
-	personGit(t, seed, "push", "-q", "origin", "HEAD:main")
-	base := personGit(t, seed, "rev-parse", "HEAD")
+	gittest.Run(t, seed, "add", "-A")
+	gittest.Run(t, seed, "commit", "-q", "-m", "init")
+	gittest.Run(t, seed, "push", "-q", "origin", "HEAD:main")
+	base := gittest.Run(t, seed, "rev-parse", "HEAD")
 
 	var proj store.Project
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/projects", map[string]any{"name": "Snap", "autopilot": true}, http.StatusCreated), &proj)
@@ -158,7 +159,7 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	}
 	tokenbudgettest.Assert(t, "inspect kind=snapshot, two turns", ins.Text, 250)
 	checkout := gitutil.CheckoutPath(rootA, tk.SID, "api")
-	if refs := gitOut(t, checkout, "for-each-ref", "refs/syre/turns/"); strings.Contains(refs, "/1/api/") {
+	if refs := gittest.Run(t, checkout, "for-each-ref", "refs/syre/turns/"); strings.Contains(refs, "/1/api/") {
 		t.Fatalf("the machine kept a stored turn's refs:\n%s", refs)
 	}
 
@@ -196,14 +197,14 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	// The fork's checkout is turn 1's end: every file of the snapshot, as it was, and
 	// nothing else; HEAD is the turn's HEAD and the change is uncommitted again.
 	want := map[string]string{}
-	for _, line := range strings.Split(gitOut(t, shadow, "ls-tree", "-r", t1.After), "\n") {
+	for _, line := range strings.Split(gittest.Run(t, shadow, "ls-tree", "-r", t1.After), "\n") {
 		meta, path, _ := strings.Cut(line, "\t")
 		fields := strings.Fields(meta)
 		want[path] = fields[2]
 	}
 	got := map[string]string{}
-	for _, path := range strings.Split(gitOut(t, fork.Cwd, "ls-files", "--cached", "--others", "--exclude-standard"), "\n") {
-		got[path] = gitOut(t, fork.Cwd, "hash-object", path)
+	for _, path := range strings.Split(gittest.Run(t, fork.Cwd, "ls-files", "--cached", "--others", "--exclude-standard"), "\n") {
+		got[path] = gittest.Run(t, fork.Cwd, "hash-object", path)
 	}
 	if len(got) != len(want) {
 		t.Fatalf("fork files %v, snapshot %v", got, want)
@@ -213,10 +214,10 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 			t.Fatalf("fork %s is %s, snapshot %s", p, got[p], h)
 		}
 	}
-	if head := gitOut(t, fork.Cwd, "rev-parse", "HEAD"); head != t1.AfterHead {
+	if head := gittest.Run(t, fork.Cwd, "rev-parse", "HEAD"); head != t1.AfterHead {
 		t.Fatalf("fork HEAD %s, want %s", head, t1.AfterHead)
 	}
-	if st := gitOut(t, fork.Cwd, "status", "--porcelain"); !strings.Contains(st, "notes.md") {
+	if st := gittest.Run(t, fork.Cwd, "status", "--porcelain"); !strings.Contains(st, "notes.md") {
 		t.Fatalf("fork status %q", st)
 	}
 	forked, err := cs.st.GetChatSession(ctx, fork.ChatID)
@@ -261,7 +262,7 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	// Deleting the chat reaps its snapshots.
 	rest(http.MethodDelete, "/api/chats/"+chat.ID, nil, http.StatusOK)
 	flushEvents(t, cs.testHub)
-	if refs := gitOut(t, shadow, "for-each-ref", "refs/syre/turns/"+chat.SID+"/"); refs != "" {
+	if refs := gittest.Run(t, shadow, "for-each-ref", "refs/syre/turns/"+chat.SID+"/"); refs != "" {
 		t.Fatalf("the shadow kept a deleted chat's refs:\n%s", refs)
 	}
 }

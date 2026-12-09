@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -305,11 +305,7 @@ func TestPipelineArtifactsWithRealSyred(t *testing.T) {
 	origin := filepath.Join(t.TempDir(), "api")
 	git := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", origin}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return gittest.Run(t, origin, args...)
 	}
 	if err := os.MkdirAll(filepath.Join(origin, ".syre"), 0o755); err != nil {
 		t.Fatal(err)

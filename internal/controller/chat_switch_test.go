@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -181,7 +182,7 @@ func TestSwitchChatMachineMovesTheAgentSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := gitT(t, shadow, "for-each-ref", gitutil.CaptureRefPrefix); out != "" {
+	if out := gittest.Run(t, shadow, "for-each-ref", gitutil.CaptureRefPrefix); out != "" {
 		t.Fatalf("the shadow repo keeps %s", out)
 	}
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -78,17 +78,6 @@ type fixture struct {
 	user, root string
 }
 
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.invalid")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 func write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -106,14 +95,14 @@ func newFixture(t *testing.T, files map[string]string) fixture {
 	if err := os.MkdirAll(f.user, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	git(t, f.user, "init", "-q", "-b", "main")
+	gittest.Run(t, f.user, "init", "-q")
 	write(t, filepath.Join(f.user, ".gitignore"), ".env\nconfig/local.toml\n.prepared\nshared/\n")
 	write(t, filepath.Join(f.user, "README.md"), "app\n")
 	for name, body := range files {
 		write(t, filepath.Join(f.user, filepath.FromSlash(name)), body)
 	}
-	git(t, f.user, "add", "-A")
-	git(t, f.user, "commit", "-q", "-m", "init")
+	gittest.Run(t, f.user, "add", "-A")
+	gittest.Run(t, f.user, "commit", "-q", "-m", "init")
 	return f
 }
 
@@ -201,7 +190,7 @@ func TestPrepareLinksThenRunsTheBaseCommitsScript(t *testing.T) {
 		t.Fatalf("the second checkout's config/local.toml = %q", b)
 	}
 	// The links are ignored: the checkout is clean but for the tampering above.
-	if st := git(t, o.Checkout, "status", "--porcelain", "--untracked-files=all"); strings.Contains(st, ".env") || strings.Contains(st, "local.toml") {
+	if st := gittest.Run(t, o.Checkout, "status", "--porcelain", "--untracked-files=all"); strings.Contains(st, ".env") || strings.Contains(st, "local.toml") {
 		t.Fatalf("status shows linked files:\n%s", st)
 	}
 }

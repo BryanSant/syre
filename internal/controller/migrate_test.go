@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,8 +69,8 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	if err := os.WriteFile(filepath.Join(origin, ".gitignore"), []byte("build/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitT(t, origin, "add", ".gitignore")
-	gitT(t, origin, "commit", "-q", "-m", "ignore build output")
+	gittest.Run(t, origin, "add", ".gitignore")
+	gittest.Run(t, origin, "commit", "-q", "-m", "ignore build output")
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "Moves"}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	}
 	// A's own checkout of the repo, which the task's checkout is cloned from.
 	checkoutA := filepath.Join(r.rootA, "app")
-	gitT(t, r.rootA, "clone", "-q", origin, checkoutA)
+	gittest.Run(t, r.rootA, "clone", "-q", origin, checkoutA)
 	useWT := true
 	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: r.a}, Agent: "mock", ProjectID: proj.ID, RepoID: r.repo.ID, RepoPath: checkoutA,
@@ -121,8 +122,8 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	}
 	write("feature.go", "package feature\n")
 	write("gone.txt", "to be deleted\n")
-	gitT(t, r.wtA, "add", ".")
-	gitT(t, r.wtA, "commit", "-q", "-m", "feature work")
+	gittest.Run(t, r.wtA, "add", ".")
+	gittest.Run(t, r.wtA, "commit", "-q", "-m", "feature work")
 	write("feature.go", "package feature\n\n// wip\n")
 	write("notes.txt", "untracked notes\n")
 	if err := os.Remove(filepath.Join(r.wtA, "gone.txt")); err != nil {
@@ -130,7 +131,7 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	}
 	_ = os.MkdirAll(filepath.Join(r.wtA, "build"), 0o755)
 	write("build/out.bin", "ignored")
-	r.headA = gitT(t, r.wtA, "rev-parse", "HEAD")
+	r.headA = gittest.Run(t, r.wtA, "rev-parse", "HEAD")
 	return r
 }
 
@@ -172,10 +173,10 @@ func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 	if l, ok := gitutil.SplitCheckoutPath(wt); !ok || l.Root != r.rootB || l.Kind != gitutil.CheckoutsDir || !gitutil.IsManagedCheckout(context.Background(), wt) {
 		t.Fatalf("checkout on B at %q, not a checkout under %s", wt, r.rootB)
 	}
-	if got := gitT(t, wt, "rev-parse", "HEAD"); got != r.headA {
+	if got := gittest.Run(t, wt, "rev-parse", "HEAD"); got != r.headA {
 		t.Fatalf("B's checkout at %s, A's at %s", got, r.headA)
 	}
-	if got := gitT(t, wt, "symbolic-ref", "--short", "HEAD"); got != "feature/move" {
+	if got := gittest.Run(t, wt, "symbolic-ref", "--short", "HEAD"); got != "feature/move" {
 		t.Fatalf("B's checkout on %q", got)
 	}
 	if got := readFile(t, filepath.Join(wt, "feature.go")); !strings.Contains(got, "// wip") {
@@ -190,7 +191,7 @@ func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 	if _, err := os.Stat(filepath.Join(wt, "build", "out.bin")); !os.IsNotExist(err) {
 		t.Fatalf("ignored build output moved: %v", err)
 	}
-	status := gitT(t, wt, "status", "--porcelain")
+	status := gittest.Run(t, wt, "status", "--porcelain")
 	for _, want := range []string{"M feature.go", " D gone.txt", "?? notes.txt"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("git status on B lacks %q:\n%s", want, status)
@@ -200,7 +201,7 @@ func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 	if got := readFile(t, filepath.Join(r.wtA, "notes.txt")); got != "untracked notes\n" {
 		t.Fatalf("A's checkout changed: %q", got)
 	}
-	if out := gitT(t, r.wtA, "for-each-ref", gitutil.CaptureRefPrefix); out != "" {
+	if out := gittest.Run(t, r.wtA, "for-each-ref", gitutil.CaptureRefPrefix); out != "" {
 		t.Fatalf("A keeps capture refs: %s", out)
 	}
 	// The hub's shadow repo keeps no capture or restore refs once the move is done.
@@ -208,7 +209,7 @@ func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := gitT(t, shadow, "for-each-ref", "refs/syre/capture/", "refs/syre/place/"); out != "" {
+	if out := gittest.Run(t, shadow, "for-each-ref", "refs/syre/capture/", "refs/syre/place/"); out != "" {
 		t.Fatalf("the shadow repo keeps %s", out)
 	}
 }
@@ -367,7 +368,7 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	if got := readFile(t, filepath.Join(blocker, "mine.txt")); got != "mine\n" {
 		t.Fatalf("the folder in the way changed: %q", got)
 	}
-	if got := gitT(t, r.wtA, "rev-parse", "HEAD"); got != r.headA {
+	if got := gittest.Run(t, r.wtA, "rev-parse", "HEAD"); got != r.headA {
 		t.Fatalf("A's checkout moved to %s", got)
 	}
 	if got := readFile(t, filepath.Join(r.wtA, "notes.txt")); got != "untracked notes\n" {

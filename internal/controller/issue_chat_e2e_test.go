@@ -3,10 +3,10 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"math"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,20 +25,15 @@ func initTestGitRepo(t *testing.T, dir, branch string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	run := func(args ...string) {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
-		}
-	}
-	run("init", "-b", branch)
-	run("config", "user.email", "test@example.com")
-	run("config", "user.name", "Test")
+	gittest.Run(t, dir, "init", "-b", branch)
+	// Syre commits in the repo's checkouts with the repo's own identity.
+	gittest.Run(t, dir, "config", "user.email", "test@example.com")
+	gittest.Run(t, dir, "config", "user.name", "Test")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run("add", "README.md")
-	run("commit", "-m", "init")
+	gittest.Run(t, dir, "add", "README.md")
+	gittest.Run(t, dir, "commit", "-m", "init")
 }
 
 // startIssueTestDaemon boots a real syred daemon with the mock chat engine and an

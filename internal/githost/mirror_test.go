@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	wgithost "github.com/BryanSant/syre/internal/worker/githost"
@@ -122,9 +123,9 @@ func TestMirrorFollowsPushes(t *testing.T) {
 	m := newMirrorWorld(t)
 	ctx := context.Background()
 	work := filepath.Join(t.TempDir(), "work")
-	mustGit(t, t.TempDir(), "clone", "-q", m.url(t, personToken), work)
+	gittest.Run(t, t.TempDir(), "clone", "-q", m.url(t, personToken), work)
 	first := commit(t, work, "README.md", "hello\n")
-	mustGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 	m.events(t)
 
 	if _, _, err := m.svc.SetMirror(ctx, "repo-1", "nobody"); !errors.Is(err, githost.ErrNotFound) {
@@ -154,13 +155,13 @@ func TestMirrorFollowsPushes(t *testing.T) {
 
 	// A push: an incremental bundle.
 	second := commit(t, work, "main.go", "package main\n")
-	mustGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 	m.events(t)
 	msg = m.mirrorMsg(t)
 	if msg.Bundle == nil || msg.Refs["refs/heads/main"] != second {
 		t.Fatalf("second sync %+v", msg)
 	}
-	if res := m.apply(t, msg); res.Error != "" || mustGit(t, mirror, "rev-parse", "main") != second {
+	if res := m.apply(t, msg); res.Error != "" || gittest.Run(t, mirror, "rev-parse", "main") != second {
 		t.Fatalf("second sync: %+v", res)
 	}
 	// The same refs again (a redelivered event): nothing is sent.
@@ -176,21 +177,21 @@ func TestMirrorFollowsPushes(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := commit(t, work, "b.go", "package main\n")
-	mustGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 	m.events(t)
 	if res := m.apply(t, m.mirrorMsg(t)); !res.Missing {
 		t.Fatalf("a lost mirror: %+v", res)
 	}
 	msg = m.mirrorMsg(t)
-	if res := m.apply(t, msg); res.Error != "" || mustGit(t, mirror, "rev-parse", "main") != third || m.state(t).State != githost.MirrorSynced {
+	if res := m.apply(t, msg); res.Error != "" || gittest.Run(t, mirror, "rev-parse", "main") != third || m.state(t).State != githost.MirrorSynced {
 		t.Fatalf("resent everything: %+v %+v", res, m.state(t))
 	}
 
 	// Two pushes in a row: the answer to the first is ignored, the second's counts.
-	mustGit(t, work, "push", "-q", "origin", "main:side")
+	gittest.Run(t, work, "push", "-q", "origin", "main:side")
 	m.events(t)
 	older := m.mirrorMsg(t)
-	mustGit(t, work, "push", "-q", "origin", ":side")
+	gittest.Run(t, work, "push", "-q", "origin", ":side")
 	m.events(t)
 	newer := m.mirrorMsg(t)
 	m.apply(t, older)
@@ -204,7 +205,7 @@ func TestMirrorFollowsPushes(t *testing.T) {
 	// Offline: the push leaves the mirror pending; linking sends it.
 	m.fleet.SetOffline("m-1", true)
 	fourth := commit(t, work, "c.go", "package main\n")
-	mustGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 	m.events(t)
 	if v := m.state(t); v.State != githost.MirrorPending || v.RequestedAt.IsZero() {
 		t.Fatalf("offline: %+v", v)
@@ -219,7 +220,7 @@ func TestMirrorFollowsPushes(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("nothing sent on link: %+v", got)
 	}
-	if res := m.apply(t, got[0].Payload.(protocol.GitMirror)); res.Error != "" || mustGit(t, mirror, "rev-parse", "main") != fourth {
+	if res := m.apply(t, got[0].Payload.(protocol.GitMirror)); res.Error != "" || gittest.Run(t, mirror, "rev-parse", "main") != fourth {
 		t.Fatalf("after linking: %+v", res)
 	}
 	if v := m.state(t); v.State != githost.MirrorSynced || v.Error != "" {

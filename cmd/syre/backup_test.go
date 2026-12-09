@@ -18,6 +18,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/backup"
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/maintenance/probe"
 	"github.com/BryanSant/syre/internal/secrets"
 )
@@ -61,19 +62,6 @@ func startTestHub(t *testing.T) (string, func()) {
 	}
 	t.Cleanup(stop)
 	return "http://" + addr.String(), stop
-}
-
-func gitIn(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "credential.helper=", "-c", "user.name=P", "-c", "user.email=p@example.com"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out.String())
-	}
-	return strings.TrimSpace(out.String())
 }
 
 func postJSON(t *testing.T, url string, body any, out any) {
@@ -120,17 +108,17 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	postJSON(t, base+"/api/projects/"+proj.SID+"/repos", map[string]any{"hosted": true, "name": "api"}, &api)
 	postJSON(t, base+"/api/projects/"+proj.SID+"/repos", map[string]any{"hosted": true, "name": "empty"}, nil)
 	work := filepath.Join(t.TempDir(), "work")
-	gitIn(t, t.TempDir(), "clone", "-q", api.CloneURL, work)
+	gittest.Run(t, t.TempDir(), "clone", "-q", api.CloneURL, work)
 	if err := os.WriteFile(filepath.Join(work, "README.md"), []byte("hosted\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, work, "add", "-A")
-	gitIn(t, work, "commit", "-q", "-m", "first")
-	gitIn(t, work, "tag", "-a", "v1", "-m", "v1")
-	gitIn(t, work, "checkout", "-q", "-b", "feature")
-	gitIn(t, work, "commit", "-q", "--allow-empty", "-m", "feature")
-	gitIn(t, work, "push", "-q", "origin", "main", "feature", "v1")
-	refsA := gitIn(t, work, "ls-remote", api.CloneURL)
+	gittest.Run(t, work, "add", "-A")
+	gittest.Run(t, work, "commit", "-q", "-m", "first")
+	gittest.Run(t, work, "tag", "-a", "v1", "-m", "v1")
+	gittest.Run(t, work, "checkout", "-q", "-b", "feature")
+	gittest.Run(t, work, "commit", "-q", "--allow-empty", "-m", "feature")
+	gittest.Run(t, work, "push", "-q", "origin", "main", "feature", "v1")
+	refsA := gittest.Run(t, work, "ls-remote", api.CloneURL)
 
 	disk, err := blob.NewDisk(filepath.Join(homeA, "blobs"), 0)
 	if err != nil {
@@ -187,11 +175,11 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	}
 	baseB, _ := startTestHub(t)
 	cloneB := strings.Replace(api.CloneURL, base, baseB, 1)
-	if refsB := gitIn(t, t.TempDir(), "ls-remote", cloneB); refsB != refsA {
+	if refsB := gittest.Run(t, t.TempDir(), "ls-remote", cloneB); refsB != refsA {
 		t.Fatalf("refs after the restore:\n%s\nbefore:\n%s", refsB, refsA)
 	}
-	gitIn(t, t.TempDir(), "clone", "-q", cloneB, "api")
-	gitIn(t, t.TempDir(), "clone", "-q", strings.Replace(cloneB, "/api.git", "/empty.git", 1), "empty")
+	gittest.Run(t, t.TempDir(), "clone", "-q", cloneB, "api")
+	gittest.Run(t, t.TempDir(), "clone", "-q", strings.Replace(cloneB, "/api.git", "/empty.git", 1), "empty")
 
 	// A corrupt archive is refused before anything is written.
 	raw, _ := os.ReadFile(archives[0])

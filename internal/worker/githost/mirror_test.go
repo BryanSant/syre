@@ -1,7 +1,6 @@
 package githost_test
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"os"
@@ -10,26 +9,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 	wgithost "github.com/BryanSant/syre/internal/worker/githost"
 )
 
-func run(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main"}, args...)...)
-	cmd.Dir = dir
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out.String())
-	}
-	return strings.TrimSpace(out.String())
-}
-
 func refsOf(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	m := map[string]string{}
-	for line := range strings.SplitSeq(run(t, dir, "for-each-ref", "--format=%(objectname) %(refname)"), "\n") {
+	for line := range strings.SplitSeq(gittest.Run(t, dir, "for-each-ref", "--format=%(objectname) %(refname)"), "\n") {
 		if obj, name, ok := strings.Cut(line, " "); ok {
 			m[name] = obj
 		}
@@ -57,25 +45,25 @@ func TestMirrorFollowsTheHub(t *testing.T) {
 	}
 	ctx := context.Background()
 	work := filepath.Join(t.TempDir(), "work")
-	run(t, t.TempDir(), "init", "-q", work)
+	gittest.Run(t, t.TempDir(), "init", "-q", work)
 	write := func(name string) string {
 		if err := os.WriteFile(filepath.Join(work, name), []byte(name), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		run(t, work, "add", name)
-		run(t, work, "commit", "-q", "-m", name)
-		return run(t, work, "rev-parse", "HEAD")
+		gittest.Run(t, work, "add", name)
+		gittest.Run(t, work, "commit", "-q", "-m", name)
+		return gittest.Run(t, work, "rev-parse", "HEAD")
 	}
 	first := write("a")
-	run(t, work, "tag", "v1")
+	gittest.Run(t, work, "tag", "v1")
 	hub := filepath.Join(t.TempDir(), "hub.git")
-	run(t, t.TempDir(), "clone", "-q", "--bare", work, hub)
+	gittest.Run(t, t.TempDir(), "clone", "-q", "--bare", work, hub)
 
 	tmp := t.TempDir()
 	store := blobs{}
 	bundle := func(name string, args ...string) *protocol.GitMirrorBundle {
 		file := filepath.Join(tmp, name)
-		run(t, hub, append([]string{"bundle", "create", "-q", file, "--all"}, args...)...)
+		gittest.Run(t, hub, append([]string{"bundle", "create", "-q", file, "--all"}, args...)...)
 		store[name] = file
 		return &protocol.GitMirrorBundle{Digest: name}
 	}
@@ -89,18 +77,18 @@ func TestMirrorFollowsTheHub(t *testing.T) {
 	if res.Error != "" || res.Path != mirror || !maps.Equal(res.Refs, refsOf(t, hub)) || !maps.Equal(refsOf(t, mirror), refsOf(t, hub)) {
 		t.Fatalf("full: %+v", res)
 	}
-	if head := run(t, mirror, "symbolic-ref", "HEAD"); head != "refs/heads/main" {
+	if head := gittest.Run(t, mirror, "symbolic-ref", "HEAD"); head != "refs/heads/main" {
 		t.Fatalf("head %s", head)
 	}
 
 	second := write("b")
-	run(t, work, "push", "-q", hub, "main", ":refs/tags/v1")
+	gittest.Run(t, work, "push", "-q", hub, "main", ":refs/tags/v1")
 	res = sync("s2", "p7qk3m/r8x2k1.git", bundle("incr", "^"+first))
 	if res.Error != "" || !maps.Equal(refsOf(t, mirror), map[string]string{"refs/heads/main": second}) {
 		t.Fatalf("incremental: %+v %v", res, refsOf(t, mirror))
 	}
 
-	run(t, hub, "update-ref", "refs/heads/old", first)
+	gittest.Run(t, hub, "update-ref", "refs/heads/old", first)
 	if res = sync("s3", "p7qk3m/r8x2k1.git", nil); res.Error != "" || refsOf(t, mirror)["refs/heads/old"] != first {
 		t.Fatalf("refs only: %+v", res)
 	}

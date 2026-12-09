@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 func TestValidateWorkdirAllowedRoots(t *testing.T) {
@@ -55,27 +57,12 @@ func TestCheckoutAndCaptureSummary(t *testing.T) {
 	ctx := context.Background()
 	repo := t.TempDir()
 
-	run := func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test",
-			"GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test",
-			"GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, out)
-		}
-	}
-
-	run(repo, "init")
+	gittest.Run(t, repo, "init")
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(repo, "add", "README.md")
-	run(repo, "commit", "-m", "initial commit")
+	gittest.Run(t, repo, "add", "README.md")
+	gittest.Run(t, repo, "commit", "-m", "initial commit")
 
 	root, ok := IsGitRepo(ctx, repo)
 	if !ok || root == "" {
@@ -95,8 +82,8 @@ func TestCheckoutAndCaptureSummary(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wtPath, "README.md"), []byte("hello\nworld\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(wtPath, "add", "README.md")
-	run(wtPath, "commit", "-m", "add world")
+	gittest.Run(t, wtPath, "add", "README.md")
+	gittest.Run(t, wtPath, "commit", "-m", "add world")
 
 	if err := os.WriteFile(filepath.Join(wtPath, "untracked.txt"), []byte("dirty\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -132,8 +119,8 @@ func TestCheckoutAndCaptureSummary(t *testing.T) {
 	}
 
 	// Configure git user locally so CommitChanges works in CI/temp repos
-	run(wtPath, "config", "user.name", "Test")
-	run(wtPath, "config", "user.email", "test@example.com")
+	gittest.Run(t, wtPath, "config", "user.name", "Test")
+	gittest.Run(t, wtPath, "config", "user.email", "test@example.com")
 	commitRes, err := CommitChanges(ctx, wtPath, "commit untracked file", true)
 	if err != nil || !commitRes.OK || commitRes.CommitSHA == "" {
 		t.Fatalf("CommitChanges failed: %+v err=%v", commitRes, err)

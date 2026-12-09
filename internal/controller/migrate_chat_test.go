@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -156,8 +157,8 @@ func work(t *testing.T, wt, name string) {
 	if err := os.WriteFile(filepath.Join(wt, name+".go"), []byte("package "+name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitT(t, wt, "add", ".")
-	gitT(t, wt, "commit", "-q", "-m", "work on "+name)
+	gittest.Run(t, wt, "add", ".")
+	gittest.Run(t, wt, "commit", "-q", "-m", "work on "+name)
 	if err := os.WriteFile(filepath.Join(wt, name+"-notes.txt"), []byte("wip\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +189,7 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.
 		if rr.Checkout != wt {
 			t.Fatalf("%s's checkout at %q, want %q", rr.Repo, rr.Checkout, wt)
 		}
-		if got := gitT(t, wt, "symbolic-ref", "--short", "HEAD"); got != "syre/"+tk.SID {
+		if got := gittest.Run(t, wt, "symbolic-ref", "--short", "HEAD"); got != "syre/"+tk.SID {
 			t.Fatalf("%s on B on %q", rr.Repo, got)
 		}
 		if got := readFile(t, filepath.Join(wt, rr.Repo+".go")); got != "package "+rr.Repo+"\n" {
@@ -421,7 +422,7 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 		}
 	}
 	appB := gitutil.CloneDir(r.rootB, appID)
-	if out := gitT(t, appB, "branch", "--list", "syre/"+tk.SID); out != "" {
+	if out := gittest.Run(t, appB, "branch", "--list", "syre/"+tk.SID); out != "" {
 		t.Fatalf("big's clone of app got the branch: %q", out)
 	}
 	if b, err := os.ReadFile(filepath.Join(blocker, "mine.txt")); err != nil || string(b) != "mine\n" {
@@ -567,14 +568,14 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 		}
 	}
 	write("a.go", "package a\n")
-	gitT(t, wtA, "add", "a.go")
-	gitT(t, wtA, "commit", "-q", "-m", "add a")
+	gittest.Run(t, wtA, "add", "a.go")
+	gittest.Run(t, wtA, "commit", "-q", "-m", "add a")
 	write("a.go", "package a // wip\n")
 	write("notes.txt", "wip\n")
 	if err := os.Remove(filepath.Join(wtA, "README.md")); err != nil {
 		t.Fatal(err)
 	}
-	headA := gitT(t, wtA, "rev-parse", "HEAD")
+	headA := gittest.Run(t, wtA, "rev-parse", "HEAD")
 	r.say(t, chat.ID, "Carry on.")
 	if rows, _ := r.h.mods.snapshots.Rows(ctx, chat.ID); len(rows) != 2 || rows[1].State != snapshot.StateStored || rows[1].AfterHead != headA {
 		t.Fatalf("the second turn's snapshot %+v", rows)
@@ -595,19 +596,19 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 	if res.Repos[0].Checkout != wt {
 		t.Fatalf("checkout on big at %q, want %q", res.Repos[0].Checkout, wt)
 	}
-	if got := gitT(t, wt, "rev-parse", "HEAD"); got != headA {
-		t.Fatalf("big's HEAD %s, small's %s; big's log:\n%s\nsmall's log:\n%s\nresult %+v", got, headA, gitT(t, wt, "log", "--format=%H %s", "-4"),
-			gitT(t, wtA, "log", "--format=%H %s", "-4"), res.Repos)
+	if got := gittest.Run(t, wt, "rev-parse", "HEAD"); got != headA {
+		t.Fatalf("big's HEAD %s, small's %s; big's log:\n%s\nsmall's log:\n%s\nresult %+v", got, headA, gittest.Run(t, wt, "log", "--format=%H %s", "-4"),
+			gittest.Run(t, wtA, "log", "--format=%H %s", "-4"), res.Repos)
 	}
-	if got := gitT(t, wt, "symbolic-ref", "--short", "HEAD"); got != "syre/"+tk.SID {
+	if got := gittest.Run(t, wt, "symbolic-ref", "--short", "HEAD"); got != "syre/"+tk.SID {
 		t.Fatalf("big's branch %q", got)
 	}
-	if got := gitT(t, wt, "show", "HEAD:a.go"); got != "package a" {
+	if got := gittest.Run(t, wt, "show", "HEAD:a.go"); got != "package a" {
 		t.Fatalf("committed a.go on big: %q", got)
 	}
 	if got := readFile(t, filepath.Join(wt, "a.go")); got != "package a // wip\n" {
-		t.Fatalf("a.go on big: %q; big's status:\n%s\nsmall's status:\n%s\nsmall's a.go %q\nresult %+v", got, gitT(t, wt, "status", "--porcelain"),
-			gitT(t, wtA, "status", "--porcelain"), readFile(t, filepath.Join(wtA, "a.go")), res.Repos)
+		t.Fatalf("a.go on big: %q; big's status:\n%s\nsmall's status:\n%s\nsmall's a.go %q\nresult %+v", got, gittest.Run(t, wt, "status", "--porcelain"),
+			gittest.Run(t, wtA, "status", "--porcelain"), readFile(t, filepath.Join(wtA, "a.go")), res.Repos)
 	}
 	if got := readFile(t, filepath.Join(wt, "notes.txt")); got != "wip\n" {
 		t.Fatalf("notes.txt on big: %q", got)
@@ -615,7 +616,7 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wt, "README.md")); !os.IsNotExist(err) {
 		t.Fatalf("README.md on big: %v", err)
 	}
-	status := gitT(t, wt, "status", "--porcelain")
+	status := gittest.Run(t, wt, "status", "--porcelain")
 	for _, want := range []string{"M a.go", "D README.md", "?? notes.txt"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("git status on big lacks %q:\n%s", want, status)

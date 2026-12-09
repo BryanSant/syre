@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,23 +15,12 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/deploy/gitops"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // A gitops environment against a real bare git repo standing in for the manifests repo,
 // and a fake Argo CD that reads the repo's branch: no hub runs.
-
-func runGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=t@example.com"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 // bareManifests is deploy.ManifestRepos over a local bare repo.
 type bareManifests struct {
@@ -70,21 +58,20 @@ func newBareManifests(t *testing.T) *bareManifests {
 	t.Helper()
 	root := t.TempDir()
 	bare := filepath.Join(root, "manifests.git")
-	runGit(t, root, "init", "--quiet", "--bare", "--initial-branch=main", bare)
+	gittest.Run(t, root, "init", "--quiet", "--bare", "--initial-branch=main", bare)
 	work := filepath.Join(root, "seed")
-	runGit(t, root, "clone", "--quiet", bare, work)
+	gittest.Run(t, root, "clone", "--quiet", bare, work)
 	_ = os.MkdirAll(filepath.Join(work, "prod"), 0o755)
 	_ = os.WriteFile(filepath.Join(work, "prod", "kustomization.yaml"), []byte(kustomization), 0o644)
 	_ = os.WriteFile(filepath.Join(work, "prod", "deployment.yaml"), []byte(deploymentYAML), 0o644)
-	runGit(t, work, "add", "-A")
-	runGit(t, work, "commit", "--quiet", "-m", "the manifests")
-	runGit(t, work, "push", "--quiet", "origin", "HEAD:main")
+	gittest.Run(t, work, "add", "-A")
+	gittest.Run(t, work, "commit", "--quiet", "-m", "the manifests")
+	gittest.Run(t, work, "push", "--quiet", "origin", "HEAD:main")
 	return &bareManifests{t: t, bare: bare}
 }
 
 func (b *bareManifests) Clone(_ context.Context, _ string, g deploy.GitOps, dir string) error {
-	cmd := exec.Command("git", "clone", "--quiet", "--branch", g.Branch, b.bare, dir)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := gittest.Try(b.t, "", "clone", "--quiet", "--branch", g.Branch, b.bare, dir); err != nil {
 		return fmt.Errorf("%w: %s", err, out)
 	}
 	return nil
@@ -96,15 +83,14 @@ func (b *bareManifests) Push(_ context.Context, _ string, g deploy.GitOps, dir, 
 	if b.conflictOnce {
 		b.conflictOnce = false
 		other := filepath.Join(b.t.TempDir(), "other")
-		runGit(b.t, filepath.Dir(other), "clone", "--quiet", "--branch", g.Branch, b.bare, other)
+		gittest.Run(b.t, filepath.Dir(other), "clone", "--quiet", "--branch", g.Branch, b.bare, other)
 		_ = os.WriteFile(filepath.Join(other, "README.md"), []byte("someone else\n"), 0o644)
-		runGit(b.t, other, "add", "-A")
-		runGit(b.t, other, "commit", "--quiet", "-m", "someone else's commit")
-		runGit(b.t, other, "push", "--quiet", "origin", "HEAD:"+g.Branch)
+		gittest.Run(b.t, other, "add", "-A")
+		gittest.Run(b.t, other, "commit", "--quiet", "-m", "someone else's commit")
+		gittest.Run(b.t, other, "push", "--quiet", "origin", "HEAD:"+g.Branch)
 	}
-	cmd := exec.Command("git", "-C", dir, "push", "--quiet", b.bare, "HEAD:refs/heads/"+g.Branch)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if strings.Contains(string(out), "rejected") {
+	if out, err := gittest.Try(b.t, dir, "push", "--quiet", b.bare, "HEAD:refs/heads/"+g.Branch); err != nil {
+		if strings.Contains(out, "rejected") {
 			return fmt.Errorf("%w: %s", deploy.ErrConflict, out)
 		}
 		return fmt.Errorf("%w: %s", err, out)
@@ -114,10 +100,10 @@ func (b *bareManifests) Push(_ context.Context, _ string, g deploy.GitOps, dir, 
 }
 
 func (b *bareManifests) file(name string) string {
-	return runGit(b.t, b.bare, "show", "main:"+name)
+	return gittest.Run(b.t, b.bare, "show", "main:"+name)
 }
 
-func (b *bareManifests) head() string { return runGit(b.t, b.bare, "rev-parse", "main") }
+func (b *bareManifests) head() string { return gittest.Run(b.t, b.bare, "rev-parse", "main") }
 
 // fakeArgo reports the manifests repo's head as synced, with the health the test sets.
 type fakeArgo struct {
@@ -250,7 +236,7 @@ func TestGitOpsDeploys(t *testing.T) {
 	if m.file("README.md") != "someone else" {
 		t.Fatal("the other commit was lost")
 	}
-	msg := runGit(t, m.bare, "log", "-1", "--format=%B", "main")
+	msg := gittest.Run(t, m.bare, "log", "-1", "--format=%B", "main")
 	rel1, _ := w.svc.Release(ctx, d1.ReleaseID)
 	for _, want := range []string{"Deploy release " + rel1.SID + " of Factory to production", "Approved by alice.",
 		"web " + strings.Repeat("1", 40), "ghcr.io/acme/shop@" + digest1, "Syre-Deploy: " + d1.SID} {
@@ -286,7 +272,7 @@ func TestGitOpsDeploys(t *testing.T) {
 	if f := m.file("prod/deployment.yaml"); !strings.Contains(f, digest2) || strings.Contains(f, digest3) {
 		t.Fatalf("after the rollback:\n%s", f)
 	}
-	if msg := runGit(t, m.bare, "log", "-1", "--format=%B", "main"); !strings.Contains(msg, "Syre-Rollback: "+d3.SID) {
+	if msg := gittest.Run(t, m.bare, "log", "-1", "--format=%B", "main"); !strings.Contains(msg, "Syre-Rollback: "+d3.SID) {
 		t.Fatalf("rollback message:\n%s", msg)
 	}
 

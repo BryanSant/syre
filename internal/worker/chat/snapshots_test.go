@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,29 +10,19 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
-
-func snapGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com"}, args...)...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 func snapRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	snapGit(t, dir, "init", "-q", "-b", "main")
+	gittest.Run(t, dir, "init", "-q")
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	snapGit(t, dir, "add", "-A")
-	snapGit(t, dir, "commit", "-q", "-m", "init")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "init")
 	return dir
 }
 
@@ -68,7 +57,7 @@ func TestManagerTurnSnapshots(t *testing.T) {
 	recs := &snapRecords{}
 	tm := newTestManager(t, func(o *ManagerOptions) { o.OnTurnSnapshot = recs.add })
 	repo := snapRepo(t)
-	head := snapGit(t, repo, "rev-parse", "HEAD")
+	head := gittest.Run(t, repo, "rev-parse", "HEAD")
 	spec := &protocol.TurnSnapshotSpec{ChatSID: "c1abc", Repos: []protocol.SnapshotRepo{{RepoID: "r1", Repo: "my api", Dir: repo}}}
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, Cwd: repo, Snapshots: spec})
 
@@ -84,13 +73,13 @@ func TestManagerTurnSnapshots(t *testing.T) {
 	if rs.Before != head || rs.BeforeHead != head || rs.AfterHead != head || rs.After == head || rs.AfterRef != wantRef || rs.RepoID != "r1" || rs.Error != "" {
 		t.Fatalf("repo snapshot %+v (HEAD %s)", rs, head)
 	}
-	if files := snapGit(t, repo, "ls-tree", "-r", "--name-only", rs.After); !strings.Contains(files, "src/new.go") {
+	if files := gittest.Run(t, repo, "ls-tree", "-r", "--name-only", rs.After); !strings.Contains(files, "src/new.go") {
 		t.Fatalf("the after snapshot lacks the new file:\n%s", files)
 	}
-	if got := snapGit(t, repo, "rev-parse", rs.AfterRef); got != rs.After {
+	if got := gittest.Run(t, repo, "rev-parse", rs.AfterRef); got != rs.After {
 		t.Fatalf("after ref %s", got)
 	}
-	if st := snapGit(t, repo, "status", "--porcelain"); !strings.Contains(st, "?? src/") || !strings.Contains(st, "M a.txt") {
+	if st := gittest.Run(t, repo, "status", "--porcelain"); !strings.Contains(st, "?? src/") || !strings.Contains(st, "M a.txt") {
 		t.Fatalf("the checkout changed: %s", st)
 	}
 
@@ -102,7 +91,7 @@ func TestManagerTurnSnapshots(t *testing.T) {
 	if r2.Before != rs.After || r2.After == r2.Before || r2.Error != "" {
 		t.Fatalf("turn 2 %+v (turn 1 after %s)", r2, rs.After)
 	}
-	if files := snapGit(t, repo, "ls-tree", "-r", "--name-only", r2.After); strings.Contains(files, "a.txt") {
+	if files := gittest.Run(t, repo, "ls-tree", "-r", "--name-only", r2.After); strings.Contains(files, "a.txt") {
 		t.Fatalf("the deletion is not in the snapshot:\n%s", files)
 	}
 
@@ -147,10 +136,10 @@ func TestManagerTurnSnapshotsManagedCheckout(t *testing.T) {
 	if rs.Repo != "api" || rs.Source != wt || rs.Checkout != wt || rs.Base != base || rs.Before != base || rs.After == "" {
 		t.Fatalf("managed snapshot %+v", rs)
 	}
-	if got := snapGit(t, wt, "rev-parse", rs.AfterRef); got != rs.After {
+	if got := gittest.Run(t, wt, "rev-parse", rs.AfterRef); got != rs.After {
 		t.Fatalf("the checkout's ref %s", got)
 	}
-	if refs := snapGit(t, clone, "for-each-ref", "refs/syre/"); refs != "" {
+	if refs := gittest.Run(t, clone, "for-each-ref", "refs/syre/"); refs != "" {
 		t.Fatalf("the source has the checkout's refs:\n%s", refs)
 	}
 }

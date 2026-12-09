@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,15 +33,15 @@ func TestEpicFollowsADeliveryIntoMain(t *testing.T) {
 		return raw
 	}
 	origin := filepath.Join(t.TempDir(), "app.git")
-	personGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
+	gittest.Run(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
 	seed := filepath.Join(t.TempDir(), "seed")
-	personGit(t, t.TempDir(), "clone", "-q", origin, seed)
+	gittest.Run(t, t.TempDir(), "clone", "-q", origin, seed)
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("app\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	personGit(t, seed, "add", "-A")
-	personGit(t, seed, "commit", "-q", "-m", "init")
-	personGit(t, seed, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, seed, "add", "-A")
+	gittest.Run(t, seed, "commit", "-q", "-m", "init")
+	gittest.Run(t, seed, "push", "-q", "origin", "HEAD:main")
 
 	if err := cs.st.SetSettings(ctx, map[string]string{"default_agent": "mock"}); err != nil {
 		t.Fatal(err)
@@ -105,8 +106,8 @@ func TestEpicFollowsADeliveryIntoMain(t *testing.T) {
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks %+v %v", tasks, err)
 	}
-	personGit(t, tasks[0].Checkouts[0].Path, "config", "user.name", "Machine")
-	personGit(t, tasks[0].Checkouts[0].Path, "config", "user.email", "machine@example.com")
+	gittest.Run(t, tasks[0].Checkouts[0].Path, "config", "user.name", "Machine")
+	gittest.Run(t, tasks[0].Checkouts[0].Path, "config", "user.email", "machine@example.com")
 	var approved struct {
 		Review map[string]any `json:"review"`
 	}
@@ -114,7 +115,7 @@ func TestEpicFollowsADeliveryIntoMain(t *testing.T) {
 	if approved.Review["delivery_status"] != store.DeliveryStatusDelivered {
 		t.Fatalf("delivery %+v", approved.Review)
 	}
-	head := personGit(t, origin, "rev-parse", "main")
+	head := gittest.Run(t, origin, "rev-parse", "main")
 	flushEvents(t, cs.testHub)
 	waitForState(t, 90*time.Second, "main's new head merged into the integration branch", func() bool {
 		v = view()

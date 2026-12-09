@@ -3,12 +3,12 @@ package pipeline
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 func TestUnmetRequires(t *testing.T) {
@@ -39,23 +39,15 @@ func TestUnmetRequires(t *testing.T) {
 // The deploy file a run reports is the one in the commit, not whatever the checkout has.
 func TestCommitDeployFileIsReadFromTheCommit(t *testing.T) {
 	dir := t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.email", "t@example.com")
-	git("config", "user.name", "T")
+	gittest.Run(t, dir, "init", "-q")
+	gittest.Run(t, dir, "config", "user.email", "t@example.com")
+	gittest.Run(t, dir, "config", "user.name", "T")
 	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "-A")
-	git("commit", "-q", "-m", "no deploy file")
-	without := git("rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "no deploy file")
+	without := gittest.Run(t, dir, "rev-parse", "HEAD")
 	const file = "[service.api]\nkind = \"binary\"\nartifact = \"api\"\nrun = \"{bin}\"\n"
 	if err := os.MkdirAll(filepath.Join(dir, ".syre"), 0o755); err != nil {
 		t.Fatal(err)
@@ -63,9 +55,9 @@ func TestCommitDeployFileIsReadFromTheCommit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".syre", "deploy.toml"), []byte(file), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "-A")
-	git("commit", "-q", "-m", "deploy file")
-	with := git("rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "deploy file")
+	with := gittest.Run(t, dir, "rev-parse", "HEAD")
 	// An uncommitted edit is not what the commit holds.
 	if err := os.WriteFile(filepath.Join(dir, ".syre", "deploy.toml"), []byte("edited"), 0o644); err != nil {
 		t.Fatal(err)
@@ -81,14 +73,6 @@ func TestCommitDeployFileIsReadFromTheCommit(t *testing.T) {
 
 func TestCommitRunbookIsReadFromTheCommit(t *testing.T) {
 	dir := t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
 	write := func(p, s string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
@@ -98,16 +82,16 @@ func TestCommitRunbookIsReadFromTheCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.email", "t@example.com")
-	git("config", "user.name", "T")
+	gittest.Run(t, dir, "init", "-q")
+	gittest.Run(t, dir, "config", "user.email", "t@example.com")
+	gittest.Run(t, dir, "config", "user.name", "T")
 	const file = "[[step]]\nname = \"a\"\ncheck = \"true\"\napply = \".syre/host/a.sh\"\n[[step]]\nname = \"b\"\ncheck = \"true\"\napply = \"missing.sh\"\n"
 	write(".syre/host.toml", file)
 	write(".syre/host/a.sh", "echo a\n")
 	write("other.sh", "not named\n")
-	git("add", "-A")
-	git("commit", "-q", "-m", "runbook")
-	sha := git("rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "runbook")
+	sha := gittest.Run(t, dir, "rev-parse", "HEAD")
 	write(".syre/host/a.sh", "echo edited\n")
 	ctx := context.Background()
 	host, scripts := commitRunbook(ctx, dir, sha)
@@ -122,16 +106,16 @@ func TestCommitRunbookIsReadFromTheCommit(t *testing.T) {
 	write("infra/dns/main.tf", "resource \"x\" \"y\" {}\n")
 	write("infra/dns/modules/z/z.tf", "# z\n")
 	write("infra/dnsx/other.tf", "# not the module\n")
-	git("add", "-A")
-	git("commit", "-q", "-m", "tofu")
-	_, scripts = commitRunbook(ctx, dir, git("rev-parse", "HEAD"))
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "tofu")
+	_, scripts = commitRunbook(ctx, dir, gittest.Run(t, dir, "rev-parse", "HEAD"))
 	if len(scripts) != 2 || scripts["infra/dns/main.tf"] == "" || strings.TrimSpace(scripts["infra/dns/modules/z/z.tf"]) != "# z" {
 		t.Fatalf("tofu files = %v", scripts)
 	}
 	write(".syre/host.toml", "not toml [")
-	git("add", "-A")
-	git("commit", "-q", "-m", "broken")
-	host, scripts = commitRunbook(ctx, dir, git("rev-parse", "HEAD"))
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "broken")
+	host, scripts = commitRunbook(ctx, dir, gittest.Run(t, dir, "rev-parse", "HEAD"))
 	if host != "not toml [" || scripts != nil {
 		t.Fatalf("broken: %q %v", host, scripts)
 	}

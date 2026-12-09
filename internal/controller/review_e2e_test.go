@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,15 +37,15 @@ func TestReviewEndToEnd(t *testing.T) {
 	}
 
 	origin := filepath.Join(t.TempDir(), "api.git")
-	personGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
+	gittest.Run(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
 	seed := filepath.Join(t.TempDir(), "seed")
-	personGit(t, t.TempDir(), "clone", "-q", origin, seed)
+	gittest.Run(t, t.TempDir(), "clone", "-q", origin, seed)
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("api\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	personGit(t, seed, "add", "-A")
-	personGit(t, seed, "commit", "-q", "-m", "init")
-	personGit(t, seed, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, seed, "add", "-A")
+	gittest.Run(t, seed, "commit", "-q", "-m", "init")
+	gittest.Run(t, seed, "push", "-q", "origin", "HEAD:main")
 
 	if err := cs.st.SetSettings(ctx, map[string]string{"default_agent": "mock"}); err != nil {
 		t.Fatal(err)
@@ -230,26 +231,26 @@ func TestReviewEndToEnd(t *testing.T) {
 	// checkout (the machine's git identity; a CI runner has none) and merges it into
 	// origin's main.
 	checkout := gitutil.CheckoutPath(rootA, tk.SID, "api")
-	if st := gitOut(t, checkout, "status", "--porcelain"); st == "" {
+	if st := gittest.Run(t, checkout, "status", "--porcelain"); st == "" {
 		t.Fatal("the run left nothing uncommitted to deliver")
 	}
-	personGit(t, checkout, "config", "user.name", "Machine")
-	personGit(t, checkout, "config", "user.email", "machine@example.com")
+	gittest.Run(t, checkout, "config", "user.name", "Machine")
+	gittest.Run(t, checkout, "config", "user.email", "machine@example.com")
 	var approved review.DecisionView
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
 	rec, _ := approved.Review.(map[string]any)
 	if approved.Round.Round != 2 || approved.Round.Verdict != review.VerdictApproved || rec["delivery_status"] != store.DeliveryStatusDelivered {
 		t.Fatalf("approve %+v", approved)
 	}
-	if got := gitOut(t, origin, "show", "main:notes.md"); got != "turn two" {
+	if got := gittest.Run(t, origin, "show", "main:notes.md"); got != "turn two" {
 		t.Fatalf("origin's notes.md %q", got)
 	}
-	if st := gitOut(t, checkout, "status", "--porcelain"); st != "" {
+	if st := gittest.Run(t, checkout, "status", "--porcelain"); st != "" {
 		t.Fatalf("the checkout after delivery:\n%s", st)
 	}
 	// The checkout's source (the machine's clone of the repo) has origin's new main
 	// through syre-local, without a fetch.
-	if got, want := gitOut(t, gitutil.CloneDir(rootA, repos[0].ID), "rev-parse", "refs/remotes/origin/main"), gitOut(t, origin, "rev-parse", "main"); got != want {
+	if got, want := gittest.Run(t, gitutil.CloneDir(rootA, repos[0].ID), "rev-parse", "refs/remotes/origin/main"), gittest.Run(t, origin, "rev-parse", "main"); got != want {
 		t.Fatalf("the clone's origin/main %s, origin's main %s", got, want)
 	}
 	if v = view(); len(v.Rounds) != 2 || v.LastVerdict == nil || v.LastVerdict.Verdict != review.VerdictApproved {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"io"
 	"net"
 	"net/http"
@@ -122,11 +123,7 @@ func TestContainerServiceWithRealSyred(t *testing.T) {
 	// image, and a compose service whose web runs it on the host's network.
 	git := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", origin}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return gittest.Run(t, origin, args...)
 	}
 	commit := func(flags string) string {
 		t.Helper()

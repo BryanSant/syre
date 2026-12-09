@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -106,11 +106,7 @@ func TestIssueStackingEndToEndWithMockEngine(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wtA, wantFile)); err != nil {
 		t.Fatalf("expected A's checkout to contain %s: %v", wantFile, err)
 	}
-	headOut, err := exec.Command("git", "-C", wtA, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatalf("git rev-parse HEAD in A: %v", err)
-	}
-	headA := strings.TrimSpace(string(headOut))
+	headA := gittest.Run(t, wtA, "rev-parse", "HEAD")
 
 	// Orchestrator/test marks A done WITHOUT merging A's branch into main.
 	curA, _ := cs.st.GetIssue(ctx, tkA.ID)
@@ -185,10 +181,7 @@ func TestIssueStackConflictMovesToAwaitingDecisionWithDigestQuestion(t *testing.
 
 	gitRun := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repoOrigin}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, string(out))
-		}
+		gittest.Run(t, repoOrigin, args...)
 	}
 	// Create two conflicting blocker branches on origin.
 	gitRun("checkout", "-b", "syre/ic1")

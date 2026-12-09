@@ -3,9 +3,9 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -50,19 +50,6 @@ func startHostedTestDaemon(t *testing.T, cs *chatServer, id, root string, mock b
 		<-done
 	})
 	waitFor(t, 10*time.Second, id+" linked", func() bool { return cs.h.IsWorkerConnected(id) })
-}
-
-// personGit runs git as a person at their own machine: no credential helper, no prompt.
-func personGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "credential.helper=", "-c", "user.name=Person", "-c", "user.email=p@example.com"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
 }
 
 // The F5 exit criterion without SSH (plan F5; docs/design/githost.md): a project with
@@ -110,7 +97,7 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 
 	// A person clones the empty repo and pushes its first commit with the pipeline file.
 	work := filepath.Join(t.TempDir(), "work")
-	personGit(t, t.TempDir(), "clone", "-q", created.CloneURL, work)
+	gittest.Run(t, t.TempDir(), "clone", "-q", created.CloneURL, work)
 	if err := os.MkdirAll(filepath.Join(work, ".syre"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +106,10 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	personGit(t, work, "add", "-A")
-	personGit(t, work, "commit", "-q", "-m", "the pipeline")
-	personGit(t, work, "push", "-q", "origin", "main")
-	first := personGit(t, work, "rev-parse", "HEAD")
+	gittest.Run(t, work, "add", "-A")
+	gittest.Run(t, work, "commit", "-q", "-m", "the pipeline")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
+	first := gittest.Run(t, work, "rev-parse", "HEAD")
 
 	// Its push queues a run (no merge involved), which waits for a machine that builds.
 	var run1 pipeline.Run
@@ -177,7 +164,7 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 	}
 	waitPassed("the first run passed on the builder", run1.ID)
 	buildClone := gitutil.CloneDir(buildRoot, repo.ID)
-	if origin := gitOut(t, buildClone, "remote", "get-url", "origin"); origin != cs.ts.URL+"/git/Hosted/api.git" {
+	if origin := gittest.Run(t, buildClone, "remote", "get-url", "origin"); origin != cs.ts.URL+"/git/Hosted/api.git" {
 		t.Fatalf("the builder's clone's origin is %s", origin)
 	}
 
@@ -201,7 +188,7 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 		t.Fatalf("tasks %+v %v", tasks, err)
 	}
 	agentClone := gitutil.CloneDir(agentRoot, repo.ID)
-	if origin := gitOut(t, agentClone, "remote", "get-url", "origin"); origin != cs.ts.URL+"/git/Hosted/api.git" {
+	if origin := gittest.Run(t, agentClone, "remote", "get-url", "origin"); origin != cs.ts.URL+"/git/Hosted/api.git" {
 		t.Fatalf("the agent machine's clone's origin is %s", origin)
 	}
 
@@ -211,7 +198,7 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 	if res.Review.DeliveryMode != store.DeliveryModeDirect || res.Review.DeliveryStatus != store.DeliveryStatusDelivered || res.Review.MergeSHA == "" {
 		t.Fatalf("delivery %+v", res.Review)
 	}
-	head := gitOut(t, cs.h.mods.githost.Path(hosted), "rev-parse", "main")
+	head := gittest.Run(t, cs.h.mods.githost.Path(hosted), "rev-parse", "main")
 	if !strings.HasPrefix(head, res.Review.MergeSHA) && head != res.Review.MergeSHA {
 		t.Fatalf("the hub's main is %s, the merge %s", head, res.Review.MergeSHA)
 	}

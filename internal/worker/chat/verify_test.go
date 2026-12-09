@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -119,15 +119,6 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	}
 }
 
-func gitT(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // gitCheckout makes dir a repo whose one commit holds pipeline as .syre/pipeline.toml
 // (none when empty) and returns that commit.
 func gitCheckout(t *testing.T, dir, pipeline string) string {
@@ -135,9 +126,9 @@ func gitCheckout(t *testing.T, dir, pipeline string) string {
 	if err := os.MkdirAll(filepath.Join(dir, ".syre"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gitT(t, dir, "init", "-q", "-b", "main")
-	gitT(t, dir, "config", "user.email", "test@example.com")
-	gitT(t, dir, "config", "user.name", "Test")
+	gittest.Run(t, dir, "init", "-q")
+	gittest.Run(t, dir, "config", "user.email", "test@example.com")
+	gittest.Run(t, dir, "config", "user.name", "Test")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -146,9 +137,9 @@ func gitCheckout(t *testing.T, dir, pipeline string) string {
 			t.Fatal(err)
 		}
 	}
-	gitT(t, dir, "add", "-A")
-	gitT(t, dir, "commit", "-q", "-m", "base")
-	return gitT(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "base")
+	return gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 func TestManagerGateRunsPipelinesInBindingCheckouts(t *testing.T) {

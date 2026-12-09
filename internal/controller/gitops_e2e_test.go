@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func TestGitOpsDeployEndToEnd(t *testing.T) {
 
 	// The manifests: a kustomization and a deployment, pushed by a person.
 	work := filepath.Join(t.TempDir(), "work")
-	personGit(t, t.TempDir(), "clone", "-q", manifests.CloneURL, work)
+	gittest.Run(t, t.TempDir(), "clone", "-q", manifests.CloneURL, work)
 	if err := os.MkdirAll(filepath.Join(work, "k8s"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -58,9 +59,9 @@ func TestGitOpsDeployEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	personGit(t, work, "add", "-A")
-	personGit(t, work, "commit", "-q", "-m", "manifests")
-	personGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "add", "-A")
+	gittest.Run(t, work, "commit", "-q", "-m", "manifests")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 
 	// Production deploys by gitops; it takes no machine.
 	var prod deploy.EnvironmentView
@@ -88,7 +89,7 @@ func TestGitOpsDeployEndToEnd(t *testing.T) {
 	}
 	pull := func() {
 		t.Helper()
-		personGit(t, work, "pull", "-q", "--ff-only", "origin", "main")
+		gittest.Run(t, work, "pull", "-q", "--ff-only", "origin", "main")
 	}
 	read := func(name string) string {
 		t.Helper()
@@ -111,7 +112,7 @@ func TestGitOpsDeployEndToEnd(t *testing.T) {
 	if dep := read("k8s/deployment.yaml"); !strings.Contains(dep, "image: ghcr.io/acme/shop@"+digest("1")) {
 		t.Fatalf("deployment:\n%s", dep)
 	}
-	msg := personGit(t, work, "log", "-1", "--format=%B")
+	msg := gittest.Run(t, work, "log", "-1", "--format=%B")
 	rel1, err := cs.h.mods.deploys.Release(ctx, d1.ReleaseID)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +123,7 @@ func TestGitOpsDeployEndToEnd(t *testing.T) {
 			t.Fatalf("commit message lacks %q:\n%s", want, msg)
 		}
 	}
-	if d1.Approver == "" || d1.GitOps == nil || d1.GitOps.Commit != personGit(t, work, "rev-parse", "HEAD") {
+	if d1.Approver == "" || d1.GitOps == nil || d1.GitOps.Commit != gittest.Run(t, work, "rev-parse", "HEAD") {
 		t.Fatalf("deploy 1 %+v %+v", d1, d1.GitOps)
 	}
 	// The push went through the git host: its refs are recorded.
@@ -156,7 +157,7 @@ func TestGitOpsDeployEndToEnd(t *testing.T) {
 	if dep := read("k8s/deployment.yaml"); !strings.Contains(dep, digest("1")) || strings.Contains(dep, digest("2")) {
 		t.Fatalf("deployment after the rollback:\n%s", dep)
 	}
-	if msg := personGit(t, work, "log", "-1", "--format=%B"); !strings.Contains(msg, "(rollback)") || !strings.Contains(msg, "Syre-Deploy: "+rb.SID) {
+	if msg := gittest.Run(t, work, "log", "-1", "--format=%B"); !strings.Contains(msg, "(rollback)") || !strings.Contains(msg, "Syre-Deploy: "+rb.SID) {
 		t.Fatalf("rollback commit message:\n%s", msg)
 	}
 }

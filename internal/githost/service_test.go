@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/githost/githosthttp"
 	"github.com/BryanSant/syre/internal/githost/githostsql"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
@@ -160,37 +161,15 @@ func (w *world) events(t *testing.T) []githost.RefsUpdated {
 	return slices.Clone(w.got)
 }
 
-// git runs git in dir with no credential helper and no prompt.
-func git(t *testing.T, dir string, args ...string) (string, error) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "credential.helper=", "-c", "user.name=T", "-c", "user.email=t@example.com",
-		"-c", "init.defaultBranch=main", "-c", "protocol.version=2"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	return strings.TrimSpace(out.String()), err
-}
-
-func mustGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := git(t, dir, args...)
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return out
-}
-
 // commit makes a commit with one file in dir.
 func commit(t *testing.T, dir, name, text string) string {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mustGit(t, dir, "add", name)
-	mustGit(t, dir, "commit", "-q", "-m", "add "+name)
-	return mustGit(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", name)
+	gittest.Run(t, dir, "commit", "-q", "-m", "add "+name)
+	return gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 // A repo is created bare under <git dir>/<project sid>/<repo sid>.git; a person clones
@@ -210,9 +189,9 @@ func TestCloneAndPushOverHTTP(t *testing.T) {
 	}
 
 	work := filepath.Join(t.TempDir(), "work")
-	mustGit(t, t.TempDir(), "clone", "-q", w.url(t, personToken), work) // an empty repo clones
+	gittest.Run(t, t.TempDir(), "clone", "-q", w.url(t, personToken), work) // an empty repo clones
 	first := commit(t, work, "README.md", "hello\n")
-	mustGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 	evs := w.events(t)
 	if len(evs) != 1 || evs[0].RepoID != "repo-1" || evs[0].DefaultBranch != "main" || evs[0].Pusher != "laptop" ||
 		!slices.Equal(evs[0].Changes, []githost.RefChange{{Ref: "refs/heads/main", New: first}}) {
@@ -220,9 +199,9 @@ func TestCloneAndPushOverHTTP(t *testing.T) {
 	}
 
 	second := commit(t, work, "main.go", "package main\n")
-	mustGit(t, work, "checkout", "-q", "-b", "feature")
+	gittest.Run(t, work, "checkout", "-q", "-b", "feature")
 	third := commit(t, work, "feature.go", "package main\n")
-	mustGit(t, work, "push", "-q", "origin", "main", "feature")
+	gittest.Run(t, work, "push", "-q", "origin", "main", "feature")
 	evs = w.events(t)
 	if len(evs) != 2 || !slices.Equal(evs[1].Changes, []githost.RefChange{
 		{Ref: "refs/heads/feature", New: third}, {Ref: "refs/heads/main", Old: first, New: second}}) {
@@ -234,18 +213,18 @@ func TestCloneAndPushOverHTTP(t *testing.T) {
 
 	// A machine clones it (protocol v2 through the Git-Protocol header) and has both.
 	clone := filepath.Join(t.TempDir(), "clone")
-	mustGit(t, t.TempDir(), "clone", "-q", w.url(t, machineToken), clone)
-	if head := mustGit(t, clone, "rev-parse", "HEAD"); head != second {
+	gittest.Run(t, t.TempDir(), "clone", "-q", w.url(t, machineToken), clone)
+	if head := gittest.Run(t, clone, "rev-parse", "HEAD"); head != second {
 		t.Fatalf("clone head %s, want %s", head, second)
 	}
-	if out := mustGit(t, clone, "ls-remote", "origin", "feature"); !strings.HasPrefix(out, third) {
+	if out := gittest.Run(t, clone, "ls-remote", "origin", "feature"); !strings.HasPrefix(out, third) {
 		t.Fatalf("ls-remote: %s", out)
 	}
 
 	// Deleting a branch is a change with no new commit; a push that changes nothing is
 	// no event.
-	mustGit(t, work, "push", "-q", "origin", ":feature")
-	mustGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "push", "-q", "origin", ":feature")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 	evs = w.events(t)
 	if len(evs) != 3 || !slices.Equal(evs[2].Changes, []githost.RefChange{{Ref: "refs/heads/feature", Old: third}}) {
 		t.Fatalf("delete: %+v", evs)
@@ -280,12 +259,12 @@ func TestCloneAndPushOverHTTP(t *testing.T) {
 func TestAuthRefusals(t *testing.T) {
 	w := newWorld(t)
 	work := filepath.Join(t.TempDir(), "work")
-	mustGit(t, t.TempDir(), "clone", "-q", w.url(t, personToken), work)
+	gittest.Run(t, t.TempDir(), "clone", "-q", w.url(t, personToken), work)
 	commit(t, work, "README.md", "hello\n")
-	mustGit(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
 
 	for _, tok := range []string{"", "sdv_wrong"} {
-		out, err := git(t, t.TempDir(), "clone", "-q", w.url(t, tok), "x")
+		out, err := gittest.Try(t, t.TempDir(), "clone", "-q", w.url(t, tok), "x")
 		if err == nil || !strings.Contains(out, "Authentication failed") && !strings.Contains(out, "could not read Username") {
 			t.Fatalf("clone with %q: %v %s", tok, err, out)
 		}
@@ -301,9 +280,9 @@ func TestAuthRefusals(t *testing.T) {
 
 	// MCP: read-only.
 	mcpClone := filepath.Join(t.TempDir(), "mcp")
-	mustGit(t, t.TempDir(), "clone", "-q", w.url(t, mcpToken), mcpClone)
+	gittest.Run(t, t.TempDir(), "clone", "-q", w.url(t, mcpToken), mcpClone)
 	commit(t, mcpClone, "evil.txt", "x\n")
-	if out, err := git(t, mcpClone, "push", "-q", "origin", "main"); err == nil || !strings.Contains(out, "403") {
+	if out, err := gittest.Try(t, mcpClone, "push", "-q", "origin", "main"); err == nil || !strings.Contains(out, "403") {
 		t.Fatalf("an MCP push: %v %s", err, out)
 	}
 	if evs := w.events(t); len(evs) != 1 {
@@ -371,9 +350,9 @@ func TestReconcileAndImport(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	src := filepath.Join(t.TempDir(), "src")
-	mustGit(t, t.TempDir(), "init", "-q", "-b", "trunk", src)
+	gittest.Run(t, t.TempDir(), "init", "-q", "-b", "trunk", src)
 	head := commit(t, src, "a.txt", "a\n")
-	mustGit(t, src, "tag", "v1")
+	gittest.Run(t, src, "tag", "v1")
 
 	// A path on the hub is not a source: only another host's repository is.
 	if _, err := w.svc.Import(ctx, "repo-1", src); !errors.Is(err, githost.ErrInvalid) {
@@ -398,7 +377,7 @@ func TestReconcileAndImport(t *testing.T) {
 	}
 
 	// A ref moved behind the hub's back (as a push whose record was lost).
-	mustGit(t, w.svc.Path(w.repo), "update-ref", "refs/heads/side", head)
+	gittest.Run(t, w.svc.Path(w.repo), "update-ref", "refs/heads/side", head)
 	if err := w.svc.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -448,13 +427,13 @@ func TestPushFromRefusesABranchThatMovedOn(t *testing.T) {
 	ctx := context.Background()
 	by := hubapi.Principal{Kind: hubapi.PrincipalPerson, Name: "laptop"}
 	first := t.TempDir()
-	mustGit(t, first, "init", "-q")
+	gittest.Run(t, first, "init", "-q")
 	commit(t, first, "a.txt", "a")
 	if err := w.svc.PushFrom(ctx, "repo-1", first, "main", by); err != nil {
 		t.Fatal(err)
 	}
 	other := t.TempDir()
-	mustGit(t, other, "init", "-q")
+	gittest.Run(t, other, "init", "-q")
 	commit(t, other, "b.txt", "b")
 	if err := w.svc.PushFrom(ctx, "repo-1", other, "main", by); !errors.Is(err, githost.ErrConflict) {
 		t.Fatalf("push of a branch that moved on: %v", err)

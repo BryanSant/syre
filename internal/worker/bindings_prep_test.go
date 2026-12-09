@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/checkout"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -28,8 +29,8 @@ func prepRepo(t *testing.T, dir string, files map[string]string) {
 			t.Fatal(err)
 		}
 	}
-	gitRun(t, dir, "add", "-A")
-	gitRun(t, dir, "commit", "-q", "-m", "checkout prep")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "checkout prep")
 }
 
 // A new checkout is prepared before anything runs in it: .env links to the user's

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,22 +12,12 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/provenance"
 	"github.com/BryanSant/syre/internal/provenance/provenancesql"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
-
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "core.autocrlf=false"}, args...)...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 func write(t *testing.T, dir, name, content string) {
 	t.Helper()
@@ -40,9 +29,9 @@ func write(t *testing.T, dir, name, content string) {
 // commit commits the working tree of dir and returns the commit.
 func commit(t *testing.T, dir, msg string) string {
 	t.Helper()
-	git(t, dir, "add", "-A")
-	git(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
-	return git(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
+	return gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 // --- fakes of the legacy core and the snapshot domain -------------------------------------
@@ -151,14 +140,14 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "repo")
-	git(t, t.TempDir(), "init", "-q", "-b", "main", dir)
+	gittest.Run(t, t.TempDir(), "init", "-q", "-b", "main", dir)
 	w := &world{dir: dir}
 	write(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 1\n}\n")
 	w.base = commit(t, dir, "base")
 
 	// Turn 1 writes b.go and makes A return 10; turn 2 changes B and adds C. Each turn's
 	// end is a snapshot commit on the work's branch (HEAD stays the base).
-	git(t, dir, "checkout", "-q", "-b", "work")
+	gittest.Run(t, dir, "checkout", "-q", "-b", "work")
 	write(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 10\n}\n")
 	write(t, dir, "b.go", "package a\n\nfunc B() int { return 2 }\n")
 	after1 := commit(t, dir, "syre-snapshot:turn_after")
@@ -166,10 +155,10 @@ func newWorld(t *testing.T) *world {
 	after2 := commit(t, dir, "syre-snapshot:turn_after")
 
 	// main moved meanwhile; the work lands squashed onto it.
-	git(t, dir, "checkout", "-q", "main")
+	gittest.Run(t, dir, "checkout", "-q", "main")
 	write(t, dir, "c.go", "package a\n\nfunc Other() int { return 7 }\n")
 	w.other = commit(t, dir, "someone else's change")
-	git(t, dir, "checkout", "-q", after2, "--", "a.go", "b.go")
+	gittest.Run(t, dir, "checkout", "-q", after2, "--", "a.go", "b.go")
 	w.merge = commit(t, dir, "Write B\n\nSyre-Issue: I1\nSyre-Chat: C1")
 	w.after1, w.after2 = after1, after2
 
@@ -237,7 +226,7 @@ func TestRecordAttributesHunksToTurns(t *testing.T) {
 		m.IssueSID != "I1" || m.ChatSID != "C1" || m.Agent != "claude" || m.Model != "opus" || m.Summary == "" || len(m.Decisions) != 1 {
 		t.Fatalf("merge %+v", m)
 	}
-	if got := git(t, w.dir, "rev-parse", "refs/syre/provenance/"+w.merge); got != w.merge {
+	if got := gittest.Run(t, w.dir, "rev-parse", "refs/syre/provenance/"+w.merge); got != w.merge {
 		t.Fatalf("the merged commit is not pinned in the shadow repo: %q", got)
 	}
 	_, hunks, err := w.svc.Merge(ctx, m.ID, "")
@@ -299,7 +288,7 @@ func TestBlameLineConfidence(t *testing.T) {
 
 	// The history is squashed outside Syre: one root commit with the merge's tree and no
 	// trailers. git blame names it, it is not recorded: the fingerprints find turn 2.
-	squashed := git(t, w.dir, "commit-tree", w.merge+"^{tree}", "-m", "squashed")
+	squashed := gittest.Run(t, w.dir, "commit-tree", w.merge+"^{tree}", "-m", "squashed")
 	b, err = w.svc.BlameLine(ctx, provenance.LineQuery{Repo: "r1", Path: "b.go", Line: 4, Commit: squashed})
 	if err != nil {
 		t.Fatal(err)
@@ -310,7 +299,7 @@ func TestBlameLineConfidence(t *testing.T) {
 	}
 
 	// Rebased keeping the message: the trailers name the work.
-	rebased := git(t, w.dir, "commit-tree", w.merge+"^{tree}", "-p", w.base, "-m", "Write B (rebased)\n\nSyre-Issue: I1\nSyre-Chat: C1")
+	rebased := gittest.Run(t, w.dir, "commit-tree", w.merge+"^{tree}", "-p", w.base, "-m", "Write B (rebased)\n\nSyre-Issue: I1\nSyre-Chat: C1")
 	b, err = w.svc.BlameLine(ctx, provenance.LineQuery{Repo: "r1", Path: "a.go", Line: 4, Commit: rebased})
 	if err != nil {
 		t.Fatal(err)
@@ -353,7 +342,7 @@ func TestBlameFileRanges(t *testing.T) {
 	}
 
 	// After a squash the same file is attributed by fingerprint.
-	squashed := git(t, w.dir, "commit-tree", w.merge+"^{tree}", "-m", "squashed")
+	squashed := gittest.Run(t, w.dir, "commit-tree", w.merge+"^{tree}", "-m", "squashed")
 	if fb, err = w.svc.BlameFile(ctx, "r1", "b.go", squashed); err != nil {
 		t.Fatal(err)
 	}
@@ -435,14 +424,14 @@ func TestForgetDeletedRepoAndProject(t *testing.T) {
 func TestRecordRebasedDelivery(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir
-	git(t, dir, "checkout", "-q", "-b", "rebased-work", w.base)
+	gittest.Run(t, dir, "checkout", "-q", "-b", "rebased-work", w.base)
 	write(t, dir, "d.go", "package a\n\nfunc D() int { return 4 }\n")
 	c1 := commit(t, dir, "turn 1 commits D")
 	write(t, dir, "e.go", "package a\n\nfunc E() int { return 5 }\n")
 	c2 := commit(t, dir, "turn 2 commits E")
-	git(t, dir, "checkout", "-q", "-b", "landed", w.other)
-	git(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "cherry-pick", c1, c2)
-	landed := git(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "checkout", "-q", "-b", "landed", w.other)
+	gittest.Run(t, dir, "cherry-pick", c1, c2)
+	landed := gittest.Run(t, dir, "rev-parse", "HEAD")
 
 	t0 := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	row := func(seq int, turn, before, after string) snapshot.RepoView {
@@ -545,7 +534,7 @@ func TestReviewCommentsOnBlamedLines(t *testing.T) {
 	}
 
 	// After a squash outside Syre the line is a fingerprint match: its hunk's comments.
-	squashed := git(t, w.dir, "commit-tree", w.merge+"^{tree}", "-m", "squashed")
+	squashed := gittest.Run(t, w.dir, "commit-tree", w.merge+"^{tree}", "-m", "squashed")
 	b, err = w.svc.BlameLine(ctx, provenance.LineQuery{Repo: "r1", Path: "b.go", Line: 4, Commit: squashed})
 	if err != nil {
 		t.Fatal(err)

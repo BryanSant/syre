@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -145,15 +145,15 @@ func TestFetchArtifactCaps(t *testing.T) {
 
 	t.Run("diff", func(t *testing.T) {
 		dir := t.TempDir()
-		runGit(t, dir, "init")
-		runGit(t, dir, "config", "user.email", "t@example.com")
-		runGit(t, dir, "config", "user.name", "tester")
+		gittest.Run(t, dir, "init")
+		gittest.Run(t, dir, "config", "user.email", "t@example.com")
+		gittest.Run(t, dir, "config", "user.name", "tester")
 		readme := filepath.Join(dir, "README")
 		if err := os.WriteFile(readme, []byte("before\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		runGit(t, dir, "add", "README")
-		runGit(t, dir, "commit", "-m", "init")
+		gittest.Run(t, dir, "add", "README")
+		gittest.Run(t, dir, "commit", "-m", "init")
 		if err := os.WriteFile(readme, []byte("after-change\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -187,18 +187,4 @@ func numberedLines(n, width int) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
-}
-
-func runGit(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
-		"GIT_AUTHOR_NAME=tester", "GIT_AUTHOR_EMAIL=t@example.com",
-		"GIT_COMMITTER_NAME=tester", "GIT_COMMITTER_EMAIL=t@example.com",
-	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
 }

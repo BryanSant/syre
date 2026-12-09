@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -46,23 +46,10 @@ func newM1Origin(t *testing.T) string {
 		}
 	}
 	origin := filepath.Join(t.TempDir(), "api-origin.git")
-	for _, args := range [][]string{{"-C", work, "add", ".syre"}, {"-C", work, "commit", "-q", "-m", "pipeline and deploy files"},
-		{"clone", "-q", "--bare", work, origin}} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gittest.Run(t, work, "add", ".syre")
+	gittest.Run(t, work, "commit", "-q", "-m", "pipeline and deploy files")
+	gittest.Run(t, "", "clone", "-q", "--bare", work, origin)
 	return origin
-}
-
-// gitOut runs git in dir and returns its trimmed output.
-func gitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
 }
 
 // The M1 exit criterion as a script (docs/design/factory.md, "Try the loop"; plan F4
@@ -156,7 +143,7 @@ func TestClosedLoopM1(t *testing.T) {
 		if res.Review.DeliveryStatus != store.DeliveryStatusDelivered || res.Review.MergeSHA == "" {
 			t.Fatalf("delivery of %s: %+v; task: dir %q workdir %q branch %q checkouts %+v", issueID, res.Review, tasks[0].EffectiveDir, tasks[0].Workdir, tasks[0].Branch, tasks[0].Checkouts)
 		}
-		head := gitOut(t, origin, "rev-parse", "main")
+		head := gittest.Run(t, origin, "rev-parse", "main")
 		if !strings.HasPrefix(head, res.Review.MergeSHA) && head != res.Review.MergeSHA {
 			t.Fatalf("origin main is %s, the merge %s", head, res.Review.MergeSHA)
 		}
@@ -166,7 +153,7 @@ func TestClosedLoopM1(t *testing.T) {
 	// release step's binary over the link, and the commit's own deploy file.
 	passMergedRun := func(sha string, binary []byte) pipeline.Run {
 		t.Helper()
-		return passRunWith(t, cs, build, sha, binary, gitOut(t, origin, "show", sha+":.syre/deploy.toml")+"\n")
+		return passRunWith(t, cs, build, sha, binary, gittest.Run(t, origin, "show", sha+":.syre/deploy.toml")+"\n")
 	}
 	// deployedTo waits for env's latest deploy to succeed with rel's commit.
 	deployedTo := func(envID, sha string) (deploy.Deploy, deploy.Release) {
@@ -278,9 +265,9 @@ func TestClosedLoopM1(t *testing.T) {
 		return err == nil && st.Play
 	})
 	sha3 := reviewAndMerge(bug.ID)
-	if !strings.Contains(gitOut(t, origin, "show", "--stat", sha3), "change_"+strings.ToLower(bug.SID)+".txt") &&
-		!strings.Contains(gitOut(t, origin, "log", "--stat", "-3", sha3), "change_"+strings.ToLower(bug.SID)+".txt") {
-		t.Fatalf("the fix commit lacks the mock agent's change:\n%s", gitOut(t, origin, "log", "--stat", "-3", sha3))
+	if !strings.Contains(gittest.Run(t, origin, "show", "--stat", sha3), "change_"+strings.ToLower(bug.SID)+".txt") &&
+		!strings.Contains(gittest.Run(t, origin, "log", "--stat", "-3", sha3), "change_"+strings.ToLower(bug.SID)+".txt") {
+		t.Fatalf("the fix commit lacks the mock agent's change:\n%s", gittest.Run(t, origin, "log", "--stat", "-3", sha3))
 	}
 	waitFor(t, 10*time.Second, "the fix recorded on the incident", func() bool {
 		flushEvents(t, cs.testHub)

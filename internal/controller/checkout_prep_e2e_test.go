@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,9 +24,9 @@ import (
 func prepOrigin(t *testing.T, files map[string]string) string {
 	t.Helper()
 	origin := filepath.Join(t.TempDir(), "origin.git")
-	personGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
+	gittest.Run(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
 	seed := filepath.Join(t.TempDir(), "seed")
-	personGit(t, t.TempDir(), "clone", "-q", origin, seed)
+	gittest.Run(t, t.TempDir(), "clone", "-q", origin, seed)
 	for name, body := range files {
 		p := filepath.Join(seed, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -35,9 +36,9 @@ func prepOrigin(t *testing.T, files map[string]string) string {
 			t.Fatal(err)
 		}
 	}
-	personGit(t, seed, "add", "-A")
-	personGit(t, seed, "commit", "-q", "-m", "init")
-	personGit(t, seed, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, seed, "add", "-A")
+	gittest.Run(t, seed, "commit", "-q", "-m", "init")
+	gittest.Run(t, seed, "push", "-q", "origin", "HEAD:main")
 	return origin
 }
 

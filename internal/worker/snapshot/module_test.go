@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -30,27 +31,16 @@ func (h fakeHost) Clone(context.Context, string, string, bool) error {
 	return errors.New("not in this test")
 }
 
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 func sourceRepo(t *testing.T) (dir, head string) {
 	t.Helper()
 	dir = t.TempDir()
-	git(t, dir, "init", "-q", "-b", "main")
+	gittest.Run(t, dir, "init", "-q")
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git(t, dir, "add", "a.txt")
-	git(t, dir, "commit", "-q", "-m", "one")
-	return dir, git(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "a.txt")
+	gittest.Run(t, dir, "commit", "-q", "-m", "one")
+	return dir, gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 // Hub-sent operation ids name bundle files: one that leaves the bundle folder is refused.

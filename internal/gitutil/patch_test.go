@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 // A patch is capped at a line; hunks name the changed ranges of both sides.
@@ -13,14 +15,14 @@ func TestSnapshotPatchAndHunks(t *testing.T) {
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()
 	writeSnapFile(t, dir, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
-	mustRunGit(t, dir, "add", "-A")
-	mustRunGit(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "a")
-	from := mustRunGit(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "a")
+	from := gittest.Run(t, dir, "rev-parse", "HEAD")
 	writeSnapFile(t, dir, "a.txt", "1\ntwo\n3\n4\n5\n6\n7\n8\n9\n10\n11\n")
 	writeSnapFile(t, dir, "b.txt", strings.Repeat("b line\n", 200))
-	mustRunGit(t, dir, "add", "-A")
-	mustRunGit(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "b")
-	to := mustRunGit(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "b")
+	to := gittest.Run(t, dir, "rev-parse", "HEAD")
 
 	p, cut, err := SnapshotPatch(ctx, dir, from, to, []string{"a.txt"}, 0)
 	if err != nil || cut || !strings.Contains(p, "-2\n+two") || strings.Contains(p, "b.txt") {

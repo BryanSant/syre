@@ -25,6 +25,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/githost/githostsql"
 	"github.com/BryanSant/syre/internal/githost/githostssh"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
@@ -203,13 +204,9 @@ func (w *world) git(t *testing.T, key clientKey, dir string, args ...string) (st
 	// The known hosts file is quoted inside the option: ssh splits its value on spaces.
 	sshCmd := fmt.Sprintf("ssh -F none -i '%s' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=\"%s\"'",
 		filepath.ToSlash(key.file), filepath.ToSlash(known))
-	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_SSH_COMMAND="+sshCmd, "GIT_TERMINAL_PROMPT=0", "GIT_SSH_VARIANT=ssh")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	return strings.TrimSpace(out.String()), err
+	cmd := gittest.Command(t, dir, args...)
+	cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND="+sshCmd, "GIT_SSH_VARIANT=ssh")
+	return gittest.Output(cmd)
 }
 
 func (w *world) mustGit(t *testing.T, key clientKey, dir string, args ...string) string {

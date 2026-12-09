@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"io"
 	"os"
 	"os/exec"
@@ -175,18 +176,6 @@ type transferRig struct {
 	repoA  string
 }
 
-func gitT(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_CONFIG_NOSYSTEM=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v %s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // installFakeSSH puts a fake ssh first on PATH and gives the hub a fixed known_hosts line
 // for the receiver. TestMain does it once for the whole package: both are process-wide,
 // so a test that set them itself could not run in parallel with the others.
@@ -245,7 +234,7 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 		})
 	}
 
-	gitT(t, r.repoA, "init", "-q", "-b", "main")
+	gittest.Run(t, r.repoA, "init", "-q", "-b", "main")
 	body := strings.Repeat("a line of source that compresses well\n", 4000)
 	if err := os.WriteFile(filepath.Join(r.repoA, "main.txt"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -253,8 +242,8 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 	if err := os.WriteFile(filepath.Join(r.repoA, ".gitignore"), []byte("build/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitT(t, r.repoA, "add", ".")
-	gitT(t, r.repoA, "commit", "-q", "-m", "first")
+	gittest.Run(t, r.repoA, "add", ".")
+	gittest.Run(t, r.repoA, "commit", "-q", "-m", "first")
 	// WIP: an edit, an untracked file and ignored build output.
 	_ = os.WriteFile(filepath.Join(r.repoA, "main.txt"), []byte(body+"wip edit\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(r.repoA, "new.txt"), []byte("untracked\n"), 0o644)

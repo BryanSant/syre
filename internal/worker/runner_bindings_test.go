@@ -3,13 +3,13 @@ package worker
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -19,20 +19,14 @@ func initTestRepo(t *testing.T, dir, branch string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	run := func(args ...string) {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
-		}
-	}
-	run("init", "-b", branch)
-	run("config", "user.email", "test@example.com")
-	run("config", "user.name", "Test")
+	gittest.Run(t, dir, "init", "-b", branch)
+	gittest.Run(t, dir, "config", "user.email", "test@example.com")
+	gittest.Run(t, dir, "config", "user.name", "Test")
 	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("v1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run("add", "file.txt")
-	run("commit", "-m", "init")
+	gittest.Run(t, dir, "add", "file.txt")
+	gittest.Run(t, dir, "commit", "-m", "init")
 }
 
 func TestRunnerMultiRepoIssueCheckoutsAndCleanup(t *testing.T) {
@@ -143,11 +137,7 @@ func TestRunnerMultiRepoIssueCheckoutsAndCleanup(t *testing.T) {
 		if wt.Branch != wantBranch {
 			t.Errorf("checkout branch = %q, want %q", wt.Branch, wantBranch)
 		}
-		out, err := exec.Command("git", "-C", wt.Path, "rev-parse", "--abbrev-ref", "HEAD").Output()
-		if err != nil {
-			t.Fatalf("git rev-parse in %s: %v", wt.Path, err)
-		}
-		if got := string(out); got != wantBranch+"\n" {
+		if got := gittest.Run(t, wt.Path, "rev-parse", "--abbrev-ref", "HEAD"); got != wantBranch {
 			t.Errorf("checkout %s checked out on %q, want %q", wt.RepoName, got, wantBranch)
 		}
 	}
@@ -168,7 +158,7 @@ func TestRunnerMultiRepoIssueCheckoutsAndCleanup(t *testing.T) {
 			t.Errorf("expected checkout %s removed", wt.Path)
 		}
 		// Branch must still exist in the primary repo.
-		if err := exec.Command("git", "-C", wt.SourcePath, "show-ref", "--verify", "--quiet", "refs/heads/"+wt.Branch).Run(); err != nil {
+		if _, err := gittest.Try(t, wt.SourcePath, "show-ref", "--verify", "--quiet", "refs/heads/"+wt.Branch); err != nil {
 			t.Errorf("expected branch %s to be kept in %s after cleanup", wt.Branch, wt.SourcePath)
 		}
 	}

@@ -4,25 +4,15 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
-
-func gitRun(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(out))
-	}
-	return strings.TrimSpace(string(out))
-}
 
 func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	ctx := context.Background()
@@ -31,14 +21,14 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	// 1. Local checkout: blocker A creates syre/ia with a committed change.
 	repoLocal := filepath.Join(workdirRoot, "checkouts", "demo")
 	initTestRepo(t, repoLocal, "main")
-	gitRun(t, repoLocal, "checkout", "-b", "syre/ia")
+	gittest.Run(t, repoLocal, "checkout", "-b", "syre/ia")
 	if err := os.WriteFile(filepath.Join(repoLocal, "fix_add.txt"), []byte("fixed add\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, repoLocal, "add", "fix_add.txt")
-	gitRun(t, repoLocal, "commit", "-m", "fix add")
-	blockerSHA := gitRun(t, repoLocal, "rev-parse", "HEAD")
-	gitRun(t, repoLocal, "checkout", "main")
+	gittest.Run(t, repoLocal, "add", "fix_add.txt")
+	gittest.Run(t, repoLocal, "commit", "-m", "fix add")
+	blockerSHA := gittest.Run(t, repoLocal, "rev-parse", "HEAD")
+	gittest.Run(t, repoLocal, "checkout", "main")
 
 	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib", "ib", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
@@ -65,14 +55,14 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	// 2. Remote-only blocker branch (no local checkout; syred clones into .syre/clones/<its repo id>).
 	remoteOrigin := filepath.Join(t.TempDir(), "remote-demo")
 	initTestRepo(t, remoteOrigin, "main")
-	gitRun(t, remoteOrigin, "checkout", "-b", "syre/irem")
+	gittest.Run(t, remoteOrigin, "checkout", "-b", "syre/irem")
 	if err := os.WriteFile(filepath.Join(remoteOrigin, "from_remote.txt"), []byte("remote fix\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, remoteOrigin, "add", "from_remote.txt")
-	gitRun(t, remoteOrigin, "commit", "-m", "remote fix")
-	remoteSHA := gitRun(t, remoteOrigin, "rev-parse", "HEAD")
-	gitRun(t, remoteOrigin, "checkout", "main")
+	gittest.Run(t, remoteOrigin, "add", "from_remote.txt")
+	gittest.Run(t, remoteOrigin, "commit", "-m", "remote fix")
+	remoteSHA := gittest.Run(t, remoteOrigin, "rev-parse", "HEAD")
+	gittest.Run(t, remoteOrigin, "checkout", "main")
 
 	provRem, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib2", "ib2", []protocol.TaskRepoBinding{{
 		RepoID:       "repo-remote-demo",
@@ -101,22 +91,22 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 	initTestRepo(t, repo, "main")
 
 	// Blocker 1 adds a.txt.
-	gitRun(t, repo, "checkout", "-b", "syre/ia1")
+	gittest.Run(t, repo, "checkout", "-b", "syre/ia1")
 	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("from a1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, repo, "add", "a.txt")
-	gitRun(t, repo, "commit", "-m", "add a.txt")
+	gittest.Run(t, repo, "add", "a.txt")
+	gittest.Run(t, repo, "commit", "-m", "add a.txt")
 
 	// Blocker 2 (also from main) adds b.txt.
-	gitRun(t, repo, "checkout", "main")
-	gitRun(t, repo, "checkout", "-b", "syre/ia2")
+	gittest.Run(t, repo, "checkout", "main")
+	gittest.Run(t, repo, "checkout", "-b", "syre/ia2")
 	if err := os.WriteFile(filepath.Join(repo, "b.txt"), []byte("from a2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, repo, "add", "b.txt")
-	gitRun(t, repo, "commit", "-m", "add b.txt")
-	gitRun(t, repo, "checkout", "main")
+	gittest.Run(t, repo, "add", "b.txt")
+	gittest.Run(t, repo, "commit", "-m", "add b.txt")
+	gittest.Run(t, repo, "checkout", "main")
 
 	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ic", "ic", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
@@ -129,7 +119,7 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 		t.Fatalf("provisionBindings two blockers: %v", err)
 	}
 	wt := prov.checkouts[0]
-	headSHA := gitRun(t, wt.Path, "rev-parse", "HEAD")
+	headSHA := gittest.Run(t, wt.Path, "rev-parse", "HEAD")
 	if wt.BaseSHA != headSHA {
 		t.Fatalf("expected BaseSHA %q == merged HEAD %q", wt.BaseSHA, headSHA)
 	}
@@ -153,21 +143,21 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 	initTestRepo(t, repo, "main")
 
 	// Both blockers edit file.txt incompatibly.
-	gitRun(t, repo, "checkout", "-b", "syre/ix1")
+	gittest.Run(t, repo, "checkout", "-b", "syre/ix1")
 	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("change from x1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, repo, "add", "file.txt")
-	gitRun(t, repo, "commit", "-m", "x1 edit")
+	gittest.Run(t, repo, "add", "file.txt")
+	gittest.Run(t, repo, "commit", "-m", "x1 edit")
 
-	gitRun(t, repo, "checkout", "main")
-	gitRun(t, repo, "checkout", "-b", "syre/ix2")
+	gittest.Run(t, repo, "checkout", "main")
+	gittest.Run(t, repo, "checkout", "-b", "syre/ix2")
 	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("change from x2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, repo, "add", "file.txt")
-	gitRun(t, repo, "commit", "-m", "x2 edit")
-	gitRun(t, repo, "checkout", "main")
+	gittest.Run(t, repo, "add", "file.txt")
+	gittest.Run(t, repo, "commit", "-m", "x2 edit")
+	gittest.Run(t, repo, "checkout", "main")
 
 	_, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "iconf", "iconf", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
@@ -199,7 +189,7 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
 		t.Errorf("expected conflicting checkout %s to be removed", wtPath)
 	}
-	if err := exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/syre/iconf").Run(); err == nil {
+	if _, err := gittest.Try(t, repo, "show-ref", "--verify", "--quiet", "refs/heads/syre/iconf"); err == nil {
 		t.Errorf("expected aborted target branch syre/iconf to be deleted")
 	}
 }

@@ -3,10 +3,11 @@ package gitutil
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 func TestValidRefAndSHA(t *testing.T) {
@@ -29,37 +30,27 @@ func TestValidRefAndSHA(t *testing.T) {
 // have it yet, or resolved from a branch name; the checkout is detached at it.
 func TestResolveCommitAndDetachedCheckout(t *testing.T) {
 	ctx := context.Background()
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
 	commit := func(dir, file, msg string) string {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(msg+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		git(dir, "add", file)
-		git(dir, "commit", "-q", "-m", msg)
-		return git(dir, "rev-parse", "HEAD")
+		gittest.Run(t, dir, "add", file)
+		gittest.Run(t, dir, "commit", "-q", "-m", msg)
+		return gittest.Run(t, dir, "rev-parse", "HEAD")
 	}
 
 	origin := filepath.Join(t.TempDir(), "origin")
 	if err := os.MkdirAll(origin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	git(origin, "init", "-q", "-b", "main")
-	git(origin, "config", "user.email", "t@example.com")
-	git(origin, "config", "user.name", "T")
+	gittest.Run(t, origin, "init", "-q", "-b", "main")
+	gittest.Run(t, origin, "config", "user.email", "t@example.com")
+	gittest.Run(t, origin, "config", "user.name", "T")
 	first := commit(origin, "a.txt", "first")
 
 	clone := filepath.Join(t.TempDir(), "clone")
-	if out, err := exec.Command("git", "clone", "-q", origin, clone).CombinedOutput(); err != nil {
-		t.Fatalf("clone: %v\n%s", err, out)
-	}
+	gittest.Run(t, "", "clone", "-q", origin, clone)
 
 	// Local: the clone has it.
 	if got, err := ResolveCommit(ctx, clone, "", first[:10]); err != nil || got != first {
@@ -73,7 +64,7 @@ func TestResolveCommitAndDetachedCheckout(t *testing.T) {
 	// A ref resolves to the remote's head, not the stale local branch.
 	third := commit(origin, "c.txt", "third")
 	if got, err := ResolveCommit(ctx, clone, "main", ""); err != nil || got != third {
-		t.Fatalf("ref head: %q %v (local main is %s)", got, err, git(clone, "rev-parse", "main"))
+		t.Fatalf("ref head: %q %v (local main is %s)", got, err, gittest.Run(t, clone, "rev-parse", "main"))
 	}
 	if _, err := ResolveCommit(ctx, clone, "", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"); err == nil {
 		t.Fatal("a commit the remote does not have resolved")
@@ -90,10 +81,10 @@ func TestResolveCommitAndDetachedCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if head := git(co.Path, "rev-parse", "HEAD"); head != second {
+	if head := gittest.Run(t, co.Path, "rev-parse", "HEAD"); head != second {
 		t.Fatalf("checkout HEAD %s, want %s", head, second)
 	}
-	if branch, _ := exec.Command("git", "-C", co.Path, "symbolic-ref", "-q", "HEAD").Output(); len(branch) != 0 {
+	if branch, _ := gittest.Try(t, co.Path, "symbolic-ref", "-q", "HEAD"); len(branch) != 0 {
 		t.Fatalf("checkout is on a branch: %s", branch)
 	}
 	if _, err := os.Stat(filepath.Join(co.Path, "c.txt")); !os.IsNotExist(err) {
@@ -108,7 +99,7 @@ func TestResolveCommitAndDetachedCheckout(t *testing.T) {
 	if _, err := os.Stat(wt); !os.IsNotExist(err) {
 		t.Fatalf("the run's directory is still there: %v", err)
 	}
-	if out := git(clone, "worktree", "list"); strings.Contains(out, "pl7qk3m") {
+	if out := gittest.Run(t, clone, "worktree", "list"); strings.Contains(out, "pl7qk3m") {
 		t.Fatalf("the source lists a checkout of the run:\n%s", out)
 	}
 }

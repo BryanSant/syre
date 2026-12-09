@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 // fakeRemotes is one repo whose remote is a local bare repository.
@@ -32,10 +33,10 @@ func newRemote(t *testing.T) (bare, work, first string) {
 	t.Helper()
 	root := t.TempDir()
 	bare, work = filepath.Join(root, "remote.git"), filepath.Join(root, "work")
-	mustGit(t, root, "init", "-q", "--bare", "-b", "main", bare)
-	mustGit(t, root, "clone", "-q", bare, work)
+	gittest.Run(t, root, "init", "-q", "--bare", "-b", "main", bare)
+	gittest.Run(t, root, "clone", "-q", bare, work)
 	first = commit(t, work, "README.md", "hello\n")
-	mustGit(t, work, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, work, "push", "-q", "origin", "HEAD:main")
 	return bare, work, first
 }
 
@@ -79,7 +80,7 @@ func TestPollRemotes(t *testing.T) {
 
 	// A push from outside, polled before it is due: nothing; when due: one event.
 	second := commit(t, work, "a.txt", "a\n")
-	mustGit(t, work, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, work, "push", "-q", "origin", "HEAD:main")
 	poll(t0.Add(30 * time.Second))
 	if got := polled(); len(got) != 0 {
 		t.Fatalf("a poll before it was due published %+v", got)
@@ -97,7 +98,7 @@ func TestPollRemotes(t *testing.T) {
 
 	// Syre merges and pushes: its MergeLanded records the merge, the poll sees no push.
 	merged := commit(t, work, "b.txt", "b\n")
-	mustGit(t, work, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, work, "push", "-q", "origin", "HEAD:main")
 	if err := w.svc.OnMergeLanded(ctx, events.Meta{ID: 7, At: t0.Add(150 * time.Second)}, events.MergeLanded{ProjectID: "proj-1", RepoID: "repo-2", Branch: "main", SHA: merged}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func TestPollRemotes(t *testing.T) {
 	}
 	// A merge whose commit the forge did not name: the remote is read at once.
 	ff := commit(t, work, "c.txt", "c\n")
-	mustGit(t, work, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, work, "push", "-q", "origin", "HEAD:main")
 	if err := w.svc.OnMergeLanded(ctx, events.Meta{ID: 8, At: t0.Add(200 * time.Second)}, events.MergeLanded{ProjectID: "proj-1", RepoID: "repo-2", Branch: "main"}); err != nil {
 		t.Fatal(err)
 	}

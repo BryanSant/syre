@@ -3,8 +3,8 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -55,11 +55,8 @@ func commitPipeline(t *testing.T, dir, pipeline string) {
 	if err := os.WriteFile(filepath.Join(dir, ".syre", "pipeline.toml"), []byte(pipeline), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"add", ".syre/pipeline.toml"}, {"commit", "-q", "-m", "pipeline"}} {
-		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gittest.Run(t, dir, "add", ".syre/pipeline.toml")
+	gittest.Run(t, dir, "commit", "-q", "-m", "pipeline")
 }
 
 // The issue gate runs from each repo's .syre/pipeline.toml: a failing gate step feeds

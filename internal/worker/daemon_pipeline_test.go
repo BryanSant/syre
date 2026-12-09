@@ -3,7 +3,6 @@ package worker
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -21,20 +21,12 @@ import (
 func pipelineOrigin(t *testing.T, pipeline string) (string, string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "origin")
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
 	if err := os.MkdirAll(filepath.Join(dir, ".syre"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.email", "t@example.com")
-	git("config", "user.name", "T")
+	gittest.Run(t, dir, "init", "-q")
+	gittest.Run(t, dir, "config", "user.email", "t@example.com")
+	gittest.Run(t, dir, "config", "user.name", "T")
 	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("app\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -43,9 +35,9 @@ func pipelineOrigin(t *testing.T, pipeline string) (string, string) {
 			t.Fatal(err)
 		}
 	}
-	git("add", "-A")
-	git("commit", "-q", "-m", "init")
-	return dir, git("rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "init")
+	return dir, gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 // startPipelineDaemon runs a daemon whose workdir root is a temp dir and returns the
@@ -176,8 +168,8 @@ release = true
 		t.Fatalf("run directory left behind: %v", err)
 	}
 	clone := gitutil.CloneDir(root, "repo-app")
-	out, err := exec.Command("git", "-C", clone, "worktree", "list").CombinedOutput()
-	if err != nil || strings.Contains(string(out), "pl1abcd") {
+	out, err := gittest.Try(t, clone, "worktree", "list")
+	if err != nil || strings.Contains(out, "pl1abcd") {
 		t.Fatalf("checkout still registered: %s %v", out, err)
 	}
 }

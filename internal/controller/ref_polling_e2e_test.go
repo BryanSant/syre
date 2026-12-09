@@ -2,12 +2,12 @@ package controller
 
 import (
 	"context"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -36,25 +36,11 @@ func newChatServerPolling(t *testing.T, seconds int) *chatServer {
 	return &chatServer{testHub: th, srv: srv}
 }
 
-// gitIn runs git in dir with a fixed identity and no prompts or helpers.
-func gitIn(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "credential.helper=", "-c", "user.name=T", "-c", "user.email=t@example.com",
-		"-c", "init.defaultBranch=main"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // pushCommit commits a file in work and pushes it to main.
 func pushCommit(t *testing.T, work, name string) string {
 	t.Helper()
 	sha := commitFile(t, work, name)
-	gitIn(t, work, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, work, "push", "-q", "origin", "HEAD:main")
 	return sha
 }
 
@@ -64,9 +50,9 @@ func commitFile(t *testing.T, work, name string) string {
 	if err := os.WriteFile(filepath.Join(work, name), []byte(name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, work, "add", name)
-	gitIn(t, work, "commit", "-q", "-m", "add "+name)
-	return gitIn(t, work, "rev-parse", "HEAD")
+	gittest.Run(t, work, "add", name)
+	gittest.Run(t, work, "commit", "-q", "-m", "add "+name)
+	return gittest.Run(t, work, "rev-parse", "HEAD")
 }
 
 // answerMergesTo is answerMerges for a repo whose remote is remote.
@@ -113,8 +99,8 @@ func TestRefPollingEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	remote, work := filepath.Join(root, "remote.git"), filepath.Join(root, "work")
-	gitIn(t, root, "init", "-q", "--bare", "-b", "main", remote)
-	gitIn(t, root, "clone", "-q", remote, work)
+	gittest.Run(t, root, "init", "-q", "--bare", "-b", "main", remote)
+	gittest.Run(t, root, "clone", "-q", remote, work)
 	first := pushCommit(t, work, "README.md")
 
 	devInfo := testWorkerInfo("w-dev", "dev")
@@ -179,7 +165,7 @@ func TestRefPollingEndToEnd(t *testing.T) {
 		t.Fatalf("approve review: %d %s", code, raw)
 	}
 	waitFor(t, 10*time.Second, "the merge's run", func() bool { return len(runs()) == 2 })
-	gitIn(t, work, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, work, "push", "-q", "origin", "HEAD:main")
 	waitFor(t, 10*time.Second, "a poll that sees the merge on the remote", func() bool {
 		heads, _ := cs.h.mods.githost.RemoteHeads(ctx)
 		return len(heads) == 1 && heads[0].SHA == merged

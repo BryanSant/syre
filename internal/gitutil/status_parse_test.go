@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 func TestParsePorcelainZ(t *testing.T) {
@@ -44,25 +46,14 @@ func TestParseNumstatZ(t *testing.T) {
 	}
 }
 
-func gitTestRepo(t *testing.T) (string, func(args ...string)) {
+func gitTestRepo(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
 	repo := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, out)
-		}
-	}
-	run("init", "-q")
-	return repo, run
+	gittest.Run(t, repo, "init", "-q")
+	return repo
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -77,17 +68,17 @@ func writeFile(t *testing.T, path, content string) {
 
 func TestInspectWorkingTreeQuotedRenamedAndSymlinkedPaths(t *testing.T) {
 	ctx := context.Background()
-	repo, run := gitTestRepo(t)
+	repo := gitTestRepo(t)
 
 	writeFile(t, filepath.Join(repo, "old name.txt"), "one\ntwo\nthree\nfour\nfive\n")
 	writeFile(t, filepath.Join(repo, "tracked.txt"), "a\n")
-	run("add", "-A")
-	run("commit", "-q", "-m", "init")
+	gittest.Run(t, repo, "add", "-A")
+	gittest.Run(t, repo, "commit", "-q", "-m", "init")
 
 	// Staged rename of a path with a space, plus an edit so numstat is non-zero.
-	run("mv", "old name.txt", "new name.txt")
+	gittest.Run(t, repo, "mv", "old name.txt", "new name.txt")
 	writeFile(t, filepath.Join(repo, "new name.txt"), "one\ntwo\nthree\nfour\nfive\nsix\n")
-	run("add", "-A")
+	gittest.Run(t, repo, "add", "-A")
 
 	// Tracked file modification.
 	writeFile(t, filepath.Join(repo, "tracked.txt"), "a\nb\n")

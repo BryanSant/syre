@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 func TestBuildInputs(t *testing.T) {
@@ -43,11 +45,9 @@ func TestImageTagFollowsTheBuildInputs(t *testing.T) {
 			if _, err := exec.LookPath("git"); err != nil {
 				t.Skip("git is not installed")
 			}
-			for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"}} {
-				if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-					t.Fatalf("git %v: %v\n%s", args, err, out)
-				}
-			}
+			gittest.Run(t, dir, "init", "-q")
+			gittest.Run(t, dir, "add", "-A")
+			gittest.Run(t, dir, "commit", "-q", "-m", "init")
 		}
 		tag := func() string {
 			t.Helper()

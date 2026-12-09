@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -47,20 +47,12 @@ args = { VERSION = "1.2" }
 			t.Fatal(err)
 		}
 	}
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.email", "t@example.com")
-	git("config", "user.name", "T")
-	git("add", "-A")
-	git("commit", "-q", "-m", "image")
-	return dir, git("rev-parse", "HEAD")
+	gittest.Run(t, dir, "init", "-q")
+	gittest.Run(t, dir, "config", "user.email", "t@example.com")
+	gittest.Run(t, dir, "config", "user.name", "T")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "image")
+	return dir, gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 // fakeImageArchive writes an oci-archive of a small image (what `podman save --format

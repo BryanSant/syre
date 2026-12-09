@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"net/url"
 	"os"
@@ -40,15 +41,15 @@ func TestProvenanceEndToEnd(t *testing.T) {
 	}
 
 	origin := filepath.Join(t.TempDir(), "api.git")
-	personGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
+	gittest.Run(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
 	seed := filepath.Join(t.TempDir(), "seed")
-	personGit(t, t.TempDir(), "clone", "-q", origin, seed)
+	gittest.Run(t, t.TempDir(), "clone", "-q", origin, seed)
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("api\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	personGit(t, seed, "add", "-A")
-	personGit(t, seed, "commit", "-q", "-m", "init")
-	personGit(t, seed, "push", "-q", "origin", "HEAD:main")
+	gittest.Run(t, seed, "add", "-A")
+	gittest.Run(t, seed, "commit", "-q", "-m", "init")
+	gittest.Run(t, seed, "push", "-q", "origin", "HEAD:main")
 
 	if err := cs.st.SetSettings(ctx, map[string]string{"default_agent": "mock"}); err != nil {
 		t.Fatal(err)
@@ -126,25 +127,25 @@ func TestProvenanceEndToEnd(t *testing.T) {
 	// machine's identity; a CI runner has none), and the squash merge lands in origin's
 	// main. Both commits carry the trailers.
 	checkout := gitutil.CheckoutPath(rootA, tk.SID, "api")
-	if st := gitOut(t, checkout, "status", "--porcelain"); st == "" {
+	if st := gittest.Run(t, checkout, "status", "--porcelain"); st == "" {
 		t.Fatal("the run left nothing uncommitted to deliver")
 	}
-	personGit(t, checkout, "config", "user.name", "Machine")
-	personGit(t, checkout, "config", "user.email", "machine@example.com")
+	gittest.Run(t, checkout, "config", "user.name", "Machine")
+	gittest.Run(t, checkout, "config", "user.email", "machine@example.com")
 	var approved review.DecisionView
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
 	if rec, _ := approved.Review.(map[string]any); rec["delivery_status"] != store.DeliveryStatusDelivered {
 		t.Fatalf("approve %+v", approved)
 	}
-	merged := gitOut(t, origin, "rev-parse", "main")
-	msg := gitOut(t, origin, "log", "-1", "--format=%B", "main")
+	merged := gittest.Run(t, origin, "rev-parse", "main")
+	msg := gittest.Run(t, origin, "log", "-1", "--format=%B", "main")
 	if !strings.Contains(msg, "Syre-Issue: "+tk.SID) || !strings.Contains(msg, "Syre-Chat: "+author.SID) {
 		t.Fatalf("the merge's message lacks the trailers:\n%s", msg)
 	}
-	if auto := gitOut(t, checkout, "log", "-1", "--format=%B", "HEAD"); !strings.Contains(auto, "Syre-Issue: "+tk.SID) || !strings.Contains(auto, "Syre-Chat: "+author.SID) {
+	if auto := gittest.Run(t, checkout, "log", "-1", "--format=%B", "HEAD"); !strings.Contains(auto, "Syre-Issue: "+tk.SID) || !strings.Contains(auto, "Syre-Chat: "+author.SID) {
 		t.Fatalf("the auto-commit's message lacks the trailers:\n%s", auto)
 	}
-	if got := gitOut(t, origin, "show", "main:notes.md"); got != "turn two" {
+	if got := gittest.Run(t, origin, "show", "main:notes.md"); got != "turn two" {
 		t.Fatalf("origin's notes.md %q", got)
 	}
 
@@ -193,8 +194,8 @@ func TestProvenanceEndToEnd(t *testing.T) {
 
 	// Someone squashes origin's history into one new commit: the hub never saw it. The
 	// line, as the asker reads it there, is matched by fingerprint: turn 2, probable.
-	squashed := personGit(t, origin, "commit-tree", "main^{tree}", "-m", "squashed history")
-	personGit(t, origin, "update-ref", "refs/heads/main", squashed)
+	squashed := gittest.Run(t, origin, "commit-tree", "main^{tree}", "-m", "squashed history")
+	gittest.Run(t, origin, "update-ref", "refs/heads/main", squashed)
 	b = blame(url.Values{"path": {"notes.md"}, "line": {"1"}, "commit": {squashed}, "text": {"turn two"}})
 	if b.Confidence != provenance.ConfidenceFingerprint || b.Hunk == nil || b.Hunk.Seq != 2 || b.Hunk.ChatSID != author.SID ||
 		b.Merge.IssueSID != tk.SID || !strings.Contains(b.Note, "does not have commit") {

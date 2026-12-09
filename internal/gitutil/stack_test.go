@@ -3,11 +3,11 @@ package gitutil
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -17,24 +17,15 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	run := func(dir string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v in %s: %v\n%s", args, dir, err, string(out))
-		}
-		return strings.TrimSpace(string(out))
-	}
 
-	run(repo, "init", "-b", "main")
-	run(repo, "config", "user.email", "test@example.com")
-	run(repo, "config", "user.name", "Test")
+	gittest.Run(t, repo, "init", "-b", "main")
+	gittest.Run(t, repo, "config", "user.email", "test@example.com")
+	gittest.Run(t, repo, "config", "user.name", "Test")
 	if err := os.WriteFile(filepath.Join(repo, "calc.go"), []byte("package calc\n\nfunc Add(a, b int) int { return a - b }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(repo, "add", "calc.go")
-	run(repo, "commit", "-m", "init buggy Add")
+	gittest.Run(t, repo, "add", "calc.go")
+	gittest.Run(t, repo, "commit", "-m", "init buggy Add")
 
 	// Blocker A fixes Add in two commits on syre/ia.
 	root := t.TempDir()
@@ -45,9 +36,9 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wtA, "calc.go"), []byte("package calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return a + b }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(wtA, "add", "calc.go")
-	run(wtA, "commit", "-m", "fix Add")
-	blockerHead := run(wtA, "rev-parse", "HEAD")
+	gittest.Run(t, wtA, "add", "calc.go")
+	gittest.Run(t, wtA, "commit", "-m", "fix Add")
+	blockerHead := gittest.Run(t, wtA, "rev-parse", "HEAD")
 
 	// Dependent B stacks on syre/ia (only in A's checkout so far) and adds Sub to the
 	// same file.
@@ -62,8 +53,8 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wtB, "calc.go"), []byte("package calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return a + b }\n\nfunc Sub(a, b int) int { return a - b }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(wtB, "add", "calc.go")
-	run(wtB, "commit", "-m", "add Sub")
+	gittest.Run(t, wtB, "add", "calc.go")
+	gittest.Run(t, wtB, "commit", "-m", "add Sub")
 
 	// Deliver A into main via squash-merge (local-only).
 	resA := MergeBranch(ctx, wtA, protocol.GitMergeRequest{

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,23 +15,13 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/review/reviewsql"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
-
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com"}, args...)...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 // --- fakes --------------------------------------------------------------------------------
 
@@ -242,11 +231,11 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	dir := t.TempDir()
-	git(t, dir, "init", "-q", "-b", "main")
+	gittest.Run(t, dir, "init", "-q", "-b", "main")
 	writeFile(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 1\n}\n\nfunc B() {}\n")
-	git(t, dir, "add", "-A")
-	git(t, dir, "commit", "-q", "-m", "init")
-	w := &world{dbPath: filepath.Join(t.TempDir(), "hub.db"), snaps: &fakeSnaps{dir: dir, base: git(t, dir, "rev-parse", "HEAD")},
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "init")
+	w := &world{dbPath: filepath.Join(t.TempDir(), "hub.db"), snaps: &fakeSnaps{dir: dir, base: gittest.Run(t, dir, "rev-parse", "HEAD")},
 		reviewers: &fakeReviewers{prompts: map[string]string{}, states: map[string]review.ReviewerState{}}, runs: &fakeRuns{}, delivery: &fakeDelivery{},
 		clock: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
 	w.open(t)
@@ -278,13 +267,13 @@ func writeFile(t *testing.T, dir, name, content string) {
 // turn is one turn of the author's chat: its files written and committed.
 func (w *world) turn(t *testing.T, files map[string]string) string {
 	t.Helper()
-	before := git(t, w.snaps.dir, "rev-parse", "HEAD")
+	before := gittest.Run(t, w.snaps.dir, "rev-parse", "HEAD")
 	for name, content := range files {
 		writeFile(t, w.snaps.dir, name, content)
 	}
-	git(t, w.snaps.dir, "add", "-A")
-	git(t, w.snaps.dir, "commit", "-q", "-m", "turn")
-	after := git(t, w.snaps.dir, "rev-parse", "HEAD")
+	gittest.Run(t, w.snaps.dir, "add", "-A")
+	gittest.Run(t, w.snaps.dir, "commit", "-q", "-m", "turn")
+	after := gittest.Run(t, w.snaps.dir, "rev-parse", "HEAD")
 	w.snaps.mu.Lock()
 	w.snaps.turns = append(w.snaps.turns, turn{before: before, after: after})
 	w.snaps.mu.Unlock()

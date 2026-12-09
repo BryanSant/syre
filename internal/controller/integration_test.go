@@ -6,12 +6,12 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,25 +33,12 @@ import (
 func initTempGitRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test",
-			"GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test",
-			"GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, out)
-		}
-	}
-	run("init")
+	gittest.Run(t, repo, "init")
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("init\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run("add", "README.md")
-	run("commit", "-m", "initial")
+	gittest.Run(t, repo, "add", "README.md")
+	gittest.Run(t, repo, "commit", "-m", "initial")
 	return repo
 }
 
@@ -578,10 +565,7 @@ func TestSettingsPersistenceAndLiveGitRPC(t *testing.T) {
 	repo := initTempGitRepo(t)
 	// Configure user inside temp repo for commit
 	for _, kv := range [][2]string{{"user.name", "Test"}, {"user.email", "test@example.com"}} {
-		cmd := exec.Command("git", "-C", repo, "config", kv[0], kv[1])
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git config failed: %v %s", err, out)
-		}
+		gittest.Run(t, repo, "config", kv[0], kv[1])
 	}
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("init\nchanged line\n"), 0o644); err != nil {
 		t.Fatal(err)

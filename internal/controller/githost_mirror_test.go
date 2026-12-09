@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -75,19 +76,19 @@ func TestHostedRepoMirror(t *testing.T) {
 	hubRepo := cs.h.mods.githost.Path(hosted)
 
 	work := filepath.Join(t.TempDir(), "work")
-	personGit(t, t.TempDir(), "clone", "-q", created.CloneURL, work)
+	gittest.Run(t, t.TempDir(), "clone", "-q", created.CloneURL, work)
 	commitFile := func(name string) string {
 		if err := os.WriteFile(filepath.Join(work, name), []byte(name+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		personGit(t, work, "add", name)
-		personGit(t, work, "commit", "-q", "-m", name)
-		return personGit(t, work, "rev-parse", "HEAD")
+		gittest.Run(t, work, "add", name)
+		gittest.Run(t, work, "commit", "-q", "-m", name)
+		return gittest.Run(t, work, "rev-parse", "HEAD")
 	}
 	commitFile("README.md")
-	personGit(t, work, "push", "-q", "origin", "main")
-	personGit(t, work, "tag", "v1")
-	personGit(t, work, "push", "-q", "origin", "v1")
+	gittest.Run(t, work, "push", "-q", "origin", "main")
+	gittest.Run(t, work, "tag", "v1")
+	gittest.Run(t, work, "push", "-q", "origin", "v1")
 	flushEvents(t, cs.testHub)
 
 	stateDir := t.TempDir()
@@ -108,23 +109,23 @@ func TestHostedRepoMirror(t *testing.T) {
 			if got.Mirror == nil || got.Mirror.State != githost.MirrorSynced {
 				return false
 			}
-			out, ok := tryGit(t, mirror, "rev-parse", "main")
-			return ok && out == head
+			out, err := gittest.Try(t, mirror, "rev-parse", "main")
+			return err == nil && out == head
 		})
-		hubRefs, _ := tryGit(t, hubRepo, "for-each-ref", "--format=%(objectname) %(refname)")
-		mirrorRefs, _ := tryGit(t, mirror, "for-each-ref", "--format=%(objectname) %(refname)")
+		hubRefs, _ := gittest.Try(t, hubRepo, "for-each-ref", "--format=%(objectname) %(refname)")
+		mirrorRefs, _ := gittest.Try(t, mirror, "for-each-ref", "--format=%(objectname) %(refname)")
 		if hubRefs != mirrorRefs || got.Mirror.Path != mirror {
 			t.Fatalf("%s: the mirror has\n%s\nthe hub\n%s\n(%+v)", what, mirrorRefs, hubRefs, got.Mirror)
 		}
 	}
-	first, _ := tryGit(t, work, "rev-parse", "HEAD")
+	first, _ := gittest.Try(t, work, "rev-parse", "HEAD")
 	waitSynced("the first sync", first)
 
 	// Offline: the push waits; linking again catches the mirror up.
 	stop()
 	waitFor(t, 10*time.Second, "w-mirror gone", func() bool { return !cs.h.IsWorkerConnected("w-mirror") })
 	second := commitFile("main.go")
-	personGit(t, work, "push", "-q", "origin", "main", ":refs/tags/v1")
+	gittest.Run(t, work, "push", "-q", "origin", "main", ":refs/tags/v1")
 	flushEvents(t, cs.testHub)
 	_ = json.Unmarshal(rest(http.MethodGet, "/api/git/repos/"+created.ID+"/mirror", nil, http.StatusOK), &got)
 	if got.Mirror == nil || got.Mirror.State != githost.MirrorPending {

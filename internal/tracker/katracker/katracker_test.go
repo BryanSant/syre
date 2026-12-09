@@ -13,20 +13,12 @@ import (
 
 	"github.com/KanArtist/ka/pkg/kaservice"
 
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/BryanSant/syre/internal/tracker"
 	"github.com/BryanSant/syre/internal/tracker/trackertest"
 )
-
-func git(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v: %s", args, err, out)
-	}
-}
 
 // newStoreRemote creates a bare git remote holding a fresh ka store with project syre.
 func newStoreRemote(t *testing.T) string {
@@ -40,7 +32,7 @@ func newStoreRemote(t *testing.T) string {
 	}
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
-	git(t, root, "init", "-q", "--bare", "-b", "main", remote)
+	gittest.Run(t, root, "init", "-q", "--bare", "-b", "main", remote)
 	seed := filepath.Join(root, "seed")
 	if _, err := kaservice.InitStore(context.Background(), kaservice.InitOptions{Dir: seed, Name: "test", Project: "syre", Prefix: "SY"}); err != nil {
 		t.Fatal(err)
@@ -52,10 +44,10 @@ func newStoreRemote(t *testing.T) string {
 	}
 	_, _ = f.WriteString("requires_ka: 1.3.0\n")
 	f.Close()
-	git(t, seed, "add", "-A")
-	git(t, seed, "commit", "-q", "-m", "init")
-	git(t, seed, "remote", "add", "origin", remote)
-	git(t, seed, "push", "-q", "-u", "origin", "main")
+	gittest.Run(t, seed, "add", "-A")
+	gittest.Run(t, seed, "commit", "-q", "-m", "init")
+	gittest.Run(t, seed, "remote", "add", "origin", remote)
+	gittest.Run(t, seed, "push", "-q", "-u", "origin", "main")
 	return remote
 }
 

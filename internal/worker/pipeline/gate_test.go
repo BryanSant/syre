@@ -4,23 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-)
 
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
+)
 
 func write(t *testing.T, dir, rel, content string) {
 	t.Helper()
@@ -37,16 +28,16 @@ func write(t *testing.T, dir, rel, content string) {
 func repo(t *testing.T, files map[string]string) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
-	git(t, dir, "init", "-q", "-b", "main")
-	git(t, dir, "config", "user.email", "test@example.com")
-	git(t, dir, "config", "user.name", "Test")
+	gittest.Run(t, dir, "init", "-q")
+	gittest.Run(t, dir, "config", "user.email", "test@example.com")
+	gittest.Run(t, dir, "config", "user.name", "Test")
 	write(t, dir, "README.md", "hello\n")
 	for rel, content := range files {
 		write(t, dir, rel, content)
 	}
-	git(t, dir, "add", "-A")
-	git(t, dir, "commit", "-q", "-m", "base")
-	return dir, git(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-q", "-m", "base")
+	return dir, gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 const basePipeline = `
@@ -120,10 +111,10 @@ func TestIssueGateUsesBasePipelineWhenSyreChanged(t *testing.T) {
 		},
 		"committed edit": func(t *testing.T, dir string) {
 			write(t, dir, ".syre/pipeline.toml", weakened)
-			git(t, dir, "commit", "-q", "-am", "weaken")
+			gittest.Run(t, dir, "commit", "-q", "-am", "weaken")
 		},
 		"deleted": func(t *testing.T, dir string) {
-			git(t, dir, "rm", "-q", ".syre/pipeline.toml")
+			gittest.Run(t, dir, "rm", "-q", ".syre/pipeline.toml")
 		},
 		"new file beside it": func(t *testing.T, dir string) {
 			write(t, dir, ".syre/deploy.toml", "x = 1\n")
@@ -163,8 +154,8 @@ func TestIssueGateNewPipelineDoesNotGateItsOwnRun(t *testing.T) {
 func TestIssueGateUnchangedOutsideSyre(t *testing.T) {
 	dir, base := repo(t, map[string]string{".syre/pipeline.toml": basePipeline})
 	write(t, dir, "main.go", "package main\n")
-	git(t, dir, "add", "main.go")
-	git(t, dir, "commit", "-q", "-m", "code")
+	gittest.Run(t, dir, "add", "main.go")
+	gittest.Run(t, dir, "commit", "-q", "-m", "code")
 	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Checkout: dir, BaseSHA: base}}, time.Minute)
 	if err != nil || len(g.SyreChanged) != 0 || len(g.Steps) != 1 {
 		t.Fatalf("gate = %+v, err = %v", g, err)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 // A hosted repo's shadow repo borrows its objects: a commit pushed to the repo is in the
@@ -17,18 +18,18 @@ func TestShadowRepos(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	work := filepath.Join(t.TempDir(), "work")
-	if out, err := git(t, filepath.Dir(work), "clone", "-q", w.url(t, personToken), work); err != nil {
+	if out, err := gittest.Try(t, filepath.Dir(work), "clone", "-q", w.url(t, personToken), work); err != nil {
 		t.Fatalf("clone: %v %s", err, out)
 	}
 	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "a"}, {"push", "-q", "origin", "main"}} {
-		if out, err := git(t, work, args...); err != nil {
+		if out, err := gittest.Try(t, work, args...); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	head, _ := git(t, work, "rev-parse", "HEAD")
+	head, _ := gittest.Try(t, work, "rev-parse", "HEAD")
 
 	shadow, err := w.svc.Shadow(ctx, "repo-1")
 	if err != nil {
@@ -37,17 +38,17 @@ func TestShadowRepos(t *testing.T) {
 	if again, err := w.svc.Shadow(ctx, "repo-1"); err != nil || again != shadow {
 		t.Fatalf("second Shadow %s %v", again, err)
 	}
-	if out, err := git(t, shadow, "cat-file", "-e", head+"^{commit}"); err != nil {
+	if out, err := gittest.Try(t, shadow, "cat-file", "-e", head+"^{commit}"); err != nil {
 		t.Fatalf("the hosted repo's shadow lacks its commit: %v %s", err, out)
 	}
-	if refs, _ := git(t, shadow, "for-each-ref"); refs != "" {
+	if refs, _ := gittest.Try(t, shadow, "for-each-ref"); refs != "" {
 		t.Fatalf("a new shadow has refs: %s", refs)
 	}
 	other, err := w.svc.Shadow(ctx, "repo-2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := git(t, other, "cat-file", "-e", head+"^{commit}"); err == nil {
+	if _, err := gittest.Try(t, other, "cat-file", "-e", head+"^{commit}"); err == nil {
 		t.Fatal("another repo's shadow has the hosted repo's objects")
 	}
 	if list, _ := w.svc.List(ctx); len(list) != 1 {

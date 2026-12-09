@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,16 +53,16 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		return raw
 	}
 	origin := filepath.Join(t.TempDir(), "app.git")
-	personGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
+	gittest.Run(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
 	seed := filepath.Join(t.TempDir(), "seed")
-	personGit(t, t.TempDir(), "clone", "-q", origin, seed)
+	gittest.Run(t, t.TempDir(), "clone", "-q", origin, seed)
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("app\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	personGit(t, seed, "add", "-A")
-	personGit(t, seed, "commit", "-q", "-m", "init")
-	personGit(t, seed, "push", "-q", "origin", "HEAD:main")
-	base := personGit(t, seed, "rev-parse", "HEAD")
+	gittest.Run(t, seed, "add", "-A")
+	gittest.Run(t, seed, "commit", "-q", "-m", "init")
+	gittest.Run(t, seed, "push", "-q", "origin", "HEAD:main")
+	base := gittest.Run(t, seed, "rev-parse", "HEAD")
 
 	if err := cs.st.SetSettings(ctx, map[string]string{"default_agent": "mock"}); err != nil {
 		t.Fatal(err)
@@ -91,14 +92,14 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	// pushMain commits file on origin's main, as someone outside Syre, and the poll sees it.
 	pushMain := func(file, content string) string {
 		t.Helper()
-		personGit(t, seed, "pull", "-q", "--ff-only", "origin", "main")
+		gittest.Run(t, seed, "pull", "-q", "--ff-only", "origin", "main")
 		if err := os.WriteFile(filepath.Join(seed, file), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		personGit(t, seed, "add", "-A")
-		personGit(t, seed, "commit", "-q", "-m", "main: "+file)
-		personGit(t, seed, "push", "-q", "origin", "HEAD:main")
-		head := personGit(t, seed, "rev-parse", "HEAD")
+		gittest.Run(t, seed, "add", "-A")
+		gittest.Run(t, seed, "commit", "-q", "-m", "main: "+file)
+		gittest.Run(t, seed, "push", "-q", "origin", "HEAD:main")
+		head := gittest.Run(t, seed, "rev-parse", "HEAD")
 		poll()
 		return head
 	}
@@ -192,7 +193,7 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	if got := gitutil.BranchTip(ctx, shadow, "syre/epic/"+ep.SID); got != v.Repos[0].Tip {
 		t.Fatalf("shadow branch at %q, view says %q", got, v.Repos[0].Tip)
 	}
-	if out := personGit(t, origin, "for-each-ref", "refs/heads/"); strings.Contains(out, "syre/") {
+	if out := gittest.Run(t, origin, "for-each-ref", "refs/heads/"); strings.Contains(out, "syre/") {
 		t.Fatalf("origin got a branch:\n%s", out)
 	}
 
@@ -312,7 +313,7 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	// A child's Approve pushes nothing: its work lands with the epic.
 	twoTasks, _ := cs.st.ListTasksByIssue(ctx, two.ID)
 	rest(http.MethodPost, "/api/tasks/"+twoTasks[0].SID+"/review", map[string]any{"decision": "approved"}, http.StatusOK)
-	if got := personGit(t, origin, "rev-parse", "main"); got != main2 {
+	if got := gittest.Run(t, origin, "rev-parse", "main"); got != main2 {
 		t.Fatalf("a child's Approve moved origin main to %s", got)
 	}
 	// The epic's Approve delivers the integration branch once.
@@ -322,11 +323,11 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	}
 	// The delivery commits as the machine (a CI runner has no git identity).
 	checkout := deliveryTask.Checkouts[0].Path
-	if branch := personGit(t, checkout, "symbolic-ref", "--short", "HEAD"); branch != "syre/epic/"+ep.SID || personGit(t, checkout, "rev-parse", "HEAD") != tip {
+	if branch := gittest.Run(t, checkout, "symbolic-ref", "--short", "HEAD"); branch != "syre/epic/"+ep.SID || gittest.Run(t, checkout, "rev-parse", "HEAD") != tip {
 		t.Fatalf("the delivery checkout is on %s, not the integration branch's tip", branch)
 	}
-	personGit(t, checkout, "config", "user.name", "Machine")
-	personGit(t, checkout, "config", "user.email", "machine@example.com")
+	gittest.Run(t, checkout, "config", "user.name", "Machine")
+	gittest.Run(t, checkout, "config", "user.email", "machine@example.com")
 	var approved struct {
 		Review map[string]any `json:"review"`
 	}
@@ -334,11 +335,11 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	if approved.Review["delivery_status"] != store.DeliveryStatusDelivered {
 		t.Fatalf("epic delivery %+v", approved.Review)
 	}
-	if n := personGit(t, origin, "rev-list", "--count", main2+"..main"); n != "1" {
+	if n := gittest.Run(t, origin, "rev-list", "--count", main2+"..main"); n != "1" {
 		t.Fatalf("origin main has %s commits past its last head, want one delivery", n)
 	}
 	check := filepath.Join(t.TempDir(), "check")
-	personGit(t, t.TempDir(), "clone", "-q", origin, check)
+	gittest.Run(t, t.TempDir(), "clone", "-q", origin, check)
 	for _, f := range []string{"a.txt", "b.txt", "shared.txt", "main.txt"} {
 		if _, err := os.Stat(filepath.Join(check, f)); err != nil {
 			t.Fatalf("origin main lacks %s: %v", f, err)

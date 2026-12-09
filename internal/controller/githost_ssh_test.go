@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"io"
 	"net"
 	"net/http"
@@ -84,13 +85,10 @@ func sshGit(t *testing.T, key sshKeyFile, known, dir string, args ...string) (st
 	// The known hosts file is quoted inside the option: ssh splits its value on spaces.
 	sshCmd := fmt.Sprintf("'%s' -F none -i '%s' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=\"%s\"'",
 		filepath.ToSlash(realSSH()), filepath.ToSlash(key.file), filepath.ToSlash(known))
-	cmd := exec.Command("git", append([]string{"-c", "user.name=P", "-c", "user.email=p@example.com"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_SSH_COMMAND="+sshCmd, "GIT_SSH_VARIANT=ssh", "GIT_TERMINAL_PROMPT=0")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	return strings.TrimSpace(out.String()), err == nil
+	cmd := gittest.Command(t, dir, args...)
+	cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND="+sshCmd, "GIT_SSH_VARIANT=ssh")
+	out, err := gittest.Output(cmd)
+	return out, err == nil
 }
 
 // Git over SSH on a hub with authentication: off until a listener is served; a person's

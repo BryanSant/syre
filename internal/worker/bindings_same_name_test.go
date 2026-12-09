@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -19,9 +20,9 @@ func bareOrigin(t *testing.T, dir, name, body string) {
 	if err := os.WriteFile(filepath.Join(work, name), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, work, "add", name)
-	gitRun(t, work, "commit", "-m", "seed "+name)
-	gitRun(t, filepath.Dir(work), "clone", "--bare", "-q", work, dir)
+	gittest.Run(t, work, "add", name)
+	gittest.Run(t, work, "commit", "-m", "seed "+name)
+	gittest.Run(t, filepath.Dir(work), "clone", "--bare", "-q", work, dir)
 }
 
 // Two projects each have a repo named "api" on one machine: each binding gets its own
@@ -75,13 +76,13 @@ func TestProvisionBindingsKeepsSameNamedReposApart(t *testing.T) {
 	// Each run commits its own change; delivering it reaches only its own origin.
 	deliver := func(co protocol.TaskCheckout, file, sid string) string {
 		t.Helper()
-		gitRun(t, co.Path, "config", "user.name", "Machine")
-		gitRun(t, co.Path, "config", "user.email", "machine@example.com")
+		gittest.Run(t, co.Path, "config", "user.name", "Machine")
+		gittest.Run(t, co.Path, "config", "user.email", "machine@example.com")
 		if err := os.WriteFile(filepath.Join(co.Path, file), []byte(sid+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		gitRun(t, co.Path, "add", file)
-		gitRun(t, co.Path, "commit", "-m", "work of "+sid)
+		gittest.Run(t, co.Path, "add", file)
+		gittest.Run(t, co.Path, "commit", "-m", "work of "+sid)
 		res := gitutil.MergeBranch(ctx, co.Path, protocol.GitMergeRequest{
 			TargetBranch: "main", Style: "merge", Push: true, CommitMessage: "deliver " + sid, TaskSID: sid,
 		})
@@ -95,16 +96,16 @@ func TestProvisionBindingsKeepsSameNamedReposApart(t *testing.T) {
 	if shaA == shaB {
 		t.Fatalf("both deliveries made merge %s", shaA)
 	}
-	if got := gitRun(t, originA, "rev-parse", "main"); got != shaA {
+	if got := gittest.Run(t, originA, "rev-parse", "main"); got != shaA {
 		t.Fatalf("billing's main %s, want %s", got, shaA)
 	}
-	if got := gitRun(t, originB, "rev-parse", "main"); got != shaB {
+	if got := gittest.Run(t, originB, "rev-parse", "main"); got != shaB {
 		t.Fatalf("search's main %s, want %s", got, shaB)
 	}
-	if out := gitRun(t, originA, "ls-tree", "--name-only", "main"); out != "a-run.txt\nbilling.txt\nfile.txt" {
+	if out := gittest.Run(t, originA, "ls-tree", "--name-only", "main"); out != "a-run.txt\nbilling.txt\nfile.txt" {
 		t.Fatalf("billing's main has:\n%s", out)
 	}
-	if out := gitRun(t, originB, "ls-tree", "--name-only", "main"); out != "b-run.txt\nfile.txt\nsearch.txt" {
+	if out := gittest.Run(t, originB, "ls-tree", "--name-only", "main"); out != "b-run.txt\nfile.txt\nsearch.txt" {
 		t.Fatalf("search's main has:\n%s", out)
 	}
 }

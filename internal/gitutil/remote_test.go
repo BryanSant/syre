@@ -3,10 +3,11 @@ package gitutil
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 func TestNormalizeRemoteURL(t *testing.T) {
@@ -67,22 +68,16 @@ func initTempGitRepoWithRemote(t *testing.T, dir, remoteURL string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	run := func(args ...string) {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
-		}
-	}
-	run("init", "-b", "main")
-	run("config", "user.email", "test@example.com")
-	run("config", "user.name", "Test")
+	gittest.Run(t, dir, "init", "-b", "main")
+	gittest.Run(t, dir, "config", "user.email", "test@example.com")
+	gittest.Run(t, dir, "config", "user.name", "Test")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run("add", "README.md")
-	run("commit", "-m", "initial")
+	gittest.Run(t, dir, "add", "README.md")
+	gittest.Run(t, dir, "commit", "-m", "initial")
 	if remoteURL != "" {
-		run("remote", "add", "origin", remoteURL)
+		gittest.Run(t, dir, "remote", "add", "origin", remoteURL)
 	}
 	sha, err := CurrentSHA(context.Background(), dir)
 	if err != nil {
@@ -130,9 +125,7 @@ func TestDiscoverCheckouts(t *testing.T) {
 
 	// A linked git worktree inside root should NOT be reported as a primary checkout.
 	wtPath := filepath.Join(root, "wt-alpha")
-	if out, err := exec.Command("git", "-C", repo1, "worktree", "add", "-q", "-b", "feat/wt", wtPath).CombinedOutput(); err != nil {
-		t.Fatalf("git worktree add: %v\n%s", err, out)
-	}
+	gittest.Run(t, repo1, "worktree", "add", "-q", "-b", "feat/wt", wtPath)
 
 	// Repo deeper than maxDepth=2 should be skipped.
 	deepRepo := filepath.Join(root, "a", "b", "c", "deep")

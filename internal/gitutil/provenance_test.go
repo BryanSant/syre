@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/gitutil/gittest"
 )
 
 // The provenance domain's reads: blame (with renames followed), parents, trailers, patch
@@ -15,15 +17,15 @@ func TestProvenanceGit(t *testing.T) {
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()
 	commit := func(msg string) string {
-		mustRunGit(t, dir, "add", "-A")
-		mustRunGit(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", msg)
-		return mustRunGit(t, dir, "rev-parse", "HEAD")
+		gittest.Run(t, dir, "add", "-A")
+		gittest.Run(t, dir, "commit", "-q", "-m", msg)
+		return gittest.Run(t, dir, "rev-parse", "HEAD")
 	}
 	writeSnapFile(t, dir, "a.txt", "one\ntwo\n")
 	c1 := commit("one")
 	writeSnapFile(t, dir, "a.txt", "one\ntwo\nthree\n")
 	c2 := commit("three\n\nSyre-Issue: I1\nSyre-Chat: C1")
-	mustRunGit(t, dir, "mv", "a.txt", "b.txt")
+	gittest.Run(t, dir, "mv", "a.txt", "b.txt")
 	c3 := commit("rename")
 
 	lines, err := Blame(ctx, dir, c3, "b.txt", nil)
@@ -48,11 +50,11 @@ func TestProvenanceGit(t *testing.T) {
 	}
 
 	// The same change on another parent has the same patch id.
-	mustRunGit(t, dir, "checkout", "-q", "-b", "other", c1)
+	gittest.Run(t, dir, "checkout", "-q", "-b", "other", c1)
 	writeSnapFile(t, dir, "z.txt", "z\n")
 	commit("z")
-	mustRunGit(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "cherry-pick", c2)
-	picked := mustRunGit(t, dir, "rev-parse", "HEAD")
+	gittest.Run(t, dir, "cherry-pick", c2)
+	picked := gittest.Run(t, dir, "rev-parse", "HEAD")
 	ids, err := PatchIDs(ctx, dir, false, c1+".."+c3)
 	if err != nil || len(ids) != 2 {
 		t.Fatalf("patch ids %v %v", ids, err)
@@ -74,7 +76,7 @@ func TestProvenanceGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := mustRunGit(t, dir, "rev-parse", tree+"^{tree}"); got != mustRunGit(t, dir, "rev-parse", c3+"^{tree}") {
+	if got := gittest.Run(t, dir, "rev-parse", tree+"^{tree}"); got != gittest.Run(t, dir, "rev-parse", c3+"^{tree}") {
 		t.Fatal("the chained commit's tree differs")
 	}
 
@@ -84,7 +86,7 @@ func TestProvenanceGit(t *testing.T) {
 	if err := DeleteRefsUnder(ctx, dir, "refs/syre/fetch/p1/"); err != nil {
 		t.Fatal(err)
 	}
-	if left := mustRunGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/syre/"); left != "refs/syre/keep/x" {
+	if left := gittest.Run(t, dir, "for-each-ref", "--format=%(refname)", "refs/syre/"); left != "refs/syre/keep/x" {
 		t.Fatalf("refs left %q", left)
 	}
 	if err := DeleteRefsUnder(ctx, dir, "refs/heads/"); err == nil {
