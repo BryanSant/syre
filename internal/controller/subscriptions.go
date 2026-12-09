@@ -323,7 +323,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.hub.broadcastSubscriptionsChanged(r.Context())
-	s.hub.reconcileFleetAgents(r.Context())
+	s.hub.agentUpdates.ReconcileFleet(r.Context())
 	hubapi.WriteJSON(w, http.StatusCreated, subscriptionToMeta(created))
 }
 
@@ -605,7 +605,7 @@ func (h *Hub) saveHarvestedSubscription(ctx context.Context, name, provider stri
 		return store.Subscription{}, err
 	}
 	h.broadcastSubscriptionsChanged(ctx)
-	h.reconcileFleetAgents(ctx)
+	h.agentUpdates.ReconcileFleet(ctx)
 	return created, nil
 }
 

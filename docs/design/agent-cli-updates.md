@@ -77,7 +77,7 @@ pinned agent use it too, so they see the version a session would run.
   machine's state under its agent. A machine's policy editor (Advanced overrides) has the
   same picker per agent, where "Fleet setting" is unpinned.
 
-## The hub (`internal/controller/agent_update.go`)
+## The hub (`internal/agentupdate`)
 
 - Every `interval_hours` (default 6, and 2 minutes after the hub starts) the hub queues each
   connected (machine, agent) pair as `waiting`, unless its pin holds it. The version it

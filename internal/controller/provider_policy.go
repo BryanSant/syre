@@ -614,7 +614,7 @@ func (h *Hub) schedulingWorkers(ctx context.Context) []store.Worker {
 			if h.agentUpdates != nil && len(w.Agents) > 0 {
 				filtered := make([]string, 0, len(w.Agents))
 				for _, a := range w.Agents {
-					if !h.agentUpdates.closed(w.ID, a) {
+					if !h.agentUpdates.Closed(w.ID, a) {
 						filtered = append(filtered, a)
 					}
 				}

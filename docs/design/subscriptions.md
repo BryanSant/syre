@@ -203,7 +203,7 @@ and usable on every machine with its CLI installed.
 
 ---
 
-### 7. Finding and adding agents (`subscription_detect.go`, `agent_install.go`)
+### 7. Finding and adding agents (`subscription_detect.go`, `internal/agentupdate/install.go`)
 
 Nobody imports or unlocks a subscription by hand:
 

@@ -3,230 +3,154 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/agentupdate"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestAgentUpdateMgrClosesOnlyTargetAgentAndReopensOnStatus(t *testing.T) {
+// The agent update service's own behaviour is tested in internal/agentupdate; these
+// tests run it through the hub: its machine messages over a real link, its closing an
+// agent to scheduling, its rollback pin reaching the machine with its directives, and
+// its REST routes.
+
+// TestAgentUpdateClosesTheAgentToScheduling: while a machine updates an agent, the
+// scheduler leaves that agent off it (its other agents carry on), and the machine's
+// report that it finished gives it back.
+func TestAgentUpdateClosesTheAgentToScheduling(t *testing.T) {
 	t.Parallel()
+	th := newTestHub(t)
 	ctx := context.Background()
-	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) {
-		c.NoAuth = true
+	info := testWorkerInfo("w-1", "devbox")
+	info.Agents = []string{"claude", "codex"}
+	fw := th.dialWorker(t, info, nil)
+	waitFor(t, 5*time.Second, "w-1 to link", func() bool { return th.h.IsWorkerConnected("w-1") })
+	agentsOf := func() []string {
+		for _, w := range th.h.schedulingWorkers(ctx) {
+			if w.ID == "w-1" {
+				return w.Agents
+			}
+		}
+		return nil
+	}
+
+	fw.send(protocol.MsgWorkerAgentUpdateStatus, protocol.WorkerAgentUpdateStatus{Agent: protocol.AgentCLIClaude, State: protocol.AgentUpdateChecking})
+	waitFor(t, 5*time.Second, "claude to close on w-1", func() bool { return th.h.agentUpdates.Closed("w-1", "claude") })
+	if got := agentsOf(); !slices.Equal(got, []string{"codex"}) {
+		t.Fatalf("schedulingWorkers agents of w-1 = %v, want only [codex]", got)
+	}
+
+	fw.send(protocol.MsgWorkerAgentUpdateStatus, protocol.WorkerAgentUpdateStatus{
+		Agent: protocol.AgentCLIClaude, State: protocol.AgentUpdateUpdated, OldVersion: "1.0.0", NewVersion: "1.1.0", Method: protocol.AgentUpdateNative,
 	})
-	h := srv.hub
+	waitFor(t, 5*time.Second, "claude to reopen on w-1", func() bool { return !th.h.agentUpdates.Closed("w-1", "claude") })
+	if got := agentsOf(); !slices.Equal(got, []string{"claude", "codex"}) {
+		t.Fatalf("schedulingWorkers agents of w-1 = %v, want both back", got)
+	}
+}
 
-	w := store.Worker{
-		ID:     "w-1",
-		Name:   "devbox",
-		Status: store.WorkerOnline,
-		Agents: []string{"claude", "codex"},
-	}
-	if err := h.store.UpsertWorker(ctx, w); err != nil {
-		t.Fatal(err)
-	}
-	wc := &workerConn{id: w.ID, sendCh: make(chan wsFrame, 8)}
-	h.mu.Lock()
-	h.workers[w.ID] = wc
-	h.mu.Unlock()
-	defer func() {
-		h.mu.Lock()
-		delete(h.workers, w.ID)
-		h.mu.Unlock()
-	}()
+// TestAgentUpdateRollbackPinsTheMachine: a machine that rolled back gets the agent
+// pinned to the restored version in its policy, audited as a policy change and pushed to
+// it with its directives.
+func TestAgentUpdateRollbackPinsTheMachine(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	info := testWorkerInfo("w-a", "alpha")
+	info.Agents = []string{"claude"}
+	fw := th.dialWorker(t, info, nil)
+	waitFor(t, 5*time.Second, "w-a to link", func() bool { return th.h.IsWorkerConnected("w-a") })
 
-	if n := h.agentUpdates.enqueueFleet(ctx, onlyPair(w.ID, protocol.AgentCLIClaude)); n != 1 {
-		t.Fatalf("enqueueFleet = %d, want 1", n)
-	}
-	if h.agentUpdates.closed(w.ID, "claude") {
-		t.Fatalf("a waiting update must not close (w-1, claude): it waits for idle time, not a drain")
-	}
-
-	// Worker is idle for claude -> advance sends MsgWorkerAgentUpdate immediately.
-	h.agentUpdates.advance(ctx)
-	select {
-	case frame := <-wc.sendCh:
-		var env protocol.Envelope
-		if err := json.Unmarshal(frame.data, &env); err != nil {
+	fw.send(protocol.MsgWorkerAgentUpdateStatus, protocol.WorkerAgentUpdateStatus{
+		Agent: protocol.AgentCLIClaude, State: protocol.AgentUpdateRolledBack,
+		OldVersion: "2.1.0", NewVersion: "2.2.0", Method: protocol.AgentUpdateNative,
+		Error: "failed its health check: --help exited 1",
+	})
+	deadline := time.Now().Add(waitTimeout(5 * time.Second))
+	for {
+		p, err := protocol.DecodePayload[protocol.WorkerDirectivesPayload](fw.expect(protocol.MsgWorkerDirectives, time.Until(deadline)))
+		if err != nil {
 			t.Fatal(err)
 		}
-		if env.Type != protocol.MsgWorkerAgentUpdate {
-			t.Fatalf("msg type = %q, want %q", env.Type, protocol.MsgWorkerAgentUpdate)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("expected MsgWorkerAgentUpdate to be sent to idle worker")
-	}
-	if !h.agentUpdates.closed(w.ID, "claude") {
-		t.Fatalf("expected (w-1, claude) to be closed while its update runs")
-	}
-	if h.agentUpdates.closed(w.ID, "codex") {
-		t.Fatalf("expected (w-1, codex) to remain open while claude updates")
-	}
-	// schedulingWorkers should strip claude from w-1's available agents, keeping codex.
-	sched := h.schedulingWorkers(ctx)
-	if len(sched) != 1 || len(sched[0].Agents) != 1 || sched[0].Agents[0] != "codex" {
-		t.Fatalf("schedulingWorkers agents = %+v, want only [codex]", sched)
-	}
-
-	// Worker reports updated -> reopens placement for claude.
-	raw, _ := json.Marshal(protocol.WorkerAgentUpdateStatus{
-		Agent:      "claude",
-		State:      protocol.AgentUpdateUpdated,
-		OldVersion: "1.0.0",
-		NewVersion: "1.1.0",
-		Method:     "native",
-	})
-	h.agentUpdates.onStatus(ctx, wc, protocol.Envelope{Type: protocol.MsgWorkerAgentUpdateStatus, Payload: raw})
-
-	if h.agentUpdates.closed(w.ID, "claude") {
-		t.Fatalf("expected (w-1, claude) to reopen after completion")
-	}
-	status := h.agentUpdates.Status(ctx)
-	var found *AgentUpdateEntry
-	for i := range status.Entries {
-		if status.Entries[i].Agent == "claude" {
-			found = &status.Entries[i]
+		if p.AgentPins[protocol.AgentCLIClaude] == "2.1.0" {
+			break
 		}
 	}
-	if found == nil || found.State != FleetAgentUpdateUpdated || found.Version != "1.1.0" {
-		t.Fatalf("unexpected status entry: %+v", found)
-	}
-}
-
-// TestAgentUpdateMgrWaitsOutABusyMachine: a machine that answers busy (a session or a
-// process of the agent runs there) puts the update back to waiting, and the hub asks
-// again only after agentUpdateBusyRetry, never sooner and never with a force.
-func TestAgentUpdateMgrWaitsOutABusyMachine(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
-	h := srv.hub
-	now := time.Now().UTC()
-	h.agentUpdates.now = func() time.Time { return now }
-
-	w := store.Worker{ID: "w-1", Name: "devbox", Status: store.WorkerOnline, Agents: []string{"claude"}}
-	if err := h.store.UpsertWorker(ctx, w); err != nil {
+	w, err := th.st.GetWorker(ctx, "w-a")
+	if err != nil {
 		t.Fatal(err)
 	}
-	wc := &workerConn{id: w.ID, sendCh: make(chan wsFrame, 8)}
-	h.mu.Lock()
-	h.workers[w.ID] = wc
-	h.mu.Unlock()
-	t.Cleanup(func() {
-		h.mu.Lock()
-		delete(h.workers, w.ID)
-		h.mu.Unlock()
+	if pol := workerPolicy(w); pol == nil || !maps.Equal(pol.AgentUpdatePin, protocol.AgentPins{protocol.AgentCLIClaude: "2.1.0"}) {
+		t.Fatalf("w-a policy = %+v, want claude pinned to 2.1.0", pol)
+	}
+	waitFor(t, 5*time.Second, "the policy change's audit row", func() bool {
+		rows, _ := th.st.ListAudit(ctx, store.AuditFilter{Action: AuditMachinePolicy})
+		return len(rows) == 1 && rows[0].WorkerID == "w-a"
 	})
-	sent := func() int {
-		n := 0
-		for {
-			select {
-			case frame := <-wc.sendCh:
-				var env protocol.Envelope
-				if err := json.Unmarshal(frame.data, &env); err != nil {
-					t.Fatal(err)
-				}
-				if env.Type == protocol.MsgWorkerAgentUpdate {
-					var req map[string]any
-					if err := json.Unmarshal(env.Payload, &req); err != nil {
-						t.Fatal(err)
-					}
-					if _, ok := req["force"]; ok {
-						t.Fatalf("an update request carries force: %s", env.Payload)
-					}
-					n++
-				}
-			default:
-				return n
-			}
-		}
-	}
-
-	h.agentUpdates.enqueueFleet(ctx, onlyPair(w.ID, protocol.AgentCLIClaude))
-	h.agentUpdates.advance(ctx)
-	if n := sent(); n != 1 {
-		t.Fatalf("requests = %d, want 1", n)
-	}
-	raw, _ := json.Marshal(protocol.WorkerAgentUpdateStatus{Agent: "claude", State: protocol.AgentUpdateBusy, Error: "a chat has claude open"})
-	h.agentUpdates.onStatus(ctx, wc, protocol.Envelope{Type: protocol.MsgWorkerAgentUpdateStatus, Payload: raw})
-	if h.agentUpdates.closed(w.ID, "claude") {
-		t.Fatal("a busy machine must stay open to claude work")
-	}
-	now = now.Add(agentUpdateBusyRetry - time.Second)
-	h.agentUpdates.advance(ctx)
-	if n := sent(); n != 0 {
-		t.Fatalf("asked again %d time(s) inside the busy retry", n)
-	}
-	now = now.Add(2 * time.Second)
-	h.agentUpdates.advance(ctx)
-	if n := sent(); n != 1 {
-		t.Fatalf("requests after the busy retry = %d, want 1", n)
-	}
 }
 
-// TestAgentUpdateMgrRollsOutOneMachineAtATime: an agent's update runs on one machine at
-// a time; a failure there doesn't hold the others (updates are never gated).
-func TestAgentUpdateMgrRollsOutOneMachineAtATime(t *testing.T) {
-	t.Parallel()
+// TestAgentUpdateSettingsAPIRoundTrips: PUT /api/agent-updates/settings stores the
+// switch, interval and pins, GET reads them back, and an unknown agent or a version that
+// isn't one is refused. The machine pins round-trip through PUT /api/workers/{id}/policy.
+func TestAgentUpdateSettingsAPIRoundTrips(t *testing.T) {
 	ctx := context.Background()
-	srv, _ := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = true })
-	h := srv.hub
-	conns := agentUpdateFleet(t, h, "w-a", "w-b")
-	requested := func() []string {
-		var out []string
-		for id, wc := range conns {
-			if len(updateRequests(t, wc)) > 0 {
-				out = append(out, id)
-			}
-		}
-		return out
-	}
-	report := func(id string, st protocol.AgentUpdateState) {
-		raw, _ := json.Marshal(protocol.WorkerAgentUpdateStatus{Agent: "claude", State: st, Error: "boom"})
-		h.agentUpdates.onStatus(ctx, conns[id], protocol.Envelope{Type: protocol.MsgWorkerAgentUpdateStatus, Payload: raw})
-	}
-
-	if n := h.agentUpdates.enqueueFleet(ctx, func(k workerAgentKey) bool { return k.agent == protocol.AgentCLIClaude }); n != 2 {
-		t.Fatalf("queued %d, want 2", n)
-	}
-	h.agentUpdates.advance(ctx)
-	first := requested()
-	if len(first) != 1 {
-		t.Fatalf("requests = %v, want exactly one machine at a time", first)
-	}
-	report(first[0], protocol.AgentUpdateUpdating)
-	h.agentUpdates.advance(ctx)
-	if got := requested(); len(got) != 0 {
-		t.Fatalf("a second machine was asked while the first ran: %v", got)
-	}
-
-	report(first[0], protocol.AgentUpdateFailed)
-	h.agentUpdates.advance(ctx)
-	if got := requested(); len(got) != 1 || got[0] == first[0] {
-		t.Fatalf("after a failure on %s: requests %v, want the other machine", first[0], got)
-	}
-}
-
-// TestAgentUpdatesAreOnByDefault: an unset setting means on; only a stored false is off.
-func TestAgentUpdatesAreOnByDefault(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	srv, _ := newSecurityTestServer(t, nil)
-	h := srv.hub
-	st := h.agentUpdates.settings(ctx)
-	if !st.Enabled {
-		t.Fatal("agent CLI updates must be on when the setting was never stored")
-	}
-	if st.IntervalHours != defaultAgentUpdateIntervalHours || len(st.Pin) != 0 {
-		t.Fatalf("defaults = %+v", st)
-	}
-	if err := h.store.SetSettings(ctx, map[string]string{agentUpdateEnabledSetting: "false"}); err != nil {
+	srv, ts := newSecurityTestServer(t, nil)
+	if err := srv.store.UpsertWorker(ctx, store.Worker{ID: "w-a", Name: "w-a", Status: store.WorkerOnline, Agents: []string{"claude", "codex"}}); err != nil {
 		t.Fatal(err)
 	}
-	if h.agentUpdates.settings(ctx).Enabled {
-		t.Fatal(`a stored "false" must turn agent CLI updates off`)
+	hdr := map[string]string{"Content-Type": "application/json", "X-Syre-Request": "1"}
+	call := func(method, path, body string) (int, string) {
+		resp := doReq(t, method, ts.URL+path, strings.NewReader(body), hdr)
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+
+	code, body := call(http.MethodPut, "/api/agent-updates/settings", `{"enabled":false,"interval_hours":12,"pin":{"codex":"0.50.0","claude":""}}`)
+	if code != http.StatusOK {
+		t.Fatalf("PUT settings = %d %s", code, body)
+	}
+	code, body = call(http.MethodGet, "/api/agent-updates", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET = %d %s", code, body)
+	}
+	var st agentupdate.AgentUpdateFleetStatus
+	if err := json.Unmarshal([]byte(body), &st); err != nil {
+		t.Fatal(err)
+	}
+	wantPins := protocol.AgentPins{protocol.AgentCLIClaude: "", protocol.AgentCLICodex: "0.50.0"}
+	if st.Settings.Enabled || st.Settings.IntervalHours != 12 || !maps.Equal(st.Settings.Pin, wantPins) {
+		t.Fatalf("settings = %+v", st.Settings)
+	}
+	for _, bad := range []string{`{"mock":""}`, `{"claude":"1.0; rm -rf ~"}`, `{"claude":"latest"}`} {
+		if code, body = call(http.MethodPut, "/api/agent-updates/settings", `{"enabled":true,"interval_hours":6,"pin":`+bad+`}`); code != http.StatusBadRequest {
+			t.Fatalf("PUT pin %s = %d %s, want 400", bad, code, body)
+		}
+	}
+	if code, body = call(http.MethodPut, "/api/agent-updates/settings", `{"enabled":true,"interval_hours":6,"pin":{}}`); code != http.StatusOK || !strings.Contains(body, `"pin":{}`) {
+		t.Fatalf("clearing the pins = %d %s", code, body)
+	}
+	if code, _ = call(http.MethodPost, "/api/agent-updates/apply", ""); code == http.StatusAccepted {
+		t.Fatal("POST /api/agent-updates/apply still exists: updates are automatic")
+	}
+
+	if code, body = call(http.MethodPut, "/api/workers/w-a/policy", `{"agent_update_pin":{"pi":"0.80.1"}}`); code != http.StatusOK {
+		t.Fatalf("PUT policy = %d %s", code, body)
+	}
+	code, body = call(http.MethodGet, "/api/workers/w-a/policy", "")
+	if code != http.StatusOK || !strings.Contains(body, `"agent_update_pin":{"pi":"0.80.1"}`) {
+		t.Fatalf("GET policy = %d %s", code, body)
+	}
+	if code, body = call(http.MethodPut, "/api/workers/w-a/policy", `{"agent_update_pin":{"shell":""}}`); code != http.StatusBadRequest {
+		t.Fatalf("PUT policy with an unknown agent = %d %s, want 400", code, body)
+	}
+	if w, err := srv.store.GetWorker(ctx, "w-a"); err != nil || !strings.Contains(w.PolicyJSON, `"pi"`) {
+		t.Fatalf("a refused policy must leave the stored one: %q %v", w.PolicyJSON, err)
 	}
 }

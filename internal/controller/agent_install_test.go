@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/agentupdate"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -30,10 +31,10 @@ func TestAgentInstallFlow(t *testing.T) {
 	fw.send(protocol.MsgCredentialHarvestResult, protocol.CredentialHarvestResult{RequestID: req.RequestID, Provider: req.Provider, Error: "not signed in"})
 	br := th.dialBrowser(t)
 
-	if err := th.h.InstallAgent(ctx, "w-i", "cursor"); err == nil {
+	if err := th.h.agentUpdates.InstallAgent(ctx, "w-i", "cursor"); err == nil {
 		t.Fatal("an agent Syre doesn't know was sent to install")
 	}
-	if err := th.h.InstallAgent(ctx, "w-i", protocol.AgentCLICodex); err != nil {
+	if err := th.h.agentUpdates.InstallAgent(ctx, "w-i", protocol.AgentCLICodex); err != nil {
 		t.Fatal(err)
 	}
 	env := fw.expect(protocol.MsgWorkerAgentInstall, 5*time.Second)
@@ -42,7 +43,7 @@ func TestAgentInstallFlow(t *testing.T) {
 	}
 
 	fw.send(protocol.MsgWorkerAgentInstallStatus, protocol.WorkerAgentInstallStatus{Agent: protocol.AgentCLICodex, State: protocol.AgentInstallInstalled, Version: "0.50.0", Method: protocol.AgentUpdateInstaller})
-	got, err := protocol.DecodePayload[AgentInstallStatus](br.expect(MsgAgentInstallStatus, 5*time.Second))
+	got, err := protocol.DecodePayload[agentupdate.AgentInstallStatus](br.expect(agentupdate.MsgAgentInstallStatus, 5*time.Second))
 	if err != nil || got.WorkerID != "w-i" || got.State != protocol.AgentInstallInstalled || got.Version != "0.50.0" {
 		t.Fatalf("browser got %+v (%v)", got, err)
 	}

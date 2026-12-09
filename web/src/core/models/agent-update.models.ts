@@ -35,7 +35,7 @@ export const AGENT_CLIS: readonly { id: AgentCli; label: string }[] = [
  */
 export type AgentPins = Partial<Record<AgentCli, string>>;
 
-/** The hub's update state of one (machine, agent) pair (controller.FleetAgentUpdateState). */
+/** The hub's update state of one (machine, agent) pair (agentupdate.FleetAgentUpdateState). */
 export type FleetAgentUpdateState =
   | 'idle'
   | 'waiting'
@@ -48,7 +48,7 @@ export type FleetAgentUpdateState =
   | 'rolled_back'
   | 'pinned';
 
-/** Where the pin in force on a machine comes from (controller.AgentPinScope). */
+/** Where the pin in force on a machine comes from (agentupdate.AgentPinScope). */
 export type AgentPinScope = 'fleet' | 'machine';
 
 /** How a machine upgrades an agent CLI (protocol.AgentUpdateMethod). */

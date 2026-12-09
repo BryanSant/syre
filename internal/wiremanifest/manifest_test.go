@@ -29,6 +29,7 @@ const (
 // sends the web, and so the packages the TypeScript models mirror.
 var wirePackages = []string{
 	"agentprofile",
+	"agentupdate",
 	"alert",
 	"alert/alerthttp",
 	"capacity",

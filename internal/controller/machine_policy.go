@@ -231,7 +231,7 @@ func (h *Hub) afterPolicyChanged(ctx context.Context, wk store.Worker, prev, nex
 	h.pushMachineDirectives(ctx, wk.ID)
 	// The policy's agent pins show in the update status at once, and queue what they change.
 	if h.agentUpdates != nil {
-		h.agentUpdates.pinsChanged(ctx)
+		h.agentUpdates.PinsChanged(ctx)
 	}
 	if updated, err := h.store.GetWorker(ctx, wk.ID); err == nil {
 		view := toWorkerView(updated, h.slotUse(ctx)[wk.ID], h.WorkerMetrics(wk.ID))

@@ -1,5 +1,88 @@
 {
   "structs": {
+    "agentupdate.AgentInstallStatus": {
+      "agent": {
+        "type": "protocol.AgentCLI"
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "method": {
+        "type": "protocol.AgentUpdateMethod",
+        "optional": true
+      },
+      "state": {
+        "type": "protocol.AgentInstallState"
+      },
+      "version": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "agentupdate.AgentUpdateEntry": {
+      "agent": {
+        "type": "protocol.AgentCLI"
+      },
+      "busy": {
+        "type": "int"
+      },
+      "detail": {
+        "type": "string",
+        "optional": true
+      },
+      "method": {
+        "type": "protocol.AgentUpdateMethod",
+        "optional": true
+      },
+      "pin_scope": {
+        "type": "agentupdate.AgentPinScope",
+        "optional": true
+      },
+      "pin_version": {
+        "type": "string",
+        "optional": true
+      },
+      "state": {
+        "type": "agentupdate.FleetAgentUpdateState"
+      },
+      "updated_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "version": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string"
+      },
+      "worker_name": {
+        "type": "string"
+      }
+    },
+    "agentupdate.AgentUpdateFleetStatus": {
+      "entries": {
+        "type": "[]agentupdate.AgentUpdateEntry"
+      },
+      "settings": {
+        "type": "agentupdate.AgentUpdateSettings"
+      }
+    },
+    "agentupdate.AgentUpdateSettings": {
+      "enabled": {
+        "type": "bool"
+      },
+      "interval_hours": {
+        "type": "int"
+      },
+      "pin": {
+        "type": "protocol.AgentPins"
+      }
+    },
     "alert.AlertSource": {
       "backoff_until": {
         "type": "*time.Time",
@@ -528,89 +611,6 @@
       "xai_management_key": {
         "type": "bool",
         "optional": true
-      }
-    },
-    "controller.AgentInstallStatus": {
-      "agent": {
-        "type": "protocol.AgentCLI"
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "method": {
-        "type": "protocol.AgentUpdateMethod",
-        "optional": true
-      },
-      "state": {
-        "type": "protocol.AgentInstallState"
-      },
-      "version": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string"
-      }
-    },
-    "controller.AgentUpdateEntry": {
-      "agent": {
-        "type": "protocol.AgentCLI"
-      },
-      "busy": {
-        "type": "int"
-      },
-      "detail": {
-        "type": "string",
-        "optional": true
-      },
-      "method": {
-        "type": "protocol.AgentUpdateMethod",
-        "optional": true
-      },
-      "pin_scope": {
-        "type": "controller.AgentPinScope",
-        "optional": true
-      },
-      "pin_version": {
-        "type": "string",
-        "optional": true
-      },
-      "state": {
-        "type": "controller.FleetAgentUpdateState"
-      },
-      "updated_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "version": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string"
-      },
-      "worker_name": {
-        "type": "string"
-      }
-    },
-    "controller.AgentUpdateFleetStatus": {
-      "entries": {
-        "type": "[]controller.AgentUpdateEntry"
-      },
-      "settings": {
-        "type": "controller.AgentUpdateSettings"
-      }
-    },
-    "controller.AgentUpdateSettings": {
-      "enabled": {
-        "type": "bool"
-      },
-      "interval_hours": {
-        "type": "int"
-      },
-      "pin": {
-        "type": "protocol.AgentPins"
       }
     },
     "controller.AttemptHistory": {
@@ -22543,6 +22543,22 @@
     }
   },
   "enums": {
+    "agentupdate.AgentPinScope": [
+      "fleet",
+      "machine"
+    ],
+    "agentupdate.FleetAgentUpdateState": [
+      "checking",
+      "failed",
+      "idle",
+      "pinned",
+      "rolled_back",
+      "unsupported",
+      "up_to_date",
+      "updated",
+      "updating",
+      "waiting"
+    ],
     "alert.MatchOp": [
       "!=",
       "!~",
@@ -22565,10 +22581,6 @@
       "light",
       "medium"
     ],
-    "controller.AgentPinScope": [
-      "fleet",
-      "machine"
-    ],
     "controller.FanOutKind": [
       "agent_sweep",
       "checkout_cleanup"
@@ -22581,18 +22593,6 @@
       "matched",
       "no_op",
       "skipped"
-    ],
-    "controller.FleetAgentUpdateState": [
-      "checking",
-      "failed",
-      "idle",
-      "pinned",
-      "rolled_back",
-      "unsupported",
-      "up_to_date",
-      "updated",
-      "updating",
-      "waiting"
     ],
     "controller.IssueErrorCode": [
       "claim_lost",
