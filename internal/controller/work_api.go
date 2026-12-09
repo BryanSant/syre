@@ -873,13 +873,6 @@ func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Issue) {
 
 func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	tk, err := s.store.GetIssue(r.Context(), id)
-	if err != nil {
-		writeWorkError(w, err)
-		return
-	}
-	prevStatus := tk.Status
-	prevProjectID := tk.ProjectID
 	var body struct {
 		ProjectID    *string                 `json:"project_id"`
 		ParentID     *string                 `json:"parent_id"`
@@ -902,67 +895,28 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	var projectID, parentID string
 	if body.ProjectID != nil {
-		ref := strings.TrimSpace(*body.ProjectID)
-		if ref == "" {
-			tk.ProjectID = store.DefaultProjectID
-		} else {
+		projectID = store.DefaultProjectID
+		if ref := strings.TrimSpace(*body.ProjectID); ref != "" {
 			proj, perr := s.hub.resolveProject(r.Context(), ref)
 			if perr != nil {
 				writeWorkError(w, perr)
 				return
 			}
-			tk.ProjectID = proj.ID
+			projectID = proj.ID
 		}
 	}
 	if body.ParentID != nil {
-		tk.ParentID = resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(*body.ParentID))
+		parentID = resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(*body.ParentID))
 	}
-	if body.Kind != nil {
-		tk.Kind = *body.Kind
+	if body.Status != nil && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(*body.Status))) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown status %q", *body.Status)})
+		return
 	}
-	if body.Title != nil {
-		tk.Title = *body.Title
-	}
-	if body.Slug != nil {
-		if strings.TrimSpace(*body.Slug) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slug is required and cannot be empty"})
-			return
-		}
-		tk.Slug = *body.Slug
-	}
-	if body.ExternalID != nil {
-		tk.ExternalID = strings.TrimSpace(*body.ExternalID)
-	}
-	if body.Body != nil {
-		tk.Body = *body.Body
-	}
-	if body.Acceptance != nil {
-		tk.Acceptance = *body.Acceptance
-	}
-	if body.Labels != nil {
-		tk.Labels = *body.Labels
-	}
-	if body.Priority != nil {
-		tk.Priority = *body.Priority
-	}
-	if body.Status != nil {
-		tk.Status = *body.Status
-	}
-	if body.OrphanPolicy != nil {
-		tk.OrphanPolicy = *body.OrphanPolicy
-	}
-	if body.Hints != nil {
-		tk.Hints = *body.Hints
-	}
-	if body.SteeringNote != nil {
-		tk.SteeringNote = strings.TrimSpace(*body.SteeringNote)
-	}
-	if body.QueueRank != nil {
-		tk.QueueRank = *body.QueueRank
-	}
-	if body.VerifyCmd != nil {
-		tk.VerifyCmd = strings.TrimSpace(*body.VerifyCmd)
+	if body.Slug != nil && strings.TrimSpace(*body.Slug) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slug is required and cannot be empty"})
+		return
 	}
 	if body.Autonomy != nil {
 		body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
@@ -975,9 +929,60 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid autonomy.question_autonomy"})
 			return
 		}
-		tk.Autonomy = *body.Autonomy
 	}
-	updated, err := s.store.UpdateIssue(r.Context(), tk)
+	var prevProjectID string
+	updated, _, err := store.MutateIssue(r.Context(), s.store, id, func(tk *store.Issue) (bool, error) {
+		prevProjectID = tk.ProjectID
+		if body.ProjectID != nil {
+			tk.ProjectID = projectID
+		}
+		if body.ParentID != nil {
+			tk.ParentID = parentID
+		}
+		if body.Kind != nil {
+			tk.Kind = *body.Kind
+		}
+		if body.Title != nil {
+			tk.Title = *body.Title
+		}
+		if body.Slug != nil {
+			tk.Slug = *body.Slug
+		}
+		if body.ExternalID != nil {
+			tk.ExternalID = strings.TrimSpace(*body.ExternalID)
+		}
+		if body.Body != nil {
+			tk.Body = *body.Body
+		}
+		if body.Acceptance != nil {
+			tk.Acceptance = *body.Acceptance
+		}
+		if body.Labels != nil {
+			tk.Labels = *body.Labels
+		}
+		if body.Priority != nil {
+			tk.Priority = *body.Priority
+		}
+		if body.OrphanPolicy != nil {
+			tk.OrphanPolicy = *body.OrphanPolicy
+		}
+		if body.Hints != nil {
+			tk.Hints = *body.Hints
+		}
+		if body.SteeringNote != nil {
+			tk.SteeringNote = strings.TrimSpace(*body.SteeringNote)
+		}
+		if body.QueueRank != nil {
+			tk.QueueRank = *body.QueueRank
+		}
+		if body.VerifyCmd != nil {
+			tk.VerifyCmd = strings.TrimSpace(*body.VerifyCmd)
+		}
+		if body.Autonomy != nil {
+			tk.Autonomy = *body.Autonomy
+		}
+		return true, nil
+	})
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -986,25 +991,14 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	if updated.ProjectID != prevProjectID {
 		s.hub.broadcastMovedSubtree(r.Context(), updated)
 	}
-	if updated.Status == store.IssueStatusDone && prevStatus != store.IssueStatusDone {
-		issueID := updated.ID
-		s.hub.closeIssueChats(r.Context(), issueID)
-		s.hub.goBackground(func(ctx context.Context) {
-			_ = s.hub.CleanupIssueCheckouts(ctx, issueID)
-		})
-	} else if (updated.Status == store.IssueStatusFailed || updated.Status == store.IssueStatusCanceled) && updated.Status != prevStatus {
-		s.hub.closeIssueChats(r.Context(), updated.ID)
-	}
-	if updated.Status != prevStatus {
-		switch updated.Status {
-		case store.IssueStatusReview, store.IssueStatusFailed, store.IssueStatusAwaitingDecision:
-			s.hub.pulseIssueTransition(r.Context(), updated, nil, nil, "")
-		case store.IssueStatusDone, store.IssueStatusCanceled:
-			s.hub.checkProjectBoardIdle(r.Context(), updated.ProjectID)
+	if body.Status != nil {
+		if updated, err = s.hub.setIssueStatus(r.Context(), updated.ID, *body.Status, false); err != nil {
+			writeWorkError(w, err)
+			return
 		}
 	}
 	s.hub.pulseIssueDecompositionCheck(r.Context(), updated)
-	if updated.Status == store.IssueStatusReady || updated.Status == store.IssueStatusDone || updated.Status == store.IssueStatusReview {
+	if updated.Status == store.IssueStatusReady {
 		s.hub.kickScheduler()
 	}
 	writeJSON(w, http.StatusOK, updated)

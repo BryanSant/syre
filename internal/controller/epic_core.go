@@ -341,8 +341,10 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 	if err := h.store.UpdateTaskCheckouts(ctx, t.ID, wts); err != nil {
 		return "", err
 	}
-	ep.Status = store.IssueStatusReview
-	updated, err := h.store.UpdateIssue(ctx, ep)
+	updated, _, err := store.MutateIssue(ctx, h.store, ep.ID, func(cur *store.Issue) (bool, error) {
+		cur.Status = store.IssueStatusReview
+		return true, nil
+	})
 	if err != nil {
 		return "", err
 	}

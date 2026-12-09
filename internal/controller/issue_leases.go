@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -783,7 +784,9 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 
 // SendIssueTurn sends a follow-up prompt into the issue's open agent chat session
 // (used by self-repair and review follow-ups). The issue must be in running, awaiting_decision,
-// or review status.
+// or review status. A reviewed issue moves back to running only once the turn is sent:
+// a turn that could not be sent (its machine offline, its account signed out) leaves the
+// finished work in review, and the chat says why.
 func (h *Hub) SendIssueTurn(ctx context.Context, issueID, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -802,16 +805,24 @@ func (h *Hub) SendIssueTurn(ctx context.Context, issueID, text string) error {
 	if err != nil {
 		return err
 	}
+	if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text}); err != nil {
+		return err
+	}
 	if tk.Status == store.IssueStatusReview {
-		tk.Status = store.IssueStatusRunning
-		if updated, uErr := h.store.UpdateIssue(ctx, tk); uErr == nil {
+		if updated, wrote, uErr := store.MutateIssue(ctx, h.store, tk.ID, func(cur *store.Issue) (bool, error) {
+			if cur.Status != store.IssueStatusReview || cur.Lease != nil {
+				return false, nil
+			}
+			cur.Status = store.IssueStatusRunning
+			return true, nil
+		}); uErr == nil && wrote {
 			h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		}
 		if cs.TaskID != "" {
 			_, _ = h.setTaskStatus(ctx, cs.TaskID, protocol.TaskStatusRunning, "", "", nil, causeScheduler)
 		}
 	}
-	return h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text})
+	return nil
 }
 
 func (h *Hub) activeIssueChat(ctx context.Context, tk store.Issue) (store.ChatSession, error) {
@@ -1045,9 +1056,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 	case protocol.EventElicitation:
 		if tk.Status == store.IssueStatusRunning || tk.Status == store.IssueStatusAwaitingDecision {
 			if tk.Status == store.IssueStatusRunning {
-				tk.Status = store.IssueStatusAwaitingDecision
-				if updated, err := h.store.UpdateIssue(ctx, tk); err == nil {
-					h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+				if updated, ok := h.moveRunIssue(ctx, tk.ID, cs.TaskID, store.IssueStatusRunning, store.IssueStatusAwaitingDecision); ok {
 					h.pulseIssueTransition(ctx, updated, task, mergedDig, "question")
 				}
 			}
@@ -1059,10 +1068,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 
 	case protocol.EventElicitationOK:
 		if tk.Status == store.IssueStatusAwaitingDecision {
-			tk.Status = store.IssueStatusRunning
-			if updated, err := h.store.UpdateIssue(ctx, tk); err == nil {
-				h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-			}
+			h.moveRunIssue(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision, store.IssueStatusRunning)
 		}
 		if task != nil && task.Status == protocol.TaskStatusWaitingInput {
 			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusRunning, "", "", nil, causeScheduler)
@@ -1127,7 +1133,10 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				// spend the retry budget.
 				if currentAttempt-h.issueShedCount(ctx, tk.ID) < retryLimit {
 					tk.Attempt = currentAttempt + 1
-					if updated, uErr := h.store.UpdateIssue(ctx, tk); uErr == nil {
+					if updated, _, uErr := store.MutateIssue(ctx, h.store, tk.ID, func(cur *store.Issue) (bool, error) {
+						cur.Attempt = tk.Attempt
+						return true, nil
+					}); uErr == nil {
 						h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 					}
 					repairN := 0
@@ -1241,8 +1250,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
 			}
 		} else if tk.Lease == nil {
-			tk.Status = next
-			if updated, uErr := h.store.UpdateIssue(ctx, tk); uErr == nil {
+			if updated, wrote, uErr := h.mutateUnleasedIssue(ctx, tk.ID, next); uErr == nil && wrote {
 				h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 				if next != store.IssueStatusReady {
 					h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
@@ -1355,26 +1363,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 		return store.Issue{}, err
 	}
 
-	// Stop or close any agent chat sessions bound to this issue and cancel the prior task.
-	if graceS > 0 {
-		h.stopIssueChatsWithGrace(ctx, tk.ID, graceS)
-	} else {
-		h.closeIssueChats(ctx, tk.ID)
-	}
-	if priorTaskID != "" {
-		if t, err := h.store.GetTask(ctx, priorTaskID); err == nil && !protocol.IsTerminalTaskStatus(t.Status) {
-			h.setPendingCause(priorTaskID, protocol.TaskStatusCanceled, cause)
-			var sent bool
-			if graceS > 0 {
-				sent = h.SendCancelWithGrace(priorTaskID, graceS)
-			} else {
-				sent = h.SendCancel(priorTaskID)
-			}
-			if !sent {
-				_, _ = h.setTaskStatus(ctx, priorTaskID, protocol.TaskStatusCanceled, "issue "+verb+"d", "", nil, cause)
-			}
-		}
-	}
+	h.stopIssueRun(ctx, tk.ID, priorTaskID, graceS, cause, "issue "+verb+"d")
 
 	msg := fmt.Sprintf("%s %sd issue %s (%s)", capitalize(describeActor(cause)), verb, tk.SID, tk.Title)
 	if n := strings.TrimSpace(note); n != "" {
@@ -1407,19 +1396,182 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 	return updated, nil
 }
 
+// stopIssueRun stops or closes the agent chat sessions bound to issueID and cancels
+// its run's task taskID (when set and still going), attributing it to cause; summary is
+// the canceled task's summary when no worker took the cancel.
+func (h *Hub) stopIssueRun(ctx context.Context, issueID, taskID string, graceS int, cause store.Cause, summary string) {
+	if graceS > 0 {
+		h.stopIssueChatsWithGrace(ctx, issueID, graceS)
+	} else {
+		h.closeIssueChats(ctx, issueID)
+	}
+	if taskID == "" {
+		return
+	}
+	t, err := h.store.GetTask(ctx, taskID)
+	if err != nil || protocol.IsTerminalTaskStatus(t.Status) {
+		return
+	}
+	h.setPendingCause(taskID, protocol.TaskStatusCanceled, cause)
+	var sent bool
+	if graceS > 0 {
+		sent = h.SendCancelWithGrace(taskID, graceS)
+	} else {
+		sent = h.SendCancel(taskID)
+	}
+	if !sent {
+		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, summary, "", nil, cause)
+	}
+}
+
+// errIssueLeasedMeanwhile is setIssueStatus's signal that a run claimed the issue
+// between its read and its write.
+var errIssueLeasedMeanwhile = errors.New("issue was leased meanwhile")
+
+// isRunStatus reports whether status is one a run works in, keeping its lease.
+func isRunStatus(status string) bool {
+	return status == store.IssueStatusRunning || status == store.IssueStatusAwaitingDecision
+}
+
+// setIssueStatus changes issue issueID's status. It is the one way the issue bus
+// (issue_transition), manage_work and the REST API change it. A status a run works in
+// (running, awaiting_decision) keeps the issue's lease. Any other status ends the run
+// that holds it: the lease is released and, unless byRun (the run itself moved its
+// issue), the run's task is canceled and its chats closed. It then does what the new
+// status asks for (issueStatusChanged). Callers check who may move a leased issue.
+func (h *Hub) setIssueStatus(ctx context.Context, issueID, next string, byRun bool) (store.Issue, error) {
+	next = strings.ToLower(strings.TrimSpace(next))
+	if !store.ValidIssueStatus(next) {
+		return store.Issue{}, fmt.Errorf("%w: unknown status %q (valid: %s)", store.ErrInvalidWork, next, strings.Join(store.IssueStatuses, ", "))
+	}
+	const tries = 4
+	for try := 1; ; try++ {
+		cur, err := h.store.GetIssue(ctx, issueID)
+		if err != nil {
+			return store.Issue{}, err
+		}
+		prior := cur.Status
+		if cur.Lease == nil || isRunStatus(next) {
+			updated, wrote, err := store.MutateIssue(ctx, h.store, issueID, func(t *store.Issue) (bool, error) {
+				if t.Lease != nil && !isRunStatus(next) {
+					return false, errIssueLeasedMeanwhile
+				}
+				prior = t.Status
+				if t.Status == next {
+					return false, nil
+				}
+				t.Status = next
+				return true, nil
+			})
+			if errors.Is(err, errIssueLeasedMeanwhile) && try < tries {
+				continue
+			}
+			if err != nil {
+				return store.Issue{}, err
+			}
+			if wrote {
+				h.issueStatusChanged(ctx, prior, updated, byRun)
+			}
+			return updated, nil
+		}
+		// A run holds the lease and next ends it. Only that run's lease is released: a
+		// lease that moved to another run meanwhile is read again.
+		var taskID string
+		if cur.Lease.HolderType == store.LeaseHolderFleet {
+			taskID = cur.Lease.TaskID
+		}
+		updated, changed, err := h.store.ReleaseIssueFromTask(ctx, issueID, taskID, next)
+		if err != nil {
+			return store.Issue{}, err
+		}
+		if !changed && updated.Lease != nil && try < tries {
+			continue
+		}
+		if !byRun {
+			h.stopIssueRun(ctx, issueID, taskID, 0, causeFrom(ctx), "issue moved to "+next)
+		}
+		if changed {
+			h.issueStatusChanged(ctx, prior, updated, byRun)
+		}
+		return updated, nil
+	}
+}
+
+// issueStatusChanged broadcasts an issue whose status moved from prior and does what its
+// new status asks for: a closed issue's chats close (not when its own run moved it,
+// byRun: that run is still answering) and a done one's checkouts are cleaned; its pulse
+// rises; its signal scope closes; the board's idle check and the scheduler run.
+func (h *Hub) issueStatusChanged(ctx context.Context, prior string, updated store.Issue, byRun bool) {
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+	if updated.Status == prior {
+		return
+	}
+	if isClosedStatus(updated.Status) {
+		if !byRun {
+			h.closeIssueChats(ctx, updated.ID)
+		}
+		if signalsStore := h.SignalsStore(); signalsStore != nil {
+			_ = signalsStore.CloseScope(ctx, updated.SID, signals.DefaultCloseGrace)
+		}
+	}
+	switch updated.Status {
+	case store.IssueStatusDone:
+		issueID := updated.ID
+		h.goBackground(func(ctx context.Context) { _ = h.CleanupIssueCheckouts(ctx, issueID) })
+		h.checkProjectBoardIdle(ctx, updated.ProjectID)
+	case store.IssueStatusCanceled:
+		h.checkProjectBoardIdle(ctx, updated.ProjectID)
+	case store.IssueStatusReview, store.IssueStatusFailed, store.IssueStatusAwaitingDecision:
+		h.pulseIssueTransition(ctx, updated, nil, nil, "")
+	}
+	switch updated.Status {
+	case store.IssueStatusReady, store.IssueStatusDone, store.IssueStatusReview:
+		h.kickScheduler()
+	}
+}
+
 // setUnleasedIssueStatus moves an issue that holds no lease to status: it saves and
 // broadcasts it, raises the issue's pulse trigger and wakes the scheduler. It is how a
 // run that isn't (or is no longer) leased moves its issue: a follow-up turn from
 // review, and a direct session ending (direct_issue.go).
 func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status string, task *store.Task, dig *protocol.RunDigest, pulseKind protocol.ErrorKind) (store.Issue, bool) {
-	tk.Status = status
-	updated, err := h.store.UpdateIssue(ctx, tk)
-	if err != nil {
+	updated, wrote, err := h.mutateUnleasedIssue(ctx, tk.ID, status)
+	if err != nil || !wrote {
 		return tk, false
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	h.pulseIssueTransition(ctx, updated, task, dig, pulseKind)
 	h.kickScheduler()
+	return updated, true
+}
+
+// mutateUnleasedIssue sets issue issueID's status while it holds no lease: a run the
+// scheduler claimed meanwhile decides its status itself. It reports whether it wrote.
+func (h *Hub) mutateUnleasedIssue(ctx context.Context, issueID, status string) (store.Issue, bool, error) {
+	return store.MutateIssue(ctx, h.store, issueID, func(cur *store.Issue) (bool, error) {
+		if cur.Lease != nil {
+			return false, nil
+		}
+		cur.Status = status
+		return true, nil
+	})
+}
+
+// moveRunIssue moves the issue of the run taskID from status from to status to, while
+// it is still in from and no other run holds its lease, and broadcasts it. It reports
+// whether it moved the issue.
+func (h *Hub) moveRunIssue(ctx context.Context, issueID, taskID, from, to string) (store.Issue, bool) {
+	updated, wrote, err := store.MutateIssue(ctx, h.store, issueID, func(cur *store.Issue) (bool, error) {
+		if cur.Status != from || (cur.Lease != nil && cur.Lease.TaskID != "" && taskID != "" && cur.Lease.TaskID != taskID) {
+			return false, nil
+		}
+		cur.Status = to
+		return true, nil
+	})
+	if err != nil || !wrote {
+		return updated, false
+	}
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	return updated, true
 }
 
@@ -1434,13 +1586,18 @@ func (h *Hub) noteSyreChanged(ctx context.Context, issueID string, dig *protocol
 		repos = dig.SyreChanged
 	}
 	changed := len(repos) > 0
-	cur, err := h.store.GetIssue(ctx, issueID)
-	if err != nil || cur.SyreChanged == changed {
+	_, wrote, err := store.MutateIssue(ctx, h.store, issueID, func(cur *store.Issue) (bool, error) {
+		if cur.SyreChanged == changed {
+			return false, nil
+		}
+		cur.SyreChanged = changed
+		return true, nil
+	})
+	if err != nil {
+		h.logger.Warn("could not record a .syre/ change on the issue", "issue_id", issueID, "err", err)
 		return changed
 	}
-	cur.SyreChanged = changed
-	if _, err := h.store.UpdateIssue(ctx, cur); err != nil {
-		h.logger.Warn("could not record a .syre/ change on the issue", "issue_id", issueID, "err", err)
+	if !wrote {
 		return changed
 	}
 	if changed {

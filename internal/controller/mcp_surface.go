@@ -741,6 +741,34 @@ func (s *FleetService) resolveRepoInProject(ctx context.Context, projectID, ref 
 	return resolveRepoIn(ctx, s.store, projectID, ref)
 }
 
+// resolveReposInProject resolves repo refs within projectID to repo ids.
+func (s *FleetService) resolveReposInProject(ctx context.Context, projectID string, refs []string) ([]string, error) {
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		repo, err := s.resolveRepoInProject(ctx, projectID, ref)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, repo.ID)
+	}
+	return out, nil
+}
+
+// linkIssue adds an issue's blocked_by edges and repo bindings.
+func (s *FleetService) linkIssue(ctx context.Context, issueID string, blockers, repoIDs []string) error {
+	for _, b := range blockers {
+		if err := s.store.AddIssueEdge(ctx, issueID, b); err != nil {
+			return err
+		}
+	}
+	for _, repoID := range repoIDs {
+		if err := s.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: issueID, RepoID: repoID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // resolveRepoIn finds a repo by id, sid, or name within projectID.
 func resolveRepoIn(ctx context.Context, st store.Store, projectID, ref string) (store.Repo, error) {
 	ref = strings.TrimSpace(ref)
@@ -782,6 +810,19 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 		return resolveRef(ctx, s.store, ids.Issue, ref)
 	}
 
+	// resolveBlockers resolves blocked_by refs to existing issues, before anything is written.
+	resolveBlockers := func(refs []string) ([]string, error) {
+		out := make([]string, 0, len(refs))
+		for _, ref := range refs {
+			id := resolveBlocker(ref)
+			if _, err := s.store.GetIssue(ctx, id); err != nil {
+				return nil, fmt.Errorf("blocked_by %q: %w", ref, err)
+			}
+			out = append(out, id)
+		}
+		return out, nil
+	}
+
 	resolveProjID := func(ref string) (string, error) {
 		ref = strings.TrimSpace(ref)
 		if ref == "" {
@@ -817,6 +858,14 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			}
 			var hints store.IssueHints
 			applyWorkItemHints(&hints, item)
+			blockers, err := resolveBlockers(item.BlockedBy)
+			if err != nil {
+				return out, err
+			}
+			repoIDs, err := s.resolveReposInProject(ctx, projID, item.Repos)
+			if err != nil {
+				return out, err
+			}
 			tk, err := s.store.CreateIssue(ctx, store.Issue{
 				ProjectID:  projID,
 				ParentID:   parentID,
@@ -835,19 +884,8 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			}
 			batchByRef[tk.SID] = tk.ID
 			batchByRef[tk.Title] = tk.ID
-			for _, b := range item.BlockedBy {
-				if err := s.store.AddIssueEdge(ctx, tk.ID, resolveBlocker(b)); err != nil {
-					return out, err
-				}
-			}
-			for _, rRef := range item.Repos {
-				repo, err := s.resolveRepoInProject(ctx, projID, rRef)
-				if err != nil {
-					return out, err
-				}
-				if err := s.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
-					return out, err
-				}
+			if err := s.linkIssue(ctx, tk.ID, blockers, repoIDs); err != nil {
+				return out, err
 			}
 			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 			s.hub.pulseIssueDecompositionCheck(ctx, tk)
@@ -863,86 +901,87 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if id == "" {
 				return out, errors.New("id is required for update")
 			}
-			tk, err := s.store.GetIssue(ctx, id)
+			cur, err := s.store.GetIssue(ctx, id)
 			if err != nil {
 				return out, err
 			}
-			prevStatus := tk.Status
-			prevProjectID := tk.ProjectID
+			projID := cur.ProjectID
 			if projRef := strings.TrimSpace(item.Project); projRef != "" {
-				projID, err := resolveProjID(projRef)
-				if err != nil {
+				if projID, err = resolveProjID(projRef); err != nil {
 					return out, err
 				}
-				tk.ProjectID = projID
 			}
+			parentID := ""
 			if item.Parent != "" {
-				tk.ParentID = resolveBlocker(item.Parent)
+				parentID = resolveBlocker(item.Parent)
 			}
-			if item.Kind != "" {
-				tk.Kind = item.Kind
-			}
-			if item.Title != "" {
-				tk.Title = item.Title
-			}
-			if item.Body != "" {
-				tk.Body = item.Body
-			}
-			if item.Status != "" {
-				tk.Status = item.Status
-			}
-			if item.Priority != "" {
-				tk.Priority = item.Priority
-			}
-			if item.VerifyCmd != "" {
-				tk.VerifyCmd = strings.TrimSpace(item.VerifyCmd)
-			}
-			applyWorkItemHints(&tk.Hints, item)
-			if len(item.Labels) > 0 {
-				tk.Labels = item.Labels
-			}
-			if len(item.Acceptance) > 0 {
-				acc := make([]store.AcceptanceItem, 0, len(item.Acceptance))
-				for _, line := range item.Acceptance {
-					if line = strings.TrimSpace(line); line != "" {
-						acc = append(acc, store.AcceptanceItem{Text: line})
-					}
-				}
-				tk.Acceptance = acc
-			}
-			updated, err := s.store.UpdateIssue(ctx, tk)
+			blockers, err := resolveBlockers(item.BlockedBy)
 			if err != nil {
 				return out, err
 			}
-			for _, b := range item.BlockedBy {
-				if err := s.store.AddIssueEdge(ctx, updated.ID, resolveBlocker(b)); err != nil {
-					return out, err
+			repoIDs, err := s.resolveReposInProject(ctx, projID, item.Repos)
+			if err != nil {
+				return out, err
+			}
+			var acc []store.AcceptanceItem
+			for _, line := range item.Acceptance {
+				if line = strings.TrimSpace(line); line != "" {
+					acc = append(acc, store.AcceptanceItem{Text: line})
 				}
 			}
-			for _, rRef := range item.Repos {
-				repo, err := s.resolveRepoInProject(ctx, updated.ProjectID, rRef)
-				if err != nil {
-					return out, err
+			if item.Status != "" && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(item.Status))) {
+				return out, fmt.Errorf("%w: unknown status %q", store.ErrInvalidWork, item.Status)
+			}
+			var prevProjectID string
+			updated, _, err := store.MutateIssue(ctx, s.store, id, func(tk *store.Issue) (bool, error) {
+				prevProjectID = tk.ProjectID
+				if strings.TrimSpace(item.Project) != "" {
+					tk.ProjectID = projID
 				}
-				if err := s.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: updated.ID, RepoID: repo.ID}); err != nil {
-					return out, err
+				if item.Parent != "" {
+					tk.ParentID = parentID
 				}
+				if item.Kind != "" {
+					tk.Kind = item.Kind
+				}
+				if item.Title != "" {
+					tk.Title = item.Title
+				}
+				if item.Body != "" {
+					tk.Body = item.Body
+				}
+				if item.Priority != "" {
+					tk.Priority = item.Priority
+				}
+				if item.VerifyCmd != "" {
+					tk.VerifyCmd = strings.TrimSpace(item.VerifyCmd)
+				}
+				applyWorkItemHints(&tk.Hints, item)
+				if len(item.Labels) > 0 {
+					tk.Labels = item.Labels
+				}
+				if len(item.Acceptance) > 0 {
+					tk.Acceptance = acc
+				}
+				return true, nil
+			})
+			if err != nil {
+				return out, err
+			}
+			if err := s.linkIssue(ctx, updated.ID, blockers, repoIDs); err != nil {
+				return out, err
 			}
 			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 			if updated.ProjectID != prevProjectID {
 				s.hub.broadcastMovedSubtree(ctx, updated)
 			}
-			if updated.Status != prevStatus {
-				switch updated.Status {
-				case store.IssueStatusReview, store.IssueStatusFailed, store.IssueStatusAwaitingDecision:
-					s.hub.pulseIssueTransition(ctx, updated, nil, nil, "")
-				case store.IssueStatusDone, store.IssueStatusCanceled:
-					s.hub.closeIssueChats(ctx, updated.ID)
-					s.hub.checkProjectBoardIdle(ctx, updated.ProjectID)
+			if item.Status != "" {
+				if updated, err = s.hub.setIssueStatus(ctx, updated.ID, item.Status, false); err != nil {
+					return out, err
 				}
 			}
 			s.hub.pulseIssueDecompositionCheck(ctx, updated)
-			if updated.Status == store.IssueStatusReady || updated.Status == store.IssueStatusDone || updated.Status == store.IssueStatusReview {
+			if updated.Status == store.IssueStatusReady {
 				s.hub.kickScheduler()
 			}
 			out.Results = append(out.Results, map[string]any{"id": updated.ID, "sid": updated.SID, "title": updated.Title, "status": updated.Status})

@@ -94,7 +94,7 @@ type IssueCaller struct {
 
 func (c IssueCaller) normalized() IssueCaller {
 	if strings.TrimSpace(c.Actor) == "" {
-		c.Actor = "agent/mcp"
+		c.Actor = anonymousIssueActor
 	}
 	return c
 }
@@ -115,6 +115,34 @@ func (c IssueCaller) checkWriteScope(issueID string) error {
 	}
 	if issueID != c.ScopedIssueID {
 		return issueErrf(ErrCodeForbidden, "this managed session can only modify its leased issue", "session is scoped to issue %s, cannot write %s", c.ScopedIssueID, issueID)
+	}
+	return nil
+}
+
+// anonymousIssueActor is the actor of an issue-bus caller that named no identity; every
+// such caller shares it, so it proves nothing about who holds a claim.
+const anonymousIssueActor = "agent/mcp"
+
+// checkLeaseHolder refuses a caller that does not hold tk's lease from releasing it or
+// moving its status: a fleet lease belongs to the managed session scoped to the issue,
+// an external one to the session that claimed it (or the same named actor, reconnected).
+// An operator may break any lease.
+func (c IssueCaller) checkLeaseHolder(tk store.Issue) error {
+	if tk.Lease == nil || c.IsOperator {
+		return nil
+	}
+	switch tk.Lease.HolderType {
+	case store.LeaseHolderFleet:
+		if c.ScopedIssueID != tk.ID {
+			return issueErrf(ErrCodeNotYourClaim, "only the fleet worker or an operator can release a fleet lease", "%s is leased by fleet worker %s", store.IssueRef(tk), tk.Lease.WorkerID)
+		}
+	case store.LeaseHolderExternal:
+		sameSession := tk.Lease.SessionID != "" && tk.Lease.SessionID == c.SessionID
+		// An anonymous actor proves nothing, unless the claim had no session either.
+		sameActor := strings.EqualFold(tk.Lease.Actor, c.Actor) && (c.Actor != anonymousIssueActor || tk.Lease.SessionID == "")
+		if !sameSession && !sameActor {
+			return issueErrf(ErrCodeNotYourClaim, "only the claim holder can release this issue", "%s is claimed by %s", store.IssueRef(tk), tk.Lease.Actor)
+		}
 	}
 	return nil
 }
@@ -992,11 +1020,15 @@ func (h *Hub) IssueCreate(ctx context.Context, c IssueCaller, items []IssueCreat
 		}
 		var parentID string
 		if strings.TrimSpace(it.Parent) != "" {
-			par, err := h.resolveIssueRef(ctx, it.Parent)
+			par, err := h.resolveIssueRefIn(ctx, c, it.Parent)
 			if err != nil {
 				return created, err
 			}
 			parentID = par.ID
+		}
+		blockers, err := h.resolveIssueRefsIn(ctx, c, it.BlockedBy)
+		if err != nil {
+			return created, err
 		}
 		body := strings.TrimSpace(it.Body)
 		if body == "" && (strings.TrimSpace(it.Problem) != "" || strings.TrimSpace(it.Approach) != "") {
@@ -1039,12 +1071,8 @@ func (h *Hub) IssueCreate(ctx context.Context, c IssueCaller, items []IssueCreat
 		if err != nil {
 			return created, asIssueError(err)
 		}
-		for _, blkRef := range it.BlockedBy {
-			blk, err := h.resolveIssueRef(ctx, blkRef)
-			if err != nil {
-				return created, err
-			}
-			if err := h.store.AddIssueEdge(ctx, tk.ID, blk.ID); err != nil {
+		for _, blk := range blockers {
+			if err := h.store.AddIssueEdge(ctx, tk.ID, blk); err != nil {
 				return created, asIssueError(err)
 			}
 		}
@@ -1057,7 +1085,10 @@ func (h *Hub) IssueCreate(ctx context.Context, c IssueCaller, items []IssueCreat
 	return created, nil
 }
 
-// IssueUpdate batch-patches issue fields, list ops, and body.
+// IssueUpdate batch-patches issue fields, list ops, and body. Each item is validated
+// and its references resolved before anything is written; its fields are then written
+// over the issue's current row (never over a snapshot a claim may have overtaken), and
+// its blocked_by edges after that.
 func (h *Hub) IssueUpdate(ctx context.Context, c IssueCaller, updates []IssueUpdateItem) ([]store.Issue, error) {
 	c = c.normalized()
 	if len(updates) == 0 {
@@ -1075,104 +1106,159 @@ func (h *Hub) IssueUpdate(ctx context.Context, c IssueCaller, updates []IssueUpd
 		if err := c.checkWriteScope(tk.ID); err != nil {
 			return results, err
 		}
-		for k, v := range u.Set {
-			strVal := ""
-			if v != nil {
-				strVal = fmt.Sprint(v)
-			}
-			switch strings.ToLower(k) {
-			case "title":
-				tk.Title = strVal
-			case "slug":
-				if strings.TrimSpace(strVal) == "" {
-					return results, issueErrf(ErrCodeInvalid, "provide a non-empty slug (1-4 lowercase words, max 24 chars)", "slug is required and cannot be empty")
-				}
-				tk.Slug = strVal
-			case "external_id":
-				tk.ExternalID = strings.TrimSpace(strVal)
-			case "priority":
-				tk.Priority = strVal
-			case "kind":
-				tk.Kind = strVal
-			case "assignee":
-				tk.Assignee = strVal
-			case "parent":
-				if strVal == "" {
-					tk.ParentID = ""
-				} else {
-					par, err := h.resolveIssueRef(ctx, strVal)
-					if err != nil {
-						return results, err
-					}
-					tk.ParentID = par.ID
-				}
-			case "status":
-				return results, issueErrf(ErrCodeInvalid, "use issue_transition to change status", "status cannot be changed with issue_update")
-			default:
-				return results, issueErrf(ErrCodeInvalid, "supported fields: title, slug, external_id, priority, kind, assignee, parent", "unknown field %q", k)
-			}
+		set, err := h.resolveIssueSet(ctx, c, u.Set)
+		if err != nil {
+			return results, err
 		}
-		if u.Body != nil {
-			tk.Body = *u.Body
-		}
+		var addBlockers, removeBlockers []string
 		if u.Add != nil {
-			for _, l := range u.Add.Labels {
-				l = strings.TrimSpace(l)
-				if l != "" && !slices.Contains(tk.Labels, l) {
-					tk.Labels = append(tk.Labels, l)
-				}
-			}
-			for _, a := range u.Add.Acceptance {
-				if t := strings.TrimSpace(a); t != "" {
-					tk.Acceptance = append(tk.Acceptance, store.AcceptanceItem{Text: t})
-				}
-			}
-			for _, blkRef := range u.Add.BlockedBy {
-				blk, err := h.resolveIssueRef(ctx, blkRef)
-				if err != nil {
-					return results, err
-				}
-				if err := h.store.AddIssueEdge(ctx, tk.ID, blk.ID); err != nil {
-					return results, asIssueError(err)
-				}
+			if addBlockers, err = h.resolveIssueRefsIn(ctx, c, u.Add.BlockedBy); err != nil {
+				return results, err
 			}
 		}
 		if u.Remove != nil {
-			if len(u.Remove.Labels) > 0 {
-				var kept []string
-				for _, l := range tk.Labels {
-					if !slices.Contains(u.Remove.Labels, l) {
-						kept = append(kept, l)
-					}
-				}
-				tk.Labels = kept
-			}
-			if len(u.Remove.Acceptance) > 0 {
-				var kept []store.AcceptanceItem
-				for _, a := range tk.Acceptance {
-					if !slices.Contains(u.Remove.Acceptance, a.Text) {
-						kept = append(kept, a)
-					}
-				}
-				tk.Acceptance = kept
-			}
-			for _, blkRef := range u.Remove.BlockedBy {
-				blk, err := h.resolveIssueRef(ctx, blkRef)
-				if err != nil {
-					return results, err
-				}
-				_ = h.store.RemoveIssueEdge(ctx, tk.ID, blk.ID)
+			if removeBlockers, err = h.resolveIssueRefsIn(ctx, c, u.Remove.BlockedBy); err != nil {
+				return results, err
 			}
 		}
-		updated, err := h.store.UpdateIssue(ctx, tk)
+		updated, _, err := store.MutateIssue(ctx, h.store, tk.ID, func(cur *store.Issue) (bool, error) {
+			set.apply(cur)
+			applyIssueListOps(cur, u)
+			return true, nil
+		})
 		if err != nil {
 			return results, asIssueError(err)
+		}
+		for _, blk := range addBlockers {
+			if err := h.store.AddIssueEdge(ctx, updated.ID, blk); err != nil {
+				return results, asIssueError(err)
+			}
+		}
+		for _, blk := range removeBlockers {
+			_ = h.store.RemoveIssueEdge(ctx, updated.ID, blk)
 		}
 		h.appendIssueEvent(ctx, updated.ID, c, store.IssueEventUpdated, map[string]any{"fields": u.Set})
 		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		results = append(results, updated)
 	}
 	return results, nil
+}
+
+// issueSet is an issue_update item's validated set{} fields; a nil field is left alone.
+type issueSet struct {
+	title, slug, externalID, priority, kind, assignee, parentID *string
+}
+
+func (s issueSet) apply(t *store.Issue) {
+	setIf := func(dst *string, src *string) {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	setIf(&t.Title, s.title)
+	setIf(&t.Slug, s.slug)
+	setIf(&t.ExternalID, s.externalID)
+	setIf(&t.Priority, s.priority)
+	setIf(&t.Kind, s.kind)
+	setIf(&t.Assignee, s.assignee)
+	setIf(&t.ParentID, s.parentID)
+}
+
+// resolveIssueSet validates an issue_update item's set{} and resolves its parent ref.
+func (h *Hub) resolveIssueSet(ctx context.Context, c IssueCaller, fields map[string]any) (issueSet, error) {
+	var s issueSet
+	for k, v := range fields {
+		strVal := ""
+		if v != nil {
+			strVal = fmt.Sprint(v)
+		}
+		switch strings.ToLower(k) {
+		case "title":
+			s.title = &strVal
+		case "slug":
+			if strings.TrimSpace(strVal) == "" {
+				return s, issueErrf(ErrCodeInvalid, "provide a non-empty slug (1-4 lowercase words, max 24 chars)", "slug is required and cannot be empty")
+			}
+			s.slug = &strVal
+		case "external_id":
+			ext := strings.TrimSpace(strVal)
+			s.externalID = &ext
+		case "priority":
+			s.priority = &strVal
+		case "kind":
+			s.kind = &strVal
+		case "assignee":
+			s.assignee = &strVal
+		case "parent":
+			parentID := ""
+			if strVal != "" {
+				par, err := h.resolveIssueRefIn(ctx, c, strVal)
+				if err != nil {
+					return s, err
+				}
+				parentID = par.ID
+			}
+			s.parentID = &parentID
+		case "status":
+			return s, issueErrf(ErrCodeInvalid, "use issue_transition to change status", "status cannot be changed with issue_update")
+		default:
+			return s, issueErrf(ErrCodeInvalid, "supported fields: title, slug, external_id, priority, kind, assignee, parent", "unknown field %q", k)
+		}
+	}
+	return s, nil
+}
+
+// applyIssueListOps applies an issue_update item's body and label/acceptance list ops.
+func applyIssueListOps(t *store.Issue, u IssueUpdateItem) {
+	if u.Body != nil {
+		t.Body = *u.Body
+	}
+	if u.Add != nil {
+		for _, l := range u.Add.Labels {
+			l = strings.TrimSpace(l)
+			if l != "" && !slices.Contains(t.Labels, l) {
+				t.Labels = append(t.Labels, l)
+			}
+		}
+		for _, a := range u.Add.Acceptance {
+			if txt := strings.TrimSpace(a); txt != "" {
+				t.Acceptance = append(t.Acceptance, store.AcceptanceItem{Text: txt})
+			}
+		}
+	}
+	if u.Remove != nil {
+		if len(u.Remove.Labels) > 0 {
+			t.Labels = slices.DeleteFunc(t.Labels, func(l string) bool { return slices.Contains(u.Remove.Labels, l) })
+		}
+		if len(u.Remove.Acceptance) > 0 {
+			t.Acceptance = slices.DeleteFunc(t.Acceptance, func(a store.AcceptanceItem) bool { return slices.Contains(u.Remove.Acceptance, a.Text) })
+		}
+	}
+}
+
+// resolveIssueRefIn resolves ref to an issue in a project c may access.
+func (h *Hub) resolveIssueRefIn(ctx context.Context, c IssueCaller, ref string) (store.Issue, error) {
+	tk, err := h.resolveIssueRef(ctx, ref)
+	if err != nil {
+		return store.Issue{}, err
+	}
+	if err := c.checkProject(tk.ProjectID); err != nil {
+		return store.Issue{}, err
+	}
+	return tk, nil
+}
+
+// resolveIssueRefsIn resolves refs to the ids of issues in projects c may access.
+func (h *Hub) resolveIssueRefsIn(ctx context.Context, c IssueCaller, refs []string) ([]string, error) {
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		tk, err := h.resolveIssueRefIn(ctx, c, ref)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, tk.ID)
+	}
+	return out, nil
 }
 
 // IssueClaim atomically claims a specific issue for an external agent.
@@ -1228,13 +1314,8 @@ func (h *Hub) IssueRelease(ctx context.Context, c IssueCaller, id, nextStatus st
 	if err := c.checkWriteScope(tk.ID); err != nil {
 		return store.Issue{}, err
 	}
-	if tk.Lease != nil && !c.IsOperator {
-		if tk.Lease.HolderType == store.LeaseHolderFleet && c.ScopedIssueID != tk.ID {
-			return store.Issue{}, issueErrf(ErrCodeNotYourClaim, "only the fleet worker or an operator can release a fleet lease", "%s is leased by fleet worker %s", store.IssueRef(tk), tk.Lease.WorkerID)
-		}
-		if tk.Lease.HolderType == store.LeaseHolderExternal && tk.Lease.SessionID != "" && c.SessionID != "" && tk.Lease.SessionID != c.SessionID && !strings.EqualFold(tk.Lease.Actor, c.Actor) {
-			return store.Issue{}, issueErrf(ErrCodeNotYourClaim, "only the claim holder can release this issue", "%s is claimed by %s", store.IssueRef(tk), tk.Lease.Actor)
-		}
+	if err := c.checkLeaseHolder(tk); err != nil {
+		return store.Issue{}, err
 	}
 	if strings.TrimSpace(nextStatus) == "" {
 		nextStatus = store.IssueStatusReady
@@ -1248,8 +1329,9 @@ func (h *Hub) IssueRelease(ctx context.Context, c IssueCaller, id, nextStatus st
 	return released, nil
 }
 
-// IssueTransition changes an issue's status. Closing (done/canceled) requires a summary,
-// recorded as a resolution comment, clears any active lease, and schedules close-time signal reaping.
+// IssueTransition changes an issue's status (setIssueStatus). Only the lease's holder or
+// an operator may move a leased issue. Closing (done/canceled) requires a summary, recorded
+// as a resolution comment once the status has changed.
 func (h *Hub) IssueTransition(ctx context.Context, c IssueCaller, in IssueTransitionIn) (store.Issue, error) {
 	c = c.normalized()
 	tk, err := h.resolveIssueRef(ctx, in.ID)
@@ -1262,18 +1344,28 @@ func (h *Hub) IssueTransition(ctx context.Context, c IssueCaller, in IssueTransi
 	if err := c.checkWriteScope(tk.ID); err != nil {
 		return store.Issue{}, err
 	}
+	if err := c.checkLeaseHolder(tk); err != nil {
+		return store.Issue{}, err
+	}
 	nextStatus := strings.ToLower(strings.TrimSpace(in.Status))
 	if !store.ValidIssueStatus(nextStatus) {
 		return store.Issue{}, issueErrf(ErrCodeInvalid, "valid statuses: "+strings.Join(store.IssueStatuses, ", "), "unknown status %q", in.Status)
 	}
+	closing := nextStatus == store.IssueStatusDone || nextStatus == store.IssueStatusCanceled
 	summary := strings.TrimSpace(in.Summary)
-	if (nextStatus == store.IssueStatusDone || nextStatus == store.IssueStatusCanceled) && summary == "" {
+	if closing && summary == "" {
 		return store.Issue{}, issueErrf(ErrCodeResolutionRequired, "pass summary describing what changed or why it was canceled", "closing %s to %s requires a summary", store.IssueRef(tk), nextStatus)
 	}
 
+	// The issue's own run moving it keeps going: it is the one answering.
+	byRun := c.ScopedIssueID == tk.ID && tk.Lease != nil && tk.Lease.HolderType == store.LeaseHolderFleet
+	updated, err := h.setIssueStatus(ctx, tk.ID, nextStatus, byRun)
+	if err != nil {
+		return store.Issue{}, asIssueError(err)
+	}
 	if summary != "" {
 		kind := store.CommentKindNote
-		if nextStatus == store.IssueStatusDone || nextStatus == store.IssueStatusCanceled {
+		if closing {
 			kind = store.CommentKindResolution
 		}
 		if _, err := h.store.CreateIssueComment(ctx, store.IssueComment{
@@ -1284,29 +1376,12 @@ func (h *Hub) IssueTransition(ctx context.Context, c IssueCaller, in IssueTransi
 			Body:      summary,
 			CreatedAt: time.Now().UTC(),
 		}); err != nil {
-			return store.Issue{}, asIssueError(err)
+			return updated, asIssueError(err)
 		}
 	}
-
-	prior := tk.Status
-	var updated store.Issue
-	if isClosedStatus(nextStatus) || nextStatus == store.IssueStatusReady || nextStatus == store.IssueStatusBacklog || nextStatus == store.IssueStatusReview {
-		updated, _, err = h.store.ReleaseIssue(ctx, tk.ID, nextStatus)
-	} else {
-		tk.Status = nextStatus
-		updated, err = h.store.UpdateIssue(ctx, tk)
-	}
-	if err != nil {
-		return store.Issue{}, asIssueError(err)
-	}
-
 	h.appendIssueEvent(ctx, updated.ID, c, store.IssueEventTransitioned, map[string]any{
-		"from": prior, "to": updated.Status, "summary": summary,
+		"from": tk.Status, "to": updated.Status, "summary": summary,
 	})
-	if isClosedStatus(updated.Status) && h.SignalsStore() != nil {
-		_ = h.SignalsStore().CloseScope(ctx, updated.SID, signals.DefaultCloseGrace)
-	}
-	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	return updated, nil
 }
 
@@ -1381,14 +1456,16 @@ func (h *Hub) IssueCheck(ctx context.Context, c IssueCaller, in IssueCheckIn) (s
 	if len(in.Items) == 0 {
 		return store.Issue{}, "", issueErrf(ErrCodeInvalid, "pass at least one item in items[]", "items is required")
 	}
-	for _, it := range in.Items {
-		idx, err := matchAcceptanceIndex(tk.Acceptance, it.Index, it.Text)
-		if err != nil {
-			return store.Issue{}, "", issueErrf(ErrCodeInvalid, "check acceptance indices with issue_get", "%v", err)
+	updated, _, err := store.MutateIssue(ctx, h.store, tk.ID, func(cur *store.Issue) (bool, error) {
+		for _, it := range in.Items {
+			idx, err := matchAcceptanceIndex(cur.Acceptance, it.Index, it.Text)
+			if err != nil {
+				return false, issueErrf(ErrCodeInvalid, "check acceptance indices with issue_get", "%v", err)
+			}
+			cur.Acceptance[idx].Done = it.Done
 		}
-		tk.Acceptance[idx].Done = it.Done
-	}
-	updated, err := h.store.UpdateIssue(ctx, tk)
+		return true, nil
+	})
 	if err != nil {
 		return store.Issue{}, "", asIssueError(err)
 	}
@@ -1407,6 +1484,9 @@ func (h *Hub) IssueAsk(ctx context.Context, c IssueCaller, in IssueAskIn) (*Issu
 		return nil, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
+		return nil, err
+	}
+	if err := c.checkWriteScope(tk.ID); err != nil {
 		return nil, err
 	}
 	qText := strings.TrimSpace(in.Question)

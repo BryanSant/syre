@@ -141,7 +141,9 @@ func callerFromMCPRequest(req *mcp.CallToolRequest, opts IssueMCPOptions) IssueC
 				}
 			}
 		}
-		if req.Extra != nil && req.Extra.Header != nil {
+		// A caller names itself only on a server that assigned it no identity (the shared
+		// /mcp/issues endpoint): a session's server says who it is.
+		if opts.DefaultActor == "" && req.Extra != nil && req.Extra.Header != nil {
 			if a := strings.TrimSpace(req.Extra.Header.Get("X-Syre-Actor")); a != "" {
 				c.Actor = a
 			}

@@ -444,11 +444,6 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 // (hints.agent, hints.model, hints.effort, hints.machine, hints.os, steering_note, queue_rank).
 func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	tk, err := s.store.GetIssue(r.Context(), id)
-	if err != nil {
-		writeWorkError(w, err)
-		return
-	}
 	var body struct {
 		Agent        *string `json:"agent"`
 		Model        *string `json:"model"`
@@ -461,29 +456,30 @@ func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if body.Agent != nil {
-		tk.Hints.Agent = strings.TrimSpace(*body.Agent)
-	}
-	if body.Model != nil {
-		tk.Hints.Model = strings.TrimSpace(*body.Model)
-	}
-	if body.Effort != nil {
-		tk.Hints.Effort = strings.TrimSpace(*body.Effort)
-	}
-	if body.Machine != nil {
-		tk.Hints.Machine = strings.TrimSpace(*body.Machine)
-	}
-	if body.OS != nil {
-		tk.Hints.OS = strings.TrimSpace(*body.OS)
-	}
-	if body.SteeringNote != nil {
-		tk.SteeringNote = strings.TrimSpace(*body.SteeringNote)
-	}
-	if body.QueueRank != nil {
-		tk.QueueRank = *body.QueueRank
-	}
-
-	updated, err := s.store.UpdateIssue(r.Context(), tk)
+	updated, _, err := store.MutateIssue(r.Context(), s.store, id, func(tk *store.Issue) (bool, error) {
+		if body.Agent != nil {
+			tk.Hints.Agent = strings.TrimSpace(*body.Agent)
+		}
+		if body.Model != nil {
+			tk.Hints.Model = strings.TrimSpace(*body.Model)
+		}
+		if body.Effort != nil {
+			tk.Hints.Effort = strings.TrimSpace(*body.Effort)
+		}
+		if body.Machine != nil {
+			tk.Hints.Machine = strings.TrimSpace(*body.Machine)
+		}
+		if body.OS != nil {
+			tk.Hints.OS = strings.TrimSpace(*body.OS)
+		}
+		if body.SteeringNote != nil {
+			tk.SteeringNote = strings.TrimSpace(*body.SteeringNote)
+		}
+		if body.QueueRank != nil {
+			tk.QueueRank = *body.QueueRank
+		}
+		return true, nil
+	})
 	if err != nil {
 		writeWorkError(w, err)
 		return

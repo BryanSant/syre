@@ -1018,6 +1018,7 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 
 	now := time.Now().UTC()
 	nowStr := FormatTime(now)
+	readAt := t.UpdatedAt
 	t.SID = curSID
 	t.CreatedAt = ParseTime(curCreated)
 	t.UpdatedAt = now
@@ -1025,19 +1026,26 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 	if t.ParentID != "" {
 		parentVal = t.ParentID
 	}
-	if _, err := tx.ExecContext(ctx, `
+	// The row is written only over the version the caller read (store.Store.UpdateIssue).
+	res, err := tx.ExecContext(ctx, `
 		UPDATE issues
 		SET slug = ?, external_id = ?, project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
 		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, assignee = ?, orphan_policy = ?,
 		    hints_json = ?, steering_note = ?, queue_rank = ?, verify_cmd = ?, syre_changed = ?, autonomy_json = ?, attempt = ?, updated_at = ?
-		WHERE id = ?
+		WHERE id = ? AND updated_at = ?
 	`, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, BoolInt(t.SyreChanged), autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, BoolInt(t.SyreChanged), autonomyJSON, t.Attempt, nowStr, t.ID, FormatTime(readAt))
+	if err != nil {
 		if isExternalIDConflict(err) {
 			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
 		return store.Issue{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return store.Issue{}, err
+	} else if n == 0 {
+		return store.Issue{}, fmt.Errorf("%w: issue %s", store.ErrStale, t.ID)
 	}
 	if moving {
 		// Move the entire descendant subtree together and drop repo bindings that do not

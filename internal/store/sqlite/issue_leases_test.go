@@ -155,7 +155,7 @@ func TestDispatchableBlockersAndOptimisticChaining(t *testing.T) {
 
 	// Move blocker to review: still blocked when optimistic_chaining=false.
 	blocker.Status = store.IssueStatusReview
-	if _, err := st.UpdateIssue(ctx, blocker); err != nil {
+	if blocker, err = st.UpdateIssue(ctx, blocker); err != nil {
 		t.Fatal(err)
 	}
 	list, err = st.ListDispatchableIssues(ctx, pStrict.ID, 10)
@@ -165,7 +165,7 @@ func TestDispatchableBlockersAndOptimisticChaining(t *testing.T) {
 
 	// Move blocker to done: now dependent is dispatchable and claimable.
 	blocker.Status = store.IssueStatusDone
-	if _, err := st.UpdateIssue(ctx, blocker); err != nil {
+	if blocker, err = st.UpdateIssue(ctx, blocker); err != nil {
 		t.Fatal(err)
 	}
 	list, err = st.ListDispatchableIssues(ctx, pStrict.ID, 10)
