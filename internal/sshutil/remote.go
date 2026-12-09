@@ -43,13 +43,15 @@ func psQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-// posixShell targets Linux and macOS. syred is taken from PATH, else ~/.local/bin.
+// posixShell targets Linux and macOS. syred is the hub-managed copy in ~/.local/bin when
+// there is one (as on Windows), else one on PATH: an older syred on PATH would otherwise
+// be found again, and re-copied, on every bootstrap, and status and uninstall would run it.
 type posixShell struct{}
 
 const posixUserBin = "$HOME/.local/bin/syred"
 
 func (posixShell) findSyred() string {
-	return `if P=$(command -v syred); then echo "found:$P"; elif [ -x "` + posixUserBin + `" ]; then echo "found:` + posixUserBin + `"; else echo "missing:` + posixUserBin + `"; fi; echo "managed:` + posixUserBin + `"`
+	return `if [ -x "` + posixUserBin + `" ]; then echo "found:` + posixUserBin + `"; elif P=$(command -v syred); then echo "found:$P"; else echo "missing:` + posixUserBin + `"; fi; echo "managed:` + posixUserBin + `"`
 }
 
 func (posixShell) fileHash(path string) string {
@@ -174,7 +176,7 @@ func (windowsShell) finishCopy(exePath string) string {
 	p := psQuote(exePath)
 	return encodePS(`$p = ` + p + `
 Get-ChildItem -LiteralPath (Split-Path -Parent $p) -File -ErrorAction SilentlyContinue |
-  Where-Object { $_.Name -eq ((Split-Path -Leaf $p) + '.old') -or $_.Name -like ((Split-Path -Leaf $p) + '.old-*') } |
+  Where-Object { $_.Name -like ((Split-Path -Leaf $p) + '.old-*') } |
   Remove-Item -Force -ErrorAction SilentlyContinue
 if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p -Destination ("$p.old-" + [guid]::NewGuid().ToString('N').Substring(0, 12)) }
 Move-Item -LiteralPath "$p.new" -Destination $p -Force`)

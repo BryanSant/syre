@@ -43,7 +43,7 @@ func populatePerIdentityFiles(t *testing.T, stateDir, workerID string) []string 
 func populateSharedFiles(t *testing.T, home, stateDir, managedBin string) {
 	t.Helper()
 	mustWriteFile(t, managedBin, "#!/bin/sh\n")
-	mustWriteFile(t, managedBin+".old", "old")
+	mustWriteFile(t, managedBin+".old-0a1b2c3d4e5f", "old")
 	mustWriteFile(t, filepath.Join(stateDir, "hook-events.jsonl"), "{}\n")
 	mustWriteFile(t, filepath.Join(stateDir, "usage-cache.json"), "{}\n")
 	mustWriteFile(t, filepath.Join(stateDir, "shell-integration", "init.sh"), "# sh\n")
@@ -136,7 +136,7 @@ func TestRemoveIdentitySingleIdentityRemovesEverything(t *testing.T) {
 		logDir,
 		cfgDir,
 		managedBin,
-		managedBin + ".old",
+		managedBin + ".old-0a1b2c3d4e5f",
 		filepath.Join(home, ".gemini", "config", "skills", "syre-telemetry", "SKILL.md"),
 	}, perIDFiles...)
 	for _, p := range mustBeGone {

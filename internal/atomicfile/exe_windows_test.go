@@ -55,12 +55,12 @@ func TestReplaceARunningExeWhileAnOlderAsideRuns(t *testing.T) {
 	}
 	dir := t.TempDir()
 	to := filepath.Join(dir, "syre.exe")
-	copyFile(t, self, to+".old")
+	copyFile(t, self, to+".old-0a1b2c3d4e5f")
 	copyFile(t, self, to)
-	older := startFrom(t, to+".old")
+	older := startFrom(t, to+".old-0a1b2c3d4e5f")
 	current := startFrom(t, to)
 	// Both images are in use: neither can be removed or overwritten.
-	if err := os.Remove(to + ".old"); err == nil {
+	if err := os.Remove(to + ".old-0a1b2c3d4e5f"); err == nil {
 		t.Fatal("removed a running image: the test does not model the lock")
 	}
 	from := filepath.Join(dir, "next.exe")

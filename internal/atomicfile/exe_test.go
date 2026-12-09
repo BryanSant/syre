@@ -32,7 +32,7 @@ func TestReplaceExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	// What earlier replaces left that nothing uses: swept.
-	for _, p := range []string{to + ".old", to + ".old-1a2b", to + ".new-99"} {
+	for _, p := range []string{to + ".old-1a2b", to + ".new-99"} {
 		if err := os.WriteFile(p, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}

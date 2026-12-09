@@ -94,7 +94,7 @@ func asideName(exe string) (string, error) {
 }
 
 // AsideFiles are the files earlier replaces of exe left beside it: aside copies of a
-// running exe (<exe>.old, <exe>.old-<id>) and temp files (<exe>.new-<id>).
+// running exe (<exe>.old-<id>) and temp files (<exe>.new-<id>).
 func AsideFiles(exe string) []string {
 	dir, base := filepath.Dir(exe), filepath.Base(exe)
 	entries, err := os.ReadDir(dir)
@@ -108,7 +108,7 @@ func AsideFiles(exe string) []string {
 		if !ok || e.IsDir() {
 			continue
 		}
-		if rest == asideMarker || strings.HasPrefix(rest, asideMarker+"-") || strings.HasPrefix(rest, tmpMarker) {
+		if strings.HasPrefix(rest, asideMarker+"-") || strings.HasPrefix(rest, tmpMarker) {
 			out = append(out, filepath.Join(dir, n))
 		}
 	}
