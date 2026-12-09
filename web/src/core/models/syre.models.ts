@@ -1366,7 +1366,7 @@ export interface Task {
   effective_dir: string;
   branch: string;
   mode: 'oneshot' | 'interactive' | string;
-  origin?: TaskOrigin | string;
+  origin?: TaskOrigin;
   /** The app that started an observed session, as its agent records it ("vscode-agent-host", "github/cli", ...). */
   client?: string;
   /** The observed session's row its conversation went on in (claude moved it to a background session). */
@@ -1704,7 +1704,7 @@ export interface WorkspaceTab {
   agent?: string;
   model?: string;
   sessionKind?: SessionKind | string;
-  origin?: TaskOrigin | string;
+  origin?: TaskOrigin;
   interactiveMode: boolean;
 }
 

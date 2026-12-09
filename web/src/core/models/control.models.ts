@@ -8,12 +8,12 @@ export type Confidence = 'certain' | 'high' | 'likely' | 'unknown';
 
 /** Who caused a state change, through which path, and how sure Syre is. */
 export interface Cause {
-  actor: ActorKind | string;
+  actor: ActorKind;
   /** ui, cli, terminal, ssh for users; mcp, worker, reaper, ... for others. */
   source?: string;
   /** The user, or the chat/task id of an agent. */
   actor_id?: string;
-  confidence: Confidence | string;
+  confidence: Confidence;
   request_id?: string;
   command_id?: string;
   hold_id?: string;
@@ -35,7 +35,7 @@ export type FleetEventKind =
 export interface FleetEvent {
   id: number;
   created_at: string;
-  kind: FleetEventKind | string;
+  kind: FleetEventKind;
   action?: string;
   cause: Cause;
   worker_id?: string;
@@ -74,7 +74,7 @@ export type HoldScope = 'session' | 'machine' | 'resource' | 'issue';
 export interface Hold {
   id: string;
   sid: string;
-  scope_kind: HoldScope | string;
+  scope_kind: HoldScope;
   worker_id?: string;
   task_id?: string;
   chat_id?: string;
@@ -98,7 +98,7 @@ export interface UserRequest {
   worker_id: string;
   resource?: ControlResource;
   description: string;
-  status: UserRequestStatus | string;
+  status: UserRequestStatus;
   created_at: string;
   resolved_at?: string;
   resolved_by?: string;
@@ -131,7 +131,7 @@ export interface OverrideRequest {
   sid: string;
   /** The requesting orchestrator chat. */
   chat_id?: string;
-  scope_kind: OverrideScope | string;
+  scope_kind: OverrideScope;
   worker_id?: string;
   task_id?: string;
   target_chat_id?: string;
@@ -141,7 +141,7 @@ export interface OverrideRequest {
   reason: string;
   /** What approving allows, in Syre's words. */
   consequences: string;
-  status: OverrideStatus | string;
+  status: OverrideStatus;
   created_at: string;
   decided_at?: string;
   decided_by?: string;
@@ -160,7 +160,7 @@ export type VetoStatus = 'sent' | 'delivered' | 'acknowledged' | 'escalated' | '
 export interface Veto {
   id: string;
   sid: string;
-  reason: VetoReason | string;
+  reason: VetoReason;
   note?: string;
   summary: string;
   worker_id?: string;
@@ -175,7 +175,7 @@ export interface Veto {
   escalated_at?: string;
   dismissed_at?: string;
   dismissed_by?: string;
-  status: VetoStatus | string;
+  status: VetoStatus;
   /** When it escalates if still unacknowledged. */
   ack_deadline: string;
   /** "the orchestrator (chat c…)" */
