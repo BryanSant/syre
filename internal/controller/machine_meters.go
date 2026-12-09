@@ -162,7 +162,7 @@ func cpuMeter(in meterInputs) ResourceMeter {
 	cores := float64(in.cores)
 	used := clampTo(m.CPUPercent/100*cores, cores)
 	rm.Total = cores
-	rm.split(used, agentCPU(m, cores))
+	splitMeter(&rm, used, agentCPU(m, cores))
 	var rules []meterRule
 	if in.mode != protocol.AdmissionLimits {
 		// The hold band's CPU component is CPUPercent/100 (capacity.LoadComponents).
@@ -180,7 +180,7 @@ func cpuMeter(in meterInputs) ResourceMeter {
 				full: m.LoadAvg > in.lim.LoadAvgCeiling})
 		}
 	}
-	rm.limit(rules, 1)
+	limitMeter(&rm, rules, 1)
 	return rm
 }
 
@@ -208,7 +208,7 @@ func memoryMeter(in meterInputs) ResourceMeter {
 		a := clampTo(float64(m.Load.AgentRSSMB), used)
 		agents = &a
 	}
-	rm.split(used, agents)
+	splitMeter(&rm, used, agents)
 	var rules []meterRule
 	if in.lim.RAMFloorMB > 0 {
 		rm.HeldBack = float64(in.lim.RAMFloorMB)
@@ -225,7 +225,7 @@ func memoryMeter(in meterInputs) ResourceMeter {
 				full: capacity.MemPressure(headroom, m) >= HoldLoadThreshold})
 	}
 	rm.HeldBack = clampTo(rm.HeldBack, total)
-	rm.limit(rules, 0)
+	limitMeter(&rm, rules, 0)
 	return rm
 }
 
@@ -251,7 +251,7 @@ func diskMeter(in meterInputs) ResourceMeter {
 		agents = &a
 		rm.AgentsPartial = m.SyreDiskPartial
 	}
-	rm.split(used, agents)
+	splitMeter(&rm, used, agents)
 	var rules []meterRule
 	// The disk floor holds automatic work in either admission mode, on the headroom the
 	// gate weighs (admissionTracker.evaluate: Headroom.DiskFits).
@@ -260,13 +260,13 @@ func diskMeter(in meterInputs) ResourceMeter {
 		rm.HeldBack = clampTo(float64(freeGB-headroomGB)*1024, total)
 		rules = append(rules, meterRule{rule: RuleDiskReserve, room: float64(headroomGB) * 1024, full: !in.hr.DiskFits()})
 	}
-	rm.limit(rules, 0)
+	limitMeter(&rm, rules, 0)
 	return rm
 }
 
-// split sets the usage: agents of it when known (State ok), else all of it as other
-// (State unsplit).
-func (rm *ResourceMeter) split(used float64, agents *float64) {
+// splitMeter sets rm's usage: agents of it when known (State ok), else all of it as
+// other (State unsplit).
+func splitMeter(rm *ResourceMeter, used float64, agents *float64) {
 	if agents == nil {
 		rm.State, rm.Other = MeterUnsplit, used
 		return
@@ -274,9 +274,9 @@ func (rm *ResourceMeter) split(used float64, agents *float64) {
 	rm.State, rm.Agents, rm.Other = MeterOK, *agents, used-*agents
 }
 
-// limit sets the limit, room and fullness from the rules (the tightest sets the limit;
-// any that holds work makes the meter full), rounding amounts to places decimals.
-func (rm *ResourceMeter) limit(rules []meterRule, places int) {
+// limitMeter sets rm's limit, room and fullness from the rules (the tightest sets the
+// limit; any that holds work makes the meter full), rounding amounts to places decimals.
+func limitMeter(rm *ResourceMeter, rules []meterRule, places int) {
 	used := rm.Agents + rm.Other
 	if len(rules) == 0 {
 		rm.Room = max(0, rm.Total-used-rm.HeldBack)
