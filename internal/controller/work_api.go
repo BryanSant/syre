@@ -217,6 +217,40 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	hubapi.WriteJSON(w, http.StatusCreated, proj)
 }
 
+// projectUpdateRequest is the PATCH /api/projects/{id} body: each field set is changed.
+type projectUpdateRequest struct {
+	Name         *string               `json:"name"`
+	Autonomy     *store.AutonomyPolicy `json:"autonomy"`
+	Autopilot    *bool                 `json:"autopilot"`
+	DeliveryMode *string               `json:"delivery_mode"`
+	MergeStyle   *string               `json:"merge_style"`
+	// MaxConcurrent caps the project's work at once (0 = no cap; SYR-WZGZ6).
+	MaxConcurrent *int `json:"max_concurrent"`
+	// ContainerImage / Containerfile opt the project into hermetic_container ("" off;
+	// SYR-4HJ5Q). Setting one clears the other.
+	ContainerImage *string `json:"container_image"`
+	Containerfile  *string `json:"containerfile"`
+	// BranchTemplate names the branches Syre suggests ("" = the fleet default; SYR-3XZER).
+	BranchTemplate *string `json:"branch_template"`
+	// DispatchUnit overrides fleet dispatch_unit ("initiative" | "epic" | "issue" | "" to inherit; SYR-RMP1P).
+	DispatchUnit *string `json:"dispatch_unit"`
+	// EpicAffinity overrides fleet epic_affinity (SYR-RMP1P).
+	EpicAffinity *bool `json:"epic_affinity"`
+	// RoutingPolicy overrides fleet per-stage routing rules (SYR-7PHCM).
+	RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
+	// RecoveryPolicy overrides fleet per-category failure recovery ladders (SYR-8D5WZ).
+	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
+}
+
+// projectUpdateEffect is what a project update changed that the hub acts on after
+// storing it: the autopilot turned on or changed, the cap raised, the routing changed.
+type projectUpdateEffect struct {
+	autopilotTurnedOn bool
+	autopilotChanged  bool
+	capRaised         bool
+	routingChanged    bool
+}
+
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	proj, err := s.store.GetProject(r.Context(), id)
@@ -224,151 +258,154 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	var body struct {
-		Name         *string               `json:"name"`
-		Autonomy     *store.AutonomyPolicy `json:"autonomy"`
-		Autopilot    *bool                 `json:"autopilot"`
-		DeliveryMode *string               `json:"delivery_mode"`
-		MergeStyle   *string               `json:"merge_style"`
-		// MaxConcurrent caps the project's work at once (0 = no cap; SYR-WZGZ6).
-		MaxConcurrent *int `json:"max_concurrent"`
-		// ContainerImage / Containerfile opt the project into hermetic_container ("" off;
-		// SYR-4HJ5Q). Setting one clears the other.
-		ContainerImage *string `json:"container_image"`
-		Containerfile  *string `json:"containerfile"`
-		// BranchTemplate names the branches Syre suggests ("" = the fleet default; SYR-3XZER).
-		BranchTemplate *string `json:"branch_template"`
-		// DispatchUnit overrides fleet dispatch_unit ("initiative" | "epic" | "issue" | "" to inherit; SYR-RMP1P).
-		DispatchUnit *string `json:"dispatch_unit"`
-		// EpicAffinity overrides fleet epic_affinity (SYR-RMP1P).
-		EpicAffinity *bool `json:"epic_affinity"`
-		// RoutingPolicy overrides fleet per-stage routing rules (SYR-7PHCM).
-		RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
-		// RecoveryPolicy overrides fleet per-category failure recovery ladders (SYR-8D5WZ).
-		RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
-	}
+	var body projectUpdateRequest
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
-	if body.BranchTemplate != nil {
-		tpl := strings.TrimSpace(*body.BranchTemplate)
-		if err := branchtpl.Validate(tpl); err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		proj.BranchTemplate = tpl
-	}
-	if body.ContainerImage != nil || body.Containerfile != nil {
-		image, file := proj.ContainerImage, proj.Containerfile
-		if body.ContainerImage != nil {
-			image = *body.ContainerImage
-			if strings.TrimSpace(image) != "" && body.Containerfile == nil {
-				file = ""
-			}
-		}
-		if body.Containerfile != nil {
-			file = *body.Containerfile
-			if strings.TrimSpace(file) != "" && body.ContainerImage == nil {
-				image = ""
-			}
-		}
-		image, file, err := normalizeProjectContainer(image, file)
-		if err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		proj.ContainerImage, proj.Containerfile = image, file
-	}
-	capRaised := false
-	if body.MaxConcurrent != nil {
-		if *body.MaxConcurrent < 0 || *body.MaxConcurrent > 1000 {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent must be 0 (no cap) to 1000"})
-			return
-		}
-		capRaised = *body.MaxConcurrent == 0 || (proj.MaxConcurrent > 0 && *body.MaxConcurrent > proj.MaxConcurrent)
-		proj.MaxConcurrent = *body.MaxConcurrent
-	}
-	if body.Name != nil {
-		proj.Name = strings.TrimSpace(*body.Name)
-		if proj.Name == "" {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
-			return
-		}
-	}
-	if body.Autonomy != nil {
-		if err := normalizeAutonomy(body.Autonomy); err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		proj.Autonomy = *body.Autonomy
-	}
-	autopilotTurnedOn := false
-	autopilotChanged := false
-	if body.Autopilot != nil {
-		if *body.Autopilot && !proj.Autopilot {
-			autopilotTurnedOn = true
-		}
-		proj.Autopilot = *body.Autopilot
-		proj.AutopilotPaused = !*body.Autopilot
-		autopilotChanged = true
-	}
-	if body.DeliveryMode != nil {
-		mode, err := normalizeDeliveryMode(*body.DeliveryMode)
-		if err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		proj.DeliveryMode = mode
-	}
-	if body.MergeStyle != nil {
-		style := strings.TrimSpace(*body.MergeStyle)
-		if !store.ValidMergeStyle(style) {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
-			return
-		}
-		proj.MergeStyle = style
-	}
-	if body.DispatchUnit != nil {
-		unit := store.NormalizeDispatchUnit(*body.DispatchUnit)
-		if unit != "" && !store.ValidDispatchUnit(unit) {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or issue"})
-			return
-		}
-		proj.DispatchUnit = unit
-	}
-	if body.EpicAffinity != nil {
-		v := *body.EpicAffinity
-		proj.EpicAffinity = &v
-	}
-	routingChanged := false
-	if body.RoutingPolicy != nil {
-		if err := store.ValidateRoutingPolicy(body.RoutingPolicy); err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
-			return
-		}
-		proj.RoutingPolicy = store.NormalizeRoutingPolicy(body.RoutingPolicy)
-		routingChanged = true
-	}
-	if body.RecoveryPolicy != nil {
-		if err := store.ValidateRecoveryPolicy(body.RecoveryPolicy); err != nil {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
-			return
-		}
-		proj.RecoveryPolicy = store.NormalizeRecoveryPolicy(body.RecoveryPolicy)
+	eff, err := body.apply(&proj)
+	if err != nil {
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
 	}
 	if err := s.store.UpdateProject(r.Context(), proj); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	if autopilotChanged {
+	if eff.autopilotChanged {
 		s.hub.setProjectAutopilotFinished(proj.ID, false)
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	if (autopilotTurnedOn || capRaised || routingChanged) && !s.hub.fleetPaused(r.Context()) {
+	if (eff.autopilotTurnedOn || eff.capRaised || eff.routingChanged) && !s.hub.fleetPaused(r.Context()) {
 		s.hub.kickScheduler()
 	}
 	hubapi.WriteJSON(w, http.StatusOK, proj)
+}
+
+// apply validates the update and applies it to proj, field by field in a fixed order;
+// the error is the first invalid field's (a 400).
+func (u projectUpdateRequest) apply(proj *store.Project) (projectUpdateEffect, error) {
+	var eff projectUpdateEffect
+	if err := u.applyBuild(proj); err != nil {
+		return eff, err
+	}
+	if u.MaxConcurrent != nil {
+		if *u.MaxConcurrent < 0 || *u.MaxConcurrent > 1000 {
+			return eff, errors.New("max_concurrent must be 0 (no cap) to 1000")
+		}
+		eff.capRaised = *u.MaxConcurrent == 0 || (proj.MaxConcurrent > 0 && *u.MaxConcurrent > proj.MaxConcurrent)
+		proj.MaxConcurrent = *u.MaxConcurrent
+	}
+	if u.Name != nil {
+		proj.Name = strings.TrimSpace(*u.Name)
+		if proj.Name == "" {
+			return eff, errors.New("name cannot be empty")
+		}
+	}
+	if u.Autonomy != nil {
+		if err := normalizeAutonomy(u.Autonomy); err != nil {
+			return eff, err
+		}
+		proj.Autonomy = *u.Autonomy
+	}
+	if u.Autopilot != nil {
+		if *u.Autopilot && !proj.Autopilot {
+			eff.autopilotTurnedOn = true
+		}
+		proj.Autopilot = *u.Autopilot
+		proj.AutopilotPaused = !*u.Autopilot
+		eff.autopilotChanged = true
+	}
+	if err := u.applyDelivery(proj); err != nil {
+		return eff, err
+	}
+	changed, err := u.applyDispatch(proj)
+	eff.routingChanged = changed
+	return eff, err
+}
+
+// applyBuild applies the branch template and the container image or Containerfile
+// (setting one clears the other).
+func (u projectUpdateRequest) applyBuild(proj *store.Project) error {
+	if u.BranchTemplate != nil {
+		tpl := strings.TrimSpace(*u.BranchTemplate)
+		if err := branchtpl.Validate(tpl); err != nil {
+			return err
+		}
+		proj.BranchTemplate = tpl
+	}
+	if u.ContainerImage == nil && u.Containerfile == nil {
+		return nil
+	}
+	image, file := proj.ContainerImage, proj.Containerfile
+	if u.ContainerImage != nil {
+		image = *u.ContainerImage
+		if strings.TrimSpace(image) != "" && u.Containerfile == nil {
+			file = ""
+		}
+	}
+	if u.Containerfile != nil {
+		file = *u.Containerfile
+		if strings.TrimSpace(file) != "" && u.ContainerImage == nil {
+			image = ""
+		}
+	}
+	image, file, err := normalizeProjectContainer(image, file)
+	if err != nil {
+		return err
+	}
+	proj.ContainerImage, proj.Containerfile = image, file
+	return nil
+}
+
+// applyDelivery applies the delivery mode and merge style.
+func (u projectUpdateRequest) applyDelivery(proj *store.Project) error {
+	if u.DeliveryMode != nil {
+		mode, err := normalizeDeliveryMode(*u.DeliveryMode)
+		if err != nil {
+			return err
+		}
+		proj.DeliveryMode = mode
+	}
+	if u.MergeStyle != nil {
+		style := strings.TrimSpace(*u.MergeStyle)
+		if !store.ValidMergeStyle(style) {
+			return errors.New("invalid merge_style")
+		}
+		proj.MergeStyle = style
+	}
+	return nil
+}
+
+// applyDispatch applies the dispatch unit, epic affinity, routing policy and recovery
+// policy; true when the routing policy changed.
+func (u projectUpdateRequest) applyDispatch(proj *store.Project) (bool, error) {
+	if u.DispatchUnit != nil {
+		unit := store.NormalizeDispatchUnit(*u.DispatchUnit)
+		if unit != "" && !store.ValidDispatchUnit(unit) {
+			return false, errors.New("invalid dispatch_unit: must be initiative, epic, or issue")
+		}
+		proj.DispatchUnit = unit
+	}
+	if u.EpicAffinity != nil {
+		v := *u.EpicAffinity
+		proj.EpicAffinity = &v
+	}
+	routingChanged := false
+	if u.RoutingPolicy != nil {
+		if err := store.ValidateRoutingPolicy(u.RoutingPolicy); err != nil {
+			return false, fmt.Errorf("invalid routing_policy: %w", err)
+		}
+		proj.RoutingPolicy = store.NormalizeRoutingPolicy(u.RoutingPolicy)
+		routingChanged = true
+	}
+	if u.RecoveryPolicy != nil {
+		if err := store.ValidateRecoveryPolicy(u.RecoveryPolicy); err != nil {
+			return routingChanged, fmt.Errorf("invalid recovery_policy: %w", err)
+		}
+		proj.RecoveryPolicy = store.NormalizeRecoveryPolicy(u.RecoveryPolicy)
+	}
+	return routingChanged, nil
 }
 
 func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
