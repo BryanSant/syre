@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/agentpin"
@@ -273,6 +274,35 @@ func TestAgentUpdateRollsBackALinkedRelease(t *testing.T) {
 	// Exactly one LKG is kept, for claude.
 	if got := f.lkgDirs(); !slices.Equal(got, []string{"claude"}) {
 		t.Fatalf("LKG root = %v, want [claude]", got)
+	}
+}
+
+// TestAgentUpdateSlowInstallerStillRollsBack: an installer that takes longer than a
+// step's deadline leaves the health check and the rollback a live context, so a broken
+// release is still found broken and rolled back (not failed on an expired deadline).
+func TestAgentUpdateSlowInstallerStillRollsBack(t *testing.T) {
+	f := newFakeAgentUpdate(t)
+	old := agentUpdateTimeout
+	agentUpdateTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { agentUpdateTimeout = old })
+	probe := runAgentProbe
+	runAgentProbe = func(ctx context.Context, a protocol.AgentCLI, bin string, args ...string) ([]byte, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return probe(ctx, a, bin, args...)
+	}
+	f.claudeLayout("2.1.0")
+	updates := f.claudeUpdatesTo("broken 2.2.0", "2.2.0", "2.1.0")
+	f.upgrade = func(c AgentCommand) error {
+		time.Sleep(2 * agentUpdateTimeout)
+		return updates(c)
+	}
+	f.d.runAgentUpdate(protocol.WorkerAgentUpdate{Agent: protocol.AgentCLIClaude})
+
+	sts := f.statuses()
+	if last := sts[len(sts)-1]; last.State != protocol.AgentUpdateRolledBack || last.OldVersion != "2.1.0" {
+		t.Fatalf("last = %+v, want rolled_back to 2.1.0", last)
 	}
 }
 

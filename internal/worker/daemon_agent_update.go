@@ -22,10 +22,17 @@ import (
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
-const (
-	agentUpdateTimeout = 5 * time.Minute
-	agentProbeTimeout  = 15 * time.Second
-)
+const agentProbeTimeout = 15 * time.Second
+
+// agentUpdateTimeout bounds each step of an update (the snapshot, the installer, the
+// rollback) on its own, so a slow step never leaves the next one an expired deadline.
+// A variable for tests.
+var agentUpdateTimeout = 5 * time.Minute
+
+// agentUpdateStep is a fresh deadline for one step of an update.
+func agentUpdateStep() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), agentUpdateTimeout)
+}
 
 // errAgentUpdating is a launch refused because the agent's CLI is being updated.
 var errAgentUpdating = errors.New("its CLI is being updated on this machine; try again in a minute")
@@ -298,7 +305,7 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), agentUpdateTimeout)
+	ctx, cancel := agentUpdateStep()
 	defer cancel()
 
 	oldVer := agentVersion(ctx, a, bin)
@@ -330,8 +337,12 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	}
 	send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateUpdating, OldVersion: oldVer, Method: plan.Method})
 
-	out, runErr := runAgentUpgradeCmd(ctx, cmd)
-	newVer, healthErr := agentHealth(ctx, a, bin)
+	upCtx, upCancel := agentUpdateStep()
+	out, runErr := runAgentUpgradeCmd(upCtx, cmd)
+	upCancel()
+	// The health checks run after the installer, however long it took: each probe is
+	// bounded by agentProbeTimeout.
+	newVer, healthErr := agentHealth(context.Background(), a, bin)
 	defer d.refreshFactsSoon()
 
 	switch {
@@ -373,7 +384,9 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 		})
 		return
 	}
-	if err := lkg.restore(ctx); err != nil {
+	restoreCtx, restoreCancel := agentUpdateStep()
+	defer restoreCancel()
+	if err := lkg.restore(restoreCtx); err != nil {
 		send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
 			Error: why + "; rolling back failed: " + err.Error(),
@@ -383,7 +396,7 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	// Pinned from here on (the hub pins it in the machine's policy too), so the health
 	// check below and the next sessions run with the agent's self-updater off.
 	agentpin.Hold(a, oldVer)
-	restored, err := agentHealth(ctx, a, bin)
+	restored, err := agentHealth(context.Background(), a, bin)
 	if err != nil {
 		send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
