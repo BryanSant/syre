@@ -290,11 +290,17 @@ func (r *Resolver) doProbeLockedRelease(ctx context.Context, stamp string, ch ch
 	env, source, err := r.probe(ctx)
 	dur := r.now().Sub(start)
 
-	filtered := filterOverlay(env)
+	overlay := filterOverlay(env)
+	// Only the probe holding inFlight writes r.cached, so reading it unlocked
+	// here is safe. A failed probe keeps the last good environment for the
+	// error backoff instead of dropping to the bare daemon environment.
+	if err != nil && r.cached != nil {
+		overlay = r.cached
+	}
 	st := Status{
 		Enabled:    true,
 		Source:     source,
-		Vars:       len(filtered),
+		Vars:       len(overlay),
 		CapturedAt: r.now(),
 		Duration:   dur,
 	}
@@ -304,11 +310,11 @@ func (r *Resolver) doProbeLockedRelease(ctx context.Context, stamp string, ch ch
 			st.Source = "fallback"
 		}
 	}
-	merged := Merge(r.base(), filtered)
+	merged := Merge(r.base(), overlay)
 	st.PATH = LookupEnv(merged, "PATH")
 
 	r.mu.Lock()
-	r.cached = filtered
+	r.cached = overlay
 	r.lastStamp = stamp
 	r.lastStatus = st
 	r.hasCache = true

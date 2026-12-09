@@ -195,6 +195,31 @@ func TestResolverCachingInvalidationAndDisable(t *testing.T) {
 	}
 }
 
+func TestResolverFailedProbeKeepsLastGoodEnv(t *testing.T) {
+	fail := false
+	stamp := "v1"
+	r := New(Options{
+		Base:    func() []string { return []string{"PATH=/usr/bin"} },
+		RCStamp: func() string { return stamp },
+		Probe: func(_ context.Context) (map[string]string, string, error) {
+			if fail {
+				return nil, "fallback", errors.New("probe timed out")
+			}
+			return map[string]string{"PATH": "/custom/bin:/usr/bin"}, "test-probe", nil
+		},
+	})
+	if got := r.PATH(); got != "/custom/bin:/usr/bin" {
+		t.Fatalf("PATH = %q", got)
+	}
+	fail, stamp = true, "v2"
+	if got := r.PATH(); got != "/custom/bin:/usr/bin" {
+		t.Fatalf("after a failed probe PATH = %q, want the last good one", got)
+	}
+	if st := r.Status(); st.Err == "" || st.PATH != "/custom/bin:/usr/bin" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
 func TestResolverErrorFallbackAndSingleflight(t *testing.T) {
 	var calls atomic.Int32
 	gate := make(chan struct{})
