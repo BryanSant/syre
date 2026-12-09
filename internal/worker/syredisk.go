@@ -113,7 +113,7 @@ func measureSyreDisk(ctx context.Context, roots []string, budget time.Duration) 
 			if err != nil {
 				return nil //nolint:nilerr // an unreadable entry is skipped
 			}
-			if n++; n%256 == 0 && (ctx.Err() != nil || time.Now().After(deadline)) {
+			if n++; n%256 == 0 && (ctx.Err() != nil || !time.Now().Before(deadline)) {
 				partial = true
 				return fs.SkipAll
 			}

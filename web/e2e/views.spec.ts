@@ -164,15 +164,16 @@ test.describe('Mode UI (desktop)', () => {
     await signIn(page, env);
     await expect(page).toHaveURL(/\/work$/);
     const nav = page.getByRole('navigation', { name: 'Views' });
-    // The Nav Bar's links are icons, named by aria-label, with keys 1–5.
+    // The Nav Bar's links are icons, named by aria-label, with keys 1–6.
     const links = nav.getByRole('link');
-    await expect(links).toHaveCount(5);
+    await expect(links).toHaveCount(6);
     for (const [i, [label, key]] of [
       ['Work', '1'],
       ['Plan', '2'],
       ['Ship', '3'],
       ['Fleet', '4'],
-      ['Observe', '5'],
+      ['Subscriptions', '5'],
+      ['Observe', '6'],
     ].entries()) {
       await expect(links.nth(i)).toHaveAccessibleName(label);
       await expect(links.nth(i)).toHaveAttribute('aria-keyshortcuts', key);
