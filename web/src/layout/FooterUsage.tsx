@@ -64,12 +64,12 @@ export interface FooterAccountRow {
 }
 
 /** A dollar balance (xAI prepaid, SYR-WKC7A) such as "12.34", or '' (pure). */
-export function usdBalance(a: AgentAccount): string {
+function usdBalance(a: AgentAccount): string {
   return a.credits?.currency === 'USD' ? (a.credits.balance?.trim() ?? '') : '';
 }
 
 /** "$12.40" this month, or a credit balance, for an account with no window (pure). */
-export function accountValue(a: AgentAccount): string {
+function accountValue(a: AgentAccount): string {
   if (usdBalance(a)) return `$${usdBalance(a)} left`;
   if (a.spend) {
     return a.spend.month_usd >= 100
@@ -154,7 +154,7 @@ export function footerEntries(
  * How many entries fit the footer at each width: 2 on a phone, then 4, 6 and 8 from the
  * md, lg and xl breakpoints; the rest collapse into "+N", which opens the popover.
  */
-export const FOOTER_FITS = [2, 4, 6, 8] as const;
+const FOOTER_FITS = [2, 4, 6, 8] as const;
 
 export interface FooterEntryTooltip {
   title: string;
@@ -209,28 +209,28 @@ const MORE_CLASSES = [
   'hidden xl:inline 2xl:hidden',
 ];
 
-/** The breakpoint classes that show entry i (pure, for tests). */
-export function entryFitClass(i: number): string {
+/** The breakpoint classes that show entry i. */
+function entryFitClass(i: number): string {
   const tier = FOOTER_FITS.findIndex((n) => i < n);
   return FIT_CLASSES[tier === -1 ? FIT_CLASSES.length - 1 : tier];
 }
 
-/** The "+N" counts per breakpoint, with the classes that show each (pure, for tests). */
-export function overflowChips(total: number): { more: number; cls: string }[] {
+/** The "+N" counts per breakpoint, with the classes that show each. */
+function overflowChips(total: number): { more: number; cls: string }[] {
   return FOOTER_FITS.map((fit, i) => ({ more: total - fit, cls: MORE_CLASSES[i] })).filter(
     (c) => c.more > 0,
   );
 }
 
-/** An exhausted account in words, for screen readers (pure, for tests; SYR-8EGC1). */
-export function exhaustedLabel(a: AgentAccount, now = new Date()): string {
+/** An exhausted account in words, for screen readers (SYR-8EGC1). */
+function exhaustedLabel(a: AgentAccount, now = new Date()): string {
   const w = bindingWindow(a.usage);
   const reset = w ? formatResetTime(w.resets_at, now) : '';
   return `${a.label}, usage exhausted${reset ? `, resets ${reset}` : ''}`;
 }
 
-/** The account state line for the footer (pure, for tests). */
-export function footerStateLine(a: AgentAccount, now = new Date()): string {
+/** The account state line for the footer. */
+function footerStateLine(a: AgentAccount, now = new Date()): string {
   const health = accountHealth(a);
   if (health === 'logged_out') return 'Signed out';
   const w = bindingWindow(a.usage);
