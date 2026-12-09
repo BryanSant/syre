@@ -20,20 +20,6 @@ export default tseslint.config(
     },
   },
   {
-    // Copied framework-agnostic models/logic files keep strict Solid checks out of pure helpers.
-    files: [
-      'src/core/models/**/*.ts',
-      'src/core/state/**/*.ts',
-      'src/core/routing/**/*.ts',
-      'src/shared/**/*.ts',
-      'src/features/**/*.ts',
-      'src/views/**/*.ts',
-    ],
-    rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
-    },
-  },
-  {
     // Playwright reads a fixture's dependencies from its destructured first parameter, so a
     // fixture with none is written `async ({}, use) => …`.
     files: ['e2e/fixtures.ts'],
