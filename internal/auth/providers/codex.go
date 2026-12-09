@@ -85,7 +85,9 @@ func (p *CodexProvider) StripForLease(bundle *protocol.CredentialBundle) *protoc
 		return cp
 	}
 	if tokens, ok := doc["tokens"].(map[string]any); ok {
-		delete(tokens, "refresh_token")
+		// Codex CLI's Rust TokenData requires refresh_token as a non-optional String;
+		// deleting the key causes serde to reject auth.json and report logged out.
+		tokens["refresh_token"] = ""
 		if updated, err := json.Marshal(doc); err == nil {
 			cp.Files["auth.json"] = updated
 		}

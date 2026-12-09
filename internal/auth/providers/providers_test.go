@@ -128,6 +128,15 @@ func TestCodexStripAndRefreshAndOrphanSweep(t *testing.T) {
 	if strings.Contains(string(stripped.Files["auth.json"]), "codex-ref-1") {
 		t.Fatalf("Codex StripForLease leaked refresh_token")
 	}
+	var strippedDoc struct {
+		Tokens map[string]any `json:"tokens"`
+	}
+	if err := json.Unmarshal(stripped.Files["auth.json"], &strippedDoc); err != nil {
+		t.Fatalf("unmarshal stripped codex auth.json: %v", err)
+	}
+	if rt, ok := strippedDoc.Tokens["refresh_token"].(string); !ok || rt != "" {
+		t.Fatalf("Codex StripForLease refresh_token = %#v (ok=%v), want empty string", strippedDoc.Tokens["refresh_token"], ok)
+	}
 
 	p.TokenURL = "https://oauth.example.test/token"
 	p.HTTPClient = mockJSONClient(http.StatusOK, `{"access_token":"codex-acc-2","refresh_token":"codex-ref-2","expires_in":7200}`)
@@ -155,6 +164,75 @@ func hasEnv(env []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestAgyOAuthTokenHarvestAndSlotRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	tokPath := filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	if err := os.MkdirAll(filepath.Dir(tokPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON := `{"token":"ya29.test-token","auth_method":"oauth","id_token_email":"dev@example.com"}`
+	if err := os.WriteFile(tokPath, []byte(wantJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &AgyProvider{}
+	bundle, _, err := p.Harvest(home)
+	if err != nil {
+		t.Fatalf("Harvest: %v", err)
+	}
+	if !BundleSignedIn("agy", bundle) {
+		t.Fatalf("BundleSignedIn = false, want true")
+	}
+	if got := BundleAccount("agy", bundle); got != "dev@example.com" {
+		t.Fatalf("BundleAccount = %q, want dev@example.com", got)
+	}
+
+	slot := t.TempDir()
+	env, cleanup, err := p.PrepareSlot(slot, p.StripForLease(bundle), SlotOptions{})
+	if err != nil {
+		t.Fatalf("PrepareSlot: %v", err)
+	}
+	defer cleanup()
+	m := envOf(env)
+	if m["HOME"] != filepath.Join(slot, "xdg") || m["USERPROFILE"] != filepath.Join(slot, "xdg") {
+		t.Fatalf("PrepareSlot HOME/USERPROFILE = %q/%q, want %q", m["HOME"], m["USERPROFILE"], filepath.Join(slot, "xdg"))
+	}
+	gotRaw, err := os.ReadFile(filepath.Join(m["HOME"], ".gemini", "antigravity-cli", "antigravity-oauth-token"))
+	if err != nil || string(gotRaw) != wantJSON {
+		t.Fatalf("slot token = %q, %v; want %q", gotRaw, err, wantJSON)
+	}
+}
+
+func TestCopilotHarvestsWindowsGHHosts(t *testing.T) {
+	home := t.TempDir()
+	hostsPath := filepath.Join(home, "AppData", "Roaming", "GitHub CLI", "hosts.yml")
+	if err := os.MkdirAll(filepath.Dir(hostsPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hostsPath, []byte("github.com:\n    user: octocat\n    oauth_token: gho_test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(home, ".copilot", "config.json")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"firstLaunchAt":"2026-07-27T20:10:54.493Z"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &CopilotProvider{}
+	bundle, _, err := p.Harvest(home)
+	if err != nil {
+		t.Fatalf("Harvest: %v", err)
+	}
+	if !BundleSignedIn("copilot", bundle) {
+		t.Fatalf("BundleSignedIn = false, want true")
+	}
+	if got := BundleAccount("copilot", bundle); got != "octocat" {
+		t.Fatalf("BundleAccount = %q, want octocat", got)
+	}
 }
 
 func TestAgyRefreshRotatesGoogleOAuthToken(t *testing.T) {

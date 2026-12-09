@@ -167,12 +167,19 @@ export function ReloginDialog() {
       completeWithSuccess(req);
       return;
     }
-    await app.agentAccounts.refresh(req.accountId);
-    if (app.relogin.request() !== req) return;
-    const acct = app.agentAccounts.find(req.accountId);
-    if (acct && acct.auth?.state !== 'logged_out') {
-      completeWithSuccess(req);
-      return;
+    const delays = [0, 600, 1200];
+    for (const delayMs of delays) {
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+      if (app.relogin.request() !== req || phase() === 'success') return;
+      await app.agentAccounts.refresh(req.accountId);
+      if (app.relogin.request() !== req || phase() === 'success') return;
+      const acct = app.agentAccounts.find(req.accountId);
+      if (acct && acct.auth?.state !== 'logged_out') {
+        completeWithSuccess(req);
+        return;
+      }
     }
     enterFallback('Sign-in finished, but the subscription still appears signed out.');
   };

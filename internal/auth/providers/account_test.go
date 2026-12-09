@@ -36,6 +36,7 @@ func TestBundleAccount(t *testing.T) {
 		// No copilot login: gh's active user (not every user it knows).
 		{"copilot", files("copilot/config.json", `{"firstLaunchAt":"x"}`, "gh/hosts.yml", "github.com:\n    git_protocol: ssh\n    users:\n        other:\n        dev:\n    user: dev\n"), "dev"},
 		{"grok", files("auth.json", `{"https://auth.x.ai::abc":{"key":"`+jwtWith(`{"sub":"x"}`)+`","email":"dev@example.com","user_id":"u"}}`), "dev@example.com"},
+		{"agy", files(".gemini/antigravity-cli/antigravity-oauth-token", `{"token":"ya29.tok","auth_method":"oauth","id_token_email":"dev@example.com"}`), "dev@example.com"},
 		{"agy", files("gcloud/application_default_credentials.json", `{"account":"","refresh_token":"r"}`, "gemini/google_accounts.json", `{"active":"dev@example.com","old":[]}`), "dev@example.com"},
 		{"agy", files("gcloud/application_default_credentials.json", `{"account":"dev@example.com"}`), "dev@example.com"},
 		{"muse", files("auth.json", `{"schema_version":1,"providers":{"meta":{"access_token":"t","user_full_name":"Dev","user_email":"dev@example.com"}}}`), "dev@example.com"},
@@ -67,6 +68,9 @@ func TestBundleSignedIn(t *testing.T) {
 		{"pi", f("auth.json", `{"openai":{"type":"api_key","key":"k"}}`), true},
 		{"copilot", f("copilot/config.json", "// managed\n{\"firstLaunchAt\":\"x\"}"), false},
 		{"copilot", f("copilot/config.json", `{"lastLoggedInUser":{"host":"https://github.com","login":"dev"}}`), true},
+		{"agy", f(".gemini/antigravity-cli/antigravity-oauth-token", `{"token":"ya29.tok","id_token_email":"dev@example.com"}`), true},
+		{"agy", f(".gemini/antigravity-cli/antigravity-oauth-token", `{"token":"","id_token_email":"dev@example.com"}`), false},
+		{"agy", f("gcloud/application_default_credentials.json", `{"refresh_token":"1//rt"}`), true},
 		{"muse", f("auth.json", `{"schema_version":1,"providers":{}}`), false},
 		{"opencode", f("data/opencode/auth.json", `{"x":{"type":"api","key":"k"}}`), true},
 		{"grok", nil, false},

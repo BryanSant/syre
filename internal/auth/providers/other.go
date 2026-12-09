@@ -26,6 +26,7 @@ func (p *CopilotProvider) Harvest(userHome string) (*protocol.CredentialBundle, 
 
 	for _, hp := range []string{
 		filepath.Join(userHome, ".config", "gh", "hosts.yml"),
+		filepath.Join(userHome, "AppData", "Roaming", "GitHub CLI", "hosts.yml"),
 		filepath.Join(userHome, "gh", "hosts.yml"),
 		filepath.Join(userHome, "hosts.yml"),
 	} {
@@ -166,6 +167,16 @@ func (p *AgyProvider) ProviderID() string { return "agy" }
 
 func (p *AgyProvider) Harvest(userHome string) (*protocol.CredentialBundle, *time.Time, error) {
 	bundle := &protocol.CredentialBundle{Files: map[string][]byte{}}
+	for _, tp := range []string{
+		filepath.Join(userHome, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
+		filepath.Join(userHome, "antigravity-cli", "antigravity-oauth-token"),
+		filepath.Join(userHome, "antigravity-oauth-token"),
+	} {
+		if data, ok, err := readFileIfExists(tp); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
+			bundle.Files[".gemini/antigravity-cli/antigravity-oauth-token"] = data
+			break
+		}
+	}
 	for _, ap := range []string{
 		filepath.Join(userHome, ".config", "gcloud", "application_default_credentials.json"),
 		filepath.Join(userHome, "gcloud", "application_default_credentials.json"),
@@ -178,7 +189,7 @@ func (p *AgyProvider) Harvest(userHome string) (*protocol.CredentialBundle, *tim
 	for _, name := range []string{"credentials.json", "auth.json"} {
 		for _, base := range []string{filepath.Join(userHome, ".config", "agy"), filepath.Join(userHome, "agy"), userHome} {
 			if data, ok, err := readFileIfExists(filepath.Join(base, name)); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
-				bundle.Files[filepath.Join("agy", name)] = data
+				bundle.Files["agy/"+name] = data
 				break
 			}
 		}
@@ -205,7 +216,11 @@ func (p *AgyProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBun
 		makeCleanup(slotDir, authFiles, opts.PersistentDir)()
 		return nil, func() {}, err
 	}
-	baseEnv := map[string]string{"XDG_CONFIG_HOME": xdgDir}
+	baseEnv := map[string]string{
+		"XDG_CONFIG_HOME": xdgDir,
+		"HOME":            xdgDir,
+		"USERPROFILE":     xdgDir,
+	}
 	if _, ok := bundle.Files["gcloud/application_default_credentials.json"]; ok {
 		baseEnv["GOOGLE_APPLICATION_CREDENTIALS"] = filepath.Join(xdgDir, "gcloud", "application_default_credentials.json")
 	}
