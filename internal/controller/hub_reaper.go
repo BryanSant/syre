@@ -182,14 +182,16 @@ func (h *Hub) scheduleLostTaskCheck(wc *workerConn, taskIDs []string) {
 	if grace <= 0 {
 		grace = 45 * time.Second
 	}
+	after := h.lostTaskAfter
+	if after == nil {
+		after = time.After
+	}
 	ids := append([]string(nil), taskIDs...)
 	h.goBackground(func(ctx context.Context) {
-		timer := time.NewTimer(grace)
-		defer timer.Stop()
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
+		case <-after(grace):
 		}
 		h.reconcileLostTasks(ctx, wc, ids)
 	})

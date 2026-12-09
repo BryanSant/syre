@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,12 +21,19 @@ func seedRunningTask(t *testing.T, th *testHub, id, workerID, orphanPolicy strin
 	}
 }
 
+// endLostTaskGrace makes the hub's lost-task grace last until the returned func is
+// called (then and after, every grace is over).
+func endLostTaskGrace(th *testHub) func() {
+	over := make(chan time.Time)
+	th.h.lostTaskAfter = func(time.Duration) <-chan time.Time { return over }
+	var once sync.Once
+	return func() { once.Do(func() { close(over) }) }
+}
+
 func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	// Room for the outbox status to land inside the window on a loaded machine (the
-	// window starts at hello, before connectWorker has even returned).
-	th.h.LostTaskGrace = 2 * time.Second
+	graceOver := endLostTaskGrace(th)
 
 	// The worker row must exist before tasks can reference it.
 	first := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
@@ -40,15 +48,19 @@ func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box"),
 		[]protocol.ActiveTaskInfo{{TaskID: "t-listed", Status: protocol.TaskStatusRunning}}, "w-1")
 
-	// Within the grace window nothing is touched yet...
-	time.Sleep(100 * time.Millisecond)
+	// Within the grace window the worker's outbox delivers the final status of one task,
+	// and nothing else is touched...
+	zero := 0
+	fw.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: "t-outbox", Status: protocol.TaskStatusCompleted, ExitCode: &zero})
+	waitFor(t, 10*time.Second, "the outbox status", func() bool {
+		return mustTask(t, th.st, "t-outbox").Status == protocol.TaskStatusCompleted
+	})
 	if got := mustTask(t, th.st, "t-lost"); got.Status != protocol.TaskStatusRunning {
 		t.Fatalf("task reconciled before the grace period: %s", got.Status)
 	}
-	// ...and the worker's outbox delivers the final status of one task.
-	zero := 0
-	fw.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: "t-outbox", Status: protocol.TaskStatusCompleted, ExitCode: &zero})
 
+	// ...then the grace ends.
+	graceOver()
 	waitFor(t, 10*time.Second, "lost task to fail", func() bool {
 		return mustTask(t, th.st, "t-lost").Status == protocol.TaskStatusFailed
 	})
@@ -72,7 +84,7 @@ func TestTasksMissingFromHelloAreReconciledAfterGrace(t *testing.T) {
 func TestTasksVanishingFromHeartbeatAreReconciledAfterGrace(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	th.h.LostTaskGrace = 2 * time.Second
+	graceOver := endLostTaskGrace(th)
 
 	first := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
 	first.close()
@@ -87,8 +99,19 @@ func TestTasksVanishingFromHeartbeatAreReconciledAfterGrace(t *testing.T) {
 
 	// Both drop off, then t-blip reappears within the grace window.
 	fw.send(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{ActiveTaskIDs: []string{}})
-	time.Sleep(50 * time.Millisecond)
 	fw.send(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{ActiveTaskIDs: []string{"t-blip"}})
+	waitFor(t, 10*time.Second, "both heartbeats handled", func() bool {
+		th.h.mu.RLock()
+		wc := th.h.workers["w-1"]
+		th.h.mu.RUnlock()
+		if wc == nil {
+			return false
+		}
+		wc.mu.Lock()
+		defer wc.mu.Unlock()
+		return wc.activeTasks["t-blip"] && !wc.activeTasks["t-gone"]
+	})
+	graceOver()
 
 	waitFor(t, 10*time.Second, "vanished task to fail", func() bool {
 		return mustTask(t, th.st, "t-gone").Status == protocol.TaskStatusFailed

@@ -285,6 +285,9 @@ type Hub struct {
 	// re-sends buffered final statuses right after hello, so this must comfortably
 	// exceed that flush and a heartbeat round-trip.
 	LostTaskGrace time.Duration
+	// lostTaskAfter stands in for time.After(LostTaskGrace) when set: a test ends the
+	// grace when it chooses rather than racing a wall-clock window.
+	lostTaskAfter func(time.Duration) <-chan time.Time
 
 	// ChatTurnTimeout bounds one orchestrator chat turn, including the time it
 	// waits behind an earlier turn of the same session (default 15m).
