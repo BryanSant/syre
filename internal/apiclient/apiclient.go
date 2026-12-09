@@ -1,6 +1,7 @@
 // Package apiclient is the small JSON-over-HTTP client the tracker adapters (GitHub
-// Issues, Linear, Jira) share: authentication, bounded responses, error messages that
-// never carry a token, and rate limits through internal/ratelimit.
+// Issues, Linear, Jira) and the forges (GitHub, GitLab, Forgejo, Bitbucket) share:
+// authentication, bounded responses, error messages that never carry a token, Link
+// header paging, and rate limits through internal/ratelimit.
 package apiclient
 
 import (
@@ -28,10 +29,10 @@ const Timeout = 30 * time.Second
 var defaultHTTP = ratelimit.Client(Timeout)
 
 // ErrUnauthorized: the API refused the credential (401, or 403 that is not a rate limit).
-var ErrUnauthorized = errors.New("the tracker refused the credential")
+var ErrUnauthorized = errors.New("the API refused the credential")
 
 // ErrNotFound: the API answered 404.
-var ErrNotFound = errors.New("not found in the tracker")
+var ErrNotFound = errors.New("not found")
 
 // Client sends JSON requests to one API.
 type Client struct {
@@ -167,6 +168,23 @@ func (j jsonAny) messages() []string {
 		}
 	}
 	return out
+}
+
+// NextLink is the rel="next" target of a response's Link headers (RFC 8288, as GitHub
+// and the OCI distribution API page their answers; "" when none). It may be relative.
+func NextLink(h http.Header) string {
+	for _, v := range h.Values("Link") {
+		for part := range strings.SplitSeq(v, ",") {
+			target, params, ok := strings.Cut(strings.TrimSpace(part), ";")
+			if !ok || !strings.Contains(strings.ReplaceAll(params, " ", ""), `rel="next"`) {
+				continue
+			}
+			if t := strings.TrimSpace(target); len(t) > 2 && t[0] == '<' && t[len(t)-1] == '>' {
+				return t[1 : len(t)-1]
+			}
+		}
+	}
+	return ""
 }
 
 func cmpOr(a, b string) string {

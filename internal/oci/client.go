@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/blob"
 )
 
@@ -705,17 +706,15 @@ func (c *Client) Tags(ctx context.Context, repo Reference) ([]string, error) {
 
 // nextLink is the absolute URL of a response's Link rel="next" ("" when none).
 func nextLink(resp *http.Response) string {
-	for _, l := range resp.Header.Values("Link") {
-		target, params, _ := strings.Cut(l, ";")
-		if !strings.Contains(strings.ReplaceAll(params, " ", ""), `rel="next"`) {
-			continue
-		}
-		u, err := resp.Request.URL.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
-		if err == nil {
-			return u.String()
-		}
+	next := apiclient.NextLink(resp.Header)
+	if next == "" {
+		return ""
 	}
-	return ""
+	u, err := resp.Request.URL.Parse(next)
+	if err != nil {
+		return ""
+	}
+	return u.String()
 }
 
 // location resolves an upload's Location header against the request that got it.

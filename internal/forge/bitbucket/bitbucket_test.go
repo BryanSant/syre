@@ -153,11 +153,16 @@ func TestDetectAndAPIBase(t *testing.T) {
 }
 
 func TestAuthHeader(t *testing.T) {
-	if c := New(repo, "maria:app-password", nil); !strings.HasPrefix(c.auth, "Basic ") {
-		t.Fatalf("user:secret -> %q", c.auth)
+	auth := func(token string) string {
+		req, _ := http.NewRequest(http.MethodGet, APIBase, nil)
+		New(repo, token, nil).api.Authorize(req)
+		return req.Header.Get("Authorization")
 	}
-	if c := New(repo, "ATCTT3xFfGN0", nil); c.auth != "Bearer ATCTT3xFfGN0" {
-		t.Fatalf("access token -> %q", c.auth)
+	if got := auth("maria:app-password"); !strings.HasPrefix(got, "Basic ") {
+		t.Fatalf("user:secret -> %q", got)
+	}
+	if got := auth("ATCTT3xFfGN0"); got != "Bearer ATCTT3xFfGN0" {
+		t.Fatalf("access token -> %q", got)
 	}
 }
 

@@ -3,12 +3,10 @@
 package github
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -16,13 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
 )
 
 const (
 	apiVersionHeader = "2022-11-28"
 	defaultTimeout   = 30 * time.Second
-	maxResponseBytes = 4 << 20
 )
 
 // Client is an authenticated GitHub forge.Client. Safe for concurrent use.
@@ -30,6 +28,7 @@ type Client struct {
 	apiBase    string
 	token      string
 	httpClient *http.Client
+	api        apiclient.Client
 }
 
 // New creates a GitHub Client for r using token. If httpClient is nil, a default client
@@ -46,6 +45,15 @@ func New(r forge.Repo, token string, httpClient *http.Client) *Client {
 		apiBase:    base,
 		token:      token,
 		httpClient: httpClient,
+		api: apiclient.Client{
+			HTTP: httpClient, Name: "github", Accept: "application/vnd.github+json",
+			Header: http.Header{"X-Github-Api-Version": {apiVersionHeader}},
+			Authorize: func(req *http.Request) {
+				if token != "" {
+					req.Header.Set("Authorization", "Bearer "+token)
+				}
+			},
+		},
 	}
 }
 
@@ -64,39 +72,8 @@ func (c *Client) graphqlURL() string {
 }
 
 func (c *Client) do(ctx context.Context, method, fullURL string, reqBody any) ([]byte, http.Header, int, error) {
-	var bodyReader io.Reader
-	if reqBody != nil {
-		b, err := json.Marshal(reqBody)
-		if err != nil {
-			return nil, nil, 0, fmt.Errorf("github: marshal request: %w", err)
-		}
-		bodyReader = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("github: build request: %w", err)
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", apiVersionHeader)
-	req.Header.Set("User-Agent", "syre")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("github: request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, resp.Header, resp.StatusCode, fmt.Errorf("github: read response: %w", err)
-	}
-	return data, resp.Header, resp.StatusCode, nil
+	resp, err := c.api.Do(ctx, method, fullURL, reqBody)
+	return resp.Body, resp.Header, resp.Status, err
 }
 
 func parseErrorMessage(body []byte) string {
@@ -492,7 +469,7 @@ func (c *Client) commitStatus(ctx context.Context, r forge.Repo, sha string, wit
 				failedJob = &run
 			}
 		}
-		nextURL = forge.NextLink(hdr.Get("Link"))
+		nextURL = apiclient.NextLink(hdr)
 	}
 	out.State = forge.Combine(out.Checks)
 	if withLog && failedJob != nil {
@@ -722,7 +699,7 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 				CreatedAt:        rev.SubmittedAt,
 			})
 		}
-		nextURL = forge.NextLink(hdr.Get("Link"))
+		nextURL = apiclient.NextLink(hdr)
 	}
 
 	// 2. Inline pull review comments (paginated)
@@ -772,7 +749,7 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 				CreatedAt:        cm.CreatedAt,
 			})
 		}
-		nextURL = forge.NextLink(hdr.Get("Link"))
+		nextURL = apiclient.NextLink(hdr)
 	}
 
 	// 3. Issue comments on the PR (paginated)
@@ -807,7 +784,7 @@ func (c *Client) ReviewComments(ctx context.Context, r forge.Repo, number int, s
 				CreatedAt: cm.CreatedAt,
 			})
 		}
-		nextURL = forge.NextLink(hdr.Get("Link"))
+		nextURL = apiclient.NextLink(hdr)
 	}
 
 	sort.Slice(out, func(i, j int) bool {

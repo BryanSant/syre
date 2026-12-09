@@ -5,34 +5,31 @@
 package bitbucket
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
 )
 
 const (
-	defaultTimeout   = 30 * time.Second
-	maxResponseBytes = 4 << 20
+	defaultTimeout = 30 * time.Second
 	// APIBase is Bitbucket Cloud's API root.
 	APIBase = "https://api.bitbucket.org/2.0"
 )
 
 // Client is an authenticated Bitbucket Cloud forge.Client. Safe for concurrent use.
 type Client struct {
-	apiBase    string
-	auth       string // the Authorization header
-	httpClient *http.Client
+	apiBase string
+	api     apiclient.Client
 }
 
 // New creates a Client for r using token.
@@ -51,7 +48,14 @@ func New(r forge.Repo, token string, httpClient *http.Client) *Client {
 			auth = "Basic " + base64.StdEncoding.EncodeToString([]byte(token))
 		}
 	}
-	return &Client{apiBase: base, auth: auth, httpClient: httpClient}
+	return &Client{apiBase: base, api: apiclient.Client{
+		HTTP: httpClient, Name: "bitbucket",
+		Authorize: func(req *http.Request) {
+			if auth != "" {
+				req.Header.Set("Authorization", auth)
+			}
+		},
+	}}
 }
 
 // Factory adapts New to forge.ClientFactory.
@@ -62,36 +66,8 @@ func Factory(r forge.Repo, token string, httpClient *http.Client) forge.Client {
 func (c *Client) Kind() forge.Kind { return forge.Bitbucket }
 
 func (c *Client) do(ctx context.Context, method, fullURL string, reqBody any) ([]byte, int, error) {
-	var body io.Reader
-	if reqBody != nil {
-		b, err := json.Marshal(reqBody)
-		if err != nil {
-			return nil, 0, fmt.Errorf("bitbucket: marshal request: %w", err)
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, fullURL, body)
-	if err != nil {
-		return nil, 0, fmt.Errorf("bitbucket: build request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "syre")
-	if c.auth != "" {
-		req.Header.Set("Authorization", c.auth)
-	}
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, 0, fmt.Errorf("bitbucket: request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, resp.StatusCode, fmt.Errorf("bitbucket: read response: %w", err)
-	}
-	return data, resp.StatusCode, nil
+	resp, err := c.api.Do(ctx, method, fullURL, reqBody)
+	return resp.Body, resp.Status, err
 }
 
 func parseErrorMessage(body []byte) string {

@@ -35,7 +35,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tracker"
-	"github.com/BryanSant/syre/internal/tracker/apiclient"
+	"github.com/BryanSant/syre/internal/apiclient"
 )
 
 // Kind is the tracker kind.

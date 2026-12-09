@@ -3,13 +3,11 @@
 package gitlab
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -17,12 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
 )
 
 const (
-	defaultTimeout   = 30 * time.Second
-	maxResponseBytes = 4 << 20
+	defaultTimeout = 30 * time.Second
 	// GitLab Developer access level (minimum needed to push branches).
 	accessLevelDeveloper = 30
 )
@@ -32,6 +30,7 @@ type Client struct {
 	apiBase    string
 	token      string
 	httpClient *http.Client
+	api        apiclient.Client
 }
 
 // New creates a GitLab Client for r using token.
@@ -47,6 +46,14 @@ func New(r forge.Repo, token string, httpClient *http.Client) *Client {
 		apiBase:    base,
 		token:      token,
 		httpClient: httpClient,
+		api: apiclient.Client{
+			HTTP: httpClient, Name: "gitlab", Accept: "application/json",
+			Authorize: func(req *http.Request) {
+				if token != "" {
+					req.Header.Set("Authorization", "Bearer "+token)
+				}
+			},
+		},
 	}
 }
 
@@ -62,38 +69,8 @@ func projectPath(fullName string) string {
 }
 
 func (c *Client) do(ctx context.Context, method, fullURL string, reqBody any) ([]byte, http.Header, int, error) {
-	var bodyReader io.Reader
-	if reqBody != nil {
-		b, err := json.Marshal(reqBody)
-		if err != nil {
-			return nil, nil, 0, fmt.Errorf("gitlab: marshal request: %w", err)
-		}
-		bodyReader = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("gitlab: build request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "syre")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("gitlab: request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, resp.Header, resp.StatusCode, fmt.Errorf("gitlab: read response: %w", err)
-	}
-	return data, resp.Header, resp.StatusCode, nil
+	resp, err := c.api.Do(ctx, method, fullURL, reqBody)
+	return resp.Body, resp.Header, resp.Status, err
 }
 
 func parseErrorMessage(body []byte) string {

@@ -3,12 +3,10 @@
 package forgejo
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -16,20 +14,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
 )
 
 const (
-	defaultTimeout   = 30 * time.Second
-	maxResponseBytes = 4 << 20
-	pageLimit        = 50
+	defaultTimeout = 30 * time.Second
+	pageLimit      = 50
 )
 
 // Client is an authenticated Forgejo/Gitea REST v1 forge.Client. Safe for concurrent use.
 type Client struct {
-	apiBase    string
-	token      string
-	httpClient *http.Client
+	apiBase string
+	api     apiclient.Client
 }
 
 // New creates a Forgejo/Gitea Client for r using token.
@@ -42,9 +39,15 @@ func New(r forge.Repo, token string, httpClient *http.Client) *Client {
 		httpClient = &http.Client{Timeout: defaultTimeout}
 	}
 	return &Client{
-		apiBase:    base,
-		token:      token,
-		httpClient: httpClient,
+		apiBase: base,
+		api: apiclient.Client{
+			HTTP: httpClient, Name: "forgejo", Accept: "application/json",
+			Authorize: func(req *http.Request) {
+				if token != "" {
+					req.Header.Set("Authorization", "token "+token)
+				}
+			},
+		},
 	}
 }
 
@@ -60,38 +63,8 @@ func repoPath(r forge.Repo) string {
 }
 
 func (c *Client) do(ctx context.Context, method, fullURL string, reqBody any) ([]byte, http.Header, int, error) {
-	var bodyReader io.Reader
-	if reqBody != nil {
-		b, err := json.Marshal(reqBody)
-		if err != nil {
-			return nil, nil, 0, fmt.Errorf("forgejo: marshal request: %w", err)
-		}
-		bodyReader = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("forgejo: build request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "syre")
-	if c.token != "" {
-		req.Header.Set("Authorization", "token "+c.token)
-	}
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("forgejo: request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, resp.Header, resp.StatusCode, fmt.Errorf("forgejo: read response: %w", err)
-	}
-	return data, resp.Header, resp.StatusCode, nil
+	resp, err := c.api.Do(ctx, method, fullURL, reqBody)
+	return resp.Body, resp.Header, resp.Status, err
 }
 
 func parseErrorMessage(body []byte) string {

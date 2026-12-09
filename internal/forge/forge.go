@@ -8,7 +8,6 @@ package forge
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -226,19 +225,4 @@ type Resolver interface {
 	Detect(ctx context.Context, remoteURL string) (Repo, error)
 	// Client returns an authenticated client for r's host, or ErrNoCredential.
 	Client(ctx context.Context, r Repo) (Client, error)
-}
-
-// NextLink is the rel="next" URL of a Link header (RFC 8288, as GitHub pages its
-// answers; "" none).
-func NextLink(header string) string {
-	for part := range strings.SplitSeq(header, ",") {
-		target, params, ok := strings.Cut(strings.TrimSpace(part), ";")
-		if !ok || !strings.Contains(strings.ReplaceAll(params, " ", ""), `rel="next"`) {
-			continue
-		}
-		if t := strings.TrimSpace(target); len(t) > 2 && t[0] == '<' && t[len(t)-1] == '>' {
-			return t[1 : len(t)-1]
-		}
-	}
-	return ""
 }

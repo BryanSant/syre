@@ -28,10 +28,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tracker"
-	"github.com/BryanSant/syre/internal/tracker/apiclient"
 )
 
 // Kind is the tracker kind.
@@ -207,7 +207,7 @@ func (g *Tracker) Pull(ctx context.Context, cursor string) ([]tracker.Item, stri
 				newest = s
 			}
 		}
-		next = forge.NextLink(resp.Header.Get("Link"))
+		next = apiclient.NextLink(resp.Header)
 	}
 	return out, newest, nil
 }
