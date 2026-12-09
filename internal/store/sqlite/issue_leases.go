@@ -29,8 +29,8 @@ func (s *SQLiteStore) ClaimIssue(ctx context.Context, issueID, workerID, taskID 
 	if ttl <= 0 {
 		ttl = store.DefaultIssueLeaseTTL
 	}
-	nowStr := formatTime(now)
-	expiresStr := formatTime(now.Add(ttl))
+	nowStr := FormatTime(now)
+	expiresStr := FormatTime(now.Add(ttl))
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -128,8 +128,8 @@ func (s *SQLiteStore) ClaimIssueExternal(ctx context.Context, issueID, actor, se
 	if ttl <= 0 {
 		ttl = store.DefaultExternalIssueLeaseTTL
 	}
-	nowStr := formatTime(now)
-	expiresStr := formatTime(now.Add(ttl))
+	nowStr := FormatTime(now)
+	expiresStr := FormatTime(now.Add(ttl))
 
 	statusCond := "status = 'ready'"
 	if allowBacklog {
@@ -203,8 +203,8 @@ func (s *SQLiteStore) RenewExternalLease(ctx context.Context, sessionID string, 
 	if ttl <= 0 {
 		ttl = store.DefaultExternalIssueLeaseTTL
 	}
-	nowStr := formatTime(now)
-	expiresStr := formatTime(now.Add(ttl))
+	nowStr := FormatTime(now)
+	expiresStr := FormatTime(now.Add(ttl))
 	res, err := s.exec(ctx, `
 		UPDATE issues
 		SET lease_expires_at = ?,
@@ -254,7 +254,7 @@ func (s *SQLiteStore) ReleaseIssueFromTask(ctx context.Context, issueID, taskID,
 	}
 	changed := cur.Lease != nil || cur.Status != targetStatus
 	if changed {
-		nowStr := formatTime(time.Now().UTC())
+		nowStr := FormatTime(time.Now().UTC())
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE issues
 			SET status = ?,
@@ -299,7 +299,7 @@ func (s *SQLiteStore) MoveIssueLease(ctx context.Context, issueID, fromTaskID, w
 	if ttl <= 0 {
 		ttl = store.DefaultIssueLeaseTTL
 	}
-	nowStr := formatTime(now)
+	nowStr := FormatTime(now)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return store.Issue{}, false, err
@@ -319,7 +319,7 @@ func (s *SQLiteStore) MoveIssueLease(ctx context.Context, issueID, fromTaskID, w
 		WHERE id = ?
 		  AND status != 'done'
 		  AND ((lease_worker_id = '' AND lease_actor = '') OR lease_task_id = ?)
-	`, status, workerID, taskID, formatTime(now.Add(ttl)), nowStr, nowStr, issueID, strings.TrimSpace(fromTaskID))
+	`, status, workerID, taskID, FormatTime(now.Add(ttl)), nowStr, nowStr, issueID, strings.TrimSpace(fromTaskID))
 	if err != nil {
 		return store.Issue{}, false, err
 	}
@@ -349,8 +349,8 @@ func (s *SQLiteStore) RenewLeases(ctx context.Context, workerID string, issueIDs
 	if ttl <= 0 {
 		ttl = store.DefaultIssueLeaseTTL
 	}
-	nowStr := formatTime(now)
-	expiresStr := formatTime(now.Add(ttl))
+	nowStr := FormatTime(now)
+	expiresStr := FormatTime(now.Add(ttl))
 
 	placeholders := make([]string, len(issueIDs))
 	args := make([]any, 0, len(issueIDs)+3)
@@ -383,7 +383,7 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 	} else {
 		now = now.UTC()
 	}
-	nowStr := formatTime(now)
+	nowStr := FormatTime(now)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -478,7 +478,7 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 // bound to at least one repo, unblocked (respecting the project's optimistic_chaining),
 // and not covered by an active session hold, ordered by priority (P0 first) then created_at.
 func (s *SQLiteStore) ListDispatchableIssues(ctx context.Context, projectID string, limit int) ([]store.Issue, error) {
-	nowStr := formatTime(time.Now().UTC())
+	nowStr := FormatTime(time.Now().UTC())
 	conds := []string{
 		"t.status = 'ready'",
 		"t.kind NOT IN ('initiative', 'epic')",

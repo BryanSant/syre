@@ -14,38 +14,15 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func parseOptTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-func isUniqueConstraint(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
-}
-
 // isExternalIDConflict reports a violation of idx_issues_project_external_id (an issue's
 // external_id is unique per project, case-insensitively).
 func isExternalIDConflict(err error) bool {
-	return isUniqueConstraint(err) && strings.Contains(err.Error(), "idx_issues_project_external_id")
+	return IsUnique(err) && strings.Contains(err.Error(), "idx_issues_project_external_id")
 }
 
 // EnsureDefaultProject guarantees that the built-in Ad-hoc (default) project always exists.
 func (s *SQLiteStore) EnsureDefaultProject(ctx context.Context) error {
-	now := formatTime(time.Now().UTC())
+	now := FormatTime(time.Now().UTC())
 	_, err := s.exec(ctx, `
 		INSERT OR IGNORE INTO projects (id, sid, name, is_default, created_at)
 		VALUES (?, ?, 'Ad-hoc', 1, ?)
@@ -125,7 +102,7 @@ func nullableBoolToSQL(b *bool) any {
 	if b == nil {
 		return nil
 	}
-	return boolToInt(*b)
+	return BoolInt(*b)
 }
 
 func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error) {
@@ -151,7 +128,7 @@ func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error)
 		return store.Project{}, err
 	}
 	p.IsDefault = isDef != 0
-	p.HeadlineAt = parseOptTime(headlineAt)
+	p.HeadlineAt = ParseNullTime(headlineAt)
 	p.Autonomy = unmarshalAutonomy(autonomyJSON)
 	p.Autopilot = autopilot != 0
 	p.AutopilotPaused = autopilotPaused != 0
@@ -161,7 +138,7 @@ func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error)
 	}
 	p.RoutingPolicy = unmarshalRoutingPolicy(routingPolicyJSON)
 	p.RecoveryPolicy = unmarshalRecoveryPolicy(recoveryPolicyJSON)
-	p.CreatedAt = parseTime(createdAt)
+	p.CreatedAt = ParseTime(createdAt)
 	return p, nil
 }
 
@@ -201,8 +178,8 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 	_, err = s.exec(ctx, `
 		INSERT INTO projects (id, sid, name, is_default, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, recovery_policy_json, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, formatTime(p.CreatedAt))
-	if isUniqueConstraint(err) {
+	`, p.ID, p.SID, p.Name, BoolInt(p.IsDefault), autonomyJSON, BoolInt(p.Autopilot), BoolInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, FormatTime(p.CreatedAt))
+	if IsUnique(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}
 	return err
@@ -244,8 +221,8 @@ func (s *SQLiteStore) UpdateProject(ctx context.Context, p store.Project) error 
 		UPDATE projects
 		SET name = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?, dispatch_unit = ?, epic_affinity = ?, routing_policy_json = ?, recovery_policy_json = ?
 		WHERE id = ?
-	`, p.Name, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, p.ID)
-	if isUniqueConstraint(err) {
+	`, p.Name, autonomyJSON, BoolInt(p.Autopilot), BoolInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, p.ID)
+	if IsUnique(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}
 	return err
@@ -255,7 +232,7 @@ func (s *SQLiteStore) UpdateProject(ctx context.Context, p store.Project) error 
 func (s *SQLiteStore) SetProjectHeadline(ctx context.Context, id, headline string, at time.Time) error {
 	var atVal any
 	if headline != "" {
-		atVal = formatTime(at.UTC())
+		atVal = FormatTime(at.UTC())
 	}
 	return s.execOne(ctx, `UPDATE projects SET headline = ?, headline_at = ? WHERE id = ?`, headline, atVal, id)
 }
@@ -373,7 +350,7 @@ func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 		}
 		return store.Repo{}, err
 	}
-	r.CreatedAt = parseTime(createdAt)
+	r.CreatedAt = ParseTime(createdAt)
 	return r, nil
 }
 
@@ -506,12 +483,12 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := formatTime(r.CreatedAt)
+	now := FormatTime(r.CreatedAt)
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO repos (id, sid, name, identity, remote_url, remote_key, default_branch, pipeline, delivery_mode, merge_style, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, r.ID, r.SID, r.Name, r.Identity, r.RemoteURL, gitutil.NormalizeRemoteURL(r.RemoteURL), r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, now); err != nil {
-		if !isUniqueConstraint(err) {
+		if !IsUnique(err) {
 			return err
 		}
 		// Another caller registered the same remote since the lookup: link to its row.
@@ -536,7 +513,7 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 // linkRepoProjects links an existing repo to projectIDs; it reports ErrDuplicate when
 // the repo is already in all of them.
 func (s *SQLiteStore) linkRepoProjects(ctx context.Context, existing store.Repo, projectIDs []string, at time.Time, remoteURL string) error {
-	now := formatTime(at)
+	now := FormatTime(at)
 	added := 0
 	for _, pid := range projectIDs {
 		if existing.HasProject(pid) {
@@ -613,7 +590,7 @@ func (s *SQLiteStore) UpdateRepo(ctx context.Context, r store.Repo) error {
 		SET name = ?, remote_url = ?, remote_key = ?, default_branch = ?, pipeline = ?, delivery_mode = ?, merge_style = ?
 		WHERE id = ?
 	`, r.Name, r.RemoteURL, gitutil.NormalizeRemoteURL(r.RemoteURL), r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, r.ID)
-	if isUniqueConstraint(err) {
+	if IsUnique(err) {
 		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
 	}
 	return err
@@ -631,7 +608,7 @@ func (s *SQLiteStore) UpdateRepoDelivery(ctx context.Context, id, deliveryMode, 
 		return err
 	}
 	err := s.execOne(ctx, `UPDATE repos SET delivery_mode = ?, merge_style = ?, remote_url = ?, remote_key = ? WHERE id = ?`, deliveryMode, mergeStyle, remoteURL, gitutil.NormalizeRemoteURL(remoteURL), id)
-	if isUniqueConstraint(err) {
+	if IsUnique(err) {
 		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, remoteURL)
 	}
 	return err
@@ -696,7 +673,7 @@ func (s *SQLiteStore) LinkRepoToProject(ctx context.Context, projectID, repoID s
 	_, err := s.exec(ctx, `
 		INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
 		VALUES (?, ?, ?)
-	`, projectID, repoID, formatTime(time.Now().UTC()))
+	`, projectID, repoID, FormatTime(time.Now().UTC()))
 	return err
 }
 
@@ -834,15 +811,15 @@ func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 			SessionID:   leaseSessionID,
 			WorkerID:    leaseWorkerID,
 			TaskID:      leaseTaskID,
-			HeartbeatAt: parseOptTime(leaseHeartbeatAt),
+			HeartbeatAt: ParseNullTime(leaseHeartbeatAt),
 		}
-		if exp := parseOptTime(leaseExpiresAt); exp != nil {
+		if exp := ParseNullTime(leaseExpiresAt); exp != nil {
 			lease.ExpiresAt = *exp
 		}
 		t.Lease = lease
 	}
-	t.CreatedAt = parseTime(createdAt)
-	t.UpdatedAt = parseTime(updatedAt)
+	t.CreatedAt = ParseTime(createdAt)
+	t.UpdatedAt = ParseTime(updatedAt)
 	return t, nil
 }
 
@@ -950,7 +927,7 @@ func (s *SQLiteStore) CreateIssue(ctx context.Context, t store.Issue) (store.Iss
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, t.ID, t.SID, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, boolToInt(t.SyreChanged), autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, BoolInt(t.SyreChanged), autonomyJSON, t.Attempt, FormatTime(t.CreatedAt), FormatTime(t.UpdatedAt)); err != nil {
 		if isExternalIDConflict(err) {
 			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
@@ -1054,9 +1031,9 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 	}
 
 	now := time.Now().UTC()
-	nowStr := formatTime(now)
+	nowStr := FormatTime(now)
 	t.SID = curSID
-	t.CreatedAt = parseTime(curCreated)
+	t.CreatedAt = ParseTime(curCreated)
 	t.UpdatedAt = now
 	var parentVal any
 	if t.ParentID != "" {
@@ -1070,7 +1047,7 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 		WHERE id = ?
 	`, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, boolToInt(t.SyreChanged), autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, BoolInt(t.SyreChanged), autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
 		if isExternalIDConflict(err) {
 			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
@@ -1230,7 +1207,7 @@ func (s *SQLiteStore) AddIssueEdge(ctx context.Context, issueID, blockedByID str
 	if _, err := tx.ExecContext(ctx, `
 		INSERT OR IGNORE INTO issue_edges (issue_id, blocked_by_id, created_at)
 		VALUES (?, ?, ?)
-	`, issueID, blockedByID, formatTime(time.Now().UTC())); err != nil {
+	`, issueID, blockedByID, FormatTime(time.Now().UTC())); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1259,7 +1236,7 @@ func scanIssueEdges(rows interface {
 		if err := rows.Scan(&e.IssueID, &e.BlockedByID, &createdAt); err != nil {
 			return nil, err
 		}
-		e.CreatedAt = parseTime(createdAt)
+		e.CreatedAt = ParseTime(createdAt)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -1554,7 +1531,7 @@ func (s *SQLiteStore) CreateIssueComment(ctx context.Context, c store.IssueComme
 	if _, err := s.exec(ctx, `
 		INSERT INTO issue_comments (id, issue_id, kind, author, session_id, supersedes, body, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, c.ID, c.IssueID, c.Kind, c.Author, c.SessionID, c.Supersedes, c.Body, formatTime(c.CreatedAt)); err != nil {
+	`, c.ID, c.IssueID, c.Kind, c.Author, c.SessionID, c.Supersedes, c.Body, FormatTime(c.CreatedAt)); err != nil {
 		return store.IssueComment{}, err
 	}
 	return c, nil
@@ -1581,7 +1558,7 @@ func (s *SQLiteStore) ListIssueComments(ctx context.Context, issueID string) ([]
 		if c.Kind == "" {
 			c.Kind = store.CommentKindNote
 		}
-		c.CreatedAt = parseTime(createdAt)
+		c.CreatedAt = ParseTime(createdAt)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -1606,7 +1583,7 @@ func (s *SQLiteStore) AppendIssueEvent(ctx context.Context, ev store.IssueEvent)
 	res, err := s.exec(ctx, `
 		INSERT INTO issue_events (issue_id, actor, session_id, kind, payload_json, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)
-	`, ev.IssueID, ev.Actor, ev.SessionID, ev.Kind, ev.PayloadJSON, formatTime(ev.CreatedAt))
+	`, ev.IssueID, ev.Actor, ev.SessionID, ev.Kind, ev.PayloadJSON, FormatTime(ev.CreatedAt))
 	if err != nil {
 		return store.IssueEvent{}, err
 	}
@@ -1653,7 +1630,7 @@ func (s *SQLiteStore) ListIssueEvents(ctx context.Context, issueID string, after
 		if err := rows.Scan(&ev.Seq, &ev.IssueID, &ev.Actor, &ev.SessionID, &ev.Kind, &ev.PayloadJSON, &createdAt); err != nil {
 			return nil, err
 		}
-		ev.CreatedAt = parseTime(createdAt)
+		ev.CreatedAt = ParseTime(createdAt)
 		out = append(out, ev)
 	}
 	return out, rows.Err()

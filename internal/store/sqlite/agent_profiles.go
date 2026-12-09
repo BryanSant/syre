@@ -39,10 +39,10 @@ func (s *SQLiteStore) CreateAgentProfile(ctx context.Context, p store.AgentProfi
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.Name, p.ContentHash, p.DirectivesMD, p.SkillsJSON,
 		p.MCPServersJSON, p.MCPSecretsEncrypted, p.PluginsJSON,
-		formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
+		FormatTime(p.CreatedAt), FormatTime(p.UpdatedAt),
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if IsUnique(err) {
 			return store.AgentProfileRecord{}, fmt.Errorf("agent profile %q already exists: %w", p.Name, store.ErrConflict)
 		}
 		return store.AgentProfileRecord{}, fmt.Errorf("insert agent profile: %w", err)
@@ -62,8 +62,8 @@ func scanAgentProfile(row interface{ Scan(...any) error }) (store.AgentProfileRe
 	if err != nil {
 		return store.AgentProfileRecord{}, err
 	}
-	p.CreatedAt = parseTime(createdAt)
-	p.UpdatedAt = parseTime(updAt)
+	p.CreatedAt = ParseTime(createdAt)
+	p.UpdatedAt = ParseTime(updAt)
 	return p, nil
 }
 
@@ -116,11 +116,11 @@ func (s *SQLiteStore) UpdateAgentProfile(ctx context.Context, p store.AgentProfi
 			mcp_servers_json = ?, mcp_secrets_encrypted = ?, plugins_json = ?, updated_at = ?
 		WHERE id = ?`,
 		p.Name, p.ContentHash, p.DirectivesMD, p.SkillsJSON,
-		p.MCPServersJSON, p.MCPSecretsEncrypted, p.PluginsJSON, formatTime(p.UpdatedAt),
+		p.MCPServersJSON, p.MCPSecretsEncrypted, p.PluginsJSON, FormatTime(p.UpdatedAt),
 		p.ID,
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if IsUnique(err) {
 			return fmt.Errorf("agent profile %q already exists: %w", p.Name, store.ErrConflict)
 		}
 		return fmt.Errorf("update agent profile %q: %w", p.ID, err)
@@ -155,7 +155,7 @@ func (s *SQLiteStore) UpsertAgentSetupBinding(ctx context.Context, b store.Agent
 			setup_mode = excluded.setup_mode,
 			profile_id = excluded.profile_id,
 			updated_at = excluded.updated_at`,
-		b.ScopeType, b.ScopeID, string(b.SetupMode), b.ProfileID, formatTime(b.UpdatedAt),
+		b.ScopeType, b.ScopeID, string(b.SetupMode), b.ProfileID, FormatTime(b.UpdatedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("upsert agent setup binding (%s/%s): %w", b.ScopeType, b.ScopeID, err)
@@ -181,7 +181,7 @@ func (s *SQLiteStore) GetAgentSetupBinding(ctx context.Context, scopeType store.
 		return store.AgentSetupBinding{}, fmt.Errorf("get agent setup binding (%s/%s): %w", scopeType, scopeID, err)
 	}
 	b.SetupMode = protocol.AgentSetupMode(mode)
-	b.UpdatedAt = parseTime(updStr)
+	b.UpdatedAt = ParseTime(updStr)
 	return b, nil
 }
 
@@ -206,7 +206,7 @@ func (s *SQLiteStore) ListAgentSetupBindings(ctx context.Context) ([]store.Agent
 			return nil, fmt.Errorf("scan agent setup binding: %w", err)
 		}
 		b.SetupMode = protocol.AgentSetupMode(mode)
-		b.UpdatedAt = parseTime(updStr)
+		b.UpdatedAt = ParseTime(updStr)
 		out = append(out, b)
 	}
 	return out, rows.Err()

@@ -121,7 +121,7 @@ func applySchema(ctx context.Context, db *sql.DB) error {
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO schema_migrations (name, applied_at, checksum) VALUES (?, ?, ?)`,
-			f.File, formatTime(time.Now()), checksumOf(f.SQL),
+			f.File, FormatTime(time.Now()), checksumOf(f.SQL),
 		); err != nil {
 			return fmt.Errorf("record %s: %w", f.File, err)
 		}

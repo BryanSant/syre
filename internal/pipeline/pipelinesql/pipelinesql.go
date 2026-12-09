@@ -48,47 +48,7 @@ var _ pipeline.Store = (*Store)(nil)
 // New returns the store in db, appending events to outbox.
 func New(db *sql.DB, outbox *eventsql.Outbox) *Store { return &Store{db: db, outbox: outbox} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s)
-	return t
-}
-
-func nullTime(t *time.Time) any {
-	if t == nil {
-		return nil
-	}
-	return formatTime(*t)
-}
-
-func scanNullTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-// notFound turns sql.ErrNoRows into pipeline.ErrNotFound.
-func notFound(err error, what string) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %s", pipeline.ErrNotFound, what)
-	}
-	return err
-}
-
-// affected reports whether an UPDATE changed a row.
-func affected(res sql.Result, err error) (bool, error) {
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
+func notFound(err error, what string) error { return sqlite.NotFound(err, pipeline.ErrNotFound, what) }
 
 const runCols = `id, sid, project_id, repo_id, ref, sha, triggered_by, trigger_key, task_id, worker_id, state, error,
 	requires_json, refusals, digest_json, created_at, started_at, finished_at, updated_at`
@@ -110,10 +70,10 @@ func scanRun(sc interface{ Scan(...any) error }) (pipeline.Run, error) {
 			return pipeline.Run{}, fmt.Errorf("pipeline run %s: read its requirements: %w", r.ID, err)
 		}
 	}
-	r.CreatedAt = parseTime(created)
-	r.UpdatedAt = parseTime(updated)
-	r.StartedAt = scanNullTime(started)
-	r.FinishedAt = scanNullTime(finished)
+	r.CreatedAt = sqlite.ParseTime(created)
+	r.UpdatedAt = sqlite.ParseTime(updated)
+	r.StartedAt = sqlite.ParseNullTime(started)
+	r.FinishedAt = sqlite.ParseNullTime(finished)
 	return r, nil
 }
 
@@ -172,8 +132,8 @@ func (s *Store) CreateRun(ctx context.Context, r pipeline.Run) (pipeline.Run, er
 	_, err := s.db.ExecContext(ctx, `INSERT INTO pipeline_runs (`+runCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.SID, r.ProjectID, r.RepoID, r.Ref, r.SHA, r.Trigger, r.Key, r.TaskID, r.WorkerID, r.State, r.Error,
-		requiresJSON(r.Requires), r.Refusals, r.DigestJSON, formatTime(r.CreatedAt), nullTime(r.StartedAt), nullTime(r.FinishedAt),
-		formatTime(r.UpdatedAt))
+		requiresJSON(r.Requires), r.Refusals, r.DigestJSON, sqlite.FormatTime(r.CreatedAt), sqlite.FormatNullTime(r.StartedAt), sqlite.FormatNullTime(r.FinishedAt),
+		sqlite.FormatTime(r.UpdatedAt))
 	if err != nil {
 		return r, err
 	}
@@ -270,10 +230,10 @@ func (s *Store) ListRuns(ctx context.Context, f pipeline.RunFilter) ([]pipeline.
 
 // ClaimRun moves a queued run to running on workerID.
 func (s *Store) ClaimRun(ctx context.Context, id, workerID string, at time.Time) (bool, error) {
-	now := formatTime(at)
+	now := sqlite.FormatTime(at)
 	res, err := s.db.ExecContext(ctx, `UPDATE pipeline_runs SET state = ?, worker_id = ?, started_at = ?, error = '', updated_at = ?
 		WHERE id = ? AND state = ?`, protocol.PipelineRunning, workerID, now, now, id, protocol.PipelineQueued)
-	return affected(res, err)
+	return sqlite.Affected(res, err)
 }
 
 // RequeueRun returns a running run to queued.
@@ -285,8 +245,8 @@ func (s *Store) RequeueRun(ctx context.Context, id string, requires fleet.Requir
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, `UPDATE pipeline_runs SET state = ?, worker_id = '', started_at = NULL, error = ?,
 		requires_json = ?, refusals = refusals + ?, updated_at = ? WHERE id = ? AND state = ?`,
-		protocol.PipelineQueued, note, requiresJSON(requires), max(refused, 0), formatTime(time.Now()), id, protocol.PipelineRunning)
-	ok, err := affected(res, err)
+		protocol.PipelineQueued, note, requiresJSON(requires), max(refused, 0), sqlite.FormatTime(time.Now()), id, protocol.PipelineRunning)
+	ok, err := sqlite.Affected(res, err)
 	if err != nil || !ok {
 		return ok, err
 	}
@@ -299,14 +259,14 @@ func (s *Store) RequeueRun(ctx context.Context, id string, requires fleet.Requir
 // SetRunRequires replaces a run's requires.
 func (s *Store) SetRunRequires(ctx context.Context, id string, requires fleet.Requires) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE pipeline_runs SET requires_json = ?, updated_at = ? WHERE id = ?`,
-		requiresJSON(requires), formatTime(time.Now()), id)
+		requiresJSON(requires), sqlite.FormatTime(time.Now()), id)
 	return err
 }
 
 // SetRunSHA records the commit a run resolved its ref to.
 func (s *Store) SetRunSHA(ctx context.Context, id, sha string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE pipeline_runs SET sha = ?, updated_at = ? WHERE id = ? AND sha = ''`,
-		sha, formatTime(time.Now()), id)
+		sha, sqlite.FormatTime(time.Now()), id)
 	return err
 }
 
@@ -323,11 +283,11 @@ func (s *Store) FinishRun(ctx context.Context, end pipeline.RunEnd, evs ...event
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	now := formatTime(end.At)
+	now := sqlite.FormatTime(end.At)
 	res, err := tx.ExecContext(ctx, `UPDATE pipeline_runs SET state = ?, sha = CASE WHEN ? != '' THEN ? ELSE sha END,
 		error = ?, digest_json = ?, finished_at = ?, updated_at = ? WHERE id = ? AND state IN (?, ?)`,
 		end.State, end.SHA, end.SHA, end.Error, end.DigestJSON, now, now, end.ID, protocol.PipelineQueued, protocol.PipelineRunning)
-	if ok, err := affected(res, err); err != nil || !ok {
+	if ok, err := sqlite.Affected(res, err); err != nil || !ok {
 		return ok, err
 	}
 	if len(end.Artifacts) > 0 || len(end.Images) > 0 {
@@ -390,7 +350,7 @@ func scanArtifact(sc interface{ Scan(...any) error }) (pipeline.Artifact, error)
 	if err := sc.Scan(&a.ID, &a.RunID, &a.ProjectID, &a.RepoID, &a.SHA, &a.Step, &a.Name, &a.Path, &a.Digest, &a.Size, &created); err != nil {
 		return pipeline.Artifact{}, notFound(err, "artifact")
 	}
-	a.CreatedAt = parseTime(created)
+	a.CreatedAt = sqlite.ParseTime(created)
 	return a, nil
 }
 
@@ -474,7 +434,7 @@ func scanImage(sc interface{ Scan(...any) error }) (pipeline.Image, error) {
 	if err := json.Unmarshal([]byte(blobs), &im.Blobs); err != nil {
 		return pipeline.Image{}, fmt.Errorf("image %s: blobs: %w", im.Name, err)
 	}
-	im.CreatedAt = parseTime(created)
+	im.CreatedAt = sqlite.ParseTime(created)
 	return im, nil
 }
 
@@ -547,8 +507,8 @@ func scanStep(sc interface{ Scan(...any) error }) (pipeline.Step, error) {
 		return pipeline.Step{}, notFound(err, "pipeline step")
 	}
 	st.Release = release != 0
-	st.StartedAt = scanNullTime(started)
-	st.FinishedAt = scanNullTime(finished)
+	st.StartedAt = sqlite.ParseNullTime(started)
+	st.FinishedAt = sqlite.ParseNullTime(finished)
 	return st, nil
 }
 
@@ -563,7 +523,7 @@ func (s *Store) UpsertStep(ctx context.Context, st pipeline.Step) error {
 			state = excluded.state, exit_code = excluded.exit_code, duration_ms = excluded.duration_ms,
 			started_at = excluded.started_at, finished_at = excluded.finished_at, output_tail = excluded.output_tail`,
 		st.RunID, st.Index, st.Name, st.Run, release, st.State, st.Exit, st.DurationMS,
-		nullTime(st.StartedAt), nullTime(st.FinishedAt), st.OutputTail)
+		sqlite.FormatNullTime(st.StartedAt), sqlite.FormatNullTime(st.FinishedAt), st.OutputTail)
 	return err
 }
 
@@ -646,7 +606,7 @@ func (s *Store) Compact(ctx context.Context, now time.Time, r pipeline.Retention
 				  AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.run_id = pr.id)
 				  AND NOT EXISTS (SELECT 1 FROM pipeline_images i WHERE i.run_id = pr.id)
 				ORDER BY pr.finished_at LIMIT ?)
-		`, formatTime(now.Add(-r.EndedFor)), keepRuns, budget)
+		`, sqlite.FormatTime(now.Add(-r.EndedFor)), keepRuns, budget)
 		if err != nil {
 			return res, err
 		}

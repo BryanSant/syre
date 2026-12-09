@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
 const mirrorCols = `repo_id, machine_id, state, sync_id, bundle, wanted_json, head, synced_json, path, error, requested_at, synced_at`
@@ -33,10 +34,10 @@ func scanMirror(row interface{ Scan(...any) error }) (githost.Mirror, error) {
 		return githost.Mirror{}, fmt.Errorf("mirror of %s: %w", m.RepoID, err)
 	}
 	if requested.Valid {
-		m.RequestedAt = parseTime(requested.String)
+		m.RequestedAt = sqlite.ParseTime(requested.String)
 	}
 	if syncedAt.Valid {
-		m.SyncedAt = parseTime(syncedAt.String)
+		m.SyncedAt = sqlite.ParseTime(syncedAt.String)
 	}
 	return m, nil
 }
@@ -75,7 +76,7 @@ func (s *Store) ListMirrors(ctx context.Context) ([]githost.Mirror, error) {
 // SetMirror mirrors a repo to a machine: the same machine keeps what it confirmed,
 // another starts from nothing.
 func (s *Store) SetMirror(ctx context.Context, repoID, machineID string) error {
-	now := formatTime(time.Now())
+	now := sqlite.FormatTime(time.Now())
 	_, err := s.db.ExecContext(ctx, `INSERT INTO hosted_repo_mirrors (repo_id, machine_id, state, updated_at) VALUES (?, ?, 'pending', ?)
 		ON CONFLICT (repo_id) DO UPDATE SET
 		  synced_json = CASE WHEN machine_id = excluded.machine_id THEN synced_json ELSE '{}' END,
@@ -103,7 +104,7 @@ func (s *Store) RequestMirror(ctx context.Context, repoID string, req githost.Mi
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE hosted_repo_mirrors SET state = 'pending', sync_id = ?, bundle = ?, wanted_json = ?, head = ?,
 		error = '', requested_at = ?, updated_at = ? WHERE repo_id = ?`,
-		req.SyncID, req.Bundle, wanted, req.Head, formatTime(req.At), formatTime(time.Now()), repoID)
+		req.SyncID, req.Bundle, wanted, req.Head, sqlite.FormatTime(req.At), sqlite.FormatTime(time.Now()), repoID)
 	if err != nil {
 		return err
 	}
@@ -118,7 +119,7 @@ func (s *Store) RequestMirror(ctx context.Context, repoID string, req githost.Mi
 // FinishMirror records how a sync ended, unless another replaced it.
 func (s *Store) FinishMirror(ctx context.Context, repoID, syncID string, r githost.MirrorResult) error {
 	q := `UPDATE hosted_repo_mirrors SET state = ?, error = ?, path = CASE WHEN ? = '' THEN path ELSE ? END, updated_at = ?`
-	args := []any{r.State, r.Error, r.Path, r.Path, formatTime(time.Now())}
+	args := []any{r.State, r.Error, r.Path, r.Path, sqlite.FormatTime(time.Now())}
 	if r.Synced != nil {
 		synced, err := refsJSON(r.Synced)
 		if err != nil {
@@ -129,7 +130,7 @@ func (s *Store) FinishMirror(ctx context.Context, repoID, syncID string, r githo
 	}
 	if r.State == githost.MirrorSynced {
 		q += `, synced_at = ?`
-		args = append(args, formatTime(r.At))
+		args = append(args, sqlite.FormatTime(r.At))
 	}
 	q += ` WHERE repo_id = ? AND sync_id = ?`
 	args = append(args, repoID, syncID)

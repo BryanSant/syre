@@ -46,47 +46,8 @@ var _ maintenance.Store = (*Store)(nil)
 // New returns the store in db, appending events to outbox.
 func New(db *sql.DB, outbox *eventsql.Outbox) *Store { return &Store{db: db, outbox: outbox} }
 
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) // written by formatTime: a zero time means the column was empty
-	return t
-}
-
-func nullTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-func timeOrNull(t *time.Time) any {
-	if t == nil {
-		return nil
-	}
-	return formatTime(*t)
-}
-
 func notFound(err error, what string) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %s", maintenance.ErrNotFound, what)
-	}
-	return err
-}
-
-func affected(res sql.Result, err error) (bool, error) {
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
-func isUnique(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+	return sqlite.NotFound(err, maintenance.ErrNotFound, what)
 }
 
 func duplicate(s maintenance.Schedule) error {
@@ -107,17 +68,6 @@ func fromJSON[T any](s string) T {
 		_ = json.Unmarshal([]byte(s), &v, protocol.JSONOptions) // written by toJSON: a bad value reads as empty
 	}
 	return v
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func rollback(tx *sql.Tx) {
-	_ = tx.Rollback() // nothing to report: committed already, or the change is abandoned
 }
 
 func (s *Store) appendEvents(ctx context.Context, tx *sql.Tx, evs []maintenance.Event) error {
@@ -155,15 +105,15 @@ func scanSchedule(sc interface{ Scan(...any) error }) (maintenance.Schedule, err
 	m.Kind, m.Verdict, m.Level, m.Decision = protocol.MaintenanceKind(kind), maintenance.Verdict(verdict), maintenance.Verdict(level),
 		maintenance.Decision(decis)
 	m.Params = fromJSON[maintenance.Params](params)
-	m.Enabled, m.NextDue, m.CreatedAt, m.UpdatedAt = enabled != 0, parseTime(due), parseTime(created), parseTime(upd)
-	m.LastRunAt, m.TrippedAt = nullTime(lastRun), nullTime(tripped)
+	m.Enabled, m.NextDue, m.CreatedAt, m.UpdatedAt = enabled != 0, sqlite.ParseTime(due), sqlite.ParseTime(created), sqlite.ParseTime(upd)
+	m.LastRunAt, m.TrippedAt = sqlite.ParseNullTime(lastRun), sqlite.ParseNullTime(tripped)
 	return m, nil
 }
 
 func scheduleArgs(m maintenance.Schedule) []any {
-	return []any{m.ID, m.SID, m.ProjectID, string(m.Kind), m.MachineID, m.Subject, toJSON(m.Params), m.IntervalMS, boolInt(m.Enabled),
-		formatTime(m.NextDue), string(m.Verdict), m.Summary, timeOrNull(m.LastRunAt), timeOrNull(m.TrippedAt), string(m.Level), m.Count,
-		m.Trips, m.Responded, m.IssueID, m.IssueRef, string(m.Decision), m.CreatedBy, formatTime(m.CreatedAt), formatTime(m.UpdatedAt)}
+	return []any{m.ID, m.SID, m.ProjectID, string(m.Kind), m.MachineID, m.Subject, toJSON(m.Params), m.IntervalMS, sqlite.BoolInt(m.Enabled),
+		sqlite.FormatTime(m.NextDue), string(m.Verdict), m.Summary, sqlite.FormatNullTime(m.LastRunAt), sqlite.FormatNullTime(m.TrippedAt), string(m.Level), m.Count,
+		m.Trips, m.Responded, m.IssueID, m.IssueRef, string(m.Decision), m.CreatedBy, sqlite.FormatTime(m.CreatedAt), sqlite.FormatTime(m.UpdatedAt)}
 }
 
 // CreateSchedule inserts a schedule, minting its id and sid.
@@ -180,7 +130,7 @@ func (s *Store) CreateSchedule(ctx context.Context, m maintenance.Schedule) (mai
 	m.SID = sid
 	_, err = s.db.ExecContext(ctx, `INSERT INTO maintenance_schedules (`+schedCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, scheduleArgs(m)...)
-	if isUnique(err) {
+	if sqlite.IsUnique(err) {
 		return m, duplicate(m)
 	}
 	return m, err
@@ -220,7 +170,7 @@ func (s *Store) ListSchedules(ctx context.Context, f maintenance.Filter) ([]main
 		where, args = append(where, "machine_id = ?"), append(args, f.MachineID)
 	}
 	if !f.Due.IsZero() {
-		where, args = append(where, "enabled = 1 AND next_due_at <= ?"), append(args, formatTime(f.Due))
+		where, args = append(where, "enabled = 1 AND next_due_at <= ?"), append(args, sqlite.FormatTime(f.Due))
 	}
 	if len(f.Verdicts) > 0 {
 		ph := make([]string, len(f.Verdicts))
@@ -255,9 +205,9 @@ const updateSchedule = `UPDATE maintenance_schedules SET machine_id = ?, subject
 	issue_id = ?, issue_ref = ?, decision = ?, updated_at = ? WHERE id = ?`
 
 func updateArgs(m maintenance.Schedule) []any {
-	return []any{m.MachineID, m.Subject, toJSON(m.Params), m.IntervalMS, boolInt(m.Enabled), formatTime(m.NextDue), string(m.Verdict),
-		m.Summary, timeOrNull(m.LastRunAt), timeOrNull(m.TrippedAt), string(m.Level), m.Count, m.Trips, m.Responded, m.IssueID,
-		m.IssueRef, string(m.Decision), formatTime(m.UpdatedAt), m.ID}
+	return []any{m.MachineID, m.Subject, toJSON(m.Params), m.IntervalMS, sqlite.BoolInt(m.Enabled), sqlite.FormatTime(m.NextDue), string(m.Verdict),
+		m.Summary, sqlite.FormatNullTime(m.LastRunAt), sqlite.FormatNullTime(m.TrippedAt), string(m.Level), m.Count, m.Trips, m.Responded, m.IssueID,
+		m.IssueRef, string(m.Decision), sqlite.FormatTime(m.UpdatedAt), m.ID}
 }
 
 // UpdateSchedule replaces a schedule's row and records evs, in one transaction.
@@ -266,9 +216,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, m maintenance.Schedule, evs 
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
-	ok, err := affected(tx.ExecContext(ctx, updateSchedule, updateArgs(m)...))
-	if isUnique(err) {
+	defer sqlite.Rollback(tx)
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, updateSchedule, updateArgs(m)...))
+	if sqlite.IsUnique(err) {
 		return duplicate(m)
 	}
 	if err != nil {
@@ -306,7 +256,7 @@ func scanResult(sc interface{ Scan(...any) error }) (maintenance.Result, error) 
 	}
 	r.Kind, r.State, r.Verdict = protocol.MaintenanceKind(kind), maintenance.RunState(state), maintenance.Verdict(verdict)
 	r.Measure = fromJSON[protocol.MaintenanceMeasure](measure)
-	r.CreatedAt, r.ObservedAt, r.FinishedAt = parseTime(created), nullTime(observed), nullTime(finished)
+	r.CreatedAt, r.ObservedAt, r.FinishedAt = sqlite.ParseTime(created), sqlite.ParseNullTime(observed), sqlite.ParseNullTime(finished)
 	return r, nil
 }
 
@@ -316,16 +266,16 @@ func (s *Store) StartRun(ctx context.Context, r maintenance.Result, scheduleID s
 	if err != nil {
 		return r, false, err
 	}
-	defer rollback(tx)
-	ok, err := affected(tx.ExecContext(ctx, `UPDATE maintenance_schedules SET next_due_at = ? WHERE id = ? AND next_due_at = ?`,
-		formatTime(next), scheduleID, formatTime(due)))
+	defer sqlite.Rollback(tx)
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, `UPDATE maintenance_schedules SET next_due_at = ? WHERE id = ? AND next_due_at = ?`,
+		sqlite.FormatTime(next), scheduleID, sqlite.FormatTime(due)))
 	if err != nil || !ok {
 		return r, false, err
 	}
 	r.ID, r.ScheduleID = ids.UUID(), scheduleID
 	if _, err := tx.ExecContext(ctx, `INSERT INTO maintenance_results (`+resultCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.ScheduleID, r.ProjectID, string(r.Kind), r.MachineID, string(r.State), string(r.Verdict), r.Summary, toJSON(r.Measure),
-		r.Error, formatTime(r.CreatedAt), timeOrNull(r.ObservedAt), timeOrNull(r.FinishedAt)); err != nil {
+		r.Error, sqlite.FormatTime(r.CreatedAt), sqlite.FormatNullTime(r.ObservedAt), sqlite.FormatNullTime(r.FinishedAt)); err != nil {
 		return r, false, err
 	}
 	return r, true, tx.Commit()
@@ -333,8 +283,8 @@ func (s *Store) StartRun(ctx context.Context, r maintenance.Result, scheduleID s
 
 // Defer moves a due schedule to next without a run.
 func (s *Store) Defer(ctx context.Context, scheduleID string, due, next time.Time) (bool, error) {
-	return affected(s.db.ExecContext(ctx, `UPDATE maintenance_schedules SET next_due_at = ? WHERE id = ? AND next_due_at = ?`,
-		formatTime(next), scheduleID, formatTime(due)))
+	return sqlite.Affected(s.db.ExecContext(ctx, `UPDATE maintenance_schedules SET next_due_at = ? WHERE id = ? AND next_due_at = ?`,
+		sqlite.FormatTime(next), scheduleID, sqlite.FormatTime(due)))
 }
 
 // GetResult returns a result.
@@ -378,10 +328,10 @@ func (s *Store) FinishRun(ctx context.Context, r maintenance.Result, m maintenan
 	if err != nil {
 		return false, err
 	}
-	defer rollback(tx)
-	ok, err := affected(tx.ExecContext(ctx, `UPDATE maintenance_results SET state = ?, verdict = ?, summary = ?, measure_json = ?, error = ?,
+	defer sqlite.Rollback(tx)
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, `UPDATE maintenance_results SET state = ?, verdict = ?, summary = ?, measure_json = ?, error = ?,
 		observed_at = ?, finished_at = ? WHERE id = ? AND state = ?`, string(r.State), string(r.Verdict), r.Summary, toJSON(r.Measure), r.Error,
-		timeOrNull(r.ObservedAt), timeOrNull(r.FinishedAt), r.ID, string(maintenance.RunPending)))
+		sqlite.FormatNullTime(r.ObservedAt), sqlite.FormatNullTime(r.FinishedAt), r.ID, string(maintenance.RunPending)))
 	if err != nil || !ok {
 		return false, err
 	}
@@ -448,7 +398,7 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM maintenance_results WHERE project_id = ?`, projectID); err != nil {
 		return err
 	}

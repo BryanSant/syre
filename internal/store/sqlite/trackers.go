@@ -15,7 +15,7 @@ func syncedAt(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return formatTime(t)
+	return FormatTime(t)
 }
 
 func scanExternalRefs(rows *sql.Rows) ([]store.ExternalRef, error) {
@@ -28,7 +28,7 @@ func scanExternalRefs(rows *sql.Rows) ([]store.ExternalRef, error) {
 			return nil, err
 		}
 		if synced != "" {
-			r.SyncedAt = parseTime(synced)
+			r.SyncedAt = ParseTime(synced)
 		}
 		out = append(out, r)
 	}
@@ -66,12 +66,12 @@ func scanTracker(sc interface{ Scan(...any) error }) (store.Tracker, error) {
 	}
 	t.Enabled = enabled != 0
 	if pull != "" {
-		t.LastPullAt = parseTime(pull)
+		t.LastPullAt = ParseTime(pull)
 	}
 	if push != "" {
-		t.LastPushAt = parseTime(push)
+		t.LastPushAt = ParseTime(push)
 	}
-	t.CreatedAt = parseTime(created)
+	t.CreatedAt = ParseTime(created)
 	return t, nil
 }
 
@@ -87,7 +87,7 @@ func (s *SQLiteStore) CreateTracker(ctx context.Context, t store.Tracker) error 
 		t.CreatedAt = time.Now().UTC()
 	}
 	_, err := s.exec(ctx, `INSERT INTO trackers (`+trackerColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.ProjectID, t.Kind, t.ConfigJSON, t.Cursor, boolInt(t.Enabled), syncedAt(t.LastPullAt), syncedAt(t.LastPushAt), t.LastError, formatTime(t.CreatedAt))
+		t.ID, t.ProjectID, t.Kind, t.ConfigJSON, t.Cursor, BoolInt(t.Enabled), syncedAt(t.LastPullAt), syncedAt(t.LastPushAt), t.LastError, FormatTime(t.CreatedAt))
 	return err
 }
 
@@ -120,7 +120,7 @@ func (s *SQLiteStore) ListTrackers(ctx context.Context, projectID string) ([]sto
 func (s *SQLiteStore) UpdateTracker(ctx context.Context, t store.Tracker) error {
 	res, err := s.exec(ctx, `UPDATE trackers SET kind = ?, config_json = ?, cursor = ?, enabled = ?,
 		last_pull_at = ?, last_push_at = ?, last_error = ? WHERE id = ?`,
-		t.Kind, t.ConfigJSON, t.Cursor, boolInt(t.Enabled), syncedAt(t.LastPullAt), syncedAt(t.LastPushAt), t.LastError, t.ID)
+		t.Kind, t.ConfigJSON, t.Cursor, BoolInt(t.Enabled), syncedAt(t.LastPullAt), syncedAt(t.LastPushAt), t.LastError, t.ID)
 	if err != nil {
 		return err
 	}

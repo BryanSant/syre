@@ -10,7 +10,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/BryanSant/syre/internal/epic"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -34,16 +33,6 @@ var _ epic.Store = (*Store)(nil)
 // New returns the store in db.
 func New(db *sql.DB) *Store { return &Store{db: db} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) //nolint:errcheck // the column is only ever written by formatTime
-	return t
-}
-
 func notFound(what string) error { return fmt.Errorf("%w: %s", epic.ErrNotFound, what) }
 
 const branchCols = `epic_id, epic_sid, project_id, repo_id, repo, name, base_sha, tip_sha, updated_at`
@@ -55,7 +44,7 @@ func scanBranch(row interface{ Scan(...any) error }) (epic.Branch, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return epic.Branch{}, notFound("integration branch")
 	}
-	b.UpdatedAt = parseTime(at)
+	b.UpdatedAt = sqlite.ParseTime(at)
 	return b, err
 }
 
@@ -104,7 +93,7 @@ func (s *Store) RepoBranches(ctx context.Context, repoID string) ([]epic.Branch,
 func (s *Store) PutBranch(ctx context.Context, b epic.Branch) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO epic_branches (`+branchCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (epic_id, repo_id) DO UPDATE SET base_sha = excluded.base_sha, tip_sha = excluded.tip_sha, updated_at = excluded.updated_at`,
-		b.EpicID, b.EpicSID, b.ProjectID, b.RepoID, b.Repo, b.Name, b.Base, b.Tip, formatTime(b.UpdatedAt))
+		b.EpicID, b.EpicSID, b.ProjectID, b.RepoID, b.Repo, b.Name, b.Base, b.Tip, sqlite.FormatTime(b.UpdatedAt))
 	return err
 }
 
@@ -124,7 +113,7 @@ func scanMerge(row interface{ Scan(...any) error }) (epic.Merge, error) {
 	if err := json.Unmarshal([]byte(files), &m.Files); err != nil {
 		return epic.Merge{}, err
 	}
-	m.CreatedAt, m.UpdatedAt = parseTime(created), parseTime(updated)
+	m.CreatedAt, m.UpdatedAt = sqlite.ParseTime(created), sqlite.ParseTime(updated)
 	return m, nil
 }
 
@@ -134,7 +123,7 @@ func (s *Store) QueueMerge(ctx context.Context, m epic.Merge) (epic.Merge, error
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO epic_merges (`+mergeCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', '', '', '[]', '', '', ?, ?)
 		ON CONFLICT (epic_id, issue_id, repo_id) DO UPDATE SET state = 'pending', error = '', updated_at = excluded.updated_at
 		WHERE epic_merges.state IN ('merged', 'failed', 'pending')`,
-		m.ID, m.EpicID, m.ProjectID, m.IssueID, m.IssueSID, m.RepoID, m.Repo, formatTime(m.CreatedAt), formatTime(m.UpdatedAt)); err != nil {
+		m.ID, m.EpicID, m.ProjectID, m.IssueID, m.IssueSID, m.RepoID, m.Repo, sqlite.FormatTime(m.CreatedAt), sqlite.FormatTime(m.UpdatedAt)); err != nil {
 		return epic.Merge{}, err
 	}
 	return scanMerge(s.db.QueryRowContext(ctx, `SELECT `+mergeCols+` FROM epic_merges WHERE epic_id = ? AND issue_id = ? AND repo_id = ?`,
@@ -170,7 +159,7 @@ func (s *Store) PutMerge(ctx context.Context, m epic.Merge) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE epic_merges SET state = ?, head_sha = ?, commit_sha = ?, files_json = ?, resolution = ?, error = ?,
-		updated_at = ? WHERE id = ?`, m.State, m.Head, m.Commit, string(raw), m.Resolution, m.Error, formatTime(m.UpdatedAt), m.ID)
+		updated_at = ? WHERE id = ?`, m.State, m.Head, m.Commit, string(raw), m.Resolution, m.Error, sqlite.FormatTime(m.UpdatedAt), m.ID)
 	return err
 }
 
@@ -190,7 +179,7 @@ func scanSync(row interface{ Scan(...any) error }) (epic.Sync, error) {
 	if err := json.Unmarshal([]byte(files), &sy.Files); err != nil {
 		return epic.Sync{}, err
 	}
-	sy.CreatedAt, sy.UpdatedAt = parseTime(created), parseTime(updated)
+	sy.CreatedAt, sy.UpdatedAt = sqlite.ParseTime(created), sqlite.ParseTime(updated)
 	return sy, nil
 }
 
@@ -205,7 +194,7 @@ func (s *Store) QueueSync(ctx context.Context, sy epic.Sync) (epic.Sync, error) 
 	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
 	res, err := tx.ExecContext(ctx, `INSERT INTO epic_syncs (`+syncCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', '', '[]', '', '', ?, ?)
 		ON CONFLICT (epic_id, repo_id, head_sha) DO NOTHING`,
-		sy.ID, sy.EpicID, sy.ProjectID, sy.RepoID, sy.Repo, sy.Branch, sy.Head, formatTime(sy.CreatedAt), formatTime(sy.UpdatedAt))
+		sy.ID, sy.EpicID, sy.ProjectID, sy.RepoID, sy.Repo, sy.Branch, sy.Head, sqlite.FormatTime(sy.CreatedAt), sqlite.FormatTime(sy.UpdatedAt))
 	if err != nil {
 		return epic.Sync{}, err
 	}
@@ -215,7 +204,7 @@ func (s *Store) QueueSync(ctx context.Context, sy epic.Sync) (epic.Sync, error) 
 	}
 	if n == 1 {
 		if _, err := tx.ExecContext(ctx, `UPDATE epic_syncs SET state = 'superseded', updated_at = ? WHERE epic_id = ? AND repo_id = ?
-			AND head_sha != ? AND state IN ('pending', 'failed')`, formatTime(sy.UpdatedAt), sy.EpicID, sy.RepoID, sy.Head); err != nil {
+			AND head_sha != ? AND state IN ('pending', 'failed')`, sqlite.FormatTime(sy.UpdatedAt), sy.EpicID, sy.RepoID, sy.Head); err != nil {
 			return epic.Sync{}, err
 		}
 	}
@@ -256,7 +245,7 @@ func (s *Store) PutSync(ctx context.Context, sy epic.Sync) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE epic_syncs SET state = ?, commit_sha = ?, files_json = ?, resolution = ?, error = ?, updated_at = ?
-		WHERE id = ?`, sy.State, sy.Commit, string(raw), sy.Resolution, sy.Error, formatTime(sy.UpdatedAt), sy.ID)
+		WHERE id = ?`, sy.State, sy.Commit, string(raw), sy.Resolution, sy.Error, sqlite.FormatTime(sy.UpdatedAt), sy.ID)
 	return err
 }
 
@@ -291,7 +280,7 @@ func (s *Store) Final(ctx context.Context, epicID string) (epic.Final, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return epic.Final{}, notFound("final gate")
 	}
-	f.UpdatedAt = parseTime(at)
+	f.UpdatedAt = sqlite.ParseTime(at)
 	return f, err
 }
 
@@ -301,7 +290,7 @@ func (s *Store) PutFinal(ctx context.Context, f epic.Final) error {
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (epic_id) DO UPDATE SET state = excluded.state, machine_id = excluded.machine_id,
 		task_id = excluded.task_id, failed_step = excluded.failed_step, output = excluded.output, error = excluded.error,
 		updated_at = excluded.updated_at`, f.EpicID, f.ProjectID, f.State, f.MachineID, f.TaskID, f.FailedStep, f.Output, f.Error,
-		formatTime(f.UpdatedAt))
+		sqlite.FormatTime(f.UpdatedAt))
 	return err
 }
 

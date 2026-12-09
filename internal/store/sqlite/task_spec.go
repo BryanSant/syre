@@ -51,7 +51,7 @@ func (s *SQLiteStore) ClaimQueuedTaskAsChat(ctx context.Context, taskID, workerI
 	res, err := s.exec(ctx, `
 		UPDATE tasks SET status = ?, mode = 'chat', worker_id = ?, started_at = COALESCE(started_at, ?), cause_json = ?
 		WHERE id = ? AND status = ?
-	`, protocol.TaskStatusRunning, workerID, formatTime(at), causeJSON(&cause), taskID, protocol.TaskStatusQueued)
+	`, protocol.TaskStatusRunning, workerID, FormatTime(at), causeJSON(&cause), taskID, protocol.TaskStatusQueued)
 	if err != nil {
 		return false, err
 	}

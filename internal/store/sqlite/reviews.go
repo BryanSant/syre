@@ -37,13 +37,13 @@ func scanReview(sc interface{ Scan(...any) error }) (store.Review, error) {
 	if repoPRs != "" && repoPRs != "[]" {
 		_ = json.Unmarshal([]byte(repoPRs), &r.RepoPRs)
 	}
-	r.DecidedAt = scanNullTime(decided)
+	r.DecidedAt = ParseNullTime(decided)
 	r.PRAutoMerge = prAutoMerge != 0
-	r.PRLastCommentAt = scanNullTime(lastComment)
+	r.PRLastCommentAt = ParseNullTime(lastComment)
 	r.Expedite = expedite != 0
-	r.ExpeditedAt = scanNullTime(expAt)
-	r.CreatedAt = parseTime(created)
-	r.UpdatedAt = parseTime(updated)
+	r.ExpeditedAt = ParseNullTime(expAt)
+	r.CreatedAt = ParseTime(created)
+	r.UpdatedAt = ParseTime(updated)
 	return r, nil
 }
 
@@ -89,11 +89,11 @@ func (s *SQLiteStore) SaveReview(ctx context.Context, r store.Review) (store.Rev
 			pr_last_comment_at = excluded.pr_last_comment_at, repo_prs_json = excluded.repo_prs_json,
 			follow_up_task_id = excluded.follow_up_task_id, expedite = excluded.expedite,
 			expedited_at = excluded.expedited_at, updated_at = excluded.updated_at
-	`, r.ID, r.SID, r.TaskID, r.ChatID, r.Decision, r.Note, r.DecidedBy, nullTime(r.DecidedAt),
+	`, r.ID, r.SID, r.TaskID, r.ChatID, r.Decision, r.Note, r.DecidedBy, FormatNullTime(r.DecidedAt),
 		r.DeliveryMode, r.DeliveryStatus, r.DeliveryMessage, r.MergeMethod, r.MergeSHA,
-		r.PRNumber, r.PRURL, r.PRState, r.PRChecks, boolToInt(r.PRAutoMerge), r.CompareURL, r.PRRemoteURL, r.PRBase, nullTime(r.PRLastCommentAt), repoPRsJSON(r.RepoPRs),
-		r.FollowUpTaskID, boolToInt(r.Expedite), nullTime(r.ExpeditedAt),
-		formatTime(r.CreatedAt), formatTime(r.UpdatedAt))
+		r.PRNumber, r.PRURL, r.PRState, r.PRChecks, BoolInt(r.PRAutoMerge), r.CompareURL, r.PRRemoteURL, r.PRBase, FormatNullTime(r.PRLastCommentAt), repoPRsJSON(r.RepoPRs),
+		r.FollowUpTaskID, BoolInt(r.Expedite), FormatNullTime(r.ExpeditedAt),
+		FormatTime(r.CreatedAt), FormatTime(r.UpdatedAt))
 	return r, err
 }
 
@@ -127,7 +127,7 @@ func (s *SQLiteStore) MarkReviewCommentSeen(ctx context.Context, taskID, comment
 	res, err := s.exec(ctx, `
 		INSERT OR IGNORE INTO review_seen_comments (task_id, comment_id, seen_at)
 		VALUES (?, ?, ?)
-	`, taskID, commentID, formatTime(at.UTC()))
+	`, taskID, commentID, FormatTime(at.UTC()))
 	if err != nil {
 		return false, err
 	}
@@ -156,14 +156,14 @@ func (s *SQLiteStore) AddReviewDecision(ctx context.Context, d store.ReviewDecis
 		VALUES (?, ?, ?, ?, ?, (SELECT COUNT(1) + 1 FROM review_decisions WHERE subject = ?), ?, ?, ?)
 		RETURNING id, round`,
 		d.TaskID, d.IssueID, d.ProjectID, d.Subject, d.Decision, d.Subject, d.DecidedBy,
-		formatTime(d.AvailableAt.UTC()), formatTime(d.DecidedAt.UTC())).Scan(&d.ID, &d.Round)
+		FormatTime(d.AvailableAt.UTC()), FormatTime(d.DecidedAt.UTC())).Scan(&d.ID, &d.Round)
 	return d, err
 }
 
 // ListReviewDecisions returns Review decisions made at or after f.Since, newest first.
 func (s *SQLiteStore) ListReviewDecisions(ctx context.Context, f store.ReviewDecisionFilter) ([]store.ReviewDecision, error) {
 	q, args := `SELECT id, task_id, issue_id, project_id, subject, decision, round, decided_by, available_at, decided_at
-		FROM review_decisions WHERE decided_at >= ?`, []any{formatTime(f.Since.UTC())}
+		FROM review_decisions WHERE decided_at >= ?`, []any{FormatTime(f.Since.UTC())}
 	if f.ProjectID != "" {
 		q, args = q+` AND project_id = ?`, append(args, f.ProjectID)
 	}
@@ -185,7 +185,7 @@ func (s *SQLiteStore) ListReviewDecisions(ctx context.Context, f store.ReviewDec
 		if err := rows.Scan(&d.ID, &d.TaskID, &d.IssueID, &d.ProjectID, &d.Subject, &d.Decision, &d.Round, &d.DecidedBy, &available, &decided); err != nil {
 			return nil, err
 		}
-		d.AvailableAt, d.DecidedAt = parseTime(available), parseTime(decided)
+		d.AvailableAt, d.DecidedAt = ParseTime(available), ParseTime(decided)
 		out = append(out, d)
 	}
 	return out, rows.Err()

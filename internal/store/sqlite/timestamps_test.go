@@ -24,8 +24,8 @@ func openTestStore(t *testing.T) *SQLiteStore {
 
 func TestFormatTimeFixedWidthAndSortable(t *testing.T) {
 	base := time.Date(2026, 11, 22, 12, 0, 5, 0, time.UTC)
-	whole := formatTime(base)
-	half := formatTime(base.Add(500 * time.Millisecond))
+	whole := FormatTime(base)
+	half := FormatTime(base.Add(500 * time.Millisecond))
 	if len(whole) != 30 || len(half) != 30 {
 		t.Fatalf("expected fixed width 30, got %q (%d) %q (%d)", whole, len(whole), half, len(half))
 	}
@@ -33,12 +33,12 @@ func TestFormatTimeFixedWidthAndSortable(t *testing.T) {
 		t.Fatalf("expected %q < %q as text", whole, half)
 	}
 	// Non-UTC input is normalized to UTC.
-	if got := formatTime(base.In(time.FixedZone("x", 3600))); got != whole {
+	if got := FormatTime(base.In(time.FixedZone("x", 3600))); got != whole {
 		t.Fatalf("non-UTC not normalized: %q vs %q", got, whole)
 	}
 	// Reads round-trip the fixed-width layout.
-	if got := parseTime(half); !got.Equal(base.Add(500 * time.Millisecond)) {
-		t.Fatalf("parseTime(%q) = %v", half, got)
+	if got := ParseTime(half); !got.Equal(base.Add(500 * time.Millisecond)) {
+		t.Fatalf("ParseTime(%q) = %v", half, got)
 	}
 }
 
@@ -117,7 +117,7 @@ func TestMarkStaleWorkersOfflineRaceWithHeartbeat(t *testing.T) {
 	}
 	cutoff := base.Add(-time.Minute)
 	for i := 0; i < 300; i++ {
-		if _, err := st.db.ExecContext(ctx, `UPDATE workers SET status='online', last_seen_at=? WHERE id='w'`, formatTime(base.Add(-time.Hour))); err != nil {
+		if _, err := st.db.ExecContext(ctx, `UPDATE workers SET status='online', last_seen_at=? WHERE id='w'`, FormatTime(base.Add(-time.Hour))); err != nil {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup
@@ -130,7 +130,7 @@ func TestMarkStaleWorkersOfflineRaceWithHeartbeat(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			_, _ = st.db.ExecContext(ctx, `UPDATE workers SET last_seen_at=? WHERE id='w'`, formatTime(base))
+			_, _ = st.db.ExecContext(ctx, `UPDATE workers SET last_seen_at=? WHERE id='w'`, FormatTime(base))
 		}()
 		wg.Wait()
 		if reapErr != nil {

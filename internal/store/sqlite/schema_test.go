@@ -372,7 +372,7 @@ func TestUpsertExternalTaskConversationChange(t *testing.T) {
 	long := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	setStart := func() {
 		t.Helper()
-		if _, err := st.db.ExecContext(ctx, `UPDATE tasks SET started_at = ? WHERE id = ?`, formatTime(long), id); err != nil {
+		if _, err := st.db.ExecContext(ctx, `UPDATE tasks SET started_at = ? WHERE id = ?`, FormatTime(long), id); err != nil {
 			t.Fatal(err)
 		}
 	}

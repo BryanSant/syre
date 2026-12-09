@@ -104,14 +104,14 @@ func TestAuditPruneByAgeAndCount(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		if _, err := st.db.ExecContext(ctx,
 			`INSERT INTO audit_log (created_at, actor, action) VALUES (?, 'old', 'task.steer')`,
-			formatTime(now.Add(-AuditRetention-time.Duration(i+1)*time.Hour))); err != nil {
+			FormatTime(now.Add(-AuditRetention-time.Duration(i+1)*time.Hour))); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for i := 0; i < 10; i++ {
 		if _, err := st.db.ExecContext(ctx,
 			`INSERT INTO audit_log (created_at, actor, action) VALUES (?, 'new', 'task.steer')`,
-			formatTime(now.Add(-time.Duration(i)*time.Minute))); err != nil {
+			FormatTime(now.Add(-time.Duration(i)*time.Minute))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -139,7 +139,7 @@ func TestAuditAppendPrunesExpiredRowsInline(t *testing.T) {
 	st := openTestStore(t)
 	if _, err := st.db.ExecContext(ctx,
 		`INSERT INTO audit_log (created_at, actor, action) VALUES (?, 'old', 'task.steer')`,
-		formatTime(time.Now().UTC().Add(-AuditRetention-time.Hour))); err != nil {
+		FormatTime(time.Now().UTC().Add(-AuditRetention-time.Hour))); err != nil {
 		t.Fatal(err)
 	}
 	// The first AppendAudit after Open runs a retention pass.

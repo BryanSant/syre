@@ -38,16 +38,6 @@ var _ registry.Store = (*Store)(nil)
 // New returns the store in db.
 func New(db *sql.DB) *Store { return &Store{db: db} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) //nolint:errcheck // the columns are only ever written by formatTime
-	return t
-}
-
 func notFound(what string) error { return fmt.Errorf("%w: %s", registry.ErrNotFound, what) }
 
 // --- repositories -----------------------------------------------------------------
@@ -63,7 +53,7 @@ func scanRepo(row interface{ Scan(...any) error }) (registry.Repository, error) 
 		}
 		return registry.Repository{}, err
 	}
-	r.CreatedAt, r.UpdatedAt = parseTime(created), parseTime(updated)
+	r.CreatedAt, r.UpdatedAt = sqlite.ParseTime(created), sqlite.ParseTime(updated)
 	return r, nil
 }
 
@@ -72,7 +62,7 @@ func (s *Store) EnsureRepo(ctx context.Context, projectID, path string, at time.
 	if err != nil {
 		return registry.Repository{}, err
 	}
-	now := formatTime(at)
+	now := sqlite.FormatTime(at)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO registry_repos (`+repoCols+`) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (project_id, path) DO NOTHING`, id.String(), projectID, path, now, now); err != nil {
 		return registry.Repository{}, err
@@ -121,7 +111,7 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) (int64, err
 func touchRepo(ctx context.Context, ex interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, repoID string, at time.Time) error {
-	_, err := ex.ExecContext(ctx, `UPDATE registry_repos SET updated_at = ? WHERE id = ?`, formatTime(at), repoID)
+	_, err := ex.ExecContext(ctx, `UPDATE registry_repos SET updated_at = ? WHERE id = ?`, sqlite.FormatTime(at), repoID)
 	return err
 }
 
@@ -135,7 +125,7 @@ func (s *Store) LinkBlob(ctx context.Context, repoID string, d blob.Digest, size
 	defer tx.Rollback() //nolint:errcheck // a no-op after Commit
 	if _, err := tx.ExecContext(ctx, `INSERT INTO registry_blobs (repo_id, digest, size, linked_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT (repo_id, digest) DO UPDATE SET linked_at = excluded.linked_at, size = excluded.size`,
-		repoID, string(d), size, formatTime(at)); err != nil {
+		repoID, string(d), size, sqlite.FormatTime(at)); err != nil {
 		return err
 	}
 	if err := touchRepo(ctx, tx, repoID, at); err != nil {
@@ -152,7 +142,7 @@ func (s *Store) GetLink(ctx context.Context, repoID string, d blob.Digest) (regi
 	if errors.Is(err, sql.ErrNoRows) {
 		return registry.Link{}, notFound("blob " + string(d))
 	}
-	l.LinkedAt = parseTime(at)
+	l.LinkedAt = sqlite.ParseTime(at)
 	return l, err
 }
 
@@ -185,7 +175,7 @@ func scanManifest(repoID string, row interface{ Scan(...any) error }) (registry.
 			return registry.Manifest{}, fmt.Errorf("annotations of %s: %w", m.Digest, err)
 		}
 	}
-	m.CreatedAt = parseTime(created)
+	m.CreatedAt = sqlite.ParseTime(created)
 	return m, nil
 }
 
@@ -205,7 +195,7 @@ func (s *Store) PutManifest(ctx context.Context, m registry.Manifest, tag string
 	defer tx.Rollback() //nolint:errcheck // a no-op after Commit
 	res, err := tx.ExecContext(ctx, `INSERT INTO registry_manifests (repo_id, `+manifestCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (repo_id, digest) DO NOTHING`,
-		m.RepoID, string(m.Digest), m.MediaType, m.Size, m.ArtifactType, string(m.Subject), ann, formatTime(m.CreatedAt))
+		m.RepoID, string(m.Digest), m.MediaType, m.Size, m.ArtifactType, string(m.Subject), ann, sqlite.FormatTime(m.CreatedAt))
 	if err != nil {
 		return err
 	}
@@ -220,7 +210,7 @@ func (s *Store) PutManifest(ctx context.Context, m registry.Manifest, tag string
 	if tag != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO registry_tags (repo_id, tag, digest, updated_at) VALUES (?, ?, ?, ?)
 			ON CONFLICT (repo_id, tag) DO UPDATE SET digest = excluded.digest, updated_at = excluded.updated_at`,
-			m.RepoID, tag, string(m.Digest), formatTime(at)); err != nil {
+			m.RepoID, tag, string(m.Digest), sqlite.FormatTime(at)); err != nil {
 			return err
 		}
 	}
@@ -292,7 +282,7 @@ func (s *Store) GetTag(ctx context.Context, repoID, name string) (registry.Tag, 
 	if errors.Is(err, sql.ErrNoRows) {
 		return registry.Tag{}, notFound("tag " + name)
 	}
-	t.UpdatedAt = parseTime(at)
+	t.UpdatedAt = sqlite.ParseTime(at)
 	return t, err
 }
 
@@ -310,7 +300,7 @@ func (s *Store) ListTags(ctx context.Context, repoID, last string, n int) ([]reg
 		if err := rows.Scan(&t.Name, &t.Digest, &at); err != nil {
 			return nil, err
 		}
-		t.UpdatedAt = parseTime(at)
+		t.UpdatedAt = sqlite.ParseTime(at)
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -336,7 +326,7 @@ func (s *Store) CreateUpload(ctx context.Context, u registry.Upload) error {
 	}
 	defer tx.Rollback() //nolint:errcheck // a no-op after Commit
 	if _, err := tx.ExecContext(ctx, `INSERT INTO registry_uploads (id, repo_id, started_at, updated_at) VALUES (?, ?, ?, ?)`,
-		u.ID, u.RepoID, formatTime(u.StartedAt), formatTime(u.UpdatedAt)); err != nil {
+		u.ID, u.RepoID, sqlite.FormatTime(u.StartedAt), sqlite.FormatTime(u.UpdatedAt)); err != nil {
 		return err
 	}
 	if err := touchRepo(ctx, tx, u.RepoID, u.StartedAt); err != nil {
@@ -354,7 +344,7 @@ func scanUpload(row interface{ Scan(...any) error }) (registry.Upload, error) {
 		}
 		return registry.Upload{}, err
 	}
-	u.StartedAt, u.UpdatedAt = parseTime(started), parseTime(updated)
+	u.StartedAt, u.UpdatedAt = sqlite.ParseTime(started), sqlite.ParseTime(updated)
 	return u, nil
 }
 
@@ -363,7 +353,7 @@ func (s *Store) GetUpload(ctx context.Context, id string) (registry.Upload, erro
 }
 
 func (s *Store) TouchUpload(ctx context.Context, id string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE registry_uploads SET updated_at = ? WHERE id = ?`, formatTime(at), id)
+	_, err := s.db.ExecContext(ctx, `UPDATE registry_uploads SET updated_at = ? WHERE id = ?`, sqlite.FormatTime(at), id)
 	return err
 }
 
@@ -373,7 +363,7 @@ func (s *Store) DeleteUpload(ctx context.Context, id string) error {
 }
 
 func (s *Store) ExpiredUploads(ctx context.Context, before time.Time) ([]registry.Upload, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, repo_id, started_at, updated_at FROM registry_uploads WHERE updated_at < ?`, formatTime(before))
+	rows, err := s.db.QueryContext(ctx, `SELECT id, repo_id, started_at, updated_at FROM registry_uploads WHERE updated_at < ?`, sqlite.FormatTime(before))
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +397,7 @@ func (s *Store) Nodes(ctx context.Context, repoID string) ([]registry.Node, erro
 			_ = rows.Close() // the scan's error is the one to report
 			return nil, err
 		}
-		n.CreatedAt = parseTime(created)
+		n.CreatedAt = sqlite.ParseTime(created)
 		index[n.Digest] = len(out)
 		out = append(out, n)
 	}
@@ -451,7 +441,7 @@ func (s *Store) DeleteManifests(ctx context.Context, repoID string, ds []blob.Di
 
 func (s *Store) PruneLinks(ctx context.Context, repoID string, before time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM registry_blobs WHERE repo_id = ? AND linked_at < ?
-		AND digest NOT IN (SELECT digest FROM registry_manifest_refs WHERE repo_id = ? AND kind = 'blob')`, repoID, formatTime(before), repoID)
+		AND digest NOT IN (SELECT digest FROM registry_manifest_refs WHERE repo_id = ? AND kind = 'blob')`, repoID, sqlite.FormatTime(before), repoID)
 	if err != nil {
 		return 0, err
 	}
@@ -462,7 +452,7 @@ func (s *Store) DeleteEmptyRepos(ctx context.Context, before time.Time) (int64, 
 	res, err := s.db.ExecContext(ctx, `DELETE FROM registry_repos WHERE updated_at < ?
 		AND NOT EXISTS (SELECT 1 FROM registry_manifests m WHERE m.repo_id = registry_repos.id)
 		AND NOT EXISTS (SELECT 1 FROM registry_blobs b WHERE b.repo_id = registry_repos.id)
-		AND NOT EXISTS (SELECT 1 FROM registry_uploads u WHERE u.repo_id = registry_repos.id)`, formatTime(before))
+		AND NOT EXISTS (SELECT 1 FROM registry_uploads u WHERE u.repo_id = registry_repos.id)`, sqlite.FormatTime(before))
 	if err != nil {
 		return 0, err
 	}

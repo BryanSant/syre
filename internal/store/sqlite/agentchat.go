@@ -28,7 +28,7 @@ func (s *SQLiteStore) AppendChatEvent(ctx context.Context, e store.ChatEvent) (b
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now().UTC()
 	}
-	ts := formatTime(e.CreatedAt)
+	ts := FormatTime(e.CreatedAt)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -275,7 +275,7 @@ func (s *SQLiteStore) queryChatEvents(ctx context.Context, query string, args ..
 		if err := rows.Scan(&e.ChatID, &e.Seq, &e.TurnID, &e.Kind, &e.JSON, &ts); err != nil {
 			return nil, err
 		}
-		e.CreatedAt = parseTime(ts)
+		e.CreatedAt = ParseTime(ts)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -438,7 +438,7 @@ func (s *SQLiteStore) UpsertAgentAccount(ctx context.Context, a store.AgentAccou
 	_, err := s.exec(ctx, `
 		INSERT INTO agent_accounts (account_id, worker_id, json, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(account_id) DO UPDATE SET worker_id = excluded.worker_id, json = excluded.json, updated_at = excluded.updated_at
-	`, a.AccountID, a.WorkerID, a.JSON, formatTime(a.UpdatedAt))
+	`, a.AccountID, a.WorkerID, a.JSON, FormatTime(a.UpdatedAt))
 	return err
 }
 
@@ -456,7 +456,7 @@ func (s *SQLiteStore) ListAgentAccounts(ctx context.Context) ([]store.AgentAccou
 		if err := rows.Scan(&a.WorkerID, &a.AccountID, &a.JSON, &ts); err != nil {
 			return nil, err
 		}
-		a.UpdatedAt = parseTime(ts)
+		a.UpdatedAt = ParseTime(ts)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -510,7 +510,7 @@ func (s *SQLiteStore) UpsertChatToolDetail(ctx context.Context, d store.ChatTool
 		ON CONFLICT (chat_id, tool_call_id) DO UPDATE SET
 			input = excluded.input, input_truncated = excluded.input_truncated,
 			files_json = excluded.files_json, bytes = excluded.bytes, updated_at = excluded.updated_at
-	`, d.ChatID, d.ToolCallID, d.Seq, input, boolInt(trunc), files, size, formatTime(d.UpdatedAt)); err != nil {
+	`, d.ChatID, d.ToolCallID, d.Seq, input, BoolInt(trunc), files, size, FormatTime(d.UpdatedAt)); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -528,7 +528,7 @@ func (s *SQLiteStore) GetChatToolDetail(ctx context.Context, chatID, toolCallID 
 	if err != nil {
 		return d, err
 	}
-	d.UpdatedAt = parseTime(at)
+	d.UpdatedAt = ParseTime(at)
 	return d, nil
 }
 
@@ -572,7 +572,7 @@ func (s *SQLiteStore) PutChatImage(ctx context.Context, img store.ChatImage, bud
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO chat_images (chat_id, image_id, seq, media_type, data, bytes, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, img.ChatID, img.ImageID, img.Seq, img.MediaType, img.Data, size, formatTime(img.CreatedAt)); err != nil {
+	`, img.ChatID, img.ImageID, img.Seq, img.MediaType, img.Data, size, FormatTime(img.CreatedAt)); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -590,6 +590,6 @@ func (s *SQLiteStore) GetChatImage(ctx context.Context, chatID, imageID string) 
 	if err != nil {
 		return img, err
 	}
-	img.CreatedAt = parseTime(at)
+	img.CreatedAt = ParseTime(at)
 	return img, nil
 }

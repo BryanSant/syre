@@ -37,7 +37,7 @@ func (s *SQLiteStore) IgnoreRepo(ctx context.Context, r store.IgnoredRepo) error
 		ON CONFLICT(key) DO UPDATE SET
 			remote_url = CASE WHEN excluded.remote_url != '' THEN excluded.remote_url ELSE ignored_repos.remote_url END,
 			path       = CASE WHEN excluded.path != '' THEN excluded.path ELSE ignored_repos.path END
-	`, r.Key, r.RemoteURL, r.Path, formatTime(r.CreatedAt))
+	`, r.Key, r.RemoteURL, r.Path, FormatTime(r.CreatedAt))
 	return err
 }
 
@@ -76,7 +76,7 @@ func (s *SQLiteStore) ListIgnoredRepos(ctx context.Context) ([]store.IgnoredRepo
 		if err := rows.Scan(&r.Key, &r.RemoteURL, &r.Path, &createdAt); err != nil {
 			return nil, err
 		}
-		r.CreatedAt = parseTime(createdAt)
+		r.CreatedAt = ParseTime(createdAt)
 		out = append(out, r)
 	}
 	return out, rows.Err()

@@ -43,19 +43,6 @@ var _ snapshot.Store = (*Store)(nil)
 // New returns the store in db, appending events to outbox.
 func New(db *sql.DB, outbox *eventsql.Outbox) *Store { return &Store{db: db, outbox: outbox} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s sql.NullString) time.Time {
-	if !s.Valid {
-		return time.Time{}
-	}
-	t, _ := time.Parse(timeLayout, s.String) //nolint:errcheck // the column is only ever written by formatTime
-	return t
-}
-
 func notFound(what string) error { return fmt.Errorf("%w: %s", snapshot.ErrNotFound, what) }
 
 // --- chats ------------------------------------------------------------------------------
@@ -75,7 +62,7 @@ func scanChat(row interface{ Scan(...any) error }) (snapshot.Chat, error) {
 	if err := json.Unmarshal([]byte(checkouts), &c.Checkouts); err != nil {
 		return snapshot.Chat{}, err
 	}
-	c.DeliveredAt, c.CreatedAt = parseTime(delivered), parseTime(created)
+	c.DeliveredAt, c.CreatedAt = sqlite.ParseTime(delivered.String), sqlite.ParseTime(created.String)
 	return c, nil
 }
 
@@ -85,7 +72,7 @@ func (s *Store) BeginTurn(ctx context.Context, c snapshot.Chat) (int, error) {
 	err := s.db.QueryRowContext(ctx, `INSERT INTO snapshot_chats (`+chatCols+`) VALUES (?, ?, ?, ?, ?, 2, '[]', NULL, ?)
 		ON CONFLICT (chat_id) DO UPDATE SET next_seq = next_seq + 1, project_id = excluded.project_id,
 			issue_id = excluded.issue_id, machine_id = excluded.machine_id
-		RETURNING next_seq - 1`, c.ID, c.SID, c.ProjectID, c.IssueID, c.MachineID, formatTime(c.CreatedAt)).Scan(&seq)
+		RETURNING next_seq - 1`, c.ID, c.SID, c.ProjectID, c.IssueID, c.MachineID, sqlite.FormatTime(c.CreatedAt)).Scan(&seq)
 	return seq, err
 }
 
@@ -102,7 +89,7 @@ func (s *Store) SetCheckouts(ctx context.Context, c snapshot.Chat, repos []proto
 	_, err = s.db.ExecContext(ctx, `INSERT INTO snapshot_chats (`+chatCols+`) VALUES (?, ?, ?, ?, ?, 1, ?, NULL, ?)
 		ON CONFLICT (chat_id) DO UPDATE SET checkouts_json = excluded.checkouts_json, project_id = excluded.project_id,
 			issue_id = excluded.issue_id, machine_id = excluded.machine_id`,
-		c.ID, c.SID, c.ProjectID, c.IssueID, c.MachineID, string(raw), formatTime(c.CreatedAt))
+		c.ID, c.SID, c.ProjectID, c.IssueID, c.MachineID, string(raw), sqlite.FormatTime(c.CreatedAt))
 	return err
 }
 
@@ -131,7 +118,7 @@ func (s *Store) ProjectChats(ctx context.Context, projectID string) ([]snapshot.
 
 // Delivered starts the retention clock of an issue's chats, once.
 func (s *Store) Delivered(ctx context.Context, issueID string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE snapshot_chats SET delivered_at = ? WHERE issue_id = ? AND delivered_at IS NULL`, formatTime(at), issueID)
+	_, err := s.db.ExecContext(ctx, `UPDATE snapshot_chats SET delivered_at = ? WHERE issue_id = ? AND delivered_at IS NULL`, sqlite.FormatTime(at), issueID)
 	return err
 }
 
@@ -161,7 +148,7 @@ func scanRow(row interface{ Scan(...any) error }) (snapshot.Snapshot, error) {
 	if err := json.Unmarshal([]byte(skipped), &r.Skipped); err != nil {
 		return snapshot.Snapshot{}, fmt.Errorf("turn snapshot %s skipped files: %w", r.ID, err)
 	}
-	r.CreatedAt, r.StoredAt = parseTime(created), parseTime(stored)
+	r.CreatedAt, r.StoredAt = sqlite.ParseTime(created.String), sqlite.ParseTime(stored.String)
 	return r, nil
 }
 
@@ -205,7 +192,7 @@ func (s *Store) Record(ctx context.Context, rows []snapshot.Snapshot) ([]snapsho
 			base_sha, before_sha, before_head, after_sha, after_head, state, error, skipped_json, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (chat_id, seq, repo_id) DO NOTHING`,
 			r.ID, r.ChatID, r.TurnID, r.Seq, r.RepoID, r.Repo, r.MachineID, r.Source, r.Checkout, r.Base, r.Before, r.BeforeHead,
-			r.After, r.AfterHead, r.State, r.Error, string(raw), formatTime(r.CreatedAt)); err != nil {
+			r.After, r.AfterHead, r.State, r.Error, string(raw), sqlite.FormatTime(r.CreatedAt)); err != nil {
 			return nil, err
 		}
 	}
@@ -263,7 +250,7 @@ func (s *Store) Stored(ctx context.Context, id string, stats gitutil.DiffStats, 
 	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
 	res, err := tx.ExecContext(ctx, `UPDATE turn_snapshots SET state = 'stored', error = '', files_changed = ?, insertions = ?, deletions = ?,
 		files_json = ?, stored_at = ?, bundle = '' WHERE id = ? AND state = 'pending'`,
-		stats.FilesChanged, stats.Insertions, stats.Deletions, string(raw), formatTime(at), id)
+		stats.FilesChanged, stats.Insertions, stats.Deletions, string(raw), sqlite.FormatTime(at), id)
 	if err != nil {
 		return false, err
 	}
@@ -284,7 +271,7 @@ func (s *Store) Fail(ctx context.Context, id, why string) error {
 
 // Expired lists up to limit rows of chats delivered before cutoff.
 func (s *Store) Expired(ctx context.Context, cutoff time.Time, limit int) ([]snapshot.Snapshot, error) {
-	return s.query(ctx, `WHERE c.delivered_at IS NOT NULL AND c.delivered_at < ? ORDER BY c.delivered_at, t.seq LIMIT ?`, formatTime(cutoff), limit)
+	return s.query(ctx, `WHERE c.delivered_at IS NOT NULL AND c.delivered_at < ? ORDER BY c.delivered_at, t.seq LIMIT ?`, sqlite.FormatTime(cutoff), limit)
 }
 
 // DeleteRows deletes rows by id.
@@ -340,7 +327,7 @@ func (s *Store) DeleteRepo(ctx context.Context, repoID string) error {
 // PutFork records a fork.
 func (s *Store) PutFork(ctx context.Context, f snapshot.Fork) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO snapshot_forks (chat_id, from_chat_id, from_seq, machine_id, native, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, f.ChatID, f.FromChatID, f.FromSeq, f.MachineID, f.Native, formatTime(f.CreatedAt))
+		VALUES (?, ?, ?, ?, ?, ?)`, f.ChatID, f.FromChatID, f.FromSeq, f.MachineID, f.Native, sqlite.FormatTime(f.CreatedAt))
 	return err
 }
 
@@ -356,7 +343,7 @@ func (s *Store) Fork(ctx context.Context, chatID string) (snapshot.Fork, error) 
 	if err != nil {
 		return snapshot.Fork{}, err
 	}
-	f.CreatedAt = parseTime(created)
+	f.CreatedAt = sqlite.ParseTime(created.String)
 	return f, nil
 }
 
@@ -365,7 +352,7 @@ func (s *Store) Fork(ctx context.Context, chatID string) (snapshot.Fork, error) 
 // PutPreamble keeps a history for a chat's next prompt, replacing one not taken yet.
 func (s *Store) PutPreamble(ctx context.Context, chatID, preamble string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO snapshot_preambles (chat_id, preamble, created_at) VALUES (?, ?, ?)
-		ON CONFLICT (chat_id) DO UPDATE SET preamble = excluded.preamble, created_at = excluded.created_at`, chatID, preamble, formatTime(at))
+		ON CONFLICT (chat_id) DO UPDATE SET preamble = excluded.preamble, created_at = excluded.created_at`, chatID, preamble, sqlite.FormatTime(at))
 	return err
 }
 

@@ -11,10 +11,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	_ "modernc.org/sqlite"
+
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	_ "modernc.org/sqlite"
 )
 
 // SQLiteStore implements store.Store backed by modernc.org/sqlite in WAL mode.
@@ -95,31 +96,6 @@ func (s *SQLiteStore) Close() error {
 // its transactions short, like this store does.
 func (s *SQLiteStore) DB() *sql.DB { return s.db }
 
-// timeLayout is a fixed-width UTC timestamp layout. Unlike time.RFC3339Nano it
-// never strips trailing fractional zeros, so stored values sort correctly as
-// text (RFC3339Nano would order "...05.5Z" before "...05Z" because '.' < 'Z').
-// Every write goes through formatTime.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string {
-	return t.UTC().Format(timeLayout)
-}
-
-// parseTimePtr parses a nullable timestamp column (nil when NULL or empty).
-func parseTimePtr(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-// parseTime parses a timestamp written by formatTime (the zero time if it is not one).
-func parseTime(v string) time.Time {
-	t, _ := time.Parse(timeLayout, v)
-	return t
-}
-
 func (s *SQLiteStore) UpsertWorker(ctx context.Context, w store.Worker) error {
 	if w.Agents == nil {
 		w.Agents = []string{}
@@ -148,7 +124,7 @@ func (s *SQLiteStore) UpsertWorker(ctx context.Context, w store.Worker) error {
 
 	var factsUpdated any
 	if w.FactsUpdatedAt != nil {
-		factsUpdated = formatTime(*w.FactsUpdatedAt)
+		factsUpdated = FormatTime(*w.FactsUpdatedAt)
 	}
 	if w.SID == "" {
 		// Keep the sid of a known machine; mint one the first time it is seen.
@@ -179,14 +155,14 @@ func (s *SQLiteStore) UpsertWorker(ctx context.Context, w store.Worker) error {
 			facts_updated_at = COALESCE(excluded.facts_updated_at, workers.facts_updated_at),
 			version = excluded.version
 	`, w.ID, w.SID, w.Name, w.HostGroup, w.OS, w.Arch, w.Isolation, string(w.PermissionMode),
-		string(agentsJSON), string(tagsJSON), w.Status, formatTime(w.LastSeenAt), w.FactsJSON, factsUpdated, w.Version)
+		string(agentsJSON), string(tagsJSON), w.Status, FormatTime(w.LastSeenAt), w.FactsJSON, factsUpdated, w.Version)
 	return err
 }
 
 func (s *SQLiteStore) TouchWorker(ctx context.Context, id string, seenAt time.Time) error {
 	res, err := s.exec(ctx, `
 		UPDATE workers SET status = 'online', last_seen_at = ? WHERE id = ?
-	`, formatTime(seenAt), id)
+	`, FormatTime(seenAt), id)
 	if err != nil {
 		return err
 	}
@@ -243,7 +219,7 @@ func (s *SQLiteStore) EnsureWorker(ctx context.Context, w store.Worker) (store.W
 			guest_kind = excluded.guest_kind,
 			guest_target = excluded.guest_target
 	`, w.ID, sid, w.Name, w.HostGroup, w.OS, w.Arch, w.Isolation, string(w.PermissionMode),
-		formatTime(w.LastSeenAt), w.Launch, w.SSHTarget, w.ParentWorkerID, w.GuestKind, w.GuestTarget); err != nil {
+		FormatTime(w.LastSeenAt), w.Launch, w.SSHTarget, w.ParentWorkerID, w.GuestKind, w.GuestTarget); err != nil {
 		return store.Worker{}, err
 	}
 	return s.GetWorker(ctx, w.ID)
@@ -255,7 +231,7 @@ func (s *SQLiteStore) SetWorkerLaunchState(ctx context.Context, id, state, errMs
 	}
 	res, err := s.exec(ctx, `
 		UPDATE workers SET launch_state = ?, launch_error = ?, launch_at = ? WHERE id = ?
-	`, state, errMsg, formatTime(at), id)
+	`, state, errMsg, FormatTime(at), id)
 	if err != nil {
 		return err
 	}
@@ -271,7 +247,7 @@ func (s *SQLiteStore) UpdateWorkerFacts(ctx context.Context, id, factsJSON strin
 	}
 	res, err := s.exec(ctx, `
 		UPDATE workers SET facts_json = ?, facts_updated_at = ? WHERE id = ?
-	`, factsJSON, formatTime(updatedAt), id)
+	`, factsJSON, FormatTime(updatedAt), id)
 	if err != nil {
 		return err
 	}
@@ -370,19 +346,19 @@ func scanWorker(scanner interface{ Scan(...any) error }) (store.Worker, error) {
 		return store.Worker{}, err
 	}
 	w.PermissionMode = store.PermissionMode(perm)
-	w.LastSeenAt = parseTime(lastSeen)
+	w.LastSeenAt = ParseTime(lastSeen)
 	w.FactsJSON = factsJSON
 	if factsUpdated.Valid && factsUpdated.String != "" {
-		ft := parseTime(factsUpdated.String)
+		ft := ParseTime(factsUpdated.String)
 		w.FactsUpdatedAt = &ft
 	}
 	if launchAt.Valid && launchAt.String != "" {
-		lt := parseTime(launchAt.String)
+		lt := ParseTime(launchAt.String)
 		w.LaunchAt = &lt
 	}
 	w.Drained = drained != 0
 	if drainedAt.Valid && drainedAt.String != "" {
-		dt := parseTime(drainedAt.String)
+		dt := ParseTime(drainedAt.String)
 		w.DrainedAt = &dt
 	}
 	w.AgentsUseGitBash = agentsUseGitBash != 0
@@ -483,7 +459,7 @@ func (s *SQLiteStore) MarkStaleWorkersOffline(ctx context.Context, cutoff time.T
 		UPDATE workers SET status = 'offline'
 		WHERE status = 'online' AND last_seen_at < ?
 		RETURNING id
-	`, formatTime(cutoff))
+	`, FormatTime(cutoff))
 	if err != nil {
 		return nil, err
 	}
@@ -551,10 +527,10 @@ func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.T
 	}
 	var startedAt, completedAt any
 	if t.StartedAt != nil {
-		startedAt = formatTime(*t.StartedAt)
+		startedAt = FormatTime(*t.StartedAt)
 	}
 	if t.CompletedAt != nil {
-		completedAt = formatTime(*t.CompletedAt)
+		completedAt = FormatTime(*t.CompletedAt)
 	}
 	pinned := 0
 	if spec.WorkerPinned {
@@ -574,7 +550,7 @@ func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.T
 		t.Agent, t.Model, t.SessionKind, t.Workdir, t.EffectiveDir, t.Branch, t.Mode, t.Origin, string(t.PermissionMode),
 		t.OrphanPolicy, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.DigestJSON, t.ExitCode,
 		causeJSON(t.Cause), t.SuspendedBy, t.ParentChatID, t.Title, t.IssueID, t.IssueTitle,
-		formatTime(t.CreatedAt), startedAt, completedAt, t.WorkKey, t.WorkKind,
+		FormatTime(t.CreatedAt), startedAt, completedAt, t.WorkKey, t.WorkKind,
 		spec.SelectorJSON, spec.PayloadJSON, pinned)
 	return err
 }
@@ -585,7 +561,7 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, chan
 		return "", "", fmt.Errorf("external task needs worker_id and external_id")
 	}
 	id, prev, created, err := s.upsertExternalTask(ctx, t, change)
-	if created && isUniqueConstraint(err) {
+	if created && IsUnique(err) {
 		// Another report of the same session created its row since the lookup: update it.
 		id, prev, _, err = s.upsertExternalTask(ctx, t, change)
 	}
@@ -626,10 +602,10 @@ func (s *SQLiteStore) upsertExternalTask(ctx context.Context, t store.Task, chan
 	if t.ProjectID == "" {
 		t.ProjectID = store.DefaultProjectID
 	}
-	var startedAt any = formatTime(now)
+	var startedAt any = FormatTime(now)
 	var completedAt any
 	if protocol.IsTerminalTaskStatus(t.Status) {
-		completedAt = formatTime(now)
+		completedAt = FormatTime(now)
 	}
 	var replace, restart bool // the conversation's fields; its start
 	switch change {
@@ -671,7 +647,7 @@ func (s *SQLiteStore) upsertExternalTask(ctx context.Context, t store.Task, chan
 	`, t.ID, t.SID, t.ExternalID, t.WorkerID, t.ProjectID, t.RepoID,
 		t.Agent, t.Model, t.SessionKind, t.Workdir, t.EffectiveDir, t.Branch, t.Mode, t.Origin, string(t.PermissionMode),
 		t.OrphanPolicy, t.Title, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.ExitCode, causeJSON(t.Cause),
-		formatTime(t.CreatedAt), startedAt, completedAt, t.Client, t.ParentTaskID, t.ContinuedInTaskID,
+		FormatTime(t.CreatedAt), startedAt, completedAt, t.Client, t.ParentTaskID, t.ContinuedInTaskID,
 		replace, replace, replace, restart)
 	if err != nil {
 		return "", "", created, err
@@ -701,7 +677,7 @@ func (s *SQLiteStore) UpdateTaskAssignment(ctx context.Context, id, workerID, ef
 }
 
 func (s *SQLiteStore) UpdateTaskStatus(ctx context.Context, id, status, summary, gitSummaryJSON string, exitCode *int, cause store.Cause) (string, error) {
-	now := formatTime(time.Now().UTC())
+	now := FormatTime(time.Now().UTC())
 	var startedExpr, completedExpr any
 	if status == protocol.TaskStatusRunning {
 		startedExpr = now
@@ -755,7 +731,7 @@ func (s *SQLiteStore) SetTaskParentChat(ctx context.Context, id, chatID string) 
 func (s *SQLiteStore) SetTaskNarration(ctx context.Context, id, narration string, at time.Time) error {
 	var atVal any
 	if narration != "" {
-		atVal = formatTime(at.UTC())
+		atVal = FormatTime(at.UTC())
 	}
 	return s.execOne(ctx, `UPDATE tasks SET narration = ?, narration_at = ? WHERE id = ?`, narration, atVal, id)
 }
@@ -773,12 +749,12 @@ func (s *SQLiteStore) SetTaskIssueFrom(ctx context.Context, id, status string) e
 
 // SetTaskTurnEnded records when the last turn of a chat-backed task's session ended.
 func (s *SQLiteStore) SetTaskTurnEnded(ctx context.Context, id string, at time.Time) error {
-	return s.execOne(ctx, `UPDATE tasks SET turn_ended_at = ? WHERE id = ?`, formatTime(at), id)
+	return s.execOne(ctx, `UPDATE tasks SET turn_ended_at = ? WHERE id = ?`, FormatTime(at), id)
 }
 
 // SetTaskAgentActive records when a chat-backed task's agent last reported activity.
 func (s *SQLiteStore) SetTaskAgentActive(ctx context.Context, id string, at time.Time) error {
-	return s.execOne(ctx, `UPDATE tasks SET agent_active_at = ? WHERE id = ?`, formatTime(at), id)
+	return s.execOne(ctx, `UPDATE tasks SET agent_active_at = ? WHERE id = ?`, FormatTime(at), id)
 }
 
 // execOne runs an UPDATE that must touch exactly one row (else ErrNotFound).
@@ -862,7 +838,7 @@ func (s *SQLiteStore) MarkTaskCheckoutsCleaned(ctx context.Context, id string, a
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.exec(ctx, `UPDATE tasks SET checkouts_cleaned_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
+	res, err := s.exec(ctx, `UPDATE tasks SET checkouts_cleaned_at = ? WHERE id = ?`, FormatTime(at.UTC()), id)
 	if err != nil {
 		return err
 	}
@@ -1014,29 +990,29 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	if strings.TrimSpace(checkoutsJSON) != "" {
 		_ = json.Unmarshal([]byte(checkoutsJSON), &t.Checkouts, protocol.JSONOptions)
 	}
-	t.CheckoutsCleanedAt = parseTimePtr(checkoutsCleaned)
+	t.CheckoutsCleanedAt = ParseNullTime(checkoutsCleaned)
 	t.Cause = parseCause(cause)
 	if exitCode.Valid {
 		ec := int(exitCode.Int64)
 		t.ExitCode = &ec
 	}
-	t.CreatedAt = parseTime(createdAt)
+	t.CreatedAt = ParseTime(createdAt)
 	if startedAt.Valid && startedAt.String != "" {
-		st := parseTime(startedAt.String)
+		st := ParseTime(startedAt.String)
 		t.StartedAt = &st
 	}
 	if completedAt.Valid && completedAt.String != "" {
-		ct := parseTime(completedAt.String)
+		ct := ParseTime(completedAt.String)
 		t.CompletedAt = &ct
 	}
 	if narrationAt.Valid && narrationAt.String != "" {
-		nt := parseTime(narrationAt.String)
+		nt := ParseTime(narrationAt.String)
 		t.NarrationAt = &nt
 	}
 	t.Keep = keep != 0
-	t.CompactedAt = parseTimePtr(compactedAt)
-	t.TurnEndedAt = parseTimePtr(turnEndedAt)
-	t.AgentActiveAt = parseTimePtr(agentActiveAt)
+	t.CompactedAt = ParseNullTime(compactedAt)
+	t.TurnEndedAt = ParseNullTime(turnEndedAt)
+	t.AgentActiveAt = ParseNullTime(agentActiveAt)
 	return t, nil
 }
 
@@ -1118,7 +1094,7 @@ func (s *SQLiteStore) AppendEvent(ctx context.Context, e store.TaskEvent) (int64
 	res, err := s.guardedExec(ctx, `
 		INSERT INTO task_events (task_id, kind, message, meta_json, created_at)
 		VALUES (?, ?, ?, ?, ?)
-	`, e.TaskID, e.Kind, e.Message, e.MetaJSON, formatTime(e.CreatedAt))
+	`, e.TaskID, e.Kind, e.Message, e.MetaJSON, FormatTime(e.CreatedAt))
 	if err != nil {
 		return 0, err
 	}
@@ -1195,7 +1171,7 @@ func (s *SQLiteStore) scanTaskEvents(ctx context.Context, q string, args ...any)
 		if err := rows.Scan(&e.ID, &e.TaskID, &e.Kind, &e.Message, &e.MetaJSON, &ts); err != nil {
 			return nil, err
 		}
-		e.CreatedAt = parseTime(ts)
+		e.CreatedAt = ParseTime(ts)
 		events = append(events, e)
 	}
 	return events, rows.Err()
@@ -1228,20 +1204,13 @@ func scanChatSession(scanner interface{ Scan(...any) error }) (store.ChatSession
 		return store.ChatSession{}, err
 	}
 	cs.Keep = keep != 0
-	cs.CompactedAt = parseTimePtr(compactedAt)
-	cs.CompactedBefore = parseTimePtr(compactedBefore)
+	cs.CompactedAt = ParseNullTime(compactedAt)
+	cs.CompactedBefore = ParseNullTime(compactedBefore)
 	cs.Cause = parseCause(cause)
 	cs.FleetTools = fleet != 0
-	cs.CreatedAt = parseTime(cAt)
-	cs.UpdatedAt = parseTime(uAt)
+	cs.CreatedAt = ParseTime(cAt)
+	cs.UpdatedAt = ParseTime(uAt)
 	return cs, nil
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 func (s *SQLiteStore) CreateChatSession(ctx context.Context, cs store.ChatSession) error {
@@ -1264,9 +1233,9 @@ func (s *SQLiteStore) CreateChatSession(ctx context.Context, cs store.ChatSessio
 	_, err := s.exec(ctx, `
 		INSERT INTO chat_sessions (`+chatSessionCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, cs.ID, cs.SID, cs.Title, cs.TitleSource, cs.Provider, cs.Model, formatTime(cs.CreatedAt), formatTime(cs.UpdatedAt),
+	`, cs.ID, cs.SID, cs.Title, cs.TitleSource, cs.Provider, cs.Model, FormatTime(cs.CreatedAt), FormatTime(cs.UpdatedAt),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode, cs.Cwd,
-		cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON, cs.MCPTokenHash,
+		cs.AgentSessionID, cs.Status, BoolInt(cs.FleetTools), cs.LastErrorJSON, cs.MCPTokenHash,
 		causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor, cs.QuestionID, cs.ForkOf, cs.ProjectID, cs.TaskID, cs.IssueID, cs.Origin, cs.ParentChatID,
 		cs.InputTokens, cs.OutputTokens, cs.CacheReadTokens, cs.CacheCreateTokens)
 	return err
@@ -1343,9 +1312,9 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 			project_id = ?, task_id = ?, issue_id = ?, origin = ?, parent_chat_id = ?,
 			input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_create_tokens = ?
 		WHERE id = ?
-	`, cs.Title, cs.TitleSource, cs.Provider, cs.Model, formatTime(time.Now().UTC()),
+	`, cs.Title, cs.TitleSource, cs.Provider, cs.Model, FormatTime(time.Now().UTC()),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode,
-		cs.Cwd, cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON,
+		cs.Cwd, cs.AgentSessionID, cs.Status, BoolInt(cs.FleetTools), cs.LastErrorJSON,
 		cs.MCPTokenHash, causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor,
 		cs.ProjectID, cs.TaskID, cs.IssueID, cs.Origin, cs.ParentChatID,
 		cs.InputTokens, cs.OutputTokens, cs.CacheReadTokens, cs.CacheCreateTokens, cs.ID)
@@ -1361,7 +1330,7 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 func (s *SQLiteStore) RenameChatSession(ctx context.Context, id, title string) error {
 	res, err := s.exec(ctx, `
 		UPDATE chat_sessions SET title = ?, title_source = ?, updated_at = ? WHERE id = ?
-	`, strings.TrimSpace(title), store.ChatTitleSourceUser, formatTime(time.Now().UTC()), id)
+	`, strings.TrimSpace(title), store.ChatTitleSourceUser, FormatTime(time.Now().UTC()), id)
 	if err != nil {
 		return err
 	}
@@ -1410,7 +1379,7 @@ func (s *SQLiteStore) AppendChatMessage(ctx context.Context, m store.ChatMessage
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = time.Now().UTC()
 	}
-	ts := formatTime(m.CreatedAt)
+	ts := FormatTime(m.CreatedAt)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -1453,7 +1422,7 @@ func (s *SQLiteStore) ListChatMessages(ctx context.Context, sessionID string) ([
 		if err := rows.Scan(&m.ID, &m.SessionID, &m.Role, &m.Content, &m.ToolJSON, &ts); err != nil {
 			return nil, err
 		}
-		m.CreatedAt = parseTime(ts)
+		m.CreatedAt = ParseTime(ts)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -1466,7 +1435,7 @@ func (s *SQLiteStore) RecordUsage(ctx context.Context, u store.UsageEvent) error
 	_, err := s.guardedExec(ctx, `
 		INSERT INTO usage_events (provider, model, account_id, input_tokens, output_tokens, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)
-	`, u.Provider, u.Model, u.AccountID, u.InputTokens, u.OutputTokens, formatTime(u.CreatedAt))
+	`, u.Provider, u.Model, u.AccountID, u.InputTokens, u.OutputTokens, FormatTime(u.CreatedAt))
 	return err
 }
 
@@ -1521,7 +1490,7 @@ func (s *SQLiteStore) UpsertSubscriptionQuota(ctx context.Context, q store.Subsc
 	}
 	var resetAt any
 	if q.ResetAt != nil {
-		resetAt = formatTime(*q.ResetAt)
+		resetAt = FormatTime(*q.ResetAt)
 	}
 	_, err := s.exec(ctx, `
 		INSERT INTO subscription_quotas (id, provider, label, window_label, used_percent, reset_at, source, worker_id, updated_at)
@@ -1533,7 +1502,7 @@ func (s *SQLiteStore) UpsertSubscriptionQuota(ctx context.Context, q store.Subsc
 			source = excluded.source,
 			worker_id = CASE WHEN excluded.worker_id != '' THEN excluded.worker_id ELSE subscription_quotas.worker_id END,
 			updated_at = excluded.updated_at
-	`, q.ID, q.Provider, q.Label, q.WindowLabel, q.UsedPercent, resetAt, q.Source, q.WorkerID, formatTime(q.UpdatedAt))
+	`, q.ID, q.Provider, q.Label, q.WindowLabel, q.UsedPercent, resetAt, q.Source, q.WorkerID, FormatTime(q.UpdatedAt))
 	return err
 }
 
@@ -1557,10 +1526,10 @@ func (s *SQLiteStore) ListSubscriptionQuotas(ctx context.Context) ([]store.Subsc
 			return nil, err
 		}
 		if resetAt.Valid && resetAt.String != "" {
-			rt := parseTime(resetAt.String)
+			rt := ParseTime(resetAt.String)
 			q.ResetAt = &rt
 		}
-		q.UpdatedAt = parseTime(updatedAt)
+		q.UpdatedAt = ParseTime(updatedAt)
 		out = append(out, q)
 	}
 	return out, rows.Err()
@@ -1604,7 +1573,7 @@ func (s *SQLiteStore) SetSettings(ctx context.Context, kv map[string]string) err
 	if err != nil {
 		return err
 	}
-	ts := formatTime(time.Now().UTC())
+	ts := FormatTime(time.Now().UTC())
 	for k, v := range kv {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
@@ -1637,7 +1606,7 @@ func (s *SQLiteStore) UpsertMemory(ctx context.Context, m store.MemoryEntry) err
 			summary = excluded.summary,
 			meta_json = excluded.meta_json,
 			updated_at = excluded.updated_at
-	`, m.ID, m.Scope, m.Key, m.Summary, m.MetaJSON, formatTime(m.UpdatedAt))
+	`, m.ID, m.Scope, m.Key, m.Summary, m.MetaJSON, FormatTime(m.UpdatedAt))
 	return err
 }
 
@@ -1674,7 +1643,7 @@ func (s *SQLiteStore) ListMemory(ctx context.Context, scope string, limit int) (
 		if err := rows.Scan(&e.ID, &e.Scope, &e.Key, &e.Summary, &e.MetaJSON, &ts); err != nil {
 			return nil, err
 		}
-		e.UpdatedAt = parseTime(ts)
+		e.UpdatedAt = ParseTime(ts)
 		out = append(out, e)
 	}
 	return out, rows.Err()

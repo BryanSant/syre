@@ -76,7 +76,7 @@ func (s *SQLiteStore) compactTasks(ctx context.Context, now, cutoff time.Time, l
 		  AND t.status IN `+terminalTaskStatuses+` AND t.keep = 0
 		  AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.released_at IS NULL AND h.task_id = t.id)
 		ORDER BY t.completed_at LIMIT ?
-	`, formatTime(cutoff), min(limit, 50))
+	`, FormatTime(cutoff), min(limit, 50))
 	if err != nil {
 		return res, err
 	}
@@ -105,7 +105,7 @@ func (s *SQLiteStore) compactTasks(ctx context.Context, now, cutoff time.Time, l
 		full := n == budget // the budget ran out: the task may have more to drop
 		budget -= n
 		if !full {
-			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET compacted_at = ? WHERE id = ?`, formatTime(now), id); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET compacted_at = ? WHERE id = ?`, FormatTime(now), id); err != nil {
 				return res, err
 			}
 			res.Items++
@@ -121,7 +121,7 @@ func (s *SQLiteStore) compactTasks(ctx context.Context, now, cutoff time.Time, l
 // seen yet are read.
 func (s *SQLiteStore) compactChats(ctx context.Context, now, cutoff time.Time, limit int) (store.CompactBatchResult, error) {
 	var res store.CompactBatchResult
-	cut := formatTime(cutoff)
+	cut := FormatTime(cutoff)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return res, err
@@ -222,7 +222,7 @@ func (s *SQLiteStore) compactChats(ctx context.Context, now, cutoff time.Time, l
 		args := []any{through, c.id}
 		if n > 0 {
 			set += `, compacted_at = ?3, compacted_before = ?4`
-			args = append(args, formatTime(now), cut)
+			args = append(args, FormatTime(now), cut)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE chat_sessions SET `+set+` WHERE id = ?2`, args...); err != nil {
 			return res, err
@@ -247,7 +247,7 @@ func (s *SQLiteStore) compactFleet(ctx context.Context, fullBefore, summaryBefor
 			  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = f.task_id AND (t.keep = 1 OR t.status NOT IN `+terminalTaskStatuses+`))
 			  AND NOT EXISTS (SELECT 1 FROM chat_sessions c WHERE c.id = f.chat_id AND c.keep = 1)
 			ORDER BY f.created_at LIMIT ?3)
-	`, formatTime(fullBefore), formatTime(summaryBefore), limit)
+	`, FormatTime(fullBefore), FormatTime(summaryBefore), limit)
 	if err != nil {
 		return res, err
 	}
@@ -262,7 +262,7 @@ func (s *SQLiteStore) compactFleet(ctx context.Context, fullBefore, summaryBefor
 // restarts: a call is counted exactly once.
 func (s *SQLiteStore) compactUsage(ctx context.Context, now time.Time, p store.RetentionPolicy, limit int) (store.CompactBatchResult, error) {
 	var res store.CompactBatchResult
-	rawBefore := formatTime(now.Add(-p.UsageRaw).Truncate(24 * time.Hour))
+	rawBefore := FormatTime(now.Add(-p.UsageRaw).Truncate(24 * time.Hour))
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return res, err
@@ -336,12 +336,12 @@ func (s *SQLiteStore) CheckpointWAL(ctx context.Context) error {
 
 // SetTaskKeep pins or unpins a task.
 func (s *SQLiteStore) SetTaskKeep(ctx context.Context, id string, keep bool) error {
-	return s.execOne(ctx, `UPDATE tasks SET keep = ? WHERE id = ?`, boolInt(keep), id)
+	return s.execOne(ctx, `UPDATE tasks SET keep = ? WHERE id = ?`, BoolInt(keep), id)
 }
 
 // SetChatKeep pins or unpins a chat.
 func (s *SQLiteStore) SetChatKeep(ctx context.Context, id string, keep bool) error {
-	return s.execOne(ctx, `UPDATE chat_sessions SET keep = ? WHERE id = ?`, boolInt(keep), id)
+	return s.execOne(ctx, `UPDATE chat_sessions SET keep = ? WHERE id = ?`, BoolInt(keep), id)
 }
 
 // storageChatEvents is the interim kind of the chat_events table, split afterwards

@@ -40,16 +40,6 @@ var _ githost.Store = (*Store)(nil)
 // New returns the store in db, appending events to outbox.
 func New(db *sql.DB, outbox *eventsql.Outbox) *Store { return &Store{db: db, outbox: outbox} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) //nolint:errcheck // the column is only ever written by formatTime
-	return t
-}
-
 const cols = `repo_id, project_id, dir, created_at`
 
 func scan(row interface{ Scan(...any) error }) (githost.Repo, error) {
@@ -61,13 +51,13 @@ func scan(row interface{ Scan(...any) error }) (githost.Repo, error) {
 		}
 		return githost.Repo{}, err
 	}
-	r.CreatedAt = parseTime(created)
+	r.CreatedAt = sqlite.ParseTime(created)
 	return r, nil
 }
 
 // Create records a hosted repo.
 func (s *Store) Create(ctx context.Context, r githost.Repo) error {
-	now := formatTime(r.CreatedAt)
+	now := sqlite.FormatTime(r.CreatedAt)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO hosted_repos (`+cols+`, refs_json, updated_at) VALUES (?, ?, ?, ?, '{}', ?)`,
 		r.RepoID, r.ProjectID, r.Dir, now, now)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
@@ -136,7 +126,7 @@ func (s *Store) RecordRefs(ctx context.Context, repoID string, refs githost.Refs
 	}
 	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
 	res, err := tx.ExecContext(ctx, `UPDATE hosted_repos SET refs_json = ?, updated_at = ? WHERE repo_id = ?`,
-		string(raw), formatTime(time.Now()), repoID)
+		string(raw), sqlite.FormatTime(time.Now()), repoID)
 	if err != nil {
 		return err
 	}
@@ -168,7 +158,7 @@ func scanRemoteHead(sc interface{ Scan(...any) error }) (githost.RemoteHead, err
 	if err := sc.Scan(&h.RepoID, &h.Branch, &h.SHA, &h.Failures, &h.Error, &checked, &next, &changed); err != nil {
 		return h, err
 	}
-	h.CheckedAt, h.NextAt, h.ChangedAt = parseTime(checked), parseTime(next), parseTime(changed)
+	h.CheckedAt, h.NextAt, h.ChangedAt = sqlite.ParseTime(checked), sqlite.ParseTime(next), sqlite.ParseTime(changed)
 	return h, nil
 }
 
@@ -209,7 +199,7 @@ func (s *Store) PutRemoteHead(ctx context.Context, h githost.RemoteHead, evs ...
 	if _, err := tx.ExecContext(ctx, `INSERT INTO remote_heads (`+remoteHeadCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (repo_id) DO UPDATE SET branch = excluded.branch, sha = excluded.sha, failures = excluded.failures,
 		error = excluded.error, checked_at = excluded.checked_at, next_at = excluded.next_at, changed_at = excluded.changed_at`,
-		h.RepoID, h.Branch, h.SHA, h.Failures, h.Error, formatTime(h.CheckedAt), formatTime(h.NextAt), formatTime(h.ChangedAt)); err != nil {
+		h.RepoID, h.Branch, h.SHA, h.Failures, h.Error, sqlite.FormatTime(h.CheckedAt), sqlite.FormatTime(h.NextAt), sqlite.FormatTime(h.ChangedAt)); err != nil {
 		return err
 	}
 	if len(evs) > 0 {

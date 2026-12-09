@@ -33,13 +33,13 @@ func scanOverride(sc interface{ Scan(...any) error }) (store.Override, error) {
 		}
 		return store.Override{}, err
 	}
-	o.CreatedAt = parseTime(cAt)
-	o.DecidedAt = scanNullTime(decided)
-	o.ApprovedAt = scanNullTime(approved)
-	o.ExpiresAt = scanNullTime(expires)
-	o.EndedAt = scanNullTime(ended)
-	o.FirstUsedAt = scanNullTime(firstUsed)
-	o.LastUsedAt = scanNullTime(lastUsed)
+	o.CreatedAt = ParseTime(cAt)
+	o.DecidedAt = ParseNullTime(decided)
+	o.ApprovedAt = ParseNullTime(approved)
+	o.ExpiresAt = ParseNullTime(expires)
+	o.EndedAt = ParseNullTime(ended)
+	o.FirstUsedAt = ParseNullTime(firstUsed)
+	o.LastUsedAt = ParseNullTime(lastUsed)
 	if rules != "" {
 		_ = json.Unmarshal([]byte(rules), &o.Rules)
 	}
@@ -61,8 +61,8 @@ func (s *SQLiteStore) CreateOverride(ctx context.Context, o store.Override) (sto
 	_, err := s.exec(ctx, `INSERT INTO override_requests (`+overrideCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		o.ID, o.SID, o.ChatID, o.ScopeKind, o.WorkerID, o.TaskID, o.TargetChatID, o.HoldID,
-		o.DurationSeconds, o.Reason, o.Consequences, o.Status, formatTime(o.CreatedAt), nullTime(o.DecidedAt), o.DecidedBy, o.DecisionNote,
-		nullTime(o.ApprovedAt), nullTime(o.ExpiresAt), nullTime(o.EndedAt), o.UseCount, nullTime(o.FirstUsedAt), nullTime(o.LastUsedAt), rulesJSON(o.Rules))
+		o.DurationSeconds, o.Reason, o.Consequences, o.Status, FormatTime(o.CreatedAt), FormatNullTime(o.DecidedAt), o.DecidedBy, o.DecisionNote,
+		FormatNullTime(o.ApprovedAt), FormatNullTime(o.ExpiresAt), FormatNullTime(o.EndedAt), o.UseCount, FormatNullTime(o.FirstUsedAt), FormatNullTime(o.LastUsedAt), rulesJSON(o.Rules))
 	return o, err
 }
 
@@ -116,12 +116,12 @@ func (s *SQLiteStore) DecideOverride(ctx context.Context, id, status, by, note s
 	}
 	var approved any
 	if status == store.OverrideApproved {
-		approved = formatTime(at)
+		approved = FormatTime(at)
 	}
 	res, err := s.exec(ctx, `
 		UPDATE override_requests SET status = ?, decided_at = ?, decided_by = ?, decision_note = ?, approved_at = ?, expires_at = ?
 		WHERE id = ? AND status = ?
-	`, status, formatTime(at), by, note, approved, nullTime(expiresAt), id, store.OverridePending)
+	`, status, FormatTime(at), by, note, approved, FormatNullTime(expiresAt), id, store.OverridePending)
 	if err != nil {
 		return false, err
 	}
@@ -132,7 +132,7 @@ func (s *SQLiteStore) DecideOverride(ctx context.Context, id, status, by, note s
 // ExpireOverride ends an approved override.
 func (s *SQLiteStore) ExpireOverride(ctx context.Context, id string, at time.Time) (bool, error) {
 	res, err := s.exec(ctx, `UPDATE override_requests SET status = ?, ended_at = ? WHERE id = ? AND status = ?`,
-		store.OverrideExpired, formatTime(at), id, store.OverrideApproved)
+		store.OverrideExpired, FormatTime(at), id, store.OverrideApproved)
 	if err != nil {
 		return false, err
 	}
@@ -142,7 +142,7 @@ func (s *SQLiteStore) ExpireOverride(ctx context.Context, id string, at time.Tim
 
 // MarkOverrideUsed counts one use of an override.
 func (s *SQLiteStore) MarkOverrideUsed(ctx context.Context, id string, at time.Time) error {
-	ts := formatTime(at)
+	ts := FormatTime(at)
 	_, err := s.exec(ctx, `
 		UPDATE override_requests SET use_count = use_count + 1, first_used_at = COALESCE(first_used_at, ?), last_used_at = ?
 		WHERE id = ?
@@ -168,11 +168,11 @@ func scanVeto(sc interface{ Scan(...any) error }) (store.Veto, error) {
 		}
 		return store.Veto{}, err
 	}
-	v.CreatedAt = parseTime(cAt)
-	v.DeliveredAt = scanNullTime(delivered)
-	v.AckedAt = scanNullTime(acked)
-	v.EscalatedAt = scanNullTime(escalated)
-	v.DismissedAt = scanNullTime(dismissed)
+	v.CreatedAt = ParseTime(cAt)
+	v.DeliveredAt = ParseNullTime(delivered)
+	v.AckedAt = ParseNullTime(acked)
+	v.EscalatedAt = ParseNullTime(escalated)
+	v.DismissedAt = ParseNullTime(dismissed)
 	return v, nil
 }
 
@@ -185,9 +185,9 @@ func (s *SQLiteStore) CreateVeto(ctx context.Context, v store.Veto) (store.Veto,
 		v.CreatedAt = time.Now().UTC()
 	}
 	_, err := s.exec(ctx, `INSERT INTO vetoes (`+vetoCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		v.ID, v.SID, v.Reason, v.Note, v.Summary, v.WorkerID, v.TaskID, v.ChatID, v.FleetEventID, formatTime(v.CreatedAt),
-		nullTime(v.DeliveredAt), v.DeliveredChatID, v.DeliveredTurnID, nullTime(v.AckedAt), v.AckedChatID,
-		nullTime(v.EscalatedAt), nullTime(v.DismissedAt), v.DismissedBy)
+		v.ID, v.SID, v.Reason, v.Note, v.Summary, v.WorkerID, v.TaskID, v.ChatID, v.FleetEventID, FormatTime(v.CreatedAt),
+		FormatNullTime(v.DeliveredAt), v.DeliveredChatID, v.DeliveredTurnID, FormatNullTime(v.AckedAt), v.AckedChatID,
+		FormatNullTime(v.EscalatedAt), FormatNullTime(v.DismissedAt), v.DismissedBy)
 	return v, err
 }
 
@@ -222,7 +222,7 @@ func (s *SQLiteStore) ListVetoes(ctx context.Context, f store.VetoFilter) ([]sto
 	}
 	if !f.Since.IsZero() {
 		where = append(where, "created_at >= ?")
-		args = append(args, formatTime(f.Since))
+		args = append(args, FormatTime(f.Since))
 	}
 	limit := f.Limit
 	if limit <= 0 {
@@ -243,7 +243,7 @@ func (s *SQLiteStore) MarkVetoesDelivered(ctx context.Context, fleetEventIDs []i
 		return nil, nil
 	}
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(fleetEventIDs)), ",")
-	args := []any{formatTime(at), chatID, turnID}
+	args := []any{FormatTime(at), chatID, turnID}
 	sel := make([]any, 0, len(fleetEventIDs))
 	for _, id := range fleetEventIDs {
 		sel = append(sel, id)
@@ -271,7 +271,7 @@ func (s *SQLiteStore) AckVetoes(ctx context.Context, chatID, turnID string, at t
 	var out []store.Veto
 	for _, v := range open {
 		res, err := s.exec(ctx, `UPDATE vetoes SET acked_at = ?, acked_chat_id = ? WHERE id = ? AND acked_at IS NULL AND dismissed_at IS NULL`,
-			formatTime(at), chatID, v.ID)
+			FormatTime(at), chatID, v.ID)
 		if err != nil {
 			return out, err
 		}
@@ -287,7 +287,7 @@ func (s *SQLiteStore) AckVetoes(ctx context.Context, chatID, turnID string, at t
 // EscalateVeto marks an open veto escalated.
 func (s *SQLiteStore) EscalateVeto(ctx context.Context, id string, at time.Time) (bool, error) {
 	res, err := s.exec(ctx, `UPDATE vetoes SET escalated_at = ?
-		WHERE id = ? AND escalated_at IS NULL AND acked_at IS NULL AND dismissed_at IS NULL`, formatTime(at), id)
+		WHERE id = ? AND escalated_at IS NULL AND acked_at IS NULL AND dismissed_at IS NULL`, FormatTime(at), id)
 	if err != nil {
 		return false, err
 	}
@@ -298,7 +298,7 @@ func (s *SQLiteStore) EscalateVeto(ctx context.Context, id string, at time.Time)
 // DismissVeto closes an open veto without acknowledgement.
 func (s *SQLiteStore) DismissVeto(ctx context.Context, id, by string, at time.Time) (bool, error) {
 	res, err := s.exec(ctx, `UPDATE vetoes SET dismissed_at = ?, dismissed_by = ?
-		WHERE id = ? AND acked_at IS NULL AND dismissed_at IS NULL`, formatTime(at), by, id)
+		WHERE id = ? AND acked_at IS NULL AND dismissed_at IS NULL`, FormatTime(at), by, id)
 	if err != nil {
 		return false, err
 	}

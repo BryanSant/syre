@@ -23,7 +23,7 @@ func (s *SQLiteStore) GetSpoolState(ctx context.Context, workerID string) (store
 	if err != nil {
 		return st, err
 	}
-	st.AppliedSeq, st.UpdatedAt = uint64(max(applied, 0)), parseTime(at)
+	st.AppliedSeq, st.UpdatedAt = uint64(max(applied, 0)), ParseTime(at)
 	return st, nil
 }
 
@@ -33,7 +33,7 @@ func (s *SQLiteStore) ResetSpoolEpoch(ctx context.Context, workerID, epoch strin
 		INSERT INTO worker_spool (worker_id, epoch, applied_seq, updated_at)
 		SELECT ?1, ?2, 0, ?3 WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?1)
 		ON CONFLICT (worker_id) DO UPDATE SET epoch = excluded.epoch, applied_seq = 0, updated_at = excluded.updated_at
-	`, workerID, epoch, formatTime(time.Now()))
+	`, workerID, epoch, FormatTime(time.Now()))
 	return err
 }
 
@@ -54,7 +54,7 @@ func advanceSpool(ctx context.Context, db execer, workerID string, seq uint64) (
 		SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?1)
 		ON CONFLICT (worker_id) DO UPDATE SET applied_seq = excluded.applied_seq, updated_at = excluded.updated_at
 		WHERE worker_spool.applied_seq < excluded.applied_seq
-	`, workerID, int64(seq), formatTime(time.Now()))
+	`, workerID, int64(seq), FormatTime(time.Now()))
 	if err != nil {
 		return false, err
 	}

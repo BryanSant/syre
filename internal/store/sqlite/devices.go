@@ -11,7 +11,7 @@ import (
 )
 
 // Device credentials and pairing codes (SYR-W0P8B, SYR-V5JZB, SYR-A29CT). Timestamps
-// are fixed-width UTC text (formatTime), so they compare correctly as strings in SQL.
+// are fixed-width UTC text (FormatTime), so they compare correctly as strings in SQL.
 
 const deviceCols = `id, sid, name, kind, secret_hash, created_at, created_by, last_used_at,
 	last_ip, last_user_agent, expires_at, revoked_at`
@@ -29,10 +29,10 @@ func scanDevice(sc interface{ Scan(...any) error }) (store.Device, error) {
 		}
 		return store.Device{}, err
 	}
-	d.CreatedAt = parseTime(created)
-	d.LastUsedAt = parseTime(used)
-	d.ExpiresAt = parseTime(expires)
-	d.RevokedAt = scanNullTime(revoked)
+	d.CreatedAt = ParseTime(created)
+	d.LastUsedAt = ParseTime(used)
+	d.ExpiresAt = ParseTime(expires)
+	d.RevokedAt = ParseNullTime(revoked)
 	return d, nil
 }
 
@@ -61,8 +61,8 @@ func (s *SQLiteStore) prepareDevice(ctx context.Context, d *store.Device) error 
 
 func insertDevice(ctx context.Context, ex execer, d store.Device) error {
 	_, err := ex.ExecContext(ctx, `INSERT INTO devices (`+deviceCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.ID, d.SID, d.Name, d.Kind, d.SecretHash, formatTime(d.CreatedAt), d.CreatedBy, formatTime(d.LastUsedAt),
-		d.LastIP, d.LastUserAgent, formatTime(d.ExpiresAt), nullTime(d.RevokedAt))
+		d.ID, d.SID, d.Name, d.Kind, d.SecretHash, FormatTime(d.CreatedAt), d.CreatedBy, FormatTime(d.LastUsedAt),
+		d.LastIP, d.LastUserAgent, FormatTime(d.ExpiresAt), FormatNullTime(d.RevokedAt))
 	return err
 }
 
@@ -109,7 +109,7 @@ func (s *SQLiteStore) ListDevices(ctx context.Context) ([]store.Device, error) {
 // TouchDevice records a use of an active device.
 func (s *SQLiteStore) TouchDevice(ctx context.Context, id string, at, expiresAt time.Time, ip, userAgent string) error {
 	_, err := s.exec(ctx, `UPDATE devices SET last_used_at = ?, expires_at = ?, last_ip = ?, last_user_agent = ?
-		WHERE id = ? AND revoked_at IS NULL`, formatTime(at), formatTime(expiresAt), ip, userAgent, id)
+		WHERE id = ? AND revoked_at IS NULL`, FormatTime(at), FormatTime(expiresAt), ip, userAgent, id)
 	return err
 }
 
@@ -127,7 +127,7 @@ func (s *SQLiteStore) RenameDevice(ctx context.Context, id, name string) error {
 
 // RevokeDevice revokes an active device.
 func (s *SQLiteStore) RevokeDevice(ctx context.Context, id string, at time.Time) (bool, error) {
-	res, err := s.exec(ctx, `UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, formatTime(at), id)
+	res, err := s.exec(ctx, `UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, FormatTime(at), id)
 	if err != nil {
 		return false, err
 	}
@@ -151,11 +151,11 @@ func scanPairingCode(sc interface{ Scan(...any) error }) (store.PairingCode, err
 		}
 		return store.PairingCode{}, err
 	}
-	p.CreatedAt = parseTime(created)
-	p.ExpiresAt = parseTime(expires)
-	p.ApprovedAt = scanNullTime(approved)
-	p.DeniedAt = scanNullTime(denied)
-	p.RedeemedAt = scanNullTime(redeemed)
+	p.CreatedAt = ParseTime(created)
+	p.ExpiresAt = ParseTime(expires)
+	p.ApprovedAt = ParseNullTime(approved)
+	p.DeniedAt = ParseNullTime(denied)
+	p.RedeemedAt = ParseNullTime(redeemed)
 	return p, nil
 }
 
@@ -176,8 +176,8 @@ func (s *SQLiteStore) CreatePairingCode(ctx context.Context, p store.PairingCode
 	_, err := s.exec(ctx, `INSERT INTO pairing_codes (`+pairingCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.SID, p.Purpose, p.CodeHash, p.PollHash, p.Kind, p.DeviceName, p.CreatedBy, p.CreatedIP,
-		formatTime(p.CreatedAt), formatTime(p.ExpiresAt), nullTime(p.ApprovedAt), p.ApprovedBy,
-		nullTime(p.DeniedAt), nullTime(p.RedeemedAt), p.DeviceID)
+		FormatTime(p.CreatedAt), FormatTime(p.ExpiresAt), FormatNullTime(p.ApprovedAt), p.ApprovedBy,
+		FormatNullTime(p.DeniedAt), FormatNullTime(p.RedeemedAt), p.DeviceID)
 	return p, err
 }
 
@@ -205,7 +205,7 @@ func (s *SQLiteStore) DecidePairingCode(ctx context.Context, id string, approve 
 	}
 	res, err := s.exec(ctx, `UPDATE pairing_codes SET `+col+` = ?, approved_by = ?
 		WHERE id = ? AND purpose = ? AND approved_at IS NULL AND denied_at IS NULL AND redeemed_at IS NULL
-		AND expires_at > ?`, formatTime(at), by, id, store.PairingPurposeLogin, formatTime(at))
+		AND expires_at > ?`, FormatTime(at), by, id, store.PairingPurposeLogin, FormatTime(at))
 	if err != nil {
 		return false, err
 	}
@@ -226,7 +226,7 @@ func (s *SQLiteStore) RedeemPairingCode(ctx context.Context, codeID string, d st
 	res, err := tx.ExecContext(ctx, `UPDATE pairing_codes SET redeemed_at = ?, device_id = ?
 		WHERE id = ? AND redeemed_at IS NULL AND denied_at IS NULL AND expires_at > ?
 		AND (purpose IN (?, ?) OR approved_at IS NOT NULL)`,
-		formatTime(at), d.ID, codeID, formatTime(at), store.PairingPurposePair, store.PairingPurposeLaunch)
+		FormatTime(at), d.ID, codeID, FormatTime(at), store.PairingPurposePair, store.PairingPurposeLaunch)
 	if err != nil {
 		return d, false, err
 	}
@@ -244,7 +244,7 @@ func (s *SQLiteStore) RedeemPairingCode(ctx context.Context, codeID string, d st
 
 // PruneAuth deletes stale pairing codes and dead devices.
 func (s *SQLiteStore) PruneAuth(ctx context.Context, cutoff time.Time) error {
-	c := formatTime(cutoff)
+	c := FormatTime(cutoff)
 	if _, err := s.exec(ctx, `DELETE FROM pairing_codes WHERE expires_at < ?`, c); err != nil {
 		return err
 	}

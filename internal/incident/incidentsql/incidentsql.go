@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
@@ -49,44 +48,6 @@ var _ incident.Store = (*Store)(nil)
 // New returns the store in db, appending events to outbox.
 func New(db *sql.DB, outbox *eventsql.Outbox) *Store { return &Store{db: db, outbox: outbox} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) // written by formatTime: a zero time means the column was empty
-	return t
-}
-
-func nullTime(t *time.Time) any {
-	if t == nil {
-		return nil
-	}
-	return formatTime(*t)
-}
-
-func scanNullTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-// rollback abandons tx: deferred by every transaction, it does nothing once Commit ran
-// (the error it then returns, sql.ErrTxDone, says only that).
-func rollback(tx *sql.Tx) {
-	_ = tx.Rollback() // nothing to report: committed already, or the change is abandoned
-}
-
 const cols = `id, sid, fingerprint, project_id, environment_id, environment, service, repo_id, kind, signature, state, count, opens,
 	detail, log_tail, interval_ms, flapping, release_id, release_sid, machine_id, issue_id, issue_ref, decision, rolled_back_id,
 	rolled_back_sid, rollback_id, rollback_sid, responded, first_seen, last_seen, opened_at, green_since, resolved_at, updated_at`
@@ -109,17 +70,12 @@ func scan(r scanner) (incident.Incident, error) {
 		return i, err
 	}
 	i.Kind, i.State, i.Decision, i.Flapping = protocol.CheckKind(kind), incident.State(state), incident.Decision(decision), flapping != 0
-	i.FirstSeen, i.LastSeen, i.OpenedAt, i.UpdatedAt = parseTime(firstSeen), parseTime(lastSeen), parseTime(openedAt), parseTime(updated)
-	i.GreenSince, i.ResolvedAt = scanNullTime(green), scanNullTime(resolved)
+	i.FirstSeen, i.LastSeen, i.OpenedAt, i.UpdatedAt = sqlite.ParseTime(firstSeen), sqlite.ParseTime(lastSeen), sqlite.ParseTime(openedAt), sqlite.ParseTime(updated)
+	i.GreenSince, i.ResolvedAt = sqlite.ParseNullTime(green), sqlite.ParseNullTime(resolved)
 	return i, nil
 }
 
-func notFound(err error, what string) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %s", incident.ErrNotFound, what)
-	}
-	return err
-}
+func notFound(err error, what string) error { return sqlite.NotFound(err, incident.ErrNotFound, what) }
 
 // Get returns an incident.
 func (s *Store) Get(ctx context.Context, id string) (incident.Incident, error) {
@@ -231,7 +187,7 @@ func (s *Store) Create(ctx context.Context, inc incident.Incident, m incident.Ma
 	if err != nil {
 		return inc, err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO incidents (`+cols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		values(inc)...); err != nil {
 		return inc, err
@@ -252,10 +208,10 @@ func (s *Store) Create(ctx context.Context, inc incident.Incident, m incident.Ma
 
 func values(i incident.Incident) []any {
 	return []any{i.ID, i.SID, i.Fingerprint, i.ProjectID, i.EnvironmentID, i.Environment, i.Service, i.RepoID, string(i.Kind), i.Signature,
-		string(i.State), i.Count, i.Opens, i.Detail, i.LogTail, i.IntervalMS, boolInt(i.Flapping), i.ReleaseID, i.ReleaseSID, i.MachineID,
+		string(i.State), i.Count, i.Opens, i.Detail, i.LogTail, i.IntervalMS, sqlite.BoolInt(i.Flapping), i.ReleaseID, i.ReleaseSID, i.MachineID,
 		i.IssueID, i.IssueRef, string(i.Decision), i.RolledBackID, i.RolledBackSID, i.RollbackID, i.RollbackSID, i.Responded,
-		formatTime(i.FirstSeen), formatTime(i.LastSeen), formatTime(i.OpenedAt), nullTime(i.GreenSince), nullTime(i.ResolvedAt),
-		formatTime(i.UpdatedAt)}
+		sqlite.FormatTime(i.FirstSeen), sqlite.FormatTime(i.LastSeen), sqlite.FormatTime(i.OpenedAt), sqlite.FormatNullTime(i.GreenSince), sqlite.FormatNullTime(i.ResolvedAt),
+		sqlite.FormatTime(i.UpdatedAt)}
 }
 
 // Update replaces an incident's row and records a machine's report, timeline entries
@@ -265,15 +221,15 @@ func (s *Store) Update(ctx context.Context, inc incident.Incident, m *incident.M
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	if _, err := tx.ExecContext(ctx, `UPDATE incidents SET repo_id = ?, state = ?, count = ?, opens = ?, detail = ?, log_tail = ?,
 		interval_ms = ?, flapping = ?, release_id = ?, release_sid = ?, machine_id = ?, issue_id = ?, issue_ref = ?, decision = ?,
 		rolled_back_id = ?, rolled_back_sid = ?, rollback_id = ?, rollback_sid = ?, responded = ?, last_seen = ?, opened_at = ?,
 		green_since = ?, resolved_at = ?, updated_at = ? WHERE id = ?`,
-		inc.RepoID, string(inc.State), inc.Count, inc.Opens, inc.Detail, inc.LogTail, inc.IntervalMS, boolInt(inc.Flapping), inc.ReleaseID,
+		inc.RepoID, string(inc.State), inc.Count, inc.Opens, inc.Detail, inc.LogTail, inc.IntervalMS, sqlite.BoolInt(inc.Flapping), inc.ReleaseID,
 		inc.ReleaseSID, inc.MachineID, inc.IssueID, inc.IssueRef, string(inc.Decision), inc.RolledBackID, inc.RolledBackSID, inc.RollbackID,
-		inc.RollbackSID, inc.Responded, formatTime(inc.LastSeen), formatTime(inc.OpenedAt), nullTime(inc.GreenSince),
-		nullTime(inc.ResolvedAt), formatTime(inc.UpdatedAt), inc.ID); err != nil {
+		inc.RollbackSID, inc.Responded, sqlite.FormatTime(inc.LastSeen), sqlite.FormatTime(inc.OpenedAt), sqlite.FormatNullTime(inc.GreenSince),
+		sqlite.FormatNullTime(inc.ResolvedAt), sqlite.FormatTime(inc.UpdatedAt), inc.ID); err != nil {
 		return err
 	}
 	if m != nil {
@@ -293,7 +249,7 @@ func (s *Store) Update(ctx context.Context, inc incident.Incident, m *incident.M
 func putMachine(ctx context.Context, tx *sql.Tx, id string, m incident.MachineState) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO incident_machines (incident_id, machine_id, state, at) VALUES (?, ?, ?, ?)
 		ON CONFLICT (incident_id, machine_id) DO UPDATE SET state = excluded.state, at = excluded.at`,
-		id, m.MachineID, string(m.State), formatTime(m.At))
+		id, m.MachineID, string(m.State), sqlite.FormatTime(m.At))
 	return err
 }
 
@@ -308,7 +264,7 @@ func appendTimeline(ctx context.Context, tx *sql.Tx, id string, entries []incide
 	for _, e := range entries {
 		seq++
 		if _, err := tx.ExecContext(ctx, `INSERT INTO incident_timeline (incident_id, seq, at, kind, note) VALUES (?, ?, ?, ?, ?)`,
-			id, seq, formatTime(e.At), string(e.Kind), e.Note); err != nil {
+			id, seq, sqlite.FormatTime(e.At), string(e.Kind), e.Note); err != nil {
 			return err
 		}
 	}
@@ -345,7 +301,7 @@ func (s *Store) Machines(ctx context.Context, id string) ([]incident.MachineStat
 		if err := rows.Scan(&m.MachineID, &state, &at); err != nil {
 			return nil, err
 		}
-		m.State, m.At = protocol.CheckState(state), parseTime(at)
+		m.State, m.At = protocol.CheckState(state), sqlite.ParseTime(at)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -369,7 +325,7 @@ func (s *Store) Timeline(ctx context.Context, id string, limit int) ([]incident.
 		if err := rows.Scan(&at, &kind, &e.Note); err != nil {
 			return nil, err
 		}
-		e.At, e.Kind = parseTime(at), incident.TimelineKind(kind)
+		e.At, e.Kind = sqlite.ParseTime(at), incident.TimelineKind(kind)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -378,7 +334,7 @@ func (s *Store) Timeline(ctx context.Context, id string, limit int) ([]incident.
 // AddFix records a merge that delivered an incident's issue.
 func (s *Store) AddFix(ctx context.Context, id string, f incident.Fix) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO incident_fixes (incident_id, repo_id, sha, landed_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT DO NOTHING`, id, f.RepoID, f.SHA, formatTime(f.LandedAt))
+		ON CONFLICT DO NOTHING`, id, f.RepoID, f.SHA, sqlite.FormatTime(f.LandedAt))
 	if err != nil {
 		return false, err
 	}
@@ -400,7 +356,7 @@ func (s *Store) Fixes(ctx context.Context, id string) ([]incident.Fix, error) {
 		if err := rows.Scan(&f.RepoID, &f.SHA, &at); err != nil {
 			return nil, err
 		}
-		f.LandedAt = parseTime(at)
+		f.LandedAt = sqlite.ParseTime(at)
 		out = append(out, f)
 	}
 	return out, rows.Err()

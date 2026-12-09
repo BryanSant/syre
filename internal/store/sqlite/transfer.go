@@ -23,7 +23,7 @@ func scanTransferKey(sc interface{ Scan(...any) error }) (store.TransferKey, err
 		}
 		return k, err
 	}
-	k.RegisteredAt, k.RotatedAt = parseTime(reg), parseTimePtr(rot)
+	k.RegisteredAt, k.RotatedAt = ParseTime(reg), ParseNullTime(rot)
 	return k, nil
 }
 
@@ -45,7 +45,7 @@ func (s *SQLiteStore) SetTransferKey(ctx context.Context, k store.TransferKey) (
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		if _, err := tx.ExecContext(ctx, `INSERT INTO transfer_keys (worker_id, public_key, fingerprint, registered_at) VALUES (?, ?, ?, ?)`,
-			k.WorkerID, k.PublicKey, k.Fingerprint, formatTime(k.RegisteredAt)); err != nil {
+			k.WorkerID, k.PublicKey, k.Fingerprint, FormatTime(k.RegisteredAt)); err != nil {
 			return nil, err
 		}
 		return nil, tx.Commit()
@@ -54,7 +54,7 @@ func (s *SQLiteStore) SetTransferKey(ctx context.Context, k store.TransferKey) (
 	}
 	if prev.Fingerprint != k.Fingerprint {
 		if _, err := tx.ExecContext(ctx, `UPDATE transfer_keys SET public_key = ?, fingerprint = ?, rotated_at = ? WHERE worker_id = ?`,
-			k.PublicKey, k.Fingerprint, formatTime(k.RegisteredAt), k.WorkerID); err != nil {
+			k.PublicKey, k.Fingerprint, FormatTime(k.RegisteredAt), k.WorkerID); err != nil {
 			return nil, err
 		}
 	}
@@ -103,8 +103,8 @@ func scanTransferGrant(sc interface{ Scan(...any) error }) (store.TransferGrant,
 		}
 		return g, err
 	}
-	g.IssuedAt, g.NotAfter = parseTime(issued), parseTime(notAfter)
-	g.UsedAt, g.RevokedAt = parseTimePtr(used), parseTimePtr(revoked)
+	g.IssuedAt, g.NotAfter = ParseTime(issued), ParseTime(notAfter)
+	g.UsedAt, g.RevokedAt = ParseNullTime(used), ParseNullTime(revoked)
 	return g, nil
 }
 
@@ -113,13 +113,13 @@ func (s *SQLiteStore) CreateTransferGrant(ctx context.Context, g store.TransferG
 	if g.TransferID == "" || g.FromWorker == "" || g.ToWorker == "" || g.SenderKey == "" {
 		return errors.New("a transfer grant needs an id, both machines and a sender key")
 	}
-	if _, err := s.exec(ctx, `DELETE FROM transfer_grants WHERE issued_at < ?`, formatTime(g.IssuedAt.Add(-24*time.Hour))); err != nil {
+	if _, err := s.exec(ctx, `DELETE FROM transfer_grants WHERE issued_at < ?`, FormatTime(g.IssuedAt.Add(-24*time.Hour))); err != nil {
 		return err
 	}
 	_, err := s.exec(ctx, `
 		INSERT INTO transfer_grants (transfer_id, from_worker, to_worker, sender_key, kind, dest, max_bytes, issued_at, not_after)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		g.TransferID, g.FromWorker, g.ToWorker, g.SenderKey, g.Kind, g.Dest, g.MaxBytes, formatTime(g.IssuedAt), formatTime(g.NotAfter))
+		g.TransferID, g.FromWorker, g.ToWorker, g.SenderKey, g.Kind, g.Dest, g.MaxBytes, FormatTime(g.IssuedAt), FormatTime(g.NotAfter))
 	return err
 }
 
@@ -135,7 +135,7 @@ func (s *SQLiteStore) RedeemTransferGrant(ctx context.Context, id, fromWorker, s
 		WHERE transfer_id = ? AND from_worker = ? AND sender_key = ?
 			AND used_at IS NULL AND revoked_at IS NULL AND not_after > ?
 		RETURNING `+transferGrantCols,
-		formatTime(at), id, fromWorker, senderKey, formatTime(at)))
+		FormatTime(at), id, fromWorker, senderKey, FormatTime(at)))
 }
 
 // RevokeTransferGrants implements store.Store.
@@ -143,7 +143,7 @@ func (s *SQLiteStore) RevokeTransferGrants(ctx context.Context, workerID, reason
 	res, err := s.exec(ctx, `
 		UPDATE transfer_grants SET revoked_at = ?, revoked_reason = ?
 		WHERE (from_worker = ? OR to_worker = ?) AND used_at IS NULL AND revoked_at IS NULL`,
-		formatTime(at), reason, workerID, workerID)
+		FormatTime(at), reason, workerID, workerID)
 	if err != nil {
 		return 0, err
 	}

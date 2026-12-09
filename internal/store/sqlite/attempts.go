@@ -41,7 +41,7 @@ func (s *SQLiteStore) UpsertAttempt(ctx context.Context, a store.Attempt) (store
 	var out store.Attempt
 	for try := 0; try < 2; try++ {
 		out, err = upsertAttemptTx(ctx, tx, a)
-		if err == nil || !isUniqueConstraint(err) || try == 1 {
+		if err == nil || !IsUnique(err) || try == 1 {
 			break
 		}
 	}
@@ -147,7 +147,7 @@ func insertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, a.ID, nullString(a.IssueID), a.TaskID, nullString(a.ChatID), a.Attempt,
 		a.WorkerID, a.AccountID, a.Agent, a.Model,
-		optTime(a.QueuedAt), optTime(a.StartedAt), optTime(a.EndedAt),
+		FormatNullTime(a.QueuedAt), FormatNullTime(a.StartedAt), FormatNullTime(a.EndedAt),
 		nullInt64(a.QueueWaitS), nullInt64(a.DurationS), nullInt(a.ExitCode),
 		a.Status, a.FailureCategory,
 		a.VerifyCmd, nullInt(a.VerifyExit), nullInt(a.VerifyPassed), nullInt(a.VerifyFailed),
@@ -168,7 +168,7 @@ func updateAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) error {
 			cause = ?, prev_attempt_id = ?, detail = ?
 		WHERE id = ?
 	`, a.TaskID, nullString(a.ChatID), a.WorkerID, a.AccountID, a.Agent, a.Model,
-		optTime(a.QueuedAt), optTime(a.StartedAt), optTime(a.EndedAt),
+		FormatNullTime(a.QueuedAt), FormatNullTime(a.StartedAt), FormatNullTime(a.EndedAt),
 		nullInt64(a.QueueWaitS), nullInt64(a.DurationS), nullInt(a.ExitCode),
 		a.Status, a.FailureCategory,
 		a.VerifyCmd, nullInt(a.VerifyExit), nullInt(a.VerifyPassed), nullInt(a.VerifyFailed),
@@ -183,7 +183,7 @@ func raiseIssueAttempt(ctx context.Context, tx *sql.Tx, issueID string, n int) e
 	}
 	_, err := tx.ExecContext(ctx, `
 		UPDATE issues SET attempt = ?, updated_at = ? WHERE id = ? AND attempt < ?
-	`, n, formatTime(time.Now().UTC()), issueID, n)
+	`, n, FormatTime(time.Now().UTC()), issueID, n)
 	return err
 }
 
@@ -327,7 +327,7 @@ func (s *SQLiteStore) GetAttempt(ctx context.Context, id string) (store.Attempt,
 // ListAttemptsEndedSince returns attempts that ended at or after since, oldest end
 // first (ended_at is fixed-width UTC text, so it compares as a string).
 func (s *SQLiteStore) ListAttemptsEndedSince(ctx context.Context, since time.Time) ([]store.Attempt, error) {
-	rows, err := s.query(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE ended_at >= ? ORDER BY ended_at ASC, id ASC`, formatTime(since))
+	rows, err := s.query(ctx, `SELECT `+attemptSelect+` FROM attempts WHERE ended_at >= ? ORDER BY ended_at ASC, id ASC`, FormatTime(since))
 	if err != nil {
 		return nil, err
 	}
@@ -370,9 +370,9 @@ func scanAttempt(sc attemptScanner) (store.Attempt, error) {
 	if chatID.Valid {
 		a.ChatID = chatID.String
 	}
-	a.QueuedAt = parseTimePtr(queued)
-	a.StartedAt = parseTimePtr(started)
-	a.EndedAt = parseTimePtr(ended)
+	a.QueuedAt = ParseNullTime(queued)
+	a.StartedAt = ParseNullTime(started)
+	a.EndedAt = ParseNullTime(ended)
 	a.QueueWaitS = nullInt64Ptr(queueWait)
 	a.DurationS = nullInt64Ptr(duration)
 	a.ExitCode = nullIntPtr(exitCode)
@@ -391,13 +391,6 @@ func nullString(s string) any {
 		return nil
 	}
 	return s
-}
-
-func optTime(t *time.Time) any {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return formatTime(*t)
 }
 
 func nullInt(n *int) any {
@@ -477,7 +470,7 @@ func (s *SQLiteStore) UpsertWorkProfile(ctx context.Context, p store.WorkProfile
 	}
 	_, err = s.exec(ctx, `INSERT INTO work_profiles (work_key, machine_class, profile_json, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(work_key, machine_class) DO UPDATE SET profile_json = excluded.profile_json, updated_at = excluded.updated_at`,
-		p.WorkKey, p.MachineClass, string(b), formatTime(p.UpdatedAt))
+		p.WorkKey, p.MachineClass, string(b), FormatTime(p.UpdatedAt))
 	return err
 }
 
@@ -519,7 +512,7 @@ func (s *SQLiteStore) ListWorkProfiles(ctx context.Context, workKey string) ([]s
 func (s *SQLiteStore) SetWorkRequirements(ctx context.Context, workKey, requirementsJSON, setBy string) error {
 	_, err := s.exec(ctx, `INSERT INTO work_requirements (work_key, requirements_json, set_by, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(work_key) DO UPDATE SET requirements_json = excluded.requirements_json, set_by = excluded.set_by, updated_at = excluded.updated_at`,
-		workKey, requirementsJSON, setBy, formatTime(time.Now().UTC()))
+		workKey, requirementsJSON, setBy, FormatTime(time.Now().UTC()))
 	return err
 }
 

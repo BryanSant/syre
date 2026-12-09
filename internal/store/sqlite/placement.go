@@ -19,13 +19,13 @@ func (s *SQLiteStore) CreatePlacementRule(ctx context.Context, r store.Placement
 	}
 	var expires any
 	if r.ExpiresAt != nil {
-		expires = formatTime(*r.ExpiresAt)
+		expires = FormatTime(*r.ExpiresAt)
 	}
 	_, err := s.exec(ctx, `INSERT INTO placement_rules
 		(id, scope_kind, scope_value, effect, target_kind, target, provenance, evidence, created_by, created_at, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.ScopeKind, r.ScopeValue, r.Effect, r.TargetKind, r.Target, r.Provenance, r.Evidence, r.CreatedBy,
-		formatTime(r.CreatedAt), expires)
+		FormatTime(r.CreatedAt), expires)
 	return r, err
 }
 
@@ -37,7 +37,7 @@ func (s *SQLiteStore) ListPlacementRules(ctx context.Context, activeAt time.Time
 	var args []any
 	if !activeAt.IsZero() {
 		q += ` WHERE ended_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`
-		args = append(args, formatTime(activeAt))
+		args = append(args, FormatTime(activeAt))
 	}
 	rows, err := s.query(ctx, q+` ORDER BY created_at, id LIMIT 1000`, args...)
 	if err != nil {
@@ -53,8 +53,8 @@ func (s *SQLiteStore) ListPlacementRules(ctx context.Context, activeAt time.Time
 			&r.Evidence, &r.CreatedBy, &created, &expires, &ended); err != nil {
 			return nil, err
 		}
-		r.CreatedAt = parseTime(created)
-		r.ExpiresAt, r.EndedAt = parseTimePtr(expires), parseTimePtr(ended)
+		r.CreatedAt = ParseTime(created)
+		r.ExpiresAt, r.EndedAt = ParseNullTime(expires), ParseNullTime(ended)
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -62,7 +62,7 @@ func (s *SQLiteStore) ListPlacementRules(ctx context.Context, activeAt time.Time
 
 // EndPlacementRule implements store.Store.
 func (s *SQLiteStore) EndPlacementRule(ctx context.Context, id string, at time.Time) error {
-	res, err := s.exec(ctx, `UPDATE placement_rules SET ended_at = ? WHERE id = ? AND ended_at IS NULL`, formatTime(at), id)
+	res, err := s.exec(ctx, `UPDATE placement_rules SET ended_at = ? WHERE id = ? AND ended_at IS NULL`, FormatTime(at), id)
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func (s *SQLiteStore) AppendPlacementLog(ctx context.Context, e store.PlacementL
 		e.At = time.Now().UTC()
 	}
 	_, err := s.exec(ctx, `INSERT INTO placement_log (at, subject, work_key, decider, worker_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)`,
-		formatTime(e.At), e.Subject, e.WorkKey, e.Decider, e.WorkerID, e.DetailJSON)
+		FormatTime(e.At), e.Subject, e.WorkKey, e.Decider, e.WorkerID, e.DetailJSON)
 	return err
 }
 
@@ -92,7 +92,7 @@ func (s *SQLiteStore) ListPlacementLog(ctx context.Context, f store.PlacementLog
 	}
 	if !f.Since.IsZero() {
 		q += ` AND at >= ?`
-		args = append(args, formatTime(f.Since))
+		args = append(args, FormatTime(f.Since))
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 500 {
@@ -110,7 +110,7 @@ func (s *SQLiteStore) ListPlacementLog(ctx context.Context, f store.PlacementLog
 		if err := rows.Scan(&e.ID, &at, &e.Subject, &e.WorkKey, &e.Decider, &e.WorkerID, &e.DetailJSON); err != nil {
 			return nil, err
 		}
-		e.At = parseTime(at)
+		e.At = ParseTime(at)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -118,7 +118,7 @@ func (s *SQLiteStore) ListPlacementLog(ctx context.Context, f store.PlacementLog
 
 // PrunePlacementLog implements store.Store.
 func (s *SQLiteStore) PrunePlacementLog(ctx context.Context, before time.Time) (int64, error) {
-	res, err := s.exec(ctx, `DELETE FROM placement_log WHERE at < ?`, formatTime(before))
+	res, err := s.exec(ctx, `DELETE FROM placement_log WHERE at < ?`, FormatTime(before))
 	if err != nil {
 		return 0, err
 	}

@@ -9,33 +9,12 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/registry"
+	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
 // The external registries' credentials, push targets and pushes (registry.ExternalStore).
 
 var _ registry.ExternalStore = (*Store)(nil)
-
-func nullTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-func timeOrNull(t *time.Time) any {
-	if t == nil {
-		return nil
-	}
-	return formatTime(*t)
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
 
 const credCols = `host, kind, username, access_key_id, region, client_email, from_environment, sealed, last_error, last_used_at, created_at, updated_at`
 
@@ -54,7 +33,7 @@ func scanCredential(row interface{ Scan(...any) error }) (registry.ExternalRecor
 		return r, err
 	}
 	r.Kind, r.Region, r.FromEnvironment, r.LastError = registry.CredentialKind(kind), regionS, env != 0, lastErr
-	r.HasSecret, r.LastUsedAt, r.CreatedAt, r.UpdatedAt = r.Sealed != "", nullTime(used), parseTime(cr), parseTime(up)
+	r.HasSecret, r.LastUsedAt, r.CreatedAt, r.UpdatedAt = r.Sealed != "", sqlite.ParseNullTime(used), sqlite.ParseTime(cr), sqlite.ParseTime(up)
 	return r, nil
 }
 
@@ -63,8 +42,8 @@ func (s *Store) PutExternal(ctx context.Context, r registry.ExternalRecord) erro
 		ON CONFLICT (host) DO UPDATE SET kind = excluded.kind, username = excluded.username, access_key_id = excluded.access_key_id,
 		region = excluded.region, client_email = excluded.client_email, from_environment = excluded.from_environment,
 		sealed = excluded.sealed, last_error = excluded.last_error, updated_at = excluded.updated_at`,
-		r.Host, string(r.Kind), r.Username, r.AccessKeyID, r.Region, r.ClientEmail, boolInt(r.FromEnvironment), r.Sealed, r.LastError,
-		timeOrNull(r.LastUsedAt), formatTime(r.CreatedAt), formatTime(r.UpdatedAt))
+		r.Host, string(r.Kind), r.Username, r.AccessKeyID, r.Region, r.ClientEmail, sqlite.BoolInt(r.FromEnvironment), r.Sealed, r.LastError,
+		sqlite.FormatNullTime(r.LastUsedAt), sqlite.FormatTime(r.CreatedAt), sqlite.FormatTime(r.UpdatedAt))
 	return err
 }
 
@@ -101,7 +80,7 @@ func (s *Store) DeleteExternal(ctx context.Context, host string) error {
 }
 
 func (s *Store) NoteExternal(ctx context.Context, host, lastError string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE registry_credentials SET last_error = ?, last_used_at = ? WHERE host = ?`, lastError, formatTime(at), host)
+	_, err := s.db.ExecContext(ctx, `UPDATE registry_credentials SET last_error = ?, last_used_at = ? WHERE host = ?`, lastError, sqlite.FormatTime(at), host)
 	return err
 }
 
@@ -118,14 +97,14 @@ func scanTarget(row interface{ Scan(...any) error }) (registry.PushTarget, error
 		}
 		return t, err
 	}
-	t.CreatedAt = parseTime(created)
+	t.CreatedAt = sqlite.ParseTime(created)
 	return t, nil
 }
 
 func (s *Store) CreatePushTarget(ctx context.Context, t registry.PushTarget) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO registry_push_targets (`+targetCols+`) VALUES (?, ?, ?, ?, ?, ?)`,
-		t.ID, t.ProjectID, t.Image, t.Repository, t.CreatedBy, formatTime(t.CreatedAt))
-	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		t.ID, t.ProjectID, t.Image, t.Repository, t.CreatedBy, sqlite.FormatTime(t.CreatedAt))
+	if sqlite.IsUnique(err) {
 		return fmt.Errorf("%w: the project pushes %s to %s already", registry.ErrInvalid, t.Image, t.Repository)
 	}
 	return err
@@ -190,7 +169,7 @@ func scanPush(row interface{ Scan(...any) error }) (registry.ImagePush, error) {
 		}
 		return p, err
 	}
-	p.State, p.NextAt, p.CreatedAt, p.UpdatedAt, p.FinishedAt = registry.PushState(state), parseTime(next), parseTime(cr), parseTime(upd), nullTime(fin)
+	p.State, p.NextAt, p.CreatedAt, p.UpdatedAt, p.FinishedAt = registry.PushState(state), sqlite.ParseTime(next), sqlite.ParseTime(cr), sqlite.ParseTime(upd), sqlite.ParseNullTime(fin)
 	return p, nil
 }
 
@@ -198,7 +177,7 @@ func (s *Store) QueuePush(ctx context.Context, p registry.ImagePush) (bool, erro
 	res, err := s.db.ExecContext(ctx, `INSERT INTO registry_pushes (`+pushCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (target_id, run_id) DO NOTHING`,
 		p.ID, p.TargetID, p.ProjectID, p.RunID, p.RunSID, p.Image, p.Commit, p.Digest, p.MediaType, p.Size, p.Destination, string(p.State),
-		p.Attempts, formatTime(p.NextAt), p.Error, formatTime(p.CreatedAt), formatTime(p.UpdatedAt), timeOrNull(p.FinishedAt))
+		p.Attempts, sqlite.FormatTime(p.NextAt), p.Error, sqlite.FormatTime(p.CreatedAt), sqlite.FormatTime(p.UpdatedAt), sqlite.FormatNullTime(p.FinishedAt))
 	if err != nil {
 		return false, err
 	}
@@ -207,12 +186,12 @@ func (s *Store) QueuePush(ctx context.Context, p registry.ImagePush) (bool, erro
 }
 
 func (s *Store) DuePushes(ctx context.Context, now time.Time, limit int) ([]registry.ImagePush, error) {
-	return s.pushes(ctx, `WHERE state = ? AND next_at <= ? ORDER BY next_at, created_at LIMIT ?`, string(registry.PushQueued), formatTime(now), limit)
+	return s.pushes(ctx, `WHERE state = ? AND next_at <= ? ORDER BY next_at, created_at LIMIT ?`, string(registry.PushQueued), sqlite.FormatTime(now), limit)
 }
 
 func (s *Store) UpdatePush(ctx context.Context, p registry.ImagePush) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE registry_pushes SET state = ?, attempts = ?, next_at = ?, error = ?, updated_at = ?, finished_at = ?
-		WHERE id = ?`, string(p.State), p.Attempts, formatTime(p.NextAt), p.Error, formatTime(p.UpdatedAt), timeOrNull(p.FinishedAt), p.ID)
+		WHERE id = ?`, string(p.State), p.Attempts, sqlite.FormatTime(p.NextAt), p.Error, sqlite.FormatTime(p.UpdatedAt), sqlite.FormatNullTime(p.FinishedAt), p.ID)
 	if err != nil {
 		return err
 	}
@@ -255,7 +234,7 @@ func (s *Store) ListPushes(ctx context.Context, f registry.ImagePushFilter) ([]r
 
 func (s *Store) RequeuePushing(ctx context.Context, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE registry_pushes SET state = ?, next_at = ?, updated_at = ? WHERE state = ?`,
-		string(registry.PushQueued), formatTime(at), formatTime(at), string(registry.PushPushing))
+		string(registry.PushQueued), sqlite.FormatTime(at), sqlite.FormatTime(at), string(registry.PushPushing))
 	return err
 }
 

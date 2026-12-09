@@ -33,10 +33,10 @@ func (s *SQLiteStore) CreateSubscription(ctx context.Context, p store.Subscripti
 	}
 	var expAt, coolAt any
 	if p.ExpiresAt != nil && !p.ExpiresAt.IsZero() {
-		expAt = formatTime(*p.ExpiresAt)
+		expAt = FormatTime(*p.ExpiresAt)
 	}
 	if p.CooldownUntil != nil && !p.CooldownUntil.IsZero() {
-		coolAt = formatTime(*p.CooldownUntil)
+		coolAt = FormatTime(*p.CooldownUntil)
 	}
 	refreshInt := 0
 	if p.RefreshSupported {
@@ -50,10 +50,10 @@ func (s *SQLiteStore) CreateSubscription(ctx context.Context, p store.Subscripti
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
 		p.ID, p.Name, p.Provider, p.AuthType, p.EncryptedPayload,
 		expAt, refreshInt, p.Status, coolAt, p.CooldownReason,
-		p.MaxConcurrentSlots, p.ActiveSlots, formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
+		p.MaxConcurrentSlots, p.ActiveSlots, FormatTime(p.CreatedAt), FormatTime(p.UpdatedAt),
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if IsUnique(err) {
 			return store.Subscription{}, fmt.Errorf("subscription %q already exists: %w", p.Name, store.ErrConflict)
 		}
 		return store.Subscription{}, fmt.Errorf("insert subscription: %w", err)
@@ -76,11 +76,11 @@ func scanSubscription(row interface{ Scan(...any) error }) (store.Subscription, 
 	if err != nil {
 		return store.Subscription{}, err
 	}
-	p.ExpiresAt = parseTimePtr(expAt)
-	p.CooldownUntil = parseTimePtr(coolAt)
+	p.ExpiresAt = ParseNullTime(expAt)
+	p.CooldownUntil = ParseNullTime(coolAt)
 	p.RefreshSupported = refreshInt != 0
-	p.CreatedAt = parseTime(createdAt)
-	p.UpdatedAt = parseTime(updAt)
+	p.CreatedAt = ParseTime(createdAt)
+	p.UpdatedAt = ParseTime(updAt)
 	return p, nil
 }
 
@@ -152,10 +152,10 @@ func (s *SQLiteStore) UpdateSubscription(ctx context.Context, p store.Subscripti
 	}
 	var expAt, coolAt any
 	if p.ExpiresAt != nil && !p.ExpiresAt.IsZero() {
-		expAt = formatTime(*p.ExpiresAt)
+		expAt = FormatTime(*p.ExpiresAt)
 	}
 	if p.CooldownUntil != nil && !p.CooldownUntil.IsZero() {
-		coolAt = formatTime(*p.CooldownUntil)
+		coolAt = FormatTime(*p.CooldownUntil)
 	}
 	refreshInt := 0
 	if p.RefreshSupported {
@@ -171,11 +171,11 @@ func (s *SQLiteStore) UpdateSubscription(ctx context.Context, p store.Subscripti
 		p.Name, p.Provider, p.AuthType, p.EncryptedPayload,
 		expAt, refreshInt, p.Status,
 		coolAt, p.CooldownReason,
-		p.MaxConcurrentSlots, formatTime(p.UpdatedAt),
+		p.MaxConcurrentSlots, FormatTime(p.UpdatedAt),
 		p.ID, p.Version,
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if IsUnique(err) {
 			return fmt.Errorf("subscription %q already exists: %w", p.Name, store.ErrConflict)
 		}
 		return fmt.Errorf("update subscription %q: %w", p.ID, err)
@@ -212,7 +212,7 @@ func (s *SQLiteStore) AcquireSubscriptionSlot(ctx context.Context, id string) (b
 		UPDATE subscriptions
 		SET active_slots = active_slots + 1, updated_at = ?
 		WHERE id = ? AND status IN (?, ?) AND active_slots < max_concurrent_slots`,
-		formatTime(time.Now().UTC()), id, protocol.SubscriptionStatusActive, protocol.SubscriptionStatusCoolingDown,
+		FormatTime(time.Now().UTC()), id, protocol.SubscriptionStatusActive, protocol.SubscriptionStatusCoolingDown,
 	)
 	if err != nil {
 		return false, fmt.Errorf("acquire credential slot %q: %w", id, err)
@@ -227,7 +227,7 @@ func (s *SQLiteStore) ReleaseSubscriptionSlot(ctx context.Context, id string) er
 		SET active_slots = CASE WHEN active_slots > 0 THEN active_slots - 1 ELSE 0 END,
 		    updated_at = ?
 		WHERE id = ?`,
-		formatTime(time.Now().UTC()), id,
+		FormatTime(time.Now().UTC()), id,
 	)
 	if err != nil {
 		return fmt.Errorf("release credential slot %q: %w", id, err)
@@ -244,7 +244,7 @@ func (s *SQLiteStore) ResetAllSubscriptionActiveSlots(ctx context.Context) error
 }
 
 func (s *SQLiteStore) RecoverExpiredSubscriptionCooldowns(ctx context.Context, now time.Time) (int64, error) {
-	ts := formatTime(now)
+	ts := FormatTime(now)
 	res, err := s.exec(ctx, `
 		UPDATE subscriptions
 		SET status = ?, cooldown_until = NULL, cooldown_reason = '', updated_at = ?, version = version + 1

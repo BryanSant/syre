@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
 const keyCols = `id, name, public_key, fingerprint, added_by, created_at, last_used_at`
@@ -23,9 +24,9 @@ func scanKey(row interface{ Scan(...any) error }) (githost.SSHKey, error) {
 		}
 		return githost.SSHKey{}, err
 	}
-	k.CreatedAt = parseTime(created)
+	k.CreatedAt = sqlite.ParseTime(created)
 	if used.Valid {
-		k.LastUsedAt = parseTime(used.String)
+		k.LastUsedAt = sqlite.ParseTime(used.String)
 	}
 	return k, nil
 }
@@ -33,7 +34,7 @@ func scanKey(row interface{ Scan(...any) error }) (githost.SSHKey, error) {
 // AddSSHKey records a person's key.
 func (s *Store) AddSSHKey(ctx context.Context, k githost.SSHKey) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO git_ssh_keys (id, name, public_key, fingerprint, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		k.ID, k.Name, k.PublicKey, k.Fingerprint, k.AddedBy, formatTime(k.CreatedAt))
+		k.ID, k.Name, k.PublicKey, k.Fingerprint, k.AddedBy, sqlite.FormatTime(k.CreatedAt))
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return fmt.Errorf("%w: this key was added already", githost.ErrInvalid)
 	}
@@ -76,6 +77,6 @@ func (s *Store) SSHKeyByFingerprint(ctx context.Context, fingerprint string) (gi
 
 // TouchSSHKey records a key's use.
 func (s *Store) TouchSSHKey(ctx context.Context, id string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE git_ssh_keys SET last_used_at = ? WHERE id = ?`, formatTime(at), id)
+	_, err := s.db.ExecContext(ctx, `UPDATE git_ssh_keys SET last_used_at = ? WHERE id = ?`, sqlite.FormatTime(at), id)
 	return err
 }

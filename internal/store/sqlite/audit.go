@@ -37,7 +37,7 @@ func (s *SQLiteStore) AppendAudit(ctx context.Context, e store.AuditEvent) (int6
 			?, COALESCE(NULLIF(?, ''), (SELECT sid FROM workers WHERE id = ?), ''),
 			?, COALESCE(NULLIF(?, ''), (SELECT sid FROM tasks WHERE id = ?), ''),
 			?, ?, ?, ?)
-	`, formatTime(e.CreatedAt), e.User, e.Source, e.Action,
+	`, FormatTime(e.CreatedAt), e.User, e.Source, e.Action,
 		e.WorkerID, e.WorkerSID, e.WorkerID,
 		e.TaskID, e.TaskSID, e.TaskID,
 		e.Message, e.MetaJSON, actorKind(e.Cause), causeJSON(e.Cause))
@@ -82,10 +82,10 @@ func (s *SQLiteStore) ListAudit(ctx context.Context, f store.AuditFilter) ([]sto
 		add("action = ?", f.Action)
 	}
 	if !f.Since.IsZero() {
-		add("created_at >= ?", formatTime(f.Since))
+		add("created_at >= ?", FormatTime(f.Since))
 	}
 	if !f.Until.IsZero() {
-		add("created_at <= ?", formatTime(f.Until))
+		add("created_at <= ?", FormatTime(f.Until))
 	}
 	if f.BeforeID > 0 {
 		add("id < ?", f.BeforeID)
@@ -112,7 +112,7 @@ func (s *SQLiteStore) ListAudit(ctx context.Context, f store.AuditFilter) ([]sto
 		if err := rows.Scan(&e.ID, &ts, &e.User, &e.Source, &e.Action, &e.WorkerID, &e.WorkerSID, &e.TaskID, &e.TaskSID, &e.Message, &e.MetaJSON, &cause); err != nil {
 			return nil, err
 		}
-		e.CreatedAt = parseTime(ts)
+		e.CreatedAt = ParseTime(ts)
 		e.Cause = parseCause(cause)
 		out = append(out, e)
 	}
@@ -124,7 +124,7 @@ func (s *SQLiteStore) ListAudit(ctx context.Context, f store.AuditFilter) ([]sto
 func (s *SQLiteStore) PruneAudit(ctx context.Context, olderThan time.Time, maxRows int) (int64, error) {
 	var total int64
 	if !olderThan.IsZero() {
-		res, err := s.exec(ctx, `DELETE FROM audit_log WHERE created_at < ?`, formatTime(olderThan))
+		res, err := s.exec(ctx, `DELETE FROM audit_log WHERE created_at < ?`, FormatTime(olderThan))
 		if err != nil {
 			return total, err
 		}

@@ -41,7 +41,7 @@ func (s *SQLiteStore) AddMachineLabel(ctx context.Context, workerID, label strin
 		return nil
 	}
 	_, err := s.exec(ctx, `INSERT INTO machine_labels (worker_id, label, created_at) VALUES (?, ?, ?)`,
-		workerID, label, formatTime(time.Now().UTC()))
+		workerID, label, FormatTime(time.Now().UTC()))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return store.ErrNotFound
 	}
@@ -68,7 +68,7 @@ func (s *SQLiteStore) ListMachineGroups(ctx context.Context) ([]store.MachineGro
 			rows.Close()
 			return nil, err
 		}
-		g.CreatedAt = parseTime(created)
+		g.CreatedAt = ParseTime(created)
 		g.WorkerIDs = []string{}
 		out = append(out, g)
 	}
@@ -123,7 +123,7 @@ func (s *SQLiteStore) GetMachineGroup(ctx context.Context, id string) (store.Mac
 	if err != nil {
 		return g, err
 	}
-	g.CreatedAt = parseTime(created)
+	g.CreatedAt = ParseTime(created)
 	members, err := s.groupMembers(ctx, id)
 	if err != nil {
 		return g, err
@@ -149,8 +149,8 @@ func (s *SQLiteStore) CreateMachineGroup(ctx context.Context, g store.MachineGro
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO machine_groups (id, name, created_by, created_at) VALUES (?, ?, ?, ?)`,
-		g.ID, g.Name, g.CreatedBy, formatTime(g.CreatedAt)); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		g.ID, g.Name, g.CreatedBy, FormatTime(g.CreatedAt)); err != nil {
+		if IsUnique(err) {
 			return g, store.ErrConflict
 		}
 		return g, err
@@ -170,7 +170,7 @@ func (s *SQLiteStore) UpdateMachineGroup(ctx context.Context, g store.MachineGro
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, `UPDATE machine_groups SET name = ? WHERE id = ?`, g.Name, g.ID)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if IsUnique(err) {
 			return store.ErrConflict
 		}
 		return err
@@ -259,7 +259,7 @@ func (s *SQLiteStore) setScope(ctx context.Context, table, col, id string, t sto
 	}
 	_, err = s.exec(ctx, `INSERT INTO `+table+` (`+col+`, scope_json, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(`+col+`) DO UPDATE SET scope_json = excluded.scope_json, updated_at = excluded.updated_at`,
-		id, string(raw), formatTime(time.Now().UTC()))
+		id, string(raw), FormatTime(time.Now().UTC()))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return store.ErrNotFound
 	}
@@ -284,7 +284,7 @@ func (s *SQLiteStore) SetChatWorkFolder(ctx context.Context, chatID, folder stri
 	}
 	_, err := s.exec(ctx, `INSERT INTO chat_work_folders (chat_id, folder, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(chat_id) DO UPDATE SET folder = excluded.folder, updated_at = excluded.updated_at`,
-		chatID, folder, formatTime(time.Now().UTC()))
+		chatID, folder, FormatTime(time.Now().UTC()))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return store.ErrNotFound
 	}

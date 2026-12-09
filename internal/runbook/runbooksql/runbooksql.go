@@ -46,48 +46,7 @@ var _ runbook.Store = (*Store)(nil)
 // New returns the store in db, appending events to outbox.
 func New(db *sql.DB, outbox *eventsql.Outbox) *Store { return &Store{db: db, outbox: outbox} }
 
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) // written by formatTime: a zero time means the column was empty
-	return t
-}
-
-func nullTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-func notFound(err error, what string) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %s", runbook.ErrNotFound, what)
-	}
-	return err
-}
-
-func affected(res sql.Result, err error) (bool, error) {
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func isUnique(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
-}
+func notFound(err error, what string) error { return sqlite.NotFound(err, runbook.ErrNotFound, what) }
 
 func toJSON(v any) string {
 	b, err := json.Marshal(v, protocol.JSONOptions)
@@ -103,10 +62,6 @@ func fromJSON[T any](s string) T {
 		_ = json.Unmarshal([]byte(s), &v, protocol.JSONOptions) // written by toJSON: a bad value reads as empty
 	}
 	return v
-}
-
-func rollback(tx *sql.Tx) {
-	_ = tx.Rollback() // nothing to report: committed already, or the change is abandoned
 }
 
 func (s *Store) appendEvents(ctx context.Context, tx *sql.Tx, evs []runbook.Event) error {
@@ -164,7 +119,7 @@ func scanRev(sc interface{ Scan(...any) error }, content bool) (runbook.Revision
 	}
 	r.Scripts = fromJSON[[]runbook.Script](scripts)
 	r.Steps = fromJSON[[]protocol.RunbookStep](steps)
-	r.Privileged, r.CreatedAt = privileged != 0, parseTime(created)
+	r.Privileged, r.CreatedAt = privileged != 0, sqlite.ParseTime(created)
 	if r.Scripts == nil {
 		r.Scripts = []runbook.Script{}
 	}
@@ -188,8 +143,8 @@ func (s *Store) PutRevision(ctx context.Context, r runbook.Revision) (runbook.Re
 	r.CreatedAt = time.Now().UTC()
 	_, err := s.db.ExecContext(ctx, `INSERT INTO runbook_revisions (`+revCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.ProjectID, r.RepoID, r.Repo, r.SHA, r.RunID, r.RunSID, r.Digest, r.HostFile, toJSON(r.Scripts), toJSON(r.Steps),
-		boolInt(r.Privileged), r.Problem, formatTime(r.CreatedAt))
-	if isUnique(err) {
+		sqlite.BoolInt(r.Privileged), r.Problem, sqlite.FormatTime(r.CreatedAt))
+	if sqlite.IsUnique(err) {
 		row := s.db.QueryRowContext(ctx, `SELECT `+revCols+` FROM runbook_revisions WHERE repo_id = ? AND sha = ?`, r.RepoID, r.SHA)
 		got, err := scanRev(row, true)
 		return got, false, err
@@ -252,7 +207,7 @@ func scanProof(sc interface{ Scan(...any) error }) (runbook.Proof, error) {
 	}
 	p.First = fromJSON[[]protocol.RunbookStepReport](first)
 	p.Second = fromJSON[[]protocol.RunbookStepReport](second)
-	p.CreatedAt, p.StartedAt, p.FinishedAt = parseTime(created), nullTime(started), nullTime(finished)
+	p.CreatedAt, p.StartedAt, p.FinishedAt = sqlite.ParseTime(created), sqlite.ParseNullTime(started), sqlite.ParseNullTime(finished)
 	return p, nil
 }
 
@@ -268,7 +223,7 @@ func (s *Store) CreateProof(ctx context.Context, p runbook.Proof) (runbook.Proof
 	p.SID, p.CreatedAt = sid, time.Now().UTC()
 	_, err = s.db.ExecContext(ctx, `INSERT INTO runbook_proofs (id, sid, project_id, repo_id, revision_id, digest, image, arch, state,
 		error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.SID, p.ProjectID, p.RepoID, p.RevisionID, p.Digest, p.Image, p.Arch, p.State, p.Error, formatTime(p.CreatedAt))
+		p.ID, p.SID, p.ProjectID, p.RepoID, p.RevisionID, p.Digest, p.Image, p.Arch, p.State, p.Error, sqlite.FormatTime(p.CreatedAt))
 	return p, err
 }
 
@@ -320,22 +275,22 @@ func (s *Store) ListProofs(ctx context.Context, digest string, states ...protoco
 
 // ClaimProof moves a queued proof to running on machine.
 func (s *Store) ClaimProof(ctx context.Context, id, machine string, at time.Time) (bool, error) {
-	return affected(s.db.ExecContext(ctx, `UPDATE runbook_proofs SET state = ?, machine_id = ?, started_at = ? WHERE id = ? AND state = ?`,
-		protocol.ProofRunning, machine, formatTime(at), id, protocol.ProofQueued))
+	return sqlite.Affected(s.db.ExecContext(ctx, `UPDATE runbook_proofs SET state = ?, machine_id = ?, started_at = ? WHERE id = ? AND state = ?`,
+		protocol.ProofRunning, machine, sqlite.FormatTime(at), id, protocol.ProofQueued))
 }
 
 // RequeueProof returns a running proof to queued.
 func (s *Store) RequeueProof(ctx context.Context, id string, refused bool) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE runbook_proofs SET state = ?, machine_id = '', started_at = NULL, refusals = refusals + ?
-		WHERE id = ? AND state = ?`, protocol.ProofQueued, boolInt(refused), id, protocol.ProofRunning)
+		WHERE id = ? AND state = ?`, protocol.ProofQueued, sqlite.BoolInt(refused), id, protocol.ProofRunning)
 	return err
 }
 
 // FinishProof ends a proof that has not ended.
 func (s *Store) FinishProof(ctx context.Context, p runbook.Proof, at time.Time) (bool, error) {
-	return affected(s.db.ExecContext(ctx, `UPDATE runbook_proofs SET state = ?, backend = ?, error = ?, first_json = ?, second_json = ?,
+	return sqlite.Affected(s.db.ExecContext(ctx, `UPDATE runbook_proofs SET state = ?, backend = ?, error = ?, first_json = ?, second_json = ?,
 		finished_at = ? WHERE id = ? AND (state IN (?, ?) OR (state = ? AND finished_at IS NULL))`,
-		p.State, p.Backend, p.Error, toJSON(nonNilSteps(p.First)), toJSON(nonNilSteps(p.Second)), formatTime(at), p.ID,
+		p.State, p.Backend, p.Error, toJSON(nonNilSteps(p.First)), toJSON(nonNilSteps(p.Second)), sqlite.FormatTime(at), p.ID,
 		protocol.ProofQueued, protocol.ProofRunning, p.State))
 }
 
@@ -362,8 +317,8 @@ func scanApp(sc interface{ Scan(...any) error }) (runbook.Application, error) {
 		return a, notFound(err, "runbook application")
 	}
 	a.Reasons = fromJSON[[]runbook.Reason](reasons)
-	a.CreatedAt, a.UpdatedAt = parseTime(created), parseTime(updated)
-	a.ApprovedAt, a.StartedAt, a.FinishedAt = nullTime(approved), nullTime(started), nullTime(finished)
+	a.CreatedAt, a.UpdatedAt = sqlite.ParseTime(created), sqlite.ParseTime(updated)
+	a.ApprovedAt, a.StartedAt, a.FinishedAt = sqlite.ParseNullTime(approved), sqlite.ParseNullTime(started), sqlite.ParseNullTime(finished)
 	return a, nil
 }
 
@@ -388,10 +343,10 @@ func (s *Store) CreateApplication(ctx context.Context, a runbook.Application) (r
 	if err != nil {
 		return a, false, err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	_, err = tx.ExecContext(ctx, `INSERT INTO runbook_applications (`+appCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
 		a.ID, a.SID, a.ProjectID, a.RepoID, a.RevisionID, a.Digest, a.EnvironmentID, a.State, toJSON(nonNilReasons(a.Reasons)), a.Requester,
-		a.Approver, a.Key, a.Error, formatTime(now), formatTime(now))
+		a.Approver, a.Key, a.Error, sqlite.FormatTime(now), sqlite.FormatTime(now))
 	if err != nil {
 		return a, false, err
 	}
@@ -477,10 +432,10 @@ func (s *Store) SetApplicationState(ctx context.Context, id string, from []runbo
 	if err != nil {
 		return false, err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	in, args := statesIn(from)
-	ok, err := affected(tx.ExecContext(ctx, `UPDATE runbook_applications SET state = ?, reasons_json = ?, updated_at = ? WHERE id = ? AND state IN `+in,
-		append([]any{state, toJSON(nonNilReasons(reasons)), formatTime(time.Now()), id}, args...)...))
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, `UPDATE runbook_applications SET state = ?, reasons_json = ?, updated_at = ? WHERE id = ? AND state IN `+in,
+		append([]any{state, toJSON(nonNilReasons(reasons)), sqlite.FormatTime(time.Now()), id}, args...)...))
 	if err != nil || !ok {
 		return false, err
 	}
@@ -502,9 +457,9 @@ func (s *Store) ApproveApplication(ctx context.Context, id string, g runbook.Gra
 	if err != nil {
 		return false, err
 	}
-	defer rollback(tx)
-	at := formatTime(g.ApprovedAt)
-	ok, err := affected(tx.ExecContext(ctx, `UPDATE runbook_applications SET state = ?, approver = ?, approved_at = ?, updated_at = ?
+	defer sqlite.Rollback(tx)
+	at := sqlite.FormatTime(g.ApprovedAt)
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, `UPDATE runbook_applications SET state = ?, approver = ?, approved_at = ?, updated_at = ?
 		WHERE id = ? AND state = ?`, runbook.StateQueued, g.Approver, at, at, id, runbook.StateAwaitingApproval))
 	if err != nil || !ok {
 		return false, err
@@ -517,7 +472,7 @@ func (s *Store) ApproveApplication(ctx context.Context, id string, g runbook.Gra
 		application_id, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (environment_id, repo_id, digest) DO UPDATE SET approver = excluded.approver,
 		application_id = excluded.application_id, approved_at = excluded.approved_at`,
-		g.EnvironmentID, g.RepoID, g.Digest, boolInt(g.Privileged), toJSON(g.Scripts), g.Approver, g.ApplicationID, at); err != nil {
+		g.EnvironmentID, g.RepoID, g.Digest, sqlite.BoolInt(g.Privileged), toJSON(g.Scripts), g.Approver, g.ApplicationID, at); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -529,15 +484,15 @@ func (s *Store) FinishApplication(ctx context.Context, id string, state runbook.
 	if err != nil {
 		return false, err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	in, args := statesIn([]runbook.State{runbook.StateSucceeded, runbook.StateFailed, runbook.StateCanceled})
-	ok, err := affected(tx.ExecContext(ctx, `UPDATE runbook_applications SET state = ?, error = ?, finished_at = ?, updated_at = ?
-		WHERE id = ? AND state NOT IN `+in, append([]any{state, errMsg, formatTime(at), formatTime(at), id}, args...)...))
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, `UPDATE runbook_applications SET state = ?, error = ?, finished_at = ?, updated_at = ?
+		WHERE id = ? AND state NOT IN `+in, append([]any{state, errMsg, sqlite.FormatTime(at), sqlite.FormatTime(at), id}, args...)...))
 	if err != nil || !ok {
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE runbook_targets SET state = ?, finished_at = ? WHERE application_id = ? AND state IN (?, ?, ?, ?)`,
-		runbook.TargetCanceled, formatTime(at), id, runbook.TargetWaiting, runbook.TargetQueued, runbook.TargetApplying, runbook.TargetPlanned); err != nil {
+		runbook.TargetCanceled, sqlite.FormatTime(at), id, runbook.TargetWaiting, runbook.TargetQueued, runbook.TargetApplying, runbook.TargetPlanned); err != nil {
 		return false, err
 	}
 	if err := s.appendEvents(ctx, tx, evs); err != nil {
@@ -568,7 +523,7 @@ func (s *Store) targets(ctx context.Context, where string, args ...any) ([]runbo
 		}
 		t.Steps = fromJSON[[]protocol.RunbookStepReport](steps)
 		t.Plan = fromJSON[[]protocol.RunbookStepReport](plan)
-		t.StartedAt, t.FinishedAt = nullTime(started), nullTime(finished)
+		t.StartedAt, t.FinishedAt = sqlite.ParseNullTime(started), sqlite.ParseNullTime(finished)
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -580,14 +535,14 @@ func (s *Store) ClaimTarget(ctx context.Context, appID, machine string, at time.
 	if err != nil {
 		return false, err
 	}
-	defer rollback(tx)
-	ok, err := affected(tx.ExecContext(ctx, `UPDATE runbook_targets SET state = ?, started_at = ?, steps_json = '[]' WHERE application_id = ?
-		AND machine_id = ? AND state = ?`, runbook.TargetApplying, formatTime(at), appID, machine, runbook.TargetQueued))
+	defer sqlite.Rollback(tx)
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, `UPDATE runbook_targets SET state = ?, started_at = ?, steps_json = '[]' WHERE application_id = ?
+		AND machine_id = ? AND state = ?`, runbook.TargetApplying, sqlite.FormatTime(at), appID, machine, runbook.TargetQueued))
 	if err != nil || !ok {
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE runbook_applications SET state = ?, started_at = COALESCE(started_at, ?), updated_at = ?
-		WHERE id = ? AND state IN (?, ?)`, runbook.StateApplying, formatTime(at), formatTime(at), appID, runbook.StateQueued, runbook.StateApplying); err != nil {
+		WHERE id = ? AND state IN (?, ?)`, runbook.StateApplying, sqlite.FormatTime(at), sqlite.FormatTime(at), appID, runbook.StateQueued, runbook.StateApplying); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -606,7 +561,7 @@ func (s *Store) PutTargetStep(ctx context.Context, appID, machine string, step p
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	var raw string
 	if err := tx.QueryRowContext(ctx, `SELECT steps_json FROM runbook_targets WHERE application_id = ? AND machine_id = ? AND state = ?`,
 		appID, machine, runbook.TargetApplying).Scan(&raw); err != nil {
@@ -636,13 +591,13 @@ func (s *Store) PlanTarget(ctx context.Context, appID, machine string, plan []pr
 // FinishTarget ends a target that has not ended.
 func (s *Store) FinishTarget(ctx context.Context, t runbook.Target, at time.Time) (bool, error) {
 	q := `UPDATE runbook_targets SET state = ?, error = ?, finished_at = ?`
-	args := []any{t.State, t.Error, formatTime(at)}
+	args := []any{t.State, t.Error, sqlite.FormatTime(at)}
 	if t.Steps != nil {
 		q += `, steps_json = ?`
 		args = append(args, toJSON(t.Steps))
 	}
 	args = append(args, t.ApplicationID, t.MachineID, runbook.TargetWaiting, runbook.TargetQueued, runbook.TargetApplying)
-	return affected(s.db.ExecContext(ctx, q+` WHERE application_id = ? AND machine_id = ? AND state IN (?, ?, ?)`, args...))
+	return sqlite.Affected(s.db.ExecContext(ctx, q+` WHERE application_id = ? AND machine_id = ? AND state IN (?, ?, ?)`, args...))
 }
 
 // ListTargets returns targets in these states, of machine.
@@ -677,7 +632,7 @@ func (s *Store) GetGrant(ctx context.Context, envID, repoID, digest string) (run
 	if err != nil {
 		return g, notFound(err, "runbook grant")
 	}
-	g.Privileged, g.Scripts, g.ApprovedAt = privileged != 0, fromJSON[[]runbook.Script](scripts), parseTime(approved)
+	g.Privileged, g.Scripts, g.ApprovedAt = privileged != 0, fromJSON[[]runbook.Script](scripts), sqlite.ParseTime(approved)
 	return g, nil
 }
 
@@ -707,7 +662,7 @@ func (s *Store) deleteWhere(ctx context.Context, col, v string) error {
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer sqlite.Rollback(tx)
 	if col == "repo_id" {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM runbook_grants WHERE repo_id = ?`, v); err != nil {
 			return err

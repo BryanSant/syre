@@ -64,7 +64,7 @@ func TestRetentionScale(t *testing.T) {
 	)
 	turnsPerSession := 12 // 15 events a turn: 180 events, ~10 KB of tool output a turn
 	old := time.Now().UTC().Add(-60 * 24 * time.Hour)
-	ts := formatTime(old)
+	ts := FormatTime(old)
 
 	gen := time.Now()
 	for s := range sessions {

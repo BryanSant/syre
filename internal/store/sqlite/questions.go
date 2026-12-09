@@ -86,23 +86,23 @@ func scanQuestion(sc interface{ Scan(...any) error }) (store.Question, error) {
 	q.HardStop = hardStop != 0
 	q.AllowText = allowText != 0
 	q.Abandoned = abandoned != 0
-	q.BlockedSince = parseTime(blocked)
-	q.SnoozedUntil = scanNullTime(snoozed)
-	q.CreatedAt = parseTime(cAt)
-	q.UpdatedAt = parseTime(uAt)
-	q.ClosedAt = scanNullTime(closed)
+	q.BlockedSince = ParseTime(blocked)
+	q.SnoozedUntil = ParseNullTime(snoozed)
+	q.CreatedAt = ParseTime(cAt)
+	q.UpdatedAt = ParseTime(uAt)
+	q.ClosedAt = ParseNullTime(closed)
 	return q, nil
 }
 
 func questionArgs(q store.Question) []any {
 	return []any{
 		q.ChatID, q.TaskID, q.WorkerID, q.Agent, q.AccountID, q.Kind, q.Source,
-		q.ElicitationID, boolInt(q.HardStop), q.HardStopReason, q.Prompt, q.Context, q.WhyNow, jsonCol(q.Permission, q.Permission == nil), jsonCol(q.Options, len(q.Options) == 0), boolInt(q.AllowText),
+		q.ElicitationID, BoolInt(q.HardStop), q.HardStopReason, q.Prompt, q.Context, q.WhyNow, jsonCol(q.Permission, q.Permission == nil), jsonCol(q.Options, len(q.Options) == 0), BoolInt(q.AllowText),
 		q.Recommendation, q.Rationale, q.Category, q.Impact, q.Reversibility, jsonCol(q.Blocks, len(q.Blocks) == 0), q.GroupKey,
-		jsonCol(q.Refs, len(q.Refs) == 0), q.Status, formatTime(q.BlockedSince), nullTime(q.SnoozedUntil),
-		boolInt(q.Abandoned), q.AskCount, q.Rejections, jsonCol(q.Answer, q.Answer == nil),
+		jsonCol(q.Refs, len(q.Refs) == 0), q.Status, FormatTime(q.BlockedSince), FormatNullTime(q.SnoozedUntil),
+		BoolInt(q.Abandoned), q.AskCount, q.Rejections, jsonCol(q.Answer, q.Answer == nil),
 		jsonCol(q.Delegation, q.Delegation == nil), jsonCol(q.Thread, q.Thread == nil),
-		q.CheckpointRef, q.CheckpointSHA, q.CheckpointWorkdir, boolInt(questionDelivered(q)),
+		q.CheckpointRef, q.CheckpointSHA, q.CheckpointWorkdir, BoolInt(questionDelivered(q)),
 	}
 }
 
@@ -126,7 +126,7 @@ func (s *SQLiteStore) CreateQuestion(ctx context.Context, q store.Question) (sto
 		q.AskCount = 1
 	}
 	args := append([]any{q.ID, q.SID}, questionArgs(q)...)
-	args = append(args, formatTime(q.CreatedAt), formatTime(q.UpdatedAt), nullTime(q.ClosedAt))
+	args = append(args, FormatTime(q.CreatedAt), FormatTime(q.UpdatedAt), FormatNullTime(q.ClosedAt))
 	_, err := s.exec(ctx, `INSERT INTO questions (`+questionCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
 	return q, err
@@ -139,7 +139,7 @@ func (s *SQLiteStore) GetQuestion(ctx context.Context, id string) (store.Questio
 
 // UpdateQuestion writes every mutable column of an existing question.
 func (s *SQLiteStore) UpdateQuestion(ctx context.Context, q store.Question) error {
-	args := append(questionArgs(q), formatTime(time.Now().UTC()), nullTime(q.ClosedAt), q.ID)
+	args := append(questionArgs(q), FormatTime(time.Now().UTC()), FormatNullTime(q.ClosedAt), q.ID)
 	res, err := s.exec(ctx, `
 		UPDATE questions SET chat_id = ?, task_id = ?, worker_id = ?, agent = ?, account_id = ?, kind = ?,
 			source = ?, elicitation_id = ?, hard_stop = ?, hard_stop_reason = ?, prompt = ?, context = ?, why_now = ?, permission_json = ?, options_json = ?,
@@ -183,7 +183,7 @@ func (s *SQLiteStore) ListQuestions(ctx context.Context, f store.QuestionFilter)
 	}
 	if !f.Since.IsZero() {
 		where = append(where, "created_at >= ?")
-		args = append(args, formatTime(f.Since))
+		args = append(args, FormatTime(f.Since))
 	}
 	limit := f.Limit
 	if limit <= 0 {
@@ -219,7 +219,7 @@ func (s *SQLiteStore) AppendQuestionMessage(ctx context.Context, m store.Questio
 	err := s.queryRow(ctx, `
 		INSERT INTO question_messages (question_id, seq, role, text, turn_id, created_at)
 		VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM question_messages WHERE question_id = ?), ?, ?, ?, ?)
-		RETURNING seq`, m.QuestionID, m.QuestionID, m.Role, m.Text, m.TurnID, formatTime(m.CreatedAt)).Scan(&m.Seq)
+		RETURNING seq`, m.QuestionID, m.QuestionID, m.Role, m.Text, m.TurnID, FormatTime(m.CreatedAt)).Scan(&m.Seq)
 	return m, err
 }
 
@@ -238,7 +238,7 @@ func (s *SQLiteStore) ListQuestionMessages(ctx context.Context, questionID strin
 		if err := rows.Scan(&m.QuestionID, &m.Seq, &m.Role, &m.Text, &m.TurnID, &at); err != nil {
 			return nil, err
 		}
-		m.CreatedAt = parseTime(at)
+		m.CreatedAt = ParseTime(at)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -250,14 +250,14 @@ func (s *SQLiteStore) AddQuestionReject(ctx context.Context, r store.QuestionRej
 		r.CreatedAt = time.Now().UTC()
 	}
 	_, err := s.exec(ctx, `INSERT INTO question_rejects (chat_id, agent, missing, created_at) VALUES (?, ?, ?, ?)`,
-		r.ChatID, r.Agent, r.Missing, formatTime(r.CreatedAt))
+		r.ChatID, r.Agent, r.Missing, FormatTime(r.CreatedAt))
 	return err
 }
 
 // ListQuestionRejects returns rejects since a time, newest first.
 func (s *SQLiteStore) ListQuestionRejects(ctx context.Context, since time.Time) ([]store.QuestionReject, error) {
 	rows, err := s.query(ctx, `SELECT id, chat_id, agent, missing, created_at FROM question_rejects
-		WHERE created_at >= ? ORDER BY id DESC LIMIT 5000`, formatTime(since))
+		WHERE created_at >= ? ORDER BY id DESC LIMIT 5000`, FormatTime(since))
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +269,7 @@ func (s *SQLiteStore) ListQuestionRejects(ctx context.Context, since time.Time) 
 		if err := rows.Scan(&r.ID, &r.ChatID, &r.Agent, &r.Missing, &at); err != nil {
 			return nil, err
 		}
-		r.CreatedAt = parseTime(at)
+		r.CreatedAt = ParseTime(at)
 		out = append(out, r)
 	}
 	return out, rows.Err()

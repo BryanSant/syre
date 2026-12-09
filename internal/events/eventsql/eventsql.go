@@ -22,16 +22,6 @@ func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "events.sql", SQL: schema})
 }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s)
-	return t
-}
-
 // Outbox implements events.Store on the hub's database.
 type Outbox struct {
 	db *sql.DB
@@ -73,7 +63,7 @@ func (o *Outbox) AppendTx(ctx context.Context, tx *sql.Tx, evs ...events.Event) 
 }
 
 func appendDrafts(ctx context.Context, tx *sql.Tx, drafts []events.Draft) error {
-	now := formatTime(time.Now())
+	now := sqlite.FormatTime(time.Now())
 	for _, d := range drafts {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO event_outbox (type, payload, created_at, next_at) VALUES (?, ?, ?, ?)`,
 			d.Type, string(d.Payload), now, now); err != nil {
@@ -86,7 +76,7 @@ func appendDrafts(ctx context.Context, tx *sql.Tx, drafts []events.Draft) error 
 // Due returns undelivered events due at now, oldest first.
 func (o *Outbox) Due(ctx context.Context, now time.Time, limit int) ([]events.Record, error) {
 	rows, err := o.db.QueryContext(ctx, `SELECT id, type, payload, created_at, attempts, handled_json FROM event_outbox
-		WHERE delivered_at IS NULL AND next_at <= ? ORDER BY id LIMIT ?`, formatTime(now), limit)
+		WHERE delivered_at IS NULL AND next_at <= ? ORDER BY id LIMIT ?`, sqlite.FormatTime(now), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +90,7 @@ func (o *Outbox) Due(ctx context.Context, now time.Time, limit int) ([]events.Re
 		if err := rows.Scan(&r.ID, &r.Type, &payload, &created, &r.Attempts, &handled); err != nil {
 			return nil, err
 		}
-		r.Payload, r.CreatedAt = []byte(payload), parseTime(created)
+		r.Payload, r.CreatedAt = []byte(payload), sqlite.ParseTime(created)
 		if err := json.Unmarshal([]byte(handled), &r.Handled); err != nil {
 			// Read as "handled by none", it would be delivered again to every subscriber.
 			return nil, fmt.Errorf("event %d: read its handled subscribers: %w", r.ID, err)
@@ -122,7 +112,7 @@ func (o *Outbox) Retry(ctx context.Context, id int64, attempts int, next time.Ti
 		why = why[:2000]
 	}
 	_, err := o.db.ExecContext(ctx, `UPDATE event_outbox SET attempts = ?, next_at = ?, last_error = ? WHERE id = ?`,
-		attempts, formatTime(next), why, id)
+		attempts, sqlite.FormatTime(next), why, id)
 	return err
 }
 
@@ -132,14 +122,14 @@ func (o *Outbox) Delivered(ctx context.Context, id int64, at time.Time, dead boo
 	if dead {
 		d = 1
 	}
-	_, err := o.db.ExecContext(ctx, `UPDATE event_outbox SET delivered_at = ?, dead = ? WHERE id = ?`, formatTime(at), d, id)
+	_, err := o.db.ExecContext(ctx, `UPDATE event_outbox SET delivered_at = ?, dead = ? WHERE id = ?`, sqlite.FormatTime(at), d, id)
 	return err
 }
 
 // Prune deletes delivered events older than delivered, and dead ones older than dead.
 func (o *Outbox) Prune(ctx context.Context, delivered, dead time.Time) (int64, error) {
 	res, err := o.db.ExecContext(ctx, `DELETE FROM event_outbox WHERE delivered_at IS NOT NULL
-		AND ((dead = 0 AND delivered_at < ?) OR (dead = 1 AND delivered_at < ?))`, formatTime(delivered), formatTime(dead))
+		AND ((dead = 0 AND delivered_at < ?) OR (dead = 1 AND delivered_at < ?))`, sqlite.FormatTime(delivered), sqlite.FormatTime(dead))
 	if err != nil {
 		return 0, err
 	}

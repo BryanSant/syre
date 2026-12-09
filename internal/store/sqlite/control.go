@@ -67,21 +67,6 @@ func parseResource(s string) *store.Resource {
 	return &r
 }
 
-func nullTime(t *time.Time) any {
-	if t == nil {
-		return nil
-	}
-	return formatTime(*t)
-}
-
-func scanNullTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
 // SetWorkerDrained marks a machine drained (or not).
 func (s *SQLiteStore) SetWorkerDrained(ctx context.Context, id string, drained bool, at time.Time) error {
 	var when any
@@ -89,9 +74,9 @@ func (s *SQLiteStore) SetWorkerDrained(ctx context.Context, id string, drained b
 		if at.IsZero() {
 			at = time.Now().UTC()
 		}
-		when = formatTime(at)
+		when = FormatTime(at)
 	}
-	return s.execOne(ctx, `UPDATE workers SET drained = ?, drained_at = ? WHERE id = ?`, boolInt(drained), when, id)
+	return s.execOne(ctx, `UPDATE workers SET drained = ?, drained_at = ? WHERE id = ?`, BoolInt(drained), when, id)
 }
 
 // --- fleet events -------------------------------------------------------------------
@@ -111,7 +96,7 @@ func (s *SQLiteStore) AppendFleetEvent(ctx context.Context, e store.FleetEvent) 
 		INSERT INTO fleet_events (created_at, kind, action, actor_kind, actor_source, actor_id, confidence,
 			request_id, command_id, hold_id, worker_id, task_id, chat_id, from_status, to_status, summary, meta_json)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, formatTime(e.CreatedAt), e.Kind, e.Action, e.Cause.Actor, e.Cause.Source, e.Cause.ActorID, e.Cause.Confidence,
+	`, FormatTime(e.CreatedAt), e.Kind, e.Action, e.Cause.Actor, e.Cause.Source, e.Cause.ActorID, e.Cause.Confidence,
 		e.Cause.RequestID, e.Cause.CommandID, e.Cause.HoldID, e.WorkerID, e.TaskID, e.ChatID,
 		e.FromStatus, e.ToStatus, e.Summary, e.MetaJSON)
 	if err != nil {
@@ -157,7 +142,7 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 			store.EventKindStatus, store.ActorUser)
 	}
 	if !f.Since.IsZero() {
-		add("created_at >= ?", formatTime(f.Since))
+		add("created_at >= ?", FormatTime(f.Since))
 	}
 	if f.AfterID > 0 {
 		add("id > ?", f.AfterID)
@@ -187,7 +172,7 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 			&e.FromStatus, &e.ToStatus, &e.Summary, &e.MetaJSON); err != nil {
 			return nil, err
 		}
-		e.CreatedAt = parseTime(ts)
+		e.CreatedAt = ParseTime(ts)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -222,8 +207,8 @@ func scanHold(sc interface{ Scan(...any) error }) (store.Hold, error) {
 	if c := parseCause(cause); c != nil {
 		h.Cause = *c
 	}
-	h.CreatedAt = parseTime(cAt)
-	h.ReleasedAt = scanNullTime(released)
+	h.CreatedAt = ParseTime(cAt)
+	h.ReleasedAt = ParseNullTime(released)
 	return h, nil
 }
 
@@ -237,7 +222,7 @@ func (s *SQLiteStore) CreateHold(ctx context.Context, h store.Hold) (store.Hold,
 	}
 	_, err := s.exec(ctx, `INSERT INTO holds (`+holdCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.ID, h.SID, h.ScopeKind, h.WorkerID, h.TaskID, h.ChatID, h.IssueID, resourceJSON(h.Resource), h.Summary, causeJSON(&h.Cause),
-		formatTime(h.CreatedAt), nullTime(h.ReleasedAt), h.ReleasedBy, h.ReleaseNote)
+		FormatTime(h.CreatedAt), FormatNullTime(h.ReleasedAt), h.ReleasedBy, h.ReleaseNote)
 	return h, err
 }
 
@@ -302,7 +287,7 @@ func (s *SQLiteStore) ReleaseHold(ctx context.Context, id, by, note string, at t
 	}
 	res, err := s.exec(ctx, `
 		UPDATE holds SET released_at = ?, released_by = ?, release_note = ? WHERE id = ? AND released_at IS NULL
-	`, formatTime(at), by, note, id)
+	`, FormatTime(at), by, note, id)
 	if err != nil {
 		return false, err
 	}
@@ -329,8 +314,8 @@ func scanRequest(sc interface{ Scan(...any) error }) (store.UserRequest, error) 
 		return store.UserRequest{}, err
 	}
 	r.Resource = parseResource(res)
-	r.CreatedAt = parseTime(cAt)
-	r.ResolvedAt = scanNullTime(resolved)
+	r.CreatedAt = ParseTime(cAt)
+	r.ResolvedAt = ParseNullTime(resolved)
 	return r, nil
 }
 
@@ -347,7 +332,7 @@ func (s *SQLiteStore) CreateUserRequest(ctx context.Context, r store.UserRequest
 	}
 	_, err := s.exec(ctx, `INSERT INTO user_requests (`+requestCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.SID, r.ChatID, r.TaskID, r.WorkerID, resourceJSON(r.Resource), r.Description, r.Status,
-		formatTime(r.CreatedAt), nullTime(r.ResolvedAt), r.ResolvedBy, r.Resolution, r.CommandID)
+		FormatTime(r.CreatedAt), FormatNullTime(r.ResolvedAt), r.ResolvedBy, r.Resolution, r.CommandID)
 	return r, err
 }
 
@@ -406,7 +391,7 @@ func (s *SQLiteStore) ResolveUserRequest(ctx context.Context, id, status, by, re
 	res, err := s.exec(ctx, `
 		UPDATE user_requests SET status = ?, resolved_at = ?, resolved_by = ?, resolution = ?, command_id = ?
 		WHERE id = ? AND status = ?
-	`, status, formatTime(at), by, resolution, commandID, id, store.RequestOpen)
+	`, status, FormatTime(at), by, resolution, commandID, id, store.RequestOpen)
 	if err != nil {
 		return false, err
 	}

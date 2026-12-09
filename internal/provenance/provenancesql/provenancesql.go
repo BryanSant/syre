@@ -34,26 +34,6 @@ var _ provenance.Store = (*Store)(nil)
 // New returns the store in db.
 func New(db *sql.DB) *Store { return &Store{db: db} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func nullTime(t time.Time) sql.NullString {
-	if t.IsZero() {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: formatTime(t), Valid: true}
-}
-
-func parseTime(s sql.NullString) time.Time {
-	if !s.Valid {
-		return time.Time{}
-	}
-	t, _ := time.Parse(timeLayout, s.String) //nolint:errcheck // the column is only ever written by formatTime
-	return t
-}
-
 func notFound(what string) error { return fmt.Errorf("%w: %s", provenance.ErrNotFound, what) }
 
 func marshal(v any) (string, error) {
@@ -87,7 +67,7 @@ func scanMerge(row interface{ Scan(...any) error }) (provenance.Merge, error) {
 	if m.Decisions == nil {
 		m.Decisions = []provenance.Decision{}
 	}
-	m.MergedAt, m.RecordedAt = parseTime(merged), parseTime(recorded)
+	m.MergedAt, m.RecordedAt = sqlite.ParseTime(merged.String), sqlite.ParseTime(recorded.String)
 	return m, nil
 }
 
@@ -128,7 +108,7 @@ func (s *Store) Begin(ctx context.Context, m provenance.Merge) (provenance.Merge
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		m.ID, m.EventID, m.RepoID, m.ProjectID, m.Commit, m.Branch, m.IssueID, m.IssueSID, m.IssueTitle, m.TaskID, m.TaskSID, m.ChatID,
 		m.ChatSID, chats, m.Agent, m.Model, m.Summary, decisions, m.MachineID, m.State, m.Source, m.From, m.To, m.Error,
-		formatTime(m.MergedAt), nullTime(m.RecordedAt))
+		sqlite.FormatTime(m.MergedAt), sqlite.FormatNullTime(&m.RecordedAt))
 	if err != nil {
 		return provenance.Merge{}, false, err
 	}
@@ -141,7 +121,7 @@ func (s *Store) Begin(ctx context.Context, m provenance.Merge) (provenance.Merge
 			if _, err := tx.ExecContext(ctx, `INSERT INTO provenance_comments (`+commentCols+`)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 				m.ID, c.ID, c.SID, m.RepoID, c.Path, c.Side, c.LineStart, c.LineEnd, c.Commit, c.Start, c.End, c.Author, c.Body, c.Round, c.Status,
-				formatTime(c.At)); err != nil {
+				sqlite.FormatTime(c.At)); err != nil {
 				return provenance.Merge{}, false, err
 			}
 		}
@@ -168,7 +148,7 @@ func (s *Store) Merge(ctx context.Context, id string) (provenance.Merge, error) 
 func (s *Store) Pending(ctx context.Context, machineID string, before time.Time) ([]provenance.Merge, error) {
 	cut := "9999"
 	if !before.IsZero() {
-		cut = formatTime(before)
+		cut = sqlite.FormatTime(before)
 	}
 	return s.merges(ctx, `WHERE state = 'pending' AND (? = '' OR machine_id = ?) AND merged_at < ? ORDER BY merged_at`, machineID, machineID, cut)
 }
@@ -181,7 +161,7 @@ func (s *Store) Record(ctx context.Context, m provenance.Merge, hunks []provenan
 	}
 	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
 	res, err := tx.ExecContext(ctx, `UPDATE provenance_merges SET state = 'recorded', source = ?, from_sha = ?, to_sha = ?, error = '',
-		recorded_at = ? WHERE id = ? AND state = 'pending'`, m.Source, m.From, m.To, nullTime(m.RecordedAt), m.ID)
+		recorded_at = ? WHERE id = ? AND state = 'pending'`, m.Source, m.From, m.To, sqlite.FormatNullTime(&m.RecordedAt), m.ID)
 	if err != nil {
 		return false, err
 	}
@@ -218,7 +198,7 @@ func (s *Store) Record(ctx context.Context, m provenance.Merge, hunks []provenan
 			return false, err
 		}
 		if _, err := stmt.ExecContext(ctx, m.ID, m.RepoID, h.Path, h.Start, h.Count, h.ChatID, h.ChatSID, h.Seq, h.TurnID, h.Agent, h.Model,
-			h.Prompt, h.Hash, lines, before, after, formatTime(m.MergedAt)); err != nil {
+			h.Prompt, h.Hash, lines, before, after, sqlite.FormatTime(m.MergedAt)); err != nil {
 			return false, err
 		}
 	}
@@ -285,7 +265,7 @@ func (s *Store) hunks(ctx context.Context, where string, args ...any) ([]provena
 				return nil, fmt.Errorf("hunk %d fingerprints: %w", h.ID, err)
 			}
 		}
-		h.MergedAt = parseTime(merged)
+		h.MergedAt = sqlite.ParseTime(merged.String)
 		out = append(out, h)
 	}
 	return out, rows.Err()
@@ -325,7 +305,7 @@ func (s *Store) Comments(ctx context.Context, mergeID, path string) ([]provenanc
 			&c.Body, &c.Round, &c.Status, &at); err != nil {
 			return nil, err
 		}
-		c.At = parseTime(sql.NullString{String: at, Valid: true})
+		c.At = sqlite.ParseTime(at)
 		out = append(out, c)
 	}
 	return out, rows.Err()

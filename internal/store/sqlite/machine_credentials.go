@@ -27,9 +27,9 @@ func scanMachineCredential(sc interface{ Scan(...any) error }, extra ...any) (st
 		}
 		return store.MachineCredential{}, err
 	}
-	c.CreatedAt = parseTime(created)
-	c.LastUsedAt = scanNullTime(used)
-	c.RevokedAt = scanNullTime(revoked)
+	c.CreatedAt = ParseTime(created)
+	c.LastUsedAt = ParseNullTime(used)
+	c.RevokedAt = ParseNullTime(revoked)
 	return c, nil
 }
 
@@ -48,7 +48,7 @@ func (s *SQLiteStore) CreateMachineCredential(ctx context.Context, c store.Machi
 	_, err := s.exec(ctx, `
 		INSERT INTO machine_credentials (id, sid, worker_id, secret_hash, source, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`,
-		c.ID, c.SID, c.WorkerID, secretHash, c.Source, formatTime(c.CreatedAt))
+		c.ID, c.SID, c.WorkerID, secretHash, c.Source, FormatTime(c.CreatedAt))
 	return c, err
 }
 
@@ -86,7 +86,7 @@ func (s *SQLiteStore) ListMachineCredentials(ctx context.Context, workerID strin
 
 // TouchMachineCredential records a successful authentication at at.
 func (s *SQLiteStore) TouchMachineCredential(ctx context.Context, id string, at time.Time) error {
-	_, err := s.exec(ctx, `UPDATE machine_credentials SET last_used_at = ? WHERE id = ?`, formatTime(at), id)
+	_, err := s.exec(ctx, `UPDATE machine_credentials SET last_used_at = ? WHERE id = ?`, FormatTime(at), id)
 	return err
 }
 
@@ -95,7 +95,7 @@ func (s *SQLiteStore) RevokeMachineCredentials(ctx context.Context, workerID, ex
 	res, err := s.exec(ctx, `
 		UPDATE machine_credentials SET revoked_at = ?, revoked_reason = ?
 		WHERE worker_id = ? AND revoked_at IS NULL AND id != ?`,
-		formatTime(at), reason, workerID, exceptID)
+		FormatTime(at), reason, workerID, exceptID)
 	if err != nil {
 		return 0, err
 	}
@@ -107,7 +107,7 @@ func (s *SQLiteStore) RevokeMachineCredentials(ctx context.Context, workerID, ex
 func (s *SQLiteStore) RevokeMachineCredential(ctx context.Context, id, reason string, at time.Time) error {
 	_, err := s.exec(ctx, `
 		UPDATE machine_credentials SET revoked_at = ?, revoked_reason = ?
-		WHERE id = ? AND revoked_at IS NULL`, formatTime(at), reason, id)
+		WHERE id = ? AND revoked_at IS NULL`, FormatTime(at), reason, id)
 	return err
 }
 
@@ -125,9 +125,9 @@ func scanJoinCode(sc interface{ Scan(...any) error }) (store.MachineJoinCode, er
 		}
 		return store.MachineJoinCode{}, err
 	}
-	c.CreatedAt = parseTime(created)
-	c.ExpiresAt = parseTime(expires)
-	c.UsedAt = scanNullTime(used)
+	c.CreatedAt = ParseTime(created)
+	c.ExpiresAt = ParseTime(expires)
+	c.UsedAt = ParseNullTime(used)
 	return c, nil
 }
 
@@ -153,13 +153,13 @@ func (s *SQLiteStore) CreateMachineJoinCode(ctx context.Context, c store.Machine
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM machine_join_codes WHERE expires_at < ?`,
-		formatTime(c.CreatedAt.Add(-joinCodeKeep))); err != nil {
+		FormatTime(c.CreatedAt.Add(-joinCodeKeep))); err != nil {
 		return c, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO machine_join_codes (id, code_hash, created_by, created_at, expires_at)
 		VALUES (?, ?, ?, ?, ?)`,
-		c.ID, codeHash, c.CreatedBy, formatTime(c.CreatedAt), formatTime(c.ExpiresAt)); err != nil {
+		c.ID, codeHash, c.CreatedBy, FormatTime(c.CreatedAt), FormatTime(c.ExpiresAt)); err != nil {
 		return c, err
 	}
 	return c, tx.Commit()
@@ -200,14 +200,14 @@ func (s *SQLiteStore) JoinMachine(ctx context.Context, codeHash string, at time.
 		UPDATE machine_join_codes SET used_at = ?, worker_id = ?
 		WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
 		RETURNING `+joinCodeCols,
-		formatTime(at), c.WorkerID, codeHash, formatTime(at)))
+		FormatTime(at), c.WorkerID, codeHash, FormatTime(at)))
 	if err != nil {
 		return jc, c, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO machine_credentials (id, sid, worker_id, secret_hash, source, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`,
-		c.ID, c.SID, c.WorkerID, secretHash, c.Source, formatTime(c.CreatedAt)); err != nil {
+		c.ID, c.SID, c.WorkerID, secretHash, c.Source, FormatTime(c.CreatedAt)); err != nil {
 		return jc, c, err
 	}
 	return jc, c, tx.Commit()
@@ -217,6 +217,6 @@ func (s *SQLiteStore) JoinMachine(ctx context.Context, codeHash string, at time.
 func (s *SQLiteStore) CountActiveMachineJoinCodes(ctx context.Context, at time.Time) (int, error) {
 	var n int
 	err := s.queryRow(ctx,
-		`SELECT COUNT(1) FROM machine_join_codes WHERE used_at IS NULL AND expires_at > ?`, formatTime(at)).Scan(&n)
+		`SELECT COUNT(1) FROM machine_join_codes WHERE used_at IS NULL AND expires_at > ?`, FormatTime(at)).Scan(&n)
 	return n, err
 }

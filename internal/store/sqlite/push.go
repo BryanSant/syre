@@ -21,7 +21,7 @@ func (s *SQLiteStore) UpsertPushSubscription(ctx context.Context, p store.PushSu
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, p256dh = excluded.p256dh, auth = excluded.auth,
 			prefs_json = excluded.prefs_json, user_agent = excluded.user_agent, last_error = ''`,
-		p.Endpoint, p.DeviceID, p.P256DH, p.Auth, p.PrefsJSON, p.UserAgent, formatTime(p.CreatedAt))
+		p.Endpoint, p.DeviceID, p.P256DH, p.Auth, p.PrefsJSON, p.UserAgent, FormatTime(p.CreatedAt))
 	return err
 }
 
@@ -51,7 +51,7 @@ func (s *SQLiteStore) listPushSubscriptions(ctx context.Context, q string, args 
 		if err := rows.Scan(&p.Endpoint, &p.DeviceID, &p.P256DH, &p.Auth, &p.PrefsJSON, &p.UserAgent, &created, &sent, &p.LastError); err != nil {
 			return nil, err
 		}
-		p.CreatedAt, p.LastSentAt = parseTime(created), parseTimePtr(sent)
+		p.CreatedAt, p.LastSentAt = ParseTime(created), ParseNullTime(sent)
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -75,7 +75,7 @@ func (s *SQLiteStore) DeletePushSubscriptionsForDevice(ctx context.Context, devi
 // RecordPushResult implements store.Store.
 func (s *SQLiteStore) RecordPushResult(ctx context.Context, endpoint string, at time.Time, errText string) error {
 	if errText == "" {
-		_, err := s.exec(ctx, `UPDATE push_subscriptions SET last_sent_at = ?, last_error = '' WHERE endpoint = ?`, formatTime(at), endpoint)
+		_, err := s.exec(ctx, `UPDATE push_subscriptions SET last_sent_at = ?, last_error = '' WHERE endpoint = ?`, FormatTime(at), endpoint)
 		return err
 	}
 	_, err := s.exec(ctx, `UPDATE push_subscriptions SET last_error = ? WHERE endpoint = ?`, errText, endpoint)

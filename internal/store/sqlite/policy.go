@@ -35,9 +35,9 @@ func scanPolicyProposal(sc interface{ Scan(...any) error }) (store.PolicyProposa
 			return store.PolicyProposal{}, err
 		}
 	}
-	p.CreatedAt = parseTime(cAt)
-	p.Until = scanNullTime(until)
-	p.DecidedAt = scanNullTime(decided)
+	p.CreatedAt = ParseTime(cAt)
+	p.Until = ParseNullTime(until)
+	p.DecidedAt = ParseNullTime(decided)
 	return p, nil
 }
 
@@ -57,8 +57,8 @@ func (s *SQLiteStore) CreatePolicyProposal(ctx context.Context, p store.PolicyPr
 		return p, err
 	}
 	_, err = s.exec(ctx, `INSERT INTO policy_proposals (`+policyCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.SID, p.ChatID, p.Kind, p.Target, nullTime(p.Until), string(b),
-		p.Reason, p.Summary, p.Status, p.ActorID, formatTime(p.CreatedAt), nullTime(p.DecidedAt), p.DecidedBy, p.AppliedID)
+		p.ID, p.SID, p.ChatID, p.Kind, p.Target, FormatNullTime(p.Until), string(b),
+		p.Reason, p.Summary, p.Status, p.ActorID, FormatTime(p.CreatedAt), FormatNullTime(p.DecidedAt), p.DecidedBy, p.AppliedID)
 	return p, err
 }
 
@@ -110,7 +110,7 @@ func (s *SQLiteStore) DecidePolicyProposal(ctx context.Context, id, status, by, 
 		UPDATE policy_proposals
 		SET status = ?, decided_by = ?, decided_at = ?, applied_id = ?
 		WHERE id = ? AND status = ?
-	`, status, by, formatTime(at), appliedID, id, store.PolicyProposalPending)
+	`, status, by, FormatTime(at), appliedID, id, store.PolicyProposalPending)
 	if err != nil {
 		return false, err
 	}

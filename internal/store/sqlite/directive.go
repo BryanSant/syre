@@ -32,9 +32,9 @@ func scanDirective(sc interface{ Scan(...any) error }) (store.Directive, error) 
 			return store.Directive{}, err
 		}
 	}
-	d.CreatedAt = parseTime(cAt)
-	d.Until = scanNullTime(until)
-	d.EndedAt = scanNullTime(ended)
+	d.CreatedAt = ParseTime(cAt)
+	d.Until = ParseNullTime(until)
+	d.EndedAt = ParseNullTime(ended)
 	return d, nil
 }
 
@@ -51,7 +51,7 @@ func (s *SQLiteStore) CreateDirective(ctx context.Context, d store.Directive) (s
 		return d, err
 	}
 	_, err = s.exec(ctx, `INSERT INTO directives (`+directiveCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.ID, d.SID, d.Kind, d.Target, string(b), nullTime(d.Until), d.Provenance, d.Actor, d.Reason, formatTime(d.CreatedAt), nullTime(d.EndedAt), d.EndedBy)
+		d.ID, d.SID, d.Kind, d.Target, string(b), FormatNullTime(d.Until), d.Provenance, d.Actor, d.Reason, FormatTime(d.CreatedAt), FormatNullTime(d.EndedAt), d.EndedBy)
 	return d, err
 }
 
@@ -79,7 +79,7 @@ func (s *SQLiteStore) ListDirectives(ctx context.Context, f store.DirectiveFilte
 			now = time.Now().UTC()
 		}
 		where = append(where, "ended_at IS NULL AND (until IS NULL OR until > ?)")
-		args = append(args, formatTime(now))
+		args = append(args, FormatTime(now))
 	case f.OpenOnly:
 		where = append(where, "ended_at IS NULL")
 	}
@@ -115,7 +115,7 @@ func (s *SQLiteStore) EndDirective(ctx context.Context, id, by string, at time.T
 		at = time.Now().UTC()
 	}
 	res, err := s.exec(ctx, `UPDATE directives SET ended_at = ?, ended_by = ? WHERE id = ? AND ended_at IS NULL`,
-		formatTime(at), by, id)
+		FormatTime(at), by, id)
 	if err != nil {
 		return false, err
 	}

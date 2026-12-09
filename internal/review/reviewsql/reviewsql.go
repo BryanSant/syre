@@ -43,26 +43,6 @@ var _ review.Store = (*Store)(nil)
 // New returns the store in db, appending events to outbox.
 func New(db *sql.DB, outbox *eventsql.Outbox) *Store { return &Store{db: db, outbox: outbox} }
 
-// timeLayout sorts as text (fixed width, UTC), like the base schema's timestamps.
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func nullTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return formatTime(t)
-}
-
-func parseTime(s sql.NullString) time.Time {
-	if !s.Valid {
-		return time.Time{}
-	}
-	t, _ := time.Parse(timeLayout, s.String) //nolint:errcheck // the column is only ever written by formatTime
-	return t
-}
-
 func notFound(what string) error { return fmt.Errorf("%w: %s", review.ErrNotFound, what) }
 
 func marshal(v any) (string, error) {
@@ -113,7 +93,7 @@ func scanRound(row scanner) (review.Round, error) {
 		}
 		r.Digest = &d
 	}
-	r.CreatedAt, r.DecidedAt = parseTime(created), parseTime(decided)
+	r.CreatedAt, r.DecidedAt = sqlite.ParseTime(created.String), sqlite.ParseTime(decided.String)
 	return r, nil
 }
 
@@ -159,7 +139,7 @@ func (s *Store) AddRound(ctx context.Context, r review.Round, evs ...events.Even
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO review_rounds (`+roundCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			r.ID, r.SubjectKind, r.SubjectID, r.ProjectID, r.IssueID, r.TaskID, r.ChatID, r.Round, r.Reviewer, r.ReviewerChatID, r.ReviewerAgent,
-			r.DecidedBy, r.Verdict, r.Note, heads, r.GuideID, r.Comments, digest, r.Summary, formatTime(r.CreatedAt), nullTime(r.DecidedAt)); err != nil {
+			r.DecidedBy, r.Verdict, r.Note, heads, r.GuideID, r.Comments, digest, r.Summary, sqlite.FormatTime(r.CreatedAt), sqlite.FormatNullTime(&r.DecidedAt)); err != nil {
 			if strings.Contains(err.Error(), "UNIQUE") {
 				return fmt.Errorf("%w: round %d of %s was recorded meanwhile", review.ErrConflict, r.Round, r.SubjectID)
 			}
@@ -191,7 +171,7 @@ func (s *Store) DecideRound(ctx context.Context, id string, v review.Verdict, no
 	var changed bool
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE review_rounds SET verdict = ?, note = ?, decided_at = ? WHERE id = ? AND verdict = 'pending'`,
-			v, note, formatTime(at), id)
+			v, note, sqlite.FormatTime(at), id)
 		if err != nil {
 			return err
 		}
@@ -252,7 +232,7 @@ func scanGuide(row scanner) (review.Guide, error) {
 	if g.Sections == nil {
 		g.Sections = []review.Section{}
 	}
-	g.CreatedAt, g.FinishedAt = parseTime(created), parseTime(finished)
+	g.CreatedAt, g.FinishedAt = sqlite.ParseTime(created.String), sqlite.ParseTime(finished.String)
 	return g, nil
 }
 
@@ -295,7 +275,7 @@ func (s *Store) AddGuide(ctx context.Context, g review.Guide) error {
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO review_guides (`+guideCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		g.ID, g.SubjectKind, g.SubjectID, g.ProjectID, g.Round, g.Source, g.State, g.ReviewerChatID, g.ReviewerAgent, ranges, g.SinceVerdict,
-		g.Summary, sections, g.Structured, g.Error, formatTime(g.CreatedAt), nullTime(g.FinishedAt))
+		g.Summary, sections, g.Structured, g.Error, sqlite.FormatTime(g.CreatedAt), sqlite.FormatNullTime(&g.FinishedAt))
 	return err
 }
 
@@ -312,7 +292,7 @@ func (s *Store) FinishGuide(ctx context.Context, g review.Guide) (bool, error) {
 		return false, err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE review_guides SET state = ?, summary = ?, sections_json = ?, structured = ?, error = ?, finished_at = ?
-		WHERE id = ? AND state = 'pending'`, g.State, g.Summary, sections, g.Structured, g.Error, nullTime(g.FinishedAt), g.ID)
+		WHERE id = ? AND state = 'pending'`, g.State, g.Summary, sections, g.Structured, g.Error, sqlite.FormatNullTime(&g.FinishedAt), g.ID)
 	if err != nil {
 		return false, err
 	}
@@ -353,7 +333,7 @@ func (s *Store) PutSeen(ctx context.Context, seen []review.Seen) error {
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (subject_kind, subject_id, reviewer, repo_id, path) DO UPDATE SET blob = excluded.blob, commit_sha = excluded.commit_sha,
 					seen_at = excluded.seen_at`,
-				r.SubjectKind, r.SubjectID, r.Reviewer, r.RepoID, r.Path, r.ProjectID, r.Blob, r.Commit, formatTime(r.At)); err != nil {
+				r.SubjectKind, r.SubjectID, r.Reviewer, r.RepoID, r.Path, r.ProjectID, r.Blob, r.Commit, sqlite.FormatTime(r.At)); err != nil {
 				return err
 			}
 		}
@@ -383,7 +363,7 @@ func (s *Store) SeenBy(ctx context.Context, kind review.SubjectKind, subjectID, 
 		if err := rows.Scan(&r.SubjectKind, &r.SubjectID, &r.ProjectID, &r.Reviewer, &r.RepoID, &r.Path, &r.Blob, &r.Commit, &at); err != nil {
 			return nil, err
 		}
-		r.At = parseTime(at)
+		r.At = sqlite.ParseTime(at.String)
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -404,7 +384,7 @@ func scanComment(row scanner) (review.Comment, error) {
 		}
 		return review.Comment{}, err
 	}
-	c.CreatedAt, c.UpdatedAt = parseTime(created), parseTime(updated)
+	c.CreatedAt, c.UpdatedAt = sqlite.ParseTime(created.String), sqlite.ParseTime(updated.String)
 	return c, nil
 }
 
@@ -426,7 +406,7 @@ func (s *Store) AddComment(ctx context.Context, c review.Comment) (review.Commen
 	c.ID, c.SID = ids.UUID(), sid
 	_, err = s.db.ExecContext(ctx, `INSERT INTO review_comments (`+commentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.ID, c.SID, c.SubjectKind, c.SubjectID, c.ProjectID, c.RepoID, c.Repo, c.Path, c.Side, c.LineStart, c.LineEnd, c.Commit, c.To, c.Author, c.Body,
-		c.Status, c.SentRound, formatTime(c.CreatedAt), formatTime(c.UpdatedAt))
+		c.Status, c.SentRound, sqlite.FormatTime(c.CreatedAt), sqlite.FormatTime(c.UpdatedAt))
 	return c, err
 }
 
@@ -461,7 +441,7 @@ func (s *Store) Comments(ctx context.Context, kind review.SubjectKind, subjectID
 // UpdateComment stores a comment's body, status and sent round.
 func (s *Store) UpdateComment(ctx context.Context, c review.Comment) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE review_comments SET body = ?, status = ?, sent_round = ?, updated_at = ? WHERE id = ?`,
-		c.Body, c.Status, c.SentRound, formatTime(c.UpdatedAt), c.ID)
+		c.Body, c.Status, c.SentRound, sqlite.FormatTime(c.UpdatedAt), c.ID)
 	if err != nil {
 		return err
 	}
@@ -479,7 +459,7 @@ func (s *Store) MarkSent(ctx context.Context, commentIDs []string, round int, at
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		for _, id := range commentIDs {
 			if _, err := tx.ExecContext(ctx, `UPDATE review_comments SET status = 'sent', sent_round = ?, updated_at = ? WHERE id = ? AND status = 'open'`,
-				round, formatTime(at), id); err != nil {
+				round, sqlite.FormatTime(at), id); err != nil {
 				return err
 			}
 		}

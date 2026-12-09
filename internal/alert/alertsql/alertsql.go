@@ -8,10 +8,8 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/BryanSant/syre/internal/alert"
 	"github.com/BryanSant/syre/internal/ids"
@@ -35,43 +33,7 @@ var _ alert.Store = (*Store)(nil)
 // New returns the store in db.
 func New(db *sql.DB) *Store { return &Store{db: db} }
 
-const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
-
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) //nolint:errcheck // written by formatTime: a zero time means the column was empty
-	return t
-}
-
-func nullTime(v sql.NullString) *time.Time {
-	if !v.Valid || v.String == "" {
-		return nil
-	}
-	t := parseTime(v.String)
-	return &t
-}
-
-func timeOrNull(t *time.Time) any {
-	if t == nil {
-		return nil
-	}
-	return formatTime(*t)
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func notFound(err error, what string) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %s", alert.ErrNotFound, what)
-	}
-	return err
-}
+func notFound(err error, what string) error { return sqlite.NotFound(err, alert.ErrNotFound, what) }
 
 const sourceCols = `id, sid, project_id, environment_id, name, kind, url, username, sealed, interval_ms, routes_json, enabled, last_poll_at,
 	last_ok_at, last_error, firing, unmapped, failures, backoff_until, created_by, created_at, updated_at`
@@ -91,7 +53,7 @@ func scanSource(row interface{ Scan(...any) error }) (alert.AlertSource, error) 
 	if err := json.Unmarshal([]byte(routes), &s.Routes); err != nil {
 		return s, fmt.Errorf("alert source %s: routes: %w", s.SID, err)
 	}
-	s.LastPollAt, s.LastOKAt, s.BackoffUntil, s.CreatedAt, s.UpdatedAt = nullTime(poll), nullTime(ok), nullTime(backoff), parseTime(cr), parseTime(upd)
+	s.LastPollAt, s.LastOKAt, s.BackoffUntil, s.CreatedAt, s.UpdatedAt = sqlite.ParseNullTime(poll), sqlite.ParseNullTime(ok), sqlite.ParseNullTime(backoff), sqlite.ParseTime(cr), sqlite.ParseTime(upd)
 	return s, nil
 }
 
@@ -122,8 +84,8 @@ func (s *Store) CreateSource(ctx context.Context, src alert.AlertSource) (alert.
 	_, err = s.db.ExecContext(ctx, `INSERT INTO alert_sources (`+sourceCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		src.ID, src.SID, src.ProjectID, src.EnvironmentID, src.Name, string(src.Kind), src.URL, src.Username, src.Sealed, src.IntervalMS, routes,
-		boolInt(src.Enabled), timeOrNull(src.LastPollAt), timeOrNull(src.LastOKAt), src.LastError, src.Firing, src.Unmapped, src.Failures,
-		timeOrNull(src.BackoffUntil), src.CreatedBy, formatTime(src.CreatedAt), formatTime(src.UpdatedAt))
+		sqlite.BoolInt(src.Enabled), sqlite.FormatNullTime(src.LastPollAt), sqlite.FormatNullTime(src.LastOKAt), src.LastError, src.Firing, src.Unmapped, src.Failures,
+		sqlite.FormatNullTime(src.BackoffUntil), src.CreatedBy, sqlite.FormatTime(src.CreatedAt), sqlite.FormatTime(src.UpdatedAt))
 	return src, err
 }
 
@@ -185,9 +147,9 @@ func (s *Store) UpdateSource(ctx context.Context, src alert.AlertSource) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE alert_sources SET environment_id = ?, name = ?, kind = ?, url = ?, username = ?, sealed = ?,
 		interval_ms = ?, routes_json = ?, enabled = ?, last_poll_at = ?, last_ok_at = ?, last_error = ?, firing = ?, unmapped = ?, failures = ?,
 		backoff_until = ?, updated_at = ? WHERE id = ?`,
-		src.EnvironmentID, src.Name, string(src.Kind), src.URL, src.Username, src.Sealed, src.IntervalMS, routes, boolInt(src.Enabled),
-		timeOrNull(src.LastPollAt), timeOrNull(src.LastOKAt), src.LastError, src.Firing, src.Unmapped, src.Failures, timeOrNull(src.BackoffUntil),
-		formatTime(src.UpdatedAt), src.ID)
+		src.EnvironmentID, src.Name, string(src.Kind), src.URL, src.Username, src.Sealed, src.IntervalMS, routes, sqlite.BoolInt(src.Enabled),
+		sqlite.FormatNullTime(src.LastPollAt), sqlite.FormatNullTime(src.LastOKAt), src.LastError, src.Firing, src.Unmapped, src.Failures, sqlite.FormatNullTime(src.BackoffUntil),
+		sqlite.FormatTime(src.UpdatedAt), src.ID)
 	if err != nil {
 		return err
 	}
@@ -225,7 +187,7 @@ func (s *Store) Firing(ctx context.Context, sourceID string) ([]alert.Firing, er
 		if err := json.Unmarshal([]byte(labels), &f.Labels); err != nil {
 			return nil, fmt.Errorf("firing alert %s: labels: %w", f.Key, err)
 		}
-		f.Since, f.LastSeen = parseTime(since), parseTime(seen)
+		f.Since, f.LastSeen = sqlite.ParseTime(since), sqlite.ParseTime(seen)
 		out = append(out, f)
 	}
 	return out, rows.Err()
@@ -240,7 +202,7 @@ func (s *Store) PutFiring(ctx context.Context, f alert.Firing) error {
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (source_id, key) DO UPDATE SET environment_id = excluded.environment_id, service = excluded.service,
 		labels_json = excluded.labels_json, detail = excluded.detail, incident_id = excluded.incident_id, last_seen = excluded.last_seen`,
-		f.SourceID, f.Key, f.EnvironmentID, f.Service, string(labels), f.Detail, f.IncidentID, formatTime(f.Since), formatTime(f.LastSeen))
+		f.SourceID, f.Key, f.EnvironmentID, f.Service, string(labels), f.Detail, f.IncidentID, sqlite.FormatTime(f.Since), sqlite.FormatTime(f.LastSeen))
 	return err
 }
 

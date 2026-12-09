@@ -11,7 +11,7 @@ func (s *SQLiteStore) PutSessionStall(ctx context.Context, chatID, stallJSON str
 	_, err := s.exec(ctx, `
 		INSERT INTO session_stalls (chat_id, stall_json, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(chat_id) DO UPDATE SET stall_json = excluded.stall_json, updated_at = excluded.updated_at
-	`, chatID, stallJSON, formatTime(at))
+	`, chatID, stallJSON, FormatTime(at))
 	return err
 }
 

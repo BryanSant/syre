@@ -18,7 +18,7 @@ const agentUseQuery = `
 // AgentUse implements store.Store: sessions started per agent (no shells, no scratch
 // sessions) plus the user's turns in agent chats, since a time (SYR-EJN4F).
 func (s *SQLiteStore) AgentUse(ctx context.Context, since time.Time) (map[string]int, error) {
-	rows, err := s.query(ctx, agentUseQuery, formatTime(since), formatTime(since))
+	rows, err := s.query(ctx, agentUseQuery, FormatTime(since), FormatTime(since))
 	if err != nil {
 		return nil, err
 	}
