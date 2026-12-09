@@ -106,6 +106,10 @@ export function DecisionsDialog() {
       move(ev.key === 'ArrowRight' ? 1 : -1);
       return;
     }
+    const k = queueKey(ev);
+    // A held key repeats. Moving may repeat; answering must not, or holding y would
+    // approve each next permission as the dialog advances to it.
+    if (ev.repeat && k?.kind !== 'move') return;
     const cur = app.decisions.current();
     const q = cur?.question;
     if (
@@ -135,7 +139,6 @@ export function DecisionsDialog() {
         }
       }
     }
-    const k = queueKey(ev);
     if (!k) return;
     switch (k.kind) {
       case 'move':

@@ -163,4 +163,45 @@ describe('DecisionsDialog and ModalDialog focus restoration', () => {
 
     unmount();
   });
+
+  it('answers a permission once for a held key, never on its auto-repeat', () => {
+    const app = createAppContainer({ hostWindow: null });
+    const now = new Date().toISOString();
+    app.questions.apply({
+      id: 'q-p',
+      sid: 'qnp001',
+      chat_id: 'c-1',
+      source: 'orchestrator',
+      kind: 'permission',
+      status: 'open',
+      prompt: 'Run the tests?',
+      options: [
+        { id: 'allow', label: 'Allow', kind: 'allow_once' },
+        { id: 'deny', label: 'Deny', kind: 'reject_once' },
+      ],
+      allow_text: false,
+      messages: [],
+      ask_count: 1,
+      blocked_since: now,
+      created_at: now,
+      updated_at: now,
+    });
+    flush();
+    const pick = vi.spyOn(app.questions, 'pick').mockResolvedValue(true);
+    app.decisions.open('q:q-p');
+    flush();
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <DecisionsDialog />
+      </AppContext>
+    ));
+
+    fireEvent.keyDown(document, { key: 'y', repeat: true });
+    expect(pick).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'y' });
+    expect(pick).toHaveBeenCalledTimes(1);
+
+    unmount();
+    app.dispose();
+  });
 });
