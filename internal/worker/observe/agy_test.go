@@ -417,3 +417,34 @@ func TestAgySummariesConcurrentSnapshots(t *testing.T) {
 		t.Fatalf("no summaries database: summaries = %v", got)
 	}
 }
+
+// Re-reading an unchanged conversation from offset 0 (as Transcript/ToolDetail do)
+// returns its events every time; only a read continuing from next short-circuits.
+func TestAgyReadFromZeroRepeatsOnUnchangedDB(t *testing.T) {
+	dir := t.TempDir()
+	f := newAgyFixture(t, dir, "conv-idle", filepath.Join(t.TempDir(), "proj"))
+	f.step(0, 14, agyDone, agyUserStep(1795378600, "Explain the login error"), nil)
+	f.step(1, 15, agyDone, agyModelStep(1795378605, "The refresh token was stripped."), nil)
+	f.db.Close()
+
+	src := &AgySource{Dirs: func() []AgyDir { return []AgyDir{{Dir: dir}} }}
+	got, err := src.Discover(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("discover: %+v, %v", got, err)
+	}
+	s := got[0]
+
+	evs1, next1, err := src.Read(context.Background(), s, 0)
+	if err != nil || next1 != 2 || len(evs1) == 0 {
+		t.Fatalf("first read: %d events, next %d, %v", len(evs1), next1, err)
+	}
+	// Continuing from next on the unchanged DB is a no-op.
+	if evs, n, err := src.Read(context.Background(), s, next1); err != nil || len(evs) != 0 || n != next1 {
+		t.Fatalf("poll at next: %d events, next %d, %v", len(evs), n, err)
+	}
+	// Re-reading from 0 on the same unchanged DB must still return the full transcript.
+	evs2, next2, err := src.Read(context.Background(), s, 0)
+	if err != nil || next2 != 2 || len(evs2) != len(evs1) {
+		t.Fatalf("second read from 0: %d events (want %d), next %d, %v", len(evs2), len(evs1), next2, err)
+	}
+}

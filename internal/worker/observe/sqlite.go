@@ -57,3 +57,26 @@ func sqliteStamp(path string) (mod time.Time, size int64, err error) {
 	}
 	return mod, size, nil
 }
+
+// RefreshStamp updates s.ModTime and s.Size from disk, counting the SQLite WAL for
+// WAL-backed stores so callers reading a remembered Session see writes made since the
+// last discovery.
+func RefreshStamp(s *Session) error {
+	switch s.Store {
+	case StoreAgy, StoreOpencode, StoreGrokHost:
+		mod, size, err := sqliteStamp(s.Path)
+		if err != nil {
+			return err
+		}
+		s.ModTime, s.Size = mod, size
+		return nil
+	case StoreClaude, StoreCodex, StoreGrokUpdates, StoreCopilot, StoreMuse, StorePi, StoreKiro:
+	default:
+	}
+	info, err := os.Stat(s.Path)
+	if err != nil {
+		return err
+	}
+	s.ModTime, s.Size = info.ModTime(), info.Size()
+	return nil
+}

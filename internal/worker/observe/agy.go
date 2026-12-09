@@ -108,11 +108,11 @@ type agyDBMeta struct {
 }
 
 // agyReadMark is the conversation as last read to its end: a Read of an unchanged
-// conversation from the same offset has nothing new and doesn't open it.
+// conversation continuing from next has nothing new and doesn't open it.
 type agyReadMark struct {
-	mod          time.Time
-	size         int64
-	offset, next int64
+	mod  time.Time
+	size int64
+	next int64
 }
 
 // agyCacheMax bounds the per-conversation caches.
@@ -622,7 +622,7 @@ func (a *AgySource) Read(ctx context.Context, s Session, offset int64) ([]protoc
 	a.mu.Lock()
 	mark, ok := a.reads[s.Path]
 	a.mu.Unlock()
-	if ok && mark.mod.Equal(s.ModTime) && mark.size == s.Size && (mark.offset == offset || mark.next == offset) {
+	if ok && mark.mod.Equal(s.ModTime) && mark.size == s.Size && mark.next == offset {
 		return nil, offset, nil
 	}
 	db, err := openReadOnlySQLite(s.Path)
@@ -666,7 +666,7 @@ func (a *AgySource) Read(ctx context.Context, s Session, offset int64) ([]protoc
 		a.unfinished = map[string]bool{}
 	}
 	if len(steps) < agyReadMax { // read to the end: the next read waits for a change
-		a.reads[s.Path] = agyReadMark{mod: s.ModTime, size: s.Size, offset: offset, next: next}
+		a.reads[s.Path] = agyReadMark{mod: s.ModTime, size: s.Size, next: next}
 		a.unfinished[s.Path] = agyTurnOpen(steps, a.unfinished[s.Path])
 	} else {
 		delete(a.reads, s.Path)

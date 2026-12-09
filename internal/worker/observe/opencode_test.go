@@ -273,3 +273,32 @@ func TestOpencodeOldSessionIsNotHeld(t *testing.T) {
 		t.Fatalf("an old session with a newer opencode in its cwd: %+v %v", got, err)
 	}
 }
+
+// Re-reading an unchanged session from offset 0 (as Transcript/ToolDetail do) returns
+// its events every time; only a read continuing from next short-circuits.
+func TestOpencodeReadFromZeroRepeatsOnUnchangedDB(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "opencode", "tool-turn.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeOpencodeDB(t, dir, raw)
+	src := opencodeLive(dir, "/work/proj")
+	got, err := src.Discover(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("discover: %+v %v", got, err)
+	}
+	s := got[0]
+
+	evs1, next1, err := src.Read(context.Background(), s, 0)
+	if err != nil || next1 == 0 || len(evs1) == 0 {
+		t.Fatalf("first read: %d events, next %d, %v", len(evs1), next1, err)
+	}
+	if evs, n, err := src.Read(context.Background(), s, next1); err != nil || len(evs) != 0 || n != next1 {
+		t.Fatalf("poll at next: %d events, next %d, %v", len(evs), n, err)
+	}
+	evs2, next2, err := src.Read(context.Background(), s, 0)
+	if err != nil || next2 != next1 || len(evs2) != len(evs1) {
+		t.Fatalf("second read from 0: %d events (want %d), next %d, %v", len(evs2), len(evs1), next2, err)
+	}
+}

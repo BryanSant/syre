@@ -272,7 +272,7 @@ func (o *OpencodeSource) Read(ctx context.Context, s Session, offset int64) ([]p
 	o.mu.Lock()
 	mark, ok := o.reads[key]
 	o.mu.Unlock()
-	if ok && mark.mod.Equal(s.ModTime) && mark.size == s.Size && (mark.offset == offset || mark.next == offset) {
+	if ok && mark.mod.Equal(s.ModTime) && mark.size == s.Size && mark.next == offset {
 		return nil, offset, nil
 	}
 	msgs, err := readOpencodeMessages(ctx, s.Path, s.ID, offset)
@@ -298,7 +298,7 @@ func (o *OpencodeSource) Read(ctx context.Context, s Session, offset int64) ([]p
 		o.reads = map[string]agyReadMark{}
 	}
 	if len(msgs) < opencodeReadMax {
-		o.reads[key] = agyReadMark{mod: s.ModTime, size: s.Size, offset: offset, next: next}
+		o.reads[key] = agyReadMark{mod: s.ModTime, size: s.Size, next: next}
 	} else {
 		delete(o.reads, key)
 	}

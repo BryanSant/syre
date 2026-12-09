@@ -179,3 +179,86 @@ func TestObservedAgyJobs(t *testing.T) {
 		t.Fatalf("after the sub-agent reported back: %q", got)
 	}
 }
+
+// An idle agy session's transcript must stay populated across repeated Transcript()
+// fetches (and after an observer catch-up read from 0), and an open watch must see
+// subsequent writes that live only in SQLite's -wal file.
+func TestObservedTranscriptAgyRereadAndWALWatch(t *testing.T) {
+	dir := t.TempDir()
+	const conv = "5e55a1d0-0000-4000-8000-000000000099"
+	path := filepath.Join(dir, "conversations", conv+".db")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`
+		PRAGMA journal_mode=WAL;
+		CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status integer, step_payload blob, error_details blob);
+		CREATE TABLE gen_metadata (idx integer PRIMARY KEY, data blob);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	userPayload := func(ts float64, text string) []byte {
+		return encodePBJSON(map[string]any{
+			"5":  map[string]any{"1": map[string]any{"1": ts}},
+			"19": map[string]any{"2": text},
+		})
+	}
+	modelPayload := func(ts float64, text string) []byte {
+		return encodePBJSON(map[string]any{
+			"5":  map[string]any{"1": map[string]any{"1": ts}},
+			"20": map[string]any{"1": text},
+		})
+	}
+	insert := func(idx, typ int, payload []byte) {
+		t.Helper()
+		if _, err := db.Exec("INSERT INTO steps VALUES (?, ?, 3, ?, NULL)", idx, typ, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(0, 14, userPayload(1795914200, "Why is login broken?"))
+	insert(1, 15, modelPayload(1795914205, "Because refresh_token was deleted."))
+	if _, err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		t.Fatal(err)
+	}
+
+	src := &observe.AgySource{Dirs: func() []observe.AgyDir { return []observe.AgyDir{{Dir: dir}} }}
+	found, err := src.Discover(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("discover: %+v %v", found, err)
+	}
+	// Simulate the observer registry's initial catch-up read from 0.
+	if evs, next, err := src.Read(context.Background(), found[0], 0); err != nil || next != 2 || len(evs) == 0 {
+		t.Fatalf("initial observer read: %d events, next %d, %v", len(evs), next, err)
+	}
+
+	now := time.Unix(1795914210, 0)
+	o := &observedSessions{
+		sources: []observe.Source{src},
+		now:     func() time.Time { return now },
+	}
+	o.remember(found[0])
+
+	// First and second Transcript() calls on the unchanged DB must both return the full transcript.
+	res1 := o.Transcript(context.Background(), protocol.ObservedTranscriptRequest{ExternalID: conv, Watch: true})
+	if !res1.Available || len(res1.Events) == 0 {
+		t.Fatalf("first transcript: %+v", res1)
+	}
+	res2 := o.Transcript(context.Background(), protocol.ObservedTranscriptRequest{ExternalID: conv, Watch: true})
+	if !res2.Available || len(res2.Events) != len(res1.Events) {
+		t.Fatalf("second transcript: %d events (want %d), %+v", len(res2.Events), len(res1.Events), res2)
+	}
+
+	// A new turn written only to the WAL (no checkpoint) must be seen by pollWatches.
+	insert(2, 14, userPayload(1795914300, "Fix it in a worktree"))
+	insert(3, 15, modelPayload(1795914305, "Done."))
+	var pushed []protocol.ObservedEvents
+	o.pollWatches(context.Background(), func(e protocol.ObservedEvents) { pushed = append(pushed, e) })
+	if len(pushed) != 1 || len(pushed[0].Events) == 0 {
+		t.Fatalf("pollWatches after WAL write: %+v", pushed)
+	}
+}

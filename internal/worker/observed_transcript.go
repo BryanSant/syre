@@ -59,11 +59,9 @@ func (o *observedSessions) readFrom(ctx context.Context, s observe.Session, offs
 	if src == nil {
 		return nil, offset, seq, turn, os.ErrNotExist
 	}
-	info, err := os.Stat(s.Path)
-	if err != nil {
+	if err := observe.RefreshStamp(&s); err != nil {
 		return nil, offset, seq, turn, err
 	}
-	s.Size = info.Size()
 	var out []protocol.AgentChatEvent
 	for offset < s.Size && ctx.Err() == nil {
 		evs, next, err := src.Read(ctx, s, offset)
@@ -206,11 +204,9 @@ func (o *observedSessions) ToolDetail(ctx context.Context, req protocol.Observed
 	if src == nil || req.CallID == "" {
 		return protocol.ObservedToolDetail{Reason: "no such tool call"}
 	}
-	info, err := os.Stat(s.Path)
-	if err != nil {
+	if err := observe.RefreshStamp(&s); err != nil {
 		return protocol.ObservedToolDetail{Reason: "the session's file can't be read: " + err.Error()}
 	}
-	s.Size = info.Size()
 	for offset := int64(0); offset < s.Size && ctx.Err() == nil; {
 		evs, next, err := src.Read(ctx, s, offset)
 		if err != nil {
