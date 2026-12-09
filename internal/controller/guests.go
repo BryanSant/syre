@@ -270,82 +270,131 @@ func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	idx := newAddedGuests(workers, s.hub.IsWorkerConnected)
+	targets := s.guestDiscoveryHosts(ctx, workers, idx.localWorker, filterHost)
 
-	// Build a lookup of already-added guest workers by (parentID, kind, target) and by workerID.
-	type guestKey struct {
-		parent string
-		kind   string
-		target string
+	results := make([]HostGuestDiscovery, len(targets))
+	var wg sync.WaitGroup
+	for i, tgt := range targets {
+		wg.Add(1)
+		go func(i int, t guestHost) {
+			defer wg.Done()
+			rawGuests, listErr := s.hostGuests(ctx, t, refresh)
+			results[i] = HostGuestDiscovery{
+				HostWorkerID:     t.workerID,
+				HostSID:          t.sid,
+				HostName:         t.name,
+				IsLocal:          t.isLocal,
+				DefaultWSLDistro: t.defaultWSL,
+				Runtimes:         t.runtimes,
+				Guests:           idx.annotate(t.workerID, rawGuests),
+				Error:            listErr,
+			}
+		}(i, tgt)
 	}
-	byKey := map[guestKey]store.Worker{}
-	byID := map[string]store.Worker{}
-	var localWorker *store.Worker
+	wg.Wait()
+
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"hosts": results})
+}
+
+// addedGuestKey names a guest machine by its host, kind and target (lower-cased).
+type addedGuestKey struct {
+	parent string
+	kind   string
+	target string
+}
+
+// addedGuests looks up the guests already added as machines, by id and by
+// (host, kind, target), so a discovery can mark them added.
+type addedGuests struct {
+	byKey       map[addedGuestKey]store.Worker
+	byID        map[string]store.Worker
+	localWorker *store.Worker
+	connected   func(workerID string) bool
+}
+
+// newAddedGuests indexes workers' guest machines and finds the hub's local machine.
+func newAddedGuests(workers []store.Worker, connected func(workerID string) bool) *addedGuests {
+	a := &addedGuests{byKey: map[addedGuestKey]store.Worker{}, byID: map[string]store.Worker{}, connected: connected}
 	for i := range workers {
 		wk := workers[i]
-		byID[wk.ID] = wk
+		a.byID[wk.ID] = wk
 		if wk.Launch == store.LaunchLocal {
-			localWorker = &workers[i]
+			a.localWorker = &workers[i]
 		}
 		if wk.Launch == store.LaunchGuest {
-			byKey[guestKey{
+			a.byKey[addedGuestKey{
 				parent: wk.ParentWorkerID,
 				kind:   strings.ToLower(wk.GuestKind),
 				target: strings.ToLower(wk.GuestTarget),
 			}] = wk
 		}
 	}
+	return a
+}
 
-	annotate := func(hostID string, list []protocol.GuestInfo) []DiscoveredGuestView {
-		out := make([]DiscoveredGuestView, 0, len(list))
-		for _, g := range list {
-			v := DiscoveredGuestView{
-				Kind:           g.Kind,
-				Target:         g.Target,
-				Label:          g.Label,
-				OS:             g.OS,
-				Arch:           g.Arch,
-				State:          g.State,
-				IsDefault:      g.IsDefault,
-				IsContainer:    guest.IsContainerKind(guest.Kind(g.Kind)),
-				IsDevContainer: g.IsDevContainer,
-				WorkerID:       g.WorkerID,
-			}
-			var match store.Worker
-			found := false
-			if g.WorkerID != "" {
-				if wk, ok := byID[g.WorkerID]; ok {
-					match, found = wk, true
-				}
-			}
-			if !found {
-				if wk, ok := byKey[guestKey{parent: hostID, kind: strings.ToLower(g.Kind), target: strings.ToLower(g.Target)}]; ok {
-					match, found = wk, true
-				} else if hostID == "" && localWorker != nil {
-					if wk, ok := byKey[guestKey{parent: localWorker.ID, kind: strings.ToLower(g.Kind), target: strings.ToLower(g.Target)}]; ok {
-						match, found = wk, true
-					}
-				}
-			}
-			if found {
-				v.Added = true
-				v.WorkerID = match.ID
-				v.WorkerSID = match.SID
-				v.Connected = s.hub.IsWorkerConnected(match.ID)
-			}
-			out = append(out, v)
+// annotate turns the guests host hostID ("" for the hub) listed into views,
+// marking those already added as machines with their id and connection.
+func (a *addedGuests) annotate(hostID string, list []protocol.GuestInfo) []DiscoveredGuestView {
+	out := make([]DiscoveredGuestView, 0, len(list))
+	for _, g := range list {
+		v := DiscoveredGuestView{
+			Kind:           g.Kind,
+			Target:         g.Target,
+			Label:          g.Label,
+			OS:             g.OS,
+			Arch:           g.Arch,
+			State:          g.State,
+			IsDefault:      g.IsDefault,
+			IsContainer:    guest.IsContainerKind(guest.Kind(g.Kind)),
+			IsDevContainer: g.IsDevContainer,
+			WorkerID:       g.WorkerID,
 		}
-		return out
+		if match, found := a.match(hostID, g); found {
+			v.Added = true
+			v.WorkerID = match.ID
+			v.WorkerSID = match.SID
+			v.Connected = a.connected(match.ID)
+		}
+		out = append(out, v)
 	}
+	return out
+}
 
-	type hostTarget struct {
-		workerID   string
-		sid        string
-		name       string
-		isLocal    bool
-		defaultWSL string
-		runtimes   []string
+// match finds guest g's machine: by the worker id it reports, else by host, kind
+// and target (for the hub, under its local machine too).
+func (a *addedGuests) match(hostID string, g protocol.GuestInfo) (store.Worker, bool) {
+	if g.WorkerID != "" {
+		if wk, ok := a.byID[g.WorkerID]; ok {
+			return wk, true
+		}
 	}
-	var targets []hostTarget
+	if wk, ok := a.byKey[addedGuestKey{parent: hostID, kind: strings.ToLower(g.Kind), target: strings.ToLower(g.Target)}]; ok {
+		return wk, true
+	} else if hostID == "" && a.localWorker != nil {
+		if wk, ok := a.byKey[addedGuestKey{parent: a.localWorker.ID, kind: strings.ToLower(g.Kind), target: strings.ToLower(g.Target)}]; ok {
+			return wk, true
+		}
+	}
+	return store.Worker{}, false
+}
+
+// guestHost is one host a guest discovery lists: a connected machine, or the hub
+// itself (workerID "").
+type guestHost struct {
+	workerID   string
+	sid        string
+	name       string
+	isLocal    bool
+	defaultWSL string
+	runtimes   []string
+}
+
+// guestDiscoveryHosts returns the hosts filterHost selects that can run guests: the
+// hub's own drivers when no connected local machine handles them, and connected
+// local and SSH machines that advertise guest runtimes or a default WSL distro.
+func (s *Server) guestDiscoveryHosts(ctx context.Context, workers []store.Worker, localWorker *store.Worker, filterHost string) []guestHost {
+	var targets []guestHost
 
 	// Include local hub drivers if no connected LaunchLocal worker is handling them,
 	// or if the caller explicitly asked for "local".
@@ -358,7 +407,7 @@ func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
 			for i, k := range rts {
 				rtStrs[i] = string(k)
 			}
-			targets = append(targets, hostTarget{
+			targets = append(targets, guestHost{
 				name:       s.launch.hostname(),
 				isLocal:    true,
 				defaultWSL: defWSL,
@@ -385,7 +434,7 @@ func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
 		if len(facts.GuestRuntimes) == 0 && facts.DefaultWSLDistro == "" {
 			continue
 		}
-		targets = append(targets, hostTarget{
+		targets = append(targets, guestHost{
 			workerID:   wk.ID,
 			sid:        wk.SID,
 			name:       wk.Name,
@@ -394,93 +443,69 @@ func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
 			runtimes:   facts.GuestRuntimes,
 		})
 	}
+	return targets
+}
 
-	results := make([]HostGuestDiscovery, len(targets))
-	var wg sync.WaitGroup
-	for i, tgt := range targets {
-		wg.Add(1)
-		go func(idx int, t hostTarget) {
-			defer wg.Done()
-			cacheKey := t.workerID
-			if cacheKey == "" {
-				cacheKey = "local"
-			}
-			var rawGuests []protocol.GuestInfo
-			var listErr string
-
-			if !refresh {
-				s.hub.guests.mu.Lock()
-				cached, ok := s.hub.guests.cache[cacheKey]
-				s.hub.guests.mu.Unlock()
-				if ok && time.Since(cached.fetchedAt) < guestDiscoverCacheTTL {
-					rawGuests, listErr = cached.guests, cached.err
-					results[idx] = HostGuestDiscovery{
-						HostWorkerID:     t.workerID,
-						HostSID:          t.sid,
-						HostName:         t.name,
-						IsLocal:          t.isLocal,
-						DefaultWSLDistro: t.defaultWSL,
-						Runtimes:         t.runtimes,
-						Guests:           annotate(t.workerID, rawGuests),
-						Error:            listErr,
-					}
-					return
-				}
-			}
-
-			if t.workerID == "" {
-				discovered := guest.ListAll(ctx, syrehome.SyredStateDir(s.launch.syredHome))
-				for _, g := range discovered {
-					rawGuests = append(rawGuests, protocol.GuestInfo{
-						Kind:           string(g.Kind),
-						Target:         g.Target,
-						Label:          g.Label,
-						OS:             g.OS,
-						Arch:           g.Arch,
-						State:          g.State,
-						IsDefault:      g.IsDefault,
-						IsDevContainer: g.IsDevContainer,
-						WorkerID:       g.WorkerID,
-					})
-				}
-			} else {
-				rctx, cancel := context.WithTimeout(ctx, guestDiscoverTimeout)
-				env, rerr := s.hub.RequestWorker(rctx, t.workerID, protocol.MsgGuestList, protocol.GuestListRequest{})
-				cancel()
-				if rerr != nil {
-					listErr = rerr.Error()
-				} else if res, derr := protocol.DecodePayload[protocol.GuestListResult](env); derr != nil {
-					listErr = derr.Error()
-				} else if res.Error != "" {
-					listErr = res.Error
-				} else {
-					rawGuests = res.Guests
-				}
-			}
-
-			s.hub.guests.mu.Lock()
-			s.hub.guests.cache[cacheKey] = cachedHostGuests{
-				fetchedAt: time.Now(),
-				guests:    rawGuests,
-				err:       listErr,
-			}
-			s.hub.guests.mu.Unlock()
-
-			results[idx] = HostGuestDiscovery{
-				HostWorkerID:     t.workerID,
-				HostSID:          t.sid,
-				HostName:         t.name,
-				IsLocal:          t.isLocal,
-				DefaultWSLDistro: t.defaultWSL,
-				Runtimes:         t.runtimes,
-				Guests:           annotate(t.workerID, rawGuests),
-				Error:            listErr,
-			}
-		}(i, tgt)
+// hostGuests returns the guests host t lists and its listing error, from the cache
+// while it is fresh (unless refresh), else listed now and cached.
+func (s *Server) hostGuests(ctx context.Context, t guestHost, refresh bool) ([]protocol.GuestInfo, string) {
+	cacheKey := t.workerID
+	if cacheKey == "" {
+		cacheKey = "local"
 	}
-	wg.Wait()
+	if !refresh {
+		s.hub.guests.mu.Lock()
+		cached, ok := s.hub.guests.cache[cacheKey]
+		s.hub.guests.mu.Unlock()
+		if ok && time.Since(cached.fetchedAt) < guestDiscoverCacheTTL {
+			return cached.guests, cached.err
+		}
+	}
+	rawGuests, listErr := s.listHostGuests(ctx, t)
+	s.hub.guests.mu.Lock()
+	s.hub.guests.cache[cacheKey] = cachedHostGuests{
+		fetchedAt: time.Now(),
+		guests:    rawGuests,
+		err:       listErr,
+	}
+	s.hub.guests.mu.Unlock()
+	return rawGuests, listErr
+}
 
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"hosts": results})
+// listHostGuests lists host t's guests: the hub's own drivers, or the machine's
+// answer to a guest list request.
+func (s *Server) listHostGuests(ctx context.Context, t guestHost) (rawGuests []protocol.GuestInfo, listErr string) {
+	if t.workerID == "" {
+		discovered := guest.ListAll(ctx, syrehome.SyredStateDir(s.launch.syredHome))
+		for _, g := range discovered {
+			rawGuests = append(rawGuests, protocol.GuestInfo{
+				Kind:           string(g.Kind),
+				Target:         g.Target,
+				Label:          g.Label,
+				OS:             g.OS,
+				Arch:           g.Arch,
+				State:          g.State,
+				IsDefault:      g.IsDefault,
+				IsDevContainer: g.IsDevContainer,
+				WorkerID:       g.WorkerID,
+			})
+		}
+		return rawGuests, ""
+	}
+	rctx, cancel := context.WithTimeout(ctx, guestDiscoverTimeout)
+	env, rerr := s.hub.RequestWorker(rctx, t.workerID, protocol.MsgGuestList, protocol.GuestListRequest{})
+	cancel()
+	if rerr != nil {
+		return nil, rerr.Error()
+	}
+	res, derr := protocol.DecodePayload[protocol.GuestListResult](env)
+	if derr != nil {
+		return nil, derr.Error()
+	}
+	if res.Error != "" {
+		return nil, res.Error
+	}
+	return res.Guests, ""
 }
 
 // GuestBootstrapAPIResult is the result carried by the terminal `done` event of POST /api/guests/bootstrap.
