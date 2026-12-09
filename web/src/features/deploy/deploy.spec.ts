@@ -1,6 +1,6 @@
 import {  describe, expect, it } from 'vitest';
 import { Worker } from '../../core/models/syre.models';
-import {  Environment } from './deploy.models';
+import { type Environment, releaseServicePins } from './deploy.models';
 import { targetOptions } from './EnvironmentsSettings';
 
 function worker(id: string, name: string, policy?: Worker['policy']): Worker {
@@ -42,3 +42,22 @@ describe('deploy models', () => {
   });
 });
 
+
+describe('releaseServicePins', () => {
+  it('pins a binary by its artifact and a compose or image service by its images', () => {
+    const base = { repo: 'app', sha: 'abc' };
+    expect(
+      releaseServicePins({ ...base, name: 'api', kind: 'binary', artifact: { name: 'api', digest: 'sha256:0123456789abcdef', size: 1 } }),
+    ).toEqual([{ label: 'api sha256:0123456789ab', digest: 'sha256:0123456789abcdef' }]);
+    // Go omits a compose service's artifact entirely (omitzero).
+    expect(
+      releaseServicePins({
+        ...base,
+        name: 'web',
+        kind: 'compose',
+        images: [{ service: 'web', name: 'web', digest: 'sha256:fedcba9876543210' }],
+      }),
+    ).toEqual([{ label: 'web sha256:fedcba987654', digest: 'sha256:fedcba9876543210' }]);
+    expect(releaseServicePins({ ...base, name: 'site', kind: 'static' })).toEqual([]);
+  });
+});

@@ -226,8 +226,41 @@ export interface Release {
   sid: string;
   project_id: string;
   repos: ReleaseRepo[];
-  services: { name: string; kind: ServiceKind; repo: string; sha: string; artifact: { name: string; digest: string; size: number } }[];
+  services: ReleaseService[];
   created_at: string;
+}
+
+/** A file a binary service runs, by digest in the hub's blob store (DeployArtifact in Go). */
+export interface DeployArtifact {
+  name: string;
+  digest: string;
+  size: number;
+}
+
+/** A container image a compose or image service runs, pinned by digest (DeployImage in Go, the fields the browser reads). */
+export interface DeployImage {
+  service: string;
+  name: string;
+  digest: string;
+  external?: boolean;
+}
+
+/** A service of a release as its deploy file pinned it (DeployService in Go, without secrets). */
+export interface ReleaseService {
+  name: string;
+  kind: ServiceKind;
+  repo: string;
+  sha: string;
+  /** A binary service's artifact (absent for compose, image and static services). */
+  artifact?: DeployArtifact;
+  /** A compose service's pinned images, or an image service's one image. */
+  images?: DeployImage[];
+}
+
+/** What a release service runs, each as a short label and its full digest: a binary's artifact, or its images. */
+export function releaseServicePins(s: ReleaseService): { label: string; digest: string }[] {
+  if (s.artifact) return [{ label: `${s.artifact.name} ${shortDigest(s.artifact.digest)}`, digest: s.artifact.digest }];
+  return (s.images ?? []).map((img) => ({ label: `${img.name} ${shortDigest(img.digest)}`, digest: img.digest }));
 }
 
 /** A repo of a release: the commit range since what the environment runs. */

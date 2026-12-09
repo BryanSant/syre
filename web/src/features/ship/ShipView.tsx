@@ -15,7 +15,7 @@ import {
   deployStateLabel,
   deployTone,
   deployTriggerLabel,
-  shortDigest,
+  releaseServicePins,
   shortSha,
 } from '../deploy/deploy.models';
 import {
@@ -543,15 +543,17 @@ export function ShipView(props: ShipViewProps) {
                                               · {s().repo} at{' '}
                                               <span class="font-mono-ide" title={s().sha}>
                                                 {shortSha(s().sha)}
-                                              </span>{' '}
-                                              ·{' '}
-                                              <span
-                                                class="font-mono-ide"
-                                                title={s().artifact.digest}
-                                              >
-                                                {s().artifact.name}{' '}
-                                                {shortDigest(s().artifact.digest)}
                                               </span>
+                                              <For each={releaseServicePins(s())} keyed={(p) => p.digest}>
+                                                {(pin) => (
+                                                  <>
+                                                    {' · '}
+                                                    <span class="font-mono-ide" title={pin().digest}>
+                                                      {pin().label}
+                                                    </span>
+                                                  </>
+                                                )}
+                                              </For>
                                             </li>
                                           )}
                                         </For>
