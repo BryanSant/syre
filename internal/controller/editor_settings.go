@@ -153,9 +153,8 @@ func (s *Server) defaultSSHHost(wk store.Worker) string {
 
 // sshHost is the SSH host remote opens use for workerID.
 func (s *Server) sshHost(ctx context.Context, workerID string) (string, error) {
-	saved, _ := s.store.GetAllSettings(ctx)
-	if o := strings.TrimSpace(saved[editorSSHHostPrefix+workerID]); o != "" {
-		return o, nil
+	if o, _, _ := s.store.GetSetting(ctx, editorSSHHostPrefix+workerID); strings.TrimSpace(o) != "" {
+		return strings.TrimSpace(o), nil
 	}
 	wk, err := s.store.GetWorker(ctx, workerID)
 	if err != nil {

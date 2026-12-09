@@ -64,13 +64,9 @@ func (h *Hub) xaiCreds(ctx context.Context, accountID string) (xaiCreds, bool) {
 	if h.secretBox == nil {
 		return xaiCreds{}, false
 	}
-	all, err := h.store.GetAllSettings(ctx)
-	if err != nil {
-		return xaiCreds{}, false
-	}
 	key := xaiSettingPrefix + accountID
-	raw := strings.TrimSpace(all[key])
-	if raw == "" {
+	raw, _, err := h.store.GetSetting(ctx, key)
+	if raw = strings.TrimSpace(raw); err != nil || raw == "" {
 		return xaiCreds{}, false
 	}
 	plain, err := h.secretBox.Open(secrets.Setting(key), raw)

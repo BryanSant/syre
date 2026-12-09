@@ -76,8 +76,8 @@ func (h *Hub) pulseDebounce(ctx context.Context) time.Duration {
 	if h.PulseDebounce > 0 {
 		return h.PulseDebounce
 	}
-	if saved, err := h.store.GetAllSettings(ctx); err == nil {
-		if raw := strings.TrimSpace(saved[pulseDebounceSetting]); raw != "" {
+	if raw, _, err := h.store.GetSetting(ctx, pulseDebounceSetting); err == nil {
+		if raw = strings.TrimSpace(raw); raw != "" {
 			if sec, err := strconv.Atoi(raw); err == nil && sec >= minPulseDebounceSeconds && sec <= maxPulseDebounceSeconds {
 				return time.Duration(sec) * time.Second
 			}

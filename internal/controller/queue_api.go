@@ -219,8 +219,8 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 	if permMode == "" {
 		permMode = store.PermissionFullAccess
 	}
-	fleetUnit := fleetDispatchUnitFromMap(saved)
-	fleetRouting := fleetRoutingPolicyFromMap(saved)
+	fleetUnit := parseDispatchUnit(saved[dispatchUnitSetting])
+	fleetRouting := parseRoutingPolicy(saved[routingPolicySetting])
 	routingCounts := h.activeRoutingCounts(ctx)
 	fleetPaused := h.fleetPaused(ctx)
 	globalAutopilot := h.autopilotGlobal(ctx)

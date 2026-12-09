@@ -197,8 +197,7 @@ func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker stor
 // or New chat (dormant) or released to another client is never current: the chat that
 // replaced it is, so pulses and delegations follow the user to it.
 func (h *Hub) orchestratorChat(ctx context.Context) (store.ChatSession, bool) {
-	saved, _ := h.store.GetAllSettings(ctx)
-	if id := saved[orchestratorChatSetting]; id != "" {
+	if id, _, _ := h.store.GetSetting(ctx, orchestratorChatSetting); id != "" {
 		if cs, err := h.store.GetChatSession(ctx, id); err == nil && liveOrchestratorChat(cs) {
 			return cs, true
 		}

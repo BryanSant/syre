@@ -40,8 +40,8 @@ func (h *Hub) verifyTimeout(ctx context.Context) time.Duration {
 	if h.VerifyTimeout > 0 {
 		return h.VerifyTimeout
 	}
-	if saved, err := h.store.GetAllSettings(ctx); err == nil {
-		if raw := strings.TrimSpace(saved[verifyTimeoutSetting]); raw != "" {
+	if raw, _, err := h.store.GetSetting(ctx, verifyTimeoutSetting); err == nil {
+		if raw = strings.TrimSpace(raw); raw != "" {
 			if sec, err := strconv.Atoi(raw); err == nil && sec >= minVerifyTimeoutSeconds && sec <= maxVerifyTimeoutSeconds {
 				return time.Duration(sec) * time.Second
 			}
@@ -207,8 +207,8 @@ func (h *Hub) issueLeaseTTL(ctx context.Context) time.Duration {
 	if h.IssueLeaseTTL > 0 {
 		return h.IssueLeaseTTL
 	}
-	if saved, err := h.store.GetAllSettings(ctx); err == nil {
-		if raw := strings.TrimSpace(saved[issueLeaseTTLSetting]); raw != "" {
+	if raw, _, err := h.store.GetSetting(ctx, issueLeaseTTLSetting); err == nil {
+		if raw = strings.TrimSpace(raw); raw != "" {
 			if sec, err := strconv.Atoi(raw); err == nil && sec >= minIssueLeaseTTLSeconds && sec <= maxIssueLeaseTTLSeconds {
 				return time.Duration(sec) * time.Second
 			}
@@ -309,9 +309,9 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		permMode = store.PermissionFullAccess
 	}
 	leaseTTL := h.issueLeaseTTL(ctx)
-	fleetUnit := fleetDispatchUnitFromMap(saved)
-	fleetRouting := fleetRoutingPolicyFromMap(saved)
-	fleetRecovery := fleetRecoveryPolicyFromMap(saved)
+	fleetUnit := parseDispatchUnit(saved[dispatchUnitSetting])
+	fleetRouting := parseRoutingPolicy(saved[routingPolicySetting])
+	fleetRecovery := parseRecoveryPolicy(saved[recoveryPolicySetting])
 	routingCounts := h.activeRoutingCounts(ctx)
 
 	// Load project issues once per active project that has dispatchable work so

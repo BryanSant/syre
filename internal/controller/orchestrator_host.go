@@ -13,8 +13,7 @@ const orchestratorWorkerSetting = "orchestrator_worker_id"
 // names while it is connected, else the hub's own machine. fellBack reports that a chosen
 // machine was offline. "" when neither is connected (the chat then picks like any other).
 func (h *Hub) orchestratorHost(ctx context.Context) (workerID string, fellBack bool) {
-	saved, _ := h.store.GetAllSettings(ctx)
-	chosen := saved[orchestratorWorkerSetting]
+	chosen, _, _ := h.store.GetSetting(ctx, orchestratorWorkerSetting)
 	if chosen != "" && h.IsWorkerConnected(chosen) {
 		return chosen, false
 	}

@@ -113,8 +113,7 @@ func (h *Hub) workspaceSuggestions(ctx context.Context) ([]workspaceSuggestion, 
 // workspaceFolder is the fleet workspace folder: the user's choice, else the top
 // suggestion, else ~/src.
 func (h *Hub) workspaceFolder(ctx context.Context) string {
-	saved, _ := h.store.GetAllSettings(ctx)
-	if f := saved[workspaceFolderSetting]; f != "" {
+	if f, _, _ := h.store.GetSetting(ctx, workspaceFolderSetting); f != "" {
 		return f
 	}
 	if sg, _ := h.workspaceSuggestions(ctx); len(sg) > 0 {
@@ -158,11 +157,11 @@ func (s *Server) registerWorkspaceFolderRoutes() {
 func (s *Server) handleWorkspaceFolders(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sg, total := s.hub.workspaceSuggestions(ctx)
-	saved, _ := s.store.GetAllSettings(ctx)
+	saved, _, _ := s.store.GetSetting(ctx, workspaceFolderSetting)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"suggestions": sg,
 		"total":       total,
-		"saved":       saved[workspaceFolderSetting],
+		"saved":       saved,
 		"effective":   s.hub.workspaceFolder(ctx),
 	})
 }

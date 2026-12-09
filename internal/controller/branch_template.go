@@ -21,11 +21,11 @@ func (h *Hub) branchTemplate(ctx context.Context, projectID string) string {
 			return p.BranchTemplate
 		}
 	}
-	kv, err := h.store.GetAllSettings(ctx)
+	tpl, _, err := h.store.GetSetting(ctx, branchTemplateSetting)
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(kv[branchTemplateSetting])
+	return strings.TrimSpace(tpl)
 }
 
 // issueBranch is the branch an issue's run works on when its repo binding names none:

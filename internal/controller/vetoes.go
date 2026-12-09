@@ -53,8 +53,8 @@ type VetoView struct {
 
 // vetoAckTimeout returns the configured acknowledgement deadline.
 func (h *Hub) vetoAckTimeout(ctx context.Context) time.Duration {
-	if saved, err := h.store.GetAllSettings(ctx); err == nil {
-		if n, err := strconv.Atoi(strings.TrimSpace(saved[vetoAckSetting])); err == nil && n > 0 {
+	if raw, _, err := h.store.GetSetting(ctx, vetoAckSetting); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {
 			return time.Duration(n) * time.Minute
 		}
 	}

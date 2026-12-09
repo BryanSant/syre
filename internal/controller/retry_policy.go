@@ -25,19 +25,19 @@ import (
 
 const recoveryPolicySetting = "recovery_policy"
 
-func fleetRecoveryPolicyFromMap(saved map[string]string) *store.RecoveryPolicy {
-	return policySetting(saved, recoveryPolicySetting, store.NormalizeRecoveryPolicy)
+func parseRecoveryPolicy(raw string) *store.RecoveryPolicy {
+	return parsePolicy(raw, store.NormalizeRecoveryPolicy)
 }
 
 func (h *Hub) fleetRecoveryPolicy(ctx context.Context) *store.RecoveryPolicy {
 	if h == nil || h.store == nil {
 		return nil
 	}
-	saved, err := h.store.GetAllSettings(ctx)
+	raw, _, err := h.store.GetSetting(ctx, recoveryPolicySetting)
 	if err != nil {
 		return nil
 	}
-	return fleetRecoveryPolicyFromMap(saved)
+	return parseRecoveryPolicy(raw)
 }
 
 // mergeRecoveryPolicies overlays fleet and project recovery ladders onto

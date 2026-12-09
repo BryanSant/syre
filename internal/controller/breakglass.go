@@ -50,8 +50,8 @@ func overrideRules(in []string) ([]string, error) {
 }
 
 func (h *Hub) overrideSelfApprove(ctx context.Context) bool {
-	kv, err := h.store.GetAllSettings(ctx)
-	return err == nil && kv[overrideSelfApproveSetting] == "true"
+	v, _, err := h.store.GetSetting(ctx, overrideSelfApproveSetting)
+	return err == nil && v == "true"
 }
 
 // policyLifts are the policy rules approved overrides suspend now, by machine, with

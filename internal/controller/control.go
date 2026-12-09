@@ -76,12 +76,12 @@ type FleetPauseState struct {
 }
 
 func (h *Hub) fleetPause(ctx context.Context) store.FleetPause {
-	saved, err := h.store.GetAllSettings(ctx)
+	raw, _, err := h.store.GetSetting(ctx, fleetPauseSetting)
 	if err != nil {
 		return store.FleetPause{}
 	}
 	var p store.FleetPause
-	if raw := saved[fleetPauseSetting]; raw != "" {
+	if raw != "" {
 		_ = json.Unmarshal([]byte(raw), &p)
 	}
 	return p

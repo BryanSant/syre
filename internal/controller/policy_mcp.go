@@ -84,11 +84,11 @@ func (h *Hub) orchestratorPolicyWrites(ctx context.Context) string {
 	if h == nil || h.store == nil {
 		return policyWritesTighten
 	}
-	saved, err := h.store.GetAllSettings(ctx)
+	raw, _, err := h.store.GetSetting(ctx, orchestratorPolicyWritesSetting)
 	if err != nil {
 		return policyWritesTighten
 	}
-	switch strings.ToLower(strings.TrimSpace(saved[orchestratorPolicyWritesSetting])) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case policyWritesConfirm:
 		return policyWritesConfirm
 	case policyWritesNone:

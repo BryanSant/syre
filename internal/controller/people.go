@@ -77,9 +77,8 @@ func (h *Hub) displayName(ctx context.Context, login string) string {
 	if login == "local" {
 		login = hubLogin()
 	}
-	saved, _ := h.store.GetAllSettings(ctx)
-	if v := strings.TrimSpace(saved[displayNameSettingPrefix+login]); v != "" {
-		return v
+	if v, _, _ := h.store.GetSetting(ctx, displayNameSettingPrefix+login); strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
 	}
 	h.people.mu.Lock()
 	defer h.people.mu.Unlock()

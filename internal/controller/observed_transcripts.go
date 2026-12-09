@@ -166,8 +166,8 @@ const observedEventsCap = 5000
 // purgeTranscripts forgets transcripts not viewed within the TTL.
 func (h *Hub) purgeTranscripts(ctx context.Context, now time.Time) int {
 	ttl := defaultObservedTranscriptTTL
-	if kv, err := h.store.GetAllSettings(ctx); err == nil {
-		if m, err := strconv.Atoi(kv[observedTranscriptTTLSetting]); err == nil && m >= 1 && m <= 24*60 {
+	if raw, _, err := h.store.GetSetting(ctx, observedTranscriptTTLSetting); err == nil {
+		if m, err := strconv.Atoi(raw); err == nil && m >= 1 && m <= 24*60 {
 			ttl = time.Duration(m) * time.Minute
 		}
 	}

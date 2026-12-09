@@ -39,15 +39,16 @@ func (h *Hub) fleetDispatchUnit(ctx context.Context) string {
 	if h == nil || h.store == nil {
 		return store.DispatchUnitEpic
 	}
-	saved, err := h.store.GetAllSettings(ctx)
+	raw, _, err := h.store.GetSetting(ctx, dispatchUnitSetting)
 	if err != nil {
 		return store.DispatchUnitEpic
 	}
-	return fleetDispatchUnitFromMap(saved)
+	return parseDispatchUnit(raw)
 }
 
-func fleetDispatchUnitFromMap(saved map[string]string) string {
-	if v := store.NormalizeDispatchUnit(saved[dispatchUnitSetting]); store.ValidDispatchUnit(v) {
+// parseDispatchUnit is the fleet dispatch unit a stored dispatch_unit value names.
+func parseDispatchUnit(raw string) string {
+	if v := store.NormalizeDispatchUnit(raw); store.ValidDispatchUnit(v) {
 		return v
 	}
 	return store.DispatchUnitEpic
@@ -57,15 +58,16 @@ func (h *Hub) fleetEpicAffinity(ctx context.Context) bool {
 	if h == nil || h.store == nil {
 		return true
 	}
-	saved, err := h.store.GetAllSettings(ctx)
+	raw, _, err := h.store.GetSetting(ctx, epicAffinitySetting)
 	if err != nil {
 		return true
 	}
-	return fleetEpicAffinityFromMap(saved)
+	return parseEpicAffinity(raw)
 }
 
-func fleetEpicAffinityFromMap(saved map[string]string) bool {
-	return !strings.EqualFold(strings.TrimSpace(saved[epicAffinitySetting]), "false")
+// parseEpicAffinity is whether a stored epic_affinity value leaves affinity on.
+func parseEpicAffinity(raw string) bool {
+	return !strings.EqualFold(strings.TrimSpace(raw), "false")
 }
 
 func effectiveDispatchUnitForProject(fleetDefault string, proj store.Project) string {

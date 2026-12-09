@@ -186,8 +186,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 	// What every task of the pass decides with, read once: provider directives, the
 	// fleet's dispatch unit, and each project's issues and settings.
 	providers := h.loadProviderPass(ctx)
-	saved, _ := h.store.GetAllSettings(ctx)
-	fleetUnit := fleetDispatchUnitFromMap(saved)
+	fleetUnit := h.fleetDispatchUnit(ctx)
 	projects := map[string]*store.Project{}
 	projectOf := func(id string) *store.Project {
 		p, seen := projects[id]

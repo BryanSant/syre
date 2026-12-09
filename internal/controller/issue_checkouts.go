@@ -23,8 +23,8 @@ func (h *Hub) checkoutRetention(ctx context.Context) time.Duration {
 		return h.CheckoutRetention
 	}
 	if h.store != nil {
-		if saved, err := h.store.GetAllSettings(ctx); err == nil {
-			if raw := strings.TrimSpace(saved[checkoutRetentionDaysSetting]); raw != "" {
+		if raw, _, err := h.store.GetSetting(ctx, checkoutRetentionDaysSetting); err == nil {
+			if raw = strings.TrimSpace(raw); raw != "" {
 				if days, err := strconv.Atoi(raw); err == nil && days >= 0 && days <= maxCheckoutRetentionDays {
 					return time.Duration(days) * 24 * time.Hour
 				}

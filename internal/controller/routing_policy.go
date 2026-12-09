@@ -62,14 +62,14 @@ type RoutingDecision struct {
 	Reason       string              `json:"reason,omitempty"`
 }
 
-func fleetRoutingPolicyFromMap(saved map[string]string) *store.RoutingPolicy {
-	return policySetting(saved, routingPolicySetting, store.NormalizeRoutingPolicy)
+func parseRoutingPolicy(raw string) *store.RoutingPolicy {
+	return parsePolicy(raw, store.NormalizeRoutingPolicy)
 }
 
-// policySetting decodes the JSON policy stored under key and normalizes it; nil when it
-// is unset or does not parse.
-func policySetting[P any](saved map[string]string, key string, normalize func(*P) *P) *P {
-	raw := strings.TrimSpace(saved[key])
+// parsePolicy decodes a stored JSON policy and normalizes it; nil when it is unset or
+// does not parse.
+func parsePolicy[P any](raw string, normalize func(*P) *P) *P {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil
 	}
@@ -98,11 +98,11 @@ func (h *Hub) fleetRoutingPolicy(ctx context.Context) *store.RoutingPolicy {
 	if h == nil || h.store == nil {
 		return nil
 	}
-	saved, err := h.store.GetAllSettings(ctx)
+	raw, _, err := h.store.GetSetting(ctx, routingPolicySetting)
 	if err != nil {
 		return nil
 	}
-	return fleetRoutingPolicyFromMap(saved)
+	return parseRoutingPolicy(raw)
 }
 
 // mergeRoutingPolicies overlays project-level stage rules onto the fleet default.

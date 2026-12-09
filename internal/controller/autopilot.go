@@ -92,11 +92,8 @@ func (h *Hub) autopilotGlobal(ctx context.Context) bool {
 	if h == nil || h.store == nil {
 		return false
 	}
-	saved, err := h.store.GetAllSettings(ctx)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(saved[autopilotGlobalSetting]), "true")
+	raw, _, err := h.store.GetSetting(ctx, autopilotGlobalSetting)
+	return err == nil && strings.EqualFold(strings.TrimSpace(raw), "true")
 }
 
 // isProjectAutopilotPlaying evaluates whether a project is allowed to dispatch issues
