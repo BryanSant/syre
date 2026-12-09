@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -261,120 +262,103 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 
 // handleTaskControl serves POST /api/tasks/{id}/control {"enabled": bool}: the
 // PWA's Take Control (Interactive) toggle. The hub does not gate PTY input on it;
-// this is the audit signal that an operator took or released interactive control.
+// it is the audit signal that an operator took or released interactive control.
 func (s *Server) handleTaskControl(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	var body struct {
-		Enabled *bool `json:"enabled"`
-	}
-	if !decodeJSON(w, r, &body) {
+	enabled, ok := decodeControl(w, r)
+	if !ok {
 		return
 	}
-	if body.Enabled == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
-		return
-	}
-	t, err := s.store.GetTask(r.Context(), id)
+	t, err := s.store.GetTask(r.Context(), r.PathValue("id"))
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeLookupError(w, err, "task not found")
 		return
 	}
-	action, msg := AuditReleaseControl, "Released interactive control"
-	if *body.Enabled {
-		action, msg = AuditTakeControl, "Took interactive control"
-	}
-	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   action,
-		WorkerID: t.WorkerID,
-		TaskID:   t.ID,
-		Message:  msg,
-	})
-	// Taking control of a session holds it (nothing automatic touches it while the user
-	// drives); handing back releases the hold and the agents are told.
-	cause := causeFrom(r.Context())
-	where := s.hub.workerLabel(r.Context(), t.WorkerID)
-	resp := map[string]any{"ok": true, "task_id": t.ID, "enabled": *body.Enabled}
-	if *body.Enabled {
-		defer s.hub.beginDeliveryBatch()()
-		s.hub.recordIntervention(r.Context(), cause, "take_control", t.WorkerID, t.ID, t.ParentChatID,
-			fmt.Sprintf("%s took control of task %s (%s) on %s", capitalize(describeActor(cause)), t.SID, t.Agent, where))
-		if hd, ok := s.hub.holdAfterIntervention(r.Context(), cause, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
-			summary: fmt.Sprintf("The user took control of task %s on %s", t.SID, where)}); ok {
-			resp["hold_id"] = hd.ID
-			resp["hold_sid"] = hd.SID
-		}
-	} else {
-		s.hub.recordIntervention(r.Context(), cause, "release_control", t.WorkerID, t.ID, t.ParentChatID,
-			fmt.Sprintf("%s handed task %s (%s) on %s back", capitalize(describeActor(cause)), t.SID, t.Agent, where))
-		s.hub.releaseSessionHolds(r.Context(), t.ID, "", "handed back by the user")
-	}
-	writeJSON(w, http.StatusOK, resp)
+	s.setControl(w, r, controlTarget{noun: "task", sid: t.SID, agent: t.Agent, workerID: t.WorkerID, taskID: t.ID, parentChatID: t.ParentChatID},
+		enabled, map[string]any{"ok": true, "task_id": t.ID, "enabled": enabled})
 }
 
 // handleChatControl serves POST /api/chats/{id}/control {"enabled": bool}: the
 // PWA's Take Control / Hand back toggle for managed agent chats (SYR-2HEVD).
-// Taking control places a session hold so the Orchestrator / autopilot does not
-// steer, cancel, or close the chat while the user drives; handing back releases
-// the hold and notifies the Orchestrator.
 func (s *Server) handleChatControl(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	enabled, ok := decodeControl(w, r)
+	if !ok {
+		return
+	}
+	cs, err := s.store.GetChatSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeLookupError(w, err, "chat not found")
+		return
+	}
+	s.setControl(w, r, controlTarget{noun: "chat", sid: cs.SID, agent: cs.Agent, workerID: cs.WorkerID, taskID: cs.TaskID, chatID: cs.ID},
+		enabled, map[string]any{"ok": true, "chat_id": cs.ID, "enabled": enabled})
+}
+
+// decodeControl reads {"enabled": bool}, which is required.
+func decodeControl(w http.ResponseWriter, r *http.Request) (enabled, ok bool) {
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
 	if !decodeJSON(w, r, &body) {
-		return
+		return false, false
 	}
 	if body.Enabled == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
+		return false, false
+	}
+	return *body.Enabled, true
+}
+
+func writeLookupError(w http.ResponseWriter, err error, notFound string) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": notFound})
 		return
 	}
-	cs, err := s.store.GetChatSession(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+}
+
+// controlTarget is the session Take Control / Hand back acts on: a task (chatID "")
+// or a managed agent chat.
+type controlTarget struct {
+	noun, sid, agent         string
+	workerID, taskID, chatID string
+	// parentChatID: the chat that started a task, told of the intervention.
+	parentChatID string
+}
+
+// setControl audits taking or handing back control of tgt. Taking it holds the session
+// (nothing automatic steers, cancels or closes it while the user drives); handing it
+// back releases the hold and the agents are told.
+func (s *Server) setControl(w http.ResponseWriter, r *http.Request, tgt controlTarget, enabled bool, resp map[string]any) {
+	ctx := r.Context()
 	action, msg := AuditReleaseControl, "Released interactive control"
-	if *body.Enabled {
+	if enabled {
 		action, msg = AuditTakeControl, "Took interactive control"
 	}
-	s.hub.recordAudit(r.Context(), store.AuditEvent{
-		Action:   action,
-		WorkerID: cs.WorkerID,
-		TaskID:   cs.TaskID,
-		Message:  msg,
-		MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID, "chat_sid": cs.SID}),
-	})
-	cause := causeFrom(r.Context())
-	where := s.hub.workerLabel(r.Context(), cs.WorkerID)
-	resp := map[string]any{"ok": true, "chat_id": cs.ID, "enabled": *body.Enabled}
-	if *body.Enabled {
+	ev := store.AuditEvent{Action: action, WorkerID: tgt.workerID, TaskID: tgt.taskID, Message: msg}
+	if tgt.chatID != "" {
+		ev.MetaJSON = auditMeta(map[string]any{"chat_id": tgt.chatID, "chat_sid": tgt.sid})
+	}
+	s.hub.recordAudit(ctx, ev)
+	cause := causeFrom(ctx)
+	where := s.hub.workerLabel(ctx, tgt.workerID)
+	told := cmp.Or(tgt.chatID, tgt.parentChatID)
+	if enabled {
 		defer s.hub.beginDeliveryBatch()()
-		s.hub.recordIntervention(r.Context(), cause, "take_control", cs.WorkerID, cs.TaskID, cs.ID,
-			fmt.Sprintf("%s took control of chat %s (%s) on %s", capitalize(describeActor(cause)), cs.SID, cs.Agent, where))
-		if hd, ok := s.hub.holdAfterIntervention(r.Context(), cause, holdSpec{
-			scope:    store.HoldScopeSession,
-			workerID: cs.WorkerID,
-			taskID:   cs.TaskID,
-			chatID:   cs.ID,
-			summary:  fmt.Sprintf("The user took control of chat %s on %s", cs.SID, where),
-		}); ok {
+		s.hub.recordIntervention(ctx, cause, "take_control", tgt.workerID, tgt.taskID, told,
+			fmt.Sprintf("%s took control of %s %s (%s) on %s", capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
+		if hd, ok := s.hub.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: tgt.workerID,
+			taskID: tgt.taskID, chatID: tgt.chatID, summary: fmt.Sprintf("The user took control of %s %s on %s", tgt.noun, tgt.sid, where)}); ok {
 			resp["hold_id"] = hd.ID
 			resp["hold_sid"] = hd.SID
 		}
 	} else {
-		s.hub.recordIntervention(r.Context(), cause, "release_control", cs.WorkerID, cs.TaskID, cs.ID,
-			fmt.Sprintf("%s handed chat %s (%s) on %s back", capitalize(describeActor(cause)), cs.SID, cs.Agent, where))
-		s.hub.releaseSessionHolds(r.Context(), "", cs.ID, "handed back by the user")
-		if cs.TaskID != "" {
-			s.hub.releaseSessionHolds(r.Context(), cs.TaskID, "", "handed back by the user")
+		s.hub.recordIntervention(ctx, cause, "release_control", tgt.workerID, tgt.taskID, told,
+			fmt.Sprintf("%s handed %s %s (%s) on %s back", capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
+		if tgt.chatID != "" {
+			s.hub.releaseSessionHolds(ctx, "", tgt.chatID, "handed back by the user")
+		}
+		if tgt.taskID != "" {
+			s.hub.releaseSessionHolds(ctx, tgt.taskID, "", "handed back by the user")
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

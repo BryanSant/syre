@@ -632,7 +632,6 @@ func (s *Server) handleGetFleet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetWorkerDefaultShell(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var body struct {
 		DefaultShell string `json:"default_shell"`
 	}
@@ -644,36 +643,28 @@ func (s *Server) handleSetWorkerDefaultShell(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown terminal shell: " + shell})
 		return
 	}
-	if err := s.store.SetWorkerDefaultShell(r.Context(), id, shell); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	wk, err := s.store.GetWorker(r.Context(), id)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	view := toWorkerView(wk, s.hub.slotUse(r.Context())[wk.ID], s.hub.WorkerMetrics(wk.ID))
-	if view.Status == store.WorkerOnline && !s.hub.IsWorkerConnected(wk.ID) {
-		view.Status = store.WorkerOffline
-	}
-	s.hub.broadcastFleetUpdate(protocol.FleetKindWorker, view)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "default_shell": shell, "worker": view})
+	s.setWorkerSetting(w, r, "default_shell", shell, func(ctx context.Context, id string) error {
+		return s.store.SetWorkerDefaultShell(ctx, id, shell)
+	})
 }
 
 func (s *Server) handleSetWorkerAgentsUseGitBash(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var body struct {
 		AgentsUseGitBash bool `json:"agents_use_git_bash"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if err := s.store.SetWorkerAgentsUseGitBash(r.Context(), id, body.AgentsUseGitBash); err != nil {
+	s.setWorkerSetting(w, r, "agents_use_git_bash", body.AgentsUseGitBash, func(ctx context.Context, id string) error {
+		return s.store.SetWorkerAgentsUseGitBash(ctx, id, body.AgentsUseGitBash)
+	})
+}
+
+// setWorkerSetting stores one per-machine setting with set, broadcasts the machine's
+// view and answers {ok, key: value, worker}.
+func (s *Server) setWorkerSetting(w http.ResponseWriter, r *http.Request, key string, value any, set func(context.Context, string) error) {
+	id := r.PathValue("id")
+	if err := set(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 			return
@@ -681,17 +672,12 @@ func (s *Server) handleSetWorkerAgentsUseGitBash(w http.ResponseWriter, r *http.
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	wk, err := s.store.GetWorker(r.Context(), id)
+	view, err := s.hub.broadcastWorkerView(r.Context(), id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	view := toWorkerView(wk, s.hub.slotUse(r.Context())[wk.ID], s.hub.WorkerMetrics(wk.ID))
-	if view.Status == store.WorkerOnline && !s.hub.IsWorkerConnected(wk.ID) {
-		view.Status = store.WorkerOffline
-	}
-	s.hub.broadcastFleetUpdate(protocol.FleetKindWorker, view)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agents_use_git_bash": body.AgentsUseGitBash, "worker": view})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, key: value, "worker": view})
 }
 
 func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
