@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../../core/app-context';
 import type { AgentAccount, AgentChatError } from '../../../core/models/agent-chat.models';
 import { formatCountdown, formatResetTime, outOfUsageText } from '../../../core/models/agent-usage';
@@ -109,7 +109,18 @@ export function ErrorCard(props: ErrorCardProps) {
       accountLabel: props.accountLabel ?? '',
     }),
   );
-  const countdown = createMemo(() => formatCountdown(props.error.resets_at));
+  // The countdown ticks while the limit has not reset yet.
+  const [now, setNow] = createSignal(new Date());
+  createEffect(
+    () => props.error.resets_at,
+    (resetsAt) => {
+      setNow(new Date());
+      if (!resetsAt || !(Date.parse(resetsAt) > Date.now())) return;
+      const t = setInterval(() => setNow(new Date()), 30_000);
+      return () => clearInterval(t);
+    },
+  );
+  const countdown = createMemo(() => formatCountdown(props.error.resets_at, now()));
   const resetAt = createMemo(() => formatResetTime(props.error.resets_at));
   const alternatives = () => props.alternatives ?? [];
 
