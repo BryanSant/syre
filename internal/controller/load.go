@@ -140,7 +140,7 @@ func fleetLoad(machines []fleetLoadMachine, blocked bool) *fleetapi.FleetLoad {
 
 // fleetLoadOf is fleetLoad over the fleet's status views and the count of each admission
 // state among its online machines.
-func fleetLoadOf(views []fleetapi.WorkerStatusView, states map[string]int, onlineCount int) *fleetapi.FleetLoad {
+func fleetLoadOf(views []fleetapi.WorkerStatusView, states map[fleetapi.AdmissionState]int, onlineCount int) *fleetapi.FleetLoad {
 	machines := make([]fleetLoadMachine, 0, len(views))
 	for _, v := range views {
 		if v.Status != store.WorkerOnline {

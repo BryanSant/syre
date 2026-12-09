@@ -46,8 +46,8 @@ type FleetCapacity struct {
 	CPUUsedCores         float64 `json:"cpu_used_cores"`
 	CPUFreeCores         float64 `json:"cpu_free_cores"`
 
-	// Counts of machines by admission state (accepting, pacing, holding, cooling_down, full, paused, offline).
-	MachineStates map[string]int `json:"machine_states"`
+	// Counts of machines by admission state.
+	MachineStates map[AdmissionState]int `json:"machine_states"`
 
 	// Provider quota summary across all online machines' reported agent accounts.
 	Providers []ProviderQuotaSummary `json:"providers,omitempty"`
@@ -89,7 +89,7 @@ type NodeCapacitySummary struct {
 	Status          store.WorkerStatus      `json:"status"`
 	Active          int                     `json:"active"`
 	Load            *WorkerLoad             `json:"load,omitzero"`
-	AdmissionState  string                  `json:"admission_state"`
+	AdmissionState  AdmissionState          `json:"admission_state"`
 	AdmissionReason string                  `json:"admission_reason,omitempty"`
 	RAMTotalMB      int                     `json:"ram_total_mb"`
 	RAMUsedMB       int                     `json:"ram_used_mb"`

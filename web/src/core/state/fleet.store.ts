@@ -8,6 +8,7 @@ import {
   type Setter,
 } from 'solid-js';
 import type {
+  AdmissionState,
   AppSettings,
   AutopilotProjectState,
   AutopilotState,
@@ -246,7 +247,7 @@ export class FleetStore {
       let cpuFreeCores = 0;
       let cpuUsedCores = 0;
       let onlineCount = 0;
-      const states: Record<string, number> = {};
+      const states: Partial<Record<AdmissionState, number>> = {};
 
       for (const w of workers) {
         if (w.status !== 'online') {

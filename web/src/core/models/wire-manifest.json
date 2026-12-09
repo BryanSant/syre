@@ -5517,7 +5517,7 @@
         "optional": true
       },
       "machine_states": {
-        "type": "map[string]int"
+        "type": "map[fleetapi.AdmissionState]int"
       },
       "nodes": {
         "type": "[]fleetapi.NodeCapacitySummary",
@@ -5905,7 +5905,7 @@
         "optional": true
       },
       "admission_state": {
-        "type": "string"
+        "type": "fleetapi.AdmissionState"
       },
       "cpu_cores": {
         "type": "int"
@@ -6724,7 +6724,7 @@
         "optional": true
       },
       "state": {
-        "type": "string"
+        "type": "fleetapi.AdmissionState"
       }
     },
     "fleetapi.WorkerControlResult": {
@@ -22822,6 +22822,15 @@
       "pending",
       "resolved",
       "superseded"
+    ],
+    "fleetapi.AdmissionState": [
+      "accepting",
+      "cooling_down",
+      "full",
+      "holding",
+      "offline",
+      "pacing",
+      "paused"
     ],
     "fleetapi.AutopilotPlayState": [
       "finished",

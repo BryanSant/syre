@@ -574,7 +574,7 @@ export interface FleetCapacity {
   cpu_total_cores: number;
   cpu_used_cores: number;
   cpu_free_cores: number;
-  machine_states: Record<string, number>;
+  machine_states: Partial<Record<AdmissionState, number>>;
   providers?: ProviderQuotaSummary[];
   bottleneck: CapacityBottleneck;
   bottleneck_summary?: string;

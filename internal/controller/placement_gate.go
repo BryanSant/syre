@@ -300,7 +300,7 @@ func (h *Hub) gate(ctx context.Context, f *placementFleet, w store.Worker, ask p
 	if adm.State != fleetapi.AdmissionAccepting {
 		v.reason, v.wait = adm.Reason, true
 		if v.reason == "" {
-			v.reason = "admission state: " + adm.State
+			v.reason = "admission state: " + string(adm.State)
 		}
 		switch {
 		case adm.NextAdmitAt != nil:

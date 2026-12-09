@@ -143,23 +143,29 @@ type FleetLoad struct {
 	Cause capacity.LoadCause `json:"cause,omitempty"`
 }
 
-// Admission states (SYR-YQW8V): deterministic two-tier watermark hysteresis separating
-// "admit new work", "hold queue while running work finishes", and "shed running work".
+// AdmissionState is a machine's admission state (SYR-YQW8V): deterministic two-tier
+// watermark hysteresis separating "admit new work", "hold queue while running work
+// finishes", and "shed running work".
+type AdmissionState string
+
 const (
-	AdmissionAccepting   = "accepting"
-	AdmissionPacing      = "pacing"
-	AdmissionHolding     = "holding"
-	AdmissionCoolingDown = "cooling_down"
-	AdmissionFull        = "full"
-	AdmissionPaused      = "paused"
+	AdmissionAccepting   AdmissionState = "accepting"
+	AdmissionPacing      AdmissionState = "pacing"
+	AdmissionHolding     AdmissionState = "holding"
+	AdmissionCoolingDown AdmissionState = "cooling_down"
+	AdmissionFull        AdmissionState = "full"
+	AdmissionPaused      AdmissionState = "paused"
+	// AdmissionOffline is a disconnected machine's state in the fleet's capacity
+	// (NodeCapacitySummary, FleetCapacity.MachineStates); evaluate never answers it.
+	AdmissionOffline AdmissionState = "offline"
 )
 
 // WorkerAdmission is a machine's deterministic admission state for new work.
 type WorkerAdmission struct {
-	State         string     `json:"state"`
-	Reason        string     `json:"reason,omitempty"`
-	NextAdmitAt   *time.Time `json:"next_admit_at,omitzero"`
-	CooldownUntil *time.Time `json:"cooldown_until,omitzero"`
+	State         AdmissionState `json:"state"`
+	Reason        string         `json:"reason,omitempty"`
+	NextAdmitAt   *time.Time     `json:"next_admit_at,omitzero"`
+	CooldownUntil *time.Time     `json:"cooldown_until,omitzero"`
 }
 
 // CoolingDown is a's state while the machine cools down after a memory-pressure shed.

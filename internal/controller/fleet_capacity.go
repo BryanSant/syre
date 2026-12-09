@@ -22,7 +22,7 @@ import (
 func (s *FleetService) computeFleetCapacity(ctx context.Context, views []fleetapi.WorkerStatusView, now time.Time) fleetapi.FleetCapacity {
 	t := &capacityTally{
 		fc: fleetapi.FleetCapacity{
-			MachineStates: map[string]int{},
+			MachineStates: map[fleetapi.AdmissionState]int{},
 			Bottleneck:    fleetapi.BottleneckNone,
 		},
 		seenAccts: map[capacityAcctKey]protocol.AgentAccount{},
@@ -30,7 +30,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []fleetap
 	for _, v := range views {
 		node := nodeCapacity(v)
 		if v.Status != store.WorkerOnline {
-			t.fc.MachineStates["offline"]++
+			t.fc.MachineStates[fleetapi.AdmissionOffline]++
 			t.fc.Nodes = append(t.fc.Nodes, node)
 			continue
 		}
@@ -78,7 +78,7 @@ func nodeCapacity(v fleetapi.WorkerStatusView) fleetapi.NodeCapacitySummary {
 		Share:      v.Share,
 	}
 	if v.Status != store.WorkerOnline {
-		node.AdmissionState = "offline"
+		node.AdmissionState = fleetapi.AdmissionOffline
 		return node
 	}
 	if v.Admission != nil {

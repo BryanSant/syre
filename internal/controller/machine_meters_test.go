@@ -61,7 +61,7 @@ func gateHolds(t *testing.T, cs *chatServer, w store.Worker, m *protocol.WorkerM
 		return false
 	case fleetapi.AdmissionHolding:
 		return true
-	case fleetapi.AdmissionPacing, fleetapi.AdmissionCoolingDown, fleetapi.AdmissionFull, fleetapi.AdmissionPaused:
+	case fleetapi.AdmissionPacing, fleetapi.AdmissionCoolingDown, fleetapi.AdmissionFull, fleetapi.AdmissionPaused, fleetapi.AdmissionOffline:
 		t.Fatalf("unexpected admission %+v", adm)
 	}
 	t.Fatalf("unknown admission %+v", adm)
