@@ -73,17 +73,17 @@ async function expectMeters(root: Locator): Promise<void> {
 /** The agents' share of CPU and memory has arrived (the first process sample). */
 /**
  * Work shows the fleet's meters once, as the Work Queue panel's last section: pinned to
- * its foot (outside the list's scroll), with a card that opens upward. The tab bar has no
- * meters, and the footer keeps the fleet's load circle and its text without a graph.
+ * its foot (outside the list's scroll), with a card that opens upward; its Fleet header
+ * carries the fleet's load circle. The tab bar has no meters, and the footer lists only
+ * its machines (each one's meters are in its hover card), without the fleet's.
  */
 async function expectQueueMeters(page: Page): Promise<void> {
   const section = page.getByTestId('queue-fleet-meters');
   await expectMeters(section);
   await expect(page.getByTestId('work-tabs').locator('.sy-meters')).toHaveCount(0);
-  const footer = page.getByTestId('footer-fleet-capacity');
-  await expect(footer).toBeVisible();
-  await expect(footer).toContainText(/Fleet \d+ active/);
-  await expect(footer.locator('.sy-meters')).toHaveCount(0);
+  await expect(section.getByTestId('queue-fleet-link')).toContainText('Fleet');
+  await expect(page.getByTestId('footer-fleet-capacity')).toHaveCount(0);
+  await expect(page.getByTestId('footer-machine').first()).toBeVisible();
   await expect(page.getByTestId('queue').getByTestId('queue-fleet-meters')).toHaveCount(0);
   const panel = page.getByRole('complementary', { name: 'Work Queue' });
   const [s, p] = await Promise.all([section.boundingBox(), panel.boundingBox()]);
