@@ -35,16 +35,14 @@ import {
 import {
   type ComposerSelection,
   emptySelection,
-  findModel,
   normalizeSelection,
   pickDefaultAccount,
 } from './composer/composer-logic';
 import {
   type SlashCommandInvocation,
   buildChatSlashCommands,
-  formatSlashHelp,
-  matchOptionByQuery,
 } from './composer/slash-commands';
+import { runControlCommand } from './composer/control-commands';
 import { ReleasedBanner } from './ReleasedBanner';
 import { reloginRequest } from './relogin.service';
 import { StatusPill, activityTranscriptSubtitle } from './StatusPill';
@@ -804,6 +802,7 @@ export function ChatView(props: ChatViewProps) {
   const onSlashCommand = async (inv: SlashCommandInvocation) => {
     const comp = composerHandle;
     const s = active();
+    if (runControlCommand(inv, comp, untrack(() => selection().model), slashCommands())) return;
     switch (inv.name) {
       case 'clear':
         newChat();
@@ -834,73 +833,6 @@ export function ChatView(props: ChatViewProps) {
         } else {
           startRename();
         }
-        return;
-      case 'model': {
-        const acct = comp?.selectedAccount();
-        const models = acct?.models ?? [];
-        if (!models.length) {
-          comp?.showNotice('No models available for the selected account.');
-          return;
-        }
-        const match = matchOptionByQuery(models, inv.args);
-        if (match) {
-          comp?.chooseModel(match.id);
-          comp?.showNotice(`Model switched to ${match.display_name || match.id}.`);
-        } else {
-          const list = models.map((m) => m.display_name || m.id).join(', ');
-          comp?.showNotice(
-            inv.args
-              ? `No model matching "${inv.args}". Available: ${list}`
-              : `Available models: ${list}`,
-          );
-        }
-        return;
-      }
-      case 'effort': {
-        const acct = comp?.selectedAccount();
-        const model = findModel(acct ?? null, selection().model);
-        const efforts = model?.efforts ?? [];
-        if (!efforts.length) {
-          comp?.showNotice('This model does not have selectable effort levels.');
-          return;
-        }
-        const match = matchOptionByQuery(efforts, inv.args);
-        if (match) {
-          comp?.chooseEffort(match.id);
-          comp?.showNotice(`Effort set to ${match.label || match.id}.`);
-        } else {
-          const list = efforts.map((e) => e.label || e.id).join(', ');
-          comp?.showNotice(
-            inv.args
-              ? `No effort matching "${inv.args}". Available: ${list}`
-              : `Available effort levels: ${list}`,
-          );
-        }
-        return;
-      }
-      case 'approval': {
-        const acct = comp?.selectedAccount();
-        const modes = acct?.approval_modes ?? [];
-        if (!modes.length) {
-          comp?.showNotice('No approval modes available for the selected account.');
-          return;
-        }
-        const match = matchOptionByQuery(modes, inv.args);
-        if (match) {
-          comp?.chooseApproval(match);
-          comp?.showNotice(`Approval mode set to ${match.label || match.id}.`);
-        } else {
-          const list = modes.map((m) => m.label || m.id).join(', ');
-          comp?.showNotice(
-            inv.args
-              ? `No approval mode matching "${inv.args}". Available: ${list}`
-              : `Available approval modes: ${list}`,
-          );
-        }
-        return;
-      }
-      case 'help':
-        comp?.showNotice(formatSlashHelp(slashCommands()));
         return;
     }
   };
