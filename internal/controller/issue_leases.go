@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
-	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/fleetapi"
@@ -272,439 +270,392 @@ func (h *Hub) requiresSelector(ctx context.Context, hints fleet.Requires) fleeta
 // the gate refusals of issues it leaves waiting are added to waits.
 // Precedence: fleet paused > project paused/directive > global/project play.
 func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placementWait) {
-	if h.fleetPaused(ctx) {
+	p, ok := h.schedulerPass(ctx)
+	if !ok {
 		return
 	}
-	projects, err := h.store.ListProjects(ctx)
-	if err != nil {
-		return
-	}
-	globalOn := h.autopilotGlobal(ctx)
-	autopilotProjects := make(map[string]store.Project, len(projects))
-	for _, p := range projects {
-		if isProjectAutopilotPlaying(p, globalOn, false, h.projectDirectivePaused(ctx, p.ID)) {
-			autopilotProjects[p.ID] = p
-		}
-	}
-	if len(autopilotProjects) == 0 {
-		return
-	}
-
-	// Batch any ready issues missing repo bindings or marked needs_decomposition into a pulse.
-	h.scanIssuesAwaitingDecomposition(ctx, autopilotProjects)
-
-	issues, err := h.store.ListDispatchableIssues(ctx, "", 200)
-	if err != nil || len(issues) == 0 {
-		return
-	}
-
-	// Snapshot the fleet after reading autopilot/issue state so an in-flight scheduler
-	// pass kicked before a newer worker registered cannot pair a stale worker snapshot
-	// with freshly enabled autopilot or newly ready issues.
-	fleet, err := h.placementFleet(ctx)
-	if err != nil || len(fleet.workers) == 0 {
-		return
-	}
-
-	saved, _ := h.store.GetAllSettings(ctx)
-	defaultAgent := strings.TrimSpace(saved["default_agent"])
-	defaultModel := strings.TrimSpace(saved["default_model"])
-	permMode := store.PermissionMode(strings.TrimSpace(saved["default_permission_mode"]))
-	if permMode == "" {
-		permMode = store.PermissionFullAccess
-	}
-	leaseTTL := h.issueLeaseTTL(ctx)
-	fleetUnit := parseDispatchUnit(saved[dispatchUnitSetting])
-	fleetRouting := parseRoutingPolicy(saved[routingPolicySetting])
-	fleetRecovery := parseRecoveryPolicy(saved[recoveryPolicySetting])
-	routingCounts := h.activeRoutingCounts(ctx)
-
-	// Load project issues once per active project that has dispatchable work so
-	// ready-queue ordering (dispatch_unit) and epic machine affinity (epic_affinity)
-	// are computed deterministically without repeated store scans (SYR-RMP1P).
-	projIssues := make(map[string][]store.Issue, len(autopilotProjects))
-	for _, tk := range issues {
-		if _, ok := autopilotProjects[tk.ProjectID]; !ok {
-			continue
-		}
-		if _, loaded := projIssues[tk.ProjectID]; !loaded {
-			all, _ := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tk.ProjectID, Limit: 2000})
-			projIssues[tk.ProjectID] = all
-		}
-	}
-	issues = orderDispatchableIssues(issues, projIssues, func(projectID string) string {
-		if p, ok := autopilotProjects[projectID]; ok {
-			return effectiveDispatchUnitForProject(fleetUnit, p)
-		}
-		return fleetUnit
-	})
-	passEpicWorkers := map[string]string{}
-
-	caps := h.loadProjectCaps(ctx)
-	providers := h.loadProviderPass(ctx)
-	for _, tk := range issues {
+	for _, tk := range p.issues {
 		// A pause stored while this pass runs wins before the claim and before the send
 		// (checked there).
 		if ctx.Err() != nil {
 			return
 		}
-		if _, ok := autopilotProjects[tk.ProjectID]; !ok {
-			continue
-		}
-		// The project is at its concurrency cap: the issue waits its turn (SYR-WZGZ6).
-		if _, full := caps.full(tk.ProjectID); full {
-			continue
-		}
-		bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID)
-		if err != nil || len(bindings) == 0 {
-			continue
-		}
-		type resolvedBinding struct {
-			binding store.IssueRepoBinding
-			repo    store.Repo
-		}
-		resolved := make([]resolvedBinding, 0, len(bindings))
-		reposOK := true
-		for _, b := range bindings {
-			repo, rErr := h.store.GetRepo(ctx, b.RepoID)
-			if rErr != nil {
-				reposOK = false
-				break
-			}
-			resolved = append(resolved, resolvedBinding{binding: b, repo: repo})
-		}
-		if !reposOK {
-			continue
-		}
-		firstBinding := bindings[0]
-		holdText := strings.TrimSpace(tk.Title + "\n" + tk.Body)
-		sel := h.issueWorkerSelector(ctx, tk)
-
-		routingStage := issueRoutingStage(tk)
-		pinnedAgent := strings.TrimSpace(tk.Hints.Agent) != ""
-		pinnedModel := strings.TrimSpace(tk.Hints.Model) != ""
-		agent := strings.TrimSpace(tk.Hints.Agent)
-		model := strings.TrimSpace(tk.Hints.Model)
-		effort := strings.TrimSpace(tk.Hints.Effort)
-		accountID := ""
-		var routingDec *fleetapi.RoutingDecision
-		bestOnMachineRule := false
-		var routingPolicy *store.RoutingPolicy
-		var routingIssueCtx RoutingIssueContext
-		var switchExcluded []store.RoutingEntry
-		if !pinnedAgent && !pinnedModel {
-			routingPolicy = mergeRoutingPolicies(fleetRouting, autopilotProjects[tk.ProjectID].RoutingPolicy)
-			if routingPolicy != nil {
-				recPolicy := mergeRecoveryPolicies(fleetRecovery, autopilotProjects[tk.ProjectID].RecoveryPolicy)
-				switchExcluded = h.switchExcludedEntries(ctx, tk.ID, recPolicy)
-				routingIssueCtx = h.routingIssueContext(ctx, tk, projIssues[tk.ProjectID])
-				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingIssueCtx); matched {
-					if rule.Strategy == store.RoutingStrategyBestOnMachine {
-						bestOnMachineRule = true
-					} else {
-						rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
-							Stage:         routingStage,
-							Issue:         routingIssueCtx,
-							ProviderIndex: providers.idx,
-							ActiveCounts:  routingCounts,
-							Excluded:      switchExcluded,
-						})
-						routingDec = &rd
-						if rd.WaitForReset {
-							continue
-						}
-						if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-							agent = rd.Selected.Agent
-							accountID = rd.Selected.AccountID
-							if model == "" {
-								model = rd.Selected.Model
-							}
-							if effort == "" {
-								effort = rd.Selected.Effort
-							}
-						}
-					}
-				}
-			}
-		}
-		if agent == "" && !bestOnMachineRule {
-			agent = defaultAgent
-		}
-		if model == "" && !bestOnMachineRule {
-			model = defaultModel
-		}
-
-		eligible := fleet.workers
-
-		// Locality preference: prefer machines with checkouts of all bound repos; machines
-		// without a checkout are still eligible only if the missing repo has remote_url set.
-		// The scorer weighs it against the headroom: a machine that can't fit the work's
-		// expected peak is a last resort, checkout or not (SYR-WCH0N, SYR-YCQQ1).
-		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
-		peak := h.expectedPeak(ctx, issueKey, "")
-		// An issue run is the scheduler's own work: automatic (holds and admission apply).
-		gate := h.newGateRun(ctx, &fleet, placementAsk{
-			automatic: true, work: protocol.WorkIssue, subject: "issues",
-			hold: holdCheck{text: holdText}, reserveMB: int(cmp.Or(peak, capacity.UnknownTaskPeakMB)),
-		})
-		localityFn := func(w store.Worker) (int, bool, bool) {
-			matched := 0
-			for _, rb := range resolved {
-				if _, ok := h.repoCheckoutPath(ctx, w.ID, rb.repo); ok {
-					matched++
-				} else if !repoCloneable(rb.repo) {
-					return 0, false, false
-				}
-			}
-			return matched, matched == len(resolved), true
-		}
-
-		// The issue's Run on limits where its work goes (SYR-0M4QQ).
-		var scopeRejected []fleetapi.Rejection
-		eligible, scopeRejected = filterScope(eligible, h.issueScope(ctx, tk.ID))
-
-		var dec providerDecision
-		idx := providers.idx
-		if bestOnMachineRule {
-			eligible = filterProviderWorkers(eligible, "", idx)
-		} else {
-			dec = providers.decide(agent, accountID, pinnedAgent, eligible)
-			if dec.Wait {
-				continue
-			}
-			agent = dec.Agent
-			if dec.AccountID != "" {
-				accountID = dec.AccountID
-			}
-			eligible = filterProviderWorkers(eligible, agent, idx)
-		}
-		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmp.Or(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
-		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
-		// The approval mode is the task's, checked again when it dispatches.
-		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, "", true)
-		popts.EpicAffinity = affFn
-		popts.Gate = gate.check
-		w, pout, ok := SelectWorkerScored(eligible, fleet.occupied, sel, agent, permMode, popts)
-		pout.Rejected = append(scopeRejected, pout.Rejected...)
-		if !ok {
-			*waits = append(*waits, gate.waits()...)
-			h.noteWaiting(ctx, "issue:"+tk.ID, issueKey, pout, placementWorkInfo{peak: peak, routing: routingDec,
-				dispatchUnit: effectiveDispatchUnitForProject(fleetUnit, autopilotProjects[tk.ProjectID])})
-			continue
-		}
-		if bestOnMachineRule {
-			rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
-				Stage:           routingStage,
-				Issue:           routingIssueCtx,
-				ProviderIndex:   idx,
-				ActiveCounts:    routingCounts,
-				MachineAccounts: h.workerAccounts(ctx, w.ID),
-				MachineAgents:   w.Agents,
-				Excluded:        switchExcluded,
-			})
-			routingDec = &rd
-			if rd.WaitForReset {
-				continue
-			}
-			if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-				agent = rd.Selected.Agent
-				accountID = rd.Selected.AccountID
-				if model == "" {
-					model = rd.Selected.Model
-				}
-				if effort == "" {
-					effort = rd.Selected.Effort
-				}
-			}
-			if agent == "" {
-				agent = defaultAgent
-			}
-			if model == "" {
-				model = defaultModel
-			}
-		}
-		if agent == "" {
-			agent = pickAllowedAgent(w, idx)
-			if agent == "" {
-				continue
-			}
-		}
-		if h.checkAccountLoggedIn(ctx, w.ID, agent, accountID) != nil {
-			continue
-		}
-
-		taskID := ids.UUID()
-		taskSID, err := h.store.NewSID(ctx, ids.Task)
-		if err != nil {
-			continue
-		}
-		chatID := ids.UUID()
-		chatSID, err := h.store.NewSID(ctx, ids.Chat)
-		if err != nil {
-			continue
-		}
-
-		if h.fleetPaused(ctx) {
+		if !p.scheduleIssue(ctx, tk, waits) {
 			return
 		}
-		now := time.Now().UTC()
-		claimedTk, claimed, err := h.store.ClaimIssue(ctx, tk.ID, w.ID, taskID, now, leaseTTL)
-		if err != nil || !claimed {
-			continue
-		}
-		dispatchUnit := effectiveDispatchUnitForProject(fleetUnit, autopilotProjects[tk.ProjectID])
-		pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
-		if err != nil {
-			// The issue goes back to ready, and inspect says why it waits.
-			h.logger.Warn("compile dispatch packet failed; releasing lease", "issue_id", tk.ID, "err", err)
-			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			h.noteWaiting(ctx, "issue:"+tk.ID, issueKey, fleetapi.PlacementOutcome{Rejected: []fleetapi.Rejection{{
-				WorkerID: w.ID, WorkerName: w.Name, Reason: "dispatch packet: " + err.Error(),
-			}}}, placementWorkInfo{peak: peak, routing: routingDec, dispatchUnit: dispatchUnit})
-			continue
-		}
-		if affPlan.epicID != "" {
-			passEpicWorkers[affPlan.epicID] = w.ID
-		}
-		h.logPlacement(ctx, "issue:"+tk.ID, issueKey, "scheduler", w.ID, pout, placementWorkInfo{
-			peak:         peak,
-			dispatchUnit: dispatchUnit,
-			epicAffinity: affPlan.explain(w, true),
-			routing:      routingDec,
-		})
-		h.notePlaced("issue:" + tk.ID)
-		prompt := FormatDispatchPrompt(pkt)
-
-		branch := firstBinding.TargetBranch
-		if branch == "" {
-			branch = firstBinding.BaseBranch
-		}
-		orphanPolicy := protocol.OrphanPolicyRequeue
-		if tk.OrphanPolicy == store.IssueOrphanPolicyFail {
-			orphanPolicy = protocol.OrphanPolicyFail
-		}
-
-		cs := store.ChatSession{
-			ID:         chatID,
-			SID:        chatSID,
-			Title:      claimedTk.SID + ": " + tk.Title,
-			Backend:    store.ChatBackendAgent,
-			WorkerID:   w.ID,
-			Agent:      agent,
-			Model:      model,
-			Effort:     effort,
-			FleetTools: false,
-			ProjectID:  tk.ProjectID,
-			TaskID:     taskID,
-			IssueID:    tk.ID,
-			Origin:     store.ChatOriginAutopilot,
-			Status:     protocol.ChatStatusStarting,
-			CreatedAt:  now,
-			UpdatedAt:  now,
-			// The account chosen by routing policy or the placement scorer (most quota left; SYR-NCEHE).
-			AccountID: textutil.FirstNonBlank(accountID, chosenAccount(pout, w.ID)),
-		}
-		h.resolveChatTarget(ctx, &cs)
-		if routingStage == store.RoutingStagePlan {
-			cs.ApprovalMode = protocol.ApprovalModePlan
-		} else if h.issueApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
-			var acctPtr *protocol.AgentAccount
-			if a, ok := h.lookupAccount(ctx, w.ID, cs.Agent, cs.AccountID); ok {
-				acctPtr = &a
-			}
-			if mode := issueApprovalMode(cs.Agent, w.PermissionMode == store.PermissionSandboxed, acctPtr); mode != "" {
-				cs.ApprovalMode = mode
-			}
-		}
-		h.initNotesCursor(ctx, &cs)
-
-		startedAt := now
-		task := store.Task{
-			ID:             taskID,
-			SID:            taskSID,
-			WorkerID:       w.ID,
-			ProjectID:      tk.ProjectID,
-			RepoID:         firstBinding.RepoID,
-			Agent:          cs.Agent,
-			Model:          cs.Model,
-			SessionKind:    "chat",
-			Branch:         branch,
-			Mode:           "chat",
-			Origin:         protocol.TaskOriginOrchestrator,
-			PermissionMode: permMode,
-			OrphanPolicy:   orphanPolicy,
-			Prompt:         prompt,
-			Status:         protocol.TaskStatusRunning,
-			ParentChatID:   chatID,
-			Title:          tk.Title,
-			IssueID:        tk.ID,
-			IssueTitle:     tk.Title,
-			Cause:          &cause.Scheduler,
-			CreatedAt:      now,
-			StartedAt:      &startedAt,
-		}
-		task.WorkKey = h.taskWorkKey(ctx, tk.ID, task, "", "")
-		if err := h.store.CreateTask(ctx, task); err != nil {
-			h.logger.Warn("create task for claimed issue failed; releasing lease", "issue_id", tk.ID, "err", err)
-			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			continue
-		}
-		if err := h.store.CreateChatSession(ctx, cs); err != nil {
-			h.logger.Warn("create chat session for claimed issue failed; releasing lease", "issue_id", tk.ID, "err", err)
-			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, cause.Scheduler)
-			continue
-		}
-		h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
-		if cs.AccountID != "" {
-			routingCounts[cs.AccountID]++
-		}
-		if ag := strings.ToLower(strings.TrimSpace(cs.Agent)); ag != "" {
-			routingCounts[ag]++
-		}
-
-		attemptN := h.beginAttempt(ctx, store.Attempt{
-			IssueID:   tk.ID,
-			TaskID:    taskID,
-			ChatID:    chatID,
-			Attempt:   claimedTk.Attempt,
-			WorkerID:  w.ID,
-			AccountID: cs.AccountID,
-			Agent:     cs.Agent,
-			Model:     cs.Model,
-			QueuedAt:  &task.CreatedAt,
-			StartedAt: task.StartedAt,
-		})
-		// Fleet pause beats an in-flight pass. The open is the point of no return:
-		// a pause stored while the packet was compiled must not still dispatch.
-		if h.fleetPaused(ctx) {
-			h.abandonAttempt(ctx, tk.ID, taskID, attemptN)
-			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "fleet paused", "", nil, cause.Scheduler)
-			h.closeChat(ctx, cs.ID)
-			return
-		}
-		if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
-			h.abandonAttempt(ctx, tk.ID, taskID, attemptN)
-			h.logger.Warn("dispatch of issue chat failed; releasing issue back to ready",
-				"issue_id", tk.ID, "task_id", taskID, "chat_id", chatID, "worker_id", w.ID, "err", err)
-			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "dispatch failed", "", nil, cause.Scheduler)
-			h.closeChat(ctx, cs.ID)
-			continue
-		}
-		// The run started: its substitution is noted on its attempt and audited, once. A
-		// placement that did not start was undone above and is tried again by a later pass.
-		h.recordAttemptSubstitution(ctx, taskID, tk.ID, w.ID, cs.Agent, cs.AccountID, dec.Substitution, attemptN)
-
-		gate.started(w.ID)
-		caps.started(tk.ProjectID)
-		if updatedTask, err := h.store.GetTask(ctx, taskID); err == nil {
-			h.recordTaskTransition(ctx, updatedTask, "", cause.Scheduler, "placed issue "+claimedTk.SID+" on "+w.Name)
-			h.broadcastFleetUpdate(protocol.FleetKindTask, updatedTask)
-		}
-		h.broadcastFleetUpdate(protocol.FleetKindIssue, claimedTk)
 	}
+}
+
+// schedulerPass builds the scheduler's issue pass: the autopilot projects that play, their
+// dispatchable issues in dispatch order and the fleet. It is false when there is nothing
+// to place (the fleet is paused, no project plays, no issue is ready, no machine takes
+// work).
+func (h *Hub) schedulerPass(ctx context.Context) (*issuePass, bool) {
+	if h.fleetPaused(ctx) {
+		return nil, false
+	}
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return nil, false
+	}
+	globalOn := h.autopilotGlobal(ctx)
+	p := &issuePass{h: h, projects: make(map[string]store.Project, len(projects))}
+	for _, proj := range projects {
+		if isProjectAutopilotPlaying(proj, globalOn, false, h.projectDirectivePaused(ctx, proj.ID)) {
+			p.projects[proj.ID] = proj
+		}
+	}
+	if len(p.projects) == 0 {
+		return nil, false
+	}
+
+	// Batch any ready issues missing repo bindings or marked needs_decomposition into a pulse.
+	h.scanIssuesAwaitingDecomposition(ctx, p.projects)
+
+	issues, err := h.store.ListDispatchableIssues(ctx, "", 200)
+	if err != nil || len(issues) == 0 {
+		return nil, false
+	}
+
+	// Snapshot the fleet after reading autopilot/issue state so an in-flight scheduler
+	// pass kicked before a newer worker registered cannot pair a stale worker snapshot
+	// with freshly enabled autopilot or newly ready issues.
+	p.fleet, err = h.placementFleet(ctx)
+	if err != nil || len(p.fleet.workers) == 0 {
+		return nil, false
+	}
+
+	saved, _ := h.store.GetAllSettings(ctx)
+	p.applySettings(saved)
+	p.leaseTTL = h.issueLeaseTTL(ctx)
+	p.routingCounts = h.activeRoutingCounts(ctx)
+
+	// Load project issues once per active project that has dispatchable work so
+	// ready-queue ordering (dispatch_unit) and epic machine affinity (epic_affinity)
+	// are computed deterministically without repeated store scans (SYR-RMP1P).
+	p.projIssues = make(map[string][]store.Issue, len(p.projects))
+	for _, tk := range issues {
+		if _, ok := p.projects[tk.ProjectID]; !ok {
+			continue
+		}
+		if _, loaded := p.projIssues[tk.ProjectID]; !loaded {
+			all, _ := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tk.ProjectID, Limit: 2000})
+			p.projIssues[tk.ProjectID] = all
+		}
+	}
+	p.issues = p.order(issues)
+	p.epicWorkers = map[string]string{}
+
+	p.caps = h.loadProjectCaps(ctx)
+	p.providers = h.loadProviderPass(ctx)
+	return p, true
+}
+
+// scheduleIssue places and starts tk's run if it can; it is false when a fleet pause
+// ends the pass.
+func (p *issuePass) scheduleIssue(ctx context.Context, tk store.Issue, waits *[]placementWait) bool {
+	h := p.h
+	if _, ok := p.projects[tk.ProjectID]; !ok {
+		return true
+	}
+	// The project is at its concurrency cap: the issue waits its turn (SYR-WZGZ6).
+	if _, full := p.caps.full(tk.ProjectID); full {
+		return true
+	}
+	resolved, ok := p.bindings(ctx, tk)
+	if !ok {
+		return true
+	}
+	r := p.route(ctx, tk)
+	if r.wait != nil {
+		return true
+	}
+	pl := p.place(ctx, tk, &r, resolved)
+	if pl.providerWait != nil {
+		return true
+	}
+	if !pl.ok {
+		*waits = append(*waits, pl.gate.waits()...)
+		h.noteWaiting(ctx, "issue:"+tk.ID, pl.workKey, pl.outcome, placementWorkInfo{peak: pl.peak, routing: r.decision,
+			dispatchUnit: p.dispatchUnit(tk.ProjectID)})
+		return true
+	}
+	p.resolveOnMachine(ctx, pl.worker, &r)
+	if r.wait != nil || r.agent == "" {
+		return true
+	}
+	if h.checkAccountLoggedIn(ctx, pl.worker.ID, r.agent, r.account) != nil {
+		return true
+	}
+	run := &issueRun{tk: tk, route: r, pl: pl, binding: resolved[0].binding}
+	switch p.claim(ctx, run) {
+	case claimStop:
+		return false
+	case claimSkip:
+		return true
+	case claimOK:
+	}
+	if !p.createRun(ctx, run) {
+		return true
+	}
+	return p.start(ctx, run)
+}
+
+// bindings are tk's repo bindings with their repos; false when it has none or one of its
+// repos cannot be read.
+func (p *issuePass) bindings(ctx context.Context, tk store.Issue) ([]resolvedBinding, bool) {
+	bindings, err := p.h.store.ListIssueRepoBindings(ctx, tk.ID)
+	if err != nil || len(bindings) == 0 {
+		return nil, false
+	}
+	resolved := make([]resolvedBinding, 0, len(bindings))
+	for _, b := range bindings {
+		repo, rErr := p.h.store.GetRepo(ctx, b.RepoID)
+		if rErr != nil {
+			return nil, false
+		}
+		resolved = append(resolved, resolvedBinding{binding: b, repo: repo})
+	}
+	return resolved, true
+}
+
+// issueRun is one issue's run the scheduler placed, from its claim to its start.
+type issueRun struct {
+	tk    store.Issue
+	route issueRoute
+	pl    issuePlacement
+	// binding is the issue's first repo binding: the run's repo and branch.
+	binding store.IssueRepoBinding
+
+	claimed         store.Issue
+	taskID, taskSID string
+	chatID, chatSID string
+	now             time.Time
+	prompt          string
+	dispatchUnit    string
+	chat            store.ChatSession
+	task            store.Task
+}
+
+// claimResult is how claiming an issue for its run went.
+type claimResult int
+
+const (
+	// claimOK: the issue is leased to the run and its dispatch packet compiled.
+	claimOK claimResult = iota
+	// claimSkip: the issue is left for a later pass.
+	claimSkip
+	// claimStop: the fleet was paused; the pass ends.
+	claimStop
+)
+
+// claim reserves the run's ids, leases the issue to it on the chosen machine and compiles
+// its dispatch packet into the prompt; a packet that fails releases the issue, and says
+// why it waits.
+func (p *issuePass) claim(ctx context.Context, run *issueRun) claimResult {
+	h, tk, w := p.h, run.tk, run.pl.worker
+	var err error
+	run.taskID = ids.UUID()
+	if run.taskSID, err = h.store.NewSID(ctx, ids.Task); err != nil {
+		return claimSkip
+	}
+	run.chatID = ids.UUID()
+	if run.chatSID, err = h.store.NewSID(ctx, ids.Chat); err != nil {
+		return claimSkip
+	}
+
+	if h.fleetPaused(ctx) {
+		return claimStop
+	}
+	run.now = time.Now().UTC()
+	claimedTk, ok, err := h.store.ClaimIssue(ctx, tk.ID, w.ID, run.taskID, run.now, p.leaseTTL)
+	if err != nil || !ok {
+		return claimSkip
+	}
+	run.claimed = claimedTk
+	run.dispatchUnit = p.dispatchUnit(tk.ProjectID)
+	pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
+	if err != nil {
+		// The issue goes back to ready, and inspect says why it waits.
+		h.logger.Warn("compile dispatch packet failed; releasing lease", "issue_id", tk.ID, "err", err)
+		_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
+		h.noteWaiting(ctx, "issue:"+tk.ID, run.pl.workKey, fleetapi.PlacementOutcome{Rejected: []fleetapi.Rejection{{
+			WorkerID: w.ID, WorkerName: w.Name, Reason: "dispatch packet: " + err.Error(),
+		}}}, placementWorkInfo{peak: run.pl.peak, routing: run.route.decision, dispatchUnit: run.dispatchUnit})
+		return claimSkip
+	}
+	if run.pl.affinity.epicID != "" {
+		p.epicWorkers[run.pl.affinity.epicID] = w.ID
+	}
+	h.logPlacement(ctx, "issue:"+tk.ID, run.pl.workKey, "scheduler", w.ID, run.pl.outcome, placementWorkInfo{
+		peak:         run.pl.peak,
+		dispatchUnit: run.dispatchUnit,
+		epicAffinity: run.pl.affinity.explain(w, true),
+		routing:      run.route.decision,
+	})
+	h.notePlaced("issue:" + tk.ID)
+	run.prompt = FormatDispatchPrompt(pkt)
+	return claimOK
+}
+
+// createRun writes the claimed run's chat and task rows; when one cannot be written the
+// issue is released (and a written task canceled) and the run is dropped.
+func (p *issuePass) createRun(ctx context.Context, run *issueRun) bool {
+	h, tk := p.h, run.tk
+	run.chat = p.runChat(ctx, run)
+	run.task = p.runTask(ctx, run)
+	if err := h.store.CreateTask(ctx, run.task); err != nil {
+		h.logger.Warn("create task for claimed issue failed; releasing lease", "issue_id", tk.ID, "err", err)
+		_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
+		return false
+	}
+	if err := h.store.CreateChatSession(ctx, run.chat); err != nil {
+		h.logger.Warn("create chat session for claimed issue failed; releasing lease", "issue_id", tk.ID, "err", err)
+		_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
+		_, _ = h.store.UpdateTaskStatus(ctx, run.taskID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, cause.Scheduler)
+		return false
+	}
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, run.chat)
+	if run.chat.AccountID != "" {
+		p.routingCounts[run.chat.AccountID]++
+	}
+	if ag := strings.ToLower(strings.TrimSpace(run.chat.Agent)); ag != "" {
+		p.routingCounts[ag]++
+	}
+	return true
+}
+
+// runChat is the agent chat the run is sent in, with its approval mode: plan for the plan
+// stage, else the one the agent's account takes unless the issue asks for approvals.
+func (p *issuePass) runChat(ctx context.Context, run *issueRun) store.ChatSession {
+	h, tk, w, r := p.h, run.tk, run.pl.worker, run.route
+	cs := store.ChatSession{
+		ID:         run.chatID,
+		SID:        run.chatSID,
+		Title:      run.claimed.SID + ": " + tk.Title,
+		Backend:    store.ChatBackendAgent,
+		WorkerID:   w.ID,
+		Agent:      r.agent,
+		Model:      r.model,
+		Effort:     r.effort,
+		FleetTools: false,
+		ProjectID:  tk.ProjectID,
+		TaskID:     run.taskID,
+		IssueID:    tk.ID,
+		Origin:     store.ChatOriginAutopilot,
+		Status:     protocol.ChatStatusStarting,
+		CreatedAt:  run.now,
+		UpdatedAt:  run.now,
+		// The account chosen by routing policy or the placement scorer (most quota left; SYR-NCEHE).
+		AccountID: textutil.FirstNonBlank(r.account, chosenAccount(run.pl.outcome, w.ID)),
+	}
+	h.resolveChatTarget(ctx, &cs)
+	if r.stage == store.RoutingStagePlan {
+		cs.ApprovalMode = protocol.ApprovalModePlan
+	} else if h.issueApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
+		var acctPtr *protocol.AgentAccount
+		if a, ok := h.lookupAccount(ctx, w.ID, cs.Agent, cs.AccountID); ok {
+			acctPtr = &a
+		}
+		if mode := issueApprovalMode(cs.Agent, w.PermissionMode == store.PermissionSandboxed, acctPtr); mode != "" {
+			cs.ApprovalMode = mode
+		}
+	}
+	h.initNotesCursor(ctx, &cs)
+	return cs
+}
+
+// runTask is the running task row of the run's chat.
+func (p *issuePass) runTask(ctx context.Context, run *issueRun) store.Task {
+	tk, b := run.tk, run.binding
+	branch := b.TargetBranch
+	if branch == "" {
+		branch = b.BaseBranch
+	}
+	orphanPolicy := protocol.OrphanPolicyRequeue
+	if tk.OrphanPolicy == store.IssueOrphanPolicyFail {
+		orphanPolicy = protocol.OrphanPolicyFail
+	}
+	startedAt := run.now
+	task := store.Task{
+		ID:             run.taskID,
+		SID:            run.taskSID,
+		WorkerID:       run.pl.worker.ID,
+		ProjectID:      tk.ProjectID,
+		RepoID:         b.RepoID,
+		Agent:          run.chat.Agent,
+		Model:          run.chat.Model,
+		SessionKind:    "chat",
+		Branch:         branch,
+		Mode:           "chat",
+		Origin:         protocol.TaskOriginOrchestrator,
+		PermissionMode: p.permMode,
+		OrphanPolicy:   orphanPolicy,
+		Prompt:         run.prompt,
+		Status:         protocol.TaskStatusRunning,
+		ParentChatID:   run.chatID,
+		Title:          tk.Title,
+		IssueID:        tk.ID,
+		IssueTitle:     tk.Title,
+		Cause:          &cause.Scheduler,
+		CreatedAt:      run.now,
+		StartedAt:      &startedAt,
+	}
+	task.WorkKey = p.h.taskWorkKey(ctx, tk.ID, task, "", "")
+	return task
+}
+
+// start begins the run's attempt and sends the prompt to its chat, then books it as
+// started; a pause stored meanwhile (false: the pass ends) or a send that fails undoes
+// the run.
+func (p *issuePass) start(ctx context.Context, run *issueRun) bool {
+	h, tk, w, cs := p.h, run.tk, run.pl.worker, run.chat
+	attemptN := h.beginAttempt(ctx, store.Attempt{
+		IssueID:   tk.ID,
+		TaskID:    run.taskID,
+		ChatID:    run.chatID,
+		Attempt:   run.claimed.Attempt,
+		WorkerID:  w.ID,
+		AccountID: cs.AccountID,
+		Agent:     cs.Agent,
+		Model:     cs.Model,
+		QueuedAt:  &run.task.CreatedAt,
+		StartedAt: run.task.StartedAt,
+	})
+	// Fleet pause beats an in-flight pass. The open is the point of no return:
+	// a pause stored while the packet was compiled must not still dispatch.
+	if h.fleetPaused(ctx) {
+		p.undoRun(ctx, run, attemptN, "fleet paused")
+		return false
+	}
+	if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: run.prompt}); err != nil {
+		h.logger.Warn("dispatch of issue chat failed; releasing issue back to ready",
+			"issue_id", tk.ID, "task_id", run.taskID, "chat_id", run.chatID, "worker_id", w.ID, "err", err)
+		p.undoRun(ctx, run, attemptN, "dispatch failed")
+		return true
+	}
+	// The run started: its substitution is noted on its attempt and audited, once. A
+	// placement that did not start was undone above and is tried again by a later pass.
+	h.recordAttemptSubstitution(ctx, run.taskID, tk.ID, w.ID, cs.Agent, cs.AccountID, run.pl.provider.Substitution, attemptN)
+
+	run.pl.gate.started(w.ID)
+	p.caps.started(tk.ProjectID)
+	if updatedTask, err := h.store.GetTask(ctx, run.taskID); err == nil {
+		h.recordTaskTransition(ctx, updatedTask, "", cause.Scheduler, "placed issue "+run.claimed.SID+" on "+w.Name)
+		h.broadcastFleetUpdate(protocol.FleetKindTask, updatedTask)
+	}
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, run.claimed)
+	return true
+}
+
+// undoRun takes back a run that did not start: its attempt, the issue's lease (back to
+// ready), its task (canceled, saying why) and its chat.
+func (p *issuePass) undoRun(ctx context.Context, run *issueRun, attemptN int, why string) {
+	h := p.h
+	h.abandonAttempt(ctx, run.tk.ID, run.taskID, attemptN)
+	_, _, _ = h.store.ReleaseIssue(ctx, run.tk.ID, store.IssueStatusReady)
+	_, _ = h.store.UpdateTaskStatus(ctx, run.taskID, protocol.TaskStatusCanceled, why, "", nil, cause.Scheduler)
+	h.closeChat(ctx, run.chat.ID)
 }
 
 // issueChatBindings builds the issue SID and per-repo bindings for opening an issue-backed
