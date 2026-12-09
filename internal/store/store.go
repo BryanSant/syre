@@ -792,6 +792,10 @@ type Store interface {
 	UpdateIssue(ctx context.Context, t Issue) (Issue, error)
 	ListIssues(ctx context.Context, f IssueFilter) ([]Issue, error)
 	DeleteIssue(ctx context.Context, id string) error
+	// SetIssueQueueRanks sets the queue_rank of each issue in ranks (issue id -> rank) in
+	// one transaction, and returns the issues as written. An unknown id writes nothing and
+	// returns ErrNotFound.
+	SetIssueQueueRanks(ctx context.Context, ranks map[string]int) ([]Issue, error)
 
 	// AddIssueEdge records that issueID is blocked by blockedByID, rejecting cycles.
 	AddIssueEdge(ctx context.Context, issueID, blockedByID string) error

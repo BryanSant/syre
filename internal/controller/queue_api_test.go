@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -325,6 +326,48 @@ func TestQueueReorderBumpAndExplicitOrder(t *testing.T) {
 	}
 	if resp.Items[2].IssueID != t1.ID || resp.Items[2].QueueRank != 0 {
 		t.Fatalf("expected t1 unpinned at end, got %+v", resp.Items)
+	}
+}
+
+// A reorder naming an unknown issue changes nothing (it used to re-rank the ids before
+// it), and one naming only some pinned issues moves the others after them, so no two
+// ready issues share a rank.
+func TestQueueReorderIsAtomicAndKeepsRanksDistinct(t *testing.T) {
+	t.Parallel()
+	cs, proj, _, _ := setupQueueFixtures(t)
+	ctx := context.Background()
+	var issues []store.Issue
+	for i, title := range []string{"a", "b", "c"} {
+		tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: title, Status: store.IssueStatusReady, QueueRank: i + 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		issues = append(issues, tk)
+	}
+	c := issues[2]
+	ranks := func() []int {
+		var out []int
+		for _, tk := range issues {
+			got, _ := cs.st.GetIssue(ctx, tk.ID)
+			out = append(out, got.QueueRank)
+		}
+		return out
+	}
+
+	rr := doQueueJSON(t, cs.srv, http.MethodPost, "/api/queue/reorder", map[string]any{"issue_ids": []string{c.ID, "no-such-issue"}})
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("reorder with an unknown id: status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if got := ranks(); !slices.Equal(got, []int{1, 2, 3}) {
+		t.Fatalf("ranks after a refused reorder = %v, want unchanged [1 2 3]", got)
+	}
+
+	rr = doQueueJSON(t, cs.srv, http.MethodPost, "/api/queue/reorder", map[string]any{"issue_ids": []string{c.ID}})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("reorder: status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if got := ranks(); !slices.Equal(got, []int{2, 3, 1}) {
+		t.Fatalf("ranks of a, b, c after pinning c first = %v, want [2 3 1]", got)
 	}
 }
 

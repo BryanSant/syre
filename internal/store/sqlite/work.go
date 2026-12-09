@@ -1123,6 +1123,36 @@ func (s *SQLiteStore) ListIssues(ctx context.Context, f store.IssueFilter) ([]st
 	return queryAll(ctx, s, scanIssue, q, args...)
 }
 
+func (s *SQLiteStore) SetIssueQueueRanks(ctx context.Context, ranks map[string]int) ([]store.Issue, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	nowStr := formatTime(time.Now().UTC())
+	out := make([]store.Issue, 0, len(ranks))
+	for id, rank := range ranks {
+		res, err := tx.ExecContext(ctx, `UPDATE issues SET queue_rank = ?, updated_at = ? WHERE id = ?`, rank, nowStr, id)
+		if err != nil {
+			return nil, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return nil, err
+		} else if n == 0 {
+			return nil, fmt.Errorf("%w: issue %s", store.ErrNotFound, id)
+		}
+		t, err := scanIssue(tx.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, id))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *SQLiteStore) DeleteIssue(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

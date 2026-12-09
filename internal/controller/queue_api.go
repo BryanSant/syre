@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -493,9 +494,13 @@ func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 
 // handleQueueReorder serves POST /api/queue/reorder.
 // Supports:
-//   - {"bump_issue_id": "..."}: pins the issue at queue_rank=1 and shifts existing pinned ready issues down.
-//   - {"issue_ids": ["...", "..."]}: assigns queue_rank = 1, 2, ... in the supplied order.
+//   - {"bump_issue_id": "..."}: pins the issue at queue_rank=1 and moves the other pinned ready issues after it.
+//   - {"issue_ids": ["...", "..."]}: assigns queue_rank = 1, 2, ... in the supplied order, and
+//     moves the other pinned ready issues after them.
 //   - {"clear_issue_id": "..."}: clears queue_rank back to 0 (default policy order).
+//
+// Every id is resolved before anything is written, and the ranks are written in one
+// transaction, so pinned ranks stay distinct.
 func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BumpIssueID  string   `json:"bump_issue_id"`
@@ -507,85 +512,59 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	getIssue := func(ref string) (store.Issue, error) {
+		return s.store.GetIssue(ctx, resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(ref)))
+	}
 
+	var order []store.Issue // issues to pin first, in order
 	switch {
 	case strings.TrimSpace(body.BumpIssueID) != "":
-		tid := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.BumpIssueID))
-		target, err := s.store.GetIssue(ctx, tid)
+		target, err := getIssue(body.BumpIssueID)
 		if err != nil {
 			writeWorkError(w, err)
 			return
 		}
-		// Shift any currently pinned ready issues (other than target) down by 1 so
-		// target cleanly takes rank 1 while preserving relative order among prior pins.
-		ready, err := s.store.ListIssues(ctx, store.IssueFilter{Status: store.IssueStatusReady, Limit: 500})
-		if err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		for _, other := range ready {
-			if other.ID == target.ID || other.QueueRank <= 0 {
-				continue
-			}
-			other.QueueRank++
-			if updated, uErr := s.store.UpdateIssue(ctx, other); uErr == nil {
-				s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-			}
-		}
-		target.QueueRank = 1
-		updated, err := s.store.UpdateIssue(ctx, target)
-		if err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-
+		order = []store.Issue{target}
 	case strings.TrimSpace(body.ClearIssueID) != "":
-		tid := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.ClearIssueID))
-		target, err := s.store.GetIssue(ctx, tid)
+		target, err := getIssue(body.ClearIssueID)
 		if err != nil {
 			writeWorkError(w, err)
 			return
 		}
-		target.QueueRank = 0
-		updated, err := s.store.UpdateIssue(ctx, target)
-		if err != nil {
-			writeWorkError(w, err)
-			return
+		if target.QueueRank != 0 {
+			if !s.writeQueueRanks(ctx, w, map[string]int{target.ID: 0}) {
+				return
+			}
 		}
-		s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-
 	case len(body.IssueIDs) > 0:
 		seen := make(map[string]bool, len(body.IssueIDs))
-		rank := 1
 		for _, raw := range body.IssueIDs {
-			ref := strings.TrimSpace(raw)
-			if ref == "" {
+			if strings.TrimSpace(raw) == "" {
 				continue
 			}
-			tid := resolveRef(ctx, s.store, ids.Issue, ref)
-			if seen[tid] {
-				continue
-			}
-			seen[tid] = true
-			tk, err := s.store.GetIssue(ctx, tid)
+			tk, err := getIssue(raw)
 			if err != nil {
 				writeWorkError(w, err)
 				return
 			}
-			tk.QueueRank = rank
-			rank++
-			updated, err := s.store.UpdateIssue(ctx, tk)
-			if err != nil {
-				writeWorkError(w, err)
-				return
+			if !seen[tk.ID] {
+				seen[tk.ID] = true
+				order = append(order, tk)
 			}
-			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		}
-
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bump_issue_id, clear_issue_id, or issue_ids is required"})
 		return
+	}
+	if len(order) > 0 {
+		ready, err := s.store.ListIssues(ctx, store.IssueFilter{Status: store.IssueStatusReady})
+		if err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		if !s.writeQueueRanks(ctx, w, pinRanks(order, ready)) {
+			return
+		}
 	}
 
 	projectID := resolveRef(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
@@ -595,4 +574,44 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+}
+
+// pinRanks ranks order 1, 2, ... and the other pinned (queue_rank > 0) issues of ready
+// after them, in their current rank order. It returns only the ranks that change.
+func pinRanks(order, ready []store.Issue) map[string]int {
+	first := make(map[string]bool, len(order))
+	for _, tk := range order {
+		first[tk.ID] = true
+	}
+	var rest []store.Issue
+	for _, tk := range ready {
+		if tk.QueueRank > 0 && !first[tk.ID] {
+			rest = append(rest, tk)
+		}
+	}
+	slices.SortStableFunc(rest, func(a, b store.Issue) int { return cmp.Compare(a.QueueRank, b.QueueRank) })
+	ranks := map[string]int{}
+	for i, tk := range append(slices.Clone(order), rest...) {
+		if tk.QueueRank != i+1 {
+			ranks[tk.ID] = i + 1
+		}
+	}
+	return ranks
+}
+
+// writeQueueRanks writes ranks and broadcasts the issues it changed; on an error it
+// writes the response and returns false.
+func (s *Server) writeQueueRanks(ctx context.Context, w http.ResponseWriter, ranks map[string]int) bool {
+	if len(ranks) == 0 {
+		return true
+	}
+	updated, err := s.store.SetIssueQueueRanks(ctx, ranks)
+	if err != nil {
+		writeWorkError(w, err)
+		return false
+	}
+	for _, tk := range updated {
+		s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
+	}
+	return true
 }
