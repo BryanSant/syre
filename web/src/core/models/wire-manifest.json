@@ -3447,6 +3447,59 @@
         "type": "store.MachineTarget"
       }
     },
+    "controller.issueUpdateRequest": {
+      "acceptance": {
+        "type": "*[]github.com/KanArtist/ka/pkg/kaspec.AcceptanceItem"
+      },
+      "autonomy": {
+        "type": "*store.AutonomyPolicy"
+      },
+      "body": {
+        "type": "*string"
+      },
+      "external_id": {
+        "type": "*string"
+      },
+      "hints": {
+        "type": "*store.IssueHints"
+      },
+      "kind": {
+        "type": "*string"
+      },
+      "labels": {
+        "type": "*[]string"
+      },
+      "orphan_policy": {
+        "type": "*string"
+      },
+      "parent_id": {
+        "type": "*string"
+      },
+      "priority": {
+        "type": "*string"
+      },
+      "project_id": {
+        "type": "*string"
+      },
+      "queue_rank": {
+        "type": "*int"
+      },
+      "slug": {
+        "type": "*string"
+      },
+      "status": {
+        "type": "*string"
+      },
+      "steering_note": {
+        "type": "*string"
+      },
+      "title": {
+        "type": "*string"
+      },
+      "verify_cmd": {
+        "type": "*string"
+      }
+    },
     "controller.llmClassifyOutput": {
       "groups": {
         "type": "[]struct"
@@ -3518,6 +3571,76 @@
       },
       "visible": {
         "type": "bool"
+      }
+    },
+    "controller.projectRepoRequest": {
+      "default_branch": {
+        "type": "string"
+      },
+      "delivery_mode": {
+        "type": "string"
+      },
+      "hosted": {
+        "type": "bool"
+      },
+      "import_url": {
+        "type": "string"
+      },
+      "merge_style": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "pipeline": {
+        "type": "string"
+      },
+      "remote_url": {
+        "type": "string"
+      },
+      "repo_id": {
+        "type": "string"
+      }
+    },
+    "controller.projectUpdateRequest": {
+      "autonomy": {
+        "type": "*store.AutonomyPolicy"
+      },
+      "autopilot": {
+        "type": "*bool"
+      },
+      "branch_template": {
+        "type": "*string"
+      },
+      "container_image": {
+        "type": "*string"
+      },
+      "containerfile": {
+        "type": "*string"
+      },
+      "delivery_mode": {
+        "type": "*string"
+      },
+      "dispatch_unit": {
+        "type": "*string"
+      },
+      "epic_affinity": {
+        "type": "*bool"
+      },
+      "max_concurrent": {
+        "type": "*int"
+      },
+      "merge_style": {
+        "type": "*string"
+      },
+      "name": {
+        "type": "*string"
+      },
+      "recovery_policy": {
+        "type": "*store.RecoveryPolicy"
+      },
+      "routing_policy": {
+        "type": "*store.RoutingPolicy"
       }
     },
     "controller.pulseTriggerMeta": {
@@ -3807,6 +3930,18 @@
       },
       "workspace_folder": {
         "type": "string"
+      }
+    },
+    "controller.sharedRepoCandidate": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "repos": {
+        "type": "[]string",
+        "optional": true
       }
     },
     "controller.stopRequest": {
