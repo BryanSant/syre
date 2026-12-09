@@ -327,6 +327,13 @@ func MuseEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 	return museEvents(sessionID, lines, &museReplay{})
 }
 
+// museConv is the state museEvents carries across a batch of session.jsonl records.
+type museConv struct {
+	sessionID string
+	st        *museReplay
+	out       []protocol.AgentChatEvent
+}
+
 // museEvents turns session.jsonl lines into normalized events:
 //
 //   - a run starts (its prompt): user_message, status working;
@@ -338,39 +345,10 @@ func MuseEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 //
 // Events carry the record's time and the session id.
 func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.AgentChatEvent {
-	var out []protocol.AgentChatEvent
 	if st.tools == nil {
 		st.tools = map[string]*protocol.AgentToolCall{}
 	}
-	add := func(ev protocol.AgentChatEvent, at time.Time) {
-		ev.At, ev.AgentSessionID = at, sessionID
-		if ev.Model == "" {
-			ev.Model = st.model
-		}
-		if ev.Kind == protocol.EventStatus {
-			if ev.Status == st.status {
-				return
-			}
-			st.status = ev.Status
-		}
-		out = append(out, ev)
-	}
-	status := func(s protocol.ChatStatus, at time.Time) {
-		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at)
-	}
-	// finishTools completes the calls still waiting for a result (failed when the run was
-	// cancelled or errored).
-	finishTools := func(failed bool, at time.Time) {
-		for _, id := range slices.Sorted(maps.Keys(st.tools)) {
-			tc := st.tools[id]
-			delete(st.tools, id)
-			tc.Status = protocol.ToolCompleted
-			if failed {
-				tc.Status = protocol.ToolFailed
-			}
-			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
-		}
-	}
+	c := &museConv{sessionID: sessionID, st: st}
 	for line := range bytes.Lines(lines) {
 		var r museRecord
 		if unmarshal(line, &r) != nil {
@@ -382,18 +360,11 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 		}
 		switch r.PayloadType {
 		case "session.end":
-			finishTools(true, at)
-			status(protocol.ChatStatusDone, at)
+			c.finishTools(true, at)
+			c.status(protocol.ChatStatusDone, at)
 			continue
 		case "runtime.session.metadata":
-			var p struct {
-				Record struct {
-					ModelID string `json:"model_id"`
-				} `json:"record"`
-			}
-			if unmarshal(r.Payload, &p) == nil && p.Record.ModelID != "" && st.model == "" {
-				st.model = p.Record.ModelID
-			}
+			c.metadata(r.Payload)
 			continue
 		case "runtime.session":
 		default:
@@ -403,102 +374,180 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 		if unmarshal(r.Payload, &p) != nil {
 			continue
 		}
-		ev := p.Event
 		if p.Kind == "approval" {
-			switch ev.Kind {
-			case "requested":
-				if ev.PresentationPhase == "" || ev.PresentationPhase == "human_pending" {
-					status(protocol.ChatStatusAwaitingDecision, at)
-				}
-			case "automated_review_completed":
-				if ev.Status != "" && ev.Status != "approved" {
-					status(protocol.ChatStatusAwaitingDecision, at)
-				}
-			case "decision_applied", "already_terminal":
-				if st.status == protocol.ChatStatusAwaitingDecision {
-					status(protocol.ChatStatusWorking, at)
-				}
-			}
+			c.approval(&p, at)
 			continue
 		}
 		if p.Kind != "run" {
 			continue
 		}
-		switch ev.Kind {
-		case "started":
-			if text := strings.TrimSpace(ev.Prompt); text != "" {
-				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: redactCut(text, claudePromptMax)}, at)
-				status(protocol.ChatStatusWorking, at)
-			}
-		case "user_input_prompt_requested":
-			status(protocol.ChatStatusAwaitingDecision, at)
-		case "user_input_prompt_settled":
-			if st.status == protocol.ChatStatusAwaitingDecision {
-				status(protocol.ChatStatusWorking, at)
-			}
-		case "assistant_message_committed":
-			if text := strings.TrimSpace(ev.Text); text != "" {
-				status(protocol.ChatStatusWorking, at)
-				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: ev.MessageID,
-					Text: redactCut(text, claudeMessageMax)}, at)
-			}
-		case "assistant_tool_calls_committed":
-			for _, c := range ev.ToolCalls {
-				id := cmp.Or(c.CallID, c.ID)
-				if id == "" || c.Name == "" {
-					continue
-				}
-				status(protocol.ChatStatusWorking, at)
-				input := museArgsText(c.Args)
-				tc := museToolCall(id, c.Name, input)
-				chat.SetFullInput(tc, input, museInputMax, chat.Redact)
-				st.tools[id] = tc
-				cp := *tc
-				tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
-				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
-			}
-		case "tool_result", "tool_result_committed", "tool_results_committed", "tool_result_batch_committed":
-			results := ev.Results
-			if len(results) == 0 {
-				var one museToolResult
-				if unmarshal(r.Payload, &struct {
-					Event *museToolResult `json:"event"`
-				}{&one}) == nil {
-					results = []museToolResult{one}
-				}
-			}
-			for _, res := range results {
-				id := cmp.Or(res.ToolCallID, res.CallID)
-				tc := st.tools[id]
-				if tc == nil {
-					continue // a call read in an earlier pass
-				}
-				delete(st.tools, id)
-				tc.Status = protocol.ToolCompleted
-				if res.IsError || len(res.Error) > 0 && string(res.Error) != "null" {
-					tc.Status = protocol.ToolFailed
-				}
-				tc.Output = redactCut(cmp.Or(res.Text, museOutputText(res.Output)), chat.ClaudeOutputMax)
-				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
-			}
-		case "model_completed":
-			st.model = cmp.Or(ev.Model, st.model)
-			if u := ev.Usage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
-				cached := max(u.CachedTokens, u.CacheReadTokens)
-				add(protocol.AgentChatEvent{Kind: protocol.EventUsage, MessageID: usageID(sessionID, r.RecordedAt),
-					Usage: &protocol.AgentTokenUsage{InputTokens: max(0, u.InputTokens-cached),
-						OutputTokens: u.OutputTokens, CacheReadTokens: cached, CacheCreateTokens: u.CacheWrite}}, at)
-			}
-		case "terminal":
-			reason := chat.StopReasonOf(ev.Terminal) // completed: end_turn
-			finishTools(reason == protocol.StopCancelled || reason == protocol.StopError, at)
-			if st.status != protocol.ChatStatusIdle {
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
-			}
-			status(protocol.ChatStatusIdle, at)
+		c.run(&r, &p, at)
+	}
+	return c.out
+}
+
+// add stamps ev with at, the session and (when unset) the current model and appends
+// it, dropping a status event that repeats the current status.
+func (c *museConv) add(ev protocol.AgentChatEvent, at time.Time) {
+	ev.At, ev.AgentSessionID = at, c.sessionID
+	if ev.Model == "" {
+		ev.Model = c.st.model
+	}
+	if ev.Kind == protocol.EventStatus {
+		if ev.Status == c.st.status {
+			return
+		}
+		c.st.status = ev.Status
+	}
+	c.out = append(c.out, ev)
+}
+
+// status adds a status event.
+func (c *museConv) status(s protocol.ChatStatus, at time.Time) {
+	c.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at)
+}
+
+// finishTools completes the calls still waiting for a result (failed when the run was
+// cancelled or errored).
+func (c *museConv) finishTools(failed bool, at time.Time) {
+	for _, id := range slices.Sorted(maps.Keys(c.st.tools)) {
+		tc := c.st.tools[id]
+		delete(c.st.tools, id)
+		tc.Status = protocol.ToolCompleted
+		if failed {
+			tc.Status = protocol.ToolFailed
+		}
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+	}
+}
+
+// metadata takes the session's model from a runtime.session.metadata payload when
+// none is known yet.
+func (c *museConv) metadata(payload jsontext.Value) {
+	var p struct {
+		Record struct {
+			ModelID string `json:"model_id"`
+		} `json:"record"`
+	}
+	if unmarshal(payload, &p) == nil && p.Record.ModelID != "" && c.st.model == "" {
+		c.st.model = p.Record.ModelID
+	}
+}
+
+// approval moves the status to awaiting a decision while an approval is pending,
+// and back to working once it is decided.
+func (c *museConv) approval(p *museRunPayload, at time.Time) {
+	ev := &p.Event
+	switch ev.Kind {
+	case "requested":
+		if ev.PresentationPhase == "" || ev.PresentationPhase == "human_pending" {
+			c.status(protocol.ChatStatusAwaitingDecision, at)
+		}
+	case "automated_review_completed":
+		if ev.Status != "" && ev.Status != "approved" {
+			c.status(protocol.ChatStatusAwaitingDecision, at)
+		}
+	case "decision_applied", "already_terminal":
+		if c.st.status == protocol.ChatStatusAwaitingDecision {
+			c.status(protocol.ChatStatusWorking, at)
 		}
 	}
-	return out
+}
+
+// run handles one run event of record r.
+func (c *museConv) run(r *museRecord, p *museRunPayload, at time.Time) {
+	ev := &p.Event
+	switch ev.Kind {
+	case "started":
+		if text := strings.TrimSpace(ev.Prompt); text != "" {
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: redactCut(text, claudePromptMax)}, at)
+			c.status(protocol.ChatStatusWorking, at)
+		}
+	case "user_input_prompt_requested":
+		c.status(protocol.ChatStatusAwaitingDecision, at)
+	case "user_input_prompt_settled":
+		if c.st.status == protocol.ChatStatusAwaitingDecision {
+			c.status(protocol.ChatStatusWorking, at)
+		}
+	case "assistant_message_committed":
+		if text := strings.TrimSpace(ev.Text); text != "" {
+			c.status(protocol.ChatStatusWorking, at)
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: ev.MessageID,
+				Text: redactCut(text, claudeMessageMax)}, at)
+		}
+	case "assistant_tool_calls_committed":
+		c.toolCalls(p, at)
+	case "tool_result", "tool_result_committed", "tool_results_committed", "tool_result_batch_committed":
+		c.toolResults(r.Payload, p, at)
+	case "model_completed":
+		c.modelCompleted(r.RecordedAt, p, at)
+	case "terminal":
+		reason := chat.StopReasonOf(ev.Terminal) // completed: end_turn
+		c.finishTools(reason == protocol.StopCancelled || reason == protocol.StopError, at)
+		if c.st.status != protocol.ChatStatusIdle {
+			c.add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
+		}
+		c.status(protocol.ChatStatusIdle, at)
+	}
+}
+
+// toolCalls starts each committed tool call (running), keeping it until its result.
+func (c *museConv) toolCalls(p *museRunPayload, at time.Time) {
+	for _, call := range p.Event.ToolCalls {
+		id := cmp.Or(call.CallID, call.ID)
+		if id == "" || call.Name == "" {
+			continue
+		}
+		c.status(protocol.ChatStatusWorking, at)
+		input := museArgsText(call.Args)
+		tc := museToolCall(id, call.Name, input)
+		chat.SetFullInput(tc, input, museInputMax, chat.Redact)
+		c.st.tools[id] = tc
+		cp := *tc
+		tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp}, at)
+	}
+}
+
+// toolResults completes the calls a tool-result event answers (a lone result carries
+// its fields on the event itself, read from payload).
+func (c *museConv) toolResults(payload jsontext.Value, p *museRunPayload, at time.Time) {
+	results := p.Event.Results
+	if len(results) == 0 {
+		var one museToolResult
+		if unmarshal(payload, &struct {
+			Event *museToolResult `json:"event"`
+		}{&one}) == nil {
+			results = []museToolResult{one}
+		}
+	}
+	for _, res := range results {
+		id := cmp.Or(res.ToolCallID, res.CallID)
+		tc := c.st.tools[id]
+		if tc == nil {
+			continue // a call read in an earlier pass
+		}
+		delete(c.st.tools, id)
+		tc.Status = protocol.ToolCompleted
+		if res.IsError || len(res.Error) > 0 && string(res.Error) != "null" {
+			tc.Status = protocol.ToolFailed
+		}
+		tc.Output = redactCut(cmp.Or(res.Text, museOutputText(res.Output)), chat.ClaudeOutputMax)
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+	}
+}
+
+// modelCompleted takes the response's model and adds its usage, named after the
+// record's time recordedAt.
+func (c *museConv) modelCompleted(recordedAt int64, p *museRunPayload, at time.Time) {
+	ev := &p.Event
+	c.st.model = cmp.Or(ev.Model, c.st.model)
+	if u := ev.Usage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
+		cached := max(u.CachedTokens, u.CacheReadTokens)
+		c.add(protocol.AgentChatEvent{Kind: protocol.EventUsage, MessageID: usageID(c.sessionID, recordedAt),
+			Usage: &protocol.AgentTokenUsage{InputTokens: max(0, u.InputTokens-cached),
+				OutputTokens: u.OutputTokens, CacheReadTokens: cached, CacheCreateTokens: u.CacheWrite}}, at)
+	}
 }
 
 // usageID names a usage event after its record, so it is reported once.
