@@ -4,6 +4,7 @@
 package redact
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,10 +30,17 @@ const Mark = "[REDACTED]"
 
 // Secrets removes the given secret values and anything that looks like a credential.
 func Secrets(s string, secrets ...string) string {
+	// Longest first: a secret that contains a shorter one is removed whole, not left
+	// with the rest of it showing around the shorter one's mark.
+	vals := make([]string, 0, len(secrets))
 	for _, sec := range secrets {
 		if sec = strings.TrimSpace(sec); len(sec) >= 6 {
-			s = strings.ReplaceAll(s, sec, Mark)
+			vals = append(vals, sec)
 		}
+	}
+	slices.SortFunc(vals, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	for _, sec := range vals {
+		s = strings.ReplaceAll(s, sec, Mark)
 	}
 	for _, re := range secretPatterns {
 		if re.NumSubexp() > 0 {

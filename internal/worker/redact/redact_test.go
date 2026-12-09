@@ -6,6 +6,13 @@ import (
 	"unicode/utf8"
 )
 
+// A secret that contains another given secret is removed whole, whatever their order.
+func TestSecretsLongestFirst(t *testing.T) {
+	if out := Secrets("pw=hunter2-extra-long", "hunter2", "hunter2-extra-long"); strings.Contains(out, "extra") {
+		t.Fatalf("leaked the longer secret's tail: %q", out)
+	}
+}
+
 func TestSecrets(t *testing.T) {
 	in := "Authorization: Bearer abcdefghijklmnop token=xyz12345 ghp_aaaaaaaaaaaaaaaaaaaaaaaa xai-abcdefghijklmnopqrst eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.c2lnbmF0dXJlMTIz mysecretvalue"
 	out := Secrets(in, "mysecretvalue")
