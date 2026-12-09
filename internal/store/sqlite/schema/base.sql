@@ -30,9 +30,9 @@ CREATE TABLE workers (
     facts_json       TEXT NOT NULL DEFAULT '',
     facts_updated_at TEXT,
     last_seen_at     TEXT NOT NULL,
-    -- How the hub (re)starts this machine's syred: '' started by hand / unknown,
-    -- 'local' the hub's own host (syred install), 'ssh' syred install over SSH to
-    -- ssh_target.
+    -- How the hub (re)starts this machine's syred (store.Launch*): '' started by hand /
+    -- unknown, 'local' the hub's own host (syred install), 'ssh' syred install over SSH
+    -- to ssh_target, 'guest' a guest the hub runs (internal/guest).
     launch           TEXT NOT NULL DEFAULT '',
     ssh_target       TEXT NOT NULL DEFAULT '',
     -- Last start attempt: '' (none pending / connected), 'starting', 'failed'.
@@ -165,7 +165,6 @@ CREATE TABLE ignored_repos (
 );
 
 -- Work items (docs/design/work.md): ka fields plus Syre runtime fields.
--- Attempts and post-run digests (docs/design/autopilot.md) are added in later issues.
 CREATE TABLE issues (
     id                 TEXT PRIMARY KEY,
     sid                TEXT NOT NULL UNIQUE,
@@ -1211,11 +1210,12 @@ CREATE INDEX idx_push_subscriptions_device ON push_subscriptions(device_id);
 -- Pairing codes: single-use, short-lived XXXX-XXXX codes. purpose 'pair' signs in the
 -- browser that redeems it (/pair/{code}); purpose 'login' is the CLI device-code flow:
 -- a signed-in browser approves it and the CLI, polling with its own secret (poll_hash),
--- receives the new credential. Only hashes are stored.
+-- receives the new credential; purpose 'launch' signs in a browser on the hub's own
+-- machine for `syre open` (short-lived, loopback only). Only hashes are stored.
 CREATE TABLE pairing_codes (
     id          TEXT PRIMARY KEY,
     sid         TEXT NOT NULL UNIQUE, -- pc…
-    purpose     TEXT NOT NULL, -- pair | login
+    purpose     TEXT NOT NULL, -- pair | login | launch (store.PairingPurpose*)
     code_hash   TEXT NOT NULL UNIQUE,
     poll_hash   TEXT NOT NULL DEFAULT '',
     kind        TEXT NOT NULL DEFAULT '', -- device kind a login code issues (cli | mcp)
@@ -1243,7 +1243,7 @@ CREATE TABLE machine_credentials (
     sid            TEXT NOT NULL UNIQUE, -- mc…
     worker_id      TEXT NOT NULL,
     secret_hash    TEXT NOT NULL, -- hex SHA-256 of the 32-byte secret
-    source         TEXT NOT NULL DEFAULT '', -- join | local | ssh | rotate
+    source         TEXT NOT NULL DEFAULT '', -- join | rotate | git (store.MachineCred*)
     created_at     TEXT NOT NULL,
     last_used_at   TEXT,
     revoked_at     TEXT,
