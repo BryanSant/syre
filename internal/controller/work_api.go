@@ -506,26 +506,29 @@ func (s *Server) handleListProjectRepos(w http.ResponseWriter, r *http.Request) 
 	s.writeRepoList(w, r, list)
 }
 
+// projectRepoRequest is the POST /api/projects/{id}/repos body.
+type projectRepoRequest struct {
+	RepoID        string `json:"repo_id"`
+	Name          string `json:"name"`
+	RemoteURL     string `json:"remote_url"`
+	DefaultBranch string `json:"default_branch"`
+	Pipeline      string `json:"pipeline"`
+	DeliveryMode  string `json:"delivery_mode"`
+	MergeStyle    string `json:"merge_style"`
+	// Hosted: the hub hosts the new repo (no remote_url); ImportURL, optional, is a
+	// repository (a remote URL the hub reaches) whose branches and tags
+	// it starts with.
+	Hosted    bool   `json:"hosted"`
+	ImportURL string `json:"import_url"`
+}
+
 func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	if _, err := s.store.GetProject(r.Context(), projectID); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	var body struct {
-		RepoID        string `json:"repo_id"`
-		Name          string `json:"name"`
-		RemoteURL     string `json:"remote_url"`
-		DefaultBranch string `json:"default_branch"`
-		Pipeline      string `json:"pipeline"`
-		DeliveryMode  string `json:"delivery_mode"`
-		MergeStyle    string `json:"merge_style"`
-		// Hosted: the hub hosts the new repo (no remote_url); ImportURL, optional, is a
-		// repository (a remote URL the hub reaches) whose branches and tags
-		// it starts with.
-		Hosted    bool   `json:"hosted"`
-		ImportURL string `json:"import_url"`
-	}
+	var body projectRepoRequest
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
@@ -536,37 +539,53 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
-
 	// Attach an existing registered repo by UUID or SID.
 	if repoRef := strings.TrimSpace(body.RepoID); repoRef != "" {
-		repoID, err := s.store.ResolveID(r.Context(), ids.Repo, repoRef)
-		if err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		existing, err := s.store.GetRepo(r.Context(), repoID)
-		if err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		if existing.HasProject(projectID) {
-			hubapi.WriteJSON(w, http.StatusOK, existing)
-			return
-		}
-		if err := s.store.LinkRepoToProject(r.Context(), projectID, existing.ID); err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		updated, err := s.store.GetRepo(r.Context(), existing.ID)
-		if err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
-		hubapi.WriteJSON(w, http.StatusCreated, updated)
+		s.attachProjectRepo(w, r, projectID, repoRef)
 		return
 	}
+	s.createRemoteRepo(w, r, projectID, body)
+}
 
+// attachProjectRepo links the registered repo repoRef names to the project (200 with
+// the repo when it already is).
+func (s *Server) attachProjectRepo(w http.ResponseWriter, r *http.Request, projectID, repoRef string) {
+	repoID, err := s.store.ResolveID(r.Context(), ids.Repo, repoRef)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	existing, err := s.store.GetRepo(r.Context(), repoID)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	if existing.HasProject(projectID) {
+		hubapi.WriteJSON(w, http.StatusOK, existing)
+		return
+	}
+	s.linkProjectRepo(w, r, projectID, existing.ID)
+}
+
+// linkProjectRepo links a registered repo to the project, broadcasts it and answers
+// 201 with it.
+func (s *Server) linkProjectRepo(w http.ResponseWriter, r *http.Request, projectID, repoID string) {
+	if err := s.store.LinkRepoToProject(r.Context(), projectID, repoID); err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	updated, err := s.store.GetRepo(r.Context(), repoID)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
+	hubapi.WriteJSON(w, http.StatusCreated, updated)
+}
+
+// createRemoteRepo validates a remote repo request and registers the repo in the
+// project, or links the repo already registered at that remote URL.
+func (s *Server) createRemoteRepo(w http.ResponseWriter, r *http.Request, projectID string, body projectRepoRequest) {
 	body.RemoteURL = strings.TrimSpace(body.RemoteURL)
 	if body.RemoteURL == "" {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url or repo_id is required"})
@@ -595,17 +614,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 			writeWorkError(w, fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, body.RemoteURL))
 			return
 		}
-		if err := s.store.LinkRepoToProject(r.Context(), projectID, existing.ID); err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		updated, err := s.store.GetRepo(r.Context(), existing.ID)
-		if err != nil {
-			writeWorkError(w, err)
-			return
-		}
-		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
-		hubapi.WriteJSON(w, http.StatusCreated, updated)
+		s.linkProjectRepo(w, r, projectID, existing.ID)
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
