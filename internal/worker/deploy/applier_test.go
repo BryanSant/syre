@@ -564,6 +564,52 @@ func TestReapplyingTheRunningReleaseIsANoOp(t *testing.T) {
 	if h.gets.Load() != gets || h.sd.count("systemctl --user restart") != restarts+1 {
 		t.Fatalf("gets %d, restarts %d", h.gets.Load()-gets, h.sd.count("systemctl --user restart")-restarts)
 	}
+	// Its secrets changed: they are written and the service restarted to read them.
+	p := h.release("d4", "rl1", "v1")
+	p.Services[0].Secrets = protocol.SecretValues{"DB_PASSWORD": "rotated-pw-1234"}
+	if res := h.apply(p); res.State != protocol.DeploySucceeded {
+		t.Fatalf("result %+v", res)
+	}
+	if h.sd.count("systemctl --user restart") != restarts+2 {
+		t.Fatalf("changed secrets did not restart the service:\n%s", h.sd.all())
+	}
+	raw, err := os.ReadFile(filepath.Join(h.env().release("rl1"), "api", secretsFile))
+	if err != nil || !strings.Contains(string(raw), "rotated-pw-1234") {
+		t.Fatalf("secrets file %q, %v", raw, err)
+	}
+}
+
+func TestSecretsLaidOut(t *testing.T) {
+	e := envDir{dir: t.TempDir()}
+	p := protocol.DeployApply{ReleaseDir: "rl1", Services: []protocol.DeployService{
+		{Name: "api", SecretSet: "api", Secrets: protocol.SecretValues{"K": "v1"}},
+		{Name: "web"},
+	}}
+	for _, sv := range p.Services {
+		if err := os.MkdirAll(filepath.Join(e.release("rl1"), sv.Name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if secretsLaidOut(e, p) {
+		t.Fatal("api has no secrets file yet")
+	}
+	if err := writeSecrets(filepath.Join(e.release("rl1"), "api"), p.Services[0].Secrets); err != nil {
+		t.Fatal(err)
+	}
+	if !secretsLaidOut(e, p) {
+		t.Fatal("the laid-out secrets do not match")
+	}
+	p.Services[0].Secrets = protocol.SecretValues{"K": "v2"}
+	if secretsLaidOut(e, p) {
+		t.Fatal("changed secrets match")
+	}
+	p.Services[0].Secrets = protocol.SecretValues{"K": "v1"}
+	if err := writeSecrets(filepath.Join(e.release("rl1"), "web"), protocol.SecretValues{"X": "y"}); err != nil {
+		t.Fatal(err)
+	}
+	if secretsLaidOut(e, p) {
+		t.Fatal("web gives no secrets but has a secrets file")
+	}
 }
 
 // syred stops during the health gate: the next syred puts the previous release back and

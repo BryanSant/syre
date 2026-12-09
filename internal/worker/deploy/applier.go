@@ -235,8 +235,9 @@ func (a *Applier) Apply(ctx context.Context, p protocol.DeployApply) {
 	}
 	st.Project, st.Environment = p.Project, p.Environment
 
-	// The release runs here already, gated and up: nothing to do.
-	if st.Current == p.ReleaseDir && st.Health != "" && st.Health != protocol.HealthFailed && a.allActive(ctx, st.Units) {
+	// The release runs here already, gated and up, with these secrets: nothing to do.
+	if st.Current == p.ReleaseDir && st.Health != "" && st.Health != protocol.HealthFailed &&
+		secretsLaidOut(e, p) && a.allActive(ctx, st.Units) {
 		res := protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeploySucceeded, Health: st.Health, Services: st.Services, StartedAt: started}
 		a.finish(e, &st, res, Record{DeployID: p.DeployID, Release: p.ReleaseDir, Before: st.Previous, State: protocol.DeploySucceeded})
 		a.logger.Info("deploy: the release already runs here", "deploy", p.DeploySID, "release", p.ReleaseSID)
@@ -619,6 +620,26 @@ func validateApply(root string, p protocol.DeployApply) (envDir, error) {
 func hasManifest(e envDir, rel string) bool {
 	_, err := os.Stat(filepath.Join(e.release(rel), manifestFile))
 	return err == nil
+}
+
+// secretsLaidOut reports whether every service of p's release directory has p's secret
+// set in its secrets file (and none when p gives it none): a release re-applied with
+// changed secrets must be laid out and restarted, not taken as running already.
+func secretsLaidOut(e envDir, p protocol.DeployApply) bool {
+	for _, sv := range p.Services {
+		raw, err := os.ReadFile(filepath.Join(e.release(p.ReleaseDir), sv.Name, secretsFile))
+		if sv.SecretSet == "" && len(sv.Secrets) == 0 {
+			if !errors.Is(err, fs.ErrNotExist) {
+				return false
+			}
+			continue
+		}
+		want, werr := envFile(sv.Secrets)
+		if err != nil || werr != nil || string(raw) != want {
+			return false
+		}
+	}
+	return true
 }
 
 // layOut puts p's release in its directory: each service's artifact (fetched unless a
