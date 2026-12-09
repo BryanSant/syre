@@ -700,13 +700,6 @@ func (d downloadScopes) AcceptsDownload(ctx context.Context, machine, scope stri
 	return false
 }
 
-// browserUpdates tells the web app about a domain's records (fleet.update).
-type browserUpdates struct{ h *Hub }
-
-func (b browserUpdates) Broadcast(kind protocol.FleetKind, item any) {
-	b.h.broadcastFleetUpdate(kind, item)
-}
-
 // coreProjects is deploy.Projects over the hub's projects and repos.
 type coreProjects struct{ h *Hub }
 
@@ -758,14 +751,6 @@ func (c coreMachines) Machine(ctx context.Context, ref string) (deploy.Machine, 
 		}
 	}
 	return m, nil
-}
-
-// hubAudit is deploy.Audit over the hub's audit log (the person comes from the request's
-// context).
-type hubAudit struct{ h *Hub }
-
-func (a hubAudit) Record(ctx context.Context, action, message string, meta map[string]any) {
-	a.h.recordAudit(ctx, store.AuditEvent{Action: action, Message: message, MetaJSON: audit.Meta(meta)})
 }
 
 // coreIssues is incident.IssueFiler over the hub's issues (the legacy core's tracker):
