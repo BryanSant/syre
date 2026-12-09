@@ -42,6 +42,7 @@ var wirePackages = []string{
 	"githost",
 	"githost/githostapi",
 	"githost/githosthttp",
+	"hubchat",
 	"incident",
 	"incident/incidenthttp",
 	"maintenance",

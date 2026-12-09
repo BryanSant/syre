@@ -8692,6 +8692,22 @@
         "optional": true
       }
     },
+    "hubchat.SendRequest": {
+      "attachments": {
+        "type": "[]string",
+        "optional": true
+      },
+      "content": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "turn_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
     "incident.Fix": {
       "landed_at": {
         "type": "time.Time"
