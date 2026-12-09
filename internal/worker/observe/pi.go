@@ -97,6 +97,13 @@ func (p *PiSource) Discover(_ context.Context, since time.Time) ([]Session, erro
 	prevAlive := p.alive
 	p.mu.Unlock()
 	procs := p.procFinder().running()
+	// Without a process to hold a session by cwd, history not alive at the last poll is
+	// skipped before its head is read.
+	byCwd := hasCwdProc(procs)
+	wasAlivePath := make(map[string]bool, len(prevAlive))
+	for _, path := range prevAlive {
+		wasAlivePath[path] = true
+	}
 	nowAlive := map[string]string{}
 	var out []Session
 	seen := map[string]bool{}
@@ -115,6 +122,9 @@ func (p *PiSource) Discover(_ context.Context, since time.Time) ([]Session, erro
 		for _, path := range p.candidates(d, prevAlive, procs) {
 			info, err := os.Stat(path)
 			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			if !byCwd && info.ModTime().Before(since) && !wasAlivePath[path] {
 				continue
 			}
 			m := p.metaOf(path)

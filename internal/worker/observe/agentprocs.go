@@ -133,6 +133,24 @@ func (f *procFinder) holder(list []agentProc, holds func(file string) bool, cwd 
 	return found
 }
 
+// needsCwd reports whether holder may match a session in list by its cwd: without open
+// files it does, when some agent process (not a server) reports one. When it does not,
+// a session's cwd (read from its file's head) cannot change who holds it.
+func (f *procFinder) needsCwd(list []agentProc) bool {
+	return f.openFiles == nil && hasCwdProc(list)
+}
+
+// hasCwdProc reports whether some agent process in list (not a server) reports its cwd:
+// only those can hold a session by cwd.
+func hasCwdProc(list []agentProc) bool {
+	for i := range list {
+		if !list[i].server && list[i].cwd != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // samePath reports whether two directories are the same, also through symlinks: a
 // process reports its cwd resolved (macOS /private/var/tmp/x) while an agent may record
 // the path it was given (/var/tmp/x).

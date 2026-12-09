@@ -233,3 +233,22 @@ func TestCodexDiscoverSkipsSubagentRollouts(t *testing.T) {
 		t.Fatalf("discover: %+v %v", got, err)
 	}
 }
+
+// History no running codex holds is skipped before its head is read: a full listing
+// over years of rollouts reads none of them.
+func TestCodexDiscoverSkipsHistoryWithoutReadingIt(t *testing.T) {
+	home := t.TempDir()
+	path := writeRollout(t, home, "01a229f5-dede-7311-8bfe-c01ad9ac71e3", "/work/demo")
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	src := &CodexSource{Dirs: func() []CodexDir { return []CodexDir{{Dir: home}} }, Procs: noProcs(), ListEvery: -1, ProcTTL: -1}
+	got, err := src.Discover(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil || len(got) != 0 {
+		t.Fatalf("discover: %+v %v", got, err)
+	}
+	if n := src.meta.len(); n != 0 {
+		t.Fatalf("%d rollout heads read for history nothing holds", n)
+	}
+}

@@ -105,6 +105,7 @@ func (c *CodexSource) Discover(_ context.Context, since time.Time) ([]Session, e
 	c.mu.Unlock()
 	finder := c.procFinder()
 	procs := finder.running()
+	needCwd := finder.needsCwd(procs)
 	nowAlive := map[string]string{}
 	var out []Session
 	seen := map[string]bool{}
@@ -123,14 +124,19 @@ func (c *CodexSource) Discover(_ context.Context, since time.Time) ([]Session, e
 				continue
 			}
 			key := "codex/" + d.Account + "/" + id
+			_, wasAlive := prevAlive[key]
+			holds := func(f string) bool { return f == path }
+			old := info.ModTime().Before(since) && !wasAlive
+			if old && !needCwd && finder.holder(procs, holds, "") == nil {
+				continue // history nothing holds: its head need not be read
+			}
 			m := c.metaOf(path)
 			if m.parent != "" && m.parent != id {
 				// A sub-agent's own rollout isn't a session: it is its parent's job.
 				continue
 			}
-			p := finder.holder(procs, func(f string) bool { return f == path }, m.cwd)
-			_, wasAlive := prevAlive[key]
-			if info.ModTime().Before(since) && p == nil && !wasAlive {
+			p := finder.holder(procs, holds, m.cwd)
+			if old && p == nil {
 				continue
 			}
 			s := Session{Agent: "codex", Store: StoreCodex, Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
