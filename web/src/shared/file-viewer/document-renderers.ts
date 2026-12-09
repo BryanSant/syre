@@ -4,7 +4,18 @@ import { highlightCodeLines, normalizeShikiLang } from '../../components/ui/shik
 import type { PreviewFormat } from './file-preview-path';
 
 let nextDiagram = 0;
-const mermaid = () =>
+
+/** Loads once and keeps the result, but forgets a failed load so the next call tries again. */
+export function loadOnce<T>(load: () => Promise<T>): () => Promise<T> {
+  let loaded: Promise<T> | undefined;
+  return () =>
+    (loaded ??= load().catch((err: unknown) => {
+      loaded = undefined;
+      throw err;
+    }));
+}
+
+const mermaidRenderer = loadOnce(() =>
   import('mermaid').then(({ default: renderer }) => {
     renderer.initialize({
       startOnLoad: false,
@@ -13,10 +24,9 @@ const mermaid = () =>
       suppressErrorRendering: true,
     });
     return renderer;
-  });
-let mermaidRenderer: ReturnType<typeof mermaid> | undefined;
-const graphviz = () => import('@viz-js/viz').then(({ instance }) => instance());
-let graphvizRenderer: ReturnType<typeof graphviz> | undefined;
+  }),
+);
+const graphvizRenderer = loadOnce(() => import('@viz-js/viz').then(({ instance }) => instance()));
 
 function escapeHTML(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -27,10 +37,10 @@ async function diagramSource(format: 'mermaid' | 'dot', text: string): Promise<s
     format === 'mermaid'
       ? (
           await (
-            await (mermaidRenderer ??= mermaid())
+            await mermaidRenderer()
           ).render(`sy-file-diagram-${++nextDiagram}`, text)
         ).svg
-      : (await (graphvizRenderer ??= graphviz())).renderString(text, { format: 'svg' });
+      : (await graphvizRenderer()).renderString(text, { format: 'svg' });
   const clean = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(clean);
 }
