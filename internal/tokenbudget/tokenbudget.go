@@ -2,8 +2,6 @@
 // from docs/design/autopilot.md ("Token budgets as tests").
 package tokenbudget
 
-import "testing"
-
 // Hard token budgets enforced in CI.
 const (
 	Packet        = 300
@@ -19,16 +17,4 @@ func Estimate(s string) int {
 		return 0
 	}
 	return (len(s) + 3) / 4
-}
-
-// Assert fails the test if payload exceeds budget tokens, reporting the measured
-// size and the budget.
-func Assert(t testing.TB, name, payload string, budget int) int {
-	t.Helper()
-	got := Estimate(payload)
-	if got > budget {
-		t.Fatalf("token budget %q exceeded: measured %d tokens (%d bytes), budget <= %d", name, got, len(payload), budget)
-	}
-	t.Logf("token budget %q: %d / %d tokens (%d bytes)", name, got, budget, len(payload))
-	return got
 }

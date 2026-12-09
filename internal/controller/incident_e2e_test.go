@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 )
 
 // checkState sends a check.state from the staging machine: api's health check, on rel.
@@ -192,7 +193,7 @@ func TestIncidentEndToEnd(t *testing.T) {
 	if len(opened) != 1 || !strings.Contains(pulseText, "Trigger: incident: api health in staging ("+inc.SID+"); rolled back "+d2.SID+"; filed "+inc.IssueRef) {
 		t.Fatalf("pulse (%d triggers):\n%s", len(opened), pulseText)
 	}
-	tokenbudget.Assert(t, "pulse_with_incident_opened", pulseText, tokenbudget.Pulse)
+	tokenbudgettest.Assert(t, "pulse_with_incident_opened", pulseText, tokenbudget.Pulse)
 	direct, remote := schedSessions(t, cs)
 	list, listRemote, _, _ := callBoth(t, direct, remote, "inspect", map[string]any{"kind": "incident", "target": "Factory"})
 	for _, text := range []string{list, listRemote} {
@@ -200,7 +201,7 @@ func TestIncidentEndToEnd(t *testing.T) {
 			t.Fatalf("inspect incident project:\n%s", text)
 		}
 	}
-	tokenbudget.Assert(t, "inspect_incident_project", list, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "inspect_incident_project", list, tokenbudget.Digest)
 	one, _, _, _ := callBoth(t, direct, remote, "inspect", map[string]any{"kind": "incident", "target": inc.SID})
 	for _, want := range []string{"incident: " + inc.SID + " Factory: api health in staging", "state: open, ×1", "issue: " + inc.IssueRef,
 		"timeline:", "rolled_back: deploy " + d2.SID, "log tail:", deploy.Redacted} {
@@ -208,7 +209,7 @@ func TestIncidentEndToEnd(t *testing.T) {
 			t.Fatalf("inspect incident lacks %q:\n%s", want, one)
 		}
 	}
-	tokenbudget.Assert(t, "inspect_incident", one, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "inspect_incident", one, tokenbudget.Digest)
 	if _, _, dErr, rErr := callBoth(t, direct, remote, "inspect", map[string]any{"kind": "incident"}); !dErr || !rErr {
 		t.Fatal("inspect kind=incident without a target answered")
 	}
@@ -243,7 +244,7 @@ func TestIncidentEndToEnd(t *testing.T) {
 		return len(pulseTriggers(t, cs, protocol.PulseTriggerIncidentResolved)) == 1
 	})
 	resolvedPulse := cs.h.buildBoardPulse(ctx, pulseTriggers(t, cs, protocol.PulseTriggerIncidentResolved)).Text()
-	tokenbudget.Assert(t, "pulse_with_incident_resolved", resolvedPulse, tokenbudget.Pulse)
+	tokenbudgettest.Assert(t, "pulse_with_incident_resolved", resolvedPulse, tokenbudget.Pulse)
 
 	// REST for the Ship view.
 	var views []incident.IncidentView

@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/runbook"
 	"github.com/BryanSant/syre/internal/runbook/spec"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 	wrunbook "github.com/BryanSant/syre/internal/worker/runbook"
 )
 
@@ -226,7 +227,7 @@ func TestRunbookEndToEnd(t *testing.T) {
 			t.Fatalf("inspect runbook lacks %q:\n%s", want, insp)
 		}
 	}
-	tokenbudget.Assert(t, "inspect_runbook_project", insp, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "inspect_runbook_project", insp, tokenbudget.Digest)
 
 	// A person approves: staging's syred applies it (the real applier over the link).
 	stageHost := newMemHost()
@@ -247,7 +248,7 @@ func TestRunbookEndToEnd(t *testing.T) {
 	if !strings.Contains(insp, "stage succeeded: caddy applied, firewall applied") {
 		t.Fatalf("inspect application:\n%s", insp)
 	}
-	tokenbudget.Assert(t, "inspect_runbook_application", insp, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "inspect_runbook_application", insp, tokenbudget.Digest)
 
 	// The Orchestrator asks for it in production: the proof stands, the grant does not
 	// carry over (and production requires approval anyway).

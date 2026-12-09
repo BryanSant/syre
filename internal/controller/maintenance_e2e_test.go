@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 )
 
 // maintenanceIssues are the project's issues labelled maintenance.
@@ -99,7 +100,7 @@ func TestMaintenanceEndToEnd(t *testing.T) {
 	if !strings.Contains(pulse, "maintenance check failed: disk /srv on vps ("+sch.SID+")") || !strings.Contains(pulse, "filed "+store.IssueDisplayID(iss)) {
 		t.Fatalf("pulse:\n%s", pulse)
 	}
-	tokenbudget.Assert(t, "pulse_with_maintenance_tripped", pulse, tokenbudget.Pulse)
+	tokenbudgettest.Assert(t, "pulse_with_maintenance_tripped", pulse, tokenbudget.Pulse)
 	expectWhere(t, browser, protocol.MsgFleetUpdate, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.FleetUpdatePayload](env)
 		return p.Kind == protocol.FleetKindMaintenance && strings.Contains(string(env.Payload), `"verdict":"fail"`) && strings.Contains(string(env.Payload), sch.SID)

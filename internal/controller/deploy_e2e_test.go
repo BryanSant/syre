@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 )
 
 // lockedBuffer is a log sink tests read while the hub writes.
@@ -268,7 +269,7 @@ func TestDeployEndToEnd(t *testing.T) {
 	if !strings.Contains(pulseText, "Trigger: deploy awaiting approval: "+rel1.SID+" → production ("+pd.SID+")") {
 		t.Fatalf("pulse:\n%s", pulseText)
 	}
-	tokenbudget.Assert(t, "pulse_with_deploy_awaiting_approval", pulseText, tokenbudget.Pulse)
+	tokenbudgettest.Assert(t, "pulse_with_deploy_awaiting_approval", pulseText, tokenbudget.Pulse)
 
 	// The Orchestrator has no way to approve: manage_work has no such action, and its
 	// promote asks for a deploy that waits like this one.
@@ -283,7 +284,7 @@ func TestDeployEndToEnd(t *testing.T) {
 			t.Fatalf("inspect deploy lacks %q:\n%s", want, insp)
 		}
 	}
-	tokenbudget.Assert(t, "inspect_deploy_project", insp, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "inspect_deploy_project", insp, tokenbudget.Digest)
 
 	// A person approves the card: it applies in production.
 	var approved deploy.DeployView
@@ -335,7 +336,7 @@ func TestDeployEndToEnd(t *testing.T) {
 	if !strings.Contains(rbPulse, "Trigger: deploy rolled back: "+rel2.SID+" in production ("+pd2.SID+")") {
 		t.Fatalf("pulse:\n%s", rbPulse)
 	}
-	tokenbudget.Assert(t, "pulse_with_deploy_rolled_back", rbPulse, tokenbudget.Pulse)
+	tokenbudgettest.Assert(t, "pulse_with_deploy_rolled_back", rbPulse, tokenbudget.Pulse)
 	one, _, _, _ := callBoth(t, direct, remote, "inspect", map[string]any{"kind": "deploy", "target": pd2.SID})
 	for _, want := range []string{"deploy: " + pd2.SID + " " + rel2.SID + " → production", "state: rolled_back, approved by local; from " + rel1.SID,
 		"prod rolled_back health failed", "commits: api " + sha1[:12] + ".." + sha2[:12], "services: api changed", "log tail:", deploy.Redacted} {
@@ -343,7 +344,7 @@ func TestDeployEndToEnd(t *testing.T) {
 			t.Fatalf("inspect deploy lacks %q:\n%s", want, one)
 		}
 	}
-	tokenbudget.Assert(t, "inspect_deploy_rolled_back", one, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "inspect_deploy_rolled_back", one, tokenbudget.Digest)
 	// The Orchestrator asks to promote production (staging's release, again; over both
 	// surfaces, the second request superseding the first) and to roll staging back: the
 	// promotion waits for a person; the rollback applies, as staging needs no approval.

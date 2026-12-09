@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 )
 
 func TestProtocolTokenBudgets(t *testing.T) {
@@ -141,7 +142,7 @@ func TestProtocolTokenBudgets(t *testing.T) {
 			if strings.TrimSpace(got) == "" {
 				t.Fatalf("%s rendered empty output", tc.name)
 			}
-			tokenbudget.Assert(t, tc.name, got, tc.budget)
+			tokenbudgettest.Assert(t, tc.name, got, tc.budget)
 		})
 	}
 }

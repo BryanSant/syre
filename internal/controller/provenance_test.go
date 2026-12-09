@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/provenance"
-	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 )
 
 // A line's blame for an agent (code_blame, inspect kind=blame) stays under 200 tokens with
@@ -27,7 +27,7 @@ func TestRenderBlameStaysUnderItsTokenBudget(t *testing.T) {
 			{Author: "carol", Body: long, Status: provenance.CommentResolved, Anchor: provenance.AnchorFile},
 		}}
 	text := renderBlame(b)
-	tokenbudget.Assert(t, "code_blame", text, 200)
+	tokenbudgettest.Assert(t, "code_blame", text, 200)
 	for _, want := range []string{"api internal/auth/rotate.go:42 fingerprint", "chat C9X2PA turn 2", "review r2 outdated by alice@example.com on this line: Return the count",
 		"landed 1a2b3c4d1a2b in main on 2026-12-06"} {
 		if !strings.Contains(text, want) {

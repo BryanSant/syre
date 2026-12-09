@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 )
 
 // pipelineFixture is a project with one repo delivered directly, and a reviewed task of
@@ -289,7 +290,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	if !strings.Contains(pulseText, "Trigger: pipeline failed: api@"+mergeSHA[:12]+" build ("+run.SID+")") {
 		t.Fatalf("pulse:\n%s", pulseText)
 	}
-	tokenbudget.Assert(t, "pulse_with_pipeline_failed", pulseText, tokenbudget.Pulse)
+	tokenbudgettest.Assert(t, "pulse_with_pipeline_failed", pulseText, tokenbudget.Pulse)
 
 	// inspect kind=pipeline: the run with its steps and the failing step's digest, within
 	// the digest budget; the project's run list names it.
@@ -304,7 +305,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 		}
 	}
 	_, digestText, _ := strings.Cut(res.Text, "digest:\n")
-	tokenbudget.Assert(t, "failing_pipeline_step_digest", digestText, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "failing_pipeline_step_digest", digestText, tokenbudget.Digest)
 
 	list, err := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: f.proj.Name, Repo: "api"})
 	if err != nil {

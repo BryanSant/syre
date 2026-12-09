@@ -15,7 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -156,7 +156,7 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	if err != nil || !strings.Contains(ins.Text, "#1 api stored 1 files +1 -0") || !strings.Contains(ins.Text, "#2 api stored 2 files") {
 		t.Fatalf("inspect snapshot: %q %v", ins.Text, err)
 	}
-	tokenbudget.Assert(t, "inspect kind=snapshot, two turns", ins.Text, 250)
+	tokenbudgettest.Assert(t, "inspect kind=snapshot, two turns", ins.Text, 250)
 	checkout := gitutil.CheckoutPath(rootA, tk.SID, "api")
 	if refs := gitOut(t, checkout, "for-each-ref", "refs/syre/turns/"); strings.Contains(refs, "/1/api/") {
 		t.Fatalf("the machine kept a stored turn's refs:\n%s", refs)

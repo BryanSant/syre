@@ -25,6 +25,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -150,7 +151,7 @@ func TestPipelineArtifactsEndToEnd(t *testing.T) {
 	if !strings.Contains(res.Text, "artifacts: api-linux-amd64 ") || !strings.Contains(res.Text, string(dg)[:len("sha256:")+12]+" (build)") {
 		t.Fatalf("inspect:\n%s", res.Text)
 	}
-	tokenbudget.Assert(t, "passed_pipeline_run_with_artifacts", res.Text, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "passed_pipeline_run_with_artifacts", res.Text, tokenbudget.Digest)
 
 	// Downloadable by digest: the same bytes.
 	resp, err := http.Get(cs.ts.URL + "/api/blobs/" + string(dg) + "?name=api-linux-amd64")

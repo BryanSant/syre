@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/tokenbudget/tokenbudgettest"
 )
 
 // imageTestDeployFile is a compose service whose compose service web runs the image web.
@@ -193,7 +194,7 @@ func TestContainerServiceEndToEnd(t *testing.T) {
 	if err != nil || !strings.Contains(runText.Text, "images: web ") || !strings.Contains(runText.Text, string(img1.root.Digest)[:len("sha256:")+12]) {
 		t.Fatalf("inspect run: %v\n%s", err, runText.Text)
 	}
-	tokenbudget.Assert(t, "inspect_pipeline_run_with_image", runText.Text, tokenbudget.Digest)
+	tokenbudgettest.Assert(t, "inspect_pipeline_run_with_image", runText.Text, tokenbudget.Digest)
 	if tags, _, err := cs.h.mods.registry.Tags(ctx, "factory/web", "", -1); err != nil || !slices.Equal(tags, []string{sha1}) {
 		t.Fatalf("registry tags %v %v", tags, err)
 	}
