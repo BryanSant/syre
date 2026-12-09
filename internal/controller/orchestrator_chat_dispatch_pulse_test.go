@@ -34,7 +34,7 @@ func newChatDispatchRig(t *testing.T) *chatDispatchRig {
 	info := testWorkerInfo("w-cd", "box")
 	info.Agents = []string{"claude", "mock"}
 	info.ChatAgents = []string{"claude"}
-	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
+	addAccountSubscriptions(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w-cd")
 	reportKept(t, cs.h, w, "w-cd", claudeAccount("claude", true))
 	r := &chatDispatchRig{cs: cs, w: w}

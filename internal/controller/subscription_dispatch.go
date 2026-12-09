@@ -15,47 +15,47 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// ErrNoHealthyCredentialProfile is returned when an agent's subscriptions are all
+// ErrNoHealthySubscription is returned when an agent's subscriptions are all
 // cooling down, expired or disabled, or have no free run slot.
-var ErrNoHealthyCredentialProfile = errors.New("no healthy subscription available")
+var ErrNoHealthySubscription = errors.New("no healthy subscription available")
 
 const defaultCredentialCooldown = 30 * time.Minute
 
-// errNoSubscription says an agent has no subscription in the vault: there is nothing
+// errNoSubscription says an agent has no subscription: there is nothing
 // else to run it with.
 func errNoSubscription(agent string) error {
-	return fmt.Errorf("no %s subscription in the credential vault: add one in Settings → Credential Vault", providerAgentName(agent))
+	return fmt.Errorf("no %s subscription: add one in Subscriptions", providerAgentName(agent))
 }
 
-// AcquireVaultLease leases a vaulted subscription for a task run: requestedProfile when
-// set, else the agent's least-loaded active one. It takes one of the profile's run slots
-// (held for ownerKey until ReleaseVaultLease) and strips refresh tokens where the hub owns
+// AcquireSubscriptionLease leases a subscription for a task run: requestedSubscription when
+// set, else the agent's least-loaded active one. It takes one of the subscription's run slots
+// (held for ownerKey until ReleaseSubscriptionLease) and strips refresh tokens where the hub owns
 // refresh.
-func (h *Hub) AcquireVaultLease(ctx context.Context, provider, requestedProfile, ownerKey string) (*protocol.CredentialLease, error) {
-	return h.vaultLease(ctx, provider, requestedProfile, ownerKey, true)
+func (h *Hub) AcquireSubscriptionLease(ctx context.Context, provider, requestedSubscription, ownerKey string) (*protocol.CredentialLease, error) {
+	return h.subscriptionLease(ctx, provider, requestedSubscription, ownerKey, true)
 }
 
-// chatVaultLease leases a subscription for a chat. A chat is a session, not a run: it
+// chatSubscriptionLease leases a subscription for a chat. A chat is a session, not a run: it
 // takes no run slot, so open chats never starve task runs of a subscription.
-func (h *Hub) chatVaultLease(ctx context.Context, provider, requestedProfile string) (*protocol.CredentialLease, error) {
-	return h.vaultLease(ctx, provider, requestedProfile, "", false)
+func (h *Hub) chatSubscriptionLease(ctx context.Context, provider, requestedSubscription string) (*protocol.CredentialLease, error) {
+	return h.subscriptionLease(ctx, provider, requestedSubscription, "", false)
 }
 
-func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerKey string, takeSlot bool) (*protocol.CredentialLease, error) {
+func (h *Hub) subscriptionLease(ctx context.Context, provider, requestedSubscription, ownerKey string, takeSlot bool) (*protocol.CredentialLease, error) {
 	if h == nil || h.store == nil || h.secretBox == nil {
-		return nil, errors.New("the credential vault is not available on this hub")
+		return nil, errors.New("subscriptions are not available on this hub")
 	}
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if _, ok := providers.Get(provider); !ok {
 		return nil, fmt.Errorf("agent %q has no subscriptions", provider)
 	}
-	_, _ = h.store.RecoverExpiredCredentialCooldowns(ctx, time.Now().UTC())
+	_, _ = h.store.RecoverExpiredSubscriptionCooldowns(ctx, time.Now().UTC())
 
-	var candidates []store.CredentialProfile
-	if req := strings.TrimSpace(requestedProfile); req != "" {
-		p, err := h.store.GetCredentialProfile(ctx, req)
+	var candidates []store.Subscription
+	if req := strings.TrimSpace(requestedSubscription); req != "" {
+		p, err := h.store.GetSubscription(ctx, req)
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, fmt.Errorf("subscription %q is not in the credential vault", req)
+			return nil, fmt.Errorf("there is no subscription %q", req)
 		}
 		if err != nil {
 			return nil, err
@@ -65,35 +65,37 @@ func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerK
 		}
 		// A subscription the user or the orchestrator chose runs while it cools down (a used-up
 		// window is a warning, its run may still fit); only automatic selection skips it.
-		usable := p.Status == store.CredStatusActive || p.Status == store.CredStatusCoolingDown
+		usable := p.Status == protocol.SubscriptionStatusActive || p.Status == protocol.SubscriptionStatusCoolingDown
 		if !usable || (takeSlot && p.ActiveSlots >= p.MaxConcurrentSlots) {
-			return nil, fmt.Errorf("%w: %s is %s", ErrNoHealthyCredentialProfile, p.Name, profileUnavailableReason(p, takeSlot))
+			return nil, fmt.Errorf("%w: %s is %s", ErrNoHealthySubscription, p.Name, subscriptionUnavailableReason(p, takeSlot))
 		}
-		candidates = []store.CredentialProfile{p}
+		candidates = []store.Subscription{p}
 	} else {
-		all, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{Provider: provider})
+		all, err := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{Provider: provider})
 		if err != nil {
 			return nil, err
 		}
 		if len(all) == 0 {
 			return nil, errNoSubscription(provider)
 		}
-		var cooling []store.CredentialProfile
+		var cooling []store.Subscription
 		for _, p := range all {
 			if takeSlot && p.ActiveSlots >= p.MaxConcurrentSlots {
 				continue
 			}
 			switch p.Status {
-			case store.CredStatusActive:
+			case protocol.SubscriptionStatusActive:
 				candidates = append(candidates, p)
-			case store.CredStatusCoolingDown:
+			case protocol.SubscriptionStatusCoolingDown:
 				cooling = append(cooling, p)
+			case protocol.SubscriptionStatusExpired, protocol.SubscriptionStatusDisabled:
+				// Not leasable until signed in again or resumed.
 			}
 		}
 		if len(candidates) == 0 && len(cooling) > 0 {
 			// Every subscription has used up a window: a used-up window is a warning (it may
 			// have reset early), so run on the one whose cooldown ends first.
-			slices.SortFunc(cooling, func(a, b store.CredentialProfile) int {
+			slices.SortFunc(cooling, func(a, b store.Subscription) int {
 				switch {
 				case a.CooldownUntil == nil && b.CooldownUntil == nil:
 					return 0
@@ -106,16 +108,16 @@ func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerK
 			})
 			candidates = cooling[:1]
 		}
-		// Prefer healthy (not imminently expiring non-refreshable) profiles, then least-loaded,
+		// Prefer healthy (not imminently expiring non-refreshable) subscriptions, then least-loaded,
 		// then oldest updated_at, then name.
 		soonExp := time.Now().UTC().Add(2 * time.Hour)
-		expiringSoon := func(p store.CredentialProfile) int {
+		expiringSoon := func(p store.Subscription) int {
 			if !p.RefreshSupported && p.ExpiresAt != nil && p.ExpiresAt.Before(soonExp) {
 				return 1
 			}
 			return 0
 		}
-		slices.SortFunc(candidates, func(a, b store.CredentialProfile) int {
+		slices.SortFunc(candidates, func(a, b store.Subscription) int {
 			if c := cmp.Compare(expiringSoon(a), expiringSoon(b)); c != 0 {
 				return c
 			}
@@ -129,13 +131,13 @@ func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerK
 		})
 	}
 
-	var chosen *store.CredentialProfile
+	var chosen *store.Subscription
 	for i := range candidates {
 		if !takeSlot {
 			chosen = &candidates[i]
 			break
 		}
-		ok, err := h.store.AcquireCredentialSlot(ctx, candidates[i].ID)
+		ok, err := h.store.AcquireSubscriptionSlot(ctx, candidates[i].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -145,81 +147,82 @@ func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerK
 		}
 	}
 	if chosen == nil {
-		return nil, fmt.Errorf("%w for %s", ErrNoHealthyCredentialProfile, providerAgentName(provider))
+		return nil, fmt.Errorf("%w for %s", ErrNoHealthySubscription, providerAgentName(provider))
 	}
 
 	lease, err := h.probeLease(*chosen)
 	if err != nil {
 		if takeSlot {
-			_ = h.store.ReleaseCredentialSlot(ctx, chosen.ID)
+			_ = h.store.ReleaseSubscriptionSlot(ctx, chosen.ID)
 		}
 		return nil, err
 	}
 	if takeSlot {
 		if ownerKey != "" {
 			h.mu.Lock()
-			if h.vaultLeases == nil {
-				h.vaultLeases = map[string]string{}
+			if h.subscriptionLeases == nil {
+				h.subscriptionLeases = map[string]string{}
 			}
-			h.vaultLeases[ownerKey] = chosen.ID
+			h.subscriptionLeases[ownerKey] = chosen.ID
 			h.mu.Unlock()
 		}
-		h.broadcastCredentialsChanged(ctx)
+		h.broadcastSubscriptionsChanged(ctx)
 	}
 	return &lease, nil
 }
 
-// profileUnavailableReason says why a profile can't be leased.
-func profileUnavailableReason(p store.CredentialProfile, takeSlot bool) string {
+// subscriptionUnavailableReason says why a subscription can't be leased.
+func subscriptionUnavailableReason(p store.Subscription, takeSlot bool) string {
 	switch p.Status {
-	case store.CredStatusCoolingDown:
+	case protocol.SubscriptionStatusCoolingDown:
 		if p.CooldownUntil != nil {
 			return "cooling down until " + p.CooldownUntil.Local().Format("Mon 3:04 PM")
 		}
 		return "cooling down"
-	case store.CredStatusExpired:
+	case protocol.SubscriptionStatusExpired:
 		return "signed out"
-	case store.CredStatusDisabled:
+	case protocol.SubscriptionStatusDisabled:
 		return "disabled"
+	case protocol.SubscriptionStatusActive:
 	}
 	if takeSlot {
 		return fmt.Sprintf("running %d of %d runs at once", p.ActiveSlots, p.MaxConcurrentSlots)
 	}
-	return p.Status
+	return string(p.Status)
 }
 
-// ReleaseVaultLease releases the active slot held by ownerKey (task ID or "chat:"+chatID).
-func (h *Hub) ReleaseVaultLease(ctx context.Context, ownerKey string) {
+// ReleaseSubscriptionLease releases the active slot held by ownerKey (task ID or "chat:"+chatID).
+func (h *Hub) ReleaseSubscriptionLease(ctx context.Context, ownerKey string) {
 	if h == nil || h.store == nil || ownerKey == "" {
 		return
 	}
 	h.mu.Lock()
-	profileID := h.vaultLeases[ownerKey]
-	delete(h.vaultLeases, ownerKey)
+	subscriptionID := h.subscriptionLeases[ownerKey]
+	delete(h.subscriptionLeases, ownerKey)
 	h.mu.Unlock()
-	if profileID == "" {
+	if subscriptionID == "" {
 		return
 	}
-	_ = h.store.ReleaseCredentialSlot(ctx, profileID)
-	h.broadcastCredentialsChanged(ctx)
+	_ = h.store.ReleaseSubscriptionSlot(ctx, subscriptionID)
+	h.broadcastSubscriptionsChanged(ctx)
 }
 
-// HandleVaultRunFailure applies deterministic zero-token failover state transitions
-// when a task or chat using a vaulted profile fails with rate_limit, usage_limit, or auth.
-// Returns true if another active sibling profile exists for the same provider.
-func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey string, failureCategory protocol.ErrorKind, reason string, resetsAt *time.Time) bool {
+// HandleSubscriptionRunFailure applies deterministic zero-token failover state transitions
+// when a task or chat using a subscription fails with rate_limit, usage_limit, or auth.
+// Returns true if another active sibling subscription exists for the same provider.
+func (h *Hub) HandleSubscriptionRunFailure(ctx context.Context, ownerKey string, failureCategory protocol.ErrorKind, reason string, resetsAt *time.Time) bool {
 	if h == nil || h.store == nil || ownerKey == "" {
 		return false
 	}
 	h.mu.Lock()
-	profileID := h.vaultLeases[ownerKey]
-	delete(h.vaultLeases, ownerKey)
+	subscriptionID := h.subscriptionLeases[ownerKey]
+	delete(h.subscriptionLeases, ownerKey)
 	h.mu.Unlock()
-	if profileID == "" {
+	if subscriptionID == "" {
 		return false
 	}
-	defer h.broadcastCredentialsChanged(ctx)
-	_ = h.store.ReleaseCredentialSlot(ctx, profileID)
+	defer h.broadcastSubscriptionsChanged(ctx)
+	_ = h.store.ReleaseSubscriptionSlot(ctx, subscriptionID)
 
 	now := time.Now().UTC()
 	switch failureCategory {
@@ -232,17 +235,17 @@ func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey string, failur
 		return false
 	}
 	// Only the status columns change, on the row as it is when written: a refresh or an
-	// edit landing meanwhile is kept (store.MutateCredentialProfile).
-	p, err := store.MutateCredentialProfile(ctx, h.store, profileID, func(p *store.CredentialProfile) (bool, error) {
+	// edit landing meanwhile is kept (store.MutateSubscription).
+	p, err := store.MutateSubscription(ctx, h.store, subscriptionID, func(p *store.Subscription) (bool, error) {
 		if failureCategory == protocol.ErrKindAuth {
-			p.Status = store.CredStatusExpired
+			p.Status = protocol.SubscriptionStatusExpired
 			p.CooldownReason = cmp.Or(strings.TrimSpace(reason), "authentication expired")
 		} else {
 			until := now.Add(defaultCredentialCooldown)
 			if resetsAt != nil && resetsAt.After(now) {
 				until = resetsAt.UTC()
 			}
-			p.Status = store.CredStatusCoolingDown
+			p.Status = protocol.SubscriptionStatusCoolingDown
 			p.CooldownUntil = &until
 			p.CooldownReason = cmp.Or(strings.TrimSpace(reason), string(failureCategory))
 		}
@@ -256,11 +259,11 @@ func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey string, failur
 		h.pushCredentialExpired(p.ID, p.Provider, p.Name, p.CooldownReason)
 	}
 
-	// Check whether a healthy sibling profile exists for immediate zero-token requeue
+	// Check whether a healthy sibling subscription exists for immediate zero-token requeue
 	// (for rate limits, usage limits, AND auth failures alike).
-	siblings, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{
+	siblings, err := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{
 		Provider: p.Provider,
-		Status:   store.CredStatusActive,
+		Status:   protocol.SubscriptionStatusActive,
 	})
 	if err != nil {
 		return false
@@ -285,17 +288,17 @@ func (h *Hub) startCredentialRefresher() {
 			Box:    h.secretBox,
 			Logger: h.logger,
 			OnUpdated: func(ctx context.Context) {
-				h.broadcastCredentialsChanged(ctx)
+				h.broadcastSubscriptionsChanged(ctx)
 				h.kickScheduler()
 			},
-			OnProfileRefreshed: func(ctx context.Context, profileID string) {
-				h.pushRefreshedCredential(ctx, profileID)
+			OnSubscriptionRefreshed: func(ctx context.Context, subscriptionID string) {
+				h.pushRefreshedCredential(ctx, subscriptionID)
 			},
-			OnProfileExpired: func(_ context.Context, profileID, provider, name, reason string) {
-				h.pushCredentialExpired(profileID, provider, name, reason)
+			OnSubscriptionExpired: func(_ context.Context, subscriptionID, provider, name, reason string) {
+				h.pushCredentialExpired(subscriptionID, provider, name, reason)
 			},
-			OnProfileExpiring: func(_ context.Context, profileID, provider, name string, expiresAt time.Time) {
-				h.pushCredentialExpiring(profileID, provider, name, expiresAt)
+			OnSubscriptionExpiring: func(_ context.Context, subscriptionID, provider, name string, expiresAt time.Time) {
+				h.pushCredentialExpiring(subscriptionID, provider, name, expiresAt)
 			},
 		})
 		h.goBackground(func(ctx context.Context) {
@@ -304,16 +307,16 @@ func (h *Hub) startCredentialRefresher() {
 	})
 }
 
-// pushRefreshedCredential sends profileID's freshly stripped lease to the machines
+// pushRefreshedCredential sends subscriptionID's freshly stripped lease to the machines
 // running a task or an open chat on it, so those sessions rewrite their materialized
 // auth files in place (credential.refresh). No other machine gets it: a machine that
 // isn't running on the subscription gets its credentials with its next lease.
-func (h *Hub) pushRefreshedCredential(ctx context.Context, profileID string) {
-	if h == nil || h.store == nil || h.secretBox == nil || strings.TrimSpace(profileID) == "" {
+func (h *Hub) pushRefreshedCredential(ctx context.Context, subscriptionID string) {
+	if h == nil || h.store == nil || h.secretBox == nil || strings.TrimSpace(subscriptionID) == "" {
 		return
 	}
-	p, err := h.store.GetCredentialProfile(ctx, profileID)
-	if err != nil || p.Status == store.CredStatusDisabled {
+	p, err := h.store.GetSubscription(ctx, subscriptionID)
+	if err != nil || p.Status == protocol.SubscriptionStatusDisabled {
 		return
 	}
 	holders := h.credentialHolders(ctx, p)
@@ -330,14 +333,14 @@ func (h *Hub) pushRefreshedCredential(ctx context.Context, profileID string) {
 	}
 }
 
-// credentialHolders lists the connected machines running on profile p: those running a
+// credentialHolders lists the connected machines running on subscription p: those running a
 // task that leased it, and those whose last heartbeat lists an open chat on it (a chat
 // with no account chosen runs on its agent's subscriptions, so it counts for each).
-func (h *Hub) credentialHolders(ctx context.Context, p store.CredentialProfile) []*workerConn {
+func (h *Hub) credentialHolders(ctx context.Context, p store.Subscription) []*workerConn {
 	var taskIDs []string
 	open := map[string][]string{} // worker id -> open chat ids
 	h.mu.RLock()
-	for owner, id := range h.vaultLeases {
+	for owner, id := range h.subscriptionLeases {
 		if taskID, ok := strings.CutPrefix(owner, "task:"); ok && id == p.ID {
 			taskIDs = append(taskIDs, taskID)
 		}
@@ -376,28 +379,28 @@ func (h *Hub) credentialHolders(ctx context.Context, p store.CredentialProfile) 
 	return out
 }
 
-// applyCredentialDirective mirrors a provider.disable directive onto a matching vaulted
-// CredentialProfile so set_policy(target="claude-personal", directive="provider.disable", ...)
-// immediately pauses or cools down that profile, and re-enables it when ended.
+// applyCredentialDirective mirrors a provider.disable directive onto a matching
+// subscription so set_policy(target="claude-personal", directive="provider.disable", ...)
+// immediately pauses or cools down that subscription, and re-enables it when ended.
 func (h *Hub) applyCredentialDirective(ctx context.Context, d store.Directive, ended bool) {
 	if h == nil || h.store == nil || d.Kind != store.DirectiveProviderDisable {
 		return
 	}
 	now := time.Now().UTC()
-	_, err := store.MutateCredentialProfile(ctx, h.store, strings.TrimSpace(d.Target), func(p *store.CredentialProfile) (bool, error) {
+	_, err := store.MutateSubscription(ctx, h.store, strings.TrimSpace(d.Target), func(p *store.Subscription) (bool, error) {
 		if ended {
-			if p.Status == store.CredStatusDisabled || p.Status == store.CredStatusCoolingDown {
-				p.Status = store.CredStatusActive
+			if p.Status == protocol.SubscriptionStatusDisabled || p.Status == protocol.SubscriptionStatusCoolingDown {
+				p.Status = protocol.SubscriptionStatusActive
 				p.CooldownUntil = nil
 				p.CooldownReason = ""
 			}
 		} else {
 			if d.Until != nil && d.Until.After(now) {
 				u := d.Until.UTC()
-				p.Status = store.CredStatusCoolingDown
+				p.Status = protocol.SubscriptionStatusCoolingDown
 				p.CooldownUntil = &u
 			} else {
-				p.Status = store.CredStatusDisabled
+				p.Status = protocol.SubscriptionStatusDisabled
 				p.CooldownUntil = nil
 			}
 			p.CooldownReason = cmp.Or(strings.TrimSpace(d.Reason), "disabled by policy")
@@ -406,6 +409,6 @@ func (h *Hub) applyCredentialDirective(ctx context.Context, d store.Directive, e
 		return true, nil
 	})
 	if err == nil {
-		h.broadcastCredentialsChanged(ctx)
+		h.broadcastSubscriptionsChanged(ctx)
 	}
 }

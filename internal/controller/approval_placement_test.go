@@ -51,7 +51,7 @@ func TestPlacementSkipsAccountsThatCantEnforceTheApprovalMode(t *testing.T) {
 		Auth:            protocol.AgentAuthStatus{State: protocol.AuthOK},
 		Approvals:       []protocol.AgentApprovalMode{{ID: protocol.ApprovalModePlan}, {ID: protocol.ApprovalModeFullAccess}},
 		DefaultApproval: protocol.ApprovalModeFullAccess}
-	addAccountProfiles(t, th.h, pi)
+	addAccountSubscriptions(t, th.h, pi)
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"pi"}
 	info.ChatAgents = []string{"pi"}

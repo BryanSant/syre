@@ -13,8 +13,8 @@ Allow about 30 minutes. Keep prompts tiny: every one of them uses real subscript
 - [ ] Use a real machine where the agent CLIs are installed (`claude`, `codex`, `grok`,
       `agy`, `copilot`, `muse`, `opencode`, `kiro-cli`, `pi`). Note which ones are installed; every installed one is
       tested below.
-- [ ] Put a subscription for each in Settings → Credential Vault (sign in, or **Import from
-      machine** where the CLI is already signed in). The footer shows one entry per
+- [ ] Check the **Subscriptions** view: Syre adds the agents signed in on each machine by
+      itself. Add any missing one with **Add agent** (sign in, or **Import from machine**). The footer shows one entry per
       subscription, however many machines are connected.
 - [ ] No API key anywhere. In the shells that start `syre` and `syred`:
       `env | grep -iE 'api_key|SYRE_LLM_|ANTHROPIC_|OPENAI_|GEMINI_'` prints nothing, and
@@ -118,12 +118,12 @@ Skip unless one of your accounts is out of a usage window (the footer or account
 
 ## 8. Signed-out subscription: sign in again
 
-Use a subscription that is genuinely signed out, or put a spare one in the vault and revoke
+Use a subscription that is genuinely signed out, or add a spare one to Subscriptions and revoke
 its login at the vendor.
 
 - [ ] The account chip, the account menu and the footer show it as signed out, and Send is
       blocked with "… is signed out".
-- [ ] **Sign in** opens the sign-in dialog, which runs the vault's sign-in on a machine with
+- [ ] **Sign in** opens the sign-in dialog, which runs the subscription's sign-in on a machine with
       the CLI: open the page, enter the code, finish.
 - [ ] The subscription turns healthy everywhere (one footer entry), and a chat on it works
       on every machine with the CLI.

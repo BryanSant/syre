@@ -1,6 +1,6 @@
-# Centralized Credential Vault, Relayed Auth & Ephemeral Fleet Injection
+# Subscriptions, Relayed Auth & Ephemeral Fleet Injection
 
-Status: implemented (2026-12-04, `SYR-N1YZ4-credential-vault`).  
+Status: implemented (2026-12-04, `SYR-N1YZ4`).  
 Follow-on (implemented): [Isolated Agent Profiles & Canonical Agent Setup Compiler](./isolated-agent-profiles.md) (`SYR-8WRQY-isolated-agent-profiles`).
 
 ## Problem
@@ -14,26 +14,26 @@ Running coding agent CLIs (`claude`, `codex`, `copilot`, `grok`, `agy`, `muse`, 
 
 ## Core Principles
 
-1. **Authenticate once, inject anywhere:** Users sign in once per subscription (via relayed PTY onboarding on any online worker, an explicit API key, or one-click harvest from an existing host login). The hub stores the encrypted credential bundle in its **Credential Vault**.
+1. **Authenticate once, inject anywhere:** Users sign in once per subscription (via relayed PTY onboarding on any online worker, an explicit API key, or one-click harvest from an existing host login). The hub stores the encrypted credential bundle as a **subscription**.
 2. **Zero persistent credentials on worker nodes:** Workers receive a scoped `CredentialLease` at task or chat launch, materialize it into an isolated `0700` directory, and wipe credential files on exit (`defer cleanup()` + startup orphan sweep).
-3. **Single-writer hub OAuth refresh:** The hub owns background token refreshes with per-profile locking. When the hub can refresh a provider directly via HTTP, it strips `refresh_token` from worker leases so workers never race on single-use refresh tokens.
+3. **Single-writer hub OAuth refresh:** The hub owns background token refreshes with per-subscription locking. When the hub can refresh a provider directly via HTTP, it strips `refresh_token` from worker leases so workers never race on single-use refresh tokens.
 4. **100% ToS-compliant:** Never automate consumer web login portals via headless browsers. All onboarding uses official CLI OAuth flows, RFC 8628 Device Authorization flows, paste-code flows, or API keys.
-5. **Deterministic over prompted:** Vault selection, lease delivery, cooldown state transitions, and sibling-profile failover run deterministically in Go with zero Orchestrator tokens spent.
+5. **Deterministic over prompted:** Subscription selection, lease delivery, cooldown state transitions, and sibling-subscription failover run deterministically in Go with zero Orchestrator tokens spent.
 6. **Two explicit modes — Syre-managed execution vs. host observation:**
-   - **Syre-managed runs** (issues and Syre Agent Chats) always run in isolated Syre-owned directories powered by vaulted `CredentialProfile`s.
-   - **Host observation** (`internal/worker/observe`) continues watching default host CLI directories (`~/.claude`, `~/.codex`, etc.) independently of the vault, and resuming an observed non-Syre session runs in **host-native mode** against its original host directory.
+   - **Syre-managed runs** (issues and Syre Agent Chats) always run in isolated Syre-owned directories powered by `Subscription`s.
+   - **Host observation** (`internal/worker/observe`) continues watching default host CLI directories (`~/.claude`, `~/.codex`, etc.) independently of the subscriptions, and resuming an observed non-Syre session runs in **host-native mode** against its original host directory.
 
 ---
 
 ## Architecture
 
-### 1. Hub Credential Vault (`internal/store`, `internal/store/sqlite`, `internal/secrets`)
+### 1. Hub subscriptions store (`internal/store`, `internal/store/sqlite`, `internal/secrets`)
 
-Add a `credential_profiles` table directly to the base SQLite schema (`internal/store/sqlite/migrations/001_schema.sql`, per pre-1.0.0 policy):
+Add a `subscriptions` table directly to the base SQLite schema (`internal/store/sqlite/migrations/001_schema.sql`, per pre-1.0.0 policy):
 
 ```sql
-CREATE TABLE IF NOT EXISTS credential_profiles (
-    id TEXT PRIMARY KEY,                  -- "cred_<uuid>", assigned before the bundle is sealed; never changes
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id TEXT PRIMARY KEY,                  -- "sub_<uuid>", assigned before the bundle is sealed; never changes
     name TEXT NOT NULL UNIQUE,            -- Human-readable label, e.g., "claude-personal"
     provider TEXT NOT NULL,               -- "claude" | "codex" | "copilot" | "grok" | "agy" | "muse" | "opencode" | "kiro" | "pi"
     auth_type TEXT NOT NULL,              -- "oauth_bundle" | "device_flow" | "api_key"
@@ -50,14 +50,14 @@ CREATE TABLE IF NOT EXISTS credential_profiles (
     version INTEGER NOT NULL DEFAULT 0    -- whole-row write counter (optimistic concurrency)
 );
 
-CREATE INDEX IF NOT EXISTS idx_cred_provider_status ON credential_profiles(provider, status);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_provider_status ON subscriptions(provider, status);
 ```
 
 - **Encryption at rest:** Reuses existing `internal/secrets.Box` (AES-256-GCM, 32-byte master key from `$SYRE_SECRET_KEY` or `0600` `syre-secret.key`; a key that cannot be loaded stops the hub).
-- **Bound to the row:** every sealed value names the record it belongs to. The AEAD's additional data is the record's binding (`secrets.CredentialProfile(id)` here: the kind of record and the profile's id, never its renamable name), and the stored value repeats it in the clear: `enc:v2:<kind>:<base64url(id)>:<base64(nonce || ciphertext)>`. A payload copied into another profile's row (or into a setting, or an agent profile) does not open there: leasing, keeping or refreshing that profile fails with `secrets.ErrWrongRecord` ("stored secret does not belong to this record") and hands out nothing. Rewriting the clear-text label does not help, since the AEAD authenticates the binding itself. This is the only format; values from older builds do not open (set the hub up again).
-- **Ids before sealing:** the profile's id is assigned (`store.NewCredentialProfileID`) before its bundle is sealed, and the store refuses a profile without one. Nothing re-keys a row: a rename changes only `name`, and a harvested login that replaces an existing profile's bundle (upsert by name) is sealed for that profile's id. No code copies a sealed payload between rows; anything that moves a bundle opens it under the source binding and seals it again for the destination.
-- **Concurrent writers:** the PATCH handler, onboarding, the refresher, run-failure handling and `provider.disable` policies each apply their change through `store.MutateCredentialProfile`: `UpdateCredentialProfile` writes only over the `version` it read (else `store.ErrStale`) and the change is re-applied to the current row. A rename during a refresh keeps the rotated token, a cooldown set during a refresh is not reverted, and a refresh whose bundle was replaced meanwhile (a new login) is dropped in favour of the new bundle. Slot counts are owned by `AcquireCredentialSlot`/`ReleaseCredentialSlot` and never written back whole.
-- **Zero secret leakage:** Decrypted `CredentialBundle` payloads are never logged, spooled, or returned over REST/WebSocket UI endpoints. Browser APIs only expose `CredentialProfileMeta` (`id`, `name`, `provider`, `auth_type`, `status`, `expires_at`, `refresh_supported`, `cooldown_until`, `cooldown_reason`, `max_concurrent_slots`, `active_slots`, `created_at`, `updated_at`).
+- **Bound to the row:** every sealed value names the record it belongs to. The AEAD's additional data is the record's binding (`secrets.Subscription(id)` here: the kind of record and the profile's id, never its renamable name), and the stored value repeats it in the clear: `enc:v2:<kind>:<base64url(id)>:<base64(nonce || ciphertext)>`. A payload copied into another profile's row (or into a setting, or an agent profile) does not open there: leasing, keeping or refreshing that profile fails with `secrets.ErrWrongRecord` ("stored secret does not belong to this record") and hands out nothing. Rewriting the clear-text label does not help, since the AEAD authenticates the binding itself. This is the only format; values from older builds do not open (set the hub up again).
+- **Ids before sealing:** the subscription's id is assigned (`store.NewSubscriptionID`) before its bundle is sealed, and the store refuses a subscription without one. Nothing re-keys a row: a rename changes only `name`, and a harvested login that replaces an existing subscription's bundle (upsert by name) is sealed for that subscription's id. No code copies a sealed payload between rows; anything that moves a bundle opens it under the source binding and seals it again for the destination.
+- **Concurrent writers:** the PATCH handler, onboarding, the refresher, run-failure handling and `provider.disable` policies each apply their change through `store.MutateSubscription`: `UpdateSubscription` writes only over the `version` it read (else `store.ErrStale`) and the change is re-applied to the current row. A rename during a refresh keeps the rotated token, a cooldown set during a refresh is not reverted, and a refresh whose bundle was replaced meanwhile (a new login) is dropped in favour of the new bundle. Slot counts are owned by `AcquireSubscriptionSlot`/`ReleaseSubscriptionSlot` and never written back whole.
+- **Zero secret leakage:** Decrypted `CredentialBundle` payloads are never logged, spooled, or returned over REST/WebSocket UI endpoints. Browser APIs only expose `SubscriptionMeta` (`id`, `name`, `provider`, `auth_type`, `status`, `expires_at`, `refresh_supported`, `cooldown_until`, `cooldown_reason`, `max_concurrent_slots`, `active_slots`, `created_at`, `updated_at`).
 
 ### 2. Per-CLI `CredentialProvider` Interface (`internal/auth/providers`)
 
@@ -92,7 +92,7 @@ type CredentialProvider interface {
 | Provider | Host Harvest Sources | Isolated Slot Injection (`PrepareSlot`) | Clear Inherited Env |
 | :--- | :--- | :--- | :--- |
 | **`claude`** | `~/.claude/.credentials.json` (+ macOS Keychain `Claude Code-credentials` export via `security find-generic-password`), `~/.claude.json` | Write `.credentials.json` (`0600`) & `.claude.json` (`0600`) under `<slotDir>/claude/`; set `CLAUDE_CONFIG_DIR=<slotDir>/claude` (and `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` if env-based). | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CONFIG_DIR` |
-| **`codex`** | `~/.codex/auth.json`, `~/.codex/config.toml` | Write `auth.json` (`0600`) under `<slotDir>/codex/`; set `CODEX_HOME=<slotDir>/codex` (or `OPENAI_API_KEY` for API-key profiles). | `OPENAI_API_KEY`, `CODEX_HOME` |
+| **`codex`** | `~/.codex/auth.json`, `~/.codex/config.toml` | Write `auth.json` (`0600`) under `<slotDir>/codex/`; set `CODEX_HOME=<slotDir>/codex` (or `OPENAI_API_KEY` for API-key subscriptions). | `OPENAI_API_KEY`, `CODEX_HOME` |
 | **`copilot`** | `~/.config/gh/hosts.yml`, `~/.copilot/` auth files | Write `hosts.yml` (`0600`) under `<slotDir>/gh/`; set `GH_CONFIG_DIR=<slotDir>/gh`, `COPILOT_HOME=<slotDir>/copilot`, and `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` when present. | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `COPILOT_HOME`, `GH_CONFIG_DIR` |
 | **`grok`** | `~/.grok/` auth/config files | Write files under `<slotDir>/grok/`; set `GROK_HOME=<slotDir>/grok` (or `XAI_API_KEY`). | `XAI_API_KEY`, `GROK_HOME` |
 | **`agy`** | `~/.config/agy/`, `~/.config/gcloud/application_default_credentials.json` | Write files under `<slotDir>/xdg/`; set `XDG_CONFIG_HOME=<slotDir>/xdg` and `GEMINI_API_KEY` / `GOOGLE_APPLICATION_CREDENTIALS` when present. | `GEMINI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` |
@@ -103,16 +103,16 @@ type CredentialProvider interface {
 
 ### 3. Ephemeral Slot Injection & Durable Chat State (`syred`)
 
-`protocol.TaskStartPayload` and `protocol.AgentChatOpen` always carry a `CredentialLease`. There is no fallback to a machine's own login: a run or chat whose agent has no usable subscription in the vault fails at dispatch ("no claude subscription in the credential vault").
+`protocol.TaskStartPayload` and `protocol.AgentChatOpen` always carry a `CredentialLease`. There is no fallback to a machine's own login: a run or chat whose agent has no usable subscription fails at dispatch ("no claude subscription: add one in Subscriptions").
 
 
 ```go
 type CredentialLease struct {
-    ProfileID   string            `json:"profile_id"`
-    ProfileName string            `json:"profile_name,omitempty"`
-    Provider    string            `json:"provider"`
-    Files       map[string][]byte `json:"files,omitempty"`
-    EnvVars     map[string]string `json:"env_vars,omitempty"`
+    SubscriptionID   string            `json:"subscription_id"`
+    SubscriptionName string            `json:"subscription_name,omitempty"`
+    Provider         string            `json:"provider"`
+    Files            map[string][]byte `json:"files,omitempty"`
+    EnvVars          map[string]string `json:"env_vars,omitempty"`
 }
 ```
 
@@ -120,29 +120,29 @@ type CredentialLease struct {
 - **Interactive Syre chats (`internal/worker/chat/manager.go`):** Use `~/.syre/sessions/<chat_id>/` (`0700`) so transcripts survive across turns, call `PrepareSlot(..., PersistentDir: true)` so credentials are materialized JIT on process start and **only credential files are wiped** on process exit.
 - **Containers (`internal/worker/container/container.go`):** Bind-mount the slot directory **read-write** (CLIs write lockfiles, caches, and session logs into their config dir at runtime) and pass the exact `envOverrides`.
 - **Crash recovery:** `syred` sweeps any orphaned `.syre-auth-*` directories on startup.
-- **Host observation & external resume:** `internal/worker/observe` watches the host's default CLI directories independently of the vault. Resuming an observed external session runs in **host-native mode** against its original host directory so `--resume` finds the existing transcript.
+- **Host observation & external resume:** `internal/worker/observe` watches the host's default CLI directories independently of the subscriptions. Resuming an observed external session runs in **host-native mode** against its original host directory so `--resume` finds the existing transcript.
 
 ### 4. Relayed Onboarding & Credential Harvest
 
 Extends `internal/worker/login` and `internal/controller/hub_login.go`:
 
-- **Isolated staging dir:** Vault onboarding launches the CLI login flow inside a temporary `0700` staging directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`, `MUSE_AUTH_PATH`, `XDG_CONFIG_HOME`) so host logins are never mutated.
+- **Isolated staging dir:** Subscription sign-in launches the CLI login flow inside a temporary `0700` staging directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`, `MUSE_AUTH_PATH`, `XDG_CONFIG_HOME`) so host logins are never mutated.
 - **Device-code & paste-code flows:** Existing declarative PTY flows (`internal/worker/login/flows/*.json`) extract verification URLs, device user codes, and paste prompts and stream `AgentLoginEvent` to the requesting browser over WebSocket.
 - **Localhost OAuth callback paste relay:** When a CLI binds `127.0.0.1:<ephemeral_port>` and redirects the user's remote browser to `http://localhost:<port>/callback?code=...&state=...`, the user pastes the redirect URL into the PWA modal. The hub forwards `agent.login.callback` over WebSocket to `syred`, which executes a local `GET http://127.0.0.1:<port>/callback?...` against the waiting CLI listener (preserving the exact `redirect_uri` without OAuth mismatch).
 - **Harvest & upload:** On `LoginEventDone`, `syred` calls `provider.Harvest(stagingDir)`, sends the resulting `CredentialBundle` back to the hub over WebSocket, and wipes the staging directory.
-- **One-click import:** `POST /api/credentials/import-from-worker` asks an online worker to `Harvest(hostHome)` for a provider and store it as a named vaulted profile.
+- **One-click import:** `POST /api/subscriptions/import-from-machine` asks an online worker to `Harvest(hostHome)` for a provider and store it as a named subscription.
 
 ### 5. Hub OAuth Refresh Loop, Pooling & Zero-Token `429` Failover
 
-- **Central refresh (`internal/auth/refresher.go`):** A hub background ticker (every 2 minutes) checks active profiles with `refresh_supported = 1` and `expires_at` within 45 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle (sealed for the profile's id, applied to the row as it is after the network call). It is the only place that refreshes: dispatch never calls a vendor. See "Automatic re-login" below for rejection, backoff and how running sessions get the new tokens.
-- **Least-loaded profile selection:** At dispatch, if an issue/chat names a `credential_profile`, the hub leases that profile (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` profile matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
+- **Central refresh (`internal/auth/refresher.go`):** A hub background ticker (every 2 minutes) checks active subscriptions with `refresh_supported = 1` and `expires_at` within 45 minutes, acquires a per-subscription mutex, runs `provider.Refresh()`, and persists the rotated bundle (sealed for the subscription's id, applied to the row as it is after the network call). It is the only place that refreshes: dispatch never calls a vendor. See "Automatic re-login" below for rejection, backoff and how running sessions get the new tokens.
+- **Least-loaded subscription selection:** At dispatch, if an issue/chat names a `subscription`, the hub leases that subscription (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` subscription matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
 - **Chats take no slot:** the hub re-leases a chat's subscription on every turn, so chat leases don't count against `max_concurrent_slots`; slots count issue runs.
 - **Zero-token `429` / usage-cap failover:**
-  - When a run fails with `ErrKindUsageLimit` or `ErrKindRateLimit` (already classified in `internal/worker/digest/classify.go` and `internal/worker/chat/`), the hub marks the leased profile `status = 'cooling_down'` with `cooldown_until` (using parsed `ResetsAt` or a 30-minute default) and `cooldown_reason`.
-  - If another `active` sibling profile exists for the same provider (or a configured fallback provider), the hub immediately requeues the issue onto a healthy profile—spending **0 Orchestrator tokens**.
-  - When `cooldown_until` passes, the hub automatically transitions the profile back to `active`.
-  - On `ErrKindAuth`, the hub marks the profile `expired` so it is not re-selected until re-authenticated.
-- **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/controller/policy_mcp.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a vaulted profile until `until`, and `directive: "end"` re-enables it.
+  - When a run fails with `ErrKindUsageLimit` or `ErrKindRateLimit` (already classified in `internal/worker/digest/classify.go` and `internal/worker/chat/`), the hub marks the leased subscription `status = 'cooling_down'` with `cooldown_until` (using parsed `ResetsAt` or a 30-minute default) and `cooldown_reason`.
+  - If another `active` sibling subscription exists for the same provider (or a configured fallback provider), the hub immediately requeues the issue onto a healthy subscription—spending **0 Orchestrator tokens**.
+  - When `cooldown_until` passes, the hub automatically transitions the subscription back to `active`.
+  - On `ErrKindAuth`, the hub marks the subscription `expired` so it is not re-selected until re-authenticated.
+- **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/controller/policy_mcp.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a subscription until `until`, and `directive: "end"` re-enables it.
 
 ### 5a. Automatic re-login
 
@@ -151,18 +151,18 @@ model's help; only a login that can't be renewed comes back to the user.
 
 - **Renewal.** The refresher renews claude, codex and agy logins (those with a refresh
   token; `RefreshSupported`) inside the 45-minute window above. The window absorbs clock
-  skew between the vendor's `expires_at` and the hub's clock, and the per-profile mutex
-  keeps two refreshes of one profile from racing a single-use refresh token.
+  skew between the vendor's `expires_at` and the hub's clock, and the per-subscription mutex
+  keeps two refreshes of one subscription from racing a single-use refresh token.
 - **Rejected vs failed, typed.** A token endpoint answering 400, 401 or 403 returns
   `providers.RefreshRejectedError`; anything else (network, 5xx, 429) a
   `RefreshFailedError`. The refresher tells them apart with `errors.As`. A rejection marks
-  the profile `expired` with the OAuth error code and description as its reason (never the
-  response body, which may echo what was sent) and fires `OnProfileExpired`. A failure
+  the subscription `expired` with the OAuth error code and description as its reason (never the
+  response body, which may echo what was sent) and fires `OnSubscriptionExpired`. A failure
   leaves it `active` and waits before the next try: the tick interval, doubling up to 16
   minutes, cleared by a success. So an outage costs a handful of calls, not one per tick.
 - **Running sessions get the new tokens (`credential.refresh`).** After a refresh, and
-  after a sign-in replaces a profile's bundle, the hub sends the stripped lease to the
-  machines running on that profile: those with a task that leased it, and those whose last
+  after a sign-in replaces a subscription's bundle, the hub sends the stripped lease to the
+  machines running on that subscription: those with a task that leased it, and those whose last
   heartbeat lists an open chat on it. No other machine receives it. On the machine,
   `providers.RefreshSlotFiles` rewrites, through a renamed temporary file, only the
   credential files the slot still holds: it never creates one (a persistent chat slot's
@@ -171,42 +171,44 @@ model's help; only a login that can't be renewed comes back to the user.
   `PrepareSlot` and the refresh alike.
 - **Detecting a lost login at run time.** A task or chat failing with `ErrKindAuth` (each
   agent's own auth error, classified in `internal/worker/digest` and `internal/worker/chat`)
-  marks its profile `expired` (`HandleVaultRunFailure`), pushes "needs reauthorization",
-  and the task requeues on a healthy sibling if there is one. An expired profile is never
+  marks its subscription `expired` (`HandleSubscriptionRunFailure`), pushes "needs reauthorization",
+  and the task requeues on a healthy sibling if there is one. An expired subscription is never
   leased again, so there is no retry loop on a dead login.
 - **Logins the hub doesn't renew.** opencode and pi refresh each provider's OAuth
   themselves inside the slot, so the hub neither refreshes them nor knows an expiry to warn
-  about; a token they rotate there is not written back to the vault (nor is grok's or
+  about; a token they rotate there is not written back to the hub (nor is grok's or
   muse's). Kiro is an API key.
 - **Logins that can't be renewed** (copilot, grok, muse: no refresh token the hub owns)
   are watched instead: within 24 hours of `expires_at` the fleet account shows `expiring`,
   within 2 hours dispatch prefers a sibling that isn't close to expiry, and a push says the sign-in expires soon (once per
-  12 hours per profile; "expired" once the time has passed).
+  12 hours per subscription; "expired" once the time has passed).
 - **Handing it to the user.** The footer alert, the chat's auth error card and the
-  Credential Vault's Reconnect button open the sign-in dialog (`ReloginDialog`), which runs
+  Subscriptions view's Reconnect button open the sign-in dialog (`ReloginDialog`), which runs
   the agent's own login flow on a machine (device code, paste-back code, or browser link,
   driven by `internal/worker/login/flows/`) and closes once the account reports signed in.
   Nothing retries a login on its own: every attempt is the user's.
 
 ### 6. Subscriptions as fleet accounts (keepers, `SYR-2Q6YJ`)
 
-Vaulted profiles are the fleet's only agent accounts. Each profile is one account (its id
-the profile id, its label the profile name), listed once however many machines can run it,
+Subscriptions are the fleet's only agent accounts. Each subscription is one account (its id
+the subscription id, its label the subscription name), listed once however many machines can run it,
 and usable on every machine with its CLI installed.
 
-- **Keepers (`internal/controller/vault_keepers.go`):** for each profile that isn't disabled, the hub picks one connected machine with the CLI (the current keeper while it stays eligible; else the hub's own machine, then by name) and sends each machine the full set it keeps (`credential.keep`, probe leases that take no slot). Reassigned on worker connect/disconnect and on every vault change.
-- **Probing (`internal/worker/chat/accounts.go`):** the keeper writes each kept lease into a probe slot under `<state dir>/vault-keep/` (wiped at start and shutdown) and probes login, plan, models and usage on its usage schedule, reporting them in `agent.capabilities`. The hub accepts only accounts that machine keeps and stores one `agent_accounts` row per profile.
+- **Keepers (`internal/controller/subscription_keepers.go`):** for each subscription that isn't disabled, the hub picks one connected machine with the CLI (the current keeper while it stays eligible; else the hub's own machine, then by name) and sends each machine the full set it keeps (`credential.keep`, probe leases that take no slot). Reassigned on worker connect/disconnect and on every subscription change.
+- **Probing (`internal/worker/chat/accounts.go`):** the keeper writes each kept lease into a probe slot under `<state dir>/subscription-keep/` (wiped at start and shutdown) and probes login, plan, models and usage on its usage schedule, reporting them in `agent.capabilities`. The hub accepts only accounts that machine keeps and stores one `agent_accounts` row per subscription.
 - **Shared usage:** a chat on any other machine that sees usage sends `agent.usage.observed`; the hub forwards it to the keeper as `agent.usage.shared`, which takes it as a rider.
-- **Sign-in:** always vault onboarding, per profile (provider + profile name); the harvested login replaces the profile's bundle, keepers get the new lease, and the account turns healthy everywhere.
+- **Sign-in:** always subscription sign-in, per subscription (provider + subscription name); the harvested login replaces the subscription's bundle, keepers get the new lease, and the account turns healthy everywhere.
+- **Detection (`internal/controller/subscription_detect.go`):** every machine that connects is asked for the sign-in of each agent CLI it has; a sign-in the fleet doesn't hold yet becomes a subscription named `<agent> · <account>`.
+- **Web:** the top-level **Subscriptions** view (`/subscriptions`, next to Fleet) lists them with their keeper, status and slots, and holds every action: **Add agent**, sign in, API key, import from a machine, edit and remove.
 
 ---
 
 ## Implementation Plan (KanArtist Issues)
 
-- **Epic:** `SYR-N1YZ4-credential-vault`
-  1. `SYR-ZS6XR-vault-store-api` — Hub Credential Vault SQLite store, encryption, and metadata API
+- **Epic:** `SYR-N1YZ4`
+  1. `SYR-ZS6XR` — Hub subscriptions store SQLite store, encryption, and metadata API
   2. `SYR-NDCSP-cred-providers-inject` — Per-CLI `CredentialProvider` drivers and ephemeral slot injection in `syred`
   3. `SYR-NB925-auth-relay-harvest` — Hub-driven relayed onboarding, callback paste relay, and credential harvest
-  4. `SYR-4T2HE-vault-refresh-failover` — Hub OAuth refresh loop, profile pooling, 429 failover, and `set_policy` integration
-  5. `SYR-2Q6YJ-vault-ui-cutover` — Angular PWA Credential Vault UI and cutover from worker-local account dispatch
+  4. `SYR-4T2HE` — Hub OAuth refresh loop, subscription pooling, 429 failover, and `set_policy` integration
+  5. `SYR-2Q6YJ` — Angular PWA Subscriptions UI and cutover from worker-local account dispatch
 - **Future Placeholder Epic (unclaimed):** `SYR-8WRQY-isolated-agent-profiles` — Isolated Agent Profiles (Plugins, Skills & MCP Overlays)

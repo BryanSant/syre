@@ -35,7 +35,7 @@ import type {
   AgentLoginStart,
   FleetAccount,
 } from '../models/agent-chat.models';
-import type { CredentialProfileMeta } from '../models/credential.models';
+import type { SubscriptionMeta } from '../models/subscription.models';
 import type { AgentProfile } from '../models/agent-profile.models';
 import type { SessionActivity, SessionStall, ShellReminder } from '../models/activity.models';
 import type { Review } from '../models/review.models';
@@ -82,7 +82,7 @@ import type { FleetStore } from '../state/fleet.store';
 import type { IssueStore } from '../state/issue.store';
 import type { OrchestratorStore } from '../state/orchestrator.store';
 import type { DevicesStore } from '../state/devices.store';
-import type { CredentialVaultStore } from '../state/credential-vault.store';
+import type { SubscriptionsStore } from '../state/subscriptions.store';
 import type { AgentProfilesStore } from '../state/agent-profiles.store';
 import type { PeopleStore, Person } from '../state/people.store';
 import type { UpdateStore } from '../state/update.store';
@@ -129,7 +129,7 @@ export interface SyreSocketDeps {
   deploys: DeployStore;
   incidents: IncidentStore;
   ship: ShipStore;
-  vault: CredentialVaultStore;
+  subscriptions: SubscriptionsStore;
   agentProfiles: AgentProfilesStore;
   updates: UpdateStore;
   agentUpdates: AgentUpdateStore;
@@ -370,7 +370,7 @@ export class SyreSocketService {
               deleted_id?: string;
               worker_id?: string;
               accounts?: FleetAccount[];
-              credentials?: CredentialProfileMeta[];
+              subscriptions?: SubscriptionMeta[];
               agent_profiles?: AgentProfile[];
               chat_session?: ChatSession;
               fleet_event?: FleetEvent;
@@ -408,8 +408,8 @@ export class SyreSocketService {
           | undefined;
         if (!p) return;
         for (const fn of this.fleetUpdateListeners) fn(p as unknown as FleetUpdateFrame);
-        if (p.kind === 'credentials' && Array.isArray(p.credentials)) {
-          d.vault.applySnapshot(p.credentials);
+        if (p.kind === 'subscriptions' && Array.isArray(p.subscriptions)) {
+          d.subscriptions.applySnapshot(p.subscriptions);
         }
         if (p.kind === 'agent_profiles' && Array.isArray(p.agent_profiles)) {
           d.agentProfiles.applySnapshot(p.agent_profiles);

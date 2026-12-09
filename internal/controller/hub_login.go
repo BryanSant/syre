@@ -14,13 +14,13 @@ import (
 // sensitive sign-in URL and code) and any handover PTY are routed strictly to the
 // requesting browser WebSocket client and never persisted or broadcast.
 type loginSession struct {
-	loginID     string
-	workerID    string
-	accountID   string
-	provider    string
-	profileName string
-	client      *browserClient
-	ptyID       string
+	loginID          string
+	workerID         string
+	accountID        string
+	provider         string
+	subscriptionName string
+	client           *browserClient
+	ptyID            string
 }
 
 // handleAgentLoginBrowserMessage relays agent.login.start/code/cancel from a browser
@@ -61,19 +61,19 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 	}
 	accountID := strings.TrimSpace(p.AccountID)
 	provider := strings.ToLower(strings.TrimSpace(p.Provider))
-	profileName := strings.TrimSpace(p.ProfileName)
-	// Every sign-in puts a subscription in the vault (a new profile, or a signed-out one
-	// signed in again: the harvest replaces the bundle of the profile with that name).
-	if provider == "" || profileName == "" {
+	subscriptionName := strings.TrimSpace(p.SubscriptionName)
+	// Every sign-in saves a subscription (a new one, or a signed-out one signed in
+	// again: the harvest replaces the bundle of the subscription with that name).
+	if provider == "" || subscriptionName == "" {
 		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 			LoginID: loginID,
 			Kind:    protocol.LoginEventError,
-			Message: "provider and profile_name are required",
+			Message: "provider and subscription_name are required",
 			At:      time.Now().UTC(),
 		})
 		return
 	}
-	if !isValidVaultProvider(provider) {
+	if !isValidSubscriptionProvider(provider) {
 		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 			LoginID: loginID,
 			Kind:    protocol.LoginEventError,
@@ -130,12 +130,12 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 	}
 
 	ls := &loginSession{
-		loginID:     loginID,
-		workerID:    wc.id,
-		accountID:   accountID,
-		provider:    provider,
-		profileName: profileName,
-		client:      c,
+		loginID:          loginID,
+		workerID:         wc.id,
+		accountID:        accountID,
+		provider:         provider,
+		subscriptionName: subscriptionName,
+		client:           c,
 	}
 	h.mu.Lock()
 	if h.loginSessions == nil {
@@ -157,10 +157,10 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 	h.mu.Unlock()
 
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{
-		LoginID:     loginID,
-		AccountID:   accountID,
-		Provider:    provider,
-		ProfileName: profileName,
+		LoginID:          loginID,
+		AccountID:        accountID,
+		Provider:         provider,
+		SubscriptionName: subscriptionName,
 	}) {
 		h.mu.Lock()
 		delete(h.loginSessions, loginID)

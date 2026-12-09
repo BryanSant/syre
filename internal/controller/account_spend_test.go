@@ -22,7 +22,7 @@ func TestAPIKeyAccountShowsSpend(t *testing.T) {
 	cs.connectWorker(t, testWorkerInfo("w-2", "box-2"), nil, "w-2")
 	put := func(id string, method protocol.AuthMethod) {
 		t.Helper()
-		addVaultProfile(t, cs.h, id, "claude", id, time.Now().UTC())
+		addSubscription(t, cs.h, id, "claude", id, time.Now().UTC())
 		raw, _ := json.Marshal(protocol.AgentAccount{ID: id, Agent: "claude", Label: id, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK, Method: method}}, protocol.JSONOptions)
 		if err := cs.st.UpsertAgentAccount(ctx, store.AgentAccountRecord{WorkerID: "w-1", AccountID: id, JSON: string(raw), UpdatedAt: time.Now().UTC()}); err != nil {
 			t.Fatal(err)

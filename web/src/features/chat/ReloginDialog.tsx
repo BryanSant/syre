@@ -10,7 +10,7 @@ import {
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { AgentLoginEvent } from '../../core/models/agent-chat.models';
-import { VAULT_PROVIDERS } from '../../core/models/credential.models';
+import { SUBSCRIPTION_PROVIDERS } from '../../core/models/subscription.models';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { openSafeUrl, safeHttpUrl } from '../../shared/safe-url';
@@ -20,7 +20,7 @@ type LoginPhase = 'starting' | 'active' | 'finishing' | 'success' | 'fallback';
 
 function providerDisplayName(provider: string): string {
   const id = provider.toLowerCase();
-  return VAULT_PROVIDERS.find((p) => p.id === id)?.label ?? provider;
+  return SUBSCRIPTION_PROVIDERS.find((p) => p.id === id)?.label ?? provider;
 }
 
 function urlHost(raw: string): string {
@@ -39,7 +39,7 @@ function makeLoginId(): string {
 }
 
 /**
- * Guided, self-documenting sign-in and reauthorization dialog for vaulted subscriptions.
+ * Guided, self-documenting sign-in and reauthorization dialog for subscriptions.
  * Adapts its steps automatically to the agent's real login flow:
  *   - OAuth + paste-back code (Claude, Antigravity): Step 1 open link, Step 2 paste code + Authorize
  *   - Device code (Codex, Copilot, Grok): Step 1 copy code, Step 2 approve in browser
@@ -130,7 +130,7 @@ export function ReloginDialog() {
     activeLoginId = '';
     clearSensitiveState();
     setPhase('success');
-    void app.vault.refresh();
+    void app.subscriptions.refresh();
     req.onDone?.();
     successTimer = setTimeout(() => {
       successTimer = null;
@@ -153,7 +153,7 @@ export function ReloginDialog() {
       worker_id: req.workerId || undefined,
       account_id: req.accountId || undefined,
       provider: req.provider,
-      profile_name: req.profileName,
+      subscription_name: req.subscriptionName,
     });
     if (!sent) {
       enterFallback('The live connection to the hub is down.');
@@ -434,7 +434,7 @@ export function ReloginDialog() {
                 </div>
                 <p class="fs-13 text-[var(--sy-text-secondary)] m-0 leading-relaxed">
                   {isAdd()
-                    ? `Sign in to authorize ${req().label} and store its credentials in your Credential Vault.`
+                    ? `Sign in to authorize ${req().label} and save it to your Subscriptions.`
                     : `Sign in again to renew ${req().label}'s login. Once connected, new chats and runs use it, and the sessions running on it get it in place.`}
                 </p>
               </div>
@@ -791,7 +791,7 @@ export function ReloginDialog() {
                   <div>
                     <div class="fs-13.5 font-semibold">{req().label} is connected</div>
                     <div class="fs-12 text-[var(--sy-text-secondary)]">
-                      Credentials saved to the vault. Closing…
+                      Saved to Subscriptions. Closing…
                     </div>
                   </div>
                 </div>
@@ -813,12 +813,17 @@ export function ReloginDialog() {
                   </Show>
                   <p
                     class="m-0 fs-12.5 text-[var(--sy-text-secondary)] leading-relaxed"
-                    data-testid="relogin-vault-hint"
+                    data-testid="relogin-subscriptions-hint"
                   >
                     You can also replace this subscription&apos;s login in{' '}
-                    <span class="font-medium text-[var(--sy-text)]">
-                      Settings → Credential Vault
-                    </span>
+                    <a
+                      href="/subscriptions"
+                      class="font-medium text-[var(--sy-blue)]"
+                      data-testid="relogin-subscriptions-link"
+                      onClick={cancel}
+                    >
+                      Subscriptions
+                    </a>
                     , or import an active login from a connected machine.
                   </p>
                 </div>

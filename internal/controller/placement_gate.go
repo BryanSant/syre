@@ -170,8 +170,8 @@ func (f *placementFleet) worker(id string) (store.Worker, bool) {
 //   - the factory domains' work running on it (pipeline runs).
 //
 // A session idle at its prompt holds nothing, and neither do Orchestrator chats
-// (fleet_tools): the control plane never takes a machine's room. (The vault's run slots
-// are a separate count: docs/design/credential-vault.md.)
+// (fleet_tools): the control plane never takes a machine's room. (A subscription's run slots
+// are a separate count: docs/design/subscriptions.md.)
 func (h *Hub) slotUse(ctx context.Context) map[string]int {
 	held := h.slotHolders(ctx)
 	out := make(map[string]int, len(held))

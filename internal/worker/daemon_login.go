@@ -17,41 +17,41 @@ import (
 	"github.com/coder/websocket"
 )
 
-// vaultStage tracks one in-flight isolated Credential Vault onboarding session on a worker.
-type vaultStage struct {
-	loginID     string
-	accountID   string
-	provider    string
-	profileName string
-	stageDir    string
-	acct        chat.Account
+// subscriptionStage tracks one in-flight isolated subscription sign-in on a worker.
+type subscriptionStage struct {
+	loginID          string
+	accountID        string
+	provider         string
+	subscriptionName string
+	stageDir         string
+	acct             chat.Account
 }
 
-type vaultStageState struct {
+type subscriptionStageState struct {
 	mu        sync.Mutex
-	byAccount map[string]vaultStage
-	byLogin   map[string]vaultStage
+	byAccount map[string]subscriptionStage
+	byLogin   map[string]subscriptionStage
 }
 
-func (s *vaultStageState) put(st vaultStage) {
+func (s *subscriptionStageState) put(st subscriptionStage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.byAccount == nil {
-		s.byAccount = map[string]vaultStage{}
-		s.byLogin = map[string]vaultStage{}
+		s.byAccount = map[string]subscriptionStage{}
+		s.byLogin = map[string]subscriptionStage{}
 	}
 	s.byAccount[st.accountID] = st
 	s.byLogin[st.loginID] = st
 }
 
-func (s *vaultStageState) getByAccount(accountID string) (vaultStage, bool) {
+func (s *subscriptionStageState) getByAccount(accountID string) (subscriptionStage, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, ok := s.byAccount[accountID]
 	return st, ok
 }
 
-func (s *vaultStageState) takeByLogin(loginID string) (vaultStage, bool) {
+func (s *subscriptionStageState) takeByLogin(loginID string) (subscriptionStage, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, ok := s.byLogin[loginID]
@@ -67,9 +67,9 @@ func (s *vaultStageState) takeByLogin(loginID string) (vaultStage, bool) {
 
 func (d *Daemon) initLogin() {
 	d.login = login.NewEngine(login.Options{
-		// Every sign-in runs in a vault onboarding stage (prepareVaultOnboarding).
+		// Every sign-in runs in a subscription sign-in stage (prepareSubscriptionOnboarding).
 		ResolveAccount: func(accountID string) (chat.Account, error) {
-			if st, ok := d.vaultStages.getByAccount(accountID); ok {
+			if st, ok := d.subscriptionStages.getByAccount(accountID); ok {
 				return st.acct, nil
 			}
 			return chat.Account{}, fmt.Errorf("%w: %q", chat.ErrAccountNotFound, accountID)
@@ -98,11 +98,11 @@ func (d *Daemon) initLogin() {
 		StatusProbe: chat.CLIStatus,
 		OnEvent: func(ev protocol.AgentLoginEvent) {
 			if ev.Kind == protocol.LoginEventDone {
-				if st, ok := d.vaultStages.takeByLogin(ev.LoginID); ok {
-					d.harvestAndShipVaultStage(st)
+				if st, ok := d.subscriptionStages.takeByLogin(ev.LoginID); ok {
+					d.harvestAndShipSubscriptionStage(st)
 				}
 			} else if ev.Kind == protocol.LoginEventError {
-				if st, ok := d.vaultStages.takeByLogin(ev.LoginID); ok {
+				if st, ok := d.subscriptionStages.takeByLogin(ev.LoginID); ok {
 					d.removeLoginStage(st.stageDir)
 				}
 			}
@@ -125,7 +125,7 @@ func (d *Daemon) initLogin() {
 	})
 }
 
-func (d *Daemon) prepareVaultOnboarding(p *protocol.AgentLoginStart) error {
+func (d *Daemon) prepareSubscriptionOnboarding(p *protocol.AgentLoginStart) error {
 	provName := strings.ToLower(strings.TrimSpace(p.Provider))
 	prov, ok := providers.Get(provName)
 	if !ok {
@@ -155,18 +155,18 @@ func (d *Daemon) prepareVaultOnboarding(p *protocol.AgentLoginStart) error {
 	if !ok {
 		bin = provName
 	}
-	acctID := "vault-stage-" + p.LoginID
+	acctID := "subscription-stage-" + p.LoginID
 	p.AccountID = acctID
-	d.vaultStages.put(vaultStage{
-		loginID:     p.LoginID,
-		accountID:   acctID,
-		provider:    provName,
-		profileName: strings.TrimSpace(p.ProfileName),
-		stageDir:    stageDir,
+	d.subscriptionStages.put(subscriptionStage{
+		loginID:          p.LoginID,
+		accountID:        acctID,
+		provider:         provName,
+		subscriptionName: strings.TrimSpace(p.SubscriptionName),
+		stageDir:         stageDir,
 		acct: chat.Account{
 			ID:     acctID,
 			Agent:  provName,
-			Label:  strings.TrimSpace(p.ProfileName),
+			Label:  strings.TrimSpace(p.SubscriptionName),
 			Binary: bin,
 			Env:    envMap,
 		},
@@ -174,24 +174,24 @@ func (d *Daemon) prepareVaultOnboarding(p *protocol.AgentLoginStart) error {
 	return nil
 }
 
-func (d *Daemon) harvestAndShipVaultStage(st vaultStage) {
+func (d *Daemon) harvestAndShipSubscriptionStage(st subscriptionStage) {
 	defer d.removeLoginStage(st.stageDir)
 	prov, ok := providers.Get(st.provider)
 	if !ok {
 		d.sendJSON(protocol.MsgCredentialHarvestResult, protocol.CredentialHarvestResult{
-			LoginID:     st.loginID,
-			ProfileName: st.profileName,
-			Provider:    st.provider,
-			Error:       "unsupported provider: " + st.provider,
+			LoginID:          st.loginID,
+			SubscriptionName: st.subscriptionName,
+			Provider:         st.provider,
+			Error:            "unsupported provider: " + st.provider,
 		})
 		return
 	}
 	bundle, exp, err := providers.HarvestStage(prov, st.stageDir)
 	res := protocol.CredentialHarvestResult{
 		LoginID:          st.loginID,
-		ProfileName:      st.profileName,
+		SubscriptionName: st.subscriptionName,
 		Provider:         st.provider,
-		AuthType:         "oauth_bundle",
+		AuthType:         protocol.SubscriptionAuthOAuthBundle,
 		Bundle:           bundle,
 		ExpiresAt:        exp,
 		RefreshSupported: providers.CentralRefresh(st.provider),
@@ -287,8 +287,8 @@ func (d *Daemon) handleLoginMessage(env protocol.Envelope) bool {
 			d.logger.Warn("decode agent.login.start failed", "err", err)
 			return true
 		}
-		if strings.TrimSpace(p.ProfileName) != "" && strings.TrimSpace(p.Provider) != "" {
-			if err := d.prepareVaultOnboarding(&p); err != nil {
+		if strings.TrimSpace(p.SubscriptionName) != "" && strings.TrimSpace(p.Provider) != "" {
+			if err := d.prepareSubscriptionOnboarding(&p); err != nil {
 				d.sendJSON(protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 					LoginID: p.LoginID,
 					Kind:    protocol.LoginEventError,
@@ -316,7 +316,7 @@ func (d *Daemon) handleLoginMessage(env protocol.Envelope) bool {
 			d.logger.Warn("decode agent.login.cancel failed", "err", err)
 			return true
 		}
-		if st, ok := d.vaultStages.takeByLogin(p.LoginID); ok {
+		if st, ok := d.subscriptionStages.takeByLogin(p.LoginID); ok {
 			d.removeLoginStage(st.stageDir)
 		}
 		d.login.Cancel(p)
@@ -350,7 +350,7 @@ func (d *Daemon) handleCredentialHarvestRequest(req protocol.CredentialHarvestRe
 	res := protocol.CredentialHarvestResult{
 		RequestID:        req.RequestID,
 		Provider:         provName,
-		AuthType:         "oauth_bundle",
+		AuthType:         protocol.SubscriptionAuthOAuthBundle,
 		Bundle:           bundle,
 		ExpiresAt:        exp,
 		RefreshSupported: providers.CentralRefresh(provName),

@@ -181,7 +181,7 @@ var slotNameRe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 // leaseSig identifies a lease's content, so an unchanged subscription keeps its slot.
 func leaseSig(l protocol.CredentialLease) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00", l.ProfileID, l.ProfileName, l.Provider)
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00", l.SubscriptionID, l.SubscriptionName, l.Provider)
 	files := make([]string, 0, len(l.Files))
 	for k := range l.Files {
 		files = append(files, k)
@@ -214,20 +214,20 @@ func (r *AccountRegistry) Keep(leases []protocol.CredentialLease) bool {
 	seen := map[string]bool{}
 	out := make([]AccountEntry, 0, len(leases))
 	for _, l := range leases {
-		if l.ProfileID == "" || seen[l.ProfileID] {
+		if l.SubscriptionID == "" || seen[l.SubscriptionID] {
 			continue
 		}
-		seen[l.ProfileID] = true
+		seen[l.SubscriptionID] = true
 		sig := leaseSig(l)
-		if e, ok := old[l.ProfileID]; ok && e.sig == sig {
-			delete(old, l.ProfileID)
+		if e, ok := old[l.SubscriptionID]; ok && e.sig == sig {
+			delete(old, l.SubscriptionID)
 			out = append(out, e)
 			continue
 		}
 		changed = true
-		if e, ok := old[l.ProfileID]; ok {
+		if e, ok := old[l.SubscriptionID]; ok {
 			e.wipe()
-			delete(old, l.ProfileID)
+			delete(old, l.SubscriptionID)
 		}
 		out = append(out, r.materialize(l, sig))
 	}
@@ -243,7 +243,7 @@ func (r *AccountRegistry) Keep(leases []protocol.CredentialLease) bool {
 // materialize writes one lease into its probe slot.
 func (r *AccountRegistry) materialize(l protocol.CredentialLease, sig string) AccountEntry {
 	e := AccountEntry{
-		Account: Account{ID: l.ProfileID, Agent: l.Provider, Label: l.ProfileName},
+		Account: Account{ID: l.SubscriptionID, Agent: l.Provider, Label: l.SubscriptionName},
 		sig:     sig,
 	}
 	if l.Provider != MockAgent {
@@ -264,7 +264,7 @@ func (r *AccountRegistry) materialize(l protocol.CredentialLease, sig string) Ac
 		e.Problem = "no credential provider for " + l.Provider
 		return e
 	}
-	e.slotDir = filepath.Join(r.opts.SlotRoot, slotNameRe.ReplaceAllString(l.ProfileID, "_"))
+	e.slotDir = filepath.Join(r.opts.SlotRoot, slotNameRe.ReplaceAllString(l.SubscriptionID, "_"))
 	if err := os.MkdirAll(e.slotDir, 0o700); err != nil {
 		e.Problem = "write probe slot: " + err.Error()
 		return e

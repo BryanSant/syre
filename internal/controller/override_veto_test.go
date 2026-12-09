@@ -34,7 +34,7 @@ func newOrchestratorSetup(t *testing.T, maxConcurrent int) orchestratorSetup {
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"mock", "claude"}
 	info.ChatAgents = []string{"claude"}
-	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
+	addAccountSubscriptions(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w1")
 	if maxConcurrent > 0 {
 		if err := cs.st.SetWorkerPolicy(context.Background(), "w1", fmt.Sprintf(`{"max_sessions":%d}`, maxConcurrent)); err != nil {

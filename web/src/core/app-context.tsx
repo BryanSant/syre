@@ -17,7 +17,7 @@ import { AgentProfilesStore } from './state/agent-profiles.store';
 import { AgentUseStore } from './state/agent-use.store';
 import { AuditStore } from './state/audit.store';
 import { ControlStore } from './state/control.store';
-import { CredentialVaultStore } from './state/credential-vault.store';
+import { SubscriptionsStore } from './state/subscriptions.store';
 import { DecisionsStore } from './state/decisions.store';
 import { DevicesStore } from './state/devices.store';
 import { FleetStore } from './state/fleet.store';
@@ -93,7 +93,7 @@ export interface AppContainer {
   readonly agentProfiles: AgentProfilesStore;
   readonly agentUse: AgentUseStore;
   readonly audit: AuditStore;
-  readonly vault: CredentialVaultStore;
+  readonly subscriptions: SubscriptionsStore;
   readonly devices: DevicesStore;
   readonly issues: IssueStore;
   readonly pathRoots: PathRootsStore;
@@ -201,7 +201,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
     const agentProfiles = new AgentProfilesStore(api);
     const agentUse = new AgentUseStore(api);
     const audit = new AuditStore();
-    const vault = new CredentialVaultStore(api);
+    const subscriptions = new SubscriptionsStore(api);
     const devices = new DevicesStore(api);
     const issues = new IssueStore(api);
     const pathRoots = new PathRootsStore(api);
@@ -272,7 +272,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       deploys,
       incidents,
       ship,
-      vault,
+      subscriptions,
       agentProfiles,
       updates,
       agentUpdates,
@@ -325,7 +325,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       agentProfiles,
       agentUse,
       audit,
-      vault,
+      subscriptions,
       devices,
       issues,
       pathRoots,

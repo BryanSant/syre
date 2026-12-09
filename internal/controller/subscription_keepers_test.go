@@ -21,7 +21,7 @@ func (th *testHub) connectWithAgents(t *testing.T, id, name string, agents ...st
 	return fw
 }
 
-// expectKeep returns the profile ids of the next credential.keep fw gets, sorted.
+// expectKeep returns the subscription ids of the next credential.keep fw gets, sorted.
 func expectKeep(t *testing.T, fw *fakeWorker) []string {
 	t.Helper()
 	k, err := protocol.DecodePayload[protocol.CredentialKeep](fw.expect(protocol.MsgCredentialKeep, 3*time.Second))
@@ -30,20 +30,20 @@ func expectKeep(t *testing.T, fw *fakeWorker) []string {
 	}
 	var out []string
 	for _, l := range k.Leases {
-		out = append(out, l.ProfileID)
+		out = append(out, l.SubscriptionID)
 	}
 	slices.Sort(out)
 	return out
 }
 
-func setProfileStatus(t *testing.T, st store.Store, id, status, reason string) {
+func setSubscriptionStatus(t *testing.T, st store.Store, id string, status protocol.SubscriptionStatus, reason string) {
 	t.Helper()
-	p, err := st.GetCredentialProfile(context.Background(), id)
+	p, err := st.GetSubscription(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.Status, p.CooldownReason = status, reason
-	if err := st.UpdateCredentialProfile(context.Background(), p); err != nil {
+	if err := st.UpdateSubscription(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -51,17 +51,17 @@ func setProfileStatus(t *testing.T, st store.Store, id, status, reason string) {
 // Every subscription that isn't disabled gets one keeper among the connected machines
 // with its CLI installed; a keeper stays while it's connected, a disconnect moves what
 // it kept, and a machine is sent its set only when the set changes.
-func TestVaultKeeperAssignment(t *testing.T) {
+func TestSubscriptionKeeperAssignment(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	th.h.hostname = func() string { return "hub-host" }
 	ctx := context.Background()
 	now := time.Now().UTC()
-	addVaultProfile(t, th.h, "c1", "claude", "Claude 1", now)
-	addVaultProfile(t, th.h, "x1", "codex", "Codex 1", now)
-	addVaultProfile(t, th.h, "g1", "grok", "Grok 1", now)
-	addVaultProfile(t, th.h, "off", "claude", "Claude off", now)
-	setProfileStatus(t, th.st, "off", store.CredStatusDisabled, "")
+	addSubscription(t, th.h, "c1", "claude", "Claude 1", now)
+	addSubscription(t, th.h, "x1", "codex", "Codex 1", now)
+	addSubscription(t, th.h, "g1", "grok", "Grok 1", now)
+	addSubscription(t, th.h, "off", "claude", "Claude off", now)
+	setSubscriptionStatus(t, th.st, "off", protocol.SubscriptionStatusDisabled, "")
 
 	// The only machine with claude keeps the claude subscription; nobody has grok.
 	beta := th.connectWithAgents(t, "w-beta", "beta", "claude")
@@ -106,15 +106,15 @@ func TestVaultKeeperAssignment(t *testing.T) {
 
 	// A probe lease carries the subscription and takes no run slot.
 	th.h.assignKeepers(ctx)
-	p, _ := th.st.GetCredentialProfile(ctx, "c1")
+	p, _ := th.st.GetSubscription(ctx, "c1")
 	if p.ActiveSlots != 0 {
 		t.Fatalf("keeping took a run slot: %d", p.ActiveSlots)
 	}
 }
 
 // The hub's own machine is preferred as a new subscription's keeper; the lease it is
-// sent opens the profile's bundle.
-func TestVaultKeeperPrefersHubMachine(t *testing.T) {
+// sent opens the subscription's bundle.
+func TestSubscriptionKeeperPrefersHubMachine(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	th.h.hostname = func() string { return "zulu" }
@@ -129,13 +129,13 @@ func TestVaultKeeperPrefersHubMachine(t *testing.T) {
 	}
 	alpha.drain(protocol.MsgCredentialKeep, 200*time.Millisecond)
 	zulu.drain(protocol.MsgCredentialKeep, 50*time.Millisecond)
-	addVaultProfile(t, th.h, "c1", "claude", "Claude 1", time.Now().UTC())
+	addSubscription(t, th.h, "c1", "claude", "Claude 1", time.Now().UTC())
 	th.h.assignKeepers(context.Background())
 	k, err := protocol.DecodePayload[protocol.CredentialKeep](zulu.expect(protocol.MsgCredentialKeep, 3*time.Second))
 	if err != nil || len(k.Leases) != 1 {
 		t.Fatalf("zulu keep = %+v %v", k, err)
 	}
-	if l := k.Leases[0]; l.ProfileID != "c1" || l.ProfileName != "Claude 1" || l.Provider != "claude" || l.EnvVars["SYRE_TEST_ACCOUNT"] != "c1" {
+	if l := k.Leases[0]; l.SubscriptionID != "c1" || l.SubscriptionName != "Claude 1" || l.Provider != "claude" || l.EnvVars["SYRE_TEST_ACCOUNT"] != "c1" {
 		t.Fatalf("probe lease = %+v", l)
 	}
 	if got := alpha.drain(protocol.MsgCredentialKeep, 200*time.Millisecond); len(got) != 0 {
@@ -144,8 +144,8 @@ func TestVaultKeeperPrefersHubMachine(t *testing.T) {
 }
 
 // The fleet's accounts are one per subscription, whichever machines can run it: the
-// keeper's report under the profile's name, a placeholder until one is read, the first
-// profile of each agent as its default, an expired profile signed out. A report for a
+// keeper's report under the subscription's name, a placeholder until one is read, the first
+// subscription of each agent as its default, an expired subscription signed out. A report for a
 // subscription the machine doesn't keep is dropped.
 func TestFleetAccountsOnePerSubscription(t *testing.T) {
 	t.Parallel()
@@ -153,11 +153,11 @@ func TestFleetAccountsOnePerSubscription(t *testing.T) {
 	th.h.hostname = func() string { return "hub-host" }
 	ctx := context.Background()
 	t0 := time.Now().UTC()
-	addVaultProfile(t, th.h, "c1", "claude", "Claude Work", t0)
-	addVaultProfile(t, th.h, "c2", "claude", "Claude Home", t0.Add(time.Second))
-	addVaultProfile(t, th.h, "x1", "codex", "Codex", t0)
-	addVaultProfile(t, th.h, "g1", "grok", "Grok", t0)
-	setProfileStatus(t, th.st, "x1", store.CredStatusExpired, "token revoked")
+	addSubscription(t, th.h, "c1", "claude", "Claude Work", t0)
+	addSubscription(t, th.h, "c2", "claude", "Claude Home", t0.Add(time.Second))
+	addSubscription(t, th.h, "x1", "codex", "Codex", t0)
+	addSubscription(t, th.h, "g1", "grok", "Grok", t0)
+	setSubscriptionStatus(t, th.st, "x1", protocol.SubscriptionStatusExpired, "token revoked")
 
 	w1 := th.connectWithAgents(t, "w1", "alpha", "claude")
 	w2 := th.connectWithAgents(t, "w2", "beta", "claude", "codex")
@@ -193,7 +193,7 @@ func TestFleetAccountsOnePerSubscription(t *testing.T) {
 		byID[a.ID] = a
 	}
 	if len(accts) != 4 {
-		t.Fatalf("fleet accounts %d, want one per profile (4): %+v", len(accts), accts)
+		t.Fatalf("fleet accounts %d, want one per subscription (4): %+v", len(accts), accts)
 	}
 	if a := byID["c1"]; a.Label != "Claude Work" || a.Agent != "claude" || a.Plan != "max" || !a.IsDefault || a.Auth.State != protocol.AuthOK {
 		t.Fatalf("c1 = %+v", a)

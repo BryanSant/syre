@@ -5,7 +5,7 @@ import { E2E_STATE_FILE } from './global-setup';
 /**
  * Subscription-only acceptance flow (SYR-8Y5PS): chat with a logged-in agent CLI account and
  * no API key anywhere. syred runs with --enable-mock-driver and agent discovery disabled,
- * so the only subscriptions are the hub-seeded Credential Vault profiles "mock" and
+ * so the only subscriptions are the hub-seeded subscriptions "mock" and
  * "mock2" (one fleet-wide entry each, SYR-2Q6YJ); prompt directives drive the
  * scripted behaviour (see internal/worker/chat/mock.go).
  *
@@ -267,14 +267,14 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(chat.getByTestId('send-button')).toBeVisible();
   });
 
-  test('fail auth: the error card offers to sign the vaulted subscription in again', async ({ page }) => {
+  test('fail auth: the error card offers to sign the subscription in again', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
     await send(chat, 'FAIL_AUTH');
 
     const card = chat.locator('[data-error-kind="auth"]');
     await expect(card.getByTestId('error-title')).toHaveText('Mock 2 needs you to sign in again');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'failed');
-    // mock2 is a Credential Vault profile: Sign in again opens the vault sign-in dialog for it
+    // mock2 is a subscription: Sign in again opens the sign-in dialog for it
     // (no per-machine command any more, SYR-2Q6YJ).
     await expect(card.getByTestId('relogin-command')).toHaveCount(0);
     await card.getByTestId('error-sign-in').click();

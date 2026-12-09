@@ -469,8 +469,8 @@ func (h *Hub) broadcastFleetUpdate(kind protocol.FleetKind, item any) {
 		p.Audit = item
 	case protocol.FleetKindAgentAccounts:
 		p.Accounts = item
-	case protocol.FleetKindCredentials:
-		p.Credentials = item
+	case protocol.FleetKindSubscriptions:
+		p.Subscriptions = item
 	case protocol.FleetKindAgentProfiles:
 		p.AgentProfiles = item
 	case protocol.FleetKindChatSession:

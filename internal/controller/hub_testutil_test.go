@@ -76,7 +76,7 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 	if err := h.compose(composeConfig{gitDir: filepath.Join(filepath.Dir(dbPath), "git"), git: githost.Config{PollInterval: -1}}); err != nil {
 		t.Fatal(err)
 	}
-	// The vault key lives beside the database, as a real hub's does, so a restarted hub
+	// The secret key lives beside the database, as a real hub's does, so a restarted hub
 	// (newTestHubAt on the same file) still opens its subscriptions.
 	box, err := secrets.Load(filepath.Join(filepath.Dir(dbPath), "hub-secret.key"))
 	if err != nil {
@@ -286,7 +286,7 @@ func (th *testHub) dialPeer(t *testing.T, path string, paused bool) *fakeWorker 
 }
 
 // connectWorker dials and waits until the hub registers the worker under wantID. Each
-// agent it has gets a subscription in the vault, read, if it has none
+// agent it has gets a subscription, read, if it has none
 // (provideSubscriptions).
 func (th *testHub) connectWorker(t *testing.T, info protocol.WorkerInfo, active []protocol.ActiveTaskInfo, wantID string) *fakeWorker {
 	t.Helper()

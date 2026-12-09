@@ -8,18 +8,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func (s *SQLiteStore) CreateCredentialProfile(ctx context.Context, p store.CredentialProfile) (store.CredentialProfile, error) {
+func (s *SQLiteStore) CreateSubscription(ctx context.Context, p store.Subscription) (store.Subscription, error) {
 	now := time.Now().UTC()
-	// The id is the caller's: the encrypted payload is sealed for it (store.NewCredentialProfileID).
+	// The id is the caller's: the encrypted payload is sealed for it (store.NewSubscriptionID).
 	if strings.TrimSpace(p.ID) == "" {
-		return store.CredentialProfile{}, errors.New("insert credential profile: the id is required")
+		return store.Subscription{}, errors.New("insert subscription: the id is required")
 	}
 	p.Version = 0
-	if strings.TrimSpace(p.Status) == "" {
-		p.Status = store.CredStatusActive
+	if p.Status == "" {
+		p.Status = protocol.SubscriptionStatusActive
 	}
 	if p.MaxConcurrentSlots <= 0 {
 		p.MaxConcurrentSlots = 2
@@ -42,7 +43,7 @@ func (s *SQLiteStore) CreateCredentialProfile(ctx context.Context, p store.Crede
 		refreshInt = 1
 	}
 	_, err := s.exec(ctx, `
-		INSERT INTO credential_profiles (
+		INSERT INTO subscriptions (
 			id, name, provider, auth_type, encrypted_payload,
 			expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
 			max_concurrent_slots, active_slots, created_at, updated_at, version
@@ -53,16 +54,16 @@ func (s *SQLiteStore) CreateCredentialProfile(ctx context.Context, p store.Crede
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return store.CredentialProfile{}, fmt.Errorf("credential profile %q already exists: %w", p.Name, store.ErrConflict)
+			return store.Subscription{}, fmt.Errorf("subscription %q already exists: %w", p.Name, store.ErrConflict)
 		}
-		return store.CredentialProfile{}, fmt.Errorf("insert credential profile: %w", err)
+		return store.Subscription{}, fmt.Errorf("insert subscription: %w", err)
 	}
 	return p, nil
 }
 
-func scanCredentialProfile(row interface{ Scan(...any) error }) (store.CredentialProfile, error) {
+func scanSubscription(row interface{ Scan(...any) error }) (store.Subscription, error) {
 	var (
-		p                store.CredentialProfile
+		p                store.Subscription
 		expAt, coolAt    sql.NullString
 		refreshInt       int
 		createdAt, updAt string
@@ -73,7 +74,7 @@ func scanCredentialProfile(row interface{ Scan(...any) error }) (store.Credentia
 		&p.MaxConcurrentSlots, &p.ActiveSlots, &createdAt, &updAt, &p.Version,
 	)
 	if err != nil {
-		return store.CredentialProfile{}, err
+		return store.Subscription{}, err
 	}
 	p.ExpiresAt = parseTimePtr(expAt)
 	p.CooldownUntil = parseTimePtr(coolAt)
@@ -83,25 +84,25 @@ func scanCredentialProfile(row interface{ Scan(...any) error }) (store.Credentia
 	return p, nil
 }
 
-func (s *SQLiteStore) GetCredentialProfile(ctx context.Context, idOrName string) (store.CredentialProfile, error) {
+func (s *SQLiteStore) GetSubscription(ctx context.Context, idOrName string) (store.Subscription, error) {
 	row := s.queryRow(ctx, `
 		SELECT id, name, provider, auth_type, encrypted_payload,
 		       expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
 		       max_concurrent_slots, active_slots, created_at, updated_at, version
-		FROM credential_profiles
+		FROM subscriptions
 		WHERE id = ? OR name = ?
 		LIMIT 1`, idOrName, idOrName)
-	p, err := scanCredentialProfile(row)
+	p, err := scanSubscription(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.CredentialProfile{}, store.ErrNotFound
+		return store.Subscription{}, store.ErrNotFound
 	}
 	if err != nil {
-		return store.CredentialProfile{}, fmt.Errorf("get credential profile %q: %w", idOrName, err)
+		return store.Subscription{}, fmt.Errorf("get subscription %q: %w", idOrName, err)
 	}
 	return p, nil
 }
 
-func (s *SQLiteStore) ListCredentialProfiles(ctx context.Context, f store.CredentialProfileFilter) ([]store.CredentialProfile, error) {
+func (s *SQLiteStore) ListSubscriptions(ctx context.Context, f store.SubscriptionFilter) ([]store.Subscription, error) {
 	var (
 		where []string
 		args  []any
@@ -110,15 +111,15 @@ func (s *SQLiteStore) ListCredentialProfiles(ctx context.Context, f store.Creden
 		where = append(where, "provider = ?")
 		args = append(args, p)
 	}
-	if st := strings.TrimSpace(f.Status); st != "" {
+	if f.Status != "" {
 		where = append(where, "status = ?")
-		args = append(args, st)
+		args = append(args, string(f.Status))
 	}
 	q := `
 		SELECT id, name, provider, auth_type, encrypted_payload,
 		       expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
 		       max_concurrent_slots, active_slots, created_at, updated_at, version
-		FROM credential_profiles`
+		FROM subscriptions`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -126,26 +127,26 @@ func (s *SQLiteStore) ListCredentialProfiles(ctx context.Context, f store.Creden
 
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list credential profiles: %w", err)
+		return nil, fmt.Errorf("list subscriptions: %w", err)
 	}
 	defer rows.Close()
 
-	out := []store.CredentialProfile{}
+	out := []store.Subscription{}
 	for rows.Next() {
-		p, err := scanCredentialProfile(rows)
+		p, err := scanSubscription(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan credential profile: %w", err)
+			return nil, fmt.Errorf("scan subscription: %w", err)
 		}
 		out = append(out, p)
 	}
 	return out, rows.Err()
 }
 
-// UpdateCredentialProfile writes p over the row it was read from: when another writer
+// UpdateSubscription writes p over the row it was read from: when another writer
 // changed the row since (its version moved on), nothing is written and the error is
-// store.ErrStale (store.MutateCredentialProfile re-reads and retries). Slot counts are
-// not written here; AcquireCredentialSlot and ReleaseCredentialSlot own them.
-func (s *SQLiteStore) UpdateCredentialProfile(ctx context.Context, p store.CredentialProfile) error {
+// store.ErrStale (store.MutateSubscription re-reads and retries). Slot counts are
+// not written here; AcquireSubscriptionSlot and ReleaseSubscriptionSlot own them.
+func (s *SQLiteStore) UpdateSubscription(ctx context.Context, p store.Subscription) error {
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = time.Now().UTC()
 	}
@@ -161,7 +162,7 @@ func (s *SQLiteStore) UpdateCredentialProfile(ctx context.Context, p store.Crede
 		refreshInt = 1
 	}
 	res, err := s.exec(ctx, `
-		UPDATE credential_profiles SET
+		UPDATE subscriptions SET
 			name = ?, provider = ?, auth_type = ?, encrypted_payload = ?,
 			expires_at = ?, refresh_supported = ?, status = ?,
 			cooldown_until = ?, cooldown_reason = ?,
@@ -175,27 +176,27 @@ func (s *SQLiteStore) UpdateCredentialProfile(ctx context.Context, p store.Crede
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return fmt.Errorf("credential profile %q already exists: %w", p.Name, store.ErrConflict)
+			return fmt.Errorf("subscription %q already exists: %w", p.Name, store.ErrConflict)
 		}
-		return fmt.Errorf("update credential profile %q: %w", p.ID, err)
+		return fmt.Errorf("update subscription %q: %w", p.ID, err)
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
 		return nil
 	}
 	var exists int
-	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM credential_profiles WHERE id = ?`, p.ID).Scan(&exists); err != nil {
-		return fmt.Errorf("update credential profile %q: %w", p.ID, err)
+	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM subscriptions WHERE id = ?`, p.ID).Scan(&exists); err != nil {
+		return fmt.Errorf("update subscription %q: %w", p.ID, err)
 	}
 	if exists == 0 {
 		return store.ErrNotFound
 	}
-	return fmt.Errorf("update credential profile %q: %w", p.ID, store.ErrStale)
+	return fmt.Errorf("update subscription %q: %w", p.ID, store.ErrStale)
 }
 
-func (s *SQLiteStore) DeleteCredentialProfile(ctx context.Context, id string) error {
-	res, err := s.exec(ctx, `DELETE FROM credential_profiles WHERE id = ? OR name = ?`, id, id)
+func (s *SQLiteStore) DeleteSubscription(ctx context.Context, id string) error {
+	res, err := s.exec(ctx, `DELETE FROM subscriptions WHERE id = ? OR name = ?`, id, id)
 	if err != nil {
-		return fmt.Errorf("delete credential profile %q: %w", id, err)
+		return fmt.Errorf("delete subscription %q: %w", id, err)
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
@@ -204,14 +205,14 @@ func (s *SQLiteStore) DeleteCredentialProfile(ctx context.Context, id string) er
 	return nil
 }
 
-// AcquireCredentialSlot takes one run slot of a subscription that can run (active, or
+// AcquireSubscriptionSlot takes one run slot of a subscription that can run (active, or
 // cooling down: the hub decides when a cooling-down one is used) and has a slot free.
-func (s *SQLiteStore) AcquireCredentialSlot(ctx context.Context, id string) (bool, error) {
+func (s *SQLiteStore) AcquireSubscriptionSlot(ctx context.Context, id string) (bool, error) {
 	res, err := s.exec(ctx, `
-		UPDATE credential_profiles
+		UPDATE subscriptions
 		SET active_slots = active_slots + 1, updated_at = ?
 		WHERE id = ? AND status IN (?, ?) AND active_slots < max_concurrent_slots`,
-		formatTime(time.Now().UTC()), id, store.CredStatusActive, store.CredStatusCoolingDown,
+		formatTime(time.Now().UTC()), id, protocol.SubscriptionStatusActive, protocol.SubscriptionStatusCoolingDown,
 	)
 	if err != nil {
 		return false, fmt.Errorf("acquire credential slot %q: %w", id, err)
@@ -220,9 +221,9 @@ func (s *SQLiteStore) AcquireCredentialSlot(ctx context.Context, id string) (boo
 	return n > 0, nil
 }
 
-func (s *SQLiteStore) ReleaseCredentialSlot(ctx context.Context, id string) error {
+func (s *SQLiteStore) ReleaseSubscriptionSlot(ctx context.Context, id string) error {
 	_, err := s.exec(ctx, `
-		UPDATE credential_profiles
+		UPDATE subscriptions
 		SET active_slots = CASE WHEN active_slots > 0 THEN active_slots - 1 ELSE 0 END,
 		    updated_at = ?
 		WHERE id = ?`,
@@ -234,21 +235,21 @@ func (s *SQLiteStore) ReleaseCredentialSlot(ctx context.Context, id string) erro
 	return nil
 }
 
-func (s *SQLiteStore) ResetAllCredentialActiveSlots(ctx context.Context) error {
-	_, err := s.exec(ctx, `UPDATE credential_profiles SET active_slots = 0 WHERE active_slots != 0`)
+func (s *SQLiteStore) ResetAllSubscriptionActiveSlots(ctx context.Context) error {
+	_, err := s.exec(ctx, `UPDATE subscriptions SET active_slots = 0 WHERE active_slots != 0`)
 	if err != nil {
 		return fmt.Errorf("reset credential active slots: %w", err)
 	}
 	return nil
 }
 
-func (s *SQLiteStore) RecoverExpiredCredentialCooldowns(ctx context.Context, now time.Time) (int64, error) {
+func (s *SQLiteStore) RecoverExpiredSubscriptionCooldowns(ctx context.Context, now time.Time) (int64, error) {
 	ts := formatTime(now)
 	res, err := s.exec(ctx, `
-		UPDATE credential_profiles
+		UPDATE subscriptions
 		SET status = ?, cooldown_until = NULL, cooldown_reason = '', updated_at = ?, version = version + 1
 		WHERE status = ? AND cooldown_until IS NOT NULL AND cooldown_until <= ?`,
-		store.CredStatusActive, ts, store.CredStatusCoolingDown, ts,
+		protocol.SubscriptionStatusActive, ts, protocol.SubscriptionStatusCoolingDown, ts,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("recover credential cooldowns: %w", err)

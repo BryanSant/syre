@@ -76,7 +76,7 @@ func (d *Daemon) initChat() {
 	// at every start.
 	opts := chat.AccountOptions{Logger: d.logger}
 	if dir := d.stateDir(); dir != "" {
-		opts.SlotRoot = filepath.Join(dir, "vault-keep")
+		opts.SlotRoot = filepath.Join(dir, "subscription-keep")
 	}
 	status := chatStatusChecker
 	if agentDiscoveryDisabled() {
@@ -452,7 +452,7 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 				tasks = d.runner.RefreshCredential(p.Lease)
 			}
 			if chats > 0 || tasks > 0 {
-				d.logger.Debug("refreshed active credential slots", "profile_id", p.Lease.ProfileID, "chats", chats, "tasks", tasks)
+				d.logger.Debug("refreshed active credential slots", "subscription_id", p.Lease.SubscriptionID, "chats", chats, "tasks", tasks)
 			}
 		} else {
 			d.logger.Warn("decode credential.refresh failed", "err", err)

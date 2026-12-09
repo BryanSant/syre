@@ -13,10 +13,10 @@ type AgentSetupMode string
 
 const (
 	// SetupManaged (default) builds a clean, self-contained slot dir containing only
-	// Syre's compiled AgentProfile + vaulted auth + workspace pre-trust metadata.
+	// Syre's compiled AgentProfile + subscription auth + workspace pre-trust metadata.
 	SetupManaged AgentSetupMode = "managed"
 	// SetupLayered seeds the slot dir from an explicit host config allowlist (never
-	// session transcripts/caches/DBs) and overlays Syre's AgentProfile + vaulted auth.
+	// session transcripts/caches/DBs) and overlays Syre's AgentProfile + subscription auth.
 	SetupLayered AgentSetupMode = "layered"
 	// SetupHostSpecific runs against the host's native CLI config dir directly.
 	SetupHostSpecific AgentSetupMode = "host_specific"

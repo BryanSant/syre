@@ -61,12 +61,12 @@ type runningTask struct {
 	// ended, its git summary taken and its final status sent).
 	done chan struct{}
 	// deadline is the task timeout; it does not run while the task is suspended.
-	deadline      *taskDeadline
-	cleanupFiles  []string
-	credCleanup   func()
-	credProfileID string
-	credProvider  string
-	credSlotDir   string
+	deadline           *taskDeadline
+	cleanupFiles       []string
+	credCleanup        func()
+	credSubscriptionID string
+	credProvider       string
+	credSlotDir        string
 
 	// Shell integration (Syre terminals): marks are parsed out of the PTY stream.
 	shellParser  *shellint.Parser
@@ -143,11 +143,11 @@ func (r *Runner) SetMachineName(name string) {
 	r.mu.Unlock()
 }
 
-// RefreshCredential rewrites, in each running task's slot leased lease.ProfileID, the
+// RefreshCredential rewrites, in each running task's slot leased lease.SubscriptionID, the
 // credential files the slot holds (providers.RefreshSlotFiles), so a long run picks up
 // rotated tokens without interruption. It returns how many tasks it refreshed.
 func (r *Runner) RefreshCredential(lease protocol.CredentialLease) int {
-	if r == nil || strings.TrimSpace(lease.ProfileID) == "" || len(lease.Files) == 0 {
+	if r == nil || strings.TrimSpace(lease.SubscriptionID) == "" || len(lease.Files) == 0 {
 		return 0
 	}
 	type target struct {
@@ -158,7 +158,7 @@ func (r *Runner) RefreshCredential(lease protocol.CredentialLease) int {
 	r.mu.RLock()
 	var targets []target
 	for _, rt := range r.tasks {
-		if rt.credProfileID == lease.ProfileID && rt.credSlotDir != "" {
+		if rt.credSubscriptionID == lease.SubscriptionID && rt.credSlotDir != "" {
 			targets = append(targets, target{
 				taskID:   rt.id,
 				provider: cmp.Or(rt.credProvider, lease.Provider),
@@ -171,7 +171,7 @@ func (r *Runner) RefreshCredential(lease protocol.CredentialLease) int {
 	for _, t := range targets {
 		n, err := providers.RefreshSlotFiles(t.provider, t.slotDir, lease.Files)
 		if err != nil {
-			r.logger.Warn("refresh task credential slot failed", "task_id", t.taskID, "profile_id", lease.ProfileID, "err", err)
+			r.logger.Warn("refresh task credential slot failed", "task_id", t.taskID, "subscription_id", lease.SubscriptionID, "err", err)
 			continue
 		}
 		if n > 0 {
@@ -558,15 +558,15 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		return fmt.Errorf("task %s: %s", req.TaskID, reason)
 	}
 
-	// Ephemeral Credential Vault lease + Agent Profile slot builder (SYR-N1YZ4, SYR-8WRQY):
+	// Ephemeral subscription lease + Agent Profile slot builder (SYR-N1YZ4, SYR-8WRQY):
 	// materialize into an isolated 0700 directory and guarantee removal on exit or early failure.
 	var (
-		acctEnv       []string
-		cliExtraArgs  []string
-		credCleanup   func()
-		credProfileID string
-		credProvider  string
-		credSlotDir   string
+		acctEnv            []string
+		cliExtraArgs       []string
+		credCleanup        func()
+		credSubscriptionID string
+		credProvider       string
+		credSlotDir        string
 	)
 	cleanupCred := func() {
 		if credCleanup != nil {
@@ -619,7 +619,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		acctEnv = leaseEnv
 		cliExtraArgs = extraArgs
 		if req.CredentialLease != nil {
-			credProfileID = req.CredentialLease.ProfileID
+			credSubscriptionID = req.CredentialLease.SubscriptionID
 			credProvider = provName
 			credSlotDir = slotDir
 		}
@@ -722,27 +722,27 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	}
 
 	rt := &runningTask{
-		done:             make(chan struct{}),
-		id:               req.TaskID,
-		issueSID:         req.IssueSID,
-		agent:            req.Agent,
-		model:            req.Model,
-		effectiveDir:     effectiveDir,
-		checkouts:        taskCheckouts,
-		checkoutBaseSHAs: checkoutBaseSHAs,
-		baseSHA:          baseSHA,
-		startedAt:        time.Now().UTC(),
-		pty:              proc,
-		ring:             NewRingBuffer(DefaultRingBufferSize),
-		scroll:           r.openScrollback(req.TaskID),
-		cancelFunc:       cancel,
-		deadline:         deadline,
-		cleanupFiles:     spec.CleanupFiles,
-		credCleanup:      credCleanup,
-		credProfileID:    credProfileID,
-		credProvider:     credProvider,
-		credSlotDir:      credSlotDir,
-		status:           protocol.TaskStatusRunning,
+		done:               make(chan struct{}),
+		id:                 req.TaskID,
+		issueSID:           req.IssueSID,
+		agent:              req.Agent,
+		model:              req.Model,
+		effectiveDir:       effectiveDir,
+		checkouts:          taskCheckouts,
+		checkoutBaseSHAs:   checkoutBaseSHAs,
+		baseSHA:            baseSHA,
+		startedAt:          time.Now().UTC(),
+		pty:                proc,
+		ring:               NewRingBuffer(DefaultRingBufferSize),
+		scroll:             r.openScrollback(req.TaskID),
+		cancelFunc:         cancel,
+		deadline:           deadline,
+		cleanupFiles:       spec.CleanupFiles,
+		credCleanup:        credCleanup,
+		credSubscriptionID: credSubscriptionID,
+		credProvider:       credProvider,
+		credSlotDir:        credSlotDir,
+		status:             protocol.TaskStatusRunning,
 	}
 	if spec.ShellIntegration && integ != nil {
 		rt.shellParser = &shellint.Parser{}

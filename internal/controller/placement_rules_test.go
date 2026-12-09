@@ -201,7 +201,7 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 		}
 		return a
 	}
-	addAccountProfiles(t, th.h, acct("claude", true, 0, false), acct("claude2", false, 0, false))
+	addAccountSubscriptions(t, th.h, acct("claude", true, 0, false), acct("claude2", false, 0, false))
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude"}
 	info.ChatAgents = []string{"claude"}

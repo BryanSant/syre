@@ -97,10 +97,10 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// mockLease is a vaulted mock subscription lease (the mock provider writes no files).
+// mockLease is a mock subscription lease (the mock provider writes no files).
 func mockLease(id string) *protocol.CredentialLease {
 	return &protocol.CredentialLease{
-		ProfileID: id, ProfileName: id, Provider: MockAgent,
+		SubscriptionID: id, SubscriptionName: id, Provider: MockAgent,
 		EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": id},
 	}
 }

@@ -1,11 +1,11 @@
 # Isolated Agent Profiles & Canonical Agent Setup Compiler
 
 Status: implemented (2026-12-04, `SYR-8WRQY-isolated-agent-profiles`).  
-Prerequisite (implemented): [Credential Vault, Relayed Auth & Ephemeral Fleet Injection](./credential-vault.md) (`SYR-N1YZ4-credential-vault`).
+Prerequisite (implemented): [Subscriptions, Relayed Auth & Ephemeral Fleet Injection](./subscriptions.md) (`SYR-N1YZ4`).
 
 ## Problem
 
-The Centralized Credential Vault (`SYR-N1YZ4`) eliminates per-machine CLI logins by materializing vaulted credentials into isolated per-task and per-chat config directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`, `MUSE_AUTH_PATH`, `XDG_CONFIG_HOME`).
+Subscriptions (`SYR-N1YZ4`) eliminate per-machine CLI logins by materializing each subscription's credentials into isolated per-task and per-chat config directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`, `MUSE_AUTH_PATH`, `XDG_CONFIG_HOME`).
 
 However, agent behavior across a multi-machine fleet still drifts when each host carries different local `CLAUDE.md` / `AGENTS.md` directives, skills, plugins, and MCP server configs—or conversely, when a hermetic container/slot hides a legitimate machine-local capability (such as an Xcode MCP on macOS).
 
@@ -17,15 +17,15 @@ Every Syre-managed run resolves an `AgentSetupMode` with precedence **Issue > Pr
 
 1. **`managed` (Default):**
    - Starts from an empty isolated slot directory (`<slotDir>/<provider>/`).
-   - Materializes **only** active vaulted auth + compiled Syre `AgentProfile` (directives, tag-filtered skills, managed MCP servers, provider-keyed plugins) + workspace pre-trust metadata.
+   - Materializes **only** active subscription auth + compiled Syre `AgentProfile` (directives, tag-filtered skills, managed MCP servers, provider-keyed plugins) + workspace pre-trust metadata.
    - Host dotfiles (`~/.claude`, `~/.codex`, etc.) are never read. Every worker across Linux, macOS, and Windows behaves identically with minimal baseline token overhead.
 2. **`layered`:**
    - Seeds `<slotDir>/<provider>/` from an **explicit host config allowlist** (`CLAUDE.md`, `settings.json`, `settings.local.json`, `.claude.json`, `skills/`, `agents/`, `commands/`, `plugins/`, `config.toml`, `AGENTS.md`, `mcp.json`).
    - **Never copies** session/transcript/cache/DB directories (`projects/`, `sessions/`, `session-state/`, `conversations/`, `file-history/`, `debug/`, `cache/`, `*.db`) so slot setup stays fast (~10ms) even on hosts with multi-GB CLI histories.
-   - Overlays Syre's compiled `AgentProfile` on top (deep-merging `mcpServers` so machine-local MCPs like Xcode remain available alongside Syre MCPs, appending Syre directives, and writing active vaulted auth).
+   - Overlays Syre's compiled `AgentProfile` on top (deep-merging `mcpServers` so machine-local MCPs like Xcode remain available alongside Syre MCPs, appending Syre directives, and writing active subscription auth).
 3. **`host_specific`:**
    - Does not override `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `XDG_CONFIG_HOME`.
-   - Uses the host user's native CLI configuration directly, injecting vaulted env-based auth only when explicitly overridden.
+   - Uses the host user's native CLI configuration directly, injecting subscription env-based auth only when explicitly overridden.
    - Aligns cleanly with host-native observation and resuming external (non-Syre) sessions.
 
 ### 2. Hub Database Schema (`internal/store/sqlite/migrations/001_schema.sql`)

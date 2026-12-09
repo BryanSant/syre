@@ -214,8 +214,8 @@ observes while they run or wait for input, any of these whose own turn is over w
 sub-agents still run, and the factory domains' work running there (pipeline runs). A session
 idle at its prompt takes none, and neither does an Orchestrator chat (`fleet_tools`): the
 control plane never takes a machine's room, its machine's policy never refuses it, and syred's
-memory watchdog never sheds it. The vault's run slots (`max_concurrent_slots`,
-[credential-vault.md](credential-vault.md)) are a separate count. The fleet views show this
+memory watchdog never sheds it. A subscription's run slots (`max_concurrent_slots`,
+[subscriptions.md](subscriptions.md)) are a separate count. The fleet views show this
 count as a machine's active sessions, and the fleet's as their sum.
 
 **The gate** (`gate`), in order; the first refusal is the answer:

@@ -54,7 +54,7 @@ type xaiBalances struct {
 }
 
 // SetSecretBox gives the hub the box that seals per-account secrets and starts the
-// centralized Credential Vault OAuth refresher loop.
+// subscriptions' OAuth refresher loop.
 func (h *Hub) SetSecretBox(b *secrets.Box) {
 	h.secretBox = b
 	h.startCredentialRefresher()
@@ -254,7 +254,7 @@ func (h *Hub) isGrokAccount(ctx context.Context, accountID string) bool {
 	if accountID == "" {
 		return false
 	}
-	p, err := h.store.GetCredentialProfile(ctx, accountID)
+	p, err := h.store.GetSubscription(ctx, accountID)
 	return err == nil && p.ID == accountID && p.Provider == "grok"
 }
 

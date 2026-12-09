@@ -24,11 +24,11 @@ func TestRefreshedCredentialReachesOnlyItsHolders(t *testing.T) {
 	bundle := &protocol.CredentialBundle{Files: map[string][]byte{
 		".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"tok","refreshToken":"secret-ref"}}`),
 	}}
-	p, err := h.saveHarvestedCredential(ctx, "claude-personal", "claude", store.CredAuthOAuthBundle, bundle, nil, true, 2)
+	p, err := h.saveHarvestedSubscription(ctx, "claude-personal", "claude", protocol.SubscriptionAuthOAuthBundle, bundle, nil, true, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := h.saveHarvestedCredential(ctx, "claude-work", "claude", store.CredAuthOAuthBundle, bundle, nil, true, 2)
+	other, err := h.saveHarvestedSubscription(ctx, "claude-work", "claude", protocol.SubscriptionAuthOAuthBundle, bundle, nil, true, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +44,10 @@ func TestRefreshedCredentialReachesOnlyItsHolders(t *testing.T) {
 	for id, wc := range conns {
 		h.workers[id] = wc
 	}
-	if h.vaultLeases == nil {
-		h.vaultLeases = map[string]string{}
+	if h.subscriptionLeases == nil {
+		h.subscriptionLeases = map[string]string{}
 	}
-	h.vaultLeases["task:t1"] = p.ID
+	h.subscriptionLeases["task:t1"] = p.ID
 	h.workerMetrics["w-chat"] = &protocol.WorkerMetrics{OpenChats: []string{"c1"}}
 	h.workerMetrics["w-other"] = &protocol.WorkerMetrics{OpenChats: []string{"c2"}}
 	h.mu.Unlock()
@@ -80,8 +80,8 @@ func TestRefreshedCredentialReachesOnlyItsHolders(t *testing.T) {
 			t.Fatalf("%s got %d credential.refresh, want holder=%v", id, len(got), want)
 		}
 		for _, r := range got {
-			if r.Lease.ProfileID != p.ID {
-				t.Fatalf("%s got profile %s", id, r.Lease.ProfileID)
+			if r.Lease.SubscriptionID != p.ID {
+				t.Fatalf("%s got subscription %s", id, r.Lease.SubscriptionID)
 			}
 			if strings.Contains(string(r.Lease.Files[".credentials.json"]), "secret-ref") {
 				t.Fatalf("%s got the refresh token", id)

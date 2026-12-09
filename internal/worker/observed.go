@@ -559,7 +559,7 @@ func firstLine(s string, max int) string {
 var observedClaudeDirs = claudeConfigDirs
 
 // claudeConfigDirs lists the host's claude config dirs (host observation, independent of
-// the credential vault): syred's own CLAUDE_CONFIG_DIR, if set, ~/.claude, where a claude
+// the subscriptions): syred's own CLAUDE_CONFIG_DIR, if set, ~/.claude, where a claude
 // started in a plain terminal keeps its sessions, and any ~/.claude<N> with sessions in it.
 func claudeConfigDirs() []observe.ClaudeDir {
 	home, _ := os.UserHomeDir()

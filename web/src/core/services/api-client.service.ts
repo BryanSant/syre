@@ -5,11 +5,11 @@ import type {
   UpsertAgentProfileRequest,
 } from '../models/agent-profile.models';
 import type {
-  CreateCredentialRequest,
-  CredentialProfileMeta,
-  ImportCredentialRequest,
-  UpdateCredentialRequest,
-} from '../models/credential.models';
+  CreateSubscriptionRequest,
+  SubscriptionMeta,
+  ImportSubscriptionRequest,
+  UpdateSubscriptionRequest,
+} from '../models/subscription.models';
 import type {
   CurrentFile,
   EditorAvailability,
@@ -1136,7 +1136,7 @@ export class ApiClientService {
     });
   }
 
-  /** Every vaulted subscription, one entry each (worker_id is its keeper). */
+  /** Every subscription, one entry each (worker_id is its keeper). */
   listAgentAccounts(): Promise<{ accounts: FleetAccount[] }> {
     return this.request(CHAT_PROTOCOL.restAccounts);
   }
@@ -1759,24 +1759,24 @@ export class ApiClientService {
     return this.request(`/api/forges/${encodeURIComponent(host)}/device/${encodeURIComponent(id)}`);
   }
 
-  listCredentials(): Promise<{ credentials: CredentialProfileMeta[] }> {
-    return this.request('/api/credentials');
+  listSubscriptions(): Promise<{ subscriptions: SubscriptionMeta[] }> {
+    return this.request('/api/subscriptions');
   }
 
-  createCredential(req: CreateCredentialRequest): Promise<CredentialProfileMeta> {
-    return this.request('/api/credentials', { method: 'POST', body: JSON.stringify(req) });
+  createSubscription(req: CreateSubscriptionRequest): Promise<SubscriptionMeta> {
+    return this.request('/api/subscriptions', { method: 'POST', body: JSON.stringify(req) });
   }
 
-  updateCredential(id: string, req: UpdateCredentialRequest): Promise<CredentialProfileMeta> {
-    return this.request(`/api/credentials/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(req) });
+  updateSubscription(id: string, req: UpdateSubscriptionRequest): Promise<SubscriptionMeta> {
+    return this.request(`/api/subscriptions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(req) });
   }
 
-  deleteCredential(id: string): Promise<{ deleted: boolean }> {
-    return this.request(`/api/credentials/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  deleteSubscription(id: string): Promise<{ deleted: boolean }> {
+    return this.request(`/api/subscriptions/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
-  importCredentialFromWorker(req: ImportCredentialRequest): Promise<CredentialProfileMeta> {
-    return this.request('/api/credentials/import-from-worker', { method: 'POST', body: JSON.stringify(req) });
+  importSubscriptionFromMachine(req: ImportSubscriptionRequest): Promise<SubscriptionMeta> {
+    return this.request('/api/subscriptions/import-from-machine', { method: 'POST', body: JSON.stringify(req) });
   }
 
   listAgentProfiles(): Promise<{ profiles: AgentProfile[] }> {

@@ -29,9 +29,9 @@ func isolateHome(t *testing.T) string {
 	return home
 }
 
-// agentLease is a vaulted subscription lease of provider with no credentials.
+// agentLease is a subscription lease of provider with no credentials.
 func agentLease(id, label, provider string) protocol.CredentialLease {
-	return protocol.CredentialLease{ProfileID: id, ProfileName: label, Provider: provider}
+	return protocol.CredentialLease{SubscriptionID: id, SubscriptionName: label, Provider: provider}
 }
 
 // keptRegistry returns a registry (slots under a temp dir) keeping leases.
@@ -92,7 +92,7 @@ func TestAccountsKeep(t *testing.T) {
 	t.Cleanup(r.Close)
 	a := *mockLease("mock-a")
 	b := *mockLease("mock-b")
-	b.ProfileName = "A second"
+	b.SubscriptionName = "A second"
 
 	// Added.
 	if !r.Keep([]protocol.CredentialLease{a, b}) {

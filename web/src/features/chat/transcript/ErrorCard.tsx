@@ -175,7 +175,11 @@ export function ErrorCard(props: ErrorCardProps) {
           when={account()}
           fallback={
             <p class="fs-11.5 text-[var(--sy-text-secondary)]">
-              Add a subscription in Settings → Credential Vault.
+              Add a subscription in{' '}
+              <a href="/subscriptions" class="text-[var(--sy-blue)]" data-testid="error-subscriptions-link">
+                Subscriptions
+              </a>
+              .
             </p>
           }
         >
@@ -184,7 +188,11 @@ export function ErrorCard(props: ErrorCardProps) {
               when={a().auth?.method !== 'api_key'}
               fallback={
                 <p class="fs-11.5 text-[var(--sy-text-secondary)]">
-                  Update your API key in Settings → Credential Vault.
+                  Update your API key in{' '}
+                  <a href="/subscriptions" class="text-[var(--sy-blue)]" data-testid="error-subscriptions-link">
+                    Subscriptions
+                  </a>
+                  .
                 </p>
               }
             >

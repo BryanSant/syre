@@ -632,8 +632,8 @@ type ChatEventSearchResult struct {
 	Truncated bool             `json:"truncated,omitzero"`
 }
 
-// AgentAccountRecord is a vaulted subscription's last probe (JSON of protocol.AgentAccount);
-// AccountID is the credential profile's id, WorkerID the keeper machine that read it.
+// AgentAccountRecord is a subscription's last probe (JSON of protocol.AgentAccount);
+// AccountID is the subscription's id, WorkerID the keeper machine that read it.
 type AgentAccountRecord struct {
 	WorkerID  string    `json:"worker_id"`
 	AccountID string    `json:"account_id"`
@@ -1080,8 +1080,8 @@ type Store interface {
 	// folded into one), thought deltas are folded into one thought_delta.
 	CoalesceChatTurn(ctx context.Context, chatID, turnID string) error
 
-	// Each vaulted subscription's last probe, as its keeper machine reported it
-	// (agent.capabilities). A row goes with its credential profile.
+	// Each subscription's last probe, as its keeper machine reported it
+	// (agent.capabilities). A row goes with its subscription.
 	UpsertAgentAccount(ctx context.Context, a AgentAccountRecord) error
 	ListAgentAccounts(ctx context.Context) ([]AgentAccountRecord, error)
 
@@ -1224,16 +1224,16 @@ type Store interface {
 	ListMemory(ctx context.Context, scope string, limit int) ([]MemoryEntry, error)
 	DeleteMemory(ctx context.Context, scope, key string) error
 
-	// Credential Vault (docs/design/credential-vault.md, SYR-N1YZ4).
-	CreateCredentialProfile(ctx context.Context, p CredentialProfile) (CredentialProfile, error)
-	GetCredentialProfile(ctx context.Context, idOrName string) (CredentialProfile, error)
-	ListCredentialProfiles(ctx context.Context, f CredentialProfileFilter) ([]CredentialProfile, error)
-	UpdateCredentialProfile(ctx context.Context, p CredentialProfile) error
-	DeleteCredentialProfile(ctx context.Context, id string) error
-	AcquireCredentialSlot(ctx context.Context, id string) (bool, error)
-	ReleaseCredentialSlot(ctx context.Context, id string) error
-	ResetAllCredentialActiveSlots(ctx context.Context) error
-	RecoverExpiredCredentialCooldowns(ctx context.Context, now time.Time) (int64, error)
+	// Subscriptions (docs/design/subscriptions.md, SYR-N1YZ4).
+	CreateSubscription(ctx context.Context, p Subscription) (Subscription, error)
+	GetSubscription(ctx context.Context, idOrName string) (Subscription, error)
+	ListSubscriptions(ctx context.Context, f SubscriptionFilter) ([]Subscription, error)
+	UpdateSubscription(ctx context.Context, p Subscription) error
+	DeleteSubscription(ctx context.Context, id string) error
+	AcquireSubscriptionSlot(ctx context.Context, id string) (bool, error)
+	ReleaseSubscriptionSlot(ctx context.Context, id string) error
+	ResetAllSubscriptionActiveSlots(ctx context.Context) error
+	RecoverExpiredSubscriptionCooldowns(ctx context.Context, now time.Time) (int64, error)
 
 	// Isolated Agent Profiles & Setup Bindings (docs/design/isolated-agent-profiles.md, SYR-8WRQY).
 	CreateAgentProfile(ctx context.Context, p AgentProfileRecord) (AgentProfileRecord, error)

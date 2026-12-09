@@ -105,7 +105,7 @@ test('the signed-in views run with no CSP violation', async ({ page }) => {
   await signIn(page, env);
   expect(await violations(page)).toEqual([]);
   // Each view in its own document load, so each one's violations are its own.
-  for (const view of ['work', 'plan', 'ship', 'fleet', 'observe']) {
+  for (const view of ['work', 'plan', 'ship', 'fleet', 'subscriptions', 'observe']) {
     await page.goto(`${env.baseURL}/${view}`);
     await expect(page.locator('#root')).not.toBeEmpty();
     // Its lazy chunks load and render (a violation is reported as it happens).

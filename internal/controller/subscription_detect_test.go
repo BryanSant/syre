@@ -49,7 +49,7 @@ func TestSubscriptionsDetectedOnConnect(t *testing.T) {
 		}
 	}
 	names := func() []string {
-		ps, err := th.st.ListCredentialProfiles(ctx, store.CredentialProfileFilter{})
+		ps, err := th.st.ListSubscriptions(ctx, store.SubscriptionFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}

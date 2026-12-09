@@ -48,7 +48,7 @@ const (
 type AgentChatOpen struct {
 	ChatID          string           `json:"chat_id"`
 	Agent           string           `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
-	AccountID       string           `json:"account_id"` // the vaulted subscription (credential profile id)
+	AccountID       string           `json:"account_id"` // the subscription's id
 	CredentialLease *CredentialLease `json:"credential_lease,omitempty"`
 	AgentSetup      *AgentSetupSpec  `json:"agent_setup,omitempty"`
 	Cwd             string           `json:"cwd"`
@@ -826,13 +826,13 @@ const (
 	ModelsFallback   ModelsSource = "fallback"   // Syre's built-in list: the CLI could not say
 )
 
-// AgentAccount is one vaulted subscription (or API key) of one agent CLI, usable on every
+// AgentAccount is one subscription (or API key) of one agent CLI, usable on every
 // machine that has the CLI installed.
 type AgentAccount struct {
-	ID        string `json:"id"`         // the credential profile's id
+	ID        string `json:"id"`         // the subscription's id
 	Agent     string `json:"agent"`      // driver name
 	Label     string `json:"label"`      // the profile's name
-	IsDefault bool   `json:"is_default"` // the agent's first subscription in the vault
+	IsDefault bool   `json:"is_default"` // the agent's first subscription
 	Version   string `json:"version,omitempty"`
 
 	Auth            AgentAuthStatus     `json:"auth"`

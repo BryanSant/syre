@@ -35,7 +35,7 @@ func TestRunnerAppliesLeaseApprovalAndEffort(t *testing.T) {
 
 	_ = r.StartTask(context.Background(), protocol.TaskStartPayload{
 		TaskID: "t-acct", Agent: "claude", Workdir: t.TempDir(), AccountID: "cred_2", ApprovalMode: "acceptEdits", Effort: "high",
-		CredentialLease: &protocol.CredentialLease{ProfileID: "cred_2", Provider: "mock", EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": "two"}},
+		CredentialLease: &protocol.CredentialLease{SubscriptionID: "cred_2", Provider: "mock", EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": "two"}},
 	})
 	drv.mu.Lock()
 	got := drv.opts

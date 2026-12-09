@@ -141,7 +141,7 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
     void app.people.load().catch(bootFailed('people'));
     void app.agentAccounts.load().catch(bootFailed('agent accounts'));
     void app.agentProfiles.refresh().catch(bootFailed('agent profiles'));
-    void app.vault.refresh().catch(bootFailed('the credential vault'));
+    void app.subscriptions.refresh().catch(bootFailed('the subscriptions'));
     void app.deploys.loadAwaiting().catch(bootFailed('deploys awaiting approval'));
     app.agentUse.start();
     app.socket.connect();

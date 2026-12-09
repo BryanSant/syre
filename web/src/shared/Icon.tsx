@@ -655,6 +655,19 @@ const ICONS: Record<string, IconDef> = {
       { kind: 'path', d: 'M11.5 7.25h5M11.5 16.75h5' },
     ],
   },
+  'nav-subscriptions': {
+    viewBox: '0 0 24 24',
+    stroke: 'currentColor',
+    strokeWidth: '1.6',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    shapes: [
+      { kind: 'rect', x: '3.5', y: '5', width: '17', height: '14', rx: '2' },
+      { kind: 'circle', cx: '8.75', cy: '10.5', r: '2' },
+      { kind: 'path', d: 'M5.75 16c.6-1.4 1.7-2.1 3-2.1s2.4.7 3 2.1' },
+      { kind: 'path', d: 'M14 10h3.5M14 13.5h3.5' },
+    ],
+  },
   'nav-observe': {
     viewBox: '0 0 24 24',
     stroke: 'currentColor',

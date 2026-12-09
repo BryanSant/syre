@@ -38,6 +38,10 @@ const WorkView = contained('The Work view', lazy(() => import('./views/work/Work
 const PlanView = contained('The Plan view', lazy(() => import('./views/plan/PlanView')));
 const ShipView = contained('The Ship view', lazy(() => import('./features/ship/ShipView')));
 const FleetView = contained('The Fleet view', lazy(() => import('./views/fleet/FleetView')));
+const SubscriptionsView = contained(
+  'The Subscriptions view',
+  lazy(() => import('./views/subscriptions/SubscriptionsView')),
+);
 const ObserveView = contained('The Observe view', lazy(() => import('./views/observe/ObserveView')));
 
 function defaultHomePath(): string {
@@ -156,6 +160,11 @@ export const routes = defineRoutes([
             path: '/fleet/:sid?',
             component: FleetView,
             info: { title: 'Fleet' },
+          },
+          {
+            path: '/subscriptions',
+            component: SubscriptionsView,
+            info: { title: 'Subscriptions' },
           },
           {
             path: '/observe',

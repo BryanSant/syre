@@ -199,7 +199,7 @@ func TestDetectAgentUpgradeNewAgents(t *testing.T) {
 }
 
 // TestFindAgentCLIUsesTheDriversBinary: an agent whose executable is named otherwise
-// (kiro runs kiro-cli) is found under that name, for updates and vault sign-ins alike.
+// (kiro runs kiro-cli) is found under that name, for updates and subscription sign-ins alike.
 func TestFindAgentCLIUsesTheDriversBinary(t *testing.T) {
 	dir := t.TempDir()
 	name := "kiro-cli"

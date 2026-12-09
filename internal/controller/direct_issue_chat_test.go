@@ -610,7 +610,7 @@ func TestDirectChatBetweenTurnsHoldsNoCapacity(t *testing.T) {
 	if caps := d.cs.h.loadProjectCaps(ctx); caps == nil || caps.running[d.proj.ID] != 0 {
 		t.Fatalf("project slots held by idle chats: %+v", caps)
 	}
-	if p, err := d.cs.st.GetCredentialProfile(ctx, "claude"); err != nil || p.ActiveSlots != 0 {
+	if p, err := d.cs.st.GetSubscription(ctx, "claude"); err != nil || p.ActiveSlots != 0 {
 		t.Fatalf("subscription run slots held by idle chats: %+v (%v)", p, err)
 	}
 

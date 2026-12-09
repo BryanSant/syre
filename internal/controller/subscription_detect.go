@@ -7,12 +7,11 @@ import (
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/store"
 )
 
 // Subscriptions find themselves: every machine that connects is asked for the sign-in
 // of each agent CLI it has, and a sign-in the fleet doesn't have yet becomes a
-// subscription. Nobody imports one by hand to start; Settings is for adding more.
+// subscription. Nobody imports one by hand to start; the Subscriptions view is for adding more.
 
 // autoHarvest is a detection asked of a machine, by request id.
 type autoHarvest struct {
@@ -29,7 +28,7 @@ func (h *Hub) detectSubscriptions(wc *workerConn, agents []string) {
 		return
 	}
 	for _, agent := range agents {
-		if !isValidVaultProvider(agent) {
+		if !isValidSubscriptionProvider(agent) {
 			continue
 		}
 		reqID := ids.UUID()
@@ -66,10 +65,10 @@ func (h *Hub) onDetectedSignIn(ctx context.Context, a autoHarvest, res protocol.
 		return
 	}
 	name := detectedSubscriptionName(res.Provider, providers.BundleAccount(res.Provider, res.Bundle), a.machine)
-	if p, err := h.store.GetCredentialProfile(ctx, name); err == nil && p.Status == store.CredStatusActive {
+	if p, err := h.store.GetSubscription(ctx, name); err == nil && p.Status == protocol.SubscriptionStatusActive {
 		return
 	}
-	if _, err := h.saveHarvestedCredential(ctx, name, res.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, 0); err != nil {
+	if _, err := h.saveHarvestedSubscription(ctx, name, res.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, 0); err != nil {
 		h.logger.Warn("could not keep a detected subscription", "worker_id", a.workerID, "provider", res.Provider, "err", err)
 		return
 	}

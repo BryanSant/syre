@@ -15,9 +15,9 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// knownVaultProviders maps each agent CLI a person can add a subscription for to its
+// knownSubscriptionProviders maps each agent CLI a person can add a subscription for to its
 // primary API-key env var. (The mock engine's subscriptions are seeded by the hub.)
-var knownVaultProviders = map[string]string{
+var knownSubscriptionProviders = map[string]string{
 	"claude":   "ANTHROPIC_API_KEY",
 	"codex":    "OPENAI_API_KEY",
 	"copilot":  "COPILOT_GITHUB_TOKEN",
@@ -29,31 +29,31 @@ var knownVaultProviders = map[string]string{
 	"pi":       "OPENAI_API_KEY",
 }
 
-func isValidVaultProvider(p string) bool {
-	_, ok := knownVaultProviders[p]
+func isValidSubscriptionProvider(p string) bool {
+	_, ok := knownSubscriptionProviders[p]
 	return ok
 }
 
-func isValidCredAuthType(t string) bool {
+func isValidSubscriptionAuthType(t protocol.SubscriptionAuthType) bool {
 	switch t {
-	case store.CredAuthOAuthBundle, store.CredAuthDeviceFlow, store.CredAuthAPIKey:
+	case protocol.SubscriptionAuthOAuthBundle, protocol.SubscriptionAuthDeviceFlow, protocol.SubscriptionAuthAPIKey:
 		return true
 	default:
 		return false
 	}
 }
 
-func isValidCredStatus(st string) bool {
+func isValidSubscriptionStatus(st protocol.SubscriptionStatus) bool {
 	switch st {
-	case store.CredStatusActive, store.CredStatusCoolingDown, store.CredStatusExpired, store.CredStatusDisabled:
+	case protocol.SubscriptionStatusActive, protocol.SubscriptionStatusCoolingDown, protocol.SubscriptionStatusExpired, protocol.SubscriptionStatusDisabled:
 		return true
 	default:
 		return false
 	}
 }
 
-func credentialProfileToMeta(p store.CredentialProfile) protocol.CredentialProfileMeta {
-	return protocol.CredentialProfileMeta{
+func subscriptionToMeta(p store.Subscription) protocol.SubscriptionMeta {
+	return protocol.SubscriptionMeta{
 		ID:                 p.ID,
 		Name:               p.Name,
 		Provider:           p.Provider,
@@ -70,11 +70,11 @@ func credentialProfileToMeta(p store.CredentialProfile) protocol.CredentialProfi
 	}
 }
 
-// SealCredentialBundle JSON-encodes and encrypts bundle for credential profile id: the
-// sealed value opens only as that profile's payload.
+// SealCredentialBundle JSON-encodes and encrypts bundle for subscription id: the
+// sealed value opens only as that subscription's payload.
 func (h *Hub) SealCredentialBundle(id string, bundle *protocol.CredentialBundle) (string, error) {
 	if h == nil || h.secretBox == nil {
-		return "", errors.New("credential vault secret box is not initialized")
+		return "", errors.New("the subscriptions' secret box is not initialized")
 	}
 	if bundle == nil {
 		return "", errors.New("credential bundle is nil")
@@ -83,23 +83,23 @@ func (h *Hub) SealCredentialBundle(id string, bundle *protocol.CredentialBundle)
 	if err != nil {
 		return "", fmt.Errorf("marshal credential bundle: %w", err)
 	}
-	sealed, err := h.secretBox.Seal(secrets.CredentialProfile(id), string(raw))
+	sealed, err := h.secretBox.Seal(secrets.Subscription(id), string(raw))
 	if err != nil {
 		return "", fmt.Errorf("seal credential bundle: %w", err)
 	}
 	return sealed, nil
 }
 
-// OpenCredentialBundle decrypts and decodes a stored CredentialProfile's encrypted
-// payload. A payload sealed for another profile fails with secrets.ErrWrongRecord.
-func (h *Hub) OpenCredentialBundle(p store.CredentialProfile) (*protocol.CredentialBundle, error) {
+// OpenCredentialBundle decrypts and decodes a stored Subscription's encrypted
+// payload. A payload sealed for another subscription fails with secrets.ErrWrongRecord.
+func (h *Hub) OpenCredentialBundle(p store.Subscription) (*protocol.CredentialBundle, error) {
 	if h == nil || h.secretBox == nil {
-		return nil, errors.New("credential vault secret box is not initialized")
+		return nil, errors.New("the subscriptions' secret box is not initialized")
 	}
 	if strings.TrimSpace(p.EncryptedPayload) == "" {
-		return nil, errors.New("credential profile has empty encrypted payload")
+		return nil, errors.New("subscription has an empty encrypted payload")
 	}
-	pt, err := h.secretBox.Open(secrets.CredentialProfile(p.ID), p.EncryptedPayload)
+	pt, err := h.secretBox.Open(secrets.Subscription(p.ID), p.EncryptedPayload)
 	if err != nil {
 		return nil, fmt.Errorf("open the bundle of subscription %q: %w", p.Name, err)
 	}
@@ -110,101 +110,101 @@ func (h *Hub) OpenCredentialBundle(p store.CredentialProfile) (*protocol.Credent
 	return &b, nil
 }
 
-func (h *Hub) broadcastCredentialsChanged(ctx context.Context) {
+func (h *Hub) broadcastSubscriptionsChanged(ctx context.Context) {
 	if h == nil || h.store == nil {
 		return
 	}
-	profiles, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{})
+	subs, err := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
 		return
 	}
-	metas := make([]protocol.CredentialProfileMeta, 0, len(profiles))
-	for _, p := range profiles {
-		metas = append(metas, credentialProfileToMeta(p))
+	metas := make([]protocol.SubscriptionMeta, 0, len(subs))
+	for _, p := range subs {
+		metas = append(metas, subscriptionToMeta(p))
 	}
-	h.broadcastFleetUpdate(protocol.FleetKindCredentials, metas)
+	h.broadcastFleetUpdate(protocol.FleetKindSubscriptions, metas)
 	// The subscriptions are the fleet's accounts: their names, states and keepers follow.
 	h.broadcastAccounts(ctx)
 	h.assignKeepersSoon()
 }
 
-func (s *Server) registerCredentialRoutes() {
-	s.mux.Handle("GET /api/credentials", s.requireBrowserAuth(s.handleListCredentials))
-	s.mux.Handle("POST /api/credentials", s.requireBrowserAuth(s.handleCreateCredential))
-	s.mux.Handle("POST /api/credentials/import-from-worker", s.requireBrowserAuth(s.handleImportCredentialFromWorker))
-	s.mux.Handle("GET /api/credentials/{id}", s.requireBrowserAuth(s.handleGetCredential))
-	s.mux.Handle("PATCH /api/credentials/{id}", s.requireBrowserAuth(s.handleUpdateCredential))
-	s.mux.Handle("DELETE /api/credentials/{id}", s.requireBrowserAuth(s.handleDeleteCredential))
+func (s *Server) registerSubscriptionRoutes() {
+	s.mux.Handle("GET /api/subscriptions", s.requireBrowserAuth(s.handleListSubscriptions))
+	s.mux.Handle("POST /api/subscriptions", s.requireBrowserAuth(s.handleCreateSubscription))
+	s.mux.Handle("POST /api/subscriptions/import-from-machine", s.requireBrowserAuth(s.handleImportSubscriptionFromMachine))
+	s.mux.Handle("GET /api/subscriptions/{id}", s.requireBrowserAuth(s.handleGetSubscription))
+	s.mux.Handle("PATCH /api/subscriptions/{id}", s.requireBrowserAuth(s.handleUpdateSubscription))
+	s.mux.Handle("DELETE /api/subscriptions/{id}", s.requireBrowserAuth(s.handleDeleteSubscription))
 }
 
-func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
-	f := store.CredentialProfileFilter{
+func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request) {
+	f := store.SubscriptionFilter{
 		Provider: strings.TrimSpace(r.URL.Query().Get("provider")),
-		Status:   strings.TrimSpace(r.URL.Query().Get("status")),
+		Status:   protocol.SubscriptionStatus(strings.TrimSpace(r.URL.Query().Get("status"))),
 	}
-	profiles, err := s.store.ListCredentialProfiles(r.Context(), f)
+	subs, err := s.store.ListSubscriptions(r.Context(), f)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	metas := make([]protocol.CredentialProfileMeta, 0, len(profiles))
-	for _, p := range profiles {
-		metas = append(metas, credentialProfileToMeta(p))
+	metas := make([]protocol.SubscriptionMeta, 0, len(subs))
+	for _, p := range subs {
+		metas = append(metas, subscriptionToMeta(p))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"credentials": metas})
+	writeJSON(w, http.StatusOK, map[string]any{"subscriptions": metas})
 }
 
-func (s *Server) handleGetCredential(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	p, err := s.store.GetCredentialProfile(r.Context(), id)
+	p, err := s.store.GetSubscription(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "credential profile not found"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, credentialProfileToMeta(p))
+	writeJSON(w, http.StatusOK, subscriptionToMeta(p))
 }
 
-type createCredentialRequest struct {
-	Name               string                     `json:"name"`
-	Provider           string                     `json:"provider"`
-	AuthType           string                     `json:"auth_type"`
-	APIKey             string                     `json:"api_key,omitempty"`
-	Bundle             *protocol.CredentialBundle `json:"bundle,omitempty"`
-	ExpiresAt          *time.Time                 `json:"expires_at,omitempty"`
-	RefreshSupported   bool                       `json:"refresh_supported,omitempty"`
-	MaxConcurrentSlots int                        `json:"max_concurrent_slots,omitempty"`
+type createSubscriptionRequest struct {
+	Name               string                        `json:"name"`
+	Provider           string                        `json:"provider"`
+	AuthType           protocol.SubscriptionAuthType `json:"auth_type"`
+	APIKey             string                        `json:"api_key,omitempty"`
+	Bundle             *protocol.CredentialBundle    `json:"bundle,omitempty"`
+	ExpiresAt          *time.Time                    `json:"expires_at,omitempty"`
+	RefreshSupported   bool                          `json:"refresh_supported,omitempty"`
+	MaxConcurrentSlots int                           `json:"max_concurrent_slots,omitempty"`
 }
 
-func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) {
-	var req createCredentialRequest
+func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request) {
+	var req createSubscriptionRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	req.Provider = strings.ToLower(strings.TrimSpace(req.Provider))
-	req.AuthType = strings.TrimSpace(req.AuthType)
+	req.AuthType = protocol.SubscriptionAuthType(strings.TrimSpace(string(req.AuthType)))
 	if req.Name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
-	if !isValidVaultProvider(req.Provider) {
+	if !isValidSubscriptionProvider(req.Provider) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported provider: " + req.Provider})
 		return
 	}
 	if req.AuthType == "" {
 		if strings.TrimSpace(req.APIKey) != "" {
-			req.AuthType = store.CredAuthAPIKey
+			req.AuthType = protocol.SubscriptionAuthAPIKey
 		} else {
-			req.AuthType = store.CredAuthOAuthBundle
+			req.AuthType = protocol.SubscriptionAuthOAuthBundle
 		}
 	}
-	if !isValidCredAuthType(req.AuthType) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported auth_type: " + req.AuthType})
+	if !isValidSubscriptionAuthType(req.AuthType) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported auth_type: " + string(req.AuthType)})
 		return
 	}
 
@@ -216,7 +216,7 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		if bundle.EnvVars == nil {
 			bundle.EnvVars = map[string]string{}
 		}
-		envKey := knownVaultProviders[req.Provider]
+		envKey := knownSubscriptionProviders[req.Provider]
 		bundle.EnvVars[envKey] = apiKey
 	}
 	if len(bundle.Files) == 0 && len(bundle.EnvVars) == 0 {
@@ -224,7 +224,7 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	id := store.NewCredentialProfileID()
+	id := store.NewSubscriptionID()
 	sealed, err := s.hub.SealCredentialBundle(id, bundle)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -235,7 +235,7 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	if maxSlots <= 0 {
 		maxSlots = 2
 	}
-	created, err := s.store.CreateCredentialProfile(r.Context(), store.CredentialProfile{
+	created, err := s.store.CreateSubscription(r.Context(), store.Subscription{
 		ID:                 id,
 		Name:               req.Name,
 		Provider:           req.Provider,
@@ -243,7 +243,7 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		EncryptedPayload:   sealed,
 		ExpiresAt:          req.ExpiresAt,
 		RefreshSupported:   req.RefreshSupported,
-		Status:             store.CredStatusActive,
+		Status:             protocol.SubscriptionStatusActive,
 		MaxConcurrentSlots: maxSlots,
 	})
 	if errors.Is(err, store.ErrConflict) {
@@ -254,27 +254,27 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.hub.broadcastCredentialsChanged(r.Context())
-	writeJSON(w, http.StatusCreated, credentialProfileToMeta(created))
+	s.hub.broadcastSubscriptionsChanged(r.Context())
+	writeJSON(w, http.StatusCreated, subscriptionToMeta(created))
 }
 
-type updateCredentialRequest struct {
-	Name               *string                    `json:"name,omitempty"`
-	Status             *string                    `json:"status,omitempty"`
-	CooldownUntil      *time.Time                 `json:"cooldown_until,omitempty"`
-	ClearCooldown      bool                       `json:"clear_cooldown,omitempty"`
-	CooldownReason     *string                    `json:"cooldown_reason,omitempty"`
-	MaxConcurrentSlots *int                       `json:"max_concurrent_slots,omitempty"`
-	APIKey             *string                    `json:"api_key,omitempty"`
-	Bundle             *protocol.CredentialBundle `json:"bundle,omitempty"`
-	ExpiresAt          *time.Time                 `json:"expires_at,omitempty"`
+type updateSubscriptionRequest struct {
+	Name               *string                      `json:"name,omitempty"`
+	Status             *protocol.SubscriptionStatus `json:"status,omitempty"`
+	CooldownUntil      *time.Time                   `json:"cooldown_until,omitempty"`
+	ClearCooldown      bool                         `json:"clear_cooldown,omitempty"`
+	CooldownReason     *string                      `json:"cooldown_reason,omitempty"`
+	MaxConcurrentSlots *int                         `json:"max_concurrent_slots,omitempty"`
+	APIKey             *string                      `json:"api_key,omitempty"`
+	Bundle             *protocol.CredentialBundle   `json:"bundle,omitempty"`
+	ExpiresAt          *time.Time                   `json:"expires_at,omitempty"`
 }
 
-func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	existing, err := s.store.GetCredentialProfile(r.Context(), id)
+	existing, err := s.store.GetSubscription(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "credential profile not found"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
 	}
 	if err != nil {
@@ -282,12 +282,13 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var req updateCredentialRequest
+	var req updateSubscriptionRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
-	var name, status string
+	var name string
+	var status protocol.SubscriptionStatus
 	if req.Name != nil {
 		if name = strings.TrimSpace(*req.Name); name == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
@@ -295,8 +296,8 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if req.Status != nil {
-		if status = strings.TrimSpace(*req.Status); !isValidCredStatus(status) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status: " + status})
+		if status = protocol.SubscriptionStatus(strings.TrimSpace(string(*req.Status))); !isValidSubscriptionStatus(status) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status: " + string(status)})
 			return
 		}
 	}
@@ -304,7 +305,7 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent_slots must be >= 1"})
 		return
 	}
-	// A new bundle is sealed for this profile's id, which no update changes.
+	// A new bundle is sealed for this subscription's id, which no update changes.
 	var sealed string
 	if req.Bundle != nil || (req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "") {
 		bundle := req.Bundle
@@ -315,7 +316,7 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 			if bundle.EnvVars == nil {
 				bundle.EnvVars = map[string]string{}
 			}
-			bundle.EnvVars[knownVaultProviders[existing.Provider]] = strings.TrimSpace(*req.APIKey)
+			bundle.EnvVars[knownSubscriptionProviders[existing.Provider]] = strings.TrimSpace(*req.APIKey)
 		}
 		if sealed, err = s.hub.SealCredentialBundle(existing.ID, bundle); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -323,15 +324,15 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// Applied to the row as it is when written (store.MutateCredentialProfile), so a
+	// Applied to the row as it is when written (store.MutateSubscription), so a
 	// refresh, a run failure or a policy change landing meanwhile is kept.
-	updated, err := store.MutateCredentialProfile(r.Context(), s.store, existing.ID, func(p *store.CredentialProfile) (bool, error) {
+	updated, err := store.MutateSubscription(r.Context(), s.store, existing.ID, func(p *store.Subscription) (bool, error) {
 		if name != "" {
 			p.Name = name
 		}
 		if status != "" {
 			p.Status = status
-			if status == store.CredStatusActive {
+			if status == protocol.SubscriptionStatusActive {
 				p.CooldownUntil = nil
 				p.CooldownReason = ""
 			}
@@ -339,8 +340,8 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		if req.ClearCooldown {
 			p.CooldownUntil = nil
 			p.CooldownReason = ""
-			if p.Status == store.CredStatusCoolingDown {
-				p.Status = store.CredStatusActive
+			if p.Status == protocol.SubscriptionStatusCoolingDown {
+				p.Status = protocol.SubscriptionStatusActive
 			}
 		}
 		if req.CooldownUntil != nil {
@@ -359,8 +360,8 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		}
 		if sealed != "" {
 			p.EncryptedPayload = sealed
-			if p.Status == store.CredStatusExpired {
-				p.Status = store.CredStatusActive
+			if p.Status == protocol.SubscriptionStatusExpired {
+				p.Status = protocol.SubscriptionStatusActive
 			}
 		}
 		p.UpdatedAt = time.Now().UTC()
@@ -371,33 +372,33 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		case errors.Is(err, store.ErrConflict):
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		case errors.Is(err, store.ErrNotFound):
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "credential profile not found"})
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		default:
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
 		return
 	}
-	s.hub.broadcastCredentialsChanged(r.Context())
-	writeJSON(w, http.StatusOK, credentialProfileToMeta(updated))
+	s.hub.broadcastSubscriptionsChanged(r.Context())
+	writeJSON(w, http.StatusOK, subscriptionToMeta(updated))
 }
 
-func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	err := s.store.DeleteCredentialProfile(r.Context(), id)
+	err := s.store.DeleteSubscription(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "credential profile not found"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.hub.broadcastCredentialsChanged(r.Context())
+	s.hub.broadcastSubscriptionsChanged(r.Context())
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 // onCredentialHarvestResult handles harvested credential bundles returned by a worker
-// from either a relayed vault onboarding session (LoginID) or a host import request (RequestID).
+// from either a relayed subscription sign-in (LoginID) or a host import request (RequestID).
 func (h *Hub) onCredentialHarvestResult(ctx context.Context, _ *workerConn, env protocol.Envelope) {
 	res, err := protocol.DecodePayload[protocol.CredentialHarvestResult](env)
 	if err != nil {
@@ -421,63 +422,63 @@ func (h *Hub) onCredentialHarvestResult(ctx context.Context, _ *workerConn, env 
 		return
 	}
 	if res.Error != "" || res.Bundle == nil {
-		h.logger.Warn("vault onboarding harvest failed", "login_id", res.LoginID, "provider", res.Provider, "err", res.Error)
+		h.logger.Warn("subscription sign-in harvest failed", "login_id", res.LoginID, "provider", res.Provider, "err", res.Error)
 		return
 	}
-	if _, err := h.saveHarvestedCredential(ctx, res.ProfileName, res.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, 2); err != nil {
-		h.logger.Warn("save harvested credential failed", "login_id", res.LoginID, "profile", res.ProfileName, "err", err)
+	if _, err := h.saveHarvestedSubscription(ctx, res.SubscriptionName, res.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, 2); err != nil {
+		h.logger.Warn("save harvested credential failed", "login_id", res.LoginID, "subscription", res.SubscriptionName, "err", err)
 	}
 }
 
-func (h *Hub) saveHarvestedCredential(ctx context.Context, name, provider, authType string, bundle *protocol.CredentialBundle, exp *time.Time, refreshSupported bool, maxSlots int) (store.CredentialProfile, error) {
+func (h *Hub) saveHarvestedSubscription(ctx context.Context, name, provider string, authType protocol.SubscriptionAuthType, bundle *protocol.CredentialBundle, exp *time.Time, refreshSupported bool, maxSlots int) (store.Subscription, error) {
 	name = strings.TrimSpace(name)
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if name == "" {
 		name = provider + "-" + time.Now().UTC().Format("20060102-150405")
 	}
-	if !isValidVaultProvider(provider) {
-		return store.CredentialProfile{}, fmt.Errorf("unsupported provider: %s", provider)
+	if !isValidSubscriptionProvider(provider) {
+		return store.Subscription{}, fmt.Errorf("unsupported provider: %s", provider)
 	}
-	if authType == "" || !isValidCredAuthType(authType) {
-		authType = store.CredAuthOAuthBundle
+	if authType == "" || !isValidSubscriptionAuthType(authType) {
+		authType = protocol.SubscriptionAuthOAuthBundle
 	}
 	if maxSlots <= 0 {
 		maxSlots = 2
 	}
-	// Upsert by name: if a profile with this name already exists, rotate its bundle and
-	// reactivate it. The bundle is sealed for the id of the row it is written to: the
-	// existing profile's, or the new profile's id assigned here.
-	if existing, err := h.store.GetCredentialProfile(ctx, name); err == nil {
+	// Upsert by name: if a subscription with this name already exists, rotate its bundle
+	// and reactivate it. The bundle is sealed for the id of the row it is written to: the
+	// existing subscription's, or the new subscription's id assigned here.
+	if existing, err := h.store.GetSubscription(ctx, name); err == nil {
 		sealed, err := h.SealCredentialBundle(existing.ID, bundle)
 		if err != nil {
-			return store.CredentialProfile{}, err
+			return store.Subscription{}, err
 		}
-		updated, err := store.MutateCredentialProfile(ctx, h.store, existing.ID, func(p *store.CredentialProfile) (bool, error) {
+		updated, err := store.MutateSubscription(ctx, h.store, existing.ID, func(p *store.Subscription) (bool, error) {
 			p.Provider = provider
 			p.AuthType = authType
 			p.EncryptedPayload = sealed
 			p.ExpiresAt = exp
 			p.RefreshSupported = refreshSupported
-			p.Status = store.CredStatusActive
+			p.Status = protocol.SubscriptionStatusActive
 			p.CooldownUntil = nil
 			p.CooldownReason = ""
 			p.UpdatedAt = time.Now().UTC()
 			return true, nil
 		})
 		if err != nil {
-			return store.CredentialProfile{}, err
+			return store.Subscription{}, err
 		}
-		h.broadcastCredentialsChanged(ctx)
+		h.broadcastSubscriptionsChanged(ctx)
 		h.pushRefreshedCredential(ctx, updated.ID)
 		return updated, nil
 	}
 
-	id := store.NewCredentialProfileID()
+	id := store.NewSubscriptionID()
 	sealed, err := h.SealCredentialBundle(id, bundle)
 	if err != nil {
-		return store.CredentialProfile{}, err
+		return store.Subscription{}, err
 	}
-	created, err := h.store.CreateCredentialProfile(ctx, store.CredentialProfile{
+	created, err := h.store.CreateSubscription(ctx, store.Subscription{
 		ID:                 id,
 		Name:               name,
 		Provider:           provider,
@@ -485,25 +486,25 @@ func (h *Hub) saveHarvestedCredential(ctx context.Context, name, provider, authT
 		EncryptedPayload:   sealed,
 		ExpiresAt:          exp,
 		RefreshSupported:   refreshSupported,
-		Status:             store.CredStatusActive,
+		Status:             protocol.SubscriptionStatusActive,
 		MaxConcurrentSlots: maxSlots,
 	})
 	if err != nil {
-		return store.CredentialProfile{}, err
+		return store.Subscription{}, err
 	}
-	h.broadcastCredentialsChanged(ctx)
+	h.broadcastSubscriptionsChanged(ctx)
 	return created, nil
 }
 
-type importCredentialFromWorkerRequest struct {
+type importSubscriptionFromMachineRequest struct {
 	WorkerID           string `json:"worker_id"`
 	Provider           string `json:"provider"`
 	Name               string `json:"name"`
 	MaxConcurrentSlots int    `json:"max_concurrent_slots,omitempty"`
 }
 
-func (s *Server) handleImportCredentialFromWorker(w http.ResponseWriter, r *http.Request) {
-	var req importCredentialFromWorkerRequest
+func (s *Server) handleImportSubscriptionFromMachine(w http.ResponseWriter, r *http.Request) {
+	var req importSubscriptionFromMachineRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
@@ -511,7 +512,7 @@ func (s *Server) handleImportCredentialFromWorker(w http.ResponseWriter, r *http
 	req.Provider = strings.ToLower(strings.TrimSpace(req.Provider))
 	req.Name = strings.TrimSpace(req.Name)
 	req.WorkerID = strings.TrimSpace(req.WorkerID)
-	if !isValidVaultProvider(req.Provider) {
+	if !isValidSubscriptionProvider(req.Provider) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported provider: " + req.Provider})
 		return
 	}
@@ -576,12 +577,12 @@ func (s *Server) handleImportCredentialFromWorker(w http.ResponseWriter, r *http
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "worker returned empty credential bundle"})
 			return
 		}
-		saved, err := s.hub.saveHarvestedCredential(r.Context(), req.Name, req.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, req.MaxConcurrentSlots)
+		saved, err := s.hub.saveHarvestedSubscription(r.Context(), req.Name, req.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, req.MaxConcurrentSlots)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusCreated, credentialProfileToMeta(saved))
+		writeJSON(w, http.StatusCreated, subscriptionToMeta(saved))
 	case <-time.After(15 * time.Second):
 		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "timed out waiting for worker credential harvest"})
 	case <-r.Context().Done():

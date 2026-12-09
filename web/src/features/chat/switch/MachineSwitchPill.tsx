@@ -51,7 +51,7 @@ export function MachineSwitchPill(props: MachineSwitchPillProps) {
 
   /**
    * Online machines other than the chat's own with the chat's agent installed, while the
-   * fleet has a subscription of it that can chat (the vault's subscriptions run on any
+   * fleet has a subscription of it that can chat (the subscriptions run on any
    * machine with the CLI; the hub checks the machine can chat with it).
    */
   const machines = createMemo(() => {
@@ -80,7 +80,7 @@ export function MachineSwitchPill(props: MachineSwitchPillProps) {
   const models = createMemo(() => picked()?.account?.models ?? []);
   const subscriptions = createMemo(() => {
     const agent = props.chat.agent ?? '';
-    return app.vault.profiles().filter((p) => p.provider === agent);
+    return app.subscriptions.list().filter((p) => p.provider === agent);
   });
 
   const doSwitch = async () => {

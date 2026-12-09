@@ -33,7 +33,7 @@ func noPlaintext(t *testing.T, err error) {
 
 func TestSealOpenRoundTrip(t *testing.T) {
 	b := testBox(t)
-	rec := CredentialProfile("cred_1")
+	rec := Subscription("cred_1")
 	sealed, err := b.Seal(rec, plain)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 
 func TestBindingRequired(t *testing.T) {
 	b := testBox(t)
-	for _, rec := range []Binding{{}, CredentialProfile(""), Setting(""), AgentProfileMCPSecrets("")} {
+	for _, rec := range []Binding{{}, Subscription(""), Setting(""), AgentProfileMCPSecrets("")} {
 		if _, err := b.Seal(rec, plain); !errors.Is(err, ErrNoBinding) {
 			t.Fatalf("Seal(%v) = %v, want ErrNoBinding", rec, err)
 		}
@@ -79,13 +79,13 @@ func TestBindingRequired(t *testing.T) {
 // kind with the same id, the binding's fields swapped) does not open, and says so.
 func TestSealedValueBoundToRecord(t *testing.T) {
 	b := testBox(t)
-	sealed, _ := b.Seal(CredentialProfile("cred_a"), plain)
+	sealed, _ := b.Seal(Subscription("cred_a"), plain)
 	for _, other := range []Binding{
-		CredentialProfile("cred_b"),
-		CredentialProfile("cred_a "),
+		Subscription("cred_b"),
+		Subscription("cred_a "),
 		AgentProfileMCPSecrets("cred_a"),
 		Setting("cred_a"),
-		{kind: "cred_a", id: kindCredentialProfile}, // fields swapped
+		{kind: "cred_a", id: kindSubscription}, // fields swapped
 	} {
 		got, err := b.Open(other, sealed)
 		if !errors.Is(err, ErrWrongRecord) || got != "" {
@@ -221,7 +221,7 @@ func TestWrongKeyFailsClearly(t *testing.T) {
 	t.Setenv(KeyEnv, "")
 	b1, _ := Load(filepath.Join(t.TempDir(), "a"))
 	b2, _ := Load(filepath.Join(t.TempDir(), "b"))
-	rec := CredentialProfile("cred_1")
+	rec := Subscription("cred_1")
 	sealed, _ := b1.Seal(rec, plain)
 	_, err := b2.Open(rec, sealed)
 	if !errors.Is(err, ErrUndecryptable) || !strings.Contains(err.Error(), "wrong or rotated") {

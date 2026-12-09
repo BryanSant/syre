@@ -9,7 +9,7 @@ import type { RepoState, RestoredRepo } from '../../snapshot/snapshot.models';
 export interface SwitchRequest {
   /** A machine id, sid or name. */
   worker_id: string;
-  /** A vault profile; '' keeps the chat's subscription while it is usable there. */
+  /** A subscription id; '' keeps the chat's subscription while it is usable there. */
   account_id?: string;
   model?: string;
 }

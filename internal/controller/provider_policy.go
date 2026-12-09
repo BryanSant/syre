@@ -67,7 +67,7 @@ type providerIndex struct {
 	agents        map[string]store.Directive
 	accounts      map[string]store.Directive
 	reported      []protocol.AgentAccount
-	vaultProfiles []store.CredentialProfile
+	subscriptions []store.Subscription
 }
 
 func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
@@ -130,8 +130,8 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 			Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 		}
 	}
-	if vps, vErr := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{}); vErr == nil && len(vps) > 0 {
-		idx.vaultProfiles = vps
+	if vps, vErr := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{}); vErr == nil && len(vps) > 0 {
+		idx.subscriptions = vps
 		for _, vp := range vps {
 			if vp.ID == "" {
 				continue
@@ -140,7 +140,8 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 				continue
 			}
 			switch vp.Status {
-			case store.CredStatusCoolingDown:
+			case protocol.SubscriptionStatusActive:
+			case protocol.SubscriptionStatusCoolingDown:
 				if vp.CooldownUntil != nil && vp.CooldownUntil.After(idx.now) {
 					until := vp.CooldownUntil.UTC()
 					idx.accounts[vp.ID] = store.Directive{
@@ -148,16 +149,16 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 						Target:     vp.ID,
 						Until:      &until,
 						Provenance: store.ProvenanceSystem,
-						Reason:     firstNonEmpty(vp.CooldownReason, "vault credential cooling down"),
+						Reason:     firstNonEmpty(vp.CooldownReason, "subscription cooling down"),
 						Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 					}
 				}
-			case store.CredStatusExpired, store.CredStatusDisabled:
+			case protocol.SubscriptionStatusExpired, protocol.SubscriptionStatusDisabled:
 				idx.accounts[vp.ID] = store.Directive{
 					Kind:       store.DirectiveProviderDisable,
 					Target:     vp.ID,
 					Provenance: store.ProvenanceSystem,
-					Reason:     firstNonEmpty(vp.CooldownReason, "vault credential "+vp.Status),
+					Reason:     firstNonEmpty(vp.CooldownReason, "subscription "+string(vp.Status)),
 					Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 				}
 			}
@@ -306,8 +307,8 @@ func (idx providerIndex) otherAccount(agent, skipID string) (protocol.AgentAccou
 }
 
 // heldBySystem reports an account disabled only by Syre itself (a used-up usage window,
-// a vault cooldown, an expired vault credential), not by the operator. A chat aimed at
-// such an account keeps it: sending warns of the window or reports the vault's reason.
+// a subscription cooldown, an expired subscription), not by the operator. A chat aimed at
+// such an account keeps it: sending warns of the window or reports the subscription's reason.
 func (idx providerIndex) heldBySystem(a protocol.AgentAccount) bool {
 	d, ok := idx.accounts[a.ID]
 	return ok && d.Provenance == store.ProvenanceSystem && !idx.agentBlocked(a.Agent)
@@ -813,6 +814,6 @@ func (h *Hub) accountIDKnown(ctx context.Context, id string) bool {
 	if h == nil || h.store == nil || id == "" {
 		return false
 	}
-	p, err := h.store.GetCredentialProfile(ctx, id)
+	p, err := h.store.GetSubscription(ctx, id)
 	return err == nil && p.ID == id
 }

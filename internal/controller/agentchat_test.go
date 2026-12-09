@@ -110,14 +110,14 @@ func mockAccount(id string, def bool) protocol.AgentAccount {
 	return a
 }
 
-// connectAgentWorker puts accts in the vault (those not there yet), connects a fake
+// connectAgentWorker adds accts as subscriptions (those not there yet), connects a fake
 // worker with their agents installed (and the mock engine), and reports the ones it
 // keeps. An account no machine has read yet is stored as given before the worker
 // connects, so the scheduler pass at connect never sees it without its state (a used-up
 // window, a sign-out).
 func (cs *chatServer) connectAgentWorker(t *testing.T, id, name string, accts ...protocol.AgentAccount) *fakeWorker {
 	t.Helper()
-	addAccountProfiles(t, cs.h, accts...)
+	addAccountSubscriptions(t, cs.h, accts...)
 	read := map[string]bool{}
 	if recs, err := cs.st.ListAgentAccounts(context.Background()); err == nil {
 		for _, r := range recs {
@@ -286,11 +286,11 @@ func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true), out, tired)
 	b := cs.dialBrowser(t)
 
-	// Logged out: auth error pointing at the vault, nothing sent to the worker.
+	// Logged out: auth error pointing at Subscriptions, nothing sent to the worker.
 	chat := cs.createChat(t, map[string]any{"account_id": "claude2"})
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hi"})
 	ev := expectChatEvent(t, b, protocol.EventError)
-	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindAuth || !strings.Contains(ev.Error.Message, "Credential Vault") {
+	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindAuth || !strings.Contains(ev.Error.Message, "Subscriptions") {
 		t.Fatalf("logged-out refusal: %+v", ev.Error)
 	}
 	if got := w.drain(protocol.MsgAgentChatOpen, 300*time.Millisecond); len(got) != 0 {
@@ -889,7 +889,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 	tired := claudeAccount("claude3", false)
 	tired.Usage = []protocol.AgentRateLimit{{Window: "five_hour", State: "exhausted", ResetsAt: &resets}}
 	accts := []protocol.AgentAccount{claudeAccount("claude", true), out, tired}
-	addAccountProfiles(t, cs.h, accts...)
+	addAccountSubscriptions(t, cs.h, accts...)
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude", "mock"}
 	info.ChatAgents = []string{"claude"}
@@ -897,7 +897,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 	reportKept(t, cs.h, w, "w1", accts...)
 
 	code, raw := cs.api(t, http.MethodPost, "/api/tasks", map[string]any{"agent": "claude", "account_id": "claude2", "repo_path": "/tmp", "prompt": "x"})
-	if code != http.StatusBadRequest || !strings.Contains(string(raw), "signed out") || !strings.Contains(string(raw), "Credential Vault") {
+	if code != http.StatusBadRequest || !strings.Contains(string(raw), "signed out") || !strings.Contains(string(raw), "Subscriptions") {
 		t.Fatalf("logged-out dispatch: %d %s", code, raw)
 	}
 	code, raw = cs.api(t, http.MethodPost, "/api/tasks", map[string]any{

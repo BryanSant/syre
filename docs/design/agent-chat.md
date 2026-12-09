@@ -203,8 +203,8 @@ failure: classification looks at the stream, not just the exit code.
 ## Accounts (subscriptions)
 
 An `AgentAccount` is one subscription (or API key) of one agent CLI, and every one lives in
-the hub's [Credential Vault](credential-vault.md) as a credential profile: its id is the
-profile's id and its label the profile's name. Machines have no accounts of their own. A
+the hub's [Subscriptions](subscriptions.md) as a subscription: its id is the
+subscription's id and its label the subscription's name. Machines have no accounts of their own. A
 subscription is one fleet-wide entry, usable on every machine that has its CLI installed:
 each chat and run gets a lease of it from the hub (SYR-2Q6YJ).
 
@@ -215,8 +215,8 @@ machine that sees usage (a `rate_limit` event) sends it to the hub
 (`agent.usage.observed`), which passes it to the keeper (`agent.usage.shared`). When a
 keeper disconnects, the hub hands its subscriptions to another machine with the CLI.
 
-Signing in is per subscription and always through the vault: the sign-in runs in a staging
-directory on a machine with the CLI, and the harvested login replaces the profile's sealed
+Signing in is per subscription and always through the hub: the sign-in runs in a staging
+directory on a machine with the CLI, and the harvested login replaces the subscription's sealed
 bundle. Keychain-bound CLIs (agy, copilot via gh) can't be separated by directory on macOS;
 the prober backs off from their Keychain items and says so.
 
@@ -311,8 +311,8 @@ for the Orchestrator):
    deterministic raw-tail replay of the chat (newest turns within `[snapshots]
    replay_tokens`, default 40,000, with a pointer line for the older ones; no model
    summarizes it). The result says why the session did not move (`session_note`).
-5. **The chat moves**: its machine, folder, account (the requested vaulted subscription,
-   else its own while usable, else one the vault picks) and model; its engine on the old
+5. **The chat moves**: its machine, folder, account (the requested subscription,
+   else its own while usable, else one the hub picks) and model; its engine on the old
    machine is closed; its task's machine and checkouts and the issue's lease follow.
 6. **Recorded**: a `machine_switched` chat event (`MachineSwitch`: from, to, `session`
    `native`|`replay`|`none`, folder, account, model, repos, replayed and omitted turns),
@@ -330,7 +330,7 @@ session tab's header. While the chat is idle (ready, idle, done, failed, cancell
 dormant) it opens the online machines that have the chat's agent installed while the fleet
 has a chat-capable subscription of it, each with whether it has a checkout of the chat's
 repos (its reported checkouts against the repos' remotes; else "clones from the remote")
-and its headroom, plus a subscription (vault profile) and model pick. The pill spins while
+and its headroom, plus a subscription and model pick. The pill spins while
 the request runs; an error stays in the panel. The `machine_switched` event renders as a
 divider in the transcript ("Moved from A to B — session came along", or "new session, N
 turns replayed (M older left out)"), marked when the old machine was offline.

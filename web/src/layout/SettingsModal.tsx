@@ -24,7 +24,6 @@ import { SegmentedRadio } from '../shared/SegmentedRadio';
 import { BranchTemplateInput } from '../shared/work-context/BranchTemplateInput';
 import { AgentProfilesSettings } from './AgentProfilesSettings';
 import { AgentUpdateSettings } from './AgentUpdateSettings';
-import { CredentialVaultSettings } from './CredentialVaultSettings';
 import { EditorSettings } from './EditorSettings';
 import { ForgeSettings } from './ForgeSettings';
 import { Contained } from '../shared/Contained';
@@ -83,7 +82,7 @@ export interface SettingsModalProps {
 }
 
 /**
- * Hub Settings modal: Appearance, Session defaults, Delivery, Forges, Credential Vault,
+ * Hub Settings modal: Appearance, Session defaults, Delivery, Forges, Registries,
  * Agent Profiles, Devices, Orchestrator, Your name, Fleet, Autopilot, Stalls, Policy,
  * Environments, Shells, Editor, Storage, API-key LLM, Questions, Security, Updates, and
  * Agent updates.
@@ -137,7 +136,6 @@ export function SettingsModal(props: SettingsModalProps) {
     { id: 'delivery', label: 'Delivery' },
     { id: 'forges', label: 'Forges' },
     { id: 'registries', label: 'Registries' },
-    { id: 'credentials', label: 'Credentials' },
     { id: 'agent-profiles', label: 'Agent Profiles' },
     { id: 'devices', label: 'Devices' },
     { id: 'orchestrator', label: 'Orchestrator' },
@@ -806,14 +804,13 @@ export function SettingsModal(props: SettingsModalProps) {
               </div>
             </div>
 
-            {/* Forges, Credential Vault, Agent Profiles */}
+            {/* Forges, Agent Profiles */}
             <ForgeSettings />
 
             {/* Outside registries */}
             <Contained name="Registries">
               <RegistriesSettings />
             </Contained>
-            <CredentialVaultSettings />
             <AgentProfilesSettings />
 
             {/* Sign-in & devices */}

@@ -106,8 +106,8 @@ func HarvestStage(prov CredentialProvider, stageDir string) (*protocol.Credentia
 	return nil, nil, lastErr
 }
 
-// SignInUnsupported says why provider's browser sign-in can't be harvested into the
-// vault ("" when it can), so the hub refuses before the person signs in rather than after.
+// SignInUnsupported says why provider's browser sign-in can't be harvested into a
+// subscription ("" when it can), so the hub refuses before the person signs in rather than after.
 // Such a provider's subscriptions are added with an API key.
 func SignInUnsupported(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {

@@ -218,7 +218,7 @@ func TestRefreshSlotFilesRewritesAtomically(t *testing.T) {
 
 // TestRefreshErrorsCarryNoResponseBody: a refused refresh is a typed rejection whose
 // message names only the OAuth error code and description, never other body content
-// (the message reaches the vault's status reason and push notifications).
+// (the message reaches the subscription's status reason and push notifications).
 func TestRefreshErrorsCarryNoResponseBody(t *testing.T) {
 	const secret = "sk-ant-ort01-SECRET"
 	body := `{"error":"invalid_grant","error_description":"Refresh token revoked","echo":"` + secret + `"}`
@@ -411,7 +411,7 @@ func TestNewAgentSignInRoundTrip(t *testing.T) {
 }
 
 // TestKiroSubscriptionsAreAPIKeys: kiro-cli keeps its browser sign-in in a database, so
-// the hub refuses a Kiro vault sign-in up front, and a Kiro subscription's API key reaches
+// the hub refuses a Kiro browser sign-in up front, and a Kiro subscription's API key reaches
 // the CLI as KIRO_API_KEY with KIRO_HOME isolated in the slot.
 func TestKiroSubscriptionsAreAPIKeys(t *testing.T) {
 	prov, _ := Get("kiro")

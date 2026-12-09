@@ -258,7 +258,7 @@ func (s *Server) registerRoutes() {
 	s.registerMachineScopeRoutes()
 	s.registerWorkspaceFolderRoutes()
 	s.registerPeopleRoutes()
-	s.registerCredentialRoutes()
+	s.registerSubscriptionRoutes()
 	s.registerAgentProfileRoutes()
 	s.mux.Handle("GET /api/fleet/load", s.requireBrowserAuth(s.handleFleetLoad))
 	s.mux.Handle("GET /api/fleet/capacity", s.requireBrowserAuth(s.handleFleetCapacity))

@@ -14,8 +14,8 @@ import (
 // reading the message.
 //
 // It carries the OAuth error code and description the endpoint returned (RFC 6749
-// §5.2), never the response body: the message is shown to the user (the vault's status
-// reason, push notifications), and a body may echo what was sent.
+// §5.2), never the response body: the message is shown to the user (the subscription's
+// status reason, push notifications), and a body may echo what was sent.
 type RefreshRejectedError struct {
 	Provider    string
 	Status      int

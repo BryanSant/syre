@@ -204,7 +204,8 @@ test.describe('Mode UI (desktop)', () => {
       ['2', 'plan'],
       ['3', 'ship'],
       ['4', 'fleet'],
-      ['5', 'observe'],
+      ['5', 'subscriptions'],
+      ['6', 'observe'],
       ['1', 'work'],
     ]) {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

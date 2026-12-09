@@ -275,7 +275,7 @@ export interface AgentLoginStart {
   worker_id?: string;
   account_id?: string;
   provider?: string;
-  profile_name?: string;
+  subscription_name?: string;
 }
 
 export interface AgentLoginCallback {
@@ -399,7 +399,7 @@ export interface AgentApprovalMode {
 }
 
 /**
- * One vaulted subscription as the hub lists it (SYR-2Q6YJ): one per credential profile,
+ * One subscription as the hub lists it (SYR-2Q6YJ),
  * usable on every machine with its CLI. worker_id is its keeper, the machine that reads its
  * login and usage ("" while none with the CLI is connected).
  */

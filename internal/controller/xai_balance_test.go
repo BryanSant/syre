@@ -17,7 +17,7 @@ import (
 
 func putGrokAccount(t *testing.T, cs *chatServer, id string) {
 	t.Helper()
-	addVaultProfile(t, cs.h, id, "grok", id, time.Now().UTC())
+	addSubscription(t, cs.h, id, "grok", id, time.Now().UTC())
 	raw, _ := json.Marshal(protocol.AgentAccount{ID: id, Agent: "grok", Label: id, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK, Method: "oauth"}}, protocol.JSONOptions)
 	if err := cs.st.UpsertAgentAccount(context.Background(), store.AgentAccountRecord{WorkerID: "w-1", AccountID: id, JSON: string(raw), UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestXAIManagementKeyValidation(t *testing.T) {
 	cs := newChatServer(t)
 	cs.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
 	putGrokAccount(t, cs, "grok")
-	addVaultProfile(t, cs.h, "claude", "claude", "Claude", time.Now().UTC())
+	addSubscription(t, cs.h, "claude", "claude", "Claude", time.Now().UTC())
 	raw, _ := json.Marshal(protocol.AgentAccount{ID: "claude", Agent: "claude", Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}, protocol.JSONOptions)
 	_ = cs.st.UpsertAgentAccount(context.Background(), store.AgentAccountRecord{WorkerID: "w-1", AccountID: "claude", JSON: string(raw), UpdatedAt: time.Now().UTC()})
 

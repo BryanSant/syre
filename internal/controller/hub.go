@@ -137,8 +137,8 @@ type Hub struct {
 	people peopleNames
 	// spend caches API-key accounts' cost (account_spend.go).
 	spend spendCache
-	// keepers is which machine keeps (probes) each vaulted subscription (vault_keepers.go).
-	keepers vaultKeepers
+	// keepers is which machine keeps (probes) each subscription (subscription_keepers.go).
+	keepers subscriptionKeepers
 	// xai holds Grok accounts' prepaid balances and secretBox seals their management keys
 	// (xai_balance.go); xaiBase and xaiHTTP are test seams.
 	xai       xaiBalances
@@ -184,10 +184,10 @@ type Hub struct {
 	loginSessions  map[string]*loginSession // active agent login sessions (loginID -> owner)
 	loginPtys      map[string]*loginSession // handover login PTYs (ptyID -> owner)
 	harvestWaiters map[string]chan protocol.CredentialHarvestResult
-	// autoHarvests are the sign-in detections asked of machines (vault_detect.go).
-	autoHarvests      map[string]autoHarvest
-	vaultLeases       map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> credential profile ID
-	credRefresherOnce sync.Once
+	// autoHarvests are the sign-in detections asked of machines (subscription_detect.go).
+	autoHarvests       map[string]autoHarvest
+	subscriptionLeases map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> subscription ID
+	credRefresherOnce  sync.Once
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause
@@ -430,7 +430,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	}
 	if st != nil {
 		// Slots left marked active by a hub that stopped would keep subscriptions busy.
-		if err := st.ResetAllCredentialActiveSlots(hctx); err != nil {
+		if err := st.ResetAllSubscriptionActiveSlots(hctx); err != nil {
 			h.logger.Warn("could not reset the subscriptions' active slots", "err", err)
 		}
 	}

@@ -723,10 +723,10 @@ func decodeAccount(rec store.AgentAccountRecord) (protocol.AgentAccount, bool) {
 	return a, true
 }
 
-// agentAccountViews lists the fleet's accounts: one per vaulted subscription, with the
+// agentAccountViews lists the fleet's accounts: one per subscription, with the
 // machine keeping it.
 func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error) {
-	if _, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{}); err != nil {
+	if _, err := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{}); err != nil {
 		return nil, err
 	}
 	names := map[string]string{}
@@ -810,7 +810,7 @@ func (e errAccountLoggedOut) Error() string {
 	if label == "" {
 		label = e.account.ID
 	}
-	return fmt.Sprintf("subscription %q is signed out; sign it in again from the footer or Settings → Credential Vault", label)
+	return fmt.Sprintf("subscription %q is signed out; sign it in again from the footer or Subscriptions", label)
 }
 
 // checkAccountLoggedIn refuses work for an account the worker reports as logged out.
@@ -1129,12 +1129,12 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		SystemPrompt:   orchestrator.AgentSystemPrompt(cs.FleetTools, cs.Agent),
 		FleetTools:     cs.FleetTools,
 	}
-	lease, lErr := h.chatVaultLease(ctx, cs.Agent, cs.AccountID)
+	lease, lErr := h.chatSubscriptionLease(ctx, cs.Agent, cs.AccountID)
 	if lErr != nil {
 		return protocol.AgentChatOpen{}, lErr
 	}
 	open.CredentialLease = lease
-	open.AccountID = lease.ProfileID
+	open.AccountID = lease.SubscriptionID
 	if setup, sErr := h.ResolveAgentSetup(ctx, cs.IssueID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
 		open.AgentSetup = setup
 	}
@@ -1337,7 +1337,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			}
 			e := protocol.AgentChatError{
 				Kind:    protocol.ErrKindAuth,
-				Message: fmt.Sprintf("%s is signed out: sign it in again from the footer or Settings → Credential Vault.", label),
+				Message: fmt.Sprintf("%s is signed out: sign it in again from the footer or Subscriptions.", label),
 			}
 			h.hubError(ctx, cs.ID, e)
 			return errors.New(e.Message)
@@ -1356,7 +1356,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	}
 	open, err := h.buildChatOpen(ctx, cs)
 	if err != nil {
-		// No usable subscription (none in the vault, disabled, signed out): say so in the chat.
+		// No usable subscription (none for the agent, disabled, signed out): say so in the chat.
 		h.hubError(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: err.Error(), Retryable: true})
 		return err
 	}

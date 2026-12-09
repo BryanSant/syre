@@ -28,48 +28,48 @@ const (
 	maxRefreshBackoff = 16 * time.Minute
 )
 
-// refreshBackoff is a profile's run of transient refresh failures.
+// refreshBackoff is a subscription's run of transient refresh failures.
 type refreshBackoff struct {
 	failures int
 	next     time.Time // no try before this
 }
 
-// Refresher owns the hub's single-threaded / per-profile-locked OAuth token refresh loop
+// Refresher owns the hub's single-threaded / per-subscription-locked OAuth token refresh loop
 // and cooldown expiration recovery so worker nodes never race on single-use refresh tokens.
 type Refresher struct {
-	store              store.Store
-	box                *secrets.Box
-	logger             *slog.Logger
-	interval           time.Duration
-	window             time.Duration
-	now                func() time.Time
-	onUpdated          func(ctx context.Context)
-	onProfileRefreshed func(ctx context.Context, profileID string)
-	onProfileExpired   func(ctx context.Context, profileID, provider, name, reason string)
-	onProfileExpiring  func(ctx context.Context, profileID, provider, name string, expiresAt time.Time)
+	store                   store.Store
+	box                     *secrets.Box
+	logger                  *slog.Logger
+	interval                time.Duration
+	window                  time.Duration
+	now                     func() time.Time
+	onUpdated               func(ctx context.Context)
+	onSubscriptionRefreshed func(ctx context.Context, subscriptionID string)
+	onSubscriptionExpired   func(ctx context.Context, subscriptionID, provider, name, reason string)
+	onSubscriptionExpiring  func(ctx context.Context, subscriptionID, provider, name string, expiresAt time.Time)
 
 	// providerOverride allows tests to inject mock CredentialProvider implementations.
 	providerOverride map[string]providers.CredentialProvider
 
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex
-	// backoff holds each profile's transient failures (guarded by locksMu).
+	// backoff holds each subscription's transient failures (guarded by locksMu).
 	backoff map[string]refreshBackoff
 }
 
 // RefresherOptions configures a Refresher.
 type RefresherOptions struct {
-	Store              store.Store
-	Box                *secrets.Box
-	Logger             *slog.Logger
-	Interval           time.Duration
-	Window             time.Duration
-	Now                func() time.Time
-	OnUpdated          func(ctx context.Context)
-	OnProfileRefreshed func(ctx context.Context, profileID string)
-	OnProfileExpired   func(ctx context.Context, profileID, provider, name, reason string)
-	OnProfileExpiring  func(ctx context.Context, profileID, provider, name string, expiresAt time.Time)
-	ProviderOverride   map[string]providers.CredentialProvider
+	Store                   store.Store
+	Box                     *secrets.Box
+	Logger                  *slog.Logger
+	Interval                time.Duration
+	Window                  time.Duration
+	Now                     func() time.Time
+	OnUpdated               func(ctx context.Context)
+	OnSubscriptionRefreshed func(ctx context.Context, subscriptionID string)
+	OnSubscriptionExpired   func(ctx context.Context, subscriptionID, provider, name, reason string)
+	OnSubscriptionExpiring  func(ctx context.Context, subscriptionID, provider, name string, expiresAt time.Time)
+	ProviderOverride        map[string]providers.CredentialProvider
 }
 
 // NewRefresher creates a Refresher.
@@ -87,23 +87,23 @@ func NewRefresher(opts RefresherOptions) *Refresher {
 		opts.Now = func() time.Time { return time.Now().UTC() }
 	}
 	return &Refresher{
-		store:              opts.Store,
-		box:                opts.Box,
-		logger:             opts.Logger,
-		interval:           opts.Interval,
-		window:             opts.Window,
-		now:                opts.Now,
-		onUpdated:          opts.OnUpdated,
-		onProfileRefreshed: opts.OnProfileRefreshed,
-		onProfileExpired:   opts.OnProfileExpired,
-		onProfileExpiring:  opts.OnProfileExpiring,
-		providerOverride:   opts.ProviderOverride,
-		locks:              map[string]*sync.Mutex{},
-		backoff:            map[string]refreshBackoff{},
+		store:                   opts.Store,
+		box:                     opts.Box,
+		logger:                  opts.Logger,
+		interval:                opts.Interval,
+		window:                  opts.Window,
+		now:                     opts.Now,
+		onUpdated:               opts.OnUpdated,
+		onSubscriptionRefreshed: opts.OnSubscriptionRefreshed,
+		onSubscriptionExpired:   opts.OnSubscriptionExpired,
+		onSubscriptionExpiring:  opts.OnSubscriptionExpiring,
+		providerOverride:        opts.ProviderOverride,
+		locks:                   map[string]*sync.Mutex{},
+		backoff:                 map[string]refreshBackoff{},
 	}
 }
 
-func (r *Refresher) profileLock(id string) *sync.Mutex {
+func (r *Refresher) subscriptionLock(id string) *sync.Mutex {
 	r.locksMu.Lock()
 	defer r.locksMu.Unlock()
 	mu, ok := r.locks[id]
@@ -114,32 +114,32 @@ func (r *Refresher) profileLock(id string) *sync.Mutex {
 	return mu
 }
 
-// backingOff reports whether profileID's last transient failure asks to wait past now.
-func (r *Refresher) backingOff(profileID string, now time.Time) bool {
+// backingOff reports whether subscriptionID's last transient failure asks to wait past now.
+func (r *Refresher) backingOff(subscriptionID string, now time.Time) bool {
 	r.locksMu.Lock()
 	defer r.locksMu.Unlock()
-	b, ok := r.backoff[profileID]
+	b, ok := r.backoff[subscriptionID]
 	return ok && now.Before(b.next)
 }
 
-// noteFailure doubles profileID's wait after a transient refresh failure, from the tick
+// noteFailure doubles subscriptionID's wait after a transient refresh failure, from the tick
 // interval up to maxRefreshBackoff.
-func (r *Refresher) noteFailure(profileID string) {
+func (r *Refresher) noteFailure(subscriptionID string) {
 	r.locksMu.Lock()
 	defer r.locksMu.Unlock()
-	b := r.backoff[profileID]
+	b := r.backoff[subscriptionID]
 	b.failures++
 	wait := r.interval
 	for i := 1; i < b.failures && wait < maxRefreshBackoff; i++ {
 		wait *= 2
 	}
 	b.next = r.now().Add(min(wait, maxRefreshBackoff))
-	r.backoff[profileID] = b
+	r.backoff[subscriptionID] = b
 }
 
-func (r *Refresher) clearBackoff(profileID string) {
+func (r *Refresher) clearBackoff(subscriptionID string) {
 	r.locksMu.Lock()
-	delete(r.backoff, profileID)
+	delete(r.backoff, subscriptionID)
 	r.locksMu.Unlock()
 }
 
@@ -166,7 +166,7 @@ func (r *Refresher) Run(ctx context.Context) {
 	}
 }
 
-// Tick recovers any expired profile cooldowns and refreshes active OAuth profiles
+// Tick recovers any expired subscription cooldowns and refreshes active OAuth subscriptions
 // expiring within r.window.
 func (r *Refresher) Tick(ctx context.Context) {
 	if r == nil || r.store == nil || r.box == nil {
@@ -174,32 +174,32 @@ func (r *Refresher) Tick(ctx context.Context) {
 	}
 	now := r.now()
 	changed := false
-	if recovered, err := r.store.RecoverExpiredCredentialCooldowns(ctx, now); err == nil && recovered > 0 {
+	if recovered, err := r.store.RecoverExpiredSubscriptionCooldowns(ctx, now); err == nil && recovered > 0 {
 		changed = true
 	}
 
-	profiles, err := r.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{Status: store.CredStatusActive})
+	subs, err := r.store.ListSubscriptions(ctx, store.SubscriptionFilter{Status: protocol.SubscriptionStatusActive})
 	if err != nil {
-		r.logger.Warn("credential refresher: list profiles failed", "err", err)
+		r.logger.Warn("credential refresher: list subscriptions failed", "err", err)
 		return
 	}
 	cutoff := now.Add(r.window)
 	expiringCutoff := now.Add(DefaultExpiringAlertWindow)
-	for _, p := range profiles {
+	for _, p := range subs {
 		if p.ExpiresAt == nil {
 			continue
 		}
 		if !p.RefreshSupported {
-			if !p.ExpiresAt.After(expiringCutoff) && r.onProfileExpiring != nil {
-				r.onProfileExpiring(ctx, p.ID, p.Provider, p.Name, *p.ExpiresAt)
+			if !p.ExpiresAt.After(expiringCutoff) && r.onSubscriptionExpiring != nil {
+				r.onSubscriptionExpiring(ctx, p.ID, p.Provider, p.Name, *p.ExpiresAt)
 			}
 			continue
 		}
 		if p.ExpiresAt.After(cutoff) || r.backingOff(p.ID, now) {
 			continue
 		}
-		if updated, err := r.RefreshProfile(ctx, p.ID); err != nil {
-			r.logger.Warn("credential refresh failed", "profile", p.Name, "provider", p.Provider, "err", err)
+		if updated, err := r.RefreshSubscription(ctx, p.ID); err != nil {
+			r.logger.Warn("credential refresh failed", "subscription", p.Name, "provider", p.Provider, "err", err)
 		} else if updated {
 			changed = true
 		}
@@ -209,29 +209,29 @@ func (r *Refresher) Tick(ctx context.Context) {
 	}
 }
 
-// RefreshProfile acquires the per-profile mutex, decrypts the bundle, calls the provider's
-// Refresh method, and persists the rotated bundle (or marks the profile expired on auth
+// RefreshSubscription acquires the per-subscription mutex, decrypts the bundle, calls the provider's
+// Refresh method, and persists the rotated bundle (or marks the subscription expired on auth
 // failure). The write is applied to the row as it is then, not as it was read before the
 // network call: a rename, a status change or a slot change made meanwhile is kept, and
 // when the bundle itself was replaced meanwhile (a new login) the refresh result is
 // dropped in favour of the new bundle.
-func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool, error) {
-	mu := r.profileLock(profileID)
+func (r *Refresher) RefreshSubscription(ctx context.Context, subscriptionID string) (bool, error) {
+	mu := r.subscriptionLock(subscriptionID)
 	mu.Lock()
 	defer mu.Unlock()
 
-	p, err := r.store.GetCredentialProfile(ctx, profileID)
+	p, err := r.store.GetSubscription(ctx, subscriptionID)
 	if err != nil {
 		return false, err
 	}
-	if !p.RefreshSupported || p.Status != store.CredStatusActive {
+	if !p.RefreshSupported || p.Status != protocol.SubscriptionStatusActive {
 		return false, nil
 	}
 	prov, ok := r.providerFor(p.Provider)
 	if !ok {
 		return false, nil
 	}
-	rec := secrets.CredentialProfile(p.ID)
+	rec := secrets.Subscription(p.ID)
 	pt, err := r.box.Open(rec, p.EncryptedPayload)
 	if err != nil {
 		return false, err
@@ -243,7 +243,7 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 
 	// sameBundle reports whether the row still holds the bundle this refresh started from.
 	read := p.EncryptedPayload
-	sameBundle := func(cur *store.CredentialProfile) bool { return cur.EncryptedPayload == read }
+	sameBundle := func(cur *store.Subscription) bool { return cur.EncryptedPayload == read }
 
 	refreshed, newExp, err := prov.Refresh(ctx, &bundle)
 	if errors.Is(err, providers.ErrUnsupported) {
@@ -251,21 +251,21 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 	}
 	if err != nil {
 		// The vendor rejected the refresh token (400/401/403): the login is gone, so mark
-		// the profile expired and the scheduler stops dispatching onto it until the user
+		// the subscription expired and the scheduler stops dispatching onto it until the user
 		// signs in again. Any other failure is retried with a doubling wait.
 		if rejected, ok := errors.AsType[*providers.RefreshRejectedError](err); ok {
 			r.clearBackoff(p.ID)
-			_, merr := store.MutateCredentialProfile(ctx, r.store, p.ID, func(cur *store.CredentialProfile) (bool, error) {
-				if !sameBundle(cur) || cur.Status == store.CredStatusExpired {
+			_, merr := store.MutateSubscription(ctx, r.store, p.ID, func(cur *store.Subscription) (bool, error) {
+				if !sameBundle(cur) || cur.Status == protocol.SubscriptionStatusExpired {
 					return false, nil
 				}
-				cur.Status = store.CredStatusExpired
+				cur.Status = protocol.SubscriptionStatusExpired
 				cur.CooldownReason = rejected.Error()
 				cur.UpdatedAt = r.now()
 				return true, nil
 			})
-			if merr == nil && r.onProfileExpired != nil {
-				r.onProfileExpired(ctx, p.ID, p.Provider, p.Name, rejected.Error())
+			if merr == nil && r.onSubscriptionExpired != nil {
+				r.onSubscriptionExpired(ctx, p.ID, p.Provider, p.Name, rejected.Error())
 			}
 			return merr == nil, err
 		}
@@ -283,7 +283,7 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 		return false, err
 	}
 	changed := false
-	_, err = store.MutateCredentialProfile(ctx, r.store, p.ID, func(cur *store.CredentialProfile) (bool, error) {
+	_, err = store.MutateSubscription(ctx, r.store, p.ID, func(cur *store.Subscription) (bool, error) {
 		if changed = sameBundle(cur); !changed {
 			return false, nil
 		}
@@ -297,8 +297,8 @@ func (r *Refresher) RefreshProfile(ctx context.Context, profileID string) (bool,
 	if err != nil {
 		return false, err
 	}
-	if changed && r.onProfileRefreshed != nil {
-		r.onProfileRefreshed(ctx, p.ID)
+	if changed && r.onSubscriptionRefreshed != nil {
+		r.onSubscriptionRefreshed(ctx, p.ID)
 	}
 	return changed, nil
 }

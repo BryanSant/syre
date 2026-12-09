@@ -172,14 +172,14 @@ type Daemon struct {
 	ShellInterval time.Duration
 
 	// Agent chat (see daemon_chat.go). They outlive connections.
-	accounts    *chat.AccountRegistry
-	chat        *chat.Manager
-	caps        *chat.Capabilities
-	login       *login.Engine
-	vaultStages vaultStageState
-	capRefresh  chan struct{} // re-probe and send capabilities
-	capPush     chan struct{} // send cached capabilities (chat usage changed)
-	usageWake   chan struct{} // an account's usage poll moved: re-arm the usage timer
+	accounts           *chat.AccountRegistry
+	chat               *chat.Manager
+	caps               *chat.Capabilities
+	login              *login.Engine
+	subscriptionStages subscriptionStageState
+	capRefresh         chan struct{} // re-probe and send capabilities
+	capPush            chan struct{} // send cached capabilities (chat usage changed)
+	usageWake          chan struct{} // an account's usage poll moved: re-arm the usage timer
 
 	// CapabilitiesInterval overrides DefaultCapabilitiesInterval (tests).
 	CapabilitiesInterval time.Duration

@@ -1018,7 +1018,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		acct        Account
 		credCleanup func()
 	)
-	// Every chat runs on a vaulted subscription: the hub sends its lease with the open.
+	// Every chat runs on a subscription: the hub sends its lease with the open.
 	if o.CredentialLease == nil {
 		m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, "the hub sent no subscription lease for this chat", false))
 		return false
@@ -1035,8 +1035,8 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		}
 		acct.Binary = bin
 	}
-	acct.ID = cmp.Or(o.CredentialLease.ProfileID, o.AccountID)
-	acct.Label = cmp.Or(o.CredentialLease.ProfileName, acct.ID)
+	acct.ID = cmp.Or(o.CredentialLease.SubscriptionID, o.AccountID)
+	acct.Label = cmp.Or(o.CredentialLease.SubscriptionName, acct.ID)
 	stateRoot := m.stateRoot()
 	buildReq := providers.SlotBuildRequest{
 		Provider:      cmp.Or(strings.TrimSpace(o.CredentialLease.Provider), o.Agent),
@@ -1858,7 +1858,7 @@ func (m *Manager) stateRoot() string {
 	return cmp.Or(m.opts.StateDir, syrehome.StateDir(), os.TempDir())
 }
 
-// RefreshCredential rewrites, in each open chat's slot leased lease.ProfileID, the
+// RefreshCredential rewrites, in each open chat's slot leased lease.SubscriptionID, the
 // credential files the slot holds (providers.RefreshSlotFiles), so a long-lived chat
 // picks up hub-refreshed tokens without a mid-session 401. It returns how many chats it
 // refreshed.
@@ -1866,7 +1866,7 @@ func (m *Manager) stateRoot() string {
 // It never holds m.mu and a chat's lock together: paths holding c.mu take m.mu
 // (isClosed), so nesting them here the other way round could deadlock.
 func (m *Manager) RefreshCredential(lease protocol.CredentialLease) int {
-	if m == nil || strings.TrimSpace(lease.ProfileID) == "" || len(lease.Files) == 0 {
+	if m == nil || strings.TrimSpace(lease.SubscriptionID) == "" || len(lease.Files) == 0 {
 		return 0
 	}
 	m.mu.Lock()
@@ -1879,7 +1879,7 @@ func (m *Manager) RefreshCredential(lease protocol.CredentialLease) int {
 	updated := 0
 	for _, c := range chats {
 		c.mu.Lock()
-		match := c.sess != nil && c.acct.ID == lease.ProfileID
+		match := c.sess != nil && c.acct.ID == lease.SubscriptionID
 		agent := c.acct.Agent
 		c.mu.Unlock()
 		if !match {
@@ -1887,7 +1887,7 @@ func (m *Manager) RefreshCredential(lease protocol.CredentialLease) int {
 		}
 		n, err := providers.RefreshSlotFiles(cmp.Or(strings.TrimSpace(lease.Provider), agent), SlotDir(stateRoot, c.id), lease.Files)
 		if err != nil {
-			m.log.Warn("refresh chat credential slot failed", "chat_id", c.id, "profile_id", lease.ProfileID, "err", err)
+			m.log.Warn("refresh chat credential slot failed", "chat_id", c.id, "subscription_id", lease.SubscriptionID, "err", err)
 			continue
 		}
 		if n > 0 {

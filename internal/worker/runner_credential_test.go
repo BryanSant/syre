@@ -58,9 +58,9 @@ func TestRunnerMaterializesAndCleansCredentialLease(t *testing.T) {
 		Workdir: workdir,
 		Mode:    protocol.TaskModeOneshot,
 		CredentialLease: &protocol.CredentialLease{
-			ProfileID:   "cred_1",
-			ProfileName: "claude-work",
-			Provider:    "claude",
+			SubscriptionID:   "cred_1",
+			SubscriptionName: "claude-work",
+			Provider:         "claude",
 			Files: map[string][]byte{
 				".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"secret-tok"}}`),
 			},

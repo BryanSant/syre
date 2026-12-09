@@ -55,7 +55,7 @@ which the hub issues when it installs syred itself or when the machine joins wit
 one-time code.
 
 The orchestrator's LLM API key (optional; agent subscriptions don't need one), the
-vaulted subscriptions, forge tokens and the push signing key are stored encrypted in the
+subscriptions, forge tokens and the push signing key are stored encrypted in the
 database, each bound to the row or setting it belongs to (a value copied elsewhere in
 the database does not decrypt). The master key is `syre-secret.key` next to the
 database (mode 0600, created on first start; `secret_key_file` / `SYRE_SECRET_KEY_FILE`

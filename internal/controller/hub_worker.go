@@ -284,7 +284,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	h.updates.onWorkerHello(ctx, wc, wModel.Version)
 	// The subscriptions this machine keeps (a new connection is a new syred state).
 	h.keepers.forget(wc.id)
-	h.ensureMockProfiles(ctx, wModel.Agents)
+	h.ensureMockSubscriptions(ctx, wModel.Agents)
 	h.detectSubscriptions(wc, wModel.Agents)
 	h.assignKeepersSoon()
 	helloView := toWorkerView(wModel, h.slotUse(ctx)[wc.id], nil)
@@ -818,11 +818,11 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 			if reason == "" {
 				reason = p.Digest.Summary
 			}
-			if h.HandleVaultRunFailure(ctx, "task:"+p.TaskID, p.Digest.Failure.Category, reason, nil) {
+			if h.HandleSubscriptionRunFailure(ctx, "task:"+p.TaskID, p.Digest.Failure.Category, reason, nil) {
 				defer h.kickScheduler()
 			}
 		} else {
-			h.ReleaseVaultLease(ctx, "task:"+p.TaskID)
+			h.ReleaseSubscriptionLease(ctx, "task:"+p.TaskID)
 		}
 	}
 

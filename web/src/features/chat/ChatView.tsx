@@ -1294,8 +1294,11 @@ export function ChatView(props: ChatViewProps) {
                 What should we work on?
               </h2>
               <p class="max-w-md fs-13 text-[var(--sy-text-secondary)] mb-6">
-                Chat with your subscriptions from the Credential Vault, on any machine with the
-                agent installed. No API key needed.
+                Chat with your{' '}
+                <a href="/subscriptions" class="text-[var(--sy-blue)]">
+                  subscriptions
+                </a>{' '}
+                on any machine with the agent installed. No API key needed.
               </p>
               <div class="flex flex-wrap justify-center gap-1.5">
                 <For each={SUGGESTIONS} keyed={(p) => p.label}>

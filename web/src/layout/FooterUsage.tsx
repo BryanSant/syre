@@ -432,15 +432,25 @@ export function FooterUsage(props: FooterUsageProps) {
       >
         <div class="flex items-center justify-between px-3.5 pt-3 pb-2">
           <span class="fs-12.5 font-semibold text-[var(--sy-text)]">Usage</span>
-          <button
-            type="button"
-            class="sy-btn sy-btn-sm"
-            disabled={app.agentAccounts.refreshing()}
-            onClick={() => void app.agentAccounts.refresh()}
-          >
-            <Icon name="refresh" size={12} />
-            {app.agentAccounts.refreshing() ? 'Checking…' : 'Refresh'}
-          </button>
+          <span class="flex items-center gap-1">
+            <a
+              href="/subscriptions"
+              class="sy-btn sy-btn-sm"
+              data-testid="footer-usage-subscriptions"
+              onClick={() => setOpen(false)}
+            >
+              Subscriptions
+            </a>
+            <button
+              type="button"
+              class="sy-btn sy-btn-sm"
+              disabled={app.agentAccounts.refreshing()}
+              onClick={() => void app.agentAccounts.refresh()}
+            >
+              <Icon name="refresh" size={12} />
+              {app.agentAccounts.refreshing() ? 'Checking…' : 'Refresh'}
+            </button>
+          </span>
         </div>
 
         <Show when={providerLines().length > 0}>

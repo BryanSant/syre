@@ -272,7 +272,7 @@ func loginMounts(home, agent string, env []string) []Mount {
 		}
 	}
 	// An account's own config dir (CLAUDE_CONFIG_DIR, CODEX_HOME, ...) or an ephemeral
-	// vaulted credential slot dir (.syre-auth-*) is a path in its env: mount it read-write
+	// subscription credential slot dir (.syre-auth-*) is a path in its env: mount it read-write
 	// so the CLI can write lockfiles, caches, and session logs inside its isolated dir.
 	for _, kv := range env {
 		_, v, ok := strings.Cut(kv, "=")

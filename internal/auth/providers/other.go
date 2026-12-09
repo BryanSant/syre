@@ -452,7 +452,7 @@ func (p *OpenCodeProvider) Refresh(context.Context, *protocol.CredentialBundle) 
 
 // KiroProvider implements CredentialProvider for Kiro CLI (`kiro-cli`).
 //
-// A Kiro subscription in the vault is an API key (KIRO_API_KEY, Kiro Pro and up). The
+// A Kiro subscription is an API key (KIRO_API_KEY, Kiro Pro and up). The
 // CLI's browser sign-in can't be harvested: kiro-cli 3.9 keeps it as rows of the auth_kv
 // table in data.sqlite3 under its XDG data folder, next to chat history and settings, and
 // refreshes it in place, so there is no credential file to copy. KIRO_HOME (sessions,
@@ -462,7 +462,7 @@ type KiroProvider struct{}
 
 func (p *KiroProvider) ProviderID() string { return "kiro" }
 
-// kiroNoFileLogin is why a Kiro sign-in can't be put in the vault.
+// kiroNoFileLogin is why a Kiro sign-in can't be kept as a subscription.
 const kiroNoFileLogin = "Kiro keeps its sign-in in its own database, not in a file Syre can copy; add a Kiro subscription with an API key (KIRO_API_KEY) instead"
 
 func (p *KiroProvider) Harvest(string) (*protocol.CredentialBundle, *time.Time, error) {

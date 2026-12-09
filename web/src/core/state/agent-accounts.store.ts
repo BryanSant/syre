@@ -12,8 +12,8 @@ function sortAccounts<T extends AgentAccount>(list: T[]): T[] {
 }
 
 /**
- * The fleet's subscriptions (SYR-2Q6YJ): one entry per credential profile in the hub's
- * vault, whichever machines can run it. A machine can use every subscription whose CLI it
+ * The fleet's subscriptions (SYR-2Q6YJ): one entry per subscription,
+ * whichever machines can run it. A machine can use every subscription whose CLI it
  * has installed; one machine, the keeper, reads each one's login and usage.
  */
 export class AgentAccountsStore {

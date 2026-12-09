@@ -198,7 +198,7 @@ func TestCloseChatWait(t *testing.T) {
 
 	mgr.Open(protocol.AgentChatOpen{
 		ChatID: "c-rel-1", Agent: chat.MockAgent, Cwd: t.TempDir(),
-		CredentialLease: &protocol.CredentialLease{ProfileID: "mock-1", Provider: chat.MockAgent},
+		CredentialLease: &protocol.CredentialLease{SubscriptionID: "mock-1", Provider: chat.MockAgent},
 	})
 	// The engine starts with the first prompt.
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-rel-1", TurnID: "t1", Text: "hello"})

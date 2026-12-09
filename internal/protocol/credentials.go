@@ -3,7 +3,7 @@ package protocol
 import "time"
 
 // CredentialBundle holds the materialized credential artifacts (files and scoped env vars)
-// for one vaulted credential profile. It is encrypted at rest on the hub and transmitted
+// for one subscription. It is encrypted at rest on the hub and transmitted
 // only inside scoped task/chat leases or harvest uploads — never logged or sent to browsers.
 type CredentialBundle struct {
 	Files   map[string][]byte `json:"files,omitempty"`
@@ -13,32 +13,51 @@ type CredentialBundle struct {
 // CredentialLease is attached by the hub to TaskStartPayload and AgentChatOpen so syred
 // can materialize ephemeral credentials into an isolated slot directory and wipe them on exit.
 type CredentialLease struct {
-	ProfileID   string            `json:"profile_id"`
-	ProfileName string            `json:"profile_name,omitempty"`
-	Provider    string            `json:"provider"`
-	Files       map[string][]byte `json:"files,omitempty"`
-	EnvVars     map[string]string `json:"env_vars,omitempty"`
+	SubscriptionID   string            `json:"subscription_id"`
+	SubscriptionName string            `json:"subscription_name,omitempty"`
+	Provider         string            `json:"provider"`
+	Files            map[string][]byte `json:"files,omitempty"`
+	EnvVars          map[string]string `json:"env_vars,omitempty"`
 }
 
-// CredentialProfileMeta is the browser/API-safe view of a vaulted credential profile.
+// SubscriptionAuthType is how a subscription signs in.
+type SubscriptionAuthType string
+
+const (
+	SubscriptionAuthOAuthBundle SubscriptionAuthType = "oauth_bundle" // a CLI's browser sign-in files
+	SubscriptionAuthDeviceFlow  SubscriptionAuthType = "device_flow"  // a device-code sign-in
+	SubscriptionAuthAPIKey      SubscriptionAuthType = "api_key"      // a provider API key
+)
+
+// SubscriptionStatus is whether a subscription can be leased.
+type SubscriptionStatus string
+
+const (
+	SubscriptionStatusActive      SubscriptionStatus = "active"       // leasable
+	SubscriptionStatusCoolingDown SubscriptionStatus = "cooling_down" // rate- or usage-limited until its cooldown ends
+	SubscriptionStatusExpired     SubscriptionStatus = "expired"      // its sign-in expired or was revoked
+	SubscriptionStatusDisabled    SubscriptionStatus = "disabled"     // turned off by a person
+)
+
+// SubscriptionMeta is the browser/API-safe view of a subscription.
 // It intentionally excludes all secret material.
-type CredentialProfileMeta struct {
-	ID                 string     `json:"id"`
-	Name               string     `json:"name"`
-	Provider           string     `json:"provider"`
-	AuthType           string     `json:"auth_type"`
-	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
-	RefreshSupported   bool       `json:"refresh_supported"`
-	Status             string     `json:"status"`
-	CooldownUntil      *time.Time `json:"cooldown_until,omitempty"`
-	CooldownReason     string     `json:"cooldown_reason,omitempty"`
-	MaxConcurrentSlots int        `json:"max_concurrent_slots"`
-	ActiveSlots        int        `json:"active_slots"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+type SubscriptionMeta struct {
+	ID                 string               `json:"id"`
+	Name               string               `json:"name"`
+	Provider           string               `json:"provider"`
+	AuthType           SubscriptionAuthType `json:"auth_type"`
+	ExpiresAt          *time.Time           `json:"expires_at,omitempty"`
+	RefreshSupported   bool                 `json:"refresh_supported"`
+	Status             SubscriptionStatus   `json:"status"`
+	CooldownUntil      *time.Time           `json:"cooldown_until,omitempty"`
+	CooldownReason     string               `json:"cooldown_reason,omitempty"`
+	MaxConcurrentSlots int                  `json:"max_concurrent_slots"`
+	ActiveSlots        int                  `json:"active_slots"`
+	CreatedAt          time.Time            `json:"created_at"`
+	UpdatedAt          time.Time            `json:"updated_at"`
 }
 
-// Vault harvest & onboarding callback messages (worker <-> hub).
+// Subscription harvest & onboarding callback messages (worker <-> hub).
 const (
 	// MsgAgentLoginCallback (browser -> hub -> worker) forwards a pasted localhost OAuth
 	// redirect URL (e.g. http://localhost:<port>/callback?code=...&state=...) so syred can
@@ -59,7 +78,7 @@ type AgentLoginCallback struct {
 	CallbackURL string `json:"callback_url"`
 }
 
-// MsgCredentialKeep (hub -> worker) hands a worker the vaulted subscriptions it keeps:
+// MsgCredentialKeep (hub -> worker) hands a worker the subscriptions it keeps:
 // it probes their login state and usage and reports them in agent.capabilities. The
 // list replaces whatever the worker kept before; every other probe slot is wiped.
 const MsgCredentialKeep = "credential.keep"
@@ -87,13 +106,13 @@ type CredentialHarvestRequest struct {
 
 // CredentialHarvestResult returns a harvested CredentialBundle (or error) to the hub.
 type CredentialHarvestResult struct {
-	RequestID        string            `json:"request_id,omitempty"`
-	LoginID          string            `json:"login_id,omitempty"`
-	ProfileName      string            `json:"profile_name,omitempty"`
-	Provider         string            `json:"provider"`
-	AuthType         string            `json:"auth_type,omitempty"`
-	Bundle           *CredentialBundle `json:"bundle,omitempty"`
-	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
-	RefreshSupported bool              `json:"refresh_supported,omitempty"`
-	Error            string            `json:"error,omitempty"`
+	RequestID        string               `json:"request_id,omitempty"`
+	LoginID          string               `json:"login_id,omitempty"`
+	SubscriptionName string               `json:"subscription_name,omitempty"`
+	Provider         string               `json:"provider"`
+	AuthType         SubscriptionAuthType `json:"auth_type,omitempty"`
+	Bundle           *CredentialBundle    `json:"bundle,omitempty"`
+	ExpiresAt        *time.Time           `json:"expires_at,omitempty"`
+	RefreshSupported bool                 `json:"refresh_supported,omitempty"`
+	Error            string               `json:"error,omitempty"`
 }

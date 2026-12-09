@@ -33,7 +33,7 @@ import (
 //     otherwise clears the agent session, and the next prompt carries a deterministic
 //     raw-tail replay of the chat's conversation (snapshot.History, newest turns within
 //     the configured token budget; no model summarizes it);
-//  4. updates the chat's machine, folder, account (a vaulted subscription usable there)
+//  4. updates the chat's machine, folder, account (a subscription usable there)
 //     and model, its task's machine and checkouts, and the issue's lease;
 //  5. records a machine_switched chat event and an attempt row (cause machine_switch).
 //
@@ -41,7 +41,7 @@ import (
 // chat as it was, on the old one.
 
 // SwitchRequest moves a chat to WorkerID (a machine id, sid or name), optionally on
-// another subscription (AccountID, a vault profile) and model.
+// another subscription (AccountID, a subscription id) and model.
 type SwitchRequest struct {
 	WorkerID  string `json:"worker_id"`
 	AccountID string `json:"account_id,omitempty"`
@@ -273,20 +273,20 @@ func (sw *chatSwitch) run(ctx context.Context) (SwitchResult, error) {
 }
 
 // target is the account and model the chat runs on there: the request's, else the
-// chat's own subscription while it is usable, else one the vault picks.
+// chat's own subscription while it is usable, else one the hub picks.
 func (sw *chatSwitch) target(ctx context.Context) (string, string, error) {
 	h, cs := sw.h, sw.cs
 	account := strings.TrimSpace(sw.req.AccountID)
 	if account == "" {
-		if _, err := h.chatVaultLease(ctx, cs.Agent, cs.AccountID); err == nil {
+		if _, err := h.chatSubscriptionLease(ctx, cs.Agent, cs.AccountID); err == nil {
 			account = cs.AccountID
 		}
 	}
-	lease, err := h.chatVaultLease(ctx, cs.Agent, account)
+	lease, err := h.chatSubscriptionLease(ctx, cs.Agent, account)
 	if err != nil {
 		return "", "", fmt.Errorf("%w: no %s subscription for %s: %w", errSwitchRefused, cs.Agent, sw.toName, err)
 	}
-	account = lease.ProfileID
+	account = lease.SubscriptionID
 	model := cmp.Or(strings.TrimSpace(sw.req.Model), cs.Model)
 	if a, ok := h.lookupAccount(ctx, sw.to, cs.Agent, ""); ok && sw.req.Model != "" && len(a.Models) > 0 &&
 		!slices.ContainsFunc(a.Models, func(m protocol.AgentModel) bool { return m.ID == sw.req.Model }) {

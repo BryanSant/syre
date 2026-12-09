@@ -612,11 +612,11 @@ CREATE TABLE work_profiles (
     PRIMARY KEY (work_key, machine_class)
 ) WITHOUT ROWID;
 
--- The last probe of each vaulted subscription (credential_profiles): login state, plan,
+-- The last probe of each subscription (subscriptions): login state, plan,
 -- usage windows and models, as read by its keeper machine (worker_id). One row per
 -- subscription, fleet-wide.
 CREATE TABLE agent_accounts (
-    account_id TEXT PRIMARY KEY REFERENCES credential_profiles(id) ON DELETE CASCADE,
+    account_id TEXT PRIMARY KEY REFERENCES subscriptions(id) ON DELETE CASCADE,
     worker_id  TEXT NOT NULL,
     json       TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -1278,7 +1278,7 @@ CREATE INDEX idx_transfer_grants_from ON transfer_grants(from_worker, used_at, r
 CREATE INDEX idx_transfer_grants_to ON transfer_grants(to_worker, used_at, revoked_at);
 CREATE INDEX idx_transfer_grants_issued ON transfer_grants(issued_at);
 
-CREATE TABLE credential_profiles (
+CREATE TABLE subscriptions (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     provider TEXT NOT NULL,
@@ -1293,12 +1293,12 @@ CREATE TABLE credential_profiles (
     active_slots INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    -- version counts whole-row writes (UpdateCredentialProfile writes only over the
+    -- version counts whole-row writes (UpdateSubscription writes only over the
     -- version it read); encrypted_payload is sealed for id, so id never changes.
     version INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE INDEX idx_cred_provider_status ON credential_profiles(provider, status);
+CREATE INDEX idx_subscriptions_provider_status ON subscriptions(provider, status);
 
 CREATE TABLE agent_profiles (
     id TEXT PRIMARY KEY,

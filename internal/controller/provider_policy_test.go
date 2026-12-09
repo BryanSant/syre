@@ -89,7 +89,7 @@ func TestIssueFallbackSubstitution(t *testing.T) {
 
 // A substitution is audited for a placement whose run started (TestIssueFallbackSubstitution):
 // a placement whose run cannot start (here the fallback's only subscription is disabled,
-// so the chat gets no vault lease) is undone, and neither it nor the next pass that tries
+// so the chat gets no subscription lease) is undone, and neither it nor the next pass that tries
 // again audits a substitution or notes one on an attempt.
 func TestIssueFallbackSubstitutionAuditedOncePerStartedRun(t *testing.T) {
 	t.Parallel()
@@ -106,13 +106,13 @@ func TestIssueFallbackSubstitutionAuditedOncePerStartedRun(t *testing.T) {
 	info.Agents = []string{"codex", "claude"}
 	th.markChatCapable(t, "claude", "codex")
 	th.provideSubscriptions(t, "w-1", info.Agents)
-	claude, err := th.st.ListCredentialProfiles(ctx, store.CredentialProfileFilter{Provider: "claude"})
+	claude, err := th.st.ListSubscriptions(ctx, store.SubscriptionFilter{Provider: "claude"})
 	if err != nil || len(claude) != 1 {
 		t.Fatalf("claude subscriptions: %+v %v", claude, err)
 	}
 	p := claude[0]
-	p.Status = store.CredStatusDisabled
-	if err := th.st.UpdateCredentialProfile(ctx, p); err != nil {
+	p.Status = protocol.SubscriptionStatusDisabled
+	if err := th.st.UpdateSubscription(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	fw := th.connectWorker(t, info, nil, "w-1")
@@ -241,8 +241,8 @@ func TestAutoPlacementSkipsUsageHeldAgent(t *testing.T) {
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
 	resets := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
-	addVaultProfile(t, th.h, "cl1", "claude", "Claude 1", time.Now().UTC())
-	addVaultProfile(t, th.h, "cx1", "codex", "Codex 1", time.Now().UTC())
+	addSubscription(t, th.h, "cl1", "claude", "Claude 1", time.Now().UTC())
+	addSubscription(t, th.h, "cx1", "codex", "Codex 1", time.Now().UTC())
 	info := testWorkerInfo("w-1", "box-1")
 	info.Agents = []string{"claude", "codex"}
 	info.ChatAgents = []string{"claude", "codex"}
@@ -274,7 +274,7 @@ func TestPinnedIssueWaitsOnUsageWindow(t *testing.T) {
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
 	resets := time.Now().Add(2 * time.Hour).In(time.Local).Truncate(time.Minute)
-	addVaultProfile(t, th.h, "cx1", "codex", "Codex 1", time.Now().UTC())
+	addSubscription(t, th.h, "cx1", "codex", "Codex 1", time.Now().UTC())
 	info := testWorkerInfo("w-1", "box-1")
 	info.Agents = []string{"codex", "claude"}
 	fw := th.connectWorker(t, info, nil, "w-1")
@@ -306,9 +306,9 @@ func TestUsageDirectivesCreateDedupeAndEnd(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	for _, id := range []string{"nore", "keep-me"} {
-		addVaultProfile(t, th.h, id, "claude", id, time.Now().UTC())
+		addSubscription(t, th.h, id, "claude", id, time.Now().UTC())
 	}
-	addVaultProfile(t, th.h, "codex", "codex", "Codex", time.Now().UTC())
+	addSubscription(t, th.h, "codex", "codex", "Codex", time.Now().UTC())
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"mock", "claude", "codex"}
 	fw := th.connectWorker(t, info, nil, "w1")

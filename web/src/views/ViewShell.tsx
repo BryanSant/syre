@@ -14,7 +14,7 @@ import { type PanelSide, VIEW_PANELS } from './view-ui.store';
 import { FleetStrip } from './work/FleetStrip';
 import './ViewShell.css';
 
-/** Keys 1–5 switch views unless the user is typing or a dialog is open. */
+/** Keys 1–6 switch views unless the user is typing or a dialog is open. */
 export function viewForKey(
   ev: Pick<
     KeyboardEvent,

@@ -165,7 +165,7 @@ func (f *evalFleet) add(p evalProfile) *evalMachine {
 	}
 	info.Facts = facts
 	info = withChatAgents(info, p.accounts()...) // as syred, which has a chat engine for them
-	addAccountProfiles(t, f.h, p.accounts()...)
+	addAccountSubscriptions(t, f.h, p.accounts()...)
 	fw := f.connectWorker(t, info, nil, p.ID)
 	m := &evalMachine{p: p, fw: fw}
 	if len(p.Accounts) > 0 {
@@ -383,10 +383,10 @@ func (f *evalFleet) orchestratorHost() *fakeWorker {
 	info.Agents = []string{"claude"}
 	info.ChatAgents = []string{"claude"} // as syred, which has a chat engine for claude
 	own := []protocol.AgentAccount{claudeAccount("cmdr-claude", true)}
-	if ps, err := f.st.ListCredentialProfiles(context.Background(), store.CredentialProfileFilter{Provider: "claude"}); err != nil || len(ps) > 0 {
+	if ps, err := f.st.ListSubscriptions(context.Background(), store.SubscriptionFilter{Provider: "claude"}); err != nil || len(ps) > 0 {
 		own = nil
 	}
-	addAccountProfiles(f.t, f.h, own...)
+	addAccountSubscriptions(f.t, f.h, own...)
 	fw := f.connectWorker(f.t, info, nil, "w-cmdr")
 	reportKept(f.t, f.h, fw, "w-cmdr", own...)
 	setPolicy(f.t, f.chatServer, "w-cmdr", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkChat}})

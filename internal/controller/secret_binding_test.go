@@ -26,33 +26,33 @@ func TestSwappedCredentialPayloadsDoNotLease(t *testing.T) {
 	h := th.h
 	ctx := context.Background()
 	now := time.Now().UTC()
-	a := addVaultProfile(t, h, "cred_a", "claude", "Claude A", now)
-	b := addVaultProfile(t, h, "cred_b", "claude", "Claude B", now.Add(time.Millisecond))
+	a := addSubscription(t, h, "cred_a", "claude", "Claude A", now)
+	b := addSubscription(t, h, "cred_b", "claude", "Claude B", now.Add(time.Millisecond))
 
 	// Before the swap each leases its own bundle.
-	lease, err := h.AcquireVaultLease(ctx, "claude", a.ID, "task-ok")
+	lease, err := h.AcquireSubscriptionLease(ctx, "claude", a.ID, "task-ok")
 	if err != nil || lease.EnvVars["SYRE_TEST_ACCOUNT"] != "cred_a" {
 		t.Fatalf("lease of A before the swap = %+v, %v", lease, err)
 	}
-	h.ReleaseVaultLease(ctx, "task-ok")
+	h.ReleaseSubscriptionLease(ctx, "task-ok")
 
-	a, _ = th.st.GetCredentialProfile(ctx, a.ID)
-	b, _ = th.st.GetCredentialProfile(ctx, b.ID)
+	a, _ = th.st.GetSubscription(ctx, a.ID)
+	b, _ = th.st.GetSubscription(ctx, b.ID)
 	a.EncryptedPayload, b.EncryptedPayload = b.EncryptedPayload, a.EncryptedPayload
-	for _, p := range []store.CredentialProfile{a, b} {
-		if err := th.st.UpdateCredentialProfile(ctx, p); err != nil {
+	for _, p := range []store.Subscription{a, b} {
+		if err := th.st.UpdateSubscription(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	for _, p := range []store.CredentialProfile{a, b} {
+	for _, p := range []store.Subscription{a, b} {
 		for _, chat := range []bool{false, true} {
 			var lease *protocol.CredentialLease
 			var err error
 			if chat {
-				lease, err = h.chatVaultLease(ctx, "claude", p.ID)
+				lease, err = h.chatSubscriptionLease(ctx, "claude", p.ID)
 			} else {
-				lease, err = h.AcquireVaultLease(ctx, "claude", p.ID, "task-"+p.ID)
+				lease, err = h.AcquireSubscriptionLease(ctx, "claude", p.ID, "task-"+p.ID)
 			}
 			if lease != nil || !errors.Is(err, secrets.ErrWrongRecord) {
 				t.Fatalf("lease of %s (chat %v) after the swap = %+v, %v; want ErrWrongRecord", p.ID, chat, lease, err)
@@ -61,12 +61,12 @@ func TestSwappedCredentialPayloadsDoNotLease(t *testing.T) {
 				t.Fatalf("error does not say the bundle belongs elsewhere, or leaks it: %v", err)
 			}
 		}
-		if cur, _ := th.st.GetCredentialProfile(ctx, p.ID); cur.ActiveSlots != 0 {
+		if cur, _ := th.st.GetSubscription(ctx, p.ID); cur.ActiveSlots != 0 {
 			t.Fatalf("%s keeps %d slots after failed leases", p.ID, cur.ActiveSlots)
 		}
 	}
 	// Automatic selection does not fall back to the other account's bundle either.
-	if lease, err := h.AcquireVaultLease(ctx, "claude", "", "task-any"); lease != nil || !errors.Is(err, secrets.ErrWrongRecord) {
+	if lease, err := h.AcquireSubscriptionLease(ctx, "claude", "", "task-any"); lease != nil || !errors.Is(err, secrets.ErrWrongRecord) {
 		t.Fatalf("automatic lease after the swap = %+v, %v; want ErrWrongRecord", lease, err)
 	}
 }
@@ -167,21 +167,21 @@ func TestHarvestReplacingBundleSealsForThatProfile(t *testing.T) {
 	th := newTestHub(t)
 	h := th.h
 	ctx := context.Background()
-	existing := addVaultProfile(t, h, "cred_x", "claude", "Claude X", time.Now().UTC())
+	existing := addSubscription(t, h, "cred_x", "claude", "Claude X", time.Now().UTC())
 	fresh := &protocol.CredentialBundle{EnvVars: map[string]string{"ANTHROPIC_API_KEY": "new-login"}}
-	saved, err := h.saveHarvestedCredential(ctx, "Claude X", "claude", store.CredAuthAPIKey, fresh, nil, false, 2)
+	saved, err := h.saveHarvestedSubscription(ctx, "Claude X", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2)
 	if err != nil || saved.ID != existing.ID {
 		t.Fatalf("harvest over Claude X = %+v, %v; want profile %s updated", saved, err, existing.ID)
 	}
-	lease, err := h.AcquireVaultLease(ctx, "claude", existing.ID, "t1")
+	lease, err := h.AcquireSubscriptionLease(ctx, "claude", existing.ID, "t1")
 	if err != nil || lease.EnvVars["ANTHROPIC_API_KEY"] != "new-login" {
 		t.Fatalf("lease after harvest = %+v, %v", lease, err)
 	}
-	created, err := h.saveHarvestedCredential(ctx, "Claude Y", "claude", store.CredAuthAPIKey, fresh, nil, false, 2)
+	created, err := h.saveHarvestedSubscription(ctx, "Claude Y", "claude", protocol.SubscriptionAuthAPIKey, fresh, nil, false, 2)
 	if err != nil || created.ID == "" || created.ID == existing.ID {
 		t.Fatalf("harvest of a new name = %+v, %v", created, err)
 	}
-	stored, _ := th.st.GetCredentialProfile(ctx, created.ID)
+	stored, _ := th.st.GetSubscription(ctx, created.ID)
 	if b, err := h.OpenCredentialBundle(stored); err != nil || b.EnvVars["ANTHROPIC_API_KEY"] != "new-login" {
 		t.Fatalf("new profile's bundle = %+v, %v", b, err)
 	}
@@ -194,13 +194,13 @@ func TestCredentialPatchKeepsConcurrentRefresh(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	p := addVaultProfile(t, th.h, "cred_r", "claude", "Claude R", time.Now().UTC())
+	p := addSubscription(t, th.h, "cred_r", "claude", "Claude R", time.Now().UTC())
 	stale := p
 	rotated, err := th.h.SealCredentialBundle(p.ID, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": "rotated"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.MutateCredentialProfile(ctx, th.st, p.ID, func(cur *store.CredentialProfile) (bool, error) {
+	if _, err := store.MutateSubscription(ctx, th.st, p.ID, func(cur *store.Subscription) (bool, error) {
 		cur.EncryptedPayload = rotated
 		return true, nil
 	}); err != nil {
@@ -208,16 +208,16 @@ func TestCredentialPatchKeepsConcurrentRefresh(t *testing.T) {
 	}
 	// A whole-row write from the stale read is refused rather than reverting the rotation.
 	stale.Name = "Renamed"
-	if err := th.st.UpdateCredentialProfile(ctx, stale); !errors.Is(err, store.ErrStale) {
+	if err := th.st.UpdateSubscription(ctx, stale); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("stale write = %v, want ErrStale", err)
 	}
-	if _, err := store.MutateCredentialProfile(ctx, th.st, p.ID, func(cur *store.CredentialProfile) (bool, error) {
+	if _, err := store.MutateSubscription(ctx, th.st, p.ID, func(cur *store.Subscription) (bool, error) {
 		cur.Name = "Renamed"
 		return true, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cur, _ := th.st.GetCredentialProfile(ctx, p.ID)
+	cur, _ := th.st.GetSubscription(ctx, p.ID)
 	b, err := th.h.OpenCredentialBundle(cur)
 	if err != nil || cur.Name != "Renamed" || b.EnvVars["SYRE_TEST_ACCOUNT"] != "rotated" {
 		t.Fatalf("after rename: name %q, bundle %+v, %v; want both changes", cur.Name, b, err)

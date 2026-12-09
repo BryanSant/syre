@@ -10,7 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// SlotBuildRequest unifies Credential Vault lease injection with Canonical Agent Profile
+// SlotBuildRequest unifies subscription lease injection with Canonical Agent Profile
 // compilation across managed, layered, and host_specific modes (SYR-8WRQY).
 type SlotBuildRequest struct {
 	Provider      string

@@ -17,7 +17,7 @@ export type FleetKind =
   | 'event'
   | 'audit'
   | 'agent_accounts'
-  | 'credentials'
+  | 'subscriptions'
   | 'agent_profiles'
   | 'chat_session'
   | 'chat_session_deleted'

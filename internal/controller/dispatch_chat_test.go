@@ -93,7 +93,7 @@ func TestDispatchInteractiveStaysAnOpenSteerableSession(t *testing.T) {
 	ctx := context.Background()
 	info := withChatAgents(testWorkerInfo("w1", "box"), claudeAccount("claude", true))
 	info.Agents = []string{"claude"}
-	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
+	addAccountSubscriptions(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w1")
 	reportKept(t, cs.h, w, "w1", claudeAccount("claude", true))
 

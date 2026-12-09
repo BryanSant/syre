@@ -14,16 +14,16 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// addVaultProfile puts subscription id (agent provider, shown as name) in the hub's vault.
-func addVaultProfile(t testing.TB, h *Hub, id, provider, name string, createdAt time.Time) store.CredentialProfile {
+// addSubscription puts subscription id (agent provider, shown as name) to the hub.
+func addSubscription(t testing.TB, h *Hub, id, provider, name string, createdAt time.Time) store.Subscription {
 	t.Helper()
 	sealed, err := h.SealCredentialBundle(id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_TEST_ACCOUNT": id}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := h.store.CreateCredentialProfile(context.Background(), store.CredentialProfile{
-		ID: id, Name: name, Provider: provider, AuthType: store.CredAuthAPIKey,
-		EncryptedPayload: sealed, Status: store.CredStatusActive, MaxConcurrentSlots: 64, CreatedAt: createdAt,
+	p, err := h.store.CreateSubscription(context.Background(), store.Subscription{
+		ID: id, Name: name, Provider: provider, AuthType: protocol.SubscriptionAuthAPIKey,
+		EncryptedPayload: sealed, Status: protocol.SubscriptionStatusActive, MaxConcurrentSlots: 64, CreatedAt: createdAt,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -31,9 +31,9 @@ func addVaultProfile(t testing.TB, h *Hub, id, provider, name string, createdAt 
 	return p
 }
 
-// addAccountProfiles puts each account not already in the vault there, under its label:
+// addAccountSubscriptions adds each account not already a subscription, under its label:
 // the accounts marked default first, so each is its agent's first (default) subscription.
-func addAccountProfiles(t testing.TB, h *Hub, accts ...protocol.AgentAccount) {
+func addAccountSubscriptions(t testing.TB, h *Hub, accts ...protocol.AgentAccount) {
 	t.Helper()
 	ordered := slices.Clone(accts)
 	slices.SortStableFunc(ordered, func(a, b protocol.AgentAccount) int {
@@ -47,10 +47,10 @@ func addAccountProfiles(t testing.TB, h *Hub, accts ...protocol.AgentAccount) {
 	})
 	base := time.Now().UTC()
 	for i, a := range ordered {
-		if _, err := h.store.GetCredentialProfile(context.Background(), a.ID); err == nil {
+		if _, err := h.store.GetSubscription(context.Background(), a.ID); err == nil {
 			continue
 		}
-		addVaultProfile(t, h, a.ID, a.Agent, cmp.Or(a.Label, a.ID), base.Add(time.Duration(i)*time.Millisecond))
+		addSubscription(t, h, a.ID, a.Agent, cmp.Or(a.Label, a.ID), base.Add(time.Duration(i)*time.Millisecond))
 	}
 }
 
@@ -88,7 +88,7 @@ func waitKeepers(t testing.TB, h *Hub, ids ...string) map[string]string {
 	}
 }
 
-// provideSubscriptions readies the vault for a fake worker with agents installed, as a
+// provideSubscriptions readies the subscriptions for a fake worker with agents installed, as a
 // real fleet is: each agent CLI without a subscription gets one (the mock engine its two,
 // as the hub seeds them), and every subscription of those agents that no machine has
 // read yet gets a reading: signed in, and (unless th.chatAccounts) without structured
@@ -107,30 +107,30 @@ func (th *testHub) provideSubscriptions(t *testing.T, workerID string, agents []
 		if _, ok := providers.Get(agent); !ok {
 			continue
 		}
-		if ps, err := th.st.ListCredentialProfiles(ctx, store.CredentialProfileFilter{Provider: agent}); err != nil || len(ps) > 0 {
+		if ps, err := th.st.ListSubscriptions(ctx, store.SubscriptionFilter{Provider: agent}); err != nil || len(ps) > 0 {
 			continue
 		}
 		if agent == "mock" {
-			for _, m := range mockProfiles {
+			for _, m := range mockSubscriptions {
 				sealed, err := th.h.SealCredentialBundle(m.id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.id}})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := th.st.CreateCredentialProfile(ctx, store.CredentialProfile{
-					ID: m.id, Name: m.name, Provider: "mock", AuthType: store.CredAuthAPIKey,
-					EncryptedPayload: sealed, Status: store.CredStatusActive, MaxConcurrentSlots: 64,
+				if _, err := th.st.CreateSubscription(ctx, store.Subscription{
+					ID: m.id, Name: m.name, Provider: "mock", AuthType: protocol.SubscriptionAuthAPIKey,
+					EncryptedPayload: sealed, Status: protocol.SubscriptionStatusActive, MaxConcurrentSlots: 64,
 				}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			continue
 		}
-		if _, err := th.st.GetCredentialProfile(ctx, agent); err == nil {
+		if _, err := th.st.GetSubscription(ctx, agent); err == nil {
 			continue
 		}
-		addVaultProfile(t, th.h, agent, agent, "Test "+providerAgentName(agent), time.Now().UTC())
+		addSubscription(t, th.h, agent, agent, "Test "+providerAgentName(agent), time.Now().UTC())
 	}
-	profiles, err := th.st.ListCredentialProfiles(ctx, store.CredentialProfileFilter{})
+	subs, err := th.st.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func (th *testHub) provideSubscriptions(t *testing.T, workerID string, agents []
 			read[r.AccountID] = true
 		}
 	}
-	for _, p := range profiles {
+	for _, p := range subs {
 		if !read[p.ID] && slices.Contains(agents, p.Provider) {
 			th.putReading(t, workerID, p, th.chatAccounts)
 		}
@@ -148,7 +148,7 @@ func (th *testHub) provideSubscriptions(t *testing.T, workerID string, agents []
 }
 
 // putReading stores a reading of subscription p by workerID: signed in, chat as given.
-func (th *testHub) putReading(t *testing.T, workerID string, p store.CredentialProfile, chat bool) {
+func (th *testHub) putReading(t *testing.T, workerID string, p store.Subscription, chat bool) {
 	t.Helper()
 	a := protocol.AgentAccount{ID: p.ID, Agent: p.Provider, Label: p.Name, ChatSupported: chat, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
 	raw, err := json.Marshal(a, protocol.JSONOptions)
@@ -191,11 +191,11 @@ func (th *testHub) markChatCapable(t *testing.T, agents ...string) {
 		}
 		th.h.mu.Unlock()
 	}
-	profiles, err := th.st.ListCredentialProfiles(context.Background(), store.CredentialProfileFilter{})
+	subs, err := th.st.ListSubscriptions(context.Background(), store.SubscriptionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range profiles {
+	for _, p := range subs {
 		if slices.Contains(agents, p.Provider) {
 			th.putReading(t, th.h.keepers.keeperOf(p.ID), p, true)
 		}

@@ -1,9 +1,8 @@
 package controller
 
-// Vaulted subscriptions are the only agent accounts (SYR-2Q6YJ). One credential profile
-// is one subscription, usable on every machine that has its CLI installed. Its login
+// Subscriptions are the only agent accounts (SYR-2Q6YJ). Each one is usable on every machine that has its CLI installed. Its login
 // state, plan, usage windows and models are read by exactly one connected machine, its
-// keeper: the hub hands each machine the profiles it keeps (credential.keep, with a probe
+// keeper: the hub hands each machine the subscriptions it keeps (credential.keep, with a probe
 // lease), and the machine probes them on its usage schedule and reports them in
 // agent.capabilities. So the fleet has one entry per subscription, with one set of
 // numbers, however many machines can run it.
@@ -24,26 +23,26 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// vaultKeepers is which connected machine keeps each subscription, and what each
+// subscriptionKeepers is which connected machine keeps each subscription, and what each
 // machine was last sent.
-type vaultKeepers struct {
+type subscriptionKeepers struct {
 	// run serializes assignments.
 	run sync.Mutex
 
-	mu        sync.Mutex
-	byProfile map[string]string // profile id -> worker id
-	sent      map[string]string // worker id -> signature of the last credential.keep
+	mu             sync.Mutex
+	bySubscription map[string]string // subscription id -> worker id
+	sent           map[string]string // worker id -> signature of the last credential.keep
 }
 
-// keeperOf returns the machine keeping profileID ("" when none is connected).
-func (k *vaultKeepers) keeperOf(profileID string) string {
+// keeperOf returns the machine keeping subscriptionID ("" when none is connected).
+func (k *subscriptionKeepers) keeperOf(subscriptionID string) string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.byProfile[profileID]
+	return k.bySubscription[subscriptionID]
 }
 
 // forget drops what workerID was sent, so its next connection gets its set again.
-func (k *vaultKeepers) forget(workerID string) {
+func (k *subscriptionKeepers) forget(workerID string) {
 	k.mu.Lock()
 	delete(k.sent, workerID)
 	k.mu.Unlock()
@@ -65,7 +64,7 @@ func (h *Hub) assignKeepers(ctx context.Context) {
 	h.keepers.run.Lock()
 	defer h.keepers.run.Unlock()
 
-	profiles, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{})
+	subs, err := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
 		return
 	}
@@ -82,14 +81,14 @@ func (h *Hub) assignKeepers(ctx context.Context) {
 	h.sortByKeeperPreference(online)
 
 	h.keepers.mu.Lock()
-	prev := h.keepers.byProfile
+	prev := h.keepers.bySubscription
 	h.keepers.mu.Unlock()
 
 	next := map[string]string{}
 	leases := map[string][]protocol.CredentialLease{}
 	sigs := map[string][]string{}
-	for _, p := range profiles {
-		if p.Status == store.CredStatusDisabled {
+	for _, p := range subs {
+		if p.Status == protocol.SubscriptionStatusDisabled {
 			continue
 		}
 		var cands []string
@@ -107,7 +106,7 @@ func (h *Hub) assignKeepers(ctx context.Context) {
 		}
 		lease, err := h.probeLease(p)
 		if err != nil {
-			h.logger.Warn("credential profile cannot be kept", "profile", p.Name, "err", err)
+			h.logger.Warn("subscription cannot be kept", "subscription", p.Name, "err", err)
 			continue
 		}
 		next[p.ID] = keeper
@@ -117,7 +116,7 @@ func (h *Hub) assignKeepers(ctx context.Context) {
 	}
 
 	h.keepers.mu.Lock()
-	h.keepers.byProfile = next
+	h.keepers.bySubscription = next
 	if h.keepers.sent == nil {
 		h.keepers.sent = map[string]string{}
 	}
@@ -166,7 +165,7 @@ func (h *Hub) sortByKeeperPreference(workers []store.Worker) {
 }
 
 // probeLease is the lease a keeper probes a subscription with. It takes no run slot.
-func (h *Hub) probeLease(p store.CredentialProfile) (protocol.CredentialLease, error) {
+func (h *Hub) probeLease(p store.Subscription) (protocol.CredentialLease, error) {
 	bundle, err := h.OpenCredentialBundle(p)
 	if err != nil {
 		return protocol.CredentialLease{}, err
@@ -175,16 +174,16 @@ func (h *Hub) probeLease(p store.CredentialProfile) (protocol.CredentialLease, e
 		bundle = prov.StripForLease(bundle)
 	}
 	return protocol.CredentialLease{
-		ProfileID: p.ID, ProfileName: p.Name, Provider: p.Provider,
+		SubscriptionID: p.ID, SubscriptionName: p.Name, Provider: p.Provider,
 		Files: bundle.Files, EnvVars: bundle.EnvVars,
 	}, nil
 }
 
-// fleetAccounts lists every subscription in the vault as an account: its keeper's last
-// report, under the profile's own name, or (never probed yet) its login state unknown.
-// An expired profile reads as signed out; the first profile of each agent is its default.
+// fleetAccounts lists every subscription as an account: its keeper's last
+// report, under the subscription's own name, or (never probed yet) its login state unknown.
+// An expired subscription reads as signed out; the first subscription of each agent is its default.
 func (h *Hub) fleetAccounts(ctx context.Context) []protocol.AgentAccount {
-	profiles, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{})
+	subs, err := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
 		return nil
 	}
@@ -196,12 +195,12 @@ func (h *Hub) fleetAccounts(ctx context.Context) []protocol.AgentAccount {
 			}
 		}
 	}
-	slices.SortStableFunc(profiles, func(a, b store.CredentialProfile) int {
+	slices.SortStableFunc(subs, func(a, b store.Subscription) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Name, b.Name))
 	})
 	seenAgent := map[string]bool{}
-	out := make([]protocol.AgentAccount, 0, len(profiles))
-	for _, p := range profiles {
+	out := make([]protocol.AgentAccount, 0, len(subs))
+	for _, p := range subs {
 		a, ok := probed[p.ID]
 		if !ok {
 			a = protocol.AgentAccount{
@@ -212,9 +211,9 @@ func (h *Hub) fleetAccounts(ctx context.Context) []protocol.AgentAccount {
 		a.ID, a.Agent, a.Label = p.ID, p.Provider, p.Name
 		a.IsDefault = !seenAgent[p.Provider]
 		seenAgent[p.Provider] = true
-		if p.Status == store.CredStatusExpired {
+		if p.Status == protocol.SubscriptionStatusExpired {
 			a.Auth.State = protocol.AuthLoggedOut
-			a.Auth.Detail = cmp.Or(p.CooldownReason, "The vault's login expired.")
+			a.Auth.Detail = cmp.Or(p.CooldownReason, "The subscription's sign-in expired.")
 		} else if p.ExpiresAt != nil {
 			if a.Auth.ExpiresAt == nil {
 				exp := p.ExpiresAt.UTC()
@@ -300,33 +299,33 @@ func (h *Hub) loginWorkerFor(ctx context.Context, agent string) *workerConn {
 	return nil
 }
 
-// mockProfiles are the mock engine's two scripted subscriptions (e2e): "mock2" is
+// mockSubscriptions are the mock engine's two scripted subscriptions (e2e): "mock2" is
 // never exhausted.
-var mockProfiles = []struct{ id, name string }{{"mock", "Mock"}, {"mock2", "Mock 2"}}
+var mockSubscriptions = []struct{ id, name string }{{"mock", "Mock"}, {"mock2", "Mock 2"}}
 
-// ensureMockProfiles puts the mock engine's subscriptions in the vault once a machine
+// ensureMockSubscriptions adds the mock engine's subscriptions once a machine
 // runs the mock engine (syred --enable-mock-driver).
-func (h *Hub) ensureMockProfiles(ctx context.Context, agents []string) {
+func (h *Hub) ensureMockSubscriptions(ctx context.Context, agents []string) {
 	if h.secretBox == nil || !slices.Contains(agents, "mock") {
 		return
 	}
 	created := false
-	for _, m := range mockProfiles {
-		if _, err := h.store.GetCredentialProfile(ctx, m.id); err == nil {
+	for _, m := range mockSubscriptions {
+		if _, err := h.store.GetSubscription(ctx, m.id); err == nil {
 			continue
 		}
 		sealed, err := h.SealCredentialBundle(m.id, &protocol.CredentialBundle{EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": m.id}})
 		if err != nil {
 			return
 		}
-		if _, err := h.store.CreateCredentialProfile(ctx, store.CredentialProfile{
-			ID: m.id, Name: m.name, Provider: "mock", AuthType: store.CredAuthAPIKey,
-			EncryptedPayload: sealed, Status: store.CredStatusActive, MaxConcurrentSlots: 64,
+		if _, err := h.store.CreateSubscription(ctx, store.Subscription{
+			ID: m.id, Name: m.name, Provider: "mock", AuthType: protocol.SubscriptionAuthAPIKey,
+			EncryptedPayload: sealed, Status: protocol.SubscriptionStatusActive, MaxConcurrentSlots: 64,
 		}); err == nil {
 			created = true
 		}
 	}
 	if created {
-		h.broadcastCredentialsChanged(ctx)
+		h.broadcastSubscriptionsChanged(ctx)
 	}
 }

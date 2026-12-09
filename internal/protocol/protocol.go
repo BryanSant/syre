@@ -840,7 +840,7 @@ type TaskStartPayload struct {
 	// AccountID selects a worker-local agent account (AgentAccount.ID); "" = the
 	// daemon's own environment (the agent's default login).
 	AccountID string `json:"account_id,omitempty"`
-	// CredentialLease carries a hub-leased vaulted credential bundle materialized
+	// CredentialLease carries a hub-leased subscription credential bundle materialized
 	// ephemerally into an isolated slot dir and wiped on task exit (SYR-N1YZ4).
 	CredentialLease *CredentialLease `json:"credential_lease,omitempty"`
 	// AgentSetup carries the resolved Agent Setup mode and canonical AgentProfile
@@ -1000,7 +1000,7 @@ const (
 	FleetKindEvent              FleetKind = "event"                // a task event
 	FleetKindAudit              FleetKind = "audit"                // a fleet audit log entry
 	FleetKindAgentAccounts      FleetKind = "agent_accounts"       // a machine's agent accounts (Accounts, WorkerID)
-	FleetKindCredentials        FleetKind = "credentials"          // the Credential Vault's metadata
+	FleetKindSubscriptions      FleetKind = "subscriptions"        // the subscriptions' metadata (Subscriptions)
 	FleetKindAgentProfiles      FleetKind = "agent_profiles"       // the Agent Profiles
 	FleetKindChatSession        FleetKind = "chat_session"         // a created or updated chat
 	FleetKindChatSessionDeleted FleetKind = "chat_session_deleted" // a deleted chat (DeletedID)
@@ -1068,8 +1068,8 @@ type FleetUpdatePayload struct {
 	Audit any `json:"audit,omitzero"`
 	// Accounts carries a worker's agent accounts when Kind is "agent_accounts" (additive).
 	Accounts any `json:"accounts,omitzero"`
-	// Credentials carries the hub Credential Vault metadata list when Kind is "credentials".
-	Credentials any `json:"credentials,omitzero"`
+	// Subscriptions carries the hub's subscriptions metadata list when Kind is "subscriptions".
+	Subscriptions any `json:"subscriptions,omitzero"`
 	// AgentProfiles carries the hub Agent Profiles list when Kind is "agent_profiles".
 	AgentProfiles any `json:"agent_profiles,omitzero"`
 	// ChatSession carries a created/updated chat (status, title, settings) when Kind is

@@ -372,8 +372,8 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 				}
 				return "", false
 			}
-			// Centralized Credential Vault profile: injectable on any machine that has the agent installed.
-			for _, vp := range idx.vaultProfiles {
+			// A subscription: injectable on any machine that has the agent installed.
+			for _, vp := range idx.subscriptions {
 				if vp.ID != entry.AccountID {
 					continue
 				}
@@ -418,13 +418,13 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 		if fallbackLoggedIn != nil {
 			return fallbackLoggedIn.ID, true
 		}
-		// Fallback to a centralized Credential Vault profile for this provider when the agent is installed on the machine.
+		// Fallback to a subscription for this provider when the agent is installed on the machine.
 		if resolvedAgent != "" && (len(machineAgents) == 0 || slices.Contains(machineAgents, resolvedAgent)) {
-			for _, vp := range idx.vaultProfiles {
+			for _, vp := range idx.subscriptions {
 				if !strings.EqualFold(vp.Provider, resolvedAgent) {
 					continue
 				}
-				if vp.Status == store.CredStatusActive {
+				if vp.Status == protocol.SubscriptionStatusActive {
 					return vp.ID, true
 				}
 			}

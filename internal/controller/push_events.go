@@ -174,7 +174,7 @@ func (h *Hub) questionIsP1(ctx context.Context, q store.Question) bool {
 	return err == nil && strings.EqualFold(tk.Priority, "P1")
 }
 
-// pushCredentialExpired notifies devices when a vaulted subscription's auth expires or
+// pushCredentialExpired notifies devices when a subscription's auth expires or
 // its OAuth refresh token is rejected, so the user can reconnect before sessions stall.
 func (h *Hub) pushCredentialExpired(profileID, provider, name, reason string) {
 	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
@@ -190,7 +190,7 @@ func (h *Hub) pushCredentialExpired(profileID, provider, name, reason string) {
 }
 
 // pushCredentialExpiring notifies devices at most once every 12 hours when a
-// non-refreshable vaulted subscription is approaching expiry.
+// non-refreshable subscription is approaching expiry.
 func (h *Hub) pushCredentialExpiring(profileID, provider, name string, expiresAt time.Time) {
 	key := "cred-expiring:" + profileID
 	now := time.Now().UTC()

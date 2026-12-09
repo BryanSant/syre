@@ -1,4 +1,4 @@
-// Package secrets encrypts small secrets (vaulted subscription bundles, the
+// Package secrets encrypts small secrets (subscription bundles, the
 // orchestrator's LLM API key, forge tokens and similar) before they are written to the
 // database, so a copied or backed-up syre.db does not leak them, and binds each sealed
 // value to the record it belongs to, so a value copied into another row, another key or
@@ -63,13 +63,13 @@ var (
 // Record kinds. Each names one place a sealed value is stored; a value sealed for one
 // kind never opens as another.
 const (
-	kindCredentialProfile = "credential_profile"
-	kindAgentProfileMCP   = "agent_profile_mcp"
-	kindSetting           = "setting"
-	kindSecretSet         = "secret_set"
-	kindRegistry          = "registry_credential"
-	kindAlertSource       = "alert_source"
-	kindBlobStore         = "blob_store"
+	kindSubscription    = "subscription"
+	kindAgentProfileMCP = "agent_profile_mcp"
+	kindSetting         = "setting"
+	kindSecretSet       = "secret_set"
+	kindRegistry        = "registry_credential"
+	kindAlertSource     = "alert_source"
+	kindBlobStore       = "blob_store"
 )
 
 // Binding names the record a sealed value belongs to: the kind of record and its
@@ -80,9 +80,8 @@ type Binding struct {
 	id   string
 }
 
-// CredentialProfile binds a credential vault profile's encrypted_payload to the
-// profile's id.
-func CredentialProfile(id string) Binding { return Binding{kindCredentialProfile, id} }
+// Subscription binds a subscription's encrypted_payload to the subscription's id.
+func Subscription(id string) Binding { return Binding{kindSubscription, id} }
 
 // AgentProfileMCPSecrets binds an agent profile's mcp_secrets_encrypted to the
 // profile's id.

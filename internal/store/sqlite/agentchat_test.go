@@ -133,8 +133,8 @@ func TestAgentAccountsUpsert(t *testing.T) {
 	st := openTestStore(t)
 	ids := map[string]string{}
 	for _, name := range []string{"claude-a", "grok-a"} {
-		p, err := st.CreateCredentialProfile(ctx, store.CredentialProfile{
-			ID: store.NewCredentialProfileID(), Name: name, Provider: name[:len(name)-2], AuthType: store.CredAuthOAuthBundle,
+		p, err := st.CreateSubscription(ctx, store.Subscription{
+			ID: store.NewSubscriptionID(), Name: name, Provider: name[:len(name)-2], AuthType: protocol.SubscriptionAuthOAuthBundle,
 			EncryptedPayload: "enc:v2:x", MaxConcurrentSlots: 1,
 		})
 		if err != nil {
@@ -162,7 +162,7 @@ func TestAgentAccountsUpsert(t *testing.T) {
 		}
 	}
 	// Deleting the profile drops its row.
-	if err := st.DeleteCredentialProfile(ctx, ids["grok-a"]); err != nil {
+	if err := st.DeleteSubscription(ctx, ids["grok-a"]); err != nil {
 		t.Fatal(err)
 	}
 	if left, _ := st.ListAgentAccounts(ctx); len(left) != 1 {

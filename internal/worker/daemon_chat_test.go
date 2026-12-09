@@ -48,7 +48,7 @@ func accountByID(rep protocol.AgentCapabilitiesReport, id string) (protocol.Agen
 
 // mock2Lease is the mock engine's second subscription as the hub leases it.
 var mock2Lease = protocol.CredentialLease{
-	ProfileID: "mock2", ProfileName: "Mock 2", Provider: "mock",
+	SubscriptionID: "mock2", SubscriptionName: "Mock 2", Provider: "mock",
 	EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": "mock2"},
 }
 

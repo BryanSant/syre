@@ -18,7 +18,7 @@ func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *te
 	info := testWorkerInfo("w-chat-1", "box1")
 	info.Agents = []string{"claude", "shell"}
 	info.ChatAgents = []string{"claude"}
-	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
+	addAccountSubscriptions(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w-chat-1")
 	reportKept(t, cs.h, w, "w-chat-1", claudeAccount("claude", true))
 
@@ -120,7 +120,7 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 		},
 		DefaultApproval: protocol.ApprovalModeAuto,
 	}
-	addAccountProfiles(t, cs.h, agyAcct)
+	addAccountSubscriptions(t, cs.h, agyAcct)
 	infoFull := testWorkerInfo("w-full-exec", "full-box")
 	infoFull.Agents = []string{"agy"}
 	infoFull.ChatAgents = []string{"agy"}
