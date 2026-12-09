@@ -652,23 +652,24 @@ export function ChatView(props: ChatViewProps) {
     try {
       saveLastSelection(sel);
       const rawTitle = msg.text || msg.attachments[0]?.filename;
+      // The new chat is selected only once its first message is sent: selecting it switches
+      // the composer to the chat's (empty) draft, so a failure before that would lose the message.
       const chat = await app.agentChat.create(
         orchestratorChatRequest(sel, account, rawTitle ? chatTitleFrom(rawTitle) : ''),
+        { select: false },
       );
       const curScope = pendingScope();
-      if (!isAllMachines(curScope)) {
-        await app.agentChat.setScope(chat.id, curScope);
-        setPendingScope(ALL_MACHINES);
-      }
+      if (!isAllMachines(curScope)) await app.agentChat.setScope(chat.id, curScope);
       if (pendingFolder()) {
         const v = await app.api.setChatWorkFolder(chat.id, pendingFolder());
         setChatFolders((m) => ({ ...m, [chat.id]: v.effective }));
-        setPendingFolder('');
       }
-      if (app.agentChat.send(chat, msg.text, paths)) {
-        composerHandle?.clear();
-        void transcriptHandle?.jumpToLatest();
-      }
+      if (!app.agentChat.send(chat, msg.text, paths)) return;
+      setPendingScope(ALL_MACHINES);
+      setPendingFolder('');
+      composerHandle?.clear();
+      await app.orchestrator.selectSession(chat.id);
+      void transcriptHandle?.jumpToLatest();
     } catch (err) {
       app.agentChat.error.set(
         err instanceof Error
