@@ -31,6 +31,10 @@ const MirrorsDir = "mirrors"
 // "<project sid>/<repo sid>.git".
 var mirrorDirRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}\.git$`)
 
+// syncIDRe is a sync's id (the hub's UUID): it names the bundle's temp file, so it must
+// stay one path element.
+var syncIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // objectRe is an object name (SHA-1 or SHA-256).
 var objectRe = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
@@ -44,6 +48,9 @@ func Mirror(ctx context.Context, root string, p protocol.GitMirror, download fun
 	}
 	if !mirrorDirRe.MatchString(p.Dir) {
 		return fail(false, "invalid mirror directory %q", p.Dir)
+	}
+	if !syncIDRe.MatchString(p.SyncID) {
+		return fail(false, "invalid sync id %q", p.SyncID)
 	}
 	for ref, sha := range p.Refs {
 		if !strings.HasPrefix(ref, "refs/") || strings.ContainsAny(ref, " \t\r\n\x00") || !objectRe.MatchString(sha) {

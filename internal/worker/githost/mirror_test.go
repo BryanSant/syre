@@ -117,3 +117,16 @@ func TestMirrorFollowsTheHub(t *testing.T) {
 		}
 	}
 }
+
+// A sync id names the bundle's temp file: one that would leave the temp directory is
+// refused before anything is downloaded or written.
+func TestMirrorRefusesAPathSyncID(t *testing.T) {
+	root := t.TempDir()
+	downloaded := false
+	res := wgithost.Mirror(context.Background(), root, protocol.GitMirror{SyncID: "../../x", RepoID: "repo-1", Dir: "p1/r1.git",
+		Bundle: &protocol.GitMirrorBundle{Digest: "sha256:00"}},
+		func(context.Context, string, string, string) (int64, error) { downloaded = true; return 0, nil })
+	if res.Error == "" || downloaded {
+		t.Fatalf("path sync id accepted: %+v (downloaded %v)", res, downloaded)
+	}
+}
