@@ -9,12 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
-	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // QueueItem is one ready/re-queued issue in the queue's "Up next"
@@ -71,54 +70,106 @@ type QueueItem struct {
 // (including held ready issues so operators can inspect and resume them) along with
 // a deterministic placement preview for each issue.
 func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, error) {
-	projects, err := h.store.ListProjects(ctx)
+	in, err := h.loadQueueInputs(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	projByID := make(map[string]store.Project, len(projects))
-	for _, p := range projects {
-		projByID[p.ID] = p
+	if len(in.ready) == 0 {
+		return []QueueItem{}, nil
+	}
+	candidates, bindingsByIssue, err := h.queueCandidates(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if len(candidates) == 0 {
+		return []QueueItem{}, nil
+	}
+	p, err := h.previewPass(ctx, in, candidates)
+	if err != nil {
+		return nil, err
+	}
+	fleetPaused := h.fleetPaused(ctx)
+	globalAutopilot := h.autopilotGlobal(ctx)
+
+	out := make([]QueueItem, 0, len(p.issues))
+	for _, tk := range p.issues {
+		item := p.previewIssue(ctx, tk, in.issueByID[tk.ProjectID], bindingsByIssue[tk.ID])
+
+		// 4. Pause status if not already held or waiting for reset.
+		if item.WaitReason == "" {
+			proj := p.projects[tk.ProjectID]
+			if fleetPaused {
+				item.WaitReason = QueueWaitFleetPaused
+			} else if !isProjectAutopilotPlaying(proj, globalAutopilot, false, h.projectDirectivePaused(ctx, proj.ID)) {
+				item.WaitReason = QueueWaitAutopilotPaused
+			}
+		}
+		out = append(out, item)
 	}
 
-	ready, err := h.store.ListIssues(ctx, store.IssueFilter{
+	return out, nil
+}
+
+// queueInputs is what the queue preview reads up front: the projects, the ready issues,
+// and all issues of each project with a ready one (for DAG blocker checks, dispatch_unit
+// ordering, epic ancestry, and epic affinity).
+type queueInputs struct {
+	projByID   map[string]store.Project
+	ready      []store.Issue
+	projIssues map[string][]store.Issue
+	issueByID  map[string]map[string]store.Issue
+}
+
+// loadQueueInputs reads the queue preview's inputs; ready is limited to projectID when it
+// is set.
+func (h *Hub) loadQueueInputs(ctx context.Context, projectID string) (queueInputs, error) {
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return queueInputs{}, err
+	}
+	in := queueInputs{
+		projByID:   make(map[string]store.Project, len(projects)),
+		projIssues: make(map[string][]store.Issue),
+		issueByID:  make(map[string]map[string]store.Issue),
+	}
+	for _, p := range projects {
+		in.projByID[p.ID] = p
+	}
+
+	in.ready, err = h.store.ListIssues(ctx, store.IssueFilter{
 		ProjectID: projectID,
 		Status:    store.IssueStatusReady,
 		Limit:     200,
 	})
 	if err != nil {
-		return nil, err
-	}
-	if len(ready) == 0 {
-		return []QueueItem{}, nil
+		return queueInputs{}, err
 	}
 
-	// Preload all issues per represented project for DAG blocker checks,
-	// dispatch_unit ordering, epic ancestry, and epic affinity.
-	projIssues := make(map[string][]store.Issue)
-	projIssueByID := make(map[string]map[string]store.Issue)
-	for _, tk := range ready {
-		if _, loaded := projIssues[tk.ProjectID]; loaded {
+	for _, tk := range in.ready {
+		if _, loaded := in.projIssues[tk.ProjectID]; loaded {
 			continue
 		}
 		all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tk.ProjectID, Limit: 2000})
 		if err != nil {
-			return nil, err
+			return queueInputs{}, err
 		}
-		projIssues[tk.ProjectID] = all
+		in.projIssues[tk.ProjectID] = all
 		m := make(map[string]store.Issue, len(all))
 		for _, t := range all {
 			m[t.ID] = t
 		}
-		projIssueByID[tk.ProjectID] = m
+		in.issueByID[tk.ProjectID] = m
 	}
+	return in, nil
+}
 
-	type resolvedBinding struct {
-		binding store.IssueRepoBinding
-		repo    store.Repo
-	}
-	bindingsByIssue := make(map[string][]resolvedBinding, len(ready))
-	candidates := make([]store.Issue, 0, len(ready))
-	// A store failure fails the preview; only a repo or blocker that is gone is skipped.
+// queueCandidates are the ready issues the scheduler could place: not containers, not
+// leased, assigned to no one but Syre, bound to repos that exist, and not blocked; with
+// each one's resolved bindings. A store failure fails the preview; only a repo or
+// blocker that is gone is skipped.
+func (h *Hub) queueCandidates(ctx context.Context, in queueInputs) ([]store.Issue, map[string][]resolvedBinding, error) {
+	bindingsByIssue := make(map[string][]resolvedBinding, len(in.ready))
+	candidates := make([]store.Issue, 0, len(in.ready))
 	repos := map[string]*store.Repo{}
 	repoByID := func(id string) (store.Repo, bool, error) {
 		r, seen := repos[id]
@@ -138,7 +189,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		return *r, true, nil
 	}
 
-	for _, tk := range ready {
+	for _, tk := range in.ready {
 		if store.IsContainerKind(tk.Kind) {
 			continue
 		}
@@ -150,7 +201,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		}
 		bindings, bErr := h.store.ListIssueRepoBindings(ctx, tk.ID)
 		if bErr != nil {
-			return nil, bErr
+			return nil, nil, bErr
 		}
 		if len(bindings) == 0 {
 			continue
@@ -160,7 +211,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		for _, b := range bindings {
 			repo, ok, rErr := repoByID(b.RepoID)
 			if rErr != nil {
-				return nil, rErr
+				return nil, nil, rErr
 			}
 			if !ok {
 				reposOK = false
@@ -174,31 +225,12 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 
 		// Respect blocked_by edges (and project optimistic_chaining).
 		optimistic := false
-		if p, ok := projByID[tk.ProjectID]; ok && p.Autonomy.OptimisticChaining != nil && *p.Autonomy.OptimisticChaining {
+		if p, ok := in.projByID[tk.ProjectID]; ok && p.Autonomy.OptimisticChaining != nil && *p.Autonomy.OptimisticChaining {
 			optimistic = true
 		}
-		edges, eErr := h.store.ListIssueEdges(ctx, tk.ID)
-		if eErr != nil {
-			return nil, eErr
-		}
-		blocked := false
-		byID := projIssueByID[tk.ProjectID]
-		for _, e := range edges {
-			blk, ok := byID[e.BlockedByID]
-			if !ok {
-				loaded, gErr := h.store.GetIssue(ctx, e.BlockedByID)
-				switch {
-				case gErr == nil:
-					blk, ok = loaded, true
-				case !errors.Is(gErr, store.ErrNotFound):
-					return nil, gErr
-				}
-			}
-			if !ok || blockerSatisfied(blk, optimistic) {
-				continue
-			}
-			blocked = true
-			break
+		blocked, err := h.issueBlocked(ctx, tk, in.issueByID[tk.ProjectID], optimistic)
+		if err != nil {
+			return nil, nil, err
 		}
 		if blocked {
 			continue
@@ -206,277 +238,170 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		bindingsByIssue[tk.ID] = resolved
 		candidates = append(candidates, tk)
 	}
+	return candidates, bindingsByIssue, nil
+}
 
-	if len(candidates) == 0 {
-		return []QueueItem{}, nil
+// issueBlocked reports whether a blocked_by edge of tk still holds it: its blocker,
+// looked up in byID and else in the store, is not satisfied yet (blockerSatisfied). A
+// blocker that is gone does not block.
+func (h *Hub) issueBlocked(ctx context.Context, tk store.Issue, byID map[string]store.Issue, optimistic bool) (bool, error) {
+	edges, err := h.store.ListIssueEdges(ctx, tk.ID)
+	if err != nil {
+		return false, err
 	}
+	for _, e := range edges {
+		blk, ok := byID[e.BlockedByID]
+		if !ok {
+			loaded, gErr := h.store.GetIssue(ctx, e.BlockedByID)
+			switch {
+			case gErr == nil:
+				blk, ok = loaded, true
+			case !errors.Is(gErr, store.ErrNotFound):
+				return false, gErr
+			}
+		}
+		if !ok || blockerSatisfied(blk, optimistic) {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
 
+// previewPass is the queue preview's issue pass over candidates: every project, the fleet
+// as the issue scheduler sees it, and the same placement gate (placement_gate.go) asked
+// as a dry run.
+func (h *Hub) previewPass(ctx context.Context, in queueInputs, candidates []store.Issue) (*issuePass, error) {
 	saved, err := h.store.GetAllSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defaultAgent := strings.TrimSpace(saved["default_agent"])
-	defaultModel := strings.TrimSpace(saved["default_model"])
-	permMode := store.PermissionMode(strings.TrimSpace(saved["default_permission_mode"]))
-	if permMode == "" {
-		permMode = store.PermissionFullAccess
-	}
-	fleetUnit := parseDispatchUnit(saved[dispatchUnitSetting])
-	fleetRouting := parseRoutingPolicy(saved[routingPolicySetting])
-	routingCounts := h.activeRoutingCounts(ctx)
-	fleetPaused := h.fleetPaused(ctx)
-	globalAutopilot := h.autopilotGlobal(ctx)
-
-	ordered := orderDispatchableIssues(candidates, projIssues, func(pid string) string {
-		if p, ok := projByID[pid]; ok {
-			return effectiveDispatchUnitForProject(fleetUnit, p)
-		}
-		return fleetUnit
-	})
-
-	// The fleet as the issue scheduler sees it; the preview asks the same placement gate
-	// (placement_gate.go), as a dry run (no policy block counters).
-	fleet, err := h.placementFleet(ctx)
-	if err != nil {
+	p := &issuePass{h: h, preview: true, projects: in.projByID, projIssues: in.projIssues}
+	p.applySettings(saved)
+	p.routingCounts = h.activeRoutingCounts(ctx)
+	p.issues = p.order(candidates)
+	if p.fleet, err = h.placementFleet(ctx); err != nil {
 		return nil, err
 	}
-	gctx := withDryRun(ctx)
+	p.providers = h.loadProviderPass(ctx)
+	p.epicWorkers = map[string]string{}
+	return p, nil
+}
 
-	providers := h.loadProviderPass(ctx)
-	idx := providers.idx
-	passEpicWorkers := map[string]string{}
-	out := make([]QueueItem, 0, len(ordered))
+// previewIssue is tk's queue item: what holds it back, and where the scheduler would run
+// it with which agent, model and effort.
+func (p *issuePass) previewIssue(ctx context.Context, tk store.Issue, byID map[string]store.Issue, resolved []resolvedBinding) QueueItem {
+	item := queueItemBase(tk, p.projects[tk.ProjectID], byID)
 
-	for _, tk := range ordered {
-		proj := projByID[tk.ProjectID]
-		item := QueueItem{
-			IssueID:      tk.ID,
-			SID:          tk.SID,
-			Slug:         tk.Slug,
-			ExternalID:   tk.ExternalID,
-			DisplayID:    store.IssueDisplayID(tk),
-			Ref:          store.IssueRef(tk),
-			ProjectID:    tk.ProjectID,
-			ProjectName:  proj.Name,
-			ParentID:     tk.ParentID,
-			Kind:         tk.Kind,
-			Title:        tk.Title,
-			Priority:     tk.Priority,
-			Attempt:      tk.Attempt,
-			Requeued:     tk.Attempt > 0,
-			QueueRank:    tk.QueueRank,
-			SteeringNote: tk.SteeringNote,
-			Hints:        tk.Hints,
-		}
-		if byID := projIssueByID[tk.ProjectID]; byID != nil {
-			if epic, _ := resolveIssueAncestors(tk, byID); epic != nil {
-				item.EpicID = epic.ID
-				item.EpicSID = epic.SID
-				item.EpicRef = store.IssueRef(*epic)
-				item.EpicTitle = epic.Title
-			}
-		}
+	// 1. Check issue-level hold (or active session hold on a prior task of this issue).
+	p.heldReason(ctx, tk, &item)
 
-		// 1. Check issue-level hold (or active session hold on a prior task of this issue).
-		if hd, held, _ := h.holdVerdictIn(ctx, fleet.holds, holdCheck{issueID: tk.ID}); held {
-			item.Held = true
-			item.HoldID = hd.ID
-			item.HoldSID = hd.SID
-			item.WaitReason = QueueWaitHeld
-			item.WaitDetail = hd.Summary
-		} else if tasks, tErr := h.store.ListTasksByIssue(ctx, tk.ID); tErr == nil {
-			for _, t := range tasks {
-				if hd, held, _ := h.holdVerdictIn(ctx, fleet.holds, holdCheck{taskID: t.ID, sessionOnly: true}); held {
-					item.Held = true
-					item.HoldID = hd.ID
-					item.HoldSID = hd.SID
-					item.WaitReason = QueueWaitHeld
-					item.WaitDetail = hd.Summary
-					break
-				}
-			}
-		}
-
-		// 2. Routing prediction (agent / model / effort / wait_for_reset).
-		routingStage := issueRoutingStage(tk)
-		pinnedAgent := strings.TrimSpace(tk.Hints.Agent) != ""
-		pinnedModel := strings.TrimSpace(tk.Hints.Model) != ""
-		agent := strings.TrimSpace(tk.Hints.Agent)
-		model := strings.TrimSpace(tk.Hints.Model)
-		effort := strings.TrimSpace(tk.Hints.Effort)
-		accountID := ""
-		bestOnMachineRule := false
-		routingWaitForReset := false
-		var routingPolicy *store.RoutingPolicy
-		var routingIssueCtx RoutingIssueContext
-
-		if !pinnedAgent && !pinnedModel {
-			routingPolicy = mergeRoutingPolicies(fleetRouting, proj.RoutingPolicy)
-			if routingPolicy != nil {
-				routingIssueCtx = h.routingIssueContext(ctx, tk, projIssues[tk.ProjectID])
-				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingIssueCtx); matched {
-					if rule.Strategy == store.RoutingStrategyBestOnMachine {
-						bestOnMachineRule = true
-					} else {
-						rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
-							Stage:         routingStage,
-							Issue:         routingIssueCtx,
-							ProviderIndex: idx,
-							ActiveCounts:  routingCounts,
-						})
-						if rd.WaitForReset {
-							routingWaitForReset = true
-							if item.WaitReason == "" {
-								item.WaitReason = QueueWaitForReset
-								item.WaitDetail = rd.Reason
-								item.ResetsAt = rd.ResetsAt
-							}
-							if rd.BlockedEntry != nil {
-								agent = textutil.FirstNonBlank(agent, rd.BlockedEntry.Agent)
-								model = textutil.FirstNonBlank(model, rd.BlockedEntry.Model)
-								effort = textutil.FirstNonBlank(effort, rd.BlockedEntry.Effort)
-							}
-						} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-							agent = rd.Selected.Agent
-							accountID = rd.Selected.AccountID
-							if model == "" {
-								model = rd.Selected.Model
-							}
-							if effort == "" {
-								effort = rd.Selected.Effort
-							}
-						}
-					}
-				}
-			}
-		}
-		if agent == "" && !bestOnMachineRule {
-			agent = defaultAgent
-		}
-		if model == "" && !bestOnMachineRule {
-			model = defaultModel
-		}
-
-		// 3. Machine placement prediction.
-		resolved := bindingsByIssue[tk.ID]
-		firstBinding := resolved[0].binding
-		holdText := strings.TrimSpace(tk.Title + "\n" + tk.Body)
-		sel := h.issueWorkerSelector(ctx, tk)
-
-		eligible, _ := filterScope(fleet.workers, h.issueScope(ctx, tk.ID))
-
-		if bestOnMachineRule {
-			eligible = filterProviderWorkers(eligible, "", idx)
-		} else if !routingWaitForReset {
-			dec := providers.decide(agent, accountID, pinnedAgent, eligible)
-			if dec.Wait {
-				if item.WaitReason == "" {
-					item.WaitReason = QueueWaitForReset
-					item.ResetsAt = dec.Until
-					if dec.BlockedAgent != "" {
-						item.WaitDetail = dec.BlockedAgent + " disabled or exhausted"
-					}
-				}
-			} else {
-				agent = dec.Agent
-				if dec.AccountID != "" {
-					accountID = dec.AccountID
-				}
-				eligible = filterProviderWorkers(eligible, agent, idx)
-			}
-		}
-
-		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
-		peak := h.expectedPeak(ctx, issueKey, "")
-		localityFn := func(w store.Worker) (int, bool, bool) {
-			matched := 0
-			for _, rb := range resolved {
-				if _, ok := h.repoCheckoutPath(ctx, w.ID, rb.repo); ok {
-					matched++
-				} else if !repoCloneable(rb.repo) {
-					return 0, false, false
-				}
-			}
-			return matched, matched == len(resolved), true
-		}
-		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmp.Or(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
-		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
-		// The approval mode is the task's, checked again when it dispatches.
-		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, "", true)
-		popts.EpicAffinity = affFn
-		popts.Gate = h.newGateRun(gctx, &fleet, placementAsk{
-			automatic: true, work: protocol.WorkIssue, subject: "issues",
-			hold: holdCheck{text: holdText}, reserveMB: int(cmp.Or(peak, capacity.UnknownTaskPeakMB)),
-		}).check
-
-		w, pout, ok := SelectWorkerScored(eligible, fleet.occupied, sel, agent, permMode, popts)
-		if ok {
-			item.PredictedMachine = w.Name
-			item.PredictedMachineID = w.ID
-			item.PredictedOS = w.OS
-			if affPlan.epicID != "" && passEpicWorkers[affPlan.epicID] == "" {
-				passEpicWorkers[affPlan.epicID] = w.ID
-			}
-			if bestOnMachineRule {
-				rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
-					Stage:           routingStage,
-					Issue:           routingIssueCtx,
-					ProviderIndex:   idx,
-					ActiveCounts:    routingCounts,
-					MachineAccounts: h.workerAccounts(ctx, w.ID),
-					MachineAgents:   w.Agents,
-				})
-				if rd.WaitForReset {
-					if item.WaitReason == "" {
-						item.WaitReason = QueueWaitForReset
-						item.WaitDetail = rd.Reason
-						item.ResetsAt = rd.ResetsAt
-					}
-					if rd.BlockedEntry != nil {
-						agent = textutil.FirstNonBlank(agent, rd.BlockedEntry.Agent)
-						model = textutil.FirstNonBlank(model, rd.BlockedEntry.Model)
-						effort = textutil.FirstNonBlank(effort, rd.BlockedEntry.Effort)
-					}
-				} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-					agent = rd.Selected.Agent
-					if model == "" {
-						model = rd.Selected.Model
-					}
-					if effort == "" {
-						effort = rd.Selected.Effort
-					}
-				}
-				if agent == "" {
-					agent = defaultAgent
-				}
-				if model == "" {
-					model = defaultModel
-				}
-			}
-			if agent == "" {
-				agent = pickAllowedAgent(w, idx)
-			}
-		} else if item.WaitReason == "" {
-			item.WaitReason = QueueWaitNoEligibleMachine
-			item.WaitDetail = rejectionSummary(pout.Rejected)
-		}
-
-		// 4. Pause status if not already held or waiting for reset.
-		if item.WaitReason == "" {
-			if fleetPaused {
-				item.WaitReason = QueueWaitFleetPaused
-			} else if !isProjectAutopilotPlaying(proj, globalAutopilot, false, h.projectDirectivePaused(ctx, proj.ID)) {
-				item.WaitReason = QueueWaitAutopilotPaused
-			}
-		}
-
-		item.PredictedAgent = agent
-		item.PredictedModel = model
-		item.PredictedEffort = effort
-		out = append(out, item)
+	// 2. Routing prediction (agent / model / effort / wait_for_reset).
+	r := p.route(ctx, tk)
+	if r.wait != nil {
+		noteRoutingWait(&item, *r.wait)
 	}
 
-	return out, nil
+	// 3. Machine placement prediction.
+	pl := p.place(ctx, tk, &r, resolved)
+	if dec := pl.providerWait; dec != nil && item.WaitReason == "" {
+		item.WaitReason = QueueWaitForReset
+		item.ResetsAt = dec.Until
+		if dec.BlockedAgent != "" {
+			item.WaitDetail = dec.BlockedAgent + " disabled or exhausted"
+		}
+	}
+	if pl.ok {
+		w := pl.worker
+		item.PredictedMachine = w.Name
+		item.PredictedMachineID = w.ID
+		item.PredictedOS = w.OS
+		if pl.affinity.epicID != "" && p.epicWorkers[pl.affinity.epicID] == "" {
+			p.epicWorkers[pl.affinity.epicID] = w.ID
+		}
+		p.resolveOnMachine(ctx, w, &r)
+		if r.wait != nil {
+			noteRoutingWait(&item, *r.wait)
+		}
+	} else if item.WaitReason == "" {
+		item.WaitReason = QueueWaitNoEligibleMachine
+		item.WaitDetail = rejectionSummary(pl.outcome.Rejected)
+	}
+
+	item.PredictedAgent = r.agent
+	item.PredictedModel = r.model
+	item.PredictedEffort = r.effort
+	return item
+}
+
+// queueItemBase is tk's queue item before the preview: the issue, its project and its
+// epic (from byID, the project's issues).
+func queueItemBase(tk store.Issue, proj store.Project, byID map[string]store.Issue) QueueItem {
+	item := QueueItem{
+		IssueID:      tk.ID,
+		SID:          tk.SID,
+		Slug:         tk.Slug,
+		ExternalID:   tk.ExternalID,
+		DisplayID:    store.IssueDisplayID(tk),
+		Ref:          store.IssueRef(tk),
+		ProjectID:    tk.ProjectID,
+		ProjectName:  proj.Name,
+		ParentID:     tk.ParentID,
+		Kind:         tk.Kind,
+		Title:        tk.Title,
+		Priority:     tk.Priority,
+		Attempt:      tk.Attempt,
+		Requeued:     tk.Attempt > 0,
+		QueueRank:    tk.QueueRank,
+		SteeringNote: tk.SteeringNote,
+		Hints:        tk.Hints,
+	}
+	if byID != nil {
+		if epic, _ := resolveIssueAncestors(tk, byID); epic != nil {
+			item.EpicID = epic.ID
+			item.EpicSID = epic.SID
+			item.EpicRef = store.IssueRef(*epic)
+			item.EpicTitle = epic.Title
+		}
+	}
+	return item
+}
+
+// heldReason marks item held when a hold covers tk, or an active session hold covers one
+// of its earlier tasks.
+func (p *issuePass) heldReason(ctx context.Context, tk store.Issue, item *QueueItem) {
+	hold := func(hd store.Hold) {
+		item.Held = true
+		item.HoldID = hd.ID
+		item.HoldSID = hd.SID
+		item.WaitReason = QueueWaitHeld
+		item.WaitDetail = hd.Summary
+	}
+	if hd, held, _ := p.h.holdVerdictIn(ctx, p.fleet.holds, holdCheck{issueID: tk.ID}); held {
+		hold(hd)
+		return
+	}
+	tasks, err := p.h.store.ListTasksByIssue(ctx, tk.ID)
+	if err != nil {
+		return
+	}
+	for _, t := range tasks {
+		if hd, held, _ := p.h.holdVerdictIn(ctx, p.fleet.holds, holdCheck{taskID: t.ID, sessionOnly: true}); held {
+			hold(hd)
+			return
+		}
+	}
+}
+
+// noteRoutingWait says a routing rule holds item's issue until rd's reset, unless
+// something already holds it.
+func noteRoutingWait(item *QueueItem, rd fleetapi.RoutingDecision) {
+	if item.WaitReason != "" {
+		return
+	}
+	item.WaitReason = QueueWaitForReset
+	item.WaitDetail = rd.Reason
+	item.ResetsAt = rd.ResetsAt
 }
 
 // handleQueue serves GET /api/queue.
