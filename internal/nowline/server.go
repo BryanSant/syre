@@ -69,11 +69,11 @@ func serverSummary(toks []string) string {
 	if i >= len(toks) {
 		return ""
 	}
-	// Check language servers first (direct binary or via a runner).
-	for j := i; j < len(toks); j++ {
-		if name := lspName(toks[j]); name != "" {
-			return name
-		}
+	// A language server is the program itself (its binary, or its script under a
+	// runner), never one of its arguments: an MCP server handed a language server's
+	// path is still that MCP server.
+	if name := lspName(toks[i]); name != "" {
+		return name
 	}
 	// Check MCP server tokens (packages, module names, paths, mcp-remote).
 	for j := i; j < len(toks); j++ {

@@ -190,6 +190,11 @@ function QueueChildLine(props: ChildLineProps) {
   const collapsed = () => props.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
   const subtitle = () => lineSubtitle(props.line, collapsed());
+  /** A named server's command line, which its tooltip shows under the name. */
+  const serverCommand = () =>
+    props.line.nodeKind === 'server' && props.line.nowTitle && props.line.nowTitle !== props.line.title
+      ? props.line.nowTitle
+      : undefined;
 
   return (
     <>
@@ -266,20 +271,8 @@ function QueueChildLine(props: ChildLineProps) {
           </Show>
           <span class="flex-1 min-w-0 flex flex-col">
             <Tooltip
-              title={
-                props.line.nodeKind === 'server' &&
-                props.line.nowTitle &&
-                props.line.nowTitle !== props.line.title
-                  ? props.line.title
-                  : undefined
-              }
-              text={
-                props.line.nodeKind === 'server' &&
-                props.line.nowTitle &&
-                props.line.nowTitle !== props.line.title
-                  ? props.line.nowTitle
-                  : props.line.title
-              }
+              title={serverCommand() ? props.line.title : undefined}
+              text={serverCommand() ?? props.line.title}
               triggerClass="block min-w-0"
             >
               <span

@@ -37,6 +37,9 @@ func TestServerSummary(t *testing.T) {
 		{"gopls serve", "gopls"},
 		{"gopls", "gopls"},
 		{"rust-analyzer", "rust-analyzer"},
+		{"node /opt/lsp/node_modules/typescript-language-server/lib/cli.mjs --stdio", "TypeScript LSP"},
+		// An argument naming a language server doesn't make the MCP server one.
+		{"npx -y lsp-bridge-mcp --server /usr/lib/node_modules/typescript-language-server/lib/cli.mjs", "LSP Bridge"},
 		// Non-server commands return "" so callers leave them alone.
 		{"npm run dev", ""},
 		{"go test ./...", ""},
