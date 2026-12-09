@@ -70,115 +70,171 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		return store.ChatSession{}, err
 	}
 	now := time.Now().UTC()
-	cs := store.ChatSession{
+	c := &chatCreate{s: s, body: body, cs: store.ChatSession{
 		ID:        ids.UUID(),
 		SID:       chatSID,
 		Title:     strings.TrimSpace(body.Title),
 		CreatedAt: now,
 		UpdatedAt: now,
-	}
-	var createdIssue *store.Issue
-	wrapErr := func(err error) error {
-		if createdIssue != nil {
-			return &NewTaskDispatchError{Issue: *createdIssue, Err: err}
-		}
-		return err
-	}
+	}}
 	switch strings.ToLower(strings.TrimSpace(body.Backend)) {
 	case store.ChatBackendAPI:
-		cs.Backend = store.ChatBackendAPI
-		s.cfgMu.RLock()
-		cs.Provider, cs.Model = s.cfg.Orchestrator.Provider, effectiveModel(s.cfg.Orchestrator)
-		s.cfgMu.RUnlock()
-		if v := strings.TrimSpace(body.Provider); v != "" {
-			cs.Provider = v
-		}
-		if v := strings.TrimSpace(body.Model); v != "" {
-			cs.Model = v
-		}
-		if cs.Title == "" {
-			cs.Title = "Orchestrator Session"
-		}
-		cs.TitleSource = store.ChatTitleSourceUser
-		cs.TaskID = ids.Resolve(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
-		cs.IssueID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
+		c.apiChat(ctx)
 	case "", store.ChatBackendAgent:
-		cs.Backend = store.ChatBackendAgent
-		if body.NewTask != nil {
-			tk, _, _, err := s.service.createNewTaskIssue(ctx, body.ProjectID, body.RepoID, body.IssueID, body.Branch, body.UseCheckout, body.NewTask)
-			if err != nil {
-				return cs, err
+		if err := c.agentChat(ctx); err != nil {
+			return c.cs, err
+		}
+	default:
+		return c.cs, errInvalidSettings{errors.New(`backend must be "agent" or "api"`)}
+	}
+	if err := c.persist(ctx); err != nil {
+		return c.cs, err
+	}
+	c.announce()
+	return c.cs, nil
+}
+
+// chatCreate is one createChat call: the request, the chat it builds, and the issue a
+// new-task request created (errors after that carry it).
+type chatCreate struct {
+	s            *Server
+	body         createChatRequest
+	cs           store.ChatSession
+	createdIssue *store.Issue
+}
+
+// wrapErr carries the issue a new-task request created with err, so the caller can
+// still show it.
+func (c *chatCreate) wrapErr(err error) error {
+	if c.createdIssue != nil {
+		return &NewTaskDispatchError{Issue: *c.createdIssue, Err: err}
+	}
+	return err
+}
+
+// apiChat fills an Orchestrator API chat: the configured provider and model unless the
+// request names them, and its task and issue.
+func (c *chatCreate) apiChat(ctx context.Context) {
+	s, body, cs := c.s, c.body, &c.cs
+	cs.Backend = store.ChatBackendAPI
+	s.cfgMu.RLock()
+	cs.Provider, cs.Model = s.cfg.Orchestrator.Provider, effectiveModel(s.cfg.Orchestrator)
+	s.cfgMu.RUnlock()
+	if v := strings.TrimSpace(body.Provider); v != "" {
+		cs.Provider = v
+	}
+	if v := strings.TrimSpace(body.Model); v != "" {
+		cs.Model = v
+	}
+	if cs.Title == "" {
+		cs.Title = "Orchestrator Session"
+	}
+	cs.TitleSource = store.ChatTitleSourceUser
+	cs.TaskID = ids.Resolve(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
+	cs.IssueID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
+}
+
+// agentChat fills an agent chat: the new-task issue when asked for, the request's
+// settings, its machine and target, and its title.
+func (c *chatCreate) agentChat(ctx context.Context) error {
+	s, body, cs := c.s, c.body, &c.cs
+	cs.Backend = store.ChatBackendAgent
+	if body.NewTask != nil {
+		tk, _, _, err := s.service.createNewTaskIssue(ctx, body.ProjectID, body.RepoID, body.IssueID, body.Branch, body.UseCheckout, body.NewTask)
+		if err != nil {
+			return err
+		}
+		c.createdIssue = &tk
+		cs.IssueID = tk.ID
+		if cs.Title == "" {
+			cs.Title = tk.Title
+			cs.TitleSource = store.ChatTitleSourceUser
+		}
+	}
+	cs.WorkerID = ids.Resolve(ctx, s.store, ids.Machine, body.WorkerID)
+	cs.Agent = strings.TrimSpace(body.Agent)
+	cs.AccountID = strings.TrimSpace(body.AccountID)
+	cs.Model = strings.TrimSpace(body.Model)
+	cs.Effort = strings.TrimSpace(body.Effort)
+	cs.ApprovalMode = protocol.CanonicalApprovalMode(body.ApprovalMode)
+	cs.Cwd = strings.TrimSpace(body.Cwd)
+	cs.FleetTools = body.FleetTools
+	cs.TaskID = ids.Resolve(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
+	if cs.IssueID == "" {
+		cs.IssueID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
+	}
+	cs.Status = protocol.ChatStatusReady
+	if err := c.agentMachine(ctx); err != nil {
+		return err
+	}
+	if cs.ProjectID == "" && strings.TrimSpace(body.ProjectID) != "" {
+		cs.ProjectID = ids.Resolve(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
+	}
+	s.hub.resolveChatTarget(ctx, cs)
+	if cs.Cwd == "" {
+		cs.Cwd = "~"
+	}
+	c.agentTitle(ctx)
+	return nil
+}
+
+// agentMachine moves an Orchestrator chat to the Orchestrator host and checks the
+// chat's machine is known.
+func (c *chatCreate) agentMachine(ctx context.Context) error {
+	s, cs := c.s, &c.cs
+	// An Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
+	if cs.FleetTools {
+		if host, _ := s.hub.orchestratorHost(ctx); host != "" && host != cs.WorkerID {
+			if _, ok := s.hub.lookupAccount(ctx, host, cs.Agent, cs.AccountID); !ok {
+				cs.AccountID = "" // not on that machine: its best account for the agent
 			}
-			createdIssue = &tk
-			cs.IssueID = tk.ID
-			if cs.Title == "" {
-				cs.Title = tk.Title
+			cs.WorkerID = host
+		}
+	}
+	if cs.WorkerID != "" {
+		if _, err := s.store.GetWorker(ctx, cs.WorkerID); err != nil {
+			return c.wrapErr(errInvalidSettings{errors.New("unknown worker_id " + cs.WorkerID)})
+		}
+	}
+	return nil
+}
+
+// agentTitle fills an agent chat's title (its issue's, else "New session") and the
+// title's source.
+func (c *chatCreate) agentTitle(ctx context.Context) {
+	s, cs := c.s, &c.cs
+	if cs.Title == "" && cs.IssueID != "" {
+		if tk, err := s.store.GetIssue(ctx, cs.IssueID); err == nil {
+			cs.Title = strings.TrimSpace(tk.Title)
+			if cs.Title != "" {
 				cs.TitleSource = store.ChatTitleSourceUser
 			}
 		}
-		cs.WorkerID = ids.Resolve(ctx, s.store, ids.Machine, body.WorkerID)
-		cs.Agent = strings.TrimSpace(body.Agent)
-		cs.AccountID = strings.TrimSpace(body.AccountID)
-		cs.Model = strings.TrimSpace(body.Model)
-		cs.Effort = strings.TrimSpace(body.Effort)
-		cs.ApprovalMode = protocol.CanonicalApprovalMode(body.ApprovalMode)
-		cs.Cwd = strings.TrimSpace(body.Cwd)
-		cs.FleetTools = body.FleetTools
-		cs.TaskID = ids.Resolve(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
-		if cs.IssueID == "" {
-			cs.IssueID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
-		}
-		cs.Status = protocol.ChatStatusReady
-		// An Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
-		if cs.FleetTools {
-			if host, _ := s.hub.orchestratorHost(ctx); host != "" && host != cs.WorkerID {
-				if _, ok := s.hub.lookupAccount(ctx, host, cs.Agent, cs.AccountID); !ok {
-					cs.AccountID = "" // not on that machine: its best account for the agent
-				}
-				cs.WorkerID = host
-			}
-		}
-		if cs.WorkerID != "" {
-			if _, err := s.store.GetWorker(ctx, cs.WorkerID); err != nil {
-				return cs, wrapErr(errInvalidSettings{errors.New("unknown worker_id " + cs.WorkerID)})
-			}
-		}
-		if cs.ProjectID == "" && strings.TrimSpace(body.ProjectID) != "" {
-			cs.ProjectID = ids.Resolve(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
-		}
-		s.hub.resolveChatTarget(ctx, &cs)
-		if cs.Cwd == "" {
-			cs.Cwd = "~"
-		}
-		if cs.Title == "" && cs.IssueID != "" {
-			if tk, err := s.store.GetIssue(ctx, cs.IssueID); err == nil {
-				cs.Title = strings.TrimSpace(tk.Title)
-				if cs.Title != "" {
-					cs.TitleSource = store.ChatTitleSourceUser
-				}
-			}
-		}
-		if cs.Title == "" {
-			cs.Title = "New session"
-			cs.TitleSource = store.ChatTitleSourceDefault
-		} else if cs.TitleSource == "" {
-			switch strings.ToLower(strings.TrimSpace(body.TitleSource)) {
-			case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent, store.ChatTitleSourceUser:
-				cs.TitleSource = strings.ToLower(strings.TrimSpace(body.TitleSource))
-			default:
-				if cs.IssueID == "" && protocol.IsPlaceholderChatTitle(cs.Title) {
-					cs.TitleSource = store.ChatTitleSourceDefault
-				} else {
-					cs.TitleSource = store.ChatTitleSourceUser
-				}
-			}
-		}
-	default:
-		return cs, errInvalidSettings{errors.New(`backend must be "agent" or "api"`)}
 	}
+	if cs.Title == "" {
+		cs.Title = "New session"
+		cs.TitleSource = store.ChatTitleSourceDefault
+	} else if cs.TitleSource == "" {
+		switch strings.ToLower(strings.TrimSpace(c.body.TitleSource)) {
+		case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent, store.ChatTitleSourceUser:
+			cs.TitleSource = strings.ToLower(strings.TrimSpace(c.body.TitleSource))
+		default:
+			if cs.IssueID == "" && protocol.IsPlaceholderChatTitle(cs.Title) {
+				cs.TitleSource = store.ChatTitleSourceDefault
+			} else {
+				cs.TitleSource = store.ChatTitleSourceUser
+			}
+		}
+	}
+}
+
+// persist resolves the chat's project, creates the direct task a user's chat on an
+// issue runs as, and stores the chat (canceling that task when it cannot).
+func (c *chatCreate) persist(ctx context.Context) error {
+	s, body, cs := c.s, c.body, &c.cs
 	projID, err := s.hub.resolveChatProjectID(ctx, body.ProjectID, cs.IssueID, cs.TaskID, cs.ForkOf, body.RepoID, cs.WorkerID, cs.Cwd)
 	if err != nil {
-		return cs, wrapErr(err)
+		return c.wrapErr(err)
 	}
 	cs.ProjectID = projID
 	if cs.Origin == "" {
@@ -188,28 +244,34 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	// from the New session dialog is (direct_issue.go).
 	var direct *store.Task
 	if cs.Backend == store.ChatBackendAgent && cs.IssueID != "" && cs.TaskID == "" && !cs.FleetTools {
-		t, err := s.hub.newDirectChatTask(ctx, cs, body.RepoID, protocol.TaskStatusIdle)
+		t, err := s.hub.newDirectChatTask(ctx, *cs, body.RepoID, protocol.TaskStatusIdle)
 		if err != nil {
-			return cs, wrapErr(err)
+			return c.wrapErr(err)
 		}
 		cs.TaskID, direct = t.ID, &t
 	}
 	// A new chat is told about fleet events from now on (recent_events has the past).
-	s.hub.initNotesCursor(ctx, &cs)
-	if err := s.store.CreateChatSession(ctx, cs); err != nil {
+	s.hub.initNotesCursor(ctx, cs)
+	if err := s.store.CreateChatSession(ctx, *cs); err != nil {
 		if direct != nil {
 			_, _ = s.store.UpdateTaskStatus(ctx, direct.ID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, cause.From(ctx))
 		}
-		return cs, wrapErr(err)
+		return c.wrapErr(err)
 	}
 	if direct != nil {
 		s.hub.startDirectChatSession(ctx, *direct)
 	}
+	return nil
+}
+
+// announce shows a new agent chat as ready and tells every browser about the chat.
+func (c *chatCreate) announce() {
+	h, cs := c.s.hub, c.cs
 	// A new chat's engine opens with its first message: until then nothing reports its
 	// activity, so the hub says it is ready (as syred does for an observed CLI session that
 	// has not taken a prompt), and the Work Queue shows its row at once.
 	if cs.Backend == store.ChatBackendAgent && cs.Status == protocol.ChatStatusReady {
-		s.hub.setActivity(protocol.SessionActivity{
+		h.setActivity(protocol.SessionActivity{
 			ChatID:   cs.ID,
 			WorkerID: cs.WorkerID,
 			State:    protocol.ActivityDone,
@@ -220,8 +282,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	}
 	// Other browsers (and tabs) learn about chats created elsewhere, e.g. by the CLI,
 	// the orchestrator or another tab.
-	s.hub.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
-	return cs, nil
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 }
 
 func (s *Server) handleCreateChatSession(w http.ResponseWriter, r *http.Request) {
