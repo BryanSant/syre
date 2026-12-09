@@ -560,7 +560,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", textutil.Capitalize(describeActor(cause)), how, q.SID, textutil.Clip(q.Prompt, 120)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
 	})
-	if chatIdle(orch.Status) {
+	if orch.Status.Idle() {
 		h.sendNextDelegation(ctx, orch)
 	}
 	return h.questionByID(ctx, q.ID), nil
@@ -633,7 +633,7 @@ func (h *Hub) redirectDelegations(ctx context.Context, chatID string) {
 		targets[orch.ID] = orch
 	}
 	for _, orch := range targets {
-		if chatIdle(orch.Status) {
+		if orch.Status.Idle() {
 			h.sendNextDelegation(ctx, orch)
 		}
 	}

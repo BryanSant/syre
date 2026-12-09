@@ -763,7 +763,7 @@ func (m *migration) stopChat(ctx context.Context) (store.Task, error) {
 	}
 	grace := protocol.NormalizeStopGraceS(cmp.Or(m.req.GraceS, protocol.DefaultStopGraceS))
 	live := !protocol.IsTerminalTaskStatus(t.Status)
-	busy := chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended
+	busy := cs.Status.Busy() || cs.Status == protocol.ChatStatusSuspended
 	if live || busy {
 		m.stoppingEvent(ctx)
 		if _, err := h.stopChatWithGrace(withCause(ctx, m.cause), cs, grace, false); err != nil {
@@ -774,7 +774,7 @@ func (m *migration) stopChat(ctx context.Context) (store.Task, error) {
 		deadline := time.Now().Add(time.Duration(grace)*time.Second + migrateStopSlack)
 		for {
 			cur, err := h.store.GetChatSession(ctx, cs.ID)
-			if err == nil && !chatBusy(cur.Status) && cur.Status != protocol.ChatStatusSuspended {
+			if err == nil && !cur.Status.Busy() && cur.Status != protocol.ChatStatusSuspended {
 				break
 			}
 			if time.Now().After(deadline) {

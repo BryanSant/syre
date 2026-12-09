@@ -43,7 +43,7 @@ func (r *chatMigrateRig) switchIssueChat(t *testing.T, body string) (store.Issue
 		}
 		chat = chats[0]
 		rows, _ := r.h.mods.snapshots.Rows(ctx, chat.ID)
-		return len(rows) == 1 && rows[0].State == snapshot.StateStored && !chatBusy(chat.Status)
+		return len(rows) == 1 && rows[0].State == snapshot.StateStored && !chat.Status.Busy()
 	}, func() string { return string(chat.Status) })
 	r.proj.Autopilot = false
 	if err := r.st.UpdateProject(ctx, r.proj); err != nil {
@@ -73,7 +73,7 @@ func (r *chatMigrateRig) say(t *testing.T, chatID, text string) {
 		for _, row := range rows {
 			stored = stored && row.State != snapshot.StatePending
 		}
-		return len(r.chatEvents(t, chatID, protocol.EventTurnEnd)) > before && !chatBusy(cur.Status) && stored
+		return len(r.chatEvents(t, chatID, protocol.EventTurnEnd)) > before && !cur.Status.Busy() && stored
 	}, func() string { return "" })
 }
 

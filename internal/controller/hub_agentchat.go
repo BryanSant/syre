@@ -142,7 +142,7 @@ func (h *Hub) chatRT(chatID string) *agentChatRT {
 }
 
 // chatTurnIdle reports whether a chat's underlying engine turn is idle and can accept
-// a new turn now. Unlike chatIdle(cs.Status), a parked awaiting_decision session whose engine
+// a new turn now. Unlike cs.Status.Idle(), a parked awaiting_decision session whose engine
 // turn already ended (e.g. after ask_user hit an MCP call limit or a prose question)
 // is turn-idle and can be woken immediately when an answer arrives.
 func (h *Hub) chatTurnIdle(cs store.ChatSession) bool {
@@ -157,7 +157,7 @@ func (h *Hub) chatTurnIdle(cs store.ChatSession) bool {
 	if active {
 		return false
 	}
-	return chatIdle(cs.Status) || cs.Status == protocol.ChatStatusAwaitingDecision
+	return cs.Status.Idle() || cs.Status == protocol.ChatStatusAwaitingDecision
 }
 
 // AgentAccountView is an agent account with the worker hosting it.
@@ -377,7 +377,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		switch {
 		case ev.Status == protocol.ChatStatusWorking:
 			rt.turnActive = true
-		case chatIdle(ev.Status):
+		case ev.Status.Idle():
 			rt.turnActive = false
 			rt.turnID = ""
 		}
@@ -478,7 +478,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		if cs.QuestionID == "" {
 			h.recordChatTransition(ctx, cs, before.Status, *transition)
 		}
-		if cs.FleetTools && chatIdle(cs.Status) {
+		if cs.FleetTools && cs.Status.Idle() {
 			// The orchestrator finished a turn: tell it what happened meanwhile.
 			h.scheduleDelivery()
 		}
@@ -488,7 +488,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			id := cs.ID
 			h.goBackground(func(bctx context.Context) { h.redirectDelegations(bctx, id) })
 		}
-		if chatIdle(cs.Status) && !chatIdle(before.Status) {
+		if cs.Status.Idle() && !before.Status.Idle() {
 			becameIdle = true
 		}
 		h.onChatTransitionWake(ctx, cs, before.Status, ev, turnStarted)
@@ -1822,7 +1822,7 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, protocol.AgentChatControl{ChatID: cs.ID, Cancel: true})
 		}
-		if chatBusy(cs.Status) {
+		if cs.Status.Busy() {
 			h.recordIntervention(ctx, cause, "stop_turn", cs.WorkerID, "", cs.ID,
 				fmt.Sprintf("%s stopped the running turn of chat %s (%s)", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title))
 		}

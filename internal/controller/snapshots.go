@@ -107,7 +107,7 @@ func (c coreSnapshotChats) Chat(ctx context.Context, ref string) (snapshot.ChatI
 		return snapshot.ChatInfo{}, err
 	}
 	info := snapshot.ChatInfo{ID: cs.ID, SID: cs.SID, Title: cs.Title, ProjectID: cs.ProjectID, IssueID: cs.IssueID,
-		MachineID: cs.WorkerID, Busy: chatBusy(cs.Status)}
+		MachineID: cs.WorkerID, Busy: cs.Status.Busy()}
 	if a, ok := c.h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
 		info.NativeFork = a.Fork && cs.AgentSessionID != ""
 	}

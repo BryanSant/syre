@@ -653,7 +653,7 @@ func (h *Hub) ReleaseChat(ctx context.Context, chatID string, force bool) (Relea
 		}
 		return res, http.StatusOK, nil
 	}
-	busy := chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended
+	busy := cs.Status.Busy() || cs.Status == protocol.ChatStatusSuspended
 	if busy && !force {
 		return ReleaseChatResult{
 			OK:       false,

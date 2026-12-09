@@ -149,7 +149,7 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 		}
 	}
 	for _, cs := range chats {
-		if chatBusy(cs.Status) {
+		if cs.Status.Busy() {
 			if _, err := h.suspendChat(ctx, cs, store.SuspendedByPause); err == nil {
 				affected++
 			}
@@ -220,7 +220,7 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 		}
 	}
 	for _, cs := range chats {
-		if chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended {
+		if cs.Status.Busy() || cs.Status == protocol.ChatStatusSuspended {
 			if _, err := h.stopChatWithGrace(ctx, cs, graceS, false); err == nil {
 				affected++
 			}
@@ -407,16 +407,6 @@ func excerpt(s string, n int) string {
 
 // --- chats ---------------------------------------------------------------------------------
 
-func chatBusy(status protocol.ChatStatus) bool {
-	switch status {
-	case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision, protocol.ChatStatusStarting:
-		return true
-	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusDormant,
-		protocol.ChatStatusFailed, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
-	}
-	return false
-}
-
 // SuspendChat freezes an agent chat's engine process tree (user action).
 func (h *Hub) SuspendChat(ctx context.Context, chatID string) (store.ChatSession, error) {
 	cs, err := h.store.GetChatSession(ctx, chatID)
@@ -545,7 +535,7 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 		}
 		// A suspended chat, or a busy one whose machine is offline, is idle now; the
 		// daemon reports a connected busy chat's end itself.
-		if cs.Status == protocol.ChatStatusSuspended || (wc == nil && chatBusy(cs.Status)) {
+		if cs.Status == protocol.ChatStatusSuspended || (wc == nil && cs.Status.Busy()) {
 			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 				Kind:   protocol.EventStatus,
 				Status: protocol.ChatStatusIdle,
@@ -589,7 +579,7 @@ func (h *Hub) VetoChat(ctx context.Context, chatID, reason, note string) (store.
 			return cs, err
 		}
 	}
-	if chatBusy(cs.Status) {
+	if cs.Status.Busy() {
 		if err := h.controlChat(ctx, chatControlRequest{SessionID: cs.ID, Cancel: true}); err != nil {
 			return cs, err
 		}
@@ -742,7 +732,7 @@ func (h *Hub) SuspendAll(ctx context.Context, workerID string) (WorkerControlRes
 		}
 	}
 	for _, cs := range chats {
-		if chatBusy(cs.Status) {
+		if cs.Status.Busy() {
 			if _, err := h.suspendChat(ctx, cs, store.SuspendedByUser); err == nil {
 				n++
 			}
@@ -819,7 +809,7 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 		}
 	}
 	for _, cs := range chats {
-		if cs.Backend == store.ChatBackendAgent && (chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended) {
+		if cs.Backend == store.ChatBackendAgent && (cs.Status.Busy() || cs.Status == protocol.ChatStatusSuspended) {
 			if _, err := h.stopChatWithGrace(ctx, cs, graceS, false); err == nil {
 				n++
 			}
@@ -858,7 +848,7 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 		}
 	}
 	for _, cs := range chats {
-		if cs.IssueID == "" || cs.QuestionID != "" || (!chatBusy(cs.Status) && cs.Status != protocol.ChatStatusSuspended) {
+		if cs.IssueID == "" || cs.QuestionID != "" || (!cs.Status.Busy() && cs.Status != protocol.ChatStatusSuspended) {
 			continue
 		}
 		if tk, err := h.store.GetIssue(ctx, cs.IssueID); err != nil || tk.ProjectID != proj.ID {

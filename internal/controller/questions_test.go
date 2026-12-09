@@ -432,7 +432,7 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	// overlaps the previous turn is not the fresh turn this part of the test is about.
 	waitFor(t, 5*time.Second, "chat turn ended", func() bool {
 		s := mustSession(t, cs.st, chat.ID)
-		return chatIdle(s.Status) && cs.h.chatTurnIdle(s)
+		return s.Status.Idle() && cs.h.chatTurnIdle(s)
 	})
 	cs.h.AskUserTimeout = 300 * time.Millisecond
 	cs.send(t, chat, "ASK_USER")
@@ -599,7 +599,7 @@ func TestDelegationReceiptAndOverride(t *testing.T) {
 		t.Fatalf("answer: %+v delegation %+v", q.Answer, q.Delegation)
 	}
 	// The user overrides afterwards: a correction note.
-	waitFor(t, 5*time.Second, "chat idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
+	waitFor(t, 5*time.Second, "chat idle", func() bool { return mustSession(t, cs.st, chat.ID).Status.Idle() })
 	cs.postQuestion(t, q, "answer", map[string]any{"option_id": "option_2"})
 	cs.waitReply(t, chat.ID, "[Syre] Correction to your question "+q.SID, `The orchestrator had answered "Yes"`, `"No, keep the strict exit criteria"`)
 	q, _ = cs.st.GetQuestion(context.Background(), q.ID)
@@ -666,7 +666,7 @@ func TestDelegationFollowsTheCurrentOrchestratorChat(t *testing.T) {
 		t.Fatalf("current orchestrator chat = %q, want %q", got.ID, next.ID)
 	}
 	cs.waitReply(t, chat.ID, "The orchestrator answered on the user's behalf")
-	waitFor(t, 10*time.Second, "asker idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
+	waitFor(t, 10*time.Second, "asker idle", func() bool { return mustSession(t, cs.st, chat.ID).Status.Idle() })
 
 	// A later delegation goes to the current chat, never to the dormant one.
 	cs.send(t, chat, "ASK_USER")
@@ -677,7 +677,7 @@ func TestDelegationFollowsTheCurrentOrchestratorChat(t *testing.T) {
 	cs.waitQuestion(t, chat.ID, "second decided", func(x store.Question) bool { return x.ID == q2.ID && x.Status == store.QuestionAnswered })
 
 	// The current Orchestrator chat's own question goes to a chat Syre starts for it.
-	waitFor(t, 10*time.Second, "orchestrator idle", func() bool { return chatIdle(mustSession(t, cs.st, next.ID).Status) })
+	waitFor(t, 10*time.Second, "orchestrator idle", func() bool { return mustSession(t, cs.st, next.ID).Status.Idle() })
 	cs.send(t, next, "ASK_USER")
 	own := cs.waitQuestion(t, next.ID, "orchestrator's own question", isPending)
 	v := cs.postQuestion(t, own, "delegate", nil)

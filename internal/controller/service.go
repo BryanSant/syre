@@ -1325,7 +1325,7 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 		}
 	}
 	if hasLinkedChat {
-		if chatBusy(linkedChat.Status) {
+		if linkedChat.Status.Busy() {
 			rt := s.hub.chatRT(linkedChat.ID)
 			rt.mu.Lock()
 			rt.followUps = append(rt.followUps, inputText)

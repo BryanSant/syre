@@ -289,6 +289,31 @@ const (
 	ChatStatusReleased         ChatStatus = "released"          // Syre closed its engine so another client can open it
 )
 
+// Busy reports whether a chat with this status runs a turn or is about to: it is
+// working, awaiting a decision or starting.
+func (s ChatStatus) Busy() bool {
+	switch s {
+	case ChatStatusWorking, ChatStatusAwaitingDecision, ChatStatusStarting:
+		return true
+	case ChatStatusReady, ChatStatusIdle, ChatStatusDone, ChatStatusDormant,
+		ChatStatusFailed, ChatStatusCancelled, ChatStatusSuspended, ChatStatusReleased, "":
+	}
+	return false
+}
+
+// Idle reports whether a chat can take a new turn now. A dormant chat is not idle: the
+// user detached it, so only their own next message revives it, never a delivery, pulse
+// or answer note.
+func (s ChatStatus) Idle() bool {
+	switch s {
+	case "", ChatStatusReady, ChatStatusIdle, ChatStatusDone, ChatStatusFailed, ChatStatusCancelled:
+		return true
+	case ChatStatusStarting, ChatStatusWorking, ChatStatusAwaitingDecision,
+		ChatStatusDormant, ChatStatusSuspended, ChatStatusReleased:
+	}
+	return false
+}
+
 // AgentChatEvent is the single normalized event stream for every agent CLI.
 type AgentChatEvent struct {
 	ChatID string        `json:"chat_id"`

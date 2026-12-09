@@ -167,7 +167,7 @@ func (h *Hub) SwitchChatMachine(ctx context.Context, chatRef string, req SwitchR
 		return conflict("chat %s was released to another client; re-adopt it first", cs.SID)
 	case cs.Status == protocol.ChatStatusSuspended:
 		return conflict("chat %s is suspended; resume or stop it first", cs.SID)
-	case chatBusy(cs.Status) || !h.chatTurnIdle(cs):
+	case cs.Status.Busy() || !h.chatTurnIdle(cs):
 		return conflict("chat %s is working; switch it once its turn ended", cs.SID)
 	}
 	if _, err := h.store.GetWorker(ctx, to); err != nil {
@@ -492,7 +492,7 @@ func (sw *chatSwitch) commit(ctx context.Context, account, model, cwd string, se
 	if err != nil {
 		return err
 	}
-	if chatBusy(cs.Status) {
+	if cs.Status.Busy() {
 		return fmt.Errorf("%w: chat %s started working meanwhile", errSwitchConflict, cs.SID)
 	}
 	cs.WorkerID, cs.Cwd, cs.AccountID, cs.Model = sw.to, cwd, account, model

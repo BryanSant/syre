@@ -73,7 +73,7 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 		t.Fatalf("CheckpointWorkdir = %q, want %q", q.CheckpointWorkdir, repoDir)
 	}
 	waitFor(t, 5*time.Second, "chat idle after auto-decision", func() bool {
-		return chatIdle(mustSession(t, cs.st, chat.ID).Status)
+		return mustSession(t, cs.st, chat.ID).Status.Idle()
 	})
 
 	// Verify GET /api/questions/{id} exposes checkpoint_ref and checkpoint_sha.
@@ -195,7 +195,7 @@ func TestQuestionDecisionCheckpointGraceWindowAndRollForward(t *testing.T) {
 		t.Fatalf("expected checkpoint after auto_override commit, got ref=%q sha=%q", q.CheckpointRef, q.CheckpointSHA)
 	}
 	waitFor(t, 5*time.Second, "chat idle", func() bool {
-		return chatIdle(mustSession(t, cs.st, chat.ID).Status)
+		return mustSession(t, cs.st, chat.ID).Status.Idle()
 	})
 
 	// Modify file post-decision, then use default POST /answer (roll-forward).

@@ -141,7 +141,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 		t.Fatalf("level 0 should appear in Needs You: %+v err=%v", queue0, err)
 	}
 	cs.postQuestion(t, q0, "answer", map[string]any{"option_id": "option_1"})
-	waitFor(t, 5*time.Second, "chat0 idle", func() bool { return chatIdle(mustSession(t, cs.st, chat0.ID).Status) })
+	waitFor(t, 5*time.Second, "chat0 idle", func() bool { return mustSession(t, cs.st, chat0.ID).Status.Idle() })
 
 	// Level 1 (auto_override): picks agent recommendation with grace wait, commits after grace, and leaves Needs You.
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
@@ -212,7 +212,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 	}
 
 	// Override / Send Correction on the Level 2 auto-answered question.
-	waitFor(t, 5*time.Second, "chat2 idle", func() bool { return chatIdle(mustSession(t, cs.st, chat2.ID).Status) })
+	waitFor(t, 5*time.Second, "chat2 idle", func() bool { return mustSession(t, cs.st, chat2.ID).Status.Idle() })
 	cs.postQuestion(t, q2, "answer", map[string]any{"option_id": "option_2"})
 	cs.waitReply(t, chat2.ID, "[Syre] Correction to your question "+q2.SID, `Syre had auto-answered "Yes"`, `"No, keep the strict exit criteria"`)
 	q2After, _ := cs.st.GetQuestion(ctx, q2.ID)

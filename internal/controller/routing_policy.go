@@ -711,7 +711,7 @@ func (h *Hub) activeRoutingCounts(ctx context.Context) map[string]int {
 			if cs.Backend != store.ChatBackendAgent {
 				continue
 			}
-			if chatBusy(cs.Status) {
+			if cs.Status.Busy() {
 				if cs.TaskID != "" {
 					countedTasks[cs.TaskID] = true
 				}

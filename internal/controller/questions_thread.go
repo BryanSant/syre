@@ -528,7 +528,7 @@ func (h *Hub) threadSummary(ctx context.Context, q store.Question) string {
 		return fallback
 	}
 	cs, err := h.store.GetChatSession(ctx, q.Thread.ChatID)
-	if err != nil || !chatIdle(cs.Status) {
+	if err != nil || !cs.Status.Idle() {
 		return fallback
 	}
 	w := make(chan string, 1)

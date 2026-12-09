@@ -171,7 +171,7 @@ func (h *Hub) AskStopShells(ctx context.Context, taskID, chatID string, idents [
 		switch {
 		case cs.Status == protocol.ChatStatusSuspended:
 			return ShellActionResult{}, errors.New("the chat is suspended: resume it first, or kill the shell")
-		case chatBusy(cs.Status):
+		case cs.Status.Busy():
 			rt := h.chatRT(cs.ID)
 			rt.mu.Lock()
 			rt.followUps = append(rt.followUps, text)

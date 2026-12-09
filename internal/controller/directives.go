@@ -702,7 +702,7 @@ func (h *Hub) suspendMachineForDirective(ctx context.Context, workerID string) {
 		}
 	}
 	for _, cs := range chats {
-		if !chatBusy(cs.Status) {
+		if !cs.Status.Busy() {
 			continue
 		}
 		if _, err := h.suspendChat(ctx, cs, store.SuspendedByDirective); err != nil {

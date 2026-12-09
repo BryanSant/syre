@@ -1711,7 +1711,7 @@ func (h *Hub) onChatIdle(cs store.ChatSession) {
 		if cs.Status != protocol.ChatStatusAwaitingDecision {
 			h.expireElicitationQuestions(ctx, cs.ID)
 		}
-		if cs.FleetTools && chatIdle(cs.Status) {
+		if cs.FleetTools && cs.Status.Idle() {
 			h.orchestratorIdle(ctx, cs)
 		}
 		h.deliverAnswerNotesTurn(ctx, cs.ID)
@@ -1810,7 +1810,7 @@ func snoozeWakeOnTransition(before, after protocol.ChatStatus, ev protocol.Agent
 			skipElicitation = ev.Elicitation.ID
 		}
 		return "the session waits on the user", skipElicitation, true
-	case (chatIdle(before) || turnStarted) && !chatIdle(after) && after != protocol.ChatStatusStarting && after != protocol.ChatStatusSuspended && after != protocol.ChatStatusAwaitingDecision:
+	case (before.Idle() || turnStarted) && !after.Idle() && after != protocol.ChatStatusStarting && after != protocol.ChatStatusSuspended && after != protocol.ChatStatusAwaitingDecision:
 		return "a new turn started", "", true
 	}
 	return "", "", false

@@ -1017,7 +1017,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		if err != nil || cs.Backend != store.ChatBackendAgent || !cs.FleetTools {
 			continue
 		}
-		if !chatIdle(cs.Status) || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
+		if !cs.Status.Idle() || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
 			continue
 		}
 		events := h.undeliveredEvents(ctx, cs)

@@ -1200,7 +1200,7 @@ func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
 		s, err := cs.st.GetChatSession(context.Background(), used.ID)
 		return err == nil && s.Status == protocol.ChatStatusDormant
 	})
-	if chatIdle(protocol.ChatStatusDormant) {
+	if protocol.ChatStatusDormant.Idle() {
 		t.Fatal("dormant chat must not be treated as auto-deliverable idle")
 	}
 	// The closed engine's last words (Manager.closeSession: a cancelled turn's end, then

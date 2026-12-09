@@ -384,19 +384,6 @@ func (h *Hub) orchestratorChats(ctx context.Context) []store.ChatSession {
 	return out
 }
 
-// chatIdle reports whether a chat can take a new turn now. A dormant chat is not idle:
-// the user detached it, so only their own next message revives it, never a delivery,
-// pulse or answer note.
-func chatIdle(status protocol.ChatStatus) bool {
-	switch status {
-	case "", protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusCancelled:
-		return true
-	case protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision,
-		protocol.ChatStatusDormant, protocol.ChatStatusSuspended, protocol.ChatStatusReleased:
-	}
-	return false
-}
-
 // notifyOrchestrators starts a turn in the designated orchestrator chat (and any idle
 // spawning chat whose own work is affected) for events it hasn't been told about yet.
 func (h *Hub) notifyOrchestrators(ctx context.Context) {
@@ -406,7 +393,7 @@ func (h *Hub) notifyOrchestrators(ctx context.Context) {
 		designatedID = designated.ID
 	}
 	for _, cs := range h.orchestratorChats(ctx) {
-		if !chatIdle(cs.Status) || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
+		if !cs.Status.Idle() || cs.WorkerID == "" || h.workerConnFor(cs.WorkerID) == nil {
 			continue
 		}
 		events := h.undeliveredEvents(ctx, cs)

@@ -295,7 +295,7 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 				_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, causeFrom(ctx))
 			}
 			return
-		case ev.Status != "" && chatIdle(ev.Status):
+		case ev.Status != "" && ev.Status.Idle():
 			turnOver = true
 		}
 	case protocol.EventTurnEnd:
