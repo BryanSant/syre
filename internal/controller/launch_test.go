@@ -549,3 +549,30 @@ func TestRefusedLocalDaemonIsNotRestarted(t *testing.T) {
 		t.Fatalf("worker = %+v", got)
 	}
 }
+
+// A start that ends its claim early (before its failure shows) and again on exit
+// never ends the claim of a start that began in between.
+func TestLauncherReleaseIsPerClaim(t *testing.T) {
+	t.Parallel()
+	l := &launcher{inFlight: map[string]bool{}}
+	releaseA, ok := l.begin("w")
+	if !ok {
+		t.Fatal("first begin refused")
+	}
+	if _, ok := l.begin("w"); ok {
+		t.Fatal("second begin while the first is in flight")
+	}
+	releaseA() // early: the failure is about to be recorded
+	releaseB, ok := l.begin("w")
+	if !ok {
+		t.Fatal("begin after release refused")
+	}
+	releaseA() // A's deferred release on exit
+	if _, ok := l.begin("w"); ok {
+		t.Fatal("A's second release ended B's claim: two starts run at once")
+	}
+	releaseB()
+	if _, ok := l.begin("w"); !ok {
+		t.Fatal("begin after B released refused")
+	}
+}

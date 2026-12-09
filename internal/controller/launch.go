@@ -145,20 +145,21 @@ func (l *launcher) localRefusal(name string) (running.Refused, bool) {
 }
 
 // begin claims the right to start workerID; false if a start is already running.
-func (l *launcher) begin(workerID string) bool {
+// begin claims workerID's start. release ends the claim; it is safe to call more than
+// once (a start ends early, before its failure shows, and again on exit) and never
+// ends a later start's claim.
+func (l *launcher) begin(workerID string) (release func(), ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.inFlight[workerID] {
-		return false
+		return nil, false
 	}
 	l.inFlight[workerID] = true
-	return true
-}
-
-func (l *launcher) end(workerID string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.inFlight, workerID)
+	return sync.OnceFunc(func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(l.inFlight, workerID)
+	}), true
 }
 
 // starting reports whether a start of workerID is running.
@@ -442,12 +443,13 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 	if s.hub.IsWorkerConnected(w.ID) {
 		return nil
 	}
-	if !s.launch.begin(w.ID) {
+	release, ok := s.launch.begin(w.ID)
+	if !ok {
 		return errAlreadyStarting
 	}
 	s.setLaunchState(ctx, w.ID, store.LaunchStateStarting, "")
 	started := s.hub.goBackground(func(hctx context.Context) {
-		defer s.launch.end(w.ID)
+		defer release()
 		waitID, deferred, err := w.ID, "", error(nil)
 		var failed func() (running.Failure, bool)
 		switch w.Launch {
@@ -467,16 +469,16 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 			s.logger.Warn("starting syred failed", "worker_id", w.ID, "launch", w.Launch, "err", err)
 			// The start is over before its failure shows: Start pressed the moment it
 			// fails starts again instead of finding this start still in flight.
-			s.launch.end(w.ID)
+			release()
 			s.setLaunchState(hctx, waitID, store.LaunchStateFailed, err.Error())
 			return
 		}
 		// The daemon is coming up: attach now rather than after the loop's backoff.
 		s.attach.poke(waitID)
-		s.awaitConnect(hctx, waitID, deferred, failed)
+		s.awaitConnect(hctx, waitID, deferred, failed, release)
 	})
 	if !started {
-		s.launch.end(w.ID)
+		release()
 		return errors.New("hub is shutting down")
 	}
 	return nil
@@ -486,8 +488,9 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 // when set, is the reason a missing connection is expected (a Windows logon task that
 // starts at the next login). failed, when set, says whether the daemon has already
 // ended, and why (running.LastFailure of the syred on the hub's own machine): the wait
-// stops there, with the daemon's own reason, instead of running out.
-func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string, failed func() (running.Failure, bool)) {
+// stops there, with the daemon's own reason, instead of running out. release ends the
+// start's claim before a failure is recorded, so Start pressed then starts again.
+func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string, failed func() (running.Failure, bool), release func()) {
 	deadline := time.NewTimer(s.launch.connectTimeout)
 	defer deadline.Stop()
 	tick := time.NewTicker(200 * time.Millisecond)
@@ -502,7 +505,7 @@ func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string, fa
 		}
 		if failed != nil {
 			if f, ok := failed(); ok {
-				s.launch.end(workerID) // over before the failure shows (startWorker)
+				release() // over before the failure shows
 				s.setLaunchState(ctx, workerID, store.LaunchStateFailed, f.Message("syred"))
 				return
 			}
@@ -515,7 +518,7 @@ func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string, fa
 			if msg == "" {
 				msg = fmt.Sprintf("syred was started but has not connected within %s; check `syred status` and its logs on that machine", s.launch.connectTimeout)
 			}
-			s.launch.end(workerID) // over before the failure shows (startWorker)
+			release() // over before the failure shows
 			s.setLaunchState(ctx, workerID, store.LaunchStateFailed, msg)
 			return
 		case <-tick.C:
@@ -670,16 +673,17 @@ func (s *Server) afterSSHBootstrap(ctx context.Context, res sshutil.BootstrapRes
 		s.hub.broadcastWorkerView(ctx, row.ID)
 		return
 	}
-	if !s.launch.begin(row.ID) {
+	release, ok := s.launch.begin(row.ID)
+	if !ok {
 		return
 	}
 	s.setLaunchState(ctx, row.ID, store.LaunchStateStarting, "")
 	deferred := deferredMessage(res)
 	if !s.hub.goBackground(func(hctx context.Context) {
-		defer s.launch.end(row.ID)
-		s.awaitConnect(hctx, row.ID, deferred, nil)
+		defer release()
+		s.awaitConnect(hctx, row.ID, deferred, nil, release)
 	}) {
-		s.launch.end(row.ID)
+		release()
 	}
 }
 
