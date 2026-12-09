@@ -1,8 +1,9 @@
 import { render } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
-import { describe, expect, it } from 'vitest';
+import { Lexer } from 'marked';
+import { describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer } from '../core/app-context';
-import { MarkdownView, parseMarkdown, shareStructure } from './MarkdownView';
+import { MarkdownView, parseMarkdown, shareStructure, streamingMarkdownParser } from './MarkdownView';
 
 function mount(initial: string) {
   const app = createAppContainer({ hostWindow: null });
@@ -133,5 +134,65 @@ describe('shareStructure', () => {
     expect(b).not.toBe(a);
     expect(b[0]).toBe(a[0]);
     expect(b[1]).not.toBe(a[1]);
+  });
+});
+
+describe('streamingMarkdownParser', () => {
+  const DOC = [
+    HEAD,
+    'A paragraph that grows',
+    'and becomes a setext heading',
+    '===',
+    '',
+    '1. first',
+    '2. second',
+    '',
+    '3. loose third',
+    '',
+    '> quoted',
+    'lazy continuation',
+    '',
+    '```go',
+    'func main() {}',
+    '',
+    '```',
+    '',
+    'text | col',
+    '--- | ---',
+    'a | b',
+    '',
+    '    indented code',
+    '',
+    '<div>html</div>',
+    '',
+    'Done with **bold** and 😀 at the end.',
+  ].join('\n');
+
+  it('parses every prefix of a streamed message exactly as a full parse does', () => {
+    const parse = streamingMarkdownParser();
+    for (let n = 0; n <= DOC.length; n += 3) {
+      const prefix = DOC.slice(0, n);
+      expect(parse(prefix), `prefix ${n}`).toEqual(parseMarkdown(prefix));
+    }
+    expect(parse(DOC)).toEqual(parseMarkdown(DOC));
+  });
+
+  it('re-lexes only from the last block as text is appended', () => {
+    const parse = streamingMarkdownParser();
+    parse(HEAD + 'tail');
+    const lex = vi.spyOn(Lexer, 'lex');
+    parse(HEAD + 'tail grows');
+    expect(lex).toHaveBeenCalledTimes(1);
+    expect(lex.mock.calls[0][0]).toBe('tail grows');
+    lex.mockRestore();
+  });
+
+  it('parses in full when the text changed before the cut, or has reference definitions', () => {
+    const parse = streamingMarkdownParser();
+    parse(HEAD + 'tail');
+    const edited = HEAD.replace('First', 'Edited') + 'tail';
+    expect(parse(edited)).toEqual(parseMarkdown(edited));
+    const refs = 'See [x][r] here.\n\nmore\n\n[r]: https://example.com';
+    expect(parse(refs)).toEqual(parseMarkdown(refs));
   });
 });

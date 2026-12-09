@@ -278,6 +278,53 @@ export function parseMarkdown(src: string): MarkdownBlock[] {
 }
 
 /**
+ * A parser for one streaming message. Text is appended to the end, and appended text can
+ * only change the last top-level block (a paragraph that grows, turns into a setext
+ * heading or a table, a list or fence that continues), so each call re-lexes from the
+ * start of the last block the previous call saw and keeps the blocks before it. That
+ * makes a long answer cost O(appended) per frame instead of O(whole message). Anything
+ * that breaks the premise (the text before the cut changed, a reference definition, which
+ * reaches back to earlier links, or tokens whose source does not add up) parses in full.
+ * The result equals parseMarkdown's.
+ */
+export function streamingMarkdownParser(): (src: string) => MarkdownBlock[] {
+  let cache: { prefix: string; head: MarkdownBlock[]; nextId: number } | null = null;
+  return (src) => {
+    let text: string;
+    try {
+      text = cleanProse(src).replace(/\r\n?/g, '\n');
+    } catch {
+      cache = null;
+      return parseMarkdown(src);
+    }
+    if (text.includes(']:')) {
+      cache = null;
+      return parseMarkdown(src);
+    }
+    const reuse = cache !== null && text.startsWith(cache.prefix) ? cache : null;
+    const from = reuse ? reuse.prefix.length : 0;
+    let tokens: Token[];
+    try {
+      tokens = Lexer.lex(text.slice(from), { gfm: true, breaks: true });
+    } catch {
+      cache = null;
+      return parseMarkdown(src);
+    }
+    if (tokens.map((t) => t.raw).join('') !== text.slice(from)) {
+      cache = null;
+      return parseMarkdown(src);
+    }
+    let last = tokens.length - 1;
+    while (last > 0 && tokens[last].type === 'space') last--;
+    const settled = tokens.slice(0, Math.max(0, last));
+    const ids = { next: reuse ? reuse.nextId : 1 };
+    const head = (reuse ? reuse.head : []).concat(mapBlocks(settled, ids));
+    cache = { prefix: text.slice(0, from + settled.reduce((n, t) => n + t.raw.length, 0)), head, nextId: ids.next };
+    return head.concat(mapBlocks(tokens.slice(settled.length), ids));
+  };
+}
+
+/**
  * next, with every part equal to the part of prev at the same place replaced by prev's
  * object (structural sharing), and prev itself when the two are equal throughout. A
  * re-parse of a streaming message then hands the renderer the same block, inline, list
@@ -1207,8 +1254,9 @@ export function MarkdownView(props: MarkdownViewProps) {
 
   // Each parse makes new objects; sharing them with the last parse keeps every unchanged
   // block, inline and list item the same object, so the lists below keep their DOM.
+  const parseStreaming = streamingMarkdownParser();
   const blocks = createMemo<MarkdownBlock[]>((prev) =>
-    shareStructure(prev, parseMarkdown(displayedContent())),
+    shareStructure(prev, props.streaming ? parseStreaming(displayedContent()) : parseMarkdown(displayedContent())),
   );
 
   const copyCode = async (blockId: number, raw: string) => {
