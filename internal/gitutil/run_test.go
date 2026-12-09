@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -83,5 +84,26 @@ func TestRunGitAsFillsOnlyTheMissingIdentity(t *testing.T) {
 	}
 	if who, _ := Run(ctx, dir, "log", "-1", "--format=%an <%ae>"); who != "Ada <"+fallbackGitEmail+">" {
 		t.Fatalf("author = %q", who)
+	}
+}
+
+// A person's commit needs their identity: Syre does not invent one for it.
+func TestCommitChangesNeedsAnIdentity(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := Run(ctx, dir, "init", "-q", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := CommitChanges(ctx, dir, "add a", true)
+	if err != nil || res.OK || !strings.Contains(res.Error, "git identity not configured") {
+		t.Fatalf("commit without an identity: %+v %v", res, err)
+	}
+	if _, err := Run(ctx, dir, "rev-parse", "--verify", "HEAD"); err == nil {
+		t.Fatal("a commit was made")
 	}
 }

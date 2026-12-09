@@ -166,8 +166,10 @@ func (r deliveryRepos) bring(ctx context.Context, sha, sid string) (done func(),
 	}, nil
 }
 
-// requireGitIdentity ensures git user.name and user.email are configured for dir.
-// Syre never invents a fallback identity.
+// requireGitIdentity ensures git user.name and user.email are configured for dir. A
+// commit Syre makes for a person (their work, a delivery's merge or rebase) is theirs:
+// it needs their identity, never Syre's fallback. Only the merges that stack blocker
+// branches into a new checkout (runGitAs) fall back.
 func requireGitIdentity(ctx context.Context, dir string) error {
 	name, _ := runGit(ctx, dir, "config", "user.name")
 	email, _ := runGit(ctx, dir, "config", "user.email")
@@ -203,7 +205,7 @@ func commitIfDirty(ctx context.Context, dir, msg string) error {
 	if _, err := runGit(ctx, dir, "add", "-A"); err != nil {
 		return err
 	}
-	_, err = runGitAs(ctx, dir, "commit", "-m", msg)
+	_, err = runGit(ctx, dir, "commit", "-m", msg)
 	return err
 }
 
@@ -275,7 +277,7 @@ func PushBranch(ctx context.Context, dir string, req protocol.GitPushRequest) pr
 					res.Error = err.Error()
 					return res
 				}
-				if _, err := runGitAs(ctx, dir, "rebase", "--onto", ontoSHA, stackBase); err != nil {
+				if _, err := runGit(ctx, dir, "rebase", "--onto", ontoSHA, stackBase); err != nil {
 					_, files := conflictFiles(ctx, dir)
 					if len(files) > 0 {
 						res.Error = fmt.Sprintf("rebase conflict retargeting %s onto %s (%s)", branch, rebaseOnto, strings.Join(files, ", "))
@@ -628,7 +630,7 @@ func runMergeInTempWorktree(
 			r := protocol.GitMergeResult{TargetBranch: target, Error: err.Error()}
 			return "", &r, nil
 		}
-		if _, err := runGitAs(ctx, tmpWT, "rebase", "--onto", baseSHA, stackBaseSHA); err != nil {
+		if _, err := runGit(ctx, tmpWT, "rebase", "--onto", baseSHA, stackBaseSHA); err != nil {
 			res := protocol.GitMergeResult{TargetBranch: target}
 			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
 			_, _ = runGit(ctx, tmpWT, "rebase", "--abort") // the temp worktree is removed on return
@@ -679,7 +681,7 @@ func runMergeInTempWorktree(
 			r := protocol.GitMergeResult{TargetBranch: target, Error: err.Error()}
 			return "", &r, nil
 		}
-		if _, err := runGitAs(ctx, tmpWT, "merge", "--no-ff", "-m", msg, sourceSHA); err != nil {
+		if _, err := runGit(ctx, tmpWT, "merge", "--no-ff", "-m", msg, sourceSHA); err != nil {
 			res := protocol.GitMergeResult{TargetBranch: target}
 			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
 			_, _ = runGit(ctx, tmpWT, "merge", "--abort") // the temp worktree is removed on return
@@ -697,7 +699,7 @@ func runMergeInTempWorktree(
 				r := protocol.GitMergeResult{TargetBranch: target, Error: err.Error()}
 				return "", &r, nil
 			}
-			if _, err := runGitAs(ctx, tmpWT, "rebase", baseSHA); err != nil {
+			if _, err := runGit(ctx, tmpWT, "rebase", baseSHA); err != nil {
 				res := protocol.GitMergeResult{TargetBranch: target}
 				res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
 				_, _ = runGit(ctx, tmpWT, "rebase", "--abort") // the temp worktree is removed on return
@@ -820,7 +822,7 @@ func commitStaged(ctx context.Context, dir, msg string) error {
 	if err := requireGitIdentity(ctx, dir); err != nil {
 		return err
 	}
-	_, err := runGitAs(ctx, dir, "commit", "-m", msg)
+	_, err := runGit(ctx, dir, "commit", "-m", msg)
 	return err
 }
 

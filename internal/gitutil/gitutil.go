@@ -149,8 +149,9 @@ const (
 )
 
 // runGitAs runs a git command that may create commits. When dir's git has no identity
-// configured it supplies Syre's fallback, so a missing global identity can't make a
-// merge or rebase fail (or hide a real conflict behind an identity error).
+// configured it supplies Syre's fallback, so a missing identity can't make the merges
+// that stack blocker branches into a new checkout fail (or hide a real conflict behind
+// an identity error). Commits made for a person check requireGitIdentity first.
 func runGitAs(ctx context.Context, dir string, args ...string) (string, error) {
 	// One read of both keys (exit 1, no output, when neither is set).
 	out, _ := runGitRaw(ctx, dir, "config", "--null", "--get-regexp", `^user\.(name|email)$`) //nolint:errcheck // unset is the empty answer
@@ -638,12 +639,15 @@ func CommitChanges(ctx context.Context, dir, message string, stageAll bool) (*pr
 	if _, ok := IsGitRepo(ctx, dir); !ok {
 		return &protocol.GitCommitResult{OK: false, Error: "directory is not a git repository"}, nil
 	}
+	if err := requireGitIdentity(ctx, dir); err != nil {
+		return &protocol.GitCommitResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // the failure is reported in the result
+	}
 	if stageAll {
 		if _, err := runGit(ctx, dir, "add", "-A"); err != nil {
 			return &protocol.GitCommitResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // the failure is reported in the result
 		}
 	}
-	out, err := runGitAs(ctx, dir, "commit", "-m", message)
+	out, err := runGit(ctx, dir, "commit", "-m", message)
 	if err != nil {
 		return &protocol.GitCommitResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // the failure is reported in the result
 	}
