@@ -177,7 +177,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-4", SID: "tpush4", Agent: "claude", Status: protocol.TaskStatusRunning})
 	_, _ = cs.h.setTaskStatus(ctx, "t-4", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
 	waitFor(t, 3*time.Second, "gone subscription dropped", func() bool {
-		subs, _ := cs.st.ListPushSubscriptions(ctx, "")
+		subs, _ := cs.st.ListPushSubscriptions(ctx)
 		return len(subs) == 0
 	})
 }
@@ -291,7 +291,7 @@ func TestRevokedDeviceLosesItsSubscriptions(t *testing.T) {
 	if _, err := cs.srv.revokeDevice(ctx, d, "Revoked"); err != nil {
 		t.Fatal(err)
 	}
-	if subs, _ := cs.st.ListPushSubscriptions(ctx, d.ID); len(subs) != 0 {
+	if subs, _ := cs.st.ListDevicePushSubscriptions(ctx, d.ID); len(subs) != 0 {
 		t.Fatalf("subscriptions left: %+v", subs)
 	}
 }
@@ -317,7 +317,7 @@ func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
 	if code, raw := cs.api(t, "POST", "/api/push/test", nil); code != 200 || !strings.Contains(string(raw), `"sent":0`) {
 		t.Fatalf("test with no app: %d %s", code, raw)
 	}
-	subs, _ := cs.st.ListPushSubscriptions(ctx, "")
+	subs, _ := cs.st.ListPushSubscriptions(ctx)
 	if len(subs) != 1 || subs[0].LastError != "the Syre app is not running" {
 		t.Fatalf("subscriptions: %+v", subs)
 	}
@@ -420,5 +420,40 @@ func TestAgentUseCountsSessionsAndChatTurns(t *testing.T) {
 	}
 	if got.Days != 14 || got.Counts["claude"] != 2 || got.Counts["agy"] != 3 || got.Counts["codex"] != 0 || got.Counts["shell"] != 0 || got.Counts["grok"] != 0 {
 		t.Fatalf("counts %s", raw)
+	}
+}
+
+// A caller with no device (recovery key, Tailscale, --no-auth) reaches only the
+// device-less subscriptions, never a device's.
+func TestDevicelessPushCallerLeavesDevicesAlone(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.push.send = (&pushRecorder{}).send
+	ctx := context.Background()
+	now := time.Now().UTC()
+	d, err := cs.st.CreateDevice(ctx, store.Device{Name: "phone", Kind: "phone", SecretHash: "h1", CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p256, auth := fakeBrowserKeys(t)
+	const ep = "https://push.example/phone"
+	if err := cs.st.UpsertPushSubscription(ctx, store.PushSubscription{Endpoint: ep, DeviceID: d.ID, P256DH: p256, Auth: auth, PrefsJSON: `{"tasks":true}`}); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := cs.api(t, "GET", "/api/push", nil); code != 200 || strings.Contains(string(raw), ep) {
+		t.Fatalf("GET /api/push: %d %s", code, raw)
+	}
+	if code, raw := cs.api(t, "PUT", "/api/push/prefs", map[string]any{"tasks": false}); code != 200 {
+		t.Fatalf("prefs: %d %s", code, raw)
+	}
+	if code, _ := cs.api(t, "POST", "/api/push/test", nil); code != http.StatusConflict {
+		t.Fatalf("test reached another device's subscription: %d", code)
+	}
+	if code, raw := cs.api(t, "DELETE", "/api/push/subscriptions", map[string]any{"endpoint": ep}); code != 200 {
+		t.Fatalf("unsubscribe: %d %s", code, raw)
+	}
+	subs, _ := cs.st.ListDevicePushSubscriptions(ctx, d.ID)
+	if len(subs) != 1 || subs[0].PrefsJSON != `{"tasks":true}` {
+		t.Fatalf("the device's subscription was changed: %+v", subs)
 	}
 }

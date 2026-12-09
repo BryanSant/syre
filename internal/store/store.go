@@ -963,7 +963,10 @@ type Store interface {
 	ListProfileAttempts(ctx context.Context, workKey, machineClass string, limit int) ([]Attempt, error)
 	// Web Push subscriptions (SYR-Z15J6).
 	UpsertPushSubscription(ctx context.Context, s PushSubscription) error
-	ListPushSubscriptions(ctx context.Context, deviceID string) ([]PushSubscription, error)
+	// ListPushSubscriptions returns every subscription; ListDevicePushSubscriptions
+	// those of one device id exactly ("" is the device-less identities' own, not all).
+	ListPushSubscriptions(ctx context.Context) ([]PushSubscription, error)
+	ListDevicePushSubscriptions(ctx context.Context, deviceID string) ([]PushSubscription, error)
 	DeletePushSubscription(ctx context.Context, endpoint string) error
 	DeletePushSubscriptionsForDevice(ctx context.Context, deviceID string) (int64, error)
 	RecordPushResult(ctx context.Context, endpoint string, at time.Time, errText string) error

@@ -230,7 +230,7 @@ func (h *Hub) notifyDevices(m pushMessage) {
 	go func() {
 		ctx, cancel := context.WithTimeout(h.ctx, 30*time.Second)
 		defer cancel()
-		subs, err := h.store.ListPushSubscriptions(ctx, "")
+		subs, err := h.store.ListPushSubscriptions(ctx)
 		if err != nil || len(subs) == 0 {
 			return
 		}
@@ -322,7 +322,7 @@ func (s *Server) handlePushConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	subs, _ := s.store.ListPushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
+	subs, _ := s.store.ListDevicePushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
 	prefs := PushPrefs{}
 	endpoints := []string{}
 	for _, sub := range subs {
@@ -374,7 +374,7 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	subs, _ := s.store.ListPushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
+	subs, _ := s.store.ListDevicePushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
 	for _, sub := range subs {
 		if sub.Endpoint == body.Endpoint {
 			_ = s.store.DeletePushSubscription(r.Context(), sub.Endpoint)
@@ -396,7 +396,7 @@ func (s *Server) handlePushPrefs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	raw, _ := json.Marshal(prefs)
-	subs, _ := s.store.ListPushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
+	subs, _ := s.store.ListDevicePushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
 	for _, sub := range subs {
 		sub.PrefsJSON = string(raw)
 		_ = s.store.UpsertPushSubscription(r.Context(), sub)
@@ -407,7 +407,7 @@ func (s *Server) handlePushPrefs(w http.ResponseWriter, r *http.Request) {
 // handlePushTest serves POST /api/push/test: a test notification to this device's
 // subscriptions, whatever its prefs and presence.
 func (s *Server) handlePushTest(w http.ResponseWriter, r *http.Request) {
-	subs, err := s.store.ListPushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
+	subs, err := s.store.ListDevicePushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

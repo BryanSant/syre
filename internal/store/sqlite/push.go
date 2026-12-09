@@ -25,15 +25,20 @@ func (s *SQLiteStore) UpsertPushSubscription(ctx context.Context, p store.PushSu
 	return err
 }
 
-// ListPushSubscriptions implements store.Store (deviceID "": all).
-func (s *SQLiteStore) ListPushSubscriptions(ctx context.Context, deviceID string) ([]store.PushSubscription, error) {
-	q := `SELECT endpoint, device_id, p256dh, auth, prefs_json, user_agent, created_at, last_sent_at, last_error FROM push_subscriptions`
-	var args []any
-	if deviceID != "" {
-		q += ` WHERE device_id = ?`
-		args = append(args, deviceID)
-	}
-	rows, err := s.query(ctx, q+` ORDER BY created_at`, args...)
+const pushSubscriptionCols = `SELECT endpoint, device_id, p256dh, auth, prefs_json, user_agent, created_at, last_sent_at, last_error FROM push_subscriptions`
+
+// ListPushSubscriptions implements store.Store.
+func (s *SQLiteStore) ListPushSubscriptions(ctx context.Context) ([]store.PushSubscription, error) {
+	return s.listPushSubscriptions(ctx, pushSubscriptionCols+` ORDER BY created_at`)
+}
+
+// ListDevicePushSubscriptions implements store.Store.
+func (s *SQLiteStore) ListDevicePushSubscriptions(ctx context.Context, deviceID string) ([]store.PushSubscription, error) {
+	return s.listPushSubscriptions(ctx, pushSubscriptionCols+` WHERE device_id = ? ORDER BY created_at`, deviceID)
+}
+
+func (s *SQLiteStore) listPushSubscriptions(ctx context.Context, q string, args ...any) ([]store.PushSubscription, error) {
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
