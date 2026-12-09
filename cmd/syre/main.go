@@ -161,20 +161,7 @@ func setupHome(cmd *cobra.Command, home, prog string) error {
 }
 
 func newServeCmd() *cobra.Command {
-	var (
-		configPath            string
-		listenAddr            string
-		dbPath                string
-		sessionsDir           string
-		recoveryKey           string
-		tokensFile            string
-		publicURL             string
-		allowedOrigins        []string
-		noAuth                bool
-		trustTailscaleHeaders bool
-		enableMCPHTTP         bool
-		logFile               string
-	)
+	var f serveFlags
 
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -189,166 +176,211 @@ func newServeCmd() *cobra.Command {
 			"A hub that refuses its database (made by a different Syre build) exits with status\n" +
 			"78. Its logon service does not start it again while the same build would refuse the\n" +
 			"same database: install another build, or delete the Syre home and re-run `syre setup`.",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			var notes []string
-			note := func(s string) { notes = append(notes, s) }
-			configPath = absPath(configPath, "--config", note)
-			cfg, err := loadServeConfig(configPath)
-			if err != nil {
-				return err
-			}
-			if cmd.Flags().Changed("listen") {
-				cfg.ListenAddr = listenAddr
-			}
-			if cmd.Flags().Changed("db") {
-				cfg.DBPath = dbPath
-			}
-			if cmd.Flags().Changed("sessions-dir") {
-				cfg.SessionsDir = sessionsDir
-			}
-			if cmd.Flags().Changed("recovery-key") {
-				cfg.RecoveryKey = recoveryKey
-			}
-			if cmd.Flags().Changed("no-auth") {
-				cfg.NoAuth = noAuth
-			}
-			if cmd.Flags().Changed("trust-tailscale-headers") {
-				cfg.TrustTailscaleHeaders = trustTailscaleHeaders
-			}
-			if cmd.Flags().Changed("enable-mcp-http") {
-				cfg.EnableMCPHTTP = enableMCPHTTP
-			}
-			if cmd.Flags().Changed("tokens-file") {
-				cfg.TokensFile = tokensFile
-			}
-			if cmd.Flags().Changed("public-url") {
-				cfg.PublicURL = publicURL
-			}
-			if cmd.Flags().Changed("allowed-origin") {
-				cfg.AllowedOrigins = allowedOrigins
-			}
-			absServePaths(&cfg, note)
-			logFile = absPath(logFile, "--log-file", note)
-
-			var hp *hubProcess
-			if home, err := configDir(); err == nil {
-				var done bool
-				var hpNote string
-				hp, done, hpNote, err = startHubProcessRecord(cmd.Context(), home, cfg.DBPath, cmd.OutOrStdout())
-				if err != nil || done {
-					return err
-				}
-				defer hp.cleanup()
-				if hpNote != "" {
-					note(hpNote)
-				}
-			}
-
-			var logw io.Writer = os.Stderr
-			if logFile != "" {
-				// A hub run by a hidden Windows logon task has no console to log to.
-				if err := os.MkdirAll(filepath.Dir(logFile), 0o700); err != nil {
-					return err
-				}
-				f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-				if err != nil {
-					return err
-				}
-				defer f.Close()
-				logw = f
-			}
-			logger := logx.New(logw, slog.LevelInfo)
-			for _, n := range notes {
-				logger.Info(n)
-			}
-			if cfg.DBPath == "" {
-				return errNoHome
-			}
-			logger.Info("Hub data: " + cfg.DBPath)
-			if home, err := configDir(); err == nil {
-				if to := syrehome.LeaveHome(home); to != "" {
-					logger.Info("working directory moved out of the Syre home, to " + to)
-				}
-			}
-			if err := prepareServeConfig(&cfg, logger); err != nil {
-				return err
-			}
-
-			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer cancel()
-			// Under `syre setup`'s Windows logon task the hub's parent is conhost
-			// --headless; ending the task ends only conhost, so stop with it.
-			ctx, stopWithHost := install.StopWithHeadlessHost(ctx)
-			defer stopWithHost()
-			if hp != nil {
-				// Windows has no SIGTERM: `syre stop` asks with a file (running.StopRequested).
-				var stopReq context.CancelFunc
-				ctx, stopReq = running.StopRequested(ctx, hp.home, running.KindHub, time.Second)
-				defer stopReq()
-			}
-			var updateHost *fleetupdate.UpdateHost
-			if hp != nil {
-				updateHost = &fleetupdate.UpdateHost{Home: hp.home, Service: hp.rec.Service}
-			}
-			if exe, xerr := selfupdate.Executable(); xerr == nil {
-				atomicfile.SweepAside(exe) // what an update or setup on Windows moved aside
-			}
-			err = runServe(ctx, cfg, logger, updateHost, func(addr net.Addr) {
-				hp.listening(addr.String())
-				if hp != nil {
-					running.ClearRefused(hp.home, running.KindHub, "")
-					if exe, xerr := selfupdate.Executable(); xerr == nil {
-						// After a self-update: what setup installed besides the binaries.
-						refreshAfterUpdate(hp.home, exe, logger)
-						// The menu bar / tray icon for this home (SYR-RREKJ).
-						tray.Launch(hp.home, exe, hp.rec.Service)
-					}
-				}
-				// Let the syre CLI on this machine find the hub and its tokens file.
-				if cfg.NoAuth {
-					return
-				}
-				if err := recordLocalHub(addr.String(), resolveTokensFile(cfg)); err != nil {
-					logger.Debug("could not record the local hub for the CLI", "err", err)
-				}
-			})
-			if r := pendingRestart; r != nil {
-				// Restart on the updated binary: exiting is enough under launchd or systemd;
-				// otherwise a helper or an exec starts it (selfupdate).
-				logger.Info("restarting on the updated syre")
-				if _, rerr := r.Prepare(); rerr != nil {
-					logger.Error("could not restart on the updated syre; start it again by hand", "err", rerr)
-					return rerr
-				}
-				return nil
-			}
-			return noteHubRefusal(hp, cfg.DBPath, logger, logFile != "", err)
-		},
+		RunE: func(cmd *cobra.Command, _ []string) error { return f.run(cmd) },
 	}
+	f.register(cmd)
+	return cmd
+}
 
-	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to controller TOML config (default hub.toml in the Syre home, when it exists)")
-	cmd.Flags().StringVar(&listenAddr, "listen", "", "HTTP/WS listen address (default "+config.DefaultListenAddr+", this machine only; e.g. :8420 for the LAN)")
+// serveFlags is syre serve's flags.
+type serveFlags struct {
+	configPath            string
+	listenAddr            string
+	dbPath                string
+	sessionsDir           string
+	recoveryKey           string
+	tokensFile            string
+	publicURL             string
+	allowedOrigins        []string
+	noAuth                bool
+	trustTailscaleHeaders bool
+	enableMCPHTTP         bool
+	logFile               string
+}
+
+// register adds the flags to cmd.
+func (f *serveFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringVarP(&f.configPath, "config", "c", "", "Path to controller TOML config (default hub.toml in the Syre home, when it exists)")
+	cmd.Flags().StringVar(&f.listenAddr, "listen", "", "HTTP/WS listen address (default "+config.DefaultListenAddr+", this machine only; e.g. :8420 for the LAN)")
 	dbHelp := "SQLite database path; the tokens file and secret key go next to it (default syre.db in the Syre home"
 	if def := defaultDBPath(); def != "" {
 		dbHelp += ", " + def
 	}
-	cmd.Flags().StringVar(&dbPath, "db", "", dbHelp+")")
+	cmd.Flags().StringVar(&f.dbPath, "db", "", dbHelp+")")
 	sessHelp := "Directory for saved sessions (default sessions/ in the Syre home"
 	if def := defaultSessionsDir(); def != "" {
 		sessHelp += ", " + def
 	}
-	cmd.Flags().StringVar(&sessionsDir, "sessions-dir", "", sessHelp+")")
-	cmd.Flags().StringVar(&recoveryKey, "recovery-key", "", "Emergency recovery key (default: generated into the tokens file, never printed)")
+	cmd.Flags().StringVar(&f.sessionsDir, "sessions-dir", "", sessHelp+")")
+	cmd.Flags().StringVar(&f.recoveryKey, "recovery-key", "", "Emergency recovery key (default: generated into the tokens file, never printed)")
 	_ = cmd.Flags().MarkHidden("recovery-key")
-	cmd.Flags().StringVar(&tokensFile, "tokens-file", "", "File that keeps the recovery key, mode 0600 (default syre-tokens.json next to --db)")
-	cmd.Flags().BoolVar(&noAuth, "no-auth", false, "Disable authentication (isolated local development only; binds to loopback by default)")
-	cmd.Flags().BoolVar(&trustTailscaleHeaders, "trust-tailscale-headers", false, "Trust Tailscale-User-Login headers from Tailscale Serve (honored only from loopback peers)")
-	cmd.Flags().BoolVar(&enableMCPHTTP, "enable-mcp-http", true, "Enable Streamable HTTP/SSE MCP endpoint at /mcp")
-	cmd.Flags().StringVar(&publicURL, "public-url", "", "Externally reachable base URL of this controller (e.g. https://syre.example.ts.net); used in join links and as an allowed browser origin")
-	cmd.Flags().StringVar(&logFile, "log-file", "", "Append the hub's log to this file instead of stderr")
-	cmd.Flags().StringSliceVar(&allowedOrigins, "allowed-origin", nil, "Extra browser origin allowed to use the REST API and /ws/client (repeatable; e.g. http://localhost:4200)")
+	cmd.Flags().StringVar(&f.tokensFile, "tokens-file", "", "File that keeps the recovery key, mode 0600 (default syre-tokens.json next to --db)")
+	cmd.Flags().BoolVar(&f.noAuth, "no-auth", false, "Disable authentication (isolated local development only; binds to loopback by default)")
+	cmd.Flags().BoolVar(&f.trustTailscaleHeaders, "trust-tailscale-headers", false, "Trust Tailscale-User-Login headers from Tailscale Serve (honored only from loopback peers)")
+	cmd.Flags().BoolVar(&f.enableMCPHTTP, "enable-mcp-http", true, "Enable Streamable HTTP/SSE MCP endpoint at /mcp")
+	cmd.Flags().StringVar(&f.publicURL, "public-url", "", "Externally reachable base URL of this controller (e.g. https://syre.example.ts.net); used in join links and as an allowed browser origin")
+	cmd.Flags().StringVar(&f.logFile, "log-file", "", "Append the hub's log to this file instead of stderr")
+	cmd.Flags().StringSliceVar(&f.allowedOrigins, "allowed-origin", nil, "Extra browser origin allowed to use the REST API and /ws/client (repeatable; e.g. http://localhost:4200)")
+}
 
-	return cmd
+// config loads the hub's config and applies the flags set on cmd over it, making its
+// paths and the log file's absolute (noting each it made absolute).
+func (f *serveFlags) config(cmd *cobra.Command, note func(string)) (config.ControllerConfig, error) {
+	f.configPath = absPath(f.configPath, "--config", note)
+	cfg, err := loadServeConfig(f.configPath)
+	if err != nil {
+		return cfg, err
+	}
+	if cmd.Flags().Changed("listen") {
+		cfg.ListenAddr = f.listenAddr
+	}
+	if cmd.Flags().Changed("db") {
+		cfg.DBPath = f.dbPath
+	}
+	if cmd.Flags().Changed("sessions-dir") {
+		cfg.SessionsDir = f.sessionsDir
+	}
+	if cmd.Flags().Changed("recovery-key") {
+		cfg.RecoveryKey = f.recoveryKey
+	}
+	if cmd.Flags().Changed("no-auth") {
+		cfg.NoAuth = f.noAuth
+	}
+	if cmd.Flags().Changed("trust-tailscale-headers") {
+		cfg.TrustTailscaleHeaders = f.trustTailscaleHeaders
+	}
+	if cmd.Flags().Changed("enable-mcp-http") {
+		cfg.EnableMCPHTTP = f.enableMCPHTTP
+	}
+	if cmd.Flags().Changed("tokens-file") {
+		cfg.TokensFile = f.tokensFile
+	}
+	if cmd.Flags().Changed("public-url") {
+		cfg.PublicURL = f.publicURL
+	}
+	if cmd.Flags().Changed("allowed-origin") {
+		cfg.AllowedOrigins = f.allowedOrigins
+	}
+	absServePaths(&cfg, note)
+	f.logFile = absPath(f.logFile, "--log-file", note)
+	return cfg, nil
+}
+
+// run is syre serve: it records the hub process, opens the log, runs the hub until it
+// stops and restarts on an updated binary or notes a refused database.
+func (f *serveFlags) run(cmd *cobra.Command) error {
+	var notes []string
+	note := func(s string) { notes = append(notes, s) }
+	cfg, err := f.config(cmd, note)
+	if err != nil {
+		return err
+	}
+
+	var hp *hubProcess
+	if home, err := configDir(); err == nil {
+		var done bool
+		var hpNote string
+		hp, done, hpNote, err = startHubProcessRecord(cmd.Context(), home, cfg.DBPath, cmd.OutOrStdout())
+		if err != nil || done {
+			return err
+		}
+		defer hp.cleanup()
+		if hpNote != "" {
+			note(hpNote)
+		}
+	}
+
+	var logw io.Writer = os.Stderr
+	if f.logFile != "" {
+		// A hub run by a hidden Windows logon task has no console to log to.
+		if err := os.MkdirAll(filepath.Dir(f.logFile), 0o700); err != nil {
+			return err
+		}
+		lf, err := os.OpenFile(f.logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return err
+		}
+		defer lf.Close()
+		logw = lf
+	}
+	logger := logx.New(logw, slog.LevelInfo)
+	for _, n := range notes {
+		logger.Info(n)
+	}
+	if cfg.DBPath == "" {
+		return errNoHome
+	}
+	logger.Info("Hub data: " + cfg.DBPath)
+	if home, err := configDir(); err == nil {
+		if to := syrehome.LeaveHome(home); to != "" {
+			logger.Info("working directory moved out of the Syre home, to " + to)
+		}
+	}
+	if err := prepareServeConfig(&cfg, logger); err != nil {
+		return err
+	}
+
+	ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	// Under `syre setup`'s Windows logon task the hub's parent is conhost
+	// --headless; ending the task ends only conhost, so stop with it.
+	ctx, stopWithHost := install.StopWithHeadlessHost(ctx)
+	defer stopWithHost()
+	if hp != nil {
+		// Windows has no SIGTERM: `syre stop` asks with a file (running.StopRequested).
+		var stopReq context.CancelFunc
+		ctx, stopReq = running.StopRequested(ctx, hp.home, running.KindHub, time.Second)
+		defer stopReq()
+	}
+	var updateHost *fleetupdate.UpdateHost
+	if hp != nil {
+		updateHost = &fleetupdate.UpdateHost{Home: hp.home, Service: hp.rec.Service}
+	}
+	if exe, xerr := selfupdate.Executable(); xerr == nil {
+		atomicfile.SweepAside(exe) // what an update or setup on Windows moved aside
+	}
+	err = runServe(ctx, cfg, logger, updateHost, serveListening(hp, cfg, logger))
+	return f.finish(hp, cfg, logger, err)
+}
+
+// serveListening is what the hub does once it listens on addr: it records the address,
+// starts the tray icon after an update, and lets the CLI on this machine find the hub.
+func serveListening(hp *hubProcess, cfg config.ControllerConfig, logger *slog.Logger) func(addr net.Addr) {
+	return func(addr net.Addr) {
+		hp.listening(addr.String())
+		if hp != nil {
+			running.ClearRefused(hp.home, running.KindHub, "")
+			if exe, xerr := selfupdate.Executable(); xerr == nil {
+				// After a self-update: what setup installed besides the binaries.
+				refreshAfterUpdate(hp.home, exe, logger)
+				// The menu bar / tray icon for this home (SYR-RREKJ).
+				tray.Launch(hp.home, exe, hp.rec.Service)
+			}
+		}
+		// Let the syre CLI on this machine find the hub and its tokens file.
+		if cfg.NoAuth {
+			return
+		}
+		if err := recordLocalHub(addr.String(), resolveTokensFile(cfg)); err != nil {
+			logger.Debug("could not record the local hub for the CLI", "err", err)
+		}
+	}
+}
+
+// finish ends syre serve once the hub stopped with err: a pending restart on the updated
+// binary, else the hub's refusal of its database noted.
+func (f *serveFlags) finish(hp *hubProcess, cfg config.ControllerConfig, logger *slog.Logger, err error) error {
+	if r := pendingRestart; r != nil {
+		// Restart on the updated binary: exiting is enough under launchd or systemd;
+		// otherwise a helper or an exec starts it (selfupdate).
+		logger.Info("restarting on the updated syre")
+		if _, rerr := r.Prepare(); rerr != nil {
+			logger.Error("could not restart on the updated syre; start it again by hand", "err", rerr)
+			return rerr
+		}
+		return nil
+	}
+	return noteHubRefusal(hp, cfg.DBPath, logger, f.logFile != "", err)
 }
 
 func mcpBridgeConfig(t hubTarget) mcpbridge.Config {
