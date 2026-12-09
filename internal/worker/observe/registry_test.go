@@ -2,6 +2,7 @@ package observe
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -268,5 +269,35 @@ func TestManagedSet(t *testing.T) {
 	}
 	if ms.Has(Session{Agent: "codex", ID: "abc"}) || ms.Has(Session{Agent: "claude", ID: ""}) {
 		t.Fatal("unmarked session reported managed")
+	}
+}
+
+// A transcript being written moves its offset every poll; the offsets file is written at
+// most once per offsetFlushEvery.
+func TestRegistryOffsetsWrittenAtMostEveryFlushInterval(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "observe-offsets.json")
+	src, clk := newFake(), newClock()
+	r := New(Config{Sources: []Source{src}, Emit: (&sink{}).emit, Now: clk.now, OffsetsPath: path, Grace: -1})
+	read := func() string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	src.write("s", "one\n", clk.t)
+	r.Poll(ctx)
+	first := read()
+	src.write("s", "two\n", clk.t)
+	clk.add(time.Second)
+	r.Poll(ctx)
+	if got := read(); got != first {
+		t.Fatalf("offsets rewritten within the flush interval:\n%s\nthen\n%s", first, got)
+	}
+	clk.add(offsetFlushEvery)
+	r.Poll(ctx)
+	if got := read(); got == first {
+		t.Fatal("offsets never written again")
 	}
 }

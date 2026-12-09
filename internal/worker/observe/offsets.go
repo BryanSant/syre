@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // offsetRec is how far one session's transcript has been read.
@@ -14,8 +17,10 @@ type offsetRec struct {
 	Offset int64  `json:"offset"`
 }
 
-// offsetStore persists read offsets as one small JSON file, written atomically (temp
-// file + rename) when something changed, at most once per poll.
+// offsetStore persists read offsets as one small JSON file, written atomically when
+// something changed, at most once per offsetFlushEvery (and when Run ends): a session
+// being written moves its offset every poll, and offsets lost to a crash only mean a
+// re-read.
 type offsetStore struct {
 	path   string
 	logger *slog.Logger
@@ -23,7 +28,10 @@ type offsetStore struct {
 	mu    sync.Mutex
 	m     map[string]offsetRec
 	dirty bool
+	last  time.Time // the last write
 }
+
+const offsetFlushEvery = 5 * time.Second
 
 // maxOffsets bounds the file: the oldest entries are of sessions long finished, and
 // a re-read of one from the start is harmless.
@@ -71,14 +79,16 @@ func (st *offsetStore) drop(key string) {
 	}
 }
 
-func (st *offsetStore) flush() {
+// flush writes the offsets if they changed and the last write is offsetFlushEvery old
+// (force: whenever they changed).
+func (st *offsetStore) flush(now time.Time, force bool) {
 	st.mu.Lock()
-	if !st.dirty || st.path == "" {
+	if !st.dirty || st.path == "" || (!force && now.Sub(st.last) < offsetFlushEvery) {
 		st.mu.Unlock()
 		return
 	}
 	raw, err := json.Marshal(st.m, json.Deterministic(true))
-	st.dirty = false
+	st.dirty, st.last = false, now
 	st.mu.Unlock()
 	if err != nil {
 		return
@@ -87,12 +97,7 @@ func (st *offsetStore) flush() {
 		st.logger.Warn("observe: saving offsets failed", "err", err)
 		return
 	}
-	tmp := st.path + ".tmp"
-	err = os.WriteFile(tmp, raw, 0o600)
-	if err == nil {
-		err = os.Rename(tmp, st.path)
-	}
-	if err != nil {
+	if err := atomicfile.Write(st.path, raw, 0o600); err != nil {
 		st.logger.Warn("observe: saving offsets failed", "err", err)
 		st.mu.Lock()
 		st.dirty = true // try again next poll

@@ -39,6 +39,7 @@ func (r *Registry) Run(ctx context.Context, around func(pass func()) bool) {
 	if around == nil {
 		around = func(pass func()) bool { pass(); return false }
 	}
+	defer func() { r.offsets.flush(r.cfg.Now(), true) }()
 	rs := &runState{r: r, watched: map[string]watchEntry{}, unwatched: map[string]bool{},
 		dirty: map[string]time.Time{}, resync: map[string]bool{}, last: map[string]time.Time{}, prev: map[string]time.Time{},
 		files: map[string]bool{}, goneSeen: map[int]bool{}}

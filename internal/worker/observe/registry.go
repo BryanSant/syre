@@ -192,7 +192,7 @@ func (r *Registry) poll(ctx context.Context, only map[string]bool) {
 		r.step(ctx, t, now)
 	}
 	r.prune(now)
-	r.offsets.flush()
+	r.offsets.flush(now, false)
 }
 
 // prune forgets sessions whose transcript hasn't changed within the lookback and that
