@@ -82,6 +82,10 @@ type processMemoryCounters struct {
 type winPlat struct{}
 
 type winSess struct {
+	// life is held for reading while the job, root and extra handles are in use, and
+	// for writing by release while it closes them: a closed handle's value can be
+	// reused for another object, so none may be used after release closes it.
+	life   sync.RWMutex
 	mu     sync.Mutex
 	job    windows.Handle
 	root   windows.Handle // kept open so the root's counters stay readable after it exits
@@ -172,7 +176,8 @@ func (winPlat) attach(s *Session, m Mode) {
 
 func (winPlat) members(s *Session) []int {
 	ws := winOf(s)
-	job := ws.handle()
+	job, done := ws.use()
+	defer done()
 	if job == 0 {
 		return []int{s.pid}
 	}
@@ -205,12 +210,24 @@ func (ws *winSess) handle() windows.Handle {
 	return ws.job
 }
 
+// use returns the job handle (0 when none) and keeps it, the root and the extra
+// handles open until done is called.
+func (ws *winSess) use() (job windows.Handle, done func()) {
+	if ws == nil {
+		return 0, func() {}
+	}
+	ws.life.RLock()
+	return ws.handle(), ws.life.RUnlock
+}
+
 // release closes the job: KILL_ON_JOB_CLOSE ends anything the root left behind.
 func (winPlat) release(s *Session) {
 	ws := winOf(s)
 	if ws == nil {
 		return
 	}
+	ws.life.Lock()
+	defer ws.life.Unlock()
 	// Closing the job ends what the root left behind in it; escaped processes the
 	// guard adopted go the same way.
 	ws.adopt(true)
@@ -246,7 +263,8 @@ func (winPlat) sample() Signal {
 
 func (winPlat) freeze(s *Session) error {
 	ws := winOf(s)
-	job := ws.handle()
+	job, done := ws.use()
+	defer done()
 	if job == 0 {
 		return proctree.Suspend(s.pid)
 	}
@@ -259,7 +277,8 @@ func (winPlat) freeze(s *Session) error {
 
 func (winPlat) kill(s *Session) error {
 	ws := winOf(s)
-	job := ws.handle()
+	job, done := ws.use()
+	defer done()
 	if job == 0 {
 		return errors.New("no job object")
 	}
@@ -321,7 +340,8 @@ func (ws *winSess) workingSet(job windows.Handle) (sum, maxPeak uint64) {
 // commit sums the private commit (PagefileUsage) of the session's live processes.
 func (winPlat) commit(s *Session) uint64 {
 	ws := winOf(s)
-	job := ws.handle()
+	job, done := ws.use()
+	defer done()
 	if job == 0 {
 		return 0
 	}
@@ -348,7 +368,8 @@ func (winPlat) commit(s *Session) uint64 {
 // rss sums the working sets of the session's processes.
 func (winPlat) rss(s *Session) uint64 {
 	ws := winOf(s)
-	job := ws.handle()
+	job, done := ws.use()
+	defer done()
 	if job == 0 {
 		return 0
 	}
@@ -367,6 +388,8 @@ func (winPlat) peak(s *Session) uint64 {
 	if ws == nil {
 		return 0
 	}
+	ws.life.RLock()
+	defer ws.life.RUnlock()
 	ws.mu.Lock()
 	job, root := ws.job, ws.root
 	ws.mu.Unlock()
@@ -405,7 +428,9 @@ func (winPlat) background(s *Session, on bool) {
 }
 
 func (winPlat) throttle(s *Session, t throttleState) {
-	if job := winOf(s).handle(); job != 0 {
+	job, done := winOf(s).use()
+	defer done()
+	if job != 0 {
 		_ = setJobCPU(job, t)
 	}
 }
