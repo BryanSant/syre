@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -61,7 +62,7 @@ func (h *Hub) pickReviewerForIssue(ctx context.Context, tk store.Issue, author s
 		if w, err := h.store.GetWorker(ctx, author.WorkerID); err == nil {
 			workerAgents = w.Agents
 		}
-		rd := evaluateRoutingPolicy(policy, RoutingInput{
+		rd := routing.Evaluate(policy, routing.Input{
 			Stage:           store.RoutingStageReview,
 			Issue:           h.routingIssueContext(ctx, tk, nil),
 			ProviderIndex:   idx,

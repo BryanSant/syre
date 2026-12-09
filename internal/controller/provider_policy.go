@@ -264,8 +264,8 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 		agent := strings.TrimSpace(tk.Hints.Agent)
 		if agent == "" && strings.TrimSpace(tk.Hints.Model) == "" {
 			if policy := h.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
-				rd := evaluateRoutingPolicy(policy, RoutingInput{
-					Stage:         issueRoutingStage(tk),
+				rd := routing.Evaluate(policy, routing.Input{
+					Stage:         routing.IssueStage(tk),
 					Issue:         h.routingIssueContext(ctx, tk, nil),
 					ProviderIndex: idx,
 					ActiveCounts:  routingCounts,
@@ -273,7 +273,7 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 				if rd.WaitForReset {
 					name := "provider"
 					if rd.BlockedEntry != nil {
-						name = routingEntryLabel(*rd.BlockedEntry, rd.BlockedEntry.Agent)
+						name = routing.EntryLabel(*rd.BlockedEntry, rd.BlockedEntry.Agent)
 					}
 					phrase := fmt.Sprintf("waiting: %s exhausted%s", name, directive.UntilClock(rd.ResetsAt, loc))
 					if _, ok := seen[phrase]; !ok {

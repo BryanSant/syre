@@ -229,3 +229,21 @@ func tagsMatch(workerTags, required map[string]string) bool {
 	}
 	return true
 }
+
+// HasSelectorConstraints reports that sel narrows the machines at all.
+func HasSelectorConstraints(sel fleetapi.WorkerSelector) bool {
+	return strings.TrimSpace(sel.WorkerID) != "" ||
+		strings.TrimSpace(sel.Name) != "" ||
+		strings.TrimSpace(sel.HostGroup) != "" ||
+		strings.TrimSpace(sel.OS) != "" ||
+		strings.TrimSpace(sel.Arch) != "" ||
+		sel.Virtualization != "" ||
+		len(sel.RequiredTools) > 0 ||
+		len(sel.RequiredAuth) > 0 ||
+		sel.MinRAMMB > 0 ||
+		sel.MinDiskFreeGB > 0 ||
+		sel.TmpTmpfs != nil ||
+		len(sel.Tags) > 0 ||
+		sel.WantsGPU() ||
+		sel.Container
+}

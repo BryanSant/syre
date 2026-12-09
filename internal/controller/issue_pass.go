@@ -106,8 +106,8 @@ func (c *routeChoice) adopt(rd fleetapi.RoutingDecision) bool {
 
 // routingRuleMatch reports whether a rule of policy routes stage for the issue, and
 // whether that rule is best_on_machine (decided once a machine is chosen).
-func routingRuleMatch(policy *store.RoutingPolicy, stage string, issue RoutingIssueContext) (matched, bestOnMachine bool) {
-	rule, _, matched := matchingRoutingRule(policy, stage, issue)
+func routingRuleMatch(policy *store.RoutingPolicy, stage string, issue routing.IssueContext) (matched, bestOnMachine bool) {
+	rule, _, matched := routing.MatchingRule(policy, stage, issue)
 	return matched, matched && rule.Strategy == store.RoutingStrategyBestOnMachine
 }
 
@@ -120,7 +120,7 @@ type issueRoute struct {
 	// bestOnMachine: the matching rule picks from the chosen machine's agents.
 	bestOnMachine bool
 	policy        *store.RoutingPolicy
-	issueCtx      RoutingIssueContext
+	issueCtx      routing.IssueContext
 	// excluded are the entries the recovery policy rules out after earlier attempts.
 	excluded []store.RoutingEntry
 	// decision is the routing policy's last evaluation, for the placement log.
@@ -144,7 +144,7 @@ func (r *issueRoute) waitOn(rd fleetapi.RoutingDecision) {
 // policy's choice (a best_on_machine rule waits for the machine), else the defaults.
 func (p *issuePass) route(ctx context.Context, tk store.Issue) issueRoute {
 	r := issueRoute{
-		stage:       issueRoutingStage(tk),
+		stage:       routing.IssueStage(tk),
 		pinnedAgent: strings.TrimSpace(tk.Hints.Agent) != "",
 		routeChoice: routeChoice{
 			agent:  strings.TrimSpace(tk.Hints.Agent),
@@ -166,7 +166,7 @@ func (p *issuePass) route(ctx context.Context, tk store.Issue) issueRoute {
 			if bestOnMachine {
 				r.bestOnMachine = true
 			} else if matched {
-				rd := evaluateRoutingPolicy(r.policy, RoutingInput{
+				rd := routing.Evaluate(r.policy, routing.Input{
 					Stage:         r.stage,
 					Issue:         r.issueCtx,
 					ProviderIndex: p.providers.idx,
@@ -296,7 +296,7 @@ func (p *issuePass) locality(ctx context.Context, resolved []resolvedBinding) ro
 func (p *issuePass) resolveOnMachine(ctx context.Context, w store.Worker, r *issueRoute) {
 	idx := p.providers.idx
 	if r.bestOnMachine {
-		rd := evaluateRoutingPolicy(r.policy, RoutingInput{
+		rd := routing.Evaluate(r.policy, routing.Input{
 			Stage:           r.stage,
 			Issue:           r.issueCtx,
 			ProviderIndex:   idx,

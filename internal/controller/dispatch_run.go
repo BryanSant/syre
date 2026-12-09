@@ -61,7 +61,7 @@ type dispatchRun struct {
 	routingWait      bool
 	routingPolicy    *store.RoutingPolicy
 	routingStage     string
-	routingIssueCtx  RoutingIssueContext
+	routingIssueCtx  routing.IssueContext
 	switchExcluded   []store.RoutingEntry
 	bestOnMachine    bool
 	provider         routing.ProviderDecision
@@ -302,7 +302,7 @@ func (d *dispatchRun) route(ctx context.Context) {
 			d.switchExcluded = h.switchExcludedEntries(ctx, tk.ID, recPolicy)
 		}
 	}
-	d.routingStage = dispatchRoutingStage(*req, tkPtr)
+	d.routingStage = routing.DispatchStage(*req, tkPtr)
 	if d.routingStage == "" {
 		return
 	}
@@ -326,7 +326,7 @@ func (d *dispatchRun) route(ctx context.Context) {
 func (d *dispatchRun) evaluateRouting(ctx context.Context) {
 	h := d.h
 	idx, _ := h.loadProviderIndex(ctx)
-	in := RoutingInput{
+	in := routing.Input{
 		Stage:         d.routingStage,
 		Issue:         d.routingIssueCtx,
 		ProviderIndex: idx,
@@ -342,7 +342,7 @@ func (d *dispatchRun) evaluateRouting(ctx context.Context) {
 			}
 		}
 	}
-	rd := evaluateRoutingPolicy(d.routingPolicy, in)
+	rd := routing.Evaluate(d.routingPolicy, in)
 	if rd.Matched {
 		d.routingDec = &rd
 		if rd.WaitForReset {
@@ -481,7 +481,7 @@ func (d *dispatchRun) selectMachine(ctx context.Context) error {
 func (d *dispatchRun) routeOnMachine(ctx context.Context) {
 	h, req := d.h, &d.req
 	idx, _ := h.loadProviderIndex(ctx)
-	rd := evaluateRoutingPolicy(d.routingPolicy, RoutingInput{
+	rd := routing.Evaluate(d.routingPolicy, routing.Input{
 		Stage:           d.routingStage,
 		Issue:           d.routingIssueCtx,
 		ProviderIndex:   idx,
