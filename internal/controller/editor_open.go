@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Open in editor (SYR-KQNW8, SYR-86XC0): the file viewer's button opens a file in the
@@ -164,7 +165,7 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 				return
 			}
 		} else {
-			reason = fmt.Sprintf("%s isn't reachable over SSH (%s)", wk.Name, firstLine(err.Error()))
+			reason = fmt.Sprintf("%s isn't reachable over SSH (%s)", wk.Name, textutil.EllipsizeBytes(textutil.FirstLine(err.Error()), 200))
 		}
 	} else if err == nil {
 		reason = rv.Name() + " can't open files over SSH"

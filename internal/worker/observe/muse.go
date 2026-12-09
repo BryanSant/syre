@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -568,7 +569,7 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 	case "bash", "exec_command", "shell":
 		tc.Kind = protocol.ToolExecute
 		if cmd := str("cmd", "command"); cmd != "" {
-			tc.Title = "Run: " + chat.Redact(chat.Truncate(cmd, 200))
+			tc.Title = "Run: " + chat.Redact(textutil.EllipsizeBytes(cmd, 200))
 		}
 	case "read_file":
 		tc.Kind = protocol.ToolRead

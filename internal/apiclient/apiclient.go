@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ratelimit"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // MaxResponseBytes bounds a response body.
@@ -136,11 +137,8 @@ func message(body []byte) string {
 	}
 	parts = append(parts, e.ErrorMessages...)
 	parts = append(parts, e.Errors.messages()...)
-	s := strings.Join(strings.Fields(strings.Join(parts, "; ")), " ")
-	if len(s) > 300 {
-		s = s[:300]
-	}
-	return s
+	return textutil.TruncateBytes(textutil.OneLine(strings.Join(parts, "; ")), 300)
+
 }
 
 // jsonAny is a JSON value of a shape that varies by API (Jira: an object of field

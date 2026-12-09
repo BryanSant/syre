@@ -32,6 +32,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/proctree"
 )
@@ -1130,7 +1131,7 @@ func (s *claudeSession) handle(l *claudeLine) {
 		s.handleRateLimit(l)
 	case "ai-title", "custom-title":
 		if title := strings.TrimSpace(firstNonEmpty(l.CustomTitle, l.AITitle, l.Title)); title != "" {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: s.turnID(), Text: ccTruncate(title, 200)})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: s.turnID(), Text: textutil.EllipsizeBytes(title, 200)})
 		}
 	}
 }
@@ -1283,7 +1284,7 @@ func (s *claudeSession) shellTaskJob(subtype, taskID, toolUseID, desc, status, s
 	switch {
 	case subtype == "task_started":
 		s.shellTasks[taskID] = cmpOr(id, taskID)
-		return &protocol.AgentJob{ToolCallID: id, TaskID: taskID, Kind: protocol.JobShell, Command: Truncate(desc, 2000),
+		return &protocol.AgentJob{ToolCallID: id, TaskID: taskID, Kind: protocol.JobShell, Command: textutil.EllipsizeBytes(desc, 2000),
 			Background: true, Status: protocol.JobRunning, OutputFile: outputFile}
 	case !taskEnded(status):
 		if outputFile != "" {
@@ -1500,7 +1501,7 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 				}
 			}
 		}
-		tc.Output = ccTruncate(ccRedact(rawText, s.acct.Env), claudeOutputMax)
+		tc.Output = textutil.EllipsizeBytes(ccRedact(rawText, s.acct.Env), claudeOutputMax)
 		if len(imgs) > 0 {
 			tc.Images = mergeImages(tc.Images, imgs...)
 		}
@@ -1710,7 +1711,7 @@ func (s *claudeSession) resultError(l *claudeLine, apiErrorText string, rejected
 	if l.TerminalReason == "blocking_limit" && kind == protocol.ErrKindOther {
 		kind = protocol.ErrKindUsageLimit
 	}
-	msg := ccTruncate(ccRedact(text, s.acct.Env), 1000)
+	msg := textutil.EllipsizeBytes(ccRedact(text, s.acct.Env), 1000)
 	if msg == "" {
 		msg = "claude reported an error"
 		if l.TerminalReason != "" {
@@ -1957,9 +1958,9 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 			el.Title = name
 		}
 		el.Permission = &protocol.AgentPermission{
-			Summary: ccTruncate(summary, 300),
+			Summary: textutil.EllipsizeBytes(summary, 300),
 			Tool:    name,
-			Note:    ccTruncate(strings.Join(notes, " · "), 300),
+			Note:    textutil.EllipsizeBytes(strings.Join(notes, " · "), 300),
 		}
 		el.Options = []protocol.AgentElicitationOption{
 			{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
@@ -2130,7 +2131,7 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 		if i := strings.IndexByte(s, '\n'); i >= 0 {
 			s = s[:i] + " …"
 		}
-		return ccTruncate(s, 200)
+		return textutil.EllipsizeBytes(s, 200)
 	}
 	path := str("file_path")
 	if path == "" {

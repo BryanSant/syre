@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/proctree"
@@ -842,7 +843,7 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		s.mu.Unlock()
 		if !loading && u.Title != nil {
 			if title := strings.TrimSpace(*u.Title); title != "" {
-				s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: turnID, Text: truncate(title, 200)})
+				s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: turnID, Text: textutil.EllipsizeBytes(title, 200)})
 			}
 		}
 		return
@@ -1036,7 +1037,7 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 	}
 	if len(content.diffs) > 0 && !hasEditInput(tc.Input) {
 		joined := strings.Join(content.diffs, "\n")
-		tc.Input = truncate(joined, acpToolTextMax)
+		tc.Input = textutil.EllipsizeBytes(joined, acpToolTextMax)
 		SetFullInput(tc, joined, acpToolTextMax, Redact)
 	}
 	out := content.text
@@ -1045,12 +1046,12 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 		tc.Links = MergeLinks(tc.Links, links...)
 	}
 	if out != "" {
-		tc.Output = truncate(out, acpToolTextMax)
+		tc.Output = textutil.EllipsizeBytes(out, acpToolTextMax)
 	} else if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
 		text, kind := unwrapRawOutput(u.RawOutput)
 		switch kind {
 		case rawOutText:
-			tc.Output = truncate(text, acpToolTextMax)
+			tc.Output = textutil.EllipsizeBytes(text, acpToolTextMax)
 		case rawOutEmpty:
 			tc.Output = ""
 		case rawOutMetaOnly:

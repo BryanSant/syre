@@ -21,6 +21,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/gcpauth"
 	"github.com/BryanSant/syre/internal/sigv4"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Object is a Store in an object storage bucket (docs/design/blobs.md), spoken to with
@@ -302,9 +303,8 @@ func storeError(kind ObjectKind, method, key string, resp *http.Response) error 
 	if xml.Unmarshal(raw, &e) == nil && e.Code != "" {
 		msg = e.Code + ": " + e.Message
 	}
-	if len(msg) > 300 {
-		msg = msg[:300]
-	}
+	msg = textutil.TruncateBytes(msg, 300)
+
 	return fmt.Errorf("%s blob store: %s %s answered %d: %s", kind, method, key, resp.StatusCode, msg)
 }
 

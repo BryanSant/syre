@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Background jobs of codex sessions (SYR-GHNQ5). Codex runs commands through unified
@@ -167,7 +168,7 @@ func (s *codexJobState) subagent(it codexRecItem) *protocol.AgentJob {
 		s.agents[it.AgentThreadID] = it.ID
 		delete(s.ended, it.AgentThreadID)
 		return &protocol.AgentJob{ToolCallID: it.ID, TaskID: it.AgentThreadID, Kind: protocol.JobAgent,
-			Title: oneLineCut(codexAgentName(it.AgentPath), 160), Background: true, Status: protocol.JobRunning}
+			Title: textutil.EllipsizeBytes(textutil.FirstLine(codexAgentName(it.AgentPath)), 160), Background: true, Status: protocol.JobRunning}
 	case "interacted":
 		// A new message: a finished sub-agent works again.
 		delete(s.ended, it.AgentThreadID)

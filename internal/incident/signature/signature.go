@@ -36,6 +36,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // MaxLen bounds a signature, in bytes.
@@ -96,7 +98,7 @@ func Normalize(line string) string {
 	})
 	s = numRe.ReplaceAllString(s, "<n>")
 	s = strings.TrimSpace(spaceRe.ReplaceAllString(s, " "))
-	return cut(s, MaxLen)
+	return strings.TrimSpace(textutil.TruncateBytes(s, MaxLen))
 }
 
 // normalizePath replaces each segment of a path (the match may start with the character
@@ -120,15 +122,4 @@ func normalizePath(m string) string {
 		}
 	}
 	return lead + strings.Join(segs, "/")
-}
-
-// cut shortens s to at most n bytes, at a character boundary.
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return strings.TrimSpace(s[:n])
 }

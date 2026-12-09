@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Commands runs the read-only commands an updates check needs (tests use a fake).
@@ -70,7 +71,7 @@ func updates(ctx context.Context, c Commands) (protocol.UpdatesMeasure, error) {
 	if p, err := c.LookPath("apt-get"); err == nil {
 		out, stderr, err := c.Output(ctx, p, "-s", "-q", "upgrade")
 		if err != nil {
-			return protocol.UpdatesMeasure{}, fmt.Errorf("apt-get -s upgrade: %w: %s", err, firstLine(stderr))
+			return protocol.UpdatesMeasure{}, fmt.Errorf("apt-get -s upgrade: %w: %s", err, textutil.TruncateBytes(textutil.FirstLine(string(stderr)), 200))
 		}
 		total, sec := ParseAptSimulate(out)
 		return protocol.UpdatesMeasure{Security: sec, Total: total, Source: "apt-get"}, nil
@@ -78,7 +79,7 @@ func updates(ctx context.Context, c Commands) (protocol.UpdatesMeasure, error) {
 	if p, err := c.LookPath("dnf"); err == nil {
 		out, stderr, err := c.Output(ctx, p, "-q", "-C", "updateinfo", "list", "--security")
 		if err != nil {
-			return protocol.UpdatesMeasure{}, fmt.Errorf("dnf -C updateinfo list --security (from the metadata cache; `dnf makecache` fills it): %w: %s", err, firstLine(stderr))
+			return protocol.UpdatesMeasure{}, fmt.Errorf("dnf -C updateinfo list --security (from the metadata cache; `dnf makecache` fills it): %w: %s", err, textutil.TruncateBytes(textutil.FirstLine(string(stderr)), 200))
 		}
 		return protocol.UpdatesMeasure{Security: ParseDNFSecurity(out), Source: "dnf"}, nil
 	}
@@ -135,12 +136,4 @@ func ParseDNFSecurity(out []byte) int {
 		}
 	}
 	return len(pkgs)
-}
-
-func firstLine(b []byte) string {
-	s, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
-	if len(s) > 200 {
-		s = s[:200]
-	}
-	return s
 }

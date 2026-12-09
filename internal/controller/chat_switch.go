@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Switching an idle chat to another machine in place (docs/design/agent-chat.md
@@ -587,7 +588,7 @@ func (sw *chatSwitch) record(ctx context.Context) {
 		now := time.Now().UTC()
 		a := store.Attempt{TaskID: sw.task.ID, ChatID: cs.ID, WorkerID: sw.to, AccountID: sw.res.AccountID, Agent: cs.Agent,
 			Model: sw.res.Model, QueuedAt: &now, StartedAt: &now, EndedAt: &now, Status: store.AttemptCompleted,
-			Cause: store.AttemptCauseMachineSwitch, PrevAttemptID: prev.ID, Detail: oneLine(text, 500)}
+			Cause: store.AttemptCauseMachineSwitch, PrevAttemptID: prev.ID, Detail: textutil.Clip(text, 500)}
 		if h.taskIsSyreIssue(ctx, sw.task.IssueID) {
 			a.IssueID = sw.task.IssueID
 		} else {
@@ -604,9 +605,9 @@ func (sw *chatSwitch) record(ctx context.Context) {
 		"model": sw.res.Model, "replay_turns": sw.res.ReplayTurns, "replay_omitted": sw.res.ReplayOmitted,
 		"session_note": sw.res.SessionNote, "attempt_id": sw.res.AttemptID})
 	h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: "switch_machine", Cause: sw.cause, WorkerID: sw.to,
-		TaskID: cs.TaskID, Summary: oneLine(text, 500), MetaJSON: meta})
+		TaskID: cs.TaskID, Summary: textutil.Clip(text, 500), MetaJSON: meta})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditChatSwitchMachine, WorkerID: sw.to, WorkerSID: h.workerSID(ctx, sw.to),
-		TaskID: cs.TaskID, Message: oneLine(text, 500), MetaJSON: meta, Cause: &sw.cause})
+		TaskID: cs.TaskID, Message: textutil.Clip(text, 500), MetaJSON: meta, Cause: &sw.cause})
 }
 
 // AuditChatSwitchMachine is the audit action of a machine switch.

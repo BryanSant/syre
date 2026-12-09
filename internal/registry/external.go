@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/ratelimit"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // External registries (docs/design/registry.md, "External registries"). GHCR, Docker Hub,
@@ -521,18 +522,11 @@ func (e *Externals) CheckCredential(ctx context.Context, host string) (ExternalR
 func (e *Externals) note(ctx context.Context, host string, err error) {
 	msg := ""
 	if err != nil {
-		msg = clipError(err.Error())
+		msg = textutil.EllipsizeBytes(err.Error(), 500)
 	}
 	if nerr := e.store.NoteExternal(ctx, host, msg, e.now().UTC()); nerr != nil && !errors.Is(nerr, ErrNotFound) {
 		e.logger.Warn("record an external registry's use failed", "host", host, "err", nerr)
 	}
-}
-
-func clipError(s string) string {
-	if len(s) > 500 {
-		return s[:500] + "…"
-	}
-	return s
 }
 
 func (e *Externals) open(host, sealed string) (sealedSecrets, error) {
@@ -906,10 +900,10 @@ func (e *Externals) pushOne(ctx context.Context, p ImagePush) {
 		p.State, p.Error, p.FinishedAt = PushPushed, "", &now
 		e.logger.Info("image pushed to an external registry", "image", p.Image, "destination", p.Destination)
 	case errors.As(err, &limited):
-		p.State, p.Error, p.NextAt = PushQueued, clipError(err.Error()), limited.Until
+		p.State, p.Error, p.NextAt = PushQueued, textutil.EllipsizeBytes(err.Error(), 500), limited.Until
 	default:
 		p.Attempts++
-		p.Error = clipError(err.Error())
+		p.Error = textutil.EllipsizeBytes(err.Error(), 500)
 		if p.Attempts >= maxPushAttempts {
 			p.State, p.FinishedAt = PushFailed, &now
 			e.logger.Warn("pushing an image to an external registry failed", "destination", p.Destination, "attempts", p.Attempts, "err", err)

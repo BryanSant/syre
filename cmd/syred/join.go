@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/spf13/cobra"
 )
@@ -167,9 +168,8 @@ func requestJoin(ctx context.Context, hub string, req joinRequest) (joinResponse
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
 			msg = e.Error
 		}
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
+		msg = textutil.TruncateBytes(msg, 200)
+
 		return res, fmt.Errorf("join refused (HTTP %d): %s", resp.StatusCode, msg)
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {

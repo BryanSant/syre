@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
@@ -638,10 +639,10 @@ func claudeStartJob(b claudeRecBlock) *protocol.AgentJob {
 		if !bg {
 			return nil
 		}
-		return &protocol.AgentJob{ToolCallID: b.ID, Kind: protocol.JobShell, Title: oneLineCut(in.Description, 160),
+		return &protocol.AgentJob{ToolCallID: b.ID, Kind: protocol.JobShell, Title: textutil.EllipsizeBytes(textutil.FirstLine(in.Description), 160),
 			Command: redactCut(in.Command, claudeJobCommandMax), Background: true, Status: protocol.JobRunning}
 	case "Agent", "Task":
-		return &protocol.AgentJob{ToolCallID: b.ID, Kind: protocol.JobAgent, Title: oneLineCut(in.Description, 160),
+		return &protocol.AgentJob{ToolCallID: b.ID, Kind: protocol.JobAgent, Title: textutil.EllipsizeBytes(textutil.FirstLine(in.Description), 160),
 			AgentType: in.SubagentType, Background: bg, Status: protocol.JobRunning}
 	case "TaskStop", "KillShell", "KillBash":
 		// The agent stops one of its background jobs by the agent's own id.
@@ -699,7 +700,7 @@ func claudeResultJob(blocks []claudeRecBlock, result jsontext.Value) *protocol.A
 			// start was not read), so this result does not finish it.
 			j.Background = true
 			j.Kind = protocol.JobAgent
-			j.Title = oneLineCut(agent.Description, 160)
+			j.Title = textutil.EllipsizeBytes(textutil.FirstLine(agent.Description), 160)
 			j.Status = protocol.JobRunning
 		}
 		return j
@@ -746,12 +747,6 @@ func claudeNotificationJobs(text string) []*protocol.AgentJob {
 		}
 		out = append(out, j)
 	}
-}
-
-// oneLineCut is s's first line, trimmed and cut to max runes.
-func oneLineCut(s string, max int) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return chat.Truncate(strings.TrimSpace(s), max)
 }
 
 // claudeSystemNotification starts the preamble claude may put before a task notification.
@@ -824,7 +819,7 @@ const (
 // redactCut truncates s to max and removes secrets from what is kept. It cuts a little
 // past max first, so a secret straddling the cut is still recognized.
 func redactCut(s string, max int) string {
-	return chat.Truncate(chat.Redact(chat.Truncate(s, max+256)), max)
+	return textutil.EllipsizeBytes(chat.Redact(textutil.EllipsizeBytes(s, max+256)), max)
 }
 
 // claudeInterrupted starts the user record claude writes when a turn is interrupted.

@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/incident/signature"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
@@ -290,7 +291,7 @@ func (c *Checker) change(es *envChecks, d wdeploy.Deployed, sv wdeploy.DeployedS
 	es.dirty = true
 	rep := protocol.CheckReport{Project: d.Project, Environment: d.Environment, Service: sv.Name, ReleaseID: d.ReleaseID,
 		ReleaseSID: d.ReleaseSID, Kind: ck.Kind, State: state, Signature: ck.Signature,
-		Detail: redact.Tail(redact.Values(detail, sv.SecretValues), protocol.CheckTailMax), LogTail: redact.Tail(tail, protocol.CheckTailMax), IntervalMS: interval.Milliseconds(),
+		Detail: textutil.LogTail(redact.Values(detail, sv.SecretValues), protocol.CheckTailMax), LogTail: textutil.LogTail(tail, protocol.CheckTailMax), IntervalMS: interval.Milliseconds(),
 		Flapping: ck.Flapping && state == protocol.CheckFailing, ObservedAt: now.UTC()}
 	c.logger.Info("check: state changed", "project", d.Project, "env", d.Environment, "service", sv.Name, "kind", ck.Kind,
 		"state", state, "flapping", rep.Flapping)

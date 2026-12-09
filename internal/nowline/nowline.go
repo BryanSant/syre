@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Separator joins the labels of tool calls running at the same time in one label.
@@ -50,9 +52,9 @@ func Summarize(tool, label string, c Context) string {
 	}
 	parts := strings.Split(label, Separator)
 	if len(parts) > 1 {
-		return clip(summarizeMany(tool, parts, c))
+		return textutil.EllipsizeRunes(strings.TrimSpace(summarizeMany(tool, parts, c)), maxLen)
 	}
-	return clip(summarizeOne(tool, label, c).text)
+	return textutil.EllipsizeRunes(strings.TrimSpace(summarizeOne(tool, label, c).text), maxLen)
 }
 
 // summary is one tool call's line and what kind of work it is (for grouping calls that
@@ -363,12 +365,8 @@ func unquote(s string) string {
 
 // quoteArg shows a search pattern or query: unquoted, capped.
 func quoteArg(s string) string {
-	s = unquote(strings.TrimSpace(s))
-	if utf8.RuneCountInString(s) > 40 {
-		r := []rune(s)
-		s = string(r[:39]) + "…"
-	}
-	return s
+	return textutil.EllipsizeRunes(unquote(strings.TrimSpace(s)), 40)
+
 }
 
 func host(raw string) string {
@@ -377,15 +375,6 @@ func host(raw string) string {
 		return strings.TrimPrefix(u.Host, "www.")
 	}
 	return quoteArg(raw)
-}
-
-func clip(s string) string {
-	s = strings.TrimSpace(s)
-	if utf8.RuneCountInString(s) <= maxLen {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:maxLen-1]) + "…"
 }
 
 // --- paths ---------------------------------------------------------------------------

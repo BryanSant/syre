@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Stall handling (docs/design/stall-handling.md): syred reports, per hosted session, when
@@ -294,11 +296,8 @@ func (w DeclaredWait) Label() string {
 }
 
 func quoteShort(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > 60 {
-		s = string(r[:59]) + "…"
-	}
-	return "`" + s + "`"
+	return "`" + textutil.Clip(s, 60) + "`"
+
 }
 
 // QuoteCommand renders a command for a note or card ("`npm test`", capped).

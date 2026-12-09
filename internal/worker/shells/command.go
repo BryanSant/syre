@@ -6,8 +6,8 @@ import (
 	"path"
 	"strings"
 	"unicode/utf16"
-	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
@@ -29,12 +29,8 @@ func CleanCommand(argv []string) string {
 		return ""
 	}
 	cmd, _ := cleanArgv(argv, 0)
-	cmd = strings.Join(strings.Fields(cmd), " ")
-	if utf8.RuneCountInString(cmd) > maxCommand {
-		r := []rune(cmd)
-		cmd = string(r[:maxCommand-1]) + "…"
-	}
-	return cmd
+	return textutil.Clip(cmd, maxCommand)
+
 }
 
 // maxWrappers bounds how many nested wrappers CleanCommand looks through.

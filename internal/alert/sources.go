@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Source reads what fires now in one alerting system. Alertmanager, Datadog and Grafana
@@ -99,9 +101,7 @@ func (c apiClient) get(ctx context.Context, path string, q url.Values, out any) 
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
+		msg = textutil.TruncateBytes(msg, 200)
 		return fmt.Errorf("GET %s answered %d: %s", u.Redacted(), resp.StatusCode, msg)
 	}
 	if err := json.Unmarshal(body, out); err != nil {
@@ -307,11 +307,7 @@ func firstOf(m map[string]string, keys ...string) string {
 }
 
 func firstLine(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	if len(s) > 300 {
-		s = s[:300]
-	}
-	return s
+	return textutil.TruncateBytes(textutil.FirstLine(s), 300)
 }
 
 func clone(m map[string]string) map[string]string {

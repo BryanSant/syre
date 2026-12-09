@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The response to an incident that opened (OnIncidentOpened, the domain's own
@@ -115,7 +116,7 @@ func (s *Service) rollbackWatched(ctx context.Context, inc *Incident, ev Inciden
 		}
 		out.NoRollback = err.Error()
 		*entries = append(*entries, TimelineEntry{At: s.now().UTC(), Kind: TimelineNoRollback,
-			Note: clip(fmt.Sprintf("deploy %s opened its watch window, but could not be rolled back: %s", d.SID, err), 300)})
+			Note: textutil.LogTail(fmt.Sprintf("deploy %s opened its watch window, but could not be rolled back: %s", d.SID, err), 300)})
 		return nil
 	}
 	inc.RolledBackID, inc.RolledBackSID, inc.RollbackID, inc.RollbackSID = d.ID, d.SID, rb.ID, rb.SID
@@ -274,22 +275,22 @@ func what(inc Incident) string {
 	case protocol.CheckUnit:
 		return "not running"
 	case protocol.CheckLog:
-		return "logs " + clipFront(inc.Signature, 60)
+		return "logs " + textutil.EllipsizeBytes(inc.Signature, 60)
 	case protocol.CheckAlert:
-		return "alert " + clipFront(AlertName(inc.Signature), 60)
+		return "alert " + textutil.EllipsizeBytes(AlertName(inc.Signature), 60)
 	}
 	return string(inc.Kind) + " failing"
 }
 
 func issueTitle(inc Incident) string {
-	return clipFront(fmt.Sprintf("Incident: %s %s in %s", inc.Service, what(inc), inc.Environment), 120)
+	return textutil.EllipsizeBytes(fmt.Sprintf("Incident: %s %s in %s", inc.Service, what(inc), inc.Environment), 120)
 }
 
 // checkLine says what fails, for an issue's note.
 func checkLine(inc Incident) string {
 	line := fmt.Sprintf("Check: %s of service `%s` in %s", inc.Kind, inc.Service, inc.Environment)
 	if inc.Detail != "" {
-		line += ": " + oneLine(inc.Detail)
+		line += ": " + textutil.EllipsizeBytes(textutil.FirstLine(inc.Detail), 200)
 	}
 	return line
 }
@@ -420,21 +421,4 @@ func shortSHA(sha string) string {
 		return sha[:12]
 	}
 	return sha
-}
-
-// oneLine is s's first line, at most 200 bytes.
-func oneLine(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return clipFront(s, 200)
-}
-
-// clipFront cuts s to its first n bytes (at a character start), marking the cut.
-func clipFront(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n] + "…"
 }

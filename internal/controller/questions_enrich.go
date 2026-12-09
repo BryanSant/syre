@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Reference enrichment (PRD §5.8b): ka issue ids, PR numbers, file paths and Syre
@@ -238,8 +239,8 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		r.Excerpt = issueExcerpt(pr.Body)
 	case "task":
 		if t, err := h.store.GetTask(ctx, resolveRef(ctx, h.store, ids.Task, r.Ref)); err == nil {
-			r.Title, r.Status, r.Resolved = oneLine(firstNonEmpty(t.Summary, t.Prompt), 120), t.Status, true
-			r.Excerpt = oneLine(t.Prompt, 240)
+			r.Title, r.Status, r.Resolved = textutil.Clip(firstNonEmpty(t.Summary, t.Prompt), 120), t.Status, true
+			r.Excerpt = textutil.Clip(t.Prompt, 240)
 		}
 	case "chat":
 		if cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, r.Ref)); err == nil {
@@ -253,7 +254,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		}
 	case "question":
 		if other, err := h.store.GetQuestion(ctx, resolveRef(ctx, h.store, ids.Question, r.Ref)); err == nil {
-			r.Title, r.Status, r.Resolved = oneLine(other.Prompt, 120), other.Status, true
+			r.Title, r.Status, r.Resolved = textutil.Clip(other.Prompt, 120), other.Status, true
 		}
 	case "file":
 		if desc := fileActivity(calls.get(ctx), r.Ref); desc != "" {
@@ -271,7 +272,7 @@ func issueExcerpt(body string) string {
 		if p == "" || strings.HasPrefix(p, "#") || strings.HasPrefix(p, "<!--") {
 			continue
 		}
-		return oneLine(p, 280)
+		return textutil.Clip(p, 280)
 	}
 	return ""
 }

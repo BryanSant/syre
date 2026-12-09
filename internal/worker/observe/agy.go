@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -166,7 +167,7 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			sum := sums[id]
 			c := &agyConv{key: key, wasAlive: wasAlive, candidate: !mod.Before(since) || wasAlive,
 				lockPath: filepath.Join(d.Dir, "presence", id+".lock"), sum: sum,
-				s: Session{Agent: "agy", Store: StoreAgy, Account: d.Account, ID: id, Path: path, Title: chat.Truncate(sum.title, 200), Size: size, ModTime: mod}}
+				s: Session{Agent: "agy", Store: StoreAgy, Account: d.Account, ID: id, Path: path, Title: textutil.EllipsizeBytes(sum.title, 200), Size: size, ModTime: mod}}
 			a.mu.Lock()
 			c.s.Cwd = hist.cwd(id, time.Time{})
 			a.mu.Unlock()
@@ -789,7 +790,7 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 					}
 				}
 				rawOut := pbString(st.Payload, 140, 2, 1)
-				tc.Output = chat.Redact(chat.Truncate(rawOut, 4000))
+				tc.Output = chat.Redact(textutil.EllipsizeBytes(rawOut, 4000))
 				if tc.Kind == protocol.ToolExecute {
 					if code, ok := agyOutputExitCode(rawOut); ok {
 						tc.ExitCode = &code
@@ -800,7 +801,7 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 				}
 			case agyFailed:
 				tc.Status = protocol.ToolFailed
-				tc.Output = chat.Redact(chat.Truncate(pbString(st.Error, 2), 4000))
+				tc.Output = chat.Redact(textutil.EllipsizeBytes(pbString(st.Error, 2), 4000))
 			case agyCancelled:
 				tc.Status = protocol.ToolFailed
 				tc.Output = "cancelled"
@@ -873,13 +874,13 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	}
 	_ = unmarshal(jsontext.Value(args), &a)
 	if a.Summary != "" {
-		tc.Title = chat.Truncate(a.Summary, 200)
+		tc.Title = textutil.EllipsizeBytes(a.Summary, 200)
 	}
 	switch name {
 	case "run_command":
 		tc.Kind = protocol.ToolExecute
 		if a.CommandLine != "" {
-			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.CommandLine, 200))
+			tc.Title = "Run: " + chat.Redact(textutil.EllipsizeBytes(a.CommandLine, 200))
 		}
 	case "edit_file", "write_file", "replace_file_content", "multi_replace_file_content":
 		tc.Kind = protocol.ToolEdit
@@ -899,14 +900,14 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	case "search_web", "read_url_content":
 		tc.Kind = protocol.ToolFetch
 		if a.Query != "" {
-			tc.Title = "Search: " + chat.Truncate(a.Query, 160)
+			tc.Title = "Search: " + textutil.EllipsizeBytes(a.Query, 160)
 		}
 	case "update_steps":
 		tc.Kind = protocol.ToolThink
 	case "invoke_subagent":
 		tc.Kind = protocol.ToolThink
 		if a.Role != "" && a.Summary == "" {
-			tc.Title = "Agent: " + chat.Truncate(a.Role, 200)
+			tc.Title = "Agent: " + textutil.EllipsizeBytes(a.Role, 200)
 		}
 	}
 	return tc

@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook/spec"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
@@ -72,7 +73,7 @@ func TofuApply(planFile string) []string {
 // PlanText is a tofu plan's output as a report carries it: redacted (the step's secret
 // values, anything that looks like a credential), its last protocol.RunbookPlanMax bytes.
 func PlanText(out []byte, secrets protocol.SecretValues) string {
-	return redact.Tail(redact.Values(strings.ToValidUTF8(string(out), "?"), slices.Collect(maps.Values(secrets))), protocol.RunbookPlanMax)
+	return textutil.LogTail(redact.Values(strings.ToValidUTF8(string(out), "?"), slices.Collect(maps.Values(secrets))), protocol.RunbookPlanMax)
 }
 
 // runTofu runs a tofu step: init, plan (or the approved plan), apply, plan again.
@@ -83,7 +84,7 @@ func runTofu(ctx context.Context, r Runner, i int, st protocol.RunbookStep, opts
 	t := st.Tofu
 	secrets := slices.Collect(maps.Values(t.Secrets))
 	tail := func(out []byte) string {
-		return redact.Tail(redact.Values(strings.ToValidUTF8(string(out), "?"), secrets), protocol.RunbookTailMax)
+		return textutil.LogTail(redact.Values(strings.ToValidUTF8(string(out), "?"), secrets), protocol.RunbookTailMax)
 	}
 	end := func(o protocol.RunbookStepOutcome, note string, exit int, out []byte) protocol.RunbookStepReport {
 		now := time.Now().UTC()

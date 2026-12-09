@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Background jobs of observed cursor-agent chats (SYR-QP11K), from what cursor-agent
@@ -121,7 +122,7 @@ func cursorStartJob(id string, call cursorToolUse) *protocol.AgentJob {
 	}
 	var a cursorJobArgs
 	_ = unmarshal(call.args, &a)
-	return &protocol.AgentJob{ToolCallID: id, Kind: protocol.JobAgent, Title: oneLineCut(a.Description, 160),
+	return &protocol.AgentJob{ToolCallID: id, Kind: protocol.JobAgent, Title: textutil.EllipsizeBytes(textutil.FirstLine(a.Description), 160),
 		AgentType: a.SubagentType, Background: a.background(), Status: protocol.JobRunning}
 }
 
@@ -218,7 +219,7 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 		}
 		cmd := cmpOr(a.Command, out.Success.Command)
 		return &protocol.AgentJob{ToolCallID: id, TaskID: shellID, Kind: protocol.JobShell,
-			Title: oneLineCut(a.Description, 160), Command: redactCut(cmd, claudeJobCommandMax),
+			Title: textutil.EllipsizeBytes(textutil.FirstLine(a.Description), 160), Command: redactCut(cmd, claudeJobCommandMax),
 			Background: true, Status: protocol.JobRunning, OutputFile: file, PID: out.Success.PID}
 	case strings.EqualFold(name, "task"):
 		if p.IsError || o.Cursor.Result.IsError {

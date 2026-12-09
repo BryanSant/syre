@@ -9,6 +9,7 @@ import (
 	"github.com/BryanSant/syre/internal/nowline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/shellint"
 )
 
@@ -64,9 +65,9 @@ func summarizeNodes(nodes []protocol.ActivityNode, dir string) []protocol.Activi
 	out := make([]protocol.ActivityNode, len(nodes))
 	for i, n := range nodes {
 		if n.Command != "" {
-			n.Command = oneLine(shellint.Redact(n.Command), 300)
+			n.Command = textutil.Clip(shellint.Redact(n.Command), 300)
 		}
-		n.Title, n.Label = oneLine(n.Title, 160), oneLine(n.Label, 160)
+		n.Title, n.Label = textutil.Clip(n.Title, 160), textutil.Clip(n.Label, 160)
 		n.Summary = procLine(n, dir)
 		out[i] = n
 	}

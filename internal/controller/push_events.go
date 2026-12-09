@@ -14,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // What reaches devices as Web Push (SYR-Z15J6): a session waiting for you, failed or
@@ -45,14 +46,14 @@ func taskTransitionPush(t store.Task, from string) (pushMessage, bool) {
 	case protocol.TaskStatusWaitingInput:
 		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cmpOr(t.Narration, t.Agent+" needs your input"), webpush.UrgencyHigh
 	case protocol.TaskStatusFailed:
-		m.Category, m.Title, m.Body = PushFailed, name+" failed", cmpOr(pushFirstLine(t.Summary), t.Agent+" stopped with an error")
+		m.Category, m.Title, m.Body = PushFailed, name+" failed", cmpOr(textutil.EllipsizeRunes(textutil.FirstLine(t.Summary), 160), t.Agent+" stopped with an error")
 	case protocol.TaskStatusCompleted:
 		// An observed session takes its title from its first prompt: one with neither a
 		// title nor a summary was opened (or cleared) and closed without being used.
 		if t.Origin == protocol.TaskOriginExternal && strings.TrimSpace(t.Title) == "" && strings.TrimSpace(t.Summary) == "" {
 			return pushMessage{}, false
 		}
-		m.Category, m.Title, m.Body, m.Urgency = PushCompleted, name+" is done", cmpOr(pushFirstLine(t.Summary), t.Agent+" finished"), webpush.UrgencyLow
+		m.Category, m.Title, m.Body, m.Urgency = PushCompleted, name+" is done", cmpOr(textutil.EllipsizeRunes(textutil.FirstLine(t.Summary), 160), t.Agent+" finished"), webpush.UrgencyLow
 	default:
 		return pushMessage{}, false
 	}
@@ -77,14 +78,6 @@ func (h *Hub) pushChatTransition(cs store.ChatSession, from protocol.ChatStatus)
 		return
 	}
 	h.notifyDevices(m)
-}
-
-func pushFirstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return truncateRunes(s, 160)
 }
 
 // pushedQuestionsSetting keeps the open questions already pushed (a JSON list of ids),
@@ -169,7 +162,7 @@ func (h *Hub) pushQuestionSweep(ctx context.Context, now time.Time) int {
 		if p1 {
 			title = "P1: a question waits for you"
 		}
-		h.notifyDevices(pushMessage{Category: PushQuestion, Title: title, Body: pushFirstLine(q.Prompt), URL: "/inbox/" + q.SID,
+		h.notifyDevices(pushMessage{Category: PushQuestion, Title: title, Body: textutil.EllipsizeRunes(textutil.FirstLine(q.Prompt), 160), URL: "/inbox/" + q.SID,
 			Tag: "question:" + q.ID, Urgency: webpush.UrgencyHigh})
 		sent[q.ID] = true
 		pushed++
@@ -217,7 +210,7 @@ func (h *Hub) questionIsP1(ctx context.Context, q store.Question) bool {
 // its OAuth refresh token is rejected, so the user can reconnect before sessions stall.
 func (h *Hub) pushCredentialExpired(profileID, provider, name, reason string) {
 	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
-	body := cmpOr(pushFirstLine(reason), "Sign in again so chats and runs can continue.")
+	body := cmpOr(textutil.EllipsizeRunes(textutil.FirstLine(reason), 160), "Sign in again so chats and runs can continue.")
 	h.notifyDevices(pushMessage{
 		Category: PushWaiting,
 		Title:    label + " needs reauthorization",

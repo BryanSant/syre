@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -171,10 +172,10 @@ func agentHealth(ctx context.Context, agent protocol.AgentCLI, bin string) (stri
 		if err == nil {
 			err = errors.New("printed no version")
 		}
-		return "", fmt.Errorf("%s --version: %w: %s", agent, err, clip(string(out)))
+		return "", fmt.Errorf("%s --version: %w: %s", agent, err, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300))
 	}
 	if out, err := runAgentProbe(ctx, agent, bin, "--help"); err != nil {
-		return ver, fmt.Errorf("%s --help: %w: %s", agent, err, clip(string(out)))
+		return ver, fmt.Errorf("%s --help: %w: %s", agent, err, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300))
 	}
 	return ver, nil
 }
@@ -357,7 +358,7 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	case healthErr == nil:
 		// The installer failed and the CLI still runs the version it did: nothing changed.
 		lkg.drop()
-		errText := fmt.Sprintf("%v: %s", runErr, clip(string(out)))
+		errText := fmt.Sprintf("%v: %s", runErr, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300))
 		d.logger.Warn("agent CLI update failed", "agent", agent, "method", plan.Method, "err", errText)
 		send(protocol.WorkerAgentUpdateStatus{State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method, Error: errText})
 		return
@@ -366,7 +367,7 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	// The CLI is broken: put the last known good install back.
 	why := "failed its health check: " + healthErr.Error()
 	if runErr != nil {
-		why = fmt.Sprintf("update failed (%v: %s) and the CLI %s", runErr, clip(string(out)), why)
+		why = fmt.Sprintf("update failed (%v: %s) and the CLI %s", runErr, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300), why)
 	}
 	d.logger.Warn("agent CLI update broke the CLI", "agent", agent, "method", plan.Method, "from", oldVer, "err", why)
 	if lkg == nil {

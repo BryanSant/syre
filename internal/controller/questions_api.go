@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // REST API of the question queue (PRD §5.8b):
@@ -296,7 +297,7 @@ func (s *Server) handleDismissQuestion(w http.ResponseWriter, r *http.Request) {
 			Action:   "question.dismiss",
 			WorkerID: q.WorkerID,
 			Message:  msg,
-			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": oneLine(q.Prompt, 240)}),
+			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
 		})
 	}
 	s.questionResponse(w, r, q, err)

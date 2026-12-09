@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The Orchestrator's surface of the pipeline domain (internal/pipeline): inspect
@@ -189,7 +190,7 @@ func (h *Hub) pipelineRunText(ctx context.Context, run pipeline.Run) string {
 		b.WriteString("\nimages: " + strings.Join(parts, "; "))
 	}
 	if run.Error != "" {
-		b.WriteString("\nerror: " + oneLine(run.Error, 300))
+		b.WriteString("\nerror: " + textutil.Clip(run.Error, 300))
 	}
 	if v.DigestText != "" {
 		b.WriteString("\ndigest:\n" + v.DigestText)

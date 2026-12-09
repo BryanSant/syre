@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 const (
@@ -416,7 +417,7 @@ func (h *Hub) prepareReviewPR(ctx context.Context, t store.Task) {
 		return
 	}
 
-	prTitle := firstNonEmpty(t.Title, firstLine(t.Prompt), "Task "+t.SID)
+	prTitle := firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), "Task "+t.SID)
 	settle := func(o deliveryOutcome) {
 		review := o.review
 		_, saved, _ := h.saveReviewIf(ctx, t.ID, "", func(r *store.Review) bool {
@@ -477,7 +478,7 @@ func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Ta
 		t.EffectiveDir, t.Workdir, t.Branch = wt.Path, wt.Path, cmp.Or(wt.Branch, t.Branch)
 	}
 	cfg := h.resolveDelivery(ctx, t, true)
-	title := firstNonEmpty(t.Title, firstLine(t.Prompt), "Task "+t.SID)
+	title := firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), "Task "+t.SID)
 
 	switch cfg.mode {
 	case store.DeliveryModeKeepBranch:
@@ -1068,7 +1069,7 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 			h.logger.Warn("mark PR review comment seen failed", "task_id", task.ID, "comment_id", c.ID, "err", err)
 		}
 	}
-	h.appendTaskEvent(ctx, task.ID, "review", "PR review changes requested: "+oneLine(note, 200))
+	h.appendTaskEvent(ctx, task.ID, "review", "PR review changes requested: "+textutil.Clip(note, 200))
 	_, _ = h.saveReview(ctx, r.TaskID, "", func(rv *store.Review) {
 		rv.Decision = store.ReviewChangesRequested
 		rv.Note = note

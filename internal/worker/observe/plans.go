@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -17,7 +18,7 @@ func planItem(text, status string) (protocol.AgentPlanItem, bool) {
 	if text == "" {
 		return protocol.AgentPlanItem{}, false
 	}
-	return protocol.AgentPlanItem{Text: chat.Redact(chat.Truncate(text, planItemMax)), Status: chat.PlanStatus(status)}, true
+	return protocol.AgentPlanItem{Text: chat.Redact(textutil.EllipsizeBytes(text, planItemMax)), Status: chat.PlanStatus(status)}, true
 }
 
 // agyPlan is the plan an update_steps call sets: steps[{status,title}] (nil when none).

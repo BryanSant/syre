@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 )
 
@@ -987,30 +988,30 @@ func toolCallDetailText(tc protocol.AgentToolCall, verb string) string {
 	switch verb {
 	case "Ran":
 		if cmd := jsonInputField(tc.Input, "command", "cmd", "CommandLine"); cmd != "" {
-			return oneLineSummary(cmd)
+			return textutil.Clip(cmd, maxToolDetailRunes)
 		}
-		return oneLineSummary(stripToolPrefix(tc.Title, "run:", "ran:", "bash:", "shell:"))
+		return textutil.Clip(stripToolPrefix(tc.Title, "run:", "ran:", "bash:", "shell:"), maxToolDetailRunes)
 	case "Edited", "Read":
 		if len(tc.Paths) > 0 {
-			return oneLineSummary(strings.Join(tc.Paths, ", "))
+			return textutil.Clip(strings.Join(tc.Paths, ", "), maxToolDetailRunes)
 		}
 		if p := jsonInputField(tc.Input, "file_path", "path", "target_file", "filePath", "Path"); p != "" {
-			return oneLineSummary(p)
+			return textutil.Clip(p, maxToolDetailRunes)
 		}
-		return oneLineSummary(stripToolPrefix(tc.Title, "edit:", "edited:", "write:", "read:", "create:"))
+		return textutil.Clip(stripToolPrefix(tc.Title, "edit:", "edited:", "write:", "read:", "create:"), maxToolDetailRunes)
 	case "Searched":
 		if q := jsonInputField(tc.Input, "pattern", "query", "glob", "Query"); q != "" {
-			return oneLineSummary(q)
+			return textutil.Clip(q, maxToolDetailRunes)
 		}
-		return oneLineSummary(stripToolPrefix(tc.Title, "search:", "searched:", "grep:", "glob:"))
+		return textutil.Clip(stripToolPrefix(tc.Title, "search:", "searched:", "grep:", "glob:"), maxToolDetailRunes)
 	case "Fetched":
 		if u := jsonInputField(tc.Input, "url", "query", "URL"); u != "" {
-			return oneLineSummary(u)
+			return textutil.Clip(u, maxToolDetailRunes)
 		}
-		return oneLineSummary(stripToolPrefix(tc.Title, "fetch:", "fetched:"))
+		return textutil.Clip(stripToolPrefix(tc.Title, "fetch:", "fetched:"), maxToolDetailRunes)
 	default:
 		if s := strings.TrimSpace(tc.Title); s != "" {
-			return oneLineSummary(s)
+			return textutil.Clip(s, maxToolDetailRunes)
 		}
 		return ""
 	}
@@ -1065,34 +1066,6 @@ func stripToolPrefix(s string, prefixes ...string) string {
 		}
 	}
 	return s
-}
-
-func oneLineSummary(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	var b strings.Builder
-	inSpace := false
-	runes := 0
-	for _, r := range s {
-		if r == '\n' || r == '\r' || r == '\t' || r == ' ' {
-			if !inSpace && b.Len() > 0 {
-				b.WriteByte(' ')
-				inSpace = true
-				runes++
-			}
-		} else {
-			b.WriteRune(r)
-			inSpace = false
-			runes++
-		}
-		if runes >= maxToolDetailRunes {
-			b.WriteRune('…')
-			break
-		}
-	}
-	return strings.TrimSpace(b.String())
 }
 
 func stripTerminalLine(line string) string {

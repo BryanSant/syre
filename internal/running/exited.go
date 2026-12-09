@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // A daemon its service or the hub starts can end at once, and nobody watches its
@@ -199,10 +201,8 @@ func tailLines(path string, n int) []string {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		if len(line) > 400 {
-			line = line[:400] + "…"
-		}
-		lines = append(lines, line)
+		lines = append(lines, textutil.EllipsizeBytes(line, 400))
+
 		if len(lines) > n {
 			lines = lines[1:]
 		}

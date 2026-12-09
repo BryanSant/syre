@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // FleetService is the shared application service used by REST API, MCP Server,
@@ -500,11 +501,11 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		ids.Repo:    {&req.RepoID},
 		ids.Issue:   {&req.IssueID},
 	})
-	issueTitle := oneLine(req.IssueTitle, 160)
+	issueTitle := textutil.Clip(req.IssueTitle, 160)
 	if issueID := strings.TrimSpace(req.IssueID); issueID != "" {
 		if tk, err := s.store.GetIssue(ctx, issueID); err == nil {
 			if issueTitle == "" {
-				issueTitle = oneLine(tk.Title, 160)
+				issueTitle = textutil.Clip(tk.Title, 160)
 			}
 			if req.ProjectID == "" {
 				req.ProjectID = tk.ProjectID
@@ -935,7 +936,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		Status:         protocol.TaskStatusQueued,
 		Cause:          &cause,
 		CreatedAt:      time.Now().UTC(),
-		Title:          oneLine(req.Title, 80),
+		Title:          textutil.Clip(req.Title, 80),
 		IssueID:        issueID,
 		IssueTitle:     issueTitle,
 		WorkKey:        workKey,

@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/incident/signature"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Deploys is what the domain needs of the deploy domain: the deploy domain's Service.
@@ -278,7 +279,7 @@ func (s *Service) report(ctx context.Context, machine string, rep protocol.Check
 	}
 
 	redact := s.deploys.Redactor(ctx, env.ID, rep.ReleaseID)
-	detail, tail := clip(redact(rep.Detail), maxText), clip(redact(rep.LogTail), maxText)
+	detail, tail := textutil.LogTail(redact(rep.Detail), maxText), textutil.LogTail(redact(rep.LogTail), maxText)
 	if !found {
 		inc = Incident{Fingerprint: fp, ProjectID: proj.ID, EnvironmentID: env.ID, Environment: env.Name, Service: rep.Service,
 			RepoID: s.repoOf(ctx, rep), Kind: rep.Kind, Signature: sig, State: StateOpen, Count: 1, Opens: 1, Detail: detail,
@@ -338,7 +339,7 @@ func openedNote(i Incident, rep protocol.CheckReport) string {
 	if rep.Flapping {
 		note += " (flapping)"
 	}
-	return clip(note, 300)
+	return textutil.LogTail(note, 300)
 }
 
 // repoOf is the repo of the reported service's code, from the release it runs ("" when
@@ -528,21 +529,4 @@ func (s *Service) broadcast(inc Incident) {
 	if s.updates != nil {
 		s.updates.Broadcast(protocol.FleetKindIncident, inc)
 	}
-}
-
-// clip cuts s to its last n bytes (a log tail's end), at a line or character start.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[len(s)-n:]
-	if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
-		return s[i+1:]
-	}
-	for i := 0; i < len(s) && i < 4; i++ {
-		if s[i]&0xC0 != 0x80 {
-			return s[i:]
-		}
-	}
-	return s
 }

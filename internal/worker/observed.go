@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/observe"
 	"github.com/BryanSant/syre/internal/worker/ownership"
@@ -330,7 +331,7 @@ func (o *observedSessions) handle(u observe.Update) {
 	if s.Client != "" {
 		p.Client = s.Client
 	}
-	if title := firstLine(s.Title, 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
+	if title := textutil.EllipsizeBytes(textutil.FirstLine(s.Title), 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
 		p.Title, st.titled, st.hadWork = title, true, true
 	}
 	for _, ev := range u.Events {
@@ -344,13 +345,13 @@ func (o *observedSessions) handle(u observe.Update) {
 				st.hadWork = true
 			}
 		case protocol.EventTitle:
-			if title := firstLine(ev.Text, 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
+			if title := textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
 				p.Title, st.titled, st.hadWork = title, true, true
 			}
 		case protocol.EventUserMessage:
 			st.lastMessage, st.hadWork, st.continuedIn = "", true, ""
 			if !st.titled && (p.Title == "" || protocol.IsPlaceholderChatTitle(p.Title)) {
-				p.Title = firstLine(ev.Text, 160)
+				p.Title = textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160)
 			}
 		case protocol.EventMessage:
 			st.hadWork = true
@@ -551,14 +552,6 @@ func (o *observedSessions) SessionPath(agent, sessionID, cwd string) string {
 		}
 	}
 	return ""
-}
-
-func firstLine(s string, max int) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return chat.Truncate(s, max)
 }
 
 // observedClaudeDirs is replaced by tests so daemons under test never read the

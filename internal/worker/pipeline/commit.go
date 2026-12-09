@@ -16,9 +16,9 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 	runbookspec "github.com/BryanSant/syre/internal/runbook/spec"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/launch"
-	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
 // A pipeline run at a commit (docs/design/factory.md, "Pipeline runs"): syred resolves
@@ -426,7 +426,7 @@ func finishStep(r *protocol.PipelineStepReport, sr StepResult) {
 	if r.StartedAt.IsZero() {
 		r.StartedAt = r.FinishedAt.Add(-sr.Duration)
 	}
-	r.Tail = redact.Tail(string(sr.Output), protocol.PipelineTailMax)
+	r.Tail = textutil.LogTail(string(sr.Output), protocol.PipelineTailMax)
 }
 
 // commitDigest is the run's digest: the failing step's command, exit, failing tests and

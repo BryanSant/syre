@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/transfer/encoding"
 	"github.com/BryanSant/syre/internal/transfer/payload"
 	"github.com/BryanSant/syre/internal/transfer/stage"
@@ -432,7 +433,7 @@ func readReply(ctx context.Context, br *bufio.Reader, timeout time.Duration) (re
 		}
 		var r receiveReply
 		if err := json.Unmarshal(bytes.TrimSpace(line), &r); err != nil {
-			ch <- res{err: fmt.Errorf("unexpected answer from the receiver: %q", truncate(string(line), 200))}
+			ch <- res{err: fmt.Errorf("unexpected answer from the receiver: %q", textutil.EllipsizeBytes(string(line), 200))}
 			return
 		}
 		ch <- res{r: r}
@@ -451,13 +452,6 @@ func readReply(ctx context.Context, br *bufio.Reader, timeout time.Duration) (re
 	case <-ctx.Done():
 		return receiveReply{}, ctx.Err()
 	}
-}
-
-func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
-	}
-	return s
 }
 
 // sendDirect streams prep to the receiver's syred receive. accepted reports that the

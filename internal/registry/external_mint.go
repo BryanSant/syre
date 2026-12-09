@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/gcpauth"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/sigv4"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Minting the cloud registries' passwords, with the standard library only (no AWS or
@@ -100,9 +101,8 @@ func (e *Externals) call(req *http.Request, what string) ([]byte, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
-		if len(msg) > 300 {
-			msg = msg[:300]
-		}
+		msg = textutil.TruncateBytes(msg, 300)
+
 		return nil, fmt.Errorf("%s answered %d: %s", what, resp.StatusCode, msg)
 	}
 	return body, nil

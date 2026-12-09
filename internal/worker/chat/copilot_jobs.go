@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // acpJobTracker turns an ACP agent's tool-call updates into background-job steps
@@ -91,8 +92,8 @@ func (c *copilotACPJobs) update(u *acpUpdate) []protocol.AgentChatEvent {
 		case in.Command != "" && in.Mode == "async":
 			if _, seen := c.shells[id]; !seen && len(c.shells) < copilotTrackMax {
 				c.shells[id] = true
-				job(&protocol.AgentJob{ToolCallID: id, Kind: protocol.JobShell, Title: Truncate(firstLine(in.Description), 160),
-					Command: Redact(Truncate(in.Command, copilotJobCommandMax)), Background: true, Status: protocol.JobRunning})
+				job(&protocol.AgentJob{ToolCallID: id, Kind: protocol.JobShell, Title: textutil.EllipsizeBytes(textutil.FirstLine(in.Description), 160),
+					Command: Redact(textutil.EllipsizeBytes(in.Command, copilotJobCommandMax)), Background: true, Status: protocol.JobRunning})
 			}
 		case in.Prompt != "" && in.AgentType != "":
 			if _, seen := c.tasks[id]; !seen && len(c.tasks) < copilotTrackMax {
@@ -185,10 +186,4 @@ func (c *copilotACPJobs) update(u *acpUpdate) []protocol.AgentChatEvent {
 		job(&protocol.AgentJob{TaskID: shellID, Status: protocol.JobKilled})
 	}
 	return evs
-}
-
-// firstLine is s's first line, trimmed.
-func firstLine(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(s)
 }

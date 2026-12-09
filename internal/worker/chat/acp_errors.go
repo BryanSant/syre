@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
@@ -218,7 +219,7 @@ func (ec errContext) classify(err error) *protocol.AgentChatError {
 	if out.Kind == protocol.ErrKindExit || stderr != "" && out.Kind != protocol.ErrKindNotFound {
 		out.Stderr = stderr
 	}
-	out.Message = redact.Secrets(truncate(out.Message, 1000), secrets...)
+	out.Message = redact.Secrets(textutil.EllipsizeBytes(out.Message, 1000), secrets...)
 	return out
 }
 
@@ -227,5 +228,5 @@ func lastLine(s string) string {
 	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
 		s = s[i+1:]
 	}
-	return truncate(strings.TrimSpace(s), 300)
+	return textutil.EllipsizeBytes(strings.TrimSpace(s), 300)
 }

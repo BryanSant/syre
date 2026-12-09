@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -457,7 +458,7 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	}
 	label := cmpOr(t.SID, t.ID)
 	summary := label + " → " + stateLabel
-	if title := oneLine(t.Title, 40); title != "" {
+	if title := textutil.Clip(t.Title, 40); title != "" {
 		summary += " (" + title + ")"
 	}
 	var projName string

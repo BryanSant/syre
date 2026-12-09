@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The runbook domain (internal/runbook) as the hub adapts its legacy core to it, and the
@@ -178,7 +179,7 @@ func runbookListText(list []runbook.RunbookView) string {
 			b.WriteString(" (privileged)")
 		}
 		if rev.Problem != "" {
-			b.WriteString("; cannot apply: " + oneLine(rev.Problem, 80))
+			b.WriteString("; cannot apply: " + textutil.Clip(rev.Problem, 80))
 		}
 		var proofs []string
 		for _, p := range v.Proofs {
@@ -201,7 +202,7 @@ func runbookApplicationText(v runbook.ApplicationView) string {
 	for _, p := range v.Proofs {
 		fmt.Fprintf(&b, "\nproof %s %s %s", p.SID, strings.TrimPrefix(p.Image, "docker.io/library/"), p.State)
 		if p.Error != "" {
-			b.WriteString(": " + oneLine(p.Error, 100))
+			b.WriteString(": " + textutil.Clip(p.Error, 100))
 		}
 	}
 	for _, t := range v.Targets {
@@ -214,7 +215,7 @@ func runbookApplicationText(v runbook.ApplicationView) string {
 			b.WriteString(": " + strings.Join(steps, ", "))
 		}
 		if t.Error != "" {
-			b.WriteString("; " + oneLine(t.Error, 120))
+			b.WriteString("; " + textutil.Clip(t.Error, 120))
 		}
 	}
 	return b.String()

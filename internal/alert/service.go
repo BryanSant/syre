@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/ratelimit"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // AlertSource is a configured alerting system a project's alerts are polled from.
@@ -591,7 +592,7 @@ func (s *Service) Poll(ctx context.Context, ref string) (AlertSource, error) {
 	src.LastOKAt, src.LastError, src.Failures, src.BackoffUntil = &now, "", 0, nil
 	src.Firing, src.Unmapped = len(cur), unmapped
 	if err := errors.Join(errs...); err != nil {
-		src.LastError = clip(err.Error())
+		src.LastError = textutil.EllipsizeBytes(err.Error(), 500)
 	}
 	if err := s.store.UpdateSource(ctx, src); err != nil {
 		return src, err
@@ -618,7 +619,7 @@ func (s *Service) read(ctx context.Context, src AlertSource) ([]Alert, error) {
 // failed records a failed poll and backs the source off.
 func (s *Service) failed(ctx context.Context, src *AlertSource, now time.Time, err error) {
 	src.Failures++
-	src.LastError = clip(err.Error())
+	src.LastError = textutil.EllipsizeBytes(err.Error(), 500)
 	until := now.Add(min(src.Interval()<<min(src.Failures-1, 10), maxBackoff))
 	var limited *ratelimit.Error
 	if errors.As(err, &limited) && limited.Until.After(until) {
@@ -686,11 +687,4 @@ func (s *Service) stopAll(ctx context.Context, src AlertSource, why string) {
 			s.logger.Warn("report an alert stopped failed", "source", src.SID, "why", why, "err", err)
 		}
 	}
-}
-
-func clip(s string) string {
-	if len(s) > 500 {
-		return s[:500] + "…"
-	}
-	return s
 }

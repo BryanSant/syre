@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // copilotJobRecord is what copilotJobs reads from a record's data, parsed apart from
@@ -87,7 +88,7 @@ func copilotJobs(e copilotEvent, tools map[string]*protocol.AgentToolCall) []*pr
 	case "tool.execution_start":
 		if (d.ToolName == "bash" || d.ToolName == "powershell") && d.Arguments.Mode == "async" && d.ToolCallID != "" {
 			return []*protocol.AgentJob{{ToolCallID: d.ToolCallID, Kind: protocol.JobShell,
-				Title: oneLineCut(d.Arguments.Description, 160), Command: redactCut(d.Arguments.Command, claudeJobCommandMax),
+				Title: textutil.EllipsizeBytes(textutil.FirstLine(d.Arguments.Description), 160), Command: redactCut(d.Arguments.Command, claudeJobCommandMax),
 				Background: true, Status: protocol.JobRunning}}
 		}
 	case "tool.execution_complete":
@@ -114,7 +115,7 @@ func copilotJobs(e copilotEvent, tools map[string]*protocol.AgentToolCall) []*pr
 	case "subagent.started":
 		if d.ToolCallID != "" {
 			return []*protocol.AgentJob{{ToolCallID: d.ToolCallID, TaskID: e.AgentID, Kind: protocol.JobAgent,
-				Title:     oneLineCut(cmpOr(d.AgentDescription, d.AgentDisplayName), 160),
+				Title:     textutil.EllipsizeBytes(textutil.FirstLine(cmpOr(d.AgentDescription, d.AgentDisplayName)), 160),
 				AgentType: cmpOr(d.AgentType, d.AgentName), Background: d.ExecutionMode == "background",
 				Status: protocol.JobRunning}}
 		}

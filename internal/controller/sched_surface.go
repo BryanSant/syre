@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -61,7 +62,7 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 		tkID := resolveRef(ctx, s.store, ids.Issue, ref)
 		if tk, err := s.store.GetIssue(ctx, tkID); err == nil {
 			req.IssueID = tk.ID
-			req.IssueTitle = oneLine(tk.Title, 160)
+			req.IssueTitle = textutil.Clip(tk.Title, 160)
 			if strings.TrimSpace(item.Project) == "" && tk.ProjectID != "" {
 				req.ProjectID = tk.ProjectID
 			}

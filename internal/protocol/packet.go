@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/tokenbudget"
 )
 
@@ -116,9 +117,8 @@ func (p DispatchPacket) Text() string {
 	}
 	if EstimateTokens(out) > PacketMaxTokens {
 		maxChars := PacketMaxTokens * 4
-		if len(out) > maxChars {
-			out = out[:maxChars]
-		}
+		out = textutil.TruncateBytes(out, maxChars)
+
 	}
 	return out
 }

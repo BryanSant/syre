@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Learned placement rules (SYR-KX2YR). When an attempt that a migration started
@@ -175,8 +176,9 @@ func (h *Hub) learnPlacementRule(ctx context.Context, a store.Attempt, workKey, 
 		return
 	}
 	h.recordAudit(withCause(ctx, causeScheduler), store.AuditEvent{Action: AuditPlacementRuleCreate, WorkerID: a.WorkerID, TaskID: a.TaskID,
-		Message: oneLine(fmt.Sprintf("Learned placement rule %s: prefer %s %s for work key %s until %s: %s", rule.ID, kind, target, key,
-			exp.Format(time.DateOnly), ev.Summary), 500)})
+		Message: textutil.Clip(fmt.Sprintf("Learned placement rule %s: prefer %s %s for work key %s until %s: %s", rule.ID, kind, target, key,
+			exp.Format(time.DateOnly), ev.Summary), 500),
+	})
 	h.kickScheduler()
 }
 
@@ -215,6 +217,6 @@ func (h *Hub) endLearnedRule(ctx context.Context, r store.PlacementRule, why str
 		return
 	}
 	h.recordAudit(withCause(ctx, causeScheduler), store.AuditEvent{Action: AuditPlacementRuleEnd,
-		Message: oneLine(fmt.Sprintf("Ended learned placement rule %s (prefer %s %s for %s): %s", r.ID, r.TargetKind, r.Target, r.ScopeValue, why), 500)})
+		Message: textutil.Clip(fmt.Sprintf("Ended learned placement rule %s (prefer %s %s for %s): %s", r.ID, r.TargetKind, r.Target, r.ScopeValue, why), 500)})
 	h.kickScheduler()
 }

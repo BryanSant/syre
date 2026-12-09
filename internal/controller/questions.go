@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Questions (PRD §5.8b). Every question an agent asks — Syre's ask_user tool and the
@@ -330,7 +331,7 @@ func questionText(q store.Question) string {
 				fmt.Fprintf(&b, " [%s]", r.Status)
 			}
 			if r.Excerpt != "" {
-				fmt.Fprintf(&b, " — %s", oneLine(r.Excerpt, 300))
+				fmt.Fprintf(&b, " — %s", textutil.Clip(r.Excerpt, 300))
 			}
 			b.WriteString("\n")
 		}
@@ -435,7 +436,7 @@ func answerNoteText(q store.Question) string {
 			}
 		}
 		s := fmt.Sprintf("Checkout reverted to pre-decision checkpoint (%s) for question %s (%q).%s The user now answers %s.",
-			firstNonEmpty(shortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, oneLine(q.Prompt, 200), prev, answerChoiceText(a))
+			firstNonEmpty(shortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, textutil.Clip(q.Prompt, 200), prev, answerChoiceText(a))
 		if a.Summary != "" {
 			s += " Side conversation: " + a.Summary
 		}
@@ -450,23 +451,14 @@ func answerNoteText(q store.Question) string {
 				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
 			}
 		}
-		s := fmt.Sprintf("Correction to your question %s (%q):%s the user overrides it with %s.", q.SID, oneLine(q.Prompt, 200), prev, answerChoiceText(a))
+		s := fmt.Sprintf("Correction to your question %s (%q):%s the user overrides it with %s.", q.SID, textutil.Clip(q.Prompt, 200), prev, answerChoiceText(a))
 		if a.Summary != "" {
 			s += " Side conversation: " + a.Summary
 		}
 		return s + " Undo anything you did based on the earlier answer if needed, then continue with this one."
 	}
 	return fmt.Sprintf("Answer to your earlier question %s (%q): %s Continue with this answer; don't ask it again.",
-		q.SID, oneLine(q.Prompt, 200), answerResultText(q))
-}
-
-func oneLine(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len([]rune(s)) > max {
-		r := []rune(s)
-		return string(r[:max-1]) + "…"
-	}
-	return s
+		q.SID, textutil.Clip(q.Prompt, 200), answerResultText(q))
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -599,7 +591,7 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 		// The hub knows best that the agent now waits for the user (its tool call shows as
 		// running to the worker).
 		h.setActivity(protocol.SessionActivity{ChatID: chatID, WorkerID: cs.WorkerID, State: protocol.ActivityAsking,
-			Tool: "ask_user", Label: oneLine(q.Prompt, 160), Source: protocol.ActivitySourceHub})
+			Tool: "ask_user", Label: textutil.Clip(q.Prompt, 160), Source: protocol.ActivitySourceHub})
 		if !reused {
 			h.afterQuestionCreated(q)
 		}
@@ -1124,7 +1116,7 @@ func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswer
 	h.broadcastQuestion(ctx, q)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "answered", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", capitalize(describeActor(cause)), q.SID, oneLine(q.Prompt, 120), answerChoiceText(a)),
+		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "clarified": needSummary}),
 	})
 	if needSummary {
@@ -1617,7 +1609,7 @@ func (h *Hub) setAskingActivity(cs store.ChatSession, q store.Question) {
 		WorkerID: cs.WorkerID,
 		State:    protocol.ActivityAsking,
 		Tool:     tool,
-		Label:    oneLine(q.Prompt, 160),
+		Label:    textutil.Clip(q.Prompt, 160),
 		Source:   protocol.ActivitySourceHub,
 	})
 }

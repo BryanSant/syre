@@ -8,6 +8,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // What a dispatch produces (SYR-3AZCZ):
@@ -63,9 +64,9 @@ func (h *Hub) startTaskChat(ctx context.Context, task store.Task, p protocol.Tas
 		now = *task.StartedAt
 	}
 	chatSID, _ := h.store.NewSID(ctx, ids.Chat)
-	title := oneLine(task.Title, 80)
+	title := textutil.Clip(task.Title, 80)
 	if title == "" {
-		title = oneLine(p.Prompt, 80)
+		title = textutil.Clip(p.Prompt, 80)
 	}
 	if title == "" {
 		title = task.IssueTitle

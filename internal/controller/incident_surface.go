@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The Orchestrator's surface of the incident domain (internal/incident): inspect
@@ -35,7 +36,7 @@ func (h *Hub) onIncidentResponded(ctx context.Context, _ events.Meta, ev inciden
 	if ev.RolledBackSID != "" {
 		s += "; rolled back " + ev.RolledBackSID
 	} else if ev.NoRollback != "" {
-		s += "; no rollback: " + oneLine(ev.NoRollback, 60)
+		s += "; no rollback: " + textutil.Clip(ev.NoRollback, 60)
 	}
 	switch ev.Issue {
 	case incident.IssueFiled:
@@ -145,7 +146,7 @@ func incidentListText(list []incident.Incident) string {
 		}
 		b.WriteString("\n" + inc.SID + " " + incidentWhat(inc.Service, inc.Kind, inc.Environment))
 		if inc.Signature != "" {
-			b.WriteString(" `" + oneLine(inc.Signature, 60) + "`")
+			b.WriteString(" `" + textutil.Clip(inc.Signature, 60) + "`")
 		}
 		fmt.Fprintf(&b, " ×%d since %s", inc.Count, inc.OpenedAt.Local().Format("01-02 15:04"))
 		b.WriteString(incidentIssueText(inc))
@@ -186,10 +187,10 @@ func (h *Hub) incidentText(ctx context.Context, incs *incident.Service, inc inci
 		b.WriteString("; flapping")
 	}
 	if inc.Signature != "" {
-		b.WriteString("\nsignature: " + oneLine(inc.Signature, 160))
+		b.WriteString("\nsignature: " + textutil.Clip(inc.Signature, 160))
 	}
 	if inc.Detail != "" {
-		b.WriteString("\ndetail: " + oneLine(inc.Detail, 160))
+		b.WriteString("\ndetail: " + textutil.Clip(inc.Detail, 160))
 	}
 	if issue := strings.TrimPrefix(incidentIssueText(inc), ", "); issue != "" {
 		b.WriteString("\nissue: " + issue)
@@ -203,7 +204,7 @@ func (h *Hub) incidentText(ctx context.Context, incs *incident.Service, inc inci
 		for _, e := range tl {
 			fmt.Fprintf(&b, "\n%s %s", e.At.Local().Format("01-02 15:04"), e.Kind)
 			if e.Note != "" {
-				b.WriteString(": " + oneLine(e.Note, 110))
+				b.WriteString(": " + textutil.Clip(e.Note, 110))
 			}
 		}
 	}

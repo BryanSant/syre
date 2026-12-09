@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook/spec"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // TargetView is a target with its machine's name.
@@ -295,7 +296,8 @@ func (v ApplicationView) Summary() string {
 	if v.Error != "" {
 		e := v.Error
 		if len(e) > 120 {
-			e = e[:117] + "..."
+			e = textutil.TruncateBytes(e, 117) + "..."
+
 		}
 		b.WriteString(": " + e)
 	}

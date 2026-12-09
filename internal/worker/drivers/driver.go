@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"github.com/BryanSant/syre/internal/worker/shellint"
 )
@@ -257,9 +258,6 @@ func TailCleanSummary(raw []byte, maxLines int, maxChars int) string {
 	if len(lines) > maxLines {
 		lines = lines[len(lines)-maxLines:]
 	}
-	out := strings.Join(lines, "\n")
-	if len(out) > maxChars {
-		out = out[len(out)-maxChars:]
-	}
-	return out
+	return textutil.TailBytes(strings.Join(lines, "\n"), maxChars)
+
 }

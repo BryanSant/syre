@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
@@ -90,8 +91,8 @@ func (p *ccExecProcess) StderrTail(max int) string {
 		return ""
 	}
 	s := p.p.Stderr.String()
-	if max > 0 && len(s) > max {
-		s = s[len(s)-max:]
+	if max > 0 {
+		s = textutil.TailBytes(s, max)
 	}
 	return s
 }
@@ -119,8 +120,8 @@ func ccStderrTail(proc ccProcess, saved string, env map[string]string, max int) 
 			tail = live
 		}
 	}
-	if max > 0 && len(tail) > max {
-		tail = tail[len(tail)-max:]
+	if max > 0 {
+		tail = textutil.TailBytes(tail, max)
 	}
 	return tail
 }
@@ -209,23 +210,8 @@ func ccTailLines(s string, n, max int) string {
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
-	out := strings.TrimSpace(strings.Join(lines, "\n"))
-	if len(out) > max {
-		out = out[len(out)-max:]
-	}
-	return out
-}
+	return textutil.TailBytes(strings.TrimSpace(strings.Join(lines, "\n")), max)
 
-// ccTruncate shortens s to at most max bytes (on a rune boundary), marking the cut.
-func ccTruncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	cut := max
-	for cut > 0 && cut < len(s) && (s[cut]&0xC0) == 0x80 {
-		cut--
-	}
-	return s[:cut] + "…"
 }
 
 // ccBuildEnv merges the resolved user shell environment with the account overrides.

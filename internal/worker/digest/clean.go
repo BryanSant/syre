@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 const (
@@ -100,7 +102,7 @@ func CleanLines(raw []byte) []string {
 		if line == "" || isSpinnerOnly(line) {
 			continue
 		}
-		line = truncateRunes(line, maxCleanLineRunes)
+		line = textutil.EllipsizeRunes(line, maxCleanLineRunes)
 		cleaned = append(cleaned, line)
 	}
 
@@ -197,18 +199,4 @@ func ExtractQuestionContext(raw []byte, question string, maxPreceding int) (stri
 		ctxLines = append([]string(nil), lines[start:]...)
 	}
 	return q, ctxLines
-}
-
-func truncateRunes(s string, max int) string {
-	if max <= 0 {
-		return ""
-	}
-	runes := []rune(s)
-	if len(runes) <= max {
-		return s
-	}
-	if max <= 3 {
-		return string(runes[:max])
-	}
-	return strings.TrimSpace(string(runes[:max-3])) + "..."
 }

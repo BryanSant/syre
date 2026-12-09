@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Agent reviewers: a cross-reviewer (autonomy.cross_review) gives a verdict and writes a
@@ -159,7 +160,7 @@ func reviewHeader(intro string, sub Subject, round int, last *Round) string {
 		}
 		fmt.Fprintf(&b, "\nThis is review round %d. In round %d %s %s", round, last.Round, who, verdict)
 		if note := strings.TrimSpace(last.Note); note != "" {
-			b.WriteString(":\n" + clipRunes(note, maxNoteRunes) + "\n")
+			b.WriteString(":\n" + textutil.EllipsizeRunes(note, maxNoteRunes) + "\n")
 		} else {
 			b.WriteString(".\n")
 		}
@@ -253,11 +254,11 @@ func ParseGuide(reply string, repos []string) (summary string, sections []Sectio
 			continue
 		}
 		for _, sec := range g.Sections[:min(len(g.Sections), maxSections)] {
-			title := clipRunes(strings.TrimSpace(sec.Title), maxTitleRunes)
+			title := textutil.EllipsizeRunes(strings.TrimSpace(sec.Title), maxTitleRunes)
 			if title == "" {
 				continue
 			}
-			out := Section{Title: title, Rationale: clipRunes(strings.TrimSpace(sec.Rationale), maxReasonRunes), Refs: []Ref{}}
+			out := Section{Title: title, Rationale: textutil.EllipsizeRunes(strings.TrimSpace(sec.Rationale), maxReasonRunes), Refs: []Ref{}}
 			for _, r := range sec.Refs {
 				if len(out.Refs) == maxRefs {
 					break
@@ -280,9 +281,9 @@ func ParseGuide(reply string, repos []string) (summary string, sections []Sectio
 		if len(sections) == 0 {
 			continue
 		}
-		return clipRunes(strings.TrimSpace(g.Summary), maxSummaryRunes), sections, true
+		return textutil.EllipsizeRunes(strings.TrimSpace(g.Summary), maxSummaryRunes), sections, true
 	}
-	return clipRunes(plainAnswer(lines, blocks), maxSummaryRunes), []Section{}, false
+	return textutil.EllipsizeRunes(plainAnswer(lines, blocks), maxSummaryRunes), []Section{}, false
 }
 
 // plainAnswer is an answer without its verdict line and its json blocks.
@@ -582,7 +583,7 @@ func (s *Service) finishReviewer(ctx context.Context, chatID string, round *Roun
 		body = "Cross-review (" + agent + ") failed (" + notes + "); the run completes without review."
 	case VerdictPending:
 	}
-	s.runs.Comment(ctx, run.IssueID, "review:"+agent, clipRunes(body, commentRunes))
+	s.runs.Comment(ctx, run.IssueID, "review:"+agent, textutil.EllipsizeRunes(body, commentRunes))
 	switch verdict {
 	case VerdictApproved, VerdictFailed, VerdictPending:
 		s.runs.Complete(ctx, run)

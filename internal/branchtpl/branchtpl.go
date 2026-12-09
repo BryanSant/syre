@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Vars are the values a template can use. Empty ones drop out, with the separators
@@ -101,7 +103,8 @@ func Sanitize(s string) string {
 	}
 	out := strings.Join(parts, "/")
 	if len(out) > 120 {
-		out = strings.Trim(out[:120], "-_./")
+		out = strings.Trim(textutil.TruncateBytes(out, 120), "-_./")
+
 	}
 	if out == "@" {
 		return ""

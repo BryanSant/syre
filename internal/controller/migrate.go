@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Task migration (SYR-M7HZ5, SYR-RWCFE; docs/design/transfer-channel.md "Task
@@ -801,7 +802,7 @@ func (m *migration) closeChatAttempt(ctx context.Context) {
 		now := time.Now().UTC()
 		a := store.Attempt{IssueID: m.issue.ID, TaskID: m.task.ID, Attempt: r.Attempt, EndedAt: &now,
 			Status: store.AttemptCanceled, FailureCategory: protocol.ErrKindCanceled,
-			Detail: oneLine("Stopped to migrate to "+m.toName, 500)}
+			Detail: textutil.Clip("Stopped to migrate to "+m.toName, 500)}
 		if cat := m.req.FailureCategory; cat != "" {
 			a.Status, a.FailureCategory = store.AttemptFailed, cat
 		}
@@ -827,7 +828,7 @@ func (m *migration) recordStopCategory(ctx context.Context) {
 	}
 	now := time.Now().UTC()
 	a := store.Attempt{IssueID: m.prev.IssueID, TaskID: m.prev.TaskID, Attempt: m.prev.Attempt,
-		Status: store.AttemptFailed, FailureCategory: cat, Detail: oneLine("Stopped to migrate to "+m.toName+" after "+string(cat), 500)}
+		Status: store.AttemptFailed, FailureCategory: cat, Detail: textutil.Clip("Stopped to migrate to "+m.toName+" after "+string(cat), 500)}
 	if m.prev.EndedAt == nil {
 		a.EndedAt = &now
 	}
@@ -864,7 +865,7 @@ func (m *migration) why(t store.Task) (string, protocol.ErrorKind) {
 			reason = describeActor(m.cause) + " moved it"
 		}
 	}
-	return oneLine(reason, 300), category
+	return textutil.Clip(reason, 300), category
 }
 
 func taskDigest(t store.Task) *protocol.RunDigest {
@@ -915,7 +916,7 @@ func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migr
 		b.WriteString(".\n")
 	}
 	if p := strings.TrimSpace(t.Prompt); p != "" {
-		fmt.Fprintf(&b, "\nThe task was:\n%s\n", truncateRunes(p, 4000))
+		fmt.Fprintf(&b, "\nThe task was:\n%s\n", textutil.EllipsizeRunes(p, 4000))
 	}
 	restored := func(r *migrateRepo) string {
 		if len(r.uncommitted) > 0 {
@@ -953,7 +954,7 @@ func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migr
 		}
 	}
 	if s := strings.TrimSpace(t.Summary); s != "" {
-		fmt.Fprintf(&b, "\nIts last summary: %s\n", oneLine(s, 600))
+		fmt.Fprintf(&b, "\nIts last summary: %s\n", textutil.Clip(s, 600))
 	}
 	b.WriteString("\nPick up where it left off: check the work tree, don't redo finished work, and carry on with the task.\n")
 	return b.String()
@@ -1001,7 +1002,7 @@ const migrateNoteUpdates = 12
 func (m *migration) lastUpdates(ctx context.Context, t store.Task) []string {
 	var out []string
 	add := func(kind, msg string) {
-		msg = oneLine(strings.TrimSpace(msg), 200)
+		msg = textutil.Clip(strings.TrimSpace(msg), 200)
 		if msg == "" || (len(out) > 0 && strings.HasSuffix(out[len(out)-1], msg)) {
 			return
 		}
@@ -1046,14 +1047,6 @@ func shortSHA(s string) string {
 	return s
 }
 
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
-}
-
 // checkoutsOnTarget are the new task's checkouts on B.
 func (m *migration) checkoutsOnTarget() []store.TaskCheckout {
 	out := make([]store.TaskCheckout, 0, len(m.repos))
@@ -1074,7 +1067,7 @@ func (m *migration) newAttempt(ctx context.Context, old store.Task, nt store.Tas
 		TaskID: nt.ID, ChatID: chatID, Attempt: m.n, WorkerID: m.to, AccountID: accountID, Agent: nt.Agent, Model: nt.Model,
 		QueuedAt: &now, StartedAt: &now,
 		Cause: store.AttemptCauseMigration, PrevAttemptID: m.prev.ID,
-		Detail: oneLine(fmt.Sprintf("Migrated from %s (%s): %s", m.fromName, cmp.Or(old.SID, old.ID), m.reason), 500),
+		Detail: textutil.Clip(fmt.Sprintf("Migrated from %s (%s): %s", m.fromName, cmp.Or(old.SID, old.ID), m.reason), 500),
 	}
 	if m.h.taskIsSyreIssue(ctx, old.IssueID) {
 		a.IssueID, a.Attempt = old.IssueID, 0 // the issue's next number
@@ -1101,7 +1094,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		RepoID:         old.RepoID,
 		IssueID:        old.IssueID,
 		SessionKind:    old.SessionKind,
-		Title:          cmp.Or(old.Title, oneLine(old.Prompt, 80)),
+		Title:          cmp.Or(old.Title, textutil.Clip(old.Prompt, 80)),
 		Agent:          old.Agent,
 		Model:          old.Model,
 		RepoPath:       m.res.Workdir,
@@ -1229,7 +1222,7 @@ func (m *migration) closeAttempt(ctx context.Context, taskID string, cause error
 	now := time.Now().UTC()
 	a := store.Attempt{TaskID: taskID, Attempt: m.res.Attempt, Status: store.AttemptFailed,
 		FailureCategory: protocol.ErrKindMigration, EndedAt: &now,
-		Detail: oneLine("Migration to "+m.toName+" failed to start: "+cause.Error(), 500)}
+		Detail: textutil.Clip("Migration to "+m.toName+" failed to start: "+cause.Error(), 500)}
 	if m.h.taskIsSyreIssue(ctx, m.task.IssueID) {
 		a.IssueID = m.task.IssueID
 	}
@@ -1325,7 +1318,7 @@ func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, c
 	if repo != "" && len(m.repos) > 1 {
 		at += " (" + repo + ")"
 	}
-	detail := oneLine(fmt.Sprintf("Migration to %s failed at %s: %v", m.toName, at, cause), 500)
+	detail := textutil.Clip(fmt.Sprintf("Migration to %s failed at %s: %v", m.toName, at, cause), 500)
 	if m.res.AttemptID == "" {
 		now := time.Now().UTC()
 		a := store.Attempt{TaskID: m.task.ID, Attempt: m.n, WorkerID: m.to, Agent: m.task.Agent, Model: m.task.Model,
@@ -1344,8 +1337,8 @@ func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, c
 	summary := fmt.Sprintf("Migrating task %s from %s to %s failed at %s: %v", label, m.fromName, m.toName, at, cause)
 	meta := auditMeta(m.meta())
 	h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: "migrate", Cause: m.cause,
-		WorkerID: m.from, TaskID: m.task.ID, Summary: oneLine(summary, 500), MetaJSON: meta})
+		WorkerID: m.from, TaskID: m.task.ID, Summary: textutil.Clip(summary, 500), MetaJSON: meta})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditTaskMigrateFailed, WorkerID: m.from, WorkerSID: h.workerSID(ctx, m.from),
-		TaskID: m.task.ID, TaskSID: m.task.SID, Message: oneLine(summary, 500), MetaJSON: meta, Cause: &m.cause})
+		TaskID: m.task.ID, TaskSID: m.task.SID, Message: textutil.Clip(summary, 500), MetaJSON: meta, Cause: &m.cause})
 	return fmt.Errorf("migrating task %s failed at %s: %w", label, at, cause)
 }

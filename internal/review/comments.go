@@ -8,12 +8,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Bounds of inline comments.
@@ -249,7 +249,7 @@ func (s *Service) quotes(ctx context.Context, comments []Comment) map[string][]s
 				q = append(q, fmt.Sprintf("%*s   … %d more lines", width, "", end-n+1))
 				break
 			}
-			q = append(q, fmt.Sprintf("%*d | %s", width, n, clipRunes(lines[n-1], quoteRunes)))
+			q = append(q, fmt.Sprintf("%*d | %s", width, n, textutil.EllipsizeRunes(lines[n-1], quoteRunes)))
 		}
 		out[c.ID] = q
 	}
@@ -337,14 +337,6 @@ func codeFence(lines []string) string {
 		}
 	}
 	return strings.Repeat("`", max(3, longest+1))
-}
-
-func clipRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:n-1]) + "…"
 }
 
 // --- outdated comments ---------------------------------------------------------------

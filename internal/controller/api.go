@@ -33,6 +33,7 @@ import (
 	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
 )
@@ -1165,23 +1166,11 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 			Action:   AuditGitCommit,
 			WorkerID: workerID,
 			TaskID:   body.TaskID,
-			Message:  "Git commit " + res.CommitSHA + ": " + firstLine(body.Message),
+			Message:  "Git commit " + res.CommitSHA + ": " + textutil.EllipsizeBytes(textutil.FirstLine(body.Message), 200),
 			MetaJSON: auditMeta(map[string]any{"sha": res.CommitSHA, "workdir": workdir}),
 		})
 	}
 	writeJSON(w, http.StatusOK, res)
-}
-
-// firstLine returns the trimmed first line of s, capped at 200 bytes.
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = strings.TrimSpace(s[:i])
-	}
-	if len(s) > 200 {
-		s = strings.ToValidUTF8(s[:200], "") + "…"
-	}
-	return s
 }
 
 func (s *Server) handleGitCheckoutCleanup(w http.ResponseWriter, r *http.Request) {

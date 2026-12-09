@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Side conversations ("Ask about this", PRD §5.8b). The user asks clarifying questions
@@ -277,12 +278,12 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 			if goal == "" {
 				goal = t
 			}
-			lines = append(lines, "User: "+oneLine(t, 400))
+			lines = append(lines, "User: "+textutil.Clip(t, 400))
 		case protocol.EventMessage:
-			lines = append(lines, "Agent: "+oneLine(ev.Text, 600))
+			lines = append(lines, "Agent: "+textutil.Clip(ev.Text, 600))
 		case protocol.EventToolCall:
 			if ev.ToolCall != nil && (ev.ToolCall.Status == protocol.ToolCompleted || ev.ToolCall.Status == protocol.ToolFailed) {
-				lines = append(lines, "Tool: "+oneLine(firstNonEmpty(ev.ToolCall.Title, ev.ToolCall.Name), 160))
+				lines = append(lines, "Tool: "+textutil.Clip(firstNonEmpty(ev.ToolCall.Title, ev.ToolCall.Name), 160))
 				for _, p := range ev.ToolCall.Paths {
 					if !files[p] {
 						files[p] = true
@@ -298,7 +299,7 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 		}
 	}
 	if goal != "" {
-		fmt.Fprintf(&b, "Its goal (first message of that chat): %s\n", oneLine(goal, 800))
+		fmt.Fprintf(&b, "Its goal (first message of that chat): %s\n", textutil.Clip(goal, 800))
 	}
 	if len(fileOrder) > 0 {
 		if len(fileOrder) > 20 {
@@ -371,7 +372,7 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 			// The fork couldn't start (or answer): let the orchestrator answer instead.
 			reason := "the fork failed"
 			if ev.Error != nil {
-				reason = "the fork failed: " + oneLine(ev.Error.Message, 200)
+				reason = "the fork failed: " + textutil.Clip(ev.Error.Message, 200)
 			}
 			h.questions.mu.Unlock()
 			h.goBackground(func(bctx context.Context) { h.fallbackToOrchestrator(bctx, q.ID, reason) })
@@ -385,7 +386,7 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 		if failed {
 			q.Thread.Status = "failed"
 			if ev.Error != nil {
-				q.Thread.Note = oneLine(ev.Error.Message, 300)
+				q.Thread.Note = textutil.Clip(ev.Error.Message, 300)
 			}
 		}
 		if draft != nil {
@@ -419,7 +420,7 @@ func (h *Hub) threadFailed(ctx context.Context, id, why string) {
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
 	if err == nil && q.Thread != nil {
-		q.Thread.Status, q.Thread.Note = "failed", oneLine(why, 300)
+		q.Thread.Status, q.Thread.Note = "failed", textutil.Clip(why, 300)
 		err = h.store.UpdateQuestion(ctx, q)
 	}
 	h.questions.mu.Unlock()
@@ -547,7 +548,7 @@ func (h *Hub) threadSummary(ctx context.Context, q store.Question) string {
 	select {
 	case s := <-w:
 		s, _ = parseDraft(strings.TrimSpace(s), q)
-		if s = oneLine(s, 600); s != "" {
+		if s = textutil.Clip(s, 600); s != "" {
 			return s
 		}
 	case <-t.C:
@@ -576,7 +577,7 @@ func (h *Hub) plainSummary(ctx context.Context, q store.Question) string {
 	if len(asked) == 0 {
 		return ""
 	}
-	s := fmt.Sprintf("The user asked %q", oneLine(asked[0], 200))
+	s := fmt.Sprintf("The user asked %q", textutil.Clip(asked[0], 200))
 	if len(asked) > 1 {
 		s += fmt.Sprintf(" and %d follow-up question(s)", len(asked)-1)
 	}

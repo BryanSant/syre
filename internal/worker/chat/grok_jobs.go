@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // grokJobCommandMax bounds a background shell's command in a job event.
@@ -65,7 +66,7 @@ func GrokTaskJob(update jsontext.Value) *protocol.AgentJob {
 		}
 		title, _, _ := strings.Cut(strings.TrimSpace(cmp.Or(u.Description, u.Task, u.Label, u.SubagentType)), "\n")
 		return &protocol.AgentJob{TaskID: u.SubagentID, Kind: protocol.JobAgent,
-			Title:     Truncate(Redact(strings.TrimSpace(title)), 160),
+			Title:     textutil.EllipsizeBytes(Redact(strings.TrimSpace(title)), 160),
 			AgentType: u.SubagentType, Background: true, Status: protocol.JobRunning}
 	case "subagent_finished":
 		if u.SubagentID == "" {
@@ -85,8 +86,8 @@ func GrokTaskJob(update jsontext.Value) *protocol.AgentJob {
 		}
 		title, _, _ := strings.Cut(strings.TrimSpace(u.Description), "\n")
 		return &protocol.AgentJob{ToolCallID: u.ToolCallID, TaskID: u.TaskID, Kind: protocol.JobShell,
-			Title:   Truncate(Redact(strings.TrimSpace(title)), 160),
-			Command: Redact(Truncate(u.Command, grokJobCommandMax)), Background: true,
+			Title:   textutil.EllipsizeBytes(Redact(strings.TrimSpace(title)), 160),
+			Command: Redact(textutil.EllipsizeBytes(u.Command, grokJobCommandMax)), Background: true,
 			Status: protocol.JobRunning, OutputFile: u.OutputFile}
 	case "task_completed":
 		s := u.Snapshot

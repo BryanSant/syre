@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -386,7 +387,7 @@ func codexToolCall(id, name, input string) *protocol.AgentToolCall {
 	}
 	if cmds := codexExecCommands(name, input); len(cmds) > 0 {
 		tc.Kind = protocol.ToolExecute
-		tc.Title = "Run: " + chat.Redact(chat.Truncate(strings.Join(cmds, "; "), 200))
+		tc.Title = "Run: " + chat.Redact(textutil.EllipsizeBytes(strings.Join(cmds, "; "), 200))
 		return tc
 	}
 	if name == "spawn_agent" {
@@ -395,7 +396,7 @@ func codexToolCall(id, name, input string) *protocol.AgentToolCall {
 			TaskName string `json:"task_name"`
 		}
 		if unmarshal([]byte(input), &a) == nil && a.TaskName != "" {
-			tc.Title = "Agent: " + chat.Truncate(a.TaskName, 200)
+			tc.Title = "Agent: " + textutil.EllipsizeBytes(a.TaskName, 200)
 		}
 	}
 	return tc

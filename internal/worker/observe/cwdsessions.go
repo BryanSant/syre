@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -99,7 +100,7 @@ func cliToolCall(id, name, input string) *protocol.AgentToolCall {
 	case "bash", "shell", "execute_bash", "execute_cmd":
 		tc.Kind = protocol.ToolExecute
 		if cmd := str("command", "cmd"); cmd != "" {
-			tc.Title = "Run: " + chat.Redact(chat.Truncate(cmd, 200))
+			tc.Title = "Run: " + chat.Redact(textutil.EllipsizeBytes(cmd, 200))
 		}
 	case "read", "fs_read", "read_file":
 		tc.Kind = protocol.ToolRead
@@ -114,7 +115,7 @@ func cliToolCall(id, name, input string) *protocol.AgentToolCall {
 	case "grep", "glob", "find", "ls", "list", "codesearch":
 		tc.Kind = protocol.ToolSearch
 		if q := str("pattern", "query", "path"); q != "" {
-			tc.Title = name + ": " + chat.Truncate(q, 200)
+			tc.Title = name + ": " + textutil.EllipsizeBytes(q, 200)
 		}
 	case "webfetch", "web_fetch", "fetch":
 		tc.Kind = protocol.ToolFetch

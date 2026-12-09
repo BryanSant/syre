@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -28,7 +29,7 @@ func TruncateJSON(s string, max int) string {
 	}
 	root, ok := parseJSONNode(s)
 	if !ok {
-		return ccTruncate(s, max)
+		return textutil.EllipsizeBytes(s, max)
 	}
 	if root.size() <= max {
 		return root.marshal()

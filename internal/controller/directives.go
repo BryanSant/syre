@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 const (
@@ -410,15 +411,6 @@ func directiveActor(c store.Cause) string {
 	return describeActor(c)
 }
 
-func capDirectiveReason(s string) string {
-	s = strings.TrimSpace(s)
-	r := []rune(s)
-	if len(r) > directiveReasonMax {
-		return string(r[:directiveReasonMax])
-	}
-	return s
-}
-
 func (h *Hub) prepareDirective(ctx context.Context, in DirectiveInput) (store.Directive, error) {
 	kind := strings.TrimSpace(in.Kind)
 	if !slices.Contains(store.DirectiveKinds, kind) {
@@ -472,7 +464,7 @@ func (h *Hub) prepareDirective(ctx context.Context, in DirectiveInput) (store.Di
 		Target: target,
 		Params: params,
 		Until:  in.Until,
-		Reason: capDirectiveReason(in.Reason),
+		Reason: textutil.TruncateRunes(strings.TrimSpace(in.Reason), directiveReasonMax),
 	}, nil
 }
 

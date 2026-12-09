@@ -2,6 +2,8 @@ package nowline
 
 import (
 	"strings"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Shell command lines: "cd /x && CI=1 npm test -- --watch=false | tail -20" → "running
@@ -42,7 +44,7 @@ func CommandSummary(cmd string, c Context) string {
 	if prio < prioFS {
 		return ""
 	}
-	return clip(s.text)
+	return textutil.EllipsizeRunes(strings.TrimSpace(s.text), maxLen)
 }
 
 func command(cmd string, c Context) (summary, int) {

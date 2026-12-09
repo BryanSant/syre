@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/tokenbudget"
 )
 
@@ -178,9 +179,8 @@ func (d RunDigest) Text() string {
 	}
 	if EstimateTokens(out) > DigestMaxTokens {
 		maxChars := DigestMaxTokens * 4
-		if len(out) > maxChars {
-			out = out[:maxChars]
-		}
+		out = textutil.TruncateBytes(out, maxChars)
+
 	}
 	return out
 }

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
@@ -772,7 +773,7 @@ func (s *piSession) handleEvent(raw []byte) {
 				Title:  ev.ToolName,
 				Kind:   piToolKind(ev.ToolName),
 				Status: status,
-				Output: truncateBytes(out.String(), acpToolTextMax),
+				Output: textutil.EllipsizeBytes(out.String(), acpToolTextMax),
 			},
 		})
 
@@ -1051,13 +1052,6 @@ func piEncodeImages(paths []string) (out []map[string]string, others []string) {
 		})
 	}
 	return out, others
-}
-
-func truncateBytes(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen] + "…"
 }
 
 // errPiClosed is a call on a Pi process whose output has ended.

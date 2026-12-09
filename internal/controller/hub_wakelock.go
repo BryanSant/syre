@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // defaultHostWakeReason is sent to syred when the browser gives no reason.
@@ -250,9 +251,8 @@ func (r wakeLockRequest) desire() (WakeLockDesire, bool) {
 	if reason == "" {
 		reason = defaultHostWakeReason
 	}
-	if len(reason) > maxHostWakeReasonLen {
-		reason = strings.ToValidUTF8(reason[:maxHostWakeReasonLen], "")
-	}
+	reason = textutil.TruncateBytes(reason, maxHostWakeReasonLen)
+
 	return WakeLockDesire{Enabled: *r.Enabled, Reason: reason}, true
 }
 

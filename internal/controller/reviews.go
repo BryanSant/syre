@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Reviews and delivery (SYR-H50YW): the Work board is private between the user and their
@@ -126,7 +127,7 @@ func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID, decisio
 		return res, fmt.Errorf("%w: say what should change", errBadRequest)
 	}
 	if decision == store.ReviewChangesRequested && note == "" {
-		note = firstLine(prompt)
+		note = textutil.EllipsizeBytes(textutil.FirstLine(prompt), 200)
 	}
 	t, err := h.store.GetTask(ctx, taskID)
 	if err != nil {
@@ -144,7 +145,7 @@ func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID, decisio
 	h.recordReviewDecision(ctx, t, cur)
 	verb := "Approved"
 	if decision == store.ReviewChangesRequested {
-		verb = "Changes requested: " + oneLine(note, 200)
+		verb = "Changes requested: " + textutil.Clip(note, 200)
 	}
 	h.appendTaskEvent(ctx, t.ID, "review", verb)
 	h.recordAudit(ctx, store.AuditEvent{
@@ -280,7 +281,7 @@ func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Tas
 	if svc == nil {
 		return "", "", "", errors.New("no dispatcher")
 	}
-	title := firstNonEmpty(t.Title, firstLine(t.Prompt))
+	title := firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200))
 	follow, err := svc.DispatchTask(ctx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: t.WorkerID},
 		Agent:          t.Agent,
@@ -289,7 +290,7 @@ func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Tas
 		RepoID:         t.RepoID,
 		RepoPath:       firstNonEmpty(t.EffectiveDir, t.Workdir),
 		Branch:         t.Branch,
-		Title:          oneLine("Changes: "+title, 80),
+		Title:          textutil.Clip("Changes: "+title, 80),
 		Prompt:         changeRequestPrompt(t, note),
 		Mode:           "interactive",
 		Origin:         protocol.TaskOriginDirect,
@@ -339,7 +340,7 @@ func (h *Hub) workChat(ctx context.Context, t store.Task) (store.ChatSession, bo
 // changes to finished work.
 func changeRequestPrompt(t store.Task, note string) string {
 	return strings.Join([]string{
-		fmt.Sprintf("Changes requested on %s (%q):", t.SID, firstNonEmpty(t.Title, firstLine(t.Prompt))),
+		fmt.Sprintf("Changes requested on %s (%q):", t.SID, firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200))),
 		strings.TrimSpace(note),
 		"",
 		"The original task was:",
@@ -420,7 +421,7 @@ func acceptanceFromPrompt(prompt string) Acceptance {
 	if len(items) > 0 {
 		return Acceptance{Source: "prompt", Items: items}
 	}
-	if goal := firstLine(prompt); goal != "" {
+	if goal := textutil.EllipsizeBytes(textutil.FirstLine(prompt), 200); goal != "" {
 		return Acceptance{Source: "goal", Items: []store.AcceptanceItem{{Text: goal}}}
 	}
 	return Acceptance{Source: "goal", Items: []store.AcceptanceItem{}}

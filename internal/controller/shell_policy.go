@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Dangling-shell remedy (SYR-DCEZV; docs/design/activity.md "Shells left running"). A
@@ -250,7 +251,7 @@ func (h *Hub) shellSessionInfoFor(ctx context.Context, a protocol.SessionActivit
 	if err != nil {
 		return in, false
 	}
-	in.title = firstNonEmpty(t.Title, oneLine(firstLine(t.Prompt), 80), "task "+t.SID)
+	in.title = firstNonEmpty(t.Title, textutil.Clip(textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), 80), "task "+t.SID)
 	in.workerID, in.keep = t.WorkerID, t.Keep
 	in.canAsk = !protocol.IsTerminalTaskStatus(t.Status) && t.Status != protocol.TaskStatusSuspended
 	in.projectID = t.ProjectID

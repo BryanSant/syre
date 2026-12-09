@@ -1,6 +1,7 @@
 package textutil
 
 import (
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -113,5 +114,20 @@ func TestClip(t *testing.T) {
 	}
 	if got := Clip("héllo wörld again", 8); got != "héllo w…" {
 		t.Errorf("Clip cut = %q", got)
+	}
+}
+
+func TestLogTailOfOutput(t *testing.T) {
+	if got := LogTail("short\n", 100); got != "short\n" {
+		t.Fatalf("short output: %q", got)
+	}
+	out := strings.Repeat("ünïcode line\n", 600)
+	got := LogTail(out, 4096)
+	if len(got) > 4096 || !strings.HasPrefix(got, "ünïcode line\n") || !strings.HasSuffix(got, "ünïcode line\n") || !utf8.ValidString(got) {
+		t.Fatalf("tail of %d bytes starts %q", len(got), got[:20])
+	}
+	// No line starts in the tail: it still starts on a whole rune.
+	if got := LogTail(strings.Repeat("ü", 100), 51); !utf8.ValidString(got) || len(got) != 50 {
+		t.Fatalf("tail without a line = %q", got)
 	}
 }

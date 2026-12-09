@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // SuiteVersion changes when scenarios or their scoring change, so scores are compared
@@ -193,7 +195,7 @@ func (rep *Report) Markdown() string {
 	for _, s := range rep.Scenarios {
 		fmt.Fprintf(&b, "\n## %s (`%s`)\n\n", s.Title, s.Name)
 		if s.Error != "" {
-			fmt.Fprintf(&b, "Error: `%s`\n\n", oneLine(s.Error))
+			fmt.Fprintf(&b, "Error: `%s`\n\n", textutil.EllipsizeBytes(textutil.OneLine(s.Error), 400))
 		}
 		for _, c := range s.Checks {
 			mark := "x"
@@ -206,12 +208,12 @@ func (rep *Report) Markdown() string {
 			}
 			fmt.Fprintf(&b, "- [%s] %s, %d%s", mark, c.Name, c.Weight, req)
 			if c.Detail != "" {
-				fmt.Fprintf(&b, ": %s", oneLine(c.Detail))
+				fmt.Fprintf(&b, ": %s", textutil.EllipsizeBytes(textutil.OneLine(c.Detail), 400))
 			}
 			b.WriteString("\n")
 		}
 		for _, o := range s.Outcomes {
-			fmt.Fprintf(&b, "\n> %s\n", oneLine(o.Summary))
+			fmt.Fprintf(&b, "\n> %s\n", textutil.EllipsizeBytes(textutil.OneLine(o.Summary), 400))
 		}
 		if len(s.Calls) > 0 {
 			fmt.Fprintf(&b, "\nCalls: %s\n", strings.Join(s.Calls, " → "))
@@ -225,14 +227,6 @@ func pct(a, b int) string {
 		return "n/a"
 	}
 	return fmt.Sprintf("%.0f%%", 100*float64(a)/float64(b))
-}
-
-func oneLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > 400 {
-		s = s[:400] + "…"
-	}
-	return s
 }
 
 // Write writes sched-eval.json and sched-eval.md into dir.

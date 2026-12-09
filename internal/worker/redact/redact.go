@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 // secretPatterns match credentials that commonly leak into CLI stderr and error text.
@@ -63,22 +62,6 @@ func Values(s string, values []string) string {
 		}
 	}
 	return Secrets(s)
-}
-
-// Tail is the end of command output s that a report carries: at most max bytes,
-// starting on a line when one starts in it, and on a whole rune.
-func Tail(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	s = s[len(s)-max:]
-	if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
-		s = s[i+1:]
-	}
-	for len(s) > 0 && !utf8.RuneStart(s[0]) {
-		s = s[1:]
-	}
-	return s
 }
 
 var secretEnvKey = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|AUTH)`)

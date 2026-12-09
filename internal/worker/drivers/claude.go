@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 func init() {
@@ -340,7 +341,7 @@ func (d *ClaudeDriver) parseJSONLLine(taskID string, raw []byte, emit func(Telem
 			case "bash":
 				if cmd, ok := b.Input["command"].(string); ok {
 					if len(cmd) > 120 {
-						cmd = cmd[:120] + "..."
+						cmd = textutil.TruncateBytes(cmd, 120) + "..."
 					}
 					msg = fmt.Sprintf("Bash: %s", cmd)
 				}
@@ -364,7 +365,8 @@ func (d *ClaudeDriver) parseJSONLLine(taskID string, raw []byte, emit func(Telem
 func (d *ClaudeDriver) ExtractSummary(_ context.Context, opts SummaryOptions) string {
 	if s := d.getAndClearState(opts.TaskID); s != "" {
 		if len(s) > 2000 {
-			return s[:2000] + "..."
+			return textutil.TruncateBytes(s, 2000) + "..."
+
 		}
 		return s
 	}

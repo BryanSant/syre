@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // MaxSummaryChars caps RunDigest.Summary length.
@@ -68,7 +69,7 @@ func Build(in Input) protocol.RunDigest {
 		msgSource = in.Summary
 	}
 	d.Interface = ExtractInterface(msgSource)
-	d.Summary = truncateRunes(strings.TrimSpace(StripANSI(in.Summary)), MaxSummaryChars)
+	d.Summary = textutil.EllipsizeRunes(strings.TrimSpace(StripANSI(in.Summary)), MaxSummaryChars)
 
 	switch d.Status {
 	case protocol.DigestStatusFailed:
@@ -206,7 +207,7 @@ func ExtractInterface(msg string) string {
 			val := strings.TrimSpace(m[1])
 			val = strings.Trim(val, `"'*`)
 			if val != "" && !strings.EqualFold(val, "none") && !strings.EqualFold(val, "n/a") {
-				return truncateRunes(val, 140)
+				return textutil.EllipsizeRunes(val, 140)
 			}
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/nowline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Session activity (SYR-NAYVC): syred derives it from engine streams and session logs
@@ -195,7 +196,7 @@ func (h *Hub) onSessionActivity(ctx context.Context, wc *workerConn, env protoco
 	if a.ChatID != "" && a.State == protocol.ActivityDone && h.hasPendingQuestions(ctx, a.ChatID) {
 		return // parked waiting on an open question; keep ActivityAsking
 	}
-	a.Label = oneLine(a.Label, maxActivityLabel(a.Label))
+	a.Label = textutil.Clip(a.Label, maxActivityLabel(a.Label))
 	h.setActivity(a)
 }
 
@@ -239,7 +240,7 @@ func (h *Hub) taskStatusActivity(t store.Task) {
 			a.Settlement = protocol.ExtractLastParagraph(t.Summary, protocol.MaxSettlementRunes)
 		}
 	case protocol.TaskStatusFailed:
-		a.State, a.Label = protocol.ActivityError, oneLine(firstNonEmpty(firstLine(t.Summary), "Failed"), 160)
+		a.State, a.Label = protocol.ActivityError, textutil.Clip(firstNonEmpty(textutil.EllipsizeBytes(textutil.FirstLine(t.Summary), 200), "Failed"), 160)
 	default:
 		return
 	}
@@ -285,7 +286,7 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 	default:
 		return a, false
 	}
-	a.Label = oneLine(a.Label, 160)
+	a.Label = textutil.Clip(a.Label, 160)
 	return a, true
 }
 
@@ -297,7 +298,7 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 	case protocol.EventError:
 		a.State, a.Label = protocol.ActivityError, "Failed"
 		if ev.Error != nil && ev.Error.Message != "" {
-			a.Label = oneLine(ev.Error.Message, 160)
+			a.Label = textutil.Clip(ev.Error.Message, 160)
 		}
 	case protocol.EventTurnEnd:
 		if cs.Status == protocol.ChatStatusAwaitingDecision {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/activity"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/ownership"
@@ -139,7 +140,7 @@ func SubagentNowFromEvents(evs []protocol.AgentChatEvent) (state protocol.Activi
 	}
 	for i := len(order) - 1; i >= 0; i-- {
 		if tc := running[order[i]]; tc != nil {
-			return protocol.ActivityWorking, chat.Truncate(cmp.Or(tc.Title, tc.Name), 160)
+			return protocol.ActivityWorking, textutil.EllipsizeBytes(cmp.Or(tc.Title, tc.Name), 160)
 		}
 	}
 	if last == "message" {
@@ -206,7 +207,7 @@ func ListSubagents(agent, sessionPath string) []SubagentEntry {
 			continue
 		}
 		e := SubagentEntry{AgentID: strings.TrimPrefix(filepath.Base(strings.TrimSuffix(tr, ".jsonl")), "agent-"),
-			ToolUseID: meta.ToolUseID, ParentAgentID: meta.ParentAgentID, Title: oneLineCut(meta.Description, 160),
+			ToolUseID: meta.ToolUseID, ParentAgentID: meta.ParentAgentID, Title: textutil.EllipsizeBytes(textutil.FirstLine(meta.Description), 160),
 			AgentType: meta.AgentType, Background: meta.background(), Finished: meta.Finished}
 		out = append(out, e)
 	}
@@ -364,7 +365,7 @@ func (claudeSubagentReader) PollSubagent(_ context.Context, sessionPath, _ strin
 	}
 	snap := SubagentSnap{Found: true, HasOutput: true}
 	meta := readClaudeSubagentMeta(tr)
-	snap.AgentType, snap.Title, snap.Background = meta.AgentType, oneLineCut(meta.Description, 160), meta.background()
+	snap.AgentType, snap.Title, snap.Background = meta.AgentType, textutil.EllipsizeBytes(textutil.FirstLine(meta.Description), 160), meta.background()
 	if meta.Finished && (j.Background || meta.background()) {
 		// A foreground sub-agent ends with its call; a background one when claude says.
 		snap.Finished, snap.Status = true, protocol.JobDone

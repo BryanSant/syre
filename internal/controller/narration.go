@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Project narration (SYR-H5BXK): the orchestrator states each project's current goal (its
@@ -168,7 +169,7 @@ func (h *Hub) resolveTaskIssue(taskID, issueID string) {
 		if json.Unmarshal(raw, &t) != nil || strings.TrimSpace(t.Title) == "" {
 			return
 		}
-		if err := h.store.SetTaskIssue(ctx, taskID, issueID, oneLine(t.Title, 160)); err != nil {
+		if err := h.store.SetTaskIssue(ctx, taskID, issueID, textutil.Clip(t.Title, 160)); err != nil {
 			return
 		}
 		if updated, err := h.store.GetTask(ctx, taskID); err == nil {

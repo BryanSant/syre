@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -1175,7 +1176,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		open.Container = h.issueContainerSpec(ctx, cs.IssueID)
 		open.IssueSID, open.Bindings = h.issueChatBindings(ctx, cs.IssueID, cs.WorkerID)
 		if tk, err := h.store.GetIssue(ctx, cs.IssueID); err == nil {
-			open.VerifyCmd = singleLine(tk.VerifyCmd)
+			open.VerifyCmd = textutil.OneLine(tk.VerifyCmd)
 		}
 		open.VerifyTimeoutSeconds = int(h.verifyTimeout(ctx) / time.Second)
 		if protocol.CanonicalApprovalMode(open.ApprovalMode) != protocol.ApprovalModePlan &&
@@ -2091,21 +2092,15 @@ func chatTitleAcceptsAgent(cs store.ChatSession) bool {
 // whitespace collapsed, capped at maxRunes (adding a trailing ellipsis when cut).
 func firstNonEmptyChatLine(s string, maxRunes int) string {
 	for line := range strings.SplitSeq(s, "\n") {
-		clean := strings.Join(strings.Fields(line), " ")
+		clean := textutil.OneLine(line)
 		if clean == "" {
 			continue
 		}
 		if maxRunes <= 0 {
 			return clean
 		}
-		runes := []rune(clean)
-		if len(runes) <= maxRunes {
-			return clean
-		}
-		if maxRunes <= 1 {
-			return "…"
-		}
-		return strings.TrimRight(string(runes[:maxRunes-1]), " ") + "…"
+		return textutil.EllipsizeRunes(clean, maxRunes)
+
 	}
 	return ""
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Declared waits (docs/design/stall-handling.md): how a legitimate wait is told apart from
@@ -83,7 +84,7 @@ func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.Wait
 	if minutes <= 0 || minutes > maxWaitMinutes {
 		return "", fmt.Errorf("give how long to wait in minutes (1 to %d)", maxWaitMinutes)
 	}
-	what = oneLine(strings.TrimSpace(what), 120)
+	what = textutil.Clip(strings.TrimSpace(what), 120)
 	if kind == protocol.WaitingOn && what == "" {
 		return "", errors.New("say what you are waiting on (what)")
 	}
@@ -421,7 +422,7 @@ func (h *Hub) stallAllowWait(ctx context.Context, chatID string, minutes int, re
 	default:
 		what := "a longer wait the Orchestrator allowed"
 		if s := strings.TrimSpace(reason); s != "" {
-			what = oneLine(s, 120)
+			what = textutil.Clip(s, 120)
 		}
 		w = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: what, DeclaredAt: now, Until: now.Add(grant)}
 		d.View.Wait = w

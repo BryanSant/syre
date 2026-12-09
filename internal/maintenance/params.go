@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/maintenance/probe"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Params are a schedule's kind's parameters and thresholds. Exactly the field of its kind
@@ -285,7 +286,7 @@ func isWindowsAbs(p string) bool {
 // measured ("" when something was).
 func judge(s Schedule, m protocol.MaintenanceMeasure, errMsg string, now time.Time) (Verdict, string) {
 	if errMsg != "" {
-		return VerdictError, clipFront(oneLine(errMsg), 300)
+		return VerdictError, textutil.EllipsizeBytes(textutil.FirstLine(errMsg), 300)
 	}
 	missing := func() (Verdict, string) {
 		return VerdictError, "the " + string(s.Kind) + " check reported no measurement"
@@ -344,7 +345,7 @@ func judge(s Schedule, m protocol.MaintenanceMeasure, errMsg string, now time.Ti
 			lag := now.Sub(since)
 			sum := fmt.Sprintf("the mirror of %s on %s has lagged for %s", b.Repo, b.Machine, roundHours(lag))
 			if b.MirrorError != "" {
-				sum += " (" + clipFront(oneLine(b.MirrorError), 120) + ")"
+				sum += " (" + textutil.EllipsizeBytes(textutil.FirstLine(b.MirrorError), 120) + ")"
 			}
 			return level(lag >= hours(p.FailHours), lag >= hours(p.WarnHours)), sum + thresholds
 		}
@@ -406,21 +407,4 @@ func shortSHA(sha string) string {
 		return sha[:12]
 	}
 	return sha
-}
-
-// oneLine is s's first line.
-func oneLine(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return s
-}
-
-// clipFront cuts s to its first n bytes (at a character start), marking the cut.
-func clipFront(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n] + "…"
 }

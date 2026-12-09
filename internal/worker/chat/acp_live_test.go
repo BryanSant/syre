@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 func liveAgents(t *testing.T) []string {
@@ -62,7 +63,7 @@ func logEvents(t *testing.T, evs []protocol.AgentChatEvent) {
 	for _, ev := range evs {
 		switch ev.Kind {
 		case protocol.EventMessageDelta, protocol.EventThoughtDelta:
-			t.Logf("  %s %q", ev.Kind, truncate(ev.Text, 80))
+			t.Logf("  %s %q", ev.Kind, textutil.EllipsizeBytes(ev.Text, 80))
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessage, protocol.EventToolCall,
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
@@ -85,7 +86,7 @@ func TestLiveACPProbe(t *testing.T) {
 				models = append(models, m.ID+"["+effortIDs(m)+"]")
 			}
 			t.Logf("probe %s in %s: version=%s auth=%+v plan=%q default=%s source=%s models(%d)=%s",
-				agent, time.Since(start).Round(time.Millisecond), got.Version, got.Auth, got.Plan, got.DefaultModel, got.ModelsSource, len(models), truncate(strings.Join(models, " "), 600))
+				agent, time.Since(start).Round(time.Millisecond), got.Version, got.Auth, got.Plan, got.DefaultModel, got.ModelsSource, len(models), textutil.EllipsizeBytes(strings.Join(models, " "), 600))
 			if got.Auth.State != protocol.AuthOK || len(got.Models) == 0 {
 				t.Errorf("probe failed: %+v", got.Auth)
 			}

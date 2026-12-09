@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
@@ -262,7 +263,7 @@ func copilotYAMLField(b []byte, prefix string, maxLen int) string {
 		if strings.HasPrefix(s, "|") || strings.HasPrefix(s, ">") {
 			return "" // a block scalar: its text is on the lines below, not read here
 		}
-		return chat.Truncate(s, maxLen)
+		return textutil.EllipsizeBytes(s, maxLen)
 	}
 	return ""
 }
@@ -414,7 +415,7 @@ func (p *copilotPermission) elicitation(id string) *protocol.AgentElicitation {
 		Title:    copilotWaitingText(title),
 		ToolCall: tc,
 		Permission: &protocol.AgentPermission{
-			Summary: chat.Redact(chat.Truncate(p.Intention, 500)),
+			Summary: chat.Redact(textutil.EllipsizeBytes(p.Intention, 500)),
 		},
 	}
 	protocol.NormalizePermission(el)
@@ -447,7 +448,7 @@ func copilotPromptTool(name string, args jsontext.Value) string {
 
 // copilotWaitingText is Waiting text on one line, redacted and capped.
 func copilotWaitingText(s string) string {
-	return chat.Redact(chat.Truncate(strings.Join(strings.Fields(s), " "), 200))
+	return chat.Redact(textutil.EllipsizeBytes(strings.Join(strings.Fields(s), " "), 200))
 }
 
 // copilotPrompt is a prompt waiting for the user: a permission request (by request id)
@@ -486,7 +487,7 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 	case "bash", "powershell", "shell", "write_bash", "write_powershell":
 		tc.Kind = protocol.ToolExecute
 		if a.Command != "" {
-			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.Command, 200))
+			tc.Title = "Run: " + chat.Redact(textutil.EllipsizeBytes(a.Command, 200))
 		}
 	case "edit", "create", "str_replace_editor", "str_replace", "write", "apply_patch":
 		tc.Kind = protocol.ToolEdit
@@ -507,7 +508,7 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 	case "task", "agent":
 		tc.Kind = protocol.ToolThink
 		if a.Description != "" && title == "" {
-			tc.Title = "Agent: " + chat.Truncate(a.Description, 200)
+			tc.Title = "Agent: " + textutil.EllipsizeBytes(a.Description, 200)
 		}
 	}
 	return tc

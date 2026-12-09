@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // sessionLogPollInterval is how often drivers re-read their agent's session log.
@@ -117,9 +119,9 @@ func scanCLIOutput(line string) (TelemetryEvent, bool) {
 	lower := strings.ToLower(clean)
 	switch {
 	case strings.HasPrefix(lower, "error:"):
-		return TelemetryEvent{Kind: "error", Message: truncateRunes(clean, 300)}, true
+		return TelemetryEvent{Kind: "error", Message: textutil.EllipsizeRunes(clean, 300)}, true
 	case strings.Contains(lower, "[y/n]"):
-		return TelemetryEvent{Kind: "waiting_input", Message: truncateRunes(clean, 300)}, true
+		return TelemetryEvent{Kind: "waiting_input", Message: textutil.EllipsizeRunes(clean, 300)}, true
 	}
 	return TelemetryEvent{}, false
 }
@@ -129,7 +131,7 @@ func scanCLIOutput(line string) (TelemetryEvent, bool) {
 // with cursor addressing, so an interactive tail is not usable), else the exit code.
 func sessionSummary(agent, lastMessage string, interactive bool, opts SummaryOptions) string {
 	if lastMessage != "" {
-		return truncateRunes(lastMessage, 2000)
+		return textutil.EllipsizeRunes(lastMessage, 2000)
 	}
 	if opts.RingSnapshot != nil && !interactive {
 		if tail := TailCleanSummary(opts.RingSnapshot(), 15, 1500); tail != "" {

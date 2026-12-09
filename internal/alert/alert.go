@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Errors of the Service. Wrapped errors say what was wrong.
@@ -181,10 +182,8 @@ func (a Alert) Detail(source string) string {
 	if a.URL != "" {
 		d += " " + a.URL
 	}
-	if len(d) > 1000 {
-		d = d[:1000]
-	}
-	return d
+	return textutil.TruncateBytes(d, 1000)
+
 }
 
 // labelsKey is a stable key of a label set.

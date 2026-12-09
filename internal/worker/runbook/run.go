@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook/spec"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
@@ -276,5 +277,5 @@ func runStep(ctx context.Context, r Runner, i int, st protocol.RunbookStep, plan
 
 // Tail is the last protocol.RunbookTailMax bytes of out, redacted.
 func Tail(out []byte) string {
-	return redact.Tail(redact.Secrets(strings.ToValidUTF8(string(out), "?")), protocol.RunbookTailMax)
+	return textutil.LogTail(redact.Secrets(strings.ToValidUTF8(string(out), "?")), protocol.RunbookTailMax)
 }

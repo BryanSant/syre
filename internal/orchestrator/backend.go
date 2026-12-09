@@ -10,12 +10,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // maxTurns bounds LLM round-trips (tool-calling rounds) per user message.
@@ -269,17 +269,8 @@ func capToolResultReplay(s string) string {
 	if len(s) <= toolResultReplayCap {
 		return s
 	}
-	budget := toolResultReplayCap - len(toolResultReplayNote)
-	if budget < 0 {
-		budget = 0
-	}
-	if budget > len(s) {
-		budget = len(s)
-	}
-	for budget > 0 && !utf8.RuneStart(s[budget]) {
-		budget--
-	}
-	return s[:budget] + toolResultReplayNote
+	return textutil.TruncateBytes(s, toolResultReplayCap-len(toolResultReplayNote)) + toolResultReplayNote
+
 }
 
 // sanitizeToolCalls makes every tool call safe to persist and replay: missing
@@ -302,7 +293,7 @@ func sanitizeToolCalls(calls []ToolCall) map[int]string {
 		if json.Unmarshal(args, &obj) != nil {
 			preview := string(args)
 			if len(preview) > 200 {
-				preview = preview[:200] + "..."
+				preview = textutil.TruncateBytes(preview, 200) + "..."
 			}
 			invalid[i] = fmt.Sprintf("invalid tool arguments: expected a JSON object, got %q; the call was not executed. Retry with valid JSON arguments.", preview)
 			tc.Arguments = jsontext.Value("{}")
@@ -448,7 +439,8 @@ func compactOverflowDigest(rows []store.ChatMessage) string {
 			continue
 		}
 		if len(text) > 140 {
-			text = text[:140] + "..."
+			text = textutil.TruncateBytes(text, 140) + "..."
+
 		}
 		lines = append(lines, fmt.Sprintf("- %s: %s", r.Role, strings.ReplaceAll(text, "\n", " ")))
 	}

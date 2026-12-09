@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -128,7 +129,7 @@ func (r Result) Digest() *protocol.DigestVerify {
 	for _, s := range r.Steps {
 		parts = append(parts, labelled(s.Name, s.Run))
 	}
-	d.Cmd = capRunes(strings.Join(parts, "; "), maxDigestCmd)
+	d.Cmd = textutil.EllipsizeRunes(strings.Join(parts, "; "), maxDigestCmd)
 	return d
 }
 
@@ -363,12 +364,4 @@ func labelLines(name, s string) string {
 		}
 	}
 	return b.String()
-}
-
-func capRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
 }

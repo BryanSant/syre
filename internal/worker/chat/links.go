@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // MergeLinks appends next into cur, deduplicating by ID, URL, or Path while keeping the
@@ -77,7 +78,7 @@ func ArtifactFileLink(path, title string) (protocol.AgentLink, bool) {
 	}
 	return protocol.AgentLink{
 		Path:  clean,
-		Title: ccTruncate(title, 200),
+		Title: textutil.EllipsizeBytes(title, 200),
 		Kind:  protocol.LinkFile,
 		ID:    clean,
 	}, true
@@ -187,7 +188,7 @@ func acpBlockLink(b *acpContentBlock) (protocol.AgentLink, bool) {
 		}
 		return protocol.AgentLink{
 			URL:   b.URI,
-			Title: ccTruncate(strings.TrimSpace(b.Name), 200),
+			Title: textutil.EllipsizeBytes(strings.TrimSpace(b.Name), 200),
 			Kind:  kind,
 			ID:    b.URI,
 		}, true
@@ -277,7 +278,7 @@ func artifactReplyLink(text string, artifactTool bool) (protocol.AgentLink, bool
 // segment after /artifact/) as its id until a reply's slug replaces it. Links match on
 // URL too, so a publish and a later edit of one artifact stay one link either way.
 func artifactURLLink(u, title string) protocol.AgentLink {
-	link := protocol.AgentLink{URL: u, Title: ccTruncate(strings.TrimSpace(title), 200), Kind: protocol.LinkExternal, ID: u}
+	link := protocol.AgentLink{URL: u, Title: textutil.EllipsizeBytes(strings.TrimSpace(title), 200), Kind: protocol.LinkExternal, ID: u}
 	if isClaudeArtifactURL(u) {
 		link.Kind = protocol.LinkArtifact
 		if p, err := url.Parse(u); err == nil {

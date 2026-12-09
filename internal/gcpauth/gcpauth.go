@@ -23,6 +23,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Scopes Syre asks for.
@@ -151,9 +153,8 @@ func (k ServiceAccount) Token(ctx context.Context, hc *http.Client, scope string
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
-		if len(msg) > 300 {
-			msg = msg[:300]
-		}
+		msg = textutil.TruncateBytes(msg, 300)
+
 		return Token{}, fmt.Errorf("the Google token endpoint answered %d: %s", resp.StatusCode, msg)
 	}
 	var out struct {

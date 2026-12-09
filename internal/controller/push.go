@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Web Push (SYR-Z15J6): the hub notifies every signed-in device that subscribed, desktop
@@ -300,7 +301,7 @@ func (h *Hub) sendPush(ctx context.Context, s store.PushSubscription, m pushMess
 }
 
 func shortErr(err error) string {
-	return truncateRunes(err.Error(), 200)
+	return textutil.EllipsizeRunes(err.Error(), 200)
 }
 
 // pushSubscriber is the VAPID contact: the hub's public URL, else a neutral one (no
@@ -426,8 +427,6 @@ func (s *Server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func shortUA(ua string) string {
-	if len(ua) > 200 {
-		return ua[:200]
-	}
-	return ua
+	return textutil.TruncateBytes(ua, 200)
+
 }

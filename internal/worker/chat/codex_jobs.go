@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Background jobs and sub-agents of codex chats (SYR-GHNQ5).
@@ -152,7 +153,7 @@ func (s *codexSession) backgroundExecs(tid, itemID, processID string) {
 		}
 		e.job = true
 		jobs = append(jobs, started{e.seq, &protocol.AgentJob{ToolCallID: id, TaskID: e.processID, Kind: protocol.JobShell,
-			Command: ccTruncate(ccRedact(e.command, s.acct.Env), 2000), Background: true, Status: protocol.JobRunning}})
+			Command: textutil.EllipsizeBytes(ccRedact(e.command, s.acct.Env), 2000), Background: true, Status: protocol.JobRunning}})
 	}
 	s.mu.Unlock()
 	sort.Slice(jobs, func(i, j int) bool { return jobs[i].seq < jobs[j].seq })
@@ -171,7 +172,7 @@ func (s *codexSession) endTurnExecs(t *codexTurn) {
 		if e.turn != t.id {
 			continue
 		}
-		tc := &protocol.AgentToolCall{ID: id, Name: "exec", Kind: protocol.ToolExecute, Title: "Run: " + ccTruncate(strings.TrimSpace(e.command), 200)}
+		tc := &protocol.AgentToolCall{ID: id, Name: "exec", Kind: protocol.ToolExecute, Title: "Run: " + textutil.EllipsizeBytes(strings.TrimSpace(e.command), 200)}
 		if prev := t.items[id]; prev != nil {
 			cp := *prev
 			tc = &cp
@@ -285,7 +286,7 @@ func (s *codexSession) collabCall(tid string, it codexItem) {
 	if it.Tool == "spawnAgent" && it.Status == "completed" {
 		title := "Sub-agent"
 		if it.Prompt != nil {
-			if p := ccTruncate(strings.Join(strings.Fields(*it.Prompt), " "), 80); p != "" {
+			if p := textutil.EllipsizeBytes(strings.Join(strings.Fields(*it.Prompt), " "), 80); p != "" {
 				title = p
 			}
 		}
@@ -356,7 +357,7 @@ func (s *codexSession) onChildNotify(t *codexTurn, thread, method string, params
 			return
 		}
 		if tc.Output != "" {
-			tc.Output = ccTruncate(ccRedact(tc.Output, s.acct.Env), claudeOutputMax)
+			tc.Output = textutil.EllipsizeBytes(ccRedact(tc.Output, s.acct.Env), claudeOutputMax)
 		}
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: t.id, ParentToolCallID: parent, ToolCall: tc})
 	case "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":

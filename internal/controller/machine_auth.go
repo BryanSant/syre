@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/google/uuid"
 )
 
@@ -505,10 +506,9 @@ func cleanLabel(v, def string) string {
 		}
 		return r
 	}, strings.TrimSpace(v))
-	if r := []rune(v); len(r) > 64 {
-		v = string(r[:64])
-	}
+	v = textutil.TruncateRunes(v, 64)
 	if v == "" {
+
 		return def
 	}
 	return v

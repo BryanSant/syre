@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/BryanSant/syre/internal/desktop"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/winapp"
 	"github.com/wailsapp/go-webview2/webviewloader"
 )
@@ -439,10 +440,8 @@ func redactURL(u string) string {
 	if strings.Contains(u, "/pair/") {
 		u = u[:strings.Index(u, "/pair/")] + "/pair/…"
 	}
-	if len(u) > 200 {
-		u = u[:200] + "…"
-	}
-	return u
+	return textutil.EllipsizeBytes(u, 200)
+
 }
 
 // navigationCompleted: a hub page is up; a toast click that started the app opens

@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The Orchestrator's surface of the deploy domain (internal/deploy): manage_work
@@ -46,7 +47,7 @@ func (h *Hub) onDeployFinished(ctx context.Context, _ events.Meta, ev deploy.Dep
 		s += " failed to apply"
 	}
 	if ev.Error != "" {
-		s += ": " + oneLine(ev.Error, 120)
+		s += ": " + textutil.Clip(ev.Error, 120)
 	}
 	h.recordProjectPulse(ctx, protocol.PulseTriggerDeployRolledBack, ev.ProjectID, "", s)
 	return nil
@@ -158,7 +159,7 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 				p += " health " + string(t.Health)
 			}
 			if t.Error != "" {
-				p += ": " + oneLine(t.Error, 120)
+				p += ": " + textutil.Clip(t.Error, 120)
 			}
 			parts = append(parts, p)
 			if tail == "" && t.LogTail != "" {
@@ -176,7 +177,7 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 				b.WriteString(" (already pinned)")
 			}
 		case g.Error != "":
-			fmt.Fprintf(&b, "try %d failed: %s", g.Attempts, oneLine(g.Error, 120))
+			fmt.Fprintf(&b, "try %d failed: %s", g.Attempts, textutil.Clip(g.Error, 120))
 		}
 		if a := g.Argo; a != nil {
 			fmt.Fprintf(&b, "; argo %s %s at %s", a.Sync, a.Health, shortSHA(a.Revision))
@@ -208,7 +209,7 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 		b.WriteString("\nservices: " + strings.Join(parts, ", "))
 	}
 	if v.Error != "" {
-		b.WriteString("\nerror: " + oneLine(v.Error, 200))
+		b.WriteString("\nerror: " + textutil.Clip(v.Error, 200))
 	}
 	if tail != "" {
 		b.WriteString("\nlog tail:\n" + lastLines(tail, 6, 480))
@@ -222,11 +223,8 @@ func lastLines(s string, n, max int) string {
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
-	out := strings.Join(lines, "\n")
-	if len(out) > max {
-		out = out[len(out)-max:]
-	}
-	return out
+	return textutil.TailBytes(strings.Join(lines, "\n"), max)
+
 }
 
 // releaseText is one release for inspect.
@@ -305,7 +303,7 @@ func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj 
 			}
 			fmt.Fprintf(&b, "head %s@%s %s (%s)", hd.Repo, shortSHA(hd.SHA), state, hd.RunSID)
 			if hd.Problem != "" {
-				b.WriteString(": " + oneLine(hd.Problem, 160))
+				b.WriteString(": " + textutil.Clip(hd.Problem, 160))
 			}
 			b.WriteString("\n")
 		}

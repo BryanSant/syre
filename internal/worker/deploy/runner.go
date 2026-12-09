@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Runner runs the service manager's commands (systemctl, loginctl, journalctl). Tests
@@ -46,9 +47,8 @@ func (r execRunner) Run(ctx context.Context, name string, args ...string) ([]byt
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}
-		if len(msg) > 400 {
-			msg = msg[:400] + "…"
-		}
+		msg = textutil.EllipsizeBytes(msg, 400)
+
 		return stdout.Bytes(), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, msg)
 	}
 	return stdout.Bytes(), nil

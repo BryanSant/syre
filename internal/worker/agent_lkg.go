@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // An agent's last known good (LKG) install: before Syre updates an agent's CLI it keeps
@@ -174,7 +175,7 @@ func snapshotAgent(ctx context.Context, src lkgSource, plan AgentUpgradePlan, ag
 		lkg.Kind, lkg.NPM, lkg.Prefix = lkgKindNPM, s.npm, s.prefix
 		out, err := runAgentUpgradeCmd(ctx, AgentCommand{Binary: s.npm, Args: []string{"pack", s.pkg + "@" + version, "--pack-destination", data}})
 		if err != nil {
-			return fail(fmt.Errorf("npm pack %s@%s: %w: %s", s.pkg, version, err, clip(string(out))))
+			return fail(fmt.Errorf("npm pack %s@%s: %w: %s", s.pkg, version, err, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300)))
 		}
 		tgz, _ := filepath.Glob(filepath.Join(data, "*.tgz"))
 		if len(tgz) != 1 {
@@ -244,7 +245,7 @@ func (l *agentLKG) restore(ctx context.Context) error {
 		}
 		out, err := runAgentUpgradeCmd(ctx, AgentCommand{Binary: l.NPM, Args: append(args, l.Tarball)})
 		if err != nil {
-			return fmt.Errorf("npm install %s: %w: %s", filepath.Base(l.Tarball), err, clip(string(out)))
+			return fmt.Errorf("npm install %s: %w: %s", filepath.Base(l.Tarball), err, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300))
 		}
 		return nil
 	case lkgKindReinstall:
@@ -253,7 +254,7 @@ func (l *agentLKG) restore(ctx context.Context) error {
 		}
 		out, err := runAgentUpgradeCmd(ctx, *l.reinstall)
 		if err != nil {
-			return fmt.Errorf("reinstall %s: %w: %s", l.Version, err, clip(string(out)))
+			return fmt.Errorf("reinstall %s: %w: %s", l.Version, err, textutil.TruncateBytes(strings.TrimSpace(string(out)), 300))
 		}
 		return nil
 	}
@@ -532,13 +533,4 @@ func linkTree(src, dst string) error {
 			return linkOrCopy(p, to)
 		}
 	})
-}
-
-// clip shortens command output for a status line.
-func clip(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) > 300 {
-		s = s[:300]
-	}
-	return s
 }

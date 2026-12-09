@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Shell cleanup (SYR-ZAY87): the shells syred counts under a session (activity
@@ -192,7 +193,7 @@ func (h *Hub) AskStopShells(ctx context.Context, taskID, chatID string, idents [
 		case t.Status == protocol.TaskStatusSuspended:
 			return ShellActionResult{}, fmt.Errorf("task %s is suspended: resume it first, or kill the shell", t.SID)
 		}
-		if err := h.SendSteer(t.ID, oneLine(text, 2000), true); err != nil {
+		if err := h.SendSteer(t.ID, textutil.Clip(text, 2000), true); err != nil {
 			return ShellActionResult{}, err
 		}
 		res.Delivery = "now"
@@ -239,7 +240,7 @@ func shellPIDs(list []protocol.ActivityNode) []int {
 // shells".
 func shellsPhrase(list []protocol.ActivityNode, n int) string {
 	if len(list) == 1 && n == 1 {
-		return fmt.Sprintf("shell `%s` (pid %d)", oneLine(list[0].Command, 80), list[0].PID)
+		return fmt.Sprintf("shell `%s` (pid %d)", textutil.Clip(list[0].Command, 80), list[0].PID)
 	}
 	if n == 1 {
 		return "1 shell"
@@ -261,7 +262,7 @@ func askStopText(list []protocol.ActivityNode, total int, all bool) string {
 		if !s.StartedAt.IsZero() {
 			age = ", running for " + time.Since(s.StartedAt).Round(time.Second).String()
 		}
-		fmt.Fprintf(&b, "- `%s` (pid %d%s)\n", oneLine(s.Command, 200), s.PID, age)
+		fmt.Fprintf(&b, "- `%s` (pid %d%s)\n", textutil.Clip(s.Command, 200), s.PID, age)
 	}
 	b.WriteString("If you still need it, say why instead of stopping it.")
 	return b.String()

@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Argo CD's view of an application, read through its API (GET
@@ -112,9 +114,8 @@ func (a ArgoCD) Application(ctx context.Context, name string, refresh bool) (App
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
+		msg = textutil.TruncateBytes(msg, 200)
+
 		return AppStatus{}, fmt.Errorf("argo cd answered %d for application %s: %s", resp.StatusCode, name, msg)
 	}
 	var app struct {

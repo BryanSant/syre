@@ -101,7 +101,7 @@ func TestFormatElicitationTextGolden(t *testing.T) {
 					Input: `{"command":"go test -v -race -count=1 ./internal/controller/... ./internal/worker/... ./internal/protocol/... ./internal/store/... ./cmd/..."}`,
 				},
 			},
-			want: "permission: run go test -v -race -count=1 ./internal/controller/... ./internal/worker/... ./internal/protocol/... ./i...",
+			want: "permission: run go test -v -race -count=1 ./internal/controller/... ./internal/worker/... ./internal/protocol/... ./int…",
 		},
 		{
 			name: "question_as_text",

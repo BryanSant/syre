@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // maxHookStdin caps what `syred hook-event` reads from an agent hook's stdin.
@@ -112,10 +113,8 @@ func hookToolLabel(in hookInput) string {
 	case in.ToolInput.Pattern != "":
 		arg = in.ToolInput.Pattern
 	}
-	arg = strings.Join(strings.Fields(arg), " ")
-	if r := []rune(arg); len(r) > 100 {
-		arg = string(r[:99]) + "…"
-	}
+	arg = textutil.Clip(arg, 100)
+
 	if arg == "" {
 		return in.ToolName
 	}

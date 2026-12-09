@@ -4,6 +4,8 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 const (
@@ -93,9 +95,9 @@ func NormalizePermission(el *AgentElicitation) {
 	}
 	if p.Raw == "" {
 		if toolInput != "" {
-			p.Raw = truncateRunesEllipsis(toolInput, maxPermissionRawChars)
+			p.Raw = textutil.EllipsizeRunes(toolInput, maxPermissionRawChars)
 		} else if strings.Contains(el.Detail, "{") {
-			p.Raw = truncateRunesEllipsis(strings.TrimSpace(el.Detail), maxPermissionRawChars)
+			p.Raw = textutil.EllipsizeRunes(strings.TrimSpace(el.Detail), maxPermissionRawChars)
 		}
 	}
 	if p.Action == "" {
@@ -203,7 +205,7 @@ func permissionHeadline(p *AgentPermission, fallbackTitle string) string {
 	if s == "" {
 		s = "Permission needed"
 	}
-	return truncateRunesEllipsis(collapseWhitespace(s), 200)
+	return textutil.EllipsizeRunes(collapseWhitespace(s), 200)
 }
 
 func firstFieldBool(m map[string]any, keys ...string) bool {
@@ -235,22 +237,22 @@ func FormatElicitationText(el *AgentElicitation) string {
 		if text == "" {
 			text = cleanElicitationFragment(el.Detail)
 		}
-		return truncateRunesEllipsis(text, MaxElicitationTextChars)
+		return textutil.EllipsizeRunes(text, MaxElicitationTextChars)
 	}
 	if p := el.Permission; p != nil {
 		switch {
 		case p.Command != "":
-			return truncateRunesEllipsis("permission: run "+collapseWhitespace(p.Command), MaxElicitationTextChars)
+			return textutil.EllipsizeRunes("permission: run "+collapseWhitespace(p.Command), MaxElicitationTextChars)
 		case len(p.Paths) > 0:
 			verb := "edit"
 			if p.Action == PermissionActionRead {
 				verb = "read"
 			}
-			return truncateRunesEllipsis("permission: "+verb+" "+collapseWhitespace(p.Paths[0]), MaxElicitationTextChars)
+			return textutil.EllipsizeRunes("permission: "+verb+" "+collapseWhitespace(p.Paths[0]), MaxElicitationTextChars)
 		case p.URL != "":
-			return truncateRunesEllipsis("permission: fetch "+collapseWhitespace(p.URL), MaxElicitationTextChars)
+			return textutil.EllipsizeRunes("permission: fetch "+collapseWhitespace(p.URL), MaxElicitationTextChars)
 		case p.Summary != "":
-			return truncateRunesEllipsis("permission: "+collapseWhitespace(p.Summary), MaxElicitationTextChars)
+			return textutil.EllipsizeRunes("permission: "+collapseWhitespace(p.Summary), MaxElicitationTextChars)
 		}
 	}
 
@@ -267,7 +269,7 @@ func FormatElicitationText(el *AgentElicitation) string {
 	fields := parseToolJSONFields(toolInput, el.Detail)
 
 	if cmd := firstFieldString(fields, "CommandLine", "command", "cmd"); cmd != "" {
-		return truncateRunesEllipsis("permission: run "+collapseWhitespace(cmd), MaxElicitationTextChars)
+		return textutil.EllipsizeRunes("permission: run "+collapseWhitespace(cmd), MaxElicitationTextChars)
 	}
 
 	path := firstFieldString(fields,
@@ -279,7 +281,7 @@ func FormatElicitationText(el *AgentElicitation) string {
 	}
 	if path != "" {
 		verb := permissionVerbForPath(toolKind, toolName)
-		return truncateRunesEllipsis("permission: "+verb+" "+collapseWhitespace(path), MaxElicitationTextChars)
+		return textutil.EllipsizeRunes("permission: "+verb+" "+collapseWhitespace(path), MaxElicitationTextChars)
 	}
 
 	// Fallback: clean the title (or detail) with any raw JSON stripped.
@@ -291,9 +293,9 @@ func FormatElicitationText(el *AgentElicitation) string {
 		fallback = "tool call"
 	}
 	if strings.HasPrefix(strings.ToLower(fallback), "permission:") {
-		return truncateRunesEllipsis(fallback, MaxElicitationTextChars)
+		return textutil.EllipsizeRunes(fallback, MaxElicitationTextChars)
 	}
-	return truncateRunesEllipsis("permission: "+fallback, MaxElicitationTextChars)
+	return textutil.EllipsizeRunes("permission: "+fallback, MaxElicitationTextChars)
 }
 
 // FormatPulseAwaitingDecisionExcerpt formats a digest question/permission string into a <=60-char
@@ -306,7 +308,7 @@ func FormatPulseAwaitingDecisionExcerpt(text string) string {
 	if strings.HasPrefix(strings.ToLower(s), "permission: ") {
 		s = "permission to " + strings.TrimSpace(s[len("permission: "):])
 	}
-	return truncateRunesEllipsis(s, PulseAwaitingDecisionExcerptMaxChars)
+	return textutil.EllipsizeRunes(s, PulseAwaitingDecisionExcerptMaxChars)
 }
 
 // permissionActionForTool is the action a permission for a tool call of kind asks for,
@@ -444,18 +446,4 @@ func cleanElicitationFragment(raw string) string {
 
 func collapseWhitespace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func truncateRunesEllipsis(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
-	r := []rune(s)
-	if len(r) <= maxRunes {
-		return s
-	}
-	if maxRunes <= 3 {
-		return string(r[:maxRunes])
-	}
-	return strings.TrimSpace(string(r[:maxRunes-3])) + "..."
 }

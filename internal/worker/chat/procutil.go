@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/launch"
@@ -142,12 +143,10 @@ func (p *Proc) WaitErr() error {
 // StderrTail returns the redacted tail of stderr (at most max bytes, from the end).
 func (p *Proc) StderrTail(max int) string {
 	s := p.Stderr.String()
-	if max > 0 && len(s) > max {
-		s = s[len(s)-max:]
-		if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
-			s = s[i+1:]
-		}
+	if max > 0 {
+		s = textutil.LogTail(s, max)
 	}
+
 	return redact.Secrets(strings.TrimSpace(s), p.secrets...)
 }
 

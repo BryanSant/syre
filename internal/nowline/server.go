@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 	"unicode"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // ServerSummary returns a short human-readable name for a stdio MCP or language server
@@ -22,7 +24,7 @@ func ServerSummary(cmd string) string {
 	if len(toks) == 0 {
 		return ""
 	}
-	return clip(serverSummary(toks))
+	return textutil.EllipsizeRunes(strings.TrimSpace(serverSummary(toks)), maxLen)
 }
 
 // tokenizeServer splits a cleaned server command into words, honouring quotes without

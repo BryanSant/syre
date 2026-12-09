@@ -41,9 +41,6 @@ func ClaudeExitCode(text string) (int, bool) { return claudeToolExitCode(text) }
 // Redact removes token-looking strings from s.
 func Redact(s string) string { return ccRedact(s, nil) }
 
-// Truncate shortens s to at most max bytes on a rune boundary, marking the cut.
-func Truncate(s string, max int) string { return ccTruncate(s, max) }
-
 // ClaudeAgentResult is what claude's structured result of an Agent (Task) tool call says
 // about the agent it started: the transcript record's toolUseResult, a stream-json user
 // line's tool_use_result.

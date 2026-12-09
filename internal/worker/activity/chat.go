@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/nowline"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
@@ -259,7 +260,7 @@ func (c *Chat) onSubagentEvent(sa *protocol.AgentSubagent, now time.Time) {
 		return
 	}
 	s := c.sub(sa.ID, now)
-	if t := oneLine(sa.Title); t != "" {
+	if t := textutil.Clip(sa.Title, maxLabel); t != "" {
 		s.title = t
 	}
 	if sa.TaskID != "" {
@@ -407,10 +408,10 @@ func subagentTitle(label string) string {
 	label = strings.TrimSpace(label)
 	for _, p := range []string{"Agent:", "Task:"} {
 		if strings.HasPrefix(label, p) {
-			return oneLine(strings.TrimSpace(label[len(p):]))
+			return textutil.Clip(strings.TrimSpace(label[len(p):]), maxLabel)
 		}
 	}
-	return oneLine(label)
+	return textutil.Clip(label, maxLabel)
 }
 
 func (c *Chat) findSub(id string) *subagent {
@@ -436,7 +437,7 @@ func (c *Chat) dropSub(id string) {
 }
 
 func (s *subagent) set(state protocol.ActivityState, label string, now time.Time) {
-	label = oneLine(label)
+	label = textutil.Clip(label, maxLabel)
 	if s.state != state {
 		s.since = now
 	}
@@ -487,7 +488,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 		case protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking, protocol.ActivityAsking:
 			// Already in the turn: a status note ("compacting", a restart) changes nothing.
 			if ev.Text != "" && c.state == protocol.ActivityThinking {
-				c.label = oneLine(ev.Text)
+				c.label = textutil.Clip(ev.Text, maxLabel)
 			}
 		case protocol.ActivityBlocked, protocol.ActivityQueued, protocol.ActivityDone, protocol.ActivityError, "":
 			c.clearTurnText()
@@ -601,7 +602,7 @@ func (c *Chat) settle() {
 		from := max(0, n-maxJoined)
 		parts := make([]string, 0, n-from)
 		for _, rt := range c.tools[from:] {
-			parts = append(parts, oneLine(rt.label))
+			parts = append(parts, textutil.Clip(rt.label, maxLabel))
 		}
 		c.state, c.tool, c.label = protocol.ActivityWorking, t.name, strings.Join(parts, nowline.Separator)
 		return
@@ -650,7 +651,7 @@ func (c *Chat) waiting() bool {
 }
 
 func (c *Chat) set(state protocol.ActivityState, tool, label string) {
-	c.state, c.tool, c.label = state, tool, oneLine(label)
+	c.state, c.tool, c.label = state, tool, textutil.Clip(label, maxLabel)
 	if state != protocol.ActivityDone {
 		c.settlement = ""
 	}
@@ -663,11 +664,8 @@ func (c *Chat) appendTurnDelta(text string) {
 	c.turnMsgBuf.WriteString(text)
 	if c.turnMsgBuf.Len() > maxTurnMsgBuf {
 		s := c.turnMsgBuf.String()
-		keep := s[len(s)-maxTurnMsgBuf/2:]
-		// Advance to a valid UTF-8 rune boundary.
-		for len(keep) > 0 && !utf8.RuneStart(keep[0]) {
-			keep = keep[1:]
-		}
+		keep := textutil.TailBytes(s, maxTurnMsgBuf/2)
+
 		c.turnMsgBuf.Reset()
 		c.turnMsgBuf.WriteString(keep)
 	}
@@ -840,16 +838,6 @@ func (c *Chat) pruneJobs(now time.Time) {
 		}
 	}
 	c.jobs = keep
-}
-
-// oneLine collapses whitespace and caps s at maxLabel runes.
-func oneLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) <= maxLabel {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:maxLabel-1]) + "…"
 }
 
 func firstNonEmpty(v ...string) string {

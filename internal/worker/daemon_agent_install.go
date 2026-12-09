@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
@@ -134,7 +136,7 @@ func (d *Daemon) runAgentInstall(req protocol.WorkerAgentInstall) {
 			why = "the installer failed: " + runErr.Error()
 		}
 		d.logger.Warn("agent CLI install failed", "agent", agent, "method", method, "err", why)
-		send(protocol.WorkerAgentInstallStatus{State: protocol.AgentInstallFailed, Method: method, Error: why + ": " + clip(string(out))})
+		send(protocol.WorkerAgentInstallStatus{State: protocol.AgentInstallFailed, Method: method, Error: why + ": " + textutil.TruncateBytes(strings.TrimSpace(string(out)), 300)})
 		return
 	}
 	ver, err := agentHealth(ctx, a, bin)

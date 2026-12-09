@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -595,7 +596,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in FleetStatusInput)
 			if holds, err := s.store.ListHolds(ctx, store.HoldFilter{ActiveOnly: true, Limit: 20}); err == nil {
 				for _, hd := range holds {
 					if hd.Active() {
-						res.Holds = append(res.Holds, fmt.Sprintf("%s %s: %s", hd.SID, s.hub.holdScopeLabel(ctx, hd), oneLine(hd.Summary, 60)))
+						res.Holds = append(res.Holds, fmt.Sprintf("%s %s: %s", hd.SID, s.hub.holdScopeLabel(ctx, hd), textutil.Clip(hd.Summary, 60)))
 					}
 				}
 			}
@@ -748,11 +749,11 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 			out.Tasks = append(out.Tasks, BacklogTaskRow{
 				SID:       t.SID,
 				ID:        t.ID,
-				Title:     cmp.Or(t.Title, oneLine(t.Prompt, 60)),
+				Title:     cmp.Or(t.Title, textutil.Clip(t.Prompt, 60)),
 				Status:    t.Status,
 				Machine:   m,
 				Agent:     t.Agent,
-				Milestone: oneLine(s.lastTaskMilestone(ctx, t.ID), 80),
+				Milestone: textutil.Clip(s.lastTaskMilestone(ctx, t.ID), 80),
 			})
 		}
 	}
@@ -1518,7 +1519,7 @@ func (s *FleetService) replyToQuestion(ctx context.Context, q store.Question, ms
 	}
 	in := answerQuestionInput{
 		Question:  q.ID,
-		Rationale: "Decided via reply: " + oneLine(msg, 160),
+		Rationale: "Decided via reply: " + textutil.Clip(msg, 160),
 	}
 	trimmed := strings.TrimSpace(msg)
 	matchedOpt := false
@@ -1709,7 +1710,7 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 		for _, t := range tasks {
 			out.Tasks = append(out.Tasks, BacklogTaskRow{
 				SID: t.TaskSID, ID: t.TaskID, Status: t.Status,
-				Machine: t.WorkerSID, Agent: t.Agent, Milestone: oneLine(t.LastMilestone, 80),
+				Machine: t.WorkerSID, Agent: t.Agent, Milestone: textutil.Clip(t.LastMilestone, 80),
 			})
 		}
 	}

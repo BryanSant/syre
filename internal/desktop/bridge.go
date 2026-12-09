@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The page talks to the app with one JSON message channel: on WebKit (macOS, Linux)
@@ -76,7 +77,7 @@ func ParseMessage(raw string) (Message, error) {
 		if m.Title == "" {
 			return Message{}, errors.New("notify needs a title")
 		}
-		m.Title, m.Body, m.Tag = clip(m.Title, maxTitle), clip(m.Body, maxBody), clip(m.Tag, maxTag)
+		m.Title, m.Body, m.Tag = textutil.EllipsizeBytes(m.Title, maxTitle), textutil.EllipsizeBytes(m.Body, maxBody), textutil.EllipsizeBytes(m.Tag, maxTag)
 		if m.URL != "" && !IsAppPath(m.URL) {
 			return Message{}, fmt.Errorf("notify url %q is not a path in the app", m.URL)
 		}
@@ -104,17 +105,6 @@ func ParseMessage(raw string) (Message, error) {
 func IsAppPath(p string) bool {
 	return len(p) <= maxURL && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") &&
 		!strings.ContainsAny(p, "\\\r\n")
-}
-
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s + "…"
 }
 
 // HostOptions configures optional capabilities exposed on window.__syreHost.

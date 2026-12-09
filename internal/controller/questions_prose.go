@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Prose question detection (SYR-5X5NK): when an agent ends a turn normally without
@@ -162,7 +163,7 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 				continue
 			}
 			return proseMatch{
-				Prompt:  oneLine(prompt, 240),
+				Prompt:  textutil.Clip(prompt, 240),
 				Context: proseContext(tail, prompt),
 				Rule:    proseRuleQuestionMark,
 			}, true
@@ -185,7 +186,7 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 			continue
 		}
 		return proseMatch{
-			Prompt:  oneLine(prompt, 240),
+			Prompt:  textutil.Clip(prompt, 240),
 			Context: proseContext(tail, prompt),
 			Rule:    proseRuleHandoffPhrase,
 		}, true
@@ -484,7 +485,7 @@ func proseContext(tail []prosePara, prompt string) string {
 		}
 	}
 	full := strings.TrimSpace(strings.Join(parts, "\n\n"))
-	if full == "" || oneLine(cleanPromptSentence(full), 240) == oneLine(prompt, 240) {
+	if full == "" || textutil.Clip(cleanPromptSentence(full), 240) == textutil.Clip(prompt, 240) {
 		return ""
 	}
 	const maxContextRunes = 1200
@@ -739,8 +740,8 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 		Cause:    cause,
 		WorkerID: q.WorkerID,
 		ChatID:   q.ChatID,
-		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", capitalize(describeActor(cause)), kindLabel, q.SID, oneLine(q.Prompt, 120)),
-		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": oneLine(q.Prompt, 240)}),
+		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", capitalize(describeActor(cause)), kindLabel, q.SID, textutil.Clip(q.Prompt, 120)),
+		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
 	})
 	return q, nil
 }

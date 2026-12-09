@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Task derives the coarse activity of a PTY task from its driver telemetry (the agent's
@@ -95,7 +96,7 @@ func (t *Task) ObserveStatus(p protocol.TaskStatusPayload, now time.Time) bool {
 }
 
 func (t *Task) set(state protocol.ActivityState, tool, label string, now time.Time) bool {
-	label = oneLine(label)
+	label = textutil.Clip(label, maxLabel)
 	if state == t.state && tool == t.tool && label == t.label {
 		return false
 	}

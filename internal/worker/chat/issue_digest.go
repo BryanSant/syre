@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/guard"
 
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -78,9 +79,8 @@ func appendTurnToolOutput(b *strings.Builder, s string) {
 		b.WriteByte('\n')
 	}
 	rem := maxTurnToolOutputBytes - b.Len()
-	if len(s) > rem {
-		s = s[:rem]
-	}
+	s = textutil.TruncateBytes(s, rem)
+
 	b.WriteString(s)
 }
 

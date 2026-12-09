@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -254,7 +255,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		set(protocol.ChatStatusIdle)
 	}
 	if title != "" {
-		add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: chat.Truncate(title, 200)})
+		add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: textutil.EllipsizeBytes(title, 200)})
 	}
 	for i, m := range msgs {
 		var parts []cursorPart
@@ -390,7 +391,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 						}
 					}
 				}
-				done.Output = chat.Redact(chat.Truncate(res, 4000))
+				done.Output = chat.Redact(textutil.EllipsizeBytes(res, 4000))
 				if j := cursorResultJob(p, call, opts, res); j != nil {
 					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j})
 				}
@@ -459,7 +460,7 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 	case "shell", "bash", "run_terminal_cmd":
 		tc.Kind = protocol.ToolExecute
 		if a.Command != "" {
-			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.Command, 200))
+			tc.Title = "Run: " + chat.Redact(textutil.EllipsizeBytes(a.Command, 200))
 		}
 	case "edit", "write", "strreplace", "str_replace", "multiedit", "edit_file", "search_replace", "delete", "delete_file", "applypatch", "apply_patch":
 		tc.Kind = protocol.ToolEdit
@@ -476,17 +477,17 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 	case "grep", "glob", "codebase_search", "file_search", "list_dir", "ls":
 		tc.Kind = protocol.ToolSearch
 		if q := cmpOr(a.Pattern, a.Glob); q != "" {
-			tc.Title = name + ": " + chat.Truncate(q, 120)
+			tc.Title = name + ": " + textutil.EllipsizeBytes(q, 120)
 		}
 	case "websearch", "web_search", "webfetch", "fetch":
 		tc.Kind = protocol.ToolFetch
 		if a.URL != "" {
-			tc.Title = "Fetch: " + chat.Truncate(a.URL, 200)
+			tc.Title = "Fetch: " + textutil.EllipsizeBytes(a.URL, 200)
 		}
 	case "task", "agent":
 		tc.Kind = protocol.ToolThink
 		if a.Description != "" {
-			tc.Title = "Agent: " + chat.Truncate(a.Description, 200)
+			tc.Title = "Agent: " + textutil.EllipsizeBytes(a.Description, 200)
 		}
 	}
 	return tc

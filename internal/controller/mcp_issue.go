@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -419,9 +420,9 @@ func matchAcceptanceIndex(items []store.AcceptanceItem, index *int, text string)
 }
 
 func formatTaskFollowup(f store.TaskFollowup) string {
-	title := singleLine(f.Title)
-	why := singleLine(f.Why)
-	scope := singleLine(f.Scope)
+	title := textutil.OneLine(f.Title)
+	why := textutil.OneLine(f.Why)
+	scope := textutil.OneLine(f.Scope)
 	var b strings.Builder
 	b.WriteString(title)
 	if why != "" {

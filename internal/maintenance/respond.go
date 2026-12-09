@@ -8,6 +8,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The response to a trip (OnTripped, the domain's own subscriber to CheckTripped): file
@@ -113,7 +114,7 @@ func issueTitle(sch Schedule, what string) string {
 	if sch.Level == VerdictFail {
 		level = "fails"
 	}
-	return clipFront(fmt.Sprintf("Maintenance: %s %s", what, level), 120)
+	return textutil.EllipsizeBytes(fmt.Sprintf("Maintenance: %s %s", what, level), 120)
 }
 
 // advice says what usually answers a kind's trip.
@@ -159,7 +160,7 @@ func (s *Service) issueBody(ctx context.Context, sch Schedule, what string, trip
 			if r.ObservedAt != nil {
 				at = *r.ObservedAt
 			}
-			fmt.Fprintf(&b, "- %s %s: %s\n", at.UTC().Format("2006-01-02 15:04"), r.Verdict, oneLine(r.Summary))
+			fmt.Fprintf(&b, "- %s %s: %s\n", at.UTC().Format("2006-01-02 15:04"), r.Verdict, textutil.FirstLine(r.Summary))
 		}
 	}
 	b.WriteString("\nSyre notes on this issue when the check recovers; it does not close it.\n")

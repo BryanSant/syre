@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
@@ -143,7 +144,7 @@ func (k *KiroSource) Discover(_ context.Context, since time.Time) ([]Session, er
 				continue
 			}
 			s := Session{Agent: "kiro", Account: d.Account, ID: id, Path: path, Model: meta.ModelID,
-				Title: chat.Truncate(meta.Title, 200), Size: size, ModTime: mod, Store: StoreKiro}
+				Title: textutil.EllipsizeBytes(meta.Title, 200), Size: size, ModTime: mod, Store: StoreKiro}
 			if len(meta.WorkspacePaths) > 0 {
 				s.Cwd = meta.WorkspacePaths[0]
 			}

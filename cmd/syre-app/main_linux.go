@@ -27,6 +27,7 @@ import (
 	"github.com/BryanSant/syre/cmd/syre-app/internal/host"
 	"github.com/BryanSant/syre/internal/desktop"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/ebitengine/purego"
 )
 
@@ -525,7 +526,7 @@ func (a *app) follow(step host.Step, uri string) {
 		logf("signing in again (%s)", uri)
 		a.signIn()
 	default:
-		logf("ignored a navigation to %q", truncate(uri, 200))
+		logf("ignored a navigation to %q", textutil.EllipsizeBytes(uri, 200))
 	}
 }
 
@@ -538,7 +539,7 @@ func (a *app) scriptMessage(value uintptr) {
 	p := jscValueToString(value)
 	s := goString(p)
 	gFree(p)
-	logf("message %s", truncate(s, 200))
+	logf("message %s", textutil.EllipsizeBytes(s, 200))
 	a.bridge.Receive(s)
 }
 
@@ -693,13 +694,6 @@ func (p page) Eval(script string) {
 	} else {
 		webkitWebViewRunJavascript(p.a.view, script, 0, 0, 0)
 	}
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }
 
 // onLegacyEvent captures the last left-button press on the web view (in the capture

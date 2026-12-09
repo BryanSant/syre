@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // DispatchStandingInstruction is appended as one standing line after the compiled
@@ -144,7 +145,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		if item.Done {
 			continue
 		}
-		if text := singleLine(item.Text); text != "" {
+		if text := textutil.OneLine(item.Text); text != "" {
 			acceptance = append(acceptance, text)
 		}
 	}
@@ -171,7 +172,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		Repos:        repos,
 		Stacked:      stacked,
 		Objective:    buildPacketObjective(tk.Title, tk.Body),
-		SteeringNote: singleLine(tk.SteeringNote),
+		SteeringNote: textutil.OneLine(tk.SteeringNote),
 		Lesson:       h.previousAttemptLesson(ctx, tk.ID),
 		Acceptance:   acceptance,
 		Contracts:    contracts,
@@ -200,7 +201,7 @@ func (h *Hub) previousAttemptLesson(ctx context.Context, issueID string) string 
 	if last == nil || last.FailureCategory != protocol.ErrKindStalled {
 		return ""
 	}
-	return oneLine(cmpOr(last.Detail, "it stalled: no progress through Syre's notes"), 240)
+	return textutil.Clip(cmpOr(last.Detail, "it stalled: no progress through Syre's notes"), 240)
 }
 
 func (h *Hub) workerWorkdirRoot(ctx context.Context, workerID string) string {
@@ -227,7 +228,7 @@ func (h *Hub) latestIssueInterfaceDigest(ctx context.Context, issueID string) st
 		if err := json.Unmarshal([]byte(t.DigestJSON), &d, protocol.JSONOptions); err != nil {
 			continue
 		}
-		if iface := singleLine(d.Interface); iface != "" {
+		if iface := textutil.OneLine(d.Interface); iface != "" {
 			return iface
 		}
 		// Latest task with a digest had no interface; don't fall back to stale attempts.
@@ -237,7 +238,7 @@ func (h *Hub) latestIssueInterfaceDigest(ctx context.Context, issueID string) st
 }
 
 func buildPacketObjective(title, body string) string {
-	t := singleLine(title)
+	t := textutil.OneLine(title)
 	p := firstParagraph(body)
 	if p == "" {
 		return t
@@ -269,7 +270,7 @@ func firstParagraph(body string) string {
 		}
 		parts = append(parts, trimmed)
 	}
-	return singleLine(strings.Join(parts, " "))
+	return textutil.OneLine(strings.Join(parts, " "))
 }
 
 // maxVerifyLine caps the packet's verify line (about 60 tokens).
@@ -282,7 +283,7 @@ const maxVerifyLine = 240
 // the agent at it. repos is sorted by name.
 func formatVerifyLine(issueCmd string, repos []store.Repo) string {
 	var parts []string
-	if cmd := singleLine(issueCmd); cmd != "" {
+	if cmd := textutil.OneLine(issueCmd); cmd != "" {
 		parts = append(parts, cmd)
 	}
 	for _, r := range repos {
@@ -295,14 +296,10 @@ func formatVerifyLine(issueCmd string, repos []store.Repo) string {
 			continue
 		}
 		for _, s := range p.GateSteps() {
-			parts = append(parts, r.Name+"/"+s.Name+": "+singleLine(s.Run))
+			parts = append(parts, r.Name+"/"+s.Name+": "+textutil.OneLine(s.Run))
 		}
 	}
-	return oneLine(strings.Join(parts, "; "), maxVerifyLine)
-}
-
-func singleLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+	return textutil.Clip(strings.Join(parts, "; "), maxVerifyLine)
 }
 
 func joinCheckoutPath(root, issueSID, repoName string) string {

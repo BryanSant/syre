@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Alerts (docs/design/alerts.md). The alert domain polls external alerting systems and
@@ -56,7 +57,7 @@ func AlertSignature(labels map[string]string) string {
 	for _, k := range keys {
 		parts = append(parts, fmt.Sprintf("%s=%q", k, labels[k]))
 	}
-	return clipFront(strings.Join(parts, " "), maxAlertSignature)
+	return textutil.EllipsizeBytes(strings.Join(parts, " "), maxAlertSignature)
 }
 
 // AlertName is the alertname of an alert's signature (else the signature's start).

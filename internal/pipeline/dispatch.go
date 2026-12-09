@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Running runs on machines through the fleet.Dispatcher: the queue the scheduler places,
@@ -133,9 +134,8 @@ func stepOf(runID string, p protocol.PipelineStepReport) Step {
 		t := p.FinishedAt.UTC()
 		st.FinishedAt = &t
 	}
-	if len(st.OutputTail) > protocol.PipelineTailMax {
-		st.OutputTail = st.OutputTail[len(st.OutputTail)-protocol.PipelineTailMax:]
-	}
+	st.OutputTail = textutil.TailBytes(st.OutputTail, protocol.PipelineTailMax)
+
 	return st
 }
 

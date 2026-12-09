@@ -19,6 +19,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // fakeBrowserKeys is a browser subscription's key pair (p256dh public key, auth secret).
@@ -489,7 +490,8 @@ func TestDevicelessPushCallerLeavesDevicesAlone(t *testing.T) {
 func TestPushTextIsCutOnRunes(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", 159) + "é" + strings.Repeat("b", 10)
-	if got := pushFirstLine(long); !utf8.ValidString(got) || got != strings.Repeat("a", 159)+"é…" {
+	if got := textutil.EllipsizeRunes(textutil.FirstLine(long), 160); !utf8.ValidString(got) || got != strings.Repeat("a", 159)+"…" {
+
 		t.Fatalf("pushFirstLine = %q", got)
 	}
 	if got := cleanLabel(strings.Repeat("a", 63)+"日本", "def"); !utf8.ValidString(got) || got != strings.Repeat("a", 63)+"日" {

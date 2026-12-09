@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Applying deploys on machines through the fleet.Dispatcher: each queued target is placed
@@ -281,10 +282,8 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	if t.Rollback && t.State == protocol.DeploySucceeded && p.State == protocol.DeploySucceeded {
 		return // the answer to the apply, not to the rollback
 	}
-	tail := p.LogTail
-	if len(tail) > protocol.DeployTailMax {
-		tail = tail[len(tail)-protocol.DeployTailMax:]
-	}
+	tail := textutil.TailBytes(p.LogTail, protocol.DeployTailMax)
+
 	// syred redacts what it sends; a service that prints a secret value is redacted here
 	// too, before anything is stored where an agent can read it.
 	redact := s.Redactor(ctx, d.EnvironmentID, d.ReleaseID)

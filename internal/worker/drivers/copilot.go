@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 func init() {
@@ -256,7 +257,7 @@ func (d *CopilotDriver) parseEvent(t *copilotTask, raw []byte, emit func(Telemet
 		_ = unmarshal(ev.Data, &m)
 		msg := "copilot is asking for permission"
 		if s := firstString(m.PermissionRequest, "intention", "fullCommandText", "kind"); s != "" {
-			msg += ": " + truncateRunes(s, 200)
+			msg += ": " + textutil.EllipsizeRunes(s, 200)
 		}
 		emit(TelemetryEvent{Kind: "waiting_input", Message: msg})
 	case "session.error":
@@ -264,7 +265,7 @@ func (d *CopilotDriver) parseEvent(t *copilotTask, raw []byte, emit func(Telemet
 			Message string `json:"message"`
 		}
 		if unmarshal(ev.Data, &m) == nil && m.Message != "" {
-			emit(TelemetryEvent{Kind: "error", Message: truncateRunes(m.Message, 300)})
+			emit(TelemetryEvent{Kind: "error", Message: textutil.EllipsizeRunes(m.Message, 300)})
 		}
 	case "assistant.turn_end":
 		// Copilot ends an assistant turn after every model call; the user-visible turn is
@@ -362,7 +363,7 @@ func copilotToolEvent(name string, args map[string]any) TelemetryEvent {
 	switch {
 	case lower == "bash" || lower == "powershell" || lower == "shell":
 		if cmd := firstString(args, "command"); cmd != "" {
-			ev.Message = "Run: " + truncateRunes(cmd, 120)
+			ev.Message = "Run: " + textutil.EllipsizeRunes(cmd, 120)
 		}
 	case lower == "view" || lower == "read" || lower == "read_file":
 		if fp := firstString(args, "path", "file_path"); fp != "" {
@@ -378,7 +379,7 @@ func copilotToolEvent(name string, args map[string]any) TelemetryEvent {
 		ev.Kind = "waiting_input"
 		ev.Message = "copilot is asking a question"
 		if q := firstString(args, "question", "message"); q != "" {
-			ev.Message = truncateRunes(q, 300)
+			ev.Message = textutil.EllipsizeRunes(q, 300)
 		}
 	}
 	return ev
@@ -398,7 +399,7 @@ func (d *CopilotDriver) ExtractSummary(_ context.Context, opts SummaryOptions) s
 	}
 	d.mu.Unlock()
 	if s != "" {
-		return truncateRunes(s, 2000)
+		return textutil.EllipsizeRunes(s, 2000)
 	}
 	// Prompt mode prints the reply then the usage summary, so the PTY tail minus the stats
 	// is a usable fallback. The TUI repaints with cursor addressing; skip it.

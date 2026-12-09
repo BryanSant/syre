@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 var (
@@ -447,7 +448,8 @@ func InspectWorkingTree(ctx context.Context, dir string) (*protocol.GitInspectRe
 					diffText = dOut
 				}
 				if len(diffText) > 16*1024 {
-					diffText = diffText[:16*1024] + "\n... (diff truncated)"
+					diffText = textutil.TruncateBytes(diffText, 16*1024) + "\n... (diff truncated)"
+
 				}
 			}
 

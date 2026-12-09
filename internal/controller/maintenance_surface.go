@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The maintenance domain (internal/maintenance) as the hub adapts its legacy core and the
@@ -133,7 +134,7 @@ func (m hostedMirrors) Mirror(ctx context.Context, projectID, repoRef string) (m
 // tripped (or went from warn to fail) is a pulse trigger, with what happened to its
 // issue. A redelivered event records the trigger again, which is harmless.
 func (h *Hub) onMaintenanceResponded(ctx context.Context, _ events.Meta, ev maintenance.CheckResponded) error {
-	s := ev.What + " (" + ev.ScheduleSID + "): " + oneLine(ev.Summary, 110)
+	s := ev.What + " (" + ev.ScheduleSID + "): " + textutil.Clip(ev.Summary, 110)
 	switch ev.Issue {
 	case maintenance.IssueFiled:
 		s += "; filed " + ev.IssueRef

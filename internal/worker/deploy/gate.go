@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
@@ -170,7 +171,7 @@ func (a *Applier) logTail(ctx context.Context, unit string, since time.Time, sec
 		a.logger.Warn("deploy: reading a unit's journal failed", "unit", unit, "err", err)
 		return ""
 	}
-	return redact.Tail(redact.Values(string(out), secrets), protocol.DeployTailMax)
+	return textutil.LogTail(redact.Values(string(out), secrets), protocol.DeployTailMax)
 }
 
 // secretValues are every value of every service's secret set in p.

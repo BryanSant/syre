@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -83,7 +84,7 @@ func agyCallJob(sessionID string, st agyStep, tc *protocol.AgentToolCall) *proto
 		}
 		cmd := cmp.Or(pbString(task, 4), a.CommandLine)
 		return &protocol.AgentJob{ToolCallID: tc.ID, TaskID: id, Kind: protocol.JobShell,
-			Title: oneLineCut(cmp.Or(pbString(task, 7), a.Summary), 160), Command: redactCut(cmd, claudeJobCommandMax),
+			Title: textutil.EllipsizeBytes(textutil.FirstLine(cmp.Or(pbString(task, 7), a.Summary)), 160), Command: redactCut(cmd, claudeJobCommandMax),
 			Background: true, Status: protocol.JobRunning, OutputFile: fileURIPath(pbString(task, 2))}
 	case "invoke_subagent":
 		if st.Status != agyDone {
@@ -94,7 +95,7 @@ func agyCallJob(sessionID string, st agyStep, tc *protocol.AgentToolCall) *proto
 			return nil
 		}
 		return &protocol.AgentJob{ToolCallID: tc.ID, TaskID: child, Kind: protocol.JobAgent,
-			Title: oneLineCut(cmp.Or(a.Role, a.Prompt), 160), AgentType: a.TypeName, Background: true,
+			Title: textutil.EllipsizeBytes(textutil.FirstLine(cmp.Or(a.Role, a.Prompt)), 160), AgentType: a.TypeName, Background: true,
 			Status: protocol.JobRunning}
 	case "manage_task":
 		id := agyTaskID(sessionID, a.TaskID)
@@ -166,7 +167,7 @@ func agyMessageJob(sessionID string, p []byte) (*protocol.AgentJob, *protocol.Ag
 			// The run_command step stays running until its command ends and is not read
 			// again: its card ends here.
 			tc = agyCallFrom(call)
-			tc.Status, tc.Output = "completed", chat.Redact(chat.Truncate(strings.TrimSpace(result), 4000))
+			tc.Status, tc.Output = "completed", chat.Redact(textutil.EllipsizeBytes(strings.TrimSpace(result), 4000))
 			if j.ExitCode != nil {
 				n := *j.ExitCode
 				tc.ExitCode = &n

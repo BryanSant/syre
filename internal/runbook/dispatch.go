@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Running proofs and applications on machines through the fleet.Dispatcher. A queued
@@ -263,20 +264,13 @@ func (s *Service) onStep(ctx context.Context, from fleet.Link, env protocol.Enve
 	if !ok || t.State != TargetApplying {
 		return
 	}
-	p.Tail = clipTail(p.Tail)
+	p.Tail = textutil.TailBytes(p.Tail, protocol.RunbookTailMax)
 	p.ApplicationID = ""
 	if err := s.store.PutTargetStep(ctx, a.ID, t.MachineID, p); err != nil {
 		s.logger.Warn("record a runbook step failed", "application", a.SID, "machine", t.MachineID, "err", err)
 		return
 	}
 	s.broadcast(ctx, a.ID)
-}
-
-func clipTail(tail string) string {
-	if len(tail) > protocol.RunbookTailMax {
-		return tail[len(tail)-protocol.RunbookTailMax:]
-	}
-	return tail
 }
 
 // onResult records how an application ended on a machine.
@@ -299,7 +293,7 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	case protocol.RunbookFailed:
 	}
 	for i := range p.Steps {
-		p.Steps[i].Tail = clipTail(p.Steps[i].Tail)
+		p.Steps[i].Tail = textutil.TailBytes(p.Steps[i].Tail, protocol.RunbookTailMax)
 		p.Steps[i].ApplicationID = ""
 	}
 	errMsg := p.Error
@@ -317,7 +311,7 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 // to a person (who sees the plans on its card). Callers hold s.mu.
 func (s *Service) planned(ctx context.Context, a Application, machine string, steps []protocol.RunbookStepReport) {
 	for i := range steps {
-		steps[i].Plan = clipPlan(steps[i].Plan)
+		steps[i].Plan = textutil.TailBytes(steps[i].Plan, protocol.RunbookPlanMax)
 	}
 	if err := s.store.PlanTarget(ctx, a.ID, machine, steps); err != nil {
 		s.logger.Warn("record a runbook plan failed", "application", a.SID, "machine", machine, "err", err)
@@ -335,13 +329,6 @@ func (s *Service) planned(ctx context.Context, a Application, machine string, st
 		}
 	}
 	s.advance(ctx, a.ID)
-}
-
-func clipPlan(plan string) string {
-	if len(plan) > protocol.RunbookPlanMax {
-		return plan[len(plan)-protocol.RunbookPlanMax:]
-	}
-	return plan
 }
 
 // endTarget records a target's end and ends the application once every target ended.
@@ -416,10 +403,10 @@ func (s *Service) onProof(ctx context.Context, from fleet.Link, env protocol.Env
 		p.State, p.Error = protocol.ProofError, cmp.Or(p.Error, "the machine reported an unknown state "+string(p.State))
 	}
 	for i := range p.First {
-		p.First[i].Tail = clipTail(p.First[i].Tail)
+		p.First[i].Tail = textutil.TailBytes(p.First[i].Tail, protocol.RunbookTailMax)
 	}
 	for i := range p.Second {
-		p.Second[i].Tail = clipTail(p.Second[i].Tail)
+		p.Second[i].Tail = textutil.TailBytes(p.Second[i].Tail, protocol.RunbookTailMax)
 	}
 	pr.State, pr.Backend, pr.Error, pr.First, pr.Second = p.State, p.Backend, p.Error, p.First, p.Second
 	s.endProof(ctx, pr)

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/proctree"
 )
@@ -1321,7 +1322,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		match := n.ThreadID == "" || s.threadID == "" || n.ThreadID == s.threadID
 		s.mu.Unlock()
 		if match {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: codexTurnID(t), Text: ccTruncate(title, 200)})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: codexTurnID(t), Text: textutil.EllipsizeBytes(title, 200)})
 		}
 		return
 	}
@@ -1421,7 +1422,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		}
 		cerr := s.turnError(n.Error)
 		if n.WillRetry && cerr.Kind != protocol.ErrKindAuth {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusWorking, Text: "codex is retrying: " + ccTruncate(cerr.Message, 200)})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusWorking, Text: "codex is retrying: " + textutil.EllipsizeBytes(cerr.Message, 200)})
 			return
 		}
 		s.failTurn(t, cerr)
@@ -1536,7 +1537,7 @@ func (s *codexSession) turnError(te codexTurnError) *protocol.AgentChatError {
 	if te.AdditionalDetails != nil {
 		text += "\n" + *te.AdditionalDetails
 	}
-	msg := ccTruncate(ccRedact(text, s.acct.Env), 1000)
+	msg := textutil.EllipsizeBytes(ccRedact(text, s.acct.Env), 1000)
 	cerr := &protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: msg}
 	switch {
 	case name == "unauthorized" || status == 401:
@@ -1649,7 +1650,7 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 	}
 	s.mu.Unlock()
 	if tc.Output != "" {
-		tc.Output = ccTruncate(ccRedact(tc.Output, s.acct.Env), claudeOutputMax)
+		tc.Output = textutil.EllipsizeBytes(ccRedact(tc.Output, s.acct.Env), claudeOutputMax)
 	}
 	if change {
 		if prev == nil {
@@ -1728,8 +1729,8 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 	switch it.Type {
 	case "commandExecution":
 		tc.Name, tc.Kind = "exec", protocol.ToolExecute
-		tc.Title = "Run: " + ccTruncate(strings.TrimSpace(it.Command), 200)
-		tc.Input = ccTruncate(it.Command, claudeInputMax)
+		tc.Title = "Run: " + textutil.EllipsizeBytes(strings.TrimSpace(it.Command), 200)
+		tc.Input = textutil.EllipsizeBytes(it.Command, claudeInputMax)
 		if it.AggregatedOutput != nil {
 			tc.Output = *it.AggregatedOutput
 		}
@@ -1754,7 +1755,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		if len(tc.Paths) == 0 {
 			tc.Title = "Edit files"
 		}
-		tc.Input = ccTruncate(strings.Join(diffs, "\n"), claudeInputMax)
+		tc.Input = textutil.EllipsizeBytes(strings.Join(diffs, "\n"), claudeInputMax)
 		if it.Status == "declined" {
 			tc.Output = "declined"
 		}
@@ -1790,7 +1791,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 	case "collabAgentToolCall":
 		tc.Name, tc.Kind, tc.Title = it.Type, protocol.ToolThink, codexCollabTitle(it)
 		if it.Prompt != nil {
-			tc.Input = ccTruncate(*it.Prompt, claudeInputMax)
+			tc.Input = textutil.EllipsizeBytes(*it.Prompt, claudeInputMax)
 		}
 	case "subAgentActivity":
 		if it.Kind != "started" {
@@ -1871,7 +1872,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		if common.Cwd != nil {
 			cwd = *common.Cwd
 		}
-		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: protocol.ToolExecute, Status: protocol.ToolPending, Title: "Run: " + ccTruncate(cmd, 200), Input: ccTruncate(cmd, claudeInputMax)}
+		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: protocol.ToolExecute, Status: protocol.ToolPending, Title: "Run: " + textutil.EllipsizeBytes(cmd, 200), Input: textutil.EllipsizeBytes(cmd, claudeInputMax)}
 		if t != nil {
 			s.mu.Lock()
 			if prev := t.items[common.ItemID]; prev != nil && cmd == "" {
@@ -1917,7 +1918,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 			Summary: "Grant extra permissions",
 			Tool:    "codex",
 			Note:    reason,
-			Raw:     ccTruncate(string(pp.Permissions), 500),
+			Raw:     textutil.EllipsizeBytes(string(pp.Permissions), 500),
 		}
 		el.Options = []protocol.AgentElicitationOption{
 			{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},

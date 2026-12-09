@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 func init() {
@@ -493,7 +494,7 @@ func museToolEvent(rawName string, args map[string]any) TelemetryEvent {
 		}
 	case "bash", "exec_command", "shell":
 		if cmd := firstString(args, "cmd", "command"); cmd != "" {
-			ev.Message = "Run: " + truncateRunes(cmd, 120)
+			ev.Message = "Run: " + textutil.EllipsizeRunes(cmd, 120)
 		}
 	case "read_file":
 		if fp := musePath(args); fp != "" {
@@ -503,7 +504,7 @@ func museToolEvent(rawName string, args map[string]any) TelemetryEvent {
 		ev.Kind = "waiting_input"
 		ev.Message = "muse is asking a question"
 		if q := firstString(args, "question", "prompt"); q != "" {
-			ev.Message = truncateRunes(q, 300)
+			ev.Message = textutil.EllipsizeRunes(q, 300)
 		}
 	}
 	return ev

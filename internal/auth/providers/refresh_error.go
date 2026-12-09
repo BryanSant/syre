@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // RefreshRejectedError is a vendor's token endpoint refusing a refresh token (HTTP 400,
@@ -90,8 +92,6 @@ func cleanOAuthText(s string) string {
 		}
 		return ' '
 	}, strings.TrimSpace(s))
-	if r := []rune(s); len(r) > maxOAuthErrorText {
-		s = string(r[:maxOAuthErrorText]) + "…"
-	}
-	return s
+	return textutil.EllipsizeRunes(s, maxOAuthErrorText+1)
+
 }

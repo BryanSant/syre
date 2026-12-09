@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/store/sqlite"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 //go:embed schema.sql
@@ -108,9 +109,8 @@ func (o *Outbox) Handled(ctx context.Context, id int64, subscriber string) error
 
 // Retry records a failed attempt.
 func (o *Outbox) Retry(ctx context.Context, id int64, attempts int, next time.Time, why string) error {
-	if len(why) > 2000 {
-		why = why[:2000]
-	}
+	why = textutil.TruncateBytes(why, 2000)
+
 	_, err := o.db.ExecContext(ctx, `UPDATE event_outbox SET attempts = ?, next_at = ?, last_error = ? WHERE id = ?`,
 		attempts, sqlite.FormatTime(next), why, id)
 	return err

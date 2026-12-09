@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/worker/chat"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // grok 2.0 sessions (SYR-22DWH). grok's unified channel (2.0, the same binary as 1.0.96
@@ -106,7 +106,7 @@ func grokHostSubagents(tdir string) []grokHostChild {
 			if unmarshal([]byte(line), &first) == nil {
 				for _, p := range first.Message.Content {
 					if q := cursorQueryRe.FindStringSubmatch(p.Text); q != nil {
-						c.title = oneLineCut(strings.TrimSpace(q[1]), 160)
+						c.title = textutil.EllipsizeBytes(textutil.FirstLine(strings.TrimSpace(q[1])), 160)
 						break
 					}
 				}
@@ -340,7 +340,7 @@ func (g *GrokSource) readHost(ctx context.Context, s Session, offset int64) ([]p
 	if conv.total <= int(offset) {
 		var evs []protocol.AgentChatEvent
 		if title != "" {
-			evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: chat.Truncate(title, 200), At: s.ModTime, AgentSessionID: s.ID})
+			evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: textutil.EllipsizeBytes(title, 200), At: s.ModTime, AgentSessionID: s.ID})
 		}
 		return append(evs, jobs...), int64(conv.total), nil
 	}

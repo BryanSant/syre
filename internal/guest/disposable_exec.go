@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Helpers the disposable guests' backends share.
@@ -88,7 +89,8 @@ func runCmd(ctx context.Context, bin string, args []string, env []string, stdin 
 func failure(what string, r ExecResult) error {
 	msg := strings.TrimSpace(string(r.Output))
 	if len(msg) > 2000 {
-		msg = "…" + msg[len(msg)-2000:]
+		msg = "…" + textutil.TailBytes(msg, 2000)
+
 	}
 	switch {
 	case r.Err != nil && msg != "":

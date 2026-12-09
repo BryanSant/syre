@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // DeviceStore is the slice of the store the Manager needs for device credentials.
@@ -278,10 +279,8 @@ func UserAgentSummary(ua string) string {
 	if !strings.Contains(ua, "Mozilla/") {
 		// Non-browser clients ("syre-cli/dev", "Go-http-client/1.1", "curl/8.4").
 		name, _, _ := strings.Cut(ua, " ")
-		if len(name) > 40 {
-			name = name[:40]
-		}
-		return name
+		return textutil.TruncateBytes(name, 40)
+
 	}
 	browser := "Browser"
 	switch {

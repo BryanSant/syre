@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/maintenance/probe"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Project is a project as the domain needs it (the legacy core's).
@@ -682,7 +683,7 @@ func (s *Service) finish(ctx context.Context, r Result, m protocol.MaintenanceMe
 	}
 	now := s.now().UTC()
 	v, sum := judge(sch, m, errMsg, at)
-	r.State, r.Verdict, r.Summary, r.Measure, r.Error, r.ObservedAt, r.FinishedAt = RunDone, v, sum, m, clipFront(errMsg, 1000), &at, &now
+	r.State, r.Verdict, r.Summary, r.Measure, r.Error, r.ObservedAt, r.FinishedAt = RunDone, v, sum, m, textutil.EllipsizeBytes(errMsg, 1000), &at, &now
 	sch.Verdict, sch.Summary, sch.LastRunAt, sch.UpdatedAt = v, sum, &at, now
 	what := s.What(ctx, sch)
 	var evs []Event

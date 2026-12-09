@@ -167,7 +167,7 @@ func TestBoardPulseGolden(t *testing.T) {
 				"[SYRE PULSE | autopilot on | 14:32]",
 				"Fleet: 1/1 up",
 				"Board: 0 ready · 0 running · 1 awaiting decision (ika8r5) · 0 review",
-				"Trigger: ika8r5 → awaiting decision: permission to run cd /very/long/path/to/issue/workdir/dem...",
+				"Trigger: ika8r5 → awaiting decision: permission to run cd /very/long/path/to/issue/workdir/demo …",
 			}, "\n"),
 		},
 		{

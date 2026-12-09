@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // thoughtMax bounds a replayed thought's text.
@@ -125,7 +126,7 @@ func (r *ACPReplay) flushThought() []protocol.AgentChatEvent {
 	if text == "" {
 		return nil
 	}
-	return []protocol.AgentChatEvent{{Kind: protocol.EventThoughtDelta, Text: Truncate(Redact(text), thoughtMax)}}
+	return []protocol.AgentChatEvent{{Kind: protocol.EventThoughtDelta, Text: textutil.EllipsizeBytes(Redact(text), thoughtMax)}}
 }
 
 func (r *ACPReplay) flushPrompt() []protocol.AgentChatEvent {

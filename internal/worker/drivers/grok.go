@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 func init() {
@@ -323,7 +324,7 @@ func (d *GrokDriver) parseUpdate(t *grokTask, raw []byte, emit func(TelemetryEve
 		}
 		msg := fmt.Sprintf("Plan: %d/%d done", done, len(u.Entries))
 		if current != "" {
-			msg += " (now: " + truncateRunes(current, 120) + ")"
+			msg += " (now: " + textutil.EllipsizeRunes(current, 120) + ")"
 		}
 		emit(TelemetryEvent{Kind: "milestone", Message: msg, Meta: map[string]any{"total": len(u.Entries), "done": done}})
 	case "turn_completed":
@@ -416,7 +417,7 @@ func grokToolEvent(u grokUpdate) TelemetryEvent {
 		}
 	case kind == "execute" || name == "run_terminal_command":
 		if cmd := str("command"); cmd != "" {
-			ev.Message = "Run: " + truncateRunes(cmd, 120)
+			ev.Message = "Run: " + textutil.EllipsizeRunes(cmd, 120)
 		}
 	case kind == "read" || name == "read_file":
 		if fp := str("target_file", "file_path", "path"); fp != "" {
@@ -428,20 +429,12 @@ func grokToolEvent(u grokUpdate) TelemetryEvent {
 		if qs, ok := u.RawInput["questions"].([]any); ok && len(qs) > 0 {
 			if q, ok := qs[0].(map[string]any); ok {
 				if s, ok := q["question"].(string); ok && s != "" {
-					ev.Message = truncateRunes(s, 300)
+					ev.Message = textutil.EllipsizeRunes(s, 300)
 				}
 			}
 		}
 	}
 	return ev
-}
-
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "..."
 }
 
 func (d *GrokDriver) ExtractSummary(_ context.Context, opts SummaryOptions) string {

@@ -14,6 +14,8 @@ import (
 	"io"
 	"strconv"
 	"sync"
+
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // rpcError is a JSON-RPC error object returned by the agent.
@@ -121,7 +123,7 @@ func (c *rpcConn) dispatch(line []byte) {
 	if err := unmarshal(line, &m); err != nil || (m.Method == "" && len(m.ID) == 0) {
 		c.mu.Lock()
 		c.badLines++
-		c.lastBad = truncate(string(bytes.TrimSpace(line)), 300)
+		c.lastBad = textutil.EllipsizeBytes(string(bytes.TrimSpace(line)), 300)
 		c.mu.Unlock()
 		return
 	}
@@ -249,14 +251,3 @@ func (c *rpcConn) ReplyError(id jsontext.Value, code int, msg string) error {
 type protocolError struct{ msg string }
 
 func (e *protocolError) Error() string { return e.msg }
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	// Cut on a rune boundary.
-	for n > 0 && n < len(s) && (s[n]&0xC0) == 0x80 {
-		n--
-	}
-	return s[:n] + "…"
-}
