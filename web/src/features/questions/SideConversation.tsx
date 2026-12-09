@@ -20,7 +20,11 @@ export interface SideConversationProps {
  */
 export function SideConversation(props: SideConversationProps) {
   const app = useApp();
-  const [draftInput, setDraftInput] = createSignal('');
+  // The follow-up being typed belongs to one question: the dialog reuses this component
+  // as it advances, and a draft must never carry over to (and be sent to) the next fork.
+  const [typed, setTyped] = createSignal({ id: '', text: '' });
+  const draftInput = () => (typed().id === props.question.id ? typed().text : '');
+  const setDraftInput = (text: string) => setTyped({ id: props.question.id, text });
   let scrollerEl: HTMLDivElement | undefined;
   let inputEl: HTMLTextAreaElement | undefined;
   let lastCount = -1;
@@ -75,8 +79,9 @@ export function SideConversation(props: SideConversationProps) {
   const send = () => {
     const t = draftInput().trim();
     if (!t) return;
+    const id = props.question.id;
     void app.questions.ask(props.question, t).then((ok) => {
-      if (ok) setDraftInput('');
+      if (ok) setTyped((cur) => (cur.id === id ? { id, text: '' } : cur));
     });
   };
 
