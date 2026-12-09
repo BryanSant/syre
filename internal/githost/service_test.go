@@ -336,6 +336,37 @@ func TestAuthRefusals(t *testing.T) {
 // Refs that changed without being recorded (the hub stopped after a push) are published
 // when it starts; an import fetches every branch and tag of another repository and
 // points HEAD at its default branch.
+// Only another host's repository is an import source: never a path on the hub, a
+// file:// URL or one of git's transport helpers.
+func TestRemoteSource(t *testing.T) {
+	for source, want := range map[string]bool{
+		"https://github.com/acme/api.git": true,
+		"HTTP://git.example/x":            true,
+		"ssh://git@host:2222/acme/api":    true,
+		"git://host/acme/api.git":         true,
+		"git@github.com:acme/api.git":     true,
+		"host:acme/api.git":               true,
+		"":                                false,
+		"/home/bsant/secret":              false,
+		"./secret":                        false,
+		"../secret":                       false,
+		"secret":                          false,
+		`C:\Users\bryan\secret`:           false,
+		"C:/Users/bryan/secret":           false,
+		"c:secret":                        false,
+		"file:///home/bsant/secret":       false,
+		"ext::sh -c id":                   false,
+		"fd::3":                           false,
+		"--upload-pack=id":                false,
+		"https://":                        false,
+		"dir/with:colon":                  false,
+	} {
+		if got := githost.RemoteSource(source); got != want {
+			t.Errorf("RemoteSource(%q) = %v, want %v", source, got, want)
+		}
+	}
+}
+
 func TestReconcileAndImport(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -344,7 +375,19 @@ func TestReconcileAndImport(t *testing.T) {
 	head := commit(t, src, "a.txt", "a\n")
 	mustGit(t, src, "tag", "v1")
 
-	branch, err := w.svc.Import(ctx, "repo-1", src)
+	// A path on the hub is not a source: only another host's repository is.
+	if _, err := w.svc.Import(ctx, "repo-1", src); !errors.Is(err, githost.ErrInvalid) {
+		t.Fatalf("import from a hub path: %v", err)
+	}
+	if evs := w.events(t); len(evs) != 0 {
+		t.Fatalf("a refused import recorded events: %+v", evs)
+	}
+	// The source served as a remote (git's dumb HTTP transport).
+	mustGit(t, src, "update-server-info")
+	remote := httptest.NewServer(http.FileServer(http.Dir(filepath.Join(src, ".git"))))
+	t.Cleanup(remote.Close)
+
+	branch, err := w.svc.Import(ctx, "repo-1", remote.URL)
 	if err != nil || branch != "trunk" {
 		t.Fatalf("import: %q %v", branch, err)
 	}

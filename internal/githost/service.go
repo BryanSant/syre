@@ -236,14 +236,43 @@ func (s *Service) Create(ctx context.Context, repoID, projectID, defaultBranch s
 	return r, nil
 }
 
-// Import fetches every branch and tag of source (a URL the hub can reach, or a path on
-// the hub) into the hosted repo repoID, once, as a mirror push would, and points its
-// HEAD at source's default branch. The change is recorded and published like a push.
-// It returns the default branch.
+// RemoteSource reports whether source names a repository on another host: an https,
+// http, ssh or git URL, or the scp form user@host:path. A path on the hub (plain,
+// file:// or a Windows drive) and git's transport helpers (ext::, fd::) are not: a
+// caller must not be able to copy what the hub's own disk holds.
+func RemoteSource(source string) bool {
+	if source == "" || strings.HasPrefix(source, "-") || strings.Contains(source, "::") || strings.ContainsAny(source, "\\\n\r") {
+		return false
+	}
+	if scheme, rest, ok := strings.Cut(source, "://"); ok {
+		switch strings.ToLower(scheme) {
+		case "https", "http", "ssh", "git":
+		default:
+			return false
+		}
+		u, err := url.Parse(source)
+		return err == nil && u.Hostname() != "" && rest != ""
+	}
+	// The scp form: [user@]host:path. Git reads it as remote only when no slash comes
+	// before the colon; a one-letter host is a Windows drive.
+	host, path, ok := strings.Cut(source, ":")
+	if !ok || path == "" || strings.Contains(host, "/") {
+		return false
+	}
+	if at := strings.LastIndex(host, "@"); at >= 0 {
+		host = host[at+1:]
+	}
+	return len(host) > 1
+}
+
+// Import fetches every branch and tag of source (a remote URL the hub can reach) into
+// the hosted repo repoID, once, as a mirror push would, and points its HEAD at source's
+// default branch. The change is recorded and published like a push. It returns the
+// default branch.
 func (s *Service) Import(ctx context.Context, repoID, source string) (string, error) {
 	source = strings.TrimSpace(source)
-	if source == "" || strings.HasPrefix(source, "-") {
-		return "", fmt.Errorf("%w: import source %q", ErrInvalid, source)
+	if !RemoteSource(source) {
+		return "", fmt.Errorf("%w: import source %q is not a remote URL (https, http, ssh or git); push a local repository instead", ErrInvalid, redactURL(source))
 	}
 	r, err := s.Get(ctx, repoID)
 	if err != nil {

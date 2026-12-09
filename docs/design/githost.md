@@ -51,7 +51,7 @@ only copy), and a person removes it from there.
 **Creating one.** `POST /api/projects/{id}/repos` with `{"hosted": true, "name": "api"}`
 (and optionally `default_branch`, `pipeline`, `delivery_mode`, `merge_style`,
 `import_url`). Projects and repos → Add repo → *Hosted by Syre* in the web app.
-`import_url` is a repository the hub can reach (a URL, or a path on the hub): its
+`import_url` is a repository the hub can reach (an https, http, ssh or git URL, never a path on the hub: push a local repository instead): its
 branches and tags are fetched into the new repo once, as `git push --mirror` would, and
 HEAD follows its default branch. A person can import from their own machine instead by
 pushing to the new repo: `git push --mirror <clone URL>`. Either both the repo and its

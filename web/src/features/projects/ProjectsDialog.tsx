@@ -874,7 +874,7 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                             <input
                               name="import_url"
                               class="sy-field sy-field-sm font-mono-ide"
-                              placeholder="A repository URL or a path on the hub; empty starts empty"
+                              placeholder="A repository URL (https, ssh or git); empty starts empty"
                               value={importUrl()}
                               onInput={(e) => setImportUrl(e.currentTarget.value)}
                             />

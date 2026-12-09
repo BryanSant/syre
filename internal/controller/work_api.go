@@ -430,7 +430,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		DeliveryMode  string `json:"delivery_mode"`
 		MergeStyle    string `json:"merge_style"`
 		// Hosted: the hub hosts the new repo (no remote_url); ImportURL, optional, is a
-		// repository (a URL the hub reaches, or a path on the hub) whose branches and tags
+		// repository (a remote URL the hub reaches) whose branches and tags
 		// it starts with.
 		Hosted    bool   `json:"hosted"`
 		ImportURL string `json:"import_url"`
