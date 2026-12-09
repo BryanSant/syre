@@ -142,6 +142,7 @@ import type {
   QuestionAnswerRequest,
   QuestionMetrics,
   QuestionSettings,
+  QuestionSettingsUpdate,
   QuestionView,
 } from '../models/question.models';
 import type { ChatEventsPage } from '../state/chat-window';
@@ -1060,7 +1061,7 @@ export class ApiClientService {
     return this.request('/api/questions/settings');
   }
 
-  putQuestionSettings(s: QuestionSettings): Promise<QuestionSettings> {
+  putQuestionSettings(s: QuestionSettingsUpdate): Promise<QuestionSettings> {
     return this.request('/api/questions/settings', { method: 'PUT', body: JSON.stringify(s) });
   }
 

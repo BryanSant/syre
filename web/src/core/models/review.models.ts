@@ -32,6 +32,16 @@ export type DeliveryStatus =
 export type PRState = '' | 'open' | 'merged' | 'closed';
 export type ChecksState = '' | 'none' | 'pending' | 'passed' | 'failed';
 
+/** One repo's PR or MR of a multi-repo issue (store.RepoPR). */
+export interface RepoPR {
+  repo: string;
+  number: number;
+  url?: string;
+  remote_url?: string;
+  state?: PRState;
+  checks?: ChecksState;
+}
+
 export interface Review {
   id: string;
   sid: string;
@@ -51,6 +61,11 @@ export interface Review {
   pr_state?: PRState;
   pr_checks?: ChecksState;
   pr_auto_merge?: boolean;
+  /** The PR's base branch: the default branch, or a blocker's while the issue is stacked on its unmerged PR. */
+  pr_base?: string;
+  pr_last_comment_at?: string;
+  /** The PRs of a multi-repo issue's other repos (the pr_* fields hold the first repo's). */
+  repo_prs?: RepoPR[];
   compare_url?: string;
   pr_remote_url?: string;
   follow_up_task_id?: string;

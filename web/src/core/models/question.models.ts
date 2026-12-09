@@ -101,6 +101,7 @@ export interface QuestionMessage {
   seq: number;
   role: 'user' | 'answerer' | 'system' | (string & {});
   text: string;
+  turn_id?: string;
   created_at: string;
 }
 
@@ -202,8 +203,8 @@ export interface QuestionMetrics {
   delegated: number;
   delegation_overrides: number;
   rejected: number;
-  prose_detected?: number;
-  prose_dismissed?: number;
+  prose_detected: number;
+  prose_dismissed: number;
   open: number;
   median_blocked_seconds: number;
   p90_blocked_seconds: number;
@@ -218,12 +219,15 @@ export interface QuestionSettings {
   autonomy_level: QuestionAutonomyLevel;
   answer_source: QuestionAnswerSource;
   safety_valve_categories: string[];
-  category_routes?: Record<string, DecisionRouteTarget>;
-  auto_answer_hard_to_reverse?: boolean;
+  category_routes: Record<string, DecisionRouteTarget>;
+  auto_answer_hard_to_reverse: boolean;
   auto_delegate: string[];
   delegation_grace_seconds: number;
   auto_permission_timeout_seconds: number;
 }
+
+/** PUT /api/questions/settings: a field left out keeps the hub's current value. */
+export type QuestionSettingsUpdate = Partial<QuestionSettings>;
 
 export const AUTO_PERMISSION_TIMEOUT_OPTIONS: ReadonlyArray<{
   value: number;

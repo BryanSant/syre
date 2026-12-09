@@ -733,6 +733,8 @@ describe('fleet machine rows', () => {
       start: iso(NOW - 12 * 3600_000),
       end: iso(NOW),
       step_seconds: 900,
+      tier: 'raw',
+      retention: '7 days',
       workers: [{ worker_id: 'w1', samples: [null, { score: 0.2, max: 0.3, cause: 'cpu' }, { score: 0.8, max: 0.91, cause: 'gpu' }, null] }],
     };
     const cells = loadStrip(h, 'w1', 4);
@@ -749,6 +751,7 @@ describe('fleet machine rows', () => {
       end: iso(NOW),
       step_seconds: 3600,
       tier: 'hourly',
+      retention: '90 days',
       workers: [{ worker_id: 'w1', samples: Array.from({ length: 24 }, () => null) }],
     };
     expect(loadStrip(h, 'w1').length).toBe(24);

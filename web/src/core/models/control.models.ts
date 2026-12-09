@@ -2,6 +2,7 @@
  * Human control and attribution (PRD §5.8a): causes, fleet events, holds, open requests,
  * Pause everything. Mirrors internal/store/control.go.
  */
+import type { ChatStatus } from './agent-chat.models';
 
 export type ActorKind = 'user' | 'orchestrator' | 'agent' | 'scheduler' | 'system' | 'unknown';
 export type Confidence = 'certain' | 'high' | 'likely' | 'unknown';
@@ -109,7 +110,7 @@ export interface UserRequest {
   chat_title?: string;
   machine_name?: string;
   orchestrator?: boolean;
-  impact?: number;
+  impact: number;
 }
 
 /** Blocking impact of a request (same scale as QuestionView: 1, +2 for the orchestrator). */
@@ -170,6 +171,7 @@ export interface Veto {
   created_at: string;
   delivered_at?: string;
   delivered_chat_id?: string;
+  delivered_turn_id?: string;
   acked_at?: string;
   acked_chat_id?: string;
   escalated_at?: string;
@@ -226,14 +228,15 @@ export interface TaskActionResult {
   task_id: string;
   task_sid: string;
   status: string;
-  hold_id?: string;
 }
 
 export interface WorkerControlResult {
   ok: boolean;
   worker_id: string;
-  drained?: boolean;
-  affected?: number;
+  drained: boolean;
+  affected: number;
+  /** The stop grace period in seconds, when the action stops sessions. */
+  grace_s?: number;
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -402,7 +405,7 @@ export interface AdoptObservedResult {
   chat_sid?: string;
   live?: boolean;
   pid?: number;
-  status?: string;
+  status?: ChatStatus;
   active_jobs?: number;
   lock_held?: boolean;
   can_stop?: boolean;
@@ -422,7 +425,7 @@ export interface ReleaseChatResult {
   ok: boolean;
   chat_id: string;
   chat_sid?: string;
-  status?: string;
+  status?: ChatStatus;
   session_id?: string;
   cwd?: string;
   agent?: string;

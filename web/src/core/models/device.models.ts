@@ -18,8 +18,9 @@ export interface Device {
   /** Sliding expiry: last use plus the idle period. */
   expires_at: string;
   /** Set only in lists: the credential this browser is using. */
-  current?: boolean;
-  expired?: boolean;
+  current: boolean;
+  expired: boolean;
+  revoked_at?: string;
 }
 
 export interface DevicesResponse {
@@ -52,7 +53,7 @@ export interface PairingCode {
   url: string;
   expires_at: string;
   qr: QrSvg;
-  loopback_only?: boolean;
+  loopback_only: boolean;
   insecure_public?: boolean;
   candidates?: PairingCandidate[];
 }

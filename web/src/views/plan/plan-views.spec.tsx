@@ -107,6 +107,7 @@ describe('Plan, Fleet, and PaneSash Solid 2.0 views', () => {
       start: '2026-11-25T00:00:00Z',
       end: '2026-11-25T12:00:00Z',
       step_seconds: 900,
+      tier: 'raw',
       retention: '7 days',
       workers: [],
     });

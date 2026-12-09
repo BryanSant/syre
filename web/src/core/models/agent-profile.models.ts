@@ -55,5 +55,5 @@ export interface AgentSetupBinding {
   scope_id: string;
   setup_mode?: AgentSetupMode;
   profile_id?: string;
-  updated_at?: string;
+  updated_at: string;
 }

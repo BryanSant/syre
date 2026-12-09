@@ -265,7 +265,7 @@ export interface LoadSample {
   /** Highest smoothed score in the bucket. */
   max: number;
   /** The cause at the highest score. */
-  cause: LoadCause | string;
+  cause: LoadCause;
 }
 
 /**
@@ -279,9 +279,9 @@ export interface LoadHistory {
   end: string;
   step_seconds: number;
   /** The history tier the points come from. */
-  tier?: 'raw' | 'hourly';
+  tier: 'raw' | 'hourly';
   /** How long machine history is kept, in plain words. */
-  retention?: string;
+  retention: string;
   workers: Array<{ worker_id: string; samples: Array<LoadSample | null> }>;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ToolCallDetail } from '../../core/models/file-view.models';
+import type { ToolCallDetail, ToolFileSnapshot } from '../../core/models/file-view.models';
 import { REGISTERED_SHIKI_LANGS } from '../../components/ui/shiki-highlight';
 import { LANGUAGES, languageFor } from './file-language';
 import {
@@ -14,6 +14,11 @@ import {
   samePath,
   snapshotNote,
 } from './file-view-model';
+
+/** A recorded file snapshot: the hub sends every flag. */
+function snap(over: Partial<ToolFileSnapshot> & Pick<ToolFileSnapshot, 'path'>): ToolFileSnapshot {
+  return { has_before: false, has_after: false, created: false, truncated: false, binary: false, ...over };
+}
 
 const WRITE: ViewerCall = {
   id: 'w1',
@@ -69,14 +74,15 @@ describe('the file a call recorded', () => {
 
   it('prefers the snapshot after the call', () => {
     const det: ToolCallDetail = {
+      input_truncated: false,
       files: [
-        {
+        snap({
           path: '/r/syre/a.go',
           before: 'old',
           after: 'new whole file',
           has_before: true,
           has_after: true,
-        },
+        }),
       ],
     };
     expect(recordedFile(EDIT, det, '/r/syre/a.go')?.text).toBe('new whole file');
@@ -95,6 +101,7 @@ describe('the file a call recorded', () => {
     expect(inputTruncated(cut, null)).toBe(true);
     const det: ToolCallDetail = {
       input: JSON.stringify({ file_path: '/r/syre/a.go', content: 'x'.repeat(5000) }),
+      input_truncated: false,
     };
     expect(recordedFile(cut, det, '/r/syre/a.go')).toMatchObject({ truncated: false });
     expect(recordedFile(cut, det, '/r/syre/a.go')?.text.length).toBe(5000);
@@ -105,14 +112,15 @@ describe('the file a call recorded', () => {
 describe('the change an edit made', () => {
   it('is the whole file when both sides were snapshotted', () => {
     const det: ToolCallDetail = {
+      input_truncated: false,
       files: [
-        {
+        snap({
           path: '/r/syre/a.go',
           before: 'a\nb\n',
           after: 'a\nc\n',
           has_before: true,
           has_after: true,
-        },
+        }),
       ],
     };
     expect(diffContent(EDIT, det, '/r/syre/a.go')).toEqual({
@@ -135,14 +143,15 @@ describe('the change an edit made', () => {
   it('is none for a Write with no earlier version, and the whole file for an overwrite', () => {
     expect(diffContent(WRITE, null, '/r/syre/a.go')).toBeNull();
     const det: ToolCallDetail = {
+      input_truncated: false,
       files: [
-        {
+        snap({
           path: '/r/syre/a.go',
           before: 'old\n',
           after: 'new\n',
           has_before: true,
           has_after: true,
-        },
+        }),
       ],
     };
     expect(diffContent(WRITE, det, '/r/syre/a.go')?.whole).toBe(true);
@@ -173,8 +182,8 @@ describe('the change an edit made', () => {
   });
 
   it('says why a snapshot is missing', () => {
-    expect(snapshotNote({ files: [{ path: '/a.png', binary: true }] }, '/a.png')).toMatch(/binary/);
-    expect(snapshotNote({ files: [{ path: '/a', truncated: true }] }, '/a')).toMatch(/too large/);
+    expect(snapshotNote({ files: [snap({ path: '/a.png', binary: true })], input_truncated: false }, '/a.png')).toMatch(/binary/);
+    expect(snapshotNote({ files: [snap({ path: '/a', truncated: true })], input_truncated: false }, '/a')).toMatch(/too large/);
     expect(snapshotNote(null, '/a')).toBe('');
   });
 });

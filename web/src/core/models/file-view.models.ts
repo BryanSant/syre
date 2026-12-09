@@ -12,18 +12,18 @@ export interface ToolFileSnapshot {
   before?: string;
   after?: string;
   /** before is the file before the call ('' with created); false: unknown. */
-  has_before?: boolean;
-  has_after?: boolean;
-  created?: boolean;
+  has_before: boolean;
+  has_after: boolean;
+  created: boolean;
   /** A side was over the size limit and is left out. */
-  truncated?: boolean;
-  binary?: boolean;
+  truncated: boolean;
+  binary: boolean;
 }
 
 /** GET /api/{scope}/{id}/tool-calls/{callId}/detail (SYR-3K9GB). */
 export interface ToolCallDetail {
   input?: string;
-  input_truncated?: boolean;
+  input_truncated: boolean;
   files?: ToolFileSnapshot[];
 }
 

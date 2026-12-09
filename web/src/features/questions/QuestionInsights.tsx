@@ -28,7 +28,9 @@ export function QuestionInsights(props: QuestionInsightsProps) {
   const app = useApp();
 
   const [metrics, setMetrics] = createSignal<QuestionMetrics | null>(null);
-  const [settings, setSettings] = createSignal<QuestionSettings>({
+  // The settings this panel edits; the rest (category routes, hard-to-reverse) stay
+  // as the hub has them, since a PUT keeps every field it leaves out.
+  const [settings, setSettings] = createSignal<Omit<QuestionSettings, 'category_routes' | 'auto_answer_hard_to_reverse'>>({
     autonomy_level: 'manual',
     answer_source: 'recommendation',
     safety_valve_categories: ['risk', 'policy'],
@@ -48,14 +50,7 @@ export function QuestionInsights(props: QuestionInsightsProps) {
         ]);
         if (!alive) return;
         setMetrics(m);
-        setSettings({
-          autonomy_level: s.autonomy_level ?? 'manual',
-          answer_source: s.answer_source ?? 'recommendation',
-          safety_valve_categories: s.safety_valve_categories ?? ['risk', 'policy'],
-          auto_delegate: s.auto_delegate ?? [],
-          delegation_grace_seconds: s.delegation_grace_seconds ?? 600,
-          auto_permission_timeout_seconds: s.auto_permission_timeout_seconds ?? 90,
-        });
+        setSettings(s);
       } catch {
         if (alive) setError('Question metrics are not available.');
       }
@@ -65,7 +60,7 @@ export function QuestionInsights(props: QuestionInsightsProps) {
     };
   });
 
-  const save = async (next: QuestionSettings) => {
+  const save = async (next: ReturnType<typeof settings>) => {
     setSettings(next);
     try {
       setSettings(await app.api.putQuestionSettings(next));
