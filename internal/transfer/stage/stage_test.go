@@ -135,6 +135,11 @@ func TestReceiveRefusals(t *testing.T) {
 		{"absolute path", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20), tarOf(t, map[string]string{"/etc/evil": "x"}), ErrBadTar},
 		{"escaping symlink", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20),
 			tarOf(t, nil, &tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "../../etc/passwd"}), ErrBadTar},
+		{"entry under a symlink", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20),
+			tarOf(t, nil,
+				// Each link stays inside on paper; through x/y/a (really z) the second leaves.
+				&tar.Header{Name: "x/y/a", Typeflag: tar.TypeSymlink, Linkname: "../../z"},
+				&tar.Header{Name: "x/y/a/b", Typeflag: tar.TypeSymlink, Linkname: "../../../etc"}), ErrBadTar},
 		{"device", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20),
 			tarOf(t, nil, &tar.Header{Name: "dev", Typeflag: tar.TypeChar}), ErrBadTar},
 	}

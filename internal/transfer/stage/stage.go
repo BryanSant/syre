@@ -223,7 +223,9 @@ type TarStats struct {
 
 // VerifyTar reads the whole tarball at file and accepts it only when every entry is a
 // regular file, a directory or a symlink with a relative, clean name inside the tree
-// (no absolute paths, no "..", no links pointing outside it).
+// (no absolute paths, no "..", no links pointing outside it), and no entry lies under
+// an earlier symlink entry: a link's target is checked lexically, which holds only
+// while the path to the link has no links in it (`a -> .` then `a/b -> ../x` escapes).
 func VerifyTar(file string) (TarStats, error) {
 	var st TarStats
 	f, err := os.Open(file)
@@ -232,6 +234,7 @@ func VerifyTar(file string) (TarStats, error) {
 	}
 	defer f.Close()
 	tr := tar.NewReader(bufio.NewReader(f))
+	links := map[string]bool{}
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -243,6 +246,13 @@ func VerifyTar(file string) (TarStats, error) {
 		if err := SafeTarEntry(h); err != nil {
 			return st, err
 		}
+		name := strings.TrimSuffix(h.Name, "/")
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			if links[dir] {
+				return st, fmt.Errorf("%w: entry %q lies under the symlink %q", ErrBadTar, h.Name, dir)
+			}
+		}
+		links[name] = h.Typeflag == tar.TypeSymlink
 		if h.Typeflag == tar.TypeReg {
 			n, err := io.Copy(io.Discard, tr)
 			if err != nil {
