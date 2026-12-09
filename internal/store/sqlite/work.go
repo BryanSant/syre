@@ -1153,6 +1153,37 @@ func (s *SQLiteStore) SetIssueQueueRanks(ctx context.Context, ranks map[string]i
 	return out, nil
 }
 
+func (s *SQLiteStore) ListAdHocTasks(ctx context.Context, projectID, status string, limit int) ([]store.Task, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	conds := []string{"COALESCE(issue_id, '') = ''"}
+	var args []any
+	if projectID != "" {
+		conds = append(conds, "project_id = ?")
+		args = append(args, projectID)
+	}
+	if status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, status)
+	}
+	args = append(args, limit)
+	rows, err := s.query(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE `+strings.Join(conds, " AND ")+` ORDER BY created_at DESC LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []store.Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, t)
+	}
+	return tasks, rows.Err()
+}
+
 func (s *SQLiteStore) DeleteIssue(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

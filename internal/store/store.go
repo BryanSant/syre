@@ -796,6 +796,9 @@ type Store interface {
 	// one transaction, and returns the issues as written. An unknown id writes nothing and
 	// returns ErrNotFound.
 	SetIssueQueueRanks(ctx context.Context, ranks map[string]int) ([]Issue, error)
+	// ListAdHocTasks lists the newest tasks that belong to no issue, in projectID and
+	// with status when set, up to limit.
+	ListAdHocTasks(ctx context.Context, projectID, status string, limit int) ([]Task, error)
 
 	// AddIssueEdge records that issueID is blocked by blockedByID, rejecting cycles.
 	AddIssueEdge(ctx context.Context, issueID, blockedByID string) error

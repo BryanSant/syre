@@ -642,19 +642,34 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 		return BacklogResult{}, err
 	}
 	edges, _ := s.store.ListIssueEdgesByProject(ctx, projID)
+	// SIDs of the listed issues and of the parents and blockers they name.
 	issueSIDByID := map[string]string{}
-	if allIssues, err := s.store.ListIssues(ctx, store.IssueFilter{ProjectID: projID, Limit: 500}); err == nil {
-		for _, tk := range allIssues {
-			issueSIDByID[tk.ID] = tk.SID
+	for _, tk := range issues {
+		issueSIDByID[tk.ID] = tk.SID
+	}
+	shown := make(map[string]bool, len(issues))
+	for _, tk := range issues {
+		shown[tk.ID] = true
+	}
+	sidOf := func(id string) string {
+		if id == "" {
+			return ""
 		}
+		if sid, ok := issueSIDByID[id]; ok {
+			return sid
+		}
+		sid := id
+		if tk, err := s.store.GetIssue(ctx, id); err == nil {
+			sid = tk.SID
+		}
+		issueSIDByID[id] = sid
+		return sid
 	}
 	blockersByIssue := map[string][]string{}
 	for _, e := range edges {
-		bRef := issueSIDByID[e.BlockedByID]
-		if bRef == "" {
-			bRef = e.BlockedByID
+		if shown[e.IssueID] {
+			blockersByIssue[e.IssueID] = append(blockersByIssue[e.IssueID], sidOf(e.BlockedByID))
 		}
-		blockersByIssue[e.IssueID] = append(blockersByIssue[e.IssueID], bRef)
 	}
 	workerNames := map[string]string{}
 	if workers, err := s.store.ListWorkers(ctx); err == nil {
@@ -668,7 +683,7 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 			SID:      tk.SID,
 			ID:       tk.ID,
 			Project:  projNames[tk.ProjectID],
-			Parent:   issueSIDByID[tk.ParentID],
+			Parent:   sidOf(tk.ParentID),
 			Kind:     tk.Kind,
 			Title:    tk.Title,
 			Status:   tk.Status,
@@ -697,42 +712,45 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 
 	// Include ad-hoc tasks (no issue_id) when not filtering by a specific parent issue.
 	if parentID == "" {
-		tasks, err := s.ListTasks(ctx, strings.TrimSpace(in.Status), "", limit)
-		if err == nil {
-			for _, t := range tasks {
-				raw, gErr := s.store.GetTask(ctx, t.TaskID)
-				if gErr == nil {
-					if raw.IssueID != "" {
-						continue
-					}
-					if projID != "" && raw.ProjectID != projID {
-						continue
-					}
-				}
-				m := workerNames[t.WorkerID]
-				if m == "" {
-					m = t.WorkerSID
-				}
-				title := ""
-				if gErr == nil {
-					title = raw.Title
-					if title == "" {
-						title = oneLine(raw.Prompt, 60)
-					}
-				}
-				out.Tasks = append(out.Tasks, BacklogTaskRow{
-					SID:       t.TaskSID,
-					ID:        t.TaskID,
-					Title:     title,
-					Status:    t.Status,
-					Machine:   m,
-					Agent:     t.Agent,
-					Milestone: oneLine(t.LastMilestone, 80),
-				})
+		tasks, err := s.store.ListAdHocTasks(ctx, projID, strings.TrimSpace(in.Status), limit)
+		if err != nil {
+			return out, err
+		}
+		for _, t := range tasks {
+			m := workerNames[t.WorkerID]
+			if m == "" {
+				m = t.WorkerID
 			}
+			out.Tasks = append(out.Tasks, BacklogTaskRow{
+				SID:       t.SID,
+				ID:        t.ID,
+				Title:     cmp.Or(t.Title, oneLine(t.Prompt, 60)),
+				Status:    t.Status,
+				Machine:   m,
+				Agent:     t.Agent,
+				Milestone: oneLine(s.lastTaskMilestone(ctx, t.ID), 80),
+			})
 		}
 	}
 	return out, nil
+}
+
+// lastTaskMilestone is the message of task taskID's latest event ("" when none).
+func (s *FleetService) lastTaskMilestone(ctx context.Context, taskID string) string {
+	const page = 500
+	last := ""
+	var after int64
+	for {
+		evs, err := s.store.ListEvents(ctx, taskID, after, page)
+		if err != nil || len(evs) == 0 {
+			return last
+		}
+		last = evs[len(evs)-1].Message
+		if len(evs) < page {
+			return last
+		}
+		after = evs[len(evs)-1].ID
+	}
 }
 
 func (s *FleetService) resolveRepoInProject(ctx context.Context, projectID, ref string) (store.Repo, error) {
