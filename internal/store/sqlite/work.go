@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -1183,7 +1184,7 @@ func (s *SQLiteStore) SetIssueQueueRanks(ctx context.Context, ranks map[string]i
 	return out, nil
 }
 
-func (s *SQLiteStore) ListAdHocTasks(ctx context.Context, projectID, status string, limit int) ([]store.Task, error) {
+func (s *SQLiteStore) ListAdHocTasks(ctx context.Context, projectID string, status protocol.TaskStatus, limit int) ([]store.Task, error) {
 	if limit <= 0 {
 		limit = 50
 	}

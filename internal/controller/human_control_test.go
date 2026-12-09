@@ -116,10 +116,13 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	waitFor(t, 3*time.Second, "cancel event", func() bool { return len(taskEvents(t, th.st, task.ID)) >= 3 })
 
 	evs := taskEvents(t, th.st, task.ID)
-	type tr struct{ from, to, actor, source string }
+	type tr struct {
+		from, to      protocol.TaskStatus
+		actor, source string
+	}
 	var got []tr
 	for _, e := range evs {
-		got = append(got, tr{e.FromStatus, e.ToStatus, e.Cause.Actor, e.Cause.Source})
+		got = append(got, tr{protocol.TaskStatus(e.FromStatus), protocol.TaskStatus(e.ToStatus), e.Cause.Actor, e.Cause.Source})
 		if e.Cause.Confidence == "" || e.Summary == "" {
 			t.Fatalf("event without confidence or summary: %+v", e)
 		}
@@ -156,13 +159,13 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	waitFor(t, 3*time.Second, "completed", func() bool { return mustTask(t, th.st, t2.ID).Status == protocol.TaskStatusCompleted })
 	waitFor(t, 3*time.Second, "completion event", func() bool {
 		e := taskEvents(t, th.st, t2.ID)
-		return len(e) > 0 && e[len(e)-1].ToStatus == protocol.TaskStatusCompleted
+		return len(e) > 0 && e[len(e)-1].ToStatus == string(protocol.TaskStatusCompleted)
 	})
 	evs = taskEvents(t, th.st, t2.ID)
 	if evs[0].Cause.Actor != store.ActorOrchestrator || evs[0].Cause.ActorID != "orch-1" || evs[0].ChatID != "orch-1" {
 		t.Fatalf("orchestrator dispatch cause: %+v", evs[0])
 	}
-	if last := evs[len(evs)-1]; last.Cause.Actor != store.ActorAgent || last.ToStatus != protocol.TaskStatusCompleted {
+	if last := evs[len(evs)-1]; last.Cause.Actor != store.ActorAgent || last.ToStatus != string(protocol.TaskStatusCompleted) {
 		t.Fatalf("completion cause: %+v", last)
 	}
 	if mustTask(t, th.st, t2.ID).ParentChatID != "orch-1" {
@@ -178,14 +181,14 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	w2.expect(protocol.MsgTaskStart, 3*time.Second)
 	waitFor(t, 3*time.Second, "scheduler transition", func() bool {
 		evs := taskEvents(t, th.st, res2.TaskID)
-		return len(evs) == 2 && evs[1].Cause.Actor == store.ActorScheduler && evs[1].ToStatus == protocol.TaskStatusAssigned
+		return len(evs) == 2 && evs[1].Cause.Actor == store.ActorScheduler && evs[1].ToStatus == string(protocol.TaskStatusAssigned)
 	})
 
 	// A worker lost while the task ran: the reaper (system) failed it.
 	t3 := startTask(t, th.svc, w, userCtx(), "w1", "long", nil)
 	th.h.handleOrphanTasks(context.Background(), "w1")
 	evs = taskEvents(t, th.st, t3.ID)
-	if last := evs[len(evs)-1]; last.ToStatus != protocol.TaskStatusFailed || last.Cause.Actor != store.ActorSystem || last.Cause.Source != "reaper" {
+	if last := evs[len(evs)-1]; last.ToStatus != string(protocol.TaskStatusFailed) || last.Cause.Actor != store.ActorSystem || last.Cause.Source != "reaper" {
 		t.Fatalf("orphan cause: %+v", last)
 	}
 

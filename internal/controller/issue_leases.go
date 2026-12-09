@@ -1079,7 +1079,7 @@ func (r *issueRunEvent) summary() string {
 
 // setTaskStatusIfLive moves the run's task to status unless it has none or it has
 // already ended.
-func (r *issueRunEvent) setTaskStatusIfLive(ctx context.Context, status, msg string, code *int) {
+func (r *issueRunEvent) setTaskStatusIfLive(ctx context.Context, status protocol.TaskStatus, msg string, code *int) {
 	if r.task != nil && !protocol.IsTerminalTaskStatus(r.task.Status) {
 		_, _ = r.h.setTaskStatus(ctx, r.task.ID, status, msg, "", code, cause.Scheduler)
 	}

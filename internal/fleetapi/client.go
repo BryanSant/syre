@@ -344,7 +344,7 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 			Status: tk.Status, Priority: tk.Priority, Blockers: blockers[tk.ID],
 		})
 	}
-	if tasks, err := c.ListTasks(ctx, in.Status, "", in.Limit); err == nil {
+	if tasks, err := c.ListTasks(ctx, protocol.TaskStatus(in.Status), "", in.Limit); err == nil {
 		for _, t := range tasks {
 			out.Tasks = append(out.Tasks, BacklogTaskRow{
 				SID: t.TaskSID, ID: t.TaskID, Status: t.Status,
@@ -396,8 +396,8 @@ func (c *RemoteFleetClient) Control(ctx context.Context, in ControlInput, _ Conf
 	return out, err
 }
 
-func (c *RemoteFleetClient) ListTasks(ctx context.Context, statusFilter, workerID string, limit int) ([]TaskListItem, error) {
-	q := "/api/tasks?" + url.Values{"status": {statusFilter}, "worker_id": {workerID}, "limit": {strconv.Itoa(limit)}}.Encode()
+func (c *RemoteFleetClient) ListTasks(ctx context.Context, statusFilter protocol.TaskStatus, workerID string, limit int) ([]TaskListItem, error) {
+	q := "/api/tasks?" + url.Values{"status": {string(statusFilter)}, "worker_id": {workerID}, "limit": {strconv.Itoa(limit)}}.Encode()
 	var resp struct {
 		Tasks []TaskListItem `json:"tasks"`
 	}

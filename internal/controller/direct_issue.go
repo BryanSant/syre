@@ -171,7 +171,7 @@ const directChatActivityEvery = 15 * time.Second
 // started on cs.IssueID, with status (idle for a chat just created, running for a
 // session a turn starts). repoRef names the chat's repo when the request did; else the
 // issue's first bound repo is the task's.
-func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoRef, status string) (store.Task, error) {
+func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoRef string, status protocol.TaskStatus) (store.Task, error) {
 	issue, err := h.store.GetIssue(ctx, cs.IssueID)
 	if err != nil {
 		return store.Task{}, err
@@ -376,7 +376,7 @@ func keepDirectChatChanges(t store.Task, d *protocol.RunDigest) {
 // endDirectChatSession ends the open session of cs with why (the chat was stopped or
 // deleted, or its machine removed): status completed or failed, or canceled when a turn
 // was running; its issue moves on (endDirectIssueSession).
-func (h *Hub) endDirectChatSession(ctx context.Context, cs store.ChatSession, status, why string) {
+func (h *Hub) endDirectChatSession(ctx context.Context, cs store.ChatSession, status protocol.TaskStatus, why string) {
 	t, ok := h.directChatTask(ctx, cs)
 	if !ok || protocol.IsTerminalTaskStatus(t.Status) {
 		return
@@ -422,6 +422,8 @@ func directSessionEnd(t store.Task) string {
 		return "failed"
 	case protocol.TaskStatusCanceled:
 		return "was stopped"
+	case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusWaitingInput, protocol.TaskStatusSuspended, protocol.TaskStatusCompleted:
+		fallthrough
 	default:
 		return "ended"
 	}

@@ -127,7 +127,7 @@ func (s *Service) CancelMachineAdopts(workerID, reason string) {
 
 // OnAdoptCheck is called whenever an observed task updates status: if an armed "Adopt
 // when idle" sees the session exit (completed), it triggers immediately.
-func (s *Service) OnAdoptCheck(taskID, status string) {
+func (s *Service) OnAdoptCheck(taskID string, status protocol.TaskStatus) {
 	s.pendingAdopts.mu.Lock()
 	pa := s.pendingAdopts.items[taskID]
 	if pa == nil {

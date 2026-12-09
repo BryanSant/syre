@@ -129,16 +129,21 @@ const (
 	TaskOriginExternal     = "external"
 )
 
-// Task statuses.
+// TaskStatus is where a task (a session) is in its life.
+type TaskStatus string
+
 const (
-	TaskStatusQueued       = "queued"
-	TaskStatusAssigned     = "assigned"
-	TaskStatusRunning      = "running"
-	TaskStatusIdle         = "idle"
-	TaskStatusWaitingInput = "waiting_input"
-	TaskStatusCompleted    = "completed"
-	TaskStatusFailed       = "failed"
-	TaskStatusCanceled     = "canceled"
+	TaskStatusQueued       TaskStatus = "queued"
+	TaskStatusAssigned     TaskStatus = "assigned"
+	TaskStatusRunning      TaskStatus = "running"
+	TaskStatusIdle         TaskStatus = "idle"
+	TaskStatusWaitingInput TaskStatus = "waiting_input"
+	// TaskStatusSuspended is a task whose process tree is frozen by the user (or Pause
+	// everything).
+	TaskStatusSuspended TaskStatus = "suspended"
+	TaskStatusCompleted TaskStatus = "completed"
+	TaskStatusFailed    TaskStatus = "failed"
+	TaskStatusCanceled  TaskStatus = "canceled"
 )
 
 // Task execution modes.
@@ -448,10 +453,10 @@ type WorkerInfo struct {
 
 // ActiveTaskInfo is sent in worker.hello so the controller can re-adopt in-flight tasks on restart.
 type ActiveTaskInfo struct {
-	TaskID       string    `json:"task_id"`
-	Status       string    `json:"status"`
-	EffectiveDir string    `json:"effective_dir,omitempty"`
-	StartedAt    time.Time `json:"started_at"`
+	TaskID       string     `json:"task_id"`
+	Status       TaskStatus `json:"status"`
+	EffectiveDir string     `json:"effective_dir,omitempty"`
+	StartedAt    time.Time  `json:"started_at"`
 }
 
 type WorkerHelloPayload struct {
@@ -893,7 +898,7 @@ type GitSummary struct {
 
 type TaskStatusPayload struct {
 	TaskID       string         `json:"task_id"`
-	Status       string         `json:"status"`
+	Status       TaskStatus     `json:"status"`
 	EffectiveDir string         `json:"effective_dir,omitempty"`
 	Checkouts    []TaskCheckout `json:"checkouts,omitempty"`
 	ExitCode     *int           `json:"exit_code,omitzero"`
@@ -1634,13 +1639,14 @@ type FileUploadResult struct {
 }
 
 // IsTerminalTaskStatus reports whether a task status is final.
-func IsTerminalTaskStatus(status string) bool {
+func IsTerminalTaskStatus(status TaskStatus) bool {
 	switch status {
 	case TaskStatusCompleted, TaskStatusFailed, TaskStatusCanceled:
 		return true
-	default:
+	case TaskStatusQueued, TaskStatusAssigned, TaskStatusRunning, TaskStatusIdle, TaskStatusWaitingInput, TaskStatusSuspended:
 		return false
 	}
+	return false
 }
 
 // Host wake lock (Keep Awake) control plane.

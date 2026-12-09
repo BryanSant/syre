@@ -54,19 +54,19 @@ type DispatchRequest struct {
 }
 
 type DispatchResult struct {
-	TaskID           string `json:"task_id"`
-	TaskSID          string `json:"task_sid"`
-	ChatID           string `json:"chat_id,omitempty"`
-	ChatSID          string `json:"chat_sid,omitempty"`
-	WorkerID         string `json:"worker_id,omitempty"`
-	ProjectID        string `json:"project_id,omitempty"`
-	RepoID           string `json:"repo_id,omitempty"`
-	IssueID          string `json:"issue_id,omitempty"`
-	SessionKind      string `json:"session_kind,omitempty"`
-	Agent            string `json:"agent,omitempty"`
-	Model            string `json:"model,omitempty"`
-	Status           string `json:"status"`
-	WorkdirEffective string `json:"workdir_effective"`
+	TaskID           string              `json:"task_id"`
+	TaskSID          string              `json:"task_sid"`
+	ChatID           string              `json:"chat_id,omitempty"`
+	ChatSID          string              `json:"chat_sid,omitempty"`
+	WorkerID         string              `json:"worker_id,omitempty"`
+	ProjectID        string              `json:"project_id,omitempty"`
+	RepoID           string              `json:"repo_id,omitempty"`
+	IssueID          string              `json:"issue_id,omitempty"`
+	SessionKind      string              `json:"session_kind,omitempty"`
+	Agent            string              `json:"agent,omitempty"`
+	Model            string              `json:"model,omitempty"`
+	Status           protocol.TaskStatus `json:"status"`
+	WorkdirEffective string              `json:"workdir_effective"`
 	// Warnings are non-fatal notes, e.g. the account's usage window is exhausted.
 	Warnings []string `json:"warnings,omitempty"`
 	// Placement answers a dry run (nothing was dispatched).
@@ -74,18 +74,18 @@ type DispatchResult struct {
 }
 
 type TaskListItem struct {
-	TaskID         string `json:"task_id"`
-	TaskSID        string `json:"task_sid"`
-	WorkerID       string `json:"worker_id,omitempty"`
-	WorkerSID      string `json:"worker_sid,omitempty"`
-	Agent          string `json:"agent"`
-	Status         string `json:"status"`
-	Branch         string `json:"branch,omitempty"`
-	Workdir        string `json:"workdir"`
-	Mode           string `json:"mode"`
-	ElapsedSeconds int64  `json:"elapsed_seconds"`
-	LastMilestone  string `json:"last_milestone,omitempty"`
-	CreatedAt      string `json:"created_at"`
+	TaskID         string              `json:"task_id"`
+	TaskSID        string              `json:"task_sid"`
+	WorkerID       string              `json:"worker_id,omitempty"`
+	WorkerSID      string              `json:"worker_sid,omitempty"`
+	Agent          string              `json:"agent"`
+	Status         protocol.TaskStatus `json:"status"`
+	Branch         string              `json:"branch,omitempty"`
+	Workdir        string              `json:"workdir"`
+	Mode           string              `json:"mode"`
+	ElapsedSeconds int64               `json:"elapsed_seconds"`
+	LastMilestone  string              `json:"last_milestone,omitempty"`
+	CreatedAt      string              `json:"created_at"`
 	// LastCause attributes the last status change (who, through what, how sure).
 	LastCause *store.Cause `json:"last_cause,omitzero"`
 	// SuspendedBy is "user" or "pause" while the task is suspended.
@@ -99,7 +99,7 @@ type TaskResult struct {
 	TaskSID          string               `json:"task_sid"`
 	WorkerID         string               `json:"worker_id,omitempty"`
 	Agent            string               `json:"agent"`
-	Status           string               `json:"status"`
+	Status           protocol.TaskStatus  `json:"status"`
 	ExitCode         *int                 `json:"exit_code,omitzero"`
 	DurationSeconds  int64                `json:"duration_seconds"`
 	Summary          string               `json:"summary"`
@@ -113,8 +113,8 @@ type TaskResult struct {
 }
 
 type ActionResult struct {
-	OK      bool   `json:"ok"`
-	TaskID  string `json:"task_id"`
-	TaskSID string `json:"task_sid"`
-	Status  string `json:"status"`
+	OK      bool                `json:"ok"`
+	TaskID  string              `json:"task_id"`
+	TaskSID string              `json:"task_sid"`
+	Status  protocol.TaskStatus `json:"status"`
 }

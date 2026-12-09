@@ -17,9 +17,6 @@ const (
 	MsgAgentChatResume = "agent.chat.resume"
 )
 
-// TaskStatusSuspended is a task whose process tree is frozen by the user (or Pause everything).
-const TaskStatusSuspended = "suspended"
-
 // Graceful stop grace period bounds (docs/design/autopilot.md, SYR-0XMP9).
 const (
 	DefaultStopGraceS = 10

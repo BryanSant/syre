@@ -105,7 +105,7 @@ func waitForSleep(t *testing.T, root int) {
 	t.Fatalf("sleep never started under %d", root)
 }
 
-func expectStatus(t *testing.T, rec *statusRecorder, status string) {
+func expectStatus(t *testing.T, rec *statusRecorder, status protocol.TaskStatus) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {

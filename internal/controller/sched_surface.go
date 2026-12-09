@@ -188,13 +188,13 @@ type MigrateSummary struct {
 	NewTaskID  string `json:"new_task_id,omitempty"`
 	NewTaskSID string `json:"new_task_sid,omitempty"`
 	// NewChatSID is the issue chat that carries on, for a migrated issue chat.
-	NewChatSID string `json:"new_chat_sid,omitempty"`
-	From       string `json:"from"`
-	To         string `json:"to"`
-	Status     string `json:"status,omitempty"`
-	Attempt    int    `json:"attempt"`
-	Branch     string `json:"branch,omitempty"`
-	Repos      int    `json:"repos,omitzero"`
+	NewChatSID string              `json:"new_chat_sid,omitempty"`
+	From       string              `json:"from"`
+	To         string              `json:"to"`
+	Status     protocol.TaskStatus `json:"status,omitempty"`
+	Attempt    int                 `json:"attempt"`
+	Branch     string              `json:"branch,omitempty"`
+	Repos      int                 `json:"repos,omitzero"`
 	// FromOffline: the old machine was offline; the work carried on from the hub's latest
 	// stored turn.
 	FromOffline bool   `json:"from_offline,omitzero"`

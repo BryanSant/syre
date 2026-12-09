@@ -21,7 +21,7 @@ import (
 // so the single connection is never held for long and a pass can stop anywhere.
 
 // terminalTaskStatuses is the SQL list of finished task statuses.
-var terminalTaskStatuses = sqlList([]string{protocol.TaskStatusCompleted, protocol.TaskStatusFailed, protocol.TaskStatusCanceled})
+var terminalTaskStatuses = sqlList([]protocol.TaskStatus{protocol.TaskStatusCompleted, protocol.TaskStatusFailed, protocol.TaskStatusCanceled})
 
 // busyChatStatuses are chat statuses retention never touches: mid-turn, blocked on the
 // user, or suspended (held).

@@ -65,7 +65,7 @@ func (d *directIssueHarness) start(t *testing.T, title, issueID string) fleetapi
 
 // end reports the session's end from the worker, as syred does when its process exits,
 // and waits until the hub has handled it (issue included: waiters wake after that).
-func (d *directIssueHarness) end(t *testing.T, taskID, status string, exit int, git *protocol.GitSummary) {
+func (d *directIssueHarness) end(t *testing.T, taskID string, status protocol.TaskStatus, exit int, git *protocol.GitSummary) {
 	t.Helper()
 	done, cancel := d.cs.h.WaitForTask(taskID)
 	defer cancel()

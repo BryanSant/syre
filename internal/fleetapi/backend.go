@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -12,7 +13,7 @@ import (
 type FleetBackend interface {
 	FleetStatus(ctx context.Context) (FleetStatusResult, error)
 	DispatchTask(ctx context.Context, req DispatchRequest) (DispatchResult, error)
-	ListTasks(ctx context.Context, statusFilter, workerID string, limit int) ([]TaskListItem, error)
+	ListTasks(ctx context.Context, statusFilter protocol.TaskStatus, workerID string, limit int) ([]TaskListItem, error)
 	GetTaskResult(ctx context.Context, taskID string, wait bool, timeoutSeconds int) (TaskResult, error)
 	SteerTask(ctx context.Context, taskID, inputText string, appendNewline bool) (ActionResult, error)
 	CancelTask(ctx context.Context, taskID string) (ActionResult, error)

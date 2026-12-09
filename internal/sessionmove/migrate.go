@@ -76,11 +76,11 @@ type MigrateResult struct {
 	From    string `json:"from"`
 	To      string `json:"to"`
 	// NewTaskID is the task that carries on on To; NewChatID its chat, for an issue chat.
-	NewTaskID  string `json:"new_task_id,omitempty"`
-	NewTaskSID string `json:"new_task_sid,omitempty"`
-	NewChatID  string `json:"new_chat_id,omitempty"`
-	NewChatSID string `json:"new_chat_sid,omitempty"`
-	Status     string `json:"status,omitempty"` // the new task's
+	NewTaskID  string              `json:"new_task_id,omitempty"`
+	NewTaskSID string              `json:"new_task_sid,omitempty"`
+	NewChatID  string              `json:"new_chat_id,omitempty"`
+	NewChatSID string              `json:"new_chat_sid,omitempty"`
+	Status     protocol.TaskStatus `json:"status,omitempty"` // the new task's
 	// Attempt is the attempt this migration recorded (on the new task, or on the old
 	// one when it failed), PrevAttemptID the one it continues.
 	Attempt       int    `json:"attempt"`

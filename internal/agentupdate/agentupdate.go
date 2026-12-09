@@ -30,7 +30,7 @@ type Store interface {
 	SetWorkerPolicy(ctx context.Context, id, policyJSON string) error
 	SetWorkerAgents(ctx context.Context, id string, agents []string) error
 	ListChatSessionsByWorker(ctx context.Context, workerID string) ([]store.ChatSession, error)
-	ListTasks(ctx context.Context, status, workerID string, limit int) ([]store.Task, error)
+	ListTasks(ctx context.Context, status protocol.TaskStatus, workerID string, limit int) ([]store.Task, error)
 	ListSubscriptions(ctx context.Context, f store.SubscriptionFilter) ([]store.Subscription, error)
 }
 

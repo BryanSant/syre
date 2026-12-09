@@ -89,7 +89,7 @@ func (c observedChats) InitNotesCursor(ctx context.Context, cs *store.ChatSessio
 type observedTasks struct{ h *Hub }
 
 // SetStatus sets task id's status with summary (no git result, no exit code).
-func (t observedTasks) SetStatus(ctx context.Context, id, status, summary string, causedBy store.Cause) (store.Task, error) {
+func (t observedTasks) SetStatus(ctx context.Context, id string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error) {
 	return t.h.setTaskStatus(ctx, id, status, summary, "", nil, causedBy)
 }
 

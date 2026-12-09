@@ -93,13 +93,13 @@ type BacklogIssueRow struct {
 }
 
 type BacklogTaskRow struct {
-	SID       string `json:"sid"`
-	ID        string `json:"id"`
-	Title     string `json:"title,omitempty"`
-	Status    string `json:"status"`
-	Machine   string `json:"machine,omitempty"`
-	Agent     string `json:"agent,omitempty"`
-	Milestone string `json:"milestone,omitempty"`
+	SID       string              `json:"sid"`
+	ID        string              `json:"id"`
+	Title     string              `json:"title,omitempty"`
+	Status    protocol.TaskStatus `json:"status"`
+	Machine   string              `json:"machine,omitempty"`
+	Agent     string              `json:"agent,omitempty"`
+	Milestone string              `json:"milestone,omitempty"`
 }
 
 // WorkAction is what a manage_work call does to its items.

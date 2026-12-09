@@ -1,7 +1,5 @@
 package fleetapi
 
-import ()
-
 // SessionRefInput names a task or an agent chat.
 type SessionRefInput struct {
 	TaskID string `json:"task_id,omitempty" jsonschema:"Task id or sid (t…)"`

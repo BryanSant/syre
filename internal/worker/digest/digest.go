@@ -18,7 +18,7 @@ const MaxSummaryChars = 200
 type Input struct {
 	IssueSID        string
 	Attempt         int
-	TaskStatus      string // protocol.TaskStatusCompleted | TaskStatusFailed | TaskStatusCanceled | TaskStatusWaitingInput
+	TaskStatus      protocol.TaskStatus // completed, failed, canceled or waiting_input
 	Machine         string
 	Agent           string
 	Model           string
@@ -127,6 +127,8 @@ func digestStatus(in Input) protocol.DigestStatus {
 			return protocol.DigestStatusReview
 		}
 		return protocol.DigestStatusCompleted
+	case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusSuspended:
+		fallthrough
 	default:
 		if in.Canceled || in.TimedOut || in.WaitErr != nil || in.ExitCode != 0 {
 			return protocol.DigestStatusFailed

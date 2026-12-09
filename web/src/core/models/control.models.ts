@@ -3,6 +3,7 @@
  * Pause everything. Mirrors internal/store/control.go.
  */
 import type { ChatStatus } from './agent-chat.models';
+import type { TaskStatus } from './syre.models';
 
 export type ActorKind = 'user' | 'orchestrator' | 'agent' | 'scheduler' | 'system' | 'unknown';
 export type Confidence = 'certain' | 'high' | 'likely' | 'unknown';
@@ -220,7 +221,7 @@ export interface TaskActionResult {
   ok: boolean;
   task_id: string;
   task_sid: string;
-  status: string;
+  status: TaskStatus;
 }
 
 export interface WorkerControlResult {

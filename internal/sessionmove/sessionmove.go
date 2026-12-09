@@ -129,15 +129,15 @@ type Chats interface {
 // Tasks is the task lifecycle: status changes, stops, and a new dispatch.
 type Tasks interface {
 	// SetStatus sets task id's status with summary (no git result, no exit code).
-	SetStatus(ctx context.Context, id, status, summary string, causedBy store.Cause) (store.Task, error)
+	SetStatus(ctx context.Context, id string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error)
 	// SetPendingCause records the cause of the status the task's machine reports next.
-	SetPendingCause(taskID, status string, c store.Cause)
+	SetPendingCause(taskID string, status protocol.TaskStatus, c store.Cause)
 	// CancelWithGrace asks the task's machine to stop it within graceS seconds.
 	CancelWithGrace(taskID string, graceS int) bool
 	// Wait delivers the task once it ends; the func stops waiting.
 	Wait(taskID string) (<-chan store.Task, func())
 	// RecordTransition notes a task's status change on its timeline.
-	RecordTransition(ctx context.Context, t store.Task, from string, causedBy store.Cause, detail string)
+	RecordTransition(ctx context.Context, t store.Task, from protocol.TaskStatus, causedBy store.Cause, detail string)
 	// Dispatch dispatches req, running onCreated as soon as the task row exists.
 	Dispatch(ctx context.Context, req fleetapi.DispatchRequest, onCreated func(context.Context, store.Task)) (fleetapi.DispatchResult, error)
 }

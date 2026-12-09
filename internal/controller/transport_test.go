@@ -389,7 +389,9 @@ func TestSSHTransportSurvivesDroppedLinkAndHubRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
-	live := func(s string) bool { return s == protocol.TaskStatusRunning || s == protocol.TaskStatusWaitingInput }
+	live := func(s protocol.TaskStatus) bool {
+		return s == protocol.TaskStatusRunning || s == protocol.TaskStatusWaitingInput
+	}
 	waitFor(t, 10*time.Second, "task running", func() bool {
 		return live(mustTask(t, st1, disp.TaskID).Status)
 	})

@@ -68,7 +68,7 @@ type runningTask struct {
 	shellTracker *shellint.Tracker
 
 	mu       sync.Mutex
-	status   string
+	status   protocol.TaskStatus
 	canceled bool
 	// shutdown: the cancel is syred stopping (ShutdownAll), not the user.
 	shutdown  bool
@@ -80,7 +80,7 @@ type runningTask struct {
 	events []drivers.TelemetryEvent
 	// suspended is set while the process tree is frozen; prevStatus is restored on resume.
 	suspended  bool
-	prevStatus string
+	prevStatus protocol.TaskStatus
 }
 
 // maxTaskEvents bounds the telemetry events a task keeps: a summary reads the latest.

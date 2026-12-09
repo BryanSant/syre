@@ -124,7 +124,7 @@ func (h *Hub) activeRoutingCounts(ctx context.Context) map[string]int {
 			}
 		}
 	}
-	for _, status := range []string{protocol.TaskStatusAssigned, protocol.TaskStatusRunning} {
+	for _, status := range []protocol.TaskStatus{protocol.TaskStatusAssigned, protocol.TaskStatusRunning} {
 		if tasks, err := h.store.ListTasks(ctx, status, "", 500); err == nil {
 			for _, t := range tasks {
 				if countedTasks[t.ID] {

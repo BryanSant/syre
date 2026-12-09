@@ -31,14 +31,14 @@ const settingPushQuestionAfter = "push_question_after_minutes"
 const defaultPushQuestionAfter = 15 * time.Minute
 
 // pushTaskTransition pushes a task's move to waiting, failed or completed.
-func (h *Hub) pushTaskTransition(t store.Task, from string) {
+func (h *Hub) pushTaskTransition(t store.Task, from protocol.TaskStatus) {
 	if m, ok := taskTransitionPush(t, from); ok {
 		h.notifyDevices(m)
 	}
 }
 
 // taskTransitionPush is the notification for a task's move from status from, if any.
-func taskTransitionPush(t store.Task, from string) (pushMessage, bool) {
+func taskTransitionPush(t store.Task, from protocol.TaskStatus) (pushMessage, bool) {
 	if t.Origin == protocol.TaskOriginScratch || t.Agent == "shell" || t.SessionKind == "terminal" || from == t.Status {
 		return pushMessage{}, false
 	}
@@ -56,6 +56,8 @@ func taskTransitionPush(t store.Task, from string) (pushMessage, bool) {
 			return pushMessage{}, false
 		}
 		m.Category, m.Title, m.Body, m.Urgency = PushCompleted, name+" is done", cmp.Or(textutil.EllipsizeRunes(textutil.FirstLine(t.Summary), 160), t.Agent+" finished"), webpush.UrgencyLow
+	case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusSuspended, protocol.TaskStatusCanceled:
+		fallthrough
 	default:
 		return pushMessage{}, false
 	}

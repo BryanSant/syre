@@ -14,7 +14,7 @@ import (
 
 // endedWithShells finishes the shellHub task (status) and returns when its activity
 // turned terminal, with the shells syred reported still listed.
-func endedWithShells(t *testing.T, cs *chatServer, taskID, status string) time.Time {
+func endedWithShells(t *testing.T, cs *chatServer, taskID string, status protocol.TaskStatus) time.Time {
 	t.Helper()
 	code := 0
 	var exit *int

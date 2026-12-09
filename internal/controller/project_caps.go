@@ -22,7 +22,7 @@ type projectCaps struct {
 }
 
 // slotTaskStatuses are the statuses that hold one of a project's slots.
-var slotTaskStatuses = []string{protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusWaitingInput, protocol.TaskStatusIdle, protocol.TaskStatusSuspended}
+var slotTaskStatuses = []protocol.TaskStatus{protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusWaitingInput, protocol.TaskStatusIdle, protocol.TaskStatusSuspended}
 
 // loadProjectCaps reads the capped projects and counts their live work; nil when no
 // project has a cap.

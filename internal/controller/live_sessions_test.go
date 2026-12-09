@@ -41,11 +41,11 @@ func TestLiveSessionsFindOldRunningTask(t *testing.T) {
 
 type failingTaskListStore struct{ store.Store }
 
-func (failingTaskListStore) ListTasks(context.Context, string, string, int) ([]store.Task, error) {
+func (failingTaskListStore) ListTasks(context.Context, protocol.TaskStatus, string, int) ([]store.Task, error) {
 	return nil, errors.New("disk I/O error")
 }
 
-func (failingTaskListStore) CountProjectSlotTasks(context.Context, []string) (map[string]int, error) {
+func (failingTaskListStore) CountProjectSlotTasks(context.Context, []protocol.TaskStatus) (map[string]int, error) {
 	return nil, errors.New("disk I/O error")
 }
 

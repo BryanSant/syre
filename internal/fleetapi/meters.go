@@ -1,7 +1,5 @@
 package fleetapi
 
-import ()
-
 // MeterState is how much of a meter is known.
 type MeterState string
 

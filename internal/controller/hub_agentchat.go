@@ -1937,7 +1937,7 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 				return err
 			}
 		}
-		h.setPendingCause("chat:"+cs.ID, string(protocol.ChatStatusCancelled), causedBy)
+		h.setChatPendingCause(cs.ID, protocol.ChatStatusCancelled, causedBy)
 		h.resolveAsks(cs.ID, "the user cancelled the turn", true)
 		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, protocol.AgentChatControl{ChatID: cs.ID, Cancel: true})

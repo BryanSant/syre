@@ -225,7 +225,7 @@ type taskEnd struct {
 	shutdown    bool
 	timedOut    bool
 	usage       guard.Usage
-	status      string
+	status      protocol.TaskStatus
 	summary     string
 	failureKind protocol.ErrorKind
 }

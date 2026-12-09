@@ -305,7 +305,7 @@ type Task struct {
 	PermissionMode     protocol.PermissionMode `json:"permission_mode"`
 	OrphanPolicy       string                  `json:"orphan_policy"` // "fail" | "requeue"
 	Prompt             string                  `json:"prompt"`
-	Status             string                  `json:"status"` // "queued","assigned","running","idle","waiting_input","suspended","completed","failed","canceled"
+	Status             protocol.TaskStatus     `json:"status"`
 	Summary            string                  `json:"summary"`
 	GitSummaryJSON     string                  `json:"git_summary_json,omitempty"`
 	DigestJSON         string                  `json:"digest_json,omitempty"`
@@ -792,7 +792,7 @@ type Store interface {
 	SetIssueQueueRanks(ctx context.Context, ranks map[string]int) ([]Issue, error)
 	// ListAdHocTasks lists the newest tasks that belong to no issue, in projectID and
 	// with status when set, up to limit.
-	ListAdHocTasks(ctx context.Context, projectID, status string, limit int) ([]Task, error)
+	ListAdHocTasks(ctx context.Context, projectID string, status protocol.TaskStatus, limit int) ([]Task, error)
 	// CountWorkIssuesByStatus counts the issues that are not containers (initiatives,
 	// epics), by project id and then status.
 	CountWorkIssuesByStatus(ctx context.Context) (map[string]map[IssueStatus]int, error)
@@ -897,7 +897,7 @@ type Store interface {
 	// t.SID are ignored) and its previous status ("" when new). t.Cause is stored.
 	// change says whether the report still describes the conversation the row showed:
 	// see ConversationChange for the fields it replaces.
-	UpsertExternalTask(ctx context.Context, t Task, change ConversationChange) (string, string, error)
+	UpsertExternalTask(ctx context.Context, t Task, change ConversationChange) (string, protocol.TaskStatus, error)
 	UpdateTaskAssignment(ctx context.Context, id, workerID, effectiveDir string) error
 	// UpdateTaskCheckouts persists the checkout paths reported back by the daemon for a task.
 	UpdateTaskCheckouts(ctx context.Context, id string, checkouts []TaskCheckout) error
@@ -921,7 +921,7 @@ type Store interface {
 	ListActiveSessionHolders(ctx context.Context) (map[string][]string, error)
 	// UpdateTaskStatus sets the status (and summary, git summary, exit code when given)
 	// with the cause of the transition, and returns the previous status.
-	UpdateTaskStatus(ctx context.Context, id, status, summary, gitSummaryJSON string, exitCode *int, cause Cause) (string, error)
+	UpdateTaskStatus(ctx context.Context, id string, status protocol.TaskStatus, summary, gitSummaryJSON string, exitCode *int, cause Cause) (protocol.TaskStatus, error)
 	// SetTaskSuspendedBy records who suspended a task ("" when it is not suspended).
 	SetTaskSuspendedBy(ctx context.Context, id, by string) error
 	// SetTaskParentChat records the chat that dispatched a task.
@@ -941,11 +941,11 @@ type Store interface {
 	// GetExternalTask returns the discovered session keyed by (workerID, externalID);
 	// ErrNotFound when there is none.
 	GetExternalTask(ctx context.Context, workerID, externalID string) (Task, error)
-	ListTasks(ctx context.Context, status, workerID string, limit int) ([]Task, error)
+	ListTasks(ctx context.Context, status protocol.TaskStatus, workerID string, limit int) ([]Task, error)
 	// CountProjectSlotTasks counts, by project id, the tasks in one of statuses that hold
 	// one of their project's slots: neither observed sessions (origin external) nor the
 	// user's own chat session on an issue (mode chat, origin direct).
-	CountProjectSlotTasks(ctx context.Context, statuses []string) (map[string]int, error)
+	CountProjectSlotTasks(ctx context.Context, statuses []protocol.TaskStatus) (map[string]int, error)
 	// ListOldestQueuedTasks returns the limit longest-waiting queued tasks, newest
 	// first (ListTasks' order), so a long queue never starves its oldest.
 	ListOldestQueuedTasks(ctx context.Context, limit int) ([]Task, error)

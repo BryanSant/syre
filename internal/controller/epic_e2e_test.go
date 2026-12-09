@@ -369,7 +369,7 @@ func epicState(t *testing.T, cs *chatServer, epicID string) string {
 		}
 		tasks, _ := cs.st.ListTasksByIssue(ctx, k.ID)
 		for _, tk := range tasks {
-			b.WriteString("\n  task " + tk.SID + " on " + tk.WorkerID + ": " + tk.Status + " " + tk.Summary)
+			b.WriteString("\n  task " + tk.SID + " on " + tk.WorkerID + ": " + string(tk.Status) + " " + tk.Summary)
 		}
 		chats, _ := cs.st.ListChatSessionsByIssue(ctx, k.ID)
 		for _, c := range chats {

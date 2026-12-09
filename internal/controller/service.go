@@ -393,7 +393,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req fleetapi.DispatchRe
 	return d.start(ctx, task, payload)
 }
 
-func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID string, limit int) ([]fleetapi.TaskListItem, error) {
+func (s *FleetService) ListTasks(ctx context.Context, statusFilter protocol.TaskStatus, workerID string, limit int) ([]fleetapi.TaskListItem, error) {
 	workerID = ids.Resolve(ctx, s.store, ids.Machine, workerID)
 	tasks, err := s.store.ListTasks(ctx, statusFilter, workerID, limit)
 	if err != nil {

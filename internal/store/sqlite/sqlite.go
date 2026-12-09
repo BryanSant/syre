@@ -556,7 +556,7 @@ func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.T
 }
 
 // UpsertExternalTask creates or updates a passively discovered / hook-reported session row.
-func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, change store.ConversationChange) (string, string, error) {
+func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, change store.ConversationChange) (string, protocol.TaskStatus, error) {
 	if t.WorkerID == "" || t.ExternalID == "" {
 		return "", "", fmt.Errorf("external task needs worker_id and external_id")
 	}
@@ -570,7 +570,7 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, chan
 
 // upsertExternalTask is one try of UpsertExternalTask; created reports that it tried to
 // insert a new row.
-func (s *SQLiteStore) upsertExternalTask(ctx context.Context, t store.Task, change store.ConversationChange) (id, prev string, created bool, err error) {
+func (s *SQLiteStore) upsertExternalTask(ctx context.Context, t store.Task, change store.ConversationChange) (id string, prev protocol.TaskStatus, created bool, err error) {
 	t.ID, t.SID = "", ""
 	err = s.queryRow(ctx, `SELECT id, sid, status FROM tasks WHERE worker_id = ? AND external_id = ?`, t.WorkerID, t.ExternalID).Scan(&t.ID, &t.SID, &prev)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -676,7 +676,7 @@ func (s *SQLiteStore) UpdateTaskAssignment(ctx context.Context, id, workerID, ef
 	return nil
 }
 
-func (s *SQLiteStore) UpdateTaskStatus(ctx context.Context, id, status, summary, gitSummaryJSON string, exitCode *int, cause store.Cause) (string, error) {
+func (s *SQLiteStore) UpdateTaskStatus(ctx context.Context, id string, status protocol.TaskStatus, summary, gitSummaryJSON string, exitCode *int, cause store.Cause) (protocol.TaskStatus, error) {
 	now := FormatTime(time.Now().UTC())
 	var startedExpr, completedExpr any
 	if status == protocol.TaskStatusRunning {
@@ -690,7 +690,7 @@ func (s *SQLiteStore) UpdateTaskStatus(ctx context.Context, id, status, summary,
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var prev string
+	var prev protocol.TaskStatus
 	if err := tx.QueryRowContext(ctx, `SELECT status FROM tasks WHERE id = ?`, id).Scan(&prev); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", store.ErrNotFound
@@ -1038,7 +1038,7 @@ func (s *SQLiteStore) GetExternalTask(ctx context.Context, workerID, externalID 
 	return scanTask(row)
 }
 
-func (s *SQLiteStore) ListTasks(ctx context.Context, status, workerID string, limit int) ([]store.Task, error) {
+func (s *SQLiteStore) ListTasks(ctx context.Context, status protocol.TaskStatus, workerID string, limit int) ([]store.Task, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -1064,7 +1064,7 @@ func (s *SQLiteStore) ListTasks(ctx context.Context, status, workerID string, li
 }
 
 // CountProjectSlotTasks implements store.Store.
-func (s *SQLiteStore) CountProjectSlotTasks(ctx context.Context, statuses []string) (map[string]int, error) {
+func (s *SQLiteStore) CountProjectSlotTasks(ctx context.Context, statuses []protocol.TaskStatus) (map[string]int, error) {
 	out := map[string]int{}
 	if len(statuses) == 0 {
 		return out, nil

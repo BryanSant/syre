@@ -27,6 +27,7 @@ import (
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/mcpbridge"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/store"
@@ -604,7 +605,7 @@ func newTasksCmd() *cobra.Command {
 		Short: "List recent and active fleet tasks",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			client := remoteClientFromFlags(url, token)
-			tasks, err := client.ListTasks(context.Background(), statusFilter, workerID, limit)
+			tasks, err := client.ListTasks(context.Background(), protocol.TaskStatus(statusFilter), workerID, limit)
 			if err != nil {
 				return err
 			}

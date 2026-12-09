@@ -247,6 +247,7 @@ func suspendable(t store.Task) bool {
 	switch t.Status {
 	case protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusWaitingInput, protocol.TaskStatusAssigned:
 		return true
+	case protocol.TaskStatusQueued, protocol.TaskStatusSuspended, protocol.TaskStatusCompleted, protocol.TaskStatusFailed, protocol.TaskStatusCanceled:
 	}
 	return false
 }
@@ -658,7 +659,7 @@ func (h *Hub) machineSessions(ctx context.Context, workerID string) ([]store.Tas
 
 // liveTaskStatuses are the task statuses that are not terminal: queued, or holding a
 // slot.
-var liveTaskStatuses = append([]string{protocol.TaskStatusQueued}, slotTaskStatuses...)
+var liveTaskStatuses = append([]protocol.TaskStatus{protocol.TaskStatusQueued}, slotTaskStatuses...)
 
 // liveTaskLimit bounds one status's read; live tasks never come near it.
 const liveTaskLimit = 1 << 20

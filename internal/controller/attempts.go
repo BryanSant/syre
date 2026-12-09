@@ -162,7 +162,7 @@ func (h *Hub) finishIssueAttempt(ctx context.Context, tk store.Issue, cs store.C
 // recordAdHocAttempt writes the outcome of a terminal task that is not a Syre issue.
 // Issue chats record their own rows from the chat event, so a later task.status
 // cannot overwrite review with completed.
-func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus string, exitCode *int) {
+func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus protocol.TaskStatus, exitCode *int) {
 	if task.ID == "" {
 		return
 	}
@@ -235,7 +235,7 @@ func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID 
 
 // adHocAttemptOutcome is the attempt status and failure category of a run that
 // ended with taskStatus and dig.
-func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, protocol.ErrorKind) {
+func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus protocol.TaskStatus) (string, protocol.ErrorKind) {
 	status := string(dig.Status)
 	switch status {
 	case store.AttemptReview, store.AttemptAwaitingDecision, store.AttemptFailed, store.AttemptCompleted,
@@ -246,6 +246,8 @@ func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, pro
 			status = store.AttemptCanceled
 		case protocol.TaskStatusFailed:
 			status = store.AttemptFailed
+		case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusWaitingInput, protocol.TaskStatusSuspended, protocol.TaskStatusCompleted:
+			fallthrough
 		default:
 			status = store.AttemptCompleted
 		}
@@ -270,7 +272,7 @@ func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, pro
 // when the task ends: on a Syre issue, whose chats record their own rows, and when a
 // task ends without a digest (stopped while it was being set up). Only a migration's
 // open row of this very task is written.
-func (h *Hub) finishMigratedAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus string, exitCode *int) {
+func (h *Hub) finishMigratedAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus protocol.TaskStatus, exitCode *int) {
 	issueID := ""
 	if h.taskIsSyreIssue(ctx, task.IssueID) {
 		issueID = task.IssueID

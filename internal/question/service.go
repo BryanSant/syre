@@ -48,7 +48,7 @@ type Store interface {
 	GetIssue(ctx context.Context, id string) (store.Issue, error)
 	ListIssueEdgesByProject(ctx context.Context, projectID string) ([]store.IssueEdge, error)
 	GetTask(ctx context.Context, id string) (store.Task, error)
-	ListTasks(ctx context.Context, status, workerID string, limit int) ([]store.Task, error)
+	ListTasks(ctx context.Context, status protocol.TaskStatus, workerID string, limit int) ([]store.Task, error)
 	GetProject(ctx context.Context, id string) (store.Project, error)
 	GetRepo(ctx context.Context, id string) (store.Repo, error)
 	GetWorker(ctx context.Context, id string) (store.Worker, error)

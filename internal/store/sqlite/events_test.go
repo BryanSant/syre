@@ -37,7 +37,7 @@ func TestTaskQueuesSeePastTheNewestPage(t *testing.T) {
 	if _, err := s.EnsureWorker(ctx, store.Worker{ID: "w1", Name: "w1"}); err != nil {
 		t.Fatal(err)
 	}
-	mk := func(id, status, worker string, i int) {
+	mk := func(id string, status protocol.TaskStatus, worker string, i int) {
 		t.Helper()
 		if err := s.CreateTask(ctx, store.Task{ID: id, SID: "s" + id, WorkerID: worker, Agent: "claude", Status: status, CreatedAt: base.Add(time.Duration(i) * time.Minute)}); err != nil {
 			t.Fatal(err)
@@ -108,7 +108,7 @@ func TestCountProjectSlotTasks(t *testing.T) {
 		pid[p.Name] = p.ID
 	}
 	n := 0
-	mk := func(project, status, mode, origin string) {
+	mk := func(project string, status protocol.TaskStatus, mode, origin string) {
 		t.Helper()
 		n++
 		id := "t" + strconv.Itoa(n)
@@ -122,7 +122,7 @@ func TestCountProjectSlotTasks(t *testing.T) {
 	mk(pid["A"], protocol.TaskStatusRunning, "interactive", protocol.TaskOriginExternal) // observed
 	mk(pid["A"], protocol.TaskStatusCompleted, "oneshot", protocol.TaskOriginOrchestrator)
 	mk(pid["B"], protocol.TaskStatusAssigned, "oneshot", protocol.TaskOriginDirect)
-	got, err := s.CountProjectSlotTasks(ctx, []string{protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle})
+	got, err := s.CountProjectSlotTasks(ctx, []protocol.TaskStatus{protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle})
 	if err != nil {
 		t.Fatal(err)
 	}

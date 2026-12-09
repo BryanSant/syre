@@ -116,7 +116,7 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 		r.task = tk
 		return err == nil && (tk.Status == protocol.TaskStatusRunning || tk.Status == protocol.TaskStatusWaitingInput) &&
 			strings.Contains(tk.EffectiveDir, filepath.Join(gitutil.MetaDir, gitutil.CheckoutsDir)) && len(tk.Checkouts) == 1
-	}, func() string { return r.task.Status + ": " + r.task.EffectiveDir })
+	}, func() string { return string(r.task.Status) + ": " + r.task.EffectiveDir })
 	r.wtA = r.task.EffectiveDir
 	// The agent's work: a commit, an edit, a deleted file and an untracked file.
 	write := func(name, body string) {
@@ -227,7 +227,7 @@ func (r *migrateRig) checkNewTask(t *testing.T, res sessionmove.MigrateResult) s
 		var err error
 		nt, err = r.st.GetTask(ctx, res.NewTaskID)
 		return err == nil && (nt.Status == protocol.TaskStatusRunning || nt.Status == protocol.TaskStatusWaitingInput)
-	}, func() string { return nt.Status + ": " + nt.Summary })
+	}, func() string { return string(nt.Status) + ": " + nt.Summary })
 	if nt.WorkerID != r.b || nt.EffectiveDir != res.Checkout || nt.Branch != "feature/move" || nt.Agent != "mock" {
 		t.Fatalf("new task %+v", nt)
 	}
@@ -266,7 +266,7 @@ func (r *migrateRig) checkNewTaskLive(t *testing.T, id string) {
 	waitForState(t, 20*time.Second, "the new task live on B", func() bool {
 		nt, _ = r.st.GetTask(context.Background(), id)
 		return nt.Status == protocol.TaskStatusRunning || nt.Status == protocol.TaskStatusWaitingInput
-	}, func() string { return nt.Status })
+	}, func() string { return string(nt.Status) })
 }
 
 // waitForState is waitFor with what the task looked like when it timed out.

@@ -1737,7 +1737,7 @@
         "optional": true
       },
       "status": {
-        "type": "string",
+        "type": "protocol.TaskStatus",
         "optional": true
       },
       "task_sid": {
@@ -5017,7 +5017,7 @@
         "type": "bool"
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "task_id": {
         "type": "string"
@@ -5216,7 +5216,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "title": {
         "type": "string",
@@ -5427,7 +5427,7 @@
         "optional": true
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "task_id": {
         "type": "string"
@@ -6470,7 +6470,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "suspended_by": {
         "type": "string",
@@ -6526,7 +6526,7 @@
         "optional": true
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "summary": {
         "type": "string"
@@ -9259,7 +9259,7 @@
         "type": "time.Time"
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "task_id": {
         "type": "string"
@@ -15445,7 +15445,7 @@
         "optional": true
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "summary": {
         "type": "string",
@@ -18585,7 +18585,7 @@
         "optional": true
       },
       "status": {
-        "type": "string",
+        "type": "protocol.TaskStatus",
         "optional": true
       },
       "task_id": {
@@ -21795,7 +21795,7 @@
         "optional": true
       },
       "status": {
-        "type": "string"
+        "type": "protocol.TaskStatus"
       },
       "summary": {
         "type": "string"
@@ -23536,6 +23536,17 @@
       "native",
       "none",
       "replay"
+    ],
+    "protocol.TaskStatus": [
+      "assigned",
+      "canceled",
+      "completed",
+      "failed",
+      "idle",
+      "queued",
+      "running",
+      "suspended",
+      "waiting_input"
     ],
     "protocol.TerminationReason": [
       "daemon_shutdown",

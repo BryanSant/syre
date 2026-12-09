@@ -330,7 +330,7 @@ func (b *backlogView) leaseOf(ctx context.Context, tk store.Issue) string {
 // machine and latest milestone.
 func (b *backlogView) addAdHocTasks(ctx context.Context, out *fleetapi.BacklogResult) error {
 	s := b.s
-	tasks, err := s.store.ListAdHocTasks(ctx, b.projID, b.status, b.limit)
+	tasks, err := s.store.ListAdHocTasks(ctx, b.projID, protocol.TaskStatus(b.status), b.limit)
 	if err != nil {
 		return err
 	}

@@ -88,7 +88,7 @@ func newSchedFleet(t *testing.T) *schedFleet {
 	}
 	f.ruleID = rule.ID
 
-	mk := func(sid, worker, status string) store.Task {
+	mk := func(sid, worker string, status protocol.TaskStatus) store.Task {
 		tk := store.Task{ID: ids.UUID(), SID: sid, WorkerID: worker, Agent: "mock", Status: status, Prompt: "train",
 			Workdir: "/src/train", EffectiveDir: "/src/train", Mode: "oneshot", Origin: "orchestrator", WorkKey: "ml/train",
 			PermissionMode: protocol.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}

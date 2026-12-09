@@ -43,7 +43,7 @@ func (h *Hub) recordFleetEvent(ctx context.Context, e store.FleetEvent) store.Fl
 // setTaskStatus updates a task's status with its cause, records the transition in the
 // fleet timeline when the status changed, broadcasts the task and wakes waiters when it
 // became terminal. It returns the updated task.
-func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON string, exitCode *int, causedBy store.Cause) (store.Task, error) {
+func (h *Hub) setTaskStatus(ctx context.Context, id string, status protocol.TaskStatus, summary, gitJSON string, exitCode *int, causedBy store.Cause) (store.Task, error) {
 	ctx = context.WithoutCancel(ctx)
 	if causedBy.IsZero() {
 		causedBy = cause.From(ctx)
@@ -86,19 +86,19 @@ func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON st
 }
 
 // recordTaskTransition records a task status change in the fleet timeline.
-func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from string, causedBy store.Cause, detail string) {
+func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from protocol.TaskStatus, causedBy store.Cause, detail string) {
 	label := t.SID
 	if label == "" {
 		label = t.ID
 	}
-	msg := fmt.Sprintf("Task %s (%s) %s → %s by %s", label, t.Agent, statusLabel(from), statusLabel(t.Status), cause.DescribeActor(causedBy))
+	msg := fmt.Sprintf("Task %s (%s) %s → %s by %s", label, t.Agent, statusLabel(string(from)), statusLabel(string(t.Status)), cause.DescribeActor(causedBy))
 	if d := strings.TrimSpace(detail); d != "" && len(d) < 200 {
 		msg += ": " + d
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindStatus, Action: "task", Cause: causedBy,
 		WorkerID: t.WorkerID, TaskID: t.ID, ChatID: t.ParentChatID,
-		FromStatus: from, ToStatus: t.Status, Summary: msg,
+		FromStatus: string(from), ToStatus: string(t.Status), Summary: msg,
 	})
 	h.pushTaskTransition(t, from)
 }
@@ -123,7 +123,7 @@ func statusLabel(s string) string {
 // taskCauseForWorkerStatus attributes a status a worker reported for t: the pending cause
 // of an intervention in flight (cancel, suspend, resume), else the agent for an agent
 // task that ended by itself, the user for a terminal they exited, or the worker.
-func (h *Hub) taskCauseForWorkerStatus(t store.Task, status string, exitCode *int) store.Cause {
+func (h *Hub) taskCauseForWorkerStatus(t store.Task, status protocol.TaskStatus, exitCode *int) store.Cause {
 	if c, ok := h.takePendingCause(t.ID, status); ok {
 		return c
 	}
@@ -141,43 +141,64 @@ func (h *Hub) taskCauseForWorkerStatus(t store.Task, status string, exitCode *in
 }
 
 // pendingCause remembers the cause of an intervention sent to a worker until the worker
-// reports the resulting status.
+// reports the resulting status: a task's (keyed by its id) or a chat's (keyed
+// "chat:"+its id).
 type pendingCause struct {
 	cause  store.Cause
-	status string // the status the intervention leads to
+	status string // the status the intervention leads to: a protocol.TaskStatus or ChatStatus
 	at     time.Time
 }
 
 const pendingCauseTTL = 10 * time.Minute
 
-func (h *Hub) setPendingCause(taskID, status string, c store.Cause) {
+func (h *Hub) setPendingCause(taskID string, status protocol.TaskStatus, c store.Cause) {
+	h.putPendingCause(taskID, string(status), c)
+}
+
+func (h *Hub) setChatPendingCause(chatID string, status protocol.ChatStatus, c store.Cause) {
+	h.putPendingCause("chat:"+chatID, string(status), c)
+}
+
+func (h *Hub) putPendingCause(key, status string, c store.Cause) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.pendingCauses == nil {
 		h.pendingCauses = map[string]pendingCause{}
 	}
-	h.pendingCauses[taskID] = pendingCause{cause: c, status: status, at: time.Now()}
+	h.pendingCauses[key] = pendingCause{cause: c, status: status, at: time.Now()}
 }
 
-func (h *Hub) takePendingCause(taskID, status string) (store.Cause, bool) {
+// takePendingCause takes the cause pending for taskID when status is what it leads to.
+func (h *Hub) takePendingCause(taskID string, status protocol.TaskStatus) (store.Cause, bool) {
+	return h.takePendingCauseIf(taskID, func(pending string) bool {
+		want := protocol.TaskStatus(pending)
+		return want == status ||
+			// A cancel ends the task as canceled or failed; a resume returns it to any live status.
+			(want == protocol.TaskStatusCanceled && protocol.IsTerminalTaskStatus(status)) ||
+			(want == protocol.TaskStatusRunning && !protocol.IsTerminalTaskStatus(status) && status != protocol.TaskStatusSuspended)
+	})
+}
+
+// takeChatPendingCause takes the cause pending for chatID when status is what it leads to.
+func (h *Hub) takeChatPendingCause(chatID string, status protocol.ChatStatus) (store.Cause, bool) {
+	return h.takePendingCauseIf("chat:"+chatID, func(pending string) bool { return protocol.ChatStatus(pending) == status })
+}
+
+func (h *Hub) takePendingCauseIf(key string, match func(pending string) bool) (store.Cause, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	pc, ok := h.pendingCauses[taskID]
+	pc, ok := h.pendingCauses[key]
 	if !ok {
 		return store.Cause{}, false
 	}
 	if time.Since(pc.at) > pendingCauseTTL {
-		delete(h.pendingCauses, taskID)
+		delete(h.pendingCauses, key)
 		return store.Cause{}, false
 	}
-	match := pc.status == status ||
-		// A cancel ends the task as canceled or failed; a resume returns it to any live status.
-		(pc.status == protocol.TaskStatusCanceled && protocol.IsTerminalTaskStatus(status)) ||
-		(pc.status == protocol.TaskStatusRunning && !protocol.IsTerminalTaskStatus(status) && status != protocol.TaskStatusSuspended)
-	if !match {
+	if !match(pc.status) {
 		return store.Cause{}, false
 	}
-	delete(h.pendingCauses, taskID)
+	delete(h.pendingCauses, key)
 	return pc.cause, true
 }
 
@@ -186,7 +207,7 @@ func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev proto
 	if o.Cause != nil {
 		return *o.Cause
 	}
-	if c, ok := h.takePendingCause("chat:"+cs.ID, string(cs.Status)); ok {
+	if c, ok := h.takeChatPendingCause(cs.ID, cs.Status); ok {
 		return c
 	}
 	if !o.FromMachine() {

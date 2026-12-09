@@ -73,7 +73,7 @@ func chatKinds(t *testing.T, st *SQLiteStore, id string) []protocol.ChatEventKin
 
 var verboseTaskKinds = []string{"milestone", "tool_call", "file_edit", "tool_call", "usage", "error", "control", "exit"}
 
-func seedTask(t *testing.T, st *SQLiteStore, status string, completed *time.Time, events []string) string {
+func seedTask(t *testing.T, st *SQLiteStore, status protocol.TaskStatus, completed *time.Time, events []string) string {
 	t.Helper()
 	ctx := context.Background()
 	tk := store.Task{ID: ids.UUID(), Agent: "claude", Workdir: "/w", Prompt: "p", Status: status, CreatedAt: daysAgo(100), CompletedAt: completed}

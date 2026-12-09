@@ -167,12 +167,12 @@ func (c sessionMoveChats) InitNotesCursor(ctx context.Context, cs *store.ChatSes
 type sessionMoveTasks struct{ h *Hub }
 
 // SetStatus sets task id's status with summary (no git result, no exit code).
-func (t sessionMoveTasks) SetStatus(ctx context.Context, id, status, summary string, causedBy store.Cause) (store.Task, error) {
+func (t sessionMoveTasks) SetStatus(ctx context.Context, id string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error) {
 	return t.h.setTaskStatus(ctx, id, status, summary, "", nil, causedBy)
 }
 
 // SetPendingCause records the cause of the status the task's machine reports next.
-func (t sessionMoveTasks) SetPendingCause(taskID, status string, c store.Cause) {
+func (t sessionMoveTasks) SetPendingCause(taskID string, status protocol.TaskStatus, c store.Cause) {
 	t.h.setPendingCause(taskID, status, c)
 }
 
@@ -187,7 +187,7 @@ func (t sessionMoveTasks) Wait(taskID string) (<-chan store.Task, func()) {
 }
 
 // RecordTransition notes a task's status change on its timeline.
-func (t sessionMoveTasks) RecordTransition(ctx context.Context, task store.Task, from string, causedBy store.Cause, detail string) {
+func (t sessionMoveTasks) RecordTransition(ctx context.Context, task store.Task, from protocol.TaskStatus, causedBy store.Cause, detail string) {
 	t.h.recordTaskTransition(ctx, task, from, causedBy, detail)
 }
 

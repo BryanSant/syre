@@ -954,7 +954,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 {
 		limit = 50
 	}
-	items, err := s.service.ListTasks(r.Context(), q.Get("status"), q.Get("worker_id"), limit)
+	items, err := s.service.ListTasks(r.Context(), protocol.TaskStatus(q.Get("status")), q.Get("worker_id"), limit)
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

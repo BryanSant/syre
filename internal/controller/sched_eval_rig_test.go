@@ -333,7 +333,7 @@ func (f *evalFleet) waitTask(ref string, d time.Duration) (store.Task, error) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	return tk, errors.New("task " + ref + " did not end: " + tk.Status)
+	return tk, errors.New("task " + ref + " did not end: " + string(tk.Status))
 }
 
 // --- the orchestrator ---------------------------------------------------------------

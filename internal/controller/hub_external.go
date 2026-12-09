@@ -133,7 +133,7 @@ func conversationChange(p protocol.ExternalSessionPayload) store.ConversationCha
 	return store.ConversationSame
 }
 
-func externalStatusActive(status string) bool {
+func externalStatusActive(status protocol.TaskStatus) bool {
 	return status == protocol.TaskStatusRunning || status == protocol.TaskStatusWaitingInput
 }
 

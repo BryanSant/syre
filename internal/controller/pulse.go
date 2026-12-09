@@ -458,6 +458,8 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 		kind, stateLabel = protocol.PulseTriggerTaskFailed, "failed"
 	case protocol.TaskStatusWaitingInput:
 		kind, stateLabel = protocol.PulseTriggerTaskWaitingInput, "waiting_input"
+	case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusSuspended, protocol.TaskStatusCanceled:
+		fallthrough
 	default:
 		return
 	}

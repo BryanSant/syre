@@ -143,10 +143,10 @@ func (d *directChatHarness) waitIssue(t *testing.T, id string, want store.IssueS
 	return tk
 }
 
-func (d *directChatHarness) waitTask(t *testing.T, id, want string) store.Task {
+func (d *directChatHarness) waitTask(t *testing.T, id string, want protocol.TaskStatus) store.Task {
 	t.Helper()
 	var task store.Task
-	waitFor(t, 5*time.Second, "task to be "+want, func() bool {
+	waitFor(t, 5*time.Second, "task to be "+string(want), func() bool {
 		got, err := d.cs.st.GetTask(context.Background(), id)
 		task = got
 		return err == nil && got.Status == want

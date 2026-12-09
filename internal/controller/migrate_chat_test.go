@@ -146,7 +146,7 @@ func (r *chatMigrateRig) runIssue(t *testing.T, title string) (store.Issue, stor
 		}
 		task = tasks[0]
 		return task.WorkerID == r.a && len(task.Checkouts) == len(r.repos)
-	}, func() string { return task.Status })
+	}, func() string { return string(task.Status) })
 	r.proj.Autopilot = false
 	if err := r.st.UpdateProject(ctx, r.proj); err != nil {
 		t.Fatal(err)
@@ -542,7 +542,7 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 		chat, _ = r.st.GetChatSessionByTaskID(ctx, task.ID)
 		rows, _ := r.h.mods.snapshots.Rows(ctx, chat.ID)
 		return len(rows) == 1 && rows[0].State == snapshot.StateStored
-	}, func() string { return task.Status })
+	}, func() string { return string(task.Status) })
 	r.proj.Autopilot = false
 	if err := r.st.UpdateProject(ctx, r.proj); err != nil {
 		t.Fatal(err)

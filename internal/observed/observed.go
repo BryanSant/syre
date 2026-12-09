@@ -55,7 +55,7 @@ type Chats interface {
 
 // Tasks changes a task's status (with its timeline and broadcasts).
 type Tasks interface {
-	SetStatus(ctx context.Context, id, status, summary string, causedBy store.Cause) (store.Task, error)
+	SetStatus(ctx context.Context, id string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error)
 }
 
 // Accounts looks up a machine's agent account by id or name.
