@@ -22658,12 +22658,6 @@
       "subscription",
       "update"
     ],
-    "controller.hubPart": [
-      "agent update",
-      "observed",
-      "subscription",
-      "update"
-    ],
     "deploy.Change": [
       "added",
       "changed",
