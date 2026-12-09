@@ -1072,8 +1072,9 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 		return
 	}
 	// An account the chat names that only Syre holds back (a used-up usage window) stays
-	// the chat's, as it does when a chat is created on it: dropping it left the chat with
-	// no agent, which sending reported as the agent not being installed.
+	// the chat's here: dropping it left the chat with no agent, which sending reported as
+	// the agent not being installed. Sending moves the chat to another usable account of
+	// that agent when there is one (retargetChat).
 	if cs.AccountID != "" && idxErr == nil {
 		if a, ok := findAccount(all, cs.Agent, cs.AccountID); ok && idx.HeldBySystem(a) {
 			applyAccountDefaults(cs, a)

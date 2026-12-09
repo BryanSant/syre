@@ -336,10 +336,11 @@ func (h *Hub) applyProviderPlacement(ctx context.Context, agent, accountID strin
 	return routing.DecideProvider(idx, agent, accountID, pinned, workers), idx
 }
 
-// retargetChat moves a chat off an operator-disabled agent or account. A usage
-// window alone leaves an explicit account in place: the prompt is still sent,
-// with the exhausted-window warning. A non-empty blocked message means an
-// operator disable left nothing eligible.
+// retargetChat moves a chat off a disabled agent or account, whether the operator
+// disabled it or Syre holds it back (a used-up usage window, a cooldown), and returns
+// the substitution note. An account only Syre holds back, with no other usable account
+// of its agent, stays in place: the prompt is still sent, with the exhausted-window
+// warning. A non-empty blocked message means an operator disable left nothing eligible.
 func (h *Hub) retargetChat(ctx context.Context, cs *store.ChatSession) (note, blocked string) {
 	if cs == nil {
 		return "", ""

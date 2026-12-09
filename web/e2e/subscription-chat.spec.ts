@@ -372,10 +372,11 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await usage.press('Escape');
     await expect(usage).toBeHidden();
 
-    // Pre-send warning offers the other account; switching works and the next turn succeeds.
+    // The pre-send warning says the next message moves to another account (the hub picks
+    // it) and offers one to choose now; switching works and the next turn succeeds.
     const warning = chat.getByTestId('composer-warning');
     await expect(warning).toContainText(/Mock is out of (5-hour|weekly) usage until/);
-    await expect(warning).toContainText('Use Mock 2 instead?');
+    await expect(warning).toContainText('Your next message runs on another account that has usage left.');
     await warning.getByTestId('switch-account').click();
     await expect(chip).toContainText('Mock 2');
     await expect(warning).toBeHidden();

@@ -314,7 +314,7 @@ export function ChatComposer(props: ChatComposerProps) {
       if (until)
         text += ` until ${until}${countdown && countdown !== 'soon' ? ` (${countdown})` : ''}`;
       text += alt
-        ? `. Use ${alt.label} instead?`
+        ? '. Your next message runs on another account that has usage left.'
         : '. You can still send; it will likely be rejected.';
       return { kind: 'exhausted', text, alternative: alt };
     }

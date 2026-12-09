@@ -172,7 +172,9 @@ func (idx ProviderIndex) OtherAccount(agent, skipID string) (protocol.AgentAccou
 
 // HeldBySystem reports an account disabled only by Syre itself (a used-up usage window,
 // a subscription cooldown, an expired subscription), not by the operator. A chat aimed at
-// such an account keeps it: sending warns of the window or reports the subscription's reason.
+// such an account moves to another usable account of the same agent when there is one
+// (DecideProvider); with none it keeps the account, and sending warns of the window or
+// reports the subscription's reason.
 func (idx ProviderIndex) HeldBySystem(a protocol.AgentAccount) bool {
 	d, ok := idx.Accounts[a.ID]
 	return ok && d.Provenance == store.ProvenanceSystem && !idx.AgentBlocked(a.Agent)
