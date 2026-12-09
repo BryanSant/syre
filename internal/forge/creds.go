@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
@@ -216,6 +217,27 @@ type CredDiscovery struct {
 	Store          TokenStore
 	Timeout        time.Duration
 	GlabConfigPath string // optional override for glab config.yml (tests)
+
+	// What the helpers (git credential, gh, glab) last said per host and kind, so a
+	// forge call does not start them every time.
+	mu      sync.Mutex
+	helpers map[helperKey]helperResult
+	now     func() time.Time // tests
+}
+
+// helperTTL is how long what the helpers said for a host (a token, or none) is used
+// before they run again. A token stored on the hub is read every time and wins.
+const helperTTL = time.Minute
+
+type helperKey struct {
+	host string
+	kind Kind
+}
+
+type helperResult struct {
+	cred Credential
+	err  error
+	at   time.Time
 }
 
 func (c *CredDiscovery) runner() CmdRunner {
@@ -251,6 +273,34 @@ func (c *CredDiscovery) Discover(ctx context.Context, host string, kind Kind) (C
 		}
 	}
 
+	if c == nil {
+		return c.fromHelpers(ctx, host, kind)
+	}
+	key, now := helperKey{host, kind}, time.Now()
+	if c.now != nil {
+		now = c.now()
+	}
+	c.mu.Lock()
+	r, ok := c.helpers[key]
+	c.mu.Unlock()
+	if ok && now.Sub(r.at) < helperTTL {
+		return r.cred, r.err
+	}
+	cred, err := c.fromHelpers(ctx, host, kind)
+	if ctx.Err() == nil { // a cancelled lookup says nothing about the host
+		c.mu.Lock()
+		if c.helpers == nil {
+			c.helpers = map[helperKey]helperResult{}
+		}
+		c.helpers[key] = helperResult{cred: cred, err: err, at: now}
+		c.mu.Unlock()
+	}
+	return cred, err
+}
+
+// fromHelpers asks the machine's own credentials for host: git credential fill, then the
+// forge's CLI login.
+func (c *CredDiscovery) fromHelpers(ctx context.Context, host string, kind Kind) (Credential, error) {
 	// (2) git credential fill (read-only, non-interactive)
 	if tok := c.fromGitCredential(ctx, host); tok != "" {
 		return Credential{Host: host, Token: tok, Source: "git-credential"}, nil

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/secrets"
 )
@@ -344,5 +345,45 @@ func TestSwappedForgeTokensDoNotOpen(t *testing.T) {
 	}
 	if list, _ := st.ListTokens(ctx); len(list) != 0 {
 		t.Fatalf("ListTokens after the swap = %+v; want none", list)
+	}
+}
+
+// What git credential and the CLI logins say for a host is used for a while: a forge call
+// does not start them every time. A token stored meanwhile wins at once.
+func TestCredDiscoveryRemembersWhatHelpersSaid(t *testing.T) {
+	ctx := context.Background()
+	runner := &fakeCmdRunner{fn: func(name string, _ []string, _ []string, _ string) (string, error) {
+		if name == "gh" {
+			return "tok-gh\n", nil
+		}
+		return "", errors.New("no cred")
+	}}
+	st := NewEncryptedSettingsStore(&memSettings{}, newTestBox(t))
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	disc := &CredDiscovery{Runner: runner, Store: st, now: func() time.Time { return now }}
+	for range 3 {
+		if cred, err := disc.Discover(ctx, "github.com", GitHub); err != nil || cred.Token != "tok-gh" {
+			t.Fatalf("Discover: %+v %v", cred, err)
+		}
+	}
+	if len(runner.calls) != 2 { // git credential fill, gh auth token: once
+		t.Fatalf("%d helper runs, want 2", len(runner.calls))
+	}
+	// No credential is remembered too.
+	for range 2 {
+		if _, err := disc.Discover(ctx, "forgejo.example", Forgejo); !errors.Is(err, ErrNoCredential) {
+			t.Fatalf("Discover forgejo: %v", err)
+		}
+	}
+	if len(runner.calls) != 3 {
+		t.Fatalf("%d helper runs, want 3", len(runner.calls))
+	}
+	now = now.Add(helperTTL)
+	if _, err := disc.Discover(ctx, "github.com", GitHub); err != nil || len(runner.calls) != 5 {
+		t.Fatalf("after the TTL: %d helper runs, %v", len(runner.calls), err)
+	}
+	_ = st.PutToken(ctx, StoredToken{Host: "github.com", Token: "tok-stored", Source: "pasted", Kind: GitHub})
+	if cred, err := disc.Discover(ctx, "github.com", GitHub); err != nil || cred.Token != "tok-stored" {
+		t.Fatalf("after storing a token: %+v %v", cred, err)
 	}
 }
