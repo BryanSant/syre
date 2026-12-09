@@ -18,7 +18,7 @@ import (
 
 	"github.com/KanArtist/ka/pkg/kaservice"
 
-	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tracker"
 )
@@ -71,8 +71,8 @@ func Open(ctx context.Context, cfg Config, dir string) (*Tracker, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
-		if out, err := executil.CommandContext(ctx, "git", "clone", "-q", cfg.StoreURL, clone).CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("clone ka store: %w: %s", err, strings.TrimSpace(string(out)))
+		if _, err := gitutil.Run(ctx, "", "clone", "-q", cfg.StoreURL, clone); err != nil {
+			return nil, fmt.Errorf("clone ka store: %w", err)
 		}
 	}
 	ws := filepath.Join(dir, "workspace.yml")

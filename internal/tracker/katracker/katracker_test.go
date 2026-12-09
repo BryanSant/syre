@@ -4,15 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/KanArtist/ka/pkg/kaservice"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -238,10 +237,10 @@ func (k *kaRemote) Get(t *testing.T, id string) trackertest.Issue {
 
 // Writes counts the store's commits: every change in ka is one.
 func (k *kaRemote) Writes() int {
-	out, err := exec.Command("git", "--git-dir", k.remote, "rev-list", "--count", "main").Output()
+	out, err := gitutil.Run(context.Background(), "", "--git-dir", k.remote, "rev-list", "--count", "main")
 	if err != nil {
 		return -1
 	}
-	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	n, _ := strconv.Atoi(out)
 	return n
 }
