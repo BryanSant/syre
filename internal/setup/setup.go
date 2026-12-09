@@ -1205,15 +1205,6 @@ func (s *Setup) Status(ctx context.Context) error {
 // runs; a purge that cannot remove the home fails saying what is left and what holds it.
 func (s *Setup) Uninstall(ctx context.Context) error {
 	steps := s.plan()
-	byPart := func(part string) []*step {
-		var out []*step
-		for i := len(steps) - 1; i >= 0; i-- {
-			if steps[i].part == part {
-				out = append(out, steps[i])
-			}
-		}
-		return out
-	}
 	// The launcher first; then the hub, before syred: a running hub restarts its
 	// machine's syred. Then what runs without a service (nothing restarts the tray once
 	// the hub and syred are gone), and only then the files they run or hold.
@@ -1233,54 +1224,12 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			continue
 		}
 		if part == PartMachine && s.Opts.Purge {
-			// `syred uninstall` also removes its identity, credential and state; it
-			// needs the binary, so it runs before the binaries go.
-			s.printf("  %-8s %-9s %-8s %s\n", "purge", part, "service", "syred uninstall")
-			if !s.Opts.DryRun {
-				if s.Layout.GOOS == "windows" {
-					// Ending its task ends conhost; syred exits right after and only then
-					// lets go of its log and spool files, which `syred uninstall` removes.
-					if err := s.Syred.Unregister(ctx); err == nil {
-						s.sleep(5 * time.Second)
-					}
-				}
-				if err := s.Syred.Purge(ctx); err != nil {
-					errs = append(errs, err)
-				}
+			if err := s.purgeMachine(ctx, part); err != nil {
+				errs = append(errs, err)
 			}
 			continue
 		}
-		hubStopped := false
-		for _, st := range byPart(part) {
-			if st.part == PartHub && st.kind != "service" && !hubStopped {
-				// After its service: a hub started by hand holds the hub's data.
-				s.stopDaemons(ctx, running.KindHub)
-				hubStopped = true
-			}
-			if st.onChange != "" || st.remove == nil {
-				continue
-			}
-			if st.data && !s.Opts.Purge {
-				s.printf("  %-8s %-9s %-8s %s\n", "keep", st.part, st.kind, st.target)
-				continue
-			}
-			if st.check != nil {
-				if state, _ := st.check(ctx); state == Missing {
-					continue
-				}
-			}
-			s.printf("  %-8s %-9s %-8s %s\n", "remove", st.part, st.kind, st.target)
-			if s.Opts.DryRun || st.remove == nil {
-				continue
-			}
-			if err := st.remove(ctx); err != nil {
-				errs = append(errs, fmt.Errorf("%s %s: %w", st.part, st.target, err))
-			}
-			if st.part == PartHub && st.kind == "service" {
-				// Its files stay open until the hub has exited.
-				s.waitHubStopped(ctx)
-			}
-		}
+		errs = append(errs, s.removePart(ctx, uninstallSteps(steps, part))...)
 		if part == PartLauncher {
 			s.afterLauncherRemoved(ctx)
 		}
@@ -1302,29 +1251,7 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			_ = os.Remove(d) // only when empty
 		}
 		if s.Opts.Purge {
-			var notes []string
-			for _, d := range s.purgeDirs() {
-				s.printf("  %-8s %-9s %-8s %s\n", "remove", "data", "dir", d)
-				if s.Opts.DryRun {
-					continue
-				}
-				err := s.purgeDir(d)
-				if err == nil {
-					continue
-				}
-				// Only the empty directory is left, held by a program that is not
-				// Syre's: the data is gone, so the purge did its work (exit 0), and
-				// says so in its own words rather than as a clean purge.
-				if hs, ok := s.heldEmpty(d); ok {
-					s.printf("  %-8s %-9s %-8s %s (empty; still open in another program)\n", "left", "data", "dir", d)
-					notes = append(notes, heldEmptyNote(d, hs))
-					continue
-				}
-				errs = append(errs, s.purgeError(d, err))
-			}
-			for _, n := range notes {
-				s.printf("%s\n", n)
-			}
+			errs = append(errs, s.purgeData()...)
 		} else if !s.Opts.DryRun {
 			s.printf("Kept the hub's data and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.ConfigDir)
 		}
@@ -1341,6 +1268,103 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 		s.printf("A hub is still running (started by `syre open` or by hand); stop it to finish.\n")
 	}
 	return errors.Join(errs...)
+}
+
+// uninstallSteps is the steps of part, last planned first.
+func uninstallSteps(steps []*step, part string) []*step {
+	var out []*step
+	for i := len(steps) - 1; i >= 0; i-- {
+		if steps[i].part == part {
+			out = append(out, steps[i])
+		}
+	}
+	return out
+}
+
+// purgeMachine runs `syred uninstall`, which also removes syred's identity,
+// credential and state; it needs the binary, so it runs before the binaries go.
+func (s *Setup) purgeMachine(ctx context.Context, part string) error {
+	s.printf("  %-8s %-9s %-8s %s\n", "purge", part, "service", "syred uninstall")
+	if s.Opts.DryRun {
+		return nil
+	}
+	if s.Layout.GOOS == "windows" {
+		// Ending its task ends conhost; syred exits right after and only then
+		// lets go of its log and spool files, which `syred uninstall` removes.
+		if err := s.Syred.Unregister(ctx); err == nil {
+			s.sleep(5 * time.Second)
+		}
+	}
+	return s.Syred.Purge(ctx)
+}
+
+// removePart removes one part's steps, keeping data unless --purge and
+// skipping what is already missing, and answers the removals that failed.
+func (s *Setup) removePart(ctx context.Context, steps []*step) []error {
+	var errs []error
+	hubStopped := false
+	for _, st := range steps {
+		if st.part == PartHub && st.kind != "service" && !hubStopped {
+			// After its service: a hub started by hand holds the hub's data.
+			s.stopDaemons(ctx, running.KindHub)
+			hubStopped = true
+		}
+		if st.onChange != "" || st.remove == nil {
+			continue
+		}
+		if st.data && !s.Opts.Purge {
+			s.printf("  %-8s %-9s %-8s %s\n", "keep", st.part, st.kind, st.target)
+			continue
+		}
+		if st.check != nil {
+			if state, _ := st.check(ctx); state == Missing {
+				continue
+			}
+		}
+		s.printf("  %-8s %-9s %-8s %s\n", "remove", st.part, st.kind, st.target)
+		if s.Opts.DryRun || st.remove == nil {
+			continue
+		}
+		if err := st.remove(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("%s %s: %w", st.part, st.target, err))
+		}
+		if st.part == PartHub && st.kind == "service" {
+			// Its files stay open until the hub has exited.
+			s.waitHubStopped(ctx)
+		}
+	}
+	return errs
+}
+
+// purgeData removes the purge directories and answers what could not be
+// removed; a directory left empty but held by another program is noted, not
+// failed.
+func (s *Setup) purgeData() []error {
+	var errs []error
+	var notes []string
+	for _, d := range s.purgeDirs() {
+		s.printf("  %-8s %-9s %-8s %s\n", "remove", "data", "dir", d)
+		if s.Opts.DryRun {
+			continue
+		}
+		err := s.purgeDir(d)
+		if err == nil {
+			continue
+		}
+		// Only the empty directory is left, held by a program that is not
+		// Syre's: the data is gone, so the purge did its work (exit 0), and
+		// says so in its own words rather than as a clean purge.
+		if hs, ok := s.heldEmpty(d); ok {
+			s.printf("  %-8s %-9s %-8s %s (empty; still open in another program)\n", "left", "data", "dir", d)
+			notes = append(notes, heldEmptyNote(d, hs))
+			continue
+		}
+		errs = append(errs, s.purgeError(d, err))
+	}
+	for _, n := range notes {
+		s.printf("%s\n", n)
+	}
+	return errs
 }
 
 // waitHubStopped waits (bounded) for the hub to stop answering after its service was
