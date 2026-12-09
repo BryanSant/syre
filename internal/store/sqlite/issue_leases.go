@@ -9,6 +9,73 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// clearLeaseSQL drops an issue's lease and sets its status (args: status, updated_at, id).
+const clearLeaseSQL = `
+	UPDATE issues
+	SET status = ?,
+	    lease_holder_type = '',
+	    lease_actor = '',
+	    lease_session_id = '',
+	    lease_worker_id = '',
+	    lease_task_id = '',
+	    lease_expires_at = NULL,
+	    lease_heartbeat_at = NULL,
+	    updated_at = ?
+	WHERE id = ?`
+
+// unblockedCond is true for the issue row alias when every blocker is done, or in
+// review when its project chains optimistically and the blocker's run did not change
+// .syre/.
+func unblockedCond(alias string) string {
+	return `NOT EXISTS (
+		SELECT 1 FROM issue_edges e
+		JOIN issues blk ON blk.id = e.blocked_by_id
+		JOIN projects bp ON bp.id = ` + alias + `.project_id
+		WHERE e.issue_id = ` + alias + `.id
+		  AND blk.status != 'done'
+		  AND NOT (
+		      blk.status = 'review'
+		      AND blk.syre_changed = 0
+		      AND COALESCE(json_extract(bp.autonomy_json, '$.optimistic_chaining'), 0) = 1
+		  )
+	)`
+}
+
+// dispatchableCond is true for the issue row alias when the fleet may take it: ready,
+// not a container, unleased, unassigned or assigned to Syre, bound to a repo, unblocked
+// (unblockedCond), and under no active issue or session hold that an approved override
+// does not lift. With machineHold, a hold on the claiming machine counts too. Its
+// parameters are, in order: the machine's worker id (only with machineHold), then now.
+func dispatchableCond(alias string, machineHold bool) string {
+	machine := ""
+	if machineHold {
+		machine = `(h.scope_kind = 'machine' AND h.worker_id = ? AND h.resource_json NOT LIKE '%"kind":"restarts"%')
+		      OR `
+	}
+	return alias + `.status = 'ready'
+		  AND ` + alias + `.kind NOT IN ('initiative', 'epic')
+		  AND ` + alias + `.lease_worker_id = ''
+		  AND ` + alias + `.lease_actor = ''
+		  AND (` + alias + `.assignee = '' OR LOWER(` + alias + `.assignee) = 'agent/syre')
+		  AND EXISTS (SELECT 1 FROM issue_repo_bindings b WHERE b.issue_id = ` + alias + `.id)
+		  AND ` + unblockedCond(alias) + `
+		  AND NOT EXISTS (
+		      SELECT 1 FROM holds h
+		      WHERE h.released_at IS NULL
+		        AND (
+		            ` + machine + `(h.scope_kind = 'session' AND h.task_id != '' AND h.task_id IN (SELECT id FROM tasks WHERE issue_id = ` + alias + `.id))
+		            OR (h.scope_kind = 'issue' AND h.issue_id = ` + alias + `.id)
+		        )
+		        AND NOT EXISTS (
+		            SELECT 1 FROM override_requests o
+		            WHERE o.hold_id = h.id
+		              AND o.status = 'approved'
+		              AND o.ended_at IS NULL
+		              AND (o.expires_at IS NULL OR o.expires_at > ?)
+		        )
+		  )`
+}
+
 // ClaimIssue atomically transitions a dispatchable issue from ready -> running and
 // attaches a lease (expires_at = now + ttl, default 10m) in a single SQLite transaction.
 // An issue is dispatchable only if:
@@ -55,43 +122,7 @@ func (s *SQLiteStore) ClaimIssue(ctx context.Context, issueID, workerID, taskID 
 		    lease_heartbeat_at = ?,
 		    updated_at = ?
 		WHERE id = ?
-		  AND status = 'ready'
-		  AND kind NOT IN ('initiative', 'epic')
-		  AND lease_worker_id = ''
-		  AND lease_actor = ''
-		  AND (assignee = '' OR LOWER(assignee) = 'agent/syre')
-		  AND EXISTS (
-		      SELECT 1 FROM issue_repo_bindings b
-		      WHERE b.issue_id = issues.id
-		  )
-		  AND NOT EXISTS (
-		      SELECT 1 FROM issue_edges e
-		      JOIN issues blk ON blk.id = e.blocked_by_id
-		      JOIN projects p ON p.id = issues.project_id
-		      WHERE e.issue_id = issues.id
-		        AND blk.status != 'done'
-		        AND NOT (
-		            blk.status = 'review'
-		            AND blk.syre_changed = 0
-		            AND COALESCE(json_extract(p.autonomy_json, '$.optimistic_chaining'), 0) = 1
-		        )
-		  )
-		  AND NOT EXISTS (
-		      SELECT 1 FROM holds h
-		      WHERE h.released_at IS NULL
-		        AND (
-		            (h.scope_kind = 'machine' AND h.worker_id = ? AND h.resource_json NOT LIKE '%"kind":"restarts"%')
-		            OR (h.scope_kind = 'session' AND h.task_id != '' AND h.task_id IN (SELECT id FROM tasks WHERE issue_id = issues.id))
-		            OR (h.scope_kind = 'issue' AND h.issue_id = issues.id)
-		        )
-		        AND NOT EXISTS (
-		            SELECT 1 FROM override_requests o
-		            WHERE o.hold_id = h.id
-		              AND o.status = 'approved'
-		              AND o.ended_at IS NULL
-		              AND (o.expires_at IS NULL OR o.expires_at > ?)
-		        )
-		  )
+		  AND `+dispatchableCond("issues", true)+`
 	`, workerID, taskID, expiresStr, nowStr, nowStr, issueID, workerID, nowStr)
 	if err != nil {
 		return store.Issue{}, false, err
@@ -158,18 +189,7 @@ func (s *SQLiteStore) ClaimIssueExternal(ctx context.Context, issueID, actor, se
 		  AND kind NOT IN ('initiative', 'epic')
 		  AND lease_worker_id = ''
 		  AND (lease_actor = '' OR (lease_holder_type = 'external' AND lease_session_id != '' AND lease_session_id = ?))
-		  AND NOT EXISTS (
-		      SELECT 1 FROM issue_edges e
-		      JOIN issues blk ON blk.id = e.blocked_by_id
-		      JOIN projects p ON p.id = issues.project_id
-		      WHERE e.issue_id = issues.id
-		        AND blk.status != 'done'
-		        AND NOT (
-		            blk.status = 'review'
-		            AND blk.syre_changed = 0
-		            AND COALESCE(json_extract(p.autonomy_json, '$.optimistic_chaining'), 0) = 1
-		        )
-		  )
+		  AND `+unblockedCond("issues")+`
 	`, actor, sessionID, expiresStr, nowStr, nowStr, issueID, sessionID)
 	if err != nil {
 		return store.Issue{}, false, err
@@ -255,19 +275,7 @@ func (s *SQLiteStore) ReleaseIssueFromTask(ctx context.Context, issueID, taskID,
 	changed := cur.Lease != nil || cur.Status != targetStatus
 	if changed {
 		nowStr := FormatTime(time.Now().UTC())
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE issues
-			SET status = ?,
-			    lease_holder_type = '',
-			    lease_actor = '',
-			    lease_session_id = '',
-			    lease_worker_id = '',
-			    lease_task_id = '',
-			    lease_expires_at = NULL,
-			    lease_heartbeat_at = NULL,
-			    updated_at = ?
-			WHERE id = ?
-		`, targetStatus, nowStr, issueID); err != nil {
+		if _, err := tx.ExecContext(ctx, clearLeaseSQL, targetStatus, nowStr, issueID); err != nil {
 			return store.Issue{}, false, err
 		}
 		cur, err = scanIssue(tx.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, issueID))
@@ -425,19 +433,7 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 		if tk.OrphanPolicy == store.IssueOrphanPolicyFail {
 			nextStatus = store.IssueStatusFailed
 		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE issues
-			SET status = ?,
-			    lease_holder_type = '',
-			    lease_actor = '',
-			    lease_session_id = '',
-			    lease_worker_id = '',
-			    lease_task_id = '',
-			    lease_expires_at = NULL,
-			    lease_heartbeat_at = NULL,
-			    updated_at = ?
-			WHERE id = ?
-		`, nextStatus, nowStr, tk.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, clearLeaseSQL, nextStatus, nowStr, tk.ID); err != nil {
 			return nil, err
 		}
 		var holderType, actor, sessID, wid, tid string
@@ -479,40 +475,7 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 // and not covered by an active session hold, ordered by priority (P0 first) then created_at.
 func (s *SQLiteStore) ListDispatchableIssues(ctx context.Context, projectID string, limit int) ([]store.Issue, error) {
 	nowStr := FormatTime(time.Now().UTC())
-	conds := []string{
-		"t.status = 'ready'",
-		"t.kind NOT IN ('initiative', 'epic')",
-		"t.lease_worker_id = ''",
-		"t.lease_actor = ''",
-		"(t.assignee = '' OR LOWER(t.assignee) = 'agent/syre')",
-		"EXISTS (SELECT 1 FROM issue_repo_bindings b WHERE b.issue_id = t.id)",
-		`NOT EXISTS (
-			SELECT 1 FROM issue_edges e
-			JOIN issues blk ON blk.id = e.blocked_by_id
-			WHERE e.issue_id = t.id
-			  AND blk.status != 'done'
-			  AND NOT (
-			      blk.status = 'review'
-			      AND blk.syre_changed = 0
-			      AND COALESCE(json_extract(p.autonomy_json, '$.optimistic_chaining'), 0) = 1
-			  )
-		)`,
-		`NOT EXISTS (
-			SELECT 1 FROM holds h
-			WHERE h.released_at IS NULL
-			  AND (
-			      (h.scope_kind = 'issue' AND h.issue_id = t.id)
-			      OR (h.scope_kind = 'session' AND h.task_id != '' AND h.task_id IN (SELECT id FROM tasks WHERE issue_id = t.id))
-			  )
-			  AND NOT EXISTS (
-			      SELECT 1 FROM override_requests o
-			      WHERE o.hold_id = h.id
-			        AND o.status = 'approved'
-			        AND o.ended_at IS NULL
-			        AND (o.expires_at IS NULL OR o.expires_at > ?)
-			  )
-		)`,
-	}
+	conds := []string{dispatchableCond("t", false)}
 	args := []any{nowStr}
 	if strings.TrimSpace(projectID) != "" {
 		conds = append(conds, "t.project_id = ?")
@@ -520,7 +483,6 @@ func (s *SQLiteStore) ListDispatchableIssues(ctx context.Context, projectID stri
 	}
 	q := `SELECT ` + issueColumnsAliased + `
 		FROM issues t
-		JOIN projects p ON p.id = t.project_id
 		WHERE ` + strings.Join(conds, " AND ") + `
 		ORDER BY t.priority ASC, t.created_at ASC`
 	if limit > 0 {
