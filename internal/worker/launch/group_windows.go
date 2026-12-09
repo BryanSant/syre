@@ -21,16 +21,14 @@ func SetGroup(cmd *exec.Cmd) {
 }
 
 // KillGroup terminates the child and its descendants. Windows has no graceful group
-// signal for console-less children, so both stages kill the tree.
+// signal for console-less children (taskkill without /F only asks windowed processes to
+// close, and the rest refuse), so both stages kill the tree: the soft stage is the one
+// that runs while the leader is alive, and taskkill /T walks the tree from it.
 func KillGroup(cmd *exec.Cmd, hard bool) {
 	if cmd.Process == nil {
 		return
 	}
-	args := []string{"/T", "/PID", strconv.Itoa(cmd.Process.Pid)}
-	if hard {
-		args = append([]string{"/F"}, args...)
-	}
-	kill := executil.Command("taskkill", args...)
+	kill := executil.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(cmd.Process.Pid))
 	if err := kill.Run(); err != nil && hard {
 		_ = cmd.Process.Kill()
 	}
