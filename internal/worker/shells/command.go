@@ -135,6 +135,11 @@ func shellScript(argv []string) (shellRun, bool) {
 			if len(rest) > 0 {
 				return shellRun{text: rest[0]}, true
 			}
+		case a == "-o" || a == "+o" || a == "-O" || a == "+O" || a == "--rcfile" || a == "--init-file":
+			i++ // an option with an argument: bash -o pipefail -c …
+		case !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+"):
+			// The script operand (bash bench.sh -cpu 4): what follows is its arguments.
+			return shellRun{}, false
 		}
 	}
 	return shellRun{}, false

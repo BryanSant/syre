@@ -457,6 +457,9 @@ func TestCleanCommand(t *testing.T) {
 		{[]string{"/bin/bash", "--login", "-c", "go vet ./..."}, "go vet ./..."},
 		{[]string{"zsh", "-l", "-i", "-c", "pnpm dev"}, "pnpm dev"},
 		{[]string{"bash", "-lc", "echo héllo 世界 && ./build.sh"}, "echo héllo 世界 && ./build.sh"},
+		// A script's own arguments are not shell options.
+		{[]string{"bash", "bench.sh", "-cpu", "4"}, "bash bench.sh -cpu 4"},
+		{[]string{"bash", "-o", "pipefail", "-c", "make test"}, "make test"},
 	}
 	for _, c := range cases {
 		if got := CleanCommand(c.argv); got != c.want {

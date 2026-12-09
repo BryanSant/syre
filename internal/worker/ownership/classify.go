@@ -223,11 +223,14 @@ func IsServerArgv(argv []string) bool {
 		if idx := strings.LastIndex(pkg, "@"); idx > 0 && idx > strings.LastIndex(pkg, "/") {
 			pkg = pkg[:idx]
 		}
+		// A path through an installed package (node_modules/@playwright/mcp/cli.js)
+		// names an MCP package; a path in the user's own tree (scripts/mcp/build.js) is
+		// just a command.
+		installed := strings.Contains(pkg, "node_modules/") || strings.Contains(pkg, "site-packages/")
 		if strings.Contains(pkg, "@modelcontextprotocol/") ||
 			strings.HasSuffix(pkg, "/mcp") ||
 			strings.HasSuffix(pkg, "-mcp") ||
-			strings.Contains(pkg, "/mcp/") ||
-			strings.Contains(pkg, "-mcp/") ||
+			(installed && (strings.Contains(pkg, "/mcp/") || strings.Contains(pkg, "-mcp/"))) ||
 			strings.HasPrefix(pkg, "mcp-server-") ||
 			strings.Contains(pkg, "/mcp-server") ||
 			pkg == "mcp-remote" {

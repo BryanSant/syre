@@ -169,6 +169,8 @@ func TestIsServerArgv(t *testing.T) {
 		{"sh", "-c", "npx -y mcp-remote https://example.com/sse"},
 		{"gopls", "serve"},
 		{"node", "/x/node_modules/typescript-language-server/lib/cli.mjs", "--stdio"},
+		{"node", "/x/.npm/_npx/1/node_modules/@playwright/mcp/cli.js"},
+		{"node", "/x/node_modules/chrome-devtools-mcp/build/index.js"},
 	}
 	for _, a := range yes {
 		if !IsServerArgv(a) {
@@ -180,6 +182,8 @@ func TestIsServerArgv(t *testing.T) {
 		{"cmd.exe", "/d", "/s", "/c", `""C:\WINDOWS\System32\chcp.com" 65001 >nul & "pwsh.exe" -Command x"`},
 		{"node", "server.js"},
 		{"npx", "vitest"},
+		{"node", "./scripts/mcp/build.js"},
+		{"bash", "-c", "python3 tools/my-mcp/gen.py"},
 		nil,
 	}
 	for _, a := range no {
