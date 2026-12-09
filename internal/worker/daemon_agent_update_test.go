@@ -11,6 +11,19 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
+// An update command's variables replace the user's: by name as the OS compares them
+// (case-insensitively only on Windows).
+func TestMergeEnvComparesKeysAsTheOSDoes(t *testing.T) {
+	got := mergeEnv([]string{"Path=/a", "HOME=/h"}, []string{"PATH=/b"})
+	want := []string{"Path=/a", "HOME=/h", "PATH=/b"}
+	if runtime.GOOS == "windows" {
+		want = []string{"HOME=/h", "PATH=/b"}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("mergeEnv = %q, want %q", got, want)
+	}
+}
+
 func TestExtractNodePackageName(t *testing.T) {
 	cases := []struct {
 		path string

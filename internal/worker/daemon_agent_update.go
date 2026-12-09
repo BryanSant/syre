@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/agentpin"
+	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
@@ -125,24 +126,15 @@ var runAgentUpgradeCmd = func(ctx context.Context, c AgentCommand) ([]byte, erro
 	return executil.ProbeWith(ctx, agentUpdateTimeout, executil.ProbeOptions{Combined: true, Env: mergeEnv(shellenv.Environ(), c.Env)}, c.Binary, c.Args...)
 }
 
-// mergeEnv is base with add (KEY=VALUE) replacing the keys it sets.
+// mergeEnv is base with add (KEY=VALUE) replacing the keys it sets, as chat.MergeEnv
+// compares them (case-insensitively on Windows only).
 func mergeEnv(base, add []string) []string {
-	if len(add) == 0 {
-		return base
-	}
-	keys := map[string]bool{}
+	over := make(map[string]string, len(add))
 	for _, kv := range add {
-		k, _, _ := strings.Cut(kv, "=")
-		keys[strings.ToUpper(k)] = true
+		k, v, _ := strings.Cut(kv, "=")
+		over[k] = v
 	}
-	out := make([]string, 0, len(base)+len(add))
-	for _, kv := range base {
-		k, _, _ := strings.Cut(kv, "=")
-		if !keys[strings.ToUpper(k)] {
-			out = append(out, kv)
-		}
-	}
-	return append(out, add...)
+	return chat.MergeEnv(base, over)
 }
 
 // findAgentBinary is replaced in unit tests.
