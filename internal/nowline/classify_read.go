@@ -46,7 +46,10 @@ func classifyStreamEdit(s step) (int, string) {
 	p, pos, c := s.p, s.pos, s.c
 	for _, a := range s.rest {
 		if a == "-i" || strings.HasPrefix(a, "-i") && p != "awk" {
-			files := filesOnly(pos[1:])
+			var files []string
+			if len(pos) > 0 { // pos[0] is the script; "sed -i" alone has neither
+				files = filesOnly(pos[1:])
+			}
 			if len(files) == 1 {
 				return prioRead, "editing " + ShortPath(files[0], c)
 			}

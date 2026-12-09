@@ -98,6 +98,8 @@ func TestClassify(t *testing.T) {
 		{"gci -Filter *.cs", prioSearch, "finding files in *.cs"},
 		{"less a.txt", prioRead, "reading a.txt"},
 		{"awk '{print}' a.txt", prioRead, "reading a.txt"},
+		{"sed -i", prioRead, "editing files"},
+		{"perl -i", prioRead, "editing files"},
 		{"perl -pi -e s/a/b/ x.pl", prioRead, "reading x.pl"},
 		{"wc", prioRead, "counting lines"},
 		{"dir", prioRead, "listing files"},
