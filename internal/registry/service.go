@@ -94,13 +94,11 @@ func (s *Service) keys(ctx context.Context) (map[string]Project, map[string]stri
 	if err != nil {
 		return nil, nil, err
 	}
-	bySegment := map[string]Project{}
-	keyOf := map[string]string{}
+	keyOf := ProjectKeys(all)
+	bySegment := make(map[string]Project, 2*len(all))
 	for _, p := range all {
-		k := ProjectKey(p, all)
-		bySegment[k] = p
+		bySegment[keyOf[p.ID]] = p
 		bySegment[p.SID] = p
-		keyOf[p.ID] = k
 	}
 	return bySegment, keyOf, nil
 }

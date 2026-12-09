@@ -752,8 +752,9 @@ func (e *Externals) FindProject(ctx context.Context, ref string) (Project, error
 		return Project{}, err
 	}
 	ref = strings.TrimSpace(ref)
+	keys := ProjectKeys(all)
 	for _, p := range all {
-		if ref == p.ID || ref == p.SID || ref == ProjectKey(p, all) || strings.EqualFold(ref, p.Name) {
+		if ref == p.ID || ref == p.SID || ref == keys[p.ID] || strings.EqualFold(ref, p.Name) {
 			return p, nil
 		}
 	}

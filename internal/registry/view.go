@@ -49,8 +49,9 @@ func (s *Service) Project(ctx context.Context, ref string) (ProjectView, error) 
 	if err != nil {
 		return ProjectView{}, err
 	}
+	keys := ProjectKeys(all)
 	for _, p := range all {
-		key := ProjectKey(p, all)
+		key := keys[p.ID]
 		if ref == p.ID || ref == p.SID || ref == key || strings.EqualFold(ref, p.Name) {
 			repos, err := s.repositories(ctx, p.ID, key)
 			return ProjectView{ProjectID: p.ID, Key: key, Repositories: repos}, err

@@ -143,20 +143,25 @@ const Grace = 24 * time.Hour
 // UploadExpiry is how long an upload may sit with no request before it is dropped.
 const UploadExpiry = 24 * time.Hour
 
-// ProjectKey is how a project is named in repository names: its name in lower case
-// with every run of other characters than letters and digits made one "-", unless that
-// is empty or another project's key too; then its sid.
-func ProjectKey(p Project, all []Project) string {
-	k := slug(p.Name)
-	if k == "" || oci.ValidRepository(k) != nil {
-		return p.SID
+// ProjectKeys are how each of all is named in repository names, by project id: its name
+// in lower case with every run of other characters than letters and digits made one "-",
+// unless that is empty or another project's too; then its sid.
+func ProjectKeys(all []Project) map[string]string {
+	slugs := make([]string, len(all))
+	count := make(map[string]int, len(all))
+	for i, p := range all {
+		slugs[i] = slug(p.Name)
+		count[slugs[i]]++
 	}
-	for _, o := range all {
-		if o.ID != p.ID && slug(o.Name) == k {
-			return p.SID
+	keys := make(map[string]string, len(all))
+	for i, p := range all {
+		k := slugs[i]
+		if k == "" || count[k] > 1 || oci.ValidRepository(k) != nil {
+			k = p.SID
 		}
+		keys[p.ID] = k
 	}
-	return k
+	return keys
 }
 
 func slug(name string) string {

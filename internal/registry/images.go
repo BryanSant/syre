@@ -39,12 +39,7 @@ func (s *Service) PushImage(ctx context.Context, projectID, path, tag string, ro
 	if err != nil {
 		return PushedImage{}, err
 	}
-	key := ""
-	for _, p := range all {
-		if p.ID == projectID {
-			key = ProjectKey(p, all)
-		}
-	}
+	key := ProjectKeys(all)[projectID]
 	if key == "" {
 		return PushedImage{}, notFound(CodeNameUnknown, "no project %s", projectID)
 	}
