@@ -16,6 +16,28 @@ import (
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
+// A #! script runs through the interpreter its first line names, never exec'd from the
+// temp dir (which may be noexec); the line's one argument is kept whole.
+func TestInterpreterRunsTheShebangsInterpreter(t *testing.T) {
+	for body, want := range map[string][]string{
+		"#!/usr/bin/env python3\nprint(1)\n": {"/usr/bin/env", "python3"},
+		"#!/bin/bash -eu\r\necho\n":          {"/bin/bash", "-eu"},
+		"#! /bin/sh\n":                       {"/bin/sh"},
+		"#!/usr/bin/env\t-S node --x\n":      {"/usr/bin/env", "-S node --x"},
+		"echo plain\n":                       nil,
+	} {
+		if got := shebang([]byte(body)); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("shebang(%q) = %q, want %q", body, got, want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return // Windows runs shell scripts with Git Bash
+	}
+	if got, err := interpreter("f", []byte("#!/bin/bash -eu\n")); err != nil || strings.Join(got, "|") != "/bin/bash|-eu|f" {
+		t.Errorf("interpreter = %q %v, want the shebang's interpreter, then the file", got, err)
+	}
+}
+
 func TestParse(t *testing.T) {
 	s, err := Parse([]byte("prepare = \"./.syre/prepare.sh\"\nlinked = [\".env\", \"config\\\\local.toml\"]\n"))
 	if err != nil {

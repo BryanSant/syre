@@ -191,8 +191,8 @@ func runPrepare(ctx context.Context, o Options, script string) (*protocol.Prepar
 }
 
 // interpreter is the command that runs the script file: PowerShell for .ps1, cmd for
-// .cmd and .bat on Windows, else a POSIX shell (Git Bash on Windows), which honours a #!
-// line on Linux and macOS (the file is executable there).
+// .cmd and .bat on Windows, else on Linux and macOS the interpreter its #! line names
+// (else /bin/sh), and Git Bash on Windows.
 func interpreter(file string, body []byte) ([]string, error) {
 	ext := strings.ToLower(filepath.Ext(file))
 	if ext == ".ps1" {
@@ -213,10 +213,34 @@ func interpreter(file string, body []byte) ([]string, error) {
 		}
 		return []string{bash, file}, nil
 	}
-	if strings.HasPrefix(string(body), "#!") {
-		return []string{file}, nil
+	if argv := shebang(body); argv != nil {
+		return append(argv, file), nil
 	}
 	return []string{"/bin/sh", file}, nil
+}
+
+// shebang is the interpreter a "#!" line names, with its one optional argument (the
+// rest of the line, as Linux passes it), or nil when body has no such line. Syre runs
+// the interpreter itself rather than exec the file: the script is written to a temp dir,
+// which may be mounted noexec.
+func shebang(body []byte) []string {
+	rest, ok := strings.CutPrefix(string(body), "#!")
+	if !ok {
+		return nil
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+	interp, arg := line, ""
+	if i := strings.IndexAny(line, " \t"); i >= 0 {
+		interp, arg = line[:i], line[i+1:]
+	}
+	if interp == "" {
+		return nil
+	}
+	if arg = strings.TrimSpace(arg); arg != "" {
+		return []string{interp, arg}
+	}
+	return []string{interp}
 }
 
 func tailLines(s string, n int) []string {
