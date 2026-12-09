@@ -47,11 +47,11 @@ func isDesktopEndpoint(endpoint string) bool {
 
 // desktopNotification is the "notification" message the desktop app receives.
 type desktopNotification struct {
-	Category string `json:"category"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	URL      string `json:"url"`
-	Tag      string `json:"tag,omitempty"`
+	Category PushCategory `json:"category"`
+	Title    string       `json:"title"`
+	Body     string       `json:"body"`
+	URL      string       `json:"url"`
+	Tag      string       `json:"tag,omitempty"`
 }
 
 // deliverDesktop sends m to every socket of the device (deviceID "": the sockets signed
@@ -77,25 +77,29 @@ type presencePayload struct {
 	Focused bool `json:"focused"`
 }
 
-// Push categories.
+// PushCategory is the kind of a notification; a device can switch each off.
+type PushCategory string
+
 const (
-	PushWaiting   = "waiting"   // a session waits for you
-	PushQuestion  = "question"  // a P1 question, or one blocked too long
-	PushFailed    = "failed"    // a session failed
-	PushCompleted = "completed" // a session finished
+	PushWaiting   PushCategory = "waiting"   // a session waits for you
+	PushQuestion  PushCategory = "question"  // a P1 question, or one blocked too long
+	PushFailed    PushCategory = "failed"    // a session failed
+	PushCompleted PushCategory = "completed" // a session finished
+	// PushTest is POST /api/push/test's notification (never switched off).
+	PushTest PushCategory = "test"
 )
 
 // PushPrefs are a device's notification choices.
 type PushPrefs struct {
 	// Off lists the categories switched off (all are on by default).
-	Off []string `json:"off,omitempty"`
+	Off []PushCategory `json:"off,omitempty"`
 	// Quiet is a daily window with no notifications, in TimeZone.
 	Quiet *protocol.QuietWindow `json:"quiet,omitzero"`
 	// TimeZone is an IANA name for Quiet.
 	TimeZone string `json:"time_zone,omitempty"`
 }
 
-func (p PushPrefs) wants(category string, now time.Time) bool {
+func (p PushPrefs) wants(category PushCategory, now time.Time) bool {
 	for _, c := range p.Off {
 		if c == category {
 			return false
@@ -112,7 +116,7 @@ func (p PushPrefs) wants(category string, now time.Time) bool {
 
 // pushMessage is one notification.
 type pushMessage struct {
-	Category string
+	Category PushCategory
 	Title    string
 	Body     string
 	// URL opens when the notification is clicked (a path in the PWA).
@@ -414,7 +418,7 @@ func (s *Server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 	}
 	sent := 0
 	for _, sub := range subs {
-		if s.hub.sendPush(r.Context(), sub, pushMessage{Category: "test", Title: "Syre", Body: "Notifications work on this device.", URL: "/", Tag: "test"}) {
+		if s.hub.sendPush(r.Context(), sub, pushMessage{Category: PushTest, Title: "Syre", Body: "Notifications work on this device.", URL: "/", Tag: "test"}) {
 			sent++
 		}
 	}

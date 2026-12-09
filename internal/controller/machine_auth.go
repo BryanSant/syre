@@ -177,19 +177,21 @@ func (s *Server) revokeAndDisconnect(ctx context.Context, workerID, reason strin
 
 // CredentialRotation reports what a rotation did for one machine.
 type CredentialRotation struct {
-	WorkerID  string `json:"worker_id"`
-	WorkerSID string `json:"worker_sid,omitempty"`
-	Name      string `json:"name"`
-	// Action: "revoked" (it needs a new join code) or "failed".
-	Action    string `json:"action"`
-	NeedsJoin bool   `json:"needs_join,omitzero"`
-	Error     string `json:"error,omitempty"`
+	WorkerID  string         `json:"worker_id"`
+	WorkerSID string         `json:"worker_sid,omitempty"`
+	Name      string         `json:"name"`
+	Action    RotationAction `json:"action"`
+	NeedsJoin bool           `json:"needs_join,omitzero"`
+	Error     string         `json:"error,omitempty"`
 }
 
-// Rotation actions.
+// RotationAction is what a credential rotation did for one machine.
+type RotationAction string
+
 const (
-	rotationRevoked = "revoked"
-	rotationFailed  = "failed"
+	// rotationRevoked: its credentials are revoked; it needs a new join code.
+	rotationRevoked RotationAction = "revoked"
+	rotationFailed  RotationAction = "failed"
 )
 
 // rotateMachine retires the credentials of a machine that joined by hand: they are
@@ -269,9 +271,10 @@ func rotationMessage(r CredentialRotation) string {
 	switch r.Action {
 	case rotationRevoked:
 		return "Revoked the credential of " + name + "; it needs a new join code"
-	default:
+	case rotationFailed:
 		return "Rotating the credential of " + name + " failed: " + r.Error
 	}
+	return "Rotated the credential of " + name
 }
 
 // --- HTTP handlers ---------------------------------------------------------------
@@ -322,14 +325,23 @@ func (s *Server) handleCreateJoinCode(w http.ResponseWriter, r *http.Request) {
 
 // JoinCodeStatus is GET /api/machines/join-codes/{id}.
 type JoinCodeStatus struct {
-	ID         string     `json:"id"`
-	Status     string     `json:"status"` // pending | used | expired
-	ExpiresAt  time.Time  `json:"expires_at"`
-	UsedAt     *time.Time `json:"used_at,omitzero"`
-	WorkerID   string     `json:"worker_id,omitempty"`
-	WorkerSID  string     `json:"worker_sid,omitempty"`
-	WorkerName string     `json:"worker_name,omitempty"`
+	ID         string        `json:"id"`
+	Status     JoinCodeState `json:"status"`
+	ExpiresAt  time.Time     `json:"expires_at"`
+	UsedAt     *time.Time    `json:"used_at,omitzero"`
+	WorkerID   string        `json:"worker_id,omitempty"`
+	WorkerSID  string        `json:"worker_sid,omitempty"`
+	WorkerName string        `json:"worker_name,omitempty"`
 }
+
+// JoinCodeState is where a join code stands.
+type JoinCodeState string
+
+const (
+	JoinCodePending JoinCodeState = "pending"
+	JoinCodeUsed    JoinCodeState = "used"
+	JoinCodeExpired JoinCodeState = "expired"
+)
 
 func (s *Server) handleGetJoinCode(w http.ResponseWriter, r *http.Request) {
 	jc, err := s.store.GetMachineJoinCode(r.Context(), r.PathValue("id"))
@@ -343,14 +355,14 @@ func (s *Server) handleGetJoinCode(w http.ResponseWriter, r *http.Request) {
 	st := JoinCodeStatus{ID: jc.ID, ExpiresAt: jc.ExpiresAt, UsedAt: jc.UsedAt, WorkerID: jc.WorkerID}
 	switch {
 	case jc.UsedAt != nil:
-		st.Status = "used"
+		st.Status = JoinCodeUsed
 		if wk, err := s.store.GetWorker(r.Context(), jc.WorkerID); err == nil {
 			st.WorkerSID, st.WorkerName = wk.SID, wk.Name
 		}
 	case !s.machines.clock().Before(jc.ExpiresAt):
-		st.Status = "expired"
+		st.Status = JoinCodeExpired
 	default:
-		st.Status = "pending"
+		st.Status = JoinCodePending
 	}
 	writeJSON(w, http.StatusOK, st)
 }
