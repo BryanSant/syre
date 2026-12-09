@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/pathutil"
 )
 
 // A process started inside the Syre home moves to the user's home directory; one
@@ -23,7 +25,7 @@ func TestLeaveHome(t *testing.T) {
 	if to := LeaveHome(home); to != user {
 		t.Fatalf("moved to %q, want %q", to, user)
 	}
-	if cwd, _ := os.Getwd(); !sameDirForTest(cwd, user) {
+	if cwd, _ := os.Getwd(); !pathutil.SameDir(cwd, user) {
 		t.Fatalf("cwd %q, want %q", cwd, user)
 	}
 	elsewhere := t.TempDir()
@@ -31,7 +33,7 @@ func TestLeaveHome(t *testing.T) {
 	if to := LeaveHome(home); to != "" {
 		t.Fatalf("moved to %q from outside the home", to)
 	}
-	if cwd, _ := os.Getwd(); !sameDirForTest(cwd, elsewhere) {
+	if cwd, _ := os.Getwd(); !pathutil.SameDir(cwd, elsewhere) {
 		t.Fatalf("cwd %q, want %q", cwd, elsewhere)
 	}
 }
@@ -52,11 +54,4 @@ func TestWithin(t *testing.T) {
 	if runtime.GOOS == "windows" && !Within(strings.ToUpper(home), home) {
 		t.Error("Windows paths are case-insensitive")
 	}
-}
-
-// sameDirForTest compares directories through symlinks (macOS's /var is /private/var).
-func sameDirForTest(a, b string) bool {
-	ra, _ := filepath.EvalSymlinks(a)
-	rb, _ := filepath.EvalSymlinks(b)
-	return strings.EqualFold(ra, rb)
 }

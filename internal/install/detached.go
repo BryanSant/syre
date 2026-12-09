@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/shellquote"
 	"github.com/pelletier/go-toml/v2"
@@ -83,10 +84,10 @@ func detachedDaemons(home, configPath string) []running.Entry {
 func runsConfig(args []string, path string) bool {
 	for i, a := range args {
 		switch {
-		case (a == "-c" || a == "--config") && i+1 < len(args) && running.SameFile(args[i+1], path):
+		case (a == "-c" || a == "--config") && i+1 < len(args) && pathutil.Equal(args[i+1], path):
 			return true
-		case strings.HasPrefix(a, "--config=") && running.SameFile(strings.TrimPrefix(a, "--config="), path),
-			strings.HasPrefix(a, "-c=") && running.SameFile(strings.TrimPrefix(a, "-c="), path):
+		case strings.HasPrefix(a, "--config=") && pathutil.Equal(strings.TrimPrefix(a, "--config="), path),
+			strings.HasPrefix(a, "-c=") && pathutil.Equal(strings.TrimPrefix(a, "-c="), path):
 			return true
 		}
 	}

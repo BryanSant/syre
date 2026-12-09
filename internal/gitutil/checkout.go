@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/pathutil"
 )
 
 // Checkouts Syre makes (docs/design/checkouts.md). Every working checkout is a local
@@ -321,27 +323,11 @@ func siblingCheckouts(ctx context.Context, path, src string) []string {
 			continue
 		}
 		cand := filepath.Join(parent, e.Name(), l.Repo)
-		if u, err := runGit(ctx, cand, "remote", "get-url", LocalRemote); err == nil && sameDir(u, src) {
+		if u, err := runGit(ctx, cand, "remote", "get-url", LocalRemote); err == nil && pathutil.SameDir(u, src) {
 			out = append(out, cand)
 		}
 	}
 	return out
-}
-
-// sameDir reports whether a and b name the same directory (symlinks resolved).
-func sameDir(a, b string) bool {
-	clean := func(p string) string {
-		p = filepath.Clean(filepath.FromSlash(p))
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
-		}
-		return p
-	}
-	ca, cb := clean(a), clean(b)
-	if os.PathSeparator == '\\' {
-		return strings.EqualFold(ca, cb)
-	}
-	return ca == cb
 }
 
 // CheckoutSource is the repository a checkout Syre made was cloned from (its

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -183,7 +184,7 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 			ProbedRoots: []string{"Projects"},
 			HomeDir:     home,
 		})
-		if len(roots) != 1 || !samePath(roots[0], srcDir) {
+		if len(roots) != 1 || !pathutil.Equal(roots[0], srcDir) {
 			t.Fatalf("managed roots = %v, want [%s]", roots, srcDir)
 		}
 		// Operations under .syre/checkouts, .syre/clones, and sibling checkouts under srcDir auto-approve.
@@ -203,7 +204,7 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 			ProbedRoots: []string{"Projects", "src"},
 			HomeDir:     home,
 		})
-		if len(roots) != 1 || !samePath(roots[0], projectsDir) {
+		if len(roots) != 1 || !pathutil.Equal(roots[0], projectsDir) {
 			t.Fatalf("probed roots = %v, want [%s]", roots, projectsDir)
 		}
 		// Creating/editing a sibling checkout inside ~/Projects auto-approves cleanly.
@@ -232,7 +233,7 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 			ProbedRoots:     []string{"Projects"},
 			HomeDir:         home,
 		})
-		if len(roots) != 1 || !samePath(roots[0], customRoot) {
+		if len(roots) != 1 || !pathutil.Equal(roots[0], customRoot) {
 			t.Fatalf("configured roots = %v, want [%s]", roots, customRoot)
 		}
 	})

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -243,7 +244,7 @@ func (d *MuseDriver) findSession(t *museTask) string {
 		if err != nil || info.ModTime().Before(t.startedAt.Add(-2*time.Second)) {
 			continue
 		}
-		if cwd := museLogCwd(p); cwd == "" || !sameDir(cwd, t.workdir) {
+		if cwd := museLogCwd(p); cwd == "" || !pathutil.SameDir(cwd, t.workdir) {
 			continue
 		}
 		if d.adopt(t, filepath.Base(filepath.Dir(p))) {
@@ -264,17 +265,6 @@ func (d *MuseDriver) adopt(t *museTask, id string) bool {
 	}
 	t.sessionID = id
 	return true
-}
-
-// sameDir reports whether two folders are the same, also through symlinks (a macOS /var
-// versus /private/var).
-func sameDir(a, b string) bool {
-	if filepath.Clean(a) == filepath.Clean(b) {
-		return true
-	}
-	ra, err1 := filepath.EvalSymlinks(a)
-	rb, err2 := filepath.EvalSymlinks(b)
-	return err1 == nil && err2 == nil && ra == rb
 }
 
 func (d *MuseDriver) WatchTelemetry(ctx context.Context, opts WatchOptions, emit func(TelemetryEvent)) {

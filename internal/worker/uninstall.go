@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
@@ -476,7 +477,7 @@ func (u *Uninstaller) removeSharedIfLast(ctx context.Context, rep *UninstallRepo
 	}
 	if u.Installer != nil && u.Installer.Env.Home != "" {
 		homeEvents := HookEventsPath(u.Installer.Env.Home)
-		if dir == "" || !samePath(homeEvents, filepath.Join(dir, "hook-events.jsonl")) {
+		if dir == "" || !pathutil.Equal(homeEvents, filepath.Join(dir, "hook-events.jsonl")) {
 			sharedFiles = append(sharedFiles, homeEvents)
 		}
 	}
@@ -618,7 +619,7 @@ func (u *Uninstaller) removeManagedBinary(rep *UninstallReport, errs *[]error) {
 		}
 	}
 
-	if exe != "" && (managedBin == "" || !samePath(exe, managedBin)) && fileExistsPath(exe) && looksLikeSyredBin(exe) {
+	if exe != "" && (managedBin == "" || !pathutil.Equal(exe, managedBin)) && fileExistsPath(exe) && looksLikeSyredBin(exe) {
 		rep.Kept = append(rep.Kept, "the syred binary "+exe+": not installed by syred")
 	}
 }
@@ -641,17 +642,6 @@ func (u *Uninstaller) currentExecutable() string {
 func looksLikeSyredBin(path string) bool {
 	base := strings.ToLower(filepath.Base(path))
 	return base == "syred" || base == "syred.exe" || strings.HasPrefix(base, "syred-")
-}
-
-func samePath(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	ca, cb := filepath.Clean(a), filepath.Clean(b)
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(ca, cb)
-	}
-	return ca == cb
 }
 
 func (u *Uninstaller) removeEmptyStateSubdirs(rep *UninstallReport) {

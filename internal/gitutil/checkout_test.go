@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -86,7 +87,7 @@ func TestCreateCheckoutIsAClone(t *testing.T) {
 	if !IsManagedCheckout(ctx, co.Path) || !IsManagedCheckout(ctx, filepath.Join(co.Path)) || IsManagedCheckout(ctx, repo) {
 		t.Fatal("IsManagedCheckout")
 	}
-	if got := CheckoutSource(ctx, co.Path); !sameDir(got, repo) {
+	if got := CheckoutSource(ctx, co.Path); !pathutil.SameDir(got, repo) {
 		t.Fatalf("CheckoutSource = %q, want %q", got, repo)
 	}
 	// The source's remote, its tracking branches and default branch, push URL and
@@ -97,7 +98,7 @@ func TestCreateCheckoutIsAClone(t *testing.T) {
 		"remote.syre-local.url": repo,
 	}
 	for key, v := range want {
-		if got, err := runGit(ctx, co.Path, "config", "--get", key); err != nil || !sameDir(got, v) {
+		if got, err := runGit(ctx, co.Path, "config", "--get", key); err != nil || !pathutil.SameDir(got, v) {
 			t.Fatalf("%s = %q (%v), want %q", key, got, err, v)
 		}
 	}

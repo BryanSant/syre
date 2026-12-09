@@ -27,6 +27,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
@@ -315,7 +316,7 @@ func (s *Setup) HubService() install.LogonService {
 	// serve reads <home>/hub.toml and keeps its data next to it; a non-default home
 	// (--home / $SYRE_HOME) is passed on.
 	argv := []string{s.Bin.Syre, "serve"}
-	if !sameDir(l.ConfigDir, filepath.Join(l.Home, syrehome.DirName)) {
+	if !pathutil.Equal(l.ConfigDir, filepath.Join(l.Home, syrehome.DirName)) {
 		argv = append(argv, "--home", l.ConfigDir)
 	}
 	if l.GOOS == "windows" {
@@ -1350,9 +1351,6 @@ func (s *Setup) waitHubStopped(ctx context.Context) {
 		s.sleep(250 * time.Millisecond)
 	}
 }
-
-// sameDir reports whether a and b name the same directory path.
-func sameDir(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
 
 // HubDataFiles are the hub's data files in HubDir.
 var HubDataFiles = []string{"syre.db", "syre.db-wal", "syre.db-shm", "syre-tokens.json", "syre-secret.key"}

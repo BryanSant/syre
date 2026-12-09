@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/worker"
@@ -53,7 +54,7 @@ func TestAnInvalidConfigIsRefusedUntilItChanges(t *testing.T) {
 		t.Fatalf("refusal %v", err)
 	}
 	rec, ok := running.ReadRefused(home, running.KindSyred, "box")
-	if !ok || rec.Cause != running.RefusedConfig || rec.Key != version || !running.SameFile(rec.Data, cfgPath) {
+	if !ok || rec.Cause != running.RefusedConfig || rec.Key != version || !pathutil.Equal(rec.Data, cfgPath) {
 		t.Fatalf("recorded %+v (%v)", rec, ok)
 	}
 

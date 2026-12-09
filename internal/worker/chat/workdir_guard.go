@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -430,18 +431,6 @@ func isDriveRoot(trimmedSlashPath string) bool {
 		trimmedSlashPath[1] == ':'
 }
 
-func samePath(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	ca := filepath.Clean(a)
-	cb := filepath.Clean(b)
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(ca, cb)
-	}
-	return ca == cb
-}
-
 func canonicalWorkdirRootsWithHome(workdir string, checkouts []protocol.TaskCheckout, workspaceRoots []string, home string) []string {
 	var raw []string
 	for _, r := range workspaceRoots {
@@ -854,12 +843,12 @@ func evaluateRmCommand(cmdName string, args []string, dir, sessionCwd string, ro
 			return WorkdirDecision{HardStop: true, HardStopReason: HardStopOutsideWorkspace}
 		}
 		// Never allow destructive removal of any workspace root itself or the session's own cwd.
-		if !isStrictlyWithinAnyRoot(resolved, roots) || (recursive && samePath(resolved, sessionCwd)) {
+		if !isStrictlyWithinAnyRoot(resolved, roots) || (recursive && pathutil.Equal(resolved, sessionCwd)) {
 			return WorkdirDecision{HardStop: true, HardStopReason: HardStopDestructiveRoot}
 		}
 		// Even without -r, never allow removing a workspace root itself.
 		for _, r := range roots {
-			if samePath(resolved, r) {
+			if pathutil.Equal(resolved, r) {
 				return WorkdirDecision{HardStop: true, HardStopReason: HardStopDestructiveRoot}
 			}
 		}

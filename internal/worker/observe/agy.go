@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
@@ -269,7 +270,7 @@ func (a *AgySource) match(convs []*agyConv, procs []agentProc) {
 		var found *agentProc
 		for i := range procs {
 			p := &procs[i]
-			if claimed[p.pid] || p.cwd == "" || !samePath(p.cwd, cwd) {
+			if claimed[p.pid] || p.cwd == "" || !pathutil.SameDir(p.cwd, cwd) {
 				continue
 			}
 			if found != nil {
@@ -384,7 +385,7 @@ func (a *AgySource) match(convs []*agyConv, procs []agentProc) {
 			continue
 		}
 		for _, c := range rest {
-			if c.proc != nil || !samePath(c.s.Cwd, p.cwd) {
+			if c.proc != nil || !pathutil.SameDir(c.s.Cwd, p.cwd) {
 				continue
 			}
 			if c.lock = probe(c.lockPath); c.lock != agyLockFree {

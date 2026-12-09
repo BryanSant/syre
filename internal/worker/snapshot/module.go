@@ -21,6 +21,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/checkout"
 	"github.com/BryanSant/syre/internal/worker/hublink"
@@ -391,7 +392,7 @@ func (m *Module) remove(ctx context.Context, r protocol.SnapshotRestoreRepo) pro
 		return restoreFailure(r.Repo, err)
 	}
 	l, ok := gitutil.SplitCheckoutPath(r.Checkout)
-	if !ok || l.Kind != gitutil.CheckoutsDir || !sameDir(l.Root, root) {
+	if !ok || l.Kind != gitutil.CheckoutsDir || !pathutil.SameDir(l.Root, root) {
 		return restoreFailure(r.Repo, fmt.Errorf("%s is not a checkout a restore makes", r.Checkout))
 	}
 	if _, err := os.Lstat(r.Checkout); errors.Is(err, os.ErrNotExist) {
@@ -401,18 +402,6 @@ func (m *Module) remove(ctx context.Context, r protocol.SnapshotRestoreRepo) pro
 		return restoreFailure(r.Repo, err)
 	}
 	return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: r.Checkout}
-}
-
-// sameDir reports whether a and b name the same folder (symlinks resolved).
-func sameDir(a, b string) bool {
-	clean := func(p string) string {
-		p = filepath.Clean(filepath.FromSlash(p))
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
-		}
-		return p
-	}
-	return clean(a) == clean(b)
 }
 
 // placed is one repo of a checkout restore once its snapshot is in its source repository.

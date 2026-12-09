@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
@@ -40,7 +41,7 @@ func cwdHolders(procs []agentProc, sessions []cwdSession) map[string]*agentProc 
 		}
 		var g *group
 		for _, x := range groups {
-			if samePath(x.cwd, p.cwd) {
+			if pathutil.SameDir(x.cwd, p.cwd) {
 				g = x
 				break
 			}
@@ -60,7 +61,7 @@ func cwdHolders(procs []agentProc, sessions []cwdSession) map[string]*agentProc 
 		var best *cwdSession
 		for i := range sessions {
 			s := &sessions[i]
-			if s.cwd == "" || !samePath(s.cwd, g.cwd) {
+			if s.cwd == "" || !pathutil.SameDir(s.cwd, g.cwd) {
 				continue
 			}
 			if !p.start.IsZero() && s.mod.Before(p.start.Add(-cwdStartSlack)) {

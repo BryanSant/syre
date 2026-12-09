@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/pathutil"
 )
 
 // Checkout snapshots (docs/design/snapshots.md): the state of a working tree recorded as
@@ -848,10 +850,10 @@ func ReuseCheckoutForSnapshot(ctx context.Context, repoRoot, path, branch, targe
 		return "", fmt.Errorf("invalid branch %q", branch)
 	}
 	top, ok := IsGitRepo(ctx, path)
-	if !ok || !sameDir(top, path) {
+	if !ok || !pathutil.SameDir(top, path) {
 		return "", fmt.Errorf("%w: %s is not a checkout", ErrCheckoutInTheWay, path)
 	}
-	if src := CheckoutSource(ctx, path); src == "" || !sameDir(src, repoRoot) {
+	if src := CheckoutSource(ctx, path); src == "" || !pathutil.SameDir(src, repoRoot) {
 		return "", fmt.Errorf("%w: %s is a checkout of another repository", ErrCheckoutInTheWay, path)
 	}
 	if on, _ := runGit(ctx, path, "symbolic-ref", "-q", "--short", "HEAD"); on != "" && on != branch { //nolint:errcheck // detached: no branch

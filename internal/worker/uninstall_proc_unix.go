@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/pathutil"
 )
 
 // otherSyredRunning reports whether another syred daemon process (`syred run`)
@@ -38,7 +40,7 @@ func otherSyredRunning(binPath string) (bool, error) {
 			continue
 		}
 		cmd := fields[0]
-		if filepath.Base(cmd) != "syred" && (binPath == "" || !samePath(cmd, binPath)) {
+		if filepath.Base(cmd) != "syred" && (binPath == "" || !pathutil.Equal(cmd, binPath)) {
 			continue
 		}
 		if slices.Contains(fields[1:], "run") {

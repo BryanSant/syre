@@ -281,17 +281,6 @@ func TestFileURIPath(t *testing.T) {
 	}
 }
 
-func TestSamePathThroughSymlinks(t *testing.T) {
-	real := t.TempDir()
-	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(real, link); err != nil {
-		t.Skip("no symlinks here:", err)
-	}
-	if !samePath(link, real) || !samePath(real+string(filepath.Separator), real) || samePath(real, t.TempDir()) {
-		t.Fatal("samePath")
-	}
-}
-
 // TestAgySummariesTitleAndRegistryUpdate verifies that AgySource populates Session.Title
 // from conversation_summaries.db and that observe.Registry emits an update when a title
 // arrives asynchronously without the conversation's own .db changing.

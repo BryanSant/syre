@@ -20,6 +20,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/pathutil"
 )
 
 const (
@@ -174,12 +176,8 @@ func HomeArgs(dir string) []string {
 	if dir == "" {
 		return nil
 	}
-	if def, err := Default(); err == nil && samePath(def, dir) {
+	if def, err := Default(); err == nil && pathutil.Equal(def, dir) {
 		return nil
 	}
 	return []string{"--home", dir}
-}
-
-func samePath(a, b string) bool {
-	return filepath.Clean(a) == filepath.Clean(b)
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -168,16 +169,6 @@ func exitOf(t *testing.T, p protocol.OperatorCommandPayload) int {
 	return *p.ExitCode
 }
 
-// sameDir compares paths after resolving symlinks (/var -> /private/var on macOS).
-func sameDir(a, b string) bool {
-	ra, err1 := filepath.EvalSymlinks(a)
-	rb, err2 := filepath.EvalSymlinks(b)
-	if err1 != nil || err2 != nil {
-		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
-	}
-	return strings.EqualFold(ra, rb)
-}
-
 // fakeHome points HOME and the XDG directories at a fresh directory with the given
 // startup files and hides the developer's ZDOTDIR, so the shell under test starts from a
 // known configuration. System files (/etc/profile, /etc/zshrc) still run.
@@ -252,7 +243,7 @@ func TestShellIntegrationUnixShells(t *testing.T) {
 			h.waitPrompt(1)
 
 			start, end := h.run("true")
-			if start.Command != "true" || exitOf(t, end) != 0 || !sameDir(start.Cwd, workdir) {
+			if start.Command != "true" || exitOf(t, end) != 0 || !pathutil.SameDir(start.Cwd, workdir) {
 				t.Fatalf("true: %+v / %+v", start, end)
 			}
 			_, end = h.run("false")
@@ -269,11 +260,11 @@ func TestShellIntegrationUnixShells(t *testing.T) {
 			}
 			_ = start
 			start, end = h.run(`cd "sub dir"`)
-			if exitOf(t, end) != 0 || !sameDir(start.Cwd, workdir) {
+			if exitOf(t, end) != 0 || !pathutil.SameDir(start.Cwd, workdir) {
 				t.Fatalf("cd: %+v / %+v", start, end)
 			}
 			start, _ = h.run("mytool --password=hunter2 ; echo 'é ✓;\\'")
-			if !sameDir(start.Cwd, sub) {
+			if !pathutil.SameDir(start.Cwd, sub) {
 				t.Fatalf("cwd after cd = %q, want %q", start.Cwd, sub)
 			}
 			if start.Command != "mytool --password=… ; echo 'é ✓;\\'" {
@@ -391,7 +382,7 @@ func testPowerShellTerminal(t *testing.T, unicodeInput bool) {
 	h.waitPrompt(1)
 
 	start, end := h.run("Write-Output hi")
-	if start.Command != "Write-Output hi" || exitOf(t, end) != 0 || !sameDir(start.Cwd, workdir) {
+	if start.Command != "Write-Output hi" || exitOf(t, end) != 0 || !pathutil.SameDir(start.Cwd, workdir) {
 		t.Fatalf("Write-Output: %+v / %+v", start, end)
 	}
 	_, end = h.run("cmd /c exit 7")
@@ -419,7 +410,7 @@ func testPowerShellTerminal(t *testing.T, unicodeInput bool) {
 		uni = "Write-Output 'é;\\'" // é exists in every Western legacy code page
 	}
 	start, _ = h.run(uni)
-	if !sameDir(start.Cwd, filepath.Join(workdir, "sub")) || start.Command != uni {
+	if !pathutil.SameDir(start.Cwd, filepath.Join(workdir, "sub")) || start.Command != uni {
 		t.Fatalf("cwd/unicode: %+v", start)
 	}
 	s, _ := h.snapshot()
@@ -450,7 +441,7 @@ func TestShellIntegrationGitBash(t *testing.T) {
 	h.waitPrompt(1)
 
 	start, end := h.run("true")
-	if start.Command != "true" || exitOf(t, end) != 0 || !sameDir(start.Cwd, workdir) {
+	if start.Command != "true" || exitOf(t, end) != 0 || !pathutil.SameDir(start.Cwd, workdir) {
 		t.Fatalf("true: %+v / %+v (want cwd %q)", start, end, workdir)
 	}
 	if strings.HasPrefix(start.Cwd, "/") {
@@ -468,11 +459,11 @@ func TestShellIntegrationGitBash(t *testing.T) {
 	}
 
 	start, end = h.run(`cd "sub dir"`)
-	if exitOf(t, end) != 0 || !sameDir(start.Cwd, workdir) {
+	if exitOf(t, end) != 0 || !pathutil.SameDir(start.Cwd, workdir) {
 		t.Fatalf("cd: %+v / %+v", start, end)
 	}
 	start, _ = h.run("mytool --password=hunter2")
-	if !sameDir(start.Cwd, sub) || start.Command != "mytool --password=…" {
+	if !pathutil.SameDir(start.Cwd, sub) || start.Command != "mytool --password=…" {
 		t.Fatalf("cwd/redaction after cd: %+v (want cwd %q)", start, sub)
 	}
 
@@ -550,7 +541,7 @@ func TestShellIntegrationFish(t *testing.T) {
 	h.waitPrompt(1)
 
 	start, end := h.run("true")
-	if start.Command != "true" || exitOf(t, end) != 0 || !sameDir(start.Cwd, workdir) {
+	if start.Command != "true" || exitOf(t, end) != 0 || !pathutil.SameDir(start.Cwd, workdir) {
 		t.Fatalf("true: %+v / %+v", start, end)
 	}
 	if _, end = h.run("false"); exitOf(t, end) != 1 {
@@ -562,11 +553,11 @@ func TestShellIntegrationFish(t *testing.T) {
 	if _, end = h.run(`test "$SYRE_TEST_RC" = sourced; and test -z "$SYRE_SHELL_NONCE"`); exitOf(t, end) != 0 {
 		t.Fatalf("config.fish not sourced, or the nonce leaked into the environment: %+v", end)
 	}
-	if start, end = h.run(`cd "sub dir"`); exitOf(t, end) != 0 || !sameDir(start.Cwd, workdir) {
+	if start, end = h.run(`cd "sub dir"`); exitOf(t, end) != 0 || !pathutil.SameDir(start.Cwd, workdir) {
 		t.Fatalf("cd: %+v / %+v", start, end)
 	}
 	start, _ = h.run(`echo 'é ✓;\\' ; true`)
-	if !sameDir(start.Cwd, sub) || start.Command != `echo 'é ✓;\\' ; true` {
+	if !pathutil.SameDir(start.Cwd, sub) || start.Command != `echo 'é ✓;\\' ; true` {
 		t.Fatalf("escaping or cwd: %+v", start)
 	}
 	if start, end = h.run("for i in 1 2\necho $i\nend"); !strings.Contains(start.Command, "for i in 1 2") || exitOf(t, end) != 0 {

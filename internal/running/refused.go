@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
-	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/pathutil"
 )
 
 // A process that cannot run until the user acts refuses to start, and its logon service
@@ -69,7 +69,7 @@ type Refused struct {
 // absent, or the same size and modification time). A refusal without a key or a file
 // never stands.
 func (r Refused) Stands(key, data string) bool {
-	if r.Key == "" || r.Key != key || r.Data == "" || r.DataStamp == "" || !SameFile(r.Data, data) {
+	if r.Key == "" || r.Key != key || r.Data == "" || r.DataStamp == "" || !pathutil.Equal(r.Data, data) {
 		return false
 	}
 	return r.DataUnchanged()
@@ -116,15 +116,6 @@ func FileStamp(path string) string {
 		return ""
 	}
 	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
-}
-
-// SameFile compares two paths as the OS does (case-insensitively on Windows and macOS).
-func SameFile(a, b string) bool {
-	a, b = filepath.Clean(a), filepath.Clean(b)
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		return strings.EqualFold(a, b)
-	}
-	return a == b
 }
 
 func refusedName(kind, instance string) string {
