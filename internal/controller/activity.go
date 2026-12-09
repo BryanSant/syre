@@ -193,7 +193,7 @@ func (h *Hub) onSessionActivity(ctx context.Context, wc *workerConn, env protoco
 		}
 	}
 	a.WorkerID = wc.id
-	if a.ChatID != "" && a.State == protocol.ActivityDone && h.hasPendingQuestions(ctx, a.ChatID) {
+	if a.ChatID != "" && a.State == protocol.ActivityDone && h.questions.HasPending(ctx, a.ChatID) {
 		return // parked waiting on an open question; keep ActivityAsking
 	}
 	a.Label = textutil.Clip(a.Label, maxActivityLabel(a.Label))

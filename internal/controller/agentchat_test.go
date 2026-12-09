@@ -610,7 +610,7 @@ func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
 	if err != nil || !strings.Contains(toolText(res), "still open") {
 		t.Fatalf("timeout result: %v %v", toolText(res), err)
 	}
-	if qs := cs.h.pendingQuestions(context.Background(), chat.ID); len(qs) != 1 || !qs[0].Abandoned {
+	if qs := cs.h.questions.PendingQuestions(context.Background(), chat.ID); len(qs) != 1 || !qs[0].Abandoned {
 		t.Fatalf("abandoned question: %+v", qs)
 	}
 

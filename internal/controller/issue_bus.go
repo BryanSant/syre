@@ -1519,7 +1519,7 @@ func (h *Hub) IssueComment(ctx context.Context, c IssueCaller, in IssueCommentIn
 	h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventCommented, map[string]any{
 		"comment_id": created.ID, "kind": created.Kind, "supersedes": created.Supersedes,
 	})
-	h.issueCommented(ctx, tk.ID)
+	h.questions.IssueCommented(ctx, tk.ID)
 	return created, tk, nil
 }
 
@@ -1864,7 +1864,7 @@ func (h *Hub) SignalPromote(ctx context.Context, c IssueCaller, seq int64, comme
 	h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventPromoted, map[string]any{
 		"signal_seq": sig.Seq, "comment_id": created.ID, "kind": created.Kind,
 	})
-	h.issueCommented(ctx, tk.ID)
+	h.questions.IssueCommented(ctx, tk.ID)
 	return created, tk, nil
 }
 

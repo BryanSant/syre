@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/spool"
@@ -527,14 +528,14 @@ func TestReconnectForwardsUndeliveredElicitationAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs, _ := th.st.GetChatSession(ctx, chatID)
-	qid := th.h.questionForElicitation(ctx, cs, &protocol.AgentElicitation{
+	qid := th.h.questions.ForElicitation(ctx, cs, &protocol.AgentElicitation{
 		ID: "el-1", Kind: protocol.ElicitQuestion, Title: "Which database?",
 		Options: []protocol.AgentElicitationOption{{ID: "pg", Label: "Postgres"}, {ID: "lite", Label: "SQLite"}},
 	})
 	if qid == "" {
 		t.Fatal("no question for the elicitation")
 	}
-	if _, err := th.h.answerQuestion(cause.With(ctx, store.Cause{Actor: store.ActorUser}), qid, questionAnswerInput{OptionID: "lite"}); err != nil {
+	if _, err := th.h.questions.Answer(cause.With(ctx, store.Cause{Actor: store.ActorUser}), qid, question.AnswerInput{OptionID: "lite"}); err != nil {
 		t.Fatal(err)
 	}
 	if q, _ := th.st.GetQuestion(ctx, qid); q.Answer == nil || q.Answer.DeliveredAt != nil {

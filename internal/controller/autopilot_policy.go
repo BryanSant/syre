@@ -10,6 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -28,7 +29,7 @@ type AutopilotPolicyBundle struct {
 	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
 
 	// Track 2 · Decisions
-	QuestionSettings QuestionSettings `json:"question_settings"`
+	QuestionSettings question.Settings `json:"question_settings"`
 
 	// ProjectQuestionAutonomy is the project-scoped override when Scope == "project"
 	// ("" inherits the fleet autonomy_level).
@@ -44,7 +45,7 @@ type AutopilotPolicyUpdate struct {
 	ClearRoutingPolicy      bool                  `json:"clear_routing_policy,omitzero"`
 	RecoveryPolicy          *store.RecoveryPolicy `json:"recovery_policy"`
 	ClearRecoveryPolicy     bool                  `json:"clear_recovery_policy,omitzero"`
-	QuestionSettings        *QuestionSettings     `json:"question_settings"`
+	QuestionSettings        *question.Settings    `json:"question_settings"`
 	ProjectQuestionAutonomy *string               `json:"project_question_autonomy"`
 }
 
@@ -53,7 +54,7 @@ func (s *Server) buildAutopilotPolicyBundle(ctx context.Context, proj *store.Pro
 	fleetAffinity := s.hub.fleetEpicAffinity(ctx)
 	fleetRouting := s.hub.fleetRoutingPolicy(ctx)
 	fleetRecovery := s.hub.fleetRecoveryPolicy(ctx)
-	qs := s.hub.questionSettings(ctx)
+	qs := s.hub.questions.Settings(ctx)
 
 	if proj == nil {
 		return AutopilotPolicyBundle{
@@ -83,12 +84,12 @@ func (s *Server) buildAutopilotPolicyBundle(ctx context.Context, proj *store.Pro
 	}
 }
 
-func validateQuestionSettingsInput(s QuestionSettings) error {
+func validateQuestionSettingsInput(s question.Settings) error {
 	if lvl := store.NormalizeQuestionAutonomy(s.AutonomyLevel); lvl != "" && !store.ValidQuestionAutonomy(lvl) {
 		return errors.New("question_settings.autonomy_level must be manual, auto_override, or full_autopilot")
 	}
 	if src := strings.ToLower(strings.TrimSpace(s.AnswerSource)); src != "" &&
-		src != QuestionAnswerSourceRecommendation && src != QuestionAnswerSourceOrchestrator {
+		src != question.AnswerSourceRecommendation && src != question.AnswerSourceOrchestrator {
 		return errors.New("question_settings.answer_source must be recommendation or orchestrator")
 	}
 	if s.CategoryRoutes != nil {
@@ -98,7 +99,7 @@ func validateQuestionSettingsInput(s QuestionSettings) error {
 				return errors.New("question_settings.category_routes keys must be non-empty category names")
 			}
 			route := strings.ToLower(strings.TrimSpace(v))
-			if !validDecisionRoute(route) {
+			if !question.ValidDecisionRoute(route) {
 				return fmt.Errorf("question_settings.category_routes[%q] must be local_recommendation, orchestrator, or human_only", cat)
 			}
 		}
@@ -106,7 +107,7 @@ func validateQuestionSettingsInput(s QuestionSettings) error {
 	if s.DelegationGraceSeconds < 0 || s.DelegationGraceSeconds > 3600 {
 		return errors.New("question_settings.delegation_grace_seconds must be between 0 and 3600")
 	}
-	if !validAutoPermissionTimeout(s.AutoPermissionTimeoutSeconds) {
+	if !question.ValidAutoPermissionTimeout(s.AutoPermissionTimeoutSeconds) {
 		return errors.New("question_settings.auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
 	}
 	return nil
@@ -212,7 +213,7 @@ func (s *Server) handlePutAutopilotPolicy(w http.ResponseWriter, r *http.Request
 			}
 		}
 		if body.QuestionSettings != nil {
-			if _, err := s.hub.saveQuestionSettings(ctx, *body.QuestionSettings); err != nil {
+			if _, err := s.hub.questions.SaveSettings(ctx, *body.QuestionSettings); err != nil {
 				hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}

@@ -286,7 +286,7 @@ func (c coreReviewRuns) Comment(ctx context.Context, issueID, author, body strin
 		c.h.logger.Warn("cross-review: comment the verdict failed", "issue_id", issueID, "err", err)
 		return
 	}
-	c.h.issueCommented(ctx, issueID)
+	c.h.questions.IssueCommented(ctx, issueID)
 }
 
 func (c coreReviewRuns) RetryLimit(ctx context.Context, issueID string) int {

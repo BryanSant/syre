@@ -55,6 +55,8 @@ var wirePackages = []string{
 	"protocol",
 	"provenance",
 	"provenance/provenancehttp",
+	"question",
+	"question/questionhttp",
 	"registry",
 	"registry/registryapi",
 	"registry/registryhttp",

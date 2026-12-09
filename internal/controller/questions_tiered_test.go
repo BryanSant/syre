@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -55,7 +56,7 @@ func TestTieredDecisionRouterCategoriesAndFallback(t *testing.T) {
 			q.Recommendation = "option_1"
 			q.Rationale = "Cleaner and faster."
 		}
-		created, _, err := cs.h.createOrReuseQuestion(ctx, asking, q)
+		created, _, err := cs.h.questions.CreateOrReuse(ctx, asking, q)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +65,7 @@ func TestTieredDecisionRouterCategoriesAndFallback(t *testing.T) {
 
 	// 1. local_recommendation with NO recommendation and NO orchestrator running -> stays open for human.
 	qNoOrch := makeQ("Pick a lint rule?", "tooling", false)
-	cs.h.afterQuestionCreated(qNoOrch)
+	cs.h.questions.AfterCreated(qNoOrch)
 	got, _ := cs.st.GetQuestion(ctx, qNoOrch.ID)
 	if got.Status != store.QuestionOpen || got.Delegation != nil {
 		t.Fatalf("expected open without orchestrator, got status=%s deleg=%+v", got.Status, got.Delegation)
@@ -85,22 +86,22 @@ func TestTieredDecisionRouterCategoriesAndFallback(t *testing.T) {
 
 	// 2. implementation (local_recommendation) WITH recommendation -> local recommendation + 60s grace countdown.
 	qImpl := makeQ("Use table-driven subtests?", "implementation", true)
-	cs.h.afterQuestionCreated(qImpl)
+	cs.h.questions.AfterCreated(qImpl)
 	got, _ = cs.st.GetQuestion(ctx, qImpl.ID)
 	if got.Status != store.QuestionDelegated || got.Delegation == nil ||
 		got.Delegation.State != store.DelegationDecided ||
-		got.Delegation.Source != QuestionAnswerSourceRecommendation ||
+		got.Delegation.Source != question.AnswerSourceRecommendation ||
 		got.Delegation.DeliverAt == nil {
 		t.Fatalf("implementation should use local_recommendation with grace, got status=%s deleg=%+v", got.Status, got.Delegation)
 	}
 
 	// 3. tooling (local_recommendation) WITHOUT recommendation -> falls back to orchestrator.
 	qToolNoRec := makeQ("Which linter config preset?", "tooling", false)
-	cs.h.afterQuestionCreated(qToolNoRec)
+	cs.h.questions.AfterCreated(qToolNoRec)
 	got, _ = cs.st.GetQuestion(ctx, qToolNoRec.ID)
 	if got.Status != store.QuestionDelegated || got.Delegation == nil ||
 		got.Delegation.State != store.DelegationPending ||
-		got.Delegation.Source != QuestionAnswerSourceOrchestrator ||
+		got.Delegation.Source != question.AnswerSourceOrchestrator ||
 		got.Delegation.ChatID != orch.ID ||
 		got.Delegation.DeliverAt != nil {
 		t.Fatalf("tooling without rec should fall back to orchestrator pending, got status=%s deleg=%+v", got.Status, got.Delegation)
@@ -108,11 +109,11 @@ func TestTieredDecisionRouterCategoriesAndFallback(t *testing.T) {
 
 	// 4. architecture (orchestrator) WITH recommendation -> still routes to orchestrator, NOT local_recommendation!
 	qArch := makeQ("Split service into two packages?", "architecture", true)
-	cs.h.afterQuestionCreated(qArch)
+	cs.h.questions.AfterCreated(qArch)
 	got, _ = cs.st.GetQuestion(ctx, qArch.ID)
 	if got.Status != store.QuestionDelegated || got.Delegation == nil ||
 		got.Delegation.State != store.DelegationPending ||
-		got.Delegation.Source != QuestionAnswerSourceOrchestrator ||
+		got.Delegation.Source != question.AnswerSourceOrchestrator ||
 		got.Delegation.ChatID != orch.ID ||
 		got.Delegation.DeliverAt != nil {
 		t.Fatalf("architecture must route to orchestrator even with recommendation, got status=%s deleg=%+v", got.Status, got.Delegation)
@@ -120,7 +121,7 @@ func TestTieredDecisionRouterCategoriesAndFallback(t *testing.T) {
 
 	// 5. product (human_only) WITH recommendation -> halts for human with NO countdown.
 	qProd := makeQ("Change default billing tier?", "product", true)
-	cs.h.afterQuestionCreated(qProd)
+	cs.h.questions.AfterCreated(qProd)
 	got, _ = cs.st.GetQuestion(ctx, qProd.ID)
 	if got.Status != store.QuestionOpen || got.Delegation != nil {
 		t.Fatalf("product (human_only) must halt for human with no countdown, got status=%s deleg=%+v", got.Status, got.Delegation)
@@ -135,24 +136,24 @@ func TestTieredDecisionRouterCategoriesAndFallback(t *testing.T) {
 	}
 
 	qImplFull := makeQ("Inline helper function?", "implementation", true)
-	if ans, ok := cs.h.tryImmediateAutopilot(ctx, qImplFull, true); !ok || ans.Status != store.QuestionAnswered {
+	if ans, ok := cs.h.questions.TryImmediateAutopilot(ctx, qImplFull, true); !ok || ans.Status != store.QuestionAnswered {
 		t.Fatalf("full_autopilot implementation should commit immediately, ok=%v status=%s", ok, ans.Status)
 	}
 
 	qArchFull := makeQ("Adopt event bus?", "architecture", true)
-	if _, ok := cs.h.tryImmediateAutopilot(ctx, qArchFull, true); ok {
+	if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, qArchFull, true); ok {
 		t.Fatal("full_autopilot architecture must NOT use local_recommendation")
 	}
 
 	for _, cat := range []string{"product", "risk", "policy"} {
 		qHalt := makeQ("Halt check for "+cat+"?", cat, true)
-		if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, qHalt); lvl != store.QuestionAutonomyManual {
+		if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, qHalt); lvl != store.QuestionAutonomyManual {
 			t.Fatalf("category %q must force manual in full_autopilot, got %q", cat, lvl)
 		}
-		if _, ok := cs.h.tryImmediateAutopilot(ctx, qHalt, true); ok {
+		if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, qHalt, true); ok {
 			t.Fatalf("category %q must not auto-answer in full_autopilot", cat)
 		}
-		cs.h.afterQuestionCreated(qHalt)
+		cs.h.questions.AfterCreated(qHalt)
 		got, _ = cs.st.GetQuestion(ctx, qHalt.ID)
 		if got.Status != store.QuestionOpen || got.Delegation != nil {
 			t.Fatalf("category %q must stay open with no countdown, got status=%s deleg=%+v", cat, got.Status, got.Delegation)
@@ -164,28 +165,6 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
-
-	// Validate ask_user reversibility validation.
-	baseAsk := askUserInput{
-		Question: "Drop legacy column?",
-		Context:  "Schema cleanup for SYR-EVMCR",
-		WhyNow:   "Blocks migration",
-		Options: []askOption{
-			{Label: "Yes", Consequence: "Drops column permanently", Recommended: true},
-			{Label: "No", Consequence: "Keeps column"},
-		},
-		Rationale: "Unused for 30 days",
-	}
-	okAsk := baseAsk
-	okAsk.Reversibility = "HARD_TO_REVERSE"
-	if verr := validateAsk(normalizeAskInput(okAsk)); verr != nil {
-		t.Fatalf("expected valid hard_to_reverse ask_user, got %v", verr)
-	}
-	badAsk := baseAsk
-	badAsk.Reversibility = "permanent"
-	if verr := validateAsk(normalizeAskInput(badAsk)); verr == nil {
-		t.Fatal("expected validation error for invalid reversibility")
-	}
 
 	chat := store.ChatSession{
 		ID:      "chat-rev",
@@ -205,7 +184,7 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 		t.Fatalf("PUT settings: %d %s", code, raw)
 	}
 
-	qHard, _, err := cs.h.createOrReuseQuestion(ctx, chat, store.Question{
+	qHard, _, err := cs.h.questions.CreateOrReuse(ctx, chat, store.Question{
 		ChatID:         chat.ID,
 		Kind:           store.QuestionKindQuestion,
 		Source:         store.QuestionSourceAskUser,
@@ -229,16 +208,16 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 	}
 
 	// With AutoAnswerHardToReverse=false, hard_to_reverse ALWAYS halts for human with NO countdown.
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, loaded); lvl != store.QuestionAutonomyManual {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, loaded); lvl != store.QuestionAutonomyManual {
 		t.Fatalf("hard_to_reverse must force manual by default, got %q", lvl)
 	}
-	if cs.h.autoDelegates(ctx, loaded) {
+	if cs.h.questions.AutoDelegates(ctx, loaded) {
 		t.Fatal("hard_to_reverse must block autoDelegates by default")
 	}
-	if _, ok := cs.h.tryImmediateAutopilot(ctx, loaded, true); ok {
+	if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, loaded, true); ok {
 		t.Fatal("hard_to_reverse must block tryImmediateAutopilot by default")
 	}
-	cs.h.afterQuestionCreated(loaded)
+	cs.h.questions.AfterCreated(loaded)
 	after, _ := cs.st.GetQuestion(ctx, loaded.ID)
 	if after.Status != store.QuestionOpen || after.Delegation != nil {
 		t.Fatalf("hard_to_reverse must stay open with no countdown, got status=%s deleg=%+v", after.Status, after.Delegation)
@@ -250,12 +229,12 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 	}); code != http.StatusOK {
 		t.Fatalf("PUT auto_answer_hard_to_reverse=true: %d %s", code, raw)
 	}
-	if ans, ok := cs.h.tryImmediateAutopilot(ctx, loaded, true); !ok || ans.Status != store.QuestionAnswered {
+	if ans, ok := cs.h.questions.TryImmediateAutopilot(ctx, loaded, true); !ok || ans.Status != store.QuestionAnswered {
 		t.Fatalf("expected hard_to_reverse implementation to auto-answer when opted in, ok=%v status=%s", ok, ans.Status)
 	}
 
 	// Safety-valve category ("risk") STILL halts even when auto_answer_hard_to_reverse=true!
-	qHardRisk, _, err := cs.h.createOrReuseQuestion(ctx, chat, store.Question{
+	qHardRisk, _, err := cs.h.questions.CreateOrReuse(ctx, chat, store.Question{
 		ChatID:         chat.ID,
 		Kind:           store.QuestionKindQuestion,
 		Source:         store.QuestionSourceAskUser,
@@ -272,7 +251,7 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := cs.h.tryImmediateAutopilot(ctx, qHardRisk, true); ok {
+	if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, qHardRisk, true); ok {
 		t.Fatal("risk category must still halt even when auto_answer_hard_to_reverse=true")
 	}
 }
@@ -309,7 +288,7 @@ func TestTieredDecisionOrchestratorPostDecisionGraceCountdown(t *testing.T) {
 		t.Fatalf("PUT settings: %d %s", code, raw)
 	}
 
-	q, _, err := cs.h.createOrReuseQuestion(ctx, asking, store.Question{
+	q, _, err := cs.h.questions.CreateOrReuse(ctx, asking, store.Question{
 		ChatID:         asking.ID,
 		Kind:           store.QuestionKindQuestion,
 		Source:         store.QuestionSourceAskUser,
@@ -327,7 +306,7 @@ func TestTieredDecisionOrchestratorPostDecisionGraceCountdown(t *testing.T) {
 	}
 
 	// Step 1: afterQuestionCreated routes architecture -> orchestrator (pending, NO countdown yet).
-	cs.h.afterQuestionCreated(q)
+	cs.h.questions.AfterCreated(q)
 	pending, _ := cs.st.GetQuestion(ctx, q.ID)
 	if pending.Status != store.QuestionDelegated || pending.Delegation == nil ||
 		pending.Delegation.State != store.DelegationPending || pending.Delegation.DeliverAt != nil {
@@ -336,7 +315,7 @@ func TestTieredDecisionOrchestratorPostDecisionGraceCountdown(t *testing.T) {
 
 	// Step 2: Orchestrator calls answer_question -> grace countdown starts AFTER the decision.
 	beforeDecide := time.Now()
-	res, err := cs.h.decideDelegated(ctx, orch.ID, answerQuestionInput{
+	res, err := cs.h.questions.DecideDelegated(ctx, orch.ID, question.DecideInput{
 		Question:  q.SID,
 		Option:    "REST",
 		Rationale: "REST matches existing hub endpoints and avoids extra protobuf codegen.",
@@ -417,7 +396,7 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	q, _, err := cs.h.createOrReuseQuestion(ctx, asking, store.Question{
+	q, _, err := cs.h.questions.CreateOrReuse(ctx, asking, store.Question{
 		ChatID:   asking.ID,
 		Kind:     store.QuestionKindQuestion,
 		Source:   store.QuestionSourceAskUser,
@@ -431,11 +410,11 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.h.delegateQuestionWithLevel(ctx, q.ID, true, store.QuestionAutonomyFullAutopilot); err != nil {
+	if _, err := cs.h.questions.DelegateWithLevel(ctx, q.ID, true, store.QuestionAutonomyFullAutopilot); err != nil {
 		t.Fatalf("delegateQuestionWithLevel: %v", err)
 	}
 	// While silently delegated in full_autopilot, it is hidden from the Decisions queue.
-	if queue, _ := cs.h.questionQueue(ctx, false, ""); len(queue) != 0 {
+	if queue, _ := cs.h.questions.Queue(ctx, false, ""); len(queue) != 0 {
 		t.Fatalf("expected silent full_autopilot delegation hidden from queue, got %d", len(queue))
 	}
 
@@ -489,7 +468,7 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 	}
 
 	// Question now appears in the Decisions queue for the human.
-	queue, err := cs.h.questionQueue(ctx, false, "")
+	queue, err := cs.h.questions.Queue(ctx, false, "")
 	if err != nil || len(queue) != 1 || queue[0].ID != q.ID {
 		t.Fatalf("escalated question should appear in Decisions queue: %+v err=%v", queue, err)
 	}
@@ -518,7 +497,7 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 	}
 
 	// orchestratorIdle afterwards must NOT overwrite DelegationEscalated with DelegationFailed.
-	cs.h.orchestratorIdle(ctx, orchChat)
+	cs.h.questions.OrchestratorIdle(ctx, orchChat)
 	afterIdle, _ := cs.st.GetQuestion(ctx, q.ID)
 	if afterIdle.Delegation.State != store.DelegationEscalated {
 		t.Fatalf("orchestratorIdle must preserve DelegationEscalated, got %s", afterIdle.Delegation.State)
@@ -540,11 +519,11 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	ctx := context.Background()
 
 	// Configure a long grace period (600s) so the timer won't fire on its own during the test.
-	if _, err := cs.h.saveQuestionSettings(ctx, QuestionSettings{
+	if _, err := cs.h.questions.SaveSettings(ctx, question.Settings{
 		AutonomyLevel:                store.QuestionAutonomyAutoOverride,
-		AnswerSource:                 QuestionAnswerSourceOrchestrator,
+		AnswerSource:                 question.AnswerSourceOrchestrator,
 		DelegationGraceSeconds:       600,
-		AutoPermissionTimeoutSeconds: DefaultAutoPermissionTimeoutSeconds,
+		AutoPermissionTimeoutSeconds: question.DefaultAutoPermissionTimeoutSeconds,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -577,12 +556,12 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	}
 	askCh := make(chan askRes, 1)
 	go func() {
-		txt, err := cs.h.askUser(ctx, asking.ID, askUserInput{
+		txt, err := cs.h.questions.AskUser(ctx, asking.ID, question.AskUserInput{
 			Question: "Which storage engine should we use for the cache?",
 			Context:  "We need fast local lookups for session metadata.",
 			WhyNow:   "Blocking the storage PR.",
 			Category: "architecture",
-			Options: []askOption{
+			Options: []question.AskOption{
 				{Label: "SQLite", Consequence: "Zero external dependencies"},
 				{Label: "Postgres", Consequence: "Shared across hosts"},
 			},
@@ -606,7 +585,7 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	}
 
 	// Orchestrator proposes option_2 ("Postgres") with rationale -> enters DelegationDecided with 600s grace.
-	if _, err := cs.h.decideDelegated(ctx, orch.ID, answerQuestionInput{
+	if _, err := cs.h.questions.DecideDelegated(ctx, orch.ID, question.DecideInput{
 		Question:  q.SID,
 		Option:    "Postgres",
 		Rationale: "Shared across hosts matches the multi-worker fleet architecture.",
@@ -619,7 +598,7 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("POST /accept: %d %s", code, raw)
 	}
-	var accepted QuestionView
+	var accepted question.View
 	if err := json.Unmarshal(raw, &accepted); err != nil {
 		t.Fatal(err)
 	}
@@ -674,7 +653,7 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	}
 
 	// Accepting a held proposal also commits immediately and clears held state.
-	q2, _, err := cs.h.createOrReuseQuestion(ctx, asking, store.Question{
+	q2, _, err := cs.h.questions.CreateOrReuse(ctx, asking, store.Question{
 		ChatID:   asking.ID,
 		Kind:     store.QuestionKindQuestion,
 		Source:   store.QuestionSourceAskUser,
@@ -694,7 +673,7 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.SID+"/accept", map[string]any{}); code != http.StatusBadRequest {
 		t.Fatalf("expected 400 accepting open question, got %d %s", code, raw)
 	}
-	if _, ok := cs.h.autoAnswerByRecommendation(ctx, q2, store.QuestionAutonomyAutoOverride, 10*time.Minute, false); !ok {
+	if _, ok := cs.h.questions.AutoAnswerByRecommendation(ctx, q2, store.QuestionAutonomyAutoOverride, 10*time.Minute, false); !ok {
 		t.Fatal("expected autoAnswerByRecommendation to succeed")
 	}
 	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.SID+"/hold", map[string]any{}); code != http.StatusOK {
@@ -704,7 +683,7 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("POST /accept held q2: %d %s", code, raw)
 	}
-	var accepted2 QuestionView
+	var accepted2 question.View
 	if err := json.Unmarshal(raw, &accepted2); err != nil {
 		t.Fatal(err)
 	}

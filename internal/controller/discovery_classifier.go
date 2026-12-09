@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -222,7 +223,7 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 		Effort:    effort,
 		// The prompt carries untrusted repo text: the account's least-privileged mode, never
 		// its default, so the turn cannot edit or run anything on its say-so.
-		ApprovalMode: readOnlyMode(acct),
+		ApprovalMode: question.ReadOnlyMode(acct),
 		Cwd:          "~",
 		SystemPrompt: systemPrompt,
 	}

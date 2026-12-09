@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -108,13 +109,13 @@ const recentEventsDescription = "Recent fleet events with attribution: what the 
 
 // chatConfirm asks the chat's user to confirm with a yes/no question elicitation.
 func (h *Hub) chatConfirm(chatID string) fleetapi.ConfirmFunc {
-	return func(ctx context.Context, question string) error {
+	return func(ctx context.Context, prompt string) error {
 		f := false
-		text, ans, err := h.askUserAnswer(ctx, chatID, askUserInput{
-			Question: question,
+		text, ans, err := h.questions.AskUserAnswer(ctx, chatID, question.AskUserInput{
+			Question: prompt,
 			Context:  "The orchestrator wants to do this on your behalf.",
 			WhyNow:   "It waits for your confirmation before acting.",
-			Options: []askOption{
+			Options: []question.AskOption{
 				{Label: "Yes, do it", Consequence: "The orchestrator does it now."},
 				{Label: "No", Consequence: "Nothing happens; the orchestrator asks you what you want instead."},
 			},

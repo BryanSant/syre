@@ -1,0 +1,257 @@
+package question
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestDetectProseQuestion(t *testing.T) {
+	t.Parallel()
+
+	longCompletion := strings.Repeat("All tests pass and the refactor is complete across every package. ", 5)
+
+	cases := []struct {
+		name        string
+		text        string
+		wantMatch   bool
+		wantRule    string
+		wantPrompt  string
+		wantContext string // substring expected in Context ("" means Context must be empty)
+	}{
+		{
+			name:       "simple trailing question",
+			text:       "Want me to go ahead?",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Want me to go ahead?",
+		},
+		{
+			name:        "question followed by reasoning in same paragraph",
+			text:        "Should I continue? I think it is the correct thing to do.",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Should I continue?",
+			wantContext: "I think it is the correct thing to do.",
+		},
+		{
+			name:       "inline code holding '?' and '.' does not shift the prompt",
+			text:       "I ran `rg 'TODO?' main.go`. Should I delete the stale `cfg.v1` keys? They are unused.",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Should I delete the stale `cfg.v1` keys?",
+		},
+		{
+			name:        "question followed by reasoning in next paragraph",
+			text:        "Should I continue?\n\nI think it is the correct thing to do.",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Should I continue?",
+			wantContext: "I think it is the correct thing to do.",
+		},
+		{
+			name:        "question followed by numbered option list",
+			text:        "Which approach do you prefer?\n\n1. Option A — keep the old format\n2. Option B — migrate all rows",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Which approach do you prefer?",
+			wantContext: "2. Option B",
+		},
+		{
+			name:        "question followed by list and trailing recommendation",
+			text:        "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A.",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Which approach do you prefer?",
+			wantContext: "I recommend Option A.",
+		},
+		{
+			name:       "bold markdown question",
+			text:       "I prepared the patch.\n\n**Should I commit and push?**",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Should I commit and push?",
+		},
+		{
+			name:        "question followed by parenthetical aside",
+			text:        "Want me to push? (I can also open a PR.)",
+			wantMatch:   true,
+			wantRule:    proseRuleQuestionMark,
+			wantPrompt:  "Want me to push?",
+			wantContext: "open a PR",
+		},
+		{
+			name:       "whole parenthetical question at end",
+			text:       "(Should I also update the docs?)",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "(Should I also update the docs?)",
+		},
+		{
+			name:       "handoff without question mark: let me know",
+			text:       "I found two ways to fix this. Let me know how you'd like to proceed.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Let me know how you'd like to proceed.",
+		},
+		{
+			name:       "handoff without question mark: please confirm",
+			text:       "The migration drops the legacy index. Please confirm before I run it.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Please confirm before I run it.",
+		},
+		{
+			name:       "handoff without question mark: waiting for approval",
+			text:       "Everything is staged. Waiting for your approval to deploy.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Waiting for your approval to deploy.",
+		},
+		{
+			name:       "handoff without question mark: reply with",
+			text:       "Reply with 1 or 2 to continue.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Reply with 1 or 2 to continue.",
+		},
+		{
+			name:       "handoff without question mark: go-ahead",
+			text:       "Give me the go-ahead and I will merge the PR.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Give me the go-ahead and I will merge the PR.",
+		},
+		{
+			name:      "plain declarative completion",
+			text:      "All tests pass and the change is ready.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in fenced code block",
+			text:      "Updated the interface:\n\n```ts\ninterface Foo {\n  bar?: string;\n  ok: boolean;\n}\n```\n\nDone.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in inline code",
+			text:      "Changed `foo?: string` and `a ? b : c` to match the new schema.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in URL query string",
+			text:      "Opened https://example.com/pr/123?tab=files&w=1 — all checks are green.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in markdown link target",
+			text:      "See [the PR diff](https://example.com/pr/123?w=1) for full details.",
+			wantMatch: false,
+		},
+		{
+			name:      "question mark only in blockquote",
+			text:      "> Should we fix this flaky test?\n\nFixed the race condition and verified with 50 runs.",
+			wantMatch: false,
+		},
+		{
+			name:      "early rhetorical question followed by long completion paragraph",
+			text:      "Why did the build fail? Because the lockfile was stale.\n\n" + longCompletion,
+			wantMatch: false,
+		},
+		{
+			name:      "mid-sentence parenthetical question",
+			text:      "I fixed the flaky test (why did it fail? race condition) and all checks pass.",
+			wantMatch: false,
+		},
+		{
+			name:      "markdown heading question followed by answer and bullets",
+			text:      "### 2. Was this caused because Google logged you out?\n\n**No.** It was caused by restarting the worker:\n\n- Restarting syred severed the connection.\n- Clicking Retry succeeded before re-auth.",
+			wantMatch: false,
+		},
+		{
+			name:      "markdown heading question without blank line before answer",
+			text:      "### Did we just get lucky?\n**Yes, mostly.** The build had already finished before the restart.",
+			wantMatch: false,
+		},
+		{
+			name:      "self-answered rhetorical question in prose",
+			text:      "Was this caused by an auth expiry? No. The daemon was restarted mid-turn.",
+			wantMatch: false,
+		},
+		{
+			name:      "self-answered rhetorical question across paragraphs",
+			text:      "Did the migration break existing rows?\n\nNot quite — only rows without a default value were affected.",
+			wantMatch: false,
+		},
+		{
+			name:      "soft closing aside starting with Note and let me know offer",
+			text:      "All subtasks are complete and verified.\n\nNote: Epic ih4xv9 still has 3 child issues in todo — let me know if you'd like me to move them to backlog.",
+			wantMatch: false,
+		},
+		{
+			name:      "soft closing aside starting with bold Note",
+			text:      "Deployed to staging.\n\n**Note:** The legacy flag is still enabled; let me know how you want to schedule cleanup.",
+			wantMatch: false,
+		},
+		{
+			name:      "soft closing aside starting with FYI",
+			text:      "Tests are green.\n\nFYI: There are two unused fixtures left in testdata — let me know if you want me to remove them.",
+			wantMatch: false,
+		},
+		{
+			name:      "soft closing aside starting with Aside",
+			text:      "Merged the fix.\n\nAside: Let me know if you'd like any follow-up benchmarks.",
+			wantMatch: false,
+		},
+		{
+			name:      "trailing soft offer after completed summary without question mark",
+			text:      "I implemented the parser changes and all unit tests pass. Let me know if you'd like me to open a PR.",
+			wantMatch: false,
+		},
+		{
+			name:      "trailing polite closing let me know if you need anything else",
+			text:      "The migration succeeded and the service is healthy.\n\nLet me know if you need anything else.",
+			wantMatch: false,
+		},
+		{
+			name:       "Note paragraph with explicit confirmation request still triggers",
+			text:       "Prepared the schema migration.\n\nNote: This drops the legacy index. Please confirm before I run it.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Please confirm before I run it.",
+		},
+		{
+			name:       "Note paragraph with explicit question mark still triggers",
+			text:       "All subtasks are done.\n\nNote: Should I move the remaining child issues of ih4xv9 to backlog?",
+			wantMatch:  true,
+			wantRule:   proseRuleQuestionMark,
+			wantPrompt: "Note: Should I move the remaining child issues of ih4xv9 to backlog?",
+		},
+		{
+			name:       "real blocking handoff choosing between options still triggers",
+			text:       "I'm paused on the schema choice. Let me know which option you prefer.",
+			wantMatch:  true,
+			wantRule:   proseRuleHandoffPhrase,
+			wantPrompt: "Let me know which option you prefer.",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := detectProseQuestion(c.text)
+			if ok != c.wantMatch {
+				t.Fatalf("detectProseQuestion(%q) matched=%v (%+v), want %v", c.text, ok, got, c.wantMatch)
+			}
+			if !c.wantMatch {
+				return
+			}
+			if got.Rule != c.wantRule {
+				t.Errorf("rule = %q, want %q", got.Rule, c.wantRule)
+			}
+			if got.Prompt != c.wantPrompt {
+				t.Errorf("prompt = %q, want %q", got.Prompt, c.wantPrompt)
+			}
+			if c.wantContext != "" && !strings.Contains(got.Context, c.wantContext) {
+				t.Errorf("context = %q, want substring %q", got.Context, c.wantContext)
+			}
+		})
+	}
+}

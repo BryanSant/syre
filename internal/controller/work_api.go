@@ -1177,7 +1177,7 @@ func (s *Server) handleCreateIssueComment(w http.ResponseWriter, r *http.Request
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.issueCommented(r.Context(), created.IssueID)
+	s.hub.questions.IssueCommented(r.Context(), created.IssueID)
 	hubapi.WriteJSON(w, http.StatusCreated, created)
 }
 

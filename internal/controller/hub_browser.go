@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
 )
@@ -484,8 +485,8 @@ func (h *Hub) broadcastFleetUpdate(kind protocol.FleetKind, item any) {
 		if h.trackers != nil {
 			h.trackers.Kick()
 		}
-		if tk, ok := item.(store.Issue); ok && isSettledIssueStatus(tk.Status) {
-			h.expireSettledIssueQuestions(h.ctx, tk)
+		if tk, ok := item.(store.Issue); ok && question.IsSettledIssueStatus(tk.Status) {
+			h.questions.ExpireSettledIssueQuestions(h.ctx, tk)
 		}
 	case protocol.FleetKindIssueEdge, protocol.FleetKindIssueEdgeDeleted:
 		p.IssueEdge = item

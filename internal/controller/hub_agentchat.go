@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -82,21 +83,6 @@ type agentCapabilitiesRefresh struct {
 	Usage     string `json:"usage,omitempty"` // "auto" | "now": also read a setup-token account's usage
 }
 
-// askAnswer ends a pending ask_user or request_user_action call.
-type askAnswer struct {
-	optionID string
-	text     string
-	reason   string // set when the call ended without an answer (cancelled, superseded, ...)
-	// final: text is the complete tool result (an answered question).
-	final bool
-}
-
-type pendingAsk struct {
-	answer chan askAnswer // buffered (1)
-	// questionID is set for ask_user calls (the question they wait on).
-	questionID string
-}
-
 // agentChatRT is the hub's in-memory state for one agent chat.
 type agentChatRT struct {
 	mu        sync.Mutex
@@ -113,7 +99,7 @@ type agentChatRT struct {
 	mcpFleet      bool
 	mcpIssueID    string
 	mcpProfileKey string
-	asks          map[string]*pendingAsk
+	asks          map[string]*question.PendingAsk
 	// followUps are messages for the agent queued while it was mid-turn (Fleet's "Ask
 	// agent to stop it"); sent as the next prompt when the turn ends.
 	followUps []string
@@ -127,7 +113,7 @@ func (h *Hub) chatRT(chatID string) *agentChatRT {
 	defer h.mu.Unlock()
 	rt := h.agentChats[chatID]
 	if rt == nil {
-		rt = &agentChatRT{asks: make(map[string]*pendingAsk)}
+		rt = &agentChatRT{asks: make(map[string]*question.PendingAsk)}
 		h.agentChats[chatID] = rt
 	}
 	return rt
@@ -184,10 +170,10 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	ctx = context.WithoutCancel(ctx)
 	cs, out, ok := h.emitChatEventLocked(ctx, chatID, ev, o)
 	if ok && out.Kind == protocol.EventUserMessage && cs.QuestionID == "" {
-		h.closeProseQuestionsOnTurnStart(ctx, chatID, out.Text, cause.From(ctx))
+		h.questions.CloseProseOnTurnStart(ctx, chatID, out.Text, cause.From(ctx))
 	}
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
-		h.detectAndCreateProseQuestion(ctx, cs, out)
+		h.questions.CreateFromProse(ctx, cs, out)
 	}
 	if ok {
 		h.stallOnChatEvent(cs, out)
@@ -242,7 +228,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		// Agents report the turn's text in message events; turn_end rarely carries it.
 		summary := strings.TrimSpace(ev.Text)
 		if summary == "" {
-			summary = strings.TrimSpace(h.turnAssistantText(ctx, cs.ID, ev))
+			summary = strings.TrimSpace(h.questions.TurnAssistantText(ctx, cs.ID, ev))
 		}
 		switch ev.StopReason {
 		case protocol.StopCancelled:
@@ -392,20 +378,20 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		switch ev.Kind {
 		case protocol.EventTurnEnd:
 			if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
-				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
+				if pq, ok := h.questions.PendingChatQuestion(ctx, chatID); ok {
 					cs.Status = protocol.ChatStatusAwaitingDecision
 					keepAsking = &pq
 				}
 			}
 		case protocol.EventStatus:
 			if ev.Status == protocol.ChatStatusIdle || ev.Status == protocol.ChatStatusDone {
-				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
+				if pq, ok := h.questions.PendingChatQuestion(ctx, chatID); ok {
 					cs.Status = protocol.ChatStatusAwaitingDecision
 					keepAsking = &pq
 				}
 			}
 		case protocol.EventElicitationOK:
-			if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
+			if pq, ok := h.questions.PendingChatQuestion(ctx, chatID); ok {
 				cs.Status = protocol.ChatStatusAwaitingDecision
 				keepAsking = &pq
 			} else if before.Status == protocol.ChatStatusAwaitingDecision && !rt.turnActive && rt.turnID == "" && len(rt.asks) == 0 {
@@ -464,26 +450,26 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			// The orchestrator finished a turn: tell it what happened meanwhile.
 			h.scheduleDelivery()
 		}
-		if liveOrchestratorChat(before) && !liveOrchestratorChat(cs) {
+		if question.LiveOrchestratorChat(before) && !question.LiveOrchestratorChat(cs) {
 			// Detached (/clear, New chat) or released: what it was asked to decide goes to
 			// the Orchestrator chat that decides now.
 			id := cs.ID
-			h.goBackground(func(bctx context.Context) { h.redirectDelegations(bctx, id) })
+			h.goBackground(func(bctx context.Context) { h.questions.RedirectDelegations(bctx, id) })
 		}
 		if cs.Status.Idle() && !before.Status.Idle() {
 			becameIdle = true
 		}
-		h.onChatTransitionWake(ctx, cs, before.Status, ev, turnStarted)
+		h.questions.OnChatTransition(ctx, cs, before.Status, ev, turnStarted)
 	} else if turnStarted {
-		h.onChatTransitionWake(ctx, cs, before.Status, ev, true)
+		h.questions.OnChatTransition(ctx, cs, before.Status, ev, true)
 	}
 	if becameIdle || turnEnded {
-		h.onChatIdle(cs)
+		h.questions.OnChatIdle(cs)
 	}
 	if cs.QuestionID != "" {
-		h.onThreadChatEvent(ctx, cs, ev)
+		h.questions.OnThreadChatEvent(ctx, cs, ev)
 	} else if o.FromMachine() && ev.Kind == protocol.EventElicitationOK && ev.Elicitation != nil {
-		h.goBackground(func(bctx context.Context) { h.onElicitationResolved(bctx, cs.ID, ev.Elicitation.ID) })
+		h.goBackground(func(bctx context.Context) { h.questions.OnElicitationResolved(bctx, cs.ID, ev.Elicitation.ID) })
 	}
 	if ev.TurnID != "" && (ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError) {
 		if err := h.store.CoalesceChatTurn(ctx, chatID, ev.TurnID); err != nil {
@@ -501,7 +487,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		h.takeFollowUpsLocked(rt, chatID)
 	}
 	if keepAsking != nil {
-		h.setAskingActivity(cs, *keepAsking)
+		h.questions.SetAskingActivity(cs, *keepAsking)
 	} else if !o.FromMachine() {
 		h.hubChatActivity(cs, ev)
 	}
@@ -606,7 +592,7 @@ func (h *Hub) onAgentChatEvent(ctx context.Context, wc *workerConn, env protocol
 		// The agent's own question or permission prompt: a question in the fleet queue,
 		// shown through the same card.
 		el := *ev.Elicitation
-		el.QuestionID = h.questionForElicitation(ctx, cs, &el)
+		el.QuestionID = h.questions.ForElicitation(ctx, cs, &el)
 		ev.Elicitation = &el
 	}
 	if ev.Kind == protocol.EventToolCall {
@@ -681,7 +667,7 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 		rt.mu.Lock()
 		hubAsk := len(rt.asks) > 0
 		rt.mu.Unlock()
-		if hubAsk || h.hasPendingHubQuestion(ctx, cs.ID) {
+		if hubAsk || h.questions.HasPendingHubQuestion(ctx, cs.ID) {
 			if !hubAsk {
 				rt.mu.Lock()
 				rt.turnActive = false
@@ -691,7 +677,7 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 			continue
 		}
 		// Its worker elicitations are gone with the old connection.
-		h.expireElicitationQuestions(ctx, cs.ID)
+		h.questions.ExpireElicitationQuestions(ctx, cs.ID)
 		h.hubError(ctx, cs.ID, protocol.AgentChatError{
 			Kind:      protocol.ErrKindExit,
 			Message:   "Lost the connection to the worker while the agent was working; the turn was interrupted. Send your message again to continue the conversation.",
@@ -709,7 +695,7 @@ func (h *Hub) forwardUndeliveredAnswers(ctx context.Context, chatID string) {
 	}
 	for _, q := range qs {
 		if q.Source == store.QuestionSourceElicitation && q.Answer != nil && !q.Answer.Correction {
-			h.deliverAnswer(ctx, q)
+			h.questions.DeliverAnswer(ctx, q)
 		}
 	}
 }
@@ -1184,7 +1170,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		// A side-conversation answerer: read-only Syre issue/signal tools only (no ask_user
 		// or fleet/write mutations), its own read-only instructions, and — for a fork — the
 		// asking session to copy until it has a session of its own.
-		open.SystemPrompt = sideConversationSystemPrompt
+		open.SystemPrompt = question.SideConversationSystemPrompt
 		if cs.ForkOf != "" {
 			// Always sent (engines resume AgentSessionID once the fork has its own): the
 			// worker also uses it to know the chat is a fork it may discard.
@@ -1433,7 +1419,7 @@ func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req h
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.
 	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
-		if note := h.takeAnswerNotes(ctx, cs.ID); note != "" {
+		if note := h.questions.TakeAnswerNotes(ctx, cs.ID); note != "" {
 			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
 			text = note + "\n\n" + text
 		}
@@ -1500,8 +1486,8 @@ func (h *Hub) respondChat(ctx context.Context, req chatRespondRequest) error {
 	})
 	// Questions (ask_user and the agent's own prompts) are answered through the question,
 	// which records the answer and delivers it.
-	if qid := h.questionForChatElicitation(ctx, cs.ID, req.ElicitationID); qid != "" {
-		_, err := h.answerQuestion(ctx, qid, questionAnswerInput{OptionID: req.OptionID, Text: req.Text})
+	if qid := h.questions.ForChatElicitation(ctx, cs.ID, req.ElicitationID); qid != "" {
+		_, err := h.questions.Answer(ctx, qid, question.AnswerInput{OptionID: req.OptionID, Text: req.Text})
 		return err
 	}
 	rt := h.chatRT(cs.ID)
@@ -1512,7 +1498,7 @@ func (h *Hub) respondChat(ctx context.Context, req chatRespondRequest) error {
 	}
 	rt.mu.Unlock()
 	if ask != nil {
-		ask.answer <- askAnswer{optionID: req.OptionID, text: req.Text}
+		ask.Answer <- question.AskAnswer{OptionID: req.OptionID, Text: req.Text}
 		return nil
 	}
 	wc := h.workerConnFor(cs.WorkerID)
@@ -1538,17 +1524,17 @@ func (h *Hub) resolveAsks(chatID, reason string, cancel bool) {
 	if rt != nil {
 		rt.mu.Lock()
 		asks := rt.asks
-		rt.asks = make(map[string]*pendingAsk)
+		rt.asks = make(map[string]*question.PendingAsk)
 		rt.mu.Unlock()
 		for _, a := range asks {
-			if a.questionID != "" && !cancel {
-				a.answer <- askAnswer{reason: "abandoned"}
+			if a.QuestionID != "" && !cancel {
+				a.Answer <- question.AskAnswer{Reason: question.AskAbandoned}
 				continue
 			}
-			a.answer <- askAnswer{reason: "cancelled", text: reason}
+			a.Answer <- question.AskAnswer{Reason: question.AskCancelled, Text: reason}
 		}
 	}
-	h.endChatQuestions(context.WithoutCancel(h.ctx), chatID, cancel, reason)
+	h.questions.EndChatQuestions(context.WithoutCancel(h.ctx), chatID, cancel, reason)
 }
 
 // ChatSettingsPatch is a partial agent chat settings change (REST PATCH and chat.control).
@@ -1886,7 +1872,7 @@ func (h *Hub) deleteChat(ctx context.Context, cs store.ChatSession) error {
 	h.broadcastFleetUpdate(protocol.FleetKindChatSessionDeleted, cs.ID)
 	h.forgetActivity("chat:" + cs.ID)
 	if cs.FleetTools {
-		h.redirectDelegations(context.WithoutCancel(ctx), cs.ID)
+		h.questions.RedirectDelegations(context.WithoutCancel(ctx), cs.ID)
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -19,13 +20,13 @@ import (
 func TestQuestionSettingsEndpoint(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
-	put := func(body map[string]any) QuestionSettings {
+	put := func(body map[string]any) question.Settings {
 		t.Helper()
 		code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", body)
 		if code != http.StatusOK {
 			t.Fatalf("PUT settings %v: %d %s", body, code, raw)
 		}
-		var s QuestionSettings
+		var s question.Settings
 		if err := json.Unmarshal(raw, &s); err != nil {
 			t.Fatal(err)
 		}
@@ -44,20 +45,20 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET settings: %d %s", code, raw)
 	}
-	var s QuestionSettings
+	var s question.Settings
 	if err := json.Unmarshal(raw, &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.AutonomyLevel != store.QuestionAutonomyManual || s.AnswerSource != QuestionAnswerSourceRecommendation ||
+	if s.AutonomyLevel != store.QuestionAutonomyManual || s.AnswerSource != question.AnswerSourceRecommendation ||
 		s.DelegationGraceSeconds != 600 || s.AutoPermissionTimeoutSeconds != 90 || s.AutoAnswerHardToReverse ||
 		len(s.AutoDelegate) != 0 || !slices.Equal(s.SafetyValveCategories, []string{"risk", "policy"}) {
 		t.Fatalf("unexpected defaults: %+v", s)
 	}
 	wantRoutes := map[string]string{
-		"implementation": DecisionRouteLocalRecommendation, "tooling": DecisionRouteLocalRecommendation,
-		"testing": DecisionRouteLocalRecommendation, "routine": DecisionRouteLocalRecommendation,
-		"architecture": DecisionRouteOrchestrator, "product": DecisionRouteHumanOnly,
-		"risk": DecisionRouteHumanOnly, "policy": DecisionRouteHumanOnly,
+		"implementation": question.DecisionRouteLocalRecommendation, "tooling": question.DecisionRouteLocalRecommendation,
+		"testing": question.DecisionRouteLocalRecommendation, "routine": question.DecisionRouteLocalRecommendation,
+		"architecture": question.DecisionRouteOrchestrator, "product": question.DecisionRouteHumanOnly,
+		"risk": question.DecisionRouteHumanOnly, "policy": question.DecisionRouteHumanOnly,
 	}
 	for k, want := range wantRoutes {
 		if got := s.CategoryRoutes[k]; got != want {
@@ -66,13 +67,13 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 	}
 
 	// A full PUT, normalized.
-	full := func(s QuestionSettings) bool {
-		return s.AnswerSource == QuestionAnswerSourceOrchestrator &&
+	full := func(s question.Settings) bool {
+		return s.AnswerSource == question.AnswerSourceOrchestrator &&
 			slices.Equal(s.SafetyValveCategories, []string{"risk", "security"}) &&
 			slices.Equal(s.AutoDelegate, []string{"routine"}) &&
 			s.DelegationGraceSeconds == 45 && s.AutoPermissionTimeoutSeconds == 300 && s.AutoAnswerHardToReverse &&
-			len(s.CategoryRoutes) == 3 && s.CategoryRoutes["implementation"] == DecisionRouteLocalRecommendation &&
-			s.CategoryRoutes["architecture"] == DecisionRouteOrchestrator && s.CategoryRoutes["ux"] == DecisionRouteHumanOnly
+			len(s.CategoryRoutes) == 3 && s.CategoryRoutes["implementation"] == question.DecisionRouteLocalRecommendation &&
+			s.CategoryRoutes["architecture"] == question.DecisionRouteOrchestrator && s.CategoryRoutes["ux"] == question.DecisionRouteHumanOnly
 	}
 	s = put(map[string]any{
 		"autonomy_level":                  "2",
@@ -124,7 +125,7 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 	reject("an invalid autonomy_level", map[string]any{"autonomy_level": "turbo"})
 	reject("an invalid answer_source", map[string]any{"answer_source": "oracle"})
 	reject("an invalid category_routes target", map[string]any{"category_routes": map[string]string{"architecture": "oracle"}})
-	reject("an empty category_routes key", map[string]any{"category_routes": map[string]string{"   ": DecisionRouteOrchestrator}})
+	reject("an empty category_routes key", map[string]any{"category_routes": map[string]string{"   ": question.DecisionRouteOrchestrator}})
 }
 
 func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
@@ -136,7 +137,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 	chat0 := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
 	cs.send(t, chat0, "ASK_USER")
 	q0 := cs.waitQuestion(t, chat0.ID, "level 0 open", func(x store.Question) bool { return x.Status == store.QuestionOpen })
-	queue0, err := cs.h.questionQueue(ctx, false, "")
+	queue0, err := cs.h.questions.Queue(ctx, false, "")
 	if err != nil || len(queue0) != 1 || queue0[0].ID != q0.ID {
 		t.Fatalf("level 0 should appear in Needs You: %+v err=%v", queue0, err)
 	}
@@ -146,7 +147,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 	// Level 1 (auto_override): picks agent recommendation with grace wait, commits after grace, and leaves Needs You.
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level":           store.QuestionAutonomyAutoOverride,
-		"answer_source":            QuestionAnswerSourceRecommendation,
+		"answer_source":            question.AnswerSourceRecommendation,
 		"delegation_grace_seconds": 1,
 	}); code != 200 {
 		t.Fatalf("put level 1: %d %s", code, raw)
@@ -156,7 +157,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 	q1 := cs.waitQuestion(t, chat1.ID, "level 1 decided with grace", func(x store.Question) bool {
 		return x.Status == store.QuestionDelegated && x.Delegation != nil && x.Delegation.State == store.DelegationDecided
 	})
-	if q1.Delegation.Source != QuestionAnswerSourceRecommendation || q1.Delegation.OptionID != "option_1" || q1.Delegation.DeliverAt == nil {
+	if q1.Delegation.Source != question.AnswerSourceRecommendation || q1.Delegation.OptionID != "option_1" || q1.Delegation.DeliverAt == nil {
 		t.Fatalf("level 1 delegation mismatch: %+v", q1.Delegation)
 	}
 	// After grace expires, it commits and leaves Needs You.
@@ -167,14 +168,14 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 	if q1.Delegation.State != store.DelegationDelivered {
 		t.Fatalf("level 1 expected delivered delegation state, got %+v", q1.Delegation)
 	}
-	if queue1, _ := cs.h.questionQueue(ctx, false, ""); len(queue1) != 0 {
+	if queue1, _ := cs.h.questions.Queue(ctx, false, ""); len(queue1) != 0 {
 		t.Fatalf("committed level 1 question should leave Needs You, got %d", len(queue1))
 	}
 
 	// Level 2 (full_autopilot): commits immediately with zero grace wait, never enters Needs You, appears in Decisions Log, and can be overridden!
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level":           store.QuestionAutonomyFullAutopilot,
-		"answer_source":            QuestionAnswerSourceRecommendation,
+		"answer_source":            question.AnswerSourceRecommendation,
 		"delegation_grace_seconds": 60, // must be ignored in Level 2
 	}); code != 200 {
 		t.Fatalf("put level 2: %d %s", code, raw)
@@ -185,14 +186,14 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 	q2 := cs.waitQuestion(t, chat2.ID, "level 2 answered", func(x store.Question) bool {
 		return x.Status == store.QuestionAnswered && x.Answer != nil && x.Answer.DeliveredAt != nil
 	})
-	if q2.Delegation == nil || q2.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot || q2.Delegation.Source != QuestionAnswerSourceRecommendation {
+	if q2.Delegation == nil || q2.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot || q2.Delegation.Source != question.AnswerSourceRecommendation {
 		t.Fatalf("level 2 delegation metadata: %+v", q2.Delegation)
 	}
 	// Zero grace: committed at once, with no delivery time set (not a wall-clock bound).
 	if q2.Delegation.DeliverAt != nil {
 		t.Fatalf("level 2 decision scheduled for %v; should have zero grace wait", q2.Delegation.DeliverAt)
 	}
-	if queue2, _ := cs.h.questionQueue(ctx, false, ""); len(queue2) != 0 {
+	if queue2, _ := cs.h.questions.Queue(ctx, false, ""); len(queue2) != 0 {
 		t.Fatalf("level 2 question must never be in Needs You, got %d", len(queue2))
 	}
 
@@ -202,7 +203,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 		t.Fatalf("GET /api/questions/decisions: %d %s", code, raw)
 	}
 	var decResp struct {
-		Questions []QuestionView `json:"questions"`
+		Questions []question.View `json:"questions"`
 	}
 	if err := json.Unmarshal(raw, &decResp); err != nil {
 		t.Fatal(err)
@@ -262,7 +263,7 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 	}
 
 	// Global is Level 0 (manual): project-level Level 2 overrides it!
-	qAuto, _, err := cs.h.createOrReuseQuestion(ctx, chatAuto, store.Question{
+	qAuto, _, err := cs.h.questions.CreateOrReuse(ctx, chatAuto, store.Question{
 		ChatID: chatAuto.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
 		Prompt: "Proceed with cleanup?", Category: "routine", Recommendation: "option_1", Rationale: "Safe cleanup",
 		Options: []store.QuestionOption{{ID: "option_1", Label: "Yes", Recommended: true}, {ID: "option_2", Label: "No"}},
@@ -270,15 +271,15 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, qAuto); lvl != store.QuestionAutonomyFullAutopilot {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, qAuto); lvl != store.QuestionAutonomyFullAutopilot {
 		t.Fatalf("expected project override full_autopilot, got %q", lvl)
 	}
-	if answered, ok := cs.h.tryImmediateAutopilot(ctx, qAuto, true); !ok || answered.Status != store.QuestionAnswered {
+	if answered, ok := cs.h.questions.TryImmediateAutopilot(ctx, qAuto, true); !ok || answered.Status != store.QuestionAnswered {
 		t.Fatalf("expected immediate autopilot answer, ok=%v status=%s", ok, answered.Status)
 	}
 
 	// Safety-valve category ("risk" / "policy") halts EVEN in Level 2!
-	qRisk, _, err := cs.h.createOrReuseQuestion(ctx, chatAuto, store.Question{
+	qRisk, _, err := cs.h.questions.CreateOrReuse(ctx, chatAuto, store.Question{
 		ChatID: chatAuto.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
 		Prompt: "Drop production table?", Category: "risk", Recommendation: "option_1", Rationale: "Faster",
 		Options: []store.QuestionOption{{ID: "option_1", Label: "Yes", Recommended: true}, {ID: "option_2", Label: "No"}},
@@ -286,22 +287,22 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, qRisk); lvl != store.QuestionAutonomyManual {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, qRisk); lvl != store.QuestionAutonomyManual {
 		t.Fatalf("safety valve must force manual, got %q", lvl)
 	}
-	if _, ok := cs.h.tryImmediateAutopilot(ctx, qRisk, true); ok {
+	if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, qRisk, true); ok {
 		t.Fatal("safety valve question must not auto-answer")
 	}
 
 	// Global Level 2, but project override is Level 0 (manual): halts!
-	if _, err := cs.h.saveQuestionSettings(ctx, QuestionSettings{
+	if _, err := cs.h.questions.SaveSettings(ctx, question.Settings{
 		AutonomyLevel:          store.QuestionAutonomyFullAutopilot,
-		AnswerSource:           QuestionAnswerSourceRecommendation,
+		AnswerSource:           question.AnswerSourceRecommendation,
 		DelegationGraceSeconds: 30,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	qMan, _, err := cs.h.createOrReuseQuestion(ctx, chatManual, store.Question{
+	qMan, _, err := cs.h.questions.CreateOrReuse(ctx, chatManual, store.Question{
 		ChatID: chatManual.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
 		Prompt: "Rename symbol?", Category: "routine", Recommendation: "option_1", Rationale: "Clearer",
 		Options: []store.QuestionOption{{ID: "option_1", Label: "Yes", Recommended: true}, {ID: "option_2", Label: "No"}},
@@ -309,7 +310,7 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, qMan); lvl != store.QuestionAutonomyManual {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, qMan); lvl != store.QuestionAutonomyManual {
 		t.Fatalf("project manual override must beat global full_autopilot, got %q", lvl)
 	}
 }
@@ -322,7 +323,7 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	// Configure Level 2 with Orchestrator review (so it falls back to orchestrator instead of recommendation).
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level":           store.QuestionAutonomyFullAutopilot,
-		"answer_source":            QuestionAnswerSourceOrchestrator,
+		"answer_source":            question.AnswerSourceOrchestrator,
 		"delegation_grace_seconds": 60, // zero grace wait in Level 2
 	}); code != 200 {
 		t.Fatalf("put settings: %d %s", code, raw)
@@ -335,7 +336,7 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	q := cs.waitQuestion(t, chat.ID, "delivered", func(x store.Question) bool {
 		return x.Status == store.QuestionAnswered && x.Answer != nil && x.Answer.DeliveredAt != nil
 	})
-	if q.Delegation == nil || q.Delegation.Source != QuestionAnswerSourceOrchestrator || q.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot {
+	if q.Delegation == nil || q.Delegation.Source != question.AnswerSourceOrchestrator || q.Delegation.AutonomyLevel != store.QuestionAutonomyFullAutopilot {
 		t.Fatalf("expected orchestrator fallback metadata, got %+v", q.Delegation)
 	}
 	// Zero grace: the decision was committed at once, with no delivery time set (a 60 s
@@ -343,7 +344,7 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	if q.Delegation.DeliverAt != nil {
 		t.Fatalf("level 2 decision scheduled for %v; expected zero grace wait", q.Delegation.DeliverAt)
 	}
-	if queue, _ := cs.h.questionQueue(ctx, false, ""); len(queue) != 0 {
+	if queue, _ := cs.h.questions.Queue(ctx, false, ""); len(queue) != 0 {
 		t.Fatalf("level 2 question should not appear in Needs You, got %d", len(queue))
 	}
 
@@ -405,7 +406,7 @@ func TestQuestionAutonomyPrecedenceIssueProjectFleet(t *testing.T) {
 	}
 	newQ := func(prompt string) store.Question {
 		t.Helper()
-		q, _, err := cs.h.createOrReuseQuestion(ctx, chat, store.Question{
+		q, _, err := cs.h.questions.CreateOrReuse(ctx, chat, store.Question{
 			ChatID:         chat.ID,
 			Kind:           store.QuestionKindQuestion,
 			Source:         store.QuestionSourceAskUser,
@@ -426,7 +427,7 @@ func TestQuestionAutonomyPrecedenceIssueProjectFleet(t *testing.T) {
 
 	// 1. Default fleet=manual, project="", issue="" -> effective manual.
 	q1 := newQ("Default fleet manual?")
-	if lvl, s := cs.h.effectiveQuestionAutonomy(ctx, q1); lvl != store.QuestionAutonomyManual || s.DelegationGraceSeconds != 600 {
+	if lvl, s := cs.h.questions.EffectiveAutonomy(ctx, q1); lvl != store.QuestionAutonomyManual || s.DelegationGraceSeconds != 600 {
 		t.Fatalf("step 1: got level=%q grace=%d, want manual/600", lvl, s.DelegationGraceSeconds)
 	}
 
@@ -438,10 +439,10 @@ func TestQuestionAutonomyPrecedenceIssueProjectFleet(t *testing.T) {
 	}
 	before := time.Now()
 	q2 := newQ("Fleet auto_override 10m?")
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q2); lvl != store.QuestionAutonomyAutoOverride {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, q2); lvl != store.QuestionAutonomyAutoOverride {
 		t.Fatalf("step 2: got %q, want auto_override", lvl)
 	}
-	cs.h.afterQuestionCreated(q2)
+	cs.h.questions.AfterCreated(q2)
 	q2After, err := cs.st.GetQuestion(ctx, q2.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +462,7 @@ func TestQuestionAutonomyPrecedenceIssueProjectFleet(t *testing.T) {
 		t.Fatalf("PATCH project full_autopilot: %d %s", code, raw)
 	}
 	q3 := newQ("Project full_autopilot?")
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q3); lvl != store.QuestionAutonomyFullAutopilot {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, q3); lvl != store.QuestionAutonomyFullAutopilot {
 		t.Fatalf("step 3: project full_autopilot should beat fleet auto_override, got %q", lvl)
 	}
 
@@ -472,10 +473,10 @@ func TestQuestionAutonomyPrecedenceIssueProjectFleet(t *testing.T) {
 		t.Fatalf("PATCH issue manual: %d %s", code, raw)
 	}
 	q4 := newQ("Issue manual overrides project?")
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q4); lvl != store.QuestionAutonomyManual {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, q4); lvl != store.QuestionAutonomyManual {
 		t.Fatalf("step 4: issue manual should beat project full_autopilot, got %q", lvl)
 	}
-	cs.h.afterQuestionCreated(q4)
+	cs.h.questions.AfterCreated(q4)
 	q4After, _ := cs.st.GetQuestion(ctx, q4.ID)
 	if q4After.Status != store.QuestionOpen || q4After.Delegation != nil {
 		t.Fatalf("step 4: issue manual must stay open with no delegation, got status=%s deleg=%+v", q4After.Status, q4After.Delegation)
@@ -498,7 +499,7 @@ func TestQuestionAutonomyPrecedenceIssueProjectFleet(t *testing.T) {
 		t.Fatalf("PATCH issue auto_override: %d %s", code, raw)
 	}
 	q5 := newQ("Issue auto_override overrides manual?")
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q5); lvl != store.QuestionAutonomyAutoOverride {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, q5); lvl != store.QuestionAutonomyAutoOverride {
 		t.Fatalf("step 5: issue auto_override should beat project/fleet manual, got %q", lvl)
 	}
 }
@@ -522,7 +523,7 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	qAsk, _, err := cs.h.createOrReuseQuestion(ctx, chatAuto, store.Question{
+	qAsk, _, err := cs.h.questions.CreateOrReuse(ctx, chatAuto, store.Question{
 		ChatID:         chatAuto.ID,
 		Kind:           store.QuestionKindQuestion,
 		Source:         store.QuestionSourceAskUser,
@@ -537,13 +538,13 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs.h.afterQuestionCreated(qAsk)
+	cs.h.questions.AfterCreated(qAsk)
 	qAskAfter, _ := cs.st.GetQuestion(ctx, qAsk.ID)
 	if qAskAfter.Status != store.QuestionOpen || qAskAfter.Delegation != nil || qAskAfter.Answer != nil {
 		t.Fatalf("Auto session must NOT auto-answer manual ask_user question: status=%s deleg=%+v ans=%+v", qAskAfter.Status, qAskAfter.Delegation, qAskAfter.Answer)
 	}
 
-	qProse, _, err := cs.h.createOrReuseQuestion(ctx, chatAuto, store.Question{
+	qProse, _, err := cs.h.questions.CreateOrReuse(ctx, chatAuto, store.Question{
 		ChatID:    chatAuto.ID,
 		Kind:      store.QuestionKindQuestion,
 		Source:    store.QuestionSourceProse,
@@ -553,13 +554,13 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs.h.afterQuestionCreated(qProse)
+	cs.h.questions.AfterCreated(qProse)
 	qProseAfter, _ := cs.st.GetQuestion(ctx, qProse.ID)
 	if qProseAfter.Status != store.QuestionOpen || qProseAfter.Delegation != nil || qProseAfter.Answer != nil {
 		t.Fatalf("Auto session must NOT auto-answer manual prose question: status=%s deleg=%+v", qProseAfter.Status, qProseAfter.Delegation)
 	}
 
-	permAutoID := cs.h.questionForElicitation(ctx, chatAuto, &protocol.AgentElicitation{
+	permAutoID := cs.h.questions.ForElicitation(ctx, chatAuto, &protocol.AgentElicitation{
 		ID:    "perm-in-auto",
 		Kind:  protocol.ElicitPermission,
 		Title: "Run go test ./...",
@@ -569,7 +570,7 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 		},
 	})
 	permAuto, _ := cs.st.GetQuestion(ctx, permAutoID)
-	if permAuto.Status != store.QuestionDelegated || permAuto.Delegation == nil || permAuto.Delegation.Source != QuestionAnswerSourceAutoPermission {
+	if permAuto.Status != store.QuestionDelegated || permAuto.Delegation == nil || permAuto.Delegation.Source != question.AnswerSourceAutoPermission {
 		t.Fatalf("Auto session permission prompt should use auto_permission countdown: status=%s deleg=%+v", permAuto.Status, permAuto.Delegation)
 	}
 
@@ -578,7 +579,7 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 	// while non-permission questions follow full_autopilot!
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level": store.QuestionAutonomyFullAutopilot,
-		"answer_source":  QuestionAnswerSourceRecommendation,
+		"answer_source":  question.AnswerSourceRecommendation,
 		"auto_delegate":  []string{"permission", "routine"},
 	}); code != 200 {
 		t.Fatalf("PUT full_autopilot: %d %s", code, raw)
@@ -595,7 +596,7 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	permAskID := cs.h.questionForElicitation(ctx, chatAsk, &protocol.AgentElicitation{
+	permAskID := cs.h.questions.ForElicitation(ctx, chatAsk, &protocol.AgentElicitation{
 		ID:    "perm-in-ask",
 		Kind:  protocol.ElicitPermission,
 		Title: "Edit main.go",
@@ -608,18 +609,18 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 	if permAsk.Status != store.QuestionOpen || permAsk.Delegation != nil || permAsk.Answer != nil {
 		t.Fatalf("full_autopilot must NEVER auto-approve Ask-mode permission prompt: status=%s deleg=%+v ans=%+v", permAsk.Status, permAsk.Delegation, permAsk.Answer)
 	}
-	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, permAsk); lvl != store.QuestionAutonomyManual {
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, permAsk); lvl != store.QuestionAutonomyManual {
 		t.Fatalf("effectiveQuestionAutonomy for permission prompt must always be manual, got %q", lvl)
 	}
-	if cs.h.autoDelegates(ctx, permAsk) {
+	if cs.h.questions.AutoDelegates(ctx, permAsk) {
 		t.Fatal("autoDelegates must always return false for permission prompts")
 	}
-	if _, ok := cs.h.tryImmediateAutopilot(ctx, permAsk, true); ok {
+	if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, permAsk, true); ok {
 		t.Fatal("tryImmediateAutopilot must always return false for permission prompts")
 	}
 
 	// Non-permission question in the same Ask session DOES follow Question Autopilot (full_autopilot).
-	qAskAuto, _, err := cs.h.createOrReuseQuestion(ctx, chatAsk, store.Question{
+	qAskAuto, _, err := cs.h.questions.CreateOrReuse(ctx, chatAsk, store.Question{
 		ChatID:         chatAsk.ID,
 		Kind:           store.QuestionKindQuestion,
 		Source:         store.QuestionSourceAskUser,
@@ -635,7 +636,7 @@ func TestQuestionAutonomyIndependentFromSessionPermissionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if answered, ok := cs.h.tryImmediateAutopilot(ctx, qAskAuto, true); !ok || answered.Status != store.QuestionAnswered {
+	if answered, ok := cs.h.questions.TryImmediateAutopilot(ctx, qAskAuto, true); !ok || answered.Status != store.QuestionAnswered {
 		t.Fatalf("non-permission question in Ask session should follow full_autopilot: ok=%v status=%s", ok, answered.Status)
 	}
 }

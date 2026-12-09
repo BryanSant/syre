@@ -318,7 +318,7 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 	case protocol.EventTurnEnd:
 		summary = strings.TrimSpace(ev.Text)
 		if summary == "" {
-			summary = strings.TrimSpace(h.turnAssistantText(ctx, cs.ID, ev))
+			summary = strings.TrimSpace(h.questions.TurnAssistantText(ctx, cs.ID, ev))
 		}
 	case protocol.EventError:
 		if ev.Error != nil {

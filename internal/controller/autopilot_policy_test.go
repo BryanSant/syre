@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -97,7 +98,7 @@ func TestAutopilotPolicyFleetGetPutAndImportRoundTrip(t *testing.T) {
 		updated.QuestionSettings.DelegationGraceSeconds != 300 ||
 		updated.QuestionSettings.AutoPermissionTimeoutSeconds != 60 ||
 		!updated.QuestionSettings.AutoAnswerHardToReverse ||
-		updated.QuestionSettings.CategoryRoutes["architecture"] != DecisionRouteOrchestrator {
+		updated.QuestionSettings.CategoryRoutes["architecture"] != question.DecisionRouteOrchestrator {
 		t.Fatalf("updated question_settings = %+v", updated.QuestionSettings)
 	}
 

@@ -17,86 +17,12 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
 // --- validation -------------------------------------------------------------------------
-
-func TestValidateAskRejectsUnderSpecifiedQuestions(t *testing.T) {
-	t.Parallel()
-	good := askUserInput{
-		Question: "Accept the shortened exit criteria on SYR-2Q0CH?", Context: "SYR-2Q0CH 'Questions and steering'", WhyNow: "Closing waits on it",
-		Options:   []askOption{{Label: "Yes", Consequence: "Closes today", Recommended: true}, {Label: "No", Consequence: "Stays open"}},
-		Rationale: "e2e covers it",
-	}
-	if err := validateAsk(normalizeAskInput(good)); err != nil {
-		t.Fatalf("good question rejected: %v", err)
-	}
-	cases := []struct {
-		name    string
-		mutate  func(*askUserInput)
-		missing []string
-		says    string
-	}{
-		{"the user's example", func(in *askUserInput) {
-			*in = askUserInput{Question: "Accept the shortened exit criteria on JK-ABC12?", Options: []askOption{{Label: "Yes (recommended)"}, {Label: "No keep the strict exit criteria"}}}
-		}, []string{"context", "why_now", "consequence", "rationale"}, `why you recommend "Yes"`},
-		{"no context", func(in *askUserInput) { in.Context = " " }, []string{"context"}, "issue/PR/files with their titles"},
-		{"no why_now", func(in *askUserInput) { in.WhyNow = "" }, []string{"why_now"}, "what is blocked"},
-		{"missing consequence", func(in *askUserInput) { in.Options[1].Consequence = "" }, []string{"consequence"}, `option 2 ("No")`},
-		{"recommendation without rationale", func(in *askUserInput) { in.Rationale = "" }, []string{"rationale"}, `why you recommend "Yes"`},
-		{"two recommended", func(in *askUserInput) { in.Options[1].Recommended = true }, []string{"recommended"}, "at most one option"},
-		{"one option", func(in *askUserInput) { in.Options = in.Options[:1] }, []string{"options"}, "at least two"},
-	}
-	for _, c := range cases {
-		in := good
-		in.Options = append([]askOption(nil), good.Options...)
-		c.mutate(&in)
-		err := validateAsk(normalizeAskInput(in))
-		if err == nil {
-			t.Fatalf("%s: accepted", c.name)
-		}
-		if strings.Join(err.missing, ",") != strings.Join(c.missing, ",") || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "call ask_user again") {
-			t.Errorf("%s: missing %v, error:\n%s", c.name, err.missing, err.Error())
-		}
-	}
-	// "(recommended)" decorations become the flag.
-	n := normalizeAskInput(askUserInput{Options: []askOption{{Label: "A"}, {Label: "B (recommended)"}}})
-	if n.Options[0].Recommended || !n.Options[1].Recommended || n.Options[1].Label != "B" {
-		t.Fatalf("normalize: %+v", n.Options)
-	}
-	// Free-form questions need no options.
-	if err := validateAsk(normalizeAskInput(askUserInput{Question: "Which port?", Context: "Dev server", WhyNow: "Can't start it"})); err != nil {
-		t.Fatalf("free-form rejected: %v", err)
-	}
-}
-
-func TestParseDraft(t *testing.T) {
-	t.Parallel()
-	q := store.Question{AllowText: true, Options: []store.QuestionOption{{ID: "option_1", Label: "Yes"}, {ID: "option_2", Label: "No, keep the strict exit criteria"}}}
-	for in, want := range map[string]store.QuestionDraft{
-		"It covers the flow.\nDRAFT ANSWER: Yes":                            {OptionID: "option_1", Label: "Yes"},
-		"Because.\n**DRAFT ANSWER:** \"No, keep the strict exit criteria\"": {OptionID: "option_2", Label: "No, keep the strict exit criteria"},
-		"x\nDRAFT ANSWER: option 2":                                         {OptionID: "option_2", Label: "No, keep the strict exit criteria"},
-		"x\nDRAFT ANSWER: Yes (recommended)":                                {OptionID: "option_1", Label: "Yes"},
-		"x\nDRAFT ANSWER: Yes — but do the phone run next week":             {OptionID: "option_1", Label: "Yes", Text: "but do the phone run next week"},
-		"x\nDRAFT ANSWER: Schedule the phone run for Friday, then close":    {Text: "Schedule the phone run for Friday, then close"},
-	} {
-		display, d := parseDraft(in, q)
-		if d == nil || *d != want || strings.Contains(display, "DRAFT ANSWER") {
-			t.Errorf("parseDraft(%q) = %q, %+v; want %+v", in, display, d, want)
-		}
-	}
-	// The longest label the draft starts with wins, whatever the options' order.
-	keep := store.Question{Options: []store.QuestionOption{{ID: "option_1", Label: "Keep"}, {ID: "option_2", Label: "Keep strict"}}}
-	if _, d := parseDraft("x\nDRAFT ANSWER: Keep strict, it is safer", keep); d == nil || d.OptionID != "option_2" || d.Text != "it is safer" {
-		t.Errorf("parseDraft(Keep strict) = %+v", d)
-	}
-	if _, d := parseDraft("No draft here.", q); d != nil {
-		t.Errorf("unexpected draft %+v", d)
-	}
-}
 
 // --- queue ------------------------------------------------------------------------------
 
@@ -118,7 +44,7 @@ func TestQuestionQueueOrderAndDedupe(t *testing.T) {
 		}
 	}
 	mk := func(chat store.ChatSession, prompt string, age time.Duration, kind string) store.Question {
-		q, _, err := cs.h.createOrReuseQuestion(ctx, chat, store.Question{
+		q, _, err := cs.h.questions.CreateOrReuse(ctx, chat, store.Question{
 			ChatID: chat.ID, Kind: kind, Source: store.QuestionSourceAskUser, Prompt: prompt,
 			Options: []store.QuestionOption{{ID: "option_1", Label: "Yes"}, {ID: "option_2", Label: "No"}},
 		})
@@ -135,7 +61,7 @@ func TestQuestionQueueOrderAndDedupe(t *testing.T) {
 	perm := mk(worker, "Allow rm?", 10*time.Second, store.QuestionKindPermission)
 
 	// Re-asking the same question (any spacing/case) maps to the same card.
-	again, reused, err := cs.h.createOrReuseQuestion(ctx, worker, store.Question{
+	again, reused, err := cs.h.questions.CreateOrReuse(ctx, worker, store.Question{
 		ChatID: worker.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser, Prompt: "  young WORKER question? ",
 		Options: []store.QuestionOption{{ID: "option_1", Label: "yes"}, {ID: "option_2", Label: "no"}},
 	})
@@ -143,10 +69,10 @@ func TestQuestionQueueOrderAndDedupe(t *testing.T) {
 		t.Fatalf("re-ask: reused=%v id=%s (want %s) count=%d err=%v", reused, again.SID, young.SID, again.AskCount, err)
 	}
 
-	if _, err := cs.h.snoozeQuestion(ctx, old.ID, time.Hour); err != nil {
+	if _, err := cs.h.questions.Snooze(ctx, old.ID, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	views, err := cs.h.questionQueue(ctx, false, "")
+	views, err := cs.h.questions.Queue(ctx, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,25 +101,15 @@ func TestQuestionQueueOrderAndDedupe(t *testing.T) {
 	// Survives a "restart": a fresh hub on the same store sees the same queue.
 	h2 := NewHub(cs.st, nil)
 	defer h2.Close()
-	if v2, _ := h2.questionQueue(ctx, false, ""); len(v2) != 4 {
+	if v2, _ := h2.questions.Queue(ctx, false, ""); len(v2) != 4 {
 		t.Fatalf("after restart: %d questions", len(v2))
 	}
 }
 
 // --- references -------------------------------------------------------------------------
 
-func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
+func TestEnrichWithFakeKa(t *testing.T) {
 	t.Parallel()
-	refs := detectRefs("Accept the shortened exit criteria on JK-ABC12? See PR #123, internal/controller/questions.go:42 and t7qk3m.", "cw47xk")
-	var kinds []string
-	for _, r := range refs {
-		kinds = append(kinds, r.Kind+":"+r.Ref)
-	}
-	want := "issue:JK-ABC12 pr:#123 task:t7qk3m chat:cw47xk file:internal/controller/questions.go"
-	if strings.Join(kinds, " ") != want {
-		t.Fatalf("refs = %v", kinds)
-	}
-
 	cs := newChatServer(t)
 	ctx := context.Background()
 	chat := store.ChatSession{Title: "c", Backend: store.ChatBackendAgent}
@@ -219,7 +135,7 @@ func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
 			return []byte(`{"id":"JK-ABC12","title":"Exit criteria for the beta","status":"in_progress","body":"The beta exits when 3 users finish onboarding."}`), nil
 		}
 	}
-	q, _, err := cs.h.createOrReuseQuestion(ctx, chat, store.Question{ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
+	q, _, err := cs.h.questions.CreateOrReuse(ctx, chat, store.Question{ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
 		Prompt: "Accept the shortened exit criteria on JK-ABC12?", Context: "Also mentions ZZ-00000."})
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +143,7 @@ func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
 	if q.GroupKey != "issue:JK-ABC12" {
 		t.Fatalf("group key %q", q.GroupKey)
 	}
-	cs.h.enrichQuestion(ctx, q.ID)
+	cs.h.questions.Enrich(ctx, q.ID)
 	q, _ = cs.st.GetQuestion(ctx, q.ID)
 	r := q.Refs[0]
 	if !r.Resolved || r.Title != "Exit criteria for the beta" || r.Status != "in_progress" || r.Excerpt != "The beta exits when 3 users finish onboarding." {
@@ -237,14 +153,14 @@ func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
 		t.Fatalf("unknown issue resolved: %+v", q.Refs[1])
 	}
 	// Cached: a second enrichment does not run ka again.
-	cs.h.enrichQuestion(ctx, q.ID)
+	cs.h.questions.Enrich(ctx, q.ID)
 	if runtime.GOOS != "windows" {
 		b, _ := os.ReadFile(calls)
 		if n := strings.Count(string(b), "JK-ABC12"); n != 1 {
 			t.Fatalf("ka ran %d times for JK-ABC12 (want 1, cached)", n)
 		}
 	}
-	v := cs.h.questionView(ctx, cs.h.newViewContext(), q, false)
+	v := cs.h.questions.View(ctx, cs.h.questions.NewViewContext(), q, false)
 	if v.GroupLabel != "JK-ABC12 Exit criteria for the beta" {
 		t.Fatalf("group label %q", v.GroupLabel)
 	}
@@ -298,7 +214,7 @@ func (cs *chatServer) askWaiting(chatID, questionID string) bool {
 	rt := cs.h.chatRT(chatID)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	return rt.asks[questionElicitationID(questionID)] != nil
+	return rt.asks[question.ElicitationID(questionID)] != nil
 }
 
 func (cs *chatServer) send(t *testing.T, chat store.ChatSession, text string) {
@@ -350,13 +266,13 @@ func (cs *chatServer) waitQuestion(t *testing.T, chatID string, what string, pre
 	return out
 }
 
-func (cs *chatServer) postQuestion(t *testing.T, q store.Question, action string, body any) QuestionView {
+func (cs *chatServer) postQuestion(t *testing.T, q store.Question, action string, body any) question.View {
 	t.Helper()
 	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/"+action, body)
 	if code != http.StatusOK {
 		t.Fatalf("%s %s: %d %s", action, q.SID, code, raw)
 	}
-	var v QuestionView
+	var v question.View
 	_ = json.Unmarshal(raw, &v)
 	return v
 }
@@ -395,7 +311,7 @@ func TestQuestionAnsweredInTurnAfterRejection(t *testing.T) {
 	if code, _ := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/answer", map[string]any{"option_id": "option_1"}); code != http.StatusConflict {
 		t.Fatalf("second answer: %d", code)
 	}
-	m, _ := cs.h.questionMetrics(context.Background(), 7)
+	m, _ := cs.h.questions.Metrics(context.Background(), 7)
 	if m.Asked != 1 || m.Answered != 1 || m.AnsweredWithoutClarify != 1 || m.Rejected != 1 || len(m.Agents) != 1 || m.Agents[0].UnclearPct != 100 {
 		t.Fatalf("metrics: %+v", m)
 	}
@@ -504,7 +420,7 @@ func TestSideConversationForkThenAnswerWithSummary(t *testing.T) {
 	if !strings.HasPrefix(q.Answer.Summary, "The user asked") || q.Answer.Preparing {
 		t.Fatalf("answer: %+v", q.Answer)
 	}
-	m, _ := cs.h.questionMetrics(context.Background(), 7)
+	m, _ := cs.h.questions.Metrics(context.Background(), 7)
 	if m.AnsweredWithClarify != 1 || m.Agents[0].Clarified != 1 {
 		t.Fatalf("metrics: %+v", m)
 	}
@@ -611,14 +527,14 @@ func TestDelegationReceiptAndOverride(t *testing.T) {
 	}
 
 	// Auto-delegate rules (default off) match non-permission question categories, never permission prompts.
-	if cs.h.autoDelegates(context.Background(), store.Question{Kind: store.QuestionKindQuestion, Category: "routine"}) {
+	if cs.h.questions.AutoDelegates(context.Background(), store.Question{Kind: store.QuestionKindQuestion, Category: "routine"}) {
 		t.Fatal("auto-delegation must be off by default")
 	}
-	_, _ = cs.h.saveQuestionSettings(context.Background(), QuestionSettings{AutoDelegate: []string{"Routine", "Permission"}, DelegationGraceSeconds: 5})
-	if !cs.h.autoDelegates(context.Background(), store.Question{Kind: store.QuestionKindQuestion, Category: "routine"}) {
+	_, _ = cs.h.questions.SaveSettings(context.Background(), question.Settings{AutoDelegate: []string{"Routine", "Permission"}, DelegationGraceSeconds: 5})
+	if !cs.h.questions.AutoDelegates(context.Background(), store.Question{Kind: store.QuestionKindQuestion, Category: "routine"}) {
 		t.Fatal("rule not applied for non-permission question")
 	}
-	if cs.h.autoDelegates(context.Background(), store.Question{Kind: store.QuestionKindPermission, Category: "permission"}) {
+	if cs.h.questions.AutoDelegates(context.Background(), store.Question{Kind: store.QuestionKindPermission, Category: "permission"}) {
 		t.Fatal("autoDelegates must never apply to permission prompts")
 	}
 }
@@ -687,30 +603,12 @@ func TestDelegationFollowsTheCurrentOrchestratorChat(t *testing.T) {
 	if v.Delegation == nil || v.Delegation.ChatID == next.ID || v.Delegation.ChatID == first.ID {
 		t.Fatalf("own question delegated to %+v", v.Delegation)
 	}
-	if decider := mustSession(t, cs.st, v.Delegation.ChatID); !liveOrchestratorChat(decider) {
+	if decider := mustSession(t, cs.st, v.Delegation.ChatID); !question.LiveOrchestratorChat(decider) {
 		t.Fatalf("decider: %+v", decider)
 	}
 	cs.waitQuestion(t, next.ID, "own question decided", func(x store.Question) bool { return x.ID == own.ID && x.Status == store.QuestionAnswered })
 	if s := mustSession(t, cs.st, first.ID); s.Status != protocol.ChatStatusDormant {
 		t.Fatalf("the detached chat woke up: %s", s.Status)
-	}
-}
-
-// Muse, agy and claude end an ask_user wait before their MCP clients cut the call.
-func TestAskWaitHoldsAgentsToTheirToolLimits(t *testing.T) {
-	t.Parallel()
-	h := &Hub{}
-	if got := h.askWait("muse"); got != 120*time.Second {
-		t.Errorf("muse ask wait = %v, want 120s", got)
-	}
-	if got := h.askWait("agy"); got != 170*time.Second {
-		t.Errorf("agy ask wait = %v, want 170s", got)
-	}
-	if got := h.askWait("claude"); got != 100*time.Second {
-		t.Errorf("claude ask wait = %v, want 100s", got)
-	}
-	if got := h.askWait("codex"); got != h.askTimeout() {
-		t.Errorf("codex ask wait = %v, want the hub's %v", got, h.askTimeout())
 	}
 }
 
@@ -725,11 +623,11 @@ func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
 	all, _ := cs.st.ListChatSessions(ctx, 1)
 	chat = all[0]
 
-	in := askUserInput{
+	in := question.AskUserInput{
 		Question: "Deploy to staging?",
 		Context:  "Staging build is ready.",
 		WhyNow:   "Waiting for approval to deploy.",
-		Options: []askOption{
+		Options: []question.AskOption{
 			{Label: "Yes", Consequence: "Deploys now", Recommended: true},
 			{Label: "No", Consequence: "Holds deploy"},
 		},
@@ -738,7 +636,7 @@ func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
 
 	// 1. Timeout path (hits AskUserTimeout / agentMCPCallLimits).
 	cs.h.AskUserTimeout = 25 * time.Millisecond
-	text, qid, err := cs.h.askUserWait(ctx, chat.ID, in)
+	text, qid, err := cs.h.questions.AskUserWait(ctx, chat.ID, in)
 	if err != nil || qid != "" {
 		t.Fatalf("timeout askUserWait: qid=%q err=%v", qid, err)
 	}
@@ -771,7 +669,7 @@ func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
 	}()
 	in2 := in
 	in2.Question = "Run database migration?"
-	text2, qid2, err := cs.h.askUserWait(cctx, chat.ID, in2)
+	text2, qid2, err := cs.h.questions.AskUserWait(cctx, chat.ID, in2)
 	if err != nil || qid2 != "" {
 		t.Fatalf("ctx cancel askUserWait: qid=%q err=%v", qid2, err)
 	}
@@ -795,9 +693,9 @@ func TestAskUserCancelledReturnsAtOnce(t *testing.T) {
 	cs.h.AskUserTimeout = time.Minute
 	done := make(chan string, 1)
 	go func() {
-		text, _, _ := cs.h.askUserWait(ctx, chat.ID, askUserInput{
+		text, _, _ := cs.h.questions.AskUserWait(ctx, chat.ID, question.AskUserInput{
 			Question: "Deploy to staging?", Context: "Staging build is ready.", WhyNow: "Waiting for approval to deploy.",
-			Options:   []askOption{{Label: "Yes", Consequence: "Deploys now", Recommended: true}, {Label: "No", Consequence: "Holds deploy"}},
+			Options:   []question.AskOption{{Label: "Yes", Consequence: "Deploys now", Recommended: true}, {Label: "No", Consequence: "Holds deploy"}},
 			Rationale: "All checks passed",
 		})
 		done <- text
@@ -893,24 +791,5 @@ func TestAutoExpireStaleQuestionsOnIssueSettlement(t *testing.T) {
 	}
 	if got, _ := cs.st.GetQuestion(ctx, qActive.ID); got.Status != store.QuestionOpen {
 		t.Fatalf("qActive status = %q, want open", got.Status)
-	}
-}
-
-// fileActivity counts each tool call once, from whichever of its events names the file
-// (a call's first event may not carry its paths yet).
-func TestFileActivityCountsEachCallOnce(t *testing.T) {
-	t.Parallel()
-	calls := []*protocol.AgentToolCall{
-		{ID: "1", Kind: protocol.ToolEdit},
-		{ID: "1", Kind: protocol.ToolEdit, Paths: []string{"/repo/internal/a.go"}},
-		{ID: "1", Kind: protocol.ToolEdit, Paths: []string{"/repo/internal/a.go"}},
-		{ID: "2", Kind: protocol.ToolRead, Paths: []string{"/repo/internal/a.go"}},
-		{ID: "3", Kind: protocol.ToolRead, Paths: []string{"/repo/internal/b.go"}},
-	}
-	if got := fileActivity(calls, "internal/a.go:12"); got != "Edited 1×, read 1× in this session" {
-		t.Fatalf("fileActivity = %q", got)
-	}
-	if got := fileActivity(calls, "c.go"); got != "" {
-		t.Fatalf("fileActivity(untouched) = %q", got)
 	}
 }

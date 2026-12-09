@@ -1,4 +1,4 @@
-package controller
+package question
 
 import (
 	"context"
@@ -15,15 +15,15 @@ import (
 func TestSettledIssueExpiresProseQuestionDespiteSIDShapedWords(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	cs := newChatServer(t)
-	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Cache eviction", Status: store.IssueStatusReady})
+	s, st := newTestService(t)
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Cache eviction", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ask := func(prompt string) store.Question {
 		t.Helper()
-		chat := cs.createChat(t, map[string]any{"title": prompt}) // one each: a newer prose question supersedes
-		q, err := cs.st.CreateQuestion(ctx, store.Question{ChatID: chat.ID, Source: store.QuestionSourceProse, Prompt: prompt, AllowText: true})
+		chat := newTestChat(t, st, prompt) // one each: a newer prose question supersedes
+		q, err := st.CreateQuestion(ctx, store.Question{ChatID: chat.ID, Source: store.QuestionSourceProse, Prompt: prompt, AllowText: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,17 +39,17 @@ func TestSettledIssueExpiresProseQuestionDespiteSIDShapedWords(t *testing.T) {
 	}
 
 	tk.Status = store.IssueStatusDone
-	if tk, err = cs.st.UpdateIssue(ctx, tk); err != nil {
+	if tk, err = st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
-	cs.h.expireSettledIssueQuestions(ctx, tk)
+	s.ExpireSettledIssueQuestions(ctx, tk)
 	for _, q := range []store.Question{byShown, byStored} {
-		got, _ := cs.st.GetQuestion(ctx, q.ID)
+		got, _ := st.GetQuestion(ctx, q.ID)
 		if got.Status != store.QuestionExpired {
 			t.Errorf("%q: status %q, want expired", q.Prompt, got.Status)
 		}
 	}
-	if got, _ := cs.st.GetQuestion(ctx, other.ID); got.Status != store.QuestionOpen {
+	if got, _ := st.GetQuestion(ctx, other.ID); got.Status != store.QuestionOpen {
 		t.Errorf("%q: status %q, want open", other.Prompt, got.Status)
 	}
 }
@@ -69,8 +69,8 @@ func containsStr(list []string, s string) bool {
 func TestQuestionRefsFindShownSIDsAndDropSIDShapedWords(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	cs := newChatServer(t)
-	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Auth retry"})
+	s, st := newTestService(t)
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Auth retry"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,17 +83,17 @@ func TestQuestionRefsFindShownSIDsAndDropSIDShapedWords(t *testing.T) {
 		t.Fatalf("detectRefs = %v, want %s", got, want)
 	}
 	got = got[:0]
-	for _, r := range cs.h.questionRefs(ctx, text) {
+	for _, r := range s.Refs(ctx, text) {
 		got = append(got, r.Kind+":"+r.Ref)
 	}
 	if want := "issue:SYR-2Q0CH issue:" + tk.SID; strings.Join(got, " ") != want {
 		t.Fatalf("questionRefs = %v, want %s", got, want)
 	}
-	q := store.Question{Refs: cs.h.questionRefs(ctx, text)}
+	q := store.Question{Refs: s.Refs(ctx, text)}
 	if key := questionGroupKey(q, store.ChatSession{ID: "c1"}); key != "issue:SYR-2Q0CH" {
 		t.Fatalf("group key = %q", key)
 	}
-	if key := questionGroupKey(store.Question{Refs: cs.h.questionRefs(ctx, "Should I inspect it?")}, store.ChatSession{ID: "c1"}); key != "chat:c1" {
+	if key := questionGroupKey(store.Question{Refs: s.Refs(ctx, "Should I inspect it?")}, store.ChatSession{ID: "c1"}); key != "chat:c1" {
 		t.Fatalf("a sid-shaped word must not become an issue group key: %q", key)
 	}
 }

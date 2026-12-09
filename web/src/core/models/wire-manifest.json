@@ -553,29 +553,6 @@
         "type": "string"
       }
     },
-    "controller.AgentQuestionMetrics": {
-      "agent": {
-        "type": "string"
-      },
-      "asked": {
-        "type": "int"
-      },
-      "clarified": {
-        "type": "int"
-      },
-      "delegated": {
-        "type": "int"
-      },
-      "rejected": {
-        "type": "int"
-      },
-      "unclear": {
-        "type": "int"
-      },
-      "unclear_rate": {
-        "type": "int"
-      }
-    },
     "controller.AgentUpdateEntry": {
       "agent": {
         "type": "protocol.AgentCLI"
@@ -669,7 +646,7 @@
         "optional": true
       },
       "question_settings": {
-        "type": "controller.QuestionSettings"
+        "type": "question.Settings"
       },
       "recovery_policy": {
         "type": "*store.RecoveryPolicy"
@@ -701,7 +678,7 @@
         "type": "*string"
       },
       "question_settings": {
-        "type": "*controller.QuestionSettings"
+        "type": "*question.Settings"
       },
       "recovery_policy": {
         "type": "*store.RecoveryPolicy"
@@ -2363,291 +2340,6 @@
         "optional": true
       }
     },
-    "controller.QuestionMetrics": {
-      "agents": {
-        "type": "[]controller.AgentQuestionMetrics"
-      },
-      "answered": {
-        "type": "int"
-      },
-      "answered_with_clarification": {
-        "type": "int"
-      },
-      "answered_without_clarification": {
-        "type": "int"
-      },
-      "asked": {
-        "type": "int"
-      },
-      "days": {
-        "type": "int"
-      },
-      "delegated": {
-        "type": "int"
-      },
-      "delegation_overrides": {
-        "type": "int"
-      },
-      "median_blocked_seconds": {
-        "type": "float64"
-      },
-      "oldest_open_blocked_seconds": {
-        "type": "float64"
-      },
-      "open": {
-        "type": "int"
-      },
-      "p90_blocked_seconds": {
-        "type": "float64"
-      },
-      "prose_detected": {
-        "type": "int"
-      },
-      "prose_dismissed": {
-        "type": "int"
-      },
-      "rejected": {
-        "type": "int"
-      },
-      "total_blocked_seconds": {
-        "type": "float64"
-      }
-    },
-    "controller.QuestionSettings": {
-      "answer_source": {
-        "type": "string"
-      },
-      "auto_answer_hard_to_reverse": {
-        "type": "bool"
-      },
-      "auto_delegate": {
-        "type": "[]string"
-      },
-      "auto_permission_timeout_seconds": {
-        "type": "int"
-      },
-      "autonomy_level": {
-        "type": "string"
-      },
-      "category_routes": {
-        "type": "map[string]string"
-      },
-      "delegation_grace_seconds": {
-        "type": "int"
-      },
-      "safety_valve_categories": {
-        "type": "[]string"
-      }
-    },
-    "controller.QuestionView": {
-      "abandoned": {
-        "type": "bool",
-        "optional": true
-      },
-      "account_id": {
-        "type": "string",
-        "optional": true
-      },
-      "account_label": {
-        "type": "string",
-        "optional": true
-      },
-      "agent": {
-        "type": "string",
-        "optional": true
-      },
-      "allow_text": {
-        "type": "bool"
-      },
-      "answer": {
-        "type": "*store.QuestionAnswer",
-        "optional": true
-      },
-      "ask_count": {
-        "type": "int"
-      },
-      "blocked_since": {
-        "type": "time.Time"
-      },
-      "blocks": {
-        "type": "[]string",
-        "optional": true
-      },
-      "category": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_id": {
-        "type": "string"
-      },
-      "chat_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_title": {
-        "type": "string",
-        "optional": true
-      },
-      "checkpoint_ref": {
-        "type": "string",
-        "optional": true
-      },
-      "checkpoint_sha": {
-        "type": "string",
-        "optional": true
-      },
-      "checkpoint_workdir": {
-        "type": "string",
-        "optional": true
-      },
-      "closed_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "context": {
-        "type": "string",
-        "optional": true
-      },
-      "created_at": {
-        "type": "time.Time"
-      },
-      "delegation": {
-        "type": "*store.QuestionDelegation",
-        "optional": true
-      },
-      "elicitation_id": {
-        "type": "string",
-        "optional": true
-      },
-      "group_key": {
-        "type": "string",
-        "optional": true
-      },
-      "group_label": {
-        "type": "string",
-        "optional": true
-      },
-      "hard_stop": {
-        "type": "bool",
-        "optional": true
-      },
-      "hard_stop_reason": {
-        "type": "string",
-        "optional": true
-      },
-      "id": {
-        "type": "string"
-      },
-      "impact": {
-        "type": "string",
-        "optional": true
-      },
-      "issue_id": {
-        "type": "string",
-        "optional": true
-      },
-      "issue_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "kind": {
-        "type": "string"
-      },
-      "machine_name": {
-        "type": "string",
-        "optional": true
-      },
-      "messages": {
-        "type": "[]store.QuestionMessage"
-      },
-      "options": {
-        "type": "[]store.QuestionOption",
-        "optional": true
-      },
-      "orchestrator": {
-        "type": "bool",
-        "optional": true
-      },
-      "permission": {
-        "type": "*store.QuestionPermission",
-        "optional": true
-      },
-      "project_id": {
-        "type": "string",
-        "optional": true
-      },
-      "project_name": {
-        "type": "string",
-        "optional": true
-      },
-      "prompt": {
-        "type": "string"
-      },
-      "rationale": {
-        "type": "string",
-        "optional": true
-      },
-      "recommendation": {
-        "type": "string",
-        "optional": true
-      },
-      "refs": {
-        "type": "[]store.QuestionRef",
-        "optional": true
-      },
-      "rejections": {
-        "type": "int",
-        "optional": true
-      },
-      "reversibility": {
-        "type": "string",
-        "optional": true
-      },
-      "sid": {
-        "type": "string"
-      },
-      "snoozed_until": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "source": {
-        "type": "string"
-      },
-      "status": {
-        "type": "string"
-      },
-      "task_id": {
-        "type": "string",
-        "optional": true
-      },
-      "thread": {
-        "type": "*store.QuestionThread",
-        "optional": true
-      },
-      "thread_account_label": {
-        "type": "string",
-        "optional": true
-      },
-      "thread_machine_name": {
-        "type": "string",
-        "optional": true
-      },
-      "turn_id": {
-        "type": "string",
-        "optional": true
-      },
-      "updated_at": {
-        "type": "time.Time"
-      },
-      "why_now": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.QueueItem": {
       "attempt": {
         "type": "int",
@@ -3857,76 +3549,6 @@
         "optional": true
       }
     },
-    "controller.answerQuestionInput": {
-      "option": {
-        "type": "string",
-        "optional": true
-      },
-      "question": {
-        "type": "string"
-      },
-      "rationale": {
-        "type": "string"
-      },
-      "text": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.askOption": {
-      "consequence": {
-        "type": "string",
-        "optional": true
-      },
-      "label": {
-        "type": "string"
-      },
-      "recommended": {
-        "type": "bool",
-        "optional": true
-      }
-    },
-    "controller.askUserInput": {
-      "allow_text": {
-        "type": "*bool",
-        "optional": true
-      },
-      "blocks": {
-        "type": "[]string",
-        "optional": true
-      },
-      "category": {
-        "type": "string",
-        "optional": true
-      },
-      "context": {
-        "type": "string",
-        "optional": true
-      },
-      "impact": {
-        "type": "string",
-        "optional": true
-      },
-      "options": {
-        "type": "[]controller.askOption",
-        "optional": true
-      },
-      "question": {
-        "type": "string"
-      },
-      "rationale": {
-        "type": "string",
-        "optional": true
-      },
-      "reversibility": {
-        "type": "string",
-        "optional": true
-      },
-      "why_now": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.chatCloseRequest": {
       "session_id": {
         "type": "string"
@@ -4378,14 +4000,6 @@
         "optional": true
       }
     },
-    "controller.escalateQuestionInput": {
-      "question": {
-        "type": "string"
-      },
-      "reason": {
-        "type": "string"
-      }
-    },
     "controller.forgeHostResponse": {
       "credential_source": {
         "type": "string"
@@ -4706,42 +4320,6 @@
       },
       "url": {
         "type": "string"
-      }
-    },
-    "controller.questionAnswerInput": {
-      "option_id": {
-        "type": "string",
-        "optional": true
-      },
-      "text": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.questionSettingsPutRequest": {
-      "answer_source": {
-        "type": "string"
-      },
-      "auto_answer_hard_to_reverse": {
-        "type": "*bool"
-      },
-      "auto_delegate": {
-        "type": "[]string"
-      },
-      "auto_permission_timeout_seconds": {
-        "type": "*int"
-      },
-      "autonomy_level": {
-        "type": "string"
-      },
-      "category_routes": {
-        "type": "map[string]string"
-      },
-      "delegation_grace_seconds": {
-        "type": "*int"
-      },
-      "safety_valve_categories": {
-        "type": "[]string"
       }
     },
     "controller.releaseHoldInput": {
@@ -17472,6 +17050,428 @@
         "type": "provenance.CommentStatus"
       }
     },
+    "question.AgentMetrics": {
+      "agent": {
+        "type": "string"
+      },
+      "asked": {
+        "type": "int"
+      },
+      "clarified": {
+        "type": "int"
+      },
+      "delegated": {
+        "type": "int"
+      },
+      "rejected": {
+        "type": "int"
+      },
+      "unclear": {
+        "type": "int"
+      },
+      "unclear_rate": {
+        "type": "int"
+      }
+    },
+    "question.AnswerInput": {
+      "option_id": {
+        "type": "string",
+        "optional": true
+      },
+      "text": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "question.AskOption": {
+      "consequence": {
+        "type": "string",
+        "optional": true
+      },
+      "label": {
+        "type": "string"
+      },
+      "recommended": {
+        "type": "bool",
+        "optional": true
+      }
+    },
+    "question.AskUserInput": {
+      "allow_text": {
+        "type": "*bool",
+        "optional": true
+      },
+      "blocks": {
+        "type": "[]string",
+        "optional": true
+      },
+      "category": {
+        "type": "string",
+        "optional": true
+      },
+      "context": {
+        "type": "string",
+        "optional": true
+      },
+      "impact": {
+        "type": "string",
+        "optional": true
+      },
+      "options": {
+        "type": "[]question.AskOption",
+        "optional": true
+      },
+      "question": {
+        "type": "string"
+      },
+      "rationale": {
+        "type": "string",
+        "optional": true
+      },
+      "reversibility": {
+        "type": "string",
+        "optional": true
+      },
+      "why_now": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "question.DecideInput": {
+      "option": {
+        "type": "string",
+        "optional": true
+      },
+      "question": {
+        "type": "string"
+      },
+      "rationale": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "question.Metrics": {
+      "agents": {
+        "type": "[]question.AgentMetrics"
+      },
+      "answered": {
+        "type": "int"
+      },
+      "answered_with_clarification": {
+        "type": "int"
+      },
+      "answered_without_clarification": {
+        "type": "int"
+      },
+      "asked": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      },
+      "delegated": {
+        "type": "int"
+      },
+      "delegation_overrides": {
+        "type": "int"
+      },
+      "median_blocked_seconds": {
+        "type": "float64"
+      },
+      "oldest_open_blocked_seconds": {
+        "type": "float64"
+      },
+      "open": {
+        "type": "int"
+      },
+      "p90_blocked_seconds": {
+        "type": "float64"
+      },
+      "prose_detected": {
+        "type": "int"
+      },
+      "prose_dismissed": {
+        "type": "int"
+      },
+      "rejected": {
+        "type": "int"
+      },
+      "total_blocked_seconds": {
+        "type": "float64"
+      }
+    },
+    "question.Settings": {
+      "answer_source": {
+        "type": "string"
+      },
+      "auto_answer_hard_to_reverse": {
+        "type": "bool"
+      },
+      "auto_delegate": {
+        "type": "[]string"
+      },
+      "auto_permission_timeout_seconds": {
+        "type": "int"
+      },
+      "autonomy_level": {
+        "type": "string"
+      },
+      "category_routes": {
+        "type": "map[string]string"
+      },
+      "delegation_grace_seconds": {
+        "type": "int"
+      },
+      "safety_valve_categories": {
+        "type": "[]string"
+      }
+    },
+    "question.View": {
+      "abandoned": {
+        "type": "bool",
+        "optional": true
+      },
+      "account_id": {
+        "type": "string",
+        "optional": true
+      },
+      "account_label": {
+        "type": "string",
+        "optional": true
+      },
+      "agent": {
+        "type": "string",
+        "optional": true
+      },
+      "allow_text": {
+        "type": "bool"
+      },
+      "answer": {
+        "type": "*store.QuestionAnswer",
+        "optional": true
+      },
+      "ask_count": {
+        "type": "int"
+      },
+      "blocked_since": {
+        "type": "time.Time"
+      },
+      "blocks": {
+        "type": "[]string",
+        "optional": true
+      },
+      "category": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_id": {
+        "type": "string"
+      },
+      "chat_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_title": {
+        "type": "string",
+        "optional": true
+      },
+      "checkpoint_ref": {
+        "type": "string",
+        "optional": true
+      },
+      "checkpoint_sha": {
+        "type": "string",
+        "optional": true
+      },
+      "checkpoint_workdir": {
+        "type": "string",
+        "optional": true
+      },
+      "closed_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "context": {
+        "type": "string",
+        "optional": true
+      },
+      "created_at": {
+        "type": "time.Time"
+      },
+      "delegation": {
+        "type": "*store.QuestionDelegation",
+        "optional": true
+      },
+      "elicitation_id": {
+        "type": "string",
+        "optional": true
+      },
+      "group_key": {
+        "type": "string",
+        "optional": true
+      },
+      "group_label": {
+        "type": "string",
+        "optional": true
+      },
+      "hard_stop": {
+        "type": "bool",
+        "optional": true
+      },
+      "hard_stop_reason": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "impact": {
+        "type": "string",
+        "optional": true
+      },
+      "issue_id": {
+        "type": "string",
+        "optional": true
+      },
+      "issue_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "kind": {
+        "type": "string"
+      },
+      "machine_name": {
+        "type": "string",
+        "optional": true
+      },
+      "messages": {
+        "type": "[]store.QuestionMessage"
+      },
+      "options": {
+        "type": "[]store.QuestionOption",
+        "optional": true
+      },
+      "orchestrator": {
+        "type": "bool",
+        "optional": true
+      },
+      "permission": {
+        "type": "*store.QuestionPermission",
+        "optional": true
+      },
+      "project_id": {
+        "type": "string",
+        "optional": true
+      },
+      "project_name": {
+        "type": "string",
+        "optional": true
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "rationale": {
+        "type": "string",
+        "optional": true
+      },
+      "recommendation": {
+        "type": "string",
+        "optional": true
+      },
+      "refs": {
+        "type": "[]store.QuestionRef",
+        "optional": true
+      },
+      "rejections": {
+        "type": "int",
+        "optional": true
+      },
+      "reversibility": {
+        "type": "string",
+        "optional": true
+      },
+      "sid": {
+        "type": "string"
+      },
+      "snoozed_until": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "source": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      },
+      "thread": {
+        "type": "*store.QuestionThread",
+        "optional": true
+      },
+      "thread_account_label": {
+        "type": "string",
+        "optional": true
+      },
+      "thread_machine_name": {
+        "type": "string",
+        "optional": true
+      },
+      "turn_id": {
+        "type": "string",
+        "optional": true
+      },
+      "updated_at": {
+        "type": "time.Time"
+      },
+      "why_now": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "question.escalateQuestionInput": {
+      "question": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "question/questionhttp.settingsPutRequest": {
+      "answer_source": {
+        "type": "string"
+      },
+      "auto_answer_hard_to_reverse": {
+        "type": "*bool"
+      },
+      "auto_delegate": {
+        "type": "[]string"
+      },
+      "auto_permission_timeout_seconds": {
+        "type": "*int"
+      },
+      "autonomy_level": {
+        "type": "string"
+      },
+      "category_routes": {
+        "type": "map[string]string"
+      },
+      "delegation_grace_seconds": {
+        "type": "*int"
+      },
+      "safety_valve_categories": {
+        "type": "[]string"
+      }
+    },
     "registry.Counts": {
       "blobs": {
         "type": "int64"
@@ -23462,6 +23462,14 @@
       "commit",
       "none",
       "snapshots"
+    ],
+    "question.AskEnd": [
+      "",
+      "abandoned",
+      "cancelled",
+      "shutdown",
+      "superseded",
+      "timeout"
     ],
     "registry.Action": [
       "delete",

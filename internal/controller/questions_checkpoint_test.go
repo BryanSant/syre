@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
+	"github.com/BryanSant/syre/internal/question"
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/store"
@@ -45,7 +46,7 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 	// Enable full_autopilot (recommendation-first) so auto-decision commits immediately.
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level": store.QuestionAutonomyFullAutopilot,
-		"answer_source":  QuestionAnswerSourceRecommendation,
+		"answer_source":  question.AnswerSourceRecommendation,
 	}); code != 200 {
 		t.Fatalf("put full_autopilot: %d %s", code, raw)
 	}
@@ -81,12 +82,12 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("GET question: %d %s", code, raw)
 	}
-	var view QuestionView
+	var view question.View
 	if err := json.Unmarshal(raw, &view); err != nil {
 		t.Fatal(err)
 	}
 	if view.CheckpointRef != wantRef || view.CheckpointSHA != headBefore {
-		t.Fatalf("QuestionView checkpoint mismatch: ref=%q sha=%q", view.CheckpointRef, view.CheckpointSHA)
+		t.Fatalf("question.View checkpoint mismatch: ref=%q sha=%q", view.CheckpointRef, view.CheckpointSHA)
 	}
 
 	// Simulate post-decision changes made by the agent after the auto-decision.
@@ -106,7 +107,7 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("POST revert: %d %s", code, raw)
 	}
-	var reverted QuestionView
+	var reverted question.View
 	if err := json.Unmarshal(raw, &reverted); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestQuestionDecisionCheckpointGraceWindowAndRollForward(t *testing.T) {
 	// Level 1 (auto_override) with 1s grace window captures checkpoint on commit.
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level":           store.QuestionAutonomyAutoOverride,
-		"answer_source":            QuestionAnswerSourceRecommendation,
+		"answer_source":            question.AnswerSourceRecommendation,
 		"delegation_grace_seconds": 1,
 	}); code != 200 {
 		t.Fatalf("put auto_override: %d %s", code, raw)

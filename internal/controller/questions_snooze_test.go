@@ -8,6 +8,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -53,7 +54,7 @@ func (cs *chatServer) askSame(t *testing.T, chat store.ChatSession) store.Questi
 
 func (cs *chatServer) ask(t *testing.T, chat store.ChatSession, prompt string) store.Question {
 	t.Helper()
-	q, reused, err := cs.h.createOrReuseQuestion(context.Background(), chat, store.Question{
+	q, reused, err := cs.h.questions.CreateOrReuse(context.Background(), chat, store.Question{
 		ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser, Prompt: prompt,
 		Options: []store.QuestionOption{{ID: "option_1", Label: "Yes"}, {ID: "option_2", Label: "No"}},
 	})
@@ -61,14 +62,14 @@ func (cs *chatServer) ask(t *testing.T, chat store.ChatSession, prompt string) s
 		t.Fatal(err)
 	}
 	if !reused {
-		cs.h.afterQuestionCreated(q)
+		cs.h.questions.AfterCreated(q)
 	}
 	return q
 }
 
 func (cs *chatServer) snooze(t *testing.T, q store.Question) {
 	t.Helper()
-	got, err := cs.h.snoozeQuestion(context.Background(), q.ID, time.Hour)
+	got, err := cs.h.questions.Snooze(context.Background(), q.ID, time.Hour)
 	if err != nil || got.SnoozedUntil == nil {
 		t.Fatalf("snooze: %+v %v", got.SnoozedUntil, err)
 	}
@@ -80,7 +81,7 @@ func (cs *chatServer) snoozed(t *testing.T, id string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return isSnoozed(q, time.Now())
+	return question.IsSnoozed(q, time.Now())
 }
 
 // stillSnoozed asserts the question stays snoozed. Wakes run inline with the activity
@@ -99,7 +100,7 @@ func (cs *chatServer) waitWoken(t *testing.T, id, by string) {
 }
 
 func questionPrompt(q store.Question) *protocol.AgentElicitation {
-	return &protocol.AgentElicitation{ID: questionElicitationID(q.ID), Kind: protocol.ElicitQuestion, Title: q.Prompt, QuestionID: q.ID}
+	return &protocol.AgentElicitation{ID: question.ElicitationID(q.ID), Kind: protocol.ElicitQuestion, Title: q.Prompt, QuestionID: q.ID}
 }
 
 func TestSnoozeNotWokenByInTurnStreaming(t *testing.T) {
@@ -109,7 +110,7 @@ func TestSnoozeNotWokenByInTurnStreaming(t *testing.T) {
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: questionPrompt(q)})
 	cs.snooze(t, q)
 	// The ask_user call gives up waiting; the agent streams on in the same turn, then ends it.
-	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: questionElicitationID(q.ID)}})
+	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: question.ElicitationID(q.ID)}})
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, Text: "Still "})
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: "thinking"})
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "tc1", Name: "Read"}})
@@ -117,7 +118,7 @@ func TestSnoozeNotWokenByInTurnStreaming(t *testing.T) {
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventUsage})
 	// Showing the snoozed question's own prompt again isn't new activity either.
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: questionPrompt(q)})
-	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: questionElicitationID(q.ID)}})
+	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: question.ElicitationID(q.ID)}})
 	// The asking turn ending: the agent still waits on the same question.
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"})
 	cs.stillSnoozed(t, q.ID, "in-turn streaming or the asking turn's end")
@@ -161,7 +162,7 @@ func TestSnoozeWokenByReaskAndNewQuestion(t *testing.T) {
 		t.Fatal("new question snoozed")
 	}
 	// The woken question is back among the active ones (oldest first).
-	views, err := cs.h.questionQueue(context.Background(), false, "")
+	views, err := cs.h.questions.Queue(context.Background(), false, "")
 	if err != nil || len(views) != 2 || views[0].ID != q.ID {
 		t.Fatalf("queue after wake: %d %v", len(views), err)
 	}

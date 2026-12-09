@@ -1,4 +1,4 @@
-package controller
+package question
 
 import (
 	"context"
@@ -25,8 +25,8 @@ import (
 // answers it writes the summary delivered with the answer. The hidden chat is discarded
 // once the question is answered or cancelled.
 
-// sideConversationSystemPrompt is the answerer's standing instruction.
-const sideConversationSystemPrompt = `You are answering a side conversation in Syre. The user is deciding how to answer a question an agent asked and wants to understand it first.
+// SideConversationSystemPrompt is the answerer's standing instruction.
+const SideConversationSystemPrompt = `You are answering a side conversation in Syre. The user is deciding how to answer a question an agent asked and wants to understand it first.
 Explain plainly and concretely: what things are (name issues, PRs and files with their titles), why the decision matters now, what each option leads to, and why the recommendation was made.
 You are read-only: you may read files and run read-only commands to answer, but never change anything and never act on the decision yourself.
 Keep answers short (a few sentences or bullets). When you can propose an answer, end with one line exactly like:
@@ -35,12 +35,12 @@ DRAFT ANSWER: <the exact option label, or a short free-text answer>`
 // summaryWait bounds how long delivery waits for the answerer's summary.
 var summaryWait = 90 * time.Second
 
-// errThreadBusy is returned when the answerer is still replying.
-var errThreadBusy = errors.New("the side conversation is still answering; wait for its reply")
+// ErrThreadBusy is returned when the answerer is still replying.
+var ErrThreadBusy = errors.New("the side conversation is still answering; wait for its reply")
 
 // threadHasUserMessages reports whether the user asked anything in the side conversation.
-func (h *Hub) threadHasUserMessages(ctx context.Context, questionID string) bool {
-	msgs, err := h.store.ListQuestionMessages(ctx, questionID)
+func (s *Service) threadHasUserMessages(ctx context.Context, questionID string) bool {
+	msgs, err := s.store.ListQuestionMessages(ctx, questionID)
 	if err != nil {
 		return false
 	}
@@ -52,90 +52,90 @@ func (h *Hub) threadHasUserMessages(ctx context.Context, questionID string) bool
 	return false
 }
 
-// askAboutQuestion sends the user's message to the question's side conversation,
+// AskAbout sends the user's message to the question's side conversation,
 // starting it (fork or orchestrator) on the first message.
-func (h *Hub) askAboutQuestion(ctx context.Context, id, text string) (store.Question, error) {
+func (s *Service) AskAbout(ctx context.Context, id, text string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return store.Question{}, errors.New("type what you want to know")
 	}
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, err
 	}
 	if !q.Pending() {
-		h.questions.mu.Unlock()
-		return q, errQuestionClosed
+		s.mu.Unlock()
+		return q, ErrClosed
 	}
 	first := q.Thread == nil || q.Thread.Discarded
 	if !first && q.Thread.Status == "working" {
-		h.questions.mu.Unlock()
-		return q, errThreadBusy
+		s.mu.Unlock()
+		return q, ErrThreadBusy
 	}
 	var answerer store.ChatSession
 	if first {
-		answerer, q.Thread, err = h.newThreadChat(ctx, q)
+		answerer, q.Thread, err = s.newThreadChat(ctx, q)
 		if err != nil {
-			h.questions.mu.Unlock()
+			s.mu.Unlock()
 			return q, err
 		}
-	} else if answerer, err = h.store.GetChatSession(ctx, q.Thread.ChatID); err != nil {
-		h.questions.mu.Unlock()
+	} else if answerer, err = s.store.GetChatSession(ctx, q.Thread.ChatID); err != nil {
+		s.mu.Unlock()
 		return q, err
 	}
 	q.Thread.Status = "working"
-	if err := h.store.UpdateQuestion(ctx, q); err != nil {
-		h.questions.mu.Unlock()
+	if err := s.store.UpdateQuestion(ctx, q); err != nil {
+		s.mu.Unlock()
 		return q, err
 	}
-	_, _ = h.store.AppendQuestionMessage(ctx, store.QuestionMessage{QuestionID: q.ID, Role: "user", Text: text})
-	h.questions.mu.Unlock()
-	h.broadcastQuestion(ctx, q)
+	_, _ = s.store.AppendQuestionMessage(ctx, store.QuestionMessage{QuestionID: q.ID, Role: "user", Text: text})
+	s.mu.Unlock()
+	s.broadcastQuestion(ctx, q)
 
-	prompt := h.threadPrompt(ctx, q, text, first)
-	if err := h.sendAgentChat(ctx, answerer, hubchat.SendRequest{SessionID: answerer.ID, Content: prompt}); err != nil {
-		h.threadFailed(ctx, q.ID, err.Error())
-		return h.questionByID(ctx, q.ID), err
+	prompt := s.threadPrompt(ctx, q, text, first)
+	if err := s.chats.Send(ctx, answerer, hubchat.SendRequest{SessionID: answerer.ID, Content: prompt}); err != nil {
+		s.threadFailed(ctx, q.ID, err.Error())
+		return s.questionByID(ctx, q.ID), err
 	}
-	return h.questionByID(ctx, q.ID), nil
+	return s.questionByID(ctx, q.ID), nil
 }
 
 // newThreadChat creates the hidden answerer chat: a fork of the asking session when its
-// agent can fork, else the orchestrator's agent. Caller holds h.questions.mu.
-func (h *Hub) newThreadChat(ctx context.Context, q store.Question) (store.ChatSession, *store.QuestionThread, error) {
-	asker, err := h.store.GetChatSession(ctx, q.ChatID)
+// agent can fork, else the orchestrator's agent. Caller holds s.mu.
+func (s *Service) newThreadChat(ctx context.Context, q store.Question) (store.ChatSession, *store.QuestionThread, error) {
+	asker, err := s.store.GetChatSession(ctx, q.ChatID)
 	if err != nil {
 		return store.ChatSession{}, nil, err
 	}
-	if ok, why := h.canFork(ctx, asker); ok {
-		return h.createThreadChat(ctx, q, asker, store.AnswererFork, "")
+	if ok, why := s.canFork(ctx, asker); ok {
+		return s.createThreadChat(ctx, q, asker, store.AnswererFork, "")
 	} else {
-		return h.createThreadChat(ctx, q, asker, store.AnswererOrchestrator, why)
+		return s.createThreadChat(ctx, q, asker, store.AnswererOrchestrator, why)
 	}
 }
 
 // canFork reports whether the asking chat's session can be forked, or why not.
-func (h *Hub) canFork(ctx context.Context, cs store.ChatSession) (bool, string) {
+func (s *Service) canFork(ctx context.Context, cs store.ChatSession) (bool, string) {
 	label := agentLabel(cs)
 	if cs.AgentSessionID == "" {
 		return false, label + " has no session to copy yet"
 	}
-	if h.workerConnFor(cs.WorkerID) == nil {
-		return false, h.workerLabel(ctx, cs.WorkerID) + " is not connected"
+	if !s.links.Linked(cs.WorkerID) {
+		return false, s.links.Label(ctx, cs.WorkerID) + " is not connected"
 	}
-	a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID)
+	a, ok := s.accounts.Lookup(ctx, cs.WorkerID, cs.Agent, cs.AccountID)
 	if !ok || !a.Fork {
 		return false, label + " can't fork a session"
 	}
 	return true, ""
 }
 
-// readOnlyMode returns the account's lowest-risk available approval mode (e.g. plan
+// ReadOnlyMode returns the account's lowest-risk available approval mode (e.g. plan
 // or auto), if any.
-func readOnlyMode(a protocol.AgentAccount) protocol.ApprovalMode {
+func ReadOnlyMode(a protocol.AgentAccount) protocol.ApprovalMode {
 	var best protocol.ApprovalMode
 	bestRisk := 1 << 30
 	for _, m := range a.Approvals {
@@ -146,8 +146,8 @@ func readOnlyMode(a protocol.AgentAccount) protocol.ApprovalMode {
 	return best
 }
 
-func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker store.ChatSession, answerer, note string) (store.ChatSession, *store.QuestionThread, error) {
-	sid, err := h.store.NewSID(ctx, ids.Chat)
+func (s *Service) createThreadChat(ctx context.Context, q store.Question, asker store.ChatSession, answerer, note string) (store.ChatSession, *store.QuestionThread, error) {
+	sid, err := s.store.NewSID(ctx, ids.Chat)
 	if err != nil {
 		return store.ChatSession{}, nil, err
 	}
@@ -161,19 +161,19 @@ func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker stor
 		cs.Model, cs.Effort, cs.Cwd = asker.Model, asker.Effort, asker.Cwd
 	} else {
 		// The orchestrator's agent (its chat's target), else the default agent.
-		if orch, ok := h.orchestratorChat(ctx); ok && orch.ID != asker.ID {
+		if orch, ok := s.orchestrators.Current(ctx); ok && orch.ID != asker.ID {
 			cs.WorkerID, cs.Agent, cs.AccountID, cs.Model = orch.WorkerID, orch.Agent, orch.AccountID, orch.Model
 		} else if asker.FleetTools {
 			cs.WorkerID, cs.Agent, cs.AccountID, cs.Model = asker.WorkerID, asker.Agent, asker.AccountID, asker.Model
 		}
-		h.resolveChatTarget(ctx, &cs)
+		s.chats.ResolveTarget(ctx, &cs)
 		cs.Cwd = "~"
 		if cs.WorkerID == asker.WorkerID && asker.Cwd != "" {
 			cs.Cwd = asker.Cwd
 		}
 	}
-	if a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
-		cs.ApprovalMode = readOnlyMode(a)
+	if a, ok := s.accounts.Lookup(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
+		cs.ApprovalMode = ReadOnlyMode(a)
 	}
 	if cs.WorkerID == "" || cs.Agent == "" {
 		return cs, nil, errors.New("no connected agent can answer a side conversation")
@@ -184,8 +184,8 @@ func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker stor
 	if cs.ProjectID == "" {
 		cs.ProjectID = store.DefaultProjectID
 	}
-	h.initNotesCursor(ctx, &cs)
-	if err := h.store.CreateChatSession(ctx, cs); err != nil {
+	s.work.InitNotesCursor(ctx, &cs)
+	if err := s.store.CreateChatSession(ctx, cs); err != nil {
 		return cs, nil, err
 	}
 	return cs, &store.QuestionThread{
@@ -194,27 +194,9 @@ func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker stor
 	}, nil
 }
 
-// orchestratorChat returns the current Orchestrator chat: the default one while it is
-// live, else the most recently active live Orchestrator chat. A chat detached by /clear
-// or New chat (dormant) or released to another client is never current: the chat that
-// replaced it is, so pulses and delegations follow the user to it.
-func (h *Hub) orchestratorChat(ctx context.Context) (store.ChatSession, bool) {
-	if id, _, _ := h.store.GetSetting(ctx, orchestratorChatSetting); id != "" {
-		if cs, err := h.store.GetChatSession(ctx, id); err == nil && liveOrchestratorChat(cs) {
-			return cs, true
-		}
-	}
-	for _, cs := range h.orchestratorChats(ctx) { // most recently active first
-		if liveOrchestratorChat(cs) {
-			return cs, true
-		}
-	}
-	return store.ChatSession{}, false
-}
-
-// liveOrchestratorChat reports whether cs is an Orchestrator chat Syre can hand work to:
+// LiveOrchestratorChat reports whether cs is an Orchestrator chat Syre can hand work to:
 // not detached (dormant) and not released to another client.
-func liveOrchestratorChat(cs store.ChatSession) bool {
+func LiveOrchestratorChat(cs store.ChatSession) bool {
 	if cs.Backend != store.ChatBackendAgent || !cs.FleetTools || cs.QuestionID != "" {
 		return false
 	}
@@ -229,7 +211,7 @@ func liveOrchestratorChat(cs store.ChatSession) bool {
 }
 
 // threadPrompt is the message sent to the answerer for one user message.
-func (h *Hub) threadPrompt(ctx context.Context, q store.Question, text string, first bool) string {
+func (s *Service) threadPrompt(ctx context.Context, q store.Question, text string, first bool) string {
 	reminder := "(Read-only. If you can propose an answer, end with a line: DRAFT ANSWER: <exact option label or short text>.)"
 	if !first {
 		return "The user asks: " + text + "\n" + reminder
@@ -242,7 +224,7 @@ func (h *Hub) threadPrompt(ctx context.Context, q store.Question, text string, f
 		b.WriteString("[Syre side conversation] An agent asked the user the question below and can't answer follow-up questions itself, so you answer for it from this context pack. Don't change anything.\n\n")
 		b.WriteString(questionText(q))
 		b.WriteString("\n\n")
-		b.WriteString(h.contextPack(ctx, q))
+		b.WriteString(s.contextPack(ctx, q))
 	}
 	b.WriteString("\n\nThe user asks: " + text + "\n" + reminder)
 	return b.String()
@@ -250,14 +232,14 @@ func (h *Hub) threadPrompt(ctx context.Context, q store.Question, text string, f
 
 // contextPack describes the asking session for the orchestrator fallback: who asked,
 // where, its goal, a recent transcript excerpt and the files it touched.
-func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
-	cs, err := h.store.GetChatSession(ctx, q.ChatID)
+func (s *Service) contextPack(ctx context.Context, q store.Question) string {
+	cs, err := s.store.GetChatSession(ctx, q.ChatID)
 	if err != nil {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Asked by: %s in chat %s (%q) on %s, working directory %s.\n", agentLabel(cs), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID), cs.Cwd)
-	evs, err := h.store.ListChatEvents(ctx, cs.ID, 0, 5000)
+	fmt.Fprintf(&b, "Asked by: %s in chat %s (%q) on %s, working directory %s.\n", agentLabel(cs), cs.SID, cs.Title, s.links.Label(ctx, cs.WorkerID), cs.Cwd)
+	evs, err := s.store.ListChatEvents(ctx, cs.ID, 0, 5000)
 	if err != nil {
 		return b.String()
 	}
@@ -273,7 +255,7 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 		switch ev.Kind {
 		case protocol.EventUserMessage:
 			t := ev.Text
-			if strings.HasPrefix(t, eventNotePrefix) {
+			if strings.HasPrefix(t, notePrefix) {
 				continue
 			}
 			if goal == "" {
@@ -326,15 +308,14 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 // threadMsg is one answerer message of the running turn (EventMessage replaces by id).
 type threadMsg struct{ id, text string }
 
-// onThreadChatEvent follows a hidden answerer chat: collects its reply, records it in
+// OnThreadChatEvent follows a hidden answerer chat: collects its reply, records it in
 // the side conversation when the turn ends (or hands it to a summary waiter), and falls
 // back to the orchestrator if a fork can't start. Runs under the hidden chat's lock.
-func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
+func (s *Service) OnThreadChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
 	switch ev.Kind {
 	case protocol.EventMessage:
-		h.questions.mu.Lock()
-		h.questions.init()
-		msgs := h.questions.threadText[cs.ID]
+		s.mu.Lock()
+		msgs := s.threadText[cs.ID]
 		replaced := false
 		for i := range msgs {
 			if ev.MessageID != "" && msgs[i].id == ev.MessageID {
@@ -344,44 +325,43 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 		if !replaced {
 			msgs = append(msgs, threadMsg{id: ev.MessageID, text: ev.Text})
 		}
-		h.questions.threadText[cs.ID] = msgs
-		h.questions.mu.Unlock()
+		s.threadText[cs.ID] = msgs
+		s.mu.Unlock()
 	case protocol.EventTurnEnd, protocol.EventError:
-		h.questions.mu.Lock()
-		h.questions.init()
+		s.mu.Lock()
 		var parts []string
-		for _, m := range h.questions.threadText[cs.ID] {
+		for _, m := range s.threadText[cs.ID] {
 			if t := strings.TrimSpace(m.text); t != "" {
 				parts = append(parts, t)
 			}
 		}
 		text := strings.Join(parts, "\n\n")
-		delete(h.questions.threadText, cs.ID)
-		if w := h.questions.summaryWaiters[cs.ID]; w != nil {
-			delete(h.questions.summaryWaiters, cs.ID)
-			h.questions.mu.Unlock()
+		delete(s.threadText, cs.ID)
+		if w := s.summaryWaiters[cs.ID]; w != nil {
+			delete(s.summaryWaiters, cs.ID)
+			s.mu.Unlock()
 			w <- text
 			return
 		}
-		q, err := h.store.GetQuestion(ctx, cs.QuestionID)
+		q, err := s.store.GetQuestion(ctx, cs.QuestionID)
 		if err != nil || q.Thread == nil || q.Thread.ChatID != cs.ID {
-			h.questions.mu.Unlock()
+			s.mu.Unlock()
 			return
 		}
 		failed := ev.Kind == protocol.EventError && text == ""
-		if failed && q.Thread.Answerer == store.AnswererFork && !h.hasAnswererMessage(ctx, q.ID) && q.Pending() {
+		if failed && q.Thread.Answerer == store.AnswererFork && !s.hasAnswererMessage(ctx, q.ID) && q.Pending() {
 			// The fork couldn't start (or answer): let the orchestrator answer instead.
 			reason := "the fork failed"
 			if ev.Error != nil {
 				reason = "the fork failed: " + textutil.Clip(ev.Error.Message, 200)
 			}
-			h.questions.mu.Unlock()
-			h.goBackground(func(bctx context.Context) { h.fallbackToOrchestrator(bctx, q.ID, reason) })
+			s.mu.Unlock()
+			s.bg.Go(func(bctx context.Context) { s.fallbackToOrchestrator(bctx, q.ID, reason) })
 			return
 		}
 		display, draft := parseDraft(text, q)
 		if display != "" {
-			_, _ = h.store.AppendQuestionMessage(ctx, store.QuestionMessage{QuestionID: q.ID, Role: "answerer", Text: display, TurnID: ev.TurnID})
+			_, _ = s.store.AppendQuestionMessage(ctx, store.QuestionMessage{QuestionID: q.ID, Role: "answerer", Text: display, TurnID: ev.TurnID})
 		}
 		q.Thread.Status = "idle"
 		if failed {
@@ -393,10 +373,10 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 		if draft != nil {
 			q.Thread.Draft = draft
 		}
-		err = h.store.UpdateQuestion(ctx, q)
-		h.questions.mu.Unlock()
+		err = s.store.UpdateQuestion(ctx, q)
+		s.mu.Unlock()
 		if err == nil {
-			h.broadcastQuestion(ctx, q)
+			s.broadcastQuestion(ctx, q)
 		}
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
@@ -406,8 +386,8 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 	}
 }
 
-func (h *Hub) hasAnswererMessage(ctx context.Context, questionID string) bool {
-	msgs, _ := h.store.ListQuestionMessages(ctx, questionID)
+func (s *Service) hasAnswererMessage(ctx context.Context, questionID string) bool {
+	msgs, _ := s.store.ListQuestionMessages(ctx, questionID)
 	for _, m := range msgs {
 		if m.Role == "answerer" {
 			return true
@@ -417,51 +397,51 @@ func (h *Hub) hasAnswererMessage(ctx context.Context, questionID string) bool {
 }
 
 // threadFailed marks the side conversation failed (the answerer could not be reached).
-func (h *Hub) threadFailed(ctx context.Context, id, why string) {
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+func (s *Service) threadFailed(ctx context.Context, id, why string) {
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err == nil && q.Thread != nil {
 		q.Thread.Status, q.Thread.Note = "failed", textutil.Clip(why, 300)
-		err = h.store.UpdateQuestion(ctx, q)
+		err = s.store.UpdateQuestion(ctx, q)
 	}
-	h.questions.mu.Unlock()
+	s.mu.Unlock()
 	if err == nil {
-		h.broadcastQuestion(ctx, q)
+		s.broadcastQuestion(ctx, q)
 	}
 }
 
 // fallbackToOrchestrator replaces a failed fork with the orchestrator and re-asks the
 // user's messages so far.
-func (h *Hub) fallbackToOrchestrator(ctx context.Context, id, reason string) {
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+func (s *Service) fallbackToOrchestrator(ctx context.Context, id, reason string) {
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil || !q.Pending() || q.Thread == nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return
 	}
-	asker, err := h.store.GetChatSession(ctx, q.ChatID)
+	asker, err := s.store.GetChatSession(ctx, q.ChatID)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	oldChat := q.Thread.ChatID
-	cs, thread, err := h.createThreadChat(ctx, q, asker, store.AnswererOrchestrator, textutil.Capitalize(reason)+"; the orchestrator answers instead.")
+	cs, thread, err := s.createThreadChat(ctx, q, asker, store.AnswererOrchestrator, textutil.Capitalize(reason)+"; the orchestrator answers instead.")
 	if err != nil {
-		h.questions.mu.Unlock()
-		h.threadFailed(ctx, id, reason+"; "+err.Error())
+		s.mu.Unlock()
+		s.threadFailed(ctx, id, reason+"; "+err.Error())
 		return
 	}
 	thread.Status = "working"
 	q.Thread = thread
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return
 	}
-	h.dropThreadChat(ctx, oldChat, true)
-	h.broadcastQuestion(ctx, q)
+	s.dropThreadChat(ctx, oldChat, true)
+	s.broadcastQuestion(ctx, q)
 	var asked []string
-	if msgs, err := h.store.ListQuestionMessages(ctx, q.ID); err == nil {
+	if msgs, err := s.store.ListQuestionMessages(ctx, q.ID); err == nil {
 		for _, m := range msgs {
 			if m.Role == "user" {
 				asked = append(asked, m.Text)
@@ -469,8 +449,8 @@ func (h *Hub) fallbackToOrchestrator(ctx context.Context, id, reason string) {
 		}
 	}
 	text := strings.Join(asked, "\n")
-	if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: h.threadPrompt(ctx, q, text, true)}); err != nil {
-		h.threadFailed(ctx, id, err.Error())
+	if err := s.chats.Send(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: s.threadPrompt(ctx, q, text, true)}); err != nil {
+		s.threadFailed(ctx, id, err.Error())
 	}
 }
 
@@ -523,25 +503,24 @@ func parseDraft(text string, q store.Question) (string, *store.QuestionDraft) {
 // threadSummary asks the answerer for the note delivered with the answer ("The user
 // asked …; after learning …, chose … because …"). It falls back to a plain summary when
 // the answerer can't write it in time.
-func (h *Hub) threadSummary(ctx context.Context, q store.Question) string {
-	fallback := h.plainSummary(ctx, q)
+func (s *Service) threadSummary(ctx context.Context, q store.Question) string {
+	fallback := s.plainSummary(ctx, q)
 	if q.Thread == nil {
 		return fallback
 	}
-	cs, err := h.store.GetChatSession(ctx, q.Thread.ChatID)
+	cs, err := s.store.GetChatSession(ctx, q.Thread.ChatID)
 	if err != nil || !cs.Status.Idle() {
 		return fallback
 	}
 	w := make(chan string, 1)
-	h.questions.mu.Lock()
-	h.questions.init()
-	h.questions.summaryWaiters[cs.ID] = w
-	h.questions.mu.Unlock()
+	s.mu.Lock()
+	s.summaryWaiters[cs.ID] = w
+	s.mu.Unlock()
 	prompt := fmt.Sprintf("[Syre] The user has now answered the original question with %s. Write the note the original agent will receive with the answer: "+
 		"one or two sentences, in the form \"The user asked <what they asked>; after learning <the key fact>, chose <the answer> because <their reason, if given or implied>.\" "+
 		"Reply with only that note.", answerChoiceText(q.Answer))
-	if err := h.sendAgentChat(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
-		h.dropSummaryWaiter(cs.ID)
+	if err := s.chats.Send(ctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
+		s.dropSummaryWaiter(cs.ID)
 		return fallback
 	}
 	t := time.NewTimer(summaryWait)
@@ -553,22 +532,22 @@ func (h *Hub) threadSummary(ctx context.Context, q store.Question) string {
 			return s
 		}
 	case <-t.C:
-		h.dropSummaryWaiter(cs.ID)
+		s.dropSummaryWaiter(cs.ID)
 	case <-ctx.Done():
-		h.dropSummaryWaiter(cs.ID)
+		s.dropSummaryWaiter(cs.ID)
 	}
 	return fallback
 }
 
-func (h *Hub) dropSummaryWaiter(chatID string) {
-	h.questions.mu.Lock()
-	delete(h.questions.summaryWaiters, chatID)
-	h.questions.mu.Unlock()
+func (s *Service) dropSummaryWaiter(chatID string) {
+	s.mu.Lock()
+	delete(s.summaryWaiters, chatID)
+	s.mu.Unlock()
 }
 
 // plainSummary summarizes a side conversation without the answerer.
-func (h *Hub) plainSummary(ctx context.Context, q store.Question) string {
-	msgs, _ := h.store.ListQuestionMessages(ctx, q.ID)
+func (s *Service) plainSummary(ctx context.Context, q store.Question) string {
+	msgs, _ := s.store.ListQuestionMessages(ctx, q.ID)
 	var asked []string
 	for _, m := range msgs {
 		if m.Role == "user" {
@@ -578,20 +557,20 @@ func (h *Hub) plainSummary(ctx context.Context, q store.Question) string {
 	if len(asked) == 0 {
 		return ""
 	}
-	s := fmt.Sprintf("The user asked %q", textutil.Clip(asked[0], 200))
+	sum := fmt.Sprintf("The user asked %q", textutil.Clip(asked[0], 200))
 	if len(asked) > 1 {
-		s += fmt.Sprintf(" and %d follow-up question(s)", len(asked)-1)
+		sum += fmt.Sprintf(" and %d follow-up question(s)", len(asked)-1)
 	}
-	return s + " before choosing " + answerChoiceText(q.Answer) + "."
+	return sum + " before choosing " + answerChoiceText(q.Answer) + "."
 }
 
 // discardThread closes and deletes a question's answerer chat (and, for a fork, what
 // the agent stored for it) once the question no longer needs it.
-func (h *Hub) discardThread(ctx context.Context, id string) {
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+func (s *Service) discardThread(ctx context.Context, id string) {
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil || q.Thread == nil || q.Thread.Discarded {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	chatID := q.Thread.ChatID
@@ -599,40 +578,28 @@ func (h *Hub) discardThread(ctx context.Context, id string) {
 	if q.Thread.Status == "working" {
 		q.Thread.Status = "idle"
 	}
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return
 	}
-	h.dropThreadChat(ctx, chatID, true)
-	h.broadcastQuestion(ctx, q)
+	s.dropThreadChat(ctx, chatID, true)
+	s.broadcastQuestion(ctx, q)
 }
 
 // dropThreadChat ends a hidden answerer chat's engine (discarding its session) and
 // deletes the chat.
-func (h *Hub) dropThreadChat(ctx context.Context, chatID string, discard bool) {
-	cs, err := h.store.GetChatSession(ctx, chatID)
+func (s *Service) dropThreadChat(ctx context.Context, chatID string, discard bool) {
+	cs, err := s.store.GetChatSession(ctx, chatID)
 	if err != nil || cs.QuestionID == "" {
 		return
 	}
-	if wc := h.workerConnFor(cs.WorkerID); wc != nil {
-		h.sendWorkerJSON(wc, protocol.MsgAgentChatClose, protocol.AgentChatClose{ChatID: chatID, Discard: discard})
-	}
-	h.questions.mu.Lock()
-	delete(h.questions.threadText, chatID)
-	h.questions.mu.Unlock()
-	h.mu.Lock()
-	rt := h.agentChats[chatID]
-	delete(h.agentChats, chatID)
-	h.mu.Unlock()
-	if rt != nil {
-		rt.mu.Lock()
-		srv := rt.mcpSrv
-		rt.mcpSrv = nil
-		rt.mu.Unlock()
-		closeMCPServerSessions(srv)
-	}
-	if err := h.store.DeleteChatSession(ctx, chatID); err != nil {
-		h.logger.Warn("delete side-conversation chat failed", "chat_id", chatID, "err", err)
+	_ = s.links.Send(cs.WorkerID, protocol.MsgAgentChatClose, protocol.AgentChatClose{ChatID: chatID, Discard: discard})
+	s.mu.Lock()
+	delete(s.threadText, chatID)
+	s.mu.Unlock()
+	s.chats.Forget(chatID)
+	if err := s.store.DeleteChatSession(ctx, chatID); err != nil {
+		s.logger.Warn("delete side-conversation chat failed", "chat_id", chatID, "err", err)
 	}
 }

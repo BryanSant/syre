@@ -832,7 +832,7 @@ func (h *Hub) commentAsSyre(ctx context.Context, issueID, body string) error {
 		return err
 	}
 	h.appendIssueEvent(ctx, issueID, incidentCaller, store.IssueEventCommented, map[string]any{"comment_id": created.ID, "kind": created.Kind})
-	h.issueCommented(ctx, issueID)
+	h.questions.IssueCommented(ctx, issueID)
 	return nil
 }
 

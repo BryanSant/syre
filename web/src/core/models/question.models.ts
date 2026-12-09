@@ -1,7 +1,7 @@
 /**
  * Questions (PRD §5.8b): every question an agent asks — ask_user and the agents' own
  * question and permission prompts — as hub objects in one fleet-wide queue. Mirrors
- * internal/store/questions.go and controller.QuestionView.
+ * internal/store/questions.go and question.View.
  */
 
 import type { OptionKind, PermissionAction } from './agent-chat.models';

@@ -1,4 +1,4 @@
-package controller
+package question
 
 import (
 	"context"
@@ -500,9 +500,9 @@ func proseContext(tail []prosePara, prompt string) string {
 
 // --- hub integration --------------------------------------------------------------------
 
-// turnAssistantText returns the final assistant prose of ev's turn (before ev.Seq).
-func (h *Hub) turnAssistantText(ctx context.Context, chatID string, ev protocol.AgentChatEvent) string {
-	evs, err := h.store.ListChatEventsBefore(ctx, chatID, ev.Seq, 100)
+// TurnAssistantText returns the final assistant prose of ev's turn (before ev.Seq).
+func (s *Service) TurnAssistantText(ctx context.Context, chatID string, ev protocol.AgentChatEvent) string {
+	evs, err := s.store.ListChatEventsBefore(ctx, chatID, ev.Seq, 100)
 	if err != nil || len(evs) == 0 {
 		return ""
 	}
@@ -547,10 +547,10 @@ func (h *Hub) turnAssistantText(ctx context.Context, chatID string, ev protocol.
 	return b.String()
 }
 
-// detectAndCreateProseQuestion inspects a completed agent turn and, if its closing prose
+// CreateFromProse inspects a completed agent turn and, if its closing prose
 // asks the user a question without an existing open ask_user/elicitation question, creates
 // a Needs-you question with source = "prose".
-func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
+func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
 	if cs.QuestionID != "" || cs.Backend != store.ChatBackendAgent {
 		return
 	}
@@ -560,7 +560,7 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 	if cs.Origin == store.ChatOriginReview {
 		return
 	}
-	text := h.turnAssistantText(ctx, cs.ID, ev)
+	text := s.TurnAssistantText(ctx, cs.ID, ev)
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -570,21 +570,21 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 	}
 
 	ctx = context.WithoutCancel(ctx)
-	h.questions.mu.Lock()
-	existing, err := h.store.ListQuestions(ctx, store.QuestionFilter{
+	s.mu.Lock()
+	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		ChatID:   cs.ID,
 		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
 		Limit:    50,
 	})
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	var staleProse []store.Question
 	for _, e := range existing {
 		if e.Source != store.QuestionSourceProse {
 			// An explicit ask_user or native elicitation is already open: don't duplicate.
-			h.questions.mu.Unlock()
+			s.mu.Unlock()
 			return
 		}
 		staleProse = append(staleProse, e)
@@ -596,9 +596,9 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 		if old.Delegation != nil && old.Delegation.State == store.DelegationPending {
 			old.Delegation.State, old.Delegation.Note = store.DelegationFailed, "replaced by a newer reply"
 		}
-		h.stopDelegationTimer(old.ID)
-		if err := h.store.UpdateQuestion(ctx, old); err != nil {
-			h.logger.Warn("expire prior prose question failed", "question", old.SID, "err", err)
+		s.stopDelegationTimer(old.ID)
+		if err := s.store.UpdateQuestion(ctx, old); err != nil {
+			s.logger.Warn("expire prior prose question failed", "question", old.SID, "err", err)
 		}
 	}
 
@@ -618,38 +618,38 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 	if ev.TurnID != "" {
 		q.ElicitationID = proseTurnPrefix + ev.TurnID
 	}
-	q.Blocks = h.derivedBlocks(ctx, cs)
-	q.Refs = h.questionRefs(ctx, q.Prompt, q.Context)
+	q.Blocks = s.derivedBlocks(ctx, cs)
+	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
 	q.GroupKey = questionGroupKey(q, cs)
-	created, err := h.store.CreateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	created, err := s.store.CreateQuestion(ctx, q)
+	s.mu.Unlock()
 
 	for _, old := range staleProse {
-		h.broadcastQuestion(ctx, old)
-		h.discardThread(ctx, old.ID)
+		s.broadcastQuestion(ctx, old)
+		s.discardThread(ctx, old.ID)
 	}
 	if err != nil {
-		h.logger.Warn("store prose question failed", "chat_id", cs.ID, "err", err)
+		s.logger.Warn("store prose question failed", "chat_id", cs.ID, "err", err)
 		return
 	}
-	h.afterQuestionCreated(created)
-	h.markChatWaitingForQuestion(ctx, created)
+	s.AfterCreated(created)
+	s.markChatWaitingForQuestion(ctx, created)
 }
 
-// closeProseQuestionsOnTurnStart closes any open prose questions on chatID when a new turn
+// CloseProseOnTurnStart closes any open prose questions on chatID when a new turn
 // starts, and expires any abandoned ask_user questions when the user sends a new message.
 // A direct user reply marks prose questions answered (delivered via chat); a system-initiated
 // turn expires prose questions.
-func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text string, causedBy store.Cause) {
+func (s *Service) CloseProseOnTurnStart(ctx context.Context, chatID, text string, causedBy store.Cause) {
 	ctx = context.WithoutCancel(ctx)
-	h.questions.mu.Lock()
-	existing, err := h.store.ListQuestions(ctx, store.QuestionFilter{
+	s.mu.Lock()
+	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		ChatID:   chatID,
 		Statuses: []string{store.QuestionOpen, store.QuestionDelegated},
 		Limit:    50,
 	})
 	if err != nil || len(existing) == 0 {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	now := time.Now().UTC()
@@ -686,18 +686,18 @@ func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text s
 		}
 		q.SnoozedUntil = nil
 		q.ClosedAt = &now
-		h.stopDelegationTimer(q.ID)
-		if err := h.store.UpdateQuestion(ctx, q); err != nil {
-			h.logger.Warn("close question on turn start failed", "question", q.SID, "err", err)
+		s.stopDelegationTimer(q.ID)
+		if err := s.store.UpdateQuestion(ctx, q); err != nil {
+			s.logger.Warn("close question on turn start failed", "question", q.SID, "err", err)
 			continue
 		}
 		closed = append(closed, q)
 	}
-	h.questions.mu.Unlock()
+	s.mu.Unlock()
 	for _, q := range closed {
-		h.broadcastQuestion(ctx, q)
-		h.resolveQuestionCard(ctx, q)
-		h.discardThread(ctx, q.ID)
+		s.broadcastQuestion(ctx, q)
+		s.resolveQuestionCard(ctx, q)
+		s.discardThread(ctx, q.ID)
 	}
 }
 
@@ -708,36 +708,36 @@ func isQuestionDismissible(q store.Question) bool {
 	return q.Source == store.QuestionSourceProse || (q.Source == store.QuestionSourceAskUser && q.Abandoned)
 }
 
-// dismissQuestion closes a guessed prose question or an abandoned ask_user question
+// Dismiss closes a guessed prose question or an abandoned ask_user question
 // without messaging the agent and records dismissal telemetry.
-func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, error) {
+func (s *Service) Dismiss(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	causedBy := cause.From(ctx)
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, err
 	}
 	if !isQuestionDismissible(q) {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, errQuestionNotDismissible
 	}
 	if !q.Pending() {
-		h.questions.mu.Unlock()
-		return q, errQuestionClosed
+		s.mu.Unlock()
+		return q, ErrClosed
 	}
-	if err := h.closeQuestionLocked(ctx, &q, store.QuestionDismissed, "dismissed by the user"); err != nil {
-		h.questions.mu.Unlock()
+	if err := s.closeQuestionLocked(ctx, &q, store.QuestionDismissed, "dismissed by the user"); err != nil {
+		s.mu.Unlock()
 		return q, err
 	}
-	h.questions.mu.Unlock()
-	h.afterQuestionClosed(ctx, q)
+	s.mu.Unlock()
+	s.afterQuestionClosed(ctx, q)
 	kindLabel := "prose question"
 	if q.Source != store.QuestionSourceProse {
 		kindLabel = "abandoned question"
 	}
-	h.recordFleetEvent(ctx, store.FleetEvent{
+	s.timeline.Record(ctx, store.FleetEvent{
 		Kind:     store.EventKindQuestion,
 		Action:   "dismissed",
 		Cause:    causedBy,
@@ -753,16 +753,16 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 // chat (with any side-conversation summary prepended). The answer is only marked delivered
 // once the turn went out: when the machine is offline or the send fails it stays
 // undelivered and goes as a note with the chat's next prompt.
-func (h *Hub) deliverProseAnswer(ctx context.Context, q store.Question) {
-	cs, err := h.store.GetChatSession(ctx, q.ChatID)
+func (s *Service) deliverProseAnswer(ctx context.Context, q store.Question) {
+	cs, err := s.store.GetChatSession(ctx, q.ChatID)
 	if err != nil {
 		return
 	}
-	if h.workerConnFor(cs.WorkerID) == nil {
-		h.logger.Warn("prose question answer waits for the chat's next prompt: worker not connected", "question", q.SID)
+	if !s.links.Linked(cs.WorkerID) {
+		s.logger.Warn("prose question answer waits for the chat's next prompt: worker not connected", "question", q.SID)
 		return
 	}
-	cur, ok := h.claimDelivery(ctx, q.ID, store.DeliveryChat)
+	cur, ok := s.claimDelivery(ctx, q.ID, store.DeliveryChat)
 	if !ok {
 		return
 	}
@@ -771,14 +771,14 @@ func (h *Hub) deliverProseAnswer(ctx context.Context, q store.Question) {
 		return
 	}
 	dctx := cause.With(ctx, cur.Answer.By)
-	if err := h.sendAgentChat(dctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: content}); err != nil {
-		h.logger.Warn("prose question answer delivery failed; it goes with the chat's next prompt", "question", cur.SID, "chat_id", cs.ID, "err", err)
-		if back, ok := h.unclaimDelivery(ctx, cur.ID, store.DeliveryChat); ok {
-			h.broadcastQuestion(ctx, back)
+	if err := s.chats.Send(dctx, cs, hubchat.SendRequest{SessionID: cs.ID, Content: content}); err != nil {
+		s.logger.Warn("prose question answer delivery failed; it goes with the chat's next prompt", "question", cur.SID, "chat_id", cs.ID, "err", err)
+		if back, ok := s.unclaimDelivery(ctx, cur.ID, store.DeliveryChat); ok {
+			s.broadcastQuestion(ctx, back)
 		}
 		return
 	}
-	h.broadcastQuestion(ctx, cur)
+	s.broadcastQuestion(ctx, cur)
 }
 
 func proseAnswerMessage(q store.Question) string {

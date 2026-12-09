@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -89,15 +90,15 @@ type UserRequestView struct {
 // userRequestView enriches a request with its machine/chat metadata and blocking impact
 // using the same scale as QuestionView (1 for blocking the asking session, +2 when it
 // blocks the orchestrator).
-func (h *Hub) userRequestView(ctx context.Context, v *viewContext, r store.UserRequest) UserRequestView {
-	v.load(ctx)
+func (h *Hub) userRequestView(ctx context.Context, v *question.ViewContext, r store.UserRequest) UserRequestView {
+	v.Load(ctx)
 	out := UserRequestView{
 		UserRequest: r,
-		MachineName: v.workers[r.WorkerID],
+		MachineName: v.MachineName(r.WorkerID),
 	}
 	impact := 1
 	if r.ChatID != "" {
-		if cs := v.chat(ctx, r.ChatID); cs != nil {
+		if cs := v.Chat(ctx, r.ChatID); cs != nil {
 			out.ChatSID = cs.SID
 			out.ChatTitle = cs.Title
 			out.Orchestrator = cs.FleetTools
@@ -137,7 +138,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	causedBy := cause.From(ctx)
 	causedBy.RequestID = req.ID
 	where := h.workerLabel(ctx, workerID)
-	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.newViewContext(), req))
+	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.questions.NewViewContext(), req))
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindRequest, Action: "created", Cause: causedBy, WorkerID: workerID, ChatID: chatID,
 		Summary:  fmt.Sprintf("Chat %s (%s) asked the user to act on %s: %s (request %s)", cs.SID, cs.Title, where, desc, req.SID),
@@ -147,7 +148,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	// The request shows as a question in the chat too, answered by the request's
 	// resolution from wherever it comes (this card, the requests list, a terminal command).
 	askID := "req-" + req.ID
-	ask := &pendingAsk{answer: make(chan askAnswer, 1)}
+	ask := question.NewPendingAsk("")
 	rt := h.chatRT(chatID)
 	rt.mu.Lock()
 	rt.asks[askID] = ask
@@ -171,15 +172,15 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	var ans askAnswer
+	var ans question.AskAnswer
 	select {
-	case ans = <-ask.answer:
+	case ans = <-ask.Answer:
 	case <-timer.C:
-		ans = askAnswer{reason: "timeout"}
+		ans = question.AskAnswer{Reason: question.AskTimeout}
 	case <-ctx.Done():
-		ans = askAnswer{reason: "cancelled"}
+		ans = question.AskAnswer{Reason: question.AskCancelled}
 	case <-h.ctx.Done():
-		ans = askAnswer{reason: "shutdown"}
+		ans = question.AskAnswer{Reason: question.AskShutdown}
 	}
 	rt.mu.Lock()
 	delete(rt.asks, askID)
@@ -187,22 +188,22 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK,
 		Elicitation: &protocol.AgentElicitation{ID: askID, Kind: protocol.ElicitQuestion, Title: title}}, hubchat.EmitOpts{})
 
-	if ans.reason == "" {
+	if ans.Reason == question.AskAnswered {
 		// Answered on the chat card: resolve the request unless another path already did.
 		status := store.RequestDone
-		if ans.optionID == requestOptionDeclined {
+		if ans.OptionID == requestOptionDeclined {
 			status = store.RequestDeclined
 		}
 		if cur, err := h.store.GetUserRequest(ctx, req.ID); err == nil && cur.Status == store.RequestOpen {
 			_, _ = h.resolveRequest(cause.With(ctx, store.Cause{Actor: store.ActorUser, Source: store.SourceUI, Confidence: store.ConfidenceCertain, RequestID: req.ID}),
-				req.ID, status, strings.TrimSpace(ans.text), "")
+				req.ID, status, strings.TrimSpace(ans.Text), "")
 		}
 	}
 	cur, err := h.store.GetUserRequest(ctx, req.ID)
 	if err != nil {
 		return "", err
 	}
-	return requestOutcomeText(cur, ans.reason), nil
+	return requestOutcomeText(cur, string(ans.Reason)), nil
 }
 
 // requestOutcomeText tells the agent how its request ended.
@@ -265,7 +266,7 @@ func (h *Hub) resolveRequest(ctx context.Context, id, status, resolution, comman
 	if !ok {
 		return req, nil
 	}
-	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.newViewContext(), req))
+	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.questions.NewViewContext(), req))
 	verb := map[string]string{store.RequestDone: "done", store.RequestDeclined: "declined", store.RequestCanceled: "canceled"}[status]
 	msg := fmt.Sprintf("Request %s (%s) marked %s by %s", req.SID, req.Description, verb, cause.DescribeActor(causedBy))
 	if resolution != "" {
@@ -283,7 +284,7 @@ func (h *Hub) resolveRequest(ctx context.Context, id, status, resolution, comman
 		delete(rt.asks, "req-"+req.ID)
 		rt.mu.Unlock()
 		if ask != nil {
-			ask.answer <- askAnswer{optionID: status, text: resolution}
+			ask.Answer <- question.AskAnswer{OptionID: status, Text: resolution}
 		}
 	}
 	return req, nil
@@ -362,7 +363,7 @@ func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	v := s.hub.newViewContext()
+	v := s.hub.questions.NewViewContext()
 	views := make([]UserRequestView, 0, len(reqs))
 	for _, req := range reqs {
 		views = append(views, s.hub.userRequestView(r.Context(), v, req))
@@ -395,7 +396,7 @@ func (s *Server) handleResolveRequest(w http.ResponseWriter, r *http.Request) {
 	s.hub.recordAudit(r.Context(), store.AuditEvent{Action: AuditRequestResolve, WorkerID: req.WorkerID,
 		Message:  fmt.Sprintf("Marked request %s %s", req.SID, status),
 		MetaJSON: audit.Meta(map[string]any{"request_id": req.ID, "status": status})})
-	hubapi.WriteJSON(w, http.StatusOK, s.hub.userRequestView(r.Context(), s.hub.newViewContext(), req))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.userRequestView(r.Context(), s.hub.questions.NewViewContext(), req))
 }
 
 // handleListFleetEvents serves GET /api/events (newest first).

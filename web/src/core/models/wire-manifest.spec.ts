@@ -36,6 +36,7 @@ const sources = import.meta.glob<string>('/src/**/*.models.ts', {
 // Go type on the wire (a browser-side shape).
 const GO_NAME: Record<string, string | null> = {
   AgentChatCreateRequest: 'controller.createChatRequest',
+  AgentQuestionMetrics: 'question.AgentMetrics',
   AuditQuery: 'fleetapi.ListAuditInput',
   BlameRange: 'provenance.Range',
   ChangeGuide: 'review.Guide',
@@ -90,7 +91,10 @@ const GO_NAME: Record<string, string | null> = {
   PipelineStepTail: 'pipeline/pipelinehttp.StepTail',
   PlacementRejection: 'fleetapi.Rejection',
   PolicyDirective: 'store.Directive',
-  QuestionSettingsUpdate: 'controller.questionSettingsPutRequest',
+  QuestionMetrics: 'question.Metrics',
+  QuestionSettings: 'question.Settings',
+  QuestionSettingsUpdate: 'question/questionhttp.settingsPutRequest',
+  QuestionView: 'question.View',
   ProvenanceComment: 'provenance.ReviewComment',
   ProvenanceHunk: 'provenance.Hunk',
   ProvenanceMerge: 'provenance.Merge',

@@ -801,7 +801,7 @@ func (h *Hub) stallStep(ctx context.Context, chatID string, cfg stallConfig) {
 	rt.mu.Unlock()
 	in.question = cs.Status == protocol.ChatStatusAwaitingDecision || asks > 0
 	if !in.question && cs.IssueID == "" {
-		_, in.question = h.pendingChatQuestion(ctx, chatID)
+		_, in.question = h.questions.PendingChatQuestion(ctx, chatID)
 	}
 	if t := cs.TaskID; t != "" {
 		if task, err := h.store.GetTask(ctx, t); err == nil && task.TurnEndedAt != nil {

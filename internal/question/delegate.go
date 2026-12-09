@@ -1,4 +1,4 @@
-package controller
+package question
 
 import (
 	"context"
@@ -46,7 +46,7 @@ const (
 	DecisionRouteHumanOnly           = "human_only"           // always halt for human review with no countdown
 )
 
-func validDecisionRoute(target string) bool {
+func ValidDecisionRoute(target string) bool {
 	switch target {
 	case DecisionRouteLocalRecommendation, DecisionRouteOrchestrator, DecisionRouteHumanOnly:
 		return true
@@ -69,9 +69,9 @@ var defaultCategoryRoutes = map[string]string{
 
 // Question answer sources for automatic decisions.
 const (
-	QuestionAnswerSourceRecommendation = "recommendation"  // use asking agent's recommendation (0 tokens, instant); fallback to orchestrator
-	QuestionAnswerSourceOrchestrator   = "orchestrator"    // always delegate to orchestrator chat for review
-	QuestionAnswerSourceAutoPermission = "auto_permission" // Auto-mode permission countdown auto-approval (allow_once)
+	AnswerSourceRecommendation = "recommendation"  // use asking agent's recommendation (0 tokens, instant); fallback to orchestrator
+	AnswerSourceOrchestrator   = "orchestrator"    // always delegate to orchestrator chat for review
+	AnswerSourceAutoPermission = "auto_permission" // Auto-mode permission countdown auto-approval (allow_once)
 )
 
 // DefaultAutoPermissionTimeoutSeconds is the default countdown for Auto-mode permission prompts.
@@ -81,7 +81,7 @@ const DefaultAutoPermissionTimeoutSeconds = 90
 // 0 (Off — waits forever), 10s, 30s, 60s, 90s (default), 120s (2m), 300s (5m).
 var ValidAutoPermissionTimeouts = []int{0, 10, 30, 60, 90, 120, 300}
 
-func validAutoPermissionTimeout(seconds int) bool {
+func ValidAutoPermissionTimeout(seconds int) bool {
 	return slices.Contains(ValidAutoPermissionTimeouts, seconds)
 }
 
@@ -91,8 +91,8 @@ var defaultSafetyValveCategories = []string{"risk", "policy"}
 // defaultDelegationGrace is how long an auto-override or delegated decision waits for an override.
 var defaultDelegationGrace = 10 * time.Minute
 
-// QuestionSettings are the question preferences (GET/PUT /api/questions/settings).
-type QuestionSettings struct {
+// Settings are the question preferences (GET/PUT /api/questions/settings).
+type Settings struct {
 	// AutonomyLevel is the fleet-wide default question autonomy level:
 	// "manual" (Level 0, default), "auto_override" (Level 1), or "full_autopilot" (Level 2).
 	AutonomyLevel string `json:"autonomy_level"`
@@ -120,10 +120,10 @@ type QuestionSettings struct {
 	AutoPermissionTimeoutSeconds int `json:"auto_permission_timeout_seconds"`
 }
 
-func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
-	out := QuestionSettings{
+func (s *Service) Settings(ctx context.Context) Settings {
+	out := Settings{
 		AutonomyLevel:                store.QuestionAutonomyManual,
-		AnswerSource:                 QuestionAnswerSourceRecommendation,
+		AnswerSource:                 AnswerSourceRecommendation,
 		SafetyValveCategories:        append([]string(nil), defaultSafetyValveCategories...),
 		CategoryRoutes:               maps.Clone(defaultCategoryRoutes),
 		AutoAnswerHardToReverse:      false,
@@ -131,11 +131,11 @@ func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 		DelegationGraceSeconds:       int(defaultDelegationGrace / time.Second),
 		AutoPermissionTimeoutSeconds: DefaultAutoPermissionTimeoutSeconds,
 	}
-	saved, _ := h.store.GetAllSettings(ctx)
+	saved, _ := s.store.GetAllSettings(ctx)
 	if lvl := store.NormalizeQuestionAutonomy(saved[settingQuestionAutonomyLevel]); lvl != "" && store.ValidQuestionAutonomy(lvl) {
 		out.AutonomyLevel = lvl
 	}
-	if src := strings.ToLower(strings.TrimSpace(saved[settingQuestionAnswerSource])); src == QuestionAnswerSourceRecommendation || src == QuestionAnswerSourceOrchestrator {
+	if src := strings.ToLower(strings.TrimSpace(saved[settingQuestionAnswerSource])); src == AnswerSourceRecommendation || src == AnswerSourceOrchestrator {
 		out.AnswerSource = src
 	}
 	if raw, ok := saved[settingQuestionSafetyValve]; ok {
@@ -153,7 +153,7 @@ func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 			for k, v := range parsed {
 				cat := strings.ToLower(strings.TrimSpace(k))
 				route := strings.ToLower(strings.TrimSpace(v))
-				if cat != "" && validDecisionRoute(route) {
+				if cat != "" && ValidDecisionRoute(route) {
 					out.CategoryRoutes[cat] = route
 				}
 			}
@@ -171,30 +171,30 @@ func (h *Hub) questionSettings(ctx context.Context) QuestionSettings {
 		out.DelegationGraceSeconds = n
 	}
 	if raw, ok := saved[settingQuestionAutoPermTimeout]; ok {
-		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && validAutoPermissionTimeout(n) {
+		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && ValidAutoPermissionTimeout(n) {
 			out.AutoPermissionTimeoutSeconds = n
 		}
 	}
 	return out
 }
 
-func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (QuestionSettings, error) {
-	cur := h.questionSettings(ctx)
-	level := store.NormalizeQuestionAutonomy(s.AutonomyLevel)
+func (s *Service) SaveSettings(ctx context.Context, in Settings) (Settings, error) {
+	cur := s.Settings(ctx)
+	level := store.NormalizeQuestionAutonomy(in.AutonomyLevel)
 	if level == "" {
 		level = cur.AutonomyLevel
 	} else if !store.ValidQuestionAutonomy(level) {
-		return s, errors.New("autonomy_level must be manual, auto_override, or full_autopilot")
+		return in, errors.New("autonomy_level must be manual, auto_override, or full_autopilot")
 	}
-	source := strings.ToLower(strings.TrimSpace(s.AnswerSource))
+	source := strings.ToLower(strings.TrimSpace(in.AnswerSource))
 	if source == "" {
 		source = cur.AnswerSource
-	} else if source != QuestionAnswerSourceRecommendation && source != QuestionAnswerSourceOrchestrator {
-		return s, errors.New("answer_source must be recommendation or orchestrator")
+	} else if source != AnswerSourceRecommendation && source != AnswerSourceOrchestrator {
+		return in, errors.New("answer_source must be recommendation or orchestrator")
 	}
 	var safety []string
-	if s.SafetyValveCategories != nil {
-		for _, c := range s.SafetyValveCategories {
+	if in.SafetyValveCategories != nil {
+		for _, c := range in.SafetyValveCategories {
 			if c = strings.ToLower(strings.TrimSpace(c)); c != "" && !slices.Contains(safety, c) {
 				safety = append(safety, c)
 			}
@@ -203,16 +203,16 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 		safety = cur.SafetyValveCategories
 	}
 	var routes map[string]string
-	if s.CategoryRoutes != nil {
-		routes = make(map[string]string, len(s.CategoryRoutes))
-		for k, v := range s.CategoryRoutes {
+	if in.CategoryRoutes != nil {
+		routes = make(map[string]string, len(in.CategoryRoutes))
+		for k, v := range in.CategoryRoutes {
 			cat := strings.ToLower(strings.TrimSpace(k))
 			if cat == "" {
-				return s, errors.New("category_routes keys must be non-empty category names")
+				return in, errors.New("category_routes keys must be non-empty category names")
 			}
 			route := strings.ToLower(strings.TrimSpace(v))
-			if !validDecisionRoute(route) {
-				return s, fmt.Errorf("category_routes[%q] must be local_recommendation, orchestrator, or human_only", cat)
+			if !ValidDecisionRoute(route) {
+				return in, fmt.Errorf("category_routes[%q] must be local_recommendation, orchestrator, or human_only", cat)
 			}
 			routes[cat] = route
 		}
@@ -221,11 +221,11 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 	}
 	routesJSON, err := json.Marshal(routes, json.Deterministic(true))
 	if err != nil {
-		return s, err
+		return in, err
 	}
 	var cats []string
-	if s.AutoDelegate != nil {
-		for _, c := range s.AutoDelegate {
+	if in.AutoDelegate != nil {
+		for _, c := range in.AutoDelegate {
 			if c = strings.ToLower(strings.TrimSpace(c)); c != "" && !slices.Contains(cats, c) {
 				cats = append(cats, c)
 			}
@@ -233,29 +233,29 @@ func (h *Hub) saveQuestionSettings(ctx context.Context, s QuestionSettings) (Que
 	} else {
 		cats = cur.AutoDelegate
 	}
-	if s.DelegationGraceSeconds < 0 || s.DelegationGraceSeconds > 3600 {
-		return s, errors.New("delegation_grace_seconds must be between 0 and 3600")
+	if in.DelegationGraceSeconds < 0 || in.DelegationGraceSeconds > 3600 {
+		return in, errors.New("delegation_grace_seconds must be between 0 and 3600")
 	}
-	if !validAutoPermissionTimeout(s.AutoPermissionTimeoutSeconds) {
-		return s, errors.New("auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
+	if !ValidAutoPermissionTimeout(in.AutoPermissionTimeoutSeconds) {
+		return in, errors.New("auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
 	}
-	if err := h.store.SetSettings(ctx, map[string]string{
+	if err := s.store.SetSettings(ctx, map[string]string{
 		settingQuestionAutonomyLevel:           level,
 		settingQuestionAnswerSource:            source,
 		settingQuestionSafetyValve:             strings.Join(safety, ","),
 		settingQuestionCategoryRoutes:          string(routesJSON),
-		settingQuestionAutoAnswerHardToReverse: strconv.FormatBool(s.AutoAnswerHardToReverse),
+		settingQuestionAutoAnswerHardToReverse: strconv.FormatBool(in.AutoAnswerHardToReverse),
 		settingQuestionAutoDelegate:            strings.Join(cats, ","),
-		settingQuestionDelegateGrace:           strconv.Itoa(s.DelegationGraceSeconds),
-		settingQuestionAutoPermTimeout:         strconv.Itoa(s.AutoPermissionTimeoutSeconds),
+		settingQuestionDelegateGrace:           strconv.Itoa(in.DelegationGraceSeconds),
+		settingQuestionAutoPermTimeout:         strconv.Itoa(in.AutoPermissionTimeoutSeconds),
 	}); err != nil {
-		return s, err
+		return in, err
 	}
-	return h.questionSettings(ctx), nil
+	return s.Settings(ctx), nil
 }
 
 // isSafetyValveCategory reports whether q's category is in the safety-valve list.
-func isSafetyValveCategory(q store.Question, s QuestionSettings) bool {
+func isSafetyValveCategory(q store.Question, s Settings) bool {
 	cat := strings.ToLower(strings.TrimSpace(q.Category))
 	return cat != "" && slices.Contains(s.SafetyValveCategories, cat)
 }
@@ -269,7 +269,7 @@ func isSafetyValveCategory(q store.Question, s QuestionSettings) bool {
 //  3. Safety-valve categories (s.SafetyValveCategories) -> human_only.
 //  4. Explicit category route in s.CategoryRoutes.
 //  5. Fallback for unmapped/empty categories: s.AnswerSource.
-func decisionRouteForQuestion(q store.Question, s QuestionSettings) string {
+func decisionRouteForQuestion(q store.Question, s Settings) string {
 	if q.Kind == store.QuestionKindPermission {
 		return DecisionRouteHumanOnly
 	}
@@ -281,32 +281,32 @@ func decisionRouteForQuestion(q store.Question, s QuestionSettings) string {
 	}
 	cat := strings.ToLower(strings.TrimSpace(q.Category))
 	if cat != "" {
-		if route, ok := s.CategoryRoutes[cat]; ok && validDecisionRoute(route) {
+		if route, ok := s.CategoryRoutes[cat]; ok && ValidDecisionRoute(route) {
 			return route
 		}
 	}
-	if s.AnswerSource == QuestionAnswerSourceOrchestrator {
+	if s.AnswerSource == AnswerSourceOrchestrator {
 		return DecisionRouteOrchestrator
 	}
 	return DecisionRouteLocalRecommendation
 }
 
 // projectForQuestion resolves the project (and optional issue) associated with q.
-func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (projectID string, issue *store.Issue) {
+func (s *Service) projectForQuestion(ctx context.Context, q store.Question) (projectID string, issue *store.Issue) {
 	var issueID string
 	if q.TaskID != "" {
-		if tk, err := h.store.GetTask(ctx, q.TaskID); err == nil {
+		if tk, err := s.store.GetTask(ctx, q.TaskID); err == nil {
 			projectID = tk.ProjectID
 			issueID = tk.IssueID
 		}
 	}
 	if (projectID == "" || issueID == "") && q.ChatID != "" {
-		if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil {
+		if cs, err := s.store.GetChatSession(ctx, q.ChatID); err == nil {
 			if issueID == "" {
 				issueID = cs.IssueID
 			}
 			if projectID == "" && cs.TaskID != "" {
-				if tk, err := h.store.GetTask(ctx, cs.TaskID); err == nil {
+				if tk, err := s.store.GetTask(ctx, cs.TaskID); err == nil {
 					projectID = tk.ProjectID
 					if issueID == "" {
 						issueID = tk.IssueID
@@ -316,7 +316,7 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 		}
 	}
 	if issueID != "" {
-		if t, err := h.store.GetIssue(ctx, issueID); err == nil {
+		if t, err := s.store.GetIssue(ctx, issueID); err == nil {
 			issue = &t
 			if projectID == "" {
 				projectID = t.ProjectID
@@ -326,8 +326,8 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 	if projectID == "" {
 		for _, r := range q.Refs {
 			if r.Kind == "issue" && r.Ref != "" {
-				id := ids.Resolve(ctx, h.store, ids.Issue, r.Ref)
-				if t, err := h.store.GetIssue(ctx, id); err == nil {
+				id := ids.Resolve(ctx, s.store, ids.Issue, r.Ref)
+				if t, err := s.store.GetIssue(ctx, id); err == nil {
 					if issue == nil {
 						issue = &t
 					}
@@ -340,70 +340,70 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 	return projectID, issue
 }
 
-// effectiveQuestionAutonomy resolves the effective autonomy level for non-permission questions:
+// EffectiveAutonomy resolves the effective autonomy level for non-permission questions:
 // permission prompts always return manual (governed strictly by session permission mode);
 // human_only routes (safety-valve categories, category_routes=human_only, or hard_to_reverse
 // when !AutoAnswerHardToReverse) always halt (manual); otherwise per-issue -> per-project -> fleet default.
-func (h *Hub) effectiveQuestionAutonomy(ctx context.Context, q store.Question) (string, QuestionSettings) {
-	s := h.questionSettings(ctx)
+func (s *Service) EffectiveAutonomy(ctx context.Context, q store.Question) (string, Settings) {
+	set := s.Settings(ctx)
 	if q.Kind == store.QuestionKindPermission {
-		return store.QuestionAutonomyManual, s
+		return store.QuestionAutonomyManual, set
 	}
-	if decisionRouteForQuestion(q, s) == DecisionRouteHumanOnly {
-		return store.QuestionAutonomyManual, s
+	if decisionRouteForQuestion(q, set) == DecisionRouteHumanOnly {
+		return store.QuestionAutonomyManual, set
 	}
-	projectID, issue := h.projectForQuestion(ctx, q)
+	projectID, issue := s.projectForQuestion(ctx, q)
 	if issue != nil {
 		if lvl := store.NormalizeQuestionAutonomy(issue.Autonomy.QuestionAutonomy); lvl != "" && store.ValidQuestionAutonomy(lvl) {
-			return lvl, s
+			return lvl, set
 		}
 	}
 	if projectID != "" {
-		if proj, err := h.store.GetProject(ctx, projectID); err == nil {
+		if proj, err := s.store.GetProject(ctx, projectID); err == nil {
 			if lvl := store.NormalizeQuestionAutonomy(proj.Autonomy.QuestionAutonomy); lvl != "" && store.ValidQuestionAutonomy(lvl) {
-				return lvl, s
+				return lvl, set
 			}
 		}
 	}
-	return s.AutonomyLevel, s
+	return set.AutonomyLevel, set
 }
 
-// autoDelegates reports whether a new non-permission question matches an auto-delegate rule.
-func (h *Hub) autoDelegates(ctx context.Context, q store.Question) bool {
+// AutoDelegates reports whether a new non-permission question matches an auto-delegate rule.
+func (s *Service) AutoDelegates(ctx context.Context, q store.Question) bool {
 	if q.Kind == store.QuestionKindPermission || q.Category == "" {
 		return false
 	}
-	s := h.questionSettings(ctx)
-	if decisionRouteForQuestion(q, s) == DecisionRouteHumanOnly {
+	set := s.Settings(ctx)
+	if decisionRouteForQuestion(q, set) == DecisionRouteHumanOnly {
 		return false
 	}
-	return slices.Contains(s.AutoDelegate, strings.ToLower(strings.TrimSpace(q.Category)))
+	return slices.Contains(set.AutoDelegate, strings.ToLower(strings.TrimSpace(q.Category)))
 }
 
-// tryImmediateAutopilot checks if q should be auto-answered immediately with zero grace
+// TryImmediateAutopilot checks if q should be auto-answered immediately with zero grace
 // wait (Level 2 full_autopilot routed to local_recommendation with a recommendation present).
-// When immediateTool is true (called inside askUserWait before registering a waiter), the
+// When immediateTool is true (called inside AskUserWait before registering a waiter), the
 // answer is marked delivered via DeliveryTool so the caller returns it synchronously
 // without ever showing the question in chat or Decisions.
-func (h *Hub) tryImmediateAutopilot(ctx context.Context, q store.Question, immediateTool bool) (store.Question, bool) {
+func (s *Service) TryImmediateAutopilot(ctx context.Context, q store.Question, immediateTool bool) (store.Question, bool) {
 	if q.Kind == store.QuestionKindPermission {
 		return q, false
 	}
-	level, s := h.effectiveQuestionAutonomy(ctx, q)
+	level, set := s.EffectiveAutonomy(ctx, q)
 	if level != store.QuestionAutonomyFullAutopilot {
 		return q, false
 	}
-	if decisionRouteForQuestion(q, s) != DecisionRouteLocalRecommendation {
+	if decisionRouteForQuestion(q, set) != DecisionRouteLocalRecommendation {
 		return q, false
 	}
-	return h.autoAnswerByRecommendation(ctx, q, level, 0, immediateTool)
+	return s.AutoAnswerByRecommendation(ctx, q, level, 0, immediateTool)
 }
 
-// autoAnswerByRecommendation resolves q using the asking agent's own recommendation
+// AutoAnswerByRecommendation resolves q using the asking agent's own recommendation
 // (0 extra LLM tokens, instant). In Level 2 or when grace == 0, it commits immediately;
 // in Level 1 with grace > 0, it holds the decision for the grace window so the user can
 // override it before commit.
-func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, level string, grace time.Duration, immediateTool bool) (store.Question, bool) {
+func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Question, level string, grace time.Duration, immediateTool bool) (store.Question, bool) {
 	ctx = context.WithoutCancel(ctx)
 	rec := recommendedOption(q)
 	if rec == nil {
@@ -414,11 +414,11 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 	now := time.Now().UTC()
 
 	if level == store.QuestionAutonomyFullAutopilot || grace <= 0 {
-		cpRef, cpSHA, cpWorkdir := h.captureDecisionCheckpoint(ctx, q)
-		h.questions.mu.Lock()
-		cur, err := h.store.GetQuestion(ctx, q.ID)
+		cpRef, cpSHA, cpWorkdir := s.captureDecisionCheckpoint(ctx, q)
+		s.mu.Lock()
+		cur, err := s.store.GetQuestion(ctx, q.ID)
 		if err != nil || cur.Status != store.QuestionOpen {
-			h.questions.mu.Unlock()
+			s.mu.Unlock()
 			return q, false
 		}
 		ans := &store.QuestionAnswer{
@@ -438,7 +438,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 			RequestedAt:   now,
 			RequestedBy:   causedBy,
 			Auto:          true,
-			Source:        QuestionAnswerSourceRecommendation,
+			Source:        AnswerSourceRecommendation,
 			AutonomyLevel: level,
 			OptionID:      rec.ID,
 			Label:         rec.Label,
@@ -454,29 +454,29 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 			cur.CheckpointSHA = cpSHA
 			cur.CheckpointWorkdir = cpWorkdir
 		}
-		err = h.store.UpdateQuestion(ctx, cur)
-		h.questions.mu.Unlock()
+		err = s.store.UpdateQuestion(ctx, cur)
+		s.mu.Unlock()
 		if err != nil {
 			return q, false
 		}
-		h.broadcastQuestion(ctx, cur)
-		h.recordFleetEvent(ctx, store.FleetEvent{
+		s.broadcastQuestion(ctx, cur)
+		s.timeline.Record(ctx, store.FleetEvent{
 			Kind: store.EventKindQuestion, Action: "answered", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 			Summary:  fmt.Sprintf("Autopilot answered question %s (%s) with recommendation %q", cur.SID, textutil.Clip(cur.Prompt, 120), rec.Label),
-			MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
+			MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": AnswerSourceRecommendation, "autonomy_level": level}),
 		})
 		if !immediateTool {
-			h.deliverAnswer(ctx, cur)
+			s.DeliverAnswer(ctx, cur)
 		}
-		return h.questionByID(ctx, cur.ID), true
+		return s.questionByID(ctx, cur.ID), true
 	}
 
 	// Level 1 (auto_override) with grace window.
 	deliverAt := now.Add(grace)
-	h.questions.mu.Lock()
-	cur, err := h.store.GetQuestion(ctx, q.ID)
+	s.mu.Lock()
+	cur, err := s.store.GetQuestion(ctx, q.ID)
 	if err != nil || cur.Status != store.QuestionOpen {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, false
 	}
 	cur.Status = store.QuestionDelegated
@@ -485,7 +485,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		RequestedAt:   now,
 		RequestedBy:   causedBy,
 		Auto:          true,
-		Source:        QuestionAnswerSourceRecommendation,
+		Source:        AnswerSourceRecommendation,
 		AutonomyLevel: level,
 		OptionID:      rec.ID,
 		Label:         rec.Label,
@@ -493,50 +493,50 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		DecidedAt:     &now,
 		DeliverAt:     &deliverAt,
 	}
-	err = h.store.UpdateQuestion(ctx, cur)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, cur)
+	s.mu.Unlock()
 	if err != nil {
 		return q, false
 	}
-	h.broadcastQuestion(ctx, cur)
-	h.recordFleetEvent(ctx, store.FleetEvent{
+	s.broadcastQuestion(ctx, cur)
+	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 		Summary:  fmt.Sprintf("Autopilot chose recommendation %q for question %s (%s); committing in %s", rec.Label, cur.SID, textutil.Clip(cur.Prompt, 100), grace.Round(time.Second)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": AnswerSourceRecommendation, "autonomy_level": level}),
 	})
-	h.scheduleDelegationDelivery(cur.ID, grace)
+	s.scheduleDelegationDelivery(cur.ID, grace)
 	return cur, true
 }
 
-// delegateQuestion hands a question to the orchestrator chat. It starts an orchestrator
+// Delegate hands a question to the orchestrator chat. It starts an orchestrator
 // turn now if it is idle; otherwise the question waits for its current turn to end.
-func (h *Hub) delegateQuestion(ctx context.Context, id string, auto bool) (store.Question, error) {
-	return h.delegateQuestionWithLevel(ctx, id, auto, "")
+func (s *Service) Delegate(ctx context.Context, id string, auto bool) (store.Question, error) {
+	return s.DelegateWithLevel(ctx, id, auto, "")
 }
 
-func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto bool, level string) (store.Question, error) {
+func (s *Service) DelegateWithLevel(ctx context.Context, id string, auto bool, level string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	asked, err := h.store.GetQuestion(ctx, id)
+	asked, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
 		return asked, err
 	}
 	if asked.Status != store.QuestionOpen {
-		return asked, errQuestionClosed
+		return asked, ErrClosed
 	}
-	orch, err := h.delegationTarget(ctx, asked.ChatID, !auto)
+	orch, err := s.delegationTarget(ctx, asked.ChatID, !auto)
 	if err != nil {
 		return asked, err
 	}
 	causedBy := cause.From(ctx)
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, err
 	}
 	if q.Status != store.QuestionOpen {
-		h.questions.mu.Unlock()
-		return q, errQuestionClosed
+		s.mu.Unlock()
+		return q, ErrClosed
 	}
 	q.Status = store.QuestionDelegated
 	q.Delegation = &store.QuestionDelegation{
@@ -544,68 +544,72 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 		RequestedAt:   time.Now().UTC(),
 		RequestedBy:   causedBy,
 		Auto:          auto,
-		Source:        QuestionAnswerSourceOrchestrator,
+		Source:        AnswerSourceOrchestrator,
 		AutonomyLevel: level,
 		ChatID:        orch.ID,
 	}
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return q, err
 	}
-	h.broadcastQuestion(ctx, q)
+	s.broadcastQuestion(ctx, q)
 	how := "delegated"
 	if auto {
 		how = "auto-delegated (category " + q.Category + ")"
 	}
-	h.recordFleetEvent(ctx, store.FleetEvent{
+	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "delegated", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", textutil.Capitalize(cause.DescribeActor(causedBy)), how, q.SID, textutil.Clip(q.Prompt, 120)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
 	})
 	if orch.Status.Idle() {
-		h.sendNextDelegation(ctx, orch)
+		s.sendNextDelegation(ctx, orch)
 	}
-	return h.questionByID(ctx, q.ID), nil
+	return s.questionByID(ctx, q.ID), nil
 }
 
 // delegationTarget is the Orchestrator chat that decides a question asked in askerID: the
-// current Orchestrator chat (orchestratorChat), but never the asking chat and never a
+// current Orchestrator chat (Orchestrators.Current), but never the asking chat and never a
 // detached one. When the current one asked the question itself, the most recently active
 // other live Orchestrator chat decides it. With none, Syre starts an Orchestrator chat for
 // it when start is set (a person delegated it, or the chat it was handed to closed), so
 // such a delegation always has a chat that can take it; automatic routing (autopilot,
 // auto-delegate rules) leaves the question with the person instead.
-func (h *Hub) delegationTarget(ctx context.Context, askerID string, start bool) (store.ChatSession, error) {
-	h.delegationTargetMu.Lock() // one new chat for concurrent delegations, not one each
-	defer h.delegationTargetMu.Unlock()
-	if cs, ok := h.orchestratorChat(ctx); ok && cs.ID != askerID {
+func (s *Service) delegationTarget(ctx context.Context, askerID string, start bool) (store.ChatSession, error) {
+	s.delegationTargetMu.Lock() // one new chat for concurrent delegations, not one each
+	defer s.delegationTargetMu.Unlock()
+	if cs, ok := s.orchestrators.Current(ctx); ok && cs.ID != askerID {
 		return cs, nil
 	}
-	for _, cs := range h.orchestratorChats(ctx) { // most recently active first
-		if cs.ID != askerID && liveOrchestratorChat(cs) {
+	for _, cs := range s.orchestrators.All(ctx) { // most recently active first
+		if cs.ID != askerID && LiveOrchestratorChat(cs) {
 			return cs, nil
 		}
 	}
-	if !start || h.startOrchestratorChat == nil {
-		return store.ChatSession{}, errors.New("there is no orchestrator chat to decide; open the orchestrator first")
+	noChat := errors.New("there is no orchestrator chat to decide; open the orchestrator first")
+	if !start {
+		return store.ChatSession{}, noChat
 	}
-	cs, err := h.startOrchestratorChat(ctx)
+	cs, err := s.orchestrators.Start(ctx)
+	if errors.Is(err, ErrNoOrchestratorStarter) {
+		return store.ChatSession{}, noChat
+	}
 	if err != nil {
 		return cs, fmt.Errorf("start an orchestrator chat to decide: %w", err)
 	}
 	return cs, nil
 }
 
-// redirectDelegations hands the questions delegated to chatID that it has not decided to
+// RedirectDelegations hands the questions delegated to chatID that it has not decided to
 // the chat that decides them now (delegationTarget), and starts that chat's turn when it
 // is idle. It runs when an Orchestrator chat stops being able to take them: detached by
 // /clear or New chat, released, or deleted. One handed over mid-turn is sent again: the
 // turn it was in is gone with the chat's engine.
-func (h *Hub) redirectDelegations(ctx context.Context, chatID string) {
-	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+func (s *Service) RedirectDelegations(ctx context.Context, chatID string) {
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
-		h.logger.Warn("listing delegated questions to redirect failed", "chat_id", chatID, "err", err)
+		s.logger.Warn("listing delegated questions to redirect failed", "chat_id", chatID, "err", err)
 		return
 	}
 	targets := map[string]store.ChatSession{}
@@ -613,39 +617,39 @@ func (h *Hub) redirectDelegations(ctx context.Context, chatID string) {
 		if d := q.Delegation; d == nil || d.ChatID != chatID || d.State != store.DelegationPending {
 			continue
 		}
-		orch, err := h.delegationTarget(ctx, q.ChatID, true)
+		orch, err := s.delegationTarget(ctx, q.ChatID, true)
 		if err != nil {
-			h.delegationFailed(ctx, q.ID, "The orchestrator chat it was handed to closed and no other could take it ("+err.Error()+"); the question is back in your queue.")
+			s.delegationFailed(ctx, q.ID, "The orchestrator chat it was handed to closed and no other could take it ("+err.Error()+"); the question is back in your queue.")
 			continue
 		}
-		h.questions.mu.Lock()
-		cur, err := h.store.GetQuestion(ctx, q.ID)
+		s.mu.Lock()
+		cur, err := s.store.GetQuestion(ctx, q.ID)
 		if err != nil || cur.Status != store.QuestionDelegated || cur.Delegation == nil ||
 			cur.Delegation.ChatID != chatID || cur.Delegation.State != store.DelegationPending {
-			h.questions.mu.Unlock()
+			s.mu.Unlock()
 			continue
 		}
 		cur.Delegation.ChatID, cur.Delegation.SentAt = orch.ID, nil
-		err = h.store.UpdateQuestion(ctx, cur)
-		h.questions.mu.Unlock()
+		err = s.store.UpdateQuestion(ctx, cur)
+		s.mu.Unlock()
 		if err != nil {
-			h.logger.Warn("redirecting a delegated question failed", "question", cur.SID, "err", err)
+			s.logger.Warn("redirecting a delegated question failed", "question", cur.SID, "err", err)
 			continue
 		}
-		h.broadcastQuestion(ctx, cur)
+		s.broadcastQuestion(ctx, cur)
 		targets[orch.ID] = orch
 	}
 	for _, orch := range targets {
 		if orch.Status.Idle() {
-			h.sendNextDelegation(ctx, orch)
+			s.sendNextDelegation(ctx, orch)
 		}
 	}
 }
 
-// orchestratorIdle runs when an orchestrator chat's turn ended: a delegated question it
+// OrchestratorIdle runs when an orchestrator chat's turn ended: a delegated question it
 // was given but didn't decide goes back to the user; the next waiting one is handed over.
-func (h *Hub) orchestratorIdle(ctx context.Context, orch store.ChatSession) {
-	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+func (s *Service) OrchestratorIdle(ctx context.Context, orch store.ChatSession) {
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
 	}
@@ -654,15 +658,15 @@ func (h *Hub) orchestratorIdle(ctx context.Context, orch store.ChatSession) {
 		if d == nil || d.ChatID != orch.ID || d.State != store.DelegationPending || d.SentAt == nil {
 			continue
 		}
-		h.delegationFailed(ctx, q.ID, "The orchestrator ended its turn without deciding; the question is back in your queue.")
+		s.delegationFailed(ctx, q.ID, "The orchestrator ended its turn without deciding; the question is back in your queue.")
 	}
-	h.sendNextDelegation(ctx, orch)
+	s.sendNextDelegation(ctx, orch)
 }
 
 // sendNextDelegation starts an orchestrator turn for the oldest delegated question it
 // hasn't been given yet.
-func (h *Hub) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
-	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+func (s *Service) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
 	}
@@ -677,98 +681,98 @@ func (h *Hub) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
 	if next == nil {
 		return
 	}
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, next.ID)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, next.ID)
 	if err != nil || q.Delegation == nil || q.Delegation.SentAt != nil || q.Status != store.QuestionDelegated {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	now := time.Now().UTC()
 	q.Delegation.SentAt = &now
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return
 	}
-	h.broadcastQuestion(ctx, q)
+	s.broadcastQuestion(ctx, q)
 	dctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "delegation", Confidence: store.ConfidenceCertain})
-	if err := h.sendAgentChat(dctx, orch, hubchat.SendRequest{SessionID: orch.ID, Content: h.delegationPrompt(ctx, q)}); err != nil {
-		h.delegationFailed(ctx, q.ID, "Syre could not reach the orchestrator: "+err.Error())
+	if err := s.chats.Send(dctx, orch, hubchat.SendRequest{SessionID: orch.ID, Content: s.delegationPrompt(ctx, q)}); err != nil {
+		s.delegationFailed(ctx, q.ID, "Syre could not reach the orchestrator: "+err.Error())
 	}
 }
 
 // delegationPrompt asks the orchestrator to decide a question.
-func (h *Hub) delegationPrompt(ctx context.Context, q store.Question) string {
+func (s *Service) delegationPrompt(ctx context.Context, q store.Question) string {
 	var b strings.Builder
-	b.WriteString(eventNotePrefix + " The user delegated a question to you (\"Let the orchestrator decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
+	b.WriteString(notePrefix + " The user delegated a question to you (\"Let the orchestrator decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
 	fmt.Fprintf(&b, "question %q, the option you choose (its label or number) or a text answer, and a rationale: one or two sentences the user sees as the receipt of your decision. ", q.SID)
 	b.WriteString("Decide from what you know and the context below; you may check the fleet first. If you are uncertain or this requires human judgment, call escalate_to_human with the question and a reason instead of guessing. The user can override you.\n\n")
 	b.WriteString(questionText(q))
-	if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil {
-		fmt.Fprintf(&b, "\nAsked by %s in chat %s (%q) on %s.", agentLabel(cs), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID))
+	if cs, err := s.store.GetChatSession(ctx, q.ChatID); err == nil {
+		fmt.Fprintf(&b, "\nAsked by %s in chat %s (%q) on %s.", agentLabel(cs), cs.SID, cs.Title, s.links.Label(ctx, cs.WorkerID))
 	}
 	return b.String()
 }
 
 // delegationFailed hands a delegated question back to the user.
-func (h *Hub) delegationFailed(ctx context.Context, id, why string) {
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+func (s *Service) delegationFailed(ctx context.Context, id, why string) {
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil || q.Status != store.QuestionDelegated || q.Delegation == nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	q.Status = store.QuestionOpen
 	q.Delegation.State, q.Delegation.Note = store.DelegationFailed, why
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err == nil {
-		h.broadcastQuestion(ctx, q)
+		s.broadcastQuestion(ctx, q)
 	}
 }
 
-// answerQuestionInput is the orchestrator's answer_question MCP tool input.
-type answerQuestionInput struct {
+// DecideInput is the orchestrator's answer_question MCP tool input.
+type DecideInput struct {
 	Question  string `json:"question" jsonschema:"sid (q…) or id"`
 	Option    string `json:"option,omitempty"`
 	Text      string `json:"text,omitempty" jsonschema:"Free-form answer, or a note with the option"`
 	Rationale string `json:"rationale"`
 }
 
-// decideDelegated records the orchestrator's decision on a delegated question; it is
+// DecideDelegated records the orchestrator's decision on a delegated question; it is
 // delivered to the agent after the grace period unless the user overrides it.
-func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQuestionInput) (string, error) {
+func (s *Service) DecideDelegated(ctx context.Context, orchChatID string, in DecideInput) (string, error) {
 	ctx = context.WithoutCancel(ctx)
-	id := ids.Resolve(ctx, h.store, ids.Question, strings.TrimSpace(in.Question))
+	id := ids.Resolve(ctx, s.store, ids.Question, strings.TrimSpace(in.Question))
 	if strings.TrimSpace(in.Rationale) == "" {
 		return "", errors.New("rationale is required: say in one or two sentences why you chose this (the user sees it as the receipt)")
 	}
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return "", fmt.Errorf("unknown question %q", in.Question)
 	}
 	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.ChatID != orchChatID || q.Delegation.State != store.DelegationPending {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return "", fmt.Errorf("question %s is not waiting for your decision (status %s)", q.SID, q.Status)
 	}
 	d := q.Delegation
 	if opt := strings.TrimSpace(in.Option); opt != "" {
 		o := findOption(q, opt)
 		if o == nil {
-			h.questions.mu.Unlock()
+			s.mu.Unlock()
 			return "", fmt.Errorf("option %q is not one of: %s", opt, strings.Join(optionLabels(q.Options), " | "))
 		}
 		d.OptionID, d.Label = o.ID, o.Label
 	}
 	d.Text = strings.TrimSpace(in.Text)
 	if d.OptionID == "" && (d.Text == "" || (!q.AllowText && len(q.Options) > 0)) {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return "", fmt.Errorf("choose one of the options: %s", strings.Join(optionLabels(q.Options), " | "))
 	}
 	now := time.Now().UTC()
-	grace := time.Duration(h.questionSettings(ctx).DelegationGraceSeconds) * time.Second
+	grace := time.Duration(s.Settings(ctx).DelegationGraceSeconds) * time.Second
 	if d.AutonomyLevel == store.QuestionAutonomyFullAutopilot {
 		grace = 0
 	}
@@ -779,23 +783,23 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 	} else {
 		d.DeliverAt = nil
 	}
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
-	h.broadcastQuestion(ctx, q)
+	s.broadcastQuestion(ctx, q)
 	causedBy := cause.From(ctx)
-	h.recordFleetEvent(ctx, store.FleetEvent{
+	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("The orchestrator decided question %s (%s): %q because %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.FirstNonBlank(d.Label, d.Text), textutil.Clip(d.Rationale, 200)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID}),
 	})
 	if grace <= 0 {
-		h.deliverDelegation(ctx, q.ID)
+		s.DeliverDelegation(ctx, q.ID)
 		return fmt.Sprintf("Recorded and committed immediately: %q for %s.", textutil.FirstNonBlank(d.Label, d.Text), q.SID), nil
 	}
-	h.scheduleDelegationDelivery(q.ID, grace)
+	s.scheduleDelegationDelivery(q.ID, grace)
 	return fmt.Sprintf("Recorded: %q for %s. The user sees your rationale and can override it; it reaches the asking agent in %s otherwise.", textutil.FirstNonBlank(d.Label, d.Text), q.SID, grace.Round(time.Second)), nil
 }
 
@@ -807,7 +811,7 @@ type escalateQuestionInput struct {
 
 // escalateDelegated transitions a delegated question back to QuestionOpen so the human
 // can decide it instead of the orchestrator guessing.
-func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escalateQuestionInput) (string, error) {
+func (s *Service) escalateDelegated(ctx context.Context, orchChatID string, in escalateQuestionInput) (string, error) {
 	ctx = context.WithoutCancel(ctx)
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
@@ -817,20 +821,20 @@ func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escal
 	if rawID == "" {
 		return "", errors.New("question is required")
 	}
-	id := ids.Resolve(ctx, h.store, ids.Question, rawID)
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	id := ids.Resolve(ctx, s.store, ids.Question, rawID)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return "", fmt.Errorf("unknown question %q", in.Question)
 	}
 	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.ChatID != orchChatID ||
 		(q.Delegation.State != store.DelegationPending && q.Delegation.State != store.DelegationDecided) {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return "", fmt.Errorf("question %s is not waiting for your decision (status %s)", q.SID, q.Status)
 	}
 	wasSilent := q.Delegation.AutonomyLevel == store.QuestionAutonomyFullAutopilot
-	h.stopDelegationTimer(q.ID)
+	s.stopDelegationTimer(q.ID)
 	q.Status = store.QuestionOpen
 	q.Delegation.State = store.DelegationEscalated
 	q.Delegation.EscalationReason = reason
@@ -838,20 +842,20 @@ func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escal
 	q.Delegation.DeliverAt = nil
 	q.Delegation.HeldAt = nil
 	q.Delegation.HeldRemainingMS = 0
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
 	if wasSilent && q.Source == store.QuestionSourceAskUser {
-		h.showQuestionInChat(ctx, q)
+		s.showQuestionInChat(ctx, q)
 	}
-	h.broadcastQuestion(ctx, q)
+	s.broadcastQuestion(ctx, q)
 	causedBy := cause.From(ctx)
 	if causedBy.Actor == "" || causedBy.Actor == store.ActorUnknown {
 		causedBy = store.Cause{Actor: store.ActorOrchestrator, Source: "escalation", ActorID: orchChatID, Confidence: store.ConfidenceCertain}
 	}
-	h.recordFleetEvent(ctx, store.FleetEvent{
+	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "escalated", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("The orchestrator escalated question %s (%s) to the user: %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.Clip(reason, 200)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "reason": reason}),
@@ -860,40 +864,39 @@ func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escal
 }
 
 // scheduleDelegationDelivery delivers a decided delegation after d.
-func (h *Hub) scheduleDelegationDelivery(id string, d time.Duration) {
-	h.questions.mu.Lock()
-	defer h.questions.mu.Unlock()
-	if h.questions.closed {
+func (s *Service) scheduleDelegationDelivery(id string, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
 		return
 	}
-	h.questions.init()
-	if t := h.questions.timers[id]; t != nil {
+	if t := s.timers[id]; t != nil {
 		t.Stop()
 	}
-	h.questions.timers[id] = time.AfterFunc(d, func() {
-		h.goBackground(func(ctx context.Context) { h.deliverDelegation(ctx, id) })
+	s.timers[id] = time.AfterFunc(d, func() {
+		s.bg.Go(func(ctx context.Context) { s.DeliverDelegation(ctx, id) })
 	})
 }
 
-// stopDelegationTimer cancels a pending delegation delivery. Caller holds h.questions.mu.
-func (h *Hub) stopDelegationTimer(id string) {
-	if t := h.questions.timers[id]; t != nil {
+// stopDelegationTimer cancels a pending delegation delivery. Caller holds s.mu.
+func (s *Service) stopDelegationTimer(id string) {
+	if t := s.timers[id]; t != nil {
 		t.Stop()
-		delete(h.questions.timers, id)
+		delete(s.timers, id)
 	}
 }
 
 // stopAllDelegationTimers stops every pending delegation timer and prevents new ones
 // from being armed once the hub begins shutting down.
-func (h *Hub) stopAllDelegationTimers() {
-	h.questions.mu.Lock()
-	defer h.questions.mu.Unlock()
-	h.questions.closed = true
-	for id, t := range h.questions.timers {
+func (s *Service) stopAllDelegationTimers() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for id, t := range s.timers {
 		if t != nil {
 			t.Stop()
 		}
-		delete(h.questions.timers, id)
+		delete(s.timers, id)
 	}
 }
 
@@ -903,53 +906,53 @@ func delegationDue(q store.Question) bool {
 	return q.Status == store.QuestionDelegated && q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Delegation.HeldAt == nil
 }
 
-// deliverDelegation turns a decided delegation into the answer, unless overridden or held
+// DeliverDelegation turns a decided delegation into the answer, unless overridden or held
 // (also while its checkpoint was being captured, with the lock dropped).
-func (h *Hub) deliverDelegation(ctx context.Context, id string) {
-	h.questions.mu.Lock()
-	delete(h.questions.timers, id)
-	q, err := h.store.GetQuestion(ctx, id)
-	h.questions.mu.Unlock()
+func (s *Service) DeliverDelegation(ctx context.Context, id string) {
+	s.mu.Lock()
+	delete(s.timers, id)
+	q, err := s.store.GetQuestion(ctx, id)
+	s.mu.Unlock()
 	if err != nil || !delegationDue(q) {
 		return
 	}
-	if cpRef, cpSHA, cpWorkdir := h.captureDecisionCheckpoint(ctx, q); cpRef != "" {
-		h.questions.mu.Lock()
-		if cur, gErr := h.store.GetQuestion(ctx, id); gErr == nil && delegationDue(cur) {
+	if cpRef, cpSHA, cpWorkdir := s.captureDecisionCheckpoint(ctx, q); cpRef != "" {
+		s.mu.Lock()
+		if cur, gErr := s.store.GetQuestion(ctx, id); gErr == nil && delegationDue(cur) {
 			cur.CheckpointRef = cpRef
 			cur.CheckpointSHA = cpSHA
 			cur.CheckpointWorkdir = cpWorkdir
-			_ = h.store.UpdateQuestion(ctx, cur)
+			_ = s.store.UpdateQuestion(ctx, cur)
 		}
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 	}
 	d := q.Delegation
 	causedBy := store.Cause{Actor: store.ActorOrchestrator, Source: "delegation", ActorID: d.ChatID, Confidence: store.ConfidenceCertain}
 	switch d.Source {
-	case QuestionAnswerSourceRecommendation:
+	case AnswerSourceRecommendation:
 		causedBy = store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
-	case QuestionAnswerSourceAutoPermission:
-		causedBy = store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
+	case AnswerSourceAutoPermission:
+		causedBy = store.Cause{Actor: store.ActorSystem, Source: AnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
 	}
 	actx := cause.With(ctx, causedBy)
 	// Still due, and still the same decision (not re-decided meanwhile).
 	still := func(cur store.Question) bool {
 		return delegationDue(cur) && cur.Delegation.OptionID == d.OptionID && cur.Delegation.Text == d.Text
 	}
-	if _, err := h.answerQuestionIf(actx, id, questionAnswerInput{OptionID: d.OptionID, Text: d.Text}, still); err != nil && !errors.Is(err, errQuestionClosed) {
-		h.logger.Warn("delivering a delegated answer failed", "question", q.SID, "err", err)
+	if _, err := s.answerQuestionIf(actx, id, AnswerInput{OptionID: d.OptionID, Text: d.Text}, still); err != nil && !errors.Is(err, ErrClosed) {
+		s.logger.Warn("delivering a delegated answer failed", "question", q.SID, "err", err)
 	}
 }
 
-// resumeDelegations re-arms decided (non-held) delegations after a hub restart.
-func (h *Hub) resumeDelegations(ctx context.Context) {
-	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+// ResumeDelegations re-arms decided (non-held) delegations after a hub restart.
+func (s *Service) ResumeDelegations(ctx context.Context) {
+	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
 	}
 	for _, q := range qs {
 		if q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Delegation.DeliverAt != nil && q.Delegation.HeldAt == nil {
-			h.scheduleDelegationDelivery(q.ID, max(0, time.Until(*q.Delegation.DeliverAt)))
+			s.scheduleDelegationDelivery(q.ID, max(0, time.Until(*q.Delegation.DeliverAt)))
 		}
 	}
 }
@@ -970,35 +973,35 @@ func autoPermissionOption(opts []store.QuestionOption) *store.QuestionOption {
 
 // autoPermissionDelay returns the active countdown duration for Auto-mode permissions,
 // or 0 when disabled (Off).
-func (h *Hub) autoPermissionDelay(ctx context.Context) (time.Duration, int) {
-	s := h.questionSettings(ctx)
-	if s.AutoPermissionTimeoutSeconds <= 0 {
+func (s *Service) autoPermissionDelay(ctx context.Context) (time.Duration, int) {
+	set := s.Settings(ctx)
+	if set.AutoPermissionTimeoutSeconds <= 0 {
 		return 0, 0
 	}
-	h.questions.mu.Lock()
-	override := h.questions.autoPermTimeoutOverride
-	h.questions.mu.Unlock()
+	s.mu.Lock()
+	override := s.autoPermTimeoutOverride
+	s.mu.Unlock()
 	if override > 0 {
-		return override, s.AutoPermissionTimeoutSeconds
+		return override, set.AutoPermissionTimeoutSeconds
 	}
-	return time.Duration(s.AutoPermissionTimeoutSeconds) * time.Second, s.AutoPermissionTimeoutSeconds
+	return time.Duration(set.AutoPermissionTimeoutSeconds) * time.Second, set.AutoPermissionTimeoutSeconds
 }
 
 // tryAutoPermissionCountdown schedules hub-side auto-approval for a permission prompt
 // in Auto mode when not a HardStop and the configured timeout is enabled (> 0).
 // Applies strictly to QuestionKindPermission.
-func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) bool {
+func (s *Service) tryAutoPermissionCountdown(ctx context.Context, q store.Question) bool {
 	if q.Kind != store.QuestionKindPermission || q.Status != store.QuestionOpen || q.HardStop {
 		return false
 	}
-	cs, err := h.store.GetChatSession(ctx, q.ChatID)
+	cs, err := s.store.GetChatSession(ctx, q.ChatID)
 	if err != nil {
 		return false
 	}
 	if protocol.NormalizeApprovalMode(cs.ApprovalMode) != protocol.ApprovalModeAuto {
 		return false
 	}
-	delay, timeoutSec := h.autoPermissionDelay(ctx)
+	delay, timeoutSec := s.autoPermissionDelay(ctx)
 	if delay <= 0 {
 		return false
 	}
@@ -1008,16 +1011,16 @@ func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) 
 	}
 	now := time.Now().UTC()
 	deliverAt := now.Add(delay)
-	causedBy := store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
+	causedBy := store.Cause{Actor: store.ActorSystem, Source: AnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
 	rationale := fmt.Sprintf("Auto mode will approve once in %s unless denied or held.", delay.Round(time.Second))
 	if delay < time.Second {
 		rationale = "Auto mode will approve once shortly unless denied or held."
 	}
 
-	h.questions.mu.Lock()
-	cur, err := h.store.GetQuestion(ctx, q.ID)
+	s.mu.Lock()
+	cur, err := s.store.GetQuestion(ctx, q.ID)
 	if err != nil || cur.Status != store.QuestionOpen || cur.HardStop {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return false
 	}
 	cur.Status = store.QuestionDelegated
@@ -1026,84 +1029,84 @@ func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) 
 		RequestedAt: now,
 		RequestedBy: causedBy,
 		Auto:        true,
-		Source:      QuestionAnswerSourceAutoPermission,
+		Source:      AnswerSourceAutoPermission,
 		OptionID:    opt.ID,
 		Label:       opt.Label,
 		Rationale:   rationale,
 		DecidedAt:   &now,
 		DeliverAt:   &deliverAt,
 	}
-	err = h.store.UpdateQuestion(ctx, cur)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, cur)
+	s.mu.Unlock()
 	if err != nil {
 		return false
 	}
-	h.broadcastQuestion(ctx, cur)
-	h.recordFleetEvent(ctx, store.FleetEvent{
+	s.broadcastQuestion(ctx, cur)
+	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 		Summary:  fmt.Sprintf("Auto mode scheduled %q for permission %s (%s) in %s", opt.Label, cur.SID, textutil.Clip(cur.Prompt, 100), delay.Round(time.Second)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": opt.ID, "source": QuestionAnswerSourceAutoPermission, "timeout_seconds": timeoutSec}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": opt.ID, "source": AnswerSourceAutoPermission, "timeout_seconds": timeoutSec}),
 	})
-	h.scheduleDelegationDelivery(cur.ID, delay)
+	s.scheduleDelegationDelivery(cur.ID, delay)
 	return true
 }
 
-// holdQuestion pauses a question's active hub-side delivery countdown timer and freezes
+// Hold pauses a question's active hub-side delivery countdown timer and freezes
 // its remaining duration across all connected clients.
-func (h *Hub) holdQuestion(ctx context.Context, id string) (store.Question, error) {
+func (s *Service) Hold(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, err
 	}
 	if !q.Pending() {
-		h.questions.mu.Unlock()
-		return q, errQuestionClosed
+		s.mu.Unlock()
+		return q, ErrClosed
 	}
 	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided || q.Delegation.DeliverAt == nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, errors.New("question does not have an active countdown to hold")
 	}
 	if q.Delegation.HeldAt != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, nil
 	}
 	now := time.Now().UTC()
 	rem := max(time.Duration(0), q.Delegation.DeliverAt.Sub(now))
 	q.Delegation.HeldAt = &now
 	q.Delegation.HeldRemainingMS = rem.Milliseconds()
-	h.stopDelegationTimer(q.ID)
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	s.stopDelegationTimer(q.ID)
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return q, err
 	}
-	h.broadcastQuestion(ctx, q)
+	s.broadcastQuestion(ctx, q)
 	return q, nil
 }
 
-// resumeQuestion unpauses a held question's countdown timer, recomputing DeliverAt from
+// Resume unpauses a held question's countdown timer, recomputing DeliverAt from
 // the frozen remaining duration and broadcasting the update to all connected clients.
-func (h *Hub) resumeQuestion(ctx context.Context, id string) (store.Question, error) {
+func (s *Service) Resume(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, err
 	}
 	if !q.Pending() {
-		h.questions.mu.Unlock()
-		return q, errQuestionClosed
+		s.mu.Unlock()
+		return q, ErrClosed
 	}
 	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, errors.New("question does not have a held countdown to resume")
 	}
 	if q.Delegation.HeldAt == nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, nil
 	}
 	now := time.Now().UTC()
@@ -1112,38 +1115,38 @@ func (h *Hub) resumeQuestion(ctx context.Context, id string) (store.Question, er
 	q.Delegation.HeldAt = nil
 	q.Delegation.HeldRemainingMS = 0
 	q.Delegation.DeliverAt = &deliverAt
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
+	err = s.store.UpdateQuestion(ctx, q)
+	s.mu.Unlock()
 	if err != nil {
 		return q, err
 	}
-	h.broadcastQuestion(ctx, q)
-	h.scheduleDelegationDelivery(q.ID, rem)
+	s.broadcastQuestion(ctx, q)
+	s.scheduleDelegationDelivery(q.ID, rem)
 	return q, nil
 }
 
-// acceptDelegation immediately commits a proposed (DelegationDecided) answer for a
+// AcceptDelegation immediately commits a proposed (DelegationDecided) answer for a
 // delegated question, cancelling any active grace timer (or held countdown), recording
 // the accepting user as the actor, broadcasting the answered question, and delivering
 // the answer immediately.
-func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, error) {
+func (s *Service) AcceptDelegation(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	causedBy := cause.From(ctx)
 	if causedBy.Actor == "" || causedBy.Actor == store.ActorUnknown {
 		causedBy = store.Cause{Actor: store.ActorUser, Source: store.SourceUI, Confidence: store.ConfidenceCertain}
 	}
-	h.questions.mu.Lock()
-	q, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, err
 	}
 	if !q.Pending() {
-		h.questions.mu.Unlock()
-		return q, errQuestionClosed
+		s.mu.Unlock()
+		return q, ErrClosed
 	}
 	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, errors.New("question does not have a proposed decision to accept")
 	}
 	d := q.Delegation
@@ -1159,10 +1162,10 @@ func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, 
 		}
 	}
 	if optID == "" && text == "" {
-		h.questions.mu.Unlock()
+		s.mu.Unlock()
 		return q, errors.New("proposed decision has no answer to commit")
 	}
-	h.stopDelegationTimer(q.ID)
+	s.stopDelegationTimer(q.ID)
 	now := time.Now().UTC()
 	d.State = store.DelegationDelivered
 	d.DeliverAt = nil
@@ -1179,17 +1182,47 @@ func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, 
 	q.Status = store.QuestionAnswered
 	q.SnoozedUntil = nil
 	q.ClosedAt = &now
-	if err := h.store.UpdateQuestion(ctx, q); err != nil {
-		h.questions.mu.Unlock()
+	if err := s.store.UpdateQuestion(ctx, q); err != nil {
+		s.mu.Unlock()
 		return q, err
 	}
-	h.questions.mu.Unlock()
-	h.broadcastQuestion(ctx, q)
-	h.recordFleetEvent(ctx, store.FleetEvent{
+	s.mu.Unlock()
+	s.broadcastQuestion(ctx, q)
+	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "accepted", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("%s accepted proposed answer for question %s (%s): %s", textutil.Capitalize(cause.DescribeActor(causedBy)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "source": d.Source}),
 	})
-	h.deliverAnswer(ctx, q)
-	return h.questionByID(ctx, q.ID), nil
+	s.DeliverAnswer(ctx, q)
+	return s.questionByID(ctx, q.ID), nil
+}
+
+// SetAutoPermissionDelay replaces the Auto-mode permission countdown with d while one is
+// set (AutoPermissionTimeoutSeconds > 0); 0 restores it. For tests.
+func (s *Service) SetAutoPermissionDelay(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.autoPermTimeoutOverride = d
+}
+
+// DelegationTimers counts the pending delegation delivery timers.
+func (s *Service) DelegationTimers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.timers)
+}
+
+// HasDelegationTimer reports whether question id has a pending delivery timer.
+func (s *Service) HasDelegationTimer(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.timers[id] != nil
+}
+
+// StopDelegationTimer stops question id's pending delivery timer (a test then runs the
+// delivery itself with DeliverDelegation).
+func (s *Service) StopDelegationTimer(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopDelegationTimer(id)
 }

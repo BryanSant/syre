@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -143,7 +144,7 @@ func (s *FleetService) resolveProjectRef(ctx context.Context, ref string) string
 // detectIssue returns the first ka issue id in texts ("" when none).
 func detectIssue(texts ...string) string {
 	for _, t := range texts {
-		if m := issueRe.FindStringSubmatch(t); m != nil {
+		if m := question.KaIDRe.FindStringSubmatch(t); m != nil {
 			return m[1]
 		}
 	}
@@ -157,7 +158,7 @@ func (h *Hub) resolveTaskIssue(taskID, issueID string) {
 		return
 	}
 	h.goBackground(func(ctx context.Context) {
-		rctx, cancel := context.WithTimeout(ctx, refResolveTimeout)
+		rctx, cancel := context.WithTimeout(ctx, question.RefResolveTimeout)
 		raw, err := h.kaShow(rctx, issueID)
 		cancel()
 		if err != nil {

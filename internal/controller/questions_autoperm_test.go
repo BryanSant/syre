@@ -8,49 +8,9 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
-
-func TestAutoPermOptionSelection(t *testing.T) {
-	t.Parallel()
-
-	// Prefers allow_once even when allow_always comes first.
-	opts1 := []store.QuestionOption{
-		{ID: "opt_always", Label: "Allow always", Kind: "allow_always"},
-		{ID: "opt_once", Label: "Allow once", Kind: "allow_once"},
-		{ID: "opt_deny", Label: "Deny", Kind: "reject_once"},
-	}
-	if got := autoPermissionOption(opts1); got == nil || got.ID != "opt_once" {
-		t.Fatalf("expected allow_once option, got %+v", got)
-	}
-
-	// Falls back to allow_always when allow_once is absent.
-	opts2 := []store.QuestionOption{
-		{ID: "opt_deny", Label: "Reject", Kind: "reject_once"},
-		{ID: "opt_always", Label: "Allow always", Kind: "allow_always"},
-	}
-	if got := autoPermissionOption(opts2); got == nil || got.ID != "opt_always" {
-		t.Fatalf("expected allow_always fallback option, got %+v", got)
-	}
-
-	// Labels are never guessed at: options without kinds have no auto choice.
-	opts3 := []store.QuestionOption{
-		{ID: "allow_once", Label: "Allow always"},
-		{ID: "opt_once", Label: "Allow this command"},
-		{ID: "opt_deny", Label: "Yes"},
-	}
-	if got := autoPermissionOption(opts3); got != nil {
-		t.Fatalf("expected no option without kinds, got %+v", got)
-	}
-
-	// Returns nil if only reject options exist.
-	opts4 := []store.QuestionOption{
-		{ID: "opt_deny", Label: "Deny", Kind: "reject_once"},
-	}
-	if got := autoPermissionOption(opts4); got != nil {
-		t.Fatalf("expected nil when no allow option exists, got %+v", got)
-	}
-}
 
 func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 	t.Parallel()
@@ -73,7 +33,7 @@ func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 
 	// Emit permission elicitation with allow_always listed BEFORE allow_once.
 	before := time.Now()
-	qid := cs.h.questionForElicitation(ctx, chat, &protocol.AgentElicitation{
+	qid := cs.h.questions.ForElicitation(ctx, chat, &protocol.AgentElicitation{
 		ID:    "perm-90",
 		Kind:  protocol.ElicitPermission,
 		Title: "Run go test ./...",
@@ -94,7 +54,7 @@ func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 	if q.Status != store.QuestionDelegated || q.Delegation == nil {
 		t.Fatalf("expected delegated countdown state, got status=%s deleg=%+v", q.Status, q.Delegation)
 	}
-	if q.Delegation.State != store.DelegationDecided || !q.Delegation.Auto || q.Delegation.Source != QuestionAnswerSourceAutoPermission {
+	if q.Delegation.State != store.DelegationDecided || !q.Delegation.Auto || q.Delegation.Source != question.AnswerSourceAutoPermission {
 		t.Fatalf("unexpected delegation metadata: %+v", q.Delegation)
 	}
 	if q.Delegation.OptionID != "once" {
@@ -109,7 +69,7 @@ func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 	}
 
 	// Design/product question in the same Auto chat must NEVER trigger Auto permission countdown.
-	designQID := cs.h.questionForElicitation(ctx, chat, &protocol.AgentElicitation{
+	designQID := cs.h.questions.ForElicitation(ctx, chat, &protocol.AgentElicitation{
 		ID:    "design-q",
 		Kind:  protocol.ElicitQuestion,
 		Title: "Should we use Postgres or SQLite?",
@@ -124,11 +84,9 @@ func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 	}
 
 	// Now verify actual delivery when countdown expires (using short test override).
-	cs.h.questions.mu.Lock()
-	cs.h.questions.autoPermTimeoutOverride = 80 * time.Millisecond
-	cs.h.questions.mu.Unlock()
+	cs.h.questions.SetAutoPermissionDelay(80 * time.Millisecond)
 
-	fastQID := cs.h.questionForElicitation(ctx, chat, &protocol.AgentElicitation{
+	fastQID := cs.h.questions.ForElicitation(ctx, chat, &protocol.AgentElicitation{
 		ID:    "perm-fast",
 		Kind:  protocol.ElicitPermission,
 		Title: "Run npm test",
@@ -146,7 +104,7 @@ func TestAutoPermDefault90sAndAllowOnceDelivery(t *testing.T) {
 			item.Answer != nil &&
 			item.Answer.OptionID == "once" &&
 			item.Answer.By.Actor == store.ActorSystem &&
-			item.Answer.By.Source == QuestionAnswerSourceAutoPermission &&
+			item.Answer.By.Source == question.AnswerSourceAutoPermission &&
 			item.Delegation != nil &&
 			item.Delegation.State == store.DelegationDelivered
 	})
@@ -161,9 +119,7 @@ func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 
-	cs.h.questions.mu.Lock()
-	cs.h.questions.autoPermTimeoutOverride = 50 * time.Millisecond
-	cs.h.questions.mu.Unlock()
+	cs.h.questions.SetAutoPermissionDelay(50 * time.Millisecond)
 
 	permOpts := []protocol.AgentElicitationOption{
 		{ID: "once", Label: "Allow once", Kind: "allow_once"},
@@ -192,11 +148,11 @@ func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
 	}
 
 	// Emit in Ask mode.
-	cs.h.questionForElicitation(ctx, chatAsk, &protocol.AgentElicitation{ID: "p-ask", Kind: protocol.ElicitPermission, Title: "Run ls", Options: permOpts})
+	cs.h.questions.ForElicitation(ctx, chatAsk, &protocol.AgentElicitation{ID: "p-ask", Kind: protocol.ElicitPermission, Title: "Run ls", Options: permOpts})
 	// Emit in Plan mode.
-	cs.h.questionForElicitation(ctx, chatPlan, &protocol.AgentElicitation{ID: "p-plan", Kind: protocol.ElicitPermission, Title: "Edit file", Options: permOpts})
+	cs.h.questions.ForElicitation(ctx, chatPlan, &protocol.AgentElicitation{ID: "p-plan", Kind: protocol.ElicitPermission, Title: "Edit file", Options: permOpts})
 	// Emit HardStop in Auto mode.
-	cs.h.questionForElicitation(ctx, chatAuto, &protocol.AgentElicitation{
+	cs.h.questions.ForElicitation(ctx, chatAuto, &protocol.AgentElicitation{
 		ID:             "p-hardstop",
 		Kind:           protocol.ElicitPermission,
 		Title:          "Run sudo rm -rf /etc",
@@ -212,7 +168,7 @@ func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
 	}); code != 200 {
 		t.Fatalf("PUT Off: %d %s", code, raw)
 	}
-	cs.h.questionForElicitation(ctx, chatAuto, &protocol.AgentElicitation{ID: "p-off", Kind: protocol.ElicitPermission, Title: "Run go build", Options: permOpts})
+	cs.h.questions.ForElicitation(ctx, chatAuto, &protocol.AgentElicitation{ID: "p-off", Kind: protocol.ElicitPermission, Title: "Run go build", Options: permOpts})
 
 	// The countdown is decided as each question is created: a hub-side auto-approval
 	// needs an armed delivery timer, and none is.
@@ -248,7 +204,7 @@ func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, q := range qs {
-			cs.h.deliverDelegation(ctx, q.ID)
+			cs.h.questions.DeliverDelegation(ctx, q.ID)
 		}
 	}
 
@@ -260,24 +216,18 @@ func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
 
 // armedDelegations counts the hub's pending delegation delivery timers.
 func armedDelegations(h *Hub) int {
-	h.questions.mu.Lock()
-	defer h.questions.mu.Unlock()
-	return len(h.questions.timers)
+	return h.questions.DelegationTimers()
 }
 
 // delegationArmed reports whether question id has a pending delivery timer.
 func delegationArmed(h *Hub, id string) bool {
-	h.questions.mu.Lock()
-	defer h.questions.mu.Unlock()
-	return h.questions.timers[id] != nil
+	return h.questions.HasDelegationTimer(id)
 }
 
 // disarmDelegation stops question id's pending delivery timer, so the test fires the
 // delivery itself (deliverDelegation, what the timer runs).
 func disarmDelegation(h *Hub, id string) {
-	h.questions.mu.Lock()
-	defer h.questions.mu.Unlock()
-	h.stopDelegationTimer(id)
+	h.questions.StopDelegationTimer(id)
 }
 
 func TestHoldAndResumeHubSideDelivery(t *testing.T) {
@@ -287,9 +237,7 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 
 	// Long enough that no countdown fires by itself: the test fires them (what the
 	// timer runs) where the deadline would have passed.
-	cs.h.questions.mu.Lock()
-	cs.h.questions.autoPermTimeoutOverride = time.Hour
-	cs.h.questions.mu.Unlock()
+	cs.h.questions.SetAutoPermissionDelay(time.Hour)
 
 	cs.connectAgentWorker(t, "worker-hold", "hold-box", claudeAccount("claude", true))
 	chat := store.ChatSession{
@@ -300,7 +248,7 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	qid := cs.h.questionForElicitation(ctx, chat, &protocol.AgentElicitation{
+	qid := cs.h.questions.ForElicitation(ctx, chat, &protocol.AgentElicitation{
 		ID:    "perm-hold",
 		Kind:  protocol.ElicitPermission,
 		Title: "Run git commit",
@@ -330,7 +278,7 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("POST /hold: %d %s", code, raw)
 	}
-	var heldView QuestionView
+	var heldView question.View
 	if err := json.Unmarshal(raw, &heldView); err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +291,7 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	if delegationArmed(cs.h, q.ID) {
 		t.Fatal("the countdown is still armed while held")
 	}
-	cs.h.deliverDelegation(ctx, q.ID)
+	cs.h.questions.DeliverDelegation(ctx, q.ID)
 	cur, err := cs.st.GetQuestion(ctx, q.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -353,7 +301,7 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	}
 
 	// Simulate hub restart recovery: resumeDelegations must NOT re-arm held questions.
-	cs.h.resumeDelegations(ctx)
+	cs.h.questions.ResumeDelegations(ctx)
 	if delegationArmed(cs.h, q.ID) {
 		t.Fatal("resumeDelegations re-armed a held question")
 	}
@@ -367,7 +315,7 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("POST /resume: %d %s", code, raw)
 	}
-	var resumedView QuestionView
+	var resumedView question.View
 	if err := json.Unmarshal(raw, &resumedView); err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +327,7 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	}
 	// The remaining time runs out.
 	disarmDelegation(cs.h, q.ID)
-	cs.h.deliverDelegation(ctx, q.ID)
+	cs.h.questions.DeliverDelegation(ctx, q.ID)
 
 	waitFor(t, 10*time.Second, "resumed question delivered", func() bool {
 		after, err := cs.st.GetQuestion(ctx, q.ID)
@@ -405,9 +353,7 @@ func TestHoldDuringDecisionCheckpointStopsTheAnswer(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 	// The test fires the countdown itself, to know when its delivery attempt is over.
-	cs.h.questions.mu.Lock()
-	cs.h.questions.autoPermTimeoutOverride = time.Hour
-	cs.h.questions.mu.Unlock()
+	cs.h.questions.SetAutoPermissionDelay(time.Hour)
 	w := cs.connectAgentWorker(t, "worker-hold-cp", "hold-cp-box", claudeAccount("claude", true))
 	chat := store.ChatSession{
 		ID: "chat-hold-cp", Title: "Hold during checkpoint", Backend: store.ChatBackendAgent, WorkerID: "worker-hold-cp",
@@ -416,7 +362,7 @@ func TestHoldDuringDecisionCheckpointStopsTheAnswer(t *testing.T) {
 	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
-	qid := cs.h.questionForElicitation(ctx, chat, &protocol.AgentElicitation{
+	qid := cs.h.questions.ForElicitation(ctx, chat, &protocol.AgentElicitation{
 		ID: "perm-hold-cp", Kind: protocol.ElicitPermission, Title: "Run git push",
 		Options: []protocol.AgentElicitationOption{{ID: "once", Label: "Allow once", Kind: "allow_once"}, {ID: "deny", Label: "Deny", Kind: "reject_once"}},
 	})
@@ -430,7 +376,7 @@ func TestHoldDuringDecisionCheckpointStopsTheAnswer(t *testing.T) {
 	delivered := make(chan struct{})
 	go func() {
 		defer close(delivered)
-		cs.h.deliverDelegation(ctx, qid)
+		cs.h.questions.DeliverDelegation(ctx, qid)
 	}()
 	req := w.expect(protocol.MsgCheckpointCreate, 10*time.Second)
 	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/hold", map[string]any{}); code != http.StatusOK {

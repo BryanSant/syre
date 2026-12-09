@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -40,11 +41,11 @@ func TestHonestWaitingAskUserTimeoutReconnectWakeAndDone(t *testing.T) {
 
 	// 2. ask_user hits the MCP call limit and returns "still open — STOP your turn".
 	cs.h.AskUserTimeout = 25 * time.Millisecond
-	text, qid, err := cs.h.askUserWait(ctx, chat.ID, askUserInput{
+	text, qid, err := cs.h.questions.AskUserWait(ctx, chat.ID, question.AskUserInput{
 		Question: "Deploy to production?",
 		Context:  "Release v1.2 is built and verified.",
 		WhyNow:   "Deployment waits on confirmation.",
-		Options: []askOption{
+		Options: []question.AskOption{
 			{Label: "Yes", Consequence: "Deploys now", Recommended: true},
 			{Label: "No", Consequence: "Holds deploy"},
 		},
@@ -261,11 +262,11 @@ func TestHonestWaitingAnswerBeforeTurnEndAndDismissAbandoned(t *testing.T) {
 	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](p1Env)
 
 	cs.h.AskUserTimeout = 20 * time.Millisecond
-	_, _, err := cs.h.askUserWait(ctx, chat1.ID, askUserInput{
+	_, _, err := cs.h.questions.AskUserWait(ctx, chat1.ID, question.AskUserInput{
 		Question: "Keep strict mode?",
 		Context:  "Configuring linter.",
 		WhyNow:   "Need choice before writing config.",
-		Options: []askOption{
+		Options: []question.AskOption{
 			{Label: "Yes", Consequence: "Strict checks", Recommended: true},
 			{Label: "No", Consequence: "Relaxed checks"},
 		},
@@ -295,11 +296,11 @@ func TestHonestWaitingAnswerBeforeTurnEndAndDismissAbandoned(t *testing.T) {
 	p3Env := w.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	p3, _ := protocol.DecodePayload[protocol.AgentChatPrompt](p3Env)
 
-	_, _, err = cs.h.askUserWait(ctx, chat2.ID, askUserInput{
+	_, _, err = cs.h.questions.AskUserWait(ctx, chat2.ID, question.AskUserInput{
 		Question: "Archive old logs?",
 		Context:  "Disk cleanup.",
 		WhyNow:   "Waiting for confirmation.",
-		Options: []askOption{
+		Options: []question.AskOption{
 			{Label: "Yes", Consequence: "Archives logs", Recommended: true},
 			{Label: "No", Consequence: "Keeps logs"},
 		},

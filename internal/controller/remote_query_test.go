@@ -2,10 +2,11 @@ package controller
 
 import (
 	"context"
-	"github.com/BryanSant/syre/internal/fleetapi"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/fleetapi"
 )
 
 // The remote client escapes what it puts in a query string: a scope holding "&" used to

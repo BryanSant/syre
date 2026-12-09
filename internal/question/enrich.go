@@ -1,15 +1,13 @@
-package controller
+package question
 
 import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -23,8 +21,8 @@ import (
 // refCacheTTL is how long a resolved reference is reused.
 var refCacheTTL = 2 * time.Minute
 
-// refResolveTimeout bounds resolving one reference.
-var refResolveTimeout = 5 * time.Second
+// RefResolveTimeout bounds resolving one reference.
+var RefResolveTimeout = 5 * time.Second
 
 type refCacheEntry struct {
 	ref store.QuestionRef
@@ -33,12 +31,12 @@ type refCacheEntry struct {
 
 var (
 	// ka ids: an upper-case project prefix and five Crockford base32 characters (SYR-2Q0CH).
-	issueRe = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b`)
+	KaIDRe = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b`)
 	// PR numbers: "#123", "PR 123", "PR #123", "pull request 123".
 	prRe = regexp.MustCompile(`(?i)(?:\bPR\s*#?|\bpull request\s*#?|(?:^|[\s(])#)(\d{1,6})\b`)
 	// Syre sids as stored (t7qk3m, i7qk3m) or shown (T7QK3M), also as the ID of an issue's
 	// ID-slug reference (I7QK3M-auth-retry): a kind prefix and 5-12 Crockford chars, no
-	// hyphen. Ordinary words can have that shape ("message"), so Hub.questionRefs keeps only
+	// hyphen. Ordinary words can have that shape ("message"), so Hub.Refs keeps only
 	// the ones that name a record.
 	sidRe = regexp.MustCompile(`\b((?:rq|rv|dv|pc|mc|dr|pp|t|i|c|m|p|r|h|q|o|v)[0-9a-hjkmnp-tv-z]{5,12}|(?:RQ|RV|DV|PC|MC|DR|PP|T|I|C|M|P|R|H|Q|O|V)[0-9A-HJKMNP-TV-Z]{5,12})\b`)
 	// File paths: something/with/slashes.ext or name.ext with a known code extension.
@@ -48,15 +46,15 @@ var (
 // sidRefKinds are the sid kinds detectRefs reports, by QuestionRef kind.
 var sidRefKinds = map[ids.Kind]string{ids.Task: "task", ids.Issue: "issue", ids.Chat: "chat", ids.Machine: "machine", ids.Question: "question"}
 
-// questionRefs is detectRefs without the sid-shaped words that name no record: with no
+// Refs is detectRefs without the sid-shaped words that name no record: with no
 // hyphen in a sid, "message" or "inspect" look like a machine or issue ID, and a ref that
 // names nothing would show as a card and group unrelated questions under it.
-func (h *Hub) questionRefs(ctx context.Context, texts ...string) []store.QuestionRef {
+func (s *Service) Refs(ctx context.Context, texts ...string) []store.QuestionRef {
 	refs := detectRefs(texts...)
 	out := refs[:0]
 	for _, r := range refs {
 		if kind, _, ok := ids.Parse(r.Ref); ok && sidRefKinds[kind] == r.Kind {
-			if _, err := h.store.ResolveID(ctx, kind, r.Ref); err != nil {
+			if _, err := s.store.ResolveID(ctx, kind, r.Ref); err != nil {
 				continue
 			}
 		}
@@ -78,7 +76,7 @@ func detectRefs(texts ...string) []store.QuestionRef {
 		out = append(out, store.QuestionRef{Kind: kind, Ref: ref})
 	}
 	all := strings.Join(texts, "\n")
-	for _, m := range issueRe.FindAllStringSubmatch(all, -1) {
+	for _, m := range KaIDRe.FindAllStringSubmatch(all, -1) {
 		add("issue", m[1])
 	}
 	for _, m := range prRe.FindAllStringSubmatch(all, -1) {
@@ -104,45 +102,17 @@ func detectRefs(texts ...string) []store.QuestionRef {
 	return out
 }
 
-// kaShow runs `ka show <id> --json --offline` on the hub host (replaceable in tests).
-func (h *Hub) kaShow(ctx context.Context, id string) ([]byte, error) {
-	if h.kaShowFn != nil {
-		return h.kaShowFn(ctx, id)
-	}
-	bin := h.KaPath
-	if bin == "" {
-		bin = "ka"
-	}
-	path, err := exec.LookPath(bin)
-	if err != nil {
-		return nil, err
-	}
-	return executil.Probe(ctx, refResolveTimeout, path, "show", id, "--json", "--offline")
-}
-
-// ghPRView runs `gh pr view` for a repository (replaceable in tests).
-func (h *Hub) ghPRView(ctx context.Context, repo, number string) ([]byte, error) {
-	if h.ghPRFn != nil {
-		return h.ghPRFn(ctx, repo, number)
-	}
-	path, err := exec.LookPath("gh")
-	if err != nil {
-		return nil, err
-	}
-	return executil.Probe(ctx, refResolveTimeout, path, "pr", "view", number, "-R", repo, "--json", "title,state,url,body")
-}
-
-// enrichQuestion resolves a question's references and stores the cards.
-func (h *Hub) enrichQuestion(ctx context.Context, id string) {
-	q, err := h.store.GetQuestion(ctx, id)
+// Enrich resolves a question's references and stores the cards.
+func (s *Service) Enrich(ctx context.Context, id string) {
+	q, err := s.store.GetQuestion(ctx, id)
 	if err != nil || len(q.Refs) == 0 {
 		return
 	}
 	resolved := make([]store.QuestionRef, len(q.Refs))
 	changed := false
-	calls := &chatToolCalls{h: h, chatID: q.ChatID}
+	calls := &chatToolCalls{s: s, chatID: q.ChatID}
 	for i, r := range q.Refs {
-		resolved[i] = h.resolveRefCached(ctx, q, r, calls)
+		resolved[i] = s.resolveRefCached(ctx, q, r, calls)
 		if resolved[i] != r {
 			changed = true
 		}
@@ -150,59 +120,58 @@ func (h *Hub) enrichQuestion(ctx context.Context, id string) {
 	if !changed {
 		return
 	}
-	h.questions.mu.Lock()
-	cur, err := h.store.GetQuestion(ctx, id)
+	s.mu.Lock()
+	cur, err := s.store.GetQuestion(ctx, id)
 	if err == nil {
 		cur.Refs = resolved
 		// An issue title makes a better group label; the key stays the issue id.
-		err = h.store.UpdateQuestion(ctx, cur)
+		err = s.store.UpdateQuestion(ctx, cur)
 	}
-	h.questions.mu.Unlock()
+	s.mu.Unlock()
 	if err == nil {
-		h.broadcastQuestion(ctx, cur)
+		s.broadcastQuestion(ctx, cur)
 	}
 }
 
-func (h *Hub) resolveRefCached(ctx context.Context, q store.Question, r store.QuestionRef, calls *chatToolCalls) store.QuestionRef {
+func (s *Service) resolveRefCached(ctx context.Context, q store.Question, r store.QuestionRef, calls *chatToolCalls) store.QuestionRef {
 	key := r.Kind + ":" + r.Ref
 	if r.Kind == "file" || r.Kind == "pr" {
 		key += "@" + q.ChatID // relative to the asking session's repository
 	}
-	h.questions.mu.Lock()
-	h.questions.init()
-	if e, ok := h.questions.refCache[key]; ok && time.Since(e.at) < refCacheTTL {
-		h.questions.mu.Unlock()
+	s.mu.Lock()
+	if e, ok := s.refCache[key]; ok && time.Since(e.at) < refCacheTTL {
+		s.mu.Unlock()
 		return e.ref
 	}
-	h.questions.mu.Unlock()
-	rctx, cancel := context.WithTimeout(ctx, refResolveTimeout)
-	out := h.resolveRef(rctx, q, r, calls)
+	s.mu.Unlock()
+	rctx, cancel := context.WithTimeout(ctx, RefResolveTimeout)
+	out := s.resolveRef(rctx, q, r, calls)
 	cancel()
 	now := time.Now()
-	h.questions.mu.Lock()
+	s.mu.Lock()
 	// Expired entries go as new ones come, so the cache holds only the last TTL's refs.
-	for k, e := range h.questions.refCache {
+	for k, e := range s.refCache {
 		if now.Sub(e.at) >= refCacheTTL {
-			delete(h.questions.refCache, k)
+			delete(s.refCache, k)
 		}
 	}
-	h.questions.refCache[key] = refCacheEntry{ref: out, at: now}
-	h.questions.mu.Unlock()
+	s.refCache[key] = refCacheEntry{ref: out, at: now}
+	s.mu.Unlock()
 	return out
 }
 
 // resolveRef resolves one reference; unresolvable ones are returned as they are.
-func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.QuestionRef, calls *chatToolCalls) store.QuestionRef {
+func (s *Service) resolveRef(ctx context.Context, q store.Question, r store.QuestionRef, calls *chatToolCalls) store.QuestionRef {
 	switch r.Kind {
 	case "issue":
 		if norm := ids.Normalize(r.Ref); ids.Valid(ids.Issue, norm) {
-			if tk, err := h.store.GetIssue(ctx, ids.Resolve(ctx, h.store, ids.Issue, norm)); err == nil {
+			if tk, err := s.store.GetIssue(ctx, ids.Resolve(ctx, s.store, ids.Issue, norm)); err == nil {
 				r.Title, r.Status, r.Resolved = tk.Title, tk.Status, true
 				r.Excerpt = issueExcerpt(tk.Body)
 				return r
 			}
 		}
-		raw, err := h.kaShow(ctx, r.Ref)
+		raw, err := s.kaShow(ctx, r.Ref)
 		if err != nil {
 			return r
 		}
@@ -218,11 +187,11 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		r.Title, r.Status, r.Resolved = t.Title, t.Status, true
 		r.Excerpt = issueExcerpt(t.Body)
 	case "pr":
-		repo := h.repoSlugFor(ctx, q)
+		repo := s.repoSlugFor(ctx, q)
 		if repo == "" {
 			return r
 		}
-		raw, err := h.ghPRView(ctx, repo, strings.TrimPrefix(r.Ref, "#"))
+		raw, err := s.ghPRView(ctx, repo, strings.TrimPrefix(r.Ref, "#"))
 		if err != nil {
 			return r
 		}
@@ -238,22 +207,22 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		r.Title, r.Status, r.URL, r.Resolved = pr.Title, strings.ToLower(pr.State), pr.URL, true
 		r.Excerpt = issueExcerpt(pr.Body)
 	case "task":
-		if t, err := h.store.GetTask(ctx, ids.Resolve(ctx, h.store, ids.Task, r.Ref)); err == nil {
+		if t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = textutil.Clip(textutil.FirstNonBlank(t.Summary, t.Prompt), 120), t.Status, true
 			r.Excerpt = textutil.Clip(t.Prompt, 240)
 		}
 	case "chat":
-		if cs, err := h.store.GetChatSession(ctx, ids.Resolve(ctx, h.store, ids.Chat, r.Ref)); err == nil {
+		if cs, err := s.store.GetChatSession(ctx, ids.Resolve(ctx, s.store, ids.Chat, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = cs.Title, string(cs.Status), true
-			r.Excerpt = agentLabel(cs) + " on " + h.workerLabel(ctx, cs.WorkerID)
+			r.Excerpt = agentLabel(cs) + " on " + s.links.Label(ctx, cs.WorkerID)
 		}
 	case "machine":
-		if w, err := h.store.GetWorker(ctx, ids.Resolve(ctx, h.store, ids.Machine, r.Ref)); err == nil {
+		if w, err := s.store.GetWorker(ctx, ids.Resolve(ctx, s.store, ids.Machine, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = w.Name, string(w.Status), true
 			r.Excerpt = strings.TrimSpace(w.OS + " " + w.Arch)
 		}
 	case "question":
-		if other, err := h.store.GetQuestion(ctx, ids.Resolve(ctx, h.store, ids.Question, r.Ref)); err == nil {
+		if other, err := s.store.GetQuestion(ctx, ids.Resolve(ctx, s.store, ids.Question, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = textutil.Clip(other.Prompt, 120), other.Status, true
 		}
 	case "file":
@@ -279,10 +248,10 @@ func issueExcerpt(body string) string {
 
 // repoSlugFor returns owner/repo of the GitHub repository the asking session works in
 // when linked to a registered repo via a task, or "".
-func (h *Hub) repoSlugFor(ctx context.Context, q store.Question) string {
+func (s *Service) repoSlugFor(ctx context.Context, q store.Question) string {
 	if q.TaskID != "" {
-		if t, err := h.store.GetTask(ctx, q.TaskID); err == nil && t.RepoID != "" {
-			if r, err := h.store.GetRepo(ctx, t.RepoID); err == nil {
+		if t, err := s.store.GetTask(ctx, q.TaskID); err == nil && t.RepoID != "" {
+			if r, err := s.store.GetRepo(ctx, t.RepoID); err == nil {
 				return githubSlug(r.RemoteURL)
 			}
 		}
@@ -303,7 +272,7 @@ func githubSlug(remote string) string {
 // chatToolCalls are a chat's tool-call events (a call's updates included), read once per
 // enrichment however many file refs the question has.
 type chatToolCalls struct {
-	h      *Hub
+	s      *Service
 	chatID string
 	loaded bool
 	calls  []*protocol.AgentToolCall
@@ -314,7 +283,7 @@ func (c *chatToolCalls) get(ctx context.Context) []*protocol.AgentToolCall {
 		return c.calls
 	}
 	c.loaded = true
-	evs, err := c.h.store.ListChatEvents(ctx, c.chatID, 0, 5000)
+	evs, err := c.s.store.ListChatEvents(ctx, c.chatID, 0, 5000)
 	if err != nil {
 		return nil
 	}

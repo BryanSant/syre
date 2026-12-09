@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -753,7 +754,7 @@ func (s *FleetService) replyToQuestion(ctx context.Context, q store.Question, ms
 	if !ok || !o.Orchestrator || o.ID == "" {
 		return nil, fmt.Errorf("question %s can only be answered by the user (or by the Orchestrator chat when delegated via 'Let the orchestrator decide')", q.SID)
 	}
-	in := answerQuestionInput{
+	in := question.DecideInput{
 		Question:  q.ID,
 		Rationale: "Decided via reply: " + textutil.Clip(msg, 160),
 	}
@@ -769,7 +770,7 @@ func (s *FleetService) replyToQuestion(ctx context.Context, q store.Question, ms
 	if !matchedOpt {
 		in.Text = trimmed
 	}
-	out, err := s.hub.decideDelegated(ctx, o.ID, in)
+	out, err := s.hub.questions.DecideDelegated(ctx, o.ID, in)
 	if err != nil {
 		return nil, err
 	}

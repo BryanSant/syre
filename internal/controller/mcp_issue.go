@@ -217,7 +217,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 		h.appendIssueEvent(ctx, tk.ID, IssueCaller{Actor: curCS.SID, SessionID: curCS.ID}, store.IssueEventCommented, map[string]any{
 			"comment_id": created.ID, "kind": created.Kind,
 		})
-		h.issueCommented(ctx, tk.ID)
+		h.questions.IssueCommented(ctx, tk.ID)
 		return fleetapi.JSONToolResult(map[string]any{
 			"ok":        true,
 			"issue_sid": tk.SID,
