@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/activity"
 	"github.com/BryanSant/syre/internal/worker/ownership"
+	"github.com/BryanSant/syre/internal/worker/shellint"
 )
 
 // Proc is one process of a snapshot.
@@ -584,7 +585,9 @@ func (tr *Tracker) command(t *table, p *Proc, now time.Time) (string, bool) {
 		return c, true
 	}
 	argv := t.src.Argv(p.PID)
-	c := CleanCommand(argv)
+	// Redacted here, where the command line enters the tracker: it is spooled and sent
+	// to the hub, so a secret in argv never leaves the machine.
+	c := shellint.Redact(CleanCommand(argv))
 	if c == "" {
 		c = p.Name
 	}

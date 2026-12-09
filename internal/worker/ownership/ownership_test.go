@@ -451,3 +451,18 @@ func TestCapKeepsParents(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A call's command as written still claims its shell, whose command the tracker
+// redacted.
+func TestClaimShellsMatchesRedactedCommand(t *testing.T) {
+	at := time.Unix(1_700_000_000, 0)
+	calls := []Call{{Owner: "sub", ID: "c1", Command: "mysql -uroot -phunter2 shop", At: at}}
+	procs := []Proc{
+		{ProcNode: ProcNode{PID: 10, Kind: protocol.NodeShell}, Start: at, Command: "sleep 5"},
+		{ProcNode: ProcNode{PID: 11, Kind: protocol.NodeShell}, Start: at.Add(2 * time.Second), Command: "mysql -uroot -p… shop"},
+	}
+	got := claimShells(calls, procs, map[int]string{})
+	if owner, ok := got[11]; !ok || owner != "sub" || len(got) != 1 {
+		t.Fatalf("claimed %v, want shell 11 for the call", got)
+	}
+}

@@ -516,3 +516,16 @@ func TestTrackerLooksThroughGrokSupervisor(t *testing.T) {
 		t.Fatalf("shells = %+v, want only the agent host's zsh", shellList(got))
 	}
 }
+
+// A secret in a shell's argv is redacted where the command enters the tracker: the
+// report is spooled and sent to the hub.
+func TestTrackerRedactsShellCommands(t *testing.T) {
+	src := newFake()
+	src.add(100, 1, 100, "claude", 0)
+	src.add(110, 100, 100, "bash", 10, "bash", "-c", "mysql -uroot -phunter2 shop")
+	tr, _, _, _ := newTracker(src)
+	got := shellList(tr.Tick(map[string]int{"chat:a": 100})["chat:a"])
+	if len(got) != 1 || got[0].Command != "mysql -uroot -p… shop" {
+		t.Fatalf("shells = %+v, want the password redacted", got)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/shellint"
 )
 
 // Proc is one process node with what the process tracker knows of it.
@@ -268,13 +269,13 @@ func matchShell(j protocol.ActivityNode, procs []Proc, claimed map[int]string) i
 			}
 		}
 	}
-	want := normCommand(j.Command)
-	if want == "" {
+	want := wantCommand(j.Command)
+	if want.plain == "" {
 		return -1
 	}
 	best := -1
 	for i, p := range procs {
-		if _, took := claimed[p.PID]; took || p.Kind != protocol.NodeShell || p.Parent != 0 || !sameCommand(want, normCommand(p.Command)) {
+		if _, took := claimed[p.PID]; took || p.Kind != protocol.NodeShell || p.Parent != 0 || !want.matches(p.Command) {
 			continue
 		}
 		if !j.StartedAt.IsZero() && !p.Start.IsZero() && p.Start.Before(j.StartedAt.Add(-time.Second)) {
@@ -302,12 +303,12 @@ func claimShells(calls []Call, procs []Proc, taken map[int]string) map[int]strin
 	}
 	used := make([]bool, len(calls))
 	for ci, c := range calls {
-		want := normCommand(c.Command)
-		if want == "" {
+		want := wantCommand(c.Command)
+		if want.plain == "" {
 			continue
 		}
 		for _, p := range procs {
-			if free(p) && sameCommand(want, normCommand(p.Command)) && inWindow(c.At, p.Start) {
+			if free(p) && want.matches(p.Command) && inWindow(c.At, p.Start) {
 				out[p.PID], used[ci] = c.Owner, true
 				break
 			}
@@ -354,6 +355,20 @@ func absDur(d time.Duration) time.Duration {
 }
 
 func normCommand(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// commandWant is a call's command as a process's may read: as written, and redacted
+// (the shell tracker redacts process command lines; a call's command may not be).
+type commandWant struct{ plain, redacted string }
+
+func wantCommand(cmd string) commandWant {
+	plain := normCommand(cmd)
+	return commandWant{plain: plain, redacted: normCommand(shellint.Redact(plain))}
+}
+
+func (w commandWant) matches(procCommand string) bool {
+	got := normCommand(procCommand)
+	return sameCommand(w.plain, got) || (w.redacted != w.plain && sameCommand(w.redacted, got))
+}
 
 // sameCommand: equal, or got is want cut short ("…" at the end, as the tracker caps it).
 func sameCommand(want, got string) bool {
