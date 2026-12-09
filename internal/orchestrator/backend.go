@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -214,249 +213,45 @@ func (s *Service) CompleteOneShot(ctx context.Context, system, userPrompt string
 // HandleUserMessage persists the user's message, runs the LLM + tool-calling loop,
 // persists assistant & tool turns, and streams events via cb.
 func (s *Service) HandleUserMessage(ctx context.Context, sessionID, content string, cb StreamCallbacks) error {
-	s.mu.RLock()
-	cfg := s.cfg
-	prov := s.provider
-	provErr := s.providerErr
-	s.mu.RUnlock()
-
-	// fail scrubs secrets from err (errors reach every browser and MCP caller),
-	// reports it via OnError and returns the scrubbed error.
-	fail := func(err error) error {
-		err = redactError(err, cfg.APIKey)
-		if cb.OnError != nil {
-			cb.OnError(sessionID, err.Error())
-		}
-		return err
+	t := s.newChatTurn(ctx, sessionID, cb)
+	if err := t.usable(); err != nil {
+		return t.fail(err)
 	}
-
-	if provErr != nil {
-		return fail(provErr)
-	}
-	if prov == nil {
-		return fail(errors.New("orchestrator LLM provider is not configured"))
-	}
-
-	sess, err := s.store.GetChatSession(ctx, sessionID)
+	sess, err := t.ensureSession()
 	if err != nil {
-		// Auto-create session if needed.
-		sess = store.ChatSession{
-			ID:        sessionID,
-			Title:     "Orchestrator",
-			Backend:   store.ChatBackendAPI,
-			Provider:  cfg.Provider,
-			Model:     cfg.Model,
-			CreatedAt: time.Now().UTC(),
-			UpdatedAt: time.Now().UTC(),
-		}
-		if createErr := s.store.CreateChatSession(ctx, sess); createErr != nil {
-			return fail(createErr)
-		}
+		return t.fail(err)
 	}
-
 	if _, err := s.store.AppendChatMessage(ctx, store.ChatMessage{
 		SessionID: sessionID,
 		Role:      "user",
 		Content:   content,
 	}); err != nil {
-		return fail(err)
+		return t.fail(err)
 	}
-
-	if cfg.APIKey == "" && prov != nil && (prov.Name() == "openai" || prov.Name() == "anthropic" || prov.Name() == "gemini") {
-		// Allow local OpenAI-compatible servers (e.g. Ollama/vLLM) with custom BaseURL even without APIKey.
-		if cfg.BaseURL == "" {
-			msg := fmt.Sprintf("This chat uses the optional API-key backend, which has no API key configured for provider %q. Agent chats run on your logged-in agent CLIs and need no API key: start a new chat with an agent, or add a key in Settings.", cfg.Provider)
-			if cb.OnDelta != nil {
-				cb.OnDelta(sessionID, msg)
-			}
-			msgID, _ := s.store.AppendChatMessage(ctx, store.ChatMessage{
-				SessionID: sessionID,
-				Role:      "assistant",
-				Content:   msg,
-			})
-			if cb.OnDone != nil {
-				cb.OnDone(sessionID, msgID)
-			}
-			return nil
-		}
+	if t.needsAPIKey() {
+		t.replyNoAPIKey()
+		return nil
 	}
-
-	history, checkpoint, err := s.loadBoundedHistory(ctx, sessionID, 24)
-	if err != nil {
-		return fail(err)
+	if err := t.prepare(sess); err != nil {
+		return t.fail(err)
 	}
-
-	system := defaultSystemPrompt
-	if cp, ok := s.runner.(ContextProvider); ok {
-		if compact := strings.TrimSpace(cp.BuildCompactContext(ctx, sessionID)); compact != "" {
-			system += "\n\n## Live Fleet & Memory Snapshot\n" + compact
-		}
-	}
-	if checkpoint != "" {
-		system += "\n\n## Thread Checkpoint (Earlier Compacted Turns)\n" + checkpoint
-	}
-	if cfg.SystemExtra != "" {
-		system += "\n\n" + cfg.SystemExtra
-	}
-	model := cfg.Model
-	if model == "" {
-		model = sess.Model
-	}
-	tools := s.runner.ToolDefinitions()
 
 	var lastMsgID int64
 	finished := false
 	for turn := 0; turn < maxTurns; turn++ {
-		reply, err := prov.Complete(ctx, model, system, history, tools, func(delta string) {
-			if cb.OnDelta != nil && delta != "" {
-				cb.OnDelta(sessionID, delta)
-			}
-		})
+		lastMsgID, finished, err = t.round()
 		if err != nil {
-			return fail(err)
+			return t.fail(err)
 		}
-
-		if reply.InputTokens > 0 || reply.OutputTokens > 0 {
-			provName := cfg.Provider
-			if prov != nil {
-				provName = prov.Name()
-			}
-			_ = s.store.RecordUsage(ctx, store.UsageEvent{
-				Provider:     provName,
-				Model:        model,
-				InputTokens:  reply.InputTokens,
-				OutputTokens: reply.OutputTokens,
-			})
-			if cb.OnUsage != nil {
-				if sum, uErr := s.store.GetUsageSummary(ctx); uErr == nil {
-					cb.OnUsage(sum)
-				}
-			}
-		}
-
-		// Validate tool calls before anything is persisted: a call with malformed
-		// arguments must not be dropped from the assistant row while its tool
-		// result is saved (that orphan would 400 every later request).
-		invalid := sanitizeToolCalls(reply.ToolCalls)
-
-		toolJSON := ""
-		if len(reply.ToolCalls) > 0 {
-			b, mErr := json.Marshal(reply.ToolCalls, storeJSONOpts)
-			if mErr != nil {
-				return fail(fmt.Errorf("encode tool calls: %w", mErr))
-			}
-			toolJSON = string(b)
-		}
-		lastMsgID, err = s.store.AppendChatMessage(ctx, store.ChatMessage{
-			SessionID: sessionID,
-			Role:      "assistant",
-			Content:   reply.Content,
-			ToolJSON:  toolJSON,
-		})
-		if err != nil {
-			return fail(fmt.Errorf("save assistant message: %w", err))
-		}
-		history = append(history, reply)
-
-		if len(reply.ToolCalls) == 0 {
-			finished = true
+		if finished {
 			break
 		}
-
-		for i, tc := range reply.ToolCalls {
-			var parsedArgs any
-			_ = json.Unmarshal(tc.Arguments, &parsedArgs)
-
-			if cb.OnTool != nil {
-				cb.OnTool(protocol.ChatToolPayload{
-					SessionID: sessionID,
-					CallID:    tc.ID,
-					Name:      tc.Name,
-					Args:      parsedArgs,
-					Status:    "running",
-				})
-			}
-
-			status := "completed"
-			var resultPayload any
-			if reason, bad := invalid[i]; bad {
-				// Never execute a call whose arguments we could not parse; tell the model instead.
-				status = "error"
-				resultPayload = map[string]string{"error": reason}
-			} else {
-				res, execErr := s.runner.ExecuteTool(ctx, tc.Name, tc.Arguments)
-				resultPayload = res
-				if execErr != nil {
-					status = "error"
-					resultPayload = map[string]string{"error": execErr.Error()}
-				}
-			}
-
-			resBytes, mErr := json.Marshal(resultPayload, storeJSONOpts)
-			if mErr != nil {
-				status = "error"
-				resultPayload = map[string]string{"error": "tool result could not be encoded: " + mErr.Error()}
-				resBytes, _ = json.Marshal(resultPayload, storeJSONOpts) // map[string]string always encodes
-			}
-			content := capToolResultReplay(string(resBytes))
-			if content != string(resBytes) {
-				resultPayload = content
-			}
-			if cb.OnTool != nil {
-				cb.OnTool(protocol.ChatToolPayload{
-					SessionID: sessionID,
-					CallID:    tc.ID,
-					Name:      tc.Name,
-					Args:      parsedArgs,
-					Result:    resultPayload,
-					Status:    status,
-				})
-			}
-
-			metaBytes, mErr := json.Marshal(map[string]any{
-				"call_id": tc.ID,
-				"name":    tc.Name,
-				"status":  status,
-			})
-			if mErr != nil {
-				return fail(fmt.Errorf("encode tool metadata: %w", mErr))
-			}
-			if _, err := s.store.AppendChatMessage(ctx, store.ChatMessage{
-				SessionID: sessionID,
-				Role:      "tool",
-				Content:   content,
-				ToolJSON:  string(metaBytes),
-			}); err != nil {
-				return fail(fmt.Errorf("save tool result: %w", err))
-			}
-
-			history = append(history, Message{
-				Role:       "tool",
-				Content:    content,
-				ToolCallID: tc.ID,
-				ToolName:   tc.Name,
-			})
-		}
 	}
-
 	if !finished {
-		// The model was still calling tools when the round limit hit: end with an
-		// explicit assistant message instead of silently stopping.
-		msg := fmt.Sprintf("I stopped after %d tool-calling rounds without reaching a final answer. Ask me to continue if you want me to keep going.", maxTurns)
-		if cb.OnDelta != nil {
-			cb.OnDelta(sessionID, msg)
+		if lastMsgID, err = t.stopAtRoundLimit(); err != nil {
+			return t.fail(err)
 		}
-		id, err := s.store.AppendChatMessage(ctx, store.ChatMessage{
-			SessionID: sessionID,
-			Role:      "assistant",
-			Content:   msg,
-		})
-		if err != nil {
-			return fail(fmt.Errorf("save assistant message: %w", err))
-		}
-		lastMsgID = id
 	}
-
 	if cb.OnDone != nil {
 		cb.OnDone(sessionID, lastMsgID)
 	}
