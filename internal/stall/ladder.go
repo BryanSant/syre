@@ -549,7 +549,7 @@ func commandFacts(in input, q time.Duration, now time.Time) (subject string, cmd
 		}
 	case protocol.CommandPolling:
 		silent = now.Sub(protocol.Latest(c.StartedAt, c.CPUAt, c.OutputAt))
-		facts = fmt.Sprintf("%s (started %s) shows I/O but no CPU and no output for %s: it is still talking to something.", subject, started, fmtDur(silent))
+		facts = fmt.Sprintf("%s (started %s) shows I/O but no sustained CPU and no output for %s: it is still talking to something.", subject, started, fmtDur(silent))
 	case protocol.CommandWorking:
 		facts = fmt.Sprintf("%s (started %s) uses CPU but has shown no output for %s.", subject, started, fmtDur(now.Sub(protocol.Latest(c.StartedAt, c.OutputAt))))
 	case protocol.CommandUnknown, "":

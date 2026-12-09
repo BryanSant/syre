@@ -42,7 +42,7 @@ the card and in the transcript, not delivered) and the interrupt step decides.
 |---|---|
 | agent stream (`stream_at`) | the chat manager: any engine event that is the agent doing something (not status, usage, rate limits, readiness) |
 | a tool call completing (`tool_done_at`) | the chat manager |
-| CPU (`cpu_at`) | the shells tracker: a command tree used at least 5% of a tick |
+| CPU (`cpu_at`) | the shells tracker: a command tree's CPU use was sustained: ticks in which it used at least 5% of the tick add up to half of the last 30 seconds. One busy tick is not counted (a polling loop spends a moment of CPU on every probe) |
 | I/O (`io_at`) | the shells tracker: a command tree's summed I/O bytes grew, or a process joined it (a polling loop spawns its probes) |
 | output (`output_at`) | the running command tool call's output updates (codex streams them; claude reports output at the end) |
 | a job changing state (`job_at`) | the job list (agent-reported jobs merged with the process tree): a job started or finished, or one the agent reports changed state. A process going busy or idle is not counted (a polling loop looks idle between two probes) |
@@ -50,8 +50,9 @@ the card and in the transcript, not delivered) and the interrupt step decides.
 Per foreground command (`foreground`: the newest running command tool call of the main
 agent, matched to the newest live shell started with it) and per unfinished node of its tree but its servers (`jobs`, from `nodes`) it
 reports CPU and I/O too, and when the command's process already exited while its tool call
-still runs. That splits "busy" into **working** (CPU), **polling** (I/O without CPU: it is
-still talking to something) and **inert** (neither).
+still runs. That splits "busy" into **working** (sustained CPU), **polling** (I/O without
+sustained CPU: it is still talking to something, and a loop that runs a probe every few
+seconds is this, however much CPU each probe takes) and **inert** (neither).
 
 Only the commands under the agent count for CPU and I/O, not the agent process itself (its
 own timers and pipes would make every session look busy). The tracker samples the process
@@ -83,8 +84,9 @@ At any moment a live session is exactly one of (`protocol.SessionStall.State`):
 
 What counts as progress for the quiet clock: the agent's own stream and completed tool calls
 (except inside a turn Syre started with a note: answering a note is not progress), CPU,
-output, a job changing state, a new turn someone else started, a declaration. **I/O alone
-does not** keep a session active: a command that only polls for an hour has shown nothing the
+output, a job changing state, a new turn someone else started, a declaration. CPU counts
+only when sustained (busy for half of the last 30 seconds), so a polling loop's probes do
+not keep a session active. **I/O alone does not** either: a command that only polls for an hour has shown nothing the
 session can use. It does mark the command as polling, which matters for the interrupt.
 
 The clock stops while the session is suspended, its machine is offline, or a question waits

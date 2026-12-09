@@ -68,6 +68,15 @@ type Killer interface {
 // without a child process (a loop in the shell itself).
 const busyCPU = 0.05
 
+// cpuWindow and cpuSustained decide when CPU use is progress (shell.cpuAt): the tree was
+// on the CPU (busyCPU of the tick) for ticks adding up to cpuSustained of the last
+// cpuWindow. One busy tick is not: a loop that polls spends a moment of CPU on every
+// probe (gh, kubectl, a script) and has still shown nothing the session can use.
+const (
+	cpuWindow    = 30 * time.Second
+	cpuSustained = cpuWindow / 2
+)
+
 // KillGrace is how long killed processes get to exit after Terminate before Kill.
 const KillGrace = 2 * time.Second
 
@@ -147,10 +156,12 @@ type shell struct {
 	cpu      time.Duration // the tree's CPU at the last tick
 	cpuKnown bool
 
-	// Stall detection (Progress): the last tick the tree used the CPU (at least busyCPU
-	// of the tick) and did I/O (its summed I/O grew, or a process joined the tree).
+	// Stall detection (Progress): the last tick the tree's CPU use was sustained (see
+	// cpuSustained) and the last tick it did I/O (its summed I/O grew, or a process
+	// joined the tree).
 	cpuAt, ioAt time.Time
-	io          uint64 // the tree's summed I/O at the last tick
+	cpuTicks    []cpuTick // the ticks of the last cpuWindow, oldest first
+	io          uint64    // the tree's summed I/O at the last tick
 	ioKnown     bool
 	sampled     bool          // io and pids hold a previous tick's values
 	pids        map[int]int64 // the tree's processes at the last tick (pid → start key)
@@ -583,7 +594,7 @@ func (tr *Tracker) update(t *table, p *Proc, sh *shell, now time.Time, dt time.D
 	if s.running != sh.busy {
 		sh.busy, sh.since = s.running, now
 	}
-	if s.usedCPU {
+	if sh.sustainedCPU(now, dt, s.usedCPU) {
 		sh.cpuAt = now
 	}
 	if sh.sampled {
@@ -601,6 +612,32 @@ func (tr *Tracker) update(t *table, p *Proc, sh *shell, now time.Time, dt time.D
 	}
 	sh.cpu, sh.cpuKnown = s.cpu, s.cpuKnown
 	sh.io, sh.ioKnown, sh.pids, sh.sampled = s.io, s.ioKnown, s.pids, true
+}
+
+// cpuTick is one tick of a shell's CPU history: when it ended, how long it was, and
+// whether the tree was on the CPU for busyCPU of it.
+type cpuTick struct {
+	at   time.Time
+	dur  time.Duration
+	busy bool
+}
+
+// sustainedCPU records the tick that ended at now and reports whether the tree's busy
+// ticks within cpuWindow add up to cpuSustained.
+func (sh *shell) sustainedCPU(now time.Time, dt time.Duration, busy bool) bool {
+	if dt <= 0 {
+		return false
+	}
+	sh.cpuTicks = append(sh.cpuTicks, cpuTick{at: now, dur: min(dt, cpuWindow), busy: busy})
+	from := now.Add(-cpuWindow)
+	sh.cpuTicks = slices.DeleteFunc(sh.cpuTicks, func(t cpuTick) bool { return !t.at.After(from) })
+	var on time.Duration
+	for _, t := range sh.cpuTicks {
+		if t.busy {
+			on += t.dur
+		}
+	}
+	return busy && on >= cpuSustained
 }
 
 // argvSettle is how old a process must be before an argument-less command line is
@@ -754,9 +791,10 @@ type ProcProgress struct {
 	Command   string
 	Busy      bool
 	Dangling  bool
-	// CPUAt and IOAt are the last tick its process tree used the CPU (at least busyCPU of
-	// the tick) and did I/O (its summed I/O grew, or a process joined the tree); zero
-	// when not seen since the tracker found it.
+	// CPUAt is the last tick its process tree's CPU use was sustained (busy ticks adding
+	// up to cpuSustained of the last cpuWindow), IOAt the last tick it did I/O (its
+	// summed I/O grew, or a process joined the tree); zero when not seen since the
+	// tracker found it.
 	CPUAt, IOAt time.Time
 	// CPUKnown and IOKnown: the OS reports CPU / I/O for every process of its tree.
 	CPUKnown, IOKnown bool

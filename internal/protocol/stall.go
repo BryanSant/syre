@@ -26,8 +26,9 @@ type SessionProgress struct {
 	StreamAt   time.Time `json:"stream_at,omitzero"`
 	ToolDoneAt time.Time `json:"tool_done_at,omitzero"`
 	// CPUAt, IOAt and OutputAt are the last time any command of the session (its
-	// foreground command or a background shell, not the agent process itself) used CPU,
-	// did I/O, or wrote output. CPUKnown / IOKnown say whether the OS reports them.
+	// foreground command or a background shell, not the agent process itself) kept
+	// using CPU (sustained use: a probe's burst is not counted), did I/O, or wrote
+	// output. CPUKnown / IOKnown say whether the OS reports them.
 	CPUAt    time.Time `json:"cpu_at,omitzero"`
 	IOAt     time.Time `json:"io_at,omitzero"`
 	OutputAt time.Time `json:"output_at,omitzero"`
@@ -137,7 +138,7 @@ const (
 type CommandState string
 
 const (
-	CommandWorking CommandState = "working" // it uses CPU
+	CommandWorking CommandState = "working" // it keeps using CPU (sustained, not a probe's burst)
 	CommandPolling CommandState = "polling" // I/O without CPU: it is still talking to something
 	CommandInert   CommandState = "inert"   // neither, or its process already exited
 	CommandUnknown CommandState = "unknown" // the OS does not say

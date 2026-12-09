@@ -43,13 +43,28 @@ func TestProgressCPUAndIO(t *testing.T) {
 		t.Fatalf("first sighting set activity: %+v", p.Shells[0])
 	}
 
-	// The test uses the CPU: cpuAt moves, ioAt does not.
-	c.add(time.Second)
-	src.setCPU(111, 1500*time.Millisecond)
-	tr.Tick(roots)
-	sh := progressOf(t, tr, "chat:a").Shells[0]
-	if !sh.CPUAt.Equal(c.now.UTC()) || !sh.IOAt.IsZero() {
-		t.Fatalf("cpu tick: %+v", sh)
+	// One tick on the CPU is not progress yet (a probe's burst looks the same).
+	cpu := time.Second
+	busyTick := func() ProcProgress {
+		c.add(time.Second)
+		cpu += 500 * time.Millisecond
+		src.setCPU(111, cpu)
+		tr.Tick(roots)
+		return progressOf(t, tr, "chat:a").Shells[0]
+	}
+	sh := busyTick()
+	if !sh.CPUAt.IsZero() || !sh.IOAt.IsZero() {
+		t.Fatalf("one busy tick: %+v", sh)
+	}
+	// The test keeps using the CPU: once its busy ticks add up to cpuSustained, cpuAt
+	// moves with every busy tick; ioAt does not.
+	for range int(cpuSustained/time.Second) - 2 {
+		if sh = busyTick(); !sh.CPUAt.IsZero() {
+			t.Fatalf("CPU counted sustained early: %+v", sh)
+		}
+	}
+	if sh = busyTick(); !sh.CPUAt.Equal(c.now.UTC()) || !sh.IOAt.IsZero() {
+		t.Fatalf("sustained cpu tick: %+v", sh)
 	}
 	cpuAt := sh.CPUAt
 
@@ -153,5 +168,42 @@ func TestProgressRemembersExitedShells(t *testing.T) {
 	}
 	if _, ok := tr.Progress("chat:none"); ok {
 		t.Fatal("unknown session reported")
+	}
+}
+
+// A loop that polls burns CPU on each probe (one busy tick in five, for as long as it
+// runs): that never adds up to sustained use, so cpuAt stays unset however long it polls.
+// A build that then starts working does move it.
+func TestProgressProbeBurstsAreNotCPUProgress(t *testing.T) {
+	src := newFake()
+	src.add(100, 1, 100, "claude", 0)
+	src.add(110, 100, 100, "bash", 10, "bash", "-c", "while ! gh pr checks; do sleep 4; done")
+	src.add(111, 110, 100, "sleep", 11, "sleep", "4")
+	src.setCPU(110, 0)
+	src.setCPU(111, 0)
+	tr, c, _, _ := newTracker(src)
+	roots := map[string]int{"chat:a": 100}
+	tr.Tick(roots)
+
+	var cpu time.Duration
+	for i := range 600 { // ten minutes of probing
+		c.add(time.Second)
+		if i%5 == 0 {
+			cpu += 400 * time.Millisecond // the probe: 40% of its tick
+			src.setCPU(110, cpu)
+		}
+		tr.Tick(roots)
+		if sh := progressOf(t, tr, "chat:a").Shells[0]; !sh.CPUAt.IsZero() {
+			t.Fatalf("tick %d: a probe's bursts counted as CPU progress: %+v", i, sh)
+		}
+	}
+	for range int(cpuSustained / time.Second) {
+		c.add(time.Second)
+		cpu += 900 * time.Millisecond
+		src.setCPU(110, cpu)
+		tr.Tick(roots)
+	}
+	if sh := progressOf(t, tr, "chat:a").Shells[0]; !sh.CPUAt.Equal(c.now.UTC()) {
+		t.Fatalf("sustained work after the probing: %+v", sh)
 	}
 }
