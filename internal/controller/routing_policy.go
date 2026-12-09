@@ -693,12 +693,19 @@ func (h *Hub) activeRoutingCounts(ctx context.Context) map[string]int {
 	if h == nil || h.store == nil {
 		return counts
 	}
+	// A task run in a chat is counted once, through its chat. ParentChatID is not that:
+	// it names the chat that spawned the task (a PTY task an orchestrator started has
+	// one and no chat of its own).
+	countedTasks := map[string]bool{}
 	if sessions, err := h.store.ListChatSessions(ctx, 500); err == nil {
 		for _, cs := range sessions {
 			if cs.Backend != store.ChatBackendAgent {
 				continue
 			}
 			if chatBusy(cs.Status) {
+				if cs.TaskID != "" {
+					countedTasks[cs.TaskID] = true
+				}
 				if id := strings.TrimSpace(cs.AccountID); id != "" {
 					counts[id]++
 				}
@@ -711,8 +718,8 @@ func (h *Hub) activeRoutingCounts(ctx context.Context) map[string]int {
 	for _, status := range []string{protocol.TaskStatusAssigned, protocol.TaskStatusRunning} {
 		if tasks, err := h.store.ListTasks(ctx, status, "", 500); err == nil {
 			for _, t := range tasks {
-				if t.ParentChatID != "" {
-					continue // already counted via its chat session
+				if countedTasks[t.ID] {
+					continue
 				}
 				if ag := strings.ToLower(strings.TrimSpace(t.Agent)); ag != "" && ag != "shell" {
 					counts[ag]++

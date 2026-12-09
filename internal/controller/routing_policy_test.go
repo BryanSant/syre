@@ -1423,3 +1423,31 @@ func TestSwitchExcludeRoutingPool(t *testing.T) {
 		}
 	})
 }
+
+// Load-balance counts: a task run in a chat counts once (through its busy chat), and a PTY
+// task an orchestrator spawned (ParentChatID set, no chat of its own) counts for its agent.
+func TestActiveRoutingCountsSpawnedPTYTask(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", Status: store.WorkerOnline}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for _, tk := range []store.Task{
+		{ID: "t-chat", SID: "tc", WorkerID: "w1", Agent: "claude", Prompt: "p", Status: protocol.TaskStatusRunning},
+		{ID: "t-pty", SID: "tp", WorkerID: "w1", Agent: "codex", Prompt: "p", Status: protocol.TaskStatusRunning, ParentChatID: "c-orch"},
+	} {
+		if err := th.st.CreateTask(ctx, tk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := th.st.CreateChatSession(ctx, store.ChatSession{ID: "c-run", Backend: store.ChatBackendAgent, WorkerID: "w1", Agent: "claude",
+		TaskID: "t-chat", Status: protocol.ChatStatusWorking, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	counts := th.h.activeRoutingCounts(ctx)
+	if counts["claude"] != 1 || counts["codex"] != 1 {
+		t.Fatalf("counts = %v, want claude 1 (its chat, not twice) and codex 1 (the spawned PTY task)", counts)
+	}
+}
