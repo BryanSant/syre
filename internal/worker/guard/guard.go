@@ -416,6 +416,10 @@ func (g *Guard) reconfigure() {
 	t := g.throttle
 	g.mu.Unlock()
 	g.plat.configure(mode, b, t)
+	// The watchdog exits in passthrough; a switch to a watching mode must restart it for
+	// the sessions already attached (and wake it to see the new mode).
+	g.ensureWatchdog()
+	g.kick()
 }
 
 // Status reports the guard's configuration.

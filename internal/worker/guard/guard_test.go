@@ -546,3 +546,32 @@ func TestUserReserveRaisesTripFloor(t *testing.T) {
 		t.Fatal("1 GiB above the survival reserve, under a 2 GiB user reserve: not shed")
 	}
 }
+
+// A hub directive that leaves passthrough restarts the watchdog for sessions attached
+// while it was off.
+func TestLeavingPassthroughWatchesExistingSessions(t *testing.T) {
+	p := &fakePlat{}
+	g := newGuard(p, Config{Baseline: NewBaseline(8<<30, true, "bare_metal"), Mode: ModePassthrough})
+	s := g.Prepare(LaunchSpec{Binary: "x"}).Attach(12)
+	defer s.Release(nil)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		g.mu.Lock()
+		running := g.running
+		g.mu.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("watchdog runs in passthrough")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	g.SetHubMode(ModeAdaptive)
+	g.mu.Lock()
+	running := g.running
+	g.mu.Unlock()
+	if !running {
+		t.Fatal("watchdog not restarted after leaving passthrough")
+	}
+}
