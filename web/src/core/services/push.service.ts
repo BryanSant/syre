@@ -136,12 +136,19 @@ export class PushService {
       if (!reg?.pushManager) {
         throw new Error('Service worker is not ready for push notifications.');
       }
-      const existing = await reg.pushManager.getSubscription();
+      const key = urlBase64ToUint8Array(this.publicKey);
+      let existing = await reg.pushManager.getSubscription();
+      // A subscription made for another hub key (the hub's ~/.syre was wiped) never gets
+      // a push: replace it.
+      if (existing && !sameBytes(existing.options.applicationServerKey, key)) {
+        await existing.unsubscribe().catch(() => undefined);
+        existing = null;
+      }
       const sub =
         existing ??
         (await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(this.publicKey),
+          applicationServerKey: key,
         }));
       this.setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
       await this.api.addPushSubscription(sub.toJSON(), this.currentPrefs);
@@ -248,6 +255,12 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuf
     output[i] = rawData.charCodeAt(i);
   }
   return output;
+}
+
+function sameBytes(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a || a.byteLength !== b.byteLength) return false;
+  const av = new Uint8Array(a);
+  return av.every((x, i) => x === b[i]);
 }
 
 async function getSwRegistration(timeoutMs: number): Promise<ServiceWorkerRegistration | null> {
