@@ -74,7 +74,7 @@ func (s *Server) handleCreateTracker(w http.ResponseWriter, r *http.Request) {
 	if body.Config == nil {
 		cfg = []byte("{}")
 	}
-	t := store.Tracker{ID: kind + "-" + strings.ToLower(ids.UUID()[:8]), ProjectID: r.PathValue("id"), Kind: kind, ConfigJSON: string(cfg), Enabled: true}
+	t := store.Tracker{ID: kind + "-" + ids.UUID(), ProjectID: r.PathValue("id"), Kind: kind, ConfigJSON: string(cfg), Enabled: true}
 	if err := s.store.CreateTracker(r.Context(), t); err != nil {
 		writeWorkError(w, err)
 		return

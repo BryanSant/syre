@@ -52,6 +52,15 @@ func TestTrackerREST(t *testing.T) {
 	if err := json.Unmarshal(raw, &trk); err != nil || trk.Kind != "ka" || !trk.Enabled {
 		t.Fatalf("created tracker %+v (%v)", trk, err)
 	}
+	// A second tracker of the same kind made at once gets its own id.
+	code, raw = cs.api(t, http.MethodPost, "/api/projects/"+proj.ID+"/trackers", map[string]any{
+		"kind":   "ka",
+		"config": map[string]any{"store_url": filepath.Join(t.TempDir(), "other.git"), "project": "other", "clone_dir": t.TempDir()},
+	})
+	var trk2 store.Tracker
+	if code != http.StatusCreated || json.Unmarshal(raw, &trk2) != nil || trk2.ID == trk.ID {
+		t.Fatalf("second ka tracker: %d %s (first %s)", code, raw, trk.ID)
+	}
 	code, raw = cs.api(t, http.MethodPost, "/api/trackers/"+trk.ID+"/sync", nil)
 	if code != http.StatusBadGateway {
 		t.Fatalf("sync against a missing store: %d %s", code, raw)
