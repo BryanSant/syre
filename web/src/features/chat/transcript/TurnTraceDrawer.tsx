@@ -1,18 +1,14 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../../core/app-context';
-import { stripTerminal } from '../../../core/state/agent-text';
 import { isPromotedItem, summarizeTurnActivity } from '../../../core/state/chat-activity';
 import type { TranscriptItem } from '../../../core/state/chat-transcript';
 import type { TurnBlock } from '../../../core/state/chat-turns';
 import { useTranscriptHost } from '../../../shared/file-viewer/transcript-source';
-import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { MarkdownView } from '../../../shared/MarkdownView';
-import { Collapse } from '../../../shared/motion/Collapse';
 import { Tooltip } from '../../../shared/Tooltip';
-import { ActivityStamp } from './ActivityStamp';
 import { ToolCallCard } from './ToolCallCard';
-import { NoticeLine, PlanCard } from './TranscriptParts';
+import { NoticeLine, PlanCard, ThoughtBlock } from './TranscriptParts';
 
 export interface TurnTraceDrawerProps {
   turn: TurnBlock;
@@ -227,29 +223,12 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                       }
                     >
                       {(th) => (
-                        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12">
-                          <DisclosureButton
-                            class="flex w-full items-center gap-1.5 text-left text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]"
-                            expanded={isThoughtOpen(th().key, th().streaming)}
-                            onClick={() => toggleThought(th().key, th().streaming)}
-                          >
-                            <Icon name="brain" size={14} class="shrink-0" />
-                            <span class="flex-1 font-medium">
-                              {th().streaming ? 'Thinking…' : 'Thought'}
-                            </span>
-                            <ActivityStamp
-                              at={th().at}
-                              endedAt={th().endedAt}
-                              showTime={prefs.showTimestamps()}
-                              showDuration={true}
-                            />
-                          </DisclosureButton>
-                          <Collapse when={isThoughtOpen(th().key, th().streaming)}>
-                            <div class="mt-1.5 border-l-2 border-[var(--sy-hairline)] pl-2.5 fs-12 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
-                              {stripTerminal(th().text)}
-                            </div>
-                          </Collapse>
-                        </div>
+                        <ThoughtBlock
+                          dense
+                          thought={th()}
+                          expanded={isThoughtOpen(th().key, th().streaming)}
+                          onToggle={() => toggleThought(th().key, th().streaming)}
+                        />
                       )}
                     </Match>
                     <Match

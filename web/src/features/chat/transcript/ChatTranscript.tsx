@@ -23,7 +23,6 @@ import type { TranscriptSource } from '../../../core/models/file-view.models';
 import type { QuestionView } from '../../../core/models/question.models';
 import type { ChatEventMatch } from '../../../core/services/chat-protocol';
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
-import { stripTerminal } from '../../../core/state/agent-text';
 import type {
   ElicitationItem,
   TranscriptItem,
@@ -53,10 +52,8 @@ import { createCopied } from '../../../shared/copied';
 import { uploadName } from '../../../shared/path';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { TranscriptHostContext } from '../../../shared/file-viewer/transcript-source';
-import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { Contained } from '../../../shared/Contained';
-import { Collapse } from '../../../shared/motion/Collapse';
 import { createFlip } from '../../../shared/motion/motion';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { formatTokens } from '../../../shared/token-format';
@@ -69,7 +66,7 @@ import { ErrorCard } from './ErrorCard';
 import { ToolCallCard } from './ToolCallCard';
 import { TurnActivity } from './TurnActivity';
 import { TurnTraceDrawer } from './TurnTraceDrawer';
-import { NoticeLine, PlanCard } from './TranscriptParts';
+import { NoticeLine, PlanCard, ThoughtBlock } from './TranscriptParts';
 import './ChatTranscript.css';
 
 /** Distance from the bottom (px) past which scrolling up unsticks from the feed (SYR-CMCX9). */
@@ -1544,35 +1541,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
             }
           >
             {(th) => (
-              <div class="fs-12">
-                <DisclosureButton
-                  class="sy-btn sy-btn-sm -ml-2 gap-1.5 text-[var(--sy-text-muted)]"
-                  expanded={openThoughts().has(th().key)}
-                  onClick={() => toggleThought(th().key)}
-                >
-                  <Show
-                    when={th().streaming}
-                    fallback={<Icon name="brain" size={16} />}
-                  >
-                    <span class="sy-thinking-brain" data-testid="thinking-brain">
-                      <Icon name="brain" size={16} />
-                    </span>
-                  </Show>
-                  {th().streaming ? 'Thinking…' : 'Thought'}
-                  <ActivityStamp
-                    at={th().at}
-                    endedAt={th().endedAt}
-                    showTime={app.chatActivityPref.showTimestamps()}
-                    showDuration={true}
-                    class="ml-1"
-                  />
-                </DisclosureButton>
-                <Collapse when={openThoughts().has(th().key)}>
-                  <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
-                    {stripTerminal(th().text)}
-                  </div>
-                </Collapse>
-              </div>
+              <ThoughtBlock
+                thought={th()}
+                expanded={openThoughts().has(th().key)}
+                onToggle={() => toggleThought(th().key)}
+              />
             )}
           </Match>
 

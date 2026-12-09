@@ -1,7 +1,10 @@
 import { For, Match, Show, Switch } from 'solid-js';
 import { useApp } from '../../../core/app-context';
-import type { NoticeItem, PlanItem } from '../../../core/state/chat-transcript';
+import { stripTerminal } from '../../../core/state/agent-text';
+import type { NoticeItem, PlanItem, ThoughtItem } from '../../../core/state/chat-transcript';
+import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
+import { Collapse } from '../../../shared/motion/Collapse';
 import { MachineSwitchDivider } from '../switch/MachineSwitchDivider';
 import { ActivityStamp } from './ActivityStamp';
 
@@ -101,5 +104,62 @@ export function NoticeLine(props: TranscriptPartProps & { notice: NoticeItem }) 
     >
       {(sw) => <MachineSwitchDivider detail={sw()} text={props.notice.text} />}
     </Show>
+  );
+}
+
+/**
+ * A thought: "Thinking…" (the brain pulses) or "Thought", with its time, opening to its
+ * prose. Whether it is open is the host's: the transcript keeps it with its view state, the
+ * drawer opens a streaming thought until it is toggled.
+ */
+export function ThoughtBlock(
+  props: TranscriptPartProps & { thought: ThoughtItem; expanded: boolean; onToggle: () => void },
+) {
+  const app = useApp();
+  const icon = () => (props.dense ? 14 : 16);
+  return (
+    <div
+      class={[
+        'fs-12',
+        { 'rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2': props.dense },
+      ]}
+    >
+      <DisclosureButton
+        class={[
+          'gap-1.5 text-[var(--sy-text-muted)]',
+          props.dense
+            ? 'flex w-full items-center text-left hover:text-[var(--sy-text)]'
+            : 'sy-btn sy-btn-sm -ml-2',
+        ]}
+        expanded={props.expanded}
+        onClick={() => props.onToggle()}
+      >
+        <Show when={props.thought.streaming} fallback={<Icon name="brain" size={icon()} class="shrink-0" />}>
+          <span class="sy-thinking-brain shrink-0" data-testid="thinking-brain">
+            <Icon name="brain" size={icon()} />
+          </span>
+        </Show>
+        <span class={{ 'flex-1 font-medium': props.dense }}>
+          {props.thought.streaming ? 'Thinking…' : 'Thought'}
+        </span>
+        <ActivityStamp
+          at={props.thought.at}
+          endedAt={props.thought.endedAt}
+          showTime={app.chatActivityPref.showTimestamps()}
+          showDuration={true}
+          class={props.dense ? undefined : 'ml-1'}
+        />
+      </DisclosureButton>
+      <Collapse when={props.expanded}>
+        <div
+          class={[
+            'border-l-2 border-[var(--sy-hairline)] leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words',
+            props.dense ? 'mt-1.5 pl-2.5 fs-12' : 'mt-1 pl-3 fs-12.5',
+          ]}
+        >
+          {stripTerminal(props.thought.text)}
+        </div>
+      </Collapse>
+    </div>
   );
 }
