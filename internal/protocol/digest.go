@@ -81,7 +81,7 @@ type TerminationReason string
 const (
 	TerminationTimeout            TerminationReason = "timeout"
 	TerminationUserStop           TerminationReason = "user_stop"
-	TerminationDaemonShutdown     TerminationReason = "daemon_shutdown" // syred stopped (shut down or updated) under it
+	TerminationDaemonShutdown     TerminationReason = "daemon_shutdown"      // syred stopped (shut down or updated) under it
 	TerminationMemoryPressureShed TerminationReason = "memory_pressure_shed" // the guardrails shed it
 	TerminationOOM                TerminationReason = "oom"
 )

@@ -65,8 +65,8 @@ type scrollback struct {
 	mu    sync.Mutex
 	rotMu sync.RWMutex
 	path  string
-	f    *os.File
-	half int64
+	f     *os.File
+	half  int64
 	// size and lines are the bytes and newlines in <task>.log; prevSize and prevLines
 	// those in <task>.log.1.
 	size, lines         int64
