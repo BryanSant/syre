@@ -1,7 +1,7 @@
 import { createMemo, type Accessor } from 'solid-js';
 import { writableSignal } from '../../core/state/orchestrator.store';
 import type { DeployApiService, EnvironmentInput } from './deploy-api.service';
-import type { DeployView, Environment, Release } from './deploy.models';
+import type { DeployView, Environment, EnvironmentDeleted, Release } from './deploy.models';
 import { compareTimes } from '../../shared/time-order';
 import { errorText } from '../../shared/error-text';
 import { BusyKeys } from '../../shared/busy-keys';
@@ -110,10 +110,10 @@ export class DeployStore {
   }
 
   /** An environment pushed by the hub (or its deletion) or returned by a call. */
-  applyEnvironment(e: Environment): void {
+  applyEnvironment(e: Environment | EnvironmentDeleted): void {
     this.envsById.update((m) => {
       const next = { ...m };
-      if (e.deleted) delete next[e.id];
+      if ('deleted' in e) delete next[e.id];
       else next[e.id] = e;
       return next;
     });
@@ -165,7 +165,7 @@ export class DeployStore {
   async deleteEnvironment(e: Environment): Promise<boolean> {
     try {
       await this.api.deleteEnvironment(e.id);
-      this.applyEnvironment({ ...e, deleted: true });
+      this.applyEnvironment({ id: e.id, project_id: e.project_id, deleted: true });
       this.error.set('');
       return true;
     } catch (err) {

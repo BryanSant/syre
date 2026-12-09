@@ -20,6 +20,8 @@ export interface PipelineStep {
   duration_ms?: number;
   started_at?: string;
   finished_at?: string;
+  /** The step's output tail; list views leave it out (GET .../steps/{index}/tail serves it). */
+  output_tail?: string;
 }
 
 /**
@@ -29,6 +31,10 @@ export interface PipelineStep {
 export interface PipelineArtifact {
   id: string;
   run_id: string;
+  project_id: string;
+  repo_id: string;
+  /** The commit the run built. */
+  sha: string;
   step: string;
   /** The file's name: what a deploy file names. */
   name: string;
@@ -37,6 +43,7 @@ export interface PipelineArtifact {
   /** "sha256:<hex>": GET /api/blobs/{digest} serves it. */
   digest: string;
   size: number;
+  created_at: string;
 }
 
 /** What queued a run (Trigger* in Go): a merge into the default branch, a person, or a push to it. */

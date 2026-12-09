@@ -187,6 +187,8 @@ export interface Deploy {
   started_at?: string;
   finished_at?: string;
   updated_at: string;
+  /** Its machines, when the hub read it with them (none for a gitops environment's deploy). */
+  targets?: DeployTargetState[];
   /** What a gitops environment's deploy did in its manifests repo. */
   gitops?: GitOpsApply;
 }
@@ -209,8 +211,13 @@ export interface Environment {
   last_deploy?: Deploy;
   created_at: string;
   updated_at: string;
-  /** Set on a fleet.update for an environment that was deleted. */
-  deleted?: boolean;
+}
+
+/** The fleet.update the hub sends for an environment that was deleted. */
+export interface EnvironmentDeleted {
+  id: string;
+  project_id: string;
+  deleted: true;
 }
 
 export interface ReleaseRepo {
@@ -243,7 +250,15 @@ export interface DeployArtifact {
 export interface DeployImage {
   service: string;
   name: string;
+  /** The name the target loads it under; reference is where it is kept. */
+  ref: string;
+  reference?: string;
   digest: string;
+  /** Its root manifest's media type and size; blobs are every other digest it reaches. */
+  media_type: string;
+  size: number;
+  blobs?: string[];
+  platform?: string;
   external?: boolean;
 }
 
@@ -286,16 +301,25 @@ export interface ServiceChange {
   to?: string;
 }
 
-export interface DeployTarget {
+/** A deploy on one machine (Target in Go). */
+export interface DeployTargetState {
   deploy_id: string;
   machine_id: string;
-  machine: string;
   state: DeployState;
   health?: HealthVerdict;
   rolled_back?: boolean;
+  /** The hub asked the machine to return to its previous release and waits for its answer. */
+  rollback?: boolean;
   note?: string;
   error?: string;
   log_tail?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+
+/** A deploy target with its machine's name (TargetView in Go). */
+export interface DeployTarget extends DeployTargetState {
+  machine: string;
 }
 
 /** A deploy with what approving it needs (GET /api/deploys). */

@@ -55,7 +55,16 @@ describe('releaseServicePins', () => {
         ...base,
         name: 'web',
         kind: 'compose',
-        images: [{ service: 'web', name: 'web', digest: 'sha256:fedcba9876543210' }],
+        images: [
+          {
+            service: 'web',
+            name: 'web',
+            ref: 'localhost/acme/web',
+            digest: 'sha256:fedcba9876543210',
+            media_type: 'application/vnd.oci.image.manifest.v1+json',
+            size: 1024,
+          },
+        ],
       }),
     ).toEqual([{ label: 'web sha256:fedcba987654', digest: 'sha256:fedcba9876543210' }]);
     expect(releaseServicePins({ ...base, name: 'site', kind: 'static' })).toEqual([]);

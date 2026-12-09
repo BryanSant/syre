@@ -55,7 +55,7 @@ import type { UpdateStatus } from '../models/update.models';
 import type { AgentUpdateFleetStatus } from '../models/agent-update.models';
 import { displayId } from '../models/issue-label';
 import type { PipelineRun } from '../../features/pipeline/pipeline.models';
-import type { DeployView, Environment } from '../../features/deploy/deploy.models';
+import type { DeployView, Environment, EnvironmentDeleted } from '../../features/deploy/deploy.models';
 import type { Incident } from '../../features/incident/incident.models';
 import type { PipelineStore } from '../../features/pipeline/pipeline.store';
 import type { DeployStore } from '../../features/deploy/deploy.store';
@@ -401,7 +401,7 @@ export class SyreSocketService {
               observed_adopt?: ObservedAdoptUpdate;
               pipeline_run?: PipelineRun;
               deploy?: DeployView;
-              environment?: Environment;
+              environment?: Environment | EnvironmentDeleted;
               incident?: Incident;
               runbook?: RunbookUpdate;
               maintenance?: MaintenanceUpdate;
