@@ -52,3 +52,15 @@ func (s Store) Interrupts() InterruptTrace {
 	}
 	return InterruptsUnrecorded
 }
+
+// SQLite reports whether the store is a SQLite database, whose changes show in its WAL
+// as well as its file (sqliteStamp).
+func (s Store) SQLite() bool {
+	switch s {
+	case StoreAgy, StoreOpencode, StoreGrokHost:
+		return true
+	case StoreClaude, StoreCodex, StoreGrokUpdates, StoreCopilot, StoreMuse, StorePi, StoreKiro:
+		return false
+	}
+	return false
+}
