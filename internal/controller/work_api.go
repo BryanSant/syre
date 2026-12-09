@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BryanSant/syre/internal/branchtpl"
@@ -19,6 +21,25 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
+
+// workPart is the Hub state of the work core: checkouts, review serialization, shed
+// cooldowns and the lease, verification and retention overrides.
+type workPart struct {
+	// shedCooldown keeps issue runs off a machine that just shed one (guardrails.go).
+	shedCooldown shedCooldowns
+	// reviewMu serializes review read-modify-writes (reviews.go).
+	reviewMu  sync.Mutex
+	checkouts checkoutState
+	// checkoutSweeping is set while a checkout cleanup sweep runs (issue_checkouts.go).
+	checkoutSweeping atomic.Bool
+	// IssueLeaseTTL overrides the issue lease TTL (0 uses controller setting / 10m default).
+	IssueLeaseTTL time.Duration
+	// VerifyTimeout overrides the issue verification command timeout (0 uses controller setting / 20m default).
+	VerifyTimeout time.Duration
+	// CheckoutRetention overrides the failed/canceled issue checkout retention period
+	// (0 uses checkout_retention_days setting / 7 days default).
+	CheckoutRetention time.Duration
+}
 
 func deriveRepoName(remoteURL string) string {
 	trimmed := strings.TrimSpace(remoteURL)

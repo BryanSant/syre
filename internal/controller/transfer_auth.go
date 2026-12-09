@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/hubkey"
@@ -15,6 +16,18 @@ import (
 	transferenc "github.com/BryanSant/syre/internal/transfer/encoding"
 	"github.com/BryanSant/syre/internal/transferkey"
 )
+
+// transferPart is the Hub state of transfers: the grant signer and the execution state.
+type transferPart struct {
+	// transferSigner signs transfer grants; transferSignerLoad, when set, loads it on
+	// first use (nil: a key for this process only).
+	transferMu         sync.Mutex
+	transferSigner     ed25519.PrivateKey
+	transferSignerLoad func() ed25519.PrivateKey
+	// xfer holds transfer execution state: relay routes and the reachability cache
+	// (transfer_exec.go).
+	xfer hubTransfers
+}
 
 // Fleet transfer channel keys and grants (SYR-DRQAZ, docs/design/transfer-channel.md).
 //

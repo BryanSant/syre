@@ -15,6 +15,19 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// stallPart is the Hub state of stall handling: the record of every agent chat (with
+// the ladder's test override) and the clock (nil: time.Now).
+type stallPart struct {
+	stalls   stallMonitor
+	stallNow func() time.Time
+	// StallMinute, when set, is the length of one minute of the stall settings (the
+	// e2e suites run the ladder in seconds; StallMinuteEnv); the sweep runs four times
+	// per such minute.
+	StallMinute time.Duration
+	// stallCIPoll overrides how often a CI-checks condition reads the forge (tests).
+	stallCIPoll time.Duration
+}
+
 // Stall handling (docs/design/stall-handling.md). syred reports, in every heartbeat, when
 // it last saw each kind of progress of each hosted chat (protocol.SessionProgress). The
 // hub keeps one record per agent chat and, on the reaper's tick, classifies the session

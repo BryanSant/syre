@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -14,6 +15,41 @@ import (
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
+
+// subscriptionPart is the Hub state of subscriptions (subscriptions.go and the files
+// beside it): sign-ins, credential harvests, leases, keepers, balances and spend. The
+// maps are guarded by the hub's mu.
+type subscriptionPart struct {
+	// spend caches API-key accounts' cost (account_spend.go).
+	spend spendCache
+	// keepers is which machine keeps (probes) each subscription (subscription_keepers.go).
+	keepers subscriptionKeepers
+	// xai holds Grok accounts' prepaid balances and secretBox seals their management keys
+	// (xai_balance.go); xaiBase and xaiHTTP are test seams.
+	xai       xaiBalances
+	secretBox *secrets.Box
+	xaiBase   string
+	xaiHTTP   *http.Client
+
+	loginSessions  map[string]*loginSession // active agent login sessions (loginID -> owner)
+	loginPtys      map[string]*loginSession // handover login PTYs (ptyID -> owner)
+	harvestWaiters map[string]chan protocol.CredentialHarvestResult
+	// autoHarvests are the sign-in detections asked of machines (subscription_detect.go).
+	autoHarvests       map[string]autoHarvest
+	subscriptionLeases map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> subscription ID
+	credRefresherOnce  sync.Once
+}
+
+// init clears the subscriptions' active slots: slots left marked active by a hub that
+// stopped would keep subscriptions busy.
+func (*subscriptionPart) init(h *Hub) {
+	if h.store == nil {
+		return
+	}
+	if err := h.store.ResetAllSubscriptionActiveSlots(h.ctx); err != nil {
+		h.logger.Warn("could not reset the subscriptions' active slots", "err", err)
+	}
+}
 
 // knownSubscriptionProviders maps each agent CLI a person can add a subscription for to its
 // primary API-key env var. (The mock engine's subscriptions are seeded by the hub.)

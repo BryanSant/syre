@@ -14,6 +14,33 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// interventionPart is the Hub state of interventions: operator commands, break-glass
+// blocks, recent actions and the dangling-shell policy.
+type interventionPart struct {
+	// operatorCommands de-duplicates worker.operator_command reports by command id.
+	operatorCommands seenCommands
+	blocks           blockLog
+	recent           recentActions
+	// shellPolicy is the dangling-shell remedy state (shell_policy.go), applied every
+	// ShellPolicyEvery (0 disables the loop) on the shellNow clock.
+	shellPolicy      shellPolicyState
+	ShellPolicyEvery time.Duration
+	shellNow         func() time.Time
+}
+
+// init sets the shell policy's interval and clock.
+func (p *interventionPart) init() {
+	p.ShellPolicyEvery = shellPolicyEvery
+	p.shellNow = time.Now
+}
+
+// start runs the loop for shells left running by finished sessions: remind, ask or stop
+// (shell_policy.go).
+func (*interventionPart) start(h *Hub) { h.goBackground(h.shellPolicyLoop) }
+
+// stop flushes the in-progress blocks bucket, so it is kept across a restart.
+func (*interventionPart) stop(ctx context.Context, h *Hub) { h.flushBlocks(ctx) }
+
 // Interventions (PRD §5.8a): suspend/resume, veto, machine drain / suspend all / stop all
 // and fleet-wide Pause everything. Every one is attributed (cause model), recorded in
 // the fleet timeline and, when the user did it without an agent asking, places a hold.

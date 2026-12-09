@@ -6,12 +6,43 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
+
+// placementPart is the Hub state of placement: the scheduler's single flight, admission
+// pacing, machine load and its history, and why work waits.
+type placementPart struct {
+	// Scheduler single-flight: schedMu serializes SchedulePending runs and
+	// schedRunning/schedDirty coalesce kicks into at most one queued rerun.
+	schedMu      sync.Mutex
+	schedRunning atomic.Bool
+	schedDirty   atomic.Bool
+	// estimates caches running sessions' work keys and expected peaks (capacity.go).
+	estimates estimateCache
+	// load is every worker's smoothed load score (load.go).
+	load      loadState
+	admission admissionTracker
+	// waiting remembers why the scheduler last left each task or issue waiting
+	// (placement_gate.go: noteWaiting).
+	waiting waitLog
+	metrics metricHistory
+}
+
+// start runs the machine history loop: periodic flush, hourly roll-up and retention
+// (load_history.go).
+func (*placementPart) start(h *Hub) { h.goBackground(h.vitalsLoop) }
+
+// stop flushes the in-progress history buckets, so they are kept across a restart.
+func (*placementPart) stop(ctx context.Context, h *Hub) {
+	h.flushVitals(ctx, true)
+	h.flushMetrics(ctx, true)
+}
 
 // DispatchToWorker sends task.start to workerID and tracks the assignment.
 func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayload) error {

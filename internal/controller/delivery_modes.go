@@ -18,6 +18,24 @@ import (
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
+// deliveryModePart is the Hub state of delivery modes & forge integration (SYR-H50YW).
+// forge may be nil (no forge adapter available → PR modes push and show a compare URL).
+type deliveryModePart struct {
+	forge             forge.Resolver
+	deliverySvc       *FleetService
+	DeliveryPollEvery time.Duration
+	deliveryNow       func() time.Time
+}
+
+// init sets the poll interval and clock.
+func (p *deliveryModePart) init() {
+	p.DeliveryPollEvery = deliveryPollEvery
+	p.deliveryNow = time.Now
+}
+
+// start runs the loop that tracks open PR/MR state and review comment feedback.
+func (*deliveryModePart) start(h *Hub) { h.goBackground(h.deliveryPollLoop) }
+
 const (
 	deliveryModeSetting = "default_delivery_mode"
 	mergeStyleSetting   = "default_merge_style"

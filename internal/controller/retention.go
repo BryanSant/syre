@@ -13,6 +13,31 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// retentionPart is the history compaction state. RetentionEvery is how often a bounded
+// pass runs (0 disables the loop) after RetentionStartDelay; RetentionBatch and
+// RetentionPause size the batches and the yield between them; retentionNow is the
+// compaction clock. Tests change them before using the hub.
+type retentionPart struct {
+	retention           retentionState
+	RetentionEvery      time.Duration
+	RetentionStartDelay time.Duration
+	RetentionBatch      int
+	RetentionPause      time.Duration
+	retentionNow        func() time.Time
+}
+
+// init sets the compaction defaults and clock.
+func (p *retentionPart) init() {
+	p.RetentionEvery = retentionEvery
+	p.RetentionStartDelay = retentionStartDelay
+	p.RetentionBatch = retentionBatch
+	p.RetentionPause = retentionPause
+	p.retentionNow = time.Now
+}
+
+// start runs the bounded compaction passes.
+func (*retentionPart) start(h *Hub) { h.goBackground(h.retentionLoop) }
+
 // History retention (SYR-CSCWP; docs/design/retention.md). A pass walks the store's
 // compaction steps (tasks, chats, fleet timeline, usage) in small batches, each one
 // short transaction of at most retentionBatch rows, sleeping retentionPause between

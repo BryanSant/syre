@@ -21,6 +21,17 @@ import (
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
+// pushPart is the Web Push state (VAPID keys) and the questions it escalates
+// (push_events.go). publicURL is the hub's public URL, the VAPID contact.
+type pushPart struct {
+	push            pushState
+	pushedQuestions pushQuestions
+	publicURL       string
+}
+
+// start runs the loop that escalates questions that block too long.
+func (*pushPart) start(h *Hub) { h.goBackground(h.pushQuestionsLoop) }
+
 // Web Push (SYR-Z15J6): the hub notifies every signed-in device that subscribed, desktop
 // or phone, with no Syre page open. VAPID keys are generated once and kept in the hub's
 // settings. A device whose Syre page is visible and focused shows the alert itself and

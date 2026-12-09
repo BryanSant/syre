@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"crypto/ed25519"
 	"io"
 	"log/slog"
 	"maps"
@@ -12,15 +11,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/BryanSant/syre/internal/tracker"
-
 	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/secrets"
-	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
 )
@@ -122,40 +117,38 @@ type browserClient struct {
 
 // Hub manages connected worker daemons, browser PWA subscribers,
 // ref-counted on-demand PTY streaming, task waiters, and stale worker reaping.
+//
+// The hub core's own state is declared here. Every other cluster keeps its state in a
+// part struct declared in its own file and embedded below (docs/design/modules.md,
+// "Core packages"): field promotion keeps h.<field> working, and NewHub and Shutdown
+// call each part's init, start and stop in a fixed order.
 type Hub struct {
-	// migrating marks tasks a migration is moving (migrate.go); placed remembers the source
-	// repositories of the checkouts migrations and machine switches restored.
-	migrating migrations
-	placed    placedSources
-	// switches marks chats a machine switch is moving; sessionMoves are the agent session
-	// files in transit (chat_switch.go).
-	switches     chatSwitches
-	sessionMoves sessionMoves
-	// shedCooldown keeps issue runs off a machine that just shed one (guardrails.go).
-	shedCooldown shedCooldowns
-	// people caches detected display names by login (people.go).
-	people peopleNames
-	// spend caches API-key accounts' cost (account_spend.go).
-	spend spendCache
-	// keepers is which machine keeps (probes) each subscription (subscription_keepers.go).
-	keepers subscriptionKeepers
-	// xai holds Grok accounts' prepaid balances and secretBox seals their management keys
-	// (xai_balance.go); xaiBase and xaiHTTP are test seams.
-	xai       xaiBalances
-	secretBox *secrets.Box
-	xaiBase   string
-	xaiHTTP   *http.Client
-	// estimates caches running sessions' work keys and expected peaks (capacity.go).
-	estimates estimateCache
+	sessionMovePart
+	subscriptionPart
+	placementPart
+	pulsePart
+	interventionPart
+	transferPart
+	updatePart
+	agentUpdatePart
+	guestPart
+	questionPart
+	observedPart
+	stallPart
+	directivePart
+	retentionPart
+	pushPart
+	deliveryModePart
+	trackerPart
+	issueBusPart
+	workPart
+	taskMCPPart
+	ephemeralChatPart
+	peoplePart
+
 	// stagedImages caches uploaded image attachment bytes briefly until chat.send persists
 	// them into chat_images via keepChatImages (SYR-XA8SV).
 	stagedImages stagedImageCache
-	// trackers syncs external trackers into the work model (tracker_api.go).
-	trackers *tracker.Syncer
-	// ephemeralChats routes events for short-lived one-shot classifier turns
-	// without persisting them to chat_sessions (discovery_classifier.go).
-	ephemeralMu    sync.Mutex
-	ephemeralChats map[string]chan protocol.AgentChatEvent
 
 	store  store.Store
 	logger *slog.Logger
@@ -167,40 +160,18 @@ type Hub struct {
 	// revokedDevices are the devices DisconnectDevice closed: a socket that passed its
 	// auth check before the revoke but registers after it is closed at registration.
 	revokedDevices map[string]struct{}
-	// push is the Web Push state (VAPID keys; push.go). publicURL is the hub's public
-	// URL, the VAPID contact.
-	push            pushState
-	pushedQuestions pushQuestions
-	publicURL       string
 	// listenAddr is the address the hub's HTTP server is bound to (nil: unknown, a test
 	// hub); the git host's URL for its own machine is on it.
-	listenAddr     func() string
-	taskWorker     map[string]string                  // taskID -> workerID
-	ptySubs        map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
-	waiters        map[string][]chan store.Task
-	rpcWaiters     map[string]chan protocol.Envelope
-	chatSessions   map[string]*chatSession  // per-session turn serialization
-	agentChats     map[string]*agentChatRT  // agent chat runtime state (seq, MCP token, ask_user)
-	loginSessions  map[string]*loginSession // active agent login sessions (loginID -> owner)
-	loginPtys      map[string]*loginSession // handover login PTYs (ptyID -> owner)
-	harvestWaiters map[string]chan protocol.CredentialHarvestResult
-	// autoHarvests are the sign-in detections asked of machines (subscription_detect.go).
-	autoHarvests       map[string]autoHarvest
-	agentInstalls      agentInstallState
-	subscriptionLeases map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> subscription ID
-	credRefresherOnce  sync.Once
+	listenAddr   func() string
+	taskWorker   map[string]string                  // taskID -> workerID
+	ptySubs      map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
+	waiters      map[string][]chan store.Task
+	rpcWaiters   map[string]chan protocol.Envelope
+	chatSessions map[string]*chatSession // per-session turn serialization
+	agentChats   map[string]*agentChatRT // agent chat runtime state (seq, MCP token, ask_user)
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,
 	// resume) until the worker reports the resulting status; keyed by task id or "chat:"+id.
 	pendingCauses map[string]pendingCause
-	// delivery batches fleet events for the orchestrator chat (see delivery.go).
-	delivery deliveryState
-	// pulse batches actionable autopilot/board triggers for orchestrators (see pulse.go).
-	pulse         pulseState
-	autopilot     autopilotRuntimeState
-	PulseDebounce time.Duration
-	pulseNow      func() time.Time
-	// operatorCommands de-duplicates worker.operator_command reports by command id.
-	operatorCommands seenCommands
 
 	// wake holds desired and reported host wake lock (Keep Awake) state.
 	wake hostWakeLocks
@@ -218,8 +189,6 @@ type Hub struct {
 	// (hub_sockets.go).
 	sockets map[*websocket.Conn]io.Closer
 
-	// Scheduler single-flight: schedMu serializes SchedulePending runs and
-	// schedRunning/schedDirty coalesce kicks into at most one queued rerun.
 	// identityLocks (worker id → *sync.Mutex) serializes the hellos of one machine
 	// identity, so machines reconnecting at once never wait on each other's liveness
 	// pings (identityLock). hubIDMu serializes creating the hub's persistent hub_id
@@ -228,14 +197,6 @@ type Hub struct {
 	hubIDMu       sync.Mutex
 	hubIDCached   string
 
-	// transferSigner signs transfer grants (transfer_auth.go); transferSignerLoad, when
-	// set, loads it on first use (nil: a key for this process only).
-	transferMu         sync.Mutex
-	transferSigner     ed25519.PrivateKey
-	transferSignerLoad func() ed25519.PrivateKey
-	// xfer holds transfer execution state: relay routes and the reachability cache
-	// (transfer_exec.go).
-	xfer hubTransfers
 	// dispatch is the fleet.Dispatcher the factory domains run work on machines
 	// through (fleet_dispatch.go); mods are the domains (compose.go); linkSeqs numbers
 	// the links.
@@ -243,24 +204,12 @@ type Hub struct {
 	mods     modules
 	linkSeqs atomic.Uint64
 
-	schedMu sync.Mutex
-	// reviewMu serializes review read-modify-writes (reviews.go).
-	reviewMu     sync.Mutex
-	schedRunning atomic.Bool
-	schedDirty   atomic.Bool
-	// checkoutSweeping is set while a checkout cleanup sweep runs (issue_checkouts.go).
-	checkoutSweeping atomic.Bool
+	// activity is the latest activity of every session (activity.go).
+	activity activityState
 
 	// Configurable for tests (defaults to 30s timeout, 10s check interval).
 	StaleWorkerTimeout time.Duration
 	ReapInterval       time.Duration
-	// IssueLeaseTTL overrides the issue lease TTL (0 uses controller setting / 10m default).
-	IssueLeaseTTL time.Duration
-	// VerifyTimeout overrides the issue verification command timeout (0 uses controller setting / 20m default).
-	VerifyTimeout time.Duration
-	// CheckoutRetention overrides the failed/canceled issue checkout retention period
-	// (0 uses checkout_retention_days setting / 7 days default).
-	CheckoutRetention time.Duration
 
 	// LinkQuiet and LinkDead override the worker link liveness intervals (linkwatch:
 	// ping after 15 s quiet, dead after 45 s silent). Tests shorten them.
@@ -293,8 +242,6 @@ type Hub struct {
 	// waits behind an earlier turn of the same session (default 15m).
 	ChatTurnTimeout time.Duration
 
-	// AskUserTimeout bounds how long the ask_user MCP tool waits (default 30m).
-	AskUserTimeout time.Duration
 	// hostname returns this machine's hostname (the default orchestrator prefers
 	// a worker on the hub's own machine); replaceable in tests.
 	hostname func() string
@@ -304,96 +251,6 @@ type Hub struct {
 	// chatMCP serves a chat's MCP endpoint for a request syred relayed over
 	// workerID's link (the Server's serveRelayedChatMCP); nil answers 503.
 	chatMCP func(w http.ResponseWriter, r *http.Request, workerID string)
-	// startOrchestratorChat creates an Orchestrator chat (the Server's createChat) for a
-	// delegated question no live Orchestrator chat can take; nil fails the delegation.
-	startOrchestratorChat func(ctx context.Context) (store.ChatSession, error)
-	// delegationTargetMu serializes delegationTarget, so concurrent delegations with no
-	// chat to take them share the one it starts.
-	delegationTargetMu sync.Mutex
-	// version is reported by per-chat MCP servers (and is what machines update to).
-	version string
-	// updates is the self-update state (update.go).
-	updates      *updateMgr
-	agentUpdates *agentUpdateMgr
-	// guests holds guest discovery cache and active guest bootstrap streams (guests.go).
-	guests *guestMgr
-
-	// questions is the question queue's in-memory state (questions.go).
-	questions questionState
-	// activity is the latest activity of every session (activity.go); load is every
-	// worker's smoothed load score (load.go).
-	activity  activityState
-	load      loadState
-	admission admissionTracker
-	// waiting remembers why the scheduler last left each task or issue waiting
-	// (placement_gate.go: noteWaiting).
-	waiting waitLog
-	metrics metricHistory
-	blocks  blockLog
-	recent  recentActions
-	// transcripts are observed sessions' transcripts being viewed (memory only).
-	transcripts   transcriptCache
-	pendingAdopts pendingAdoptState
-	ports         portsCache
-	checkouts     checkoutState
-	// retention is the history compaction state (retention.go). RetentionEvery is how
-	// often a bounded pass runs (0 disables the loop) after RetentionStartDelay;
-	// RetentionBatch and RetentionPause size the batches and the yield between them;
-	// retentionNow is the compaction clock. Tests change them before using the hub.
-	retention           retentionState
-	RetentionEvery      time.Duration
-	RetentionStartDelay time.Duration
-	RetentionBatch      int
-	RetentionPause      time.Duration
-	retentionNow        func() time.Time
-	// shellPolicy is the dangling-shell remedy state (shell_policy.go), applied every
-	// ShellPolicyEvery (0 disables the loop) on the shellNow clock.
-	shellPolicy      shellPolicyState
-	ShellPolicyEvery time.Duration
-	shellNow         func() time.Time
-
-	// Stall handling (stall.go): the record of every agent chat (with the ladder's test
-	// override) and the clock (nil: time.Now).
-	stalls   stallMonitor
-	stallNow func() time.Time
-	// StallMinute, when set, is the length of one minute of the stall settings (the
-	// e2e suites run the ladder in seconds; StallMinuteEnv); the sweep runs four times
-	// per such minute.
-	StallMinute time.Duration
-	// stallCIPoll overrides how often a CI-checks condition reads the forge (tests).
-	stallCIPoll time.Duration
-	// KaPath is the ka CLI used to resolve issue references ("" = ka on PATH).
-	KaPath string
-	// kaShowFn and ghPRFn replace ka/gh in tests.
-	kaShowFn func(ctx context.Context, id string) ([]byte, error)
-	ghPRFn   func(ctx context.Context, repo, number string) ([]byte, error)
-	// restarts is the automatic restart state of hub-started daemons the hub cannot
-	// attach to (restart.go); the Server sets it, machine views show it.
-	restarts *restartTracker
-
-	// Delivery modes & forge integration (SYR-H50YW). forge may be nil (no forge
-	// adapter available → PR modes push and show a compare URL).
-	forge             forge.Resolver
-	deliverySvc       *FleetService
-	DeliveryPollEvery time.Duration
-	deliveryNow       func() time.Time
-
-	// directiveNow is the policy-directive clock. The expiry loop reads it from
-	// another goroutine, so tests publish a replacement with setDirectiveClock.
-	// directiveKick wakes that loop so it re-arms after a create or an end.
-	// directiveWarned remembers which directives already got the 5-minute warning
-	// (in memory; a restart inside the window may warn again).
-	directiveNow     atomic.Pointer[func() time.Time]
-	directiveKick    chan struct{}
-	directiveWarned  map[string]struct{}
-	directiveMu      sync.Mutex
-	proposalMu       sync.Mutex // serializes deciding policy proposals: one decision, one directive
-	signals          *signals.Store
-	issuePresence    *IssuePresence
-	progressMu       sync.Mutex
-	progressThrottle map[string]time.Time
-	taskMCPMu        sync.Mutex
-	taskMCP          map[string]*taskMCPEntry
 }
 
 // NewHub constructs a Hub backed by store.Store.
@@ -403,78 +260,50 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	}
 	hctx, hcancel := context.WithCancel(context.Background())
 	h := &Hub{
-		ctx:                 hctx,
-		cancel:              hcancel,
-		store:               st,
-		logger:              logger,
-		workers:             make(map[string]*workerConn),
-		workerMetrics:       make(map[string]*protocol.WorkerMetrics),
-		clients:             make(map[*browserClient]struct{}),
-		sockets:             make(map[*websocket.Conn]io.Closer),
-		taskWorker:          make(map[string]string),
-		ptySubs:             make(map[string]map[*browserClient]bool),
-		waiters:             make(map[string][]chan store.Task),
-		rpcWaiters:          make(map[string]chan protocol.Envelope),
-		chatSessions:        make(map[string]*chatSession),
-		agentChats:          make(map[string]*agentChatRT),
-		hostname:            func() string { h, _ := os.Hostname(); return h },
-		StaleWorkerTimeout:  150 * time.Second, // > 2x the longest heartbeat gap (60 s) so idle daemons never false-reap
-		ReapInterval:        15 * time.Second,
-		LostTaskGrace:       45 * time.Second,
-		ChatTurnTimeout:     15 * time.Minute,
-		RetentionEvery:      retentionEvery,
-		RetentionStartDelay: retentionStartDelay,
-		RetentionBatch:      retentionBatch,
-		RetentionPause:      retentionPause,
-		retentionNow:        time.Now,
-		ShellPolicyEvery:    shellPolicyEvery,
-		shellNow:            time.Now,
-		DeliveryPollEvery:   deliveryPollEvery,
-		deliveryNow:         time.Now,
-		pulseNow:            time.Now,
-		directiveKick:       make(chan struct{}, 1),
-		directiveWarned:     map[string]struct{}{},
-		issuePresence:       newIssuePresence(),
-		progressThrottle:    map[string]time.Time{},
-		taskMCP:             map[string]*taskMCPEntry{},
+		ctx:                hctx,
+		cancel:             hcancel,
+		store:              st,
+		logger:             logger,
+		workers:            make(map[string]*workerConn),
+		workerMetrics:      make(map[string]*protocol.WorkerMetrics),
+		clients:            make(map[*browserClient]struct{}),
+		sockets:            make(map[*websocket.Conn]io.Closer),
+		taskWorker:         make(map[string]string),
+		ptySubs:            make(map[string]map[*browserClient]bool),
+		waiters:            make(map[string][]chan store.Task),
+		rpcWaiters:         make(map[string]chan protocol.Envelope),
+		chatSessions:       make(map[string]*chatSession),
+		agentChats:         make(map[string]*agentChatRT),
+		hostname:           func() string { h, _ := os.Hostname(); return h },
+		StaleWorkerTimeout: 150 * time.Second, // > 2x the longest heartbeat gap (60 s) so idle daemons never false-reap
+		ReapInterval:       15 * time.Second,
+		LostTaskGrace:      45 * time.Second,
+		ChatTurnTimeout:    15 * time.Minute,
 	}
-	if st != nil {
-		// Slots left marked active by a hub that stopped would keep subscriptions busy.
-		if err := st.ResetAllSubscriptionActiveSlots(hctx); err != nil {
-			h.logger.Warn("could not reset the subscriptions' active slots", "err", err)
-		}
-	}
-	if sigStore, err := signals.Open(hctx, ":memory:"); err == nil {
-		h.signals = sigStore
-		sigStore.StartReaper(hctx, signals.DefaultReapInterval, signals.DefaultAckGrace)
-	}
-	h.setDirectiveClock(time.Now)
-	h.questions.init()
+	// The parts register their machine messages and link hooks with the dispatcher in
+	// init, so it exists first; their order is the order their hooks run in.
 	h.dispatch = newFleetDispatcher(h)
-	// Machine history: periodic flush, hourly roll-up and retention (load_history.go).
-	h.goBackground(h.vitalsLoop)
-	// History retention: bounded compaction passes (retention.go).
-	h.goBackground(h.retentionLoop)
-	// Shells left running by finished sessions: remind, ask or stop (shell_policy.go).
-	h.goBackground(h.shellPolicyLoop)
-	// Open PR/MR state tracking & review comment feedback (delivery_modes.go).
-	h.goBackground(h.deliveryPollLoop)
-	// Policy directives: expire at until (one timer, plus a reaper).
-	h.goBackground(h.directiveLoop)
-	// Web Push: escalate questions that block too long (push_events.go).
-	h.goBackground(h.pushQuestionsLoop)
-	// External trackers (ka, GitHub Issues, Linear, Jira): pull then push on an interval
-	// and after issue changes (docs/design/trackers.md).
-	h.trackers = &tracker.Syncer{
-		Store:     st,
-		Factories: trackerFactories(trackerCreds{h}),
-		Logger:    h.logger,
-		OnIssue:   func(tk store.Issue) { h.broadcastFleetUpdate(protocol.FleetKindIssue, tk) },
-	}
-	h.goBackground(h.trackers.Run)
-	h.updates = newUpdateMgr(h)
-	h.agentUpdates = newAgentUpdateMgr(h)
-	h.guests = newGuestMgr(h)
+	h.subscriptionPart.init(h)
+	h.issueBusPart.init(h)
+	h.directivePart.init(h)
+	h.questionPart.init()
+	h.retentionPart.init()
+	h.interventionPart.init()
+	h.deliveryModePart.init()
+	h.pulsePart.init()
+	h.taskMCPPart.init()
+	h.trackerPart.init(h)
+	h.updatePart.init(h)
+	h.agentUpdatePart.init(h)
+	h.guestPart.init(h)
+	// Background loops, each tracked by the hub WaitGroup.
+	h.placementPart.start(h)
+	h.retentionPart.start(h)
+	h.interventionPart.start(h)
+	h.deliveryModePart.start(h)
+	h.directivePart.start(h)
+	h.pushPart.start(h)
+	h.trackerPart.start(h)
 	return h
 }
 
@@ -542,17 +371,14 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 	// Close frames first: a peer that answers is closed within a round trip, the
 	// connection of one that does not is closed after socketCloseGrace.
 	socketsClosed := closeSockets(ctx, sockets)
-	// Stop any pending delegation timers so they cannot fire after Shutdown.
-	h.stopAllDelegationTimers()
-	// Keep the in-progress history buckets across a restart.
-	h.flushVitals(ctx, true)
-	h.flushMetrics(ctx, true)
-	h.flushBlocks(ctx)
+	// The parts that keep something across a restart flush it while the hub still runs;
+	// the rest let go of what they hold once it is canceled.
+	h.questionPart.stop(h)
+	h.placementPart.stop(ctx, h)
+	h.interventionPart.stop(ctx, h)
 	h.cancel()
-	if st := h.SignalsStore(); st != nil {
-		_ = st.Close() // an in-memory database: nothing to lose
-	}
-	h.closeAllTaskMCP()
+	h.issueBusPart.stop(h)
+	h.taskMCPPart.stop(h)
 
 	h.mu.Lock()
 	workers := make([]*workerConn, 0, len(h.workers))

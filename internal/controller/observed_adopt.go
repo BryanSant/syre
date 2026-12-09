@@ -16,6 +16,14 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// observedPart is the Hub state of observed sessions: transcripts being viewed (memory
+// only), pending adoptions and the machines' listening ports.
+type observedPart struct {
+	transcripts   transcriptCache
+	pendingAdopts pendingAdoptState
+	ports         portsCache
+}
+
 // Observed session Adopt & Chat Release (SYR-JN03G, SYR-HY0DX).
 //
 // Adopt transfers exclusive ownership of an observed CLI session into a managed Syre

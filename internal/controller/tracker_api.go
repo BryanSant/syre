@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/ratelimit"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tracker"
@@ -19,6 +20,25 @@ import (
 	"github.com/BryanSant/syre/internal/tracker/katracker"
 	"github.com/BryanSant/syre/internal/tracker/linear"
 )
+
+// trackerPart syncs external trackers (ka, GitHub Issues, Linear, Jira) into the work
+// model: pull then push on an interval and after issue changes (docs/design/trackers.md).
+type trackerPart struct {
+	trackers *tracker.Syncer
+}
+
+// init creates the syncer.
+func (p *trackerPart) init(h *Hub) {
+	p.trackers = &tracker.Syncer{
+		Store:     h.store,
+		Factories: trackerFactories(trackerCreds{h}),
+		Logger:    h.logger,
+		OnIssue:   func(tk store.Issue) { h.broadcastFleetUpdate(protocol.FleetKindIssue, tk) },
+	}
+}
+
+// start runs the syncer.
+func (p *trackerPart) start(h *Hub) { h.goBackground(p.trackers.Run) }
 
 // trackerFactories returns the adapters Syre ships, by tracker kind. Their tokens come
 // from the hub's forge credentials (trackerCreds); their requests share one rate-limited

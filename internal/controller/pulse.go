@@ -19,6 +19,21 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// pulsePart is the Hub state of pulse and delivery: the batches of fleet events and
+// autopilot triggers for orchestrators.
+type pulsePart struct {
+	// delivery batches fleet events for the orchestrator chat (see delivery.go).
+	delivery deliveryState
+	// pulse batches actionable autopilot/board triggers for orchestrators (see pulse.go).
+	pulse         pulseState
+	autopilot     autopilotRuntimeState
+	PulseDebounce time.Duration
+	pulseNow      func() time.Time
+}
+
+// init sets the pulse clock.
+func (p *pulsePart) init() { p.pulseNow = time.Now }
+
 const (
 	pulseDebounceSetting        = "pulse_debounce_seconds"
 	defaultPulseDebounceSeconds = 20

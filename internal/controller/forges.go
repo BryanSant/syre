@@ -21,6 +21,16 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// forgePart manages forge detection, encrypted credentials, and OAuth device flows.
+type forgePart struct {
+	forges *forgeManager
+}
+
+// init creates the forge manager.
+func (p *forgePart) init(cfg config.ControllerConfig, st store.Store, box *secrets.Box) {
+	p.forges = newForgeManager(cfg.Forges, st, box)
+}
+
 type pendingDeviceFlow struct {
 	Host       string
 	Kind       forge.Kind

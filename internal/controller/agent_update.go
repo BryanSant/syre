@@ -16,6 +16,15 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// agentUpdatePart is the Hub state of agent CLI updates and installs (agent_install.go).
+type agentUpdatePart struct {
+	agentUpdates  *agentUpdateMgr
+	agentInstalls agentInstallState
+}
+
+// init creates the agent update state.
+func (p *agentUpdatePart) init(h *Hub) { p.agentUpdates = newAgentUpdateMgr(h) }
+
 // MsgAgentUpdateStatus (hub -> browser) carries AgentUpdateFleetStatus when it changes.
 const MsgAgentUpdateStatus = "agent_update.status"
 

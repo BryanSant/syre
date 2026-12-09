@@ -19,6 +19,31 @@ import (
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
+// questionPart is the Hub state of the question queue.
+type questionPart struct {
+	// questions is the question queue's in-memory state.
+	questions questionState
+	// startOrchestratorChat creates an Orchestrator chat (the Server's createChat) for a
+	// delegated question no live Orchestrator chat can take; nil fails the delegation.
+	startOrchestratorChat func(ctx context.Context) (store.ChatSession, error)
+	// delegationTargetMu serializes delegationTarget, so concurrent delegations with no
+	// chat to take them share the one it starts.
+	delegationTargetMu sync.Mutex
+	// AskUserTimeout bounds how long the ask_user MCP tool waits (default 30m).
+	AskUserTimeout time.Duration
+	// KaPath is the ka CLI used to resolve issue references ("" = ka on PATH).
+	KaPath string
+	// kaShowFn and ghPRFn replace ka/gh in tests.
+	kaShowFn func(ctx context.Context, id string) ([]byte, error)
+	ghPRFn   func(ctx context.Context, repo, number string) ([]byte, error)
+}
+
+// init creates the question queue's state.
+func (p *questionPart) init() { p.questions.init() }
+
+// stop stops any pending delegation timers so they cannot fire after Shutdown.
+func (*questionPart) stop(h *Hub) { h.stopAllDelegationTimers() }
+
 // Questions (PRD §5.8b). Every question an agent asks — Syre's ask_user tool and the
 // agents' own question and permission prompts — becomes a persistent hub object in one
 // fleet-wide queue, sorted by blocking impact then age. A question stays open until it is

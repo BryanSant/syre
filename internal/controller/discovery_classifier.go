@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -16,6 +17,13 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
+
+// ephemeralChatPart routes events for short-lived one-shot classifier turns without
+// persisting them to chat_sessions.
+type ephemeralChatPart struct {
+	ephemeralMu    sync.Mutex
+	ephemeralChats map[string]chan protocol.AgentChatEvent
+}
 
 // Projects Backbone Phase 4 (ijsgn5 / epic iyce7g):
 // Optional low-effort LLM classifier for multi-repo project grouping, human-readable

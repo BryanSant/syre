@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
@@ -20,6 +21,22 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
+
+// launchPart is the Server state of starting daemons and attaching to them.
+type launchPart struct {
+	// launch starts syred on the hub's machine and on SSH hosts.
+	launch *launcher
+	// attach keeps the hub-dialed links to ssh and local machines (transport.go).
+	attach *attacher
+	// daemonStatus keeps the answers of machines asked why syred is not running.
+	daemonStatus daemonStatusCache
+}
+
+// init creates the launcher and the attacher.
+func (p *launchPart) init(s *Server, cfg config.ControllerConfig) {
+	p.launch = newLauncher(cfg.SyredHome)
+	p.attach = newAttacher(s)
+}
 
 // The hub starts syred itself on the machines it was told to manage: its own host
 // ("local", via `syred install`) and SSH hosts ("ssh", via

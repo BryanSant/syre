@@ -19,6 +19,19 @@ import (
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
+// sessionMovePart is the Hub state of session moves: migrations (migrate.go) and
+// machine switches (chat_switch.go).
+type sessionMovePart struct {
+	// migrating marks tasks a migration is moving; placed remembers the source
+	// repositories of the checkouts migrations and machine switches restored.
+	migrating migrations
+	placed    placedSources
+	// switches marks chats a machine switch is moving; sessionMoves are the agent session
+	// files in transit (chat_switch.go).
+	switches     chatSwitches
+	sessionMoves sessionMoves
+}
+
 // Task migration (SYR-M7HZ5, SYR-RWCFE; docs/design/transfer-channel.md "Task
 // migration"): move a task from the machine it ran on (A) to another (B) and carry on
 // there. Its repos travel through the hub's shadow repos (docs/design/snapshots.md), never

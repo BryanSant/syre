@@ -24,6 +24,17 @@ import (
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
+// updatePart is the Hub state of self-update.
+type updatePart struct {
+	// version is reported by per-chat MCP servers (and is what machines update to).
+	version string
+	// updates is the self-update state.
+	updates *updateMgr
+}
+
+// init creates the self-update state.
+func (p *updatePart) init(h *Hub) { p.updates = newUpdateMgr(h) }
+
 // Mandatory self-update (SYR-6CE34). The hub finds a newer release on syre.dev (the
 // signed latest-release pointer), downloads and verifies it, and restarts itself on it at
 // once: a hub restart interrupts nothing, since agent sessions live in syred, the spool

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
@@ -20,6 +21,18 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// taskMCPPart holds the per-task MCP servers.
+type taskMCPPart struct {
+	taskMCPMu sync.Mutex
+	taskMCP   map[string]*taskMCPEntry
+}
+
+// init creates the server map.
+func (p *taskMCPPart) init() { p.taskMCP = map[string]*taskMCPEntry{} }
+
+// stop closes every per-task MCP server.
+func (*taskMCPPart) stop(h *Hub) { h.closeAllTaskMCP() }
 
 // createChatRequest is the POST /api/chats body.
 type createChatRequest struct {

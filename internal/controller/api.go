@@ -39,7 +39,12 @@ import (
 )
 
 // Server wires together HTTP REST API, Browser WS, Worker WS, MCP HTTP, and Embedded PWA.
+// As on the Hub, a cluster's state is a part struct declared in its own file.
 type Server struct {
+	launchPart
+	machineAuthPart
+	forgePart
+
 	cfgMu   sync.RWMutex
 	cfg     config.ControllerConfig
 	store   store.Store
@@ -88,23 +93,9 @@ type Server struct {
 	sshProbeFn func(ctx context.Context, host string) error
 	// remoteCopyDir overrides where read-only copies of remote files go (tests).
 	remoteCopyDir string
-	// launch starts syred on the hub's machine and on SSH hosts (launch.go).
-	launch *launcher
-	// daemonStatus keeps the answers of machines asked why syred is not running.
-	daemonStatus daemonStatusCache
 	// discoveryClassifier overrides the optional low-effort LLM classifier in tests (discovery_classifier.go).
 	discoveryClassifier        DiscoveryClassifierFunc
 	discoveryClassifierTimeout time.Duration
-	// machines holds machine-credential state (machine_auth.go).
-	machines *machineAuth
-	// attach keeps the hub-dialed links to ssh and local machines (transport.go).
-	attach *attacher
-	// removals guards the pending uninstalls of removed machines (machine_removal.go).
-	removals *removals
-	// hubKeyFile overrides where the hub's SSH key lives (tests).
-	hubKeyFile string
-	// forges manages forge detection, encrypted credentials, and OAuth device flows (forges.go).
-	forges *forgeManager
 	// mcpServers holds the Streamable HTTP MCP servers so Shutdown closes their sessions.
 	mcpServers []*mcp.Server
 	// gitSSH are the SSH servers of the hosted repos (ServeGitSSH); Shutdown closes them.
@@ -175,12 +166,10 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 		loginCodeGlobal:  auth.NewWindowLimiter(30, time.Minute),
 		pollLimiter:      auth.NewWindowLimiter(120, time.Minute),
 		secrets:          box,
-		launch:           newLauncher(cfg.SyredHome),
-		machines:         newMachineAuth(),
-		removals:         &removals{clock: func() time.Time { return time.Now().UTC() }},
-		forges:           newForgeManager(cfg.Forges, st, box),
 	}
-	s.attach = newAttacher(s)
+	s.machineAuthPart.init()
+	s.forgePart.init(cfg, st, box)
+	s.launchPart.init(s, cfg)
 	hub.listenAddr = s.listenAddr
 	// The transfer channel's grant key (SYR-DRQAZ) lives next to the database, loaded on
 	// first use; without one the hub signs with a key that lasts as long as the process.

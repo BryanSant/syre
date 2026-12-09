@@ -22,6 +22,19 @@ import (
 	"github.com/BryanSant/syre/internal/syrehome"
 )
 
+// guestPart is the Hub state of launching daemons: guest discovery and bootstrap, and
+// the restarts of hub-started daemons.
+type guestPart struct {
+	// guests holds guest discovery cache and active guest bootstrap streams.
+	guests *guestMgr
+	// restarts is the automatic restart state of hub-started daemons the hub cannot
+	// attach to (restart.go); the Server sets it, machine views show it.
+	restarts *restartTracker
+}
+
+// init creates the guest state.
+func (p *guestPart) init(h *Hub) { p.guests = newGuestMgr(h) }
+
 const (
 	guestDiscoverTimeout  = 3 * time.Second
 	guestDiscoverCacheTTL = 30 * time.Second

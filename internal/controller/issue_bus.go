@@ -17,6 +17,33 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// issueBusPart is the Hub state of the issue bus: the ephemeral signal store, issue
+// presence and the progress throttle.
+type issueBusPart struct {
+	signals          *signals.Store
+	issuePresence    *IssuePresence
+	progressMu       sync.Mutex
+	progressThrottle map[string]time.Time
+}
+
+// init creates issue presence, the progress throttle and an in-memory signal store
+// (the Server replaces it with signals.db).
+func (p *issueBusPart) init(h *Hub) {
+	p.issuePresence = newIssuePresence()
+	p.progressThrottle = map[string]time.Time{}
+	if sigStore, err := signals.Open(h.ctx, ":memory:"); err == nil {
+		p.signals = sigStore
+		sigStore.StartReaper(h.ctx, signals.DefaultReapInterval, signals.DefaultAckGrace)
+	}
+}
+
+// stop closes the signal store.
+func (*issueBusPart) stop(h *Hub) {
+	if st := h.SignalsStore(); st != nil {
+		_ = st.Close() // an in-memory database: nothing to lose
+	}
+}
+
 // IssueError is a structured, actionable error returned by issue-bus and signal operations.
 // Inspired by KanArtist's engine.Error so any agent can self-correct on the first retry.
 type IssueError struct {

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -15,6 +17,30 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
+
+// directivePart is the Hub state of policy directives and proposals.
+type directivePart struct {
+	// directiveNow is the policy-directive clock. The expiry loop reads it from
+	// another goroutine, so tests publish a replacement with setDirectiveClock.
+	// directiveKick wakes that loop so it re-arms after a create or an end.
+	// directiveWarned remembers which directives already got the 5-minute warning
+	// (in memory; a restart inside the window may warn again).
+	directiveNow    atomic.Pointer[func() time.Time]
+	directiveKick   chan struct{}
+	directiveWarned map[string]struct{}
+	directiveMu     sync.Mutex
+	proposalMu      sync.Mutex // serializes deciding policy proposals: one decision, one directive
+}
+
+// init creates the expiry loop's kick and warning record and sets the clock.
+func (p *directivePart) init(h *Hub) {
+	p.directiveKick = make(chan struct{}, 1)
+	p.directiveWarned = map[string]struct{}{}
+	h.setDirectiveClock(time.Now)
+}
+
+// start runs the expiry loop: directives end at until (one timer, plus a reaper).
+func (*directivePart) start(h *Hub) { h.goBackground(h.directiveLoop) }
 
 const (
 	// directiveWarnBefore is how early a directive's expiry wakes the board pulse.

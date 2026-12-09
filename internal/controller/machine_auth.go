@@ -21,6 +21,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// machineAuthPart is the Server state of machine credentials and removals.
+type machineAuthPart struct {
+	// machines holds machine-credential state.
+	machines *machineAuth
+	// removals guards the pending uninstalls of removed machines (machine_removal.go).
+	removals *removals
+	// hubKeyFile overrides where the hub's SSH key lives (tests).
+	hubKeyFile string
+}
+
+// init creates the credential and removal state.
+func (p *machineAuthPart) init() {
+	p.machines = newMachineAuth()
+	p.removals = &removals{clock: func() time.Time { return time.Now().UTC() }}
+}
+
 // Per-machine credentials (SYR-RK9YD) and their rotation (SYR-W1YRP).
 //
 // Every syred authenticates /ws/worker with its own credential, bound to its machine:
