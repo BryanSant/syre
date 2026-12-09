@@ -1254,48 +1254,65 @@ func (s *codexSession) current(gen int) (*codexTurn, bool) {
 	return s.turn, true
 }
 
+// onNotify routes one app-server notification of process gen: rate limits, then a child
+// thread's notifications, then the ones that may outlive the turn, then the turn's own.
 func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 	t, live := s.current(gen)
 	if !live {
 		return
 	}
-	switch method {
-	case "account/rateLimits/updated":
-		var n struct {
-			RateLimits *codexRateSnapshot `json:"rateLimits"`
-		}
-		if unmarshal(params, &n) != nil {
-			return
-		}
-		limits := codexLimits(n.RateLimits)
-		s.mu.Lock()
-		s.lastLimits = limits
-		s.mu.Unlock()
-		tid := ""
-		if t != nil {
-			tid = t.id
-		}
-		for i := range limits {
-			rl := limits[i]
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, TurnID: tid, RateLimit: &rl})
-		}
+	if method == "account/rateLimits/updated" {
+		s.notifyRateLimits(t, params)
 		return
 	}
 	if th := codexThreadOf(params); s.childThread(th) {
 		s.onChildNotify(t, th, method, params)
 		return
 	}
-	// Items and polls of commands and sub-agents that outlive the turn arrive after it.
+	if s.notifyThread(t, method, params) {
+		return
+	}
+	if t == nil {
+		return
+	}
+	s.notifyTurn(gen, t, method, params)
+}
+
+// notifyRateLimits records the account's rate limits and emits each window, on the
+// active turn if there is one.
+func (s *codexSession) notifyRateLimits(t *codexTurn, params jsontext.Value) {
+	var n struct {
+		RateLimits *codexRateSnapshot `json:"rateLimits"`
+	}
+	if unmarshal(params, &n) != nil {
+		return
+	}
+	limits := codexLimits(n.RateLimits)
+	s.mu.Lock()
+	s.lastLimits = limits
+	s.mu.Unlock()
+	tid := ""
+	if t != nil {
+		tid = t.id
+	}
+	for i := range limits {
+		rl := limits[i]
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, TurnID: tid, RateLimit: &rl})
+	}
+}
+
+// notifyThread handles the notifications that need no active turn (t may be nil): items
+// and polls of commands and sub-agents that outlive the turn arrive after it, and the
+// thread's name. It reports whether method was one of them.
+func (s *codexSession) notifyThread(t *codexTurn, method string, params jsontext.Value) bool {
 	switch method {
 	case "item/started", "item/completed":
 		var n struct {
 			Item codexItem `json:"item"`
 		}
-		if unmarshal(params, &n) != nil {
-			return
+		if unmarshal(params, &n) == nil {
+			s.handleItem(t, n.Item, method == "item/completed")
 		}
-		s.handleItem(t, n.Item, method == "item/completed")
-		return
 	case "item/commandExecution/terminalInteraction":
 		var n struct {
 			ItemID    string `json:"itemId"`
@@ -1304,176 +1321,212 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		if unmarshal(params, &n) == nil && n.ItemID+n.ProcessID != "" {
 			s.backgroundExecs(codexTurnID(t), n.ItemID, n.ProcessID)
 		}
-		return
 	case "thread/name/updated":
-		var n struct {
-			ThreadID   string `json:"threadId"`
-			ThreadName string `json:"threadName"`
-			Name       string `json:"name"`
-			Title      string `json:"title"`
-		}
-		if unmarshal(params, &n) != nil {
-			return
-		}
-		title := strings.TrimSpace(cmp.Or(n.ThreadName, n.Name, n.Title))
-		if title == "" {
-			return
-		}
-		s.mu.Lock()
-		match := n.ThreadID == "" || s.threadID == "" || n.ThreadID == s.threadID
-		s.mu.Unlock()
-		if match {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: codexTurnID(t), Text: textutil.EllipsizeBytes(title, 200)})
-		}
+		s.notifyThreadName(t, params)
+	default:
+		return false
+	}
+	return true
+}
+
+// notifyThreadName emits this thread's new name as the chat's title.
+func (s *codexSession) notifyThreadName(t *codexTurn, params jsontext.Value) {
+	var n struct {
+		ThreadID   string `json:"threadId"`
+		ThreadName string `json:"threadName"`
+		Name       string `json:"name"`
+		Title      string `json:"title"`
+	}
+	if unmarshal(params, &n) != nil {
 		return
 	}
-	if t == nil {
+	title := strings.TrimSpace(cmp.Or(n.ThreadName, n.Name, n.Title))
+	if title == "" {
 		return
 	}
+	s.mu.Lock()
+	match := n.ThreadID == "" || s.threadID == "" || n.ThreadID == s.threadID
+	s.mu.Unlock()
+	if match {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: codexTurnID(t), Text: textutil.EllipsizeBytes(title, 200)})
+	}
+}
+
+// notifyTurn handles the notifications of the active turn t.
+func (s *codexSession) notifyTurn(gen int, t *codexTurn, method string, params jsontext.Value) {
 	switch method {
 	case "turn/started":
-		var n struct {
-			Turn struct {
-				ID string `json:"id"`
-			} `json:"turn"`
-		}
-		if unmarshal(params, &n) == nil {
-			s.mu.Lock()
-			if t.codexID == "" {
-				t.codexID = n.Turn.ID
-			}
-			s.mu.Unlock()
-		}
+		s.notifyTurnStarted(t, params)
 	case "item/agentMessage/delta":
-		var n struct {
-			ItemID string `json:"itemId"`
-			Delta  string `json:"delta"`
-		}
-		if unmarshal(params, &n) == nil && n.Delta != "" {
-			s.backgroundExecs(t.id, "", "") // the model speaks again: its calls returned
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: t.id, MessageID: n.ItemID, Text: n.Delta})
-		}
+		s.notifyDelta(t, params, protocol.EventMessageDelta)
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
-		var n struct {
-			ItemID string `json:"itemId"`
-			Delta  string `json:"delta"`
-		}
-		if unmarshal(params, &n) == nil && n.Delta != "" {
-			s.backgroundExecs(t.id, "", "")
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, TurnID: t.id, MessageID: n.ItemID, Text: n.Delta})
-		}
+		s.notifyDelta(t, params, protocol.EventThoughtDelta)
 	case "turn/plan/updated":
-		var n struct {
-			Plan []struct {
-				Step   string `json:"step"`
-				Status string `json:"status"`
-			} `json:"plan"`
-		}
-		if unmarshal(params, &n) == nil && len(n.Plan) > 0 {
-			plan := make([]protocol.AgentPlanItem, 0, len(n.Plan))
-			for _, p := range n.Plan {
-				plan = append(plan, protocol.AgentPlanItem{Text: p.Step, Status: PlanStatus(p.Status)})
-			}
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventPlan, TurnID: t.id, Plan: plan})
-		}
+		s.notifyPlan(t, params)
 	case "thread/tokenUsage/updated":
-		var n struct {
-			TokenUsage struct {
-				Total codexTokenCounts `json:"total"`
-				Last  codexTokenCounts `json:"last"`
-			} `json:"tokenUsage"`
-		}
-		if unmarshal(params, &n) == nil {
-			s.mu.Lock()
-			if !n.TokenUsage.Total.empty() {
-				if !t.hasBaseTotal {
-					if s.hasUsageTotal {
-						t.baseTotal = s.usageTotal
-					} else {
-						// First notification in a fresh or resumed process: derive the
-						// pre-turn baseline from total - last so prior turns in a resumed
-						// thread aren't attributed to this turn.
-						t.baseTotal = n.TokenUsage.Total.sub(n.TokenUsage.Last)
-					}
-					t.hasBaseTotal = true
-				}
-				t.lastTotal = n.TokenUsage.Total
-				t.hasTotal = true
-				t.usage = n.TokenUsage.Total.sub(t.baseTotal).toProtocol()
-			} else if !n.TokenUsage.Last.empty() {
-				step := n.TokenUsage.Last.toProtocol()
-				if t.usage == nil {
-					t.usage = step
-				} else {
-					t.usage.InputTokens += step.InputTokens
-					t.usage.OutputTokens += step.OutputTokens
-					t.usage.CacheReadTokens += step.CacheReadTokens
-					t.usage.CacheCreateTokens += step.CacheCreateTokens
-				}
-			}
-			s.mu.Unlock()
-		}
+		s.notifyTokenUsage(t, params)
 	case "error":
-		var n struct {
-			Error     codexTurnError `json:"error"`
-			WillRetry bool           `json:"willRetry"`
-		}
-		if unmarshal(params, &n) != nil {
-			return
-		}
-		cerr := s.turnError(n.Error)
-		if n.WillRetry && cerr.Kind != protocol.ErrKindAuth {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusWorking, Text: "codex is retrying: " + textutil.EllipsizeBytes(cerr.Message, 200)})
-			return
-		}
-		s.failTurn(t, cerr)
-		if cerr.Kind == protocol.ErrKindAuth {
-			// Never let codex's 401 reconnect loop run: stop the turn and the process.
-			s.killProc(gen)
-		}
+		s.notifyError(gen, t, params)
 	case "turn/completed":
-		var n struct {
-			Turn struct {
-				ID     string          `json:"id"`
-				Status string          `json:"status"`
-				Error  *codexTurnError `json:"error"`
-			} `json:"turn"`
-		}
-		if unmarshal(params, &n) != nil {
-			return
-		}
+		s.notifyTurnCompleted(t, params)
+	}
+}
+
+// notifyTurnStarted records codex's own id of the turn.
+func (s *codexSession) notifyTurnStarted(t *codexTurn, params jsontext.Value) {
+	var n struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if unmarshal(params, &n) == nil {
 		s.mu.Lock()
-		if s.turn != t {
-			s.mu.Unlock()
-			return
+		if t.codexID == "" {
+			t.codexID = n.Turn.ID
 		}
-		s.turn = nil
-		s.pending = map[string]*codexPending{}
-		if t.hasTotal {
-			s.usageTotal = t.lastTotal
-			s.hasUsageTotal = true
-		}
-		usage, cancelled, errored := t.usage, t.cancelled, t.errored
 		s.mu.Unlock()
-		s.endTurnExecs(t)
-		if usage != nil {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: usage})
+	}
+}
+
+// notifyDelta emits a message or thought delta as kind. The model speaking again means
+// its calls returned.
+func (s *codexSession) notifyDelta(t *codexTurn, params jsontext.Value, kind protocol.ChatEventKind) {
+	var n struct {
+		ItemID string `json:"itemId"`
+		Delta  string `json:"delta"`
+	}
+	if unmarshal(params, &n) == nil && n.Delta != "" {
+		s.backgroundExecs(t.id, "", "")
+		s.emit(protocol.AgentChatEvent{Kind: kind, TurnID: t.id, MessageID: n.ItemID, Text: n.Delta})
+	}
+}
+
+// notifyPlan emits the turn's plan.
+func (s *codexSession) notifyPlan(t *codexTurn, params jsontext.Value) {
+	var n struct {
+		Plan []struct {
+			Step   string `json:"step"`
+			Status string `json:"status"`
+		} `json:"plan"`
+	}
+	if unmarshal(params, &n) == nil && len(n.Plan) > 0 {
+		plan := make([]protocol.AgentPlanItem, 0, len(n.Plan))
+		for _, p := range n.Plan {
+			plan = append(plan, protocol.AgentPlanItem{Text: p.Step, Status: PlanStatus(p.Status)})
 		}
-		switch {
-		case n.Turn.Status == "interrupted" || cancelled:
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
-		case n.Turn.Status == "failed":
-			if !errored {
-				te := codexTurnError{Message: "codex turn failed"}
-				if n.Turn.Error != nil {
-					te = *n.Turn.Error
-				}
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: s.turnError(te)})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventPlan, TurnID: t.id, Plan: plan})
+	}
+}
+
+// notifyTokenUsage updates the turn's token usage: from the thread's running total less
+// the pre-turn baseline, or by adding each step when codex sends only the last one.
+func (s *codexSession) notifyTokenUsage(t *codexTurn, params jsontext.Value) {
+	var n struct {
+		TokenUsage struct {
+			Total codexTokenCounts `json:"total"`
+			Last  codexTokenCounts `json:"last"`
+		} `json:"tokenUsage"`
+	}
+	if unmarshal(params, &n) != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !n.TokenUsage.Total.empty() {
+		if !t.hasBaseTotal {
+			if s.hasUsageTotal {
+				t.baseTotal = s.usageTotal
+			} else {
+				// First notification in a fresh or resumed process: derive the
+				// pre-turn baseline from total - last so prior turns in a resumed
+				// thread aren't attributed to this turn.
+				t.baseTotal = n.TokenUsage.Total.sub(n.TokenUsage.Last)
 			}
-		default:
-			if !errored {
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopEndTurn})
+			t.hasBaseTotal = true
+		}
+		t.lastTotal = n.TokenUsage.Total
+		t.hasTotal = true
+		t.usage = n.TokenUsage.Total.sub(t.baseTotal).toProtocol()
+	} else if !n.TokenUsage.Last.empty() {
+		step := n.TokenUsage.Last.toProtocol()
+		if t.usage == nil {
+			t.usage = step
+		} else {
+			t.usage.InputTokens += step.InputTokens
+			t.usage.OutputTokens += step.OutputTokens
+			t.usage.CacheReadTokens += step.CacheReadTokens
+			t.usage.CacheCreateTokens += step.CacheCreateTokens
+		}
+	}
+}
+
+// notifyError shows an error codex will retry as a working status, and fails the turn on
+// any other; an auth error also stops the process of gen.
+func (s *codexSession) notifyError(gen int, t *codexTurn, params jsontext.Value) {
+	var n struct {
+		Error     codexTurnError `json:"error"`
+		WillRetry bool           `json:"willRetry"`
+	}
+	if unmarshal(params, &n) != nil {
+		return
+	}
+	cerr := s.turnError(n.Error)
+	if n.WillRetry && cerr.Kind != protocol.ErrKindAuth {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusWorking, Text: "codex is retrying: " + textutil.EllipsizeBytes(cerr.Message, 200)})
+		return
+	}
+	s.failTurn(t, cerr)
+	if cerr.Kind == protocol.ErrKindAuth {
+		// Never let codex's 401 reconnect loop run: stop the turn and the process.
+		s.killProc(gen)
+	}
+}
+
+// notifyTurnCompleted ends the active turn t: it clears the turn, keeps its usage total
+// for the next turn's baseline, then emits the usage and the turn's end (cancelled,
+// failed unless already reported, or normal).
+func (s *codexSession) notifyTurnCompleted(t *codexTurn, params jsontext.Value) {
+	var n struct {
+		Turn struct {
+			ID     string          `json:"id"`
+			Status string          `json:"status"`
+			Error  *codexTurnError `json:"error"`
+		} `json:"turn"`
+	}
+	if unmarshal(params, &n) != nil {
+		return
+	}
+	s.mu.Lock()
+	if s.turn != t {
+		s.mu.Unlock()
+		return
+	}
+	s.turn = nil
+	s.pending = map[string]*codexPending{}
+	if t.hasTotal {
+		s.usageTotal = t.lastTotal
+		s.hasUsageTotal = true
+	}
+	usage, cancelled, errored := t.usage, t.cancelled, t.errored
+	s.mu.Unlock()
+	s.endTurnExecs(t)
+	if usage != nil {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: usage})
+	}
+	switch {
+	case n.Turn.Status == "interrupted" || cancelled:
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
+	case n.Turn.Status == "failed":
+		if !errored {
+			te := codexTurnError{Message: "codex turn failed"}
+			if n.Turn.Error != nil {
+				te = *n.Turn.Error
 			}
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: s.turnError(te)})
+		}
+	default:
+		if !errored {
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopEndTurn})
 		}
 	}
 }
