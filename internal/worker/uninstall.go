@@ -425,16 +425,7 @@ func (u *Uninstaller) removeSharedIfLast(ctx context.Context, rep *UninstallRepo
 		deploysRoot = filepath.Join(dir, "deploys")
 	}
 	if len(others) > 0 {
-		otherList := strings.Join(others, ", ")
-		if units := wdeploy.Deployments(deploysRoot); len(units) > 0 {
-			rep.Kept = append(rep.Kept, fmt.Sprintf("the deployed services (%s): still managed by %s on this account", strings.Join(units, ", "), otherList))
-		}
-		if u.KeepHooks {
-			rep.Kept = append(rep.Kept, "the agent hooks (--keep-hooks)")
-		} else {
-			rep.Kept = append(rep.Kept, "the agent hooks: still used by "+otherList+" on this account")
-		}
-		rep.Kept = append(rep.Kept, "shared files and syred binary: still used by "+otherList+" on this account")
+		u.keepShared(rep, others, deploysRoot)
 		return
 	}
 
@@ -443,30 +434,65 @@ func (u *Uninstaller) removeSharedIfLast(ctx context.Context, rep *UninstallRepo
 	u.removeDeploys(ctx, rep, deploysRoot, errs)
 
 	// 1. Agent hooks.
-	if u.KeepHooks {
-		rep.Kept = append(rep.Kept, "the agent hooks (--keep-hooks)")
-	} else {
-		remove := u.RemoveHooks
-		if remove == nil {
-			home := ""
-			if u.Installer != nil {
-				home = u.Installer.Env.Home
-			}
-			remove = func() ([]string, error) {
-				r, err := RemoveAgentHooks(home)
-				return r.Notes, err
-			}
-		}
-		notes, err := remove()
-		if err != nil {
-			*errs = append(*errs, fmt.Errorf("remove the agent hooks: %w", err))
-		} else if len(notes) > 0 {
-			rep.Removed = append(rep.Removed, "the agent hooks, no other syred on this account ("+strings.Join(notes, "; ")+")")
-		}
-	}
+	u.removeSharedHooks(rep, errs)
 
 	// 2. Shared syred state files (never machine-id or foreign files).
 	dir := u.stateDir()
+	u.removeSharedState(rep, dir, errs)
+
+	// 3. Managed syred binary (only if syred installed it and no other syred is running).
+	u.removeManagedBinary(rep, errs)
+
+	// 4. Empty syred directories.
+	u.removeEmptySyreDirs(rep, dir, releaseLock)
+}
+
+// keepShared reports what stays because other identities (others) on this account
+// still use it: the deployed services under deploysRoot, the agent hooks, the shared
+// files and the syred binary.
+func (u *Uninstaller) keepShared(rep *UninstallReport, others []string, deploysRoot string) {
+	otherList := strings.Join(others, ", ")
+	if units := wdeploy.Deployments(deploysRoot); len(units) > 0 {
+		rep.Kept = append(rep.Kept, fmt.Sprintf("the deployed services (%s): still managed by %s on this account", strings.Join(units, ", "), otherList))
+	}
+	if u.KeepHooks {
+		rep.Kept = append(rep.Kept, "the agent hooks (--keep-hooks)")
+	} else {
+		rep.Kept = append(rep.Kept, "the agent hooks: still used by "+otherList+" on this account")
+	}
+	rep.Kept = append(rep.Kept, "shared files and syred binary: still used by "+otherList+" on this account")
+}
+
+// removeSharedHooks removes the agent hooks, the last syred on this account being
+// gone, unless KeepHooks keeps them.
+func (u *Uninstaller) removeSharedHooks(rep *UninstallReport, errs *[]error) {
+	if u.KeepHooks {
+		rep.Kept = append(rep.Kept, "the agent hooks (--keep-hooks)")
+		return
+	}
+	remove := u.RemoveHooks
+	if remove == nil {
+		home := ""
+		if u.Installer != nil {
+			home = u.Installer.Env.Home
+		}
+		remove = func() ([]string, error) {
+			r, err := RemoveAgentHooks(home)
+			return r.Notes, err
+		}
+	}
+	notes, err := remove()
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("remove the agent hooks: %w", err))
+	} else if len(notes) > 0 {
+		rep.Removed = append(rep.Removed, "the agent hooks, no other syred on this account ("+strings.Join(notes, "; ")+")")
+	}
+}
+
+// removeSharedState removes the shared syred state files in dir (and the home's hook
+// events), the per-identity state left by identities that are gone, and the agent chat
+// skills syred installed.
+func (u *Uninstaller) removeSharedState(rep *UninstallReport, dir string, errs *[]error) {
 	sharedFiles := []string{}
 	if dir != "" {
 		sharedFiles = append(sharedFiles,
@@ -502,11 +528,13 @@ func (u *Uninstaller) removeSharedIfLast(ctx context.Context, rep *UninstallRepo
 		}
 		rep.Removed = append(rep.Removed, removed...)
 	}
+}
 
-	// 3. Managed syred binary (only if syred installed it and no other syred is running).
-	u.removeManagedBinary(rep, errs)
-
-	// 4. Empty syred directories.
+// removeEmptySyreDirs removes syred's directories that are now empty (state subdirs,
+// install locks, run, log and config dirs) and finally the state dir itself, calling
+// releaseLock first so uninstall.lock doesn't keep it; a state dir that isn't empty is
+// reported as kept.
+func (u *Uninstaller) removeEmptySyreDirs(rep *UninstallReport, dir string, releaseLock func()) {
 	u.removeEmptyStateSubdirs(rep)
 	if u.Installer != nil {
 		// The registration locks nobody holds (install.InstallLockPath; they are per
