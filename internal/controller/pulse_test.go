@@ -1019,7 +1019,16 @@ func TestPulseNotSentStaysForTheNextTurn(t *testing.T) {
 	// The chat is moving machines: the pulse's turn is refused.
 	cs.h.switches.begin(cmdr.ID)
 	cs.h.NotifyDirectiveExpiring(ctx, "", "", "directive mini-mac.throttle expiring")
-	if extra := w.drain(protocol.MsgAgentChatPrompt, 300*time.Millisecond); len(extra) != 0 {
+	waitFor(t, 5*time.Second, "the pulse's turn refused", func() bool {
+		evs, _ := cs.st.ListChatEvents(ctx, cmdr.ID, 0, 100)
+		for _, e := range evs {
+			if e.Kind == protocol.EventError && strings.Contains(e.JSON, "moving to another machine") {
+				return true
+			}
+		}
+		return false
+	})
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 100*time.Millisecond); len(extra) != 0 {
 		t.Fatalf("a turn went out to a switching chat: %d", len(extra))
 	}
 	if got := mustSession(t, cs.st, cmdr.ID).NotesCursor; got != before {
