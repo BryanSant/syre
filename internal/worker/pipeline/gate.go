@@ -85,7 +85,7 @@ func IssueGate(ctx context.Context, verifyCmd, issueDir string, repos []GateRepo
 		if changed {
 			g.SyreChanged = append(g.SyreChanged, r.Name)
 		}
-		p, found, src, err := repoPipeline(ctx, r)
+		p, found, src, err := readPipeline(ctx, r.Checkout, r.BaseSHA, r.Pipeline)
 		if err != nil {
 			return g, &GateError{Repo: r.Name, Source: src, Err: err}
 		}
@@ -97,27 +97,4 @@ func IssueGate(ctx context.Context, verifyCmd, issueDir string, repos []GateRepo
 		}
 	}
 	return g, nil
-}
-
-// repoPipeline reads r's pipeline: the hub-stored one, else the file at the base commit.
-func repoPipeline(ctx context.Context, r GateRepo) (spec.Pipeline, bool, string, error) {
-	if strings.TrimSpace(r.Pipeline) != "" {
-		const src = "the hub's pipeline for the repo"
-		p, err := spec.Parse([]byte(r.Pipeline))
-		return p, err == nil, src, err
-	}
-	src := fmt.Sprintf("%s at %s", spec.Path, shortSHA(r.BaseSHA))
-	data, found, err := gitutil.ShowFile(ctx, r.Checkout, r.BaseSHA, spec.Path)
-	if err != nil || !found {
-		return spec.Pipeline{}, false, src, err
-	}
-	p, err := spec.Parse(data)
-	return p, err == nil, src, err
-}
-
-func shortSHA(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }

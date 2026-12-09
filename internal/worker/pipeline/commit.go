@@ -146,7 +146,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	res.DeployFile = commitDeployFile(gctx, cr.RepoRoot, sha)
 	res.HostFile, res.HostScripts = commitRunbook(gctx, cr.RepoRoot, sha)
 
-	p, found, src, err := commitPipeline(gctx, cr.RepoRoot, sha, run.Pipeline)
+	p, found, src, err := readPipeline(gctx, cr.RepoRoot, sha, run.Pipeline)
 	if err != nil {
 		return end(protocol.PipelineError, fmt.Sprintf("%s: %v", src, err))
 	}
@@ -330,8 +330,9 @@ func uploadArtifacts(ctx context.Context, upload func(context.Context, []Artifac
 	return nil
 }
 
-// commitPipeline reads the run's pipeline: the hub-stored one, else the commit's file.
-func commitPipeline(ctx context.Context, repoRoot, sha, hubStored string) (spec.Pipeline, bool, string, error) {
+// readPipeline reads a repo's pipeline: the hub-stored one, else the file at commit sha
+// (a run's commit, a gate's base commit). src names where it came from.
+func readPipeline(ctx context.Context, repoRoot, sha, hubStored string) (spec.Pipeline, bool, string, error) {
 	if strings.TrimSpace(hubStored) != "" {
 		p, err := spec.Parse([]byte(hubStored))
 		return p, err == nil, "the hub's pipeline for the repo", err
