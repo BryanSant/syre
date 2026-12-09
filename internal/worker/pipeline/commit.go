@@ -166,17 +166,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	if len(p.Images) > 0 {
 		images = &imageBuild{rt: *cr.Machine.Container, dir: filepath.Join(cr.Workdir, "images"), runSID: run.RunSID}
 	}
-	steps := make([]protocol.PipelineStepReport, len(p.Steps), len(p.Steps)+len(p.Images))
-	for i, s := range p.Steps {
-		steps[i] = protocol.PipelineStepReport{RunID: run.RunID, SHA: sha, Index: i, Name: s.Name, Run: s.Run, Release: s.Release, State: protocol.StepPending}
-		report(steps[i])
-	}
-	for _, im := range p.Images {
-		i := len(steps)
-		steps = append(steps, protocol.PipelineStepReport{RunID: run.RunID, SHA: sha, Index: i, Name: spec.ImageStepName(im.Name),
-			Run: images.command(im), Release: true, State: protocol.StepPending})
-		report(steps[i])
-	}
+	steps := planCommitSteps(run, sha, p, images, report)
 	res.Steps = steps
 
 	co, err := gitutil.CreateCheckout(gctx, gitutil.CheckoutSpec{Source: cr.RepoRoot, Path: filepath.Join(cr.Workdir, run.RepoName), Commit: sha})
@@ -191,96 +181,162 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 		_ = os.RemoveAll(cr.Workdir)
 	}()
 
-	timeout := time.Duration(run.TimeoutS) * time.Second
-	env := []string{"SYRE_PIPELINE_RUN=" + run.RunSID, "SYRE_COMMIT=" + sha}
-	if run.Ref != "" {
-		env = append(env, "SYRE_REF="+run.Ref)
+	x := &commitExec{cr: cr, p: p, images: images, steps: steps, report: report, dir: co.Path,
+		timeout: time.Duration(run.TimeoutS) * time.Second, env: commitEnv(run, sha), arts: &artifactSet{checkout: co.Path}}
+	result, err := x.runSteps(ctx)
+	if err != nil {
+		return end(protocol.PipelineError, err.Error())
 	}
-	arts := &artifactSet{checkout: co.Path}
-	toRun := make([]Step, len(p.Steps))
-	for i, s := range p.Steps {
-		toRun[i] = Step{Name: s.Name, Run: s.Run, Dir: co.Path, Env: env, Timeout: timeout}
-		if len(s.Artifacts) > 0 {
-			toRun[i].Check = func() error { return arts.collect(s.Name, s.Artifacts) }
-		}
-	}
-	opts := func(guard *launch.Spec, offset int) Options {
-		return Options{
-			Guard: guard,
-			OnStart: func(i int) {
-				steps[offset+i].State, steps[offset+i].StartedAt = protocol.StepRunning, time.Now().UTC()
-				report(steps[offset+i])
-			},
-			OnDone: func(i int, sr StepResult) {
-				finishStep(&steps[offset+i], sr)
-				report(steps[offset+i])
-			},
-		}
-	}
-	result := Run(ctx, toRun, opts(cr.Guard, 0))
-	if images != nil && !result.Canceled && result.Shed == nil && result.Failure() == nil {
-		if err := os.MkdirAll(images.dir, 0o700); err != nil {
-			return end(protocol.PipelineError, err.Error())
-		}
-		// The builds run on the host, never in the project's container: the runtime is the
-		// host's.
-		var guard *launch.Spec
-		if cr.Guard != nil {
-			g := *cr.Guard
-			g.Container = nil
-			guard = &g
-		}
-		build := make([]Step, len(p.Images))
-		for i, im := range p.Images {
-			build[i] = Step{Name: spec.ImageStepName(im.Name), Run: images.command(im), Dir: co.Path, Env: env, Timeout: timeout,
-				Check: func() error { return images.unpack(ctx, im.Name) }}
-		}
-		more := Run(ctx, build, opts(guard, len(p.Steps)))
-		result.Steps = append(result.Steps, more.Steps...)
-		result.Canceled, result.Shed = more.Canceled, more.Shed
-	}
-	for i := range steps {
-		if steps[i].State == protocol.StepPending || steps[i].State == protocol.StepRunning {
-			steps[i].State = protocol.StepSkipped
-			if !steps[i].StartedAt.IsZero() {
-				steps[i].FinishedAt = time.Now().UTC()
-			}
-		}
-	}
+	x.skipUnfinished()
 	switch {
 	case result.Canceled:
 		return end(protocol.PipelineCanceled, "")
 	case result.Shed != nil:
 		return end(protocol.PipelineError, "the machine shed the run under memory pressure; it says nothing about the code")
 	}
-	// A step that could not start for a run-wide deadline is in result but was not
-	// reported as done.
-	for i, sr := range result.Steps {
-		if steps[i].State != protocol.StepPassed && steps[i].State != protocol.StepFailed {
-			finishStep(&steps[i], sr)
-		}
-	}
+	x.finishUnreported(result)
 	res.Digest = commitDigest(cr, sha, result)
 	if result.Failure() != nil {
 		return end(protocol.PipelineFailed, "")
 	}
-	if len(arts.list) > 0 {
-		if err := uploadArtifacts(ctx, cr.Upload, arts.list); err != nil {
-			return end(protocol.PipelineError, err.Error())
+	if err := x.publish(ctx, &res); err != nil {
+		return end(protocol.PipelineError, err.Error())
+	}
+	return end(protocol.PipelinePassed, "")
+}
+
+// planCommitSteps reports every step of p (its steps, then its image builds) as pending
+// and answers the reports, with room for the image builds kept in one backing array.
+func planCommitSteps(run protocol.PipelineRun, sha string, p spec.Pipeline, images *imageBuild, report func(protocol.PipelineStepReport)) []protocol.PipelineStepReport {
+	steps := make([]protocol.PipelineStepReport, len(p.Steps), len(p.Steps)+len(p.Images))
+	for i, s := range p.Steps {
+		steps[i] = protocol.PipelineStepReport{RunID: run.RunID, SHA: sha, Index: i, Name: s.Name, Run: s.Run, Release: s.Release, State: protocol.StepPending}
+		report(steps[i])
+	}
+	for _, im := range p.Images {
+		i := len(steps)
+		steps = append(steps, protocol.PipelineStepReport{RunID: run.RunID, SHA: sha, Index: i, Name: spec.ImageStepName(im.Name),
+			Run: images.command(im), Release: true, State: protocol.StepPending})
+		report(steps[i])
+	}
+	return steps
+}
+
+// commitEnv is the environment every step of a commit run gets.
+func commitEnv(run protocol.PipelineRun, sha string) []string {
+	env := []string{"SYRE_PIPELINE_RUN=" + run.RunSID, "SYRE_COMMIT=" + sha}
+	if run.Ref != "" {
+		env = append(env, "SYRE_REF="+run.Ref)
+	}
+	return env
+}
+
+// commitExec is the state a commit run's phases share once its checkout exists: steps
+// is the reports planCommitSteps made (res.Steps shares its backing array).
+type commitExec struct {
+	cr      CommitRun
+	p       spec.Pipeline
+	images  *imageBuild
+	steps   []protocol.PipelineStepReport
+	report  func(protocol.PipelineStepReport)
+	dir     string
+	env     []string
+	timeout time.Duration
+	arts    *artifactSet
+}
+
+// options reports the steps run from offset on as they start and end.
+func (x *commitExec) options(guard *launch.Spec, offset int) Options {
+	return Options{
+		Guard: guard,
+		OnStart: func(i int) {
+			x.steps[offset+i].State, x.steps[offset+i].StartedAt = protocol.StepRunning, time.Now().UTC()
+			x.report(x.steps[offset+i])
+		},
+		OnDone: func(i int, sr StepResult) {
+			finishStep(&x.steps[offset+i], sr)
+			x.report(x.steps[offset+i])
+		},
+	}
+}
+
+// runSteps runs the pipeline's steps in the checkout, then (when they all passed) its
+// image builds on the host. An error is the images' directory that could not be made.
+func (x *commitExec) runSteps(ctx context.Context) (Result, error) {
+	toRun := make([]Step, len(x.p.Steps))
+	for i, s := range x.p.Steps {
+		toRun[i] = Step{Name: s.Name, Run: s.Run, Dir: x.dir, Env: x.env, Timeout: x.timeout}
+		if len(s.Artifacts) > 0 {
+			toRun[i].Check = func() error { return x.arts.collect(s.Name, s.Artifacts) }
 		}
-		for _, a := range arts.list {
+	}
+	result := Run(ctx, toRun, x.options(x.cr.Guard, 0))
+	if x.images != nil && !result.Canceled && result.Shed == nil && result.Failure() == nil {
+		if err := os.MkdirAll(x.images.dir, 0o700); err != nil {
+			return result, err
+		}
+		// The builds run on the host, never in the project's container: the runtime is the
+		// host's.
+		var guard *launch.Spec
+		if x.cr.Guard != nil {
+			g := *x.cr.Guard
+			g.Container = nil
+			guard = &g
+		}
+		build := make([]Step, len(x.p.Images))
+		for i, im := range x.p.Images {
+			build[i] = Step{Name: spec.ImageStepName(im.Name), Run: x.images.command(im), Dir: x.dir, Env: x.env, Timeout: x.timeout,
+				Check: func() error { return x.images.unpack(ctx, im.Name) }}
+		}
+		more := Run(ctx, build, x.options(guard, len(x.p.Steps)))
+		result.Steps = append(result.Steps, more.Steps...)
+		result.Canceled, result.Shed = more.Canceled, more.Shed
+	}
+	return result, nil
+}
+
+// skipUnfinished marks every step still pending or running skipped.
+func (x *commitExec) skipUnfinished() {
+	for i := range x.steps {
+		if x.steps[i].State == protocol.StepPending || x.steps[i].State == protocol.StepRunning {
+			x.steps[i].State = protocol.StepSkipped
+			if !x.steps[i].StartedAt.IsZero() {
+				x.steps[i].FinishedAt = time.Now().UTC()
+			}
+		}
+	}
+}
+
+// finishUnreported finishes the steps in result not reported as done: a step that could
+// not start for a run-wide deadline is in result but was not reported as done.
+func (x *commitExec) finishUnreported(result Result) {
+	for i, sr := range result.Steps {
+		if x.steps[i].State != protocol.StepPassed && x.steps[i].State != protocol.StepFailed {
+			finishStep(&x.steps[i], sr)
+		}
+	}
+}
+
+// publish uploads a passed run's artifacts, then its built images, adding each to res
+// once uploaded.
+func (x *commitExec) publish(ctx context.Context, res *protocol.PipelineResult) error {
+	if len(x.arts.list) > 0 {
+		if err := uploadArtifacts(ctx, x.cr.Upload, x.arts.list); err != nil {
+			return err
+		}
+		for _, a := range x.arts.list {
 			res.Artifacts = append(res.Artifacts, a.Protocol())
 		}
 	}
-	if images != nil {
-		if err := uploadImages(ctx, cr.Upload, images.built); err != nil {
-			return end(protocol.PipelineError, err.Error())
+	if x.images != nil {
+		if err := uploadImages(ctx, x.cr.Upload, x.images.built); err != nil {
+			return err
 		}
-		for _, im := range images.built {
+		for _, im := range x.images.built {
 			res.Images = append(res.Images, im.Protocol())
 		}
 	}
-	return end(protocol.PipelinePassed, "")
+	return nil
 }
 
 // commitComposeFiles reads the compose files the commit's deploy file names (its compose
