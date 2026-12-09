@@ -3,9 +3,40 @@
 package proctree
 
 import (
+	"errors"
 	"os/exec"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/worker/procs"
 )
+
+// A process whose parent exited keeps that parent's PID; when one of the session's
+// processes later gets that PID, the older process is not part of the session's tree,
+// so Suspend never freezes it.
+func TestTreeSkipsAParentPIDReusedByALaterProcess(t *testing.T) {
+	old := readTable
+	t.Cleanup(func() { readTable = old })
+	readTable = func() ([]procs.Proc, error) {
+		return []procs.Proc{
+			{PID: 500, PPID: 4, Start: time.Unix(2000, 0)},
+			{PID: 501, PPID: 500, Start: time.Unix(2001, 0)},
+			{PID: 502, PPID: 501, Start: time.Unix(2002, 0)},
+			{PID: 900, PPID: 501, Start: time.Unix(1000, 0)}, // its parent was an earlier 501
+		}, nil
+	}
+	got, err := tree(500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []uint32{500, 501, 502}; !slices.Equal(got, want) {
+		t.Fatalf("tree = %v, want %v", got, want)
+	}
+	if _, err := tree(77); !errors.Is(err, ErrNoProcess) {
+		t.Fatalf("tree of a missing root: %v", err)
+	}
+}
 
 // startTicker runs cmd.exe, which starts a PowerShell child that writes an increasing
 // counter to path: suspension must reach the descendant.

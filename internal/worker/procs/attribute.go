@@ -46,18 +46,37 @@ func NewAttributor() *Attributor {
 	return &Attributor{owner: map[procKey]string{}, peak: map[string]uint64{}, seen: map[string]time.Time{}}
 }
 
+// Children maps each process of table to its children. A process counts as a child only
+// when it started no earlier than its parent: the parent PID of a process whose parent
+// exited names a PID the OS may since have given to an unrelated, later process (Windows
+// reuses PIDs quickly and never reparents), which must not adopt it. A start time that is
+// unknown is not compared.
+func Children(table []Proc) map[int][]int {
+	start := make(map[int]time.Time, len(table))
+	for _, p := range table {
+		start[p.PID] = p.Start
+	}
+	kids := map[int][]int{}
+	for _, p := range table {
+		if p.PPID == p.PID {
+			continue
+		}
+		if ps, ok := start[p.PPID]; ok && !ps.IsZero() && !p.Start.IsZero() && p.Start.Before(ps) {
+			continue
+		}
+		kids[p.PPID] = append(kids[p.PPID], p.PID)
+	}
+	return kids
+}
+
 // Attribute splits smp among roots. Roots earlier in the list win a process claimed by
 // two (list managed sessions first). Processes no session owns are left out.
 func (a *Attributor) Attribute(smp Sample, roots []Root) []SessionUsage {
 	byPID := make(map[int]*Proc, len(smp.Procs))
-	kids := map[int][]int{}
 	for i := range smp.Procs {
-		p := &smp.Procs[i]
-		byPID[p.PID] = p
-		if p.PPID != p.PID {
-			kids[p.PPID] = append(kids[p.PPID], p.PID)
-		}
+		byPID[smp.Procs[i].PID] = &smp.Procs[i]
 	}
+	kids := Children(smp.Procs)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	owner := map[int]string{} // this sample, by PID

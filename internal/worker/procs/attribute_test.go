@@ -19,6 +19,20 @@ func byKey(us []SessionUsage) map[string]SessionUsage {
 	return m
 }
 
+// A process whose parent exited keeps the parent's PID as its PPID (Windows never
+// reparents); when that PID is reused by a session's process, the older process is not
+// the session's.
+func TestAttributeIgnoresAParentPIDReusedByALaterProcess(t *testing.T) {
+	a := NewAttributor()
+	root := Proc{PID: 500, PPID: 1, Name: "agent", Start: time.Unix(2000, 0)}
+	child := Proc{PID: 501, PPID: 500, Name: "shell", Start: time.Unix(2001, 0)}
+	stranger := Proc{PID: 900, PPID: 500, Name: "explorer", Start: time.Unix(1000, 0)}
+	got := byKey(a.Attribute(sample(time.Unix(3000, 0), root, child, stranger), []Root{{Key: "task:t", PID: 500}}))
+	if u := got["task:t"]; u.Procs != 2 || len(u.PIDs) != 2 || u.PIDs[0] != 500 || u.PIDs[1] != 501 {
+		t.Fatalf("task: %+v, want the agent and its shell only", u)
+	}
+}
+
 func TestAttributeTreeAndLineage(t *testing.T) {
 	a := NewAttributor()
 	t0 := time.Unix(1000, 0)
