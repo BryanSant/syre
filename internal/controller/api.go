@@ -964,8 +964,6 @@ type settingsResponse struct {
 	Stall StallSettings `json:"stall"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own).
 	OrchestratorWorkerID string `json:"orchestrator_worker_id"`
-	// RetryLimit is how many times an issue run failing for a retryable reason runs again.
-	RetryLimit int `json:"retry_limit"`
 	// WorkspaceFolder is the fleet workspace folder as stored ("" until the user picks one).
 	WorkspaceFolder string `json:"workspace_folder"`
 	// BranchTemplate is the fleet's branch-name template ("" = Syre's default; SYR-3XZER).
@@ -1018,7 +1016,6 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		WorkspaceFolder:          saved[workspaceFolderSetting],
 		BranchTemplate:           saved[branchTemplateSetting],
 		BranchUser:               hubUser(),
-		RetryLimit:               s.hub.retryLimit(ctx),
 		LastUsedMachine:          saved["last_used_machine"],
 		LastUsedAgent:            saved["last_used_agent"],
 		LastUsedModel:            saved["last_used_model"],

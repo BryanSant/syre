@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
-	"net/http"
 	"testing"
 	"time"
 
@@ -202,9 +201,6 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 	bigFacts, _ := json.Marshal(protocol.MachineFacts{CPUCores: 32, RAMTotalMB: 65536, DiskFreeGB: 500}, protocol.JSONOptions)
 	if err := cs.st.UpsertWorker(ctx, store.Worker{ID: "w-big", Name: "w-big", HostGroup: "w-big", OS: "linux", Arch: "amd64", Agents: []string{"mock"}, Status: "offline", FactsJSON: string(bigFacts)}); err != nil {
 		t.Fatal(err)
-	}
-	if code, _ := cs.api(t, http.MethodPut, "/api/settings", map[string]any{"retry_limit": 11}); code != http.StatusBadRequest {
-		t.Fatalf("retry_limit 11 accepted: %d", code)
 	}
 
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "Mem"}); err != nil {

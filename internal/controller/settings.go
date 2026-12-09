@@ -62,9 +62,6 @@ type SettingsUpdate struct {
 	// set over REST only (no MCP tool changes settings, and MCP credentials never reach
 	// REST), so an agent cannot turn on its own approvals.
 	OverrideSelfApprove *bool `json:"override_self_approve"`
-	// RetryLimit is how many times an issue run that failed for a retryable reason
-	// (oom, disk_full, timeout, usage or rate limit) runs again (0-10; SYR-DNFEV).
-	RetryLimit *int `json:"retry_limit"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own
 	// machine; SYR-CNMDK).
 	OrchestratorWorkerID *string `json:"orchestrator_worker_id"`
@@ -141,12 +138,6 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 		if err := applyStallSettings(*u.Stall, updates); err != nil {
 			return err
 		}
-	}
-	if u.RetryLimit != nil {
-		if *u.RetryLimit < 0 || *u.RetryLimit > maxRetryLimitValue {
-			return errInvalidSettings{fmt.Errorf("retry_limit must be 0 to %d", maxRetryLimitValue)}
-		}
-		updates[retryLimitSetting] = strconv.Itoa(*u.RetryLimit)
 	}
 	if u.BranchTemplate != nil {
 		tpl := strings.TrimSpace(*u.BranchTemplate)

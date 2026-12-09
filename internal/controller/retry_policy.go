@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -24,12 +23,7 @@ import (
 // A guardrails shed (memory_pressure_shed, host_memory_full) is never a failure of the work:
 // handleIssueShed requeues it separately and it never consumes ladder steps.
 
-const (
-	retryLimitSetting     = "retry_limit"
-	defaultRetryLimit     = 2
-	maxRetryLimitValue    = 10
-	recoveryPolicySetting = "recovery_policy"
-)
+const recoveryPolicySetting = "recovery_policy"
 
 func fleetRecoveryPolicyFromMap(saved map[string]string) *store.RecoveryPolicy {
 	raw := strings.TrimSpace(saved[recoveryPolicySetting])
@@ -138,15 +132,6 @@ func evaluateRecoveryLadder(policy *store.RecoveryPolicy, category protocol.Erro
 		remaining -= budget
 	}
 	return store.RecoveryStep{Action: store.RecoveryActionGiveUp}, 0, len(ladder), false
-}
-
-// retryLimit is the retry_limit setting (0-10).
-func (h *Hub) retryLimit(ctx context.Context) int {
-	saved, _ := h.store.GetAllSettings(ctx)
-	if v, err := strconv.Atoi(strings.TrimSpace(saved[retryLimitSetting])); err == nil && v >= 0 {
-		return min(v, maxRetryLimitValue)
-	}
-	return defaultRetryLimit
 }
 
 // categoryFailuresCount counts failed attempts in attempts that match category,
