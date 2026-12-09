@@ -123,36 +123,23 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 		delete(d.active, id)
 		d.mu.Unlock()
 	}()
-	abort := func(err error) error {
-		link.sendJSON(protocol.MsgBlobGetAbort, protocol.BlobGetAbort{ID: id, Error: err.Error()})
-		return err
-	}
+	g := &getRun{link: link, id: id, at: at}
 	if !link.sendJSON(protocol.MsgBlobGet, protocol.BlobGet{ID: id, Scope: scope, Digest: string(dg)}) {
 		return 0, errBlobLinkGone
 	}
-	stall := time.NewTimer(blobStall)
-	defer stall.Stop()
-	var size int64
-	select {
-	case r := <-at.ready:
-		if r.Error != "" {
-			return 0, &blobRefused{msg: r.Error}
-		}
-		size = r.Size
-	case <-link.done:
-		return 0, errBlobLinkGone
-	case <-stall.C:
-		return 0, abort(errors.New("the hub did not answer the download"))
-	case <-ctx.Done():
-		return 0, abort(ctx.Err())
+	g.stall = time.NewTimer(blobStall)
+	defer g.stall.Stop()
+	size, err := g.awaitReady(ctx)
+	if err != nil {
+		return 0, err
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return 0, abort(err)
+		return 0, g.abort(err)
 	}
 	f, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".part-*")
 	if err != nil {
-		return 0, abort(err)
+		return 0, g.abort(err)
 	}
 	tmp := f.Name()
 	kept := false
@@ -164,72 +151,114 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 			_ = os.Remove(tmp)
 		}
 	}()
-	h := blob.NewHasher()
-	var seq uint64
-	var got int64
-	write := func(fr dataFrame) error {
-		if fr.seq != seq+1 {
-			return fmt.Errorf("data frame %d arrived after frame %d", fr.seq, seq)
-		}
-		if _, err := f.Write(fr.data); err != nil {
-			return err
-		}
-		_, _ = h.Write(fr.data) // a hash never fails to take bytes
-		seq, got = fr.seq, got+int64(len(fr.data))
-		if !link.sendJSON(protocol.MsgBlobGetAck, protocol.BlobGetAck{ID: id, Seq: seq}) {
-			return errBlobLinkGone
-		}
-		return nil
-	}
+	g.f, g.h = f, blob.NewHasher()
 	for {
-		stall.Reset(blobStall)
+		g.stall.Reset(blobStall)
 		select {
 		case fr := <-at.data:
-			if err := write(fr); err != nil {
-				return 0, abort(err)
+			if err := g.write(fr); err != nil {
+				return 0, g.abort(err)
 			}
 			continue
 		case dn := <-at.done:
-			// Frames sent before done were queued before it: take them first.
-			for drained := false; !drained; {
-				select {
-				case fr := <-at.data:
-					if err := write(fr); err != nil {
-						return 0, abort(err)
-					}
-				default:
-					drained = true
-				}
-			}
-			if dn.Error != "" {
-				return 0, &blobRefused{msg: dn.Error}
-			}
-			if dn.Chunks != seq || dn.Bytes != got || got != size {
-				return 0, fmt.Errorf("received %d frames of %d bytes; the hub sent %d of %d (the blob is %d)", seq, got, dn.Chunks, dn.Bytes, size)
-			}
-			if h.Digest() != dg {
-				return 0, fmt.Errorf("the bytes received do not match %s", dg)
-			}
-			if err := f.Chmod(0o600); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-				return 0, err
-			}
-			if err := f.Sync(); err != nil {
-				return 0, err
-			}
-			if err := f.Close(); err != nil {
+			if err := g.finish(dn, size, dg); err != nil {
 				return 0, err
 			}
 			if err := atomicfile.Replace(tmp, dst); err != nil {
 				return 0, err
 			}
 			kept = true
-			return got, nil
+			return g.got, nil
 		case <-link.done:
 			return 0, errBlobLinkGone
-		case <-stall.C:
-			return 0, abort(errors.New("the hub stopped sending the download"))
+		case <-g.stall.C:
+			return 0, g.abort(errors.New("the hub stopped sending the download"))
 		case <-ctx.Done():
-			return 0, abort(ctx.Err())
+			return 0, g.abort(ctx.Err())
 		}
 	}
+}
+
+// getRun is one download attempt's state: the link and the attempt's channels, the
+// stall timer, and the partial file with the bytes written and hashed so far.
+type getRun struct {
+	link  *blobLink
+	id    string
+	at    *getAttempt
+	stall *time.Timer
+	f     *os.File
+	h     *blob.Hasher
+	seq   uint64
+	got   int64
+}
+
+// abort tells the hub the attempt is given up and returns err.
+func (g *getRun) abort(err error) error {
+	g.link.sendJSON(protocol.MsgBlobGetAbort, protocol.BlobGetAbort{ID: g.id, Error: err.Error()})
+	return err
+}
+
+// awaitReady waits for the hub's answer to the download and returns the blob's size.
+func (g *getRun) awaitReady(ctx context.Context) (int64, error) {
+	select {
+	case r := <-g.at.ready:
+		if r.Error != "" {
+			return 0, &blobRefused{msg: r.Error}
+		}
+		return r.Size, nil
+	case <-g.link.done:
+		return 0, errBlobLinkGone
+	case <-g.stall.C:
+		return 0, g.abort(errors.New("the hub did not answer the download"))
+	case <-ctx.Done():
+		return 0, g.abort(ctx.Err())
+	}
+}
+
+// write writes and hashes the next data frame and acks it.
+func (g *getRun) write(fr dataFrame) error {
+	if fr.seq != g.seq+1 {
+		return fmt.Errorf("data frame %d arrived after frame %d", fr.seq, g.seq)
+	}
+	if _, err := g.f.Write(fr.data); err != nil {
+		return err
+	}
+	_, _ = g.h.Write(fr.data) // a hash never fails to take bytes
+	g.seq, g.got = fr.seq, g.got+int64(len(fr.data))
+	if !g.link.sendJSON(protocol.MsgBlobGetAck, protocol.BlobGetAck{ID: g.id, Seq: g.seq}) {
+		return errBlobLinkGone
+	}
+	return nil
+}
+
+// finish takes the frames queued before the hub's done, checks the bytes received
+// against done, size and dg, and makes the partial file private, synced and closed.
+func (g *getRun) finish(dn protocol.BlobGetDone, size int64, dg blob.Digest) error {
+	// Frames sent before done were queued before it: take them first.
+	for drained := false; !drained; {
+		select {
+		case fr := <-g.at.data:
+			if err := g.write(fr); err != nil {
+				return g.abort(err)
+			}
+		default:
+			drained = true
+		}
+	}
+	if dn.Error != "" {
+		return &blobRefused{msg: dn.Error}
+	}
+	if dn.Chunks != g.seq || dn.Bytes != g.got || g.got != size {
+		return fmt.Errorf("received %d frames of %d bytes; the hub sent %d of %d (the blob is %d)", g.seq, g.got, dn.Chunks, dn.Bytes, size)
+	}
+	if g.h.Digest() != dg {
+		return fmt.Errorf("the bytes received do not match %s", dg)
+	}
+	if err := g.f.Chmod(0o600); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return err
+	}
+	if err := g.f.Sync(); err != nil {
+		return err
+	}
+	return g.f.Close()
 }
