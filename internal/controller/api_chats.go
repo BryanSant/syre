@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -487,6 +489,35 @@ func (h *Hub) ensureTaskMCPServer(workerID, taskID string) (protocol.AgentMCPSer
 		Headers:            map[string]string{"Authorization": "Bearer " + entry.token},
 		ToolTimeoutSeconds: h.mcpToolTimeoutSeconds(),
 	}, true
+}
+
+// closeTaskMCP drops a task's MCP server: its token stops authorizing, and its
+// sessions close.
+func (h *Hub) closeTaskMCP(taskID string) {
+	h.taskMCPMu.Lock()
+	e := h.taskMCP[taskID]
+	delete(h.taskMCP, taskID)
+	h.taskMCPMu.Unlock()
+	if e != nil && e.srv != nil {
+		closeMCPServerSessions(e.srv)
+	}
+}
+
+// sweepTaskMCP drops the MCP servers of tasks that ended without passing through
+// setTaskStatus (a failed dispatch) or no longer exist.
+func (h *Hub) sweepTaskMCP(ctx context.Context) {
+	h.taskMCPMu.Lock()
+	ids := slices.Collect(maps.Keys(h.taskMCP))
+	h.taskMCPMu.Unlock()
+	for _, id := range ids {
+		t, err := h.store.GetTask(ctx, id)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			h.closeTaskMCP(id)
+		case err == nil && protocol.IsTerminalTaskStatus(t.Status):
+			h.closeTaskMCP(id)
+		}
+	}
 }
 
 func (h *Hub) closeAllTaskMCP() {

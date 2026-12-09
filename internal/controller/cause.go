@@ -181,6 +181,7 @@ func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON st
 				h.kickScheduler()
 			}
 		}
+		h.closeTaskMCP(t.ID)
 		h.notifyTaskDone(t)
 	} else if prev != status && t.Status == protocol.TaskStatusWaitingInput {
 		h.pulseTaskTransition(ctx, t)

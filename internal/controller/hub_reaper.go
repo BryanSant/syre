@@ -61,6 +61,7 @@ func (h *Hub) RunReaper(ctx context.Context) {
 			h.sweepControl(ctx, now.UTC())
 			h.expireIssueLeases(ctx, now.UTC())
 			h.sweepIssueCheckouts(ctx, now.UTC())
+			h.sweepTaskMCP(ctx)
 		}
 	}
 }
