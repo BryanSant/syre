@@ -57,55 +57,84 @@ func (o *observedSessions) resolveRows() {
 		o.out, o.convRow = map[string]*rowState{}, map[string]string{}
 		o.nested, o.nestedWait, o.nestedLog = map[ownership.ProcRef]ownership.AgentInfo{}, map[string]time.Time{}, map[string]bool{}
 	}
-	now := o.now()
-	ref := func(pid int) ownership.ProcRef {
-		if p, ok := table[pid]; ok {
-			return ownership.Ref(pid, p.Start)
-		}
-		return ownership.ProcRef{PID: pid}
+	pass := &rowPass{o: o, table: table, now: o.now(), stOf: map[string]*observedState{}, alive: map[ownership.ProcRef]bool{}}
+	pass.gather()
+	pass.rows, pass.place = o.rows.Resolve(slices.Collect(mapKeys(pass.alive)), pass.convs)
+	pass.placeNested()
+	emit := pass.report()
+	o.mu.Unlock()
+	for _, p := range emit {
+		o.emit(p)
 	}
-	stOf := map[string]*observedState{}
-	var convs []ownership.Conv
-	alive := map[ownership.ProcRef]bool{}
+}
+
+// rowPass is one resolveRows pass (o.mu held throughout): the process table, this
+// pass's conversations and their states, the live processes, and the resolved rows.
+type rowPass struct {
+	o     *observedSessions
+	table map[int]shells.Proc
+	now   time.Time
+	stOf  map[string]*observedState
+	convs []ownership.Conv
+	alive map[ownership.ProcRef]bool
+	rows  []ownership.Row
+	place map[string]ownership.Place
+}
+
+// ref is pid's process reference, with its start when the process table has it.
+func (r *rowPass) ref(pid int) ownership.ProcRef {
+	if p, ok := r.table[pid]; ok {
+		return ownership.Ref(pid, p.Start)
+	}
+	return ownership.ProcRef{PID: pid}
+}
+
+// gather lists this pass's conversations with their holders and roots, the processes
+// still alive (including those of rows already reported), and on the first pass the
+// processes that ran before syred looked.
+func (r *rowPass) gather() {
+	o, table := r.o, r.table
 	for _, st := range o.st {
-		stOf[st.conv] = st
+		r.stOf[st.conv] = st
 		c := ownership.Conv{ID: st.conv, Live: st.live, At: st.lastWrite}
 		if st.live && st.pid > 0 && (table == nil || table[st.pid].PID == st.pid) {
-			c.Holder = ref(st.pid)
-			alive[c.Holder] = true
+			c.Holder = r.ref(st.pid)
+			r.alive[c.Holder] = true
 			if table != nil {
-				c.Root = topAgent(table, st.pid, ref, o.procs.Argv)
+				c.Root = topAgent(table, st.pid, r.ref, o.procs.Argv)
 			}
 		}
-		convs = append(convs, c)
+		r.convs = append(r.convs, c)
 	}
 	// A row whose process still runs stays, even when no conversation names it this pass.
 	for _, rs := range o.out {
-		if rs.proc.Known() && (table == nil || ref(rs.proc.PID) == rs.proc) {
-			alive[rs.proc] = true
+		if rs.proc.Known() && (table == nil || r.ref(rs.proc.PID) == rs.proc) {
+			r.alive[rs.proc] = true
 		}
 	}
 	if !o.firstPass {
 		o.firstPass, o.before = true, map[ownership.ProcRef]bool{}
-		for p := range alive {
+		for p := range r.alive {
 			o.before[p] = true
 		}
 	}
-	rows, place := o.rows.Resolve(slices.Collect(mapKeys(alive)), convs)
+}
 
-	// Nested agents' conversations: nodes of their root's tree; one whose root has no
-	// row is held back, and logged once if it never gets one.
+// placeNested records nested agents' conversations as nodes of their root's tree; one
+// whose root has no row is held back, and logged once if it never gets one.
+func (r *rowPass) placeNested() {
+	o, now := r.o, r.now
 	rootRow := map[ownership.ProcRef]bool{}
-	for _, r := range rows {
-		rootRow[r.Proc] = true
+	for _, row := range r.rows {
+		rootRow[row.Proc] = true
 	}
 	clear(o.nested)
 	waiting := map[string]bool{}
-	for _, c := range convs {
-		if place[c.ID].Role != ownership.RoleNested {
+	for _, c := range r.convs {
+		if r.place[c.ID].Role != ownership.RoleNested {
 			continue
 		}
-		st := stOf[c.ID]
+		st := r.stOf[c.ID]
 		o.nested[c.Holder] = ownership.AgentInfo{Conversation: c.ID, Title: st.p.Title, State: nodeStateOf(st.p.Status), Label: st.p.Tool}
 		if rootRow[c.Root] {
 			continue
@@ -125,58 +154,37 @@ func (o *observedSessions) resolveRows() {
 			delete(o.nestedLog, id)
 		}
 	}
+}
 
+// report works out the payloads to send: each live row that changed since it was last
+// sent, then done for each reported row that ended.
+func (r *rowPass) report() []protocol.ExternalSessionPayload {
+	o := r.o
 	// A conversation that went on in another is linked to that one's row once the hub
 	// has it: a row reported in an earlier pass.
 	reported := map[string]string{}
-	for _, r := range rows {
-		if rs := o.out[r.Key]; rs != nil && rs.sent.ExternalID != "" {
-			for _, c := range r.Convs {
-				reported[c] = r.Key
+	for _, row := range r.rows {
+		if rs := o.out[row.Key]; rs != nil && rs.sent.ExternalID != "" {
+			for _, c := range row.Convs {
+				reported[c] = row.Key
 			}
 		}
 	}
 	var emit []protocol.ExternalSessionPayload
 	live := map[string]bool{}
 	clear(o.convRow)
-	for _, r := range rows {
-		st := stOf[r.Current]
+	for _, row := range r.rows {
+		st := r.stOf[row.Current]
 		if st == nil {
 			continue // its conversation ended or turned out to be Syre's: the row ends
 		}
-		live[r.Key] = true
-		for _, c := range r.Convs {
-			o.convRow[c] = r.Key
+		live[row.Key] = true
+		for _, c := range row.Convs {
+			o.convRow[c] = row.Key
 		}
-		rs := o.out[r.Key]
-		fresh := rs == nil
-		if fresh {
-			rs = &rowState{}
-			o.out[r.Key] = rs
+		if out, changed := o.rowReport(row, st, reported); changed {
+			emit = append(emit, out)
 		}
-		switched := rs.current != r.Current
-		rs.proc, rs.current, rs.convs = r.Proc, r.Current, r.Convs
-		out := st.p
-		out.ExternalID = r.Key
-		if key := reported[st.continuedIn]; key != r.Key {
-			out.ContinuedIn = key
-		}
-		out.ChangedFiles = st.changed
-		out.Activity = protocol.ActivityNone
-		if switched && !fresh {
-			out.Reset = true
-		}
-		if st.activityNew || switched && !fresh || fresh && r.Proc.Known() && !o.before[r.Proc] {
-			out.Activity = protocol.ActivityNew
-		}
-		if !fresh && !switched && !st.activityNew && sameRow(rs.sent, out) {
-			continue
-		}
-		st.activityNew, st.changed = false, nil
-		rs.sent = out
-		rs.sent.ChangedFiles = nil
-		rs.sent.Reset = false
-		emit = append(emit, out)
 	}
 	for key, rs := range o.out {
 		if live[key] {
@@ -187,10 +195,41 @@ func (o *observedSessions) resolveRows() {
 		p.Status, p.Tool, p.ChangedFiles, p.Activity, p.Waiting = protocol.ChatStatusDone, "", nil, protocol.ActivityNone, ""
 		emit = append(emit, p)
 	}
-	o.mu.Unlock()
-	for _, p := range emit {
-		o.emit(p)
+	return emit
+}
+
+// rowReport updates live row r's reported state from its current conversation's st and
+// returns its payload, with changed false when it shows what was sent last.
+func (o *observedSessions) rowReport(r ownership.Row, st *observedState, reported map[string]string) (protocol.ExternalSessionPayload, bool) {
+	rs := o.out[r.Key]
+	fresh := rs == nil
+	if fresh {
+		rs = &rowState{}
+		o.out[r.Key] = rs
 	}
+	switched := rs.current != r.Current
+	rs.proc, rs.current, rs.convs = r.Proc, r.Current, r.Convs
+	out := st.p
+	out.ExternalID = r.Key
+	if key := reported[st.continuedIn]; key != r.Key {
+		out.ContinuedIn = key
+	}
+	out.ChangedFiles = st.changed
+	out.Activity = protocol.ActivityNone
+	if switched && !fresh {
+		out.Reset = true
+	}
+	if st.activityNew || switched && !fresh || fresh && r.Proc.Known() && !o.before[r.Proc] {
+		out.Activity = protocol.ActivityNew
+	}
+	if !fresh && !switched && !st.activityNew && sameRow(rs.sent, out) {
+		return out, false
+	}
+	st.activityNew, st.changed = false, nil
+	rs.sent = out
+	rs.sent.ChangedFiles = nil
+	rs.sent.Reset = false
+	return out, true
 }
 
 // sameRow reports whether a row's report shows what was sent.
