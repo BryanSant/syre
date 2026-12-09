@@ -25,6 +25,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/firewall"
 	"github.com/BryanSant/syre/internal/githost/githostssh"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -276,12 +277,12 @@ func (s *Server) requireBrowserAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := s.auth.Authenticate(r)
 		if !ok {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+			hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
 			return
 		}
 		// MCP credentials are for /mcp only: they never reach the REST API or sockets.
 		if id.Device != nil && id.Device.Kind == store.DeviceKindMCP {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "MCP credentials only work on /mcp"})
+			hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "MCP credentials only work on /mcp"})
 			return
 		}
 		// Control actions are audited against the authenticated identity.
@@ -299,7 +300,7 @@ var hubInstance = func() string {
 }()
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":   "ok",
 		"version":  s.version,
 		"instance": hubInstance,
@@ -328,13 +329,13 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if id.Device != nil {
 		resp["device"] = s.viewDevice(*id.Device, id.Device.ID)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	hubapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleGetFleet(w http.ResponseWriter, r *http.Request) {
 	res, err := s.service.FleetStatus(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	tasks, _ := s.store.ListTasks(r.Context(), "", "", 100)
@@ -358,7 +359,7 @@ func (s *Server) handleGetFleet(w http.ResponseWriter, r *http.Request) {
 	if directives == nil {
 		directives = []store.Directive{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"workers":            res.Workers,
 		"active_tasks_count": res.ActiveTasksCount,
 		"tasks":              tasks,
@@ -380,12 +381,12 @@ func (s *Server) handleSetWorkerDefaultShell(w http.ResponseWriter, r *http.Requ
 	var body struct {
 		DefaultShell string `json:"default_shell"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	shell := strings.TrimSpace(body.DefaultShell)
 	if shell != "" && !protocol.ValidTerminalShellID(shell) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown terminal shell: " + shell})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown terminal shell: " + shell})
 		return
 	}
 	s.setWorkerSetting(w, r, "default_shell", shell, func(ctx context.Context, id string) error {
@@ -397,7 +398,7 @@ func (s *Server) handleSetWorkerAgentsUseGitBash(w http.ResponseWriter, r *http.
 	var body struct {
 		AgentsUseGitBash bool `json:"agents_use_git_bash"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	s.setWorkerSetting(w, r, "agents_use_git_bash", body.AgentsUseGitBash, func(ctx context.Context, id string) error {
@@ -411,18 +412,18 @@ func (s *Server) setWorkerSetting(w http.ResponseWriter, r *http.Request, key st
 	id := r.PathValue("id")
 	if err := set(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	view, err := s.hub.broadcastWorkerViewOf(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, key: value, "worker": view})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, key: value, "worker": view})
 }
 
 func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
@@ -452,10 +453,10 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.DeleteWorker(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindWorkerDeleted, id)
@@ -484,7 +485,7 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 			s.uninstallRemovedMachine(r.Context(), wk, connected, creds)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
@@ -501,7 +502,7 @@ func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if workerID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no online worker selected"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "no online worker selected"})
 		return
 	}
 	dirsOnly := q.Get("dirs_only") != "false"
@@ -513,21 +514,21 @@ func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
 		DirsOnly: dirsOnly,
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	res, err := protocol.DecodePayload[protocol.FSListResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleSSHHosts(w http.ResponseWriter, r *http.Request) {
 	hosts, err := sshutil.DiscoverHosts()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	workers, _ := s.store.ListWorkers(r.Context())
@@ -546,7 +547,7 @@ func (s *Server) handleSSHHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, hostView{SSHHost: h, Added: added})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hosts": out})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"hosts": out})
 }
 
 // workerMatchesSSHHost reports whether a machine is the ~/.ssh/config host h. A machine
@@ -571,18 +572,18 @@ func (s *Server) handleSSHBootstrap(w http.ResponseWriter, r *http.Request) {
 		// a previous attempt returned host_key_confirmation_required.
 		AcceptHostKey string `json:"accept_host_key"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if _, err := sshutil.ParseTarget(body.Target); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	// The hub attaches over SSH with its own key, which bootstrap allows (restricted to
 	// `syred attach`): no machine credential.
 	grant, err := s.hubKeyGrant(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	opts := sshutil.BootstrapOptions{
@@ -601,7 +602,7 @@ func (s *Server) handleSSHBootstrap(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		s.logger.Error("ssh bootstrap: response writer cannot stream")
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -623,10 +624,10 @@ func (s *Server) handleSSHBootstrap(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 	usage, err := s.store.GetUsageSummary(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, usage)
+	hubapi.WriteJSON(w, http.StatusOK, usage)
 }
 
 // agentUseDays is the period the footer orders agents by (SYR-EJN4F).
@@ -639,10 +640,10 @@ func (s *Server) handleAgentUse(w http.ResponseWriter, r *http.Request) {
 	since := time.Now().UTC().Add(-agentUseDays * 24 * time.Hour)
 	counts, err := s.store.AgentUse(r.Context(), since)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"days": agentUseDays, "since": since.Format(time.RFC3339), "counts": counts})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"days": agentUseDays, "since": since.Format(time.RFC3339), "counts": counts})
 }
 
 func applySavedOrchestratorSettings(orch *config.OrchestratorConfig, saved map[string]string, box *secrets.Box, logger *slog.Logger) {
@@ -790,12 +791,12 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.buildSettingsResponse(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.buildSettingsResponse(r.Context()))
 }
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var body SettingsUpdate
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	// MCP-kind credentials never get here (requireBrowserAuth refuses them).
@@ -803,7 +804,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		writeSettingsError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.buildSettingsResponse(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.buildSettingsResponse(r.Context()))
 }
 
 func (s *Server) resolveGitTarget(ctx context.Context, workerID, workdir, taskID string) (string, string, error) {
@@ -835,22 +836,22 @@ func (s *Server) handleGitInspect(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	workerID, workdir, err := s.resolveGitTarget(r.Context(), q.Get("worker_id"), q.Get("workdir"), q.Get("task_id"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	rpcCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	env, err := s.hub.RequestWorker(rpcCtx, workerID, protocol.MsgGitInspect, protocol.GitInspectRequest{Workdir: workdir})
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	res, err := protocol.DecodePayload[protocol.GitInspectResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
@@ -861,13 +862,13 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 		Message  string `json:"message"`
 		StageAll *bool  `json:"stage_all"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	body.TaskID = resolveRef(r.Context(), s.store, ids.Task, body.TaskID)
 	workerID, workdir, err := s.resolveGitTarget(r.Context(), body.WorkerID, body.Workdir, body.TaskID)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	stageAll := true
@@ -882,12 +883,12 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 		StageAll: stageAll,
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	res, err := protocol.DecodePayload[protocol.GitCommitResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if res.OK && body.TaskID != "" {
@@ -911,7 +912,7 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 			MetaJSON: auditMeta(map[string]any{"sha": res.CommitSHA, "workdir": workdir}),
 		})
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleGitCheckoutCleanup(w http.ResponseWriter, r *http.Request) {
@@ -920,27 +921,27 @@ func (s *Server) handleGitCheckoutCleanup(w http.ResponseWriter, r *http.Request
 		Workdir  string `json:"workdir"`
 		TaskID   string `json:"task_id"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	workerID, workdir, err := s.resolveGitTarget(r.Context(), body.WorkerID, body.Workdir, body.TaskID)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	rpcCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	env, err := s.hub.RequestWorker(rpcCtx, workerID, protocol.MsgGitCheckoutCleanup, protocol.GitCheckoutCleanupRequest{Workdir: workdir})
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	res, err := protocol.DecodePayload[protocol.GitCheckoutCleanupResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
@@ -951,15 +952,15 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := s.service.ListTasks(r.Context(), q.Get("status"), q.Get("worker_id"), limit)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": items})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"tasks": items})
 }
 
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	var req SessionRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	res, tk, err := s.service.DispatchSession(r.Context(), req)
@@ -967,13 +968,13 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		// The new task's issue was created but the session didn't start: say which
 		// issue, so the dialog retries on it instead of creating another.
 		if nde := (*NewTaskDispatchError)(nil); errors.As(err, &nde) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "issue_id": tk.ID, "issue_sid": tk.SID})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "issue_id": tk.ID, "issue_sid": tk.SID})
 			return
 		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusCreated, res)
+	hubapi.WriteJSON(w, http.StatusCreated, res)
 }
 
 func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
@@ -984,13 +985,13 @@ func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
 	res, err := s.service.GetTaskResult(r.Context(), id, wait, timeout)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleSteerTask(w http.ResponseWriter, r *http.Request) {
@@ -999,7 +1000,7 @@ func (s *Server) handleSteerTask(w http.ResponseWriter, r *http.Request) {
 		InputText     string `json:"input_text"`
 		AppendNewline *bool  `json:"append_newline"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	appendNL := true
@@ -1009,13 +1010,13 @@ func (s *Server) handleSteerTask(w http.ResponseWriter, r *http.Request) {
 	res, err := s.service.SteerTask(r.Context(), id, body.InputText, appendNL)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
 		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
@@ -1023,19 +1024,19 @@ func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		GraceS int `json:"grace_s"`
 	}
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, err := s.service.CancelTaskWithGrace(r.Context(), id, body.GraceS)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
 		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleTaskEvents(w http.ResponseWriter, r *http.Request) {
@@ -1044,38 +1045,38 @@ func (s *Server) handleTaskEvents(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	events, err := s.store.ListEvents(r.Context(), id, afterID, limit)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if events == nil {
 		events = []store.TaskEvent{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"events": events})
 }
 
 func (s *Server) handleListChatSessions(w http.ResponseWriter, r *http.Request) {
 	sessions, err := s.store.ListChatSessions(r.Context(), 50)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if sessions == nil {
 		sessions = []store.ChatSession{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
 }
 
 func (s *Server) handleListChatMessages(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	msgs, err := s.store.ListChatMessages(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if msgs == nil {
 		msgs = []store.ChatMessage{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }
 
 func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
@@ -1091,28 +1092,28 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 	if strings.HasPrefix(ct, "multipart/form-data") {
 		if err := r.ParseMultipartForm(worker.MaxAttachmentBytes + 1024*1024); err != nil {
 			if isBodyTooLarge(err) {
-				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
+				hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
 				return
 			}
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart upload: " + err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart upload: " + err.Error()})
 			return
 		}
 		workerID = strings.TrimSpace(r.FormValue("worker_id"))
 		sessionID = strings.TrimSpace(r.FormValue("session_id"))
 		file, hdr, err := r.FormFile("file")
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing file field"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "missing file field"})
 			return
 		}
 		defer file.Close()
 		limited := io.LimitReader(file, worker.MaxAttachmentBytes+1)
 		rawBytes, err = io.ReadAll(limited)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		if len(rawBytes) > worker.MaxAttachmentBytes {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
+			hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
 			return
 		}
 		filename = hdr.Filename
@@ -1124,7 +1125,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 			Filename   string `json:"filename"`
 			DataBase64 string `json:"data_base64"`
 		}
-		if !decodeJSON(w, r, &body) {
+		if !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 		workerID = strings.TrimSpace(body.WorkerID)
@@ -1134,11 +1135,11 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		var err error
 		rawBytes, err = base64.StdEncoding.DecodeString(dataBase64)
 		if err != nil || len(rawBytes) == 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or empty base64 file data"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or empty base64 file data"})
 			return
 		}
 		if len(rawBytes) > worker.MaxAttachmentBytes {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
+			hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 12 MiB limit"})
 			return
 		}
 	}
@@ -1172,16 +1173,16 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 			DataBase64: dataBase64,
 		})
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}
 		res, err := protocol.DecodePayload[protocol.FileUploadResult](env)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		if !res.OK {
-			writeJSON(w, http.StatusBadRequest, res)
+			hubapi.WriteJSON(w, http.StatusBadRequest, res)
 			return
 		}
 		out := map[string]any{
@@ -1195,14 +1196,14 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 			out["is_image"] = true
 			out["media_type"] = mt
 		}
-		writeJSON(w, http.StatusCreated, out)
+		hubapi.WriteJSON(w, http.StatusCreated, out)
 		return
 	}
 
 	// Local controller fallback when no worker daemon is currently connected.
 	savedPath, err := worker.SaveScratchAttachment("", sessionID, filename, rawBytes)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	safeName := worker.SanitizeAttachmentFilename(filename)
@@ -1217,7 +1218,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		out["is_image"] = true
 		out["media_type"] = mt
 	}
-	writeJSON(w, http.StatusCreated, out)
+	hubapi.WriteJSON(w, http.StatusCreated, out)
 }
 
 func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
@@ -1226,12 +1227,12 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	// credential leases.
 	if r.Header.Get("Origin") != "" {
 		s.logger.Warn("rejected browser /ws/worker upgrade", "origin", r.Header.Get("Origin"), "host", r.Host)
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "machines connect without an Origin"})
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "machines connect without an Origin"})
 		return
 	}
 	bound, ok := s.authenticateMachine(r)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid machine credential"})
+		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid machine credential"})
 		return
 	}
 	conn, raw, err := acceptWebSocket(w, r, &websocket.AcceptOptions{
@@ -1262,11 +1263,11 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.auth.Authenticate(r)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
 		return
 	}
 	if id.Device != nil && id.Device.Kind == store.DeviceKindMCP {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "MCP credentials only work on /mcp"})
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "MCP credentials only work on /mcp"})
 		return
 	}
 	// Browser sockets carry ambient cookie credentials, so the Origin must be this
@@ -1274,7 +1275,7 @@ func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
 	// clients that send no Origin are unaffected.
 	if allowed, _ := checkOrigin(r, s.originPatterns); !allowed {
 		s.logger.Warn("rejected cross-origin /ws/client upgrade", "origin", r.Header.Get("Origin"), "host", r.Host)
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin websocket rejected"})
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin websocket rejected"})
 		return
 	}
 	conn, raw, err := acceptWebSocket(w, r, &websocket.AcceptOptions{
@@ -1291,14 +1292,6 @@ func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.ServeBrowserConn(withIdentity(r.Context(), id), conn, raw, id.User)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	// Invalid UTF-8 (file names, command output) is replaced with U+FFFD rather than
-	// failing the response.
-	_ = json.MarshalWrite(w, v, protocol.JSONOptions)
 }
 
 // registerCoreRoutes registers the hub shell's own routes: health, the fleet view, machine settings, files, SSH, usage, settings, git and attachments.
@@ -1355,7 +1348,7 @@ func (s *Server) registerMCPRoutes() {
 		s.mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, ok := s.auth.AuthenticateMCP(r)
 			if !ok {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+				hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
 			}
 			r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, auditSourceMCP))
@@ -1368,7 +1361,7 @@ func (s *Server) registerMCPRoutes() {
 		s.mux.Handle("/mcp/issues", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, ok := s.auth.AuthenticateMCP(r)
 			if !ok {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+				hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
 			}
 			r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, auditSourceMCP))

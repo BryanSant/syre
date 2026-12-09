@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -152,7 +153,7 @@ func (s *Server) handleGetAutopilotPolicy(w http.ResponseWriter, r *http.Request
 	ctx := r.Context()
 	projectRef := strings.TrimSpace(r.URL.Query().Get("project_id"))
 	if projectRef == "" {
-		writeJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, nil))
+		hubapi.WriteJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, nil))
 		return
 	}
 	if id, err := s.store.ResolveID(ctx, ids.Project, projectRef); err == nil {
@@ -161,26 +162,26 @@ func (s *Server) handleGetAutopilotPolicy(w http.ResponseWriter, r *http.Request
 	proj, err := s.store.GetProject(ctx, projectRef)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
 			return
 		}
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, &proj))
+	hubapi.WriteJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, &proj))
 }
 
 func (s *Server) handlePutAutopilotPolicy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var body AutopilotPolicyUpdate
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	projectRef := strings.TrimSpace(r.URL.Query().Get("project_id"))
 	projectScoped := projectRef != ""
 
 	if err := validateAutopilotPolicyUpdate(body, projectScoped); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -212,14 +213,14 @@ func (s *Server) handlePutAutopilotPolicy(w http.ResponseWriter, r *http.Request
 		}
 		if body.QuestionSettings != nil {
 			if _, err := s.hub.saveQuestionSettings(ctx, *body.QuestionSettings); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
 		}
 		if !s.hub.fleetPaused(ctx) {
 			s.hub.kickScheduler()
 		}
-		writeJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, nil))
+		hubapi.WriteJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, nil))
 		return
 	}
 
@@ -229,7 +230,7 @@ func (s *Server) handlePutAutopilotPolicy(w http.ResponseWriter, r *http.Request
 	proj, err := s.store.GetProject(ctx, projectRef)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
 			return
 		}
 		writeWorkError(w, err)
@@ -267,5 +268,5 @@ func (s *Server) handlePutAutopilotPolicy(w http.ResponseWriter, r *http.Request
 	if !s.hub.fleetPaused(ctx) {
 		s.hub.kickScheduler()
 	}
-	writeJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, &proj))
+	hubapi.WriteJSON(w, http.StatusOK, s.buildAutopilotPolicyBundle(ctx, &proj))
 }

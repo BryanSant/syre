@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -83,7 +84,7 @@ func (s *Server) handleSaveChat(w http.ResponseWriter, r *http.Request) {
 	}
 	dir, err := s.sessionsDir()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	meta := s.buildChatSaveMeta(ctx, cs)
@@ -134,10 +135,10 @@ func (s *Server) handleSaveChat(w http.ResponseWriter, r *http.Request) {
 		})
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // handleSaveTask serves POST /api/tasks/{id}/save. Terminal tasks save their whole retained
@@ -148,15 +149,15 @@ func (s *Server) handleSaveTask(w http.ResponseWriter, r *http.Request) {
 	t, err := s.store.GetTask(ctx, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	dir, err := s.sessionsDir()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -179,16 +180,16 @@ func (s *Server) handleSaveTask(w http.ResponseWriter, r *http.Request) {
 	var failure *inspectFailure
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 		return
 	case errors.As(err, &failure):
-		writeJSON(w, failure.Status, map[string]string{"error": failure.Msg})
+		hubapi.WriteJSON(w, failure.Status, map[string]string{"error": failure.Msg})
 		return
 	case err != nil:
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	case firstPage.Error != "":
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": firstPage.Error})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": firstPage.Error})
 		return
 	}
 
@@ -222,17 +223,17 @@ func (s *Server) handleSaveTask(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleSaveObservedTask(w http.ResponseWriter, r *http.Request, t store.Task, dir string) {
 	ctx := r.Context()
 	tr, err := s.hub.ObservedTranscript(ctx, t.ID)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	if !tr.Available {
@@ -240,7 +241,7 @@ func (s *Server) handleSaveObservedTask(w http.ResponseWriter, r *http.Request, 
 		if msg == "" {
 			msg = "transcript unavailable"
 		}
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": msg})
+		hubapi.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": msg})
 		return
 	}
 	meta := s.buildTaskSaveMeta(ctx, t)
@@ -260,55 +261,55 @@ func (s *Server) handleSaveObservedTask(w http.ResponseWriter, r *http.Request, 
 		})
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // handleGetSavedSession serves GET /api/saved-sessions/{name} for the file viewer.
 func (s *Server) handleGetSavedSession(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSavedSessionName(name) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid saved session name"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid saved session name"})
 		return
 	}
 	dir, err := s.sessionsDir()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	fullPath := filepath.Join(dir, name)
 	fi, err := os.Stat(fullPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "saved session not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "saved session not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if fi.IsDir() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is a directory"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "path is a directory"})
 		return
 	}
 	f, err := os.Open(fullPath)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	defer f.Close()
 
 	data, err := io.ReadAll(io.LimitReader(f, savedSessionReadMax+1))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	truncated := len(data) > savedSessionReadMax
 	if truncated {
 		data = data[:savedSessionReadMax]
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"path":      fullPath,
 		"content":   string(data),
 		"size":      fi.Size(),

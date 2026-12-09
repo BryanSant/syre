@@ -1,10 +1,7 @@
 package controller
 
 import (
-	"bytes"
-	"encoding/json/v2"
 	"errors"
-	"io"
 	"math"
 	"mime"
 	"net"
@@ -16,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/worker"
 )
 
@@ -144,11 +142,6 @@ func isSafeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
-// requestHasBody reports whether a request carries (or may carry) a body.
-func requestHasBody(r *http.Request) bool {
-	return r.ContentLength > 0 || (r.ContentLength < 0 && r.Body != nil && r.Body != http.NoBody)
-}
-
 // guard applies request-level protections in front of the mux:
 //   - body size limits (413) on /api/* and /mcp;
 //   - cross-site request rejection (403) for state-changing /api/* and /mcp requests,
@@ -161,7 +154,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		setSecurityHeaders(w.Header())
 		if !s.hostAllowed(r) {
 			s.logger.Warn("rejected request for a host that is not this hub", "host", r.Host, "path", r.URL.Path)
-			writeJSON(w, http.StatusMisdirectedRequest, map[string]string{"error": "this hub does not answer to host " + r.Host})
+			hubapi.WriteJSON(w, http.StatusMisdirectedRequest, map[string]string{"error": "this hub does not answer to host " + r.Host})
 			return
 		}
 		isAPI := strings.HasPrefix(r.URL.Path, "/api/")
@@ -190,7 +183,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			}
 		}
 		if r.ContentLength > limit {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
+			hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
 			return
 		}
 		if r.Body != nil {
@@ -204,20 +197,20 @@ func (s *Server) guard(next http.Handler) http.Handler {
 
 		allowed, explicit := checkOrigin(r, s.originPatterns)
 		if !allowed {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request rejected"})
+			hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request rejected"})
 			return
 		}
 		if site := strings.ToLower(r.Header.Get("Sec-Fetch-Site")); (site == "cross-site" || site == "same-site") && !explicit {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request rejected"})
+			hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request rejected"})
 			return
 		}
 
-		if isAPI && !isBlob && requestHasBody(r) && r.Header.Get(csrfHeader) == "" {
+		if isAPI && !isBlob && hubapi.HasBody(r) && r.Header.Get(csrfHeader) == "" {
 			mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			ok := mt == "application/json" ||
 				(mt == "multipart/form-data" && r.Method == http.MethodPost && r.URL.Path == "/api/attachments")
 			if !ok {
-				writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
+				hubapi.WriteJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
 				return
 			}
 		}
@@ -235,34 +228,6 @@ func (s *Server) guard(next http.Handler) http.Handler {
 func setSecurityHeaders(h http.Header) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
-}
-
-// decodeJSON decodes the request body into v, writing 413 when the body exceeds the
-// limit and 400 for malformed JSON. It reports whether decoding succeeded.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeJSONBody(w, r, v, false)
-}
-
-// decodeJSONBody is decodeJSON; with allowEmpty an empty (or all-whitespace) body
-// succeeds and leaves v untouched. The whole body must be one JSON value: trailing
-// data is rejected.
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any, allowEmpty bool) bool {
-	b, err := io.ReadAll(r.Body)
-	if err == nil {
-		if allowEmpty && len(bytes.TrimSpace(b)) == 0 {
-			return true
-		}
-		err = json.Unmarshal(b, v)
-	}
-	if err != nil {
-		if isBodyTooLarge(err) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
-			return false
-		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
-		return false
-	}
-	return true
 }
 
 func isBodyTooLarge(err error) bool {

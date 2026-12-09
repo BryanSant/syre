@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -274,26 +275,26 @@ func (h *Hub) terminalCommandNamed(ctx context.Context, workerID, name string, f
 func (s *Server) handleKillProcess(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body protocol.ProcessKillPayload
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.PID <= 1 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pid is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "pid is required"})
 		return
 	}
 	ctx := r.Context()
 	env, err := s.hub.RequestWorker(ctx, id, protocol.MsgProcessKill, body)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	res, err := protocol.DecodePayload[protocol.ProcessKillResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	if !res.Killed {
-		writeJSON(w, http.StatusConflict, res)
+		hubapi.WriteJSON(w, http.StatusConflict, res)
 		return
 	}
 	s.hub.recent.addKill(recentKill{worker: id, pid: body.PID, at: time.Now()})
@@ -310,7 +311,7 @@ func (s *Server) handleKillProcess(w http.ResponseWriter, r *http.Request) {
 	})
 	s.hub.recordAudit(ctx, store.AuditEvent{Action: AuditProcessKill, WorkerID: id,
 		Message: fmt.Sprintf("Killed %s (pid %d) on %s", res.Name, body.PID, where)})
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // AuditProcessKill is the audit action of a user's process kill.

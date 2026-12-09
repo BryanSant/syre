@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -118,10 +119,10 @@ func (s *Server) fileViewerHandler(scope func(*Server, context.Context, string) 
 		sc, err := scope(s, r.Context(), r.PathValue("id"))
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
 			return
 		case err != nil:
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		next(w, r, sc)
@@ -131,14 +132,14 @@ func (s *Server) fileViewerHandler(scope func(*Server, context.Context, string) 
 // workerRPC asks the session's machine, answering 503 itself when it is offline.
 func (s *Server) workerRPC(w http.ResponseWriter, r *http.Request, sc fileScope, msgType string, payload any) (protocol.Envelope, bool) {
 	if sc.workerID == "" || !s.hub.IsWorkerConnected(sc.workerID) {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "machine offline"})
+		hubapi.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "machine offline"})
 		return protocol.Envelope{}, false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), fileViewerTimeout)
 	defer cancel()
 	env, err := s.hub.RequestWorker(ctx, sc.workerID, msgType, payload)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return protocol.Envelope{}, false
 	}
 	return env, true
@@ -152,17 +153,17 @@ func (s *Server) handlePathRoots(w http.ResponseWriter, r *http.Request, sc file
 	}
 	res, err := protocol.DecodePayload[protocol.FSRootsResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	if res.Error != "" {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": res.Error})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": res.Error})
 		return
 	}
 	if res.Roots == nil {
 		res.Roots = []protocol.FSRoot{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"home": res.Home, "cwd": sc.cwd, "roots": res.Roots})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"home": res.Home, "cwd": sc.cwd, "roots": res.Roots})
 }
 
 // toolCallDetail is a tool call's detail as the browser gets it.
@@ -176,7 +177,7 @@ type toolCallDetail struct {
 func (s *Server) handleToolCallDetail(w http.ResponseWriter, r *http.Request, sc fileScope) {
 	callID := r.PathValue("callId")
 	notFound := func() {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no detail for that tool call"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no detail for that tool call"})
 	}
 	switch {
 	case sc.observed != "":
@@ -189,7 +190,7 @@ func (s *Server) handleToolCallDetail(w http.ResponseWriter, r *http.Request, sc
 			notFound()
 			return
 		}
-		writeJSON(w, http.StatusOK, toolCallDetail{Input: res.Input, InputTruncated: res.InputTruncated})
+		hubapi.WriteJSON(w, http.StatusOK, toolCallDetail{Input: res.Input, InputTruncated: res.InputTruncated})
 	case sc.chatID != "":
 		d, err := s.store.GetChatToolDetail(r.Context(), sc.chatID, callID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -197,14 +198,14 @@ func (s *Server) handleToolCallDetail(w http.ResponseWriter, r *http.Request, sc
 			return
 		}
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		out := toolCallDetail{Input: d.Input, InputTruncated: d.InputTruncated}
 		if d.FilesJSON != "" {
 			_ = json.Unmarshal([]byte(d.FilesJSON), &out.Files, protocol.JSONOptions)
 		}
-		writeJSON(w, http.StatusOK, out)
+		hubapi.WriteJSON(w, http.StatusOK, out)
 	default:
 		notFound()
 	}
@@ -215,7 +216,7 @@ func (s *Server) handleToolCallDetail(w http.ResponseWriter, r *http.Request, sc
 func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fileScope) {
 	path := r.URL.Query().Get("path")
 	if strings.TrimSpace(path) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
 		return
 	}
 	env, ok := s.workerRPC(w, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{Path: path})
@@ -224,7 +225,7 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 	}
 	res, err := protocol.DecodePayload[protocol.FSReadResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	if writeFSError(w, res.Code, res.Error, "file") {
@@ -233,7 +234,7 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 	switch r.URL.Query().Get("view") {
 	case "image":
 		if !isSafeImageMIME(res.MediaType) && res.MediaType != "image/svg+xml" {
-			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "unsupported image type"})
+			hubapi.WriteJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "unsupported image type"})
 			return
 		}
 		s.serveFileBytes(w, r, sc, path, res, false)
@@ -242,7 +243,7 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 		// download for a browser with no editor URL, SYR-6AWRA).
 		s.serveFileBytes(w, r, sc, path, res, true)
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"path": res.Path, "content": res.Content, "size": res.Size, "truncated": res.Truncated, "binary": res.Binary,
 			"media_type": res.MediaType, "modified": res.Modified, "can_download": res.Binary && res.Version != "",
 		})
@@ -253,7 +254,7 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 // buffering the whole file on either machine.
 func (s *Server) serveFileBytes(w http.ResponseWriter, r *http.Request, sc fileScope, filename string, meta protocol.FSReadResult, attachment bool) {
 	if meta.Version == "" {
-		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "this worker does not support original file bytes"})
+		hubapi.WriteJSON(w, http.StatusNotImplemented, map[string]string{"error": "this worker does not support original file bytes"})
 		return
 	}
 	for offset := int64(0); ; {
@@ -275,7 +276,7 @@ func (s *Server) serveFileBytes(w http.ResponseWriter, r *http.Request, sc fileS
 			res, err := protocol.DecodePayload[protocol.FSReadResult](env)
 			if err != nil || res.Code != "" || res.Version != meta.Version || int64(len(res.Data)) != want {
 				if offset == 0 {
-					writeJSON(w, http.StatusConflict, map[string]string{"error": "file changed or became unavailable"})
+					hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "file changed or became unavailable"})
 				}
 				return
 			}
@@ -328,16 +329,16 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc f
 	switch {
 	case id != "":
 		if sc.chatID == "" {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
 			return
 		}
 		img, err := s.store.GetChatImage(r.Context(), sc.chatID, id)
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "image not found"})
 			return
 		}
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		writeImageResponse(w, img.MediaType, img.Data)
@@ -350,7 +351,7 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc f
 		}
 		res, err := protocol.DecodePayload[protocol.FSImageResult](env)
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}
 		if writeFSError(w, res.Code, res.Error, "image") {
@@ -358,7 +359,7 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request, sc f
 		}
 		writeImageResponse(w, res.MediaType, res.Data)
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id or path is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "id or path is required"})
 	}
 }
 
@@ -369,13 +370,13 @@ func writeFSError(w http.ResponseWriter, code, errText, what string) bool {
 	case "":
 		return false
 	case protocol.FSReadOutside:
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": textutil.FirstNonBlank(errText, "access denied")})
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": textutil.FirstNonBlank(errText, "access denied")})
 	case protocol.FSReadNotFound:
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": what + " not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": what + " not found"})
 	case protocol.FSReadTooLarge:
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": what + " exceeds size limit"})
+		hubapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": what + " exceeds size limit"})
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": errText})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": errText})
 	}
 	return true
 }

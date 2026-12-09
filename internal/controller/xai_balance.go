@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
@@ -273,25 +274,25 @@ func (s *Server) handlePutXAIManagementKey(w http.ResponseWriter, r *http.Reques
 		TeamID        string `json:"team_id"`
 		ManagementKey string `json:"management_key"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	accountID := strings.TrimSpace(body.AccountID)
 	teamID, key := strings.TrimSpace(body.TeamID), strings.TrimSpace(body.ManagementKey)
 	if !s.hub.isGrokAccount(r.Context(), accountID) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such Grok account"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no such Grok account"})
 		return
 	}
 	if key == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "management_key is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "management_key is required"})
 		return
 	}
 	if !xaiTeamIDPattern.MatchString(teamID) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "team_id is required (letters, digits, - and _)"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "team_id is required (letters, digits, - and _)"})
 		return
 	}
 	if err := s.hub.putXAICreds(r.Context(), accountID, xaiCreds{TeamID: teamID, Key: key}); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store management key"})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store management key"})
 		return
 	}
 	s.hub.forgetXAIBalance(accountID)
@@ -302,7 +303,7 @@ func (s *Server) handlePutXAIManagementKey(w http.ResponseWriter, r *http.Reques
 	})
 	s.hub.refreshXAIBalance(r.Context(), accountID, true)
 	s.hub.broadcastAccounts(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": true})
 }
 
 // handleDeleteXAIManagementKey serves DELETE /api/agents/accounts/xai-management-key
@@ -310,11 +311,11 @@ func (s *Server) handlePutXAIManagementKey(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleDeleteXAIManagementKey(w http.ResponseWriter, r *http.Request) {
 	accountID := strings.TrimSpace(r.URL.Query().Get("account_id"))
 	if accountID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "account_id is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "account_id is required"})
 		return
 	}
 	if err := s.hub.deleteXAICreds(r.Context(), accountID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to remove management key"})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to remove management key"})
 		return
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
@@ -323,5 +324,5 @@ func (s *Server) handleDeleteXAIManagementKey(w http.ResponseWriter, r *http.Req
 		MetaJSON: auditMeta(map[string]any{"account_id": accountID}),
 	})
 	s.hub.broadcastAccounts(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": false})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": false})
 }

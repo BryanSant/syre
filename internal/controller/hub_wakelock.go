@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -294,10 +295,10 @@ func (s *Server) wakeLockStatus(ctx context.Context) (WakeLockStatus, error) {
 func (s *Server) handleGetWakeLock(w http.ResponseWriter, r *http.Request) {
 	st, err := s.wakeLockStatus(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, st)
+	hubapi.WriteJSON(w, http.StatusOK, st)
 }
 
 // wakeLockAuditMessage summarizes a Keep Awake change for the audit log.
@@ -311,12 +312,12 @@ func wakeLockAuditMessage(scope string, d WakeLockDesire) string {
 // handleSetFleetWakeLock applies {enabled, reason} to every host (POST /api/wakelock).
 func (s *Server) handleSetFleetWakeLock(w http.ResponseWriter, r *http.Request) {
 	var body wakeLockRequest
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	d, ok := body.desire()
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
 		return
 	}
 	sent := s.hub.SetFleetWakeLock(r.Context(), d)
@@ -327,10 +328,10 @@ func (s *Server) handleSetFleetWakeLock(w http.ResponseWriter, r *http.Request) 
 	})
 	st, err := s.wakeLockStatus(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent_to": sent, "status": st})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "sent_to": sent, "status": st})
 }
 
 // handleSetWorkerWakeLock applies {enabled, reason} to one host
@@ -338,20 +339,20 @@ func (s *Server) handleSetFleetWakeLock(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleSetWorkerWakeLock(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body wakeLockRequest
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	d, ok := body.desire()
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
 		return
 	}
 	if _, err := s.store.GetWorker(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	sent := s.hub.SetWorkerWakeLock(r.Context(), id, d)
@@ -361,7 +362,7 @@ func (s *Server) handleSetWorkerWakeLock(w http.ResponseWriter, r *http.Request)
 		Message:  wakeLockAuditMessage("host", d),
 		MetaJSON: auditMeta(map[string]any{"enabled": d.Enabled, "reason": d.Reason, "sent": sent}),
 	})
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"worker_id": id,
 		"sent":      sent,

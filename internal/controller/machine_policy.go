@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -116,7 +117,7 @@ func (s *Server) handleGetWorkerPolicy(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"policy": policyOrEmpty(workerPolicy(wk))})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"policy": policyOrEmpty(workerPolicy(wk))})
 }
 
 // handleSetWorkerPolicy replaces a machine's policy (an empty one clears it). Only the
@@ -124,11 +125,11 @@ func (s *Server) handleGetWorkerPolicy(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSetWorkerPolicy(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var next protocol.MachinePolicy
-	if !decodeJSON(w, r, &next) {
+	if !hubapi.DecodeJSON(w, r, &next) {
 		return
 	}
 	if err := policy.Validate(&next); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	wk, err := s.store.GetWorker(r.Context(), id)
@@ -141,7 +142,7 @@ func (s *Server) handleSetWorkerPolicy(w http.ResponseWriter, r *http.Request) {
 	if !reflect.DeepEqual(next, protocol.MachinePolicy{}) {
 		b, err := json.Marshal(next, protocol.JSONOptions)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		raw = string(b)
@@ -151,7 +152,7 @@ func (s *Server) handleSetWorkerPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.afterPolicyChanged(r.Context(), wk, prev, next)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "policy": next})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "policy": next})
 }
 
 // SharePatchRequest is the payload for PATCH /api/workers/{id}/share (SYR-6KKCC).
@@ -167,7 +168,7 @@ type SharePatchRequest struct {
 func (s *Server) handlePatchWorkerShare(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req SharePatchRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	wk, err := s.store.GetWorker(r.Context(), id)
@@ -191,12 +192,12 @@ func (s *Server) handlePatchWorkerShare(w http.ResponseWriter, r *http.Request) 
 		next.AwayAfterS = *req.AwayAfterS
 	}
 	if err := policy.Validate(&next); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	b, err := json.Marshal(next, protocol.JSONOptions)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := s.store.SetWorkerPolicy(r.Context(), id, string(b)); err != nil {
@@ -206,7 +207,7 @@ func (s *Server) handlePatchWorkerShare(w http.ResponseWriter, r *http.Request) 
 	s.hub.afterPolicyChanged(r.Context(), wk, prev, next)
 	updated, _ := s.store.GetWorker(r.Context(), id)
 	share := s.hub.workerShare(updated)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "policy": next, "share": share})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "policy": next, "share": share})
 }
 
 func policyOrEmpty(p *protocol.MachinePolicy) protocol.MachinePolicy {
@@ -244,10 +245,10 @@ func (h *Hub) afterPolicyChanged(ctx context.Context, wk store.Worker, prev, nex
 
 func writeStoreError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 		return
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 }
 
 // SetWorkerPolicy replaces a machine's policy over PUT /api/workers/{id}/policy (the

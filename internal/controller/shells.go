@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -274,7 +275,7 @@ func askStopText(list []protocol.ActivityNode, total int, all bool) string {
 func (s *Server) handleShellAction(kind, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body ShellAction
-		if requestHasBody(r) && !decodeJSON(w, r, &body) {
+		if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 		taskID, chatID := r.PathValue("id"), ""
@@ -290,6 +291,6 @@ func (s *Server) handleShellAction(kind, action string) http.HandlerFunc {
 			writeControlError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 	}
 }

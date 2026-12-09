@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -486,7 +487,7 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // handleSteerIssue serves POST /api/issues/{id}/steer for pre-flight steering
@@ -502,7 +503,7 @@ func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 		SteeringNote *string `json:"steering_note"`
 		QueueRank    *int    `json:"queue_rank"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	updated, _, err := store.MutateIssue(r.Context(), s.store, id, func(tk *store.Issue) (bool, error) {
@@ -537,7 +538,7 @@ func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 	if updated.Status == store.IssueStatusReady {
 		s.hub.kickScheduler()
 	}
-	writeJSON(w, http.StatusOK, updated)
+	hubapi.WriteJSON(w, http.StatusOK, updated)
 }
 
 // handleQueueReorder serves POST /api/queue/reorder.
@@ -556,7 +557,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 		IssueIDs     []string `json:"issue_ids"`
 		ProjectID    string   `json:"project_id"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	ctx := r.Context()
@@ -601,7 +602,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bump_issue_id, clear_issue_id, or issue_ids is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "bump_issue_id, clear_issue_id, or issue_ids is required"})
 		return
 	}
 	if len(order) > 0 {
@@ -621,7 +622,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
 }
 
 // pinRanks ranks order 1, 2, ... and the other pinned (queue_rank > 0) issues of ready

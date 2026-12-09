@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -110,15 +111,15 @@ type MoveRequest struct {
 // audit log records it.
 func (s *Server) handleMoveFiles(w http.ResponseWriter, r *http.Request) {
 	var req MoveRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	res, err := s.hub.MoveFiles(r.Context(), req)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "result": res})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "result": res})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // handleProbeTransfer is POST /api/transfers/probe.
@@ -129,15 +130,15 @@ func (s *Server) handleProbeTransfer(w http.ResponseWriter, r *http.Request) {
 		DirectTarget string `json:"direct_target,omitempty"`
 		Fresh        bool   `json:"fresh,omitzero"`
 	}
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	p, err := s.hub.ProbeTransfer(r.Context(), req.From, req.To, req.DirectTarget, req.Fresh)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	hubapi.WriteJSON(w, http.StatusOK, p)
 }
 
 // TransferAttempt is one path tried.

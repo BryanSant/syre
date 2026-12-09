@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/realname"
 )
@@ -126,7 +127,7 @@ func (s *Server) registerPeopleRoutes() {
 }
 
 func (s *Server) handleListPeople(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"people": s.hub.knownPeople(r.Context()), "owner": hubLogin()})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"people": s.hub.knownPeople(r.Context()), "owner": hubLogin()})
 }
 
 // handleSetMyName sets (or with "" clears) the owner's display name: a hub belongs to
@@ -134,25 +135,25 @@ func (s *Server) handleListPeople(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSetMyName(w http.ResponseWriter, r *http.Request) {
 	login := hubLogin()
 	if login == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the hub's account has no login name"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "the hub's account has no login name"})
 		return
 	}
 	var body struct {
 		DisplayName string `json:"display_name"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	name := strings.Join(strings.Fields(body.DisplayName), " ")
 	if len([]rune(name)) > 80 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the name is longer than 80 characters"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "the name is longer than 80 characters"})
 		return
 	}
 	if err := s.store.SetSettings(r.Context(), map[string]string{displayNameSettingPrefix + login: name}); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	v := personView{Login: login, DisplayName: s.hub.displayName(r.Context(), login), Override: name}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindPerson, v)
-	writeJSON(w, http.StatusOK, v)
+	hubapi.WriteJSON(w, http.StatusOK, v)
 }

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/qrcode"
@@ -196,7 +197,7 @@ func (s *Server) mintCode(ctx context.Context, base, createdBy, ip, purpose stri
 // handleCreatePairingCode serves POST /api/pairing-codes: "Add a device" and `syre pair`.
 func (s *Server) handleCreatePairingCode(w http.ResponseWriter, r *http.Request) {
 	if s.auth.NoAuth() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "authentication is off (--no-auth): there is nothing to sign in to"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "authentication is off (--no-auth): there is nothing to sign in to"})
 		return
 	}
 	var body struct {
@@ -204,21 +205,21 @@ func (s *Server) handleCreatePairingCode(w http.ResponseWriter, r *http.Request)
 		// only issued to a request from this machine itself.
 		Launcher bool `json:"launcher"`
 	}
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	id := identityFrom(r.Context())
 	purpose, ttl, base := store.PairingPurposePair, auth.PairingCodeTTL, s.publicBaseURL(r)
 	if body.Launcher {
 		if !auth.IsLocalRequest(r) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "a launcher sign-in code is only issued to the hub's own machine over loopback"})
+			hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "a launcher sign-in code is only issued to the hub's own machine over loopback"})
 			return
 		}
 		purpose, ttl, base = store.PairingPurposeLaunch, auth.LaunchCodeTTL, "http://"+r.Host
 	}
 	pc, err := s.mintCode(r.Context(), base, id.User, auth.ClientIP(r), purpose, ttl)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if !body.Launcher {
@@ -249,7 +250,7 @@ func (s *Server) handleCreatePairingCode(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	writeJSON(w, http.StatusCreated, pc)
+	hubapi.WriteJSON(w, http.StatusCreated, pc)
 }
 
 // issueDevice creates a credential for a new device through redeeming a code.
@@ -295,7 +296,7 @@ func (s *Server) beginPair(w http.ResponseWriter, ip string) (pairAttempt, bool)
 	}
 	if peer == nil || global == nil {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many attempts; try again later"})
+		hubapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many attempts; try again later"})
 		return pairAttempt{}, false
 	}
 	return pairAttempt{peer: peer, global: global}, true
@@ -314,12 +315,12 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer att.end()
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	invalid := func() {
 		att.fail()
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "this sign-in code is invalid, expired or already used"})
+		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "this sign-in code is invalid, expired or already used"})
 	}
 	canon, err := auth.NormalizePairingCode(body.Code)
 	if err != nil {
@@ -340,7 +341,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	ua := auth.UserAgentSummary(uaRaw)
 	d, secret, ok, err := s.redeemCode(r.Context(), rec, cleanDeviceName(body.Name, ua), auth.DeviceKindForUA(uaRaw), ip, ua)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if !ok {
@@ -357,7 +358,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	})
 	view := s.viewDevice(d, d.ID)
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": auth.DeviceUser(d), "device": view})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": auth.DeviceUser(d), "device": view})
 }
 
 // handleLogin serves POST /api/auth/login {token, name}: the login page's "Use recovery
@@ -371,20 +372,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	att, wait := s.loginLimiter.Begin(ip)
 	if att == nil {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again later"})
+		hubapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again later"})
 		return
 	}
 	defer att.End()
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if s.auth.NoAuth() {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": "local"})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": "local"})
 		return
 	}
 	if !s.auth.CheckRecoveryKey(strings.TrimSpace(body.Token)) {
 		att.Fail()
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid recovery key"})
+		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid recovery key"})
 		return
 	}
 	att.Succeed()
@@ -392,7 +393,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ua := auth.UserAgentSummary(uaRaw)
 	secret, hash, err := auth.NewDeviceSecret()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	now := s.auth.Now()
@@ -402,7 +403,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt: now.Add(s.auth.IdleExpiry()),
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	auth.SetSessionCookie(w, r, secret)
@@ -412,19 +413,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "ip": ip}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": auth.DeviceUser(d), "device": s.viewDevice(d, d.ID)})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": auth.DeviceUser(d), "device": s.viewDevice(d, d.ID)})
 }
 
 // handleLogout serves POST /api/auth/logout: signing out revokes this device.
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if id, ok := s.auth.Authenticate(r); ok && id.Device != nil {
 		if _, err := s.revokeDevice(withAuditActor(r.Context(), id.User, restAuditSource(r)), *id.Device, "Signed out"); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "sign out: " + err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "sign out: " + err.Error()})
 			return
 		}
 	}
 	auth.ClearSessionCookie(w, r)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // revokeDevice revokes a device, drops it from the auth cache and closes its sockets.
@@ -452,7 +453,7 @@ func (s *Server) revokeDevice(ctx context.Context, d store.Device, verb string) 
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	list, err := s.store.ListDevices(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	cur := identityFrom(r.Context()).DeviceID()
@@ -460,7 +461,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	for _, d := range list {
 		out = append(out, s.viewDevice(d, cur))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"devices":           out,
 		"current_device_id": cur,
 		"idle_days":         int(s.auth.IdleExpiry() / (24 * time.Hour)),
@@ -471,7 +472,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deviceFromPath(w http.ResponseWriter, r *http.Request) (store.Device, bool) {
 	d, err := s.store.GetDevice(r.Context(), r.PathValue("id"))
 	if err != nil || d.RevokedAt != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return store.Device{}, false
 	}
 	return d, true
@@ -482,7 +483,7 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	d, ok := s.deviceFromPath(w, r)
@@ -491,11 +492,11 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	name := cleanDeviceName(body.Name, "")
 	if strings.TrimSpace(body.Name) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
 	if err := s.store.RenameDevice(r.Context(), d.ID, name); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
 	}
 	s.auth.Invalidate(d.ID)
@@ -507,7 +508,7 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
-	writeJSON(w, http.StatusOK, s.viewDevice(d, identityFrom(r.Context()).DeviceID()))
+	hubapi.WriteJSON(w, http.StatusOK, s.viewDevice(d, identityFrom(r.Context()).DeviceID()))
 }
 
 // handleRevokeDevice serves DELETE /api/devices/{id}. Revoking takes effect at once:
@@ -518,13 +519,13 @@ func (s *Server) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.revokeDevice(r.Context(), d, "Revoked"); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if d.ID == identityFrom(r.Context()).DeviceID() {
 		auth.ClearSessionCookie(w, r)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": d.ID})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": d.ID})
 }
 
 // handleCreateMCPDevice serves POST /api/devices/mcp {name}: "Connect an MCP client"
@@ -533,23 +534,23 @@ func (s *Server) handleCreateMCPDevice(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 	}
-	if !decodeJSONBody(w, r, &body, true) {
+	if !hubapi.DecodeOptionalJSON(w, r, &body) {
 		return
 	}
 	if s.auth.NoAuth() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "authentication is off (--no-auth): MCP clients need no credential"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "authentication is off (--no-auth): MCP clients need no credential"})
 		return
 	}
 	s.cfgMu.RLock()
 	mcpOn := s.cfg.EnableMCPHTTP
 	s.cfgMu.RUnlock()
 	if !mcpOn {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "the /mcp endpoint is disabled (--enable-mcp-http=false)"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "the /mcp endpoint is disabled (--enable-mcp-http=false)"})
 		return
 	}
 	secret, hash, err := auth.NewDeviceSecret()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	now := s.auth.Now()
@@ -559,7 +560,7 @@ func (s *Server) handleCreateMCPDevice(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: now, CreatedBy: id.User, LastUsedAt: now, ExpiresAt: now.Add(s.auth.IdleExpiry()),
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
@@ -568,7 +569,7 @@ func (s *Server) handleCreateMCPDevice(w http.ResponseWriter, r *http.Request) {
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
-	writeJSON(w, http.StatusCreated, map[string]any{
+	hubapi.WriteJSON(w, http.StatusCreated, map[string]any{
 		"device":  s.viewDevice(d, id.DeviceID()),
 		"token":   secret,
 		"mcp_url": s.publicBaseURL(r) + "/mcp",
@@ -586,29 +587,29 @@ func (s *Server) handleStartLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := auth.ClientIP(r)
 	if !s.loginCodeLimiter.Allow(ip) || !s.loginCodeGlobal.Allow("*") {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many sign-in requests; try again later"})
+		hubapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many sign-in requests; try again later"})
 		return
 	}
-	if !decodeJSONBody(w, r, &body, true) {
+	if !hubapi.DecodeOptionalJSON(w, r, &body) {
 		return
 	}
 	if s.auth.NoAuth() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "authentication is off (--no-auth): no sign-in needed"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "authentication is off (--no-auth): no sign-in needed"})
 		return
 	}
 	kind := cmp.Or(body.Kind, store.DeviceKindCLI)
 	if kind != store.DeviceKindCLI && kind != store.DeviceKindMCP {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "kind must be cli or mcp"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "kind must be cli or mcp"})
 		return
 	}
 	code, hash, err := auth.NewPairingCode()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	poll, err := auth.GenerateToken(32)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	now := s.auth.Now()
@@ -619,10 +620,10 @@ func (s *Server) handleStartLogin(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: now, ExpiresAt: now.Add(auth.PairingCodeTTL),
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
+	hubapi.WriteJSON(w, http.StatusCreated, map[string]any{
 		"code":       code,
 		"sid":        rec.SID,
 		"verify_url": loginURL(s.publicBaseURL(r), code),
@@ -653,7 +654,7 @@ func (s *Server) loginCodeFromPath(w http.ResponseWriter, r *http.Request) (stor
 		rec, err = s.store.GetPairingCodeByHash(r.Context(), auth.HashPairingCode(canon))
 	}
 	if err != nil || rec.Purpose != store.PairingPurposeLogin {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown sign-in code"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "unknown sign-in code"})
 		return rec, false
 	}
 	return rec, true
@@ -666,7 +667,7 @@ func (s *Server) handleGetLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"sid":        rec.SID,
 		"name":       rec.DeviceName,
 		"kind":       rec.Kind,
@@ -687,11 +688,11 @@ func (s *Server) handleDecideLogin(approve bool) http.HandlerFunc {
 		user := identityFrom(r.Context()).User
 		done, err := s.store.DecidePairingCode(r.Context(), rec.ID, approve, user, s.auth.Now())
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		if !done {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "this sign-in request is no longer pending", "status": loginStatus(rec, s.auth.Now())})
+			hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "this sign-in request is no longer pending", "status": loginStatus(rec, s.auth.Now())})
 			return
 		}
 		action, verb := AuditDeviceLoginDeny, "Denied"
@@ -703,7 +704,7 @@ func (s *Server) handleDecideLogin(approve bool) http.HandlerFunc {
 			Message:  verb + " sign-in of " + rec.DeviceName + " (" + rec.Kind + ") with code " + rec.SID,
 			MetaJSON: auditMeta(map[string]any{"code_sid": rec.SID, "ip": rec.CreatedIP}),
 		})
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "approved": approve})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "approved": approve})
 	}
 }
 
@@ -715,29 +716,29 @@ func (s *Server) handlePollLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := auth.ClientIP(r)
 	if !s.pollLimiter.Allow(ip) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "polling too fast", "status": "slow_down"})
+		hubapi.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": "polling too fast", "status": "slow_down"})
 		return
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	rec, err := s.store.GetPairingCodeByPollHash(r.Context(), auth.HashSecret(strings.TrimSpace(body.PollToken)))
 	if err != nil || rec.Purpose != store.PairingPurposeLogin || strings.TrimSpace(body.PollToken) == "" {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown sign-in request", "status": "unknown"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "unknown sign-in request", "status": "unknown"})
 		return
 	}
 	status := loginStatus(rec, s.auth.Now())
 	if status != "approved" {
-		writeJSON(w, http.StatusOK, map[string]any{"status": status})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"status": status})
 		return
 	}
 	d, secret, ok, err := s.redeemCode(r.Context(), rec, rec.DeviceName, rec.Kind, ip, auth.UserAgentSummary(r.UserAgent()))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "redeemed"})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"status": "redeemed"})
 		return
 	}
 	s.hub.recordAudit(withAuditActor(r.Context(), cmp.Or(rec.ApprovedBy, "system"), auditSourceCLI), store.AuditEvent{
@@ -746,7 +747,7 @@ func (s *Server) handlePollLogin(w http.ResponseWriter, r *http.Request) {
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "ip": ip}),
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
-	writeJSON(w, http.StatusOK, map[string]any{"status": "approved", "token": secret, "device": s.viewDevice(d, d.ID)})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"status": "approved", "token": secret, "device": s.viewDevice(d, d.ID)})
 }
 
 // --- Recovery key rotation ---
@@ -793,10 +794,10 @@ func (s *Server) handleRotateRecoveryKey(w http.ResponseWriter, r *http.Request)
 		if errors.Is(err, errRecoveryKeyExternal) {
 			status = http.StatusConflict
 		}
-		writeJSON(w, status, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func launchNote(launch bool) string {

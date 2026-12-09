@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/guest"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
@@ -265,7 +266,7 @@ func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
 
 	workers, err := s.store.ListWorkers(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -478,7 +479,7 @@ func (s *Server) handleDiscoverGuests(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 
-	writeJSON(w, http.StatusOK, map[string]any{"hosts": results})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"hosts": results})
 }
 
 // GuestBootstrapAPIResult is the result carried by the terminal `done` event of POST /api/guests/bootstrap.
@@ -507,17 +508,17 @@ func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 		Sandbox      bool   `json:"sandbox"`
 		EnableMock   bool   `json:"enable_mock"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	kind := guest.Kind(strings.TrimSpace(body.Kind))
 	target := strings.TrimSpace(body.Target)
 	if !guest.ValidKind(kind) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unsupported guest kind %q", body.Kind)})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unsupported guest kind %q", body.Kind)})
 		return
 	}
 	if target == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "target is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "target is required"})
 		return
 	}
 
@@ -526,15 +527,15 @@ func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 	if hid := strings.TrimSpace(body.HostWorkerID); hid != "" && hid != "local" {
 		wk, err := s.store.GetWorker(ctx, hid)
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "host machine not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "host machine not found"})
 			return
 		}
 		if wk.Launch != store.LaunchLocal && wk.Launch != store.LaunchSSH {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "guest proxying requires a local or SSH host"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "guest proxying requires a local or SSH host"})
 			return
 		}
 		if wk.Launch == store.LaunchSSH && !s.hub.IsWorkerConnected(wk.ID) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "host machine is offline"})
+			hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "host machine is offline"})
 			return
 		}
 		parent = &wk
@@ -545,7 +546,7 @@ func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		s.logger.Error("guest bootstrap: response writer cannot stream")
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

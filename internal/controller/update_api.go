@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"github.com/BryanSant/syre/internal/hubapi"
 )
 
 // Self-update REST API (SYR-6CE34): the Update dialog reads and drives it.
@@ -21,30 +23,30 @@ func (s *Server) registerUpdateRoutes() {
 }
 
 func (s *Server) handleGetUpdate(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.hub.updates.Status(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.updates.Status(r.Context()))
 }
 
 func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	s.hub.updates.CheckNow()
-	writeJSON(w, http.StatusAccepted, s.hub.updates.Status(r.Context()))
+	hubapi.WriteJSON(w, http.StatusAccepted, s.hub.updates.Status(r.Context()))
 }
 
 func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	s.hub.updates.UpdateNow(ctx)
-	writeJSON(w, http.StatusAccepted, s.hub.updates.Status(r.Context()))
+	hubapi.WriteJSON(w, http.StatusAccepted, s.hub.updates.Status(r.Context()))
 }
 
 func (s *Server) handlePutUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var body UpdateSettings
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if err := s.hub.updates.setSettings(r.Context(), body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.updates.broadcast()
-	writeJSON(w, http.StatusOK, s.hub.updates.Status(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.updates.Status(r.Context()))
 }

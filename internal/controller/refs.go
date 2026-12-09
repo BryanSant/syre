@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -50,7 +51,7 @@ func (s *Server) byRef(kind ids.Kind, next http.HandlerFunc) http.HandlerFunc {
 			case err == nil:
 				r.SetPathValue("id", id)
 			case errors.Is(err, store.ErrAmbiguousRef):
-				writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+				hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 				return
 			default:
 				r.SetPathValue("id", ref) // the handler's own lookup reports it

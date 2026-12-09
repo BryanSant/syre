@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -307,8 +308,8 @@ func (s *Server) handleRecentEvents(w http.ResponseWriter, r *http.Request) {
 	in.Limit, _ = strconv.Atoi(q.Get("limit"))
 	res, err := s.hub.RecentEvents(r.Context(), in, nil)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }

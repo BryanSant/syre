@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -74,7 +75,7 @@ func editorLocal(w http.ResponseWriter, r *http.Request) bool {
 	if auth.IsLocalRequest(r) {
 		return true
 	}
-	writeJSON(w, http.StatusForbidden, map[string]string{"error": "the hub opens editors only for a browser on its own machine"})
+	hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "the hub opens editors only for a browser on its own machine"})
 	return false
 }
 
@@ -107,7 +108,7 @@ func (s *Server) handleEditorAvailable(w http.ResponseWriter, r *http.Request, s
 			out.Machine = &editorMachineBrief{ID: wk.ID, Name: wk.Name, OS: wk.OS, Hostname: s.hub.workerHostname(wk.ID), HubLocal: s.hub.IsWorkerLocal(wk.ID), SSHHost: host}
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	hubapi.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleOpenInEditor serves POST /api/{chats,tasks}/{id}/open-in-editor.
@@ -116,12 +117,12 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 		return
 	}
 	var body editorRequest
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	path := strings.TrimSpace(body.Path)
 	if path == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
 		return
 	}
 	// The same check the viewer's read makes: the file exists and is readable on the worker.
@@ -131,7 +132,7 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 	}
 	res, err := protocol.DecodePayload[protocol.FSReadResult](env)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	if writeFSError(w, res.Code, res.Error, "file") {
@@ -145,7 +146,7 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 
 	wk, err := s.store.GetWorker(r.Context(), sc.workerID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	reason := ""
@@ -157,11 +158,11 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 		if err == nil {
 			rv, err := ed.OpenRemote(host, wk.OS, res.Path, body.Line)
 			if err == nil {
-				writeJSON(w, http.StatusOK, editorResult{OK: true, Mode: "remote", Editor: rv.Name(), Machine: wk.Name})
+				hubapi.WriteJSON(w, http.StatusOK, editorResult{OK: true, Mode: "remote", Editor: rv.Name(), Machine: wk.Name})
 				return
 			}
 			if !errors.Is(err, openeditor.ErrNoRemote) {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
 		} else {
@@ -175,18 +176,18 @@ func (s *Server) handleOpenInEditor(w http.ResponseWriter, r *http.Request, sc f
 	if err != nil {
 		var he httpError
 		if errors.As(err, &he) {
-			writeJSON(w, he.code, map[string]string{"error": he.msg})
+			hubapi.WriteJSON(w, he.code, map[string]string{"error": he.msg})
 			return
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	rv, err := ed.Open(copyPath, body.Line)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, editorResult{OK: true, Mode: "copy", Editor: rv.Name(), Machine: wk.Name, Reason: reason})
+	hubapi.WriteJSON(w, http.StatusOK, editorResult{OK: true, Mode: "copy", Editor: rv.Name(), Machine: wk.Name, Reason: reason})
 }
 
 type httpError struct {
@@ -199,7 +200,7 @@ func (e httpError) Error() string { return e.msg }
 // handleSavedEditorAvailable serves GET /api/saved-sessions/{name}/open-in-editor.
 func (s *Server) handleSavedEditorAvailable(w http.ResponseWriter, r *http.Request) {
 	local := auth.IsLocalRequest(r)
-	writeJSON(w, http.StatusOK, editorAvailability{Available: local, Hub: local})
+	hubapi.WriteJSON(w, http.StatusOK, editorAvailability{Available: local, Hub: local})
 }
 
 // handleOpenSavedInEditor serves POST /api/saved-sessions/{name}/open-in-editor.
@@ -209,25 +210,25 @@ func (s *Server) handleOpenSavedInEditor(w http.ResponseWriter, r *http.Request)
 	}
 	name := r.PathValue("name")
 	if !validSavedSessionName(name) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid saved session name"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid saved session name"})
 		return
 	}
 	dir, err := s.sessionsDir()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	full := filepath.Join(dir, name)
 	fi, err := os.Stat(full)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "saved session not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "saved session not found"})
 		return
 	case err != nil:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	case !fi.Mode().IsRegular():
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "not a file"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "not a file"})
 		return
 	}
 	s.launchEditor(w, s.editorFor(r.Context()), full, 0)
@@ -236,10 +237,10 @@ func (s *Server) handleOpenSavedInEditor(w http.ResponseWriter, r *http.Request)
 func (s *Server) launchEditor(w http.ResponseWriter, ed openeditor.Launcher, path string, line int) {
 	rv, err := ed.Open(path, line)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, editorResult{OK: true, Mode: "local", Editor: rv.Name()})
+	hubapi.WriteJSON(w, http.StatusOK, editorResult{OK: true, Mode: "local", Editor: rv.Name()})
 }
 
 // --- read-only copies (SYR-SVPVP) ---------------------------------------------------

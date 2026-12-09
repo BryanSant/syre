@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/forge"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -113,7 +114,7 @@ func (s *Server) handleCommitChecks(w http.ResponseWriter, r *http.Request) {
 	}
 	sha := strings.TrimSpace(r.PathValue("sha"))
 	if len(sha) < 7 || strings.Trim(strings.ToLower(sha), "0123456789abcdef") != "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sha must be a commit id"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "sha must be a commit id"})
 		return
 	}
 	st, err := s.hub.commitChecks(ctx, repo.ID, sha)
@@ -122,12 +123,12 @@ func (s *Server) handleCommitChecks(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	case err != nil:
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	view := commitChecksView{CommitStatus: st}
 	if st.Failure != nil {
 		view.DigestText = st.Failure.Digest.Text()
 	}
-	writeJSON(w, http.StatusOK, view)
+	hubapi.WriteJSON(w, http.StatusOK, view)
 }

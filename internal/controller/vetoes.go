@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -245,7 +246,7 @@ func (s *Server) handleListVetoes(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.store.ListVetoes(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	timeout := s.hub.vetoAckTimeout(r.Context())
@@ -253,17 +254,17 @@ func (s *Server) handleListVetoes(w http.ResponseWriter, r *http.Request) {
 	for _, v := range list {
 		out = append(out, s.hub.vetoView(r.Context(), v, timeout))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"vetoes": out, "ack_minutes": int(timeout.Minutes())})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"vetoes": out, "ack_minutes": int(timeout.Minutes())})
 }
 
 func (s *Server) handleDismissVeto(w http.ResponseWriter, r *http.Request) {
 	v, err := s.hub.dismissVeto(r.Context(), r.PathValue("id"))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "veto not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "veto not found"})
 	case err != nil:
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusOK, s.hub.vetoView(r.Context(), v, s.hub.vetoAckTimeout(r.Context())))
+		hubapi.WriteJSON(w, http.StatusOK, s.hub.vetoView(r.Context(), v, s.hub.vetoAckTimeout(r.Context())))
 	}
 }

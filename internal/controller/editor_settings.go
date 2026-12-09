@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -165,7 +166,7 @@ func (s *Server) sshHost(ctx context.Context, workerID string) (string, error) {
 }
 
 func (s *Server) handleGetEditorSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.editorSettings(r.Context(), auth.IsLocalRequest(r)))
+	hubapi.WriteJSON(w, http.StatusOK, s.editorSettings(r.Context(), auth.IsLocalRequest(r)))
 }
 
 func (s *Server) handlePutEditorSettings(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +174,7 @@ func (s *Server) handlePutEditorSettings(w http.ResponseWriter, r *http.Request)
 		App     string  `json:"app"`
 		Command *string `json:"command"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	app := strings.TrimSpace(body.App)
@@ -181,7 +182,7 @@ func (s *Server) handlePutEditorSettings(w http.ResponseWriter, r *http.Request)
 	case openeditor.AppAuto, openeditor.AppSystem, openeditor.AppCustom:
 	default:
 		if _, ok := openeditor.EditorByID(app); !ok {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown editor: " + app})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown editor: " + app})
 			return
 		}
 	}
@@ -189,7 +190,7 @@ func (s *Server) handlePutEditorSettings(w http.ResponseWriter, r *http.Request)
 	updates := map[string]string{editorAppSetting: app}
 	if app == openeditor.AppCustom || (body.Command != nil && strings.TrimSpace(*body.Command) != current) {
 		if !auth.IsLocalRequest(r) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "a custom editor command can be set only from a browser on the hub's machine"})
+			hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "a custom editor command can be set only from a browser on the hub's machine"})
 			return
 		}
 	}
@@ -197,7 +198,7 @@ func (s *Server) handlePutEditorSettings(w http.ResponseWriter, r *http.Request)
 		cmd := strings.TrimSpace(*body.Command)
 		if cmd != "" {
 			if _, err := openeditor.Command("linux", cmd, "/x", 1); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
 		}
@@ -209,55 +210,55 @@ func (s *Server) handlePutEditorSettings(w http.ResponseWriter, r *http.Request)
 			cmd = v
 		}
 		if cmd == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter the custom editor command"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "enter the custom editor command"})
 			return
 		}
 		updates[editorCommandSetting] = cmd
 	}
 	if err := s.store.SetSettings(r.Context(), updates); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.editorSettings(r.Context(), auth.IsLocalRequest(r)))
+	hubapi.WriteJSON(w, http.StatusOK, s.editorSettings(r.Context(), auth.IsLocalRequest(r)))
 }
 
 // handlePutWorkerSSHHost serves PUT /api/workers/{id}/ssh-host: the machine's SSH host
 // override ("" = the default). Local browsers only: the value is passed to ssh and editors.
 func (s *Server) handlePutWorkerSSHHost(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsLocalRequest(r) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "SSH hosts can be set only from a browser on the hub's machine"})
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "SSH hosts can be set only from a browser on the hub's machine"})
 		return
 	}
 	id := r.PathValue("id")
 	if _, err := s.store.GetWorker(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
 		return
 	}
 	var body struct {
 		SSHHost string `json:"ssh_host"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	host := strings.TrimSpace(body.SSHHost)
 	if host != "" {
 		t, err := sshutil.ParseTarget(host)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		if t.Port != "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "set the port in ~/.ssh/config and use that host name here"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "set the port in ~/.ssh/config and use that host name here"})
 			return
 		}
 		host = t.Destination()
 	}
 	if err := s.store.SetSettings(r.Context(), map[string]string{editorSSHHostPrefix + id: host}); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.sshProbes.forget()
-	writeJSON(w, http.StatusOK, s.editorSettings(r.Context(), true))
+	hubapi.WriteJSON(w, http.StatusOK, s.editorSettings(r.Context(), true))
 }
 
 // handleTestWorkerSSH serves POST /api/workers/{id}/ssh-test: whether the hub reaches the
@@ -266,7 +267,7 @@ func (s *Server) handleTestWorkerSSH(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	host, err := s.sshHost(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
 		return
 	}
 	err = s.sshProbes.check(r.Context(), host, s.sshProbe, true)
@@ -274,7 +275,7 @@ func (s *Server) handleTestWorkerSSH(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		out["error"] = err.Error()
 	}
-	writeJSON(w, http.StatusOK, out)
+	hubapi.WriteJSON(w, http.StatusOK, out)
 }
 
 // probeSSH runs `ssh <host> true` without prompting: the user's own keys, agent and

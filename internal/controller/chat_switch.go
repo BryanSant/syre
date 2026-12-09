@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
@@ -84,21 +85,21 @@ var (
 // handleSwitchChatMachine is POST /api/chats/{id}/switch-machine.
 func (s *Server) handleSwitchChatMachine(w http.ResponseWriter, r *http.Request) {
 	var req SwitchRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	res, err := s.hub.SwitchChatMachine(r.Context(), r.PathValue("id"), req)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	case errors.Is(err, errSwitchRefused):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 	case errors.Is(err, errSwitchConflict):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
 	case err != nil:
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 	}
 }
 

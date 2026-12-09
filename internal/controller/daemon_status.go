@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/guest"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -73,21 +74,21 @@ func (s *Server) handleGetWorkerDaemon(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	row, err := s.store.GetWorker(ctx, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 		return
 	} else if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if r.URL.Query().Get("fresh") == "" {
 		if v, ok := s.daemonStatus.get(row.ID, time.Now()); ok {
-			writeJSON(w, http.StatusOK, v)
+			hubapi.WriteJSON(w, http.StatusOK, v)
 			return
 		}
 	}
 	v := s.askDaemonStatus(ctx, row)
 	s.daemonStatus.put(v)
-	writeJSON(w, http.StatusOK, v)
+	hubapi.WriteJSON(w, http.StatusOK, v)
 }
 
 // askDaemonStatus asks w's machine why its syred is not running (see above).

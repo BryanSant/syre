@@ -6,6 +6,7 @@
 package hubapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -109,8 +110,28 @@ func WriteError(w http.ResponseWriter, status int, msg string) {
 // DecodeJSON reads the request body as one JSON value into v; false (answered) when it
 // is not one or is too large.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeBody(w, r, v, false)
+}
+
+// DecodeOptionalJSON is DecodeJSON, except that an empty (or all-whitespace) body
+// succeeds and leaves v untouched.
+func DecodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeBody(w, r, v, true)
+}
+
+// HasBody reports whether r carries a request body: a positive length, or an unknown
+// one with a body to read.
+func HasBody(r *http.Request) bool {
+	return r.ContentLength > 0 || (r.ContentLength < 0 && r.Body != nil && r.Body != http.NoBody)
+}
+
+// decodeBody is DecodeJSON; with allowEmpty an empty body succeeds.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any, allowEmpty bool) bool {
 	b, err := io.ReadAll(r.Body)
 	if err == nil {
+		if allowEmpty && len(bytes.TrimSpace(b)) == 0 {
+			return true
+		}
 		err = json.Unmarshal(b, v)
 	}
 	if err != nil {

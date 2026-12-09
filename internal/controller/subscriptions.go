@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -211,28 +212,28 @@ func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request)
 	}
 	subs, err := s.store.ListSubscriptions(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	metas := make([]protocol.SubscriptionMeta, 0, len(subs))
 	for _, p := range subs {
 		metas = append(metas, subscriptionToMeta(p))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"subscriptions": metas})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"subscriptions": metas})
 }
 
 func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	p, err := s.store.GetSubscription(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, subscriptionToMeta(p))
+	hubapi.WriteJSON(w, http.StatusOK, subscriptionToMeta(p))
 }
 
 type createSubscriptionRequest struct {
@@ -249,18 +250,18 @@ type createSubscriptionRequest struct {
 func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request) {
 	var req createSubscriptionRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	req.Provider = strings.ToLower(strings.TrimSpace(req.Provider))
 	req.AuthType = protocol.SubscriptionAuthType(strings.TrimSpace(string(req.AuthType)))
 	if req.Name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
 	if !isValidSubscriptionProvider(req.Provider) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported provider: " + req.Provider})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported provider: " + req.Provider})
 		return
 	}
 	if req.AuthType == "" {
@@ -271,7 +272,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if !isValidSubscriptionAuthType(req.AuthType) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported auth_type: " + string(req.AuthType)})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported auth_type: " + string(req.AuthType)})
 		return
 	}
 
@@ -287,14 +288,14 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		bundle.EnvVars[envKey] = apiKey
 	}
 	if len(bundle.Files) == 0 && len(bundle.EnvVars) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "api_key or bundle with files/env_vars is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "api_key or bundle with files/env_vars is required"})
 		return
 	}
 
 	id := store.NewSubscriptionID()
 	sealed, err := s.hub.SealCredentialBundle(id, bundle)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -314,16 +315,16 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		MaxConcurrentSlots: maxSlots,
 	})
 	if errors.Is(err, store.ErrConflict) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastSubscriptionsChanged(r.Context())
 	s.hub.reconcileFleetAgents(r.Context())
-	writeJSON(w, http.StatusCreated, subscriptionToMeta(created))
+	hubapi.WriteJSON(w, http.StatusCreated, subscriptionToMeta(created))
 }
 
 type updateSubscriptionRequest struct {
@@ -342,35 +343,35 @@ func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request
 	id := strings.TrimSpace(r.PathValue("id"))
 	existing, err := s.store.GetSubscription(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
 	var req updateSubscriptionRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
 	var name string
 	var status protocol.SubscriptionStatus
 	if req.Name != nil {
 		if name = strings.TrimSpace(*req.Name); name == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
 			return
 		}
 	}
 	if req.Status != nil {
 		if status = protocol.SubscriptionStatus(strings.TrimSpace(string(*req.Status))); !isValidSubscriptionStatus(status) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status: " + string(status)})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status: " + string(status)})
 			return
 		}
 	}
 	if req.MaxConcurrentSlots != nil && *req.MaxConcurrentSlots < 1 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent_slots must be >= 1"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent_slots must be >= 1"})
 		return
 	}
 	// A new bundle is sealed for this subscription's id, which no update changes.
@@ -387,7 +388,7 @@ func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request
 			bundle.EnvVars[knownSubscriptionProviders[existing.Provider]] = strings.TrimSpace(*req.APIKey)
 		}
 		if sealed, err = s.hub.SealCredentialBundle(existing.ID, bundle); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 	}
@@ -438,31 +439,31 @@ func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrConflict):
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		case errors.Is(err, store.ErrNotFound):
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		default:
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
 		return
 	}
 	s.hub.broadcastSubscriptionsChanged(r.Context())
-	writeJSON(w, http.StatusOK, subscriptionToMeta(updated))
+	hubapi.WriteJSON(w, http.StatusOK, subscriptionToMeta(updated))
 }
 
 func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	err := s.store.DeleteSubscription(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastSubscriptionsChanged(r.Context())
-	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 // onCredentialHarvestResult handles harvested credential bundles returned by a worker
@@ -618,18 +619,18 @@ type importSubscriptionFromMachineRequest struct {
 func (s *Server) handleImportSubscriptionFromMachine(w http.ResponseWriter, r *http.Request) {
 	var req importSubscriptionFromMachineRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
 	req.Provider = strings.ToLower(strings.TrimSpace(req.Provider))
 	req.Name = strings.TrimSpace(req.Name)
 	req.WorkerID = strings.TrimSpace(req.WorkerID)
 	if !isValidSubscriptionProvider(req.Provider) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported provider: " + req.Provider})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported provider: " + req.Provider})
 		return
 	}
 	if req.Name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
 
@@ -653,7 +654,7 @@ func (s *Server) handleImportSubscriptionFromMachine(w http.ResponseWriter, r *h
 		}
 	}
 	if wc == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "target worker is not connected"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "target worker is not connected"})
 		return
 	}
 
@@ -675,30 +676,30 @@ func (s *Server) handleImportSubscriptionFromMachine(w http.ResponseWriter, r *h
 		RequestID: reqID,
 		Provider:  req.Provider,
 	}) {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "worker outbound queue full"})
+		hubapi.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "worker outbound queue full"})
 		return
 	}
 
 	select {
 	case res := <-ch:
 		if res.Error != "" {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": res.Error})
+			hubapi.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": res.Error})
 			return
 		}
 		if len(res.Found) == 0 || res.Found[0].Bundle == nil {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "worker returned empty credential bundle"})
+			hubapi.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "worker returned empty credential bundle"})
 			return
 		}
 		first := res.Found[0]
 		saved, err := s.hub.saveHarvestedSubscription(r.Context(), req.Name, req.Provider, first.AuthType, first.Bundle, first.ExpiresAt, first.RefreshSupported, req.MaxConcurrentSlots, harvestReplace)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusCreated, subscriptionToMeta(saved))
+		hubapi.WriteJSON(w, http.StatusCreated, subscriptionToMeta(saved))
 	case <-time.After(15 * time.Second):
-		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "timed out waiting for worker credential harvest"})
+		hubapi.WriteJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "timed out waiting for worker credential harvest"})
 	case <-r.Context().Done():
-		writeJSON(w, http.StatusRequestTimeout, map[string]string{"error": "request canceled"})
+		hubapi.WriteJSON(w, http.StatusRequestTimeout, map[string]string{"error": "request canceled"})
 	}
 }

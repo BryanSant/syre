@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -270,15 +271,15 @@ func (s *Server) handlePolicyReport(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("days"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 90 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "days must be 1-90"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "days must be 1-90"})
 			return
 		}
 		days = n
 	}
 	rep, err := s.hub.policyReport(r.Context(), time.Now().Add(-time.Duration(days)*24*time.Hour))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, rep)
+	hubapi.WriteJSON(w, http.StatusOK, rep)
 }

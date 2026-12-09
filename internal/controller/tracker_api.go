@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/apiclient"
 	"github.com/BryanSant/syre/internal/forge"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/ratelimit"
@@ -74,7 +75,7 @@ func (s *Server) handleListTrackers(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"trackers": list})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"trackers": list})
 }
 
 func (s *Server) handleCreateTracker(w http.ResponseWriter, r *http.Request) {
@@ -82,12 +83,12 @@ func (s *Server) handleCreateTracker(w http.ResponseWriter, r *http.Request) {
 		Kind   string         `json:"kind"`
 		Config map[string]any `json:"config"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	kind := strings.TrimSpace(body.Kind)
 	if _, ok := s.hub.trackers.Factories[kind]; !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown tracker kind: " + kind})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown tracker kind: " + kind})
 		return
 	}
 	cfg, _ := json.Marshal(body.Config)
@@ -101,7 +102,7 @@ func (s *Server) handleCreateTracker(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.trackers.Kick()
 	created, _ := s.store.GetTracker(r.Context(), t.ID)
-	writeJSON(w, http.StatusCreated, created)
+	hubapi.WriteJSON(w, http.StatusCreated, created)
 }
 
 func (s *Server) handleUpdateTracker(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +115,7 @@ func (s *Server) handleUpdateTracker(w http.ResponseWriter, r *http.Request) {
 		Enabled *bool          `json:"enabled"`
 		Config  map[string]any `json:"config"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.Enabled != nil {
@@ -130,7 +131,7 @@ func (s *Server) handleUpdateTracker(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.trackers.Forget(t.ID)
 	s.hub.trackers.Kick()
-	writeJSON(w, http.StatusOK, t)
+	hubapi.WriteJSON(w, http.StatusOK, t)
 }
 
 func (s *Server) handleDeleteTracker(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +141,7 @@ func (s *Server) handleDeleteTracker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.trackers.Forget(id)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // handleSyncTracker runs one pull-then-push cycle now and returns the tracker row.
@@ -153,10 +154,10 @@ func (s *Server) handleSyncTracker(w http.ResponseWriter, r *http.Request) {
 	syncErr := s.hub.trackers.SyncOne(r.Context(), t)
 	t, _ = s.store.GetTracker(r.Context(), t.ID)
 	if syncErr != nil && !errors.Is(syncErr, store.ErrNotFound) {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": syncErr.Error(), "tracker": t})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": syncErr.Error(), "tracker": t})
 		return
 	}
-	writeJSON(w, http.StatusOK, t)
+	hubapi.WriteJSON(w, http.StatusOK, t)
 }
 
 // registerTrackerRoutes registers the external tracker routes.

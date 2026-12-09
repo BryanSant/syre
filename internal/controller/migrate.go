@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
@@ -219,19 +220,19 @@ func (p *placedSources) get(workerID, workID, repo string) string {
 // handleMigrateTask is POST /api/tasks/{id}/migrate.
 func (s *Server) handleMigrateTask(w http.ResponseWriter, r *http.Request) {
 	var req MigrateRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	res, err := s.service.MigrateTask(r.Context(), r.PathValue("id"), req)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	case errors.Is(err, errMigrateRefused):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 	case err != nil:
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "result": res})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "result": res})
 	default:
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 	}
 }
 

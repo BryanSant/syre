@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/registry"
@@ -83,26 +84,26 @@ func (s *Server) handleGetStorage(w http.ResponseWriter, r *http.Request) {
 	fresh, _ := strconv.ParseBool(r.URL.Query().Get("fresh"))
 	res, err := s.storageResponse(r, fresh)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // handleGetCompaction serves GET /api/storage/compact: the pass's progress (cheap, for
 // polling while it runs).
 func (s *Server) handleGetCompaction(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"compaction": s.hub.CompactionState()})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"compaction": s.hub.CompactionState()})
 }
 
 // handlePutRetention serves PUT /api/storage/retention with a full RetentionDays.
 func (s *Server) handlePutRetention(w http.ResponseWriter, r *http.Request) {
 	var body RetentionDays
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if err := body.validate(); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	kv := map[string]string{}
@@ -110,7 +111,7 @@ func (s *Server) handlePutRetention(w http.ResponseWriter, r *http.Request) {
 		kv[f.key] = strconv.Itoa(*f.v)
 	}
 	if err := s.store.SetSettings(r.Context(), kv); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
@@ -121,25 +122,25 @@ func (s *Server) handlePutRetention(w http.ResponseWriter, r *http.Request) {
 	})
 	res, err := s.storageResponse(r, false)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // handleCompactNow serves POST /api/storage/compact: a full pass in the background.
 func (s *Server) handleCompactNow(w http.ResponseWriter, r *http.Request) {
 	run, err := s.hub.StartCompaction()
 	if errors.Is(err, errCompactionRunning) {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "compaction": run})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "compaction": run})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{Action: AuditStorageCompact, Message: "Compact now: started a full retention pass"})
-	writeJSON(w, http.StatusAccepted, map[string]any{"compaction": run})
+	hubapi.WriteJSON(w, http.StatusAccepted, map[string]any{"compaction": run})
 }
 
 // handleKeep serves PUT /api/{tasks|chats}/{id}/keep with {"keep": bool}.
@@ -148,7 +149,7 @@ func (s *Server) handleKeep(kind string) http.HandlerFunc {
 		var body struct {
 			Keep bool `json:"keep"`
 		}
-		if !decodeJSON(w, r, &body) {
+		if !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 		id := r.PathValue("id")
@@ -168,7 +169,7 @@ func (s *Server) handleKeep(kind string) http.HandlerFunc {
 			}
 			s.hub.broadcastFleetUpdate(protocol.FleetKindTask, t)
 			s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "task.keep", TaskID: t.ID, WorkerID: t.WorkerID, Message: verb + " task " + t.SID})
-			writeJSON(w, http.StatusOK, map[string]any{"task": t})
+			hubapi.WriteJSON(w, http.StatusOK, map[string]any{"task": t})
 			return
 		}
 		if err := s.store.SetChatKeep(r.Context(), id, body.Keep); err != nil {
@@ -183,16 +184,16 @@ func (s *Server) handleKeep(kind string) http.HandlerFunc {
 		s.hub.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "chat.keep", Message: verb + " chat " + cs.SID,
 			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID})})
-		writeJSON(w, http.StatusOK, map[string]any{"chat": cs})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"chat": cs})
 	}
 }
 
 func writeKeepError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 }
 
 // registerStorageRoutes registers the storage routes: keep, usage, retention and compaction.

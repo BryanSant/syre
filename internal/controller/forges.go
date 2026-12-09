@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/forge/forgejo"
 	"github.com/BryanSant/syre/internal/forge/github"
 	"github.com/BryanSant/syre/internal/forge/gitlab"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/ratelimit"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -144,7 +145,7 @@ func (s *Server) handleListForges(w http.ResponseWriter, r *http.Request) {
 			DeviceFlowAvailable: s.forges.device.Available(item.Host, item.Kind),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"forges": resp})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"forges": resp})
 }
 
 // handleDetectForge serves POST /api/forges/detect {"remote_url": "..."} or {"host": "..."}.
@@ -154,7 +155,7 @@ func (s *Server) handleDetectForge(w http.ResponseWriter, r *http.Request) {
 		RemoteURL string `json:"remote_url"`
 		Host      string `json:"host"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	raw := strings.TrimSpace(body.RemoteURL)
@@ -162,27 +163,27 @@ func (s *Server) handleDetectForge(w http.ResponseWriter, r *http.Request) {
 		raw = strings.TrimSpace(body.Host)
 	}
 	if raw == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url or host is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url or host is required"})
 		return
 	}
 
 	target, ok := normalizeDetectTarget(raw)
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid remote URL or hostname"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid remote URL or hostname"})
 		return
 	}
 
 	repo, err := s.forges.resolver.Detect(r.Context(), target)
 	if err != nil {
 		if errors.Is(err, forge.ErrUnknownForge) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "could not detect a supported forge (GitHub, GitLab, Forgejo or Bitbucket Cloud)"})
+			hubapi.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "could not detect a supported forge (GitHub, GitLab, Forgejo or Bitbucket Cloud)"})
 			return
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"host":     repo.Host,
 		"kind":     repo.Kind,
 		"api_base": repo.APIBase,
@@ -220,26 +221,26 @@ func normalizeDetectTarget(raw string) (string, bool) {
 func (s *Server) handlePutForgeToken(w http.ResponseWriter, r *http.Request) {
 	host, ok := validForgeHost(r.PathValue("host"))
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
 		return
 	}
 	var body struct {
 		Token string `json:"token"`
 		Kind  string `json:"kind"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	token := strings.TrimSpace(body.Token)
 	if token == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "token is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "token is required"})
 		return
 	}
 	var kind forge.Kind
 	if strings.TrimSpace(body.Kind) != "" {
 		k, valid := parseForgeKind(body.Kind)
 		if !valid {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported forge kind (want github, gitlab, forgejo or bitbucket)"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported forge kind (want github, gitlab, forgejo or bitbucket)"})
 			return
 		}
 		kind = k
@@ -253,7 +254,7 @@ func (s *Server) handlePutForgeToken(w http.ResponseWriter, r *http.Request) {
 		Source: "pasted",
 		Kind:   kind,
 	}); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store token"})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store token"})
 		return
 	}
 	if kind != "" {
@@ -266,7 +267,7 @@ func (s *Server) handlePutForgeToken(w http.ResponseWriter, r *http.Request) {
 		Message:  "Stored forge token for " + host,
 		MetaJSON: auditMeta(map[string]any{"host": host, "kind": string(kind), "source": "pasted"}),
 	})
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,
 		"host":              host,
 		"kind":              kind,
@@ -278,11 +279,11 @@ func (s *Server) handlePutForgeToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteForgeToken(w http.ResponseWriter, r *http.Request) {
 	host, ok := validForgeHost(r.PathValue("host"))
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
 		return
 	}
 	if err := s.forges.tokenStore.DeleteToken(r.Context(), host); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete token"})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete token"})
 		return
 	}
 	s.forges.resolver.InvalidateHost(host)
@@ -292,7 +293,7 @@ func (s *Server) handleDeleteForgeToken(w http.ResponseWriter, r *http.Request) 
 		Message:  "Removed stored forge token for " + host,
 		MetaJSON: auditMeta(map[string]any{"host": host}),
 	})
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
 		"host": host,
 	})
@@ -302,37 +303,37 @@ func (s *Server) handleDeleteForgeToken(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleStartForgeDevice(w http.ResponseWriter, r *http.Request) {
 	host, ok := validForgeHost(r.PathValue("host"))
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
 		return
 	}
 	var body struct {
 		Kind string `json:"kind"`
 	}
-	if !decodeJSONBody(w, r, &body, true) {
+	if !hubapi.DecodeOptionalJSON(w, r, &body) {
 		return
 	}
 	var kind forge.Kind
 	if strings.TrimSpace(body.Kind) != "" {
 		k, valid := parseForgeKind(body.Kind)
 		if !valid {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported forge kind"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported forge kind"})
 			return
 		}
 		kind = k
 	} else if k, known := s.forges.resolver.KindForHost(r.Context(), host); known {
 		kind = k
 	} else {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "forge kind is required for unknown host"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "forge kind is required for unknown host"})
 		return
 	}
 
 	res, err := s.forges.device.Start(r.Context(), host, kind)
 	if err != nil {
 		if errors.Is(err, forge.ErrDeviceFlowUnavailable) {
-			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusNotImplemented, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -348,7 +349,7 @@ func (s *Server) handleStartForgeDevice(w http.ResponseWriter, r *http.Request) 
 	}
 	s.forges.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":                        flowID,
 		"host":                      host,
 		"kind":                      kind,
@@ -364,7 +365,7 @@ func (s *Server) handleStartForgeDevice(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 	host, ok := validForgeHost(r.PathValue("host"))
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid forge host"})
 		return
 	}
 	flowID := strings.TrimSpace(r.PathValue("id"))
@@ -373,13 +374,13 @@ func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 	flow, found := s.forges.pending[flowID]
 	s.forges.mu.Unlock()
 	if !found || flow.Host != host {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "device sign-in session not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device sign-in session not found"})
 		return
 	}
 
 	res, err := s.forges.device.Poll(r.Context(), flow.Host, flow.Kind, flow.DeviceCode, flow.Interval, flow.ExpiresAt)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -391,7 +392,7 @@ func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 			Source: "device",
 			Kind:   flow.Kind,
 		}); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store token"})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store token"})
 			return
 		}
 		s.forges.mu.Lock()
@@ -405,7 +406,7 @@ func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 			Message:  "Connected forge " + flow.Host + " via device sign-in",
 			MetaJSON: auditMeta(map[string]any{"host": flow.Host, "kind": string(flow.Kind), "source": "device"}),
 		})
-		writeJSON(w, http.StatusOK, map[string]any{
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"status":            res.Status,
 			"host":              flow.Host,
 			"kind":              flow.Kind,
@@ -415,7 +416,7 @@ func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 		s.forges.mu.Lock()
 		delete(s.forges.pending, flowID)
 		s.forges.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"status": res.Status,
 			"error":  res.Error,
 		})
@@ -428,7 +429,7 @@ func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 			}
 			s.forges.mu.Unlock()
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"status":   res.Status,
 			"interval": res.Interval,
 		})

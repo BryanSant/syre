@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -256,7 +257,7 @@ func (h *Hub) checkoutsByRepo(ctx context.Context) (map[string][]MachineCheckout
 func (s *Server) handleListCheckouts(w http.ResponseWriter, r *http.Request) {
 	byRepo, err := s.hub.checkoutsByRepo(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	only := gitutil.NormalizeRemoteURL(r.URL.Query().Get("remote"))
@@ -267,5 +268,5 @@ func (s *Server) handleListCheckouts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].RemoteURL < out[j].RemoteURL })
-	writeJSON(w, http.StatusOK, map[string]any{"repos": out})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"repos": out})
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -296,10 +297,10 @@ func formatExhaustedSummary(ps []ProviderQuotaSummary) string {
 func (s *Server) handleFleetCapacity(w http.ResponseWriter, r *http.Request) {
 	status, err := s.service.FleetStatus(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, status.Capacity)
+	hubapi.WriteJSON(w, http.StatusOK, status.Capacity)
 }
 
 // providerQuotas sums accounts' quota by provider, sorted by provider. An available

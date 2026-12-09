@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -172,10 +173,10 @@ func (s *Server) handleWorkProfiles(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	key, list, err := s.service.WorkProfiles(r.Context(), strings.TrimSpace(q.Get("work_key")), strings.TrimSpace(q.Get("target")))
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, workProfilesView{WorkKey: key, Profiles: list})
+	hubapi.WriteJSON(w, http.StatusOK, workProfilesView{WorkKey: key, Profiles: list})
 }
 
 // workProfilesView is a work key's profiles (GET /api/work-profiles, inspect kind=profile).

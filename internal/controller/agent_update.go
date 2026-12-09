@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -787,16 +788,16 @@ func (s *Server) registerAgentUpdateRoutes() {
 }
 
 func (s *Server) handleGetAgentUpdates(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
 }
 
 func (s *Server) handlePutAgentUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var body AgentUpdateSettings
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if err := s.hub.agentUpdates.setSettings(r.Context(), body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	// Every machine learns the pins now in force there (its sessions' self-updaters).
@@ -806,5 +807,5 @@ func (s *Server) handlePutAgentUpdateSettings(w http.ResponseWriter, r *http.Req
 		}
 	}
 	s.hub.agentUpdates.pinsChanged(r.Context())
-	writeJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
 }

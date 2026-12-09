@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -440,7 +441,7 @@ func (h *Hub) policyProposal(ctx context.Context, ref string) (store.PolicyPropo
 
 func (s *Server) handleSetPolicy(w http.ResponseWriter, r *http.Request) {
 	var body SetPolicyInput
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, err := s.hub.SetPolicy(r.Context(), body)
@@ -452,23 +453,23 @@ func (s *Server) handleSetPolicy(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, errPolicyReadOnly):
 			code = http.StatusForbidden
 		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleListPolicyProposals(w http.ResponseWriter, r *http.Request) {
 	f := store.PolicyProposalFilter{Status: strings.TrimSpace(r.URL.Query().Get("status"))}
 	list, err := s.store.ListPolicyProposals(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if list == nil {
 		list = []store.PolicyProposal{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"proposals": list})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"proposals": list})
 }
 
 func (s *Server) handleApprovePolicyProposal(w http.ResponseWriter, r *http.Request) {
@@ -477,7 +478,7 @@ func (s *Server) handleApprovePolicyProposal(w http.ResponseWriter, r *http.Requ
 		writePolicyErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	hubapi.WriteJSON(w, http.StatusOK, d)
 }
 
 func (s *Server) handleDenyPolicyProposal(w http.ResponseWriter, r *http.Request) {
@@ -486,7 +487,7 @@ func (s *Server) handleDenyPolicyProposal(w http.ResponseWriter, r *http.Request
 		writePolicyErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	hubapi.WriteJSON(w, http.StatusOK, p)
 }
 
 func writePolicyErr(w http.ResponseWriter, err error) {
@@ -494,5 +495,5 @@ func writePolicyErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		code = http.StatusNotFound
 	}
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
 }

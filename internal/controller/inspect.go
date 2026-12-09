@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -618,15 +619,15 @@ func (s *Server) handleGetIssueInspect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var fail *inspectFailure
 		if errors.As(err, &fail) && fail.Status != 0 {
-			writeJSON(w, fail.Status, map[string]string{"error": fail.Msg})
+			hubapi.WriteJSON(w, fail.Status, map[string]string{"error": fail.Msg})
 			return
 		}
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }

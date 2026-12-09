@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -515,43 +516,43 @@ func (c *RemoteFleetClient) Autopilot(ctx context.Context, in AutopilotInput) (a
 // --- REST handlers ---
 
 func (s *Server) handleGetAutopilot(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.hub.AutopilotState(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.AutopilotState(r.Context()))
 }
 
 func (s *Server) handleGetProjectAutopilot(w http.ResponseWriter, r *http.Request) {
 	res, err := s.hub.ProjectAutopilotState(r.Context(), r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleSetProjectAutopilot(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Play *bool `json:"play"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.Play == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "play is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "play is required"})
 		return
 	}
 	res, err := s.hub.SetProjectAutopilot(r.Context(), r.PathValue("id"), *body.Play)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // registerAutopilotRoutes registers the autopilot routes: state, policy and per-project autopilot.

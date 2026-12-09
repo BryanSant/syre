@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -398,28 +399,28 @@ func (s *Server) handleListOverrides(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.store.ListOverrides(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if list == nil {
 		list = []store.Override{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"overrides": list})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"overrides": list})
 }
 
 // handleCreateOverride files an override request over REST (syre mcp, scripts); the
 // orchestrator's own requests come through its request_override tool.
 func (s *Server) handleCreateOverride(w http.ResponseWriter, r *http.Request) {
 	var body requestOverrideInput
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	o, err := s.hub.createOverride(r.Context(), "", body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, o)
+	hubapi.WriteJSON(w, http.StatusOK, o)
 }
 
 func (s *Server) decideOverrideHandler(approve bool) http.HandlerFunc {
@@ -427,17 +428,17 @@ func (s *Server) decideOverrideHandler(approve bool) http.HandlerFunc {
 		var body struct {
 			Note string `json:"note"`
 		}
-		if requestHasBody(r) && !decodeJSON(w, r, &body) {
+		if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 		o, err := s.hub.decideOverride(r.Context(), r.PathValue("id"), approve, body.Note)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "override request not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "override request not found"})
 		case err != nil:
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		default:
-			writeJSON(w, http.StatusOK, o)
+			hubapi.WriteJSON(w, http.StatusOK, o)
 		}
 	}
 }

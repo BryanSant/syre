@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -410,17 +411,17 @@ func (s *Server) registerMachineScopeRoutes() {
 func (s *Server) handleListMachineLabels(w http.ResponseWriter, r *http.Request) {
 	labels, err := s.store.ListMachineLabels(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"labels": labels})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"labels": labels})
 }
 
 func (s *Server) handleAddMachineLabel(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Label string `json:"label"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	s.writeLabels(w, r, []string{body.Label}, false)
@@ -435,16 +436,16 @@ func (s *Server) writeLabels(w http.ResponseWriter, r *http.Request, labels []st
 	got, err := s.hub.labelMachine(r.Context(), id, labels, remove)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
 	case err != nil:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusOK, machineLabelsUpdate{WorkerID: id, Labels: got})
+		hubapi.WriteJSON(w, http.StatusOK, machineLabelsUpdate{WorkerID: id, Labels: got})
 	}
 }
 
 func (s *Server) handleListMachineGroups(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"groups": s.hub.machineGroups(r.Context())})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"groups": s.hub.machineGroups(r.Context())})
 }
 
 func (s *Server) handleSaveMachineGroup(w http.ResponseWriter, r *http.Request) {
@@ -452,13 +453,13 @@ func (s *Server) handleSaveMachineGroup(w http.ResponseWriter, r *http.Request) 
 		Name      string   `json:"name"`
 		WorkerIDs []string `json:"worker_ids"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	id := r.PathValue("id")
 	if id != "" {
 		if _, err := s.store.GetMachineGroup(r.Context(), id); err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "machine group not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine group not found"})
 			return
 		}
 	}
@@ -468,27 +469,27 @@ func (s *Server) handleSaveMachineGroup(w http.ResponseWriter, r *http.Request) 
 		if strings.Contains(err.Error(), "already exists") {
 			code = http.StatusConflict
 		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
 	status := http.StatusOK
 	if id == "" {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, g)
+	hubapi.WriteJSON(w, status, g)
 }
 
 func (s *Server) handleDeleteMachineGroup(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteMachineGroup(r.Context(), r.PathValue("id")); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "machine group not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine group not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastMachineGroups(r.Context())
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // chatScopeView is a chat's scope with what it names now.
@@ -517,10 +518,10 @@ func (h *Hub) chatScopeView(ctx context.Context, chatID string) chatScopeView {
 func (s *Server) handleGetChatScope(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.store.GetChatSession(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.hub.chatScopeView(r.Context(), id))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.chatScopeView(r.Context(), id))
 }
 
 func (s *Server) handleSetChatScope(w http.ResponseWriter, r *http.Request) {
@@ -528,29 +529,29 @@ func (s *Server) handleSetChatScope(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	cs, err := s.store.GetChatSession(ctx, id)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 		return
 	}
 	if !cs.FleetTools {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only an Orchestrator chat has machines to choose; an agent chat runs on its own machine"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "only an Orchestrator chat has machines to choose; an agent chat runs on its own machine"})
 		return
 	}
 	var body store.MachineTarget
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	t, err := s.hub.normalizeTarget(ctx, body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := s.store.SetChatScope(ctx, id, t); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	v := s.hub.chatScopeView(ctx, id)
 	s.hub.broadcastFleetUpdate(protocol.FleetKindChatScope, v)
-	writeJSON(w, http.StatusOK, v)
+	hubapi.WriteJSON(w, http.StatusOK, v)
 }
 
 // issueScopeView is an issue's Run on with what it names now (SYR-0M4QQ).
@@ -579,35 +580,35 @@ func (h *Hub) issueScopeView(ctx context.Context, issueID string) issueScopeView
 func (s *Server) handleGetIssueScope(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.store.GetIssue(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.hub.issueScopeView(r.Context(), id))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.issueScopeView(r.Context(), id))
 }
 
 func (s *Server) handleSetIssueScope(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
 	if _, err := s.store.GetIssue(ctx, id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
 		return
 	}
 	var body store.MachineTarget
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	t, err := s.hub.normalizeTarget(ctx, body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := s.store.SetIssueScope(ctx, id, t); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	v := s.hub.issueScopeView(ctx, id)
 	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueScope, v)
 	// An issue that waited for a machine may fit one now.
 	s.hub.kickScheduler()
-	writeJSON(w, http.StatusOK, v)
+	hubapi.WriteJSON(w, http.StatusOK, v)
 }

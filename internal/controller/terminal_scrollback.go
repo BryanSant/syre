@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -61,14 +62,14 @@ func (s *Server) handleTerminalScrollback(w http.ResponseWriter, r *http.Request
 	var failure *inspectFailure
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 	case errors.As(err, &failure):
-		writeJSON(w, failure.Status, map[string]string{"error": failure.Msg})
+		hubapi.WriteJSON(w, failure.Status, map[string]string{"error": failure.Msg})
 	case err != nil:
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 	case res.Error != "":
-		writeJSON(w, http.StatusNotFound, res)
+		hubapi.WriteJSON(w, http.StatusNotFound, res)
 	default:
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 	}
 }

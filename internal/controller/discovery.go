@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -91,10 +92,10 @@ func parseSavedWorkspaceRoots(settings map[string]string) []string {
 func (s *Server) handleGetProjectDiscovery(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.collectProjectDiscovery(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	hubapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryResponse, error) {
@@ -304,7 +305,7 @@ type discoveryApplyRequest struct {
 func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var body discoveryApplyRequest
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 
@@ -316,7 +317,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 		for _, raw := range *body.WorkspaceRoots {
 			norm, err := normalizeWorkspaceFolder(raw)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
 			if norm == "" {
@@ -338,17 +339,17 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 	for _, item := range body.Items {
 		remoteURL := strings.TrimSpace(item.RemoteURL)
 		if remoteURL == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url is required for each item"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url is required for each item"})
 			return
 		}
 		if gitutil.NormalizeRemoteURL(remoteURL) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid remote_url"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid remote_url"})
 			return
 		}
 		pidRef := strings.TrimSpace(item.ProjectID)
 		if pidRef == "" {
 			if strings.TrimSpace(item.ProjectName) == "" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project_id or project_name is required for each item"})
+				hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "project_id or project_name is required for each item"})
 				return
 			}
 			continue
@@ -373,7 +374,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 	if body.WorkspaceRoots != nil {
 		encoded, err := json.Marshal(savedRoots)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		updates := map[string]string{workspaceRootsSetting: string(encoded)}
@@ -381,7 +382,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 			updates[workspaceFolderSetting] = savedRoots[0]
 		}
 		if err := s.store.SetSettings(ctx, updates); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 	}
@@ -407,7 +408,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 	// 4. Batch-create/reuse projects (case-insensitive) and create/link repos (M:N).
 	existingProjects, err := s.store.ListProjects(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	byLowerName := make(map[string]store.Project, len(existingProjects))
@@ -442,7 +443,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 			} else {
 				sid, err := s.store.NewSID(ctx, ids.Project)
 				if err != nil {
-					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+					hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 					return
 				}
 				proj = store.Project{
@@ -487,7 +488,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 			}
 			repoSID, err := s.store.NewSID(ctx, ids.Repo)
 			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
 			repo = store.Repo{
@@ -540,7 +541,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 		savedRoots = parseSavedWorkspaceRoots(settings)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"projects":        outProjects,
 		"repos":           outRepos,
 		"ignored":         ignoredCount,
@@ -550,7 +551,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handleIgnoreDiscoveredRepo(w http.ResponseWriter, r *http.Request) {
 	var body discoveryIgnoreItem
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	rec := store.IgnoredRepo{
@@ -567,7 +568,7 @@ func (s *Server) handleIgnoreDiscoveredRepo(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if rec.Key == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "key, remote_url, or path is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "key, remote_url, or path is required"})
 		return
 	}
 	if err := s.store.IgnoreRepo(r.Context(), rec); err != nil {
@@ -577,7 +578,7 @@ func (s *Server) handleIgnoreDiscoveredRepo(w http.ResponseWriter, r *http.Reque
 	if norm := gitutil.NormalizeRemoteURL(rec.RemoteURL); norm != "" && gitutil.NormalizeRemoteURL(rec.Key) == norm {
 		rec.Key = norm
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": rec.Key})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "key": rec.Key})
 }
 
 func (s *Server) handleUnignoreDiscoveredRepo(w http.ResponseWriter, r *http.Request) {
@@ -585,7 +586,7 @@ func (s *Server) handleUnignoreDiscoveredRepo(w http.ResponseWriter, r *http.Req
 	if key == "" {
 		var body discoveryIgnoreItem
 		if r.Body != nil && r.ContentLength != 0 {
-			if !decodeJSON(w, r, &body) {
+			if !hubapi.DecodeJSON(w, r, &body) {
 				return
 			}
 			key = strings.TrimSpace(body.Key)
@@ -598,12 +599,12 @@ func (s *Server) handleUnignoreDiscoveredRepo(w http.ResponseWriter, r *http.Req
 		}
 	}
 	if key == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "key is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "key is required"})
 		return
 	}
 	if err := s.store.UnignoreRepo(r.Context(), key); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": key})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "key": key})
 }

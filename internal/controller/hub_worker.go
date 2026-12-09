@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/linkwatch"
 	"github.com/BryanSant/syre/internal/mcprelay"
@@ -1031,7 +1032,7 @@ func (h *Hub) sendWorkerJSONCtx(ctx context.Context, wc *workerConn, msgType str
 func (h *Hub) relayedChatMCPHandler(workerID string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h.chatMCP == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "per-chat MCP is not available"})
+			hubapi.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "per-chat MCP is not available"})
 			return
 		}
 		h.chatMCP(w, r, workerID)

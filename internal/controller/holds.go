@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -658,32 +659,32 @@ func (s *Server) handleListHolds(w http.ResponseWriter, r *http.Request) {
 	}
 	holds, err := s.store.ListHolds(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if holds == nil {
 		holds = []store.Hold{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"holds": holds})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"holds": holds})
 }
 
 func (s *Server) handleReleaseHold(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Note string `json:"note"`
 	}
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	hd, err := s.hub.releaseHold(r.Context(), r.PathValue("id"), body.Note)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "hold not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "hold not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, hd)
+	hubapi.WriteJSON(w, http.StatusOK, hd)
 }
 
 // handleCreateHold places a hold the user asked for directly (the Hold button on a
@@ -697,13 +698,13 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		IssueID  string `json:"issue_id"`
 		Note     string `json:"note"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	ctx := r.Context()
 	cause := causeFrom(ctx)
 	if !isUserCause(cause) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only a user can place a hold"})
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "only a user can place a hold"})
 		return
 	}
 	note := strings.TrimSpace(body.Note)
@@ -719,7 +720,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 	case strings.TrimSpace(body.TaskID) != "":
 		t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID)))
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
 		}
 		label = fmt.Sprintf("task %s on %s", t.SID, s.hub.workerLabel(ctx, t.WorkerID))
@@ -727,7 +728,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 	case strings.TrimSpace(body.ChatID) != "":
 		cs, err := s.store.GetChatSession(ctx, resolveRef(ctx, s.store, ids.Chat, strings.TrimSpace(body.ChatID)))
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 			return
 		}
 		label = fmt.Sprintf("chat %s (%s)", cs.SID, cs.Title)
@@ -735,7 +736,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 	case strings.TrimSpace(body.WorkerID) != "":
 		wk, err := s.store.GetWorker(ctx, resolveRef(ctx, s.store, ids.Machine, strings.TrimSpace(body.WorkerID)))
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine not found"})
 			return
 		}
 		label = wk.Name
@@ -743,21 +744,21 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 	case strings.TrimSpace(body.IssueID) != "":
 		tk, err := s.store.GetIssue(ctx, resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID)))
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
 			return
 		}
 		label = fmt.Sprintf("issue %s (%s)", tk.SID, tk.Title)
 		spec = holdSpec{scope: store.HoldScopeIssue, issueID: tk.ID, summary: summary(label)}
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "task_id, chat_id, worker_id or issue_id is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "task_id, chat_id, worker_id or issue_id is required"})
 		return
 	}
 	hd, ok := s.hub.holdAfterIntervention(ctx, cause, spec)
 	if !ok {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not place the hold"})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not place the hold"})
 		return
 	}
 	s.hub.recordIntervention(ctx, cause, "hold", spec.workerID, spec.taskID, spec.chatID,
 		fmt.Sprintf("%s held %s", capitalize(describeActor(cause)), label))
-	writeJSON(w, http.StatusOK, hd)
+	hubapi.WriteJSON(w, http.StatusOK, hd)
 }

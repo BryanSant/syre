@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/firewall"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -85,7 +86,7 @@ func (s *Server) networkStatus(r *http.Request) NetworkStatus {
 
 // handleGetNetwork serves GET /api/network.
 func (s *Server) handleGetNetwork(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.networkStatus(r))
+	hubapi.WriteJSON(w, http.StatusOK, s.networkStatus(r))
 }
 
 // handleSetNetworkAccess serves POST /api/network/access.
@@ -93,11 +94,11 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 	var body struct {
 		Enabled bool `json:"enabled"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.Enabled && s.auth.NoAuth() {
-		writeJSON(w, http.StatusConflict, map[string]string{
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{
 			"error": "cannot enable network access while authentication is off (--no-auth)",
 		})
 		return
@@ -112,7 +113,7 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 	s.cfgMu.RUnlock()
 
 	if rebinder == nil {
-		writeJSON(w, http.StatusNotImplemented, map[string]string{
+		hubapi.WriteJSON(w, http.StatusNotImplemented, map[string]string{
 			"error": "live network switching is not available for this hub",
 		})
 		return
@@ -125,7 +126,7 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 
 	currentlyEnabled := !auth.IsLoopbackHost(bound)
 	if body.Enabled == currentlyEnabled {
-		writeJSON(w, http.StatusOK, s.networkStatus(r))
+		hubapi.WriteJSON(w, http.StatusOK, s.networkStatus(r))
 		return
 	}
 
@@ -136,7 +137,7 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 
 	newBound, err := rebinder(target)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("could not rebind hub to %s: %v", target, err),
 		})
 		return
@@ -158,7 +159,7 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 		MetaJSON: auditMeta(map[string]any{"enabled": body.Enabled, "listen_addr": target, "bound_addr": newBound}),
 	})
 
-	writeJSON(w, http.StatusOK, s.networkStatus(r))
+	hubapi.WriteJSON(w, http.StatusOK, s.networkStatus(r))
 }
 
 // registerNetworkRoutes registers the network access routes.

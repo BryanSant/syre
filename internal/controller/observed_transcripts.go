@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -188,10 +189,10 @@ func (s *Server) handleObservedTranscript(w http.ResponseWriter, r *http.Request
 	res, err := s.hub.ObservedTranscript(r.Context(), r.PathValue("id"))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 	case err != nil:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 	}
 }

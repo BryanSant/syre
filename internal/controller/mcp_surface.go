@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -1753,7 +1754,7 @@ func (c *RemoteFleetClient) Reply(ctx context.Context, in ReplyInput, _ confirmF
 // handleSurfaceManageWork serves POST /api/surface/manage_work for RemoteFleetClient.
 func (s *Server) handleSurfaceManageWork(w http.ResponseWriter, r *http.Request) {
 	var in ManageWorkInput
-	if !decodeJSON(w, r, &in) {
+	if !hubapi.DecodeJSON(w, r, &in) {
 		return
 	}
 	out, err := s.service.ManageWork(r.Context(), in)
@@ -1763,7 +1764,7 @@ func (s *Server) handleSurfaceManageWork(w http.ResponseWriter, r *http.Request)
 // handleSurfaceControl serves POST /api/surface/control for RemoteFleetClient.
 func (s *Server) handleSurfaceControl(w http.ResponseWriter, r *http.Request) {
 	var in ControlInput
-	if !decodeJSON(w, r, &in) {
+	if !hubapi.DecodeJSON(w, r, &in) {
 		return
 	}
 	out, err := s.service.Control(r.Context(), in, nil)
@@ -1773,7 +1774,7 @@ func (s *Server) handleSurfaceControl(w http.ResponseWriter, r *http.Request) {
 // handleSurfaceReply serves POST /api/surface/reply for RemoteFleetClient.
 func (s *Server) handleSurfaceReply(w http.ResponseWriter, r *http.Request) {
 	var in ReplyInput
-	if !decodeJSON(w, r, &in) {
+	if !hubapi.DecodeJSON(w, r, &in) {
 		return
 	}
 	out, err := s.service.Reply(r.Context(), in, nil)
@@ -1783,9 +1784,9 @@ func (s *Server) handleSurfaceReply(w http.ResponseWriter, r *http.Request) {
 func writeSurfaceResult(w http.ResponseWriter, out any, err error) {
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, out)
+		hubapi.WriteJSON(w, http.StatusOK, out)
 	case errors.Is(err, errNeedsUI):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 	default:
 		writeWorkError(w, err)
 	}

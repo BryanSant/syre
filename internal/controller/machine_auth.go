@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -309,15 +310,15 @@ func (s *Server) handleCreateJoinCode(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	now := s.machines.clock()
 	if n, err := s.store.CountActiveMachineJoinCodes(ctx, now); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	} else if n >= maxActiveJoinCodes {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many unused join codes; wait for them to expire"})
+		hubapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many unused join codes; wait for them to expire"})
 		return
 	}
 	code, err := auth.NewJoinCode()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	norm, _ := auth.NormalizeJoinCode(code)
@@ -325,7 +326,7 @@ func (s *Server) handleCreateJoinCode(w http.ResponseWriter, r *http.Request) {
 		CreatedBy: auditActorFrom(ctx).User, CreatedAt: now, ExpiresAt: now.Add(joinCodeTTL),
 	}, auth.JoinCodeHash(norm))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	hubURL := s.joinHubURL(r)
@@ -334,7 +335,7 @@ func (s *Server) handleCreateJoinCode(w http.ResponseWriter, r *http.Request) {
 		Message:  "Created a machine join code (expires in 15 min)",
 		MetaJSON: auditMeta(map[string]any{"join_code_id": jc.ID, "expires_at": jc.ExpiresAt}),
 	})
-	writeJSON(w, http.StatusCreated, JoinCodeResponse{
+	hubapi.WriteJSON(w, http.StatusCreated, JoinCodeResponse{
 		ID: jc.ID, Code: code, ExpiresAt: jc.ExpiresAt, HubURL: hubURL,
 		Command: "syred join " + hubURL + " " + code,
 	})
@@ -363,10 +364,10 @@ const (
 func (s *Server) handleGetJoinCode(w http.ResponseWriter, r *http.Request) {
 	jc, err := s.store.GetMachineJoinCode(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "join code not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "join code not found"})
 		return
 	} else if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	st := JoinCodeStatus{ID: jc.ID, ExpiresAt: jc.ExpiresAt, UsedAt: jc.UsedAt, WorkerID: jc.WorkerID}
@@ -381,7 +382,7 @@ func (s *Server) handleGetJoinCode(w http.ResponseWriter, r *http.Request) {
 	default:
 		st.Status = JoinCodePending
 	}
-	writeJSON(w, http.StatusOK, st)
+	hubapi.WriteJSON(w, http.StatusOK, st)
 }
 
 // JoinRequest is POST /api/machines/join, sent by `syred join`.
@@ -419,13 +420,13 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	if peer == nil || all == nil {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed join attempts; try again later"})
+		hubapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed join attempts; try again later"})
 		return
 	}
 	defer peer.End()
 	defer all.End()
 	var req JoinRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	fail := func(status int, msg, why string) {
@@ -437,7 +438,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 			Message:  "Refused a machine join: " + why,
 			MetaJSON: auditMeta(map[string]any{"ip": ip, "name": req.Name}),
 		})
-		writeJSON(w, status, map[string]string{"error": msg})
+		hubapi.WriteJSON(w, status, map[string]string{"error": msg})
 	}
 	norm, ok := auth.NormalizeJoinCode(req.Code)
 	if !ok {
@@ -445,7 +446,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u, err := uuid.Parse(req.WorkerID); err != nil || u.String() != req.WorkerID {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id must be syred's UUID identity"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id must be syred's UUID identity"})
 		return
 	}
 	name := cleanLabel(req.Name, cleanLabel(req.Hostname, "machine"))
@@ -457,10 +458,10 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 	known := err == nil
 	switch {
 	case known && row.Launch != store.LaunchManual:
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "the hub installed this machine; it does not join with a code"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "the hub installed this machine; it does not join with a code"})
 		return
 	case err != nil && !errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	// The check that the machine holds no active credential (a join code cannot take
@@ -469,7 +470,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 	// code usable.
 	sec, err := auth.NewMachineSecret()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	now := s.machines.clock()
@@ -477,13 +478,13 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 		store.MachineCredential{WorkerID: req.WorkerID, Source: store.MachineCredJoin, CreatedAt: now}, sec.Hash)
 	switch {
 	case errors.Is(err, store.ErrMachineHasCredential):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "this machine already has a credential; revoke it in Fleet first"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "this machine already has a credential; revoke it in Fleet first"})
 		return
 	case errors.Is(err, store.ErrNotFound):
 		fail(http.StatusUnauthorized, errBadJoinCode, "unknown, used or expired code")
 		return
 	case err != nil:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	peer.Succeed()
@@ -496,7 +497,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			// No machine to hold it: the credential must not stay active.
 			_ = s.store.RevokeMachineCredential(context.WithoutCancel(ctx), cred.ID, "the machine could not be recorded", now)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 	}
@@ -511,7 +512,7 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 	})
 	s.logger.Info("machine joined", "worker", row.SID, "name", row.Name)
 	s.hub.broadcastWorkerView(ctx, row.ID)
-	writeJSON(w, http.StatusOK, JoinResponse{Credential: tok, WorkerID: row.ID, WorkerSID: row.SID, Name: row.Name})
+	hubapi.WriteJSON(w, http.StatusOK, JoinResponse{Credential: tok, WorkerID: row.ID, WorkerSID: row.SID, Name: row.Name})
 }
 
 // cleanLabel trims a self-reported label to 64 printable characters, or def if empty.
@@ -578,7 +579,7 @@ func (s *Server) handleGetMachineCredential(w http.ResponseWriter, r *http.Reque
 	}
 	creds, err := s.store.ListMachineCredentials(ctx, row.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	info := MachineCredentialInfo{WorkerID: row.ID, Launch: row.Launch, Active: []store.MachineCredential{}}
@@ -589,16 +590,16 @@ func (s *Server) handleGetMachineCredential(w http.ResponseWriter, r *http.Reque
 			info.Revoked++
 		}
 	}
-	writeJSON(w, http.StatusOK, info)
+	hubapi.WriteJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) workerOr404(w http.ResponseWriter, r *http.Request) (store.Worker, bool) {
 	row, err := s.store.GetWorker(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 		return row, false
 	} else if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return row, false
 	}
 	return row, true
@@ -612,7 +613,7 @@ func (s *Server) handleRevokeMachineCredential(w http.ResponseWriter, r *http.Re
 	}
 	n, err := s.revokeAndDisconnect(ctx, row.ID, "revoked by "+auditActorFrom(ctx).User)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.recordAudit(ctx, store.AuditEvent{
@@ -621,7 +622,7 @@ func (s *Server) handleRevokeMachineCredential(w http.ResponseWriter, r *http.Re
 		MetaJSON: auditMeta(map[string]any{"revoked": n}),
 	})
 	s.hub.broadcastWorkerView(ctx, row.ID)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": n})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": n})
 }
 
 func (s *Server) handleRotateMachineCredentials(w http.ResponseWriter, r *http.Request) {
@@ -629,24 +630,24 @@ func (s *Server) handleRotateMachineCredentials(w http.ResponseWriter, r *http.R
 		// Machine limits the rotation to one machine (its id or m- sid).
 		Machine string `json:"machine"`
 	}
-	if !decodeJSONBody(w, r, &body, true) {
+	if !hubapi.DecodeOptionalJSON(w, r, &body) {
 		return
 	}
 	workerID := ""
 	if ref := strings.TrimSpace(body.Machine); ref != "" {
 		id, err := s.store.ResolveID(r.Context(), ids.Machine, ref)
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "machine " + ref + " not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "machine " + ref + " not found"})
 			return
 		}
 		workerID = id
 	}
 	res, err := s.rotateMachines(r.Context(), workerID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // RotateMachineCredentials asks the hub to rotate the credentials of every manually

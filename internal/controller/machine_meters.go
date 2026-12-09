@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -316,18 +317,18 @@ func (s *Server) handleMetersPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var draft protocol.MachinePolicy
-	if !decodeJSON(w, r, &draft) {
+	if !hubapi.DecodeJSON(w, r, &draft) {
 		return
 	}
 	if err := policy.Validate(&draft); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	raw, err := json.Marshal(draft, protocol.JSONOptions)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	wk.PolicyJSON = string(raw)
-	writeJSON(w, http.StatusOK, s.hub.machineMeters(r.Context(), wk))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.machineMeters(r.Context(), wk))
 }

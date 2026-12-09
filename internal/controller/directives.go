@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -897,13 +898,13 @@ func (s *Server) handleListDirectives(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.store.ListDirectives(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if list == nil {
 		list = []store.Directive{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"directives": list})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"directives": list})
 }
 
 func (s *Server) handleCreateDirective(w http.ResponseWriter, r *http.Request) {
@@ -914,14 +915,14 @@ func (s *Server) handleCreateDirective(w http.ResponseWriter, r *http.Request) {
 		Reason string                `json:"reason"`
 		Params store.DirectiveParams `json:"params"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	var until *time.Time
 	if strings.TrimSpace(body.Until) != "" {
 		t, err := parseDirectiveUntil(body.Until)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "until must be RFC3339"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "until must be RFC3339"})
 			return
 		}
 		until = &t
@@ -930,21 +931,21 @@ func (s *Server) handleCreateDirective(w http.ResponseWriter, r *http.Request) {
 		Kind: body.Kind, Target: body.Target, Until: until, Reason: body.Reason, Params: body.Params,
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusCreated, d)
+	hubapi.WriteJSON(w, http.StatusCreated, d)
 }
 
 func (s *Server) handleEndDirective(w http.ResponseWriter, r *http.Request) {
 	d, err := s.hub.EndDirective(r.Context(), r.PathValue("id"))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "directive not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "directive not found"})
 	case err != nil:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusOK, d)
+		hubapi.WriteJSON(w, http.StatusOK, d)
 	}
 }
 

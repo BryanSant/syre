@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -898,10 +899,10 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 
 func writeControlError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
-	writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+	hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 }
 
 type vetoRequest struct {
@@ -915,7 +916,7 @@ func (s *Server) handleSuspendTask(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleResumeTask(w http.ResponseWriter, r *http.Request) {
@@ -924,12 +925,12 @@ func (s *Server) handleResumeTask(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleVetoTask(w http.ResponseWriter, r *http.Request) {
 	var body vetoRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, err := s.hub.VetoTask(r.Context(), r.PathValue("id"), body.Reason, body.Note)
@@ -937,7 +938,7 @@ func (s *Server) handleVetoTask(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func chatActionResult(cs store.ChatSession) map[string]any {
@@ -950,7 +951,7 @@ func (s *Server) handleSuspendChat(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, chatActionResult(cs))
+	hubapi.WriteJSON(w, http.StatusOK, chatActionResult(cs))
 }
 
 func (s *Server) handleResumeChat(w http.ResponseWriter, r *http.Request) {
@@ -959,7 +960,7 @@ func (s *Server) handleResumeChat(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, chatActionResult(cs))
+	hubapi.WriteJSON(w, http.StatusOK, chatActionResult(cs))
 }
 
 type stopRequest struct {
@@ -969,7 +970,7 @@ type stopRequest struct {
 
 func (s *Server) handleStopChat(w http.ResponseWriter, r *http.Request) {
 	var body stopRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	var (
@@ -985,12 +986,12 @@ func (s *Server) handleStopChat(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, chatActionResult(cs))
+	hubapi.WriteJSON(w, http.StatusOK, chatActionResult(cs))
 }
 
 func (s *Server) handleVetoChat(w http.ResponseWriter, r *http.Request) {
 	var body vetoRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	cs, err := s.hub.VetoChat(r.Context(), r.PathValue("id"), body.Reason, body.Note)
@@ -998,14 +999,14 @@ func (s *Server) handleVetoChat(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, chatActionResult(cs))
+	hubapi.WriteJSON(w, http.StatusOK, chatActionResult(cs))
 }
 
 func (s *Server) handleDrainWorker(w http.ResponseWriter, r *http.Request) {
 	body := struct {
 		Drained *bool `json:"drained"`
 	}{}
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	drained := true
@@ -1017,7 +1018,7 @@ func (s *Server) handleDrainWorker(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) workerControl(fn func(*Hub, context.Context, string) (WorkerControlResult, error)) http.HandlerFunc {
@@ -1027,13 +1028,13 @@ func (s *Server) workerControl(fn func(*Hub, context.Context, string) (WorkerCon
 			writeControlError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 	}
 }
 
 func (s *Server) handleStopAllWorker(w http.ResponseWriter, r *http.Request) {
 	var body stopRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, err := s.hub.StopAllWithGrace(r.Context(), r.PathValue("id"), body.GraceS)
@@ -1041,12 +1042,12 @@ func (s *Server) handleStopAllWorker(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleStopProject(w http.ResponseWriter, r *http.Request) {
 	var body stopRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, err := s.hub.StopProject(r.Context(), r.PathValue("id"), body.Reason, body.GraceS)
@@ -1054,11 +1055,11 @@ func (s *Server) handleStopProject(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleGetFleetPause(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, FleetPauseState{FleetPause: s.hub.fleetPause(r.Context())})
+	hubapi.WriteJSON(w, http.StatusOK, FleetPauseState{FleetPause: s.hub.fleetPause(r.Context())})
 }
 
 func (s *Server) handlePauseFleet(w http.ResponseWriter, r *http.Request) {
@@ -1067,12 +1068,12 @@ func (s *Server) handlePauseFleet(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleStopFleet(w http.ResponseWriter, r *http.Request) {
 	var body stopRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, err := s.hub.StopEverything(r.Context(), body.GraceS)
@@ -1080,7 +1081,7 @@ func (s *Server) handleStopFleet(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleResumeFleet(w http.ResponseWriter, r *http.Request) {
@@ -1089,7 +1090,7 @@ func (s *Server) handleResumeFleet(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // registerInterventionRoutes registers the human control routes (PRD §5.8a): interventions, holds, open requests, overrides, vetoes and the fleet timeline.

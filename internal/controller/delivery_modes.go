@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/forge"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -1205,5 +1206,5 @@ func (s *Server) handleTaskDeliveryPlan(w http.ResponseWriter, r *http.Request) 
 		writeReviewError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.hub.TaskDeliveryPlan(r.Context(), t))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.TaskDeliveryPlan(r.Context(), t))
 }

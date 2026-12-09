@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -221,23 +222,23 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 
 func (s *Server) handleCreateChatSession(w http.ResponseWriter, r *http.Request) {
 	var body createChatRequest
-	if requestHasBody(r) && !decodeJSONBody(w, r, &body, true) {
+	if hubapi.HasBody(r) && !hubapi.DecodeOptionalJSON(w, r, &body) {
 		return
 	}
 	cs, err := s.createChat(r.Context(), body)
 	if err != nil {
 		if nde := (*NewTaskDispatchError)(nil); errors.As(err, &nde) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "issue_id": nde.Issue.ID, "issue_sid": nde.Issue.SID})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "issue_id": nde.Issue.ID, "issue_sid": nde.Issue.SID})
 			return
 		}
 		if errors.Is(err, store.ErrInvalidWork) || errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		writeSettingsError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, cs)
+	hubapi.WriteJSON(w, http.StatusCreated, cs)
 }
 
 // ensureOrchestratorChat returns the default orchestrator chat, creating it as an agent
@@ -277,10 +278,10 @@ func (s *Server) ensureOrchestratorChat(ctx context.Context) (store.ChatSession,
 func (s *Server) handleEnsureOrchestratorChat(w http.ResponseWriter, r *http.Request) {
 	cs, err := s.ensureOrchestratorChat(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, cs)
+	hubapi.WriteJSON(w, http.StatusOK, cs)
 }
 
 func (s *Server) handleGetChat(w http.ResponseWriter, r *http.Request) {
@@ -289,34 +290,34 @@ func (s *Server) handleGetChat(w http.ResponseWriter, r *http.Request) {
 		writeChatError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, cs)
+	hubapi.WriteJSON(w, http.StatusOK, cs)
 }
 
 // handleRenameChatSession serves PATCH /api/chats/{id}: title plus agent chat settings.
 func (s *Server) handleRenameChatSession(w http.ResponseWriter, r *http.Request) {
 	var p ChatSettingsPatch
-	if !decodeJSON(w, r, &p) {
+	if !hubapi.DecodeJSON(w, r, &p) {
 		return
 	}
 	if p.empty() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nothing to update"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "nothing to update"})
 		return
 	}
 	cs, err := s.hub.updateChatSettings(r.Context(), r.PathValue("id"), p)
 	if err != nil {
 		if errors.Is(err, errEmptyTitle) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "title is required"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "title is required"})
 			return
 		}
 		if errors.Is(err, errInvalidProject) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		writeChatError(w, err)
 		return
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
-	writeJSON(w, http.StatusOK, cs)
+	hubapi.WriteJSON(w, http.StatusOK, cs)
 }
 
 func (s *Server) handleDeleteChatSession(w http.ResponseWriter, r *http.Request) {
@@ -329,7 +330,7 @@ func (s *Server) handleDeleteChatSession(w http.ResponseWriter, r *http.Request)
 		writeChatError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 // handleChatEvents serves GET /api/chats/{id}/events for the transcript, reconnect
@@ -352,10 +353,10 @@ func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
 		includeTools := q.Get("tools") == "1" || strings.EqualFold(q.Get("tools"), "true")
 		res, err := s.store.SearchChatEvents(ctx, id, q.Get("q"), includeTools)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 		return
 	}
 	after, _ := strconv.ParseInt(q.Get("after_seq"), 10, 64)
@@ -381,7 +382,7 @@ func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
 		offset, err = s.store.CountChatEventsBefore(ctx, id, evs[0].Seq)
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	out := make([]jsontext.Value, 0, len(evs))
@@ -390,16 +391,16 @@ func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, jsontext.Value(e.JSON))
 		last = e.Seq
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": cs, "events": out, "last_seq": last, "offset": offset, "history": span})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"session": cs, "events": out, "last_seq": last, "offset": offset, "history": span})
 }
 
 func (s *Server) handleListAgentAccounts(w http.ResponseWriter, r *http.Request) {
 	views, err := s.hub.agentAccountViews(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"accounts": views})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"accounts": views})
 }
 
 func (s *Server) handleRefreshAgentAccounts(w http.ResponseWriter, r *http.Request) {
@@ -408,27 +409,27 @@ func (s *Server) handleRefreshAgentAccounts(w http.ResponseWriter, r *http.Reque
 		AccountID string `json:"account_id"`
 		Usage     string `json:"usage"` // "auto" | "now" (setup-token Claude accounts)
 	}
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.Usage != "" && body.Usage != "auto" && body.Usage != "now" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "usage must be auto or now"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "usage must be auto or now"})
 		return
 	}
 	ids, err := s.hub.RefreshAgentCapabilities(strings.TrimSpace(body.WorkerID), strings.TrimSpace(body.AccountID), body.Usage)
 	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "workers": ids})
+	hubapi.WriteJSON(w, http.StatusAccepted, map[string]any{"ok": true, "workers": ids})
 }
 
 func writeChatError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat session not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat session not found"})
 		return
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 }
 
 // --- per-chat MCP endpoint ---------------------------------------------------------
@@ -445,7 +446,7 @@ func (s *Server) serveRelayedChatMCP(w http.ResponseWriter, r *http.Request, wor
 	}
 	cs, ok := s.hub.verifyChatToken(r.Context(), r.PathValue("id"), auth.BearerToken(r))
 	if !ok || workerID == "" || cs.WorkerID != workerID {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
 	user := "agent-chat:" + cs.ID
@@ -543,7 +544,7 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 	entry := s.hub.taskMCP[taskID]
 	if entry == nil || workerID == "" || entry.workerID != workerID || tok == "" || subtle.ConstantTimeCompare([]byte(entry.token), []byte(tok)) != 1 {
 		s.hub.taskMCPMu.Unlock()
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
 	handler := entry.handler

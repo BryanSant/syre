@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -84,14 +85,14 @@ func (h *Hub) InstallAgent(ctx context.Context, workerID string, agent protocol.
 func (s *Server) handleInstallAgent(w http.ResponseWriter, r *http.Request) {
 	agent, ok := protocol.ParseAgentCLI(r.PathValue("agent"))
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Syre does not install " + r.PathValue("agent")})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Syre does not install " + r.PathValue("agent")})
 		return
 	}
 	if err := s.hub.InstallAgent(r.Context(), r.PathValue("id"), agent); err != nil {
 		writeControlError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"state": string(protocol.AgentInstallInstalling)})
+	hubapi.WriteJSON(w, http.StatusAccepted, map[string]string{"state": string(protocol.AgentInstallInstalling)})
 }
 
 // onWorkerAgentInstallStatus relays a machine's install progress to browsers.

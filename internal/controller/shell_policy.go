@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -507,24 +508,24 @@ func (h *Hub) KeepShellsRunning(ctx context.Context, taskID, chatID string) erro
 // --- HTTP ---------------------------------------------------------------------------
 
 func (s *Server) handleGetShellPolicy(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.hub.shellPolicySettings(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.shellPolicySettings(r.Context()))
 }
 
 func (s *Server) handlePutShellPolicy(w http.ResponseWriter, r *http.Request) {
 	var body ShellPolicySettings
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	out, err := s.hub.saveShellPolicySettings(r.Context(), body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	hubapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleListShellReminders(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"reminders": s.hub.ShellReminders()})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"reminders": s.hub.ShellReminders()})
 }
 
 // handleKeepShells serves POST /api/{tasks|chats}/{id}/shells/keep.
@@ -539,10 +540,10 @@ func (s *Server) handleKeepShells(kind string) http.HandlerFunc {
 				writeControlError(w, err)
 				return
 			}
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }
 

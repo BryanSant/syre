@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -206,7 +207,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	worker := strings.TrimSpace(q.Get("worker"))
 	if len(subjects) == 0 && worker == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "subject or worker required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "subject or worker required"})
 		return
 	}
 	rng := q.Get("range")
@@ -215,13 +216,13 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	span, ok := metricRanges[rng]
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "range must be 1h, 12h, 24h, 3d or 1w"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "range must be 1h, 12h, 24h, 3d or 1w"})
 		return
 	}
 	series, err := s.hub.MetricHistory(r.Context(), subjects, worker, span)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"range": rng, "series": series})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"range": rng, "series": series})
 }

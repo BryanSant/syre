@@ -468,7 +468,7 @@ func (s *Server) mountModules() {
 func (s *Server) requireMachine(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if b, ok := s.authenticateMachine(r); !ok || b.removed != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "a machine credential is required"})
+			hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "a machine credential is required"})
 			return
 		}
 		next(w, r)

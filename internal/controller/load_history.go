@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -379,22 +380,22 @@ func (s *Server) handleFleetLoad(w http.ResponseWriter, r *http.Request) {
 		rangeName = loadDefaultRange
 	}
 	if _, ok := loadRanges[rangeName]; !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "range must be 12h, 24h, 3d or 1w"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "range must be 12h, 24h, 3d or 1w"})
 		return
 	}
 	points := loadDefaultPoints
 	if v := q.Get("points"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "points must be an integer"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "points must be an integer"})
 			return
 		}
 		points = min(max(n, loadMinPoints), loadMaxPoints)
 	}
 	res, err := s.hub.LoadHistory(r.Context(), rangeName, points, time.Now())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }

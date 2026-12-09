@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -77,13 +78,13 @@ func normalizeDeliveryMode(mode string) (string, error) {
 func writeWorkError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 	case errors.Is(err, store.ErrCycle), errors.Is(err, store.ErrDuplicate), errors.Is(err, store.ErrAmbiguousRef):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, store.ErrInvalidWork), errors.Is(err, store.ErrProtectedDefault):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 }
 
@@ -91,10 +92,10 @@ func (s *Server) handleSessionDefaults(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res, err := s.service.ResolveSessionDefaults(r.Context(), q.Get("worker_id"), q.Get("agent"), q.Get("model"))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // --- Projects ---
@@ -102,10 +103,10 @@ func (s *Server) handleSessionDefaults(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	list, err := s.store.ListProjects(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"projects": list})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"projects": list})
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -120,44 +121,44 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		RoutingPolicy  *store.RoutingPolicy  `json:"routing_policy"`
 		RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
 	body.MergeStyle = strings.TrimSpace(body.MergeStyle)
 	var err error
 	if body.DeliveryMode, err = normalizeDeliveryMode(body.DeliveryMode); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if !store.ValidMergeStyle(body.MergeStyle) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
 		return
 	}
 	body.DispatchUnit = store.NormalizeDispatchUnit(body.DispatchUnit)
 	if body.DispatchUnit != "" && !store.ValidDispatchUnit(body.DispatchUnit) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or issue"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or issue"})
 		return
 	}
 	if err := store.ValidateRoutingPolicy(body.RoutingPolicy); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
 		return
 	}
 	if err := store.ValidateRecoveryPolicy(body.RecoveryPolicy); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
 		return
 	}
 	if err := normalizeAutonomy(&body.Autonomy); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	projectSID, err := s.store.NewSID(r.Context(), ids.Project)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	proj := store.Project{
@@ -181,7 +182,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	writeJSON(w, http.StatusCreated, proj)
+	hubapi.WriteJSON(w, http.StatusCreated, proj)
 }
 
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
@@ -214,13 +215,13 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		// RecoveryPolicy overrides fleet per-category failure recovery ladders (SYR-8D5WZ).
 		RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.BranchTemplate != nil {
 		tpl := strings.TrimSpace(*body.BranchTemplate)
 		if err := branchtpl.Validate(tpl); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		proj.BranchTemplate = tpl
@@ -241,7 +242,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		}
 		image, file, err := normalizeProjectContainer(image, file)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		proj.ContainerImage, proj.Containerfile = image, file
@@ -249,7 +250,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	capRaised := false
 	if body.MaxConcurrent != nil {
 		if *body.MaxConcurrent < 0 || *body.MaxConcurrent > 1000 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent must be 0 (no cap) to 1000"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "max_concurrent must be 0 (no cap) to 1000"})
 			return
 		}
 		capRaised = *body.MaxConcurrent == 0 || (proj.MaxConcurrent > 0 && *body.MaxConcurrent > proj.MaxConcurrent)
@@ -258,13 +259,13 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if body.Name != nil {
 		proj.Name = strings.TrimSpace(*body.Name)
 		if proj.Name == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
 			return
 		}
 	}
 	if body.Autonomy != nil {
 		if err := normalizeAutonomy(body.Autonomy); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		proj.Autonomy = *body.Autonomy
@@ -282,7 +283,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if body.DeliveryMode != nil {
 		mode, err := normalizeDeliveryMode(*body.DeliveryMode)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		proj.DeliveryMode = mode
@@ -290,7 +291,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if body.MergeStyle != nil {
 		style := strings.TrimSpace(*body.MergeStyle)
 		if !store.ValidMergeStyle(style) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
 			return
 		}
 		proj.MergeStyle = style
@@ -298,7 +299,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if body.DispatchUnit != nil {
 		unit := store.NormalizeDispatchUnit(*body.DispatchUnit)
 		if unit != "" && !store.ValidDispatchUnit(unit) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or issue"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or issue"})
 			return
 		}
 		proj.DispatchUnit = unit
@@ -310,7 +311,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	routingChanged := false
 	if body.RoutingPolicy != nil {
 		if err := store.ValidateRoutingPolicy(body.RoutingPolicy); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing_policy: " + err.Error()})
 			return
 		}
 		proj.RoutingPolicy = store.NormalizeRoutingPolicy(body.RoutingPolicy)
@@ -318,7 +319,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.RecoveryPolicy != nil {
 		if err := store.ValidateRecoveryPolicy(body.RecoveryPolicy); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recovery_policy: " + err.Error()})
 			return
 		}
 		proj.RecoveryPolicy = store.NormalizeRecoveryPolicy(body.RecoveryPolicy)
@@ -335,7 +336,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if (autopilotTurnedOn || capRaised || routingChanged) && !s.hub.fleetPaused(r.Context()) {
 		s.hub.kickScheduler()
 	}
-	writeJSON(w, http.StatusOK, proj)
+	hubapi.WriteJSON(w, http.StatusOK, proj)
 }
 
 func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
@@ -354,7 +355,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.publish(r.Context(), evs...)
 	s.hub.broadcastFleetUpdate(protocol.FleetKindProjectDeleted, id)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 // --- Project Repo Registry (/api/repos, /api/projects/{id}/repos) ---
@@ -410,13 +411,13 @@ func (s *Server) repoViews(r *http.Request, list []store.Repo, withCheckouts boo
 }
 
 func (s *Server) writeRepoList(w http.ResponseWriter, r *http.Request, list []store.Repo) {
-	writeJSON(w, http.StatusOK, map[string]any{"repos": s.repoViews(r, list, true)})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"repos": s.repoViews(r, list, true)})
 }
 
 func (s *Server) handleListRepos(w http.ResponseWriter, r *http.Request) {
 	list, err := s.store.ListRepos(r.Context(), "")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.writeRepoList(w, r, list)
@@ -430,7 +431,7 @@ func (s *Server) handleListProjectRepos(w http.ResponseWriter, r *http.Request) 
 	}
 	list, err := s.store.ListProjectRepos(r.Context(), projectID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.writeRepoList(w, r, list)
@@ -456,7 +457,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		Hosted    bool   `json:"hosted"`
 		ImportURL string `json:"import_url"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.Hosted {
@@ -480,7 +481,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		if existing.HasProject(projectID) {
-			writeJSON(w, http.StatusOK, existing)
+			hubapi.WriteJSON(w, http.StatusOK, existing)
 			return
 		}
 		if err := s.store.LinkRepoToProject(r.Context(), projectID, existing.ID); err != nil {
@@ -493,28 +494,28 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
-		writeJSON(w, http.StatusCreated, updated)
+		hubapi.WriteJSON(w, http.StatusCreated, updated)
 		return
 	}
 
 	body.RemoteURL = strings.TrimSpace(body.RemoteURL)
 	if body.RemoteURL == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url or repo_id is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url or repo_id is required"})
 		return
 	}
 	body.MergeStyle = strings.TrimSpace(body.MergeStyle)
 	var err error
 	if body.DeliveryMode, err = normalizeDeliveryMode(body.DeliveryMode); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if !store.ValidMergeStyle(body.MergeStyle) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
 		return
 	}
 	pipelineText, err := normalizeRepoPipeline(body.Pipeline)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -535,10 +536,10 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
-		writeJSON(w, http.StatusCreated, updated)
+		hubapi.WriteJSON(w, http.StatusCreated, updated)
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -548,7 +549,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 	}
 	repoSID, err := s.store.NewSID(r.Context(), ids.Repo)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	repo := store.Repo{
@@ -568,7 +569,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
-	writeJSON(w, http.StatusCreated, repo)
+	hubapi.WriteJSON(w, http.StatusCreated, repo)
 }
 
 // normalizeRepoPipeline checks a repo's hub-stored pipeline with the parser the gate
@@ -597,7 +598,7 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !repo.HasProject(projectID) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "repo not found in project"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "repo not found in project"})
 		return
 	}
 	var body struct {
@@ -608,19 +609,19 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		DeliveryMode  *string `json:"delivery_mode"`
 		MergeStyle    *string `json:"merge_style"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.Name != nil {
 		repo.Name = strings.TrimSpace(*body.Name)
 		if repo.Hosted() && !githost.ValidName(repo.Name) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a hosted repo's name is one URL segment: letters, digits, '.', '_' and '-'"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "a hosted repo's name is one URL segment: letters, digits, '.', '_' and '-'"})
 			return
 		}
 	}
 	if body.RemoteURL != nil {
 		if repo.Hosted() && strings.TrimSpace(*body.RemoteURL) != "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a repo Syre hosts has no remote_url: machines get the hub's URL"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "a repo Syre hosts has no remote_url: machines get the hub's URL"})
 			return
 		}
 		repo.RemoteURL = strings.TrimSpace(*body.RemoteURL)
@@ -629,7 +630,7 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 	if body.DefaultBranch != nil {
 		b := strings.TrimSpace(*body.DefaultBranch)
 		if repo.Hosted() && !githost.ValidBranch(b) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid default_branch for a hosted repo"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid default_branch for a hosted repo"})
 			return
 		}
 		branchChanged = b != repo.DefaultBranch
@@ -638,7 +639,7 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 	if body.Pipeline != nil {
 		text, err := normalizeRepoPipeline(*body.Pipeline)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		repo.Pipeline = text
@@ -646,11 +647,11 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 	if body.DeliveryMode != nil {
 		mode, err := normalizeDeliveryMode(*body.DeliveryMode)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		if repo.Hosted() && !hostedDeliveryMode(mode) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": errHostedPRMode.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": errHostedPRMode.Error()})
 			return
 		}
 		repo.DeliveryMode = mode
@@ -658,14 +659,14 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 	if body.MergeStyle != nil {
 		style := strings.TrimSpace(*body.MergeStyle)
 		if !store.ValidMergeStyle(style) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
 			return
 		}
 		repo.MergeStyle = style
 	}
 	if repo.Hosted() && branchChanged && s.hub.mods.githost != nil {
 		if err := s.hub.mods.githost.SetDefaultBranch(r.Context(), repo.ID, repo.DefaultBranch); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "set the hosted repo's default branch: " + err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "set the hosted repo's default branch: " + err.Error()})
 			return
 		}
 	}
@@ -674,7 +675,7 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
-	writeJSON(w, http.StatusOK, repo)
+	hubapi.WriteJSON(w, http.StatusOK, repo)
 }
 
 func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request) {
@@ -690,7 +691,7 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !repo.HasProject(projectID) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "repo not found in project"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "repo not found in project"})
 		return
 	}
 	deleted, err := s.store.UnlinkRepoFromProject(r.Context(), projectID, repoID)
@@ -701,7 +702,7 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 	if deleted {
 		s.hub.publish(r.Context(), events.RepoDeleted{RepoID: repoID})
 		s.hub.broadcastFleetUpdate(protocol.FleetKindRepoDeleted, repoID)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": true})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": true})
 		return
 	}
 	updated, err := s.store.GetRepo(r.Context(), repoID)
@@ -710,7 +711,7 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": false, "repo": updated})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": false, "repo": updated})
 }
 
 // --- Issues ---
@@ -767,7 +768,7 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		}
 		digests = append(digests, digestLineFrom(raw.IssueID, raw.DigestJSON))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"issues": list, "edges": edges, "digests": digests})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"issues": list, "edges": edges, "digests": digests})
 }
 
 // digestLineFrom pulls the board's one-line summary out of a run digest.
@@ -807,11 +808,11 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 		VerifyCmd    string                 `json:"verify_cmd"`
 		Autonomy     store.AutonomyPolicy   `json:"autonomy"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if err := normalizeAutonomy(&body.Autonomy); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	projID := resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(body.ProjectID))
@@ -844,7 +845,7 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 	s.hub.pulseIssueDecompositionCheck(r.Context(), tk)
-	writeJSON(w, http.StatusCreated, tk)
+	hubapi.WriteJSON(w, http.StatusCreated, tk)
 }
 
 func (s *Server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
@@ -874,7 +875,7 @@ func (s *Server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
 			resp["digest"] = d
 		}
 	}
-	writeJSON(w, http.StatusOK, resp)
+	hubapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Issue) {
@@ -918,7 +919,7 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		VerifyCmd    *string                 `json:"verify_cmd"`
 		Autonomy     *store.AutonomyPolicy   `json:"autonomy"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	var projectID, parentID string
@@ -937,16 +938,16 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		parentID = resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(*body.ParentID))
 	}
 	if body.Status != nil && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(*body.Status))) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown status %q", *body.Status)})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown status %q", *body.Status)})
 		return
 	}
 	if body.Slug != nil && strings.TrimSpace(*body.Slug) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slug is required and cannot be empty"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "slug is required and cannot be empty"})
 		return
 	}
 	if body.Autonomy != nil {
 		if err := normalizeAutonomy(body.Autonomy); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 	}
@@ -1021,7 +1022,7 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	if updated.Status == store.IssueStatusReady {
 		s.hub.kickScheduler()
 	}
-	writeJSON(w, http.StatusOK, updated)
+	hubapi.WriteJSON(w, http.StatusOK, updated)
 }
 
 // handleDeleteIssue serves DELETE /api/issues/{id}. A deleted issue's run ends with it:
@@ -1058,7 +1059,7 @@ func (s *Server) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueDeleted, id)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 func (s *Server) handleGetIssueRollup(w http.ResponseWriter, r *http.Request) {
@@ -1068,7 +1069,7 @@ func (s *Server) handleGetIssueRollup(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rollup)
+	hubapi.WriteJSON(w, http.StatusOK, rollup)
 }
 
 func (s *Server) handleGetIssuePacket(w http.ResponseWriter, r *http.Request) {
@@ -1080,7 +1081,7 @@ func (s *Server) handleGetIssuePacket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := pkt.Text()
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"packet": pkt,
 		"text":   text,
 		"tokens": protocol.EstimateTokens(text),
@@ -1106,7 +1107,7 @@ func (s *Server) handleListIssueAttempts(w http.ResponseWriter, r *http.Request)
 			rows[i].Machine = wkr.Name
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"attempts": rows})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"attempts": rows})
 }
 
 func (s *Server) handleListIssueComments(w http.ResponseWriter, r *http.Request) {
@@ -1120,7 +1121,7 @@ func (s *Server) handleListIssueComments(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"comments": comments})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"comments": comments})
 }
 
 func (s *Server) handleCreateIssueComment(w http.ResponseWriter, r *http.Request) {
@@ -1128,7 +1129,7 @@ func (s *Server) handleCreateIssueComment(w http.ResponseWriter, r *http.Request
 	var body struct {
 		Body string `json:"body"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	author := strings.TrimSpace(auditActorFrom(r.Context()).User)
@@ -1145,7 +1146,7 @@ func (s *Server) handleCreateIssueComment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.hub.issueCommented(r.Context(), created.IssueID)
-	writeJSON(w, http.StatusCreated, created)
+	hubapi.WriteJSON(w, http.StatusCreated, created)
 }
 
 func (s *Server) handleRequeueIssue(w http.ResponseWriter, r *http.Request) {
@@ -1154,7 +1155,7 @@ func (s *Server) handleRequeueIssue(w http.ResponseWriter, r *http.Request) {
 		Note string `json:"note"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
-		if !decodeJSON(w, r, &body) {
+		if !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 	}
@@ -1163,7 +1164,7 @@ func (s *Server) handleRequeueIssue(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
+	hubapi.WriteJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) handleCancelIssue(w http.ResponseWriter, r *http.Request) {
@@ -1173,7 +1174,7 @@ func (s *Server) handleCancelIssue(w http.ResponseWriter, r *http.Request) {
 		GraceS int    `json:"grace_s"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
-		if !decodeJSON(w, r, &body) {
+		if !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 	}
@@ -1182,7 +1183,7 @@ func (s *Server) handleCancelIssue(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
+	hubapi.WriteJSON(w, http.StatusOK, updated)
 }
 
 // --- Issue Edges ---
@@ -1198,7 +1199,7 @@ func (s *Server) handleListIssueEdges(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"edges": edges})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"edges": edges})
 }
 
 func (s *Server) handleAddIssueEdge(w http.ResponseWriter, r *http.Request) {
@@ -1206,7 +1207,7 @@ func (s *Server) handleAddIssueEdge(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BlockedByID string `json:"blocked_by_id"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	blockerID := resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(body.BlockedByID))
@@ -1217,7 +1218,7 @@ func (s *Server) handleAddIssueEdge(w http.ResponseWriter, r *http.Request) {
 	edge := store.IssueEdge{IssueID: id, BlockedByID: blockerID, CreatedAt: time.Now().UTC()}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueEdge, edge)
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	writeJSON(w, http.StatusCreated, edge)
+	hubapi.WriteJSON(w, http.StatusCreated, edge)
 }
 
 func (s *Server) handleRemoveIssueEdge(w http.ResponseWriter, r *http.Request) {
@@ -1230,7 +1231,7 @@ func (s *Server) handleRemoveIssueEdge(w http.ResponseWriter, r *http.Request) {
 	edge := store.IssueEdge{IssueID: id, BlockedByID: blockerID}
 	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueEdgeDeleted, edge)
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "issue_id": id, "blocked_by_id": blockerID})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "issue_id": id, "blocked_by_id": blockerID})
 }
 
 // --- Issue Repo Bindings ---
@@ -1246,7 +1247,7 @@ func (s *Server) handleListIssueRepoBindings(w http.ResponseWriter, r *http.Requ
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"repo_bindings": bindings})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"repo_bindings": bindings})
 }
 
 func (s *Server) handlePutIssueRepoBinding(w http.ResponseWriter, r *http.Request) {
@@ -1260,7 +1261,7 @@ func (s *Server) handlePutIssueRepoBinding(w http.ResponseWriter, r *http.Reques
 		BaseBranch   string `json:"base_branch"`
 		TargetBranch string `json:"target_branch"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	b := store.IssueRepoBinding{
@@ -1277,7 +1278,7 @@ func (s *Server) handlePutIssueRepoBinding(w http.ResponseWriter, r *http.Reques
 		s.hub.pulseIssueDecompositionCheck(r.Context(), tk)
 	}
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	writeJSON(w, http.StatusOK, b)
+	hubapi.WriteJSON(w, http.StatusOK, b)
 }
 
 func (s *Server) handleRemoveIssueRepoBinding(w http.ResponseWriter, r *http.Request) {
@@ -1292,7 +1293,7 @@ func (s *Server) handleRemoveIssueRepoBinding(w http.ResponseWriter, r *http.Req
 		return
 	}
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "issue_id": id, "repo_id": repoID})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "issue_id": id, "repo_id": repoID})
 }
 
 // --- External Refs ---
@@ -1308,7 +1309,7 @@ func (s *Server) handleListExternalRefs(w http.ResponseWriter, r *http.Request) 
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"external_refs": refs})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"external_refs": refs})
 }
 
 func (s *Server) handlePutExternalRef(w http.ResponseWriter, r *http.Request) {
@@ -1319,7 +1320,7 @@ func (s *Server) handlePutExternalRef(w http.ResponseWriter, r *http.Request) {
 		URL        string `json:"url"`
 		Version    string `json:"version"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	ref := store.ExternalRef{
@@ -1334,7 +1335,7 @@ func (s *Server) handlePutExternalRef(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.broadcastIssueByID(r.Context(), id)
-	writeJSON(w, http.StatusOK, ref)
+	hubapi.WriteJSON(w, http.StatusOK, ref)
 }
 
 func (s *Server) handleRemoveExternalRef(w http.ResponseWriter, r *http.Request) {
@@ -1343,7 +1344,7 @@ func (s *Server) handleRemoveExternalRef(w http.ResponseWriter, r *http.Request)
 	tracker := strings.TrimSpace(q.Get("tracker"))
 	externalID := strings.TrimSpace(q.Get("external_id"))
 	if tracker == "" || externalID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tracker and external_id query params are required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "tracker and external_id query params are required"})
 		return
 	}
 	if err := s.store.RemoveExternalRef(r.Context(), id, tracker, externalID); err != nil {
@@ -1351,7 +1352,7 @@ func (s *Server) handleRemoveExternalRef(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.broadcastIssueByID(r.Context(), id)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // broadcastIssueByID sends the issue as stored now: its display ID follows its refs
@@ -1369,13 +1370,13 @@ func (s *Server) handleGetWorkerFacts(w http.ResponseWriter, r *http.Request) {
 	wk, err := s.store.GetWorker(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"worker_id":  wk.ID,
 		"name":       wk.Name,
 		"facts":      decodeWorkerFacts(wk.FactsJSON),
@@ -1391,10 +1392,10 @@ func (s *Server) handleListMemory(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := s.store.ListMemory(r.Context(), scope, limit)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"entries": entries})
 }
 
 func (s *Server) handleUpsertMemory(w http.ResponseWriter, r *http.Request) {
@@ -1403,13 +1404,13 @@ func (s *Server) handleUpsertMemory(w http.ResponseWriter, r *http.Request) {
 		Key     string `json:"key"`
 		Summary string `json:"summary"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	body.Key = strings.TrimSpace(body.Key)
 	body.Summary = strings.TrimSpace(body.Summary)
 	if body.Key == "" || body.Summary == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "key and summary are required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "key and summary are required"})
 		return
 	}
 	if strings.TrimSpace(body.Scope) == "" {
@@ -1422,10 +1423,10 @@ func (s *Server) handleUpsertMemory(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt: time.Now().UTC(),
 	}
 	if err := s.store.UpsertMemory(r.Context(), entry); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, entry)
+	hubapi.WriteJSON(w, http.StatusOK, entry)
 }
 
 func (s *Server) handleDeleteMemory(w http.ResponseWriter, r *http.Request) {
@@ -1435,38 +1436,38 @@ func (s *Server) handleDeleteMemory(w http.ResponseWriter, r *http.Request) {
 		scope = "fleet"
 	}
 	if key == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "key is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "key is required"})
 		return
 	}
 	if err := s.store.DeleteMemory(r.Context(), scope, key); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "memory entry not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "memory entry not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleFleetFanOut(w http.ResponseWriter, r *http.Request) {
 	var req FanOutRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	res, err := s.service.FanOutFleet(r.Context(), req)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleUpsertQuotas(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Quotas []store.SubscriptionQuota `json:"quotas"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	for _, q := range body.Quotas {
@@ -1474,17 +1475,17 @@ func (s *Server) handleUpsertQuotas(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := s.store.UpsertSubscriptionQuota(r.Context(), q); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 	}
 	sum, err := s.store.GetUsageSummary(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastJSON(protocol.MsgUsageUpdate, sum)
-	writeJSON(w, http.StatusOK, sum)
+	hubapi.WriteJSON(w, http.StatusOK, sum)
 }
 
 // registerProjectRoutes registers the project, repo, orchestrator memory, quota, session default, work profile and checkout routes.

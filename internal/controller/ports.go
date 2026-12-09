@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -75,13 +76,13 @@ func (s *Server) handleGetWorkerPorts(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	p, fresh, err := s.hub.WorkerPorts(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 		return
 	}
 	if p.Ports == nil {
 		p.Ports = []protocol.ListeningPort{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"worker_id":    id,
 		"ports":        p.Ports,
 		"collected_at": p.CollectedAt,

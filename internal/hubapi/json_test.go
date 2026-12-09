@@ -1,4 +1,4 @@
-package controller
+package hubapi
 
 import (
 	"net/http"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestDecodeJSONBody(t *testing.T) {
+func TestDecodeBody(t *testing.T) {
 	t.Parallel()
 	type body struct {
 		Title string `json:"title"`
@@ -35,7 +35,7 @@ func TestDecodeJSONBody(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.in))
 			w := httptest.NewRecorder()
 			var b body
-			ok := decodeJSONBody(w, r, &b, tc.allowEmpty)
+			ok := decodeBody(w, r, &b, tc.allowEmpty)
 			if ok != tc.ok || (ok && b.Title != tc.title) {
 				t.Fatalf("ok=%v title=%q, want ok=%v title=%q", ok, b.Title, tc.ok, tc.title)
 			}
@@ -49,7 +49,7 @@ func TestDecodeJSONBody(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.Body = http.MaxBytesReader(w, r.Body, 10)
 	var b body
-	if decodeJSON(w, r, &b) || w.Code != http.StatusRequestEntityTooLarge {
+	if DecodeJSON(w, r, &b) || w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized body: status %d", w.Code)
 	}
 }
@@ -63,7 +63,7 @@ func TestWriteJSONWireFormat(t *testing.T) {
 	w := httptest.NewRecorder()
 	// Invalid UTF-8 (e.g. a file name) is replaced rather than producing an empty
 	// response; nil slices are [] (v1: null).
-	writeJSON(w, http.StatusOK, []item{{Name: "bad\xffname"}})
+	WriteJSON(w, http.StatusOK, []item{{Name: "bad\xffname"}})
 	if got, want := w.Body.String(), `[{"name":"bad`+"�"+`name","tags":[]}]`; got != want {
 		t.Fatalf("body = %s, want %s", got, want)
 	}
@@ -72,7 +72,7 @@ func TestWriteJSONWireFormat(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	var none []item
-	writeJSON(w, http.StatusOK, none)
+	WriteJSON(w, http.StatusOK, none)
 	if w.Body.String() != `[]` {
 		t.Fatalf("nil list = %s, want []", w.Body.String())
 	}

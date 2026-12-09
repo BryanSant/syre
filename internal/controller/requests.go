@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -355,7 +356,7 @@ func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	reqs, err := s.store.ListUserRequests(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	v := s.hub.newViewContext()
@@ -363,7 +364,7 @@ func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request) {
 	for _, req := range reqs {
 		views = append(views, s.hub.userRequestView(r.Context(), v, req))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"requests": views})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"requests": views})
 }
 
 func (s *Server) handleResolveRequest(w http.ResponseWriter, r *http.Request) {
@@ -371,27 +372,27 @@ func (s *Server) handleResolveRequest(w http.ResponseWriter, r *http.Request) {
 		Status string `json:"status"`
 		Note   string `json:"note"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	status := strings.TrimSpace(body.Status)
 	if status != store.RequestDone && status != store.RequestDeclined {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `status must be "done" or "declined"`})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": `status must be "done" or "declined"`})
 		return
 	}
 	req, err := s.hub.resolveRequest(r.Context(), r.PathValue("id"), status, strings.TrimSpace(body.Note), "")
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "request not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "request not found"})
 			return
 		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{Action: AuditRequestResolve, WorkerID: req.WorkerID,
 		Message:  fmt.Sprintf("Marked request %s %s", req.SID, status),
 		MetaJSON: auditMeta(map[string]any{"request_id": req.ID, "status": status})})
-	writeJSON(w, http.StatusOK, s.hub.userRequestView(r.Context(), s.hub.newViewContext(), req))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.userRequestView(r.Context(), s.hub.newViewContext(), req))
 }
 
 // handleListFleetEvents serves GET /api/events (newest first).
@@ -417,7 +418,7 @@ func (s *Server) handleListFleetEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	evs, err := s.store.ListFleetEvents(r.Context(), f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if evs == nil {
@@ -427,5 +428,5 @@ func (s *Server) handleListFleetEvents(w http.ResponseWriter, r *http.Request) {
 	if len(evs) == f.Limit {
 		resp["next_cursor"] = evs[len(evs)-1].ID
 	}
-	writeJSON(w, http.StatusOK, resp)
+	hubapi.WriteJSON(w, http.StatusOK, resp)
 }

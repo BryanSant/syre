@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -249,15 +250,15 @@ func listAudit(ctx context.Context, st store.Store, f store.AuditFilter) (AuditL
 func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	f, err := auditFilterFromQuery(r.URL.Query())
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	resp, err := listAudit(r.Context(), s.store, f)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	hubapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleTaskControl serves POST /api/tasks/{id}/control {"enabled": bool}: the
@@ -298,11 +299,11 @@ func decodeControl(w http.ResponseWriter, r *http.Request) (enabled, ok bool) {
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return false, false
 	}
 	if body.Enabled == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
 		return false, false
 	}
 	return *body.Enabled, true
@@ -310,10 +311,10 @@ func decodeControl(w http.ResponseWriter, r *http.Request) (enabled, ok bool) {
 
 func writeLookupError(w http.ResponseWriter, err error, notFound string) {
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": notFound})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": notFound})
 		return
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 }
 
 // controlTarget is the session Take Control / Hand back acts on: a task (chatID "")
@@ -361,7 +362,7 @@ func (s *Server) setControl(w http.ResponseWriter, r *http.Request, tgt controlT
 			s.hub.releaseSessionHolds(ctx, tgt.taskID, "", "handed back by the user")
 		}
 	}
-	writeJSON(w, http.StatusOK, resp)
+	hubapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 // --- MCP ---

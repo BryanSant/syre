@@ -14,6 +14,7 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -331,7 +332,7 @@ func (h *Hub) pushSubscriber() string {
 func (s *Server) handlePushConfig(w http.ResponseWriter, r *http.Request) {
 	pub, _, err := s.hub.vapidKeys(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	subs, _ := s.store.ListDevicePushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
@@ -341,7 +342,7 @@ func (s *Server) handlePushConfig(w http.ResponseWriter, r *http.Request) {
 		endpoints = append(endpoints, sub.Endpoint)
 		_ = json.Unmarshal([]byte(sub.PrefsJSON), &prefs)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"public_key": pub, "endpoints": endpoints, "prefs": prefs})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"public_key": pub, "endpoints": endpoints, "prefs": prefs})
 }
 
 // handlePushSubscribe serves POST /api/push/subscriptions {endpoint, keys:{p256dh,auth}, prefs}.
@@ -355,12 +356,12 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 		} `json:"keys"`
 		Prefs *PushPrefs `json:"prefs"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	desktop := isDesktopEndpoint(body.Endpoint)
 	if !desktop && (!strings.HasPrefix(body.Endpoint, "https://") || body.Keys.P256DH == "" || body.Keys.Auth == "") {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a push subscription needs an https endpoint and its keys"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "a push subscription needs an https endpoint and its keys"})
 		return
 	}
 	prefs := PushPrefs{}
@@ -371,10 +372,10 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 	sub := store.PushSubscription{Endpoint: body.Endpoint, DeviceID: identityFrom(r.Context()).DeviceID(), P256DH: body.Keys.P256DH,
 		Auth: body.Keys.Auth, PrefsJSON: string(raw), UserAgent: shortUA(r.UserAgent())}
 	if err := s.store.UpsertPushSubscription(r.Context(), sub); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // handlePushUnsubscribe serves DELETE /api/push/subscriptions {endpoint}: only this
@@ -383,7 +384,7 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Endpoint string `json:"endpoint"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	subs, _ := s.store.ListDevicePushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
@@ -392,18 +393,18 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 			_ = s.store.DeletePushSubscription(r.Context(), sub.Endpoint)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // handlePushPrefs serves PUT /api/push/prefs: this device's categories and quiet hours.
 func (s *Server) handlePushPrefs(w http.ResponseWriter, r *http.Request) {
 	var prefs PushPrefs
-	if !decodeJSON(w, r, &prefs) {
+	if !hubapi.DecodeJSON(w, r, &prefs) {
 		return
 	}
 	if prefs.Quiet != nil {
 		if _, err := time.LoadLocation(prefs.TimeZone); err != nil || prefs.TimeZone == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "quiet hours need a time zone (an IANA name)"})
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "quiet hours need a time zone (an IANA name)"})
 			return
 		}
 	}
@@ -413,7 +414,7 @@ func (s *Server) handlePushPrefs(w http.ResponseWriter, r *http.Request) {
 		sub.PrefsJSON = string(raw)
 		_ = s.store.UpsertPushSubscription(r.Context(), sub)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "prefs": prefs})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "prefs": prefs})
 }
 
 // handlePushTest serves POST /api/push/test: a test notification to this device's
@@ -421,11 +422,11 @@ func (s *Server) handlePushPrefs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 	subs, err := s.store.ListDevicePushSubscriptions(r.Context(), identityFrom(r.Context()).DeviceID())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if len(subs) == 0 {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "this device has not turned on notifications"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "this device has not turned on notifications"})
 		return
 	}
 	sent := 0
@@ -434,7 +435,7 @@ func (s *Server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 			sent++
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sent": sent, "subscriptions": len(subs)})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"sent": sent, "subscriptions": len(subs)})
 }
 
 func shortUA(ua string) string {

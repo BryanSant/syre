@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -113,28 +114,28 @@ func (s *Server) registerAgentProfileRoutes() {
 func (s *Server) handleListAgentProfiles(w http.ResponseWriter, r *http.Request) {
 	recs, err := s.store.ListAgentProfiles(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	out := make([]protocol.AgentProfile, 0, len(recs))
 	for _, rec := range recs {
 		out = append(out, recordToAgentProfile(rec))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": out})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"profiles": out})
 }
 
 func (s *Server) handleGetAgentProfile(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	rec, err := s.store.GetAgentProfile(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent profile not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "agent profile not found"})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, recordToAgentProfile(rec))
+	hubapi.WriteJSON(w, http.StatusOK, recordToAgentProfile(rec))
 }
 
 type upsertAgentProfileRequest struct {
@@ -187,11 +188,11 @@ func normalizeAgentProfileInputs(req upsertAgentProfileRequest) (protocol.AgentP
 func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request) {
 	var req upsertAgentProfileRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
 	if strings.TrimSpace(req.Name) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
 	prof, skillsJSON, mcpJSON, pluginsJSON := normalizeAgentProfileInputs(req)
@@ -199,7 +200,7 @@ func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request
 	id := store.NewAgentProfileID()
 	sealedSecrets, err := s.hub.sealMCPSecrets(id, req.MCPSecrets)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	created, err := s.store.CreateAgentProfile(r.Context(), store.AgentProfileRecord{
@@ -213,15 +214,15 @@ func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request
 		PluginsJSON:         pluginsJSON,
 	})
 	if errors.Is(err, store.ErrConflict) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastAgentProfilesChanged(r.Context())
-	writeJSON(w, http.StatusCreated, recordToAgentProfile(created))
+	hubapi.WriteJSON(w, http.StatusCreated, recordToAgentProfile(created))
 }
 
 type patchAgentProfileRequest struct {
@@ -237,17 +238,17 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	id := strings.TrimSpace(r.PathValue("id"))
 	existing, err := s.store.GetAgentProfile(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent profile not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "agent profile not found"})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
 	var req patchAgentProfileRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
 	cur := recordToAgentProfile(existing)
@@ -279,7 +280,7 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	// being silently dropped.
 	existingSecrets, err := s.hub.openMCPSecrets(existing.ID, existing.MCPSecretsEncrypted)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if existingSecrets == nil {
@@ -297,7 +298,7 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	prof, skillsJSON, mcpJSON, pluginsJSON := normalizeAgentProfileInputs(merged)
 	sealedSecrets, err := s.hub.sealMCPSecrets(existing.ID, existingSecrets)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	existing.Name = prof.Name
@@ -311,38 +312,38 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 
 	if err := s.store.UpdateAgentProfile(r.Context(), existing); err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastAgentProfilesChanged(r.Context())
-	writeJSON(w, http.StatusOK, recordToAgentProfile(existing))
+	hubapi.WriteJSON(w, http.StatusOK, recordToAgentProfile(existing))
 }
 
 func (s *Server) handleDeleteAgentProfile(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	err := s.store.DeleteAgentProfile(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent profile not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "agent profile not found"})
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.hub.broadcastAgentProfilesChanged(r.Context())
-	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 func (s *Server) handleListAgentSetupBindings(w http.ResponseWriter, r *http.Request) {
 	list, err := s.store.ListAgentSetupBindings(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bindings": list})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"bindings": list})
 }
 
 type upsertAgentSetupRequest struct {
@@ -355,24 +356,24 @@ type upsertAgentSetupRequest struct {
 func (s *Server) handleUpsertAgentSetupBinding(w http.ResponseWriter, r *http.Request) {
 	var req upsertAgentSetupRequest
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
 	req.ScopeType = store.SetupScope(strings.ToLower(strings.TrimSpace(string(req.ScopeType))))
 	req.ScopeID = strings.TrimSpace(req.ScopeID)
 	if !isValidSetupScope(req.ScopeType) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid scope_type: " + string(req.ScopeType)})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid scope_type: " + string(req.ScopeType)})
 		return
 	}
 	if req.ScopeType == store.SetupScopeGlobal && req.ScopeID == "" {
 		req.ScopeID = "default"
 	}
 	if req.ScopeID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "scope_id is required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "scope_id is required"})
 		return
 	}
 	if req.SetupMode != "" && !protocol.IsValidAgentSetupMode(string(req.SetupMode)) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid setup_mode: " + string(req.SetupMode)})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid setup_mode: " + string(req.SetupMode)})
 		return
 	}
 	b := store.AgentSetupBinding{
@@ -383,24 +384,24 @@ func (s *Server) handleUpsertAgentSetupBinding(w http.ResponseWriter, r *http.Re
 		UpdatedAt: time.Now().UTC(),
 	}
 	if err := s.store.UpsertAgentSetupBinding(r.Context(), b); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, b)
+	hubapi.WriteJSON(w, http.StatusOK, b)
 }
 
 func (s *Server) handleDeleteAgentSetupBinding(w http.ResponseWriter, r *http.Request) {
 	scope := store.SetupScope(strings.ToLower(strings.TrimSpace(r.PathValue("scope"))))
 	id := strings.TrimSpace(r.PathValue("id"))
 	if !isValidSetupScope(scope) || id == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid scope and id required"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "valid scope and id required"})
 		return
 	}
 	if err := s.store.DeleteAgentSetupBinding(r.Context(), scope, id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 // ResolveAgentSetup resolves the effective AgentSetupMode and canonical AgentProfile

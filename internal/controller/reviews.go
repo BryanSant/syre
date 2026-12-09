@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/decision"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
@@ -435,11 +436,11 @@ var errBadRequest = errors.New("bad request")
 func writeReviewError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case errors.Is(err, errBadRequest):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": strings.TrimPrefix(err.Error(), errBadRequest.Error()+": ")})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": strings.TrimPrefix(err.Error(), errBadRequest.Error()+": ")})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 }
 
@@ -453,7 +454,7 @@ func (s *Server) handleListReviews(w http.ResponseWriter, r *http.Request) {
 	if all == nil {
 		all = []store.Review{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"reviews": all})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"reviews": all})
 }
 
 // GET /api/review-decisions?project=&days= (decision.Summary; 30 days by default)
@@ -474,7 +475,7 @@ func (s *Server) handleReviewDecisions(w http.ResponseWriter, r *http.Request) {
 		writeReviewError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sum)
+	hubapi.WriteJSON(w, http.StatusOK, sum)
 }
 
 // PUT /api/tasks/{id}/expedite and /api/chats/{id}/expedite {"expedite": true|false}
@@ -483,7 +484,7 @@ func (s *Server) handleExpedite(kind string) http.HandlerFunc {
 		var body struct {
 			Expedite bool `json:"expedite"`
 		}
-		if !decodeJSON(w, r, &body) {
+		if !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 		id := r.PathValue("id")
@@ -506,7 +507,7 @@ func (s *Server) handleExpedite(kind string) http.HandlerFunc {
 			writeReviewError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"review": rv})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"review": rv})
 	}
 }
 
@@ -517,7 +518,7 @@ func (s *Server) handleTaskAcceptance(w http.ResponseWriter, r *http.Request) {
 		writeReviewError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.hub.TaskAcceptance(r.Context(), t))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.TaskAcceptance(r.Context(), t))
 }
 
 // registerReviewRoutes registers the review routes: delivery plans, acceptance, expedite, reviews and review decisions.

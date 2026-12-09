@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/branchtpl"
+	"github.com/BryanSant/syre/internal/hubapi"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -453,9 +454,9 @@ func writeSettingsError(w http.ResponseWriter, err error) {
 	var inv errInvalidSettings
 	switch {
 	case errors.As(err, &inv):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -164,13 +165,13 @@ func (s *Server) handleRequeueTask(w http.ResponseWriter, r *http.Request) {
 	res, err := s.service.RequeueTask(r.Context(), r.PathValue("id"), "")
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 	case errors.Is(err, errRequeueRefused):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case err != nil:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusOK, res)
+		hubapi.WriteJSON(w, http.StatusOK, res)
 	}
 }
 
@@ -408,7 +409,7 @@ func (s *Server) handleListTaskAttempts(w http.ResponseWriter, r *http.Request) 
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, h)
+	hubapi.WriteJSON(w, http.StatusOK, h)
 }
 
 // --- inspect kind=rules -----------------------------------------------------------------

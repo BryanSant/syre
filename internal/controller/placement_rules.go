@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -172,7 +173,7 @@ func (s *Server) handleListPlacementRules(w http.ResponseWriter, r *http.Request
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rules)
+	hubapi.WriteJSON(w, http.StatusOK, rules)
 }
 
 // handleCreatePlacementRule serves POST /api/placement/rules.
@@ -186,17 +187,17 @@ func (s *Server) handleCreatePlacementRule(w http.ResponseWriter, r *http.Reques
 		Evidence        string `json:"evidence"`
 		DurationMinutes int    `json:"duration_minutes"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	cause := causeFrom(r.Context())
 	rule, err := s.hub.createPlacementRule(r.Context(), store.PlacementRule{ScopeKind: body.ScopeKind, ScopeValue: body.ScopeValue,
 		Effect: body.Effect, TargetKind: body.TargetKind, Target: body.Target, Evidence: body.Evidence}, body.DurationMinutes, cause)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusCreated, rule)
+	hubapi.WriteJSON(w, http.StatusCreated, rule)
 }
 
 // handleEndPlacementRule serves POST /api/placement/rules/{id}/end.
@@ -208,7 +209,7 @@ func (s *Server) handleEndPlacementRule(w http.ResponseWriter, r *http.Request) 
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{Action: AuditPlacementRuleEnd, Message: "Ended placement rule " + id})
 	s.hub.kickScheduler()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // placementLogView is a placement log entry as GET /api/placement/log lists it: its
@@ -224,7 +225,7 @@ func (s *Server) handlePlacementLog(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	rows, err := s.store.ListPlacementLog(r.Context(), store.PlacementLogFilter{Subject: q.Get("subject"), Limit: limit})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	out := make([]placementLogView, 0, len(rows))
@@ -234,7 +235,7 @@ func (s *Server) handlePlacementLog(w http.ResponseWriter, r *http.Request) {
 		e.DetailJSON = ""
 		out = append(out, placementLogView{PlacementLogEntry: e, Detail: d})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": out})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"entries": out})
 }
 
 // Audit actions of placement rules.
@@ -380,16 +381,16 @@ func (s *FleetService) inspectPlacement(ctx context.Context, req InspectRequest,
 // says where the work would go and why, dispatching nothing.
 func (s *Server) handleExplainPlacement(w http.ResponseWriter, r *http.Request) {
 	var req DispatchRequest
-	if !decodeJSON(w, r, &req) {
+	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
 	req.DryRun = true
 	res, err := s.service.DispatchTask(r.Context(), req)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // withAccounts makes the scorer pick, on each machine, the agent account the work would

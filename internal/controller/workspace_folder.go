@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -158,7 +159,7 @@ func (s *Server) handleWorkspaceFolders(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	sg, total := s.hub.workspaceSuggestions(ctx)
 	saved, _, _ := s.store.GetSetting(ctx, workspaceFolderSetting)
-	writeJSON(w, http.StatusOK, map[string]any{
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"suggestions": sg,
 		"total":       total,
 		"saved":       saved,
@@ -177,34 +178,34 @@ func (s *Server) handleGetChatWorkFolder(w http.ResponseWriter, r *http.Request)
 	ctx := r.Context()
 	id := r.PathValue("id")
 	if _, err := s.store.GetChatSession(ctx, id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 		return
 	}
 	f, _ := s.store.GetChatWorkFolder(ctx, id)
-	writeJSON(w, http.StatusOK, chatWorkFolderView{ChatID: id, Folder: f, Effective: s.hub.chatWorkFolder(ctx, id)})
+	hubapi.WriteJSON(w, http.StatusOK, chatWorkFolderView{ChatID: id, Folder: f, Effective: s.hub.chatWorkFolder(ctx, id)})
 }
 
 func (s *Server) handleSetChatWorkFolder(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
 	if _, err := s.store.GetChatSession(ctx, id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 		return
 	}
 	var body struct {
 		Folder string `json:"folder"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	f, err := normalizeWorkspaceFolder(body.Folder)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := s.store.SetChatWorkFolder(ctx, id, f); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, chatWorkFolderView{ChatID: id, Folder: f, Effective: s.hub.chatWorkFolder(ctx, id)})
+	hubapi.WriteJSON(w, http.StatusOK, chatWorkFolderView{ChatID: id, Folder: f, Effective: s.hub.chatWorkFolder(ctx, id)})
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -135,10 +136,10 @@ func (s *Server) handleListQuestions(w http.ResponseWriter, r *http.Request) {
 	all := q.Get("status") == "all"
 	views, err := s.hub.questionQueue(r.Context(), all, chatID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"questions": views})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"questions": views})
 }
 
 func (s *Server) handleListQuestionDecisions(w http.ResponseWriter, r *http.Request) {
@@ -150,10 +151,10 @@ func (s *Server) handleListQuestionDecisions(w http.ResponseWriter, r *http.Requ
 	chatID := resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id")))
 	views, err := s.hub.questionDecisions(r.Context(), days, chatID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"questions": views})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"questions": views})
 }
 
 func (s *Server) handleGetQuestion(w http.ResponseWriter, r *http.Request) {
@@ -162,17 +163,17 @@ func (s *Server) handleGetQuestion(w http.ResponseWriter, r *http.Request) {
 		writeQuestionError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.hub.questionView(r.Context(), s.hub.newViewContext(), q, true))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.questionView(r.Context(), s.hub.newViewContext(), q, true))
 }
 
 func writeQuestionError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "question not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "question not found"})
 	case errors.Is(err, errQuestionClosed), errors.Is(err, errThreadBusy), errors.Is(err, errQuestionReverted):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
 }
 
@@ -185,12 +186,12 @@ func (s *Server) questionResponse(w http.ResponseWriter, r *http.Request, q stor
 	if gerr != nil {
 		cur = q
 	}
-	writeJSON(w, http.StatusOK, s.hub.questionView(r.Context(), s.hub.newViewContext(), cur, true))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.questionView(r.Context(), s.hub.newViewContext(), cur, true))
 }
 
 func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 	var body questionAnswerInput
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	q, err := s.hub.answerQuestion(r.Context(), r.PathValue("id"), body)
@@ -204,7 +205,7 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevertQuestion(w http.ResponseWriter, r *http.Request) {
 	var body questionAnswerInput
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	q, err := s.hub.revertQuestion(r.Context(), r.PathValue("id"), body)
@@ -220,7 +221,7 @@ func (s *Server) handleAskAboutQuestion(w http.ResponseWriter, r *http.Request) 
 	var body struct {
 		Text string `json:"text"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	q, err := s.hub.askAboutQuestion(r.Context(), r.PathValue("id"), body.Text)
@@ -275,11 +276,11 @@ func (s *Server) handleSnoozeQuestion(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Minutes int `json:"minutes"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	if body.Minutes < 0 || body.Minutes > 7*24*60 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "minutes must be between 0 and 10080"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "minutes must be between 0 and 10080"})
 		return
 	}
 	q, err := s.hub.snoozeQuestion(r.Context(), r.PathValue("id"), time.Duration(body.Minutes)*time.Minute)
@@ -304,7 +305,7 @@ func (s *Server) handleDismissQuestion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetQuestionSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.hub.questionSettings(r.Context()))
+	hubapi.WriteJSON(w, http.StatusOK, s.hub.questionSettings(r.Context()))
 }
 
 type questionSettingsPutRequest struct {
@@ -320,7 +321,7 @@ type questionSettingsPutRequest struct {
 
 func (s *Server) handlePutQuestionSettings(w http.ResponseWriter, r *http.Request) {
 	var raw questionSettingsPutRequest
-	if !decodeJSON(w, r, &raw) {
+	if !hubapi.DecodeJSON(w, r, &raw) {
 		return
 	}
 	cur := s.hub.questionSettings(r.Context())
@@ -348,10 +349,10 @@ func (s *Server) handlePutQuestionSettings(w http.ResponseWriter, r *http.Reques
 	}
 	out, err := s.hub.saveQuestionSettings(r.Context(), body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	hubapi.WriteJSON(w, http.StatusOK, out)
 }
 
 // --- metrics ----------------------------------------------------------------------------
@@ -490,8 +491,8 @@ func (s *Server) handleQuestionMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := s.hub.questionMetrics(r.Context(), days)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, m)
+	hubapi.WriteJSON(w, http.StatusOK, m)
 }

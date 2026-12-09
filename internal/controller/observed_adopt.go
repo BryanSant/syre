@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/shellquote"
@@ -874,7 +875,7 @@ func fallbackCLIResumeHint(agent, sessionID, cwd string) string {
 
 func (s *Server) handleAdoptObservedTask(w http.ResponseWriter, r *http.Request) {
 	var body AdoptObservedRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, code, err := s.hub.AdoptObservedTask(r.Context(), r.PathValue("id"), body.Mode)
@@ -882,25 +883,25 @@ func (s *Server) handleAdoptObservedTask(w http.ResponseWriter, r *http.Request)
 		if code == 0 {
 			code = http.StatusBadRequest
 		}
-		writeJSON(w, code, map[string]any{"error": err.Error(), "state": res.State})
+		hubapi.WriteJSON(w, code, map[string]any{"error": err.Error(), "state": res.State})
 		return
 	}
-	writeJSON(w, code, res)
+	hubapi.WriteJSON(w, code, res)
 }
 
 func (s *Server) handleCancelPendingAdopt(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	canceled := s.hub.CancelPendingAdopt(id)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": id, "canceled": canceled})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": id, "canceled": canceled})
 }
 
 func (s *Server) handleListPendingAdopts(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"task_ids": s.hub.ListPendingAdopts()})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"task_ids": s.hub.ListPendingAdopts()})
 }
 
 func (s *Server) handleReleaseChat(w http.ResponseWriter, r *http.Request) {
 	var body ReleaseChatRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, code, err := s.hub.ReleaseChat(r.Context(), r.PathValue("id"), body.Force)
@@ -908,28 +909,28 @@ func (s *Server) handleReleaseChat(w http.ResponseWriter, r *http.Request) {
 		if code == 0 {
 			code = http.StatusBadRequest
 		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, code, res)
+	hubapi.WriteJSON(w, code, res)
 }
 
 func (s *Server) handleChatReleaseHint(w http.ResponseWriter, r *http.Request) {
 	res, err := s.hub.ChatReleaseHint(r.Context(), r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
+			hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleReadoptChat(w http.ResponseWriter, r *http.Request) {
 	var body AdoptObservedRequest
-	if requestHasBody(r) && !decodeJSON(w, r, &body) {
+	if hubapi.HasBody(r) && !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	res, code, err := s.hub.ReadoptChat(r.Context(), r.PathValue("id"), body.Mode)
@@ -937,10 +938,10 @@ func (s *Server) handleReadoptChat(w http.ResponseWriter, r *http.Request) {
 		if code == 0 {
 			code = http.StatusBadRequest
 		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, code, res)
+	hubapi.WriteJSON(w, code, res)
 }
 
 // registerObservedRoutes registers the observed session routes: adopt, release, readopt, transcripts and ports.

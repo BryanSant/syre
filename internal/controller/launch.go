@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
@@ -370,16 +371,16 @@ func (s *Server) handleGetSetup(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	saved, err := s.store.GetAllSettings(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	workers, err := s.store.ListWorkers(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	local := s.detectLocal(ctx)
-	writeJSON(w, http.StatusOK, SetupStatus{
+	hubapi.WriteJSON(w, http.StatusOK, SetupStatus{
 		NeedsSetup:      saved[setupCompletedSetting] != "true" && !hasOtherMachine(workers, local.WorkerID),
 		Local:           local,
 		LocalWSLDefault: s.detectLocalWSL(ctx, workers),
@@ -406,7 +407,7 @@ func (s *Server) markSetupCompleted(ctx context.Context) {
 
 func (s *Server) handleDismissSetup(w http.ResponseWriter, r *http.Request) {
 	s.markSetupCompleted(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // handleAddLocalWorker adds the hub's own machine: it attaches a daemon that is already
@@ -418,21 +419,21 @@ func (s *Server) handleAddLocalWorker(w http.ResponseWriter, r *http.Request) {
 	if v.Connected {
 		row, err := s.store.EnsureWorker(ctx, store.Worker{ID: v.WorkerID, Launch: store.LaunchLocal})
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		s.forgetRemoval(ctx, row.ID)
 		s.markSetupCompleted(ctx)
 		s.hub.broadcastWorkerView(ctx, row.ID)
-		writeJSON(w, http.StatusOK, map[string]any{"worker_id": row.ID, "worker_sid": row.SID, "state": "connected"})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"worker_id": row.ID, "worker_sid": row.SID, "state": "connected"})
 		return
 	}
 	if !v.SyredFound {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "syred not found on this machine. " + v.Fix})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "syred not found on this machine. " + v.Fix})
 		return
 	}
 	if v.WorkerID == "" {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": v.Error})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": v.Error})
 		return
 	}
 	row, err := s.store.EnsureWorker(ctx, store.Worker{
@@ -440,16 +441,16 @@ func (s *Server) handleAddLocalWorker(w http.ResponseWriter, r *http.Request) {
 		Launch: store.LaunchLocal,
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.forgetRemoval(ctx, row.ID)
 	s.markSetupCompleted(ctx)
 	if err := s.startWorker(ctx, row); err != nil && !errors.Is(err, errAlreadyStarting) {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"worker_id": row.ID, "worker_sid": row.SID, "state": store.LaunchStateStarting})
+	hubapi.WriteJSON(w, http.StatusAccepted, map[string]any{"worker_id": row.ID, "worker_sid": row.SID, "state": store.LaunchStateStarting})
 }
 
 // handleStartWorker retries starting a configured machine's daemon.
@@ -457,27 +458,27 @@ func (s *Server) handleStartWorker(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	row, err := s.store.GetWorker(ctx, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "worker not found"})
 		return
 	} else if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if row.Launch == store.LaunchManual {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "the hub does not start this machine's syred (it was started by hand); start it on that machine"})
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "the hub does not start this machine's syred (it was started by hand); start it on that machine"})
 		return
 	}
 	if s.hub.IsWorkerConnected(row.ID) {
-		writeJSON(w, http.StatusOK, map[string]any{"worker_id": row.ID, "state": "connected"})
+		hubapi.WriteJSON(w, http.StatusOK, map[string]any{"worker_id": row.ID, "state": "connected"})
 		return
 	}
 	switch err := s.startWorker(ctx, row); {
 	case errors.Is(err, errAlreadyStarting):
-		writeJSON(w, http.StatusAccepted, map[string]any{"worker_id": row.ID, "state": store.LaunchStateStarting})
+		hubapi.WriteJSON(w, http.StatusAccepted, map[string]any{"worker_id": row.ID, "state": store.LaunchStateStarting})
 	case err != nil:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusAccepted, map[string]any{"worker_id": row.ID, "state": store.LaunchStateStarting})
+		hubapi.WriteJSON(w, http.StatusAccepted, map[string]any{"worker_id": row.ID, "state": store.LaunchStateStarting})
 	}
 }
 

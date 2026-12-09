@@ -491,16 +491,16 @@ func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projec
 	ctx := r.Context()
 	gh := s.hub.mods.githost
 	if gh == nil || gh.Dir() == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this hub has no git directory, so it hosts no repos"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "this hub has no git directory, so it hosts no repos"})
 		return
 	}
 	if strings.TrimSpace(req.RemoteURL) != "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a repo Syre hosts has no remote_url (import_url fills it from another repository)"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "a repo Syre hosts has no remote_url (import_url fills it from another repository)"})
 		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if !githost.ValidName(name) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a hosted repo needs a name that is one URL segment: letters, digits, '.', '_' and '-'"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "a hosted repo needs a name that is one URL segment: letters, digits, '.', '_' and '-'"})
 		return
 	}
 	existing, err := s.store.ListRepos(ctx, projectID)
@@ -516,16 +516,16 @@ func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projec
 	}
 	mode, style := strings.TrimSpace(req.DeliveryMode), strings.TrimSpace(req.MergeStyle)
 	if !store.ValidDeliveryMode(mode) || !store.ValidMergeStyle(style) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode or merge_style"})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode or merge_style"})
 		return
 	}
 	if !hostedDeliveryMode(mode) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": errHostedPRMode.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": errHostedPRMode.Error()})
 		return
 	}
 	pipelineText, err := normalizeRepoPipeline(req.Pipeline)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	branch := strings.TrimSpace(req.DefaultBranch)
@@ -533,12 +533,12 @@ func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projec
 		branch = "main"
 	}
 	if !githost.ValidBranch(branch) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid default_branch " + branch})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid default_branch " + branch})
 		return
 	}
 	sid, err := s.store.NewSID(ctx, ids.Repo)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	repo := store.Repo{
@@ -584,17 +584,17 @@ func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projec
 	s.hub.recordAudit(ctx, store.AuditEvent{Action: "repo.hosted.create", Message: "Created hosted repo " + name,
 		MetaJSON: auditMeta(map[string]any{"repo": created.SID, "imported": strings.TrimSpace(req.ImportURL) != ""})})
 	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, created)
-	writeJSON(w, http.StatusCreated, s.repoViews(r, []store.Repo{created}, false)[0])
+	hubapi.WriteJSON(w, http.StatusCreated, s.repoViews(r, []store.Repo{created}, false)[0])
 }
 
 // writeGitHostError maps the git host's errors to status codes.
 func writeGitHostError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, githost.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 	case errors.Is(err, githost.ErrInvalid):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 	}
 }

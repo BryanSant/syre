@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -397,7 +398,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 	ctx := r.Context()
 	var body discoveryClassifyRequest
 	if r.Body != nil && r.ContentLength != 0 {
-		if !decodeJSON(w, r, &body) {
+		if !hubapi.DecodeJSON(w, r, &body) {
 			return
 		}
 	}
@@ -406,7 +407,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 	if len(proposals) == 0 {
 		disc, err := s.collectProjectDiscovery(ctx)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		proposals = disc.Proposals
@@ -414,7 +415,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 
 	existingProjects, err := s.store.ListProjects(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	existingByLower := make(map[string]store.Project, len(existingProjects))
@@ -428,7 +429,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 	}
 
 	if len(proposals) == 0 {
-		writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+		hubapi.WriteJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
 			Mode:   "deterministic",
 			Groups: []ClassifiedProjectGroup{},
 		})
@@ -459,7 +460,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 
 	raw, model, effort, err := s.runDiscoveryClassifier(ctx, classifyProjectsSystemPrompt, string(payloadBytes))
 	if err != nil {
-		writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+		hubapi.WriteJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
 			Mode:           "deterministic",
 			Model:          model,
 			Effort:         effort,
@@ -471,7 +472,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 
 	groups, parseErr := parseClassifiedGroups(raw, proposals, existingByLower)
 	if parseErr != nil {
-		writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+		hubapi.WriteJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
 			Mode:           "deterministic",
 			Model:          model,
 			Effort:         effort,
@@ -481,7 +482,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
+	hubapi.WriteJSON(w, http.StatusOK, ProjectDiscoveryClassifyResponse{
 		Mode:   "ai",
 		Model:  model,
 		Effort: effort,
@@ -586,7 +587,7 @@ type llmDisambiguateOutput struct {
 
 func (s *Server) handleDisambiguateSharedRepo(w http.ResponseWriter, r *http.Request) {
 	var body SharedRepoDisambiguateRequest
-	if !decodeJSON(w, r, &body) {
+	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
 	resp, err := s.disambiguateSharedRepo(r.Context(), body)
@@ -594,7 +595,7 @@ func (s *Server) handleDisambiguateSharedRepo(w http.ResponseWriter, r *http.Req
 		writeWorkError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	hubapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisambiguateRequest) (SharedRepoDisambiguateResponse, error) {
