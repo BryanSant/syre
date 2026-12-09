@@ -17,6 +17,18 @@ import (
 
 // QueueItem is one ready/re-queued issue in the queue's "Up next"
 // conveyor-belt view with its deterministic placement preview and hold/steering state (SYR-0BC4D).
+// QueueWaitReason is why a ready issue in the queue preview is not starting ("" when
+// nothing holds it back).
+type QueueWaitReason string
+
+const (
+	QueueWaitHeld              QueueWaitReason = "held"
+	QueueWaitForReset          QueueWaitReason = "wait_for_reset"
+	QueueWaitNoEligibleMachine QueueWaitReason = "no_eligible_machine"
+	QueueWaitFleetPaused       QueueWaitReason = "fleet_paused"
+	QueueWaitAutopilotPaused   QueueWaitReason = "autopilot_paused"
+)
+
 type QueueItem struct {
 	IssueID            string           `json:"issue_id"`
 	SID                string           `json:"sid"`
@@ -48,7 +60,7 @@ type QueueItem struct {
 	PredictedAgent     string           `json:"predicted_agent,omitempty"`
 	PredictedModel     string           `json:"predicted_model,omitempty"`
 	PredictedEffort    string           `json:"predicted_effort,omitempty"`
-	WaitReason         string           `json:"wait_reason,omitempty"`
+	WaitReason         QueueWaitReason  `json:"wait_reason,omitempty"`
 	WaitDetail         string           `json:"wait_detail,omitempty"`
 	ResetsAt           *time.Time       `json:"resets_at,omitzero"`
 }
@@ -268,7 +280,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			item.Held = true
 			item.HoldID = hd.ID
 			item.HoldSID = hd.SID
-			item.WaitReason = "held"
+			item.WaitReason = QueueWaitHeld
 			item.WaitDetail = hd.Summary
 		} else if tasks, tErr := h.store.ListTasksByIssue(ctx, tk.ID); tErr == nil {
 			for _, t := range tasks {
@@ -276,7 +288,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 					item.Held = true
 					item.HoldID = hd.ID
 					item.HoldSID = hd.SID
-					item.WaitReason = "held"
+					item.WaitReason = QueueWaitHeld
 					item.WaitDetail = hd.Summary
 					break
 				}
@@ -313,7 +325,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 						if rd.WaitForReset {
 							routingWaitForReset = true
 							if item.WaitReason == "" {
-								item.WaitReason = "wait_for_reset"
+								item.WaitReason = QueueWaitForReset
 								item.WaitDetail = rd.Reason
 								item.ResetsAt = rd.ResetsAt
 							}
@@ -357,7 +369,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			dec := providers.decide(agent, accountID, pinnedAgent, eligible)
 			if dec.Wait {
 				if item.WaitReason == "" {
-					item.WaitReason = "wait_for_reset"
+					item.WaitReason = QueueWaitForReset
 					item.ResetsAt = dec.Until
 					if dec.BlockedAgent != "" {
 						item.WaitDetail = dec.BlockedAgent + " disabled or exhausted"
@@ -414,7 +426,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 				})
 				if rd.WaitForReset {
 					if item.WaitReason == "" {
-						item.WaitReason = "wait_for_reset"
+						item.WaitReason = QueueWaitForReset
 						item.WaitDetail = rd.Reason
 						item.ResetsAt = rd.ResetsAt
 					}
@@ -443,16 +455,16 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 				agent = pickAllowedAgent(w, idx)
 			}
 		} else if item.WaitReason == "" {
-			item.WaitReason = "no_eligible_machine"
+			item.WaitReason = QueueWaitNoEligibleMachine
 			item.WaitDetail = rejectionSummary(pout.Rejected)
 		}
 
 		// 4. Pause status if not already held or waiting for reset.
 		if item.WaitReason == "" {
 			if fleetPaused {
-				item.WaitReason = "fleet_paused"
+				item.WaitReason = QueueWaitFleetPaused
 			} else if !isProjectAutopilotPlaying(proj, globalAutopilot, false, h.projectDirectivePaused(ctx, proj.ID)) {
-				item.WaitReason = "autopilot_paused"
+				item.WaitReason = QueueWaitAutopilotPaused
 			}
 		}
 
