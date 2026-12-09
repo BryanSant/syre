@@ -110,11 +110,12 @@ func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.Wait
 	automatic := h.chatAutomatic(ctx, cs)
 	cfg := h.stallConfig(ctx)
 
+	attempt := h.stallAttemptKey(ctx, cs)
 	h.stallLoad(ctx)
 	h.stalls.mu.Lock()
 	r := h.stallRecLocked(chatID)
 	d := &r.doc
-	h.stallAttempt(ctx, d, cs)
+	d.setAttempt(attempt)
 	prev := d.View.Wait
 	extend := prev.Holds(now) && prev.Kind == kind
 	w := &protocol.DeclaredWait{Kind: kind, What: what, Condition: cond, DeclaredAt: now, Until: until}
@@ -161,7 +162,7 @@ func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.Wait
 	if tellCap {
 		d.CapTold = true
 	}
-	view := d.View
+	view := d.snapshot()
 	h.stalls.mu.Unlock()
 	h.stallSave(ctx, chatID)
 
@@ -399,11 +400,12 @@ func (h *Hub) stallAllowWait(ctx context.Context, chatID string, minutes int, re
 	}
 	now := h.stallClock()
 	grant := time.Duration(minutes) * time.Minute
+	attempt := h.stallAttemptKey(ctx, cs)
 	h.stallLoad(ctx)
 	h.stalls.mu.Lock()
 	r := h.stallRecLocked(chatID)
 	d := &r.doc
-	h.stallAttempt(ctx, d, cs)
+	d.setAttempt(attempt)
 	d.WaitGrant += grant
 	w := d.View.Wait
 	switch {
@@ -428,7 +430,7 @@ func (h *Hub) stallAllowWait(ctx context.Context, chatID string, minutes int, re
 	d.CapTold = false
 	d.Floor, d.View.QuietSince, d.PausedFor = now, now, 0
 	d.resetLadder()
-	view := d.View
+	view := d.snapshot()
 	until := w.Until
 	h.stalls.mu.Unlock()
 	h.stallSave(ctx, chatID)

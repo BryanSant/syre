@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -96,6 +98,23 @@ type stallDoc struct {
 	// for time.Duration): see encode and decodeStallDoc.
 	Durs    stallDurs `json:"durs"`
 	JobSeen bool      `json:"job_seen,omitzero"`
+}
+
+// snapshot is a copy of the record's view that shares nothing with it: views are
+// broadcast, listed and marshalled after the monitor's lock is released, while the
+// record's declared wait is changed under it.
+func (d *stallDoc) snapshot() protocol.SessionStall {
+	v := d.View
+	if w := v.Wait; w != nil {
+		c := *w
+		if w.Condition != nil {
+			cond := *w.Condition
+			c.Condition = &cond
+		}
+		c.Extensions = slices.Clone(w.Extensions)
+		v.Wait = &c
+	}
+	return v
 }
 
 // stallInput is what the decision needs about the session at one moment.
@@ -266,8 +285,9 @@ func stallDecide(d *stallDoc, in stallInput) []stallAction {
 
 	var acts []stallAction
 
-	// A declared wait that resolved (or ran out) is acted on first.
-	if w := v.Wait; w != nil && !w.ResolvedAt.IsZero() && !w.Told {
+	// A declared wait that resolved (or ran out) is acted on first, once the session can
+	// be reached: a wake sent to a suspended session or an offline machine is lost.
+	if w := v.Wait; w != nil && !w.ResolvedAt.IsZero() && !w.Told && !in.suspended && !in.offline {
 		w.Told = true
 		switch w.Kind {
 		case protocol.WaitFor:
@@ -551,29 +571,45 @@ func (h *Hub) stallClock() time.Time {
 	return time.Now()
 }
 
-// stallLoad reads the stored records once.
+// stallLoad reads the stored records once (again on the next call when the read fails).
+// The read is done outside h.stalls.mu.
 func (h *Hub) stallLoad(ctx context.Context) {
 	m := &h.stalls
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.loaded || h.store == nil {
+	done := m.loaded || h.store == nil
+	m.mu.Unlock()
+	if done {
 		return
-	}
-	m.loaded = true
-	if m.recs == nil {
-		m.recs = map[string]*stallRec{}
 	}
 	rows, err := h.store.ListSessionStalls(ctx)
 	if err != nil {
 		h.logger.Warn("load stall records failed", "err", err)
 		return
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.loaded {
+		return
+	}
+	m.loaded = true
+	if m.recs == nil {
+		m.recs = map[string]*stallRec{}
+	}
 	for id, js := range rows {
+		live := m.recs[id]
+		if live != nil && live.saved != "" {
+			continue // stored since an earlier load failed: newer than this row
+		}
 		d, err := decodeStallDoc([]byte(js))
 		if err != nil {
 			continue
 		}
-		m.recs[id] = &stallRec{doc: d, saved: js, sent: d.View}
+		if live != nil {
+			// Only heartbeats reached it (after a failed load): keep their progress.
+			live.doc, live.saved, live.sent = d, js, d.snapshot()
+			continue
+		}
+		m.recs[id] = &stallRec{doc: d, saved: js, sent: d.snapshot()}
 	}
 }
 
@@ -693,15 +729,33 @@ func (h *Hub) stallSweep(ctx context.Context) {
 		return
 	}
 	cfg := h.stallConfig(ctx)
+	// Chats are independent, and a step can wait on the network (a forge's CI checks, a
+	// worker send): a few run at once so one slow chat doesn't hold up the rest, nor the
+	// sweep the next tick.
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, stallSweepParallel)
 	for _, id := range ids {
-		h.stallStep(ctx, id, cfg)
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			h.stallStep(ctx, id, cfg)
+		})
 	}
+	wg.Wait()
 }
+
+// stallSweepParallel is how many chats a sweep steps at once.
+const stallSweepParallel = 8
 
 // stallStep advances one chat's record and carries out what it decided.
 func (h *Hub) stallStep(ctx context.Context, chatID string, cfg stallConfig) {
 	now := h.stallClock()
 	cs, err := h.store.GetChatSession(ctx, chatID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		// A failed read says nothing of the chat: its record (and its declared wait) stays.
+		h.logger.Warn("stall: read chat failed", "chat_id", chatID, "err", err)
+		return
+	}
 	// Orchestrator chats (fleet tools) are left out: pulses drive them, and they have no
 	// wait tools to answer a note with.
 	if err != nil || cs.Backend != store.ChatBackendAgent || cs.QuestionID != "" || cs.FleetTools || cs.Status == protocol.ChatStatusReleased {
@@ -732,6 +786,7 @@ func (h *Hub) stallStep(ctx context.Context, chatID string, cfg stallConfig) {
 	}
 	// Declared waits are checked before the decision (the issue store, the forge).
 	h.stallCheckWait(ctx, cs, now)
+	attempt := h.stallAttemptKey(ctx, cs)
 
 	h.stalls.mu.Lock()
 	r := h.stalls.recs[chatID]
@@ -754,9 +809,9 @@ func (h *Hub) stallStep(ctx context.Context, chatID string, cfg stallConfig) {
 	}
 	d := &r.doc
 	d.View.ChatID, d.View.TaskID, d.View.IssueID = cs.ID, cs.TaskID, cs.IssueID
-	h.stallAttempt(ctx, d, cs)
+	d.setAttempt(attempt)
 	acts := stallDecide(d, in)
-	view := d.View
+	view := d.snapshot()
 	changed := stallViewChanged(r.sent, view)
 	if changed {
 		r.sent = view
@@ -808,7 +863,7 @@ func (h *Hub) stallSave(ctx context.Context, chatID string) {
 		return
 	}
 	r.doc.View.At = now
-	view := r.doc.View
+	view := r.doc.snapshot()
 	if view.State == "" || view.Wait.Holds(now) {
 		view.State = protocol.StallDeclared
 		r.doc.View.State = view.State
@@ -891,14 +946,19 @@ func (h *Hub) chatAutomatic(ctx context.Context, cs store.ChatSession) bool {
 	return cs.Origin == store.ChatOriginOrchestrator || cs.Origin == store.ChatOriginAutopilot
 }
 
-// stallAttempt starts the declared-waiting count over when the attempt changes.
-func (h *Hub) stallAttempt(ctx context.Context, d *stallDoc, cs store.ChatSession) {
-	key := cs.TaskID
+// stallAttemptKey names cs's attempt: its issue's attempt, else its task. It reads the
+// store, so it is called before h.stalls.mu is taken.
+func (h *Hub) stallAttemptKey(ctx context.Context, cs store.ChatSession) string {
 	if cs.IssueID != "" {
 		if tk, err := h.store.GetIssue(ctx, cs.IssueID); err == nil {
-			key = fmt.Sprintf("%s#%d", tk.ID, tk.Attempt)
+			return fmt.Sprintf("%s#%d", tk.ID, tk.Attempt)
 		}
 	}
+	return cs.TaskID
+}
+
+// setAttempt starts the declared-waiting count over when the attempt changes.
+func (d *stallDoc) setAttempt(key string) {
 	if key != d.Attempt {
 		d.Attempt, d.WaitedFor, d.WaitGrant, d.CapTold = key, 0, 0, false
 	}

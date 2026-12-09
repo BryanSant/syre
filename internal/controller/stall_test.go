@@ -1,7 +1,10 @@
 package controller
 
 import (
+	"context"
 	"encoding/json/v2"
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -490,5 +493,84 @@ func TestStallProgressMovesBySkewNotDelay(t *testing.T) {
 	h.stallOnProgress(t.Context(), report(), 10*time.Minute, stallT0.Add(10*time.Minute), stallT0.Add(time.Second))
 	if r := h.stalls.recs["c1"]; !r.progress.StreamAt.Equal(stream.Add(-10*time.Minute)) || !r.progressAt.Equal(stallT0) {
 		t.Fatalf("a fast machine: stream %v judged as of %v, want %v as of %v", r.progress.StreamAt, r.progressAt, stream.Add(-10*time.Minute), stallT0)
+	}
+}
+
+// A resolved wait_for is not told while the session can't be reached (suspended, or its
+// machine offline): the wake waits for it, and goes out once it is back.
+func TestStallWakeWaitsForAReachableSession(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"offline", "suspended"} {
+		r := newStallRun(t, stallInput{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
+		r.at(0)
+		r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
+			ResolvedAt: stallT0.Add(5 * time.Minute), Outcome: protocol.WaitMet, Detail: "it is 12:05",
+			Condition: &protocol.WaitCondition{Kind: protocol.ConditionTime, At: stallT0.Add(5 * time.Minute)}}
+		r.in.offline, r.in.suspended = cut == "offline", cut == "suspended"
+		r.through(5, 30)
+		if len(r.acts) != 0 || r.doc.View.Wait.Told {
+			t.Fatalf("%s: woke an unreachable session: %v", cut, r.kinds())
+		}
+		r.in.offline, r.in.suspended = false, false
+		if acts := r.at(31); len(acts) != 1 || acts[0].kind != actWake {
+			t.Fatalf("%s: no wake once reachable: %+v", cut, acts)
+		}
+	}
+}
+
+// A wake that did not go out is untold, so the next sweep tries again; a wait declared
+// since is left alone.
+func TestStallUntellRetriesOnlyTheSameWait(t *testing.T) {
+	t.Parallel()
+	h := &Hub{}
+	w := &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Told: true}
+	h.stalls.mu.Lock()
+	h.stallRecLocked("c1").doc.View.Wait = w
+	h.stalls.mu.Unlock()
+	h.stallUntell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0.Add(-time.Minute)})
+	if !w.Told {
+		t.Fatal("untold a newer wait")
+	}
+	h.stallUntell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0})
+	if w.Told {
+		t.Fatal("the undelivered wake stays told")
+	}
+}
+
+// A view handed out shares nothing with the record: changing the record's wait (under the
+// lock) does not change a view being marshalled outside it.
+func TestStallSnapshotSharesNoWait(t *testing.T) {
+	t.Parallel()
+	d := stallDoc{View: protocol.SessionStall{ChatID: "c1", Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0,
+		Condition:  &protocol.WaitCondition{Kind: protocol.ConditionJob, Job: "make"},
+		Extensions: []protocol.WaitExtension{{At: stallT0, Until: stallT0}}}}}
+	v := d.snapshot()
+	d.View.Wait.Until, d.View.Wait.Told, d.View.Wait.Condition.Job = stallT0.Add(time.Hour), true, "npm"
+	d.View.Wait.Extensions[0].Until = stallT0.Add(time.Hour)
+	if v.Wait == d.View.Wait || !v.Wait.Until.Equal(stallT0) || v.Wait.Told || v.Wait.Condition.Job != "make" || !v.Wait.Extensions[0].Until.Equal(stallT0) {
+		t.Fatalf("the view changed with the record: %+v", v.Wait)
+	}
+}
+
+// chatReadFails is a store whose chat reads fail (not "not found": a transient error).
+type chatReadFails struct{ store.Store }
+
+func (chatReadFails) GetChatSession(context.Context, string) (store.ChatSession, error) {
+	return store.ChatSession{}, errors.New("database is locked")
+}
+
+// A failed read of the chat keeps its record (and its declared wait); only a chat that is
+// gone is forgotten.
+func TestStallStepKeepsTheRecordOnAReadError(t *testing.T) {
+	t.Parallel()
+	h := &Hub{store: chatReadFails{}, logger: slog.New(slog.DiscardHandler)}
+	h.stalls.mu.Lock()
+	h.stallRecLocked("c1").doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(time.Hour)}
+	h.stalls.mu.Unlock()
+	h.stallStep(context.Background(), "c1", testStallConfig())
+	h.stalls.mu.Lock()
+	defer h.stalls.mu.Unlock()
+	if r := h.stalls.recs["c1"]; r == nil || r.doc.View.Wait == nil {
+		t.Fatal("a transient read error forgot the chat's declared wait")
 	}
 }

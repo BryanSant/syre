@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -38,8 +39,11 @@ func (h *Hub) stallAct(ctx context.Context, cs store.ChatSession, v protocol.Ses
 		case noteNewTurn:
 			h.stallSendNote(ctx, cs.ID, a.text)
 		case noteSteer:
-			h.stallSteer(ctx, cs, a.text, a.id)
-			notice += " (delivered into the running turn)"
+			if err := h.stallSteer(ctx, cs, a.text, a.id); err != nil {
+				notice += " (not delivered: " + err.Error() + ")"
+			} else {
+				notice += " (delivered into the running turn)"
+			}
 		case noteHeld:
 			notice += " (not delivered: this agent takes no message during a turn)"
 		case noteOff:
@@ -55,12 +59,18 @@ func (h *Hub) stallAct(ctx context.Context, cs store.ChatSession, v protocol.Ses
 		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, protocol.AgentChatControl{ChatID: cs.ID, Cancel: true})
 		}
-	case actWake:
-		h.stallAudit(ctx, cs, AuditStallWaitResolved, fmt.Sprintf("Woke chat %s: %s", cs.SID, strings.TrimPrefix(a.text, eventNotePrefix+" ")), v, map[string]any{"outcome": a.reason})
-		h.stallDeliver(ctx, cs, a.text)
-	case actTell:
-		h.stallAudit(ctx, cs, AuditStallWaitResolved, fmt.Sprintf("Told chat %s: %s", cs.SID, strings.TrimPrefix(a.text, eventNotePrefix+" ")), v, map[string]any{"outcome": a.reason})
-		h.stallDeliver(ctx, cs, a.text)
+	case actWake, actTell:
+		if err := h.stallDeliver(ctx, cs, a.text); err != nil {
+			// Not told: the next sweep tries again.
+			h.logger.Info("stall wake not delivered", "chat_id", cs.ID, "err", err)
+			h.stallUntell(cs.ID, v.Wait)
+			return
+		}
+		verb := "Woke"
+		if a.kind == actTell {
+			verb = "Told"
+		}
+		h.stallAudit(ctx, cs, AuditStallWaitResolved, fmt.Sprintf("%s chat %s: %s", verb, cs.SID, strings.TrimPrefix(a.text, eventNotePrefix+" ")), v, map[string]any{"outcome": a.reason})
 	case actOrchestrator:
 		h.stallWakeOrchestrator(ctx, cs, v, a.text)
 	case actEnd:
@@ -108,23 +118,45 @@ func (h *Hub) stallSendTurn(ctx context.Context, chatID, turnID, text string) {
 	}
 }
 
+// errStallNotSteered is a steer with no running turn or no connection to take it.
+var errStallNotSteered = errors.New("no running turn on a connected machine to steer into")
+
 // stallSteer delivers text into the running turn (engines that take it).
-func (h *Hub) stallSteer(ctx context.Context, cs store.ChatSession, text, steerID string) {
+func (h *Hub) stallSteer(ctx context.Context, cs store.ChatSession, text, steerID string) error {
 	rt := h.chatRT(cs.ID)
 	rt.mu.Lock()
 	turnID := rt.turnID
 	rt.mu.Unlock()
 	wc := h.workerConnFor(cs.WorkerID)
 	if wc == nil || turnID == "" {
-		return
+		return errStallNotSteered
+	}
+	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{ChatID: cs.ID, TurnID: turnID, Text: text, Steer: true, SteerID: steerID}) {
+		return errStallNotSteered
 	}
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: text}, emitOpts{})
-	h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{ChatID: cs.ID, TurnID: turnID, Text: text, Steer: true, SteerID: steerID})
+	return nil
+}
+
+// stallUntell marks wait (the one a wake was decided for) as not told yet, so the next
+// sweep delivers it again; a wait declared since is left alone.
+func (h *Hub) stallUntell(chatID string, wait *protocol.DeclaredWait) {
+	if wait == nil {
+		return
+	}
+	h.stalls.mu.Lock()
+	defer h.stalls.mu.Unlock()
+	if r := h.stalls.recs[chatID]; r != nil {
+		if w := r.doc.View.Wait; w != nil && w.DeclaredAt.Equal(wait.DeclaredAt) && w.Kind == wait.Kind {
+			w.Told = false
+		}
+	}
 }
 
 // stallDeliver tells the session something now: a new turn between turns; mid-turn,
-// steered in where the engine takes it, else as the next prompt when the turn ends.
-func (h *Hub) stallDeliver(ctx context.Context, cs store.ChatSession, text string) {
+// steered in where the engine takes it, else as the next prompt when the turn ends. An
+// error says it did not go out.
+func (h *Hub) stallDeliver(ctx context.Context, cs store.ChatSession, text string) error {
 	rt := h.chatRT(cs.ID)
 	rt.mu.Lock()
 	mid := rt.turnActive || rt.turnID != ""
@@ -134,13 +166,12 @@ func (h *Hub) stallDeliver(ctx context.Context, cs store.ChatSession, text strin
 	rt.mu.Unlock()
 	switch {
 	case !mid:
-		if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: ids.UUID()}); err != nil {
-			h.logger.Info("stall message not delivered", "chat_id", cs.ID, "err", err)
-		}
+		return h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: ids.UUID()})
 	case protocol.EngineCanSteer(cs.Agent):
-		h.stallSteer(ctx, cs, text, "tell-"+ids.UUID())
+		return h.stallSteer(ctx, cs, text, "tell-"+ids.UUID())
 	default:
 		h.stallNotice(ctx, cs.ID, "Syre queued a message for the end of the turn: "+strings.TrimPrefix(text, eventNotePrefix+" "))
+		return nil
 	}
 }
 
