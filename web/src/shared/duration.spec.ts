@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absoluteTime, formatDuration, timeAgo } from './duration';
+import { absoluteTime, elapsedSince, formatDuration, timeAgo } from './duration';
 
 describe('formatDuration', () => {
   it('reads 90 seconds as 1m 30s, in at most two units', () => {
@@ -38,5 +38,22 @@ describe('timeAgo', () => {
     expect(timeAgo(undefined, now)).toBe('');
     expect(timeAgo('garbage', now)).toBe('');
     expect(absoluteTime(undefined)).toBe('');
+  });
+
+  it('takes an epoch ms as well as a wire time', () => {
+    expect(timeAgo(now - 15 * 60_000, now)).toBe('15 min ago');
+    expect(timeAgo(0, now)).toBe('');
+  });
+});
+
+describe('elapsedSince', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  it('says how long it has gone on, coarse, and nothing for an unknown start', () => {
+    expect(elapsedSince('2026-12-06T12:00:00Z', now)).toBe('0s');
+    expect(elapsedSince('2026-12-06T11:59:15Z', now)).toBe('45s');
+    expect(elapsedSince(now - 125 * 60_000, now)).toBe('2h 5m');
+    expect(elapsedSince('2026-12-06T12:00:05Z', now)).toBe('0s');
+    expect(elapsedSince(undefined, now)).toBe('');
+    expect(elapsedSince('garbage', now)).toBe('');
   });
 });

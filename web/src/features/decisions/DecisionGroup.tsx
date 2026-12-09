@@ -28,7 +28,7 @@ export function DecisionGroup(props: DecisionGroupProps) {
   );
 
   const busy = createMemo(
-    () => submitting() || groupQuestions().some((q) => app.questions.isBusy(q.id)),
+    () => submitting() || groupQuestions().some((q) => app.questions.busy.has(q.id)),
   );
 
   const toggleAnswer = () => {

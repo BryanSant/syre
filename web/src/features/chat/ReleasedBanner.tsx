@@ -1,7 +1,8 @@
 import { SyPopover } from '../../shared/Popover';
-import { Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { AdoptObservedResult } from '../../core/models/control.models';
+import { createCopied } from '../../shared/copied';
 import { Icon } from '../../shared/Icon';
 import { Tooltip } from '../../shared/Tooltip';
 
@@ -20,13 +21,12 @@ export interface ReleasedBannerProps {
 export function ReleasedBanner(props: ReleasedBannerProps) {
   const app = useApp();
 
-  const [copied, setCopied] = createSignal<'sid' | 'cmd' | null>(null);
+  const { copied, copy } = createCopied<'sid' | 'cmd'>();
   const [busy, setBusy] = createSignal(false);
   const [conflictOpen, setConflictOpen] = createSignal(false);
   const [conflict, setConflict] = createSignal<AdoptObservedResult | null>(null);
   const [error, setError] = createSignal('');
 
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const hint = createMemo(() => app.handoff.releaseHint(props.chatId));
   const effectiveSessionId = createMemo(() => hint()?.session_id || props.sessionId || '');
@@ -40,31 +40,10 @@ export function ReleasedBanner(props: ReleasedBannerProps) {
     },
   );
 
-  onSettled(() => () => {
-    if (copyTimer) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-  });
-
   const closeConflict = () => {
     setConflictOpen(false);
     setConflict(null);
     setError('');
-  };
-
-  const copy = async (kind: 'sid' | 'cmd', text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(kind);
-      if (copyTimer) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyTimer = null;
-        setCopied((cur) => (cur === kind ? null : cur));
-      }, 1600);
-    } catch {
-      // ignore clipboard denial
-    }
   };
 
   const onReadopt = async (ev: MouseEvent) => {

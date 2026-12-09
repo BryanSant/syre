@@ -7,7 +7,6 @@ import {
   type UserRequest,
   VETO_REASONS,
   type Veto,
-  formatDuration,
   requestImpact,
   resourceLabel,
 } from '../models/control.models';
@@ -17,12 +16,13 @@ import {
   type QuestionView,
   isPending,
 } from '../models/question.models';
+import { shortSha } from '../../shared/digest';
+import { elapsedSince, formatDuration, timeAgo } from '../../shared/duration';
 import type { ControlStore } from './control.store';
 import type { FleetStore } from './fleet.store';
 import type { QuestionsStore } from './questions.store';
 import {
   activeCountdownDeadlineMs,
-  formatSince,
   graceCountdown,
   graceCountdownLabel,
   hasProposalReview,
@@ -152,7 +152,7 @@ export interface DecisionEntry {
 
 /** One line for a runbook application awaiting approval: "Runbook api@1a2b3c4d to production". */
 export function runbookTitle(a: ApplicationView): string {
-  return `Runbook ${a.repo}@${a.sha.slice(0, 8)} to ${a.environment}`;
+  return `Runbook ${a.repo}@${shortSha(a.sha)} to ${a.environment}`;
 }
 
 /** One line for a deploy awaiting approval: "Deploy rl7qk3m to production". */
@@ -162,7 +162,7 @@ export function deployTitle(d: DeployView): string {
 
 /** One line for a shells reminder's list: machine, how long idle, and the policy note. */
 export function shellsMeta(r: ShellReminder, machine: string | undefined, now = Date.now()): string {
-  return [machine, `idle ${formatSince(r.idle_since, now)}`, r.note].filter(Boolean).join(' · ');
+  return [machine, `idle ${elapsedSince(r.idle_since, now)}`, r.note].filter(Boolean).join(' · ');
 }
 
 /** A veto's reason label and note. */
@@ -179,7 +179,7 @@ export function vetoEscalated(v: Veto, now = Date.now()): boolean {
 /** One line for what an override request asks: "Lift hold h… on mac for 30m". */
 export function overrideTitle(o: OverrideRequest, machine?: string, hold?: Hold): string {
   const where = machine || 'the machine';
-  const dur = formatDuration(o.duration_seconds);
+  const dur = formatDuration(o.duration_seconds * 1000, { coarse: true });
   switch (o.scope_kind) {
     case 'policy':
       return `Suspend ${o.rules?.join(', ') || 'policy rules'} on ${where} for ${dur}`;
@@ -578,7 +578,7 @@ export class DecisionsStore {
       const names = workerNames();
       const byId = this.work.byId();
       const holds = this.holds();
-      const ago = (iso: string) => `${formatSince(iso, now)} ago`;
+      const ago = (iso: string) => timeAgo(iso, now);
       const escalated: DecisionEntry[] = [];
       const waiting: DecisionEntry[] = [];
       for (const v of this.vetoes()) {
@@ -615,7 +615,7 @@ export class DecisionsStore {
           ownership: 'waiting_on_you',
           tag: 'P2',
           title: overrideTitle(o, machine, holds.find((h) => h.id === o.hold_id)),
-          meta: ['override', 'orchestrator', machine, formatDuration(o.duration_seconds), ago(o.created_at)]
+          meta: ['override', 'orchestrator', machine, formatDuration(o.duration_seconds * 1000, { coarse: true }), ago(o.created_at)]
             .filter(Boolean)
             .join(' · '),
           at: o.created_at,
@@ -829,7 +829,7 @@ export class DecisionsStore {
         : 'waiting_on_you';
     const decidedSummary = !pending
       ? q.answer?.label || q.answer?.text || 'answered'
-      : `blocked ${formatSince(q.blocked_since, now)}`;
+      : `blocked ${elapsedSince(q.blocked_since, now)}`;
     const hasProposal = hasProposalReview(q);
     const proposalChoice = hasProposal ? proposalChoiceLabel(q.delegation) : undefined;
     const proposalSource = hasProposal
@@ -883,7 +883,7 @@ export class DecisionsStore {
       ownership: pending ? 'waiting_on_you' : 'decided',
       tag: 'P2',
       title: r.description,
-      meta: ['request', who, r.chat_sid, machine, resourceLabel(r.resource), `blocked ${formatSince(r.created_at, now)}`]
+      meta: ['request', who, r.chat_sid, machine, resourceLabel(r.resource), `blocked ${elapsedSince(r.created_at, now)}`]
         .filter(Boolean)
         .join(' · '),
       at: r.created_at,

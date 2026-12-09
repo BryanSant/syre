@@ -20,6 +20,7 @@ import {
   windowName,
 } from '../../../core/models/agent-usage';
 import type { FSEntry } from '../../../core/models/syre.models';
+import { formatBytes } from '../../../shared/format-bytes';
 import { Icon } from '../../../shared/Icon';
 import { ALL_MACHINES, type MachineTarget } from '../../../shared/machines/machine-target';
 import { Tooltip } from '../../../shared/Tooltip';
@@ -109,12 +110,6 @@ function loadDraft(sessionId: string): string {
   } catch {
     return '';
   }
-}
-
-function formatBytes(size: number): string {
-  if (size < 1024) return `${size}B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)}KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)}MB`;
 }
 
 export interface ChatComposerProps {

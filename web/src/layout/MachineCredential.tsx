@@ -2,24 +2,13 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from
 import { useApp } from '../core/app-context';
 import type { MachineCredentialInfo, Worker } from '../core/models/syre.models';
 import { displayId } from '../shared/DisplayId';
+import { timeAgo } from '../shared/duration';
 
 const SOURCE_LABELS: Record<string, string> = {
   join: 'joined with a code',
   local: 'installed by the hub',
   ssh: 'installed over ssh',
 };
-
-/** "3m ago" style relative time. */
-export function ago(iso: string | undefined, now = Date.now()): string {
-  if (!iso) return 'never';
-  const t = new Date(iso).getTime();
-  if (isNaN(t)) return iso;
-  const s = Math.max(0, Math.floor((now - t) / 1000));
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
 
 function sourceLabel(src: string): string {
   return SOURCE_LABELS[src] ?? src;
@@ -126,8 +115,8 @@ export function MachineCredential(props: MachineCredentialProps) {
                     <span class="font-mono-ide">{displayId(c.sid)}</span>
                     <span class="text-[var(--sy-text-muted)]">
                       {' '}
-                      · {sourceLabel(c.source)} · issued {ago(c.created_at)} · last used{' '}
-                      {ago(c.last_used_at)}
+                      · {sourceLabel(c.source)} · issued {timeAgo(c.created_at) || 'never'} · last used{' '}
+                      {timeAgo(c.last_used_at) || 'never'}
                     </span>
                   </div>
                 )}

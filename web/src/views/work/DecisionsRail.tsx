@@ -232,7 +232,7 @@ export function DecisionsRail(props: DecisionsRailProps) {
                             type="button"
                             class="sy-btn sy-btn-sm shrink-0"
                             data-testid={`hold-release-${h().sid}`}
-                            disabled={app.control.isBusy(h().id)}
+                            disabled={app.control.busy.has(h().id)}
                             onClick={() => void app.control.releaseHold(h())}
                           >
                             Release

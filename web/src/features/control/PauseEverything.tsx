@@ -62,7 +62,7 @@ export function PauseEverything(props: PauseEverythingProps) {
               type="button"
               class="sy-btn sy-btn-sm text-[var(--sy-text-muted)]"
               data-testid="pause-everything"
-              disabled={app.control.isBusy('fleet')}
+              disabled={app.control.busy.has('fleet')}
               onClick={() => setConfirming(true)}
               aria-label="Pause everything"
             >
@@ -77,7 +77,7 @@ export function PauseEverything(props: PauseEverythingProps) {
             type="button"
             class="sy-btn sy-btn-sm text-[var(--sy-violet)] bg-[var(--sy-violet-soft)]"
             data-testid="resume-everything"
-            disabled={app.control.isBusy('fleet')}
+            disabled={app.control.busy.has('fleet')}
             onClick={() => void app.control.resumeEverything()}
             aria-label="Resume everything"
           >
@@ -92,7 +92,7 @@ export function PauseEverything(props: PauseEverythingProps) {
           type="button"
           class="sy-btn sy-btn-sm text-[var(--sy-text-muted)]"
           data-testid="stop-everything"
-          disabled={app.control.isBusy('fleet')}
+          disabled={app.control.busy.has('fleet')}
           onClick={openStopConfirm}
           aria-label="Stop everything"
         >
@@ -229,7 +229,7 @@ export function PausedBanner() {
           <button
             type="button"
             class="sy-btn sy-btn-sm sy-btn-soft"
-            disabled={app.control.isBusy('fleet')}
+            disabled={app.control.busy.has('fleet')}
             onClick={() => void app.control.resumeEverything()}
           >
             <Icon name="play" size={10} />

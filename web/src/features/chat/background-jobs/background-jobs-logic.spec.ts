@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SessionActivity } from '../../../core/models/activity.models';
 import { ActivityNode } from '../../../core/models/activity.models';
-import { JOB_LINGER_MS, detailFingerprint, elapsedText, endedWord, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, subagentDotState, visibleJobs } from './background-jobs-logic';
+import { JOB_LINGER_MS, detailFingerprint, endedWord, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, subagentDotState, visibleJobs } from './background-jobs-logic';
 import type { NodeDetail } from '../../../core/models/activity.models';
 
 const NOW = Date.parse('2026-11-29T16:00:00Z');
@@ -79,11 +79,10 @@ describe('background jobs logic', () => {
     expect(r.startKnown).toBe(false);
   });
 
-  it('summarises and times jobs in words', () => {
+  it('summarises jobs in words', () => {
     const rows = jobRows(activity({ nodes: [shell(1, { state: 'running' }), shell(2), agent('a')] }), NOW);
     expect(jobsSummary(rows)).toBe('1 agent · 2 shells, 1 running');
     expect(jobsSummary([])).toBe('Nothing running');
-    expect([8_000, 192_000, 2 * 3600_000 + 5 * 60_000, 3 * 86400_000].map(elapsedText)).toEqual(['8s', '3m 12s', '2h 5m', '3d']);
   });
 });
 

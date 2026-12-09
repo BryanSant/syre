@@ -3,8 +3,8 @@ import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { VETO_REASONS, type VetoReason, causeLine } from '../../core/models/control.models';
 import { deliveryOutcomeLine } from '../../core/models/review.models';
 import { routeSid } from '../../core/routing/sid-links';
-import { formatSince } from '../../core/state/questions-logic';
 import { useApp } from '../../core/app-context';
+import { timeAgo } from '../../shared/duration';
 import { AdoptButton } from '../../features/control/AdoptButton';
 import { shortWhen } from '../../features/control/PauseEverything';
 import { sessionActions } from '../../features/control/SessionControls';
@@ -49,7 +49,7 @@ export function MobileSession() {
 
   const busy = createMemo(() => {
     const it = item();
-    return !!it && app.control.isBusy(it.id);
+    return !!it && app.control.busy.has(it.id);
   });
 
   const cause = createMemo(() => {
@@ -171,7 +171,7 @@ export function MobileSession() {
             </div>
             <div class="px-4 pt-1 flex flex-wrap items-center gap-x-1.5 fs-12.5 text-[var(--sy-text-secondary)]">
               <span>
-                {displayId(it().sid)} · {it().machine} · started {formatSince(it().createdAt)} ago
+                {displayId(it().sid)} · {it().machine} · started {timeAgo(it().createdAt)}
                 {it().origin === 'orchestrator' ? ' by the orchestrator' : ''}
               </span>
               <Show when={tokenTotals()}>
@@ -255,7 +255,7 @@ export function MobileSession() {
                       type="button"
                       class="sy-btn sy-btn-soft h-[44px] text-[var(--sy-amber)]"
                       data-testid="mobile-release"
-                      disabled={app.control.isBusy(h().id)}
+                      disabled={app.control.busy.has(h().id)}
                       onClick={() => void app.control.releaseHold(h())}
                     >
                       Release hold

@@ -1,7 +1,6 @@
 import {  describe, expect, it } from 'vitest';
 import { QuestionView } from '../../core/models/question.models';
 import { 
-  formatSince,
   groupQuestions,
   moveIndex,
   queueKey,
@@ -140,10 +139,7 @@ describe('questions logic', () => {
     expect(moveIndex(0, -1, 3)).toBe(0);
   });
 
-  it('formats blocked time and receipts', () => {
-    expect(formatSince(new Date(NOW - 45_000).toISOString(), NOW)).toBe('45s');
-    expect(formatSince(new Date(NOW - 12 * 60_000).toISOString(), NOW)).toBe('12m');
-    expect(formatSince(new Date(NOW - 125 * 60_000).toISOString(), NOW)).toBe('2h 5m');
+  it('formats receipts', () => {
     const at = new Date(NOW).toISOString();
     expect(sentMessage(q({ id: 'a', status: 'answered', answer: { label: 'Yes', summary: 's', by: { actor: 'user' }, at, delivered_at: at, delivery: 'tool' } }))).toBe(
       'Sent “Yes” with a summary of your side conversation',

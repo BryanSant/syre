@@ -102,7 +102,7 @@ export function HoldsRequests(props: HoldsRequestsProps) {
                       type="button"
                       class="sy-btn sy-btn-sm shrink-0"
                       data-testid={`hold-release-${h().sid}`}
-                      disabled={app.control.isBusy(h().id)}
+                      disabled={app.control.busy.has(h().id)}
                       onClick={() => void app.control.releaseHold(h())}
                     >
                       Release
@@ -152,7 +152,7 @@ export function HoldsRequests(props: HoldsRequestsProps) {
                       type="button"
                       class="sy-btn sy-btn-sm"
                       data-testid={`request-decline-${r().sid}`}
-                      disabled={app.control.isBusy(r().id)}
+                      disabled={app.control.busy.has(r().id)}
                       onClick={() => void app.control.resolveRequest(r(), 'declined')}
                     >
                       Decline
@@ -162,7 +162,7 @@ export function HoldsRequests(props: HoldsRequestsProps) {
                         type="button"
                         class="sy-btn sy-btn-sm sy-btn-soft"
                         data-testid={`request-done-${r().sid}`}
-                        disabled={app.control.isBusy(r().id)}
+                        disabled={app.control.busy.has(r().id)}
                         onClick={() => void app.control.resolveRequest(r(), 'done')}
                       >
                         <Icon name="check" size={11} />

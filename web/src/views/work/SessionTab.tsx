@@ -1,4 +1,4 @@
-import { Loading, Match, Show, Switch, createEffect, createMemo, createSignal, lazy, onSettled } from 'solid-js';
+import { Loading, Match, Show, Switch, createEffect, createMemo, lazy, onSettled } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { sidUrl } from '../../core/routing/sid-links';
 import { type WorkItem, isManagedChatItem } from '../../core/state/work-logic';
@@ -11,6 +11,7 @@ import { KeepToggle } from '../../features/control/KeepToggle';
 import { ReleaseButton } from '../../features/control/ReleaseButton';
 import { SessionControls } from '../../features/control/SessionControls';
 import { displayId } from '../../shared/DisplayId';
+import { createCopied } from '../../shared/copied';
 import { Icon } from '../../shared/Icon';
 import { SessionTokenMeter } from '../../shared/SessionTokenMeter';
 import { tokensFromChat } from '../../shared/token-format';
@@ -47,7 +48,7 @@ export function SessionTab(props: SessionTabProps) {
 
   let sessionChatHandle: SessionChatHandle | null = null;
 
-  const [copiedLink, setCopiedLink] = createSignal(false);
+  const { copied: copiedLink, copy } = createCopied();
 
   const hasControl = createMemo(() => app.takeControl.has(props.item.id));
   const tokenTotals = createMemo(() => {
@@ -94,15 +95,7 @@ export function SessionTab(props: SessionTabProps) {
     });
   });
 
-  const copyLink = async (sid: string) => {
-    try {
-      await navigator.clipboard.writeText(sidUrl(sid));
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 1600);
-    } catch {
-      // ignore
-    }
-  };
+  const copyLink = (sid: string) => copy(true, sidUrl(sid));
 
   const renderActions = () => (
     <>

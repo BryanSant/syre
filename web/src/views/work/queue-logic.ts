@@ -80,20 +80,6 @@ export function countsFromScoreboard(s: ScoreboardBuckets): ScoreboardCounts {
   };
 }
 
-/** Formats an epoch timestamp as relative age ("just now", "15 min ago", "13 hours ago"). */
-export function formatRelativeAge(atMs: number, now: number): string {
-  if (!Number.isFinite(atMs) || atMs <= 0) return 'just now';
-  const diffMs = Math.max(0, now - atMs);
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours === 1) return '1 hour ago';
-  if (hours < 24) return `${hours} hours ago`;
-  const days = Math.floor(hours / 24);
-  return days === 1 ? '1 day ago' : `${days} days ago`;
-}
-
 export interface StoryLine {
   key: string;
   id: string;

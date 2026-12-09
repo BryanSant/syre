@@ -2,6 +2,7 @@ import { For, Match, Show, Switch, createMemo, createSignal, onSettled } from 's
 import { useApp } from '../core/app-context';
 import type { EditorMachine, EditorSettings as EditorSettingsModel } from '../core/models/file-view.models';
 import { ApiError } from '../core/services/api-client.service';
+import { BusyKeys } from '../shared/busy-keys';
 import {
   type DeviceEditor,
   LINK_EDITORS,
@@ -28,7 +29,7 @@ export function EditorSettings() {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal('');
   const [hostDraft, setHostDraft] = createSignal<Record<string, string>>({});
-  const [testing, setTesting] = createSignal<Record<string, boolean>>({});
+  const testing = new BusyKeys();
   const [tests, setTests] = createSignal<Record<string, { ok: boolean; text: string }>>({});
   const [device, setDeviceState] = createSignal<DeviceEditor>(loadDeviceEditor());
   const [deviceHostError, setDeviceHostError] = createSignal('');
@@ -126,7 +127,7 @@ export function EditorSettings() {
   }
 
   async function testMachine(m: EditorMachine): Promise<void> {
-    setTesting((t) => ({ ...t, [m.worker_id]: true }));
+    testing.add(m.worker_id);
     try {
       const r = await container.api.testMachineSSH(m.worker_id);
       setTests((t) => ({
@@ -141,7 +142,7 @@ export function EditorSettings() {
         [m.worker_id]: { ok: false, text: message(err, 'The test failed.') },
       }));
     } finally {
-      setTesting((t) => ({ ...t, [m.worker_id]: false }));
+      testing.remove(m.worker_id);
     }
   }
 
@@ -310,7 +311,7 @@ export function EditorSettings() {
                             type="button"
                             class="sy-btn sy-btn-sm"
                             data-testid={`editor-test-${m.worker_id}`}
-                            disabled={!!testing()[m.worker_id]}
+                            disabled={testing.has(m.worker_id)}
                             onClick={() => void testMachine(m)}
                           >
                             Test

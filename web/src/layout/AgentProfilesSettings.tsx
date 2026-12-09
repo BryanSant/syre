@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../core/app-context';
+import { shortSha } from '../shared/digest';
 import type { AgentProfile, AgentSetupMode } from '../core/models/agent-profile.models';
 
 function mcpCount(p: AgentProfile): number {
@@ -315,7 +316,7 @@ export function AgentProfilesSettings() {
                   <div class="flex items-center gap-2">
                     <span class="fs-12.5 font-medium text-[var(--sy-text)]">{p().name}</span>
                     <span class="px-1.5 py-0.5 rounded bg-[var(--sy-surface-well)] font-mono-ide fs-10 text-[var(--sy-text-muted)]">
-                      {p().content_hash.slice(0, 8)}
+                      {shortSha(p().content_hash)}
                     </span>
                   </div>
                   <div class="fs-11 text-[var(--sy-text-muted)] mt-0.5">

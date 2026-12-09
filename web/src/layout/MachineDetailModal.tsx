@@ -15,6 +15,8 @@ import { ActionsTimeline } from '../features/control/ActionsTimeline';
 import { HoldsRequests } from '../features/control/HoldsRequests';
 import { validateWorkspaceRoot } from '../features/policy/machine-policy';
 import { MachinePolicyEditor } from '../features/policy/MachinePolicyEditor';
+import { timeAgo } from '../shared/duration';
+import { createCopied } from '../shared/copied';
 import { Icon } from '../shared/Icon';
 import { LabelChips } from '../shared/machines/LabelChips';
 import { diskText, formatMB, osText } from '../shared/machines/machine-specs';
@@ -79,8 +81,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
   const [confirmRemove, setConfirmRemove] = createSignal(false);
   const [removing, setRemoving] = createSignal(false);
   const [removeError, setRemoveError] = createSignal('');
-  const [copiedId, setCopiedId] = createSignal(false);
-  const [copiedLink, setCopiedLink] = createSignal(false);
+  const { copied, copy } = createCopied<'id' | 'link'>();
   const [savingShell, setSavingShell] = createSignal(false);
   const [savingGitBash, setSavingGitBash] = createSignal(false);
   const [shellError, setShellError] = createSignal('');
@@ -110,8 +111,6 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
 
   let portsFor = '';
   let daemonStatusFor = '';
-  let copyIdTimer: ReturnType<typeof setTimeout> | null = null;
-  let copyLinkTimer: ReturnType<typeof setTimeout> | null = null;
 
   const directiveRows = createMemo(() => [
     ...activeMachineDirectives(app.fleet.directives(), props.worker.id).map((d) => ({
@@ -168,18 +167,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
       .slice(0, 14);
   });
 
-  const lastSeenLabel = createMemo(() => {
-    const raw = props.worker.last_seen_at;
-    if (!raw) return '—';
-    const d = new Date(raw);
-    if (isNaN(d.getTime())) return raw;
-    const secs = Math.max(0, Math.floor((now() - d.getTime()) / 1000));
-    if (secs < 10) return 'just now';
-    if (secs < 60) return `${secs}s ago`;
-    const mins = Math.floor(secs / 60);
-    if (mins < 60) return `${mins}m ago`;
-    return `${Math.floor(mins / 60)}h ago`;
-  });
+  const lastSeenLabel = createMemo(() => timeAgo(props.worker.last_seen_at, now()) || '—');
 
   const transport = createMemo(() => transportLabel(props.worker));
   const transportHintText = createMemo(() => transportHint(props.worker));
@@ -255,8 +243,6 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
     }, 5 * 60_000);
     return () => {
       clearInterval(timer);
-      if (copyIdTimer) clearTimeout(copyIdTimer);
-      if (copyLinkTimer) clearTimeout(copyLinkTimer);
     };
   });
 
@@ -412,33 +398,12 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
   }
 
   async function copyWorkerId(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(displayId(props.worker.sid) || props.worker.id);
-      setCopiedId(true);
-      if (copyIdTimer) clearTimeout(copyIdTimer);
-      copyIdTimer = setTimeout(() => {
-        copyIdTimer = null;
-        setCopiedId(false);
-      }, 1600);
-    } catch {
-      // ignore
-    }
+    await copy('id', displayId(props.worker.sid) || props.worker.id);
   }
 
   async function copyMachineLink(): Promise<void> {
     const sid = props.worker.sid;
-    if (!sid) return;
-    try {
-      await navigator.clipboard.writeText(sidUrl(sid));
-      setCopiedLink(true);
-      if (copyLinkTimer) clearTimeout(copyLinkTimer);
-      copyLinkTimer = setTimeout(() => {
-        copyLinkTimer = null;
-        setCopiedLink(false);
-      }, 1600);
-    } catch {
-      // ignore
-    }
+    if (sid) await copy('link', sidUrl(sid));
   }
 
   async function onDefaultShellChange(shellId: string): Promise<void> {
@@ -623,8 +588,8 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
               data-testid="copy-machine-link"
               class="inline-flex items-center gap-1 rounded bg-[var(--sy-surface-1)] hover:bg-[var(--sy-raised)] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
             >
-              <Icon name={copiedLink() ? 'check' : 'link'} size={10} />
-              <span>{copiedLink() ? 'Copied' : 'Copy link'}</span>
+              <Icon name={copied() === 'link' ? 'check' : 'link'} size={10} />
+              <span>{copied() === 'link' ? 'Copied' : 'Copy link'}</span>
             </button>
           </Show>
           <button
@@ -633,7 +598,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
             class="inline-flex items-center gap-1 rounded bg-[var(--sy-surface-1)] hover:bg-[var(--sy-raised)] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
           >
             <Icon name="copy" size={10} />
-            <span>{copiedId() ? 'Copied' : 'Copy'}</span>
+            <span>{copied() === 'id' ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
       </div>
@@ -683,7 +648,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 class="sy-btn sy-btn-sm"
                 data-testid="machine-drain"
                 aria-pressed={props.worker.drained ? 'true' : 'false'}
-                disabled={app.control.isBusy(props.worker.id)}
+                disabled={app.control.busy.has(props.worker.id)}
                 onClick={() => void app.control.setDrained(props.worker.id, !props.worker.drained)}
               >
                 <Icon name="drain" size={11} />
@@ -695,7 +660,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 type="button"
                 class="sy-btn sy-btn-sm"
                 data-testid="machine-suspend-all"
-                disabled={app.control.isBusy(props.worker.id)}
+                disabled={app.control.busy.has(props.worker.id)}
                 onClick={() => void app.control.workerBulk(props.worker.id, 'suspend-all')}
               >
                 <Icon name="pause" size={11} />
@@ -707,7 +672,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 type="button"
                 class="sy-btn sy-btn-sm"
                 data-testid="machine-resume-all"
-                disabled={app.control.isBusy(props.worker.id)}
+                disabled={app.control.busy.has(props.worker.id)}
                 onClick={() => void app.control.workerBulk(props.worker.id, 'resume-all')}
               >
                 <Icon name="play" size={11} />
@@ -719,7 +684,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 type="button"
                 class="sy-btn sy-btn-sm sy-btn-danger"
                 data-testid="machine-stop-all"
-                disabled={app.control.isBusy(props.worker.id)}
+                disabled={app.control.busy.has(props.worker.id)}
                 onClick={openStopConfirm}
               >
                 <Icon name="stop" size={10} />

@@ -11,6 +11,7 @@ import {
   mergeFleetEvents,
   vetoOpen,
 } from '../models/control.models';
+import { BusyKeys } from '../../shared/busy-keys';
 import type { ShellReminder } from '../models/activity.models';
 import type { PolicyDirective, PolicyProposal } from '../models/syre.models';
 import type { ApiClientService } from '../services/api-client.service';
@@ -58,8 +59,7 @@ export class ControlStore {
   readonly error: Accessor<string>;
   private readonly setError: Setter<string>;
   /** Ids of actions in flight, to disable their buttons. */
-  readonly busy: Accessor<Record<string, boolean>>;
-  private readonly setBusy: Setter<Record<string, boolean>>;
+  readonly busy = new BusyKeys();
 
   readonly paused: Accessor<boolean>;
   readonly attentionCount: Accessor<number>;
@@ -98,9 +98,6 @@ export class ControlStore {
     const [error, setError] = createSignal('');
     this.error = error;
     this.setError = setError;
-    const [busy, setBusy] = createSignal<Record<string, boolean>>({});
-    this.busy = busy;
-    this.setBusy = setBusy;
 
     this.paused = createMemo(() => this.pause().paused);
     this.attentionCount = createMemo(() => this.holds().length + this.requests().length);
@@ -119,10 +116,6 @@ export class ControlStore {
     return this.holds().find(
       (h) => h.scope_kind === 'session' && (h.task_id === id || h.chat_id === id),
     );
-  }
-
-  isBusy(key: string): boolean {
-    return !!this.busy()[key];
   }
 
   /** Loads everything; individual failures leave the previous value in place. */
@@ -330,7 +323,7 @@ export class ControlStore {
     fallback: string,
     fn: () => Promise<T>,
   ): Promise<T | undefined> {
-    this.setBusy((b) => ({ ...b, [key]: true }));
+    this.busy.add(key);
     this.setError('');
     try {
       return await fn();
@@ -338,11 +331,7 @@ export class ControlStore {
       this.setError(errText(err, fallback));
       return undefined;
     } finally {
-      this.setBusy((b) => {
-        const next = { ...b };
-        delete next[key];
-        return next;
-      });
+      this.busy.remove(key);
     }
   }
 

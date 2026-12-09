@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import {
   type Acceptance,
   type AcceptanceItem,
@@ -14,6 +14,7 @@ import { useApp } from '../../core/app-context';
 import { KeepToggle } from '../../features/control/KeepToggle';
 import { SessionControls } from '../../features/control/SessionControls';
 import { displayId } from '../../shared/DisplayId';
+import { createCopied } from '../../shared/copied';
 import { Icon } from '../../shared/Icon';
 import { ControlLabel } from '../ControlLabel';
 import { receiptsFor } from './review-logic';
@@ -44,16 +45,11 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const [sending, setSending] = createSignal(false);
   const [message, setMessage] = createSignal('');
   const [error, setError] = createSignal('');
-  const [copiedLink, setCopiedLink] = createSignal(false);
+  const { copied: copiedLink, copy } = createCopied();
   /** What the work was asked to achieve: the ka issue's items (from the hub), else the prompt's. */
   const [acceptanceInfo, setAcceptanceInfo] = createSignal<Acceptance | null>(null);
   /** What Approve will do (from GET /api/tasks/{id}/delivery). */
   const [deliveryPlan, setDeliveryPlan] = createSignal<DeliveryPlan | null>(null);
-
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
-  onSettled(() => () => {
-    if (copyTimer) clearTimeout(copyTimer);
-  });
 
   const item = createMemo(() => props.item ?? null);
   const itemId = createMemo(() => item()?.id ?? '');
@@ -250,16 +246,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     app.ui.openInWork(it);
   };
 
-  const copyLink = async (sid: string) => {
-    try {
-      await navigator.clipboard.writeText(sidUrl(sid));
-      setCopiedLink(true);
-      if (copyTimer) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => setCopiedLink(false), 1600);
-    } catch {
-      // ignore
-    }
-  };
+  const copyLink = (sid: string) => copy(true, sidUrl(sid));
 
   const sendChanges = async (it: WorkItem) => {
     const trimmed = note().trim();

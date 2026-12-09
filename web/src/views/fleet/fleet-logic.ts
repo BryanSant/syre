@@ -6,6 +6,8 @@ import { WorkItem, countWorkerSlots } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
 import { SpinnerDetail, SpinnerState, activityPhrase, epochMs, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
 import { usageText, machineSpec } from '../../shared/machines/machine-specs';
+import { elapsedSince, formatDuration } from '../../shared/duration';
+import { formatBytes } from '../../shared/format-bytes';
 
 /** Fleet view (signed-off "machines first" design): pure helpers; see fleet-view.component.ts. */
 
@@ -198,10 +200,6 @@ export function machineBadge(w: Worker, running: number): MachineBadge {
 }
 
 /** Megabytes with one decimal ("12.3 MB"). */
-function mb(bytes: number): string {
-  return `${(bytes / 1048576).toFixed(1)} MB`;
-}
-
 /**
  * What a machine row says about its outbound spool, when there is something to say: the
  * replay after an outage, a backlog not yet sent, a full spool. Undefined otherwise.
@@ -213,7 +211,7 @@ export function spoolNote(w: Worker, now: number): string | undefined {
   if (s.replaying && s.replay_total) return `replaying ${s.replay_sent ?? 0} of ${s.replay_total} records from the outage`;
   if (s.oldest_unsent_at) {
     const age = now - Date.parse(s.oldest_unsent_at);
-    if (age > 30_000) return `${s.records} records waiting to be sent (oldest ${Math.round(age / 60_000)} min) · ${mb(s.bytes)}`;
+    if (age > 30_000) return `${s.records} records waiting to be sent (oldest ${formatDuration(age, { coarse: true })}) · ${formatBytes(s.bytes)}`;
   }
   return undefined;
 }
@@ -222,9 +220,9 @@ export function spoolNote(w: Worker, now: number): string | undefined {
 export function spoolSummary(w: Worker, now: number): string | undefined {
   const s = w.spool;
   if (!s) return undefined;
-  const parts = [`${mb(s.bytes)} of ${mb(s.budget_bytes)}`];
+  const parts = [`${formatBytes(s.bytes)} of ${formatBytes(s.budget_bytes)}`];
   parts.push(s.records ? `${s.records} records not yet acknowledged` : 'everything acknowledged');
-  if (s.oldest_unsent_at) parts.push(`oldest unsent ${Math.max(0, Math.round((now - Date.parse(s.oldest_unsent_at)) / 1000))} s ago`);
+  if (s.oldest_unsent_at) parts.push(`oldest unsent ${elapsedSince(s.oldest_unsent_at, now)} ago`);
   if (s.replaying && s.replay_total) parts.push(`replay ${s.replay_sent ?? 0}/${s.replay_total}`);
   return parts.join(' · ');
 }
@@ -394,17 +392,6 @@ export interface ShellRow {
   startedAt: string;
 }
 
-/** "41s", "12m", "3h", "2d". */
-export function shortAge(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.round(m / 60);
-  if (h < 48) return `${h}h`;
-  return `${Math.round(h / 24)}d`;
-}
-
 /** The shell rows of a session card: busy ones show how long the command runs, idle ones "idle". */
 export function shellRows(list: readonly ActivityNode[], now: number): ShellRow[] {
   return list.map((s) => ({
@@ -413,7 +400,7 @@ export function shellRows(list: readonly ActivityNode[], now: number): ShellRow[
     title: `${s.summary ? `${s.summary}: ` : ''}${s.command ?? ''} (pid ${s.pid}${s.dangling ? ', left running' : ''})`,
     busy: s.state === 'running',
     dangling: !!s.dangling,
-    age: s.state === 'running' && epochMs(s.since) ? shortAge(now - epochMs(s.since)) : s.state === 'running' ? 'running' : 'idle',
+    age: s.state === 'running' && epochMs(s.since) ? elapsedSince(epochMs(s.since), now) : s.state === 'running' ? 'running' : 'idle',
     startedAt: s.proc_started_at ?? '',
   }));
 }

@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../core/app-context';
 import type { ForgeDeviceStart, ForgeHost, ForgeKind } from '../core/models/forge.models';
+import { createCopied } from '../shared/copied';
 import { Icon } from '../shared/Icon';
 import { Tooltip } from '../shared/Tooltip';
 import { safeHttpUrl } from '../shared/safe-url';
@@ -109,10 +110,9 @@ export function ForgeSettings() {
 
   const [startingDeviceHost, setStartingDeviceHost] = createSignal<string | null>(null);
   const [deviceFlow, setDeviceFlow] = createSignal<ActiveDeviceFlow | null>(null);
-  const [copiedCode, setCopiedCode] = createSignal(false);
+  const { copied: copiedCode, copy } = createCopied();
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   function stopPolling(): void {
     if (pollTimer) {
@@ -297,17 +297,8 @@ export function ForgeSettings() {
   }
 
   async function copyDeviceCode(code: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCode(true);
-      if (copyTimer) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyTimer = null;
-        setCopiedCode(false);
-      }, 1800);
-    } catch {
-      // Clipboard may be unavailable in non-secure contexts; user can still select the code.
-    }
+    // Clipboard may be unavailable in non-secure contexts; user can still select the code.
+    await copy(true, code);
   }
 
   onSettled(() => {
@@ -315,10 +306,6 @@ export function ForgeSettings() {
     return () => {
       stopPolling();
       setTokenDraft('');
-      if (copyTimer) {
-        clearTimeout(copyTimer);
-        copyTimer = null;
-      }
     };
   });
 

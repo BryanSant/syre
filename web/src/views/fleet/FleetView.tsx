@@ -30,6 +30,8 @@ import {
   loadTextColor,
   spinnerMachine,
 } from '../../shared/spinner-logic';
+import { BusyKeys } from '../../shared/busy-keys';
+import { elapsedSince } from '../../shared/duration';
 import { Tooltip } from '../../shared/Tooltip';
 import {
   LOAD_RANGES,
@@ -52,7 +54,6 @@ import {
   roleBadge,
   shellChip,
   shellRows,
-  shortAge,
   spoolNote,
   stripTicks,
   subagentChip,
@@ -150,7 +151,7 @@ export function FleetView() {
   const [wakeError, setWakeError] = createSignal('');
   /** Per-session result of the last cleanup action (keyed by session key). */
   const [notes, setNotes] = createSignal<Record<string, { text: string; error: boolean }>>({});
-  const [pending, setPending] = createSignal<Record<string, boolean>>({});
+  const pending = new BusyKeys();
 
   const rangeTitle = createMemo(() => LOAD_RANGES.find((r) => r.id === range())!.title);
   /** How long machine history is kept, in plain words (tooltip on the range label). */
@@ -300,9 +301,8 @@ export function FleetView() {
 
   const ageOf = (since: string): string => {
     const t = epochMs(since);
-    return t ? shortAge(clock() - t) : ''; // never an age from an unknown start
+    return t ? elapsedSince(t, clock()) : ''; // never an age from an unknown start
   };
-  const isBusy = (key: string): boolean => !!pending()[key];
 
   const note = (key: string, text: string, error = false) => {
     setNotes((n) => ({ ...n, [key]: { text, error } }));
@@ -313,7 +313,7 @@ export function FleetView() {
     action: 'kill' | 'ask',
     shells: ShellRow[],
   ) => {
-    setPending((p) => ({ ...p, [s.key]: true }));
+    pending.add(s.key);
     try {
       return await app.api.shellAction(
         s.kind,
@@ -325,7 +325,7 @@ export function FleetView() {
       note(s.key, e instanceof Error ? e.message : String(e), true);
       return null;
     } finally {
-      setPending((p) => ({ ...p, [s.key]: false }));
+      pending.remove(s.key);
     }
   };
 
@@ -736,7 +736,7 @@ export function FleetView() {
                             <button
                               type="button"
                               class="sy-btn sy-btn-sm"
-                              disabled={app.control.isBusy(r().w.id)}
+                              disabled={app.control.busy.has(r().w.id)}
                               onClick={() => void app.control.setDrained(r().w.id, !r().w.drained)}
                             >
                               {r().w.drained ? 'Undrain' : 'Drain'}
@@ -749,7 +749,7 @@ export function FleetView() {
                                 <button
                                   type="button"
                                   class="sy-btn sy-btn-sm"
-                                  disabled={app.control.isBusy(r().w.id) || !r().running}
+                                  disabled={app.control.busy.has(r().w.id) || !r().running}
                                   onClick={() =>
                                     void app.control.workerBulk(r().w.id, 'suspend-all')
                                   }
@@ -763,7 +763,7 @@ export function FleetView() {
                               <button
                                 type="button"
                                 class="sy-btn sy-btn-sm"
-                                disabled={app.control.isBusy(r().w.id)}
+                                disabled={app.control.busy.has(r().w.id)}
                                 onClick={() => void app.control.workerBulk(r().w.id, 'resume-all')}
                               >
                                 Resume
@@ -957,7 +957,7 @@ export function FleetView() {
                                                     class="sy-btn sy-btn-sm sy-row-btn"
                                                     data-testid="shell-ask"
                                                     disabled={
-                                                      !askAvailability(s()).ok || isBusy(s().key)
+                                                      !askAvailability(s()).ok || pending.has(s().key)
                                                     }
                                                     aria-label={`Ask the agent to stop ${sh().text}`}
                                                     onClick={() => void ask(s(), [sh()])}
@@ -972,7 +972,7 @@ export function FleetView() {
                                                     type="button"
                                                     class="sy-btn sy-btn-sm sy-row-btn sy-row-kill"
                                                     data-testid="shell-kill"
-                                                    disabled={isBusy(s().key)}
+                                                    disabled={pending.has(s().key)}
                                                     aria-label={`Kill ${sh().text}`}
                                                     onClick={() => void kill(s(), [sh()])}
                                                   >
@@ -1036,7 +1036,7 @@ export function FleetView() {
                                         type="button"
                                         class="sy-btn sy-btn-sm sy-row-kill"
                                         data-testid="shell-kill-all"
-                                        disabled={isBusy(s().key)}
+                                        disabled={pending.has(s().key)}
                                         onClick={() => void kill(s(), [])}
                                       >
                                         Clean up all ({det().shells})
@@ -1046,7 +1046,7 @@ export function FleetView() {
                                           type="button"
                                           class="sy-btn sy-btn-sm"
                                           data-testid="shell-ask-all"
-                                          disabled={!askAvailability(s()).ok || isBusy(s().key)}
+                                          disabled={!askAvailability(s()).ok || pending.has(s().key)}
                                           onClick={() => void ask(s(), [])}
                                         >
                                           Ask the agent to clean up

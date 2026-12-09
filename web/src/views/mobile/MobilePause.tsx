@@ -45,7 +45,7 @@ export function MobilePause(props: MobilePauseProps) {
           type="button"
           class="sy-btn w-full h-[44px] text-[var(--sy-violet)] bg-[var(--sy-violet-soft)]"
           data-testid="mobile-resume"
-          disabled={app.control.isBusy('fleet')}
+          disabled={app.control.busy.has('fleet')}
           onClick={() => void app.control.resumeEverything()}
         >
           <Icon name="play" size={12} />

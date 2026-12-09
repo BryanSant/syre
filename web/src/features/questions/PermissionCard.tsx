@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { type QuestionOption, type QuestionView, isPending } from '../../core/models/question.models';
+import { elapsedSince } from '../../shared/duration';
 import {
-  formatSince,
   graceCountdown,
   graceCountdownLabel,
   isAutoPermissionDelegation,
@@ -57,7 +57,7 @@ export function PermissionCard(props: PermissionCardProps) {
   const pending = createMemo(() => isPending(props.question));
   const canAnswer = createMemo(() => app.questions.canAnswer(props.question));
   const snoozed = createMemo(() => isSnoozed(props.question, app.questions.now()));
-  const blockedFor = createMemo(() => formatSince(props.question.blocked_since, app.questions.now()));
+  const blockedFor = createMemo(() => elapsedSince(props.question.blocked_since, app.questions.now()));
   const arrived = createMemo(() => app.questions.isRecentlyArrived(props.question.id));
   const isAutoPerm = createMemo(() => isAutoPermissionDelegation(props.question));
   const graceHeld = createMemo(() => app.questions.isGraceHeld(props.question.id));
@@ -433,7 +433,7 @@ export function PermissionCard(props: PermissionCardProps) {
                           class="sy-btn sy-btn-sm sy-btn-soft"
                           data-testid="question-hold"
                           aria-pressed={graceHeld() ? 'true' : 'false'}
-                          disabled={app.questions.isBusy(props.question.id)}
+                          disabled={app.questions.busy.has(props.question.id)}
                           onClick={() => void app.questions.toggleGraceHold(props.question.id)}
                         >
                           {graceHeld() ? 'Resume' : 'Hold'}
@@ -492,7 +492,7 @@ export function PermissionCard(props: PermissionCardProps) {
                         'sy-btn-danger': isReject(o),
                       },
                     ]}
-                    disabled={!canAnswer() || app.questions.isBusy(props.question.id)}
+                    disabled={!canAnswer() || app.questions.busy.has(props.question.id)}
                     data-option={o.id}
                     data-testid={`question-option-${o.id}`}
                     onClick={() => choose(o)}
@@ -536,7 +536,7 @@ export function PermissionCard(props: PermissionCardProps) {
                 type="button"
                 class="sy-menu-item"
                 data-testid="question-delegate"
-                disabled={app.questions.isBusy(props.question.id)}
+                disabled={app.questions.busy.has(props.question.id)}
                 onClick={delegate}
               >
                 <Icon name="orchestrator" size={12} />
@@ -629,7 +629,7 @@ export function PermissionCard(props: PermissionCardProps) {
                     type="button"
                     class="sy-btn sy-btn-sm sy-btn-danger"
                     data-testid="question-revert-confirm"
-                    disabled={app.questions.isBusy(props.question.id)}
+                    disabled={app.questions.busy.has(props.question.id)}
                     onClick={confirmRevert}
                   >
                     Confirm revert
@@ -649,7 +649,7 @@ export function PermissionCard(props: PermissionCardProps) {
                   type="button"
                   class="sy-btn sy-btn-sm sy-btn-soft"
                   data-testid="question-revert-open"
-                  disabled={app.questions.isBusy(props.question.id)}
+                  disabled={app.questions.busy.has(props.question.id)}
                   onClick={() => setRevertConfirm(true)}
                 >
                   Revert to checkpoint &amp; re-run

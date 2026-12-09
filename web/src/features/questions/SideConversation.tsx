@@ -194,7 +194,7 @@ export function SideConversation(props: SideConversationProps) {
               type="button"
               class="sy-btn sy-btn-sm sy-btn-primary"
               data-testid="thread-use-draft"
-              disabled={app.questions.isBusy(props.question.id)}
+              disabled={app.questions.busy.has(props.question.id)}
               onClick={useDraft}
             >
               Use this answer
@@ -250,7 +250,7 @@ export function SideConversation(props: SideConversationProps) {
             disabled={
               !draftInput().trim() ||
               props.question.thread?.status === 'working' ||
-              app.questions.isBusy(props.question.id)
+              app.questions.busy.has(props.question.id)
             }
           >
             <Icon name="send-up" size={14} />
@@ -279,7 +279,7 @@ export function SideConversation(props: SideConversationProps) {
                     },
                   ]}
                   data-testid={`thread-option-${o.id}`}
-                  disabled={app.questions.isBusy(props.question.id)}
+                  disabled={app.questions.busy.has(props.question.id)}
                   onClick={() => choose(o)}
                 >
                   {o.label}

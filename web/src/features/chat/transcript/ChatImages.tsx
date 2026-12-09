@@ -3,6 +3,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from
 import type { AgentImage } from '../../../core/models/agent-chat.models';
 import type { TranscriptSource } from '../../../core/models/file-view.models';
 import { useTranscriptHost } from '../../../shared/file-viewer/transcript-source';
+import { formatBytes } from '../../../shared/format-bytes';
 import { Icon } from '../../../shared/Icon';
 
 /** Builds the hub image URL for an AgentImage, or null when it cannot be fetched. */
@@ -22,13 +23,6 @@ export function chatImageLabel(img: AgentImage): string {
   if (img.name) return img.name;
   if (img.path) return img.path.replace(/\\/g, '/').split('/').pop() || img.path;
   return 'image';
-}
-
-function formatBytes(n: number | undefined): string {
-  if (!n || n <= 0) return '';
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-  return `${n} B`;
 }
 
 interface ImageEntry {
@@ -60,7 +54,7 @@ export function ChatImages(props: ChatImagesProps) {
       img,
       label: chatImageLabel(img),
       url: chatImageUrl(src, img),
-      sizeText: formatBytes(img.size),
+      sizeText: img.size ? formatBytes(img.size) : '',
     }));
   });
 

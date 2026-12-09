@@ -205,16 +205,6 @@ export function jobsSummary(rows: readonly JobRow[]): string {
   return parts.join(' · ') || 'Nothing running';
 }
 
-/** "8s", "3m 12s", "2h 5m": how long a node has run, to the second while it is short. */
-export function elapsedText(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  const h = Math.floor(m / 60);
-  return h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d`;
-}
-
 /** How often an open node's detail is read again while it runs. */
 export const JOB_DETAIL_REFRESH_MS = 3000;
 

@@ -40,7 +40,7 @@ describe("MachineDetailModal", () => {
     expect(await screen.findByText("just now")).toBeInTheDocument();
     vi.advanceTimersByTime(3 * 60_000);
     flush();
-    expect(screen.getByText("3m ago")).toBeInTheDocument();
+    expect(screen.getByText("3 min ago")).toBeInTheDocument();
     unmount();
     app.dispose();
   });

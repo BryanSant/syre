@@ -13,6 +13,7 @@ import { Icon } from '../../../shared/Icon';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Collapse } from '../../../shared/motion/Collapse';
 import { PresenceList } from '../../../shared/motion/PresenceList';
+import { formatDuration } from '../../../shared/duration';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
 import { Tooltip } from '../../../shared/Tooltip';
 import { askAvailability } from '../../../views/fleet/fleet-logic';
@@ -21,7 +22,6 @@ import {
   JOB_STEPS_SHOWN,
   type JobRow,
   type JobStep,
-  elapsedText,
   isAgentRow,
   jobRows,
   jobSteps,
@@ -167,8 +167,8 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
   const detailId = (r: JobRow): string =>
     `sy-job-${uid}-${r.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 
-  const age = (r: JobRow): string => elapsedText((r.endedAt ?? now()) - r.startedAt);
-  const since = (iso: string): string => elapsedText(now() - (Date.parse(iso) || now()));
+  const age = (r: JobRow): string => formatDuration((r.endedAt ?? now()) - r.startedAt) || '0s';
+  const since = (iso: string): string => formatDuration(now() - (Date.parse(iso) || now())) || '0s';
   const clockTime = (ms: number): string =>
     new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 

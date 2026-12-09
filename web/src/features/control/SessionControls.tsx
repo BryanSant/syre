@@ -77,7 +77,7 @@ export function SessionControls(props: SessionControlsProps) {
 
   const hold = createMemo(() => app.control.sessionHold(props.sessionId));
   const actions = createMemo(() => sessionActions(props.kind, props.status ?? ''));
-  const busy = createMemo(() => app.control.isBusy(props.sessionId));
+  const busy = createMemo(() => app.control.busy.has(props.sessionId));
 
   const suspend = () =>
     props.kind === 'task'
@@ -192,7 +192,7 @@ export function SessionControls(props: SessionControlsProps) {
                 type="button"
                 class="sy-btn sy-btn-sm text-[var(--sy-amber)]"
                 data-testid="session-release-hold"
-                disabled={app.control.isBusy(h().id)}
+                disabled={app.control.busy.has(h().id)}
                 onClick={() => void app.control.releaseHold(h())}
                 aria-label="Release hold"
               >

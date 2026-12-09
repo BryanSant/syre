@@ -3,6 +3,7 @@ import { useApp } from '../core/app-context';
 import type { BlobStoreStats, CompactionRun, RetentionDays, StorageResponse } from '../core/models/syre.models';
 import { Tooltip } from '../shared/Tooltip';
 import type { BlobCollection, RegistryCounts } from '../features/registry/registry.models';
+import { timeAgo } from '../shared/duration';
 import { formatBytes } from '../shared/format-bytes';
 
 /** Bar colors of the breakdown kinds (others fall back to grey). */
@@ -160,12 +161,7 @@ export function StorageSettings() {
     (data()?.stats.breakdown ?? []).map((k) => `${k.label} ${formatBytes(k.bytes)}`).join(', '),
   );
 
-  const measuredAgo = createMemo(() => {
-    const at = data()?.stats.measured_at;
-    if (!at) return '';
-    const s = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 1000));
-    return s < 60 ? 'just now' : `${Math.round(s / 60)} min ago`;
-  });
+  const measuredAgo = createMemo(() => timeAgo(data()?.stats.measured_at));
 
   const runText = createMemo(() => {
     const r = run();

@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import { displayId } from '../../shared/DisplayId';
+import { timeAgo } from '../../shared/duration';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { agentDisplayName, osMarkIcon } from '../../shared/spinner-logic';
@@ -10,7 +11,6 @@ import {
   type ScoreboardCategory,
   type ScoreboardItem,
   type StoryGroup,
-  formatRelativeAge,
 } from './queue-logic';
 import './ScoreboardDialog.css';
 
@@ -45,7 +45,7 @@ export function ScoreboardDialog(props: ScoreboardDialogProps) {
 
   const countFor = (cat: ScoreboardCategory): number => props.group.counts[cat] ?? 0;
   const formatCount = (n: number): string => n.toLocaleString('en-US');
-  const relativeAge = (atMs: number): string => formatRelativeAge(atMs, props.now);
+  const relativeAge = (atMs: number): string => timeAgo(atMs, props.now);
   const osIcon = (it: ScoreboardItem): string => osMarkIcon(it.os);
   const agentLabel = (it: ScoreboardItem): string => {
     if (!it.agent) return '';

@@ -134,7 +134,7 @@ describe('runbook store', () => {
     expect(container.runbooks.awaiting().map((a) => a.id)).toEqual(['a1']);
     const entry = container.decisions.entries().find((e) => e.key === 'ap:a1');
     expect(entry?.kind).toBe('runbook');
-    expect(entry?.title).toBe('Runbook infra@1a2b3c4d to production');
+    expect(entry?.title).toBe('Runbook infra@1a2b3c4d5e6f to production');
     container.runbooks.applyUpdate({ application: app({ state: 'queued', approver: 'bryan' }) });
     flush();
     expect(container.runbooks.awaiting()).toEqual([]);

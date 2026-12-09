@@ -21,11 +21,11 @@ import {
   emptyTranscript,
 } from '../../../core/state/chat-transcript';
 import { syncTranscriptDraft } from '../../../core/state/transcript-draft';
+import { formatDuration } from '../../../shared/duration';
 import { ChatTranscript } from '../transcript/ChatTranscript';
 import {
   type SubagentDotState,
   detailFingerprint,
-  elapsedText,
   subagentDotState,
 } from './background-jobs-logic';
 import './BackgroundJobs.css';
@@ -89,7 +89,7 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
     const start = Date.parse(j.started_at || j.since || '');
     if (!start) return '';
     const end = j.ended_at ? Date.parse(j.ended_at) || now() : now();
-    return elapsedText(end - start);
+    return formatDuration(end - start) || '0s';
   });
 
   const chatStatus = createMemo<ChatStatus>(() => {

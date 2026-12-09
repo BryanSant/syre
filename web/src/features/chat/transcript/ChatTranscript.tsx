@@ -49,6 +49,7 @@ import {
   windowGeometry,
 } from '../../../core/state/chat-window';
 import { isApplePlatform, shortcutLabel } from '../../../layout/hotkey.service';
+import { createCopied } from '../../../shared/copied';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { TranscriptHostContext } from '../../../shared/file-viewer/transcript-source';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
@@ -274,7 +275,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   const [stuck, setStuck] = createSignal(true);
   const [openThoughts, setOpenThoughts] = createSignal<ReadonlySet<string>>(new Set());
   const [inlineExpand, setInlineExpand] = createSignal<ReadonlyMap<string, boolean>>(new Map());
-  const [copiedTurn, setCopiedTurn] = createSignal<string | null>(null);
+  const { copied: copiedTurn, copy } = createCopied<string>();
   const [scrollBottomTick, setScrollBottomTick] = createSignal(0);
 
   let anchor: { key: string; offset: number } | null = null;
@@ -297,7 +298,6 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   let snapEndTimer: ReturnType<typeof setTimeout> | null = null;
   let followUpRaf: number | null = null;
   let lateTimer: ReturnType<typeof setTimeout> | null = null;
-  let copiedTimer: ReturnType<typeof setTimeout> | null = null;
   let savedTimer: ReturnType<typeof setTimeout> | null = null;
   let seenPendingKey: string | null = null;
 
@@ -814,7 +814,6 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     });
     return () => {
       if (lateTimer) clearTimeout(lateTimer);
-      if (copiedTimer) clearTimeout(copiedTimer);
       if (savedTimer) clearTimeout(savedTimer);
       clearSeekTimer();
       cancelSnap();
@@ -1408,18 +1407,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
 
   const copyTurn = async (t: TurnBlock) => {
     const md = turnMarkdown(t);
-    if (!md) return;
-    try {
-      await copyMarkdown(md);
-    } catch {
-      return;
-    }
-    setCopiedTurn(t.key);
-    if (copiedTimer) clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => {
-      copiedTimer = null;
-      setCopiedTurn((cur) => (cur === t.key ? null : cur));
-    }, 1500);
+    if (md) await copy(t.key, md, copyMarkdown);
   };
 
   const toggleThought = (key: string) => {

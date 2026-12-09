@@ -11,6 +11,7 @@ import {
 import { useApp } from '../../core/app-context';
 import type { AgentLoginEvent } from '../../core/models/agent-chat.models';
 import { SUBSCRIPTION_PROVIDERS } from '../../core/models/subscription.models';
+import { createCopied } from '../../shared/copied';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { openSafeUrl, safeHttpUrl } from '../../shared/safe-url';
@@ -54,8 +55,7 @@ export function ReloginDialog() {
   const [needsCode, setNeedsCode] = createSignal(false);
   const [codeInput, setCodeInput] = createSignal('');
   const [submittingCode, setSubmittingCode] = createSignal(false);
-  const [copiedCode, setCopiedCode] = createSignal(false);
-  const [copiedUrl, setCopiedUrl] = createSignal(false);
+  const { copied, copy } = createCopied<'code' | 'url'>();
   const [codeError, setCodeError] = createSignal('');
   const [errorMessage, setErrorMessage] = createSignal('');
   const [workerId, setWorkerId] = createSignal('');
@@ -76,19 +76,9 @@ export function ReloginDialog() {
   let activeLoginId = '';
   let activeReq: ReloginRequest | null = null;
   let seenSignedOut = false;
-  let copyCodeTimer: ReturnType<typeof setTimeout> | null = null;
-  let copyUrlTimer: ReturnType<typeof setTimeout> | null = null;
   let successTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearTimers = () => {
-    if (copyCodeTimer) {
-      clearTimeout(copyCodeTimer);
-      copyCodeTimer = null;
-    }
-    if (copyUrlTimer) {
-      clearTimeout(copyUrlTimer);
-      copyUrlTimer = null;
-    }
     if (successTimer) {
       clearTimeout(successTimer);
       successTimer = null;
@@ -101,8 +91,6 @@ export function ReloginDialog() {
     setNeedsCode(false);
     setCodeInput('');
     setSubmittingCode(false);
-    setCopiedCode(false);
-    setCopiedUrl(false);
     setCodeError('');
     setShowCallbackHelper(false);
     setCallbackInput('');
@@ -343,34 +331,15 @@ export function ReloginDialog() {
   const copyUserCode = async () => {
     const code = userCode();
     if (!code) return;
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCode(true);
-      if (copyCodeTimer) clearTimeout(copyCodeTimer);
-      copyCodeTimer = setTimeout(() => {
-        copyCodeTimer = null;
-        setCopiedCode(false);
-      }, 1800);
-    } catch {
+    if (!(await copy('code', code))) {
       setCodeError('Copy failed: select the code and copy it manually.');
     }
   };
 
   const copyCodeAndOpen = async () => {
     const code = userCode();
-    if (code) {
-      try {
-        await navigator.clipboard.writeText(code);
-        setCopiedCode(true);
-        if (copyCodeTimer) clearTimeout(copyCodeTimer);
-        copyCodeTimer = setTimeout(() => {
-          copyCodeTimer = null;
-          setCopiedCode(false);
-        }, 1800);
-      } catch {
-        // Still open the link even if clipboard permission was denied.
-      }
-    }
+    // Still open the link even if clipboard permission was denied.
+    if (code) await copy('code', code);
     const loginUrl = url();
     if (loginUrl) {
       setOpenedLink(true);
@@ -381,18 +350,8 @@ export function ReloginDialog() {
   const copyLoginUrl = async () => {
     const loginUrl = url();
     if (!loginUrl) return;
-    try {
-      await navigator.clipboard.writeText(loginUrl);
-      setCopiedUrl(true);
-      setOpenedLink(true);
-      if (copyUrlTimer) clearTimeout(copyUrlTimer);
-      copyUrlTimer = setTimeout(() => {
-        copyUrlTimer = null;
-        setCopiedUrl(false);
-      }, 1800);
-    } catch {
-      setCodeError('Could not copy the link. Click Open instead.');
-    }
+    if (await copy('url', loginUrl)) setOpenedLink(true);
+    else setCodeError('Could not copy the link. Click Open instead.');
   };
 
   const cancel = () => {
@@ -514,8 +473,8 @@ export function ReloginDialog() {
                               data-testid="relogin-copy-code"
                               onClick={() => void copyUserCode()}
                             >
-                              <Icon name={copiedCode() ? 'check' : 'copy'} size={13} />
-                              {copiedCode() ? 'Copied' : 'Copy code'}
+                              <Icon name={copied() === 'code' ? 'check' : 'copy'} size={13} />
+                              {copied() === 'code' ? 'Copied' : 'Copy code'}
                             </button>
                           </div>
                         </div>
@@ -554,8 +513,8 @@ export function ReloginDialog() {
                                   data-testid="relogin-copy-url"
                                   onClick={() => void copyLoginUrl()}
                                 >
-                                  <Icon name={copiedUrl() ? 'check' : 'copy'} size={13} />
-                                  {copiedUrl() ? 'Link copied' : 'Copy link'}
+                                  <Icon name={copied() === 'url' ? 'check' : 'copy'} size={13} />
+                                  {copied() === 'url' ? 'Link copied' : 'Copy link'}
                                 </button>
                               </div>
                               <div class="fs-11.5 text-[var(--sy-text-muted)]">
@@ -616,8 +575,8 @@ export function ReloginDialog() {
                                   data-testid="relogin-copy-url"
                                   onClick={() => void copyLoginUrl()}
                                 >
-                                  <Icon name={copiedUrl() ? 'check' : 'copy'} size={13} />
-                                  {copiedUrl() ? 'Link copied' : 'Copy link'}
+                                  <Icon name={copied() === 'url' ? 'check' : 'copy'} size={13} />
+                                  {copied() === 'url' ? 'Link copied' : 'Copy link'}
                                 </button>
                               </div>
                             </div>

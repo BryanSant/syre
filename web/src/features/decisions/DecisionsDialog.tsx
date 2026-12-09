@@ -12,7 +12,7 @@ import {
   vetoDetails,
   vetoEscalated,
 } from '../../core/state/decisions.store';
-import { formatSince, fromTextField, queueKey } from '../../core/state/questions-logic';
+import { fromTextField, queueKey } from '../../core/state/questions-logic';
 import type { WorkItem } from '../../core/state/work-logic';
 import { useApp } from '../../core/app-context';
 import { DeployApprovalCard } from '../deploy/DeployApprovalCard';
@@ -28,7 +28,7 @@ import { Contained } from '../../shared/Contained';
 import { RunbookApprovalCard } from '../runbook/RunbookApprovalCard';
 import { PrepareDecisionCard } from '../checkout/PrepareDecisionCard';
 import './DecisionsDialog.css';
-import { formatDuration } from '../../shared/duration';
+import { elapsedSince, formatDuration } from '../../shared/duration';
 
 /**
  * The one Decisions dialog every page opens: a carousel over the whole queue that starts on
@@ -191,7 +191,7 @@ export function DecisionsDialog() {
     },
   );
 
-  const since = (iso: string | undefined): string => formatSince(iso, app.decisions.now());
+  const since = (iso: string | undefined): string => elapsedSince(iso, app.decisions.now());
 
   const requestMachine = (r: UserRequest): string =>
     r.machine_name || app.fleet.workersById()[r.worker_id]?.name || '';
@@ -558,7 +558,7 @@ export function DecisionsDialog() {
                                   type="button"
                                   class="sy-btn sy-btn-primary h-10"
                                   data-testid={`request-done-${e().sid}`}
-                                  disabled={app.control.isBusy(r().id)}
+                                  disabled={app.control.busy.has(r().id)}
                                   onClick={() => void resolveRequest(e(), 'done')}
                                 >
                                   <Icon name="check" size={12} />
@@ -568,7 +568,7 @@ export function DecisionsDialog() {
                                   type="button"
                                   class="sy-btn sy-btn-soft h-10"
                                   data-testid={`request-decline-${e().sid}`}
-                                  disabled={app.control.isBusy(r().id)}
+                                  disabled={app.control.busy.has(r().id)}
                                   onClick={() => void resolveRequest(e(), 'declined')}
                                 >
                                   Decline
@@ -628,7 +628,7 @@ export function DecisionsDialog() {
                                   type="button"
                                   class="sy-btn sy-btn-primary h-10"
                                   data-testid="policy-approve"
-                                  disabled={app.control.isBusy(p().id)}
+                                  disabled={app.control.busy.has(p().id)}
                                   onClick={() => void decidePolicy(e(), 'approve')}
                                 >
                                   <Icon name="check" size={12} />
@@ -638,7 +638,7 @@ export function DecisionsDialog() {
                                   type="button"
                                   class="sy-btn sy-btn-soft h-10"
                                   data-testid="policy-deny"
-                                  disabled={app.control.isBusy(p().id)}
+                                  disabled={app.control.busy.has(p().id)}
                                   onClick={() => void decidePolicy(e(), 'deny')}
                                 >
                                   Deny
@@ -702,7 +702,7 @@ export function DecisionsDialog() {
                                   type="button"
                                   class="sy-btn sy-btn-primary h-10"
                                   data-testid="override-approve"
-                                  disabled={app.control.isBusy(o().id)}
+                                  disabled={app.control.busy.has(o().id)}
                                   onClick={() => void decideOverride(e(), 'approve')}
                                 >
                                   <Icon name="check" size={12} />
@@ -712,7 +712,7 @@ export function DecisionsDialog() {
                                   type="button"
                                   class="sy-btn sy-btn-soft h-10"
                                   data-testid="override-deny"
-                                  disabled={app.control.isBusy(o().id)}
+                                  disabled={app.control.busy.has(o().id)}
                                   onClick={() => void decideOverride(e(), 'deny')}
                                 >
                                   Deny
@@ -831,7 +831,7 @@ export function DecisionsDialog() {
                                       type="button"
                                       class="sy-btn sy-btn-primary h-10"
                                       data-testid="veto-dismiss"
-                                      disabled={app.control.isBusy(v().id)}
+                                      disabled={app.control.busy.has(v().id)}
                                       onClick={() => void dismissVeto(e())}
                                     >
                                       Dismiss
@@ -942,7 +942,7 @@ export function DecisionsDialog() {
                                   type="button"
                                   class="sy-btn sy-btn-primary h-10"
                                   data-testid="shells-kill"
-                                  disabled={app.control.isBusy(r().id)}
+                                  disabled={app.control.busy.has(r().id)}
                                   onClick={() => void remedyShells(e(), 'kill')}
                                 >
                                   Kill all
@@ -952,7 +952,7 @@ export function DecisionsDialog() {
                                     type="button"
                                     class="sy-btn sy-btn-soft h-10"
                                     data-testid="shells-ask"
-                                    disabled={app.control.isBusy(r().id)}
+                                    disabled={app.control.busy.has(r().id)}
                                     onClick={() => void remedyShells(e(), 'ask')}
                                   >
                                     Ask agent to clean up
@@ -963,7 +963,7 @@ export function DecisionsDialog() {
                                     type="button"
                                     class="sy-btn sy-btn-soft h-10"
                                     data-testid="shells-keep"
-                                    disabled={app.control.isBusy(r().id)}
+                                    disabled={app.control.busy.has(r().id)}
                                     onClick={() => void remedyShells(e(), 'keep')}
                                   >
                                     Keep running

@@ -3,6 +3,7 @@
  * receipt texts. The store keeps the state; these are unit-tested on their own.
  */
 import { QuestionAnswer, QuestionDelegation, QuestionView, isPending } from '../models/question.models';
+import { formatDuration } from '../../shared/duration';
 import { parseSid, routeSid } from '../routing/sid-links';
 
 export interface QuestionGroup {
@@ -65,7 +66,7 @@ export function graceCountdownLabel(
   q: Pick<QuestionView, 'kind' | 'delegation'>,
   g: Pick<GraceCountdown, 'held' | 'remainingSeconds'>,
 ): string {
-  const dur = formatDuration(g.remainingSeconds);
+  const dur = formatDuration(g.remainingSeconds * 1000) || '0s';
   if (g.held) return `Timer held · ${dur} left`;
   const verb = isAutoPermissionDelegation(q) ? 'Auto-approving' : 'Auto-answering';
   return `${verb} in ${dur}`;
@@ -308,29 +309,6 @@ export function groupQuestions(sorted: QuestionView[]): QuestionGroup[] {
     g.items.push(q);
   }
   return groups;
-}
-
-/** "45s", "12m", "3h 5m", "2d" since an ISO time. */
-export function formatSince(iso: string | undefined, now = Date.now()): string {
-  if (!iso) return '';
-  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
-  return `${Math.floor(h / 24)}d`;
-}
-
-/** "12m 30s" for durations in seconds (metrics). */
-export function formatDuration(seconds: number): string {
-  if (!seconds || seconds < 1) return '0s';
-  const s = Math.round(seconds);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return s % 60 ? `${m}m ${s % 60}s` : `${m}m`;
-  const h = Math.floor(m / 60);
-  return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
 }
 
 /** What the answer was, for receipts ("Yes", or the free text). */

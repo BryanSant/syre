@@ -5,8 +5,8 @@ import {
   type QuestionView,
   isPending,
 } from '../../core/models/question.models';
+import { elapsedSince } from '../../shared/duration';
 import {
-  formatSince,
   graceCountdown,
   graceCountdownLabel,
   hasProposalReview,
@@ -90,7 +90,7 @@ export function QuestionCard(props: QuestionCardProps) {
   );
   const checkpointShortSha = createMemo(() => shortSha(props.question.checkpoint_sha?.trim()));
   const snoozed = createMemo(() => isSnoozed(props.question, app.questions.now()));
-  const blockedFor = createMemo(() => formatSince(props.question.blocked_since, app.questions.now()));
+  const blockedFor = createMemo(() => elapsedSince(props.question.blocked_since, app.questions.now()));
   const arrived = createMemo(() => app.questions.isRecentlyArrived(props.question.id));
   const graceHeld = createMemo(() => !!props.question.delegation?.held_at);
   const grace = createMemo(() => graceCountdown(props.question, app.questions.now()));
@@ -576,7 +576,7 @@ export function QuestionCard(props: QuestionCardProps) {
                             type="button"
                             class="sy-btn sy-btn-sm sy-btn-soft"
                             data-testid="question-hold"
-                            disabled={app.questions.isBusy(props.question.id)}
+                            disabled={app.questions.busy.has(props.question.id)}
                             aria-pressed={graceHeld() ? 'true' : 'false'}
                             onClick={() => void app.questions.toggleGraceHold(props.question.id)}
                           >
@@ -713,7 +713,7 @@ export function QuestionCard(props: QuestionCardProps) {
                 type="button"
                 class="sy-btn sy-btn-sm sy-btn-primary"
                 data-testid="question-accept-now"
-                disabled={app.questions.isBusy(props.question.id)}
+                disabled={app.questions.busy.has(props.question.id)}
                 onClick={acceptProposal}
               >
                 <Icon name="check" size={12} />
@@ -726,7 +726,7 @@ export function QuestionCard(props: QuestionCardProps) {
                   type="button"
                   class="sy-btn sy-btn-sm sy-btn-soft"
                   data-testid="question-hold"
-                  disabled={app.questions.isBusy(props.question.id)}
+                  disabled={app.questions.busy.has(props.question.id)}
                   aria-pressed={graceHeld() ? 'true' : 'false'}
                   onClick={() => void app.questions.toggleGraceHold(props.question.id)}
                 >
@@ -740,7 +740,7 @@ export function QuestionCard(props: QuestionCardProps) {
                 class="sy-btn sy-btn-sm"
                 data-testid="question-veto-toggle"
                 aria-expanded={vetoOpen() ? 'true' : 'false'}
-                disabled={app.questions.isBusy(props.question.id)}
+                disabled={app.questions.busy.has(props.question.id)}
                 onClick={toggleVeto}
               >
                 {vetoOpen() ? 'Hide options' : 'Veto / Choose differently'}
@@ -776,7 +776,7 @@ export function QuestionCard(props: QuestionCardProps) {
                       'ring-2 ring-[var(--sy-blue)]': chosen(o),
                     },
                   ]}
-                  disabled={!canAnswer() || app.questions.isBusy(props.question.id)}
+                  disabled={!canAnswer() || app.questions.busy.has(props.question.id)}
                   data-option={o.id}
                   data-proposed={proposedOption(o) ? 'true' : undefined}
                   data-testid={`question-option-${o.id}`}
@@ -839,13 +839,13 @@ export function QuestionCard(props: QuestionCardProps) {
                 placeholder="Type your own answer…"
                 value={text()}
                 onInput={(ev) => setText(ev.currentTarget.value)}
-                disabled={!canAnswer() || app.questions.isBusy(props.question.id)}
+                disabled={!canAnswer() || app.questions.busy.has(props.question.id)}
               />
               <button
                 type="submit"
                 class="sy-btn sy-btn-sm sy-btn-soft"
                 data-testid="question-other-send"
-                disabled={!text().trim() || !canAnswer() || app.questions.isBusy(props.question.id)}
+                disabled={!text().trim() || !canAnswer() || app.questions.busy.has(props.question.id)}
               >
                 Send
               </button>
@@ -890,7 +890,7 @@ export function QuestionCard(props: QuestionCardProps) {
                 type="button"
                 class="sy-btn sy-btn-sm"
                 data-testid="question-delegate"
-                disabled={app.questions.isBusy(props.question.id)}
+                disabled={app.questions.busy.has(props.question.id)}
                 onClick={() => void app.questions.delegate(props.question)}
               >
                 <Icon name="orchestrator" size={12} />
@@ -941,7 +941,7 @@ export function QuestionCard(props: QuestionCardProps) {
                 type="button"
                 class="sy-btn sy-btn-sm"
                 data-testid="question-dismiss"
-                disabled={app.questions.isBusy(props.question.id)}
+                disabled={app.questions.busy.has(props.question.id)}
                 onClick={() => void app.questions.dismiss(props.question)}
               >
                 {props.question.source === 'prose' ? 'Not waiting on me' : 'Dismiss'}
@@ -985,7 +985,7 @@ export function QuestionCard(props: QuestionCardProps) {
                   type="button"
                   class="sy-btn sy-btn-sm"
                   data-testid="question-revert-open"
-                  disabled={app.questions.isBusy(props.question.id)}
+                  disabled={app.questions.busy.has(props.question.id)}
                   onClick={() => setRevertConfirmOpen(true)}
                 >
                   <Icon name="refresh" size={12} />
@@ -1016,7 +1016,7 @@ export function QuestionCard(props: QuestionCardProps) {
                         type="button"
                         class="sy-btn sy-btn-sm sy-btn-soft"
                         data-testid={`question-revert-option-${o.id}`}
-                        disabled={app.questions.isBusy(props.question.id)}
+                        disabled={app.questions.busy.has(props.question.id)}
                         onClick={() => revertWithOption(o)}
                       >
                         Revert &amp; pick “{o.label}”
@@ -1041,13 +1041,13 @@ export function QuestionCard(props: QuestionCardProps) {
                     placeholder="Type replacement answer to revert & re-run…"
                     value={revertText()}
                     onInput={(ev) => setRevertText(ev.currentTarget.value)}
-                    disabled={app.questions.isBusy(props.question.id)}
+                    disabled={app.questions.busy.has(props.question.id)}
                   />
                   <button
                     type="submit"
                     class="sy-btn sy-btn-sm sy-btn-soft"
                     data-testid="question-revert-send"
-                    disabled={!revertText().trim() || app.questions.isBusy(props.question.id)}
+                    disabled={!revertText().trim() || app.questions.busy.has(props.question.id)}
                   >
                     Revert &amp; re-run
                   </button>

@@ -2,6 +2,7 @@ import { Match, Show, Switch, createMemo, createSignal, onSettled } from 'solid-
 import { useApp } from '../core/app-context';
 import type { JoinCode, JoinCodeStatus } from '../core/models/syre.models';
 import { displayId } from '../shared/DisplayId';
+import { createCopied } from '../shared/copied';
 import { Icon } from '../shared/Icon';
 
 /** How often the Manual tab checks whether its code was used. */
@@ -37,10 +38,9 @@ export function ManualJoin() {
   const [codeStatus, setCodeStatus] = createSignal<JoinCodeStatus | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
-  const [copied, setCopied] = createSignal(false);
+  const { copied, copy: copyText } = createCopied();
   const [now, setNow] = createSignal(Date.now());
 
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const command = createMemo(() => {
     const c = code();
@@ -109,17 +109,7 @@ export function ManualJoin() {
   }
 
   async function copy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(command());
-      setCopied(true);
-      if (copyTimer) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyTimer = null;
-        setCopied(false);
-      }, 1800);
-    } catch {
-      // ignore
-    }
+    await copyText(true, command());
   }
 
   onSettled(() => {
@@ -127,10 +117,6 @@ export function ManualJoin() {
     const timer = setInterval(() => void tick(), POLL_MS);
     return () => {
       clearInterval(timer);
-      if (copyTimer) {
-        clearTimeout(copyTimer);
-        copyTimer = null;
-      }
     };
   });
 

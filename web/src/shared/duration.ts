@@ -28,10 +28,18 @@ export function formatDuration(
   return h % 24 ? `${d}d ${h % 24}h` : `${d}d`;
 }
 
-/** How long ago a wire time was: "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago"; '' when unknown. */
-export function timeAgo(iso: string | undefined, now = Date.now()): string {
-  if (!iso) return '';
-  const ms = now - Date.parse(iso);
+/** Epoch ms of a wire time or an epoch ms; NaN when unknown. */
+function atMs(at: string | number | undefined): number {
+  if (typeof at === 'number') return at > 0 ? at : Number.NaN;
+  return at ? Date.parse(at) : Number.NaN;
+}
+
+/**
+ * How long ago a time was (a wire time or epoch ms): "just now", "5 min ago", "3 h ago",
+ * "yesterday", "4 days ago"; '' when unknown.
+ */
+export function timeAgo(at: string | number | undefined, now = Date.now()): string {
+  const ms = now - atMs(at);
   if (!Number.isFinite(ms)) return '';
   if (ms < 60_000) return 'just now';
   const min = Math.floor(ms / 60_000);
@@ -40,6 +48,16 @@ export function timeAgo(iso: string | undefined, now = Date.now()): string {
   if (h < 24) return `${h} h ago`;
   const d = Math.floor(h / 24);
   return d === 1 ? 'yesterday' : `${d} days ago`;
+}
+
+/**
+ * How long something has gone on since a time (a wire time or epoch ms), coarse, for a
+ * live counter: "0s", "45s", "12m", "3h 5m", "2d 3h"; '' when unknown.
+ */
+export function elapsedSince(at: string | number | undefined, now = Date.now()): string {
+  const ms = now - atMs(at);
+  if (!Number.isFinite(ms)) return '';
+  return formatDuration(Math.max(0, ms), { coarse: true }) || '0s';
 }
 
 /** A wire time in full, local, for a title; '' when unknown. */

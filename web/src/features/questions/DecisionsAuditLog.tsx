@@ -6,7 +6,8 @@ import {
   isAutoDecision,
 } from '../../core/models/question.models';
 import { routeSid } from '../../core/routing/sid-links';
-import { answerLabel, formatSince } from '../../core/state/questions-logic';
+import { answerLabel } from '../../core/state/questions-logic';
+import { timeAgo } from '../../shared/duration';
 import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
@@ -79,8 +80,7 @@ function timestamp(q: QuestionView): string {
 }
 
 function formatTime(iso: string): string {
-  if (!iso) return '';
-  return `${formatSince(iso)} ago`;
+  return timeAgo(iso);
 }
 
 function issueSid(q: QuestionView): string {
@@ -461,7 +461,7 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
                         type="button"
                         class="sy-btn sy-btn-sm sy-btn-soft"
                         data-testid="decision-override-btn"
-                        disabled={app.questions.isBusy(q.id)}
+                        disabled={app.questions.busy.has(q.id)}
                         onClick={() => toggleOverride(q.id)}
                       >
                         {overrideOpenId() === q.id ? 'Cancel' : 'Override / Send Correction'}
@@ -483,7 +483,7 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
                                 type="button"
                                 class="sy-btn sy-btn-sm sy-btn-primary"
                                 data-testid={`decision-override-option-${opt.id}`}
-                                disabled={app.questions.isBusy(q.id)}
+                                disabled={app.questions.busy.has(q.id)}
                                 onClick={() => void sendOverrideOption(q, opt)}
                               >
                                 {opt.label}
@@ -508,13 +508,13 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
                           value={overrideText()}
                           onInput={(ev) => setOverrideText(ev.currentTarget.value)}
                           name="overrideText"
-                          disabled={app.questions.isBusy(q.id)}
+                          disabled={app.questions.busy.has(q.id)}
                         />
                         <button
                           type="submit"
                           class="sy-btn sy-btn-sm sy-btn-primary"
                           data-testid="decision-override-send"
-                          disabled={!overrideText().trim() || app.questions.isBusy(q.id)}
+                          disabled={!overrideText().trim() || app.questions.busy.has(q.id)}
                         >
                           Send correction
                         </button>

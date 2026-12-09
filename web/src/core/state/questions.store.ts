@@ -6,6 +6,7 @@ import {
   isSilentAutopilot,
 } from '../models/question.models';
 import type { ApiClientService } from '../services/api-client.service';
+import { BusyKeys } from '../../shared/busy-keys';
 import { LocalWrites } from './local-writes';
 import { writableSignal } from './orchestrator.store';
 import {
@@ -37,7 +38,7 @@ export class QuestionsStore {
   readonly threadOpen = writableSignal(false);
   readonly error = writableSignal('');
   /** Question ids with an action in flight. */
-  readonly busy = writableSignal<Record<string, boolean>>({});
+  readonly busy = new BusyKeys();
   /** Clock for "blocked 12m" labels (ticks while the panel is open). */
   readonly now = writableSignal(Date.now());
 
@@ -92,10 +93,6 @@ export class QuestionsStore {
 
   question(id: string | undefined | null): QuestionView | null {
     return (id && this.byId()[id]) || null;
-  }
-
-  isBusy(id: string): boolean {
-    return !!this.busy()[id];
   }
 
   isRecentlyArrived(id: string): boolean {
@@ -246,7 +243,7 @@ export class QuestionsStore {
   private async run(id: string, fallback: string, fn: () => Promise<QuestionView>): Promise<boolean> {
     if (this.busyIds.has(id)) return false;
     this.busyIds.add(id);
-    this.busy.update((b) => ({ ...b, [id]: true }));
+    this.busy.add(id);
     this.error.set('');
     try {
       this.apply(await fn());
@@ -256,11 +253,7 @@ export class QuestionsStore {
       return false;
     } finally {
       this.busyIds.delete(id);
-      this.busy.update((b) => {
-        const next = { ...b };
-        delete next[id];
-        return next;
-      });
+      this.busy.remove(id);
     }
   }
 
