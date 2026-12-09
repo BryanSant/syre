@@ -109,6 +109,15 @@ func (c IssueCaller) checkProject(projectID string) error {
 	return nil
 }
 
+// onlyProject is the one project the caller may see ("" when it may see several), so
+// a scan of every issue can read just that project's.
+func (c IssueCaller) onlyProject() string {
+	if c.IsOperator || len(c.AllowedProjects) != 1 {
+		return ""
+	}
+	return c.AllowedProjects[0]
+}
+
 func (c IssueCaller) checkWriteScope(issueID string) error {
 	if c.ScopedIssueID == "" || c.IsOperator {
 		return nil
@@ -517,15 +526,14 @@ func isClosedStatus(s string) bool {
 	return s == store.IssueStatusDone || s == store.IssueStatusCanceled || s == store.IssueStatusFailed
 }
 
+// isIssueBlocked reports whether one of tk's blocked_by edges (edges, all tk's) names
+// an unsatisfied blocker in byID.
 func isIssueBlocked(tk store.Issue, edges []store.IssueEdge, byID map[string]store.Issue, proj map[string]store.Project) bool {
 	optChain := false
 	if p, ok := proj[tk.ProjectID]; ok && p.Autonomy.OptimisticChaining != nil && *p.Autonomy.OptimisticChaining {
 		optChain = true
 	}
 	for _, e := range edges {
-		if e.IssueID != tk.ID {
-			continue
-		}
 		blk, ok := byID[e.BlockedByID]
 		if !ok {
 			continue
@@ -752,6 +760,7 @@ func (h *Hub) IssueNext(ctx context.Context, c IssueCaller, in IssueNextIn) (*Is
 		withinID = anc.ID
 	}
 
+	projFilter = cmpOr(projFilter, c.onlyProject())
 	all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projFilter})
 	if err != nil {
 		return nil, err
@@ -761,7 +770,7 @@ func (h *Hub) IssueNext(ctx context.Context, c IssueCaller, in IssueNextIn) (*Is
 	for _, tk := range all {
 		byID[tk.ID] = tk
 	}
-	allEdges := h.loadEdgesByProjects(ctx, projs, projFilter)
+	allEdges := h.loadEdgesByIssue(ctx, projFilter)
 
 	descendants := map[string]bool{}
 	if withinID != "" {
@@ -784,7 +793,7 @@ func (h *Hub) IssueNext(ctx context.Context, c IssueCaller, in IssueNextIn) (*Is
 		if withinID != "" && !descendants[tk.ID] {
 			continue
 		}
-		if isIssueBlocked(tk, allEdges, byID, projs) {
+		if isIssueBlocked(tk, allEdges[tk.ID], byID, projs) {
 			continue
 		}
 		if !matchesIssueQuery(tk, parsed, false, byID, projs) {
@@ -838,7 +847,8 @@ func (h *Hub) IssueNext(ctx context.Context, c IssueCaller, in IssueNextIn) (*Is
 
 // IssueSearch queries issues with the shared ka-style filter language.
 func (h *Hub) IssueSearch(ctx context.Context, c IssueCaller, in IssueSearchIn) (*IssueSearchOut, error) {
-	all, err := h.store.ListIssues(ctx, store.IssueFilter{})
+	only := c.onlyProject()
+	all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: only})
 	if err != nil {
 		return nil, err
 	}
@@ -847,7 +857,7 @@ func (h *Hub) IssueSearch(ctx context.Context, c IssueCaller, in IssueSearchIn) 
 	for _, tk := range all {
 		byID[tk.ID] = tk
 	}
-	allEdges := h.loadEdgesByProjects(ctx, projs, "")
+	allEdges := h.loadEdgesByIssue(ctx, only)
 	parsed := parseIssueQuery(in.Query)
 
 	// Default to open issues unless the query explicitly names status: or is:closed/all.
@@ -865,7 +875,7 @@ func (h *Hub) IssueSearch(ctx context.Context, c IssueCaller, in IssueSearchIn) 
 		if !includeClosed && isClosedStatus(tk.Status) {
 			continue
 		}
-		blocked := isIssueBlocked(tk, allEdges, byID, projs)
+		blocked := isIssueBlocked(tk, allEdges[tk.ID], byID, projs)
 		if !matchesIssueQuery(tk, parsed, blocked, byID, projs) {
 			continue
 		}
@@ -950,7 +960,7 @@ func (h *Hub) IssueTree(ctx context.Context, c IssueCaller, in IssueTreeIn) (*Is
 		byID[tk.ID] = tk
 		childrenByParent[tk.ParentID] = append(childrenByParent[tk.ParentID], tk)
 	}
-	allEdges := h.loadEdgesByProjects(ctx, projs, projID)
+	allEdges := h.loadEdgesByIssue(ctx, projID)
 
 	var build func(tk store.Issue, depth int) IssueTreeNode
 	build = func(tk store.Issue, depth int) IssueTreeNode {
@@ -958,7 +968,7 @@ func (h *Hub) IssueTree(ctx context.Context, c IssueCaller, in IssueTreeIn) (*Is
 		if p, ok := projs[tk.ProjectID]; ok {
 			projName = p.Name
 		}
-		blocked := isIssueBlocked(tk, allEdges, byID, projs)
+		blocked := isIssueBlocked(tk, allEdges[tk.ID], byID, projs)
 		node := IssueTreeNode{Summary: summarizeIssue(tk, projName, blocked)}
 		if store.IsContainerKind(tk.Kind) {
 			if r, err := h.store.GetIssueRollup(ctx, tk.ID); err == nil {
@@ -1592,16 +1602,31 @@ func (h *Hub) IssueInbox(ctx context.Context, c IssueCaller, since time.Time) (*
 	if err != nil {
 		return nil, err
 	}
+	// Questions about one issue share its lookup.
+	projectOf := map[string]*string{}
+	lookup := func(key string, get func() (store.Issue, error)) (string, bool) {
+		p, seen := projectOf[key]
+		if !seen {
+			if tk, err := get(); err == nil {
+				p = &tk.ProjectID
+			}
+			projectOf[key] = p
+		}
+		if p == nil {
+			return "", false
+		}
+		return *p, true
+	}
 	issueProjectOK := func(q store.Question) bool {
 		if tid, ok := strings.CutPrefix(q.ChatID, "issue:"); ok && tid != "" {
-			if tk, err := h.store.GetIssue(ctx, tid); err == nil {
-				return c.checkProject(tk.ProjectID) == nil
+			if pid, ok := lookup("id:"+tid, func() (store.Issue, error) { return h.store.GetIssue(ctx, tid) }); ok {
+				return c.checkProject(pid) == nil
 			}
 		}
 		for _, r := range q.Refs {
 			if r.Kind == "issue" {
-				if tk, err := h.store.GetIssueByRef(ctx, r.Ref); err == nil {
-					return c.checkProject(tk.ProjectID) == nil
+				if pid, ok := lookup("ref:"+r.Ref, func() (store.Issue, error) { return h.store.GetIssueByRef(ctx, r.Ref) }); ok {
+					return c.checkProject(pid) == nil
 				}
 			}
 		}
@@ -2003,15 +2028,13 @@ func compareIssues(a, b store.Issue, field string) int {
 	}
 }
 
-func (h *Hub) loadEdgesByProjects(ctx context.Context, projs map[string]store.Project, onlyProjectID string) []store.IssueEdge {
-	if onlyProjectID != "" {
-		edges, _ := h.store.ListIssueEdgesByProject(ctx, onlyProjectID)
-		return edges
+// loadEdgesByIssue is the blocked_by edges of a project's issues (every project's when
+// projectID is ""), keyed by the blocked issue.
+func (h *Hub) loadEdgesByIssue(ctx context.Context, projectID string) map[string][]store.IssueEdge {
+	edges, _ := h.store.ListIssueEdgesByProject(ctx, projectID)
+	byIssue := map[string][]store.IssueEdge{}
+	for _, e := range edges {
+		byIssue[e.IssueID] = append(byIssue[e.IssueID], e)
 	}
-	var all []store.IssueEdge
-	for pid := range projs {
-		edges, _ := h.store.ListIssueEdgesByProject(ctx, pid)
-		all = append(all, edges...)
-	}
-	return all
+	return byIssue
 }
