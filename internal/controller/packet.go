@@ -60,8 +60,53 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 			proj = p
 		}
 	}
+	bound, err := h.packetBoundRepos(ctx, tk.ID)
+	if err != nil {
+		return protocol.DispatchPacket{}, err
+	}
+	pr := h.packetRepos(ctx, tk, bound, packetPaths{
+		checkouts:   h.packetCheckouts(ctx, tk, opts),
+		workdirRoot: h.packetWorkdirRoot(ctx, tk, opts),
+	})
+	return protocol.DispatchPacket{
+		IssueRef:     store.IssueRef(tk),
+		Project:      strings.TrimSpace(proj.Name),
+		Repos:        pr.repos,
+		Stacked:      pr.stacked,
+		Objective:    buildPacketObjective(tk.Title, tk.Body),
+		SteeringNote: textutil.OneLine(tk.SteeringNote),
+		Lesson:       h.previousAttemptLesson(ctx, tk.ID),
+		Acceptance:   uncheckedAcceptance(tk),
+		Contracts:    h.blockerContracts(ctx, tk.ID),
+		Verify:       formatVerifyLine(tk.VerifyCmd, pr.gateRepos),
+		Tools:        append([]string(nil), DefaultIssueTools...),
+	}, nil
+}
 
-	// Resolve already-provisioned checkout paths if available (explicit opts or active leased task).
+// packetBoundRepo is one repo an issue is bound to, with its binding.
+type packetBoundRepo struct {
+	binding store.IssueRepoBinding
+	repo    store.Repo
+}
+
+// packetPaths is where a packet's repos are checked out: the provisioned checkouts by
+// repo name, else under the workdir root.
+type packetPaths struct {
+	checkouts   map[string]string
+	workdirRoot string
+}
+
+// packetRepoPlan is a packet's repos: their lines, the stacked-blocker lines, and the
+// repos the verify gate runs in.
+type packetRepoPlan struct {
+	repos     []protocol.DispatchPacketRepo
+	stacked   []string
+	gateRepos []store.Repo
+}
+
+// packetCheckouts is the already-provisioned checkout paths by repo name: the options',
+// else the active leased task's.
+func (h *Hub) packetCheckouts(ctx context.Context, tk store.Issue, opts PacketOptions) map[string]string {
 	wtByRepo := make(map[string]string)
 	for _, wt := range opts.Checkouts {
 		if wt.RepoName != "" && wt.Path != "" {
@@ -77,8 +122,12 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 			}
 		}
 	}
+	return wtByRepo
+}
 
-	// Resolve workdirRoot after placement (explicit override > worker facts > lease worker facts).
+// packetWorkdirRoot resolves the workdir root after placement: the explicit override,
+// else the worker's facts, else the lease worker's.
+func (h *Hub) packetWorkdirRoot(ctx context.Context, tk store.Issue, opts PacketOptions) string {
 	workdirRoot := strings.TrimSpace(opts.WorkdirRoot)
 	workerID := strings.TrimSpace(opts.WorkerID)
 	if workerID == "" && tk.Lease != nil {
@@ -87,22 +136,22 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 	if workdirRoot == "" && workerID != "" {
 		workdirRoot = h.workerWorkdirRoot(ctx, workerID)
 	}
+	return workdirRoot
+}
 
-	bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID)
+// packetBoundRepos is the issue's bound repos that exist, sorted by name then id.
+func (h *Hub) packetBoundRepos(ctx context.Context, issueID string) ([]packetBoundRepo, error) {
+	bindings, err := h.store.ListIssueRepoBindings(ctx, issueID)
 	if err != nil {
-		return protocol.DispatchPacket{}, err
+		return nil, err
 	}
-	type boundRepo struct {
-		binding store.IssueRepoBinding
-		repo    store.Repo
-	}
-	bound := make([]boundRepo, 0, len(bindings))
+	bound := make([]packetBoundRepo, 0, len(bindings))
 	for _, b := range bindings {
 		repo, rErr := h.store.GetRepo(ctx, b.RepoID)
 		if rErr != nil {
 			continue
 		}
-		bound = append(bound, boundRepo{binding: b, repo: repo})
+		bound = append(bound, packetBoundRepo{binding: b, repo: repo})
 	}
 	sort.Slice(bound, func(i, j int) bool {
 		if bound[i].repo.Name != bound[j].repo.Name {
@@ -110,10 +159,16 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		}
 		return bound[i].repo.ID < bound[j].repo.ID
 	})
+	return bound, nil
+}
 
-	repos := make([]protocol.DispatchPacketRepo, 0, len(bound))
-	var stacked []string
-	gateRepos := make([]store.Repo, 0, len(bound))
+// packetRepos is each bound repo's packet line (path and branch), its stacked
+// unmerged blockers, and the repos the gate runs in.
+func (h *Hub) packetRepos(ctx context.Context, tk store.Issue, bound []packetBoundRepo, paths packetPaths) packetRepoPlan {
+	plan := packetRepoPlan{
+		repos:     make([]protocol.DispatchPacketRepo, 0, len(bound)),
+		gateRepos: make([]store.Repo, 0, len(bound)),
+	}
 	for _, br := range bound {
 		baseBranch := strings.TrimSpace(br.binding.BaseBranch)
 		if baseBranch == "" {
@@ -123,24 +178,27 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		if branch == "" {
 			branch = h.issueBranch(ctx, tk)
 		}
-		repoPath := wtByRepo[br.repo.Name]
-		if repoPath == "" && workdirRoot != "" {
-			repoPath = joinCheckoutPath(workdirRoot, tk.SID, br.repo.Name)
+		repoPath := paths.checkouts[br.repo.Name]
+		if repoPath == "" && paths.workdirRoot != "" {
+			repoPath = joinCheckoutPath(paths.workdirRoot, tk.SID, br.repo.Name)
 		}
-		repos = append(repos, protocol.DispatchPacketRepo{
+		plan.repos = append(plan.repos, protocol.DispatchPacketRepo{
 			Name:   br.repo.Name,
 			Path:   repoPath,
 			Branch: branch,
 		})
 		if stack := h.resolveRepoStack(ctx, tk.ID, br.repo.ID, br.repo.Name, baseBranch); len(stack) > 0 {
 			if line := formatStackedPacketLine(br.repo.Name, stack); line != "" {
-				stacked = append(stacked, line)
+				plan.stacked = append(plan.stacked, line)
 			}
 		}
-		gateRepos = append(gateRepos, br.repo)
+		plan.gateRepos = append(plan.gateRepos, br.repo)
 	}
+	return plan
+}
 
-	// Acceptance: unchecked items only.
+// uncheckedAcceptance is the issue's unchecked acceptance items, one line each.
+func uncheckedAcceptance(tk store.Issue) []string {
 	var acceptance []string
 	for _, item := range tk.Acceptance {
 		if item.Done {
@@ -150,10 +208,14 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 			acceptance = append(acceptance, text)
 		}
 	}
+	return acceptance
+}
 
-	// Contracts: for each blocked_by issue that is done, pull interface from its latest task digest.
+// blockerContracts is, for each blocked_by issue that is done, the interface from its
+// latest task digest.
+func (h *Hub) blockerContracts(ctx context.Context, issueID string) []string {
 	var contracts []string
-	if edges, err := h.store.ListIssueEdges(ctx, tk.ID); err == nil {
+	if edges, err := h.store.ListIssueEdges(ctx, issueID); err == nil {
 		for _, e := range edges {
 			blocker, bErr := h.store.GetIssue(ctx, e.BlockedByID)
 			if bErr != nil || blocker.Status != store.IssueStatusDone {
@@ -164,22 +226,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 			}
 		}
 	}
-
-	verifyCmd := formatVerifyLine(tk.VerifyCmd, gateRepos)
-
-	return protocol.DispatchPacket{
-		IssueRef:     store.IssueRef(tk),
-		Project:      strings.TrimSpace(proj.Name),
-		Repos:        repos,
-		Stacked:      stacked,
-		Objective:    buildPacketObjective(tk.Title, tk.Body),
-		SteeringNote: textutil.OneLine(tk.SteeringNote),
-		Lesson:       h.previousAttemptLesson(ctx, tk.ID),
-		Acceptance:   acceptance,
-		Contracts:    contracts,
-		Verify:       verifyCmd,
-		Tools:        append([]string(nil), DefaultIssueTools...),
-	}, nil
+	return contracts
 }
 
 // previousAttemptLesson says what stalled the issue's last ended attempt ("" when it did
