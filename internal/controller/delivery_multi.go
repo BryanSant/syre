@@ -10,9 +10,9 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// deliveryRank orders outcomes from best to worst; a multi-repo delivery reports the
+// deliveryRanks orders outcomes from best to worst; a multi-repo delivery reports the
 // worst of its repos.
-var deliveryRank = map[string]int{
+var deliveryRanks = map[string]int{
 	store.DeliveryStatusDelivered: 0,
 	store.DeliveryStatusAutoMerge: 1,
 	store.DeliveryStatusPROpen:    2,
@@ -21,6 +21,15 @@ var deliveryRank = map[string]int{
 	store.DeliveryStatusClosed:    5,
 	store.DeliveryStatusConflict:  6,
 	store.DeliveryStatusFailed:    7,
+}
+
+// deliveryRank is status's place in deliveryRanks; a status it doesn't know (or none)
+// ranks as failed, never as delivered.
+func deliveryRank(status string) int {
+	if r, ok := deliveryRanks[status]; ok {
+		return r
+	}
+	return deliveryRanks[store.DeliveryStatusFailed]
 }
 
 // deliverMultiRepo delivers each of a multi-repo issue's checkouts in turn (each one
@@ -61,11 +70,12 @@ func (h *Hub) deliverMultiRepo(ctx context.Context, svc *FleetService, t store.T
 		curOne := cur
 		curOne.RepoPRs = nil
 		if i > 0 {
+			// A RepoPR keeps no base: the repo's own delivery works it out again.
 			p := prior[wt.RepoName]
-			curOne.PRNumber, curOne.PRURL, curOne.PRState, curOne.PRChecks, curOne.PRRemoteURL = p.Number, p.URL, p.State, p.Checks, p.RemoteURL
+			curOne.PRNumber, curOne.PRBase, curOne.PRURL, curOne.PRState, curOne.PRChecks, curOne.PRRemoteURL = p.Number, "", p.URL, p.State, p.Checks, p.RemoteURL
 		}
 		_, _ = h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.PRNumber, r.PRURL, r.PRState, r.PRChecks, r.PRRemoteURL = curOne.PRNumber, curOne.PRURL, curOne.PRState, curOne.PRChecks, curOne.PRRemoteURL
+			r.PRNumber, r.PRBase, r.PRURL, r.PRState, r.PRChecks, r.PRRemoteURL = curOne.PRNumber, curOne.PRBase, curOne.PRURL, curOne.PRState, curOne.PRChecks, curOne.PRRemoteURL
 		})
 		res, err := h.deliverApproved(ctx, svc, one, curOne)
 		if err != nil && firstErr == nil {
@@ -78,7 +88,7 @@ func (h *Hub) deliverMultiRepo(ctx context.Context, svc *FleetService, t store.T
 		if status == "" {
 			status = store.DeliveryStatusFailed
 		}
-		if deliveryRank[status] > deliveryRank[worst] {
+		if deliveryRank(status) > deliveryRank(worst) {
 			worst = status
 		}
 		parts = append(parts, wt.RepoName+": "+strings.TrimSpace(rv.DeliveryMessage))
@@ -95,7 +105,7 @@ func (h *Hub) deliverMultiRepo(ctx context.Context, svc *FleetService, t store.T
 		r.DeliveryStatus = worst
 		r.DeliveryMessage = strings.Join(parts, " ")
 		if primary != nil {
-			r.PRNumber, r.PRURL, r.PRState, r.PRChecks, r.PRRemoteURL = primary.PRNumber, primary.PRURL, primary.PRState, primary.PRChecks, primary.PRRemoteURL
+			r.PRNumber, r.PRBase, r.PRURL, r.PRState, r.PRChecks, r.PRRemoteURL = primary.PRNumber, primary.PRBase, primary.PRURL, primary.PRState, primary.PRChecks, primary.PRRemoteURL
 			r.CompareURL, r.MergeSHA = primary.CompareURL, primary.MergeSHA
 		}
 		r.RepoPRs = repoPRs

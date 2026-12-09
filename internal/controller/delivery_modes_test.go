@@ -314,6 +314,80 @@ func TestDeliveryModePRMergeOpensOnReviewAndMergesWithFallback(t *testing.T) {
 	if len(ff.mergeReqs) != 1 || !ff.mergeReqs[0].WhenChecksPass || ff.mergeReqs[0].Method != forge.Merge {
 		t.Fatalf("mergeReqs = %+v", ff.mergeReqs)
 	}
+	// The base the PR was opened against survives the approval (a stacked PR's retarget
+	// and its merge's branch read it).
+	if rv.PRBase != "main" {
+		t.Fatalf("PRBase after approval = %q, want main", rv.PRBase)
+	}
+}
+
+// A review decided while its PR is being prepared keeps its decision's delivery: the
+// background preparation does not overwrite it. A merge the forge neither did nor queued
+// leaves the PR open, not delivered.
+func TestDeliveryModePRMergePreparationYieldsToDecisionAndUnmergedStaysOpen(t *testing.T) {
+	t.Parallel()
+	e := newAuditEnv(t)
+	ctx := context.Background()
+	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
+	ff := &fakeForge{
+		repoInfo: forge.RepoInfo{DefaultBranch: "main", CanPush: true},
+		mergeFn: func(req forge.MergeRequest) (forge.MergeResult, error) {
+			return forge.MergeResult{Method: req.Method}, nil
+		},
+	}
+	e.th.h.SetForge(ff)
+	var decideDuringPush bool
+	stop := answerGitRPCs(w,
+		protocol.GitInfoResult{OK: true, IsGitRepo: true, Branch: "syre/t-pr", DefaultBranch: "main", HasRemote: true, RemoteURL: "https://github.com/acme/app.git"},
+		nil,
+		func(req protocol.GitPushRequest) protocol.GitPushResult {
+			if decideDuringPush {
+				decideDuringPush = false
+				if _, err := e.th.h.saveReview(ctx, "t-pr", "", func(r *store.Review) {
+					r.Decision = store.ReviewApproved
+					r.DeliveryMode, r.DeliveryStatus, r.DeliveryMessage = store.DeliveryModePRMerge, store.DeliveryStatusDelivered, "Merged PR #12."
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+			return protocol.GitPushResult{OK: true, Branch: "syre/t-pr", HeadSHA: "111"}
+		},
+	)
+	defer stop()
+	_ = e.th.st.CreateTask(ctx, store.Task{
+		ID: "t-pr", WorkerID: "w1", Agent: "mock", Workdir: "/r", Branch: "syre/t-pr",
+		Title: "Add feature", Prompt: "Add feature", Status: protocol.TaskStatusCompleted,
+	})
+
+	decideDuringPush = true
+	e.th.h.prepareReviewPR(ctx, mustTask(t, e.th.st, "t-pr"))
+	rv, err := e.th.st.GetReview(ctx, "t-pr", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rv.DeliveryStatus != store.DeliveryStatusDelivered || rv.PRNumber != 0 {
+		t.Fatalf("preparation overwrote the decided review: %+v", rv)
+	}
+
+	// Re-decide from scratch: approval opens the PR, and the forge neither merges it nor
+	// sets auto-merge.
+	if _, err := e.th.h.saveReview(ctx, "t-pr", "", func(r *store.Review) { *r = store.Review{TaskID: "t-pr"} }); err != nil {
+		t.Fatal(err)
+	}
+	code, raw := e.do(t, credCookie, http.MethodPost, "/api/tasks/t-pr/review", `{"decision":"approved"}`)
+	if code != http.StatusOK {
+		t.Fatalf("review: %d %s", code, raw)
+	}
+	rv = decodeReviewResult(t, raw).Review
+	if rv.DeliveryStatus != store.DeliveryStatusPROpen || rv.PRState != string(forge.PROpen) || rv.PRNumber != 12 {
+		t.Fatalf("unmerged PR review = %+v", rv)
+	}
+}
+
+func TestDeliveryRankUnknownIsWorst(t *testing.T) {
+	if deliveryRank("bogus") != deliveryRank(store.DeliveryStatusFailed) || deliveryRank("") <= deliveryRank(store.DeliveryStatusDelivered) {
+		t.Fatal("an unknown delivery status must not rank as delivered")
+	}
 }
 
 func TestDeliveryModePRMergeNoCredentialFallbackShowsCompareURL(t *testing.T) {

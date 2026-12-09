@@ -38,6 +38,16 @@ type ReviewResult struct {
 // saveReview applies change to the session's review (a new one when it has none),
 // stores it and tells every browser. Reviews are read-modify-written under reviewMu.
 func (h *Hub) saveReview(ctx context.Context, taskID, chatID string, change func(*store.Review)) (store.Review, error) {
+	r, _, err := h.saveReviewIf(ctx, taskID, chatID, func(r *store.Review) bool {
+		change(r)
+		return true
+	})
+	return r, err
+}
+
+// saveReviewIf is saveReview for a change that may decline: when change reports false,
+// nothing is written and the review is returned as it is.
+func (h *Hub) saveReviewIf(ctx context.Context, taskID, chatID string, change func(*store.Review) bool) (store.Review, bool, error) {
 	h.reviewMu.Lock()
 	defer h.reviewMu.Unlock()
 	r, err := h.store.GetReview(ctx, taskID, chatID)
@@ -45,15 +55,17 @@ func (h *Hub) saveReview(ctx context.Context, taskID, chatID string, change func
 		r, err = store.Review{TaskID: taskID, ChatID: chatID}, nil
 	}
 	if err != nil {
-		return r, err
+		return r, false, err
 	}
-	change(&r)
+	if !change(&r) {
+		return r, false, nil
+	}
 	saved, err := h.store.SaveReview(ctx, r)
 	if err != nil {
-		return saved, err
+		return saved, false, err
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindReview, saved)
-	return saved, nil
+	return saved, true, nil
 }
 
 // SetExpedite puts a task or chat in (or takes it out of) the Expedite lane. An

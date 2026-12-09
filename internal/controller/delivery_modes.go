@@ -318,6 +318,75 @@ func mergeStylePastTense(style string) string {
 	}
 }
 
+// deliveryOutcome is how one delivery attempt ended: what the task's review records, and
+// what its log and the audit say.
+type deliveryOutcome struct {
+	mode, status, msg string
+	// meta is the audit's fields beyond mode and status.
+	meta map[string]any
+	// review sets the review's fields beyond the delivery mode, status and message.
+	review func(*store.Review)
+}
+
+// settleDelivery records o on t's review, t's log and the audit.
+func (h *Hub) settleDelivery(ctx context.Context, t store.Task, o deliveryOutcome) (ReviewResult, error) {
+	rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
+		r.DeliveryMode, r.DeliveryStatus, r.DeliveryMessage = o.mode, o.status, o.msg
+		if o.review != nil {
+			o.review(r)
+		}
+	})
+	h.recordDeliveryOutcome(ctx, t, o.mode, o.status, o.msg, o.meta)
+	return ReviewResult{Review: rv}, err
+}
+
+// prFields sets a review's PR fields from pr, in state, opened on remoteURL.
+func prFields(pr forge.PR, state forge.PRState, remoteURL string) func(*store.Review) {
+	return func(r *store.Review) {
+		r.PRNumber = pr.Number
+		r.PRBase = pr.Base
+		r.PRURL = pr.URL
+		r.PRState = string(state)
+		r.PRChecks = string(pr.Checks)
+		r.PRAutoMerge = pr.AutoMerge
+		r.PRRemoteURL = remoteURL
+	}
+}
+
+// remoteField sets a review's PR remote.
+func remoteField(remoteURL string) func(*store.Review) {
+	return func(r *store.Review) { r.PRRemoteURL = remoteURL }
+}
+
+// pushBranch pushes t's branch to its remote, without a forge; it returns the branch
+// pushed.
+func (h *Hub) pushBranch(ctx context.Context, t store.Task, cfg resolvedDelivery, remoteURL, title string) (string, error) {
+	pushRes, err := h.workerGitPush(ctx, t.WorkerID, protocol.GitPushRequest{
+		Workdir:       cfg.workdir,
+		Branch:        cfg.branch,
+		Remote:        cfg.remoteName,
+		CommitMessage: h.commitMessage(ctx, t, remoteURL, title),
+	})
+	if err != nil {
+		return "", err
+	}
+	if !pushRes.OK {
+		return "", errors.New(firstNonEmpty(pushRes.Error, "git push failed"))
+	}
+	return firstNonEmpty(pushRes.Branch, cfg.branch), nil
+}
+
+// manualPROutcome is a branch pushed with no forge to open its PR/MR: the review shows
+// the compare URL.
+func manualPROutcome(mode, msg, cmpURL, remoteURL string) deliveryOutcome {
+	return deliveryOutcome{mode: mode, status: store.DeliveryStatusManual, msg: msg,
+		meta: map[string]any{"compare_url": cmpURL},
+		review: func(r *store.Review) {
+			r.CompareURL = cmpURL
+			r.PRRemoteURL = remoteURL
+		}}
+}
+
 // onTaskEnteredReview is called when a task completes with git changes. In pr_merge mode,
 // it pushes the task branch and opens the PR/MR in the background so CI can run before
 // the user approves.
@@ -330,6 +399,9 @@ func (h *Hub) onTaskEnteredReview(t store.Task) {
 }
 
 // prepareReviewPR pushes the task branch and opens a PR/MR when the repo's mode is pr_merge.
+// The push can take a while: its outcome is kept only if the review is still undecided
+// and has no PR, so a decision made meanwhile (whose delivery opens or finds the PR
+// itself) is never overwritten.
 func (h *Hub) prepareReviewPR(ctx context.Context, t store.Task) {
 	cfg := h.resolveDelivery(ctx, t, true)
 	if cfg.mode != store.DeliveryModePRMerge || !cfg.hasRemote {
@@ -345,73 +417,49 @@ func (h *Hub) prepareReviewPR(ctx context.Context, t store.Task) {
 	}
 
 	prTitle := firstNonEmpty(t.Title, firstLine(t.Prompt), "Task "+t.SID)
+	settle := func(o deliveryOutcome) {
+		review := o.review
+		_, saved, _ := h.saveReviewIf(ctx, t.ID, "", func(r *store.Review) bool {
+			if r.Decision != "" || r.PRNumber > 0 {
+				return false
+			}
+			r.DeliveryMode, r.DeliveryStatus, r.DeliveryMessage = o.mode, o.status, o.msg
+			if review != nil {
+				review(r)
+			}
+			return true
+		})
+		if saved {
+			h.recordDeliveryOutcome(ctx, t, o.mode, o.status, o.msg, o.meta)
+		}
+	}
 	fRepo, client, forgeErr := h.resolveForgeClient(ctx, cfg.remoteURL)
 	if client == nil {
 		// No forge or no credential: push branch and show CompareURL.
-		pushRes, err := h.workerGitPush(ctx, t.WorkerID, protocol.GitPushRequest{
-			Workdir:       cfg.workdir,
-			Branch:        cfg.branch,
-			Remote:        cfg.remoteName,
-			CommitMessage: h.commitMessage(ctx, t, cfg.remoteURL, prTitle),
-		})
-		if err != nil || !pushRes.OK {
-			msg := "push failed"
-			if err != nil {
-				msg = err.Error()
-			} else if pushRes.Error != "" {
-				msg = pushRes.Error
-			}
-			_, _ = h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-				r.DeliveryMode = store.DeliveryModePRMerge
-				r.DeliveryStatus = store.DeliveryStatusFailed
-				r.DeliveryMessage = "Could not push branch for review: " + msg
-				r.PRRemoteURL = cfg.remoteURL
-			})
-			h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusFailed, "Could not push branch for review: "+msg, nil)
+		branch, err := h.pushBranch(ctx, t, cfg, cfg.remoteURL, prTitle)
+		if err != nil {
+			settle(deliveryOutcome{mode: store.DeliveryModePRMerge, status: store.DeliveryStatusFailed,
+				msg: "Could not push branch for review: " + err.Error(), review: remoteField(cfg.remoteURL)})
 			return
 		}
-		branch := firstNonEmpty(pushRes.Branch, cfg.branch)
-		cmpURL := compareURLFallback(cfg.remoteURL, branch, cfg.defaultBranch)
 		msg := "Branch pushed; open a PR/MR by hand (no forge credential)."
 		if forgeErr != nil && !errors.Is(forgeErr, forge.ErrNoCredential) && !errors.Is(forgeErr, forge.ErrUnknownForge) {
 			msg = fmt.Sprintf("Branch pushed; open a PR/MR by hand (%v).", forgeErr)
 		}
-		_, _ = h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePRMerge
-			r.DeliveryStatus = store.DeliveryStatusManual
-			r.DeliveryMessage = msg
-			r.CompareURL = cmpURL
-			r.PRRemoteURL = cfg.remoteURL
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusManual, msg, map[string]any{"compare_url": cmpURL})
+		settle(manualPROutcome(store.DeliveryModePRMerge, msg, compareURLFallback(cfg.remoteURL, branch, cfg.defaultBranch), cfg.remoteURL))
 		return
 	}
 
 	pr, err := h.pushAndOpenPR(ctx, t, cfg, fRepo, client, prTitle)
 	if err != nil {
-		_, _ = h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePRMerge
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = "Could not open PR/MR: " + err.Error()
-			r.PRRemoteURL = cfg.remoteURL
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusFailed, "Could not open PR/MR: "+err.Error(), nil)
+		settle(deliveryOutcome{mode: store.DeliveryModePRMerge, status: store.DeliveryStatusFailed,
+			msg: "Could not open PR/MR: " + err.Error(), review: remoteField(cfg.remoteURL)})
 		return
 	}
-	msg := fmt.Sprintf("Opened PR #%d for review (%s).", pr.Number, pr.URL)
-	_, _ = h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-		r.DeliveryMode = store.DeliveryModePRMerge
-		r.DeliveryStatus = store.DeliveryStatusPROpen
-		r.DeliveryMessage = msg
-		r.PRNumber = pr.Number
-		r.PRBase = pr.Base
-		r.PRURL = pr.URL
-		r.PRState = string(pr.State)
-		r.PRChecks = string(pr.Checks)
-		r.PRAutoMerge = pr.AutoMerge
-		r.PRRemoteURL = cfg.remoteURL
-	})
-	h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusPROpen, msg, map[string]any{"pr_number": pr.Number, "pr_url": pr.URL})
+	settle(deliveryOutcome{mode: store.DeliveryModePRMerge, status: store.DeliveryStatusPROpen,
+		msg:    fmt.Sprintf("Opened PR #%d for review (%s).", pr.Number, pr.URL),
+		meta:   map[string]any{"pr_number": pr.Number, "pr_url": pr.URL},
+		review: prFields(pr, pr.State, cfg.remoteURL)})
 }
 
 // deliverApproved runs the repo's delivery mode when the user clicks Approve.
@@ -428,7 +476,6 @@ func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Ta
 		wt := t.Checkouts[0]
 		t.EffectiveDir, t.Workdir, t.Branch = wt.Path, wt.Path, cmp.Or(wt.Branch, t.Branch)
 	}
-	var res ReviewResult
 	cfg := h.resolveDelivery(ctx, t, true)
 	title := firstNonEmpty(t.Title, firstLine(t.Prompt), "Task "+t.SID)
 
@@ -438,14 +485,8 @@ func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Ta
 		if cfg.branch != "" {
 			msg = fmt.Sprintf("Accepted; branch %s kept.", cfg.branch)
 		}
-		rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModeKeepBranch
-			r.DeliveryStatus = store.DeliveryStatusDelivered
-			r.DeliveryMessage = msg
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModeKeepBranch, store.DeliveryStatusDelivered, msg, map[string]any{"branch": cfg.branch})
-		res.Review = rv
-		return res, err
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: store.DeliveryModeKeepBranch, status: store.DeliveryStatusDelivered,
+			msg: msg, meta: map[string]any{"branch": cfg.branch}})
 
 	case store.DeliveryModeDirect:
 		return h.deliverDirect(ctx, svc, t, cfg, title)
@@ -457,38 +498,21 @@ func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Ta
 		return h.deliverPROpen(ctx, t, cur, cfg, title)
 
 	default:
-		rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = cfg.mode
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = fmt.Sprintf("Unknown delivery mode %q", cfg.mode)
-		})
-		res.Review = rv
-		return res, err
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: cfg.mode, status: store.DeliveryStatusFailed,
+			msg: fmt.Sprintf("Unknown delivery mode %q", cfg.mode)})
 	}
 }
 
 func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task, cfg resolvedDelivery, title string) (ReviewResult, error) {
-	var res ReviewResult
+	failed := func(msg string) (ReviewResult, error) {
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: store.DeliveryModeDirect, status: store.DeliveryStatusFailed, msg: msg})
+	}
 	if cfg.workdir == "" || t.WorkerID == "" {
-		rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModeDirect
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = "The task has no checkout to merge."
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModeDirect, store.DeliveryStatusFailed, rv.DeliveryMessage, nil)
-		res.Review = rv
-		return res, err
+		return failed("The task has no checkout to merge.")
 	}
 	if !h.IsWorkerConnected(t.WorkerID) {
-		msg := h.workerLabel(ctx, t.WorkerID) + " is offline; cannot merge right now."
-		rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModeDirect
-			r.DeliveryStatus = store.DeliveryStatusOffline
-			r.DeliveryMessage = msg
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModeDirect, store.DeliveryStatusOffline, msg, nil)
-		res.Review = rv
-		return res, err
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: store.DeliveryModeDirect, status: store.DeliveryStatusOffline,
+			msg: h.workerLabel(ctx, t.WorkerID) + " is offline; cannot merge right now."})
 	}
 
 	mRes, err := h.workerGitMerge(ctx, t.WorkerID, protocol.GitMergeRequest{
@@ -503,15 +527,7 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 		StackBaseSHA:  h.issueStackRetargetBaseSHA(ctx, t, cfg.defaultBranch),
 	})
 	if err != nil {
-		msg := "Asking " + h.workerLabel(ctx, t.WorkerID) + " to merge failed: " + err.Error()
-		rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModeDirect
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = msg
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModeDirect, store.DeliveryStatusFailed, msg, nil)
-		res.Review = rv
-		return res, sErr
+		return failed("Asking " + h.workerLabel(ctx, t.WorkerID) + " to merge failed: " + err.Error())
 	}
 
 	if mRes.Conflict {
@@ -523,38 +539,29 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 			strings.Join(mRes.ConflictFiles, ", "),
 			firstNonEmpty(mRes.TargetBranch, cfg.defaultBranch),
 		)
+		var res ReviewResult
 		res.Delivered, res.FollowUpTaskID, res.FollowUpTaskSID, err = h.deliverChanges(ctx, svc, t, conflictNote)
 		msg := firstNonEmpty(mRes.Error, "Merge conflict; sent back to the agent to resolve.")
 		if err != nil {
 			h.logger.Warn("could not deliver conflict note to agent", "task_id", t.ID, "err", err)
 			msg += " (Could not notify agent: " + err.Error() + ")"
 		}
-		rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.Decision = store.ReviewChangesRequested
-			r.Note = conflictNote
-			r.DeliveryMode = store.DeliveryModeDirect
-			r.DeliveryStatus = store.DeliveryStatusConflict
-			r.DeliveryMessage = msg
-			r.FollowUpTaskID = res.FollowUpTaskID
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModeDirect, store.DeliveryStatusConflict, msg, map[string]any{
-			"conflict_files":    mRes.ConflictFiles,
-			"follow_up_task_id": res.FollowUpTaskID,
-		})
-		res.Review = rv
+		settled, sErr := h.settleDelivery(ctx, t, deliveryOutcome{mode: store.DeliveryModeDirect, status: store.DeliveryStatusConflict, msg: msg,
+			meta: map[string]any{
+				"conflict_files":    mRes.ConflictFiles,
+				"follow_up_task_id": res.FollowUpTaskID,
+			},
+			review: func(r *store.Review) {
+				r.Decision = store.ReviewChangesRequested
+				r.Note = conflictNote
+				r.FollowUpTaskID = res.FollowUpTaskID
+			}})
+		res.Review = settled.Review
 		return res, sErr
 	}
 
 	if !mRes.OK {
-		msg := firstNonEmpty(mRes.Error, "Direct merge failed.")
-		rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModeDirect
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = msg
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModeDirect, store.DeliveryStatusFailed, msg, nil)
-		res.Review = rv
-		return res, sErr
+		return failed(firstNonEmpty(mRes.Error, "Direct merge failed."))
 	}
 
 	target := firstNonEmpty(mRes.TargetBranch, cfg.defaultBranch)
@@ -566,13 +573,6 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 	if mRes.Message != "" {
 		msg = mRes.Message
 	}
-	rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-		r.DeliveryMode = store.DeliveryModeDirect
-		r.DeliveryStatus = store.DeliveryStatusDelivered
-		r.DeliveryMessage = msg
-		r.MergeMethod = cfg.mergeStyle
-		r.MergeSHA = mRes.MergeSHA
-	})
 	meta := map[string]any{
 		"target_branch": target,
 		"merge_method":  cfg.mergeStyle,
@@ -585,280 +585,142 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 	if mRes.LocalBehind {
 		meta["local_behind"] = true
 	}
-	h.recordDeliveryOutcome(ctx, t, store.DeliveryModeDirect, store.DeliveryStatusDelivered, msg, meta)
+	res, sErr := h.settleDelivery(ctx, t, deliveryOutcome{mode: store.DeliveryModeDirect, status: store.DeliveryStatusDelivered, msg: msg, meta: meta,
+		review: func(r *store.Review) {
+			r.MergeMethod = cfg.mergeStyle
+			r.MergeSHA = mRes.MergeSHA
+		}})
 	h.onMerged(ctx, t, h.repoOfRemote(ctx, t, cfg.remoteURL), target, cfg.defaultBranch, mRes.MergeSHA)
-	res.Review = rv
 	return res, sErr
 }
 
 func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review, cfg resolvedDelivery, title string) (ReviewResult, error) {
-	var res ReviewResult
+	const mode = store.DeliveryModePRMerge
 	remoteURL := firstNonEmpty(cur.PRRemoteURL, cfg.remoteURL)
 	if remoteURL == "" {
-		msg := "No git remote configured; cannot open or merge a PR/MR."
-		rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePRMerge
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = msg
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusFailed, msg, nil)
-		res.Review = rv
-		return res, err
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
+			msg: "No git remote configured; cannot open or merge a PR/MR."})
 	}
+	connected := cfg.workdir != "" && t.WorkerID != "" && h.IsWorkerConnected(t.WorkerID)
 
 	fRepo, client, _ := h.resolveForgeClient(ctx, remoteURL)
 	if client == nil {
 		// No forge / no credential: push branch (if connected) and show CompareURL.
 		branch := cfg.branch
-		if cfg.workdir != "" && t.WorkerID != "" && h.IsWorkerConnected(t.WorkerID) {
-			pushRes, err := h.workerGitPush(ctx, t.WorkerID, protocol.GitPushRequest{
-				Workdir:       cfg.workdir,
-				Branch:        cfg.branch,
-				Remote:        cfg.remoteName,
-				CommitMessage: h.commitMessage(ctx, t, remoteURL, title),
-			})
-			if err != nil || !pushRes.OK {
-				msg := "Push failed"
-				if err != nil {
-					msg += ": " + err.Error()
-				} else if pushRes.Error != "" {
-					msg += ": " + pushRes.Error
-				}
-				rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-					r.DeliveryMode = store.DeliveryModePRMerge
-					r.DeliveryStatus = store.DeliveryStatusFailed
-					r.DeliveryMessage = msg
-					r.PRRemoteURL = remoteURL
-				})
-				h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusFailed, msg, nil)
-				res.Review = rv
-				return res, sErr
+		if connected {
+			pushed, err := h.pushBranch(ctx, t, cfg, remoteURL, title)
+			if err != nil {
+				return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
+					msg: "Push failed: " + err.Error(), review: remoteField(remoteURL)})
 			}
-			branch = firstNonEmpty(pushRes.Branch, branch)
+			branch = pushed
 		} else if cur.CompareURL == "" {
-			msg := h.workerLabel(ctx, t.WorkerID) + " is offline; cannot push branch."
-			rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-				r.DeliveryMode = store.DeliveryModePRMerge
-				r.DeliveryStatus = store.DeliveryStatusOffline
-				r.DeliveryMessage = msg
-			})
-			h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusOffline, msg, nil)
-			res.Review = rv
-			return res, sErr
+			return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusOffline,
+				msg: h.workerLabel(ctx, t.WorkerID) + " is offline; cannot push branch."})
 		}
 		cmpURL := firstNonEmpty(cur.CompareURL, compareURLFallback(remoteURL, branch, cfg.defaultBranch))
-		msg := "Branch pushed; open and merge the PR/MR by hand (no forge credential)."
-		rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePRMerge
-			r.DeliveryStatus = store.DeliveryStatusManual
-			r.DeliveryMessage = msg
-			r.CompareURL = cmpURL
-			r.PRRemoteURL = remoteURL
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusManual, msg, map[string]any{"compare_url": cmpURL})
-		res.Review = rv
-		return res, sErr
+		return h.settleDelivery(ctx, t, manualPROutcome(mode, "Branch pushed; open and merge the PR/MR by hand (no forge credential).", cmpURL, remoteURL))
 	}
 
 	pr := forge.PR{
 		Number:    cur.PRNumber,
+		Base:      cur.PRBase,
 		URL:       cur.PRURL,
 		State:     forge.PRState(cur.PRState),
 		Checks:    forge.ChecksState(cur.PRChecks),
 		AutoMerge: cur.PRAutoMerge,
 	}
 	if pr.Number == 0 {
-		if cfg.workdir == "" || t.WorkerID == "" || !h.IsWorkerConnected(t.WorkerID) {
-			msg := h.workerLabel(ctx, t.WorkerID) + " is offline; cannot push branch to open PR."
-			rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-				r.DeliveryMode = store.DeliveryModePRMerge
-				r.DeliveryStatus = store.DeliveryStatusOffline
-				r.DeliveryMessage = msg
-			})
-			h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusOffline, msg, nil)
-			res.Review = rv
-			return res, sErr
+		if !connected {
+			return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusOffline,
+				msg: h.workerLabel(ctx, t.WorkerID) + " is offline; cannot push branch to open PR."})
 		}
 		opened, err := h.pushAndOpenPR(ctx, t, cfg, fRepo, client, title)
 		if err != nil {
-			msg := "Could not open PR/MR: " + err.Error()
-			rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-				r.DeliveryMode = store.DeliveryModePRMerge
-				r.DeliveryStatus = store.DeliveryStatusFailed
-				r.DeliveryMessage = msg
-				r.PRRemoteURL = remoteURL
-			})
-			h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusFailed, msg, nil)
-			res.Review = rv
-			return res, sErr
+			return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
+				msg: "Could not open PR/MR: " + err.Error(), review: remoteField(remoteURL)})
 		}
 		pr = opened
 	}
+	prMeta := map[string]any{"pr_number": pr.Number, "pr_url": pr.URL}
 
 	mergeRes, fallbackNote, err := mergePRWithFallback(ctx, client, fRepo, pr.Number, forge.MergeMethod(cfg.mergeStyle), title)
 	if err != nil {
-		msg := fmt.Sprintf("PR #%d could not be merged: %v", pr.Number, err)
-		rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePRMerge
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = msg
-			r.PRNumber = pr.Number
-			r.PRBase = pr.Base
-			r.PRURL = pr.URL
-			r.PRState = string(firstPRState(pr.State, forge.PROpen))
-			r.PRChecks = string(pr.Checks)
-			r.PRRemoteURL = remoteURL
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, store.DeliveryStatusFailed, msg, map[string]any{"pr_number": pr.Number, "pr_url": pr.URL})
-		res.Review = rv
-		return res, sErr
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
+			msg: fmt.Sprintf("PR #%d could not be merged: %v", pr.Number, err), meta: prMeta,
+			review: prFields(pr, firstPRState(pr.State, forge.PROpen), remoteURL)})
 	}
 
-	status := store.DeliveryStatusDelivered
-	prState := forge.PRMerged
-	msg := mergeRes.Message
-	if mergeRes.Merged {
-		if msg == "" {
-			msg = fmt.Sprintf("Merged PR #%d (%s).", pr.Number, firstNonEmpty(string(mergeRes.Method), cfg.mergeStyle))
-		}
-	} else if mergeRes.AutoMergeSet {
-		status = store.DeliveryStatusAutoMerge
-		prState = forge.PROpen
-		if msg == "" {
-			msg = fmt.Sprintf("Auto-merge enabled on PR #%d (%s) when checks pass.", pr.Number, firstNonEmpty(string(mergeRes.Method), cfg.mergeStyle))
+	method := firstNonEmpty(string(mergeRes.Method), cfg.mergeStyle)
+	var status, msg string
+	var prState forge.PRState
+	switch {
+	case mergeRes.Merged:
+		status, prState = store.DeliveryStatusDelivered, forge.PRMerged
+		msg = cmp.Or(mergeRes.Message, fmt.Sprintf("Merged PR #%d (%s).", pr.Number, method))
+	case mergeRes.AutoMergeSet:
+		status, prState = store.DeliveryStatusAutoMerge, forge.PROpen
+		msg = cmp.Or(mergeRes.Message, fmt.Sprintf("Auto-merge enabled on PR #%d (%s) when checks pass.", pr.Number, method))
+	default:
+		// The forge took the request but neither merged nor queued it: the PR is still
+		// open, and the PR poll delivers it when it merges.
+		status, prState = store.DeliveryStatusPROpen, forge.PROpen
+		msg = fmt.Sprintf("PR #%d is still open: the forge neither merged it nor enabled auto-merge.", pr.Number)
+		if mergeRes.Message != "" {
+			msg += " (" + mergeRes.Message + ")"
 		}
 	}
 	if fallbackNote != "" {
 		msg = strings.TrimSpace(msg + " " + fallbackNote)
 	}
-
-	rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-		r.DeliveryMode = store.DeliveryModePRMerge
-		r.DeliveryStatus = status
-		r.DeliveryMessage = msg
-		r.MergeMethod = firstNonEmpty(string(mergeRes.Method), cfg.mergeStyle)
-		r.MergeSHA = mergeRes.SHA
-		r.PRNumber = pr.Number
-		r.PRBase = pr.Base
-		r.PRURL = pr.URL
-		r.PRState = string(prState)
-		r.PRChecks = string(pr.Checks)
-		r.PRAutoMerge = mergeRes.AutoMergeSet
-		r.PRRemoteURL = remoteURL
-	})
-	h.recordDeliveryOutcome(ctx, t, store.DeliveryModePRMerge, status, msg, map[string]any{
-		"pr_number":    pr.Number,
-		"pr_url":       pr.URL,
-		"merge_method": rv.MergeMethod,
-		"merge_sha":    mergeRes.SHA,
-		"auto_merge":   mergeRes.AutoMergeSet,
-	})
+	prMeta["merge_method"] = method
+	prMeta["merge_sha"] = mergeRes.SHA
+	prMeta["auto_merge"] = mergeRes.AutoMergeSet
+	res, sErr := h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: status, msg: msg, meta: prMeta,
+		review: func(r *store.Review) {
+			prFields(pr, prState, remoteURL)(r)
+			r.MergeMethod = method
+			r.MergeSHA = mergeRes.SHA
+			r.PRAutoMerge = mergeRes.AutoMergeSet
+		}})
 	if mergeRes.Merged {
 		h.onMerged(ctx, t, h.repoOfRemote(ctx, t, remoteURL), cmpOr(pr.Base, cfg.defaultBranch), cfg.defaultBranch, mergeRes.SHA)
 	}
-	res.Review = rv
 	return res, sErr
 }
 
 func (h *Hub) deliverPROpen(ctx context.Context, t store.Task, cur store.Review, cfg resolvedDelivery, title string) (ReviewResult, error) {
-	var res ReviewResult
+	const mode = store.DeliveryModePROpen
 	remoteURL := firstNonEmpty(cur.PRRemoteURL, cfg.remoteURL)
 	if remoteURL == "" {
-		msg := "No git remote configured; cannot open a PR/MR."
-		rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePROpen
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = msg
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePROpen, store.DeliveryStatusFailed, msg, nil)
-		res.Review = rv
-		return res, err
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
+			msg: "No git remote configured; cannot open a PR/MR."})
 	}
 	if cfg.workdir == "" || t.WorkerID == "" || !h.IsWorkerConnected(t.WorkerID) {
-		msg := h.workerLabel(ctx, t.WorkerID) + " is offline; cannot push branch."
-		rv, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePROpen
-			r.DeliveryStatus = store.DeliveryStatusOffline
-			r.DeliveryMessage = msg
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePROpen, store.DeliveryStatusOffline, msg, nil)
-		res.Review = rv
-		return res, err
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusOffline,
+			msg: h.workerLabel(ctx, t.WorkerID) + " is offline; cannot push branch."})
 	}
 
 	fRepo, client, _ := h.resolveForgeClient(ctx, remoteURL)
 	if client == nil {
-		pushRes, err := h.workerGitPush(ctx, t.WorkerID, protocol.GitPushRequest{
-			Workdir:       cfg.workdir,
-			Branch:        cfg.branch,
-			Remote:        cfg.remoteName,
-			CommitMessage: h.commitMessage(ctx, t, remoteURL, title),
-		})
-		if err != nil || !pushRes.OK {
-			msg := "Push failed"
-			if err != nil {
-				msg += ": " + err.Error()
-			} else if pushRes.Error != "" {
-				msg += ": " + pushRes.Error
-			}
-			rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-				r.DeliveryMode = store.DeliveryModePROpen
-				r.DeliveryStatus = store.DeliveryStatusFailed
-				r.DeliveryMessage = msg
-				r.PRRemoteURL = remoteURL
-			})
-			h.recordDeliveryOutcome(ctx, t, store.DeliveryModePROpen, store.DeliveryStatusFailed, msg, nil)
-			res.Review = rv
-			return res, sErr
+		branch, err := h.pushBranch(ctx, t, cfg, remoteURL, title)
+		if err != nil {
+			return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
+				msg: "Push failed: " + err.Error(), review: remoteField(remoteURL)})
 		}
-		branch := firstNonEmpty(pushRes.Branch, cfg.branch)
-		cmpURL := compareURLFallback(remoteURL, branch, cfg.defaultBranch)
-		msg := "Branch pushed; open a PR/MR by hand (no forge credential)."
-		rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePROpen
-			r.DeliveryStatus = store.DeliveryStatusManual
-			r.DeliveryMessage = msg
-			r.CompareURL = cmpURL
-			r.PRRemoteURL = remoteURL
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePROpen, store.DeliveryStatusManual, msg, map[string]any{"compare_url": cmpURL})
-		res.Review = rv
-		return res, sErr
+		return h.settleDelivery(ctx, t, manualPROutcome(mode, "Branch pushed; open a PR/MR by hand (no forge credential).",
+			compareURLFallback(remoteURL, branch, cfg.defaultBranch), remoteURL))
 	}
 
 	pr, err := h.pushAndOpenPR(ctx, t, cfg, fRepo, client, title)
 	if err != nil {
-		msg := "Could not open PR/MR: " + err.Error()
-		rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-			r.DeliveryMode = store.DeliveryModePROpen
-			r.DeliveryStatus = store.DeliveryStatusFailed
-			r.DeliveryMessage = msg
-			r.PRRemoteURL = remoteURL
-		})
-		h.recordDeliveryOutcome(ctx, t, store.DeliveryModePROpen, store.DeliveryStatusFailed, msg, nil)
-		res.Review = rv
-		return res, sErr
+		return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
+			msg: "Could not open PR/MR: " + err.Error(), review: remoteField(remoteURL)})
 	}
-
-	msg := fmt.Sprintf("Delivered: PR #%d open (%s).", pr.Number, pr.URL)
-	rv, sErr := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-		r.DeliveryMode = store.DeliveryModePROpen
-		r.DeliveryStatus = store.DeliveryStatusPROpen
-		r.DeliveryMessage = msg
-		r.PRNumber = pr.Number
-		r.PRBase = pr.Base
-		r.PRURL = pr.URL
-		r.PRState = string(firstPRState(pr.State, forge.PROpen))
-		r.PRChecks = string(pr.Checks)
-		r.PRAutoMerge = pr.AutoMerge
-		r.PRRemoteURL = remoteURL
-	})
-	h.recordDeliveryOutcome(ctx, t, store.DeliveryModePROpen, store.DeliveryStatusPROpen, msg, map[string]any{
-		"pr_number": pr.Number,
-		"pr_url":    pr.URL,
-	})
-	res.Review = rv
-	return res, sErr
+	return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusPROpen,
+		msg:    fmt.Sprintf("Delivered: PR #%d open (%s).", pr.Number, pr.URL),
+		meta:   map[string]any{"pr_number": pr.Number, "pr_url": pr.URL},
+		review: prFields(pr, firstPRState(pr.State, forge.PROpen), remoteURL)})
 }
 
 // pushAndOpenPR pushes the task branch (to the user's fork when RepoInfo.CanPush is false)
