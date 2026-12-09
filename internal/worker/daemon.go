@@ -228,6 +228,59 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 		logger = slog.Default()
 	}
 	executil.SetProbeLogger(logger)
+	cfg = normalizeWorkerConfig(cfg, logger)
+
+	d := &Daemon{
+		cfg:               cfg,
+		registry:          registry,
+		logger:            logger,
+		spoolKick:         make(chan struct{}, 1),
+		hbKick:            make(chan struct{}, 1),
+		HeartbeatInterval: 5 * time.Second,
+		FactsInterval:     5 * time.Minute,
+		metrics:           newMetricsSampler(),
+		mcp:               mcprelay.NewLocal(),
+	}
+	transport := "outbound"
+	if strings.TrimSpace(cfg.ControllerURL) == "" {
+		transport = "local socket"
+	}
+	d.spool = d.openSpool(cfg)
+	d.link = newLinkTracker(logger, LinkStatusPath(d.stateDir(), cfg.WorkerID), cfg.WorkerID, cfg.Name, transport)
+
+	d.initActivity()
+	d.initRunner()
+
+	// Anything descending from syred itself (PTY tasks, chat engines and their helpers)
+	// is managed, not an external session.
+	if !agentDiscoveryDisabled() {
+		self := os.Getpid()
+		isManaged := func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) }
+		d.discovery = NewSessionDiscovery("", isManaged, func(p protocol.ExternalSessionPayload) {
+			d.sendJSON(protocol.MsgExternalSession, p)
+		})
+	}
+
+	d.wake = NewWakeLockManager(nil, logger, func(st protocol.HostWakeLockState) {
+		d.sendJSON(protocol.MsgHostWakeLockState, st)
+	})
+
+	d.initChat()
+	d.initLogin()
+
+	if d.discovery != nil {
+		d.initObserved()
+	}
+	d.attachControlHandlers()
+	d.attachModules()
+
+	return d
+}
+
+// normalizeWorkerConfig fills in cfg's defaults (name, host group, state directory,
+// worker ID, saved credential, root lists from the environment) and sweeps orphaned
+// credential slot directories under the state directory.
+func normalizeWorkerConfig(cfg config.WorkerConfig, logger *slog.Logger) config.WorkerConfig {
 	if cfg.Name == "" {
 		host, _ := os.Hostname()
 		if host == "" {
@@ -263,25 +316,13 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			cfg.CheckoutRoots = config.SplitList(v)
 		}
 	}
+	return cfg
+}
 
-	d := &Daemon{
-		cfg:               cfg,
-		registry:          registry,
-		logger:            logger,
-		spoolKick:         make(chan struct{}, 1),
-		hbKick:            make(chan struct{}, 1),
-		HeartbeatInterval: 5 * time.Second,
-		FactsInterval:     5 * time.Minute,
-		metrics:           newMetricsSampler(),
-		mcp:               mcprelay.NewLocal(),
-	}
-	transport := "outbound"
-	if strings.TrimSpace(cfg.ControllerURL) == "" {
-		transport = "local socket"
-	}
-	d.spool = d.openSpool(cfg)
-	d.link = newLinkTracker(logger, LinkStatusPath(d.stateDir(), cfg.WorkerID), cfg.WorkerID, cfg.Name, transport)
-
+// initActivity sets up the session activity publisher, the PTY task activity tracker
+// and the shell tracker.
+func (d *Daemon) initActivity() {
+	logger := d.logger
 	d.activity = activity.NewPublisher(activity.PublisherOptions{
 		// A nested agent under a session Syre runs is described by its own conversation
 		// when syred reads its agent's store (observed.describe).
@@ -303,8 +344,13 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	})
 	d.taskActivity = activity.NewTracker(d.activity, nil)
 	d.shells = shells.New(shells.Options{})
+}
 
-	d.runner = NewRunner(registry, cfg.Sandbox, cfg.AllowedRoots, RunnerCallbacks{
+// initRunner creates the task runner, wires its callbacks to the hub link and the
+// activity tracker, and sets its launch gate, cloner, machine name and scrollback.
+func (d *Daemon) initRunner() {
+	cfg, logger := d.cfg, d.logger
+	d.runner = NewRunner(d.registry, cfg.Sandbox, cfg.AllowedRoots, RunnerCallbacks{
 		OnTaskStatus: func(p protocol.TaskStatusPayload) {
 			d.taskActMu.Lock()
 			d.taskActivity.Status(p)
@@ -339,53 +385,34 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	d.runner.SetMachineName(cfg.Name)
 	d.runner.SetScrollbackDir(scrollbackDir(d.stateDir(), cfg.WorkerID))
 	d.runner.SetScrollbackBytes(int64(cfg.Scrollback.MaxMB) << 20)
+}
 
-	// Anything descending from syred itself (PTY tasks, chat engines and their helpers)
-	// is managed, not an external session.
-	if !agentDiscoveryDisabled() {
-		self := os.Getpid()
-		isManaged := func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) }
-		d.discovery = NewSessionDiscovery("", isManaged, func(p protocol.ExternalSessionPayload) {
-			d.sendJSON(protocol.MsgExternalSession, p)
-		})
-	}
-
-	d.wake = NewWakeLockManager(nil, logger, func(st protocol.HostWakeLockState) {
-		d.sendJSON(protocol.MsgHostWakeLockState, st)
-	})
-
-	d.initChat()
-	d.initLogin()
-
-	if d.discovery != nil {
-		// Sessions in the agents' own stores (claude's transcripts), whoever started them.
-		self := os.Getpid()
-		d.discovery.observed = newObservedSessions(observedConfig{
-			ClaudeDirs:   func() []observe.ClaudeDir { return observedClaudeDirs() },
-			CodexDirs:    func() []observe.CodexDir { return observedCodexDirs() },
-			GrokDirs:     func() []observe.GrokDir { return observedGrokDirs() },
-			CopilotDirs:  func() []observe.CopilotDir { return observedCopilotDirs() },
-			AgyDirs:      func() []observe.AgyDir { return observedAgyDirs() },
-			MuseDirs:     func() []observe.MuseDir { return observedMuseDirs() },
-			PiDirs:       func() []observe.PiDir { return observedPiDirs() },
-			OpencodeDirs: func() []observe.OpencodeDir { return observedOpencodeDirs() },
-			KiroDirs:     func() []observe.KiroDir { return observedKiroDirs() },
-			Procs:        osProcTable(),
-			IsManaged:    func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) },
-			MayManage: func() bool {
-				return len(d.runner.ActiveTaskIDs()) > 0 || len(d.activeChatIDs()) > 0 || d.caps != nil && d.caps.Probing()
-			},
-			Probing:     func(agent string) bool { return d.caps != nil && d.caps.ProbingAgent(agent) },
-			ProbedAt:    func(agent string, t time.Time) bool { return d.caps != nil && d.caps.ProbedAt(agent, t) },
-			OffsetsPath: filepath.Join(d.stateDir(), "observed-offsets.json"),
-			Logger:      logger,
-		}, d.discovery.emitIfChanged)
-		d.discovery.sendObserved = func(p protocol.ObservedEvents) { d.sendJSON(protocol.MsgObservedEvents, p) }
-	}
-	d.attachControlHandlers()
-	d.attachModules()
-
-	return d
+// initObserved gives discovery its observed sessions: sessions in the agents' own
+// stores (claude's transcripts), whoever started them.
+func (d *Daemon) initObserved() {
+	logger := d.logger
+	self := os.Getpid()
+	d.discovery.observed = newObservedSessions(observedConfig{
+		ClaudeDirs:   func() []observe.ClaudeDir { return observedClaudeDirs() },
+		CodexDirs:    func() []observe.CodexDir { return observedCodexDirs() },
+		GrokDirs:     func() []observe.GrokDir { return observedGrokDirs() },
+		CopilotDirs:  func() []observe.CopilotDir { return observedCopilotDirs() },
+		AgyDirs:      func() []observe.AgyDir { return observedAgyDirs() },
+		MuseDirs:     func() []observe.MuseDir { return observedMuseDirs() },
+		PiDirs:       func() []observe.PiDir { return observedPiDirs() },
+		OpencodeDirs: func() []observe.OpencodeDir { return observedOpencodeDirs() },
+		KiroDirs:     func() []observe.KiroDir { return observedKiroDirs() },
+		Procs:        osProcTable(),
+		IsManaged:    func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) },
+		MayManage: func() bool {
+			return len(d.runner.ActiveTaskIDs()) > 0 || len(d.activeChatIDs()) > 0 || d.caps != nil && d.caps.Probing()
+		},
+		Probing:     func(agent string) bool { return d.caps != nil && d.caps.ProbingAgent(agent) },
+		ProbedAt:    func(agent string, t time.Time) bool { return d.caps != nil && d.caps.ProbedAt(agent, t) },
+		OffsetsPath: filepath.Join(d.stateDir(), "observed-offsets.json"),
+		Logger:      logger,
+	}, d.discovery.emitIfChanged)
+	d.discovery.sendObserved = func(p protocol.ObservedEvents) { d.sendJSON(protocol.MsgObservedEvents, p) }
 }
 
 // stateDir returns the daemon's state directory (cfg.StateDir, else defaultStateDir).
@@ -526,6 +553,52 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return nil
 	}
 	d.sweepLoginStages()
+	d.startBackground(ctx)
+	if strings.TrimSpace(d.cfg.ControllerURL) == "" {
+		return d.runLocal(ctx)
+	}
+	l := &reconnectLoop{d: d, kick: d.watchLink(ctx), backoff: minBackoff}
+	for {
+		if ctx.Err() != nil {
+			d.shutdown()
+			return ctx.Err()
+		}
+
+		redial, err := l.attempt(ctx)
+		if ctx.Err() != nil {
+			d.shutdown()
+			return ctx.Err()
+		}
+		wasUp := !d.helloAt.IsZero()
+		if r := redial.Load(); r != nil {
+			err = fmt.Errorf("%s", *r)
+			l.backoff = minBackoff
+		}
+		err, done, ret := l.judge(ctx, err)
+		if done {
+			return ret
+		}
+
+		// Reset backoff only after a session that got past worker.hello and lasted > 10 s.
+		// The timestamp is taken after hello, so a slow or failing 15 s dial never counts
+		// as a long session.
+		if wasUp && time.Since(d.helloAt) > 10*time.Second {
+			l.backoff = minBackoff
+		}
+
+		// Keep a host wake lock through short outages; drop it if the hub stays away.
+		d.wake.Disconnected(d.WakeLockGrace)
+
+		if done, ret := l.wait(ctx, err, redial.Load() != nil); done {
+			return ret
+		}
+	}
+}
+
+// startBackground starts the loops that run whether or not a hub is connected (vitals,
+// the disconnected spool, update confirmation, Syre's disk use, deploy recovery and
+// service checks).
+func (d *Daemon) startBackground(ctx context.Context) {
 	// Vitals are sampled (and spooled) whether or not a hub is connected.
 	bgCtx, bgCancel := context.WithCancel(ctx)
 	d.bgCancel = bgCancel
@@ -547,11 +620,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// The deployed services' checks run whether or not a hub is connected (check.state is
 	// spooled).
 	d.bgWG.Go(func() { d.checks.Run(bgCtx) })
-	if strings.TrimSpace(d.cfg.ControllerURL) == "" {
-		return d.runLocal(ctx)
-	}
-	// A wake from sleep or a network change drops the link (or the wait for the next
-	// attempt) and redials at once with the backoff reset.
+}
+
+// watchLink starts the wake and network change watcher and returns the channel its
+// changes arrive on: a wake from sleep or a network change drops the link (or the wait
+// for the next attempt) and redials at once with the backoff reset.
+func (d *Daemon) watchLink(ctx context.Context) chan linkwatch.Change {
 	kick := make(chan linkwatch.Change, 1)
 	w := &linkwatch.Watcher{Every: d.WatchEvery, Addrs: d.WatchAddrs}
 	go w.Watch(ctx, func(c linkwatch.Change) {
@@ -560,114 +634,116 @@ func (d *Daemon) Run(ctx context.Context) error {
 		default:
 		}
 	})
+	return kick
+}
 
-	backoff := minBackoff
-	for {
-		if ctx.Err() != nil {
-			d.shutdown()
-			return ctx.Err()
-		}
+// reconnectLoop is the state Run's reconnect loop keeps across attempts.
+type reconnectLoop struct {
+	d       *Daemon
+	kick    chan linkwatch.Change
+	backoff time.Duration
+}
 
-		d.helloAt = time.Time{}
-		attemptAt := time.Now()
-		attemptCtx, cancelAttempt := context.WithCancel(ctx)
-		var redial atomic.Pointer[string]
-		attemptDone := make(chan struct{})
-		go func() {
-			for {
-				select {
-				case c := <-kick:
-					if !c.Predates(attemptAt) {
-						continue // this attempt started after the change (the link noticed first)
-					}
-					r := c.Reason
-					redial.Store(&r)
-					cancelAttempt()
-					return
-				case <-attemptDone:
-					return
+// attempt dials the hub once and serves the connection until it ends; a wake or network
+// change that predates the attempt cancels it and is stored in the returned redial
+// reason.
+func (l *reconnectLoop) attempt(ctx context.Context) (*atomic.Pointer[string], error) {
+	d := l.d
+	d.helloAt = time.Time{}
+	attemptAt := time.Now()
+	attemptCtx, cancelAttempt := context.WithCancel(ctx)
+	redial := new(atomic.Pointer[string])
+	attemptDone := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case c := <-l.kick:
+				if !c.Predates(attemptAt) {
+					continue // this attempt started after the change (the link noticed first)
 				}
-			}
-		}()
-		err := d.connectAndServe(ctx, attemptCtx)
-		close(attemptDone)
-		cancelAttempt()
-		if ctx.Err() != nil {
-			d.shutdown()
-			return ctx.Err()
-		}
-		wasUp := !d.helloAt.IsZero()
-		if r := redial.Load(); r != nil {
-			err = fmt.Errorf("%s", *r)
-			backoff = minBackoff
-		}
-		// Only an operator removal (4001) stops the daemon. Every other close, including a
-		// normal 1000 (superseded connection) and 1013 (try again later: another live
-		// connection holds this identity), reconnects with backoff.
-		switch websocket.CloseStatus(err) {
-		case websocket.StatusCode(protocol.WSCloseWorkerRemoved):
-			d.logger.Info("machine was removed from fleet by controller; uninstalling and stopping", "worker_id", d.cfg.WorkerID)
-			d.shutdown()
-			d.removedByHub(ctx, "")
-			return nil
-		case websocket.StatusCode(protocol.WSCloseTryAgainLater):
-			err = errors.New("the hub asked to retry later (another live connection uses this identity)")
-		case websocket.StatusCode(protocol.WSCloseCredentialRevoked):
-			// Retry slowly: `syred join` (or the hub, over SSH) saves a new credential,
-			// which the next attempt picks up.
-			err = errors.New("credential revoked by the hub; re-join: syred join")
-			if !d.reloadCredential() {
-				backoff = maxBackoff
+				r := c.Reason
+				redial.Store(&r)
+				cancelAttempt()
+				return
+			case <-attemptDone:
+				return
 			}
 		}
+	}()
+	err := d.connectAndServe(ctx, attemptCtx)
+	close(attemptDone)
+	cancelAttempt()
+	return redial, err
+}
 
-		var aerr *authError
-		if errors.As(err, &aerr) {
-			if !aerr.credSet && !d.reloadCredential() {
-				// No credential: retrying cannot succeed. Exit with a clear error
-				// instead of looping.
-				d.logger.Error(aerr.Error())
-				d.shutdown()
-				return ErrCredentialRequired
-			}
-			// A revoked or replaced credential: keep retrying at the slowest backoff,
-			// re-reading the saved credential (a re-join or re-provision replaces it).
-			if aerr.credSet && !d.reloadCredential() {
-				err = errors.New(aerr.Error() + "; re-join: syred join")
-				backoff = maxBackoff
-			}
-		}
-
-		// Reset backoff only after a session that got past worker.hello and lasted > 10 s.
-		// The timestamp is taken after hello, so a slow or failing 15 s dial never counts
-		// as a long session.
-		if wasUp && time.Since(d.helloAt) > 10*time.Second {
-			backoff = minBackoff
-		}
-
-		// Keep a host wake lock through short outages; drop it if the hub stays away.
-		d.wake.Disconnected(d.WakeLockGrace)
-
-		sleepDur := backoff + time.Duration(rand.Int64N(int64(backoff/4+1)))
-		if redial.Load() != nil {
-			sleepDur = 0
-		}
-		d.link.failed(err, sleepDur)
-
-		timer := time.NewTimer(sleepDur)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			d.shutdown()
-			return ctx.Err()
-		case <-timer.C:
-			backoff = min(backoff*2, maxBackoff)
-		case r := <-kick:
-			timer.Stop()
-			d.logger.Info(r.Reason + ": redialing now")
-			backoff = minBackoff
+// judge maps how an attempt ended to the error to report and the next backoff; done
+// reports that Run must return ret (the machine was removed, or it has no credential).
+func (l *reconnectLoop) judge(ctx context.Context, err error) (_ error, done bool, ret error) {
+	d := l.d
+	// Only an operator removal (4001) stops the daemon. Every other close, including a
+	// normal 1000 (superseded connection) and 1013 (try again later: another live
+	// connection holds this identity), reconnects with backoff.
+	switch websocket.CloseStatus(err) {
+	case websocket.StatusCode(protocol.WSCloseWorkerRemoved):
+		d.logger.Info("machine was removed from fleet by controller; uninstalling and stopping", "worker_id", d.cfg.WorkerID)
+		d.shutdown()
+		d.removedByHub(ctx, "")
+		return err, true, nil
+	case websocket.StatusCode(protocol.WSCloseTryAgainLater):
+		err = errors.New("the hub asked to retry later (another live connection uses this identity)")
+	case websocket.StatusCode(protocol.WSCloseCredentialRevoked):
+		// Retry slowly: `syred join` (or the hub, over SSH) saves a new credential,
+		// which the next attempt picks up.
+		err = errors.New("credential revoked by the hub; re-join: syred join")
+		if !d.reloadCredential() {
+			l.backoff = maxBackoff
 		}
 	}
+
+	var aerr *authError
+	if errors.As(err, &aerr) {
+		if !aerr.credSet && !d.reloadCredential() {
+			// No credential: retrying cannot succeed. Exit with a clear error
+			// instead of looping.
+			d.logger.Error(aerr.Error())
+			d.shutdown()
+			return err, true, ErrCredentialRequired
+		}
+		// A revoked or replaced credential: keep retrying at the slowest backoff,
+		// re-reading the saved credential (a re-join or re-provision replaces it).
+		if aerr.credSet && !d.reloadCredential() {
+			err = errors.New(aerr.Error() + "; re-join: syred join")
+			l.backoff = maxBackoff
+		}
+	}
+	return err, false, nil
+}
+
+// wait records the failed attempt and sleeps out the backoff (none after a redial),
+// cut short by a wake or network change; done reports that ctx ended and Run must
+// return ret.
+func (l *reconnectLoop) wait(ctx context.Context, err error, redialed bool) (done bool, ret error) {
+	d := l.d
+	sleepDur := l.backoff + time.Duration(rand.Int64N(int64(l.backoff/4+1)))
+	if redialed {
+		sleepDur = 0
+	}
+	d.link.failed(err, sleepDur)
+
+	timer := time.NewTimer(sleepDur)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		d.shutdown()
+		return true, ctx.Err()
+	case <-timer.C:
+		l.backoff = min(l.backoff*2, maxBackoff)
+	case r := <-l.kick:
+		timer.Stop()
+		d.logger.Info(r.Reason + ": redialing now")
+		l.backoff = minBackoff
+	}
+	return false, nil
 }
 
 // connectAndServe dials the hub and serves the connection until it ends. daemonCtx
