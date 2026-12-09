@@ -1,9 +1,27 @@
 import { TaskEvent } from '../../core/models/syre.models';
+import type { ChangesVia } from '../../features/review/review.models';
 import { WorkItem, parseGitSummary } from '../../core/state/work-logic';
 
 export interface ReceiptLine {
   text: string;
   kind: 'commit' | 'diff' | 'summary' | 'milestone';
+}
+
+/**
+ * What the panel says after requesting changes, by how they reached the agent;
+ * followUp names the follow-up session when one started.
+ */
+export function changesSentLine(delivered: ChangesVia | undefined, followUp: string): string {
+  switch (delivered) {
+    case 'turn':
+      return 'Sent to the agent as its next turn.';
+    case 'steered':
+      return 'Sent to the session.';
+    case 'follow_up':
+      return `Started ${followUp || 'a follow-up session'} with your changes.`;
+    case undefined:
+      return 'Changes requested.';
+  }
 }
 
 // Acceptance criteria come from the hub (GET /api/tasks/{id}/acceptance: the linked ka

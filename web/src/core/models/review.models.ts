@@ -4,6 +4,8 @@
  * Mirrors internal/store/reviews.go and internal/controller/delivery_modes.go.
  */
 
+import type { ChangesVia } from '../../features/review/review.models';
+
 export type ReviewDecision = 'approved' | 'changes_requested';
 
 /**
@@ -84,7 +86,7 @@ export interface ReviewResult {
   follow_up_task_id?: string;
   follow_up_task_sid?: string;
   /** How requested changes (or conflict notes) reached the agent. */
-  delivered?: 'steered' | 'follow_up';
+  delivered?: ChangesVia;
 }
 
 export interface AcceptanceItem {

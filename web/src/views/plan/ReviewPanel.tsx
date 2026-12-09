@@ -17,7 +17,7 @@ import { displayId } from '../../shared/DisplayId';
 import { createCopied } from '../../shared/copied';
 import { Icon } from '../../shared/Icon';
 import { ControlLabel } from '../ControlLabel';
-import { receiptsFor } from './review-logic';
+import { changesSentLine, receiptsFor } from './review-logic';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { useAppNavigate } from '../use-app-navigate';
 
@@ -262,15 +262,15 @@ export function ReviewPanel(props: ReviewPanelProps) {
       } else if (it.column === 'review' && it.task) {
         // The hub records the change request and hands the note to the agent.
         const res = await app.work.review(it.id, 'changes_requested', trimmed);
-        let sent = 'Changes requested.';
-        if (res.delivered === 'steered') sent = 'Sent to the session.';
-        else if (res.delivered === 'follow_up') {
+        let followUp = '';
+        if (res.delivered === 'follow_up') {
           await app.fleet.refresh();
           const sid =
             res.follow_up_task_sid ||
             app.fleet.tasksById()[res.follow_up_task_id ?? '']?.sid;
-          sent = `Started ${sid ? displayId(sid) : 'a follow-up session'} with your changes.`;
+          if (sid) followUp = displayId(sid);
         }
+        const sent = changesSentLine(res.delivered, followUp);
         setMessage([sent, deliveryOutcomeLine(res.review)].filter(Boolean).join(' '));
       } else if (it.live && it.task) {
         await app.api.steerTask(it.id, trimmed);
