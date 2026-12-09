@@ -41,6 +41,70 @@ func (p *GeminiProvider) Complete(ctx context.Context, model, system string, mes
 		return Message{}, ErrNoModel
 	}
 
+	raw, err := json.Marshal(p.geminiRequest(system, messages, tools), requestJSONOpts)
+	if err != nil {
+		return Message{}, err
+	}
+
+	// The API key goes in the x-goog-api-key header, never the URL: *url.Error
+	// embeds the full URL in its message, and errors are broadcast to clients.
+	endpoint := fmt.Sprintf("%s/models/%s:generateContent", p.baseURL, url.PathEscape(model))
+	hdr := http.Header{}
+	hdr.Set("Content-Type", "application/json")
+	if p.apiKey != "" {
+		hdr.Set("x-goog-api-key", p.apiKey)
+	}
+
+	resp, err := p.postJSON(ctx, endpoint, hdr, raw)
+	if err != nil {
+		return Message{}, fmt.Errorf("gemini request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if err != nil {
+		return Message{}, err
+	}
+	if resp.StatusCode >= 400 {
+		return Message{}, fmt.Errorf("gemini HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return parseGeminiResponse(body, onDelta)
+}
+
+// geminiRequest builds the generateContent request body: the conversation as
+// contents, the generation config, the system instruction and the tools.
+func (p *GeminiProvider) geminiRequest(system string, messages []Message, tools []ToolDef) map[string]any {
+	reqBody := map[string]any{
+		"contents": geminiContents(messages),
+	}
+	if p.MaxTokens > 0 {
+		reqBody["generationConfig"] = map[string]any{"maxOutputTokens": p.MaxTokens}
+	}
+	if system != "" {
+		reqBody["systemInstruction"] = map[string]any{
+			"parts": []map[string]any{{"text": system}},
+		}
+	}
+	if len(tools) > 0 {
+		decls := make([]map[string]any, 0, len(tools))
+		for _, t := range tools {
+			decls = append(decls, map[string]any{
+				"name":        t.Name,
+				"description": t.Description,
+				"parameters":  t.Parameters,
+			})
+		}
+		reqBody["tools"] = []map[string]any{
+			{"functionDeclarations": decls},
+		}
+	}
+	return reqBody
+}
+
+// geminiContents converts the conversation to Gemini contents: user turns,
+// model turns with their function calls, and tool results as function
+// responses.
+func geminiContents(messages []Message) []map[string]any {
 	var contents []map[string]any
 	for _, m := range messages {
 		switch m.Role {
@@ -89,60 +153,13 @@ func (p *GeminiProvider) Complete(ctx context.Context, model, system string, mes
 			})
 		}
 	}
+	return contents
+}
 
-	reqBody := map[string]any{
-		"contents": contents,
-	}
-	if p.MaxTokens > 0 {
-		reqBody["generationConfig"] = map[string]any{"maxOutputTokens": p.MaxTokens}
-	}
-	if system != "" {
-		reqBody["systemInstruction"] = map[string]any{
-			"parts": []map[string]any{{"text": system}},
-		}
-	}
-	if len(tools) > 0 {
-		decls := make([]map[string]any, 0, len(tools))
-		for _, t := range tools {
-			decls = append(decls, map[string]any{
-				"name":        t.Name,
-				"description": t.Description,
-				"parameters":  t.Parameters,
-			})
-		}
-		reqBody["tools"] = []map[string]any{
-			{"functionDeclarations": decls},
-		}
-	}
-
-	raw, err := json.Marshal(reqBody, requestJSONOpts)
-	if err != nil {
-		return Message{}, err
-	}
-
-	// The API key goes in the x-goog-api-key header, never the URL: *url.Error
-	// embeds the full URL in its message, and errors are broadcast to clients.
-	endpoint := fmt.Sprintf("%s/models/%s:generateContent", p.baseURL, url.PathEscape(model))
-	hdr := http.Header{}
-	hdr.Set("Content-Type", "application/json")
-	if p.apiKey != "" {
-		hdr.Set("x-goog-api-key", p.apiKey)
-	}
-
-	resp, err := p.postJSON(ctx, endpoint, hdr, raw)
-	if err != nil {
-		return Message{}, fmt.Errorf("gemini request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	if err != nil {
-		return Message{}, err
-	}
-	if resp.StatusCode >= 400 {
-		return Message{}, fmt.Errorf("gemini HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
+// parseGeminiResponse decodes a generateContent response into the assistant
+// Message: usage, the first candidate's text (forwarded to onDelta) and its
+// function calls.
+func parseGeminiResponse(body []byte, onDelta func(string)) (Message, error) {
 	var parsed struct {
 		UsageMetadata *struct {
 			PromptTokenCount     int64 `json:"promptTokenCount"`
