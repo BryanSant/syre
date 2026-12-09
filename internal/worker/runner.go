@@ -76,9 +76,11 @@ type runningTask struct {
 	shellParser  *shellint.Parser
 	shellTracker *shellint.Tracker
 
-	mu        sync.Mutex
-	status    string
-	canceled  bool
+	mu       sync.Mutex
+	status   string
+	canceled bool
+	// shutdown: the cancel is syred stopping (ShutdownAll), not the user.
+	shutdown  bool
 	stopGrace time.Duration
 	// hangup: the user closed this terminal (TaskCancelPayload.Hangup).
 	hangup bool
@@ -930,7 +932,7 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 	<-telemDone
 
 	rt.mu.Lock()
-	wasCanceled := rt.canceled
+	wasCanceled, wasShutdown := rt.canceled, rt.shutdown
 	eventsCopy := make([]drivers.TelemetryEvent, len(rt.events))
 	copy(eventsCopy, rt.events)
 	rt.mu.Unlock()
@@ -955,6 +957,9 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 	})
 	if timedOut {
 		summary = "task timed out; " + summary
+	}
+	if wasShutdown {
+		summary = "syred stopped; " + summary
 	}
 	var failureCat protocol.ErrorKind
 	if usage.Shed != nil && !wasCanceled {
@@ -1018,6 +1023,8 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 		runDigest.TerminationReason = protocol.TerminationMemoryPressureShed
 		runDigest.HostAvailRAMAtExitMB = usage.Shed.HostAvail >> 20
 		runDigest.PeakRSSMB = max(runDigest.PeakRSSMB, usage.Shed.RSS>>20)
+	case wasShutdown:
+		runDigest.TerminationReason = protocol.TerminationDaemonShutdown
 	case wasCanceled:
 		runDigest.TerminationReason = protocol.TerminationUserStop
 	case timedOut:
@@ -1482,7 +1489,7 @@ func (r *Runner) ShutdownAll(wait time.Duration) {
 	r.mu.RUnlock()
 	for _, rt := range list {
 		rt.mu.Lock()
-		rt.canceled = true
+		rt.canceled, rt.shutdown = true, true
 		rt.mu.Unlock()
 		_ = r.ResumeTask(rt.id) // a frozen tree can't handle the termination signals
 		rt.cancelFunc()

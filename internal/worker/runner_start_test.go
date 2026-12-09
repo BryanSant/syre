@@ -106,6 +106,24 @@ func TestRunnerRejectsDuplicateTaskID(t *testing.T) {
 	}
 }
 
+// A task ended by syred stopping says so; it is not reported as the user's stop.
+func TestRunnerShutdownIsNotAUserStop(t *testing.T) {
+	rec := newStatusRecorder()
+	r := NewRunner(drivers.DefaultRegistry, false, nil, RunnerCallbacks{OnTaskStatus: rec.record}, nil)
+	const id = "t-shutdown"
+	if err := r.StartTask(context.Background(), protocol.TaskStartPayload{
+		TaskID: id, Agent: "mock", Workdir: t.TempDir(), Prompt: "SLEEP=30", Mode: protocol.TaskModeOneshot,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.ShutdownAll(15 * time.Second)
+	got := rec.snapshot()
+	last := got[len(got)-1]
+	if last.Status != protocol.TaskStatusCanceled || last.Digest == nil || last.Digest.TerminationReason != protocol.TerminationDaemonShutdown || !strings.HasPrefix(last.Summary, "syred stopped") {
+		t.Fatalf("final status = %+v (digest %+v), want canceled by daemon_shutdown", last, last.Digest)
+	}
+}
+
 func TestRunnerRemovesCheckoutOnLaunchFailure(t *testing.T) {
 	repo := initGitRepo(t)
 	root := filepath.Dir(repo)

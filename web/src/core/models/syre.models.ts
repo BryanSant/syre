@@ -1065,7 +1065,7 @@ export interface IssueDigestLine {
 export type DigestStatus = 'review' | 'awaiting_decision' | 'failed' | 'completed';
 
 /** Why a run did not end normally (Go protocol.TerminationReason). */
-export type TerminationReason = 'timeout' | 'user_stop' | 'memory_pressure_shed' | 'oom';
+export type TerminationReason = 'timeout' | 'user_stop' | 'daemon_shutdown' | 'memory_pressure_shed' | 'oom';
 
 export interface RunDigest {
   issue_sid?: string;
