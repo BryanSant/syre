@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,10 +72,30 @@ func (h *Hub) setStallTimings(tm StallTimings) {
 	h.stalls.mu.Unlock()
 }
 
-// runStallLadder sets a ladder in seconds and sweeps it until the test ends.
-func runStallLadder(t *testing.T, cs *chatServer, tm StallTimings) {
+// stallClock is the stall monitor's clock in a test: the wall clock moved ahead by what
+// the test skipped.
+type stallClock struct{ skew atomic.Int64 }
+
+func (c *stallClock) now() time.Time { return time.Now().Add(time.Duration(c.skew.Load())) }
+
+// quietFor plays d of silence without waiting it out: the clock moves ahead a step at a
+// time, each a ladder step long, and the monitor sweeps after each.
+func (c *stallClock) quietFor(cs *chatServer, d, step time.Duration) {
+	for skipped := time.Duration(0); skipped < d; skipped += step {
+		c.skew.Add(int64(step))
+		cs.h.stallSweep(context.Background())
+	}
+}
+
+// runStallLadder sets a ladder in seconds and sweeps it until the test ends; the
+// monitor reads the returned clock.
+func runStallLadder(t *testing.T, cs *chatServer, tm StallTimings) *stallClock {
 	t.Helper()
-	cs.h.setStallTimings(tm)
+	clock := &stallClock{}
+	cs.h.stalls.mu.Lock() // the hub's own sweeps read stallNow after taking this lock
+	cs.h.stallNow = clock.now
+	cs.h.stalls.timings = tm
+	cs.h.stalls.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -94,6 +115,7 @@ func runStallLadder(t *testing.T, cs *chatServer, tm StallTimings) {
 		cancel()
 		<-done
 	})
+	return clock
 }
 
 func (cs *chatServer) stallView(chatID string) protocol.SessionStall {
@@ -310,7 +332,7 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	// No step fires before the wait is declared, however long the run takes to get there
 	// (an MCP call on a loaded machine can take seconds): the claim is about the ladder
 	// during the declared wait, which runs in seconds from then on.
-	runStallLadder(t, cs, StallTimings{Quiet: time.Hour, Interrupt: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour, Orchestrator: time.Hour, End: time.Hour})
+	clock := runStallLadder(t, cs, StallTimings{Quiet: time.Hour, Interrupt: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour, Orchestrator: time.Hour, End: time.Hour})
 	tk := stallIssue(t, cs, root, "Wait for CI", "Push and wait for CI. DECLARE_WAIT_CI")
 	cs.h.SchedulePending(context.Background())
 
@@ -329,7 +351,7 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	}
 	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second, Orchestrator: 2 * time.Second, End: 2 * time.Second})
 	// Quiet well past every threshold of the ladder: no note, no interrupt, the run open.
-	time.Sleep(6 * time.Second)
+	clock.quietFor(cs, time.Minute, 2*time.Second)
 	if n := len(cs.audits(t, AuditStallNote)) + len(cs.audits(t, AuditStallInterrupt)) + len(cs.audits(t, AuditStallOrchestrator)); n != 0 {
 		t.Fatalf("%d ladder actions during a declared wait:%s", n, cs.ladderTrail(t))
 	}
@@ -347,8 +369,10 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 		cur, _ := cs.st.GetIssue(context.Background(), tk.ID)
 		return cur.Status == store.IssueStatusReview
 	})
+	// The wake is audited after it is delivered, so the woken run may finish first.
+	waitFor(t, 10*time.Second, "the wake audited", func() bool { return len(cs.audits(t, AuditStallWaitResolved)) > 0 })
 	if len(cs.audits(t, AuditStallWait)) != 1 || len(cs.audits(t, AuditStallWaitResolved)) != 1 {
-		t.Fatal("the wait and its resolution must be audited")
+		t.Fatalf("the wait and its resolution must be audited once each:%s", cs.ladderTrail(t))
 	}
 }
 
@@ -454,7 +478,7 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	// until the session has answered the first (its waiting_on call can take seconds on a
 	// loaded machine); from the declaration on, the ladder's notes run in seconds, and
 	// none goes out during the declared wait.
-	runStallLadder(t, cs, StallTimings{Quiet: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour})
+	clock := runStallLadder(t, cs, StallTimings{Quiet: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour})
 	chat := cs.createChat(t, map[string]any{"worker_id": "w-stall-decl", "agent": "mock", "account_id": mockAccountID(t, cs, "w-stall-decl"), "cwd": t.TempDir()})
 	cs.send(t, chat, "deploy and watch it LEAVE_SILENT_JOB DECLARE_ON_PROD")
 	waitFor(t, 30*time.Second, "the silent job reported", func() bool {
@@ -472,7 +496,7 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 		t.Fatalf("wait = %+v", w)
 	}
 	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second})
-	time.Sleep(6 * time.Second)
+	clock.quietFor(cs, time.Minute, 2*time.Second)
 	if n := len(cs.audits(t, AuditStallNote)); n != 1 {
 		t.Fatalf("%d notes, want 1 (none during the declared wait):%s", n, cs.ladderTrail(t))
 	}
