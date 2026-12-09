@@ -158,7 +158,7 @@ func (d *Daemon) agentsChanged() {
 		d.caps.Invalidate("")
 		d.requestCapabilities()
 	}
-	if d.registry != nil && d.queues != nil {
+	if d.registry != nil && d.hubConnected() {
 		d.sendJSON(protocol.MsgWorkerAgents, protocol.WorkerAgents{Agents: d.advertisedAgents()})
 	}
 	d.refreshFactsSoon()

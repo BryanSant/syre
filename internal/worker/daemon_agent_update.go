@@ -418,7 +418,7 @@ func noRollbackReason(src lkgSource) string {
 
 // refreshFactsSoon refreshes machine facts so the hub records the agent's version now.
 func (d *Daemon) refreshFactsSoon() {
-	if d.queues == nil {
+	if !d.hubConnected() {
 		return
 	}
 	go func() {
