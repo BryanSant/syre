@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
@@ -290,7 +291,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 		}
 		// The release is the user's decision, carried out by the agent.
 		ucause := store.Cause{Actor: store.ActorUser, Source: "chat:" + chatID, Confidence: store.ConfidenceHigh}
-		res, err := h.releaseHold(withCause(ctx, ucause), hd.ID, strings.TrimSpace("confirmed in chat "+cs.SID+". "+in.Note))
+		res, err := h.releaseHold(cause.With(ctx, ucause), hd.ID, strings.TrimSpace("confirmed in chat "+cs.SID+". "+in.Note))
 		if err != nil {
 			return nil, nil, err
 		}

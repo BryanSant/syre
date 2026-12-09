@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/linkwatch"
@@ -245,7 +246,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		if st == "" {
 			st = protocol.TaskStatusRunning
 		}
-		if _, err := h.setTaskStatus(ctx, at.TaskID, st, "", "", nil, causeWorker); err != nil {
+		if _, err := h.setTaskStatus(ctx, at.TaskID, st, "", "", nil, cause.Worker); err != nil {
 			h.logger.Warn("readopted task: could not store its status", "task_id", at.TaskID, "status", st, "err", err)
 		}
 		if hasSubs {
@@ -268,7 +269,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 				continue
 			}
 			if pt.Origin == protocol.TaskOriginExternal {
-				if _, err := h.setTaskStatus(ctx, pt.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, causeWorker); err != nil {
+				if _, err := h.setTaskStatus(ctx, pt.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, cause.Worker); err != nil {
 					h.logger.Warn("could not end an observed session the machine no longer has", "task_id", pt.ID, "err", err)
 				}
 				continue
@@ -792,7 +793,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 		// Ended before it ran (a stop during setup): a migration's open attempt closes.
 		h.finishMigratedAttempt(ctx, cur, wc.id, protocol.RunDigest{}, p.Status, p.ExitCode)
 	}
-	cause := h.taskCauseForWorkerStatus(cur, p.Status, p.ExitCode)
+	causedBy := h.taskCauseForWorkerStatus(cur, p.Status, p.ExitCode)
 
 	if protocol.IsTerminalTaskStatus(p.Status) {
 		if p.Status == protocol.TaskStatusFailed && p.Digest != nil && p.Digest.Failure != nil {
@@ -816,7 +817,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 	}
 	wc.mu.Unlock()
 
-	updated, err := h.setTaskStatus(ctx, p.TaskID, p.Status, p.Summary, gitJSON, p.ExitCode, cause)
+	updated, err := h.setTaskStatus(ctx, p.TaskID, p.Status, p.Summary, gitJSON, p.ExitCode, causedBy)
 	if err == nil && protocol.IsTerminalTaskStatus(updated.Status) {
 		h.kickScheduler()
 		if updated.Status == protocol.TaskStatusCompleted && cur.Status != protocol.TaskStatusCompleted &&

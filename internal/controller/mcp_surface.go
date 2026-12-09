@@ -16,6 +16,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
@@ -1515,8 +1516,8 @@ func (s *FleetService) Reply(ctx context.Context, in ReplyInput, confirm confirm
 }
 
 func (s *FleetService) replyToQuestion(ctx context.Context, q store.Question, msg string) (any, error) {
-	o, ok := chatOriginFrom(ctx)
-	if !ok || !o.orchestrator || o.id == "" {
+	o, ok := cause.ChatOriginFrom(ctx)
+	if !ok || !o.Orchestrator || o.ID == "" {
 		return nil, fmt.Errorf("question %s can only be answered by the user (or by the Orchestrator chat when delegated via 'Let the orchestrator decide')", q.SID)
 	}
 	in := answerQuestionInput{
@@ -1535,7 +1536,7 @@ func (s *FleetService) replyToQuestion(ctx context.Context, q store.Question, ms
 	if !matchedOpt {
 		in.Text = trimmed
 	}
-	out, err := s.hub.decideDelegated(ctx, o.id, in)
+	out, err := s.hub.decideDelegated(ctx, o.ID, in)
 	if err != nil {
 		return nil, err
 	}

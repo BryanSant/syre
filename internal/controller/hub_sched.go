@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -239,7 +240,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 			continue
 		}
 		// Checked as who dispatched it: a task the user queued is the user's work.
-		automatic := t.Cause == nil || isAutomatic(*t.Cause)
+		automatic := t.Cause == nil || cause.IsAutomatic(*t.Cause)
 		// The project is at its concurrency cap: automatic work waits its turn; a person's
 		// is not held back (SYR-WZGZ6, as DispatchTask).
 		if _, full := caps.full(t.ProjectID); full && automatic {
@@ -346,9 +347,9 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		asChat := h.runsAsChat(w.ID, t.Origin, t.Mode, payload.SessionKind, payload.Agent, payload.Prompt)
 		var claimed bool
 		if asChat {
-			claimed, err = h.store.ClaimQueuedTaskAsChat(ctx, t.ID, w.ID, time.Now().UTC(), causeScheduler)
+			claimed, err = h.store.ClaimQueuedTaskAsChat(ctx, t.ID, w.ID, time.Now().UTC(), cause.Scheduler)
 		} else {
-			claimed, err = h.store.ClaimQueuedTask(ctx, t.ID, w.ID, causeScheduler)
+			claimed, err = h.store.ClaimQueuedTask(ctx, t.ID, w.ID, cause.Scheduler)
 		}
 		if err != nil || !claimed {
 			continue
@@ -367,17 +368,17 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 			payload.Bindings = h.taskRepoBindings(ctx, t, w.ID)
 		}
 		if h.fleetPaused(ctx) {
-			_, err := h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			_, err := h.store.RequeueTask(ctx, t.ID, "", pinned, cause.Scheduler)
 			h.warnOnErr(err, "scheduler: could not return a claimed task to the queue (fleet paused)", "task_id", t.ID, "worker_id", w.ID)
 			return false
 		}
 		if asChat {
 			claimedTask, err := h.store.GetTask(ctx, t.ID)
 			if err != nil {
-				_, uErr := h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, causeScheduler)
+				_, uErr := h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause.Scheduler)
 				h.warnOnErr(uErr, "scheduler: could not fail a claimed task", "task_id", t.ID)
 			} else {
-				_, err = h.startTaskChat(ctx, claimedTask, payload, w.ID, causeScheduler) // fails the task on error
+				_, err = h.startTaskChat(ctx, claimedTask, payload, w.ID, cause.Scheduler) // fails the task on error
 			}
 			if err != nil {
 				h.logger.Warn("starting a queued task as an agent chat failed", "task_id", t.ID, "worker_id", w.ID, "err", err)
@@ -386,7 +387,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		} else if err := h.DispatchToWorker(w.ID, payload); err != nil {
 			h.logger.Warn("dispatch of queued task failed; returning it to the queue",
 				"task_id", t.ID, "worker_id", w.ID, "err", err)
-			_, rqErr := h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			_, rqErr := h.store.RequeueTask(ctx, t.ID, "", pinned, cause.Scheduler)
 			h.warnOnErr(rqErr, "scheduler: could not return a claimed task to the queue", "task_id", t.ID, "worker_id", w.ID)
 			continue
 		}
@@ -395,7 +396,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 			h.recordAttemptSubstitution(ctx, t.ID, t.IssueID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
 		}
 		if updated, err := h.store.GetTask(ctx, t.ID); err == nil {
-			h.recordTaskTransition(ctx, updated, protocol.TaskStatusQueued, causeScheduler, "placed on "+w.Name)
+			h.recordTaskTransition(ctx, updated, protocol.TaskStatusQueued, cause.Scheduler, "placed on "+w.Name)
 			h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -598,7 +599,7 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 		if level == store.QuestionAutonomyFullAutopilot {
 			// Full autopilot falling back to orchestrator: transition to delegated before
 			// broadcasting so the question never appears in Needs You.
-			if _, derr := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); derr == nil {
+			if _, derr := h.delegateQuestionWithLevel(cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); derr == nil {
 				silentAutopilot = true
 				h.goBackground(func(bctx context.Context) { h.enrichQuestion(bctx, q.ID) })
 			}
@@ -949,7 +950,7 @@ func (h *Hub) afterQuestionCreated(q store.Question) {
 		// Route to Orchestrator (explicitly routed to "orchestrator" or fallback when
 		// "local_recommendation" has no recommendation). If no orchestrator is running,
 		// falls through and stays open for the human.
-		if _, err := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); err == nil {
+		if _, err := h.delegateQuestionWithLevel(cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); err == nil {
 			return
 		} else {
 			h.logger.Info("autonomy orchestrator routing skipped", "question", q.SID, "level", level, "route", route, "err", err)
@@ -961,7 +962,7 @@ func (h *Hub) afterQuestionCreated(q store.Question) {
 	}
 	if h.autoDelegates(ctx, q) {
 		h.goBackground(func(ctx context.Context) {
-			if _, err := h.delegateQuestionWithLevel(withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "auto-delegate", Confidence: store.ConfidenceCertain}), q.ID, true, store.QuestionAutonomyAutoOverride); err != nil {
+			if _, err := h.delegateQuestionWithLevel(cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "auto-delegate", Confidence: store.ConfidenceCertain}), q.ID, true, store.QuestionAutonomyAutoOverride); err != nil {
 				h.logger.Info("auto-delegation skipped", "question", q.SID, "err", err)
 			}
 		})
@@ -1083,7 +1084,7 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 // earlier and dropped the lock (a fired countdown) re-checks it there.
 func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswerInput, still func(store.Question) bool) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
 	if err != nil {
@@ -1096,7 +1097,7 @@ func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswer
 		h.questions.mu.Unlock()
 		return q, errQuestionClosed
 	case q.Pending():
-	case isAutoAnswered(q) && !isAutoActor(cause.Actor):
+	case isAutoAnswered(q) && !isAutoActor(causedBy.Actor):
 		// Overriding an automatic or orchestrator decision: before delivery it is simply
 		// replaced; after, the agent gets a correction note.
 		correction = q.Answer.DeliveredAt != nil
@@ -1109,8 +1110,8 @@ func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswer
 		h.questions.mu.Unlock()
 		return q, err
 	}
-	a.By, a.At, a.Correction = cause, time.Now().UTC(), correction
-	if q.Delegation != nil && !isAutoActor(cause.Actor) {
+	a.By, a.At, a.Correction = causedBy, time.Now().UTC(), correction
+	if q.Delegation != nil && !isAutoActor(causedBy.Actor) {
 		switch q.Delegation.State {
 		case store.DelegationPending, store.DelegationDecided, store.DelegationDelivered:
 			q.Delegation.State = store.DelegationOverridden
@@ -1133,8 +1134,8 @@ func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswer
 	h.questions.mu.Unlock()
 	h.broadcastQuestion(ctx, q)
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "answered", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", textutil.Capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
+		Kind: store.EventKindQuestion, Action: "answered", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
+		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", textutil.Capitalize(cause.DescribeActor(causedBy)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "clarified": needSummary}),
 	})
 	if needSummary {
@@ -1261,7 +1262,7 @@ func (h *Hub) deliverAnswerNotesTurn(ctx context.Context, chatID string) {
 	if note == "" {
 		return
 	}
-	dctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "question", Confidence: store.ConfidenceCertain})
+	dctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "question", Confidence: store.ConfidenceCertain})
 	if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
 		h.logger.Warn("answer note delivery failed", "chat_id", chatID, "err", err)
 	}
@@ -1692,7 +1693,7 @@ func (h *Hub) settleParkedChatIfDone(ctx context.Context, chatID string) {
 	rt.mu.Unlock()
 	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	if cs.QuestionID == "" {
-		h.recordChatTransition(ctx, cs, before.Status, causeFrom(ctx))
+		h.recordChatTransition(ctx, cs, before.Status, cause.From(ctx))
 	}
 	h.setActivity(protocol.SessionActivity{
 		ChatID:   cs.ID,

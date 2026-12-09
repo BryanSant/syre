@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -193,7 +194,7 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 		repoID = ""
 	}
 	now := time.Now().UTC()
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	t := store.Task{
 		ID:           ids.UUID(),
 		SID:          sid,
@@ -211,7 +212,7 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 		Title:        cs.Title,
 		IssueID:      issue.ID,
 		IssueTitle:   issue.Title,
-		Cause:        &cause,
+		Cause:        &causedBy,
 		CreatedAt:    now,
 		StartedAt:    &now,
 	}
@@ -225,7 +226,7 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 // startDirectChatSession starts the session t backs, once its chat is stored: the task
 // shows in the timeline and the issue moves to running.
 func (h *Hub) startDirectChatSession(ctx context.Context, t store.Task) {
-	h.recordTaskTransition(ctx, t, "", causeFrom(ctx), "")
+	h.recordTaskTransition(ctx, t, "", cause.From(ctx), "")
 	h.broadcastFleetUpdate(protocol.FleetKindTask, t)
 	if _, err := h.startDirectIssue(ctx, t.ID, t.IssueID); err != nil {
 		h.logger.Warn("direct chat: moving its issue to running", "issue_id", t.IssueID, "task_id", t.ID, "err", err)
@@ -254,7 +255,7 @@ func (h *Hub) beginDirectChatTurn(ctx context.Context, cs store.ChatSession) {
 	}
 	if !protocol.IsTerminalTaskStatus(t.Status) {
 		if t.Status != protocol.TaskStatusRunning {
-			_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, causeFrom(ctx))
+			_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, cause.From(ctx))
 		}
 		return
 	}
@@ -272,7 +273,7 @@ func (h *Hub) beginDirectChatTurn(ctx context.Context, cs store.ChatSession) {
 	}
 	rt.mu.Unlock()
 	if err != nil {
-		_, _ = h.store.UpdateTaskStatus(ctx, next.ID, protocol.TaskStatusCanceled, "the chat could not take the session", "", nil, causeFrom(ctx))
+		_, _ = h.store.UpdateTaskStatus(ctx, next.ID, protocol.TaskStatusCanceled, "the chat could not take the session", "", nil, cause.From(ctx))
 		return
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cur)
@@ -292,7 +293,7 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 		switch {
 		case ev.Status == protocol.ChatStatusWorking:
 			if t.Status == protocol.TaskStatusIdle {
-				_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, causeFrom(ctx))
+				_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusRunning, "", "", nil, cause.From(ctx))
 			}
 			return
 		case ev.Status != "" && ev.Status.Idle():
@@ -333,7 +334,7 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 		at = time.Now().UTC()
 	}
 	_ = h.store.SetTaskTurnEnded(ctx, t.ID, at)
-	_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusIdle, summary, "", nil, causeFrom(ctx))
+	_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusIdle, summary, "", nil, cause.From(ctx))
 }
 
 // noteDirectChatActivity records on the open session of cs that its agent just reported
@@ -382,7 +383,7 @@ func (h *Hub) endDirectChatSession(ctx context.Context, cs store.ChatSession, st
 	if status == protocol.TaskStatusCompleted && t.Status != protocol.TaskStatusIdle {
 		status = protocol.TaskStatusCanceled // it interrupted a turn
 	}
-	_, _ = h.setTaskStatus(ctx, t.ID, status, why, "", nil, causeFrom(ctx))
+	_, _ = h.setTaskStatus(ctx, t.ID, status, why, "", nil, cause.From(ctx))
 }
 
 // endDirectChatSessionsOn ends the open sessions of the chats on workerID, a machine

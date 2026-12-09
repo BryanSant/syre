@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
@@ -1412,7 +1413,7 @@ func (u *updateMgr) resumeInterrupted(ctx context.Context, workerID string) {
 			continue
 		}
 		u.h.logger.Info("resuming a chat the update interrupted", "chat_id", chatID, "worker_id", workerID)
-		rctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "update", Confidence: store.ConfidenceCertain})
+		rctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "update", Confidence: store.ConfidenceCertain})
 		if err := u.h.sendAgentChat(rctx, cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
 			u.h.logger.Warn("could not resume a chat after the update", "chat_id", chatID, "err", err)
 		}
@@ -1449,7 +1450,7 @@ func (u *updateMgr) hold(ctx context.Context, cs store.ChatSession, req chatSend
 		u.mu.Unlock()
 		return false
 	}
-	u.queued[cs.WorkerID] = append(u.queued[cs.WorkerID], queuedSend{chatID: cs.ID, req: req, cause: causeFrom(ctx)})
+	u.queued[cs.WorkerID] = append(u.queued[cs.WorkerID], queuedSend{chatID: cs.ID, req: req, cause: cause.From(ctx)})
 	u.mu.Unlock()
 	machine := u.h.workerLabel(ctx, cs.WorkerID)
 	u.h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote,
@@ -1471,7 +1472,7 @@ func (u *updateMgr) flushQueued(ctx context.Context, workerID string) {
 		}
 		sctx := ctx
 		if !s.cause.IsZero() {
-			sctx = withCause(ctx, s.cause)
+			sctx = cause.With(ctx, s.cause)
 		}
 		if err := u.h.sendAgentChat(sctx, cs, s.req); err != nil {
 			u.h.logger.Warn("could not send a prompt that waited for the update", "chat_id", s.chatID, "err", err)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -322,7 +323,7 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 	defer context.AfterFunc(h.ctx, cancel)()
 	ctx = audit.WithDefaultActor(ctx, "system", audit.SourceWS)
 	m := &migration{s: s, h: h, req: req, task: t, from: from, to: to, res: &res, chat: chat, issue: issue, fromOnline: fromOnline,
-		fromName: h.workerLabel(ctx, from), toName: h.workerLabel(ctx, to), cause: causeFrom(ctx)}
+		fromName: h.workerLabel(ctx, from), toName: h.workerLabel(ctx, to), cause: cause.From(ctx)}
 	if !fromOnline {
 		// Nothing is stopped there: what moves is what the hub has.
 		if _, err := m.repoStates(ctx, false); err != nil {
@@ -767,7 +768,7 @@ func (m *migration) stopChat(ctx context.Context) (store.Task, error) {
 	busy := cs.Status.Busy() || cs.Status == protocol.ChatStatusSuspended
 	if live || busy {
 		m.stoppingEvent(ctx)
-		if _, err := h.stopChatWithGrace(withCause(ctx, m.cause), cs, grace, false); err != nil {
+		if _, err := h.stopChatWithGrace(cause.With(ctx, m.cause), cs, grace, false); err != nil {
 			return t, err
 		}
 	}
@@ -877,7 +878,7 @@ func (m *migration) why(t store.Task) (string, protocol.ErrorKind) {
 		case !m.fromOnline:
 			reason = m.fromName + " is offline"
 		default:
-			reason = describeActor(m.cause) + " moved it"
+			reason = cause.DescribeActor(m.cause) + " moved it"
 		}
 	}
 	return textutil.Clip(reason, 300), category
@@ -1132,7 +1133,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		}
 		m.newAttempt(ctx, old, nt, "", "")
 	}
-	res, err := m.s.DispatchTask(withCause(ctx, m.cause), req)
+	res, err := m.s.DispatchTask(cause.With(ctx, m.cause), req)
 	if err != nil {
 		if res.TaskID != "" || m.res.NewTaskID != "" {
 			// The row exists but the start failed: it must not run later.
@@ -1205,7 +1206,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 	m.res.NewChatID, m.res.NewChatSID = cs.ID, cs.SID
 	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	m.newAttempt(ctx, old, task, cs.ID, cs.AccountID)
-	if err := h.sendAgentChat(withCause(ctx, m.cause), cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
+	if err := h.sendAgentChat(cause.With(ctx, m.cause), cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
 		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause) //nolint:errcheck // the send's error is the one reported
 		m.closeAttempt(ctx, task.ID, err)
 		h.closeChat(ctx, cs.ID)
@@ -1223,14 +1224,14 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 }
 
 // closeAttempt marks the new task's attempt failed (its start failed).
-func (m *migration) closeAttempt(ctx context.Context, taskID string, cause error) {
+func (m *migration) closeAttempt(ctx context.Context, taskID string, causedBy error) {
 	if m.res.AttemptID == "" {
 		return
 	}
 	now := time.Now().UTC()
 	a := store.Attempt{TaskID: taskID, Attempt: m.res.Attempt, Status: store.AttemptFailed,
 		FailureCategory: protocol.ErrKindMigration, EndedAt: &now,
-		Detail: textutil.Clip("Migration to "+m.toName+" failed to start: "+cause.Error(), 500)}
+		Detail: textutil.Clip("Migration to "+m.toName+" failed to start: "+causedBy.Error(), 500)}
 	if m.h.taskIsSyreIssue(ctx, m.task.IssueID) {
 		a.IssueID = m.task.IssueID
 	}
@@ -1293,7 +1294,7 @@ func (m *migration) succeeded(ctx context.Context) {
 	if m.res.FromOffline {
 		via = "the hub's latest stored turn"
 	}
-	summary := fmt.Sprintf("%s migrated %s from %s to %s as %s (%s)", textutil.Capitalize(describeActor(m.cause)), what,
+	summary := fmt.Sprintf("%s migrated %s from %s to %s as %s (%s)", textutil.Capitalize(cause.DescribeActor(m.cause)), what,
 		m.fromName, m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), via)
 	m.taskEvent(ctx, m.task.ID, fmt.Sprintf("Migrated to %s as task %s: %s", m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), m.reason))
 	meta := audit.Meta(m.meta())
@@ -1307,14 +1308,14 @@ func (m *migration) succeeded(ctx context.Context) {
 
 // fail undoes what was set up on B, records the attempt as failed with the reason, and
 // notes it on the task, the timeline and the audit log. A's checkouts are untouched.
-func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, cause error) error {
+func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, causedBy error) error {
 	h := m.h
 	ctx = context.WithoutCancel(ctx)
 	if err := h.mods.snapshots.Unplace(ctx, m.to, m.placed); err != nil {
 		h.logger.Warn("migration: removing the checkouts on the target", "to", m.to, "err", err)
 	}
 	m.giveBackLease(ctx)
-	m.res.OK, m.res.Stage, m.res.Repo, m.res.Error = false, string(stage), repo, cause.Error()
+	m.res.OK, m.res.Stage, m.res.Repo, m.res.Error = false, string(stage), repo, causedBy.Error()
 	if m.n == 0 {
 		m.numberAttempt(ctx)
 	}
@@ -1326,7 +1327,7 @@ func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, c
 	if repo != "" && len(m.repos) > 1 {
 		at += " (" + repo + ")"
 	}
-	detail := textutil.Clip(fmt.Sprintf("Migration to %s failed at %s: %v", m.toName, at, cause), 500)
+	detail := textutil.Clip(fmt.Sprintf("Migration to %s failed at %s: %v", m.toName, at, causedBy), 500)
 	if m.res.AttemptID == "" {
 		now := time.Now().UTC()
 		a := store.Attempt{TaskID: m.task.ID, Attempt: m.n, WorkerID: m.to, Agent: m.task.Agent, Model: m.task.Model,
@@ -1342,13 +1343,13 @@ func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, c
 		}
 	}
 	m.taskEvent(ctx, m.task.ID, detail+"; the work is still on "+m.fromName)
-	summary := fmt.Sprintf("Migrating task %s from %s to %s failed at %s: %v", label, m.fromName, m.toName, at, cause)
+	summary := fmt.Sprintf("Migrating task %s from %s to %s failed at %s: %v", label, m.fromName, m.toName, at, causedBy)
 	meta := audit.Meta(m.meta())
 	h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: "migrate", Cause: m.cause,
 		WorkerID: m.from, TaskID: m.task.ID, Summary: textutil.Clip(summary, 500), MetaJSON: meta})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditTaskMigrateFailed, WorkerID: m.from, WorkerSID: h.workerSID(ctx, m.from),
 		TaskID: m.task.ID, TaskSID: m.task.SID, Message: textutil.Clip(summary, 500), MetaJSON: meta, Cause: &m.cause})
-	return fmt.Errorf("migrating task %s failed at %s: %w", label, at, cause)
+	return fmt.Errorf("migrating task %s failed at %s: %w", label, at, causedBy)
 }
 
 // registerSessionMoveRoutes registers the session move routes: task migration and chat machine switches.

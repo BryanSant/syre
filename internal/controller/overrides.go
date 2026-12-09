@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -111,7 +112,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 	if cs, err := h.store.GetChatSession(ctx, chatID); err == nil {
 		who = fmt.Sprintf("The orchestrator (chat %s)", cs.SID)
 	} else if chatID == "" {
-		who = textutil.Capitalize(describeActor(causeFrom(ctx)))
+		who = textutil.Capitalize(cause.DescribeActor(cause.From(ctx)))
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: EventKindOverride, Action: "created", WorkerID: o.WorkerID, ChatID: chatID,
@@ -121,8 +122,8 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 	if chatID != "" && h.overrideSelfApprove(ctx) {
 		// The user let the orchestrator approve its own requests (Settings): the decision
 		// is recorded as the orchestrator's, not the user's.
-		cause := store.Cause{Actor: store.ActorAgent, ActorID: "orchestrator", Source: "override_self_approve", Confidence: store.ConfidenceCertain}
-		if dec, err := h.applyOverrideDecision(ctx, o, true, "self-approved: override_self_approve is on", cause); err == nil {
+		causedBy := store.Cause{Actor: store.ActorAgent, ActorID: "orchestrator", Source: "override_self_approve", Confidence: store.ConfidenceCertain}
+		if dec, err := h.applyOverrideDecision(ctx, o, true, "self-approved: override_self_approve is on", causedBy); err == nil {
 			o = dec
 		}
 	}
@@ -214,16 +215,16 @@ func (h *Hub) decideOverride(ctx context.Context, id string, approve bool, note 
 	if err != nil {
 		return o, err
 	}
-	cause := causeFrom(ctx)
-	if !isUserCause(cause) {
+	causedBy := cause.From(ctx)
+	if !cause.IsUser(causedBy) {
 		return o, errors.New("only the user can decide an override request")
 	}
-	return h.applyOverrideDecision(ctx, o, approve, note, cause)
+	return h.applyOverrideDecision(ctx, o, approve, note, causedBy)
 }
 
 // applyOverrideDecision records a decision on a pending override by cause (the user,
 // or the orchestrator when self-approval is on) and tells the orchestrator.
-func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, approve bool, note string, cause store.Cause) (store.Override, error) {
+func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, approve bool, note string, causedBy store.Cause) (store.Override, error) {
 	if o.Status != store.OverridePending {
 		return o, errOverrideDecided
 	}
@@ -238,9 +239,9 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 		e := now.Add(time.Duration(o.DurationSeconds) * time.Second)
 		expires = &e
 	}
-	by := describeActor(cause)
-	if cause.ActorID != "" {
-		by = cause.ActorID
+	by := cause.DescribeActor(causedBy)
+	if causedBy.ActorID != "" {
+		by = causedBy.ActorID
 	}
 	note = strings.TrimSpace(note)
 	ok, err := h.store.DecideOverride(ctx, o.ID, status, by, note, now, expires)
@@ -259,7 +260,7 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 	scope := h.overrideScopeLabel(ctx, o)
 	var msg string
 	who := "The user"
-	if !isUserCause(cause) {
+	if !cause.IsUser(causedBy) {
 		who = "The orchestrator (self-approval is on)"
 	}
 	if approve {
@@ -276,7 +277,7 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 		msg += ". Stay within the limit or hold: don't work around it; ask the user (ask_user) if you're stuck."
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: EventKindOverride, Action: status, Cause: cause, WorkerID: o.WorkerID, ChatID: o.ChatID, Summary: msg,
+		Kind: EventKindOverride, Action: status, Cause: causedBy, WorkerID: o.WorkerID, ChatID: o.ChatID, Summary: msg,
 		MetaJSON: audit.Meta(map[string]any{"override_sid": o.SID, "scope": o.ScopeKind, "note": note}),
 	})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditOverrideDecide, WorkerID: o.WorkerID,

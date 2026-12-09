@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -247,7 +248,7 @@ func (h *Hub) AdoptObservedTask(ctx context.Context, taskID, mode string) (Adopt
 				OK: true, State: "adopted", TaskID: t.ID, ChatID: cs.ID, ChatSID: cs.SID, StoppedPID: stopRes.StoppedPID,
 			}, http.StatusOK, nil
 		}
-		h.armPendingAdopt(t, causeFrom(ctx))
+		h.armPendingAdopt(t, cause.From(ctx))
 		return AdoptObservedResult{
 			OK: true, State: "waiting", TaskID: t.ID, Live: res.Live, PID: res.PID, Status: res.Status, ActiveJobs: res.ActiveJobs, CanStop: res.CanStop,
 		}, http.StatusAccepted, nil
@@ -299,7 +300,7 @@ func (h *Hub) requestObservedAdopt(ctx context.Context, t store.Task, forceStop 
 // available), sends agent.chat.open to resume AgentSessionID, and retires the observed task.
 func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.ObservedAdoptResult) (store.ChatSession, error) {
 	ctx = context.WithoutCancel(ctx)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	now := time.Now().UTC()
 
 	// Snapshot any prior observed transcript before retiring the external task so the
@@ -375,7 +376,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		notice = fmt.Sprintf("Adopted into Syre (stopped CLI PID %d).", res.StoppedPID)
 	}
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: notice}, emitOpts{
-		cause: &cause,
+		cause: &causedBy,
 		update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusIdle
 			s.AgentSessionID = res.SessionID
@@ -395,7 +396,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 	}
 
 	// Retire the observed external task so there is no duplicate in Command/Work/Fleet.
-	_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCompleted, "adopted into chat "+cs.SID, "", nil, cause)
+	_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCompleted, "adopted into chat "+cs.SID, "", nil, causedBy)
 	h.transcripts.mu.Lock()
 	delete(h.transcripts.byTask, t.ID)
 	h.transcripts.mu.Unlock()
@@ -412,7 +413,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 
 // --- Pending "Adopt when idle" watches -------------------------------------------------
 
-func (h *Hub) armPendingAdopt(t store.Task, cause store.Cause) {
+func (h *Hub) armPendingAdopt(t store.Task, causedBy store.Cause) {
 	h.pendingAdopts.mu.Lock()
 	if h.pendingAdopts.items == nil {
 		h.pendingAdopts.items = map[string]*pendingAdopt{}
@@ -425,7 +426,7 @@ func (h *Hub) armPendingAdopt(t store.Task, cause store.Cause) {
 		taskID:     t.ID,
 		externalID: t.ExternalID,
 		workerID:   t.WorkerID,
-		cause:      cause,
+		cause:      causedBy,
 		cancel:     cancel,
 	}
 	h.pendingAdopts.items[t.ID] = pa
@@ -615,7 +616,7 @@ func (h *Hub) tryCompletePendingAdopt(ctx context.Context, pa *pendingAdopt, sto
 }
 
 func (h *Hub) completePendingAdoptWithResult(ctx context.Context, pa *pendingAdopt, t store.Task, res protocol.ObservedAdoptResult) {
-	cs, err := h.finishAdopt(withCause(ctx, pa.cause), t, res)
+	cs, err := h.finishAdopt(cause.With(ctx, pa.cause), t, res)
 	h.clearPendingAdopt(pa.taskID, false, "")
 	if err != nil {
 		h.broadcastFleetUpdate(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{
@@ -693,18 +694,18 @@ func (h *Hub) ReleaseChat(ctx context.Context, chatID string, force bool) (Relea
 		workerRes.CLICommand = fallbackCLIResumeHint(cs.Agent, cs.AgentSessionID, cs.Cwd)
 	}
 
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.resolveAsks(cs.ID, "chat released", true)
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind: protocol.EventNotice,
 		Text: "Released from Syre — another client can now resume this session.",
-	}, emitOpts{cause: &cause})
+	}, emitOpts{cause: &causedBy})
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind:   protocol.EventStatus,
 		Status: protocol.ChatStatusReleased,
-		Text:   "Released by " + describeActor(cause),
+		Text:   "Released by " + cause.DescribeActor(causedBy),
 	}, emitOpts{
-		cause: &cause,
+		cause: &causedBy,
 		update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusReleased
 			s.SuspendedBy, s.SuspendedPrev = "", ""
@@ -819,17 +820,17 @@ func (h *Hub) ReadoptChat(ctx context.Context, chatID, mode string) (AdoptObserv
 		return out, http.StatusConflict, nil
 	}
 
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind: protocol.EventNotice,
 		Text: "Re-adopted into Syre.",
-	}, emitOpts{cause: &cause})
+	}, emitOpts{cause: &causedBy})
 	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 		Kind:   protocol.EventStatus,
 		Status: protocol.ChatStatusIdle,
-		Text:   "Re-adopted by " + describeActor(cause),
+		Text:   "Re-adopted by " + cause.DescribeActor(causedBy),
 	}, emitOpts{
-		cause: &cause,
+		cause: &causedBy,
 		update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusIdle
 		},
@@ -841,7 +842,7 @@ func (h *Hub) ReadoptChat(ctx context.Context, chatID, mode string) (AdoptObserv
 	}
 	// If observe had picked it back up as an external task while released, retire it.
 	if ext, err := h.store.GetExternalTask(ctx, cs.WorkerID, cs.AgentSessionID); err == nil && !protocol.IsTerminalTaskStatus(ext.Status) {
-		_, _ = h.setTaskStatus(ctx, ext.ID, protocol.TaskStatusCompleted, "re-adopted into chat "+cs.SID, "", nil, cause)
+		_, _ = h.setTaskStatus(ctx, ext.ID, protocol.TaskStatusCompleted, "re-adopted into chat "+cs.SID, "", nil, causedBy)
 	}
 	return AdoptObservedResult{OK: true, State: "adopted", ChatID: cs.ID, ChatSID: cs.SID, StoppedPID: res.StoppedPID}, http.StatusOK, nil
 }

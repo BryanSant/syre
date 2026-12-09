@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/decision"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -136,10 +137,10 @@ func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID, decisio
 	if err != nil {
 		return res, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	now := h.deliveryClock()
 	cur, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-		r.Decision, r.Note, r.DecidedBy, r.DecidedAt = decision, note, textutil.FirstNonBlank(cause.ActorID, cause.Actor), &now
+		r.Decision, r.Note, r.DecidedBy, r.DecidedAt = decision, note, textutil.FirstNonBlank(causedBy.ActorID, causedBy.Actor), &now
 		r.FollowUpTaskID = ""
 	})
 	if err != nil {

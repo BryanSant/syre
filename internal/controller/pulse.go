@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -191,7 +192,7 @@ func (h *Hub) recordPulseTrigger(ctx context.Context, meta pulseTriggerMeta, wor
 	if err != nil {
 		return
 	}
-	pctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "pulse", Confidence: store.ConfidenceCertain})
+	pctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "pulse", Confidence: store.ConfidenceCertain})
 	h.recordFleetEvent(pctx, store.FleetEvent{
 		Kind:     store.EventKindPulse,
 		Action:   meta.Kind,
@@ -566,7 +567,7 @@ func (h *Hub) pulseIssueDecompositionCheck(ctx context.Context, tk store.Issue) 
 		}
 	}
 
-	origin, hasOrigin := chatOriginFrom(ctx)
+	origin, hasOrigin := cause.ChatOriginFrom(ctx)
 
 	h.pulse.mu.Lock()
 	if h.pulse.decomposedPulsed == nil {
@@ -595,8 +596,8 @@ func (h *Hub) pulseIssueDecompositionCheck(ctx context.Context, tk store.Issue) 
 		if h.pulse.issueCreatorChat == nil {
 			h.pulse.issueCreatorChat = map[string]string{}
 		}
-		h.pulse.issueCreatorChat[tk.ID] = origin.id
-		creatorChatID = origin.id
+		h.pulse.issueCreatorChat[tk.ID] = origin.ID
+		creatorChatID = origin.ID
 	} else {
 		creatorChatID = h.pulse.issueCreatorChat[tk.ID]
 	}
@@ -1040,7 +1041,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 		if !hasPulse {
 			continue
 		}
-		dctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "pulse", Confidence: store.ConfidenceCertain})
+		dctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "pulse", Confidence: store.ConfidenceCertain})
 		note := h.prepareNote(dctx, cs.ID)
 		if note.text == "" {
 			continue

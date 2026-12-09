@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -246,7 +247,7 @@ func (h *Hub) runDirectivePass(ctx context.Context) {
 }
 
 func (h *Hub) expireDirective(ctx context.Context, d store.Directive) {
-	ctx = withCause(context.WithoutCancel(ctx), causeDirective)
+	ctx = cause.With(context.WithoutCancel(ctx), causeDirective)
 	cur, changed, err := h.closeDirective(ctx, d.ID, "system", directiveActionExpired, AuditDirectiveExpire)
 	if err != nil || !changed {
 		return
@@ -272,9 +273,9 @@ func (h *Hub) CreateDirective(ctx context.Context, in DirectiveInput) (store.Dir
 	if err != nil {
 		return store.Directive{}, err
 	}
-	cause := causeFrom(ctx)
-	d.Provenance = directiveProvenance(cause)
-	d.Actor = directiveActor(cause)
+	causedBy := cause.From(ctx)
+	d.Provenance = directiveProvenance(causedBy)
+	d.Actor = directiveActor(causedBy)
 	d.CreatedAt = h.directiveClock()
 	// Once stored, the directive's effects (events, pushes to daemons, suspends)
 	// must not be lost to a client that disconnects.
@@ -290,8 +291,8 @@ func (h *Hub) CreateDirective(ctx context.Context, in DirectiveInput) (store.Dir
 
 // EndDirective ends an active directive and is idempotent when it has already ended.
 func (h *Hub) EndDirective(ctx context.Context, id string) (store.Directive, error) {
-	cause := causeFrom(ctx)
-	d, changed, err := h.closeDirective(ctx, id, directiveActor(cause), directiveActionEnded, AuditDirectiveEnd)
+	causedBy := cause.From(ctx)
+	d, changed, err := h.closeDirective(ctx, id, directiveActor(causedBy), directiveActionEnded, AuditDirectiveEnd)
 	if err != nil || !changed {
 		return d, err
 	}
@@ -436,7 +437,7 @@ func directiveActor(c store.Cause) string {
 	if c.ActorID != "" {
 		return c.ActorID
 	}
-	return describeActor(c)
+	return cause.DescribeActor(c)
 }
 
 func (h *Hub) prepareDirective(ctx context.Context, in DirectiveInput) (store.Directive, error) {
@@ -692,7 +693,7 @@ func (h *Hub) machineSuspendsRunning(ctx context.Context, workerID string) bool 
 }
 
 func (h *Hub) suspendMachineForDirective(ctx context.Context, workerID string) {
-	ctx = withCause(ctx, causeDirective)
+	ctx = cause.With(ctx, causeDirective)
 	tasks, chats := h.machineSessions(ctx, workerID)
 	for _, t := range tasks {
 		if !suspendable(t) || t.Status == protocol.TaskStatusSuspended {

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -89,7 +90,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 	if err != nil {
 		return FanOutResult{}, err
 	}
-	automatic := isAutomatic(causeFrom(ctx))
+	automatic := cause.IsAutomatic(cause.From(ctx))
 	if automatic && kind == FanOutAgentSweep && s.hub.fleetPaused(ctx) {
 		return FanOutResult{}, errFleetPaused
 	}

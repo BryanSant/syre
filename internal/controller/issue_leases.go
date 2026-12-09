@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -636,7 +637,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			Title:          tk.Title,
 			IssueID:        tk.ID,
 			IssueTitle:     tk.Title,
-			Cause:          &causeScheduler,
+			Cause:          &cause.Scheduler,
 			CreatedAt:      now,
 			StartedAt:      &startedAt,
 		}
@@ -649,7 +650,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		if err := h.store.CreateChatSession(ctx, cs); err != nil {
 			h.logger.Warn("create chat session for claimed issue failed; releasing lease", "issue_id", tk.ID, "err", err)
 			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, causeScheduler)
+			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, cause.Scheduler)
 			continue
 		}
 		h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
@@ -677,7 +678,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		if h.fleetPaused(ctx) {
 			h.abandonAttempt(ctx, tk.ID, taskID, attemptN)
 			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "fleet paused", "", nil, causeScheduler)
+			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "fleet paused", "", nil, cause.Scheduler)
 			h.closeChat(ctx, cs.ID)
 			return
 		}
@@ -686,7 +687,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			h.logger.Warn("dispatch of issue chat failed; releasing issue back to ready",
 				"issue_id", tk.ID, "task_id", taskID, "chat_id", chatID, "worker_id", w.ID, "err", err)
 			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "dispatch failed", "", nil, causeScheduler)
+			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "dispatch failed", "", nil, cause.Scheduler)
 			h.closeChat(ctx, cs.ID)
 			continue
 		}
@@ -697,7 +698,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		gate.started(w.ID)
 		caps.started(tk.ProjectID)
 		if updatedTask, err := h.store.GetTask(ctx, taskID); err == nil {
-			h.recordTaskTransition(ctx, updatedTask, "", causeScheduler, "placed issue "+claimedTk.SID+" on "+w.Name)
+			h.recordTaskTransition(ctx, updatedTask, "", cause.Scheduler, "placed issue "+claimedTk.SID+" on "+w.Name)
 			h.broadcastFleetUpdate(protocol.FleetKindTask, updatedTask)
 		}
 		h.broadcastFleetUpdate(protocol.FleetKindIssue, claimedTk)
@@ -823,7 +824,7 @@ func (h *Hub) SendIssueTurn(ctx context.Context, issueID, text string) error {
 			h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		}
 		if cs.TaskID != "" {
-			_, _ = h.setTaskStatus(ctx, cs.TaskID, protocol.TaskStatusRunning, "", "", nil, causeScheduler)
+			_, _ = h.setTaskStatus(ctx, cs.TaskID, protocol.TaskStatusRunning, "", "", nil, cause.Scheduler)
 		}
 	}
 	return nil
@@ -1067,7 +1068,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, "", nil, 0)
 		}
 		if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler)
+			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, "", "", nil, cause.Scheduler)
 		}
 
 	case protocol.EventElicitationOK:
@@ -1075,7 +1076,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			h.moveRunIssue(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision, store.IssueStatusRunning)
 		}
 		if task != nil && task.Status == protocol.TaskStatusWaitingInput {
-			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusRunning, "", "", nil, causeScheduler)
+			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusRunning, "", "", nil, cause.Scheduler)
 		}
 
 	case protocol.EventTurnEnd:
@@ -1098,7 +1099,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				h.checkProjectBoardIdle(ctx, updated.ProjectID)
 			}
 			if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, summary, "", nil, causeScheduler)
+				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, summary, "", nil, cause.Scheduler)
 			}
 			h.closeChat(ctx, cs.ID)
 		case "error":
@@ -1110,7 +1111,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			}
 			if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 				code := 1
-				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &code, causeScheduler)
+				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &code, cause.Scheduler)
 			}
 			h.closeChat(ctx, cs.ID)
 		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle, "":
@@ -1176,7 +1177,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 						h.kickScheduler()
 					}
 					if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-						_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, summary, "", &exitCode, causeScheduler)
+						_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, summary, "", &exitCode, cause.Scheduler)
 					}
 					return
 				}
@@ -1186,7 +1187,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 					h.kickScheduler()
 				}
 				if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-					_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &exitCode, causeScheduler)
+					_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &exitCode, cause.Scheduler)
 				}
 				h.closeChat(ctx, cs.ID)
 				return
@@ -1211,7 +1212,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				h.kickScheduler()
 			}
 			if task != nil {
-				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, ev.Error.Message, "", &errCode, causeScheduler)
+				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, ev.Error.Message, "", &errCode, cause.Scheduler)
 			}
 			h.closeChat(ctx, cs.ID)
 			return
@@ -1263,7 +1264,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				c := 1
 				code = &c
 			}
-			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, msg, "", code, causeScheduler)
+			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, msg, "", code, cause.Scheduler)
 		}
 		h.closeChat(ctx, cs.ID)
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
@@ -1302,7 +1303,7 @@ func (h *Hub) expireIssueLeases(ctx context.Context, now time.Time) {
 			h.markAttemptLost(ctx, ex.Issue.ID, ex.TaskID, ex.WorkerID, ex.Issue.Attempt)
 			h.forgetTask(ex.TaskID)
 			code := -1
-			_, _ = h.setTaskStatus(ctx, ex.TaskID, protocol.TaskStatusFailed, "issue lease expired", "", &code, causeReaper)
+			_, _ = h.setTaskStatus(ctx, ex.TaskID, protocol.TaskStatusFailed, "issue lease expired", "", &code, cause.Reaper)
 		}
 		h.closeIssueChats(ctx, ex.Issue.ID)
 		h.broadcastFleetUpdate(protocol.FleetKindIssue, ex.Issue)
@@ -1340,7 +1341,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 	if err != nil {
 		return store.Issue{}, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
 	priorStatus := tk.Status
 	var priorWorkerID, priorTaskID string
@@ -1354,9 +1355,9 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 		return store.Issue{}, err
 	}
 
-	h.stopIssueRun(ctx, tk.ID, priorTaskID, graceS, cause, "issue "+verb+"d")
+	h.stopIssueRun(ctx, tk.ID, priorTaskID, graceS, causedBy, "issue "+verb+"d")
 
-	msg := fmt.Sprintf("%s %sd issue %s (%s)", textutil.Capitalize(describeActor(cause)), verb, tk.SID, tk.Title)
+	msg := fmt.Sprintf("%s %sd issue %s (%s)", textutil.Capitalize(cause.DescribeActor(causedBy)), verb, tk.SID, tk.Title)
 	if n := strings.TrimSpace(note); n != "" {
 		msg += ": " + n
 	}
@@ -1377,7 +1378,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 		Message:  msg,
 		MetaJSON: audit.Meta(meta),
 	})
-	h.recordIntervention(ctx, cause, auditAction, priorWorkerID, priorTaskID, "", msg)
+	h.recordIntervention(ctx, causedBy, auditAction, priorWorkerID, priorTaskID, "", msg)
 	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	if nextStatus == store.IssueStatusReady {
 		h.kickScheduler()
@@ -1390,7 +1391,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 // stopIssueRun stops or closes the agent chat sessions bound to issueID and cancels
 // its run's task taskID (when set and still going), attributing it to cause; summary is
 // the canceled task's summary when no worker took the cancel.
-func (h *Hub) stopIssueRun(ctx context.Context, issueID, taskID string, graceS int, cause store.Cause, summary string) {
+func (h *Hub) stopIssueRun(ctx context.Context, issueID, taskID string, graceS int, causedBy store.Cause, summary string) {
 	if graceS > 0 {
 		h.stopIssueChatsWithGrace(ctx, issueID, graceS)
 	} else {
@@ -1403,7 +1404,7 @@ func (h *Hub) stopIssueRun(ctx context.Context, issueID, taskID string, graceS i
 	if err != nil || protocol.IsTerminalTaskStatus(t.Status) {
 		return
 	}
-	h.setPendingCause(taskID, protocol.TaskStatusCanceled, cause)
+	h.setPendingCause(taskID, protocol.TaskStatusCanceled, causedBy)
 	var sent bool
 	if graceS > 0 {
 		sent = h.SendCancelWithGrace(taskID, graceS)
@@ -1411,7 +1412,7 @@ func (h *Hub) stopIssueRun(ctx context.Context, issueID, taskID string, graceS i
 		sent = h.SendCancel(taskID)
 	}
 	if !sent {
-		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, summary, "", nil, cause)
+		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, summary, "", nil, causedBy)
 	}
 }
 
@@ -1479,7 +1480,7 @@ func (h *Hub) setIssueStatus(ctx context.Context, issueID, next string, byRun bo
 			continue
 		}
 		if !byRun {
-			h.stopIssueRun(ctx, issueID, taskID, 0, causeFrom(ctx), "issue moved to "+next)
+			h.stopIssueRun(ctx, issueID, taskID, 0, cause.From(ctx), "issue moved to "+next)
 		}
 		if changed {
 			h.issueStatusChanged(ctx, prior, updated, byRun)
@@ -1620,6 +1621,6 @@ func (h *Hub) completeIssueRun(ctx context.Context, tk store.Issue, cs store.Cha
 	}
 	if task != nil {
 		code := 0
-		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCompleted, summary, "", &code, causeScheduler)
+		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCompleted, summary, "", &code, cause.Scheduler)
 	}
 }

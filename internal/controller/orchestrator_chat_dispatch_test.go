@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -22,7 +23,7 @@ func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *te
 	w := cs.connectWorker(t, info, nil, "w-chat-1")
 	reportKept(t, cs.h, w, "w-chat-1", claudeAccount("claude", true))
 
-	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: "c-exec-root"}), "c-exec-root", true)
+	execCtx := cause.WithChatOrigin(cause.With(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: "c-exec-root"}), "c-exec-root", true)
 	res, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w-chat-1"},
 		Agent:          "claude",
@@ -145,7 +146,7 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 		t.Fatal(err)
 	}
 
-	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: parent.ID}), parent.ID, true)
+	execCtx := cause.WithChatOrigin(cause.With(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: parent.ID}), parent.ID, true)
 	resFull, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w-full-exec"},
 		Agent:          "agy",

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -259,12 +260,12 @@ func TestPlacementGateSameDecisionOnEveryPath(t *testing.T) {
 func TestPlacementGatePersonAndAutomatic(t *testing.T) {
 	t.Parallel()
 	user := store.Cause{Actor: store.ActorUser, Source: store.SourceUI, ActorID: "tester", Confidence: store.ConfidenceCertain}
-	queueAs := func(t *testing.T, th *testHub, id string, cause *store.Cause) {
+	queueAs := func(t *testing.T, th *testHub, id string, causedBy *store.Cause) {
 		t.Helper()
 		createQueuedTask(t, th.st, id, WorkerSelector{}, false)
-		if cause != nil {
+		if causedBy != nil {
 			// The task as a person queued it: DispatchTask stores its cause.
-			if _, err := th.st.UpdateTaskStatus(context.Background(), id, protocol.TaskStatusQueued, "", "", nil, *cause); err != nil {
+			if _, err := th.st.UpdateTaskStatus(context.Background(), id, protocol.TaskStatusQueued, "", "", nil, *causedBy); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -339,7 +340,7 @@ func TestWaitingIssueStartsWhenChatTaskFreesSlot(t *testing.T) {
 	if started() {
 		t.Fatal("the issue started on a full machine")
 	}
-	if _, err := th.h.setTaskStatus(context.Background(), "t-chat-busy", protocol.TaskStatusCompleted, "", "", nil, causeWorker); err != nil {
+	if _, err := th.h.setTaskStatus(context.Background(), "t-chat-busy", protocol.TaskStatusCompleted, "", "", nil, cause.Worker); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "issue "+ref+" placed once the slot freed", started)

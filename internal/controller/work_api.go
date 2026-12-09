@@ -14,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/branchtpl"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -1046,7 +1047,7 @@ func (s *Server) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 	if tk.Lease != nil && tk.Lease.HolderType == store.LeaseHolderFleet {
 		runTaskID = tk.Lease.TaskID
 	}
-	s.hub.stopIssueRun(ctx, id, runTaskID, 0, causeFrom(ctx), "issue deleted")
+	s.hub.stopIssueRun(ctx, id, runTaskID, 0, cause.From(ctx), "issue deleted")
 	if err := s.store.DeleteIssue(ctx, id); err != nil {
 		writeWorkError(w, err)
 		return

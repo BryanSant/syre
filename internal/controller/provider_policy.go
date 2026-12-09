@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -730,7 +731,7 @@ func (h *Hub) syncUsageDirectives(ctx context.Context, accounts []protocol.Agent
 	if h == nil || h.store == nil {
 		return
 	}
-	ctx = withCause(context.WithoutCancel(ctx), causeDirective)
+	ctx = cause.With(context.WithoutCancel(ctx), causeDirective)
 	now := h.directiveClock()
 	list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{
 		Kind: store.DirectiveProviderDisable, ActiveOnly: true, Now: now, Limit: 1000,

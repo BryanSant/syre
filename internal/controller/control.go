@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -84,9 +85,9 @@ var vetoReasons = map[string]string{
 }
 
 // recordIntervention records an intervention in the fleet timeline.
-func (h *Hub) recordIntervention(ctx context.Context, cause store.Cause, action, workerID, taskID, chatID, summary string) store.FleetEvent {
+func (h *Hub) recordIntervention(ctx context.Context, causedBy store.Cause, action, workerID, taskID, chatID, summary string) store.FleetEvent {
 	return h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindAction, Action: action, Cause: cause,
+		Kind: store.EventKindAction, Action: action, Cause: causedBy,
 		WorkerID: workerID, TaskID: taskID, ChatID: chatID, Summary: summary,
 	})
 }
@@ -127,15 +128,15 @@ func (h *Hub) saveFleetPause(ctx context.Context, p store.FleetPause) error {
 // PauseEverything stops all dispatching and suspends every running managed session
 // (tasks and agent chats mid-turn). Resume restores only what the pause suspended.
 func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	cur := h.fleetPause(ctx)
 	if cur.Paused {
 		return FleetPauseState{FleetPause: cur}, nil
 	}
 	now := time.Now().UTC()
-	p := store.FleetPause{Paused: true, PausedAt: &now, PausedBy: cause.ActorID}
+	p := store.FleetPause{Paused: true, PausedAt: &now, PausedBy: causedBy.ActorID}
 	if p.PausedBy == "" {
-		p.PausedBy = describeActor(cause)
+		p.PausedBy = cause.DescribeActor(causedBy)
 	}
 	if err := h.saveFleetPause(ctx, p); err != nil {
 		return FleetPauseState{}, err
@@ -156,8 +157,8 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 			}
 		}
 	}
-	h.recordIntervention(ctx, cause, "pause", "", "", "",
-		fmt.Sprintf("%s paused everything: dispatching stopped and %d running session(s) suspended", textutil.Capitalize(describeActor(cause)), affected))
+	h.recordIntervention(ctx, causedBy, "pause", "", "", "",
+		fmt.Sprintf("%s paused everything: dispatching stopped and %d running session(s) suspended", textutil.Capitalize(cause.DescribeActor(causedBy)), affected))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditPause, Message: fmt.Sprintf("Paused everything (%d sessions suspended)", affected)})
 	h.broadcastFleetUpdate(protocol.FleetKindPause, p)
 	h.broadcastAutopilotUpdate(ctx)
@@ -167,7 +168,7 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 // ResumeEverything turns Pause everything off and resumes what it suspended (sessions
 // the user suspended individually stay suspended).
 func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	if err := h.saveFleetPause(ctx, store.FleetPause{}); err != nil {
 		return FleetPauseState{}, err
 	}
@@ -189,8 +190,8 @@ func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
 			}
 		}
 	}
-	h.recordIntervention(ctx, cause, "unpause", "", "", "",
-		fmt.Sprintf("%s resumed everything: dispatching restarted and %d session(s) resumed", textutil.Capitalize(describeActor(cause)), affected))
+	h.recordIntervention(ctx, causedBy, "unpause", "", "", "",
+		fmt.Sprintf("%s resumed everything: dispatching restarted and %d session(s) resumed", textutil.Capitalize(cause.DescribeActor(causedBy)), affected))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditUnpause, Message: fmt.Sprintf("Resumed everything (%d sessions resumed)", affected)})
 	h.broadcastFleetUpdate(protocol.FleetKindPause, store.FleetPause{})
 	h.broadcastAutopilotUpdate(ctx)
@@ -203,12 +204,12 @@ func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
 // instead of suspending them.
 func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
 	now := time.Now().UTC()
-	p := store.FleetPause{Paused: true, PausedAt: &now, PausedBy: cause.ActorID}
+	p := store.FleetPause{Paused: true, PausedAt: &now, PausedBy: causedBy.ActorID}
 	if p.PausedBy == "" {
-		p.PausedBy = describeActor(cause)
+		p.PausedBy = cause.DescribeActor(causedBy)
 	}
 	if err := h.saveFleetPause(ctx, p); err != nil {
 		return FleetPauseState{}, err
@@ -228,8 +229,8 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 		}
 	}
 	msg := fmt.Sprintf("%s stopped everything: dispatching stopped and %d active session(s) stopped (grace %ds)",
-		textutil.Capitalize(describeActor(cause)), affected, graceS)
-	h.recordIntervention(ctx, cause, "stop_fleet", "", "", "", msg)
+		textutil.Capitalize(cause.DescribeActor(causedBy)), affected, graceS)
+	h.recordIntervention(ctx, causedBy, "stop_fleet", "", "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditStopFleet,
 		Message:  msg,
@@ -270,7 +271,7 @@ func (h *Hub) suspendTask(ctx context.Context, t store.Task, by string) (ActionR
 	if !suspendable(t) {
 		return ActionResult{}, fmt.Errorf("task %s is %s: only running managed sessions can be suspended", t.SID, t.Status)
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.mu.RLock()
 	wc := h.workerForTaskLocked(t.ID)
 	h.mu.RUnlock()
@@ -280,7 +281,7 @@ func (h *Hub) suspendTask(ctx context.Context, t store.Task, by string) (ActionR
 	if err := h.store.SetTaskSuspendedBy(ctx, t.ID, by); err != nil {
 		return ActionResult{}, err
 	}
-	h.setPendingCause(t.ID, protocol.TaskStatusSuspended, cause)
+	h.setPendingCause(t.ID, protocol.TaskStatusSuspended, causedBy)
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskSuspend, protocol.TaskSuspendPayload{TaskID: t.ID}) {
 		_ = h.store.SetTaskSuspendedBy(ctx, t.ID, "")
 		return ActionResult{}, errors.New("worker send queue full")
@@ -288,10 +289,10 @@ func (h *Hub) suspendTask(ctx context.Context, t store.Task, by string) (ActionR
 	if by == store.SuspendedByUser {
 		defer h.beginDeliveryBatch()()
 		where := h.workerLabel(ctx, t.WorkerID)
-		h.recordIntervention(ctx, cause, "suspend", t.WorkerID, t.ID, t.ParentChatID,
-			fmt.Sprintf("%s suspended task %s (%s) on %s", textutil.Capitalize(describeActor(cause)), t.SID, t.Agent, where))
+		h.recordIntervention(ctx, causedBy, "suspend", t.WorkerID, t.ID, t.ParentChatID,
+			fmt.Sprintf("%s suspended task %s (%s) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), t.SID, t.Agent, where))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspend, WorkerID: t.WorkerID, TaskID: t.ID, Message: "Suspended the task's process tree"})
-		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
+		h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
 			summary: fmt.Sprintf("The user suspended task %s on %s", t.SID, where)})
 	}
 	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusSuspended}, nil
@@ -310,14 +311,14 @@ func (h *Hub) resumeTask(ctx context.Context, t store.Task) (ActionResult, error
 	if t.Status != protocol.TaskStatusSuspended && t.SuspendedBy == "" {
 		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.mu.RLock()
 	wc := h.workerForTaskLocked(t.ID)
 	h.mu.RUnlock()
 	if wc == nil {
 		return ActionResult{}, fmt.Errorf("the worker running task %s is not connected", t.SID)
 	}
-	h.setPendingCause(t.ID, protocol.TaskStatusRunning, cause)
+	h.setPendingCause(t.ID, protocol.TaskStatusRunning, causedBy)
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskResume, protocol.TaskSuspendPayload{TaskID: t.ID}) {
 		return ActionResult{}, errors.New("worker send queue full")
 	}
@@ -327,8 +328,8 @@ func (h *Hub) resumeTask(ctx context.Context, t store.Task) (ActionResult, error
 	}
 	if t.SuspendedBy == store.SuspendedByUser {
 		where := h.workerLabel(ctx, t.WorkerID)
-		h.recordIntervention(ctx, cause, "resume", t.WorkerID, t.ID, t.ParentChatID,
-			fmt.Sprintf("%s resumed task %s (%s) on %s", textutil.Capitalize(describeActor(cause)), t.SID, t.Agent, where))
+		h.recordIntervention(ctx, causedBy, "resume", t.WorkerID, t.ID, t.ParentChatID,
+			fmt.Sprintf("%s resumed task %s (%s) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), t.SID, t.Agent, where))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditResume, WorkerID: t.WorkerID, TaskID: t.ID, Message: "Resumed the task's process tree"})
 		h.releaseSessionHolds(ctx, t.ID, "", "resumed by the user")
 	}
@@ -374,7 +375,7 @@ func vetoLabel(reason string) (string, error) {
 // and records it in the fleet timeline, which delivers it to the orchestrator.
 func (h *Hub) recordVeto(ctx context.Context, reason, label, note, what, workerID, taskID, chatID, scope string) {
 	defer h.beginDeliveryBatch()()
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	text := fmt.Sprintf("The user vetoed %s — reason: %s", what, label)
 	if n := strings.TrimSpace(note); n != "" {
 		text += ` ("` + n + `")`
@@ -388,7 +389,7 @@ func (h *Hub) recordVeto(ctx context.Context, reason, label, note, what, workerI
 		h.logger.Warn("store veto memory failed", "err", err)
 	}
 	ev := h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindVeto, Action: reason, Cause: cause,
+		Kind: store.EventKindVeto, Action: reason, Cause: causedBy,
 		WorkerID: workerID, TaskID: taskID, ChatID: chatID, Summary: text,
 		MetaJSON: audit.Meta(map[string]any{"reason": reason, "note": note, "memory_scope": scope, "memory_key": key}),
 	})
@@ -428,14 +429,14 @@ func (h *Hub) suspendChat(ctx context.Context, cs store.ChatSession, by string) 
 	if cs.Status == protocol.ChatStatusSuspended {
 		return cs, nil
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	if wc := h.workerConnFor(cs.WorkerID); wc != nil && !h.sendWorkerJSON(wc, protocol.MsgAgentChatSuspend, protocol.AgentChatSuspend{ChatID: cs.ID}) {
 		return cs, errChatControlUndelivered
 	}
 	prev := cs.Status
 	updated, _ := h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusSuspended,
-		Text: "Suspended by " + describeActor(cause)}, emitOpts{
-		cause: &cause,
+		Text: "Suspended by " + cause.DescribeActor(causedBy)}, emitOpts{
+		cause: &causedBy,
 		update: func(s *store.ChatSession) {
 			s.SuspendedBy, s.SuspendedPrev = by, prev
 		},
@@ -443,11 +444,11 @@ func (h *Hub) suspendChat(ctx context.Context, cs store.ChatSession, by string) 
 	_ = updated
 	if by == store.SuspendedByUser {
 		defer h.beginDeliveryBatch()()
-		h.recordIntervention(ctx, cause, "suspend", cs.WorkerID, "", cs.ID,
-			fmt.Sprintf("%s suspended chat %s (%s) on %s", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID)))
+		h.recordIntervention(ctx, causedBy, "suspend", cs.WorkerID, "", cs.ID,
+			fmt.Sprintf("%s suspended chat %s (%s) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID)))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspend, WorkerID: cs.WorkerID, Message: "Suspended chat " + cs.SID,
 			MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID})})
-		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: cs.WorkerID, chatID: cs.ID,
+		h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeSession, workerID: cs.WorkerID, chatID: cs.ID,
 			summary: fmt.Sprintf("The user suspended chat %s (%s)", cs.SID, cs.Title)})
 	}
 	return h.store.GetChatSession(ctx, cs.ID)
@@ -466,7 +467,7 @@ func (h *Hub) resumeChat(ctx context.Context, cs store.ChatSession) (store.ChatS
 	if cs.Status != protocol.ChatStatusSuspended && cs.SuspendedBy == "" {
 		return cs, nil
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	by := cs.SuspendedBy
 	prev := cs.SuspendedPrev
 	if prev == "" || prev == protocol.ChatStatusSuspended {
@@ -475,15 +476,15 @@ func (h *Hub) resumeChat(ctx context.Context, cs store.ChatSession) (store.ChatS
 	if wc := h.workerConnFor(cs.WorkerID); wc != nil && !h.sendWorkerJSON(wc, protocol.MsgAgentChatResume, protocol.AgentChatSuspend{ChatID: cs.ID}) {
 		return cs, errChatControlUndelivered
 	}
-	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: prev, Text: "Resumed by " + describeActor(cause)}, emitOpts{
-		cause: &cause,
+	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: prev, Text: "Resumed by " + cause.DescribeActor(causedBy)}, emitOpts{
+		cause: &causedBy,
 		update: func(s *store.ChatSession) {
 			s.SuspendedBy, s.SuspendedPrev = "", ""
 		},
 	})
 	if by == store.SuspendedByUser {
-		h.recordIntervention(ctx, cause, "resume", cs.WorkerID, "", cs.ID,
-			fmt.Sprintf("%s resumed chat %s (%s)", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title))
+		h.recordIntervention(ctx, causedBy, "resume", cs.WorkerID, "", cs.ID,
+			fmt.Sprintf("%s resumed chat %s (%s)", textutil.Capitalize(cause.DescribeActor(causedBy)), cs.SID, cs.Title))
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditResume, WorkerID: cs.WorkerID, Message: "Resumed chat " + cs.SID,
 			MetaJSON: audit.Meta(map[string]any{"chat_id": cs.ID})})
 		h.releaseSessionHolds(ctx, "", cs.ID, "resumed by the user")
@@ -520,7 +521,7 @@ func (h *Hub) StopChatWithGrace(ctx context.Context, chatID string, graceS int) 
 
 func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, graceS int, recordEvent bool) (store.ChatSession, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	if cs.Backend != store.ChatBackendAgent {
 		if err := h.controlChat(ctx, chatControlRequest{SessionID: cs.ID, Cancel: true}); err != nil {
 			return cs, err
@@ -540,9 +541,9 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
 				Kind:   protocol.EventStatus,
 				Status: protocol.ChatStatusIdle,
-				Text:   "Stopped by " + describeActor(cause),
+				Text:   "Stopped by " + cause.DescribeActor(causedBy),
 			}, emitOpts{
-				cause: &cause,
+				cause: &causedBy,
 				update: func(s *store.ChatSession) {
 					s.SuspendedBy, s.SuspendedPrev = "", ""
 				},
@@ -552,8 +553,8 @@ func (h *Hub) stopChatWithGrace(ctx context.Context, cs store.ChatSession, grace
 	if recordEvent {
 		defer h.beginDeliveryBatch()()
 		msg := fmt.Sprintf("%s stopped chat %s (%s) on %s (grace %ds)",
-			textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID), graceS)
-		h.recordIntervention(ctx, cause, "stop_chat", cs.WorkerID, "", cs.ID, msg)
+			textutil.Capitalize(cause.DescribeActor(causedBy)), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID), graceS)
+		h.recordIntervention(ctx, causedBy, "stop_chat", cs.WorkerID, "", cs.ID, msg)
 		h.recordAudit(ctx, store.AuditEvent{
 			Action:   AuditStopChat,
 			WorkerID: cs.WorkerID,
@@ -585,12 +586,12 @@ func (h *Hub) VetoChat(ctx context.Context, chatID, reason, note string) (store.
 			return cs, err
 		}
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
 	projID := store.DefaultProjectID
 	what := fmt.Sprintf("chat %s (%s, %s on %s)", cs.SID, cs.Title, cs.Agent, h.workerLabel(ctx, cs.WorkerID))
 	h.recordVeto(ctx, reason, label, note, what, cs.WorkerID, "", cs.ID, "project:"+projID)
-	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: cs.WorkerID, chatID: cs.ID,
+	h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeSession, workerID: cs.WorkerID, chatID: cs.ID,
 		summary: fmt.Sprintf("The user vetoed chat %s: %s", cs.SID, label)})
 	return h.store.GetChatSession(ctx, cs.ID)
 }
@@ -622,7 +623,7 @@ func (h *Hub) DrainWorker(ctx context.Context, workerID string, drained bool) (W
 	if err != nil {
 		return WorkerControlResult{}, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	if err := h.store.SetWorkerDrained(ctx, w.ID, drained, time.Now().UTC()); err != nil {
 		return WorkerControlResult{}, err
 	}
@@ -631,11 +632,11 @@ func (h *Hub) DrainWorker(ctx context.Context, workerID string, drained bool) (W
 	if !drained {
 		action, verb = "undrain", "undrained"
 	}
-	msg := fmt.Sprintf("%s %s %s", textutil.Capitalize(describeActor(cause)), verb, w.Name)
+	msg := fmt.Sprintf("%s %s %s", textutil.Capitalize(cause.DescribeActor(causedBy)), verb, w.Name)
 	if drained {
 		msg += ": it finishes its current work and accepts nothing new"
 	}
-	h.recordIntervention(ctx, cause, action, w.ID, "", "", msg)
+	h.recordIntervention(ctx, causedBy, action, w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditDrain, WorkerID: w.ID, Message: msg, MetaJSON: audit.Meta(map[string]any{"drained": drained})})
 	h.broadcastWorker(ctx, w.ID)
 	if !drained {
@@ -721,7 +722,7 @@ func (h *Hub) SuspendAll(ctx context.Context, workerID string) (WorkerControlRes
 	if err != nil {
 		return WorkerControlResult{}, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
 	tasks, chats := h.machineSessions(ctx, w.ID)
 	n := 0
@@ -739,10 +740,10 @@ func (h *Hub) SuspendAll(ctx context.Context, workerID string) (WorkerControlRes
 			}
 		}
 	}
-	msg := fmt.Sprintf("%s suspended all %d running session(s) on %s", textutil.Capitalize(describeActor(cause)), n, w.Name)
-	h.recordIntervention(ctx, cause, "suspend_all", w.ID, "", "", msg)
+	msg := fmt.Sprintf("%s suspended all %d running session(s) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), n, w.Name)
+	h.recordIntervention(ctx, causedBy, "suspend_all", w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspendAll, WorkerID: w.ID, Message: msg})
-	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
+	h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
 		summary: fmt.Sprintf("The user suspended everything on %s", w.Name)})
 	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n}, nil
 }
@@ -754,7 +755,7 @@ func (h *Hub) ResumeAll(ctx context.Context, workerID string) (WorkerControlResu
 	if err != nil {
 		return WorkerControlResult{}, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
 	tasks, chats := h.machineSessions(ctx, w.ID)
 	n := 0
@@ -779,8 +780,8 @@ func (h *Hub) ResumeAll(ctx context.Context, workerID string) (WorkerControlResu
 			}
 		}
 	}
-	msg := fmt.Sprintf("%s resumed %d session(s) on %s", textutil.Capitalize(describeActor(cause)), n, w.Name)
-	h.recordIntervention(ctx, cause, "resume_all", w.ID, "", "", msg)
+	msg := fmt.Sprintf("%s resumed %d session(s) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), n, w.Name)
+	h.recordIntervention(ctx, causedBy, "resume_all", w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditResumeAll, WorkerID: w.ID, Message: msg})
 	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n}, nil
 }
@@ -800,7 +801,7 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 	if err != nil {
 		return WorkerControlResult{}, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
 	tasks, chats := h.machineSessions(ctx, w.ID)
 	n := 0
@@ -816,15 +817,15 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 			}
 		}
 	}
-	msg := fmt.Sprintf("%s stopped all %d session(s) on %s (grace %ds)", textutil.Capitalize(describeActor(cause)), n, w.Name, graceS)
-	h.recordIntervention(ctx, cause, "stop_all", w.ID, "", "", msg)
+	msg := fmt.Sprintf("%s stopped all %d session(s) on %s (grace %ds)", textutil.Capitalize(cause.DescribeActor(causedBy)), n, w.Name, graceS)
+	h.recordIntervention(ctx, causedBy, "stop_all", w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditStopAll,
 		WorkerID: w.ID,
 		Message:  msg,
 		MetaJSON: audit.Meta(map[string]any{"affected": n, "grace_s": graceS}),
 	})
-	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
+	h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
 		summary: fmt.Sprintf("The user stopped everything on %s", w.Name)})
 	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n, GraceS: graceS}, nil
 }
@@ -837,7 +838,7 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 	if err != nil {
 		return ProjectStopResult{}, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
 	n := 0
 	tasks, chats := h.liveSessions(ctx, "")
@@ -860,11 +861,11 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 		}
 	}
 	msg := fmt.Sprintf("%s stopped project %s (%s): %d active session(s) stopped (grace %ds)",
-		textutil.Capitalize(describeActor(cause)), proj.SID, proj.Name, n, graceS)
+		textutil.Capitalize(cause.DescribeActor(causedBy)), proj.SID, proj.Name, n, graceS)
 	if r := strings.TrimSpace(reason); r != "" {
 		msg += " — " + r
 	}
-	h.recordIntervention(ctx, cause, "stop_project", "", "", "", msg)
+	h.recordIntervention(ctx, causedBy, "stop_project", "", "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{
 		Action:  AuditStopProject,
 		Message: msg,

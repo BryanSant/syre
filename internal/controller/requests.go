@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -132,12 +133,12 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	if err != nil {
 		return "", err
 	}
-	cause := causeFrom(ctx)
-	cause.RequestID = req.ID
+	causedBy := cause.From(ctx)
+	causedBy.RequestID = req.ID
 	where := h.workerLabel(ctx, workerID)
 	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.newViewContext(), req))
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindRequest, Action: "created", Cause: cause, WorkerID: workerID, ChatID: chatID,
+		Kind: store.EventKindRequest, Action: "created", Cause: causedBy, WorkerID: workerID, ChatID: chatID,
 		Summary:  fmt.Sprintf("Chat %s (%s) asked the user to act on %s: %s (request %s)", cs.SID, cs.Title, where, desc, req.SID),
 		MetaJSON: audit.Meta(map[string]any{"request_sid": req.SID, "resource": req.Resource}),
 	})
@@ -192,7 +193,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 			status = store.RequestDeclined
 		}
 		if cur, err := h.store.GetUserRequest(ctx, req.ID); err == nil && cur.Status == store.RequestOpen {
-			_, _ = h.resolveRequest(withCause(ctx, store.Cause{Actor: store.ActorUser, Source: store.SourceUI, Confidence: store.ConfidenceCertain, RequestID: req.ID}),
+			_, _ = h.resolveRequest(cause.With(ctx, store.Cause{Actor: store.ActorUser, Source: store.SourceUI, Confidence: store.ConfidenceCertain, RequestID: req.ID}),
 				req.ID, status, strings.TrimSpace(ans.text), "")
 		}
 	}
@@ -244,14 +245,14 @@ func (h *Hub) resolveRequest(ctx context.Context, id, status, resolution, comman
 	if req.Status != store.RequestOpen {
 		return req, nil
 	}
-	cause := causeFrom(ctx)
-	cause.RequestID = req.ID
+	causedBy := cause.From(ctx)
+	causedBy.RequestID = req.ID
 	if commandID != "" {
-		cause.CommandID = commandID
+		causedBy.CommandID = commandID
 	}
-	by := describeActor(cause)
-	if isUserCause(cause) && cause.ActorID != "" {
-		by = cause.ActorID
+	by := cause.DescribeActor(causedBy)
+	if cause.IsUser(causedBy) && causedBy.ActorID != "" {
+		by = causedBy.ActorID
 	}
 	ok, err := h.store.ResolveUserRequest(context.WithoutCancel(ctx), req.ID, status, by, resolution, commandID, time.Now().UTC())
 	if err != nil {
@@ -265,12 +266,12 @@ func (h *Hub) resolveRequest(ctx context.Context, id, status, resolution, comman
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.newViewContext(), req))
 	verb := map[string]string{store.RequestDone: "done", store.RequestDeclined: "declined", store.RequestCanceled: "canceled"}[status]
-	msg := fmt.Sprintf("Request %s (%s) marked %s by %s", req.SID, req.Description, verb, describeActor(cause))
+	msg := fmt.Sprintf("Request %s (%s) marked %s by %s", req.SID, req.Description, verb, cause.DescribeActor(causedBy))
 	if resolution != "" {
 		msg += ": " + resolution
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindRequest, Action: status, Cause: cause, WorkerID: req.WorkerID, ChatID: req.ChatID,
+		Kind: store.EventKindRequest, Action: status, Cause: causedBy, WorkerID: req.WorkerID, ChatID: req.ChatID,
 		Summary: msg, MetaJSON: audit.Meta(map[string]any{"request_sid": req.SID}),
 	})
 	// Answer the requesting chat's waiting tool call, if it is still waiting.

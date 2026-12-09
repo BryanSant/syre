@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -89,10 +90,10 @@ func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
 	if v, _ := th.h.policyViolation(ctx, w, protocol.WorkIssue, 0, "t", true); v == nil {
 		t.Fatal("an issue run was admitted while the user types")
 	}
-	if v, _ := th.h.policyViolation(orchestratorCtx("orch"), w, protocol.WorkTask, 0, "t", isAutomatic(causeFrom(orchestratorCtx("orch")))); v == nil {
+	if v, _ := th.h.policyViolation(orchestratorCtx("orch"), w, protocol.WorkTask, 0, "t", cause.IsAutomatic(cause.From(orchestratorCtx("orch")))); v == nil {
 		t.Fatal("the orchestrator's task was admitted while the user types")
 	}
-	if v, _ := th.h.policyViolation(userCtx(), w, protocol.WorkTask, 0, "t", isAutomatic(causeFrom(userCtx()))); v != nil {
+	if v, _ := th.h.policyViolation(userCtx(), w, protocol.WorkTask, 0, "t", cause.IsAutomatic(cause.From(userCtx()))); v != nil {
 		t.Fatalf("the user's own task was held: %v", v)
 	}
 }

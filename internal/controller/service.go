@@ -14,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/policy"
@@ -456,16 +457,16 @@ type DispatchResult struct {
 
 // dispatchParentChat is the chat a dispatch belongs to: the one named, else the chat it
 // came from, else the orchestrator or agent chat that asked.
-func (s *FleetService) dispatchParentChat(ctx context.Context, named string, cause store.Cause) string {
+func (s *FleetService) dispatchParentChat(ctx context.Context, named string, causedBy store.Cause) string {
 	if id := strings.TrimSpace(named); id != "" {
 		return id
 	}
-	if o, fromChat := chatOriginFrom(ctx); fromChat {
-		return o.id
+	if o, fromChat := cause.ChatOriginFrom(ctx); fromChat {
+		return o.ID
 	}
-	if (cause.Actor == store.ActorOrchestrator || cause.Actor == store.ActorAgent) && cause.ActorID != "" {
-		if _, err := s.store.GetChatSession(ctx, cause.ActorID); err == nil {
-			return cause.ActorID
+	if (causedBy.Actor == store.ActorOrchestrator || causedBy.Actor == store.ActorAgent) && causedBy.ActorID != "" {
+		if _, err := s.store.GetChatSession(ctx, causedBy.ActorID); err == nil {
+			return causedBy.ActorID
 		}
 	}
 	return ""
@@ -619,8 +620,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if err != nil {
 		return DispatchResult{}, err
 	}
-	cause := causeFrom(ctx)
-	automatic := isAutomatic(cause)
+	causedBy := cause.From(ctx)
+	automatic := cause.IsAutomatic(causedBy)
 	// Pause everything stops automatic dispatching; the user may still start work by hand.
 	if automatic && s.hub.fleetPaused(ctx) {
 		return DispatchResult{}, errFleetPaused
@@ -751,7 +752,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	workKey := s.hub.taskWorkKey(ctx, "", store.Task{ProjectID: req.ProjectID, RepoID: req.RepoID, Workdir: req.RepoPath, IssueID: issueID},
 		kind, req.WorkKey)
-	reqs, inherited := s.hub.workRequirements(ctx, workKey, req.Requirements, describeActor(cause))
+	reqs, inherited := s.hub.workRequirements(ctx, workKey, req.Requirements, cause.DescribeActor(causedBy))
 	reqs.apply(&req.WorkerSelector)
 	// hermetic_container: a project that names an image runs its agent sessions in a
 	// container, so they go to a machine that can (terminals stay on the host).
@@ -767,7 +768,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	dispatchUnit := s.hub.effectiveDispatchUnit(ctx, req.ProjectID)
 	affPlan, affFn := s.hub.epicAffinityForIssue(ctx, req.ProjectID, issueID)
 	popts.EpicAffinity = affFn
-	parentChatID := s.dispatchParentChat(ctx, req.ParentChatID, cause)
+	parentChatID := s.dispatchParentChat(ctx, req.ParentChatID, causedBy)
 	approval := s.requestedApproval(ctx, req.ApprovalMode, parentChatID, permMode)
 	if sessionKind != "terminal" {
 		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, approval, automatic)
@@ -935,7 +936,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		OrphanPolicy:   orphanPolicy,
 		Prompt:         req.Prompt,
 		Status:         protocol.TaskStatusQueued,
-		Cause:          &cause,
+		Cause:          &causedBy,
 		CreatedAt:      time.Now().UTC(),
 		Title:          textutil.Clip(req.Title, 80),
 		IssueID:        issueID,
@@ -1015,8 +1016,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if err := s.store.CreateTaskWithStartSpec(ctx, task, spec); err != nil {
 		return DispatchResult{}, err
 	}
-	s.hub.recordTaskTransition(ctx, task, "", cause, "")
-	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(cause), task.WorkerID, pout, placementWorkInfo{
+	s.hub.recordTaskTransition(ctx, task, "", causedBy, "")
+	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(causedBy), task.WorkerID, pout, placementWorkInfo{
 		peak:         peak,
 		dispatchUnit: dispatchUnit,
 		epicAffinity: affExplain,
@@ -1050,7 +1051,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 
 	var spawnedChat store.ChatSession
 	if ok && useAgentChat {
-		cs, err := s.hub.startTaskChat(ctx, task, startPayload, selected.ID, cause)
+		cs, err := s.hub.startTaskChat(ctx, task, startPayload, selected.ID, causedBy)
 		if err != nil {
 			return DispatchResult{}, err
 		}
@@ -1062,7 +1063,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		// substitution's run either way.
 		substituted()
 		if err := s.hub.DispatchToWorker(selected.ID, startPayload); err != nil {
-			_, _ = s.store.RequeueTask(ctx, taskID, "", pinned, causeScheduler)
+			_, _ = s.store.RequeueTask(ctx, taskID, "", pinned, cause.Scheduler)
 			task.Status = protocol.TaskStatusQueued
 			if !pinned {
 				task.WorkerID = ""
@@ -1313,7 +1314,7 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 	}
 	linkedChat, linkedErr := s.store.GetChatSessionByTaskID(ctx, taskID)
 	hasLinkedChat := linkedErr == nil && linkedChat.ID != ""
-	if cause := causeFrom(ctx); isAutomatic(cause) {
+	if causedBy := cause.From(ctx); cause.IsAutomatic(causedBy) {
 		if t.Status == protocol.TaskStatusSuspended {
 			return ActionResult{}, fmt.Errorf("task %s is suspended by the user; ask the user (ask_user) before steering it", t.SID)
 		}
@@ -1391,8 +1392,8 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	}
 	linkedChat, linkedErr := h.store.GetChatSessionByTaskID(ctx, taskID)
 	hasLinkedChat := linkedErr == nil && linkedChat.ID != ""
-	cause := causeFrom(ctx)
-	if isAutomatic(cause) {
+	causedBy := cause.From(ctx)
+	if cause.IsAutomatic(causedBy) {
 		holdChatID := t.ParentChatID
 		if hasLinkedChat {
 			holdChatID = linkedChat.ID
@@ -1414,31 +1415,31 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 		})
 	}
 	defer h.beginDeliveryBatch()()
-	h.recordIntervention(ctx, cause, "cancel", t.WorkerID, t.ID, t.ParentChatID,
-		fmt.Sprintf("%s canceled task %s (%s) on %s (grace %ds)", textutil.Capitalize(describeActor(cause)), t.SID, t.Agent, h.workerLabel(ctx, t.WorkerID), graceS))
+	h.recordIntervention(ctx, causedBy, "cancel", t.WorkerID, t.ID, t.ParentChatID,
+		fmt.Sprintf("%s canceled task %s (%s) on %s (grace %ds)", textutil.Capitalize(cause.DescribeActor(causedBy)), t.SID, t.Agent, h.workerLabel(ctx, t.WorkerID), graceS))
 	hold := func() {
-		h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
+		h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
 			summary: fmt.Sprintf("The user canceled task %s on %s", t.SID, h.workerLabel(ctx, t.WorkerID))})
 	}
 	if hasLinkedChat {
 		audit("Canceled chat-backed task")
 		// Canceled before its chat stops, so the session it backs ends canceled.
-		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled", "", nil, cause)
+		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled", "", nil, causedBy)
 		_, _ = h.StopChatWithGrace(ctx, linkedChat.ID, graceS)
 		hold()
 		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 	if t.Status == protocol.TaskStatusQueued {
 		audit("Canceled while queued")
-		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled while queued", "", nil, cause)
+		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled while queued", "", nil, causedBy)
 		hold()
 		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 
-	h.setPendingCause(taskID, protocol.TaskStatusCanceled, cause)
+	h.setPendingCause(taskID, protocol.TaskStatusCanceled, causedBy)
 	if !h.SendCancelWithGrace(taskID, graceS) {
 		audit("Canceled (worker unreachable)")
-		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled (worker unreachable)", "", nil, cause)
+		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled (worker unreachable)", "", nil, causedBy)
 		hold()
 		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}

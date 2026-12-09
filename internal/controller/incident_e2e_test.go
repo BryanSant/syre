@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/incident"
@@ -306,7 +307,7 @@ func TestIncidentEndToEnd(t *testing.T) {
 		t.Fatalf("pulse:\n%s", heldPulse)
 	}
 	// A person releases the hold: Autopilot may take it again.
-	if _, err := cs.h.releaseHold(withCause(ctx, store.Cause{Actor: store.ActorUser, ActorID: "local", Source: "ui", Confidence: store.ConfidenceCertain}),
+	if _, err := cs.h.releaseHold(cause.With(ctx, store.Cause{Actor: store.ActorUser, ActorID: "local", Source: "ui", Confidence: store.ConfidenceCertain}),
 		holds[0].ID, "try once more"); err != nil {
 		t.Fatal(err)
 	}

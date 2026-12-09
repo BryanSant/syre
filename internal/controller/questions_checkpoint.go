@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -89,7 +90,7 @@ func (h *Hub) captureDecisionCheckpoint(ctx context.Context, q store.Question) (
 // in Actions, and resumes the chat session with the new answer as a fresh turn.
 func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerInput) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
@@ -157,7 +158,7 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 		h.questions.mu.Unlock()
 		return q, err
 	}
-	a.By, a.At, a.Correction, a.Reverted = cause, now, true, true
+	a.By, a.At, a.Correction, a.Reverted = causedBy, now, true, true
 	if cur.Delegation != nil {
 		cur.Delegation.State = store.DelegationOverridden
 		cur.Delegation.HeldAt = nil
@@ -176,8 +177,8 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 
 	h.broadcastQuestion(ctx, cur)
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "reverted", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
-		Summary: fmt.Sprintf("%s reverted %s to checkpoint %s and answered %s", textutil.Capitalize(describeActor(cause)), cur.SID, textutil.FirstNonBlank(gitutil.ShortSHA(checkpointSHA), checkpointRef), answerChoiceText(a)),
+		Kind: store.EventKindQuestion, Action: "reverted", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
+		Summary: fmt.Sprintf("%s reverted %s to checkpoint %s and answered %s", textutil.Capitalize(cause.DescribeActor(causedBy)), cur.SID, textutil.FirstNonBlank(gitutil.ShortSHA(checkpointSHA), checkpointRef), answerChoiceText(a)),
 		MetaJSON: audit.Meta(map[string]any{
 			"question_sid":   cur.SID,
 			"option_id":      a.OptionID,

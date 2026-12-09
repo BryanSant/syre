@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -408,7 +409,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		return q, false
 	}
 	rationale := textutil.FirstNonBlank(strings.TrimSpace(q.Rationale), "Auto-answered with the asking agent's recommended option.")
-	cause := store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
+	causedBy := store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
 	now := time.Now().UTC()
 
 	if level == store.QuestionAutonomyFullAutopilot || grace <= 0 {
@@ -422,7 +423,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		ans := &store.QuestionAnswer{
 			OptionID: rec.ID,
 			Label:    rec.Label,
-			By:       cause,
+			By:       causedBy,
 			At:       now,
 		}
 		delState := store.DelegationDecided
@@ -434,7 +435,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		cur.Delegation = &store.QuestionDelegation{
 			State:         delState,
 			RequestedAt:   now,
-			RequestedBy:   cause,
+			RequestedBy:   causedBy,
 			Auto:          true,
 			Source:        QuestionAnswerSourceRecommendation,
 			AutonomyLevel: level,
@@ -459,7 +460,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 		}
 		h.broadcastQuestion(ctx, cur)
 		h.recordFleetEvent(ctx, store.FleetEvent{
-			Kind: store.EventKindQuestion, Action: "answered", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
+			Kind: store.EventKindQuestion, Action: "answered", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 			Summary:  fmt.Sprintf("Autopilot answered question %s (%s) with recommendation %q", cur.SID, textutil.Clip(cur.Prompt, 120), rec.Label),
 			MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
 		})
@@ -481,7 +482,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 	cur.Delegation = &store.QuestionDelegation{
 		State:         store.DelegationDecided,
 		RequestedAt:   now,
-		RequestedBy:   cause,
+		RequestedBy:   causedBy,
 		Auto:          true,
 		Source:        QuestionAnswerSourceRecommendation,
 		AutonomyLevel: level,
@@ -498,7 +499,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 	}
 	h.broadcastQuestion(ctx, cur)
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
+		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 		Summary:  fmt.Sprintf("Autopilot chose recommendation %q for question %s (%s); committing in %s", rec.Label, cur.SID, textutil.Clip(cur.Prompt, 100), grace.Round(time.Second)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": QuestionAnswerSourceRecommendation, "autonomy_level": level}),
 	})
@@ -525,7 +526,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	if err != nil {
 		return asked, err
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
 	if err != nil {
@@ -540,7 +541,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	q.Delegation = &store.QuestionDelegation{
 		State:         store.DelegationPending,
 		RequestedAt:   time.Now().UTC(),
-		RequestedBy:   cause,
+		RequestedBy:   causedBy,
 		Auto:          auto,
 		Source:        QuestionAnswerSourceOrchestrator,
 		AutonomyLevel: level,
@@ -557,8 +558,8 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 		how = "auto-delegated (category " + q.Category + ")"
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "delegated", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", textutil.Capitalize(describeActor(cause)), how, q.SID, textutil.Clip(q.Prompt, 120)),
+		Kind: store.EventKindQuestion, Action: "delegated", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
+		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", textutil.Capitalize(cause.DescribeActor(causedBy)), how, q.SID, textutil.Clip(q.Prompt, 120)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
 	})
 	if orch.Status.Idle() {
@@ -689,7 +690,7 @@ func (h *Hub) sendNextDelegation(ctx context.Context, orch store.ChatSession) {
 		return
 	}
 	h.broadcastQuestion(ctx, q)
-	dctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "delegation", Confidence: store.ConfidenceCertain})
+	dctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "delegation", Confidence: store.ConfidenceCertain})
 	if err := h.sendAgentChat(dctx, orch, chatSendRequest{SessionID: orch.ID, Content: h.delegationPrompt(ctx, q)}); err != nil {
 		h.delegationFailed(ctx, q.ID, "Syre could not reach the orchestrator: "+err.Error())
 	}
@@ -783,9 +784,9 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 		return "", err
 	}
 	h.broadcastQuestion(ctx, q)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
+		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("The orchestrator decided question %s (%s): %q because %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.FirstNonBlank(d.Label, d.Text), textutil.Clip(d.Rationale, 200)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID}),
 	})
@@ -845,12 +846,12 @@ func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escal
 		h.showQuestionInChat(ctx, q)
 	}
 	h.broadcastQuestion(ctx, q)
-	cause := causeFrom(ctx)
-	if cause.Actor == "" || cause.Actor == store.ActorUnknown {
-		cause = store.Cause{Actor: store.ActorOrchestrator, Source: "escalation", ActorID: orchChatID, Confidence: store.ConfidenceCertain}
+	causedBy := cause.From(ctx)
+	if causedBy.Actor == "" || causedBy.Actor == store.ActorUnknown {
+		causedBy = store.Cause{Actor: store.ActorOrchestrator, Source: "escalation", ActorID: orchChatID, Confidence: store.ConfidenceCertain}
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "escalated", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
+		Kind: store.EventKindQuestion, Action: "escalated", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("The orchestrator escalated question %s (%s) to the user: %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.Clip(reason, 200)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "reason": reason}),
 	})
@@ -922,14 +923,14 @@ func (h *Hub) deliverDelegation(ctx context.Context, id string) {
 		h.questions.mu.Unlock()
 	}
 	d := q.Delegation
-	cause := store.Cause{Actor: store.ActorOrchestrator, Source: "delegation", ActorID: d.ChatID, Confidence: store.ConfidenceCertain}
+	causedBy := store.Cause{Actor: store.ActorOrchestrator, Source: "delegation", ActorID: d.ChatID, Confidence: store.ConfidenceCertain}
 	switch d.Source {
 	case QuestionAnswerSourceRecommendation:
-		cause = store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
+		causedBy = store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
 	case QuestionAnswerSourceAutoPermission:
-		cause = store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
+		causedBy = store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
 	}
-	actx := withCause(ctx, cause)
+	actx := cause.With(ctx, causedBy)
 	// Still due, and still the same decision (not re-decided meanwhile).
 	still := func(cur store.Question) bool {
 		return delegationDue(cur) && cur.Delegation.OptionID == d.OptionID && cur.Delegation.Text == d.Text
@@ -1006,7 +1007,7 @@ func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) 
 	}
 	now := time.Now().UTC()
 	deliverAt := now.Add(delay)
-	cause := store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
+	causedBy := store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
 	rationale := fmt.Sprintf("Auto mode will approve once in %s unless denied or held.", delay.Round(time.Second))
 	if delay < time.Second {
 		rationale = "Auto mode will approve once shortly unless denied or held."
@@ -1022,7 +1023,7 @@ func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) 
 	cur.Delegation = &store.QuestionDelegation{
 		State:       store.DelegationDecided,
 		RequestedAt: now,
-		RequestedBy: cause,
+		RequestedBy: causedBy,
 		Auto:        true,
 		Source:      QuestionAnswerSourceAutoPermission,
 		OptionID:    opt.ID,
@@ -1038,7 +1039,7 @@ func (h *Hub) tryAutoPermissionCountdown(ctx context.Context, q store.Question) 
 	}
 	h.broadcastQuestion(ctx, cur)
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
+		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 		Summary:  fmt.Sprintf("Auto mode scheduled %q for permission %s (%s) in %s", opt.Label, cur.SID, textutil.Clip(cur.Prompt, 100), delay.Round(time.Second)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": opt.ID, "source": QuestionAnswerSourceAutoPermission, "timeout_seconds": timeoutSec}),
 	})
@@ -1126,9 +1127,9 @@ func (h *Hub) resumeQuestion(ctx context.Context, id string) (store.Question, er
 // the answer immediately.
 func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	cause := causeFrom(ctx)
-	if cause.Actor == "" || cause.Actor == store.ActorUnknown {
-		cause = store.Cause{Actor: store.ActorUser, Source: store.SourceUI, Confidence: store.ConfidenceCertain}
+	causedBy := cause.From(ctx)
+	if causedBy.Actor == "" || causedBy.Actor == store.ActorUnknown {
+		causedBy = store.Cause{Actor: store.ActorUser, Source: store.SourceUI, Confidence: store.ConfidenceCertain}
 	}
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
@@ -1170,7 +1171,7 @@ func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, 
 		OptionID: optID,
 		Label:    label,
 		Text:     text,
-		By:       cause,
+		By:       causedBy,
 		At:       now,
 	}
 	q.Answer = a
@@ -1184,8 +1185,8 @@ func (h *Hub) acceptDelegation(ctx context.Context, id string) (store.Question, 
 	h.questions.mu.Unlock()
 	h.broadcastQuestion(ctx, q)
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindQuestion, Action: "accepted", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("%s accepted proposed answer for question %s (%s): %s", textutil.Capitalize(describeActor(cause)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
+		Kind: store.EventKindQuestion, Action: "accepted", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
+		Summary:  fmt.Sprintf("%s accepted proposed answer for question %s (%s): %s", textutil.Capitalize(cause.DescribeActor(causedBy)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "source": d.Source}),
 	})
 	h.deliverAnswer(ctx, q)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -190,9 +191,9 @@ func (s *Server) handleCreatePlacementRule(w http.ResponseWriter, r *http.Reques
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
-	cause := causeFrom(r.Context())
+	causedBy := cause.From(r.Context())
 	rule, err := s.hub.createPlacementRule(r.Context(), store.PlacementRule{ScopeKind: body.ScopeKind, ScopeValue: body.ScopeValue,
-		Effect: body.Effect, TargetKind: body.TargetKind, Target: body.Target, Evidence: body.Evidence}, body.DurationMinutes, cause)
+		Effect: body.Effect, TargetKind: body.TargetKind, Target: body.Target, Evidence: body.Evidence}, body.DurationMinutes, causedBy)
 	if err != nil {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -245,7 +246,7 @@ const (
 )
 
 // createPlacementRule validates and stores a rule, with the caller as its provenance.
-func (h *Hub) createPlacementRule(ctx context.Context, r store.PlacementRule, durationMinutes int, cause store.Cause) (store.PlacementRule, error) {
+func (h *Hub) createPlacementRule(ctx context.Context, r store.PlacementRule, durationMinutes int, causedBy store.Cause) (store.PlacementRule, error) {
 	r.ScopeKind = strings.TrimSpace(r.ScopeKind)
 	if r.ScopeKind == "" {
 		r.ScopeKind = store.RuleScopeAny
@@ -280,7 +281,7 @@ func (h *Hub) createPlacementRule(ctx context.Context, r store.PlacementRule, du
 	default:
 		return r, fmt.Errorf("target_kind: machine or class")
 	}
-	switch cause.Actor {
+	switch causedBy.Actor {
 	case store.ActorUser:
 		r.Provenance = store.RuleProvenanceUser
 	case store.ActorOrchestrator:
@@ -290,7 +291,7 @@ func (h *Hub) createPlacementRule(ctx context.Context, r store.PlacementRule, du
 			r.Provenance = store.RuleProvenanceLearned
 		}
 	}
-	r.CreatedBy = describeActor(cause)
+	r.CreatedBy = cause.DescribeActor(causedBy)
 	if durationMinutes > 0 {
 		exp := time.Now().UTC().Add(time.Duration(durationMinutes) * time.Minute)
 		r.ExpiresAt = &exp
@@ -299,7 +300,7 @@ func (h *Hub) createPlacementRule(ctx context.Context, r store.PlacementRule, du
 	if err != nil {
 		return rule, err
 	}
-	h.recordAudit(withCause(ctx, cause), store.AuditEvent{Action: AuditPlacementRuleCreate,
+	h.recordAudit(cause.With(ctx, causedBy), store.AuditEvent{Action: AuditPlacementRuleCreate,
 		Message: fmt.Sprintf("Placement rule: %s %s %s for %s %s", rule.Effect, rule.TargetKind, rule.Target, rule.ScopeKind, rule.ScopeValue)})
 	h.kickScheduler()
 	return rule, nil

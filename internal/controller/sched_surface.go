@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -54,9 +55,9 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 		WorkKey:      item.WorkKey,
 		Requirements: item.Requirements,
 	}
-	if o, fromChat := chatOriginFrom(ctx); fromChat {
-		req.ParentChatID = o.id
-	} else if c := causeFrom(ctx); (c.Actor == store.ActorOrchestrator || c.Actor == store.ActorAgent) && c.ActorID != "" {
+	if o, fromChat := cause.ChatOriginFrom(ctx); fromChat {
+		req.ParentChatID = o.ID
+	} else if c := cause.From(ctx); (c.Actor == store.ActorOrchestrator || c.Actor == store.ActorAgent) && c.ActorID != "" {
 		if _, err := s.store.GetChatSession(ctx, c.ActorID); err == nil {
 			req.ParentChatID = c.ActorID
 		}
@@ -139,20 +140,20 @@ func (s *FleetService) RequeueTask(ctx context.Context, ref, note string) (any, 
 		// Requeueing only moves the row: the session would keep running there.
 		return nil, fmt.Errorf("%w: task %s is %s on %s, which is connected; stop it (control) or migrate it instead", errRequeueRefused, t.SID, t.Status, s.hub.workerLabel(ctx, t.WorkerID))
 	}
-	cause := causeFrom(ctx)
-	if isAutomatic(cause) {
+	causedBy := cause.From(ctx)
+	if cause.IsAutomatic(causedBy) {
 		if hd, held := s.hub.holdBlocking(ctx, holdCheck{taskID: t.ID, chatID: t.ParentChatID, sessionOnly: true}); held {
 			return nil, fmt.Errorf("%w: %w", errRequeueRefused, holdError(hd, s.hub.workerLabel(ctx, t.WorkerID)))
 		}
 	}
-	ok, err := s.store.RequeueTask(ctx, t.ID, "", false, cause)
+	ok, err := s.store.RequeueTask(ctx, t.ID, "", false, causedBy)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("%w: task %s ended before it could be requeued", errRequeueRefused, t.SID)
 	}
-	s.hub.recordAudit(withCause(ctx, cause), store.AuditEvent{Action: AuditTaskRequeue, WorkerID: t.WorkerID, TaskID: t.ID,
+	s.hub.recordAudit(cause.With(ctx, causedBy), store.AuditEvent{Action: AuditTaskRequeue, WorkerID: t.WorkerID, TaskID: t.ID,
 		Message: fmt.Sprintf("Requeued task %s off %s", t.SID, s.hub.workerLabel(ctx, t.WorkerID))})
 	s.hub.kickScheduler()
 	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusQueued}, nil
@@ -275,7 +276,7 @@ func (s *FleetService) migrationTask(ctx context.Context, ref string) (store.Tas
 // migrationHold is the hold that refuses an automatic migration: a hold on the
 // session (the user stopped or paused it) or on the machine it would move to.
 func (h *Hub) migrationHold(ctx context.Context, t store.Task, to string) error {
-	if !isAutomatic(causeFrom(ctx)) {
+	if !cause.IsAutomatic(cause.From(ctx)) {
 		return nil
 	}
 	if hd, held := h.holdBlocking(ctx, holdCheck{taskID: t.ID, chatID: t.ParentChatID, sessionOnly: true}); held {

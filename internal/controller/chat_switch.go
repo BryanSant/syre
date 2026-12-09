@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -185,7 +186,7 @@ func (h *Hub) SwitchChatMachine(ctx context.Context, chatRef string, req SwitchR
 		return conflict("chat %s is being switched already", cs.SID)
 	}
 	defer h.switches.end(cs.ID)
-	sw := &chatSwitch{h: h, cs: cs, req: req, from: cs.WorkerID, to: to, cause: causeFrom(ctx),
+	sw := &chatSwitch{h: h, cs: cs, req: req, from: cs.WorkerID, to: to, cause: cause.From(ctx),
 		fromName: h.workerLabel(ctx, cs.WorkerID), toName: h.workerLabel(ctx, to)}
 	sw.fromOnline = cs.WorkerID != "" && h.IsWorkerConnected(cs.WorkerID)
 	return sw.run(ctx)
@@ -576,7 +577,7 @@ func (sw *chatSwitch) record(ctx context.Context) {
 		protocol.SwitchSessionReplay: fmt.Sprintf("a new %s session, the next prompt replays %d turns", cs.Agent, sw.res.ReplayTurns),
 		protocol.SwitchSessionNone:   "no conversation to carry",
 	}[sw.res.Session]
-	text := fmt.Sprintf("Moved from %s to %s by %s: %s", sw.fromName, sw.toName, describeActor(sw.cause), how)
+	text := fmt.Sprintf("Moved from %s to %s by %s: %s", sw.fromName, sw.toName, cause.DescribeActor(sw.cause), how)
 	if sw.res.FromOffline {
 		text += "; " + sw.fromName + " was offline, so the checkouts are the hub's latest stored turn's"
 	}

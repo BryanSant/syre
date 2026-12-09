@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -309,7 +310,7 @@ func (h *Hub) shellPolicyTick(ctx context.Context, now time.Time) {
 			case !info.canAsk:
 				note = "the session has ended, so its agent can't be asked"
 			case idleFor >= shellAskGrace && h.hasUnaskedShells(key, shells):
-				_, err := h.AskStopShells(withCause(ctx, causeShellPolicy), a.TaskID, a.ChatID, nil)
+				_, err := h.AskStopShells(cause.With(ctx, causeShellPolicy), a.TaskID, a.ChatID, nil)
 				h.markShellsAsked(key, shells)
 				if err == nil {
 					continue
@@ -333,7 +334,7 @@ func (h *Hub) shellPolicyTick(ctx context.Context, now time.Time) {
 					continue
 				}
 				why := fmt.Sprintf("after %s idle (Stop after idle)", humanMinutes(policy.IdleMinutes))
-				_, err := h.killShells(withCause(ctx, causeShellPolicy), a.TaskID, a.ChatID, nil, why)
+				_, err := h.killShells(cause.With(ctx, causeShellPolicy), a.TaskID, a.ChatID, nil, why)
 				if err == nil {
 					h.shellPolicy.mu.Lock()
 					h.shellPolicy.watch(key).killedAt = now
@@ -499,9 +500,9 @@ func (h *Hub) KeepShellsRunning(ctx context.Context, taskID, chatID string) erro
 	h.shellPolicy.watch(key).snoozedUntil = h.shellNow().Add(shellSnooze)
 	h.shellPolicy.mu.Unlock()
 	h.resolveShellReminder(key)
-	cause := causeFrom(ctx)
-	h.recordIntervention(ctx, cause, "shell_keep", workerID, taskID, chatID,
-		fmt.Sprintf("%s kept the shells of %s running", textutil.Capitalize(describeActor(cause)), label))
+	causedBy := cause.From(ctx)
+	h.recordIntervention(ctx, causedBy, "shell_keep", workerID, taskID, chatID,
+		fmt.Sprintf("%s kept the shells of %s running", textutil.Capitalize(cause.DescribeActor(causedBy)), label))
 	return nil
 }
 

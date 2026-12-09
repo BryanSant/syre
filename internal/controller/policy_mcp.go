@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -198,9 +199,9 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 			Message: "Raising a cap loosens operator policy. Call request_override and ask the user to approve it.",
 		}, nil
 	}
-	cause := h.orchestratorPolicyCause(ctx)
+	causedBy := h.orchestratorPolicyCause(ctx)
 	if h.orchestratorPolicyWrites(ctx) == policyWritesConfirm {
-		p, err := h.proposePolicy(ctx, prepared, cause)
+		p, err := h.proposePolicy(ctx, prepared, causedBy)
 		if err != nil {
 			return SetPolicyResult{}, err
 		}
@@ -209,7 +210,7 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 			Message: "Waiting for approval. The change is a card in Needs you.",
 		}, nil
 	}
-	stored, err := h.CreateDirective(withCause(ctx, cause), DirectiveInput{
+	stored, err := h.CreateDirective(cause.With(ctx, causedBy), DirectiveInput{
 		Kind: prepared.Kind, Target: prepared.Target, Until: prepared.Until, Reason: prepared.Reason, Params: prepared.Params,
 	})
 	if err != nil {
@@ -217,7 +218,7 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 	}
 	return SetPolicyResult{
 		Applied: &stored,
-		Message: describeActor(cause) + " set " + prepared.Kind + " on " + prepared.Target,
+		Message: cause.DescribeActor(causedBy) + " set " + prepared.Kind + " on " + prepared.Target,
 	}, nil
 }
 
@@ -314,10 +315,10 @@ func constraintsParams(c *PolicyConstraints) store.DirectiveParams {
 	}
 }
 
-func (h *Hub) proposePolicy(ctx context.Context, d store.Directive, cause store.Cause) (store.PolicyProposal, error) {
+func (h *Hub) proposePolicy(ctx context.Context, d store.Directive, causedBy store.Cause) (store.PolicyProposal, error) {
 	chatID := ""
-	if o, ok := chatOriginFrom(ctx); ok {
-		chatID = o.id
+	if o, ok := cause.ChatOriginFrom(ctx); ok {
+		chatID = o.ID
 	}
 	p := store.PolicyProposal{
 		ChatID:    chatID,
@@ -328,7 +329,7 @@ func (h *Hub) proposePolicy(ctx context.Context, d store.Directive, cause store.
 		Reason:    d.Reason,
 		Summary:   policyProposalSummary(d, h.directiveClock().Location()),
 		Status:    store.PolicyProposalPending,
-		ActorID:   cause.ActorID,
+		ActorID:   causedBy.ActorID,
 		CreatedAt: h.directiveClock(),
 	}
 	stored, err := h.store.CreatePolicyProposal(ctx, p)
@@ -386,16 +387,16 @@ func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Direc
 	if p.Status != store.PolicyProposalPending {
 		return store.Directive{}, errors.New("proposal is not pending")
 	}
-	cause := store.Cause{
+	causedBy := store.Cause{
 		Actor: store.ActorUser, Source: store.SourceOrchestrator, ActorID: p.ActorID, Confidence: store.ConfidenceCertain,
 	}
-	d, err := h.CreateDirective(withCause(ctx, cause), DirectiveInput{
+	d, err := h.CreateDirective(cause.With(ctx, causedBy), DirectiveInput{
 		Kind: p.Kind, Target: p.Target, Until: p.Until, Reason: p.Reason, Params: p.Params,
 	})
 	if err != nil {
 		return store.Directive{}, err
 	}
-	by := directiveActor(causeFrom(ctx))
+	by := directiveActor(cause.From(ctx))
 	ok, err := h.store.DecidePolicyProposal(ctx, p.ID, store.PolicyProposalApproved, by, d.ID, h.directiveClock())
 	if err != nil {
 		return d, err
@@ -419,7 +420,7 @@ func (h *Hub) DenyPolicyProposal(ctx context.Context, id string) (store.PolicyPr
 	if p.Status != store.PolicyProposalPending {
 		return store.PolicyProposal{}, errors.New("proposal is not pending")
 	}
-	by := directiveActor(causeFrom(ctx))
+	by := directiveActor(cause.From(ctx))
 	ok, err := h.store.DecidePolicyProposal(ctx, p.ID, store.PolicyProposalDenied, by, "", h.directiveClock())
 	if err != nil {
 		return store.PolicyProposal{}, err

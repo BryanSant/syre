@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -192,7 +193,7 @@ func TestOverrideApprovalSurvivesCancelledRequest(t *testing.T) {
 	o := requestPolicyOverride(t, cs, 30)
 	ctx, cancel := context.WithCancel(userCtx())
 	cancel()
-	got, err := cs.h.applyOverrideDecision(ctx, o, true, "", causeFrom(userCtx()))
+	got, err := cs.h.applyOverrideDecision(ctx, o, true, "", cause.From(userCtx()))
 	if err != nil {
 		t.Fatal(err)
 	}

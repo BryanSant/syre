@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -239,8 +240,8 @@ func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (I
 		}
 	}
 	var chat *store.ChatSession
-	if o, ok := chatOriginFrom(ctx); ok && o.id != "" {
-		if cs, err := s.store.GetChatSession(ctx, o.id); err == nil {
+	if o, ok := cause.ChatOriginFrom(ctx); ok && o.ID != "" {
+		if cs, err := s.store.GetChatSession(ctx, o.ID); err == nil {
 			chat = &cs
 		}
 	}

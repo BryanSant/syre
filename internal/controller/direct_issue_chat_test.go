@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -491,7 +492,7 @@ func TestDirectChatTwoSessionsOnOneIssue(t *testing.T) {
 	d.stop(t, chat)
 	d.waitTask(t, chat.TaskID, protocol.TaskStatusCompleted)
 	d.waitIssue(t, mixed.ID, store.IssueStatusRunning)
-	if _, err := d.cs.h.setTaskStatus(ctx, term.ID, protocol.TaskStatusCompleted, "", "", nil, causeWorker); err != nil {
+	if _, err := d.cs.h.setTaskStatus(ctx, term.ID, protocol.TaskStatusCompleted, "", "", nil, cause.Worker); err != nil {
 		t.Fatal(err)
 	}
 	d.waitIssue(t, mixed.ID, store.IssueStatusReady)

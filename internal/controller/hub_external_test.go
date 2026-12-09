@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -45,7 +46,7 @@ func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
 	// worker's report that it is still open brings it back.
 	report("b", "idle", protocol.ActivityNone)
 	task, _ := th.st.GetExternalTask(ctx, "w-obs", "b")
-	if _, err := th.h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, causeWorker); err != nil {
+	if _, err := th.h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, cause.Worker); err != nil {
 		t.Fatal(err)
 	}
 	if got := report("b", "idle", protocol.ActivityNone); got != protocol.TaskStatusIdle {
@@ -128,7 +129,7 @@ func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.h.setTaskStatus(ctx, orig.ID, protocol.TaskStatusCompleted, "adopted into chat", "", nil, causeWorker); err != nil {
+	if _, err := th.h.setTaskStatus(ctx, orig.ID, protocol.TaskStatusCompleted, "adopted into chat", "", nil, cause.Worker); err != nil {
 		t.Fatal(err)
 	}
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -150,10 +151,10 @@ func (h *Hub) attributeProcessExit(ctx context.Context, workerID string, p proto
 	}
 	meta := map[string]any{"process": p.Name, "pid": p.PID, "started_at": p.StartedAt, "exited_after": p.After, "exited_before": p.Before}
 	if agent != nil {
-		cause := store.Cause{Actor: store.ActorAgent, ActorID: agent.chatID, Source: "process_exit", Confidence: store.ConfidenceLikely}
+		causedBy := store.Cause{Actor: store.ActorAgent, ActorID: agent.chatID, Source: "process_exit", Confidence: store.ConfidenceLikely}
 		meta["command"] = agent.text
 		h.recordFleetEvent(ctx, store.FleetEvent{
-			Kind: store.EventKindAction, Action: "process_exit", Cause: cause, WorkerID: workerID, ChatID: agent.chatID, CreatedAt: p.Before,
+			Kind: store.EventKindAction, Action: "process_exit", Cause: causedBy, WorkerID: workerID, ChatID: agent.chatID, CreatedAt: p.Before,
 			Summary:  fmt.Sprintf("%s on %s exited, likely because chat %s ran `%s`", what, where, agent.chatSID, agent.text),
 			MetaJSON: audit.Meta(meta),
 		})
@@ -175,15 +176,15 @@ func (h *Hub) attributeProcessExit(ctx context.Context, workerID string, p proto
 		h.logger.Debug("process exited over SSH; ignoring process Syre has not interacted with", "worker_id", workerID, "process", p.Name, "pid", p.PID, "ssh_tty", typed.TTY)
 		return
 	}
-	cause := store.Cause{Actor: store.ActorUser, Source: store.SourceSSH, Confidence: store.ConfidenceLikely}
+	causedBy := store.Cause{Actor: store.ActorUser, Source: store.SourceSSH, Confidence: store.ConfidenceLikely}
 	meta["ssh_tty"], meta["ssh_last_input"] = typed.TTY, typed.LastInput
 	summary := fmt.Sprintf("The user likely stopped %s on %s over SSH (%s had input when it exited; not a Syre terminal or an agent)", what, where, cmp.Or(typed.TTY, "a terminal"))
 	defer h.beginDeliveryBatch()()
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindAction, Action: "process_exit", Cause: cause, WorkerID: workerID, CreatedAt: p.Before,
+		Kind: store.EventKindAction, Action: "process_exit", Cause: causedBy, WorkerID: workerID, CreatedAt: p.Before,
 		Summary: summary, MetaJSON: audit.Meta(meta),
 	})
-	h.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeResource, workerID: workerID,
+	h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeResource, workerID: workerID,
 		resource: &store.Resource{Kind: "service", Name: p.Name}, summary: summary})
 }
 
@@ -305,10 +306,10 @@ func (s *Server) handleKillProcess(w http.ResponseWriter, r *http.Request) {
 	if res.Forced {
 		how = "killed (it ignored the request to stop)"
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	s.hub.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindAction, Action: "process_kill", Cause: cause, WorkerID: id,
-		Summary:  fmt.Sprintf("%s %s %s (pid %d) on %s", textutil.Capitalize(describeActor(cause)), how, res.Name, body.PID, where),
+		Kind: store.EventKindAction, Action: "process_kill", Cause: causedBy, WorkerID: id,
+		Summary:  fmt.Sprintf("%s %s %s (pid %d) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), how, res.Name, body.PID, where),
 		MetaJSON: audit.Meta(map[string]any{"process": res.Name, "pid": body.PID, "forced": res.Forced}),
 	})
 	s.hub.recordAudit(ctx, store.AuditEvent{Action: AuditProcessKill, WorkerID: id,

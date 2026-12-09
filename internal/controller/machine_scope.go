@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -94,11 +95,11 @@ func (h *Hub) resolveScope(ctx context.Context, t store.MachineTarget) machineSc
 // chatScope returns the scope of the Orchestrator chat ctx comes from; all machines for
 // anything else (an agent chat, the user, an issue run).
 func (h *Hub) chatScope(ctx context.Context) machineScope {
-	o, ok := chatOriginFrom(ctx)
-	if !ok || !o.orchestrator {
+	o, ok := cause.ChatOriginFrom(ctx)
+	if !ok || !o.Orchestrator {
 		return machineScope{target: store.MachineTarget{Kind: store.TargetAll}, label: "All machines"}
 	}
-	return h.scopeOfChat(ctx, o.id)
+	return h.scopeOfChat(ctx, o.ID)
 }
 
 // scopeOfChat returns a chat's stored scope, resolved.
@@ -341,7 +342,7 @@ func (h *Hub) saveGroup(ctx context.Context, id, name string, machines []string)
 	var g store.MachineGroup
 	var err error
 	if id == "" {
-		g, err = h.store.CreateMachineGroup(ctx, store.MachineGroup{Name: name, WorkerIDs: members, CreatedBy: describeActor(causeFrom(ctx))})
+		g, err = h.store.CreateMachineGroup(ctx, store.MachineGroup{Name: name, WorkerIDs: members, CreatedBy: cause.DescribeActor(cause.From(ctx))})
 	} else {
 		g, err = h.store.GetMachineGroup(ctx, id)
 		if err == nil {
@@ -376,8 +377,8 @@ func (h *Hub) scopeSummary(ctx context.Context, workers []WorkerStatusView) (gro
 	for _, g := range h.machineGroups(ctx) {
 		groups = append(groups, g.Name+": "+cmp.Or(nameList(g.WorkerIDs), "(empty)"))
 	}
-	if o, ok := chatOriginFrom(ctx); ok && o.orchestrator {
-		sc := h.scopeOfChat(ctx, o.id)
+	if o, ok := cause.ChatOriginFrom(ctx); ok && o.Orchestrator {
+		sc := h.scopeOfChat(ctx, o.ID)
 		if sc.all() {
 			return groups, "All machines"
 		}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -82,7 +83,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 	if p.EndedAt != nil {
 		at = p.EndedAt.UTC()
 	}
-	cause := store.Cause{Actor: store.ActorUser, Source: store.SourceTerminal, Confidence: store.ConfidenceHigh, CommandID: p.CommandID}
+	causedBy := store.Cause{Actor: store.ActorUser, Source: store.SourceTerminal, Confidence: store.ConfidenceHigh, CommandID: p.CommandID}
 
 	// The command shows on the terminal task's own timeline too.
 	te := store.TaskEvent{TaskID: t.ID, Kind: "command", Message: fmt.Sprintf("$ %s (%s)", cmd, exit), CreatedAt: at,
@@ -98,7 +99,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 	if intervention {
 		req, matched = h.matchOpenRequest(ctx, workerID, eff, cmd, at)
 		if matched {
-			cause.RequestID = req.ID
+			causedBy.RequestID = req.ID
 		}
 	}
 	summary := fmt.Sprintf("The user ran `%s` in a Syre terminal on %s (%s)", cmd, where, exit)
@@ -114,7 +115,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 	}
 	defer h.beginDeliveryBatch()()
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindAction, Action: "command", Cause: cause, WorkerID: workerID, TaskID: t.ID, CreatedAt: at,
+		Kind: store.EventKindAction, Action: "command", Cause: causedBy, WorkerID: workerID, TaskID: t.ID, CreatedAt: at,
 		Summary: summary,
 		MetaJSON: audit.Meta(map[string]any{
 			"command": cmd, "exit_code": p.ExitCode, "cwd": p.Cwd, "intervention": intervention,
@@ -126,7 +127,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 	}
 	if matched {
 		resolution := fmt.Sprintf("ran `%s` on %s at %s (%s)", cmd, where, at.Local().Format("15:04"), exit)
-		_, _ = h.resolveRequest(withCause(ctx, cause), req.ID, store.RequestDone, resolution, p.CommandID)
+		_, _ = h.resolveRequest(cause.With(ctx, causedBy), req.ID, store.RequestDone, resolution, p.CommandID)
 		return
 	}
 	// Unrequested: hold the resource (or, if the target is unknown, automatic restarts
@@ -138,7 +139,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 		spec.resource = &store.Resource{Kind: ResourceRestarts}
 		spec.summary = fmt.Sprintf("The user ran `%s` on %s via a Syre terminal", cmd, where)
 	}
-	h.holdAfterIntervention(ctx, cause, spec)
+	h.holdAfterIntervention(ctx, causedBy, spec)
 }
 
 // pastTense renders a command verb for a sentence: stop → stopped.

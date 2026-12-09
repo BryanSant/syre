@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,7 +26,7 @@ func userCtx() context.Context {
 func orchestratorCtx(chatID string) context.Context {
 	ctx := audit.WithActor(context.Background(), "orchestrator", audit.SourceOrchestrator)
 	if chatID != "" {
-		ctx = withChatOrigin(ctx, chatID, true)
+		ctx = cause.WithChatOrigin(ctx, chatID, true)
 	}
 	return ctx
 }
@@ -959,7 +960,7 @@ func TestReleaseHoldToolAsksTheUser(t *testing.T) {
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
 	chat, open, _ := openChat(t, cs, w, b, nil)
-	hd, ok := cs.h.holdAfterIntervention(userCtx(), causeFrom(userCtx()), holdSpec{scope: store.HoldScopeMachine, workerID: "w1", summary: "The user stopped everything on box"})
+	hd, ok := cs.h.holdAfterIntervention(userCtx(), cause.From(userCtx()), holdSpec{scope: store.HoldScopeMachine, workerID: "w1", summary: "The user stopped everything on box"})
 	if !ok {
 		t.Fatal("no hold")
 	}

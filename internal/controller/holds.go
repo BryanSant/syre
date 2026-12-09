@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -218,8 +219,8 @@ type holdSpec struct {
 // holdAfterIntervention places a hold for an unrequested user intervention (cause is a
 // user action without a request correlation). An equal active hold is reused. It
 // returns the hold and whether one is in place.
-func (h *Hub) holdAfterIntervention(ctx context.Context, cause store.Cause, spec holdSpec) (store.Hold, bool) {
-	if !isUserCause(cause) || cause.RequestID != "" {
+func (h *Hub) holdAfterIntervention(ctx context.Context, causedBy store.Cause, spec holdSpec) (store.Hold, bool) {
+	if !cause.IsUser(causedBy) || causedBy.RequestID != "" {
 		return store.Hold{}, false
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -228,14 +229,14 @@ func (h *Hub) holdAfterIntervention(ctx context.Context, cause store.Cause, spec
 	}
 	hd, err := h.store.CreateHold(ctx, store.Hold{
 		ScopeKind: spec.scope, WorkerID: spec.workerID, TaskID: spec.taskID, ChatID: spec.chatID, IssueID: spec.issueID,
-		Resource: spec.resource, Summary: spec.summary, Cause: cause,
+		Resource: spec.resource, Summary: spec.summary, Cause: causedBy,
 	})
 	if err != nil {
 		h.logger.Warn("create hold failed", "err", err)
 		return store.Hold{}, false
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindHold, hd)
-	ec := cause
+	ec := causedBy
 	ec.HoldID = hd.ID
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindHold, Action: "created", Cause: ec,
@@ -301,10 +302,10 @@ func (h *Hub) releaseHold(ctx context.Context, id, note string) (store.Hold, err
 	if !hd.Active() {
 		return hd, nil
 	}
-	cause := causeFrom(ctx)
-	by := describeActor(cause)
-	if cause.ActorID != "" && isUserCause(cause) {
-		by = cause.ActorID
+	causedBy := cause.From(ctx)
+	by := cause.DescribeActor(causedBy)
+	if causedBy.ActorID != "" && cause.IsUser(causedBy) {
+		by = causedBy.ActorID
 	}
 	ok, err := h.store.ReleaseHold(context.WithoutCancel(ctx), hd.ID, by, strings.TrimSpace(note), time.Now().UTC())
 	if err != nil {
@@ -317,9 +318,9 @@ func (h *Hub) releaseHold(ctx context.Context, id, note string) (store.Hold, err
 		return hd, nil
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindHold, hd)
-	ec := cause
+	ec := causedBy
 	ec.HoldID = hd.ID
-	msg := fmt.Sprintf("Hold %s on %s released by %s", hd.SID, h.holdScopeLabel(ctx, hd), describeActor(cause))
+	msg := fmt.Sprintf("Hold %s on %s released by %s", hd.SID, h.holdScopeLabel(ctx, hd), cause.DescribeActor(causedBy))
 	if n := strings.TrimSpace(note); n != "" {
 		msg += ": " + n
 	}
@@ -704,8 +705,8 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	cause := causeFrom(ctx)
-	if !isUserCause(cause) {
+	causedBy := cause.From(ctx)
+	if !cause.IsUser(causedBy) {
 		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "only a user can place a hold"})
 		return
 	}
@@ -755,12 +756,12 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "task_id, chat_id, worker_id or issue_id is required"})
 		return
 	}
-	hd, ok := s.hub.holdAfterIntervention(ctx, cause, spec)
+	hd, ok := s.hub.holdAfterIntervention(ctx, causedBy, spec)
 	if !ok {
 		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not place the hold"})
 		return
 	}
-	s.hub.recordIntervention(ctx, cause, "hold", spec.workerID, spec.taskID, spec.chatID,
-		fmt.Sprintf("%s held %s", textutil.Capitalize(describeActor(cause)), label))
+	s.hub.recordIntervention(ctx, causedBy, "hold", spec.workerID, spec.taskID, spec.chatID,
+		fmt.Sprintf("%s held %s", textutil.Capitalize(cause.DescribeActor(causedBy)), label))
 	hubapi.WriteJSON(w, http.StatusOK, hd)
 }

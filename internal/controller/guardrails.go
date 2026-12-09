@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -251,7 +252,7 @@ func (h *Hub) throttleAfterShed(ctx context.Context, workerID string, ev *protoc
 	default:
 		reason += fmt.Sprintf(" with %d sessions running", ev.ActiveSessions)
 	}
-	if _, err := h.CreateDirective(withCause(ctx, causeGuardrails), DirectiveInput{
+	if _, err := h.CreateDirective(cause.With(ctx, causeGuardrails), DirectiveInput{
 		Kind: store.DirectiveMachineThrottle, Target: workerID, Until: &until, Reason: reason,
 		Params: store.DirectiveParams{MaxConcurrency: &capN},
 	}); err != nil {

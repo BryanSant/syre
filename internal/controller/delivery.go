@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -145,7 +146,7 @@ func eventRelevant(e store.FleetEvent) bool {
 		if e.Action == "command" {
 			return strings.Contains(e.MetaJSON, `"intervention":true`)
 		}
-		return isUserCause(e.Cause)
+		return cause.IsUser(e.Cause)
 	}
 	return false
 }
@@ -415,7 +416,7 @@ func (h *Hub) notifyOrchestrators(ctx context.Context) {
 		if !affected {
 			continue // told before its next prompt instead
 		}
-		dctx := withCause(ctx, store.Cause{Actor: store.ActorSystem, Source: "delivery", Confidence: store.ConfidenceCertain})
+		dctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "delivery", Confidence: store.ConfidenceCertain})
 		note := h.prepareNote(dctx, cs.ID)
 		if note.text == "" {
 			continue

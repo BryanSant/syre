@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -533,7 +534,7 @@ func TestReconnectForwardsUndeliveredElicitationAnswer(t *testing.T) {
 	if qid == "" {
 		t.Fatal("no question for the elicitation")
 	}
-	if _, err := th.h.answerQuestion(withCause(ctx, store.Cause{Actor: store.ActorUser}), qid, questionAnswerInput{OptionID: "lite"}); err != nil {
+	if _, err := th.h.answerQuestion(cause.With(ctx, store.Cause{Actor: store.ActorUser}), qid, questionAnswerInput{OptionID: "lite"}); err != nil {
 		t.Fatal(err)
 	}
 	if q, _ := th.st.GetQuestion(ctx, qid); q.Answer == nil || q.Answer.DeliveredAt != nil {

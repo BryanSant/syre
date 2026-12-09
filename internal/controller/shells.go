@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -130,14 +131,14 @@ func (h *Hub) killShells(ctx context.Context, taskID, chatID string, idents []pr
 	if !h.sendWorkerJSON(wc, protocol.MsgSessionShellKill, msg) {
 		return ShellActionResult{}, errors.New("the worker's send queue is full; try again")
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	what := shellsPhrase(list, n)
 	suffix := ""
 	if why != "" {
 		suffix = " " + why
 	}
-	h.recordIntervention(ctx, cause, "shell_kill", workerID, a.TaskID, a.ChatID,
-		fmt.Sprintf("%s killed %s of %s on %s%s", textutil.Capitalize(describeActor(cause)), what, label, h.workerLabel(ctx, workerID), suffix))
+	h.recordIntervention(ctx, causedBy, "shell_kill", workerID, a.TaskID, a.ChatID,
+		fmt.Sprintf("%s killed %s of %s on %s%s", textutil.Capitalize(cause.DescribeActor(causedBy)), what, label, h.workerLabel(ctx, workerID), suffix))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditShellKill, WorkerID: workerID, TaskID: a.TaskID,
 		Message: "Killed " + what + " of " + label + suffix, MetaJSON: audit.Meta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "all": len(idents) == 0, "policy": why != ""})})
 	h.resolveShellReminder(key)
@@ -200,10 +201,10 @@ func (h *Hub) AskStopShells(ctx context.Context, taskID, chatID string, idents [
 		}
 		res.Delivery = "now"
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	what := shellsPhrase(list, res.Shells)
-	h.recordIntervention(ctx, cause, "shell_ask", workerID, a.TaskID, a.ChatID,
-		fmt.Sprintf("%s asked the agent of %s to stop %s", textutil.Capitalize(describeActor(cause)), label, what))
+	h.recordIntervention(ctx, causedBy, "shell_ask", workerID, a.TaskID, a.ChatID,
+		fmt.Sprintf("%s asked the agent of %s to stop %s", textutil.Capitalize(cause.DescribeActor(causedBy)), label, what))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditShellAsk, WorkerID: workerID, TaskID: a.TaskID,
 		Message:  "Asked the agent of " + label + " to stop " + what,
 		MetaJSON: audit.Meta(map[string]any{"chat_id": a.ChatID, "pids": shellPIDs(list), "delivery": res.Delivery})})

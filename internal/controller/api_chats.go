@@ -17,6 +17,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -195,7 +196,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	s.hub.initNotesCursor(ctx, &cs)
 	if err := s.store.CreateChatSession(ctx, cs); err != nil {
 		if direct != nil {
-			_, _ = s.store.UpdateTaskStatus(ctx, direct.ID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, causeFrom(ctx))
+			_, _ = s.store.UpdateTaskStatus(ctx, direct.ID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, cause.From(ctx))
 		}
 		return cs, wrapErr(err)
 	}
@@ -455,7 +456,7 @@ func (s *Server) serveRelayedChatMCP(w http.ResponseWriter, r *http.Request, wor
 	if cs.FleetTools {
 		user, source = "orchestrator", audit.SourceOrchestrator
 	}
-	r = r.WithContext(withChatOrigin(audit.WithActor(r.Context(), user, source), cs.ID, cs.FleetTools))
+	r = r.WithContext(cause.WithChatOrigin(audit.WithActor(r.Context(), user, source), cs.ID, cs.FleetTools))
 	s.hub.chatMCPHandler(cs).ServeHTTP(w, r)
 }
 

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -137,14 +138,14 @@ func (h *Hub) chatWorkFolder(ctx context.Context, chatID string) string {
 // choose from, the chat's workspace folder (created where the work lands); for a chat
 // limited to one machine, and for everyone else, home as before.
 func (h *Hub) defaultDispatchFolder(ctx context.Context) (string, bool) {
-	o, ok := chatOriginFrom(ctx)
-	if !ok || !o.orchestrator {
+	o, ok := cause.ChatOriginFrom(ctx)
+	if !ok || !o.Orchestrator {
 		return "~", false
 	}
-	if sc := h.scopeOfChat(ctx, o.id); sc.target.Kind == store.TargetMachine {
+	if sc := h.scopeOfChat(ctx, o.ID); sc.target.Kind == store.TargetMachine {
 		return "~", false
 	}
-	return "~/" + h.chatWorkFolder(ctx, o.id), true
+	return "~/" + h.chatWorkFolder(ctx, o.ID), true
 }
 
 // --- REST ----------------------------------------------------------------------------

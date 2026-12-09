@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -33,7 +34,7 @@ var stallCause = store.Cause{Actor: store.ActorSystem, Source: "stall", Confiden
 
 // stallAct carries out one decided action.
 func (h *Hub) stallAct(ctx context.Context, cs store.ChatSession, v protocol.SessionStall, a stallAction) {
-	ctx = withCause(context.WithoutCancel(ctx), stallCause)
+	ctx = cause.With(context.WithoutCancel(ctx), stallCause)
 	switch a.kind {
 	case actNote:
 		notice := "Syre noted no progress: " + v.Facts
@@ -114,7 +115,7 @@ func (h *Hub) stallSendTurn(ctx context.Context, chatID, turnID, text string) {
 		unclaim()
 		return
 	}
-	if err := h.sendAgentChat(withCause(ctx, stallCause), cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: turnID}); err != nil {
+	if err := h.sendAgentChat(cause.With(ctx, stallCause), cs, chatSendRequest{SessionID: cs.ID, Content: text, TurnID: turnID}); err != nil {
 		h.logger.Info("stall note not delivered", "chat_id", chatID, "err", err)
 		unclaim()
 	}

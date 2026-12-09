@@ -6,119 +6,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Cause model (PRD §5.8a): every task and chat status transition, intervention and audit
-// row records who caused it (actor), through which path, how sure Syre is, and what it
-// correlates with. Causes travel in the request context; code paths without a caller
-// (worker reports, the reaper, the scheduler) pass an explicit cause.
-
-type causeKey struct{}
-
-// withCause attaches an explicit cause to ctx; it wins over the audit actor.
-func withCause(ctx context.Context, c store.Cause) context.Context {
-	return context.WithValue(ctx, causeKey{}, c)
-}
-
-type chatOriginKey struct{}
-
-// withChatOrigin records that the request came from an agent chat's MCP endpoint, so
-// dispatched tasks remember their parent chat and actions are attributed to it.
-func withChatOrigin(ctx context.Context, chatID string, orchestrator bool) context.Context {
-	return context.WithValue(ctx, chatOriginKey{}, chatOrigin{id: chatID, orchestrator: orchestrator})
-}
-
-type chatOrigin struct {
-	id           string
-	orchestrator bool
-}
-
-func chatOriginFrom(ctx context.Context) (chatOrigin, bool) {
-	o, ok := ctx.Value(chatOriginKey{}).(chatOrigin)
-	return o, ok && o.id != ""
-}
-
-// causeFrom derives the cause of an action from ctx: an explicit cause, else the agent
-// chat the request came from, else the authenticated audit actor and its path.
-func causeFrom(ctx context.Context) store.Cause {
-	if c, ok := ctx.Value(causeKey{}).(store.Cause); ok && !c.IsZero() {
-		return c
-	}
-	if o, ok := chatOriginFrom(ctx); ok {
-		if o.orchestrator {
-			return store.Cause{Actor: store.ActorOrchestrator, Source: "mcp", ActorID: o.id, Confidence: store.ConfidenceCertain}
-		}
-		return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: o.id, Confidence: store.ConfidenceCertain}
-	}
-	a, ok := audit.AttachedActor(ctx)
-	if !ok || a.User == "" {
-		return store.Cause{Actor: store.ActorSystem, Confidence: store.ConfidenceCertain}
-	}
-	switch a.Source {
-	case audit.SourceREST, audit.SourceWS:
-		return store.Cause{Actor: store.ActorUser, Source: store.SourceUI, ActorID: a.User, Confidence: store.ConfidenceCertain}
-	case audit.SourceCLI:
-		return store.Cause{Actor: store.ActorUser, Source: store.SourceCLI, ActorID: a.User, Confidence: store.ConfidenceCertain}
-	case audit.SourceOrchestrator:
-		return store.Cause{Actor: store.ActorOrchestrator, Source: "orchestrator", Confidence: store.ConfidenceCertain}
-	case audit.SourceMCP:
-		if id, ok := strings.CutPrefix(a.User, "agent-chat:"); ok {
-			return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: id, Confidence: store.ConfidenceCertain}
-		}
-		// An external MCP client (syre mcp, the /mcp endpoint) is almost always an agent.
-		return store.Cause{Actor: store.ActorAgent, Source: "mcp", ActorID: a.User, Confidence: store.ConfidenceLikely}
-	}
-	return store.Cause{Actor: store.ActorUnknown, Source: a.Source, ActorID: a.User, Confidence: store.ConfidenceUnknown}
-}
-
-// Causes of transitions nobody requested through the API.
-var (
-	causeScheduler = store.Cause{Actor: store.ActorScheduler, Source: "scheduler", Confidence: store.ConfidenceCertain}
-	causeReaper    = store.Cause{Actor: store.ActorSystem, Source: "reaper", Confidence: store.ConfidenceCertain}
-	causeWorker    = store.Cause{Actor: store.ActorSystem, Source: "worker", Confidence: store.ConfidenceCertain}
-)
-
-// isUserCause reports whether c is a user action.
-func isUserCause(c store.Cause) bool { return c.Actor == store.ActorUser }
-
-// isAutomatic reports whether an action with this cause is automatic (not the user's
-// own): holds refuse automatic actions on their scope.
-func isAutomatic(c store.Cause) bool { return c.Actor != store.ActorUser }
-
-// describeActor renders a cause as a short phrase: "the user (UI)", "the orchestrator".
-func describeActor(c store.Cause) string {
-	switch c.Actor {
-	case store.ActorUser:
-		switch c.Source {
-		case store.SourceUI:
-			return "the user via the Syre UI"
-		case store.SourceCLI:
-			return "the user via the syre CLI"
-		case store.SourceTerminal:
-			return "the user via a Syre terminal"
-		case store.SourceSSH:
-			return "the user over SSH"
-		case store.SourceOrchestrator:
-			return "the user via Orchestrator"
-		}
-		return "the user"
-	case store.ActorOrchestrator:
-		return "the orchestrator"
-	case store.ActorAgent:
-		if c.ActorID != "" {
-			return "agent " + c.ActorID
-		}
-		return "an agent"
-	case store.ActorScheduler:
-		return "the scheduler"
-	case store.ActorSystem:
-		return "Syre"
-	}
-	return "an unknown actor"
-}
+// The hub's side of the cause model (internal/cause): recording transitions with their
+// causes, and attributing what workers report.
 
 // --- recording -------------------------------------------------------------------------
 
@@ -132,7 +26,7 @@ func (h *Hub) recordFleetEvent(ctx context.Context, e store.FleetEvent) store.Fl
 		e.CreatedAt = time.Now().UTC()
 	}
 	if e.Cause.IsZero() {
-		e.Cause = causeFrom(ctx)
+		e.Cause = cause.From(ctx)
 	}
 	id, err := h.store.AppendFleetEvent(context.WithoutCancel(ctx), e)
 	if err != nil {
@@ -148,12 +42,12 @@ func (h *Hub) recordFleetEvent(ctx context.Context, e store.FleetEvent) store.Fl
 // setTaskStatus updates a task's status with its cause, records the transition in the
 // fleet timeline when the status changed, broadcasts the task and wakes waiters when it
 // became terminal. It returns the updated task.
-func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON string, exitCode *int, cause store.Cause) (store.Task, error) {
+func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON string, exitCode *int, causedBy store.Cause) (store.Task, error) {
 	ctx = context.WithoutCancel(ctx)
-	if cause.IsZero() {
-		cause = causeFrom(ctx)
+	if causedBy.IsZero() {
+		causedBy = cause.From(ctx)
 	}
-	prev, err := h.store.UpdateTaskStatus(ctx, id, status, summary, gitJSON, exitCode, cause)
+	prev, err := h.store.UpdateTaskStatus(ctx, id, status, summary, gitJSON, exitCode, causedBy)
 	if err != nil {
 		return store.Task{}, err
 	}
@@ -162,7 +56,7 @@ func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON st
 		return store.Task{}, err
 	}
 	if prev != status {
-		h.recordTaskTransition(ctx, t, prev, cause, summary)
+		h.recordTaskTransition(ctx, t, prev, causedBy, summary)
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindTask, t)
 	if prev != status && t.Status == protocol.TaskStatusRunning {
@@ -191,17 +85,17 @@ func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON st
 }
 
 // recordTaskTransition records a task status change in the fleet timeline.
-func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from string, cause store.Cause, detail string) {
+func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from string, causedBy store.Cause, detail string) {
 	label := t.SID
 	if label == "" {
 		label = t.ID
 	}
-	msg := fmt.Sprintf("Task %s (%s) %s → %s by %s", label, t.Agent, statusLabel(from), statusLabel(t.Status), describeActor(cause))
+	msg := fmt.Sprintf("Task %s (%s) %s → %s by %s", label, t.Agent, statusLabel(from), statusLabel(t.Status), cause.DescribeActor(causedBy))
 	if d := strings.TrimSpace(detail); d != "" && len(d) < 200 {
 		msg += ": " + d
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindStatus, Action: "task", Cause: cause,
+		Kind: store.EventKindStatus, Action: "task", Cause: causedBy,
 		WorkerID: t.WorkerID, TaskID: t.ID, ChatID: t.ParentChatID,
 		FromStatus: from, ToStatus: t.Status, Summary: msg,
 	})
@@ -209,11 +103,11 @@ func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from strin
 }
 
 // recordChatTransition records a chat status change in the fleet timeline.
-func (h *Hub) recordChatTransition(ctx context.Context, cs store.ChatSession, from protocol.ChatStatus, cause store.Cause) {
+func (h *Hub) recordChatTransition(ctx context.Context, cs store.ChatSession, from protocol.ChatStatus, causedBy store.Cause) {
 	h.recordFleetEvent(ctx, store.FleetEvent{
-		Kind: store.EventKindStatus, Action: "chat", Cause: cause,
+		Kind: store.EventKindStatus, Action: "chat", Cause: causedBy,
 		WorkerID: cs.WorkerID, ChatID: cs.ID, FromStatus: string(from), ToStatus: string(cs.Status),
-		Summary: fmt.Sprintf("Chat %s (%s) %s → %s by %s", cs.SID, cs.Title, statusLabel(string(from)), statusLabel(string(cs.Status)), describeActor(cause)),
+		Summary: fmt.Sprintf("Chat %s (%s) %s → %s by %s", cs.SID, cs.Title, statusLabel(string(from)), statusLabel(string(cs.Status)), cause.DescribeActor(causedBy)),
 	})
 	h.pushChatTransition(cs, from)
 }
@@ -242,7 +136,7 @@ func (h *Hub) taskCauseForWorkerStatus(t store.Task, status string, exitCode *in
 	case status == protocol.TaskStatusWaitingInput:
 		return store.Cause{Actor: store.ActorAgent, Source: "worker", ActorID: t.ID, Confidence: store.ConfidenceHigh}
 	}
-	return causeWorker
+	return cause.Worker
 }
 
 // pendingCause remembers the cause of an intervention sent to a worker until the worker
@@ -297,7 +191,7 @@ func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev proto
 	if o.fromWorker == nil {
 		// Hub-generated events (the user's message, ask_user questions, refusals) carry
 		// the caller's cause.
-		return causeFrom(ctx)
+		return cause.From(ctx)
 	}
 	agent := store.Cause{Actor: store.ActorAgent, Source: "worker", ActorID: cs.ID, Confidence: store.ConfidenceHigh}
 	switch ev.Kind {
@@ -312,5 +206,5 @@ func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev proto
 		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
 		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
-	return causeWorker
+	return cause.Worker
 }

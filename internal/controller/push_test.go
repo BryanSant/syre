@@ -17,6 +17,7 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -132,7 +133,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-1", SID: "tpush1", Agent: "claude", Title: "Fix the cache", Status: protocol.TaskStatusRunning}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler); err != nil {
+	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, cause.Scheduler); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 3*time.Second, "push", func() bool { return len(rec.all()) == 1 })
@@ -143,7 +144,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	}
 	// Scratch sessions and shells never push.
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-2", SID: "tpush2", Agent: "shell", Status: protocol.TaskStatusRunning})
-	_, _ = cs.h.setTaskStatus(ctx, "t-2", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
+	_, _ = cs.h.setTaskStatus(ctx, "t-2", protocol.TaskStatusFailed, "", "", nil, cause.Scheduler)
 	// Completed is switched off on this device.
 	if code, _ := cs.api(t, "PUT", "/api/push/prefs", map[string]any{"off": []string{"completed"}}); code != 200 {
 		t.Fatal("prefs")
@@ -166,7 +167,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 		}
 		return n
 	}
-	_, _ = cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusCompleted, "", "", nil, causeScheduler)
+	_, _ = cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusCompleted, "", "", nil, cause.Scheduler)
 	waitFor(t, 10*time.Second, "the witness's completed push", func() bool { return pushedTo(witness, "session:t-1") == 1 })
 	if pushedTo("https://push.example/one", "") != 1 {
 		t.Fatalf("pushed anyway: %+v", rec.all())
@@ -183,7 +184,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 		cs.h.mu.Unlock()
 	})
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-3", SID: "tpush3", Agent: "claude", Status: protocol.TaskStatusRunning})
-	_, _ = cs.h.setTaskStatus(ctx, "t-3", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
+	_, _ = cs.h.setTaskStatus(ctx, "t-3", protocol.TaskStatusFailed, "", "", nil, cause.Scheduler)
 	waitFor(t, 10*time.Second, "the witness's failed push", func() bool { return pushedTo(witness, "session:t-3") == 1 })
 	if pushedTo("https://push.example/one", "") != 1 {
 		t.Fatalf("pushed to a foreground device: %+v", rec.all())
@@ -196,7 +197,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	rec.code = http.StatusGone
 	rec.mu.Unlock()
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-4", SID: "tpush4", Agent: "claude", Status: protocol.TaskStatusRunning})
-	_, _ = cs.h.setTaskStatus(ctx, "t-4", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
+	_, _ = cs.h.setTaskStatus(ctx, "t-4", protocol.TaskStatusFailed, "", "", nil, cause.Scheduler)
 	waitFor(t, 3*time.Second, "gone subscription dropped", func() bool {
 		subs, _ := cs.st.ListPushSubscriptions(ctx)
 		return len(subs) == 0
@@ -390,7 +391,7 @@ func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
 	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-1", SID: "tdesk1", Agent: "claude", Title: "Fix the cache", Status: protocol.TaskStatusRunning}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler); err != nil {
+	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, cause.Scheduler); err != nil {
 		t.Fatal(err)
 	}
 	if n := next(3 * time.Second); n["category"] != "waiting" || n["url"] != "/work/tdesk1" || n["tag"] != "session:t-1" {
@@ -400,7 +401,7 @@ func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
 	c.mu.Lock()
 	c.foreground = true
 	c.mu.Unlock()
-	_, _ = cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
+	_, _ = cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusFailed, "", "", nil, cause.Scheduler)
 	if n := next(300 * time.Millisecond); n != nil {
 		t.Fatalf("delivered to a focused window: %+v", n)
 	}

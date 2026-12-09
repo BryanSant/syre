@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -435,7 +436,7 @@ func (h *Hub) stallAllowWait(ctx context.Context, chatID string, minutes int, re
 	until := w.Until
 	h.stalls.mu.Unlock()
 	h.stallSave(ctx, chatID)
-	ctx = withCause(ctx, store.Cause{Actor: store.ActorOrchestrator, Source: "stall", Confidence: store.ConfidenceCertain})
+	ctx = cause.With(ctx, store.Cause{Actor: store.ActorOrchestrator, Source: "stall", Confidence: store.ConfidenceCertain})
 	h.stallAudit(ctx, cs, AuditStallWait, fmt.Sprintf("The Orchestrator allowed chat %s to wait %d more minutes (until %s)", cs.SID, minutes, clockHHMM(until)), view,
 		map[string]any{"allow_minutes": minutes})
 	h.stallNotice(ctx, chatID, fmt.Sprintf("The Orchestrator allowed this session to wait until %s.", clockHHMM(until)))

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -203,7 +204,7 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	ctx = context.WithoutCancel(ctx)
 	cs, out, ok := h.emitChatEventLocked(ctx, chatID, ev, o)
 	if ok && out.Kind == protocol.EventUserMessage && cs.QuestionID == "" {
-		h.closeProseQuestionsOnTurnStart(ctx, chatID, out.Text, causeFrom(ctx))
+		h.closeProseQuestionsOnTurnStart(ctx, chatID, out.Text, cause.From(ctx))
 	}
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
 		h.detectAndCreateProseQuestion(ctx, cs, out)
@@ -273,7 +274,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		// The attempt is recorded before the task ends, as for a PTY task (onTaskStatus):
 		// whoever sees the task end (wait_for, a status poll) finds its attempt.
 		h.recordAdHocAttempt(ctx, t, cs.WorkerID, chatTaskDigest(cs, ev, summary), status, nil)
-		if updated, err := h.setTaskStatus(ctx, t.ID, status, summary, "", nil, causeFrom(ctx)); err == nil {
+		if updated, err := h.setTaskStatus(ctx, t.ID, status, summary, "", nil, cause.From(ctx)); err == nil {
 			h.notifyTaskDone(updated)
 		}
 	case protocol.EventError:
@@ -285,7 +286,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			msg = strings.TrimSpace(ev.Error.Message)
 		}
 		h.recordAdHocAttempt(ctx, t, cs.WorkerID, chatTaskDigest(cs, ev, msg), protocol.TaskStatusFailed, nil)
-		if updated, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, msg, "", nil, causeFrom(ctx)); err == nil {
+		if updated, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, msg, "", nil, cause.From(ctx)); err == nil {
 			h.notifyTaskDone(updated)
 		}
 	case protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta,
@@ -1340,7 +1341,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			hosted := h.slotHolders(ctx)[w.ID]
 			delete(hosted, cs.TaskID)
 			delete(hosted, cs.ID)
-			automatic := work == protocol.WorkIssue || isAutomatic(causeFrom(ctx))
+			automatic := work == protocol.WorkIssue || cause.IsAutomatic(cause.From(ctx))
 			v, by := h.policyViolation(ctx, w, work, len(hosted), chatSubject(cs.ID), automatic)
 			if v != nil {
 				e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s: %s", w.Name, v.Message), Retryable: true}
@@ -1811,21 +1812,21 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 		return errors.New("chat.control applies to agent chats only")
 	}
 	if req.Cancel {
-		cause := causeFrom(ctx)
+		causedBy := cause.From(ctx)
 		if cs.Status == protocol.ChatStatusSuspended {
 			// A frozen engine can't act on the interrupt: thaw it first.
 			if cs, err = h.resumeChat(ctx, cs); err != nil {
 				return err
 			}
 		}
-		h.setPendingCause("chat:"+cs.ID, string(protocol.ChatStatusCancelled), cause)
+		h.setPendingCause("chat:"+cs.ID, string(protocol.ChatStatusCancelled), causedBy)
 		h.resolveAsks(cs.ID, "the user cancelled the turn", true)
 		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, protocol.AgentChatControl{ChatID: cs.ID, Cancel: true})
 		}
 		if cs.Status.Busy() {
-			h.recordIntervention(ctx, cause, "stop_turn", cs.WorkerID, "", cs.ID,
-				fmt.Sprintf("%s stopped the running turn of chat %s (%s)", textutil.Capitalize(describeActor(cause)), cs.SID, cs.Title))
+			h.recordIntervention(ctx, causedBy, "stop_turn", cs.WorkerID, "", cs.ID,
+				fmt.Sprintf("%s stopped the running turn of chat %s (%s)", textutil.Capitalize(cause.DescribeActor(causedBy)), cs.SID, cs.Title))
 		}
 	}
 	var p ChatSettingsPatch

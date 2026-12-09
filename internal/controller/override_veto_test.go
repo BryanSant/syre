@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -232,7 +233,7 @@ func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	hd, ok := cs.h.holdAfterIntervention(userCtx(), causeFrom(userCtx()), holdSpec{scope: store.HoldScopeMachine, workerID: "w1", summary: "The user stopped everything on box"})
+	hd, ok := cs.h.holdAfterIntervention(userCtx(), cause.From(userCtx()), holdSpec{scope: store.HoldScopeMachine, workerID: "w1", summary: "The user stopped everything on box"})
 	if !ok {
 		t.Fatal("no hold")
 	}

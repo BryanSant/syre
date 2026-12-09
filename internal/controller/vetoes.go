@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -205,13 +206,13 @@ func (h *Hub) dismissVeto(ctx context.Context, id string) (store.Veto, error) {
 	if err != nil {
 		return v, err
 	}
-	cause := causeFrom(ctx)
-	if !isUserCause(cause) {
+	causedBy := cause.From(ctx)
+	if !cause.IsUser(causedBy) {
 		return v, errors.New("only the user can dismiss a veto")
 	}
-	by := describeActor(cause)
-	if cause.ActorID != "" {
-		by = cause.ActorID
+	by := cause.DescribeActor(causedBy)
+	if causedBy.ActorID != "" {
+		by = causedBy.ActorID
 	}
 	ok, err := h.store.DismissVeto(context.WithoutCancel(ctx), v.ID, by, time.Now().UTC())
 	if err != nil {

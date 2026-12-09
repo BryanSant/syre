@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -293,7 +294,7 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 	}
 	h.setProjectAutopilotFinished(proj.ID, false)
 
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	auditAction := audit.AutopilotPause
 	eventAction := "autopilot_pause"
 	verb := "paused"
@@ -302,7 +303,7 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 		eventAction = "autopilot_play"
 		verb = "started"
 	}
-	msg := fmt.Sprintf("%s %s autopilot for project %s (%s)", textutil.Capitalize(describeActor(cause)), verb, proj.Name, proj.SID)
+	msg := fmt.Sprintf("%s %s autopilot for project %s (%s)", textutil.Capitalize(cause.DescribeActor(causedBy)), verb, proj.Name, proj.SID)
 	meta := audit.Meta(map[string]any{
 		"scope":        "project",
 		"project_id":   proj.ID,
@@ -318,7 +319,7 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind:     store.EventKindAction,
 		Action:   eventAction,
-		Cause:    cause,
+		Cause:    causedBy,
 		Summary:  msg,
 		MetaJSON: meta,
 	})
@@ -342,7 +343,7 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 		h.clearAllAutopilotFinished()
 	}
 
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	auditAction := audit.AutopilotPause
 	eventAction := "autopilot_global_pause"
 	verb := "paused"
@@ -351,7 +352,7 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 		eventAction = "autopilot_global_play"
 		verb = "started"
 	}
-	msg := fmt.Sprintf("%s %s global autopilot", textutil.Capitalize(describeActor(cause)), verb)
+	msg := fmt.Sprintf("%s %s global autopilot", textutil.Capitalize(cause.DescribeActor(causedBy)), verb)
 	meta := audit.Meta(map[string]any{
 		"scope": "global",
 		"play":  play,
@@ -364,7 +365,7 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind:     store.EventKindAction,
 		Action:   eventAction,
-		Cause:    cause,
+		Cause:    causedBy,
 		Summary:  msg,
 		MetaJSON: meta,
 	})
@@ -395,7 +396,7 @@ func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) bo
 	h.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	h.broadcastAutopilotUpdate(wctx)
 
-	sysCtx := withCause(
+	sysCtx := cause.With(
 		audit.WithActor(wctx, "system", "autopilot"),
 		store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain},
 	)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -36,7 +37,7 @@ func (h *Hub) recordAudit(ctx context.Context, e store.AuditEvent) {
 		e.CreatedAt = time.Now().UTC()
 	}
 	if e.Cause == nil {
-		c := causeFrom(ctx)
+		c := cause.From(ctx)
 		e.Cause = &c
 	}
 	// Record even if the request context was canceled right after the action.
@@ -238,21 +239,21 @@ func (s *Server) setControl(w http.ResponseWriter, r *http.Request, tgt controlT
 		ev.MetaJSON = audit.Meta(map[string]any{"chat_id": tgt.chatID, "chat_sid": tgt.sid})
 	}
 	s.hub.recordAudit(ctx, ev)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	where := s.hub.workerLabel(ctx, tgt.workerID)
 	told := cmp.Or(tgt.chatID, tgt.parentChatID)
 	if enabled {
 		defer s.hub.beginDeliveryBatch()()
-		s.hub.recordIntervention(ctx, cause, "take_control", tgt.workerID, tgt.taskID, told,
-			fmt.Sprintf("%s took control of %s %s (%s) on %s", textutil.Capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
-		if hd, ok := s.hub.holdAfterIntervention(ctx, cause, holdSpec{scope: store.HoldScopeSession, workerID: tgt.workerID,
+		s.hub.recordIntervention(ctx, causedBy, "take_control", tgt.workerID, tgt.taskID, told,
+			fmt.Sprintf("%s took control of %s %s (%s) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), tgt.noun, tgt.sid, tgt.agent, where))
+		if hd, ok := s.hub.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeSession, workerID: tgt.workerID,
 			taskID: tgt.taskID, chatID: tgt.chatID, summary: fmt.Sprintf("The user took control of %s %s on %s", tgt.noun, tgt.sid, where)}); ok {
 			resp["hold_id"] = hd.ID
 			resp["hold_sid"] = hd.SID
 		}
 	} else {
-		s.hub.recordIntervention(ctx, cause, "release_control", tgt.workerID, tgt.taskID, told,
-			fmt.Sprintf("%s handed %s %s (%s) on %s back", textutil.Capitalize(describeActor(cause)), tgt.noun, tgt.sid, tgt.agent, where))
+		s.hub.recordIntervention(ctx, causedBy, "release_control", tgt.workerID, tgt.taskID, told,
+			fmt.Sprintf("%s handed %s %s (%s) on %s back", textutil.Capitalize(cause.DescribeActor(causedBy)), tgt.noun, tgt.sid, tgt.agent, where))
 		if tgt.chatID != "" {
 			s.hub.releaseSessionHolds(ctx, "", tgt.chatID, "handed back by the user")
 		}

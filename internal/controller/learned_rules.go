@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -175,7 +176,7 @@ func (h *Hub) learnPlacementRule(ctx context.Context, a store.Attempt, workKey, 
 		h.logger.Warn("learned placement rule not stored", "work_key", key, "err", err)
 		return
 	}
-	h.recordAudit(withCause(ctx, causeScheduler), store.AuditEvent{Action: AuditPlacementRuleCreate, WorkerID: a.WorkerID, TaskID: a.TaskID,
+	h.recordAudit(cause.With(ctx, cause.Scheduler), store.AuditEvent{Action: AuditPlacementRuleCreate, WorkerID: a.WorkerID, TaskID: a.TaskID,
 		Message: textutil.Clip(fmt.Sprintf("Learned placement rule %s: prefer %s %s for work key %s until %s: %s", rule.ID, kind, target, key,
 			exp.Format(time.DateOnly), ev.Summary), 500),
 	})
@@ -216,7 +217,7 @@ func (h *Hub) endLearnedRule(ctx context.Context, r store.PlacementRule, why str
 	if err := h.store.EndPlacementRule(ctx, r.ID, h.directiveClock().UTC()); err != nil {
 		return
 	}
-	h.recordAudit(withCause(ctx, causeScheduler), store.AuditEvent{Action: AuditPlacementRuleEnd,
+	h.recordAudit(cause.With(ctx, cause.Scheduler), store.AuditEvent{Action: AuditPlacementRuleEnd,
 		Message: textutil.Clip(fmt.Sprintf("Ended learned placement rule %s (prefer %s %s for %s): %s", r.ID, r.TargetKind, r.Target, r.ScopeValue, why), 500)})
 	h.kickScheduler()
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/branchtpl"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/textutil"
 
@@ -392,12 +393,12 @@ func (h *Hub) writeFleetSetting(ctx context.Context, key, value, what string) er
 		return err
 	}
 	recordSettingsAudit(ctx, h, map[string]string{key: value})
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind:     store.EventKindAction,
 		Action:   fleetSettingAction,
-		Cause:    cause,
-		Summary:  fmt.Sprintf("%s changed %s", textutil.Capitalize(describeActor(cause)), what),
+		Cause:    causedBy,
+		Summary:  fmt.Sprintf("%s changed %s", textutil.Capitalize(cause.DescribeActor(causedBy)), what),
 		MetaJSON: audit.Meta(map[string]any{"key": key}),
 	})
 	if !h.fleetPaused(ctx) {

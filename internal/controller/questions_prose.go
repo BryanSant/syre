@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -638,7 +639,7 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 // starts, and expires any abandoned ask_user questions when the user sends a new message.
 // A direct user reply marks prose questions answered (delivered via chat); a system-initiated
 // turn expires prose questions.
-func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text string, cause store.Cause) {
+func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text string, causedBy store.Cause) {
 	ctx = context.WithoutCancel(ctx)
 	h.questions.mu.Lock()
 	existing, err := h.store.ListQuestions(ctx, store.QuestionFilter{
@@ -651,7 +652,7 @@ func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text s
 		return
 	}
 	now := time.Now().UTC()
-	userReply := strings.TrimSpace(text) != "" && cause.Actor != store.ActorSystem
+	userReply := strings.TrimSpace(text) != "" && causedBy.Actor != store.ActorSystem
 	var closed []store.Question
 	for _, q := range existing {
 		switch {
@@ -659,7 +660,7 @@ func (h *Hub) closeProseQuestionsOnTurnStart(ctx context.Context, chatID, text s
 			if userReply {
 				q.Status = store.QuestionAnswered
 				q.Answer = &store.QuestionAnswer{
-					By:          cause,
+					By:          causedBy,
 					At:          now,
 					Text:        strings.TrimSpace(text),
 					Delivery:    store.DeliveryChat,
@@ -710,7 +711,7 @@ func isQuestionDismissible(q store.Question) bool {
 // without messaging the agent and records dismissal telemetry.
 func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
 	if err != nil {
@@ -738,10 +739,10 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind:     store.EventKindQuestion,
 		Action:   "dismissed",
-		Cause:    cause,
+		Cause:    causedBy,
 		WorkerID: q.WorkerID,
 		ChatID:   q.ChatID,
-		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", textutil.Capitalize(describeActor(cause)), kindLabel, q.SID, textutil.Clip(q.Prompt, 120)),
+		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", textutil.Capitalize(cause.DescribeActor(causedBy)), kindLabel, q.SID, textutil.Clip(q.Prompt, 120)),
 		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
 	})
 	return q, nil
@@ -768,7 +769,7 @@ func (h *Hub) deliverProseAnswer(ctx context.Context, q store.Question) {
 	if content == "" {
 		return
 	}
-	dctx := withCause(ctx, cur.Answer.By)
+	dctx := cause.With(ctx, cur.Answer.By)
 	if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: content}); err != nil {
 		h.logger.Warn("prose question answer delivery failed; it goes with the chat's next prompt", "question", cur.SID, "chat_id", cs.ID, "err", err)
 		if back, ok := h.unclaimDelivery(ctx, cur.ID, store.DeliveryChat); ok {

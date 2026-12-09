@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -23,10 +24,10 @@ func TestTaskMCPEndsWithTheTask(t *testing.T) {
 	}
 	a, _ := cs.h.ensureTaskMCPServer("w1", "t-mcp-a")
 	b, _ := cs.h.ensureTaskMCPServer("w1", "t-mcp-b")
-	if _, err := cs.h.setTaskStatus(ctx, "t-mcp-a", protocol.TaskStatusCompleted, "", "", nil, causeScheduler); err != nil {
+	if _, err := cs.h.setTaskStatus(ctx, "t-mcp-a", protocol.TaskStatusCompleted, "", "", nil, cause.Scheduler); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.st.UpdateTaskStatus(ctx, "t-mcp-b", protocol.TaskStatusCanceled, "", "", nil, causeScheduler); err != nil {
+	if _, err := cs.st.UpdateTaskStatus(ctx, "t-mcp-b", protocol.TaskStatusCanceled, "", "", nil, cause.Scheduler); err != nil {
 		t.Fatal(err)
 	}
 	cs.h.sweepTaskMCP(ctx)

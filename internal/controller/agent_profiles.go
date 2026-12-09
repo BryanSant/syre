@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -523,12 +524,12 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 		ProfileID: profileRef,
 		UpdatedAt: time.Now().UTC(),
 	}
-	cause := h.orchestratorPolicyCause(ctx)
-	ctx = withCause(context.WithoutCancel(ctx), cause)
+	causedBy := h.orchestratorPolicyCause(ctx)
+	ctx = cause.With(context.WithoutCancel(ctx), causedBy)
 	if err := h.store.UpsertAgentSetupBinding(ctx, b); err != nil {
 		return SetPolicyResult{}, err
 	}
-	msg := fmt.Sprintf("%s set agent.setup on %s/%s: mode=%s profile=%s", textutil.Capitalize(describeActor(cause)), scopeType, scopeID, mode, profileRef)
+	msg := fmt.Sprintf("%s set agent.setup on %s/%s: mode=%s profile=%s", textutil.Capitalize(cause.DescribeActor(causedBy)), scopeType, scopeID, mode, profileRef)
 	if r := strings.TrimSpace(in.Reason); r != "" {
 		msg += ": " + r
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -395,7 +396,7 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	if d.Provenance != store.ProvenanceUser || d.Actor != "local" || d.Params.Fallback != "claude" || !strings.Contains(res.Message, "the user via Orchestrator") {
 		t.Fatalf("applied: %+v %q", d, res.Message)
 	}
-	if got := describeActor(th.h.orchestratorPolicyCause(orchestratorCtx(""))); got != "the user via Orchestrator" {
+	if got := cause.DescribeActor(th.h.orchestratorPolicyCause(orchestratorCtx(""))); got != "the user via Orchestrator" {
 		t.Fatalf("describeActor: %q", got)
 	}
 	evs, err := th.st.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindDirective, Limit: 10})

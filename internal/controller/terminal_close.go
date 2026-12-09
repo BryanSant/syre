@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -41,19 +42,19 @@ func (s *FleetService) CloseTerminal(ctx context.Context, taskID string) (Action
 	if protocol.IsTerminalTaskStatus(t.Status) {
 		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
 	}
-	cause := causeFrom(ctx)
+	causedBy := cause.From(ctx)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditTaskClose, WorkerID: t.WorkerID, TaskID: t.ID,
 		Message: fmt.Sprintf("Closed terminal %s on %s", t.SID, h.workerLabel(ctx, t.WorkerID))})
 	if t.Status == protocol.TaskStatusQueued {
-		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCanceled, "closed", "", nil, cause)
+		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCanceled, "closed", "", nil, causedBy)
 		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
-	h.setPendingCause(t.ID, protocol.TaskStatusCanceled, cause)
+	h.setPendingCause(t.ID, protocol.TaskStatusCanceled, causedBy)
 	h.mu.RLock()
 	wc := h.workerForTaskLocked(t.ID)
 	h.mu.RUnlock()
 	if wc == nil || !h.sendWorkerJSON(wc, protocol.MsgTaskCancel, protocol.TaskCancelPayload{TaskID: t.ID, Hangup: true}) {
-		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCanceled, "closed (machine unreachable)", "", nil, cause)
+		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCanceled, "closed (machine unreachable)", "", nil, causedBy)
 		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 	ev := store.TaskEvent{TaskID: t.ID, Kind: "control", Message: "Terminal closed", CreatedAt: time.Now().UTC()}
