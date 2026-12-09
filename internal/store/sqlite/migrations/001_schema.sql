@@ -254,6 +254,7 @@ CREATE TABLE external_refs (
     PRIMARY KEY (issue_id, tracker, external_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_external_refs_lookup ON external_refs(tracker, external_id);
+CREATE INDEX idx_external_refs_external_id ON external_refs(LOWER(external_id));
 
 -- External trackers synced into a project's work (docs/design/work.md#tracker-sync).
 -- id is also the tracker name stored in external_refs.tracker.

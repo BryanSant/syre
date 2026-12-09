@@ -194,6 +194,18 @@ func TestIssueSlugAndExternalID(t *testing.T) {
 			t.Fatalf("GetIssueByRef(%q) = %v, %v; want %s", q, found.ID, err, tk2.ID)
 		}
 	}
+	// An external ID with a non-ASCII letter is found by its own spelling: the ref is
+	// folded the way SQLite folds the column (ASCII only).
+	tk3, err := st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Kind: store.IssueKindFeature, Title: "Umlaut", ExternalID: "ÄRGER-7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"ÄRGER-7", "Ärger-7", "ÄRGER-7-some-slug"} {
+		found, err := st.GetIssueByRef(ctx, q)
+		if err != nil || found.ID != tk3.ID {
+			t.Fatalf("GetIssueByRef(%q) = %v, %v; want %s", q, found.ID, err, tk3.ID)
+		}
+	}
 }
 
 // Lookup order: an exact external ID wins over reading the same text as a Syre ID plus a

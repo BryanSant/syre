@@ -1669,16 +1669,17 @@ func (s *SQLiteStore) GetIssueByRef(ctx context.Context, ref string) (store.Issu
 	if raw == "" {
 		return store.Issue{}, store.ErrNotFound
 	}
-	lowRaw := strings.ToLower(raw)
+	// External IDs are compared as SQLite's LOWER folds them (ASCII only), on both sides:
+	// Go's Unicode-aware ToLower would miss an ID with a non-ASCII letter.
 	// 1. UUID or exact SID.
 	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT `+issueColumns+` FROM issues WHERE id = ? OR sid = ?`, raw, ids.Normalize(raw)); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
 	// 2. Exact external ID: the issue's own, then a synced external ref's.
-	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT `+issueColumns+` FROM issues WHERE external_id != '' AND LOWER(external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT `+issueColumns+` FROM issues WHERE external_id != '' AND LOWER(external_id) = LOWER(?)`, raw); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
-	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT DISTINCT `+issueColumnsAliased+` FROM issues t JOIN external_refs r ON r.issue_id = t.id WHERE LOWER(r.external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT DISTINCT `+issueColumnsAliased+` FROM issues t JOIN external_refs r ON r.issue_id = t.id WHERE LOWER(r.external_id) = LOWER(?)`, raw); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
 	if !strings.Contains(raw, "-") {
@@ -1697,16 +1698,16 @@ func (s *SQLiteStore) GetIssueByRef(ctx context.Context, ref string) (store.Issu
 	// with a stale slug would (IMPACT-5-jira-issue is the issue IMPACT-5, not IMPACT).
 	if tk, err := s.oneIssueByRef(ctx, raw, `
 		SELECT `+issueColumns+` FROM issues
-		WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-'
+		WHERE external_id != '' AND SUBSTR(LOWER(?1), 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-'
 		  AND LENGTH(external_id) = (SELECT MAX(LENGTH(external_id)) FROM issues
-		      WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+		      WHERE external_id != '' AND SUBSTR(LOWER(?1), 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, raw); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
 	if tk, err := s.oneIssueByRef(ctx, raw, `
 		SELECT DISTINCT `+issueColumnsAliased+` FROM issues t JOIN external_refs r ON r.issue_id = t.id
-		WHERE r.external_id != '' AND SUBSTR(?1, 1, LENGTH(r.external_id) + 1) = LOWER(r.external_id) || '-'
+		WHERE r.external_id != '' AND SUBSTR(LOWER(?1), 1, LENGTH(r.external_id) + 1) = LOWER(r.external_id) || '-'
 		  AND LENGTH(r.external_id) = (SELECT MAX(LENGTH(external_id)) FROM external_refs
-		      WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+		      WHERE external_id != '' AND SUBSTR(LOWER(?1), 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, raw); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
 	// 5. SID with a stale slug.
