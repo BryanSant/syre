@@ -405,3 +405,14 @@ func TestPiClassifyErr(t *testing.T) {
 		}
 	}
 }
+
+// Pi runs under the same guard as every other chat engine: owned by the chat for shed
+// and OOM attribution, in the project's container.
+func TestPiProcessUsesChatGuard(t *testing.T) {
+	ctr := &protocol.ContainerSpec{Image: "img"}
+	s := &piSession{eng: NewPiEngine().(*piEngine), acct: fakePiAccount(t), opts: protocol.AgentChatOpen{ChatID: "c1", Agent: "pi", Container: ctr}}
+	g := s.procSpec("").Guard
+	if g == nil || g.Owner != "c1" || g.Kind != protocol.ShedSessionChat || g.Container != ctr {
+		t.Fatalf("guard = %+v", g)
+	}
+}

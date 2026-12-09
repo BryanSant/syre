@@ -26,7 +26,6 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/digest"
-	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
@@ -300,27 +299,29 @@ func piMCPExtensionSource(servers []protocol.AgentMCPServer) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// procSpec is how the session's Pi process is launched; ext is the MCP extension's
+// path, "" for none. The guard is every chat engine's: its container, shed priority
+// and OOM attribution.
+func (s *piSession) procSpec(ext string) ProcSpec {
+	args := s.buildArgs(s.sessionID)
+	if ext != "" {
+		args = append(args, "--extension", ext)
+	}
+	return ProcSpec{
+		Binary: s.eng.binary(s.acct),
+		Args:   args,
+		Dir:    s.opts.Cwd,
+		Env:    s.acct.Env,
+		Guard:  chatGuard(s.opts),
+	}
+}
+
 func (s *piSession) startProcess(ctx context.Context) error {
 	ext, err := s.writeMCPExtension()
 	if err != nil {
 		return err
 	}
-	env := s.acct.Env
-	var gs *launch.Spec
-	if s.opts.Container != nil {
-		gs = &launch.Spec{}
-	}
-	args := s.buildArgs(s.sessionID)
-	if ext != "" {
-		args = append(args, "--extension", ext)
-	}
-	proc, err := StartProc(ProcSpec{
-		Binary: s.eng.binary(s.acct),
-		Args:   args,
-		Dir:    s.opts.Cwd,
-		Env:    env,
-		Guard:  gs,
-	})
+	proc, err := StartProc(s.procSpec(ext))
 	if err != nil {
 		return err
 	}
