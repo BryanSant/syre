@@ -417,7 +417,16 @@ export function SettingsModal(props: SettingsModalProps) {
         </button>
       </div>
 
-      <form onSubmit={(e) => void save(e)} class="flex-1 min-h-0 flex flex-col fs-12">
+      <form
+        onSubmit={(e) => {
+          // Sections embed their own forms (environments, registries); their submits
+          // bubble here and are theirs, not the hub settings'.
+          if (e.target !== e.currentTarget) return;
+          void save(e);
+        }}
+        class="flex-1 min-h-0 flex flex-col fs-12"
+        data-testid="settings-form"
+      >
         <div class="flex-1 min-h-0 flex">
           {/* Section nav: md and up; phones keep the single scrolling column (SYR-KD02Y) */}
           <nav

@@ -74,4 +74,20 @@ describe('SettingsModal', () => {
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(update.mock.calls[0][0]).toMatchObject({ default_account_id: 'claude2', default_model: '' });
   });
+
+  it('leaves a section\'s own form submit to that section', async () => {
+    const update = vi.spyOn(app.api, 'updateSettings');
+    open();
+    const model = (await screen.findByLabelText('Default model')) as HTMLSelectElement;
+    await waitFor(() => expect(model.value).toBe('opus'));
+    fireEvent.change(model, { target: { value: 'sonnet' } });
+    await waitFor(() => expect(screen.getByTestId('settings-save')).not.toBeDisabled());
+    // A section's editor form inside the settings form, as Environments and Registries mount.
+    const inner = document.createElement('form');
+    inner.addEventListener('submit', (e) => e.preventDefault());
+    screen.getByTestId('settings-form').append(inner);
+    fireEvent.submit(inner);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(update).not.toHaveBeenCalled();
+  });
 });
