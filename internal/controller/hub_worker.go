@@ -49,6 +49,26 @@ func (h *Hub) disconnectWorkerWith(workerID string, code int, reason string) {
 	}
 }
 
+// linkSession is the state the phases of one syred connection share: the connection
+// and its context, the goroutines that serve it, the hello it opened with, the worker
+// it registered as, and its liveness watch.
+type linkSession struct {
+	conn   *websocket.Conn
+	ctx    context.Context // the connection's context: canceled when the link ends
+	cancel context.CancelFunc
+	wg     sync.WaitGroup // the link watch and writer goroutines, and the work they start
+
+	helloEnv protocol.Envelope
+	helloAt  time.Time
+	hello    protocol.WorkerHelloPayload
+
+	wc     *workerConn
+	worker store.Worker
+
+	lv   *linkwatch.Liveness
+	dead atomic.Bool // the link watch found the link dead
+}
+
 // ServeWorkerConn handles a single authenticated syred WebSocket connection until disconnect.
 // netConn is the connection conn runs on: closing it ends conn at once (hub shutdown).
 func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn io.Closer) {
@@ -58,36 +78,84 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	}
 	defer release()
 	conn.SetReadLimit(20 * 1024 * 1024)
-	var connWG sync.WaitGroup
-	defer connWG.Wait()
-	connCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(h.ctx, cancel)()
+	ls := &linkSession{conn: conn}
+	defer ls.wg.Wait()
+	ls.ctx, ls.cancel = context.WithCancel(ctx)
+	defer ls.cancel()
+	defer context.AfterFunc(h.ctx, ls.cancel)()
 
-	// Expect worker.hello as the first message.
-	helloCtx, helloCancel := context.WithTimeout(connCtx, 15*time.Second)
+	if !h.readHello(ctx, ls) {
+		return
+	}
+
+	// hello.Worker.ID is syred's persistent UUID: the workers.id. Its identity lock
+	// keeps two simultaneous hellos for the same identity from both taking the slot.
+	identityMu := h.identityLock(ls.hello.Worker.ID)
+	identityMu.Lock()
+	if !h.supersedeExistingConn(ctx, ls.hello.Worker.ID) {
+		identityMu.Unlock()
+		h.logger.Warn("rejecting duplicate syred connection; the existing one is still alive",
+			"worker_id", ls.hello.Worker.ID, "name", ls.hello.Worker.Name)
+		_ = conn.Close(websocket.StatusTryAgainLater, "another syred with this identity is connected") // dropping the link: a failed close handshake changes nothing
+		return
+	}
+
+	ls.wc = h.newWorkerConn(ctx, ls)
+	// From here until the connection is done, its link resolves to wc for the hub
+	// parts' message handlers and link hooks.
+	h.dispatch.attach(ls.wc)
+	defer h.dispatch.detach(ls.wc)
+	// The hello was stamped just before it was written: the first skew sample.
+	h.observeSkew(ls.wc, ls.helloEnv, ls.helloAt)
+
+	h.registerWorkerRow(ctx, ls)
+	prevConn := h.installConn(ls)
+	identityMu.Unlock()
+	h.closeSupersededConn(prevConn, ls.wc)
+
+	// The daemon's spool: tell it where to resume (hub_spool.go). A machine that
+	// re-attached ends its wake grace (hub_wake.go).
+	h.startSpool(ctx, ls.ctx, ls.wc, ls.hello)
+	h.sleepWake.attach(ls.wc.id)
+
+	readopted := h.readoptTasks(ctx, ls)
+	h.reconcileMissingTasks(ctx, ls)
+	h.announceLink(ctx, ls, readopted)
+
+	h.startLinkWatch(ls)
+	h.startWriter(ls)
+	h.readLoop(ctx, ls)
+	h.onLinkClosed(ctx, ls)
+}
+
+// readHello reads the connection's first message, which must be a worker.hello that
+// carries machine facts and names the machine the connection is bound to, into ls. It
+// closes the connection and reports false otherwise.
+func (h *Hub) readHello(ctx context.Context, ls *linkSession) bool {
+	conn := ls.conn
+	helloCtx, helloCancel := context.WithTimeout(ls.ctx, 15*time.Second)
 	msgType, raw, err := conn.Read(helloCtx)
 	helloCancel()
-	helloAt := time.Now()
+	ls.helloAt = time.Now()
 	if err != nil || msgType != websocket.MessageText {
 		_ = conn.Close(websocket.StatusProtocolError, "expected worker.hello") // dropping the link: a failed close handshake changes nothing
-		return
+		return false
 	}
 	env, err := protocol.DecodeEnvelope(raw)
 	if err != nil || env.Type != protocol.MsgWorkerHello {
 		_ = conn.Close(websocket.StatusProtocolError, "expected worker.hello") // dropping the link: a failed close handshake changes nothing
-		return
+		return false
 	}
 	hello, err := protocol.DecodePayload[protocol.WorkerHelloPayload](env)
 	if err != nil || hello.Worker.ID == "" {
 		_ = conn.Close(websocket.StatusProtocolError, "invalid worker.hello") // dropping the link: a failed close handshake changes nothing
-		return
+		return false
 	}
 	// Admission derives a machine's headroom from these facts.
 	if f := hello.Worker.Facts; f == nil || (f.CPUCores <= 0 && f.RAMTotalMB <= 0) {
 		h.logger.Error("rejecting syred: worker.hello carries no machine facts", "worker_id", hello.Worker.ID, "name", hello.Worker.Name)
 		_ = conn.Close(websocket.StatusProtocolError, "worker.hello carries no machine facts") // dropping the link: a failed close handshake changes nothing
-		return
+		return false
 	}
 
 	// A connection is bound to exactly one machine (its credential's, or the one the
@@ -96,79 +164,74 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		h.logger.Warn("rejecting syred: hello names another machine",
 			"bound", b.workerID, "credential", b.credSID, "via", b.via, "claimed", hello.Worker.ID)
 		_ = conn.Close(websocket.StatusPolicyViolation, "connection belongs to another machine") // dropping the link: a failed close handshake changes nothing
-		return
+		return false
 	}
+	ls.helloEnv, ls.hello = env, hello
+	return true
+}
 
-	// hello.Worker.ID is syred's persistent UUID: the workers.id. Its identity lock
-	// keeps two simultaneous hellos for the same identity from both taking the slot.
-	identityMu := h.identityLock(hello.Worker.ID)
-	identityMu.Lock()
-	if !h.supersedeExistingConn(ctx, hello.Worker.ID) {
-		identityMu.Unlock()
-		h.logger.Warn("rejecting duplicate syred connection; the existing one is still alive",
-			"worker_id", hello.Worker.ID, "name", hello.Worker.Name)
-		_ = conn.Close(websocket.StatusTryAgainLater, "another syred with this identity is connected") // dropping the link: a failed close handshake changes nothing
-		return
-	}
-
+// newWorkerConn builds the hub's view of the link ls's hello opened: the machine it
+// names, the transport it came over, and the MCP relay of its agent chats.
+func (h *Hub) newWorkerConn(ctx context.Context, ls *linkSession) *workerConn {
+	hw := ls.hello.Worker
 	wc := &workerConn{
-		id:          hello.Worker.ID,
-		conn:        conn,
+		id:          hw.ID,
+		conn:        ls.conn,
 		sendCh:      make(chan wsFrame, 512),
-		cancel:      cancel,
+		cancel:      ls.cancel,
 		activeTasks: make(map[string]bool),
-		loopback:    workerTransportFrom(ctx) == TransportLocal || (workerLoopbackFrom(ctx) && sameHost(hello.Worker.Hostname, h.hostname())),
+		loopback:    workerTransportFrom(ctx) == TransportLocal || (workerLoopbackFrom(ctx) && sameHost(hw.Hostname, h.hostname())),
 		hubBase:     workerHubBaseFrom(ctx),
-		name:        hello.Worker.Name,
-		hostGroup:   hello.Worker.HostGroup,
-		hostname:    hello.Worker.Hostname,
-		chatAgents:  make(map[string]bool, len(hello.Worker.ChatAgents)),
-		agents:      hello.Worker.Agents,
-		version:     strings.TrimSpace(hello.Worker.Version),
-		wg:          &connWG,
+		name:        hw.Name,
+		hostGroup:   hw.HostGroup,
+		hostname:    hw.Hostname,
+		chatAgents:  make(map[string]bool, len(hw.ChatAgents)),
+		agents:      hw.Agents,
+		version:     strings.TrimSpace(hw.Version),
+		wg:          &ls.wg,
 		linkSeq:     h.linkSeqs.Add(1),
 	}
-	// From here until the connection is done, its link resolves to wc for the hub
-	// parts' message handlers and link hooks.
-	h.dispatch.attach(wc)
-	defer h.dispatch.detach(wc)
-	for _, a := range hello.Worker.ChatAgents {
+	for _, a := range hw.ChatAgents {
 		wc.chatAgents[a] = true
 	}
 	wc.mcp = &mcprelay.Remote{
-		Ctx:        connCtx,
+		Ctx:        ls.ctx,
 		Handler:    h.relayedChatMCPHandler(wc.id),
 		Send:       func(ctx context.Context, t string, p any) error { return h.sendWorkerJSONCtx(ctx, wc, t, p) },
 		RemoteAddr: "syred:" + wc.id,
 	}
-	// The hello was stamped just before it was written: the first skew sample.
-	h.observeSkew(wc, env, helloAt)
+	return wc
+}
 
-	// Register worker in SQLite and Hub.
+// registerWorkerRow records the machine ls's hello describes as online in the store and
+// sets ls.worker to its row, with the fields the store keeps (sid, launch, drain, shell).
+// A pending or failed start of the daemon is resolved.
+func (h *Hub) registerWorkerRow(ctx context.Context, ls *linkSession) {
+	hw := ls.hello.Worker
 	now := time.Now().UTC()
 	factsJSON := ""
 	var factsUpdatedAt *time.Time
-	h.setWorkerCheckouts(hello.Worker.ID, hello.Worker.Facts.Checkouts)
-	if b, mErr := json.Marshal(hello.Worker.Facts, protocol.JSONOptions); mErr == nil {
+	h.setWorkerCheckouts(hw.ID, hw.Facts.Checkouts)
+	if b, mErr := json.Marshal(hw.Facts, protocol.JSONOptions); mErr == nil {
 		factsJSON = string(b)
 		tNow := now
 		factsUpdatedAt = &tNow
 	}
 	wModel := store.Worker{
-		ID:             hello.Worker.ID,
-		Name:           hello.Worker.Name,
-		HostGroup:      hello.Worker.HostGroup,
-		OS:             hello.Worker.OS,
-		Arch:           hello.Worker.Arch,
-		Isolation:      hello.Worker.Isolation,
-		PermissionMode: store.PermissionMode(hello.Worker.PermissionMode),
-		Agents:         hello.Worker.Agents,
-		Tags:           hello.Worker.Tags,
+		ID:             hw.ID,
+		Name:           hw.Name,
+		HostGroup:      hw.HostGroup,
+		OS:             hw.OS,
+		Arch:           hw.Arch,
+		Isolation:      hw.Isolation,
+		PermissionMode: store.PermissionMode(hw.PermissionMode),
+		Agents:         hw.Agents,
+		Tags:           hw.Tags,
 		Status:         store.WorkerOnline,
 		LastSeenAt:     now,
 		FactsJSON:      factsJSON,
 		FactsUpdatedAt: factsUpdatedAt,
-		Version:        wc.version,
+		Version:        ls.wc.version,
 	}
 	// UpsertWorker mints the m- sid the first time this machine is seen and keeps it after.
 	if err := h.store.UpsertWorker(ctx, wModel); err != nil {
@@ -188,42 +251,50 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 			}
 		}
 	}
+	ls.worker = wModel
+}
 
+// installConn makes ls's connection the machine's current one and returns the one it
+// replaced, if any. The caller holds the machine's identity lock.
+func (h *Hub) installConn(ls *linkSession) *workerConn {
 	h.mu.Lock()
-	prevConn := h.workers[wModel.ID]
-	h.workers[wModel.ID] = wc
+	prevConn := h.workers[ls.worker.ID]
+	h.workers[ls.worker.ID] = ls.wc
 	h.mu.Unlock()
-	identityMu.Unlock()
+	return prevConn
+}
 
-	if prevConn != nil && prevConn != wc {
-		// The previous connection failed its liveness ping, so it is a dead or
-		// half-open socket. Close it with a normal, reconnectable code: 4001
-		// (WSCloseWorkerRemoved) would make syred exit for good. The close
-		// handshake can block for seconds on a dead peer, so run it off this path.
-		old := prevConn
-		if !h.goBackground(func(context.Context) {
-			if old.conn != nil {
-				_ = old.conn.Close(websocket.StatusNormalClosure, "superseded by newer syred connection") // dropping the link: a failed close handshake changes nothing
-			}
-			old.cancel()
-		}) {
-			old.cancel()
-		}
+// closeSupersededConn closes prevConn, the connection wc replaced, off the caller's
+// path. prevConn failed its liveness ping, so it is a dead or half-open socket.
+func (h *Hub) closeSupersededConn(prevConn, wc *workerConn) {
+	if prevConn == nil || prevConn == wc {
+		return
 	}
+	// Close it with a normal, reconnectable code: 4001 (WSCloseWorkerRemoved) would
+	// make syred exit for good. The close handshake can block for seconds on a dead
+	// peer, so run it off this path.
+	old := prevConn
+	if !h.goBackground(func(context.Context) {
+		if old.conn != nil {
+			_ = old.conn.Close(websocket.StatusNormalClosure, "superseded by newer syred connection") // dropping the link: a failed close handshake changes nothing
+		}
+		old.cancel()
+	}) {
+		old.cancel()
+	}
+}
 
-	// The daemon's spool: tell it where to resume (hub_spool.go). A machine that
-	// re-attached ends its wake grace (hub_wake.go).
-	h.startSpool(ctx, connCtx, wc, hello)
-	h.sleepWake.attach(wc.id)
-
-	// Re-adopt in-flight tasks reported by worker.hello (controller restart resilience),
-	// but never take over a task the store assigns to a different worker.
+// readoptTasks re-adopts the in-flight tasks ls's hello reports (controller restart
+// resilience), but never takes over a task the store assigns to a different worker.
+// It returns how many it re-adopted.
+func (h *Hub) readoptTasks(ctx context.Context, ls *linkSession) int {
+	wc, workerID := ls.wc, ls.worker.ID
 	readopted := 0
-	for _, at := range hello.ActiveTasks {
+	for _, at := range ls.hello.ActiveTasks {
 		t, err := h.store.GetTask(ctx, at.TaskID)
-		if err == nil && t.WorkerID != "" && t.WorkerID != wModel.ID {
+		if err == nil && t.WorkerID != "" && t.WorkerID != workerID {
 			h.logger.Warn("ignoring hello.active_tasks entry owned by another worker",
-				"task_id", at.TaskID, "worker_id", wModel.ID, "owner", t.WorkerID)
+				"task_id", at.TaskID, "worker_id", workerID, "owner", t.WorkerID)
 			continue
 		}
 		// The worker is running it either way, so it counts against capacity.
@@ -236,12 +307,12 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		readopted++
 
 		h.mu.Lock()
-		h.taskWorker[at.TaskID] = wModel.ID
+		h.taskWorker[at.TaskID] = workerID
 		hasSubs := len(h.ptySubs[at.TaskID]) > 0
 		h.mu.Unlock()
 
-		h.warnOnErr(h.store.UpdateTaskAssignment(ctx, at.TaskID, wModel.ID, at.EffectiveDir),
-			"readopted task: could not store its machine", "task_id", at.TaskID, "worker_id", wModel.ID)
+		h.warnOnErr(h.store.UpdateTaskAssignment(ctx, at.TaskID, workerID, at.EffectiveDir),
+			"readopted task: could not store its machine", "task_id", at.TaskID, "worker_id", workerID)
 		st := at.Status
 		if st == "" {
 			st = protocol.TaskStatusRunning
@@ -253,36 +324,48 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 			h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: at.TaskID})
 		}
 	}
+	return readopted
+}
 
-	// Clean up stale non-terminal external sessions from prior daemon lifetimes;
-	// SessionDiscovery immediately re-reports any still-running external agents right after worker.hello.
-	// Hub-managed tasks this worker owns but did not list are checked again after
-	// LostTaskGrace (the worker may still deliver their final status from its outbox).
-	if prevTasks, err := h.store.ListLiveWorkerTasks(ctx, wModel.ID); err == nil {
-		reported := make(map[string]bool, len(hello.ActiveTasks))
-		for _, at := range hello.ActiveTasks {
-			reported[at.TaskID] = true
-		}
-		var missing []string
-		for _, pt := range prevTasks {
-			if protocol.IsTerminalTaskStatus(pt.Status) {
-				continue
-			}
-			if pt.Origin == protocol.TaskOriginExternal {
-				if _, err := h.setTaskStatus(ctx, pt.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, cause.Worker); err != nil {
-					h.logger.Warn("could not end an observed session the machine no longer has", "task_id", pt.ID, "err", err)
-				}
-				continue
-			}
-			// A chat-backed task is no PTY session: syred never lists it, and its chat's
-			// events end it (failInterruptedChats fails a turn the machine lost).
-			if pt.Status != protocol.TaskStatusQueued && !reported[pt.ID] && !isChatTask(pt) {
-				missing = append(missing, pt.ID)
-			}
-		}
-		h.scheduleLostTaskCheck(wc, missing)
+// reconcileMissingTasks settles the live tasks the store gives the machine that ls's
+// hello did not report. Stale non-terminal external sessions from prior daemon
+// lifetimes end (SessionDiscovery immediately re-reports any still-running external
+// agents right after worker.hello). Hub-managed tasks it owns but did not list are
+// checked again after LostTaskGrace (the worker may still deliver their final status
+// from its outbox).
+func (h *Hub) reconcileMissingTasks(ctx context.Context, ls *linkSession) {
+	prevTasks, err := h.store.ListLiveWorkerTasks(ctx, ls.worker.ID)
+	if err != nil {
+		return
 	}
+	reported := make(map[string]bool, len(ls.hello.ActiveTasks))
+	for _, at := range ls.hello.ActiveTasks {
+		reported[at.TaskID] = true
+	}
+	var missing []string
+	for _, pt := range prevTasks {
+		if protocol.IsTerminalTaskStatus(pt.Status) {
+			continue
+		}
+		if pt.Origin == protocol.TaskOriginExternal {
+			if _, err := h.setTaskStatus(ctx, pt.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, cause.Worker); err != nil {
+				h.logger.Warn("could not end an observed session the machine no longer has", "task_id", pt.ID, "err", err)
+			}
+			continue
+		}
+		// A chat-backed task is no PTY session: syred never lists it, and its chat's
+		// events end it (failInterruptedChats fails a turn the machine lost).
+		if pt.Status != protocol.TaskStatusQueued && !reported[pt.ID] && !isChatTask(pt) {
+			missing = append(missing, pt.ID)
+		}
+	}
+	h.scheduleLostTaskCheck(ls.wc, missing)
+}
 
+// announceLink tells the hub that ls's machine linked: its link hooks, the browsers,
+// the chats it interrupted, its directives, its transfer key, and the scheduler.
+func (h *Hub) announceLink(ctx context.Context, ls *linkSession, readopted int) {
+	wc, wModel := ls.wc, ls.worker
 	h.logger.Info("worker registered",
 		"worker_id", wModel.ID,
 		"sid", wModel.SID,
@@ -294,9 +377,9 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	// order the parts registered) and then the domains: a machine linked, with the work
 	// of each domain's kind it still runs. The read loop has not started, so this is
 	// before the machine's replay is applied.
-	h.dispatch.linked(ctx, wc, hello.Active)
+	h.dispatch.linked(ctx, wc, ls.hello.Active)
 	helloView := toWorkerView(wModel, h.slotUse(ctx)[wc.id], nil)
-	helloView.Facts = hello.Worker.Facts
+	helloView.Facts = ls.hello.Worker.Facts
 	h.broadcastFleetUpdate(protocol.FleetKindWorker, helloView)
 
 	// Agent chats that were working on this worker lost their turn with the old
@@ -312,24 +395,27 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	h.deliverWorkerDirectives(ctx, wc)
 
 	// The daemon's transfer key, and the fleet's keys for its peer lines (SYR-DRQAZ).
-	h.onTransferHello(ctx, wc, hello.Worker.TransferPubKey)
+	h.onTransferHello(ctx, wc, ls.hello.Worker.TransferPubKey)
 
 	// Drain any queued tasks that can now run on this worker.
 	h.kickScheduler()
+}
 
-	// Liveness (SYR-G8WA3): ping when the hub has sent nothing for LinkQuiet; a link on
-	// which nothing (data or pong) arrived for LinkDead is dead. syred sends a vitals
-	// heartbeat whenever it is quiet, so a live daemon is always heard from.
+// startLinkWatch starts ls's liveness watch (SYR-G8WA3): it pings when the hub has sent
+// nothing for LinkQuiet, and a link on which nothing (data or pong) arrived for LinkDead
+// is dead, which ends it. syred sends a vitals heartbeat whenever it is quiet, so a live
+// daemon is always heard from.
+func (h *Hub) startLinkWatch(ls *linkSession) {
 	lv := linkwatch.New(linkwatch.Config{QuietAfter: h.LinkQuiet, DeadAfter: h.LinkDead}, nil)
-	var dead atomic.Bool
-	connWG.Go(func() {
+	ls.lv = lv
+	ls.wg.Go(func() {
 		var pingWG sync.WaitGroup
 		defer pingWG.Wait()
-		lv.Monitor(connCtx, func() {
+		lv.Monitor(ls.ctx, func() {
 			pingWG.Go(func() {
-				pctx, pcancel := context.WithTimeout(connCtx, lv.Config().DeadAfter)
+				pctx, pcancel := context.WithTimeout(ls.ctx, lv.Config().DeadAfter)
 				defer pcancel()
-				if conn.Ping(pctx) == nil {
+				if ls.conn.Ping(pctx) == nil {
 					lv.Received()
 				}
 			})
@@ -337,44 +423,51 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 			// On a hub wake every link looks dead at once: note the wake first, while this
 			// machine still counts as linked (hub_wake.go).
 			h.checkWake(time.Now())
-			dead.Store(true)
-			cancel()
+			ls.dead.Store(true)
+			ls.cancel()
 		})
 	})
+}
 
-	// Writer goroutine
-	connWG.Go(func() {
+// startWriter starts ls's writer goroutine, which writes the frames queued on the
+// connection's send channel until the link ends; a failed write ends it.
+func (h *Hub) startWriter(ls *linkSession) {
+	ls.wg.Go(func() {
 		for {
 			select {
-			case <-connCtx.Done():
+			case <-ls.ctx.Done():
 				return
-			case f := <-wc.sendCh:
-				wCtx, wCancel := context.WithTimeout(connCtx, 10*time.Second)
-				err := conn.Write(wCtx, f.msgType, f.data)
+			case f := <-ls.wc.sendCh:
+				wCtx, wCancel := context.WithTimeout(ls.ctx, 10*time.Second)
+				err := ls.conn.Write(wCtx, f.msgType, f.data)
 				wCancel()
 				if err != nil {
-					cancel()
+					ls.cancel()
 					return
 				}
-				lv.Sent()
+				ls.lv.Sent()
 			}
 		}
 	})
+}
 
-	// Read loop
+// readLoop reads ls's connection until it fails, routing transfer chunks, the hub
+// parts' binary frames, other binary frames and envelopes.
+func (h *Hub) readLoop(ctx context.Context, ls *linkSession) {
+	wc := ls.wc
 	for {
-		mt, data, err := conn.Read(connCtx)
+		mt, data, err := ls.conn.Read(ls.ctx)
 		if err != nil {
-			break
+			return
 		}
-		lv.Received()
+		ls.lv.Received()
 		switch mt {
 		case websocket.MessageBinary:
 			if protocol.IsTransferChunk(data) {
-				h.onTransferChunk(connCtx, wc, data)
+				h.onTransferChunk(ls.ctx, wc, data)
 				continue
 			}
-			if h.dispatch.frame(connCtx, wc, data) {
+			if h.dispatch.frame(ls.ctx, wc, data) {
 				continue
 			}
 			h.handleWorkerBinary(wc, data)
@@ -389,9 +482,14 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 			h.handleWorkerEnvelope(ctx, wc, env)
 		}
 	}
+}
 
-	// Disconnect cleanup: remove active conn, keep DB status until reaper marks offline
-	// OR if no active tasks, mark offline promptly while preserving restart re-adoption window.
+// onLinkClosed cleans up after ls's connection ended: it runs the unlink hooks and, if
+// it was still the machine's current connection, removes it and runs the disconnect
+// hooks. The DB status is kept until the reaper marks the machine offline, unless the
+// link died, which marks it offline at once (the restart re-adoption window is kept).
+func (h *Hub) onLinkClosed(ctx context.Context, ls *linkSession) {
+	wc, wModel := ls.wc, ls.worker
 	h.dispatch.unlinked(context.WithoutCancel(ctx), wc)
 	h.checkWake(time.Now())
 	h.mu.Lock()
@@ -404,8 +502,8 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		// Its sign-ins, pending adoptions, kept subscriptions and install attempts.
 		h.dispatch.disconnected(context.WithoutCancel(ctx), wc)
 	}
-	if dead.Load() && current {
-		h.logger.Warn("link to "+wModel.Name+" is dead: nothing received for "+lv.Config().DeadAfter.String()+"; marking it offline", "worker_id", wModel.ID)
+	if ls.dead.Load() && current {
+		h.logger.Warn("link to "+wModel.Name+" is dead: nothing received for "+ls.lv.Config().DeadAfter.String()+"; marking it offline", "worker_id", wModel.ID)
 		h.markLinkDead(wModel.ID)
 		return
 	}
