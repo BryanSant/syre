@@ -320,8 +320,11 @@ func (u *Service) stagedHubBinary(ctx context.Context, s *stagedRelease) (string
 		return "", err
 	}
 	newBin := filepath.Join(bin, name)
-	if out, err := selfupdate.BinaryVersion(ctx, newBin); err != nil || !strings.Contains(out, s.version) {
+	switch out, err := selfupdate.BinaryVersion(ctx, newBin); {
+	case err != nil:
 		return "", fmt.Errorf("the new syre does not run here (%w): %s", err, out)
+	case !strings.Contains(out, s.version):
+		return "", fmt.Errorf("the new syre reports the wrong version (want %s): %s", s.version, out)
 	}
 	if err := u.sameSchema(ctx, newBin, s.version); err != nil {
 		return "", err
