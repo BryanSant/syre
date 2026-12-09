@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -388,9 +387,6 @@ func withRunLog(o *runOptions, fn func(*slog.Logger) error) error {
 		return fmt.Errorf("open --log-file: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	if debug.SetCrashOutput(f, debug.CrashOptions{}) == nil {
-		defer func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) }()
-	}
 	logger := logx.New(f, slog.LevelInfo)
 	if err := fn(logger); err != nil {
 		logger.Error("syred exits: " + err.Error())

@@ -118,3 +118,27 @@ func TestOpenLogFileRotates(t *testing.T) {
 		t.Errorf("new log size = %d", fi.Size())
 	}
 }
+
+// A daemon that runs for weeks rotates its log as it writes, not only when it starts.
+func TestLogFileRotatesWhileRunning(t *testing.T) {
+	prev := logRotateSize
+	logRotateSize = 1000
+	t.Cleanup(func() { logRotateSize = prev })
+	path := filepath.Join(t.TempDir(), "syred.log")
+	f, err := openLogFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	line := []byte(strings.Repeat("x", 99) + "\n")
+	for range 25 {
+		if _, err := f.Write(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{path, path + ".1"} {
+		if fi, err := os.Stat(p); err != nil || fi.Size() > logRotateSize {
+			t.Fatalf("%s: %v, %v bytes; want at most %d", p, err, fi, logRotateSize)
+		}
+	}
+}

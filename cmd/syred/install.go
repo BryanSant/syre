@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -684,25 +686,87 @@ func runDaemon(run func(context.Context) error) error {
 	return run(ctx)
 }
 
-// logRotateSize is the size above which openLogFile moves the old log aside.
-const logRotateSize = 10 << 20
+// logRotateSize is the size above which the log is moved aside (one previous generation).
+var logRotateSize int64 = 10 << 20
 
-// openLogFile opens --log-file for appending (a detached daemon under Task Scheduler or
-// the SCM has no usable stderr), keeping one previous generation once it exceeds 10 MiB.
-func openLogFile(path string) (*os.File, error) {
+// logFile is --log-file (a detached daemon under Task Scheduler or the SCM has no usable
+// stderr), appended to and moved aside to <path>.1 whenever it would grow past
+// logRotateSize, at start and while the daemon runs. A crash is written to the current
+// file.
+type logFile struct {
+	mu   sync.Mutex
+	path string
+	f    *os.File
+	size int64
+}
+
+// openLogFile opens --log-file for appending, moving an oversized one aside first.
+func openLogFile(path string) (*logFile, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
+	l := &logFile{path: path}
 	if fi, err := os.Stat(path); err == nil && fi.Size() > logRotateSize {
-		_ = os.Remove(path + ".1")
-		_ = os.Rename(path, path+".1")
+		rotateLog(path)
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
+	if err := l.open(); err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(f, "\n--- syred %s starting %s ---\n", version, time.Now().Format(time.RFC3339))
-	return f, nil
+	fmt.Fprintf(l, "\n--- syred %s starting %s ---\n", version, time.Now().Format(time.RFC3339))
+	return l, nil
+}
+
+func rotateLog(path string) {
+	_ = os.Remove(path + ".1")
+	_ = os.Rename(path, path+".1")
+}
+
+func (l *logFile) open() error {
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	l.f, l.size = f, 0
+	if fi, err := f.Stat(); err == nil {
+		l.size = fi.Size()
+	}
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	return nil
+}
+
+func (l *logFile) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return 0, os.ErrClosed
+	}
+	if l.size > 0 && l.size+int64(len(p)) > logRotateSize {
+		// Closed first, crash output's duplicate handle included: Windows cannot rename a
+		// file this process holds open.
+		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+		_ = l.f.Close()
+		rotateLog(l.path)
+		if err := l.open(); err != nil {
+			l.f = nil
+			return 0, err
+		}
+	}
+	n, err := l.f.Write(p)
+	l.size += int64(n)
+	return n, err
+}
+
+// Close closes the log and stops writing a crash to it.
+func (l *logFile) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return nil
+	}
+	_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+	err := l.f.Close()
+	l.f = nil
+	return err
 }
 
 // newStartDetachedCmd is `syred start-detached --config <file>`: the SSH and guest
