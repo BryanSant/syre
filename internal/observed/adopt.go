@@ -37,6 +37,20 @@ const (
 	DefaultAdoptSettle = 1500 * time.Millisecond
 )
 
+// AdoptMode is how Adopt (and Readopt) take a session that may still be live. The zero
+// value means AdoptAuto.
+type AdoptMode string
+
+const (
+	// AdoptAuto adopts the session if it has exited, else answers 409 with its live state.
+	AdoptAuto AdoptMode = "auto"
+	// AdoptInterrupt stops a live standalone CLI and adopts.
+	AdoptInterrupt AdoptMode = "interrupt"
+	// AdoptWhenIdle arms a watch until the session is idle and settled (or exited), then
+	// adopts. Readopt refuses it.
+	AdoptWhenIdle AdoptMode = "when_idle"
+)
+
 // AdoptObservedResult describes the outcome (or live conflict) of an Adopt call.
 type AdoptObservedResult struct {
 	OK         bool                `json:"ok"`
@@ -66,18 +80,16 @@ type ObservedAdoptUpdate struct {
 
 // --- Adopt (observed session -> managed Agent Chat) ------------------------------------
 
-// Adopt adopts an observed external task into a managed Syre Agent Chat. mode is ""
-// or "auto" (adopt if exited, else 409 with the live state), "interrupt" (stop a live
-// standalone CLI and adopt) or "when_idle" (arm a watch until idle and settled, or
-// exited, then adopt). Returns (result, statusCode, err). When statusCode is 409, result
-// carries the live conflict or cannot_stop details for the inline confirmation popover.
-func (s *Service) Adopt(ctx context.Context, taskID, mode string) (AdoptObservedResult, int, error) {
-	mode = strings.ToLower(strings.TrimSpace(mode))
+// Adopt adopts an observed external task into a managed Syre Agent Chat, taking a live
+// session as mode says ("" is AdoptAuto). Returns (result, statusCode, err). When
+// statusCode is 409, result carries the live conflict or cannot_stop details for the
+// inline confirmation popover.
+func (s *Service) Adopt(ctx context.Context, taskID string, mode AdoptMode) (AdoptObservedResult, int, error) {
 	if mode == "" {
-		mode = "auto"
+		mode = AdoptAuto
 	}
 	switch mode {
-	case "auto", "interrupt", "when_idle":
+	case AdoptAuto, AdoptInterrupt, AdoptWhenIdle:
 	default:
 		return AdoptObservedResult{}, http.StatusBadRequest, fmt.Errorf("unknown adopt mode %q (want auto, interrupt, or when_idle)", mode)
 	}
@@ -86,17 +98,14 @@ func (s *Service) Adopt(ctx context.Context, taskID, mode string) (AdoptObserved
 		return refused, code, err
 	}
 
-	// Cancel any prior pending adopt if caller switches to interrupt.
-	if mode == "interrupt" {
-		s.clearPendingAdopt(t.ID, false, "")
-	}
-
 	switch mode {
-	case "auto":
+	case AdoptAuto:
 		return s.adoptAuto(ctx, t)
-	case "interrupt":
+	case AdoptInterrupt:
+		// Cancel any prior pending adopt when the caller switches to interrupt.
+		s.clearPendingAdopt(t.ID, false, "")
 		return s.adoptInterrupt(ctx, t)
-	case "when_idle":
+	case AdoptWhenIdle:
 		return s.adoptWhenIdle(ctx, t)
 	}
 	return AdoptObservedResult{}, http.StatusBadRequest, errors.New("invalid adopt mode")

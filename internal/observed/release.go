@@ -200,13 +200,16 @@ func (s *Service) ReleaseHint(ctx context.Context, chatID string) (ReleaseChatRe
 
 // Readopt brings a previously released Syre Agent Chat back under Syre's management.
 // If another client opened the underlying session meanwhile, it follows the same
-// live-PID conflict / interrupt rules as Adopt (mode "" or "auto", or "interrupt").
-func (s *Service) Readopt(ctx context.Context, chatID, mode string) (AdoptObservedResult, int, error) {
-	mode = strings.ToLower(strings.TrimSpace(mode))
+// live-PID conflict / interrupt rules as Adopt (mode "", AdoptAuto or AdoptInterrupt).
+func (s *Service) Readopt(ctx context.Context, chatID string, mode AdoptMode) (AdoptObservedResult, int, error) {
 	if mode == "" {
-		mode = "auto"
+		mode = AdoptAuto
 	}
-	if mode != "auto" && mode != "interrupt" {
+	switch mode {
+	case AdoptAuto, AdoptInterrupt:
+	case AdoptWhenIdle:
+		fallthrough
+	default:
 		return AdoptObservedResult{}, http.StatusBadRequest, fmt.Errorf("unknown readopt mode %q (want auto or interrupt)", mode)
 	}
 	cs, err := s.d.Store.GetChatSession(ctx, chatID)
@@ -225,7 +228,7 @@ func (s *Service) Readopt(ctx context.Context, chatID, mode string) (AdoptObserv
 	if !s.d.Links.Linked(cs.WorkerID) {
 		return AdoptObservedResult{}, http.StatusConflict, fmt.Errorf("%s is not connected", s.d.Links.Label(ctx, cs.WorkerID))
 	}
-	res, err := s.requestAdoptSession(ctx, cs.WorkerID, cs.AgentSessionID, cs.Agent, mode == "interrupt")
+	res, err := s.requestAdoptSession(ctx, cs.WorkerID, cs.AgentSessionID, cs.Agent, mode == AdoptInterrupt)
 	if err != nil {
 		return AdoptObservedResult{}, http.StatusBadGateway, err
 	}

@@ -132,7 +132,7 @@ export class SessionHandoffStore {
     }
   }
 
-  async readopt(chatId: string, mode: 'auto' | 'interrupt' = 'auto'): Promise<AdoptObservedResult> {
+  async readopt(chatId: string, mode: Exclude<AdoptMode, 'when_idle'> = 'auto'): Promise<AdoptObservedResult> {
     const res = await this.api.readoptChat(chatId, mode);
     if (res.ok && res.state === 'adopted') {
       this.setReleaseHints((m) => {

@@ -823,7 +823,7 @@ export class ApiClientService {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/release-hint`);
   }
 
-  async readoptChat(chatId: string, mode: 'auto' | 'interrupt' = 'auto'): Promise<AdoptObservedResult> {
+  async readoptChat(chatId: string, mode: Exclude<AdoptMode, 'when_idle'> = 'auto'): Promise<AdoptObservedResult> {
     const res = await this.send(
       `/api/chats/${encodeURIComponent(chatId)}/readopt`,
       { method: 'POST', body: JSON.stringify({ mode }) },

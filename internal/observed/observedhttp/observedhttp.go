@@ -26,11 +26,8 @@ import (
 
 // AdoptObservedRequest asks to adopt an observed task.
 type AdoptObservedRequest struct {
-	// Mode:
-	//   "" / "auto": adopt immediately if exited; otherwise return 409 Conflict with live state.
-	//   "interrupt": terminate a live standalone CLI PID immediately and adopt.
-	//   "when_idle": arm a background watch until idle+settled (or exited), then adopt.
-	Mode string `json:"mode,omitempty"`
+	// Mode is how a live session is taken ("" is auto).
+	Mode observed.AdoptMode `json:"mode,omitempty"`
 }
 
 // ReleaseChatRequest asks to release a managed Agent Chat.
