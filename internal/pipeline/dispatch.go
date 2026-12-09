@@ -18,15 +18,15 @@ import (
 
 // Schedule places queued runs, oldest first (fleet.Queue).
 func (s *Service) Schedule(ctx context.Context, p fleet.Placer) {
-	queued, err := s.store.ListRuns(ctx, RunFilter{States: []string{protocol.PipelineQueued}, Limit: 200})
-	if err != nil || len(queued) == 0 {
+	queued, err := s.store.ListRuns(ctx, RunFilter{States: []string{protocol.PipelineQueued}, OldestFirst: true, Limit: 200})
+	if err != nil {
 		return
 	}
-	for i := len(queued) - 1; i >= 0; i-- {
+	for _, run := range queued {
 		if ctx.Err() != nil {
 			return
 		}
-		s.place(ctx, p, queued[i])
+		s.place(ctx, p, run)
 	}
 }
 

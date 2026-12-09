@@ -219,7 +219,8 @@ func (s *Store) ResolveRun(ctx context.Context, ref string) (string, error) {
 	return id, notFound(err, "pipeline run "+ref)
 }
 
-// ListRuns returns runs without their steps, newest first.
+// ListRuns returns runs without their steps, newest first (oldest first with
+// f.OldestFirst).
 func (s *Store) ListRuns(ctx context.Context, f pipeline.RunFilter) ([]pipeline.Run, error) {
 	var (
 		where []string
@@ -240,7 +241,11 @@ func (s *Store) ListRuns(ctx context.Context, f pipeline.RunFilter) ([]pipeline.
 	if len(where) > 0 {
 		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
-	q += ` ORDER BY created_at DESC, id DESC`
+	if f.OldestFirst {
+		q += ` ORDER BY created_at, id`
+	} else {
+		q += ` ORDER BY created_at DESC, id DESC`
+	}
 	limit := f.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 1000

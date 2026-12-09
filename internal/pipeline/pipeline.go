@@ -112,7 +112,10 @@ type RunFilter struct {
 	Ref       string
 	// States limits the runs to these states (none: any).
 	States []string
-	Limit  int
+	// OldestFirst orders the runs oldest first (default: newest first), so a Limit keeps
+	// the oldest.
+	OldestFirst bool
+	Limit       int
 }
 
 // Artifact is one file a passed run produced, stored as a blob in the hub's blob store

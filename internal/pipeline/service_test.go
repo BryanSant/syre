@@ -218,6 +218,35 @@ func TestScheduleSendsTheRun(t *testing.T) {
 	}
 }
 
+// refusingPlacer records what it is asked and places nothing.
+type refusingPlacer struct{ asks []fleet.Ask }
+
+func (p *refusingPlacer) Place(_ context.Context, ask fleet.Ask, _ func(fleet.Placement) bool) bool {
+	p.asks = append(p.asks, ask)
+	return false
+}
+
+// With more runs queued than one pass looks at, the oldest are placed first, not starved.
+func TestScheduleAsksForTheOldestRunsFirst(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	var first pipeline.Run
+	for i := range 201 {
+		run, err := w.svc.Queue(ctx, pipeline.Request{RepoID: "repo-1", Ref: fmt.Sprintf("feature-%d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = run
+		}
+	}
+	p := &refusingPlacer{}
+	w.svc.Schedule(ctx, p)
+	if len(p.asks) == 0 || p.asks[0].Subject != pipeline.Subject(first.ID) {
+		t.Fatalf("%d asks, the first for %v; want %s", len(p.asks), p.asks[0].Subject, pipeline.Subject(first.ID))
+	}
+}
+
 // A failed result ends the run once and publishes RunFinished with the failing step in
 // the same transaction; a result from another machine is ignored.
 func TestResultFinishesTheRunWithItsEvent(t *testing.T) {
