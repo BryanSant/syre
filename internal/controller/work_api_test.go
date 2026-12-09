@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
@@ -217,5 +219,22 @@ func TestWorkModelRESTEndpoints(t *testing.T) {
 	list, _ := comments["comments"].([]any)
 	if len(list) != 1 {
 		t.Fatalf("comments = %v", comments)
+	}
+}
+
+// manage_work cancel on a ref that names a task, not an issue, cancels the task.
+func TestManageWorkCancelsATaskRef(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	createQueuedTask(t, th.st, "t-cancel", fleetapi.WorkerSelector{}, false)
+	if _, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
+		Action: fleetapi.WorkActionCancel, Items: []fleetapi.WorkItemInput{{ID: "t-cancel"}},
+	}); err != nil {
+		t.Fatalf("cancel task ref: %v", err)
+	}
+	got, err := th.st.GetTask(ctx, "t-cancel")
+	if err != nil || got.Status != protocol.TaskStatusCanceled {
+		t.Fatalf("task = %+v %v, want canceled", got, err)
 	}
 }
