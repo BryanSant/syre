@@ -372,13 +372,13 @@ export function RemoteDirPicker(props: RemoteDirPickerProps) {
                         <Icon
                           name={entry.is_git_repo ? 'git-branch' : 'folder'}
                           size={12}
-                          class={entry.is_git_repo ? 'text-[#69b879]' : 'text-[#8a8c94]'}
+                          class={entry.is_git_repo ? 'text-[var(--sy-green)]' : 'text-[var(--sy-text-muted)]'}
                         />
                         <span class="font-mono-ide fs-11 text-[var(--sy-text)] group-hover:text-[#f4f4f5] truncate">
                           {entry.name}
                         </span>
                         <Show when={entry.is_git_repo}>
-                          <span class="rounded bg-[#69b879]/15 px-1 py-0.5 fs-9 font-mono-ide text-[#8cd49b] shrink-0">
+                          <span class="rounded bg-[var(--sy-green-soft)] px-1 py-0.5 fs-9 font-mono-ide text-[var(--sy-green)] shrink-0">
                             git
                           </span>
                         </Show>

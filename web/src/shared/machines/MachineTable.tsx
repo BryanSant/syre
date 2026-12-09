@@ -264,7 +264,7 @@ export function MachineTable(props: MachineTableProps) {
                             'mt-[5px] h-1.5 w-1.5 rounded-full shrink-0',
                             {
                               'bg-[var(--sy-green)]': w().status === 'online',
-                              'bg-[#5e6068]': w().status !== 'online',
+                              'bg-[var(--sy-text-muted)]': w().status !== 'online',
                             },
                           ]}
                           role="img"

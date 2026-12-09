@@ -168,7 +168,7 @@ export function ChatImages(props: ChatImagesProps) {
                   class="block max-h-[85vh] max-w-[85vw] rounded-[var(--sy-radius-md)] object-contain bg-black/40"
                 />
                 <Show when={p().label !== 'image'}>
-                  <div class="mt-2 text-center font-mono-ide fs-11 text-[#c9cbd2]">{p().label}</div>
+                  <div class="mt-2 text-center font-mono-ide fs-11 text-[var(--sy-text-code)]">{p().label}</div>
                 </Show>
               </div>
             </div>

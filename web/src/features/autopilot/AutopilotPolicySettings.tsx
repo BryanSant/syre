@@ -460,7 +460,7 @@ export function AutopilotPolicySettings() {
       <Show when={error()}>
         {(err) => (
           <div
-            class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]"
+            class="rounded-md bg-[var(--sy-red-soft)] px-3 py-2 text-[var(--sy-red)]"
             data-testid="policy-error"
           >
             {err()}
@@ -471,7 +471,7 @@ export function AutopilotPolicySettings() {
       <Show when={notice()}>
         {(msg) => (
           <div
-            class="rounded-md bg-[#69b879]/10 px-3 py-2 text-[var(--sy-green)]"
+            class="rounded-md bg-[var(--sy-green-soft)] px-3 py-2 text-[var(--sy-green)]"
             data-testid="policy-notice"
           >
             {msg()}

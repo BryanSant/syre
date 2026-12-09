@@ -814,7 +814,7 @@ export function DecisionsDialog() {
                                   </Match>
                                   <Match when={late()}>
                                     <li>
-                                      <span class="text-[#f3a3a3]" aria-hidden="true">
+                                      <span class="text-[var(--sy-danger-fg)]" aria-hidden="true">
                                         !
                                       </span>{' '}
                                       Not acknowledged by {clock(v().ack_deadline)}: the agent has

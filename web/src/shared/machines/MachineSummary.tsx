@@ -28,7 +28,7 @@ export function MachineSummary(props: MachineSummaryProps) {
           'mt-[5px] h-1.5 w-1.5 rounded-full shrink-0',
           {
             'bg-[var(--sy-green)]': online(),
-            'bg-[#5e6068]': !online(),
+            'bg-[var(--sy-text-muted)]': !online(),
           },
         ]}
         role="img"

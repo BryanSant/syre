@@ -100,7 +100,7 @@ export function PairView(props: PairViewProps) {
           {(err) => (
             <div
               role="alert"
-              class="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[var(--sy-red)]"
+              class="rounded-lg border border-[var(--sy-red)]/30 bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]"
             >
               {err()}
             </div>

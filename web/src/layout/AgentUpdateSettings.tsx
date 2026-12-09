@@ -215,7 +215,7 @@ export function AgentUpdateSettings() {
                 </button>
                 <Show when={note()}>
                   {(msg) => (
-                    <span class="fs-11 text-[#9ece6a]" role="status">
+                    <span class="fs-11 text-[var(--sy-green)]" role="status">
                       {msg()}
                     </span>
                   )}

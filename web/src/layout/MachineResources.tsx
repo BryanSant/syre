@@ -440,7 +440,7 @@ export function MachineResources(props: MachineResourcesProps) {
                       class={[
                         'm-0 fs-10.5',
                         {
-                          'text-[#f09595]': killFailed(),
+                          'text-[var(--sy-danger-fg)]': killFailed(),
                           'text-[#a1a3ab]': !killFailed(),
                         },
                       ]}

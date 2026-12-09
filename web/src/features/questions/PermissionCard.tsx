@@ -333,7 +333,7 @@ export function PermissionCard(props: PermissionCardProps) {
                 {(cwd) => (
                   <Tooltip text={cwd()}>
                     <div
-                      class="mt-1 fs-10.5 text-[#8f9199] truncate"
+                      class="mt-1 fs-10.5 text-[var(--sy-text-muted)] truncate"
                       data-testid="permission-cwd"
                     >
                       {cwd()}

@@ -134,11 +134,11 @@ export function MachineCredential(props: MachineCredentialProps) {
 
       <Show when={confirming()}>
         <div
-          class="rounded-md bg-[#e05d5d]/10 p-2.5 space-y-2"
+          class="rounded-md bg-[var(--sy-red-soft)] p-2.5 space-y-2"
           role="alertdialog"
           aria-label="Confirm revoking the credential"
         >
-          <p class="m-0 fs-11.5 text-[#e6b8b8] leading-relaxed">
+          <p class="m-0 fs-11.5 text-[var(--sy-danger-fg)] leading-relaxed">
             Revoke the credential of &quot;{props.worker.name}&quot;? Its syred is disconnected right
             away and stays out until it joins again with a new code.
           </p>
@@ -153,7 +153,7 @@ export function MachineCredential(props: MachineCredentialProps) {
             </button>
             <button
               type="button"
-              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3 py-1 fs-11 font-medium text-white cursor-pointer"
+              class="rounded-md bg-[var(--sy-red)] hover:bg-[var(--sy-red)]/85 disabled:opacity-50 px-3 py-1 fs-11 font-medium text-white cursor-pointer"
               onClick={() => void revoke()}
               disabled={busy()}
               data-testid="confirm-revoke-credential"

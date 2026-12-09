@@ -314,7 +314,7 @@ export function ElicitationCard(props: ElicitationCardProps) {
                     <span class="whitespace-pre-wrap break-all">{cmd()}</span>
                     <Show when={el().permission?.cwd}>
                       {(cwd) => (
-                        <div class="mt-1 fs-10.5 text-[#8f9199] truncate" title={cwd()}>
+                        <div class="mt-1 fs-10.5 text-[var(--sy-text-muted)] truncate" title={cwd()}>
                           {cwd()}
                         </div>
                       )}

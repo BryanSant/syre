@@ -59,11 +59,11 @@ export function MachineCredentialsSecurity() {
 
       <Show when={confirming()}>
         <div
-          class="rounded-md bg-[#e05d5d]/10 p-2.5 space-y-2"
+          class="rounded-md bg-[var(--sy-red-soft)] p-2.5 space-y-2"
           role="alertdialog"
           aria-label="Confirm rotating machine credentials"
         >
-          <p class="m-0 fs-11.5 text-[#e6b8b8]">
+          <p class="m-0 fs-11.5 text-[var(--sy-danger-fg)]">
             Disconnect every machine that joined with a code until it joins again?
           </p>
           <div class="flex justify-end gap-2">
@@ -77,7 +77,7 @@ export function MachineCredentialsSecurity() {
             </button>
             <button
               type="button"
-              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3 py-1 fs-11 font-medium text-white cursor-pointer"
+              class="rounded-md bg-[var(--sy-red)] hover:bg-[var(--sy-red)]/85 disabled:opacity-50 px-3 py-1 fs-11 font-medium text-white cursor-pointer"
               onClick={() => void rotate()}
               disabled={busy()}
               data-testid="confirm-rotate-machine-credentials"
@@ -90,7 +90,7 @@ export function MachineCredentialsSecurity() {
 
       <Show when={error()}>
         {(err) => (
-          <div role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 fs-11.5 text-[var(--sy-red)]">
+          <div role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-3 py-2 fs-11.5 text-[var(--sy-red)]">
             {err()}
           </div>
         )}
@@ -123,8 +123,8 @@ export function MachineCredentialsSecurity() {
                       </span>
                       <span
                         class={{
-                          'text-[#f09595]': m.action === 'failed',
-                          'text-[#d9a043]': m.action !== 'failed',
+                          'text-[var(--sy-danger-fg)]': m.action === 'failed',
+                          'text-[var(--sy-amber)]': m.action !== 'failed',
                         }}
                       >
                         {m.action === 'failed' ? `failed: ${m.error}` : 'needs a new join code'}

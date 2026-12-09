@@ -674,9 +674,9 @@ export function XtermPane(props: XtermPaneProps) {
           'flex flex-col flex-1 min-h-0 w-full bg-[var(--sy-bg-canvas)] overflow-hidden transition-colors',
           {
             'rounded-lg border': framed(),
-            'border-[#4a668a]':
+            'border-[var(--sy-blue)]':
               framed() && interactiveMode() && task()?.status !== 'waiting_input',
-            'border-[#d9a043]/70': framed() && task()?.status === 'waiting_input',
+            'border-[var(--sy-amber)]/70': framed() && task()?.status === 'waiting_input',
             'border-[var(--sy-border)]':
               framed() && !interactiveMode() && task()?.status !== 'waiting_input',
           },
@@ -711,8 +711,8 @@ export function XtermPane(props: XtermPaneProps) {
             <div class="flex items-center gap-1.5 shrink-0">
               <Switch>
                 <Match when={task()?.status === 'waiting_input'}>
-                  <span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[#d9a043]/15 text-[var(--sy-amber)]">
-                    <span class="h-1.5 w-1.5 rounded-full bg-[#d9a043] animate-pulse" />
+                  <span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 fs-10 font-medium bg-[var(--sy-amber-soft)] text-[var(--sy-amber)]">
+                    <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)] animate-pulse" />
                     Decision
                   </span>
                 </Match>
@@ -771,7 +771,7 @@ export function XtermPane(props: XtermPaneProps) {
                 class={[
                   'sy-hit inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 fs-11 font-medium border transition cursor-pointer',
                   {
-                    'border-[#4a668a] bg-[#4a668a]/20 text-[var(--sy-text)]': interactiveMode(),
+                    'border-[var(--sy-blue)] bg-[var(--sy-blue-soft)] text-[var(--sy-text)]': interactiveMode(),
                     'border-[var(--sy-border)] bg-[var(--sy-bg-elevated)] text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]':
                       !interactiveMode(),
                   },
@@ -806,7 +806,7 @@ export function XtermPane(props: XtermPaneProps) {
 
         {/* Subtle Read-Only Toast Hint */}
         <Show when={readOnlyToast()}>
-          <div class="px-3 py-1.5 bg-[var(--sy-amber-soft)] border-b border-[#d9a043]/30 fs-11 text-[var(--sy-amber)] flex items-center justify-between shrink-0">
+          <div class="px-3 py-1.5 bg-[var(--sy-amber-soft)] border-b border-[var(--sy-amber)]/30 fs-11 text-[var(--sy-amber)] flex items-center justify-between shrink-0">
             <span>
               Read-Only observation mode — click <strong>Read-Only</strong> to take interactive control.
             </span>
@@ -1011,7 +1011,7 @@ export function XtermPane(props: XtermPaneProps) {
             <button
               type="button"
               onClick={() => sendKey('\x03')}
-              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-[#d9a043]/25 border border-[var(--sy-border)] py-1.5 fs-11 font-mono-ide text-[var(--sy-amber)]"
+              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-[var(--sy-amber)]/25 border border-[var(--sy-border)] py-1.5 fs-11 font-mono-ide text-[var(--sy-amber)]"
             >
               Ctrl+C
             </button>
@@ -1032,7 +1032,7 @@ export function XtermPane(props: XtermPaneProps) {
             <button
               type="button"
               onClick={() => sendKey('\r')}
-              class="sy-hit flex-1 rounded bg-[#4a668a]/30 active:bg-[#4a668a]/50 border border-[#4a668a]/60 py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]"
+              class="sy-hit flex-1 rounded bg-[var(--sy-blue)]/30 active:bg-[var(--sy-blue)]/50 border border-[var(--sy-blue)]/60 py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]"
             >
               Enter
             </button>

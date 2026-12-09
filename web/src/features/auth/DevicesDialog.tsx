@@ -273,7 +273,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
         <Switch>
           <Match when={view() === 'list'}>
             <Show when={!app.devices.authRequired()}>
-              <p class="mb-3 rounded-md bg-[#f0c895]/10 px-3 py-2 text-[var(--sy-amber-fg)]">
+              <p class="mb-3 rounded-md bg-[var(--sy-amber-soft)] px-3 py-2 text-[var(--sy-amber-fg)]">
                 Authentication is off (--no-auth): anyone who can reach this hub is signed in.
               </p>
             </Show>
@@ -333,7 +333,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                   <Show when={net().firewall?.state === 'blocked' ? net().firewall : undefined}>
                     {(fw) => (
                       <div
-                        class="mt-2 flex items-center justify-between gap-2 rounded-md bg-[#f0c895]/10 px-2.5 py-1.5 fs-11.5 text-[var(--sy-amber-fg)]"
+                        class="mt-2 flex items-center justify-between gap-2 rounded-md bg-[var(--sy-amber-soft)] px-2.5 py-1.5 fs-11.5 text-[var(--sy-amber-fg)]"
                         data-testid="firewall-warning"
                       >
                         <span class="min-w-0">{fw().summary}</span>
@@ -376,7 +376,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
 
             <Show when={listError()}>
               {(err) => (
-                <p role="alert" class="mb-3 rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]">
+                <p role="alert" class="mb-3 rounded-md bg-[var(--sy-red-soft)] px-3 py-2 text-[var(--sy-red)]">
                   {err()}
                 </p>
               )}
@@ -413,12 +413,12 @@ export function DevicesDialog(props: DevicesDialogProps) {
                                 {d.name}
                               </span>
                               <Show when={d.current}>
-                                <span class="shrink-0 rounded-full bg-[#4a668a]/25 px-2 py-0.5 fs-10.5 text-[var(--sy-blue)]">
+                                <span class="shrink-0 rounded-full bg-[var(--sy-blue-soft)] px-2 py-0.5 fs-10.5 text-[var(--sy-blue)]">
                                   This device
                                 </span>
                               </Show>
                               <Show when={d.expired}>
-                                <span class="shrink-0 rounded-full bg-[#e05d5d]/15 px-2 py-0.5 fs-10.5 text-[var(--sy-red)]">
+                                <span class="shrink-0 rounded-full bg-[var(--sy-red-soft)] px-2 py-0.5 fs-10.5 text-[var(--sy-red)]">
                                   Expired
                                 </span>
                               </Show>
@@ -465,7 +465,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
 
                         <Show when={confirmId() === d.id}>
                           <div
-                            class="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-[#e05d5d]/10 px-3 py-2"
+                            class="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-[var(--sy-red-soft)] px-3 py-2"
                             role="group"
                             aria-label="Confirm revoke"
                           >
@@ -477,7 +477,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                             <span class="flex-1" />
                             <button
                               type="button"
-                              class="sy-btn sy-btn-sm bg-[#e05d5d]/80 text-white"
+                              class="sy-btn sy-btn-sm bg-[var(--sy-red)] text-white"
                               data-testid="confirm-revoke"
                               onClick={() => void revoke(d.id)}
                             >
@@ -536,7 +536,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
             >
               <Show when={pairError()}>
                 {(err) => (
-                  <p role="alert" class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]">
+                  <p role="alert" class="rounded-md bg-[var(--sy-red-soft)] px-3 py-2 text-[var(--sy-red)]">
                     {err()}
                   </p>
                 )}
@@ -554,7 +554,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                     <>
                       <div
                         role="status"
-                        class="flex items-center gap-2 max-w-full whitespace-nowrap rounded-lg bg-[#69b879]/10 px-4 py-3 text-[var(--sy-green)]"
+                        class="flex items-center gap-2 max-w-full whitespace-nowrap rounded-lg bg-[var(--sy-green-soft)] px-4 py-3 text-[var(--sy-green)]"
                         data-testid="paired-notice"
                       >
                         <Icon name="check-circle" size={15} />
@@ -616,7 +616,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                       {(err) => (
                         <p
                           role="alert"
-                          class="m-0 rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]"
+                          class="m-0 rounded-md bg-[var(--sy-red-soft)] px-3 py-2 text-[var(--sy-red)]"
                         >
                           {err()}
                         </p>
@@ -660,7 +660,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                       <Show when={activeInsecurePublic()}>
                         <p
                           role="alert"
-                          class="m-0 max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[var(--sy-amber-fg)] text-left"
+                          class="m-0 max-w-md rounded-md bg-[var(--sy-amber-soft)] px-3 py-2 fs-11.5 text-[var(--sy-amber-fg)] text-left"
                           data-testid="insecure-public-warning"
                         >
                           Warning: this link uses unencrypted HTTP over a public internet address.
@@ -705,7 +705,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                       <Show when={network()?.firewall?.state === 'blocked' ? network()?.firewall : undefined}>
                         {(fw) => (
                           <div
-                            class="max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[var(--sy-amber-fg)] text-left"
+                            class="max-w-md rounded-md bg-[var(--sy-amber-soft)] px-3 py-2 fs-11.5 text-[var(--sy-amber-fg)] text-left"
                             data-testid="pair-firewall-hint"
                           >
                             {fw().summary}
@@ -773,7 +773,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                       {(err) => (
                         <p
                           role="alert"
-                          class="rounded-md bg-[#e05d5d]/10 px-3 py-2 text-[var(--sy-red)]"
+                          class="rounded-md bg-[var(--sy-red-soft)] px-3 py-2 text-[var(--sy-red)]"
                         >
                           {err()}
                         </p>
@@ -782,7 +782,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                   </>
                 }
               >
-                <p class="rounded-md bg-[#f0c895]/10 px-3 py-2 text-[var(--sy-amber-fg)]">
+                <p class="rounded-md bg-[var(--sy-amber-soft)] px-3 py-2 text-[var(--sy-amber-fg)]">
                   Copy it now: the credential is shown only once.
                 </p>
                 <div>

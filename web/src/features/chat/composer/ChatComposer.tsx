@@ -1310,7 +1310,7 @@ export function ChatComposer(props: ChatComposerProps) {
                     alt={p().label}
                     class="block max-h-[85vh] max-w-[85vw] rounded-[var(--sy-radius-md)] object-contain bg-black/40"
                   />
-                  <div class="mt-2 text-center font-mono-ide fs-11 text-[#c9cbd2]">{p().label}</div>
+                  <div class="mt-2 text-center font-mono-ide fs-11 text-[var(--sy-text-code)]">{p().label}</div>
                 </div>
               </div>
             </Portal>

@@ -120,7 +120,7 @@ export function LoginView(props: LoginViewProps) {
 
         <Show when={approving()}>
           <p
-            class="mb-4 rounded-lg border border-[#4a668a]/40 bg-[#4a668a]/10 px-3 py-2 fs-12 text-[var(--sy-text)]"
+            class="mb-4 rounded-lg border border-[var(--sy-blue)]/40 bg-[var(--sy-blue-soft)] px-3 py-2 fs-12 text-[var(--sy-text)]"
             data-testid="approve-hint"
           >
             A CLI is asking to sign in. Sign this browser in first, then approve it.
@@ -215,7 +215,7 @@ export function LoginView(props: LoginViewProps) {
           {(err) => (
             <div
               role="alert"
-              class="mt-4 rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 fs-12 text-[var(--sy-red)]"
+              class="mt-4 rounded-lg border border-[var(--sy-red)]/30 bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]"
             >
               {err()}
             </div>

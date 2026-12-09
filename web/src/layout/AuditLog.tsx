@@ -349,7 +349,7 @@ export function AuditLog(props: AuditLogProps) {
           {(err) => (
             <div
               role="alert"
-              class="m-3 rounded-md bg-[#e05d5d]/10 px-3 py-2.5 fs-11 text-[var(--sy-red)]"
+              class="m-3 rounded-md bg-[var(--sy-red-soft)] px-3 py-2.5 fs-11 text-[var(--sy-red)]"
             >
               {err()}
             </div>
@@ -410,7 +410,7 @@ export function AuditLog(props: AuditLogProps) {
                       </Tooltip>
                     </td>
                     <td class="px-1.5 py-2">
-                      <div class="font-medium text-[#d9a043] truncate">
+                      <div class="font-medium text-[var(--sy-amber)] truncate">
                         {actionLabel(ev().action)}
                       </div>
                       <Show when={ev().action === 'machine.policy'}>
@@ -454,7 +454,7 @@ export function AuditLog(props: AuditLogProps) {
                         </Tooltip>
                       </Show>
                       <Show when={!ev().worker_id && !ev().task_id}>
-                        <span class="fs-10 text-[#5e6068]">fleet</span>
+                        <span class="fs-10 text-[var(--sy-text-muted)]">fleet</span>
                       </Show>
                     </td>
                   </tr>

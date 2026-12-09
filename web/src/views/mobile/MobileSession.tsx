@@ -265,7 +265,7 @@ export function MobileSession() {
 
                 <button
                   type="button"
-                  class="sy-btn h-[44px] bg-[var(--sy-red-soft)] text-[#f3a3a3]"
+                  class="sy-btn h-[44px] bg-[var(--sy-red-soft)] text-[var(--sy-danger-fg)]"
                   data-testid="mobile-veto"
                   disabled={busy() || !(actions().veto || it().column === 'review')}
                   onClick={() => setVetoing(true)}

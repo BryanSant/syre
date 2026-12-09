@@ -510,7 +510,7 @@ export function ForgeSettings() {
 
                   <Show when={confirmRemoveHost() === f().host}>
                     <div
-                      class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] border border-[#e86b6b]/25 px-3 py-2"
+                      class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] border border-[var(--sy-red)]/25 px-3 py-2"
                       data-testid="forge-remove-confirm-panel"
                       role="alert"
                     >
@@ -527,7 +527,7 @@ export function ForgeSettings() {
                         </button>
                         <button
                           type="button"
-                          class="sy-btn sy-btn-sm bg-[#e86b6b]/20 text-[#f8b4b4] hover:bg-[#e86b6b]/30"
+                          class="sy-btn sy-btn-sm bg-[var(--sy-red)]/20 text-[var(--sy-danger-fg)] hover:bg-[var(--sy-red)]/30"
                           data-testid="forge-remove-confirm"
                           disabled={removingHost() === f().host}
                           onClick={() => void confirmRemove(f().host)}
