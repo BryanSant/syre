@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
@@ -21,77 +21,10 @@ import (
 // The pipeline domain against fakes of everything it reaches outside itself (the
 // legacy core's repos, the fleet), over its own SQLite store: no hub runs.
 
-// fakeFleet is a fleet.Dispatcher that records what the domain sends and lets the test
-// deliver machine messages and link events.
-type fakeFleet struct {
-	mu       sync.Mutex
-	queues   []fleet.Queue
-	handlers map[string]fleet.Handler
-	watchers map[string]fleet.Watcher
-	sent     []sentMsg
-	busy     bool
-	kicks    int
-}
-
-type sentMsg struct {
-	machine, msgType string
-	payload          any
-}
-
-func newFakeFleet() *fakeFleet {
-	return &fakeFleet{handlers: map[string]fleet.Handler{}, watchers: map[string]fleet.Watcher{}}
-}
-
-func (f *fakeFleet) AddQueue(q fleet.Queue) { f.queues = append(f.queues, q) }
-func (f *fakeFleet) Kick()                  { f.mu.Lock(); f.kicks++; f.mu.Unlock() }
-func (f *fakeFleet) Send(machine, msgType string, payload any) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.busy {
-		return fleet.ErrBusy
-	}
-	f.sent = append(f.sent, sentMsg{machine, msgType, payload})
-	return nil
-}
-func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
-func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
-func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
-func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
-func (f *fakeFleet) Watch(kind string, w fleet.Watcher)                   { f.watchers[kind] = w }
-func (f *fakeFleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
-	return fleet.Machine{ID: id, Name: "box-" + id}, true
-}
-
-// deliver hands the domain a message machine sent.
-func (f *fakeFleet) deliver(t *testing.T, machine, msgType string, payload any) {
-	t.Helper()
-	raw, err := protocol.NewEnvelope(msgType, "", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := protocol.DecodeEnvelope(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.handlers[msgType](context.Background(), fleet.Link{Machine: machine, Seq: 1}, env)
-}
-
-func (f *fakeFleet) lastSent() sentMsg {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.sent[len(f.sent)-1]
-}
-
-// placer places every ask on machine.
-type placer struct {
-	machine string
-	asks    []fleet.Ask
-}
-
-func (p *placer) Place(_ context.Context, ask fleet.Ask, start func(fleet.Placement) bool) bool {
-	p.asks = append(p.asks, ask)
-	return start(fleet.Placement{Machine: fleet.Machine{ID: p.machine, Name: "box-" + p.machine}, CheckoutPath: "/src/api",
-		RemoteURL: "http://hub.example:8420/git/Factory/api.git"})
+// placeOn is a placer that places every ask on machine, at the api checkout.
+func placeOn(machine string) *fleettest.Placer {
+	return &fleettest.Placer{Placement: fleet.Placement{Machine: fleet.Machine{ID: machine, Name: "box-" + machine}, CheckoutPath: "/src/api",
+		RemoteURL: "http://hub.example:8420/git/Factory/api.git"}}
 }
 
 // fakeRepos is one project with one repo whose default branch is main.
@@ -115,7 +48,7 @@ func (r fakeRepos) FindRepo(ctx context.Context, _, ref string) (pipeline.Repo, 
 
 type world struct {
 	svc   *pipeline.Service
-	fleet *fakeFleet
+	fleet *fleettest.Fleet
 	bus   *events.Bus
 	ob    *eventsql.Outbox
 	store *pipelinesql.Store
@@ -132,7 +65,7 @@ func newWorld(t *testing.T) world {
 	ob := eventsql.New(db.DB())
 	bus := events.New(ob, nil)
 	repo := pipeline.Repo{ID: "repo-1", Name: "api", RemoteURL: "https://example.com/acme/api.git", DefaultBranch: "main", ProjectIDs: []string{"proj-1"}}
-	ff := newFakeFleet()
+	ff := fleettest.New()
 	st := pipelinesql.New(db.DB(), ob)
 	svc := pipeline.New(pipeline.Deps{Store: st, Repos: fakeRepos{repo}, Fleet: ff, Events: bus})
 	return world{svc: svc, fleet: ff, bus: bus, ob: ob, store: st, repo: repo}
@@ -192,20 +125,20 @@ func TestScheduleSendsTheRun(t *testing.T) {
 	if err != nil || run.ProjectID != "proj-1" {
 		t.Fatalf("queue %+v %v", run, err)
 	}
-	w.fleet.busy = true
-	p := &placer{machine: "m1"}
+	w.fleet.FailSends(fleet.ErrBusy)
+	p := placeOn("m1")
 	w.svc.Schedule(ctx, p)
 	if r, _ := w.svc.Get(ctx, run.SID); r.State != protocol.PipelineQueued || r.Error == "" {
 		t.Fatalf("after a busy link: %+v", r)
 	}
-	w.fleet.busy = false
+	w.fleet.FailSends(nil)
 	w.svc.Schedule(ctx, p)
-	if a := p.asks[0]; a.Work != protocol.WorkPipeline || a.Subject != pipeline.Subject(run.ID) || a.Checkout == nil || a.Hold != "api pipeline" {
+	if a := p.Asks[0]; a.Work != protocol.WorkPipeline || a.Subject != pipeline.Subject(run.ID) || a.Checkout == nil || a.Hold != "api pipeline" {
 		t.Fatalf("ask %+v", a)
 	}
-	sent := w.fleet.lastSent()
-	pr, ok := sent.payload.(protocol.PipelineRun)
-	if sent.machine != "m1" || sent.msgType != protocol.MsgPipelineRun || !ok || pr.RunID != run.ID || pr.CheckoutPath != "/src/api" || pr.RepoName != "api" ||
+	sent := w.fleet.Last()
+	pr, ok := sent.Payload.(protocol.PipelineRun)
+	if sent.Machine != "m1" || sent.Type != protocol.MsgPipelineRun || !ok || pr.RunID != run.ID || pr.CheckoutPath != "/src/api" || pr.RepoName != "api" ||
 		pr.RemoteURL != "http://hub.example:8420/git/Factory/api.git" {
 		t.Fatalf("sent %+v", sent)
 	}
@@ -219,10 +152,10 @@ func TestScheduleSendsTheRun(t *testing.T) {
 }
 
 // refusingPlacer records what it is asked and places nothing.
-type refusingPlacer struct{ asks []fleet.Ask }
+type refusingPlacer struct{ Asks []fleet.Ask }
 
 func (p *refusingPlacer) Place(_ context.Context, ask fleet.Ask, _ func(fleet.Placement) bool) bool {
-	p.asks = append(p.asks, ask)
+	p.Asks = append(p.Asks, ask)
 	return false
 }
 
@@ -242,8 +175,8 @@ func TestScheduleAsksForTheOldestRunsFirst(t *testing.T) {
 	}
 	p := &refusingPlacer{}
 	w.svc.Schedule(ctx, p)
-	if len(p.asks) == 0 || p.asks[0].Subject != pipeline.Subject(first.ID) {
-		t.Fatalf("%d asks, the first for %v; want %s", len(p.asks), p.asks[0].Subject, pipeline.Subject(first.ID))
+	if len(p.Asks) == 0 || p.Asks[0].Subject != pipeline.Subject(first.ID) {
+		t.Fatalf("%d asks, the first for %v; want %s", len(p.Asks), p.Asks[0].Subject, pipeline.Subject(first.ID))
 	}
 }
 
@@ -258,16 +191,16 @@ func TestResultFinishesTheRunWithItsEvent(t *testing.T) {
 		return nil
 	})
 	run, _ := w.svc.Queue(ctx, pipeline.Request{RepoID: "repo-1", Ref: "main", SHA: "abcdef12"})
-	w.svc.Schedule(ctx, &placer{machine: "m1"})
+	w.svc.Schedule(ctx, placeOn("m1"))
 	result := protocol.PipelineResult{RunID: run.ID, SHA: "abcdef12", State: protocol.PipelineFailed, Steps: []protocol.PipelineStepReport{
 		{RunID: run.ID, Index: 0, Name: "test", State: protocol.StepFailed, Exit: 1},
 	}, FinishedAt: time.Now()}
-	w.fleet.deliver(t, "m2", protocol.MsgPipelineResult, result)
+	w.fleet.Deliver(t, "m2", protocol.MsgPipelineResult, result)
 	if r, _ := w.svc.Get(ctx, run.ID); r.State != protocol.PipelineRunning {
 		t.Fatalf("another machine's result ended the run: %s", r.State)
 	}
-	w.fleet.deliver(t, "m1", protocol.MsgPipelineResult, result)
-	w.fleet.deliver(t, "m1", protocol.MsgPipelineResult, result)
+	w.fleet.Deliver(t, "m1", protocol.MsgPipelineResult, result)
+	w.fleet.Deliver(t, "m1", protocol.MsgPipelineResult, result)
 	if err := w.bus.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -287,11 +220,8 @@ func TestLostRunsEndWhenTheMachineIsCurrent(t *testing.T) {
 	ctx := context.Background()
 	lost, _ := w.svc.Queue(ctx, pipeline.Request{RepoID: "repo-1", SHA: "1111111111"})
 	kept, _ := w.svc.Queue(ctx, pipeline.Request{RepoID: "repo-1", SHA: "2222222222"})
-	w.svc.Schedule(ctx, &placer{machine: "m1"})
-	watch := w.fleet.watchers[pipeline.ActiveKind]
-	link := fleet.Link{Machine: "m1", Seq: 2}
-	watch.Linked(ctx, link, []string{kept.ID})
-	watch.Current(ctx, link)
+	w.svc.Schedule(ctx, placeOn("m1"))
+	w.fleet.Link("m1", kept.ID)
 	if r, _ := w.svc.Get(ctx, lost.ID); r.State != protocol.PipelineError {
 		t.Fatalf("lost run %s", r.State)
 	}
@@ -325,7 +255,7 @@ func TestPushToAHostedRepoQueuesOneRun(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	hosted := pipeline.Repo{ID: "repo-h", Name: "svc", Hosted: true, DefaultBranch: "main", ProjectIDs: []string{"proj-1"}}
-	svc := pipeline.New(pipeline.Deps{Store: w.store, Repos: fakeRepos{hosted}, Fleet: newFakeFleet(), Events: w.bus})
+	svc := pipeline.New(pipeline.Deps{Store: w.store, Repos: fakeRepos{hosted}, Fleet: fleettest.New(), Events: w.bus})
 
 	if err := svc.OnMergeLanded(ctx, events.Meta{ID: 1}, events.MergeLanded{RepoID: "repo-h", Branch: "main", SHA: "aaaa1111"}); err != nil {
 		t.Fatal(err)

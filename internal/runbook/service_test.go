@@ -12,7 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
-	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook"
@@ -23,72 +23,6 @@ import (
 
 // The runbook domain against fakes of everything outside it (the legacy core's projects
 // and machines, the deploy domain's environments, the fleet), over its own SQLite store.
-
-type sentMsg struct {
-	machine, msgType string
-	payload          any
-}
-
-type fakeFleet struct {
-	mu       sync.Mutex
-	queues   []fleet.Queue
-	handlers map[string]fleet.Handler
-	watchers map[string]fleet.Watcher
-	sent     []sentMsg
-}
-
-func (f *fakeFleet) AddQueue(q fleet.Queue) { f.queues = append(f.queues, q) }
-func (f *fakeFleet) Kick()                  {}
-func (f *fakeFleet) Send(machine, msgType string, payload any) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.sent = append(f.sent, sentMsg{machine, msgType, payload})
-	return nil
-}
-func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
-func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
-func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
-func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
-func (f *fakeFleet) Watch(kind string, w fleet.Watcher)                   { f.watchers[kind] = w }
-func (f *fakeFleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
-	return fleet.Machine{ID: id, Name: "box-" + id}, true
-}
-
-func (f *fakeFleet) deliver(t *testing.T, machine, msgType string, payload any) {
-	t.Helper()
-	raw, err := protocol.NewEnvelope(msgType, "", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := protocol.DecodeEnvelope(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.handlers[msgType](context.Background(), fleet.Link{Machine: machine, Seq: 1}, env)
-}
-
-func (f *fakeFleet) take(msgType string) []sentMsg {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out, rest []sentMsg
-	for _, m := range f.sent {
-		if m.msgType == msgType {
-			out = append(out, m)
-		} else {
-			rest = append(rest, m)
-		}
-	}
-	f.sent = rest
-	return out
-}
-
-// placer places every ask on the machine it requires.
-type placer struct{ asks []fleet.Ask }
-
-func (p *placer) Place(_ context.Context, ask fleet.Ask, start func(fleet.Placement) bool) bool {
-	p.asks = append(p.asks, ask)
-	return start(fleet.Placement{Machine: fleet.Machine{ID: ask.Requires.Machine}})
-}
 
 type fakeProjects struct{}
 
@@ -155,7 +89,7 @@ func (f fakeMachines) Provers(context.Context) ([]runbook.Machine, error) {
 
 type world struct {
 	svc   *runbook.Service
-	fleet *fakeFleet
+	fleet *fleettest.Fleet
 	bus   *events.Bus
 	envs  fakeEnvs
 	mu    sync.Mutex
@@ -172,7 +106,7 @@ func newWorld(t *testing.T, provers bool) *world {
 	t.Cleanup(func() { _ = db.Close() })
 	ob := eventsql.New(db.DB())
 	bus := events.New(ob, nil)
-	ff := &fakeFleet{handlers: map[string]fleet.Handler{}, watchers: map[string]fleet.Watcher{}}
+	ff := fleettest.New()
 	w := &world{fleet: ff, bus: bus, envs: fakeEnvs{
 		"staging":    {ID: "env-stage", Name: "staging", ProjectID: "proj-1", Targets: []string{"m-stage"}},
 		"production": {ID: "env-prod", Name: "production", ProjectID: "proj-1", Production: true, RequiresApproval: true, Targets: []string{"m-prod"}},
@@ -204,10 +138,10 @@ func (w *world) flush(t *testing.T) {
 	}
 }
 
-func (w *world) schedule(t *testing.T) *placer {
+func (w *world) schedule(t *testing.T) *fleettest.Placer {
 	t.Helper()
-	p := &placer{}
-	for _, q := range w.fleet.queues {
+	p := &fleettest.Placer{}
+	for _, q := range w.fleet.Queues() {
 		q.Schedule(context.Background(), p)
 	}
 	return p
@@ -252,12 +186,12 @@ func scripts(firewall string) map[string]string {
 func (w *world) prove(t *testing.T, state protocol.ProofState, msg string) protocol.RunbookProve {
 	t.Helper()
 	w.schedule(t)
-	sent := w.fleet.take(protocol.MsgRunbookProve)
-	if len(sent) != 1 || sent[0].machine != "m-dev" {
+	sent := w.fleet.TakeType(protocol.MsgRunbookProve)
+	if len(sent) != 1 || sent[0].Machine != "m-dev" {
 		t.Fatalf("prove sent = %+v", sent)
 	}
-	p := sent[0].payload.(protocol.RunbookProve)
-	w.fleet.deliver(t, "m-dev", protocol.MsgRunbookProof, protocol.RunbookProof{ProofID: p.ProofID, State: state, Backend: "podman", Error: msg,
+	p := sent[0].Payload.(protocol.RunbookProve)
+	w.fleet.Deliver(t, "m-dev", protocol.MsgRunbookProof, protocol.RunbookProof{ProofID: p.ProofID, State: state, Backend: "podman", Error: msg,
 		First: []protocol.RunbookStepReport{{Name: "packages", Outcome: protocol.RunbookStepApplied}}})
 	w.flush(t)
 	return p
@@ -267,15 +201,15 @@ func (w *world) prove(t *testing.T, state protocol.ProofState, msg string) proto
 func (w *world) applyOn(t *testing.T, machine string, outcome protocol.RunbookOutcome) protocol.RunbookApply {
 	t.Helper()
 	p := w.schedule(t)
-	sent := w.fleet.take(protocol.MsgRunbookApply)
-	if len(sent) != 1 || sent[0].machine != machine {
-		t.Fatalf("apply sent = %+v (asks %+v)", sent, p.asks)
+	sent := w.fleet.TakeType(protocol.MsgRunbookApply)
+	if len(sent) != 1 || sent[0].Machine != machine {
+		t.Fatalf("apply sent = %+v (asks %+v)", sent, p.Asks)
 	}
-	if ask := p.asks[len(p.asks)-1]; ask.Work != protocol.WorkDeploy || ask.Requires.Machine != machine {
+	if ask := p.Asks[len(p.Asks)-1]; ask.Work != protocol.WorkDeploy || ask.Requires.Machine != machine {
 		t.Fatalf("apply ask = %+v", ask)
 	}
-	ap := sent[0].payload.(protocol.RunbookApply)
-	w.fleet.deliver(t, machine, protocol.MsgRunbookStep, protocol.RunbookStepReport{ApplicationID: ap.ApplicationID, Index: 0, Name: ap.Steps[0].Name,
+	ap := sent[0].Payload.(protocol.RunbookApply)
+	w.fleet.Deliver(t, machine, protocol.MsgRunbookStep, protocol.RunbookStepReport{ApplicationID: ap.ApplicationID, Index: 0, Name: ap.Steps[0].Name,
 		Outcome: protocol.RunbookStepRunning})
 	res := protocol.RunbookResult{ApplicationID: ap.ApplicationID, Outcome: outcome}
 	for i, s := range ap.Steps {
@@ -284,7 +218,7 @@ func (w *world) applyOn(t *testing.T, machine string, outcome protocol.RunbookOu
 	if outcome == protocol.RunbookFailed {
 		res.Error = "step packages failed: the script exited 100"
 	}
-	w.fleet.deliver(t, machine, protocol.MsgRunbookResult, res)
+	w.fleet.Deliver(t, machine, protocol.MsgRunbookResult, res)
 	w.flush(t)
 	return ap
 }
@@ -500,7 +434,7 @@ func TestProofIsRequiredAndNeverSkipped(t *testing.T) {
 	if app, _ = w.svc.Application(ctx, app.SID); app.State != runbook.StateAwaitingApproval || !slices.Equal(app.Reasons, []runbook.Reason{runbook.ReasonUnproven}) {
 		t.Fatalf("unproven = %+v", app)
 	}
-	if w.schedule(t); len(w.fleet.take(protocol.MsgRunbookProve)) != 0 {
+	if w.schedule(t); len(w.fleet.TakeType(protocol.MsgRunbookProve)) != 0 {
 		t.Fatal("a proof was sent with no prover")
 	}
 	card, _ := w.svc.Card(ctx, app.SID)
@@ -528,28 +462,28 @@ func TestProofIsRequiredAndNeverSkipped(t *testing.T) {
 	app, _ = w.svc.Apply(ctx, runbook.Request{Project: "Factory", Repo: "infra", Environment: "staging", Requester: "ann"})
 	// Two targets of two OSes: two proofs.
 	w.schedule(t)
-	sent := w.fleet.take(protocol.MsgRunbookProve)
+	sent := w.fleet.TakeType(protocol.MsgRunbookProve)
 	if len(sent) != 2 {
 		t.Fatalf("proofs sent = %d", len(sent))
 	}
-	images := []string{sent[0].payload.(protocol.RunbookProve).Image, sent[1].payload.(protocol.RunbookProve).Image}
+	images := []string{sent[0].Payload.(protocol.RunbookProve).Image, sent[1].Payload.(protocol.RunbookProve).Image}
 	slices.Sort(images)
 	if !slices.Equal(images, []string{"docker.io/library/debian:12", "docker.io/library/ubuntu:24.04"}) {
 		t.Fatalf("images = %v", images)
 	}
 	for _, s := range sent {
-		p := s.payload.(protocol.RunbookProve)
+		p := s.Payload.(protocol.RunbookProve)
 		state, msg := protocol.ProofPassed, ""
 		if strings.Contains(p.Image, "debian") {
 			state, msg = protocol.ProofFailed, "second pass: not idempotent"
 		}
-		w.fleet.deliver(t, "m-dev", protocol.MsgRunbookProof, protocol.RunbookProof{ProofID: p.ProofID, State: state, Error: msg})
+		w.fleet.Deliver(t, "m-dev", protocol.MsgRunbookProof, protocol.RunbookProof{ProofID: p.ProofID, State: state, Error: msg})
 	}
 	w.flush(t)
 	if app, _ = w.svc.Application(ctx, app.SID); app.State != runbook.StateFailed || !strings.Contains(app.Error, "debian:12") {
 		t.Fatalf("failed proof = %+v", app)
 	}
-	if w.schedule(t); len(w.fleet.take(protocol.MsgRunbookApply)) != 0 {
+	if w.schedule(t); len(w.fleet.TakeType(protocol.MsgRunbookApply)) != 0 {
 		t.Fatal("applied after a failed proof")
 	}
 	// Asking again for the same digest fails at once (the failed proof stands).
@@ -564,8 +498,8 @@ func TestProofIsRequiredAndNeverSkipped(t *testing.T) {
 	app, _ = w.svc.Apply(ctx, runbook.Request{Project: "Factory", Repo: "infra", Environment: "staging", Requester: "ann"})
 	for range runbook.MaxRefusals {
 		w.schedule(t)
-		p := w.fleet.take(protocol.MsgRunbookProve)[0].payload.(protocol.RunbookProve)
-		w.fleet.deliver(t, "m-dev", protocol.MsgRunbookProof, protocol.RunbookProof{ProofID: p.ProofID, State: protocol.ProofError, Refused: true, Error: "drained"})
+		p := w.fleet.TakeType(protocol.MsgRunbookProve)[0].Payload.(protocol.RunbookProve)
+		w.fleet.Deliver(t, "m-dev", protocol.MsgRunbookProof, protocol.RunbookProof{ProofID: p.ProofID, State: protocol.ProofError, Refused: true, Error: "drained"})
 	}
 	w.flush(t)
 	if app, _ = w.svc.Application(ctx, app.SID); app.State != runbook.StateFailed || !strings.Contains(app.Error, "refused it 3 times") {
@@ -589,11 +523,10 @@ func TestAFailedTargetFailsTheApplication(t *testing.T) {
 	// A target its machine lost (syred restarted) fails when the machine catches up.
 	app, _ = w.svc.Apply(ctx, runbook.Request{Project: "Factory", Repo: "infra", Environment: "staging", Requester: "ann"})
 	w.schedule(t)
-	if len(w.fleet.take(protocol.MsgRunbookApply)) != 1 {
+	if len(w.fleet.TakeType(protocol.MsgRunbookApply)) != 1 {
 		t.Fatal("not sent")
 	}
-	w.fleet.watchers[runbook.ActiveKind].Linked(ctx, fleet.Link{Machine: "m-stage", Seq: 2}, nil)
-	w.fleet.watchers[runbook.ActiveKind].Current(ctx, fleet.Link{Machine: "m-stage", Seq: 2})
+	w.fleet.Link("m-stage")
 	if app, _ = w.svc.Application(ctx, app.SID); app.State != runbook.StateFailed || !strings.Contains(app.Error, "lost the runbook") {
 		t.Fatalf("lost = %+v", app)
 	}
@@ -652,15 +585,15 @@ func TestTofuStepsArePlannedBeforeApproval(t *testing.T) {
 	}
 	// The plan pass: Plan set, the secret set's values in the message.
 	w.schedule(t)
-	sent := w.fleet.take(protocol.MsgRunbookApply)
-	if len(sent) != 1 || sent[0].machine != "m-prod" {
+	sent := w.fleet.TakeType(protocol.MsgRunbookApply)
+	if len(sent) != 1 || sent[0].Machine != "m-prod" {
 		t.Fatalf("plan sent %+v", sent)
 	}
-	plan := sent[0].payload.(protocol.RunbookApply)
+	plan := sent[0].Payload.(protocol.RunbookApply)
 	if !plan.Plan || plan.Steps[0].Tofu.Secrets["CLOUD_TOKEN"] != "tok-env-prod" || len(plan.Scripts) != 2 {
 		t.Fatalf("plan pass %+v", plan)
 	}
-	w.fleet.deliver(t, "m-prod", protocol.MsgRunbookResult, protocol.RunbookResult{ApplicationID: plan.ApplicationID, Outcome: protocol.RunbookSucceeded,
+	w.fleet.Deliver(t, "m-prod", protocol.MsgRunbookResult, protocol.RunbookResult{ApplicationID: plan.ApplicationID, Outcome: protocol.RunbookSucceeded,
 		Steps: []protocol.RunbookStepReport{{Index: 0, Name: "dns", Outcome: protocol.RunbookStepPlanned, Exit: 2,
 			Plan: "Plan: 1 to add, 0 to change, 0 to destroy."}}})
 	w.flush(t)

@@ -17,7 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/deploy/deploysql"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
-	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -27,77 +27,6 @@ import (
 // The deploy domain against fakes of everything it reaches outside itself (the legacy
 // core's projects and machines, the pipeline domain's artifacts, the fleet, the secret
 // key), over its own SQLite store: no hub runs.
-
-type sentMsg struct {
-	machine, msgType string
-	payload          any
-}
-
-// fakeFleet is a fleet.Dispatcher that records what the domain sends and lets the test
-// deliver machine messages.
-type fakeFleet struct {
-	mu       sync.Mutex
-	queues   []fleet.Queue
-	handlers map[string]fleet.Handler
-	watchers map[string]fleet.Watcher
-	sent     []sentMsg
-}
-
-func (f *fakeFleet) AddQueue(q fleet.Queue) { f.queues = append(f.queues, q) }
-func (f *fakeFleet) Kick()                  {}
-func (f *fakeFleet) Send(machine, msgType string, payload any) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.sent = append(f.sent, sentMsg{machine, msgType, payload})
-	return nil
-}
-func (f *fakeFleet) Reply(_ context.Context, to fleet.Link, msgType string, payload any) error {
-	return f.Send(to.Machine, msgType, payload)
-}
-func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
-func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
-func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
-func (f *fakeFleet) Watch(kind string, w fleet.Watcher)                   { f.watchers[kind] = w }
-func (f *fakeFleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
-	return fleet.Machine{ID: id, Name: "box-" + id}, true
-}
-
-func (f *fakeFleet) deliver(t *testing.T, machine, msgType string, payload any) {
-	t.Helper()
-	raw, err := protocol.NewEnvelope(msgType, "", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := protocol.DecodeEnvelope(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.handlers[msgType](context.Background(), fleet.Link{Machine: machine, Seq: 1}, env)
-}
-
-// take returns and forgets what was sent of msgType.
-func (f *fakeFleet) take(msgType string) []sentMsg {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out, rest []sentMsg
-	for _, m := range f.sent {
-		if m.msgType == msgType {
-			out = append(out, m)
-		} else {
-			rest = append(rest, m)
-		}
-	}
-	f.sent = rest
-	return out
-}
-
-// placer places every ask on the machine it requires.
-type placer struct{ asks []fleet.Ask }
-
-func (p *placer) Place(_ context.Context, ask fleet.Ask, start func(fleet.Placement) bool) bool {
-	p.asks = append(p.asks, ask)
-	return start(fleet.Placement{Machine: fleet.Machine{ID: ask.Requires.Machine}})
-}
 
 type fakeProjects struct{ repos []deploy.Repo }
 
@@ -238,7 +167,7 @@ type world struct {
 	svc    *deploy.Service
 	checks *fakeChecks
 	regs   *fakeRegistries
-	fleet  *fakeFleet
+	fleet  *fleettest.Fleet
 	bus    *events.Bus
 	db     *sqlite.SQLiteStore
 	arts   fakeArtifacts
@@ -262,7 +191,7 @@ func newWorldWith(t *testing.T, more func(*deploy.Deps)) *world {
 	t.Cleanup(func() { _ = db.Close() })
 	ob := eventsql.New(db.DB())
 	bus := events.New(ob, nil)
-	ff := &fakeFleet{handlers: map[string]fleet.Handler{}, watchers: map[string]fleet.Watcher{}}
+	ff := fleettest.New()
 	w := &world{fleet: ff, bus: bus, db: db, arts: fakeArtifacts{}, got: map[string][]any{},
 		checks: &fakeChecks{state: map[string]deploy.ExternalCheck{}, errs: map[string]error{}}}
 	w.regs = &fakeRegistries{}
@@ -302,8 +231,8 @@ func (w *world) flush(t *testing.T) {
 	}
 }
 
-func (w *world) schedule() *placer {
-	p := &placer{}
+func (w *world) schedule() *fleettest.Placer {
+	p := &fleettest.Placer{}
 	w.svc.Schedule(context.Background(), p)
 	return p
 }
@@ -519,15 +448,15 @@ func (w *world) apply(t *testing.T) map[string]protocol.DeployApply {
 	t.Helper()
 	w.schedule()
 	out := map[string]protocol.DeployApply{}
-	for _, m := range w.fleet.take(protocol.MsgDeployApply) {
-		out[m.machine] = m.payload.(protocol.DeployApply)
+	for _, m := range w.fleet.TakeType(protocol.MsgDeployApply) {
+		out[m.Machine] = m.Payload.(protocol.DeployApply)
 	}
 	return out
 }
 
 func (w *world) result(t *testing.T, machine string, r protocol.DeployResult) {
 	t.Helper()
-	w.fleet.deliver(t, machine, protocol.MsgDeployResult, r)
+	w.fleet.Deliver(t, machine, protocol.MsgDeployResult, r)
 }
 
 // The loop: a new release goes to staging by itself (with the secret values of staging's
@@ -565,7 +494,7 @@ func TestReleaseToStagingThenApprovedProduction(t *testing.T) {
 		w.svc.AcceptsDownload(ctx, "m-dev", d.ID, blob.DigestOf([]byte("other"))) {
 		t.Fatal("download scope")
 	}
-	w.fleet.deliver(t, "m-dev", protocol.MsgDeployStatus, protocol.DeployStatus{DeployID: d.ID, State: protocol.DeployHealthCheck, Note: "waiting for api's health (hunter2-staging)"})
+	w.fleet.Deliver(t, "m-dev", protocol.MsgDeployStatus, protocol.DeployStatus{DeployID: d.ID, State: protocol.DeployHealthCheck, Note: "waiting for api's health (hunter2-staging)"})
 	if d, _ = w.svc.Deploy(ctx, d.ID); d.State != protocol.DeployHealthCheck || strings.Contains(d.Targets[0].Note, "hunter2") {
 		t.Fatalf("health check %+v", d)
 	}
@@ -689,8 +618,8 @@ func TestOneFailedTargetRollsBackTheOthers(t *testing.T) {
 	id := applies["m-serve"].DeployID
 	w.result(t, "m-serve", protocol.DeployResult{DeployID: id, State: protocol.DeploySucceeded, Health: protocol.HealthPassed})
 	w.result(t, "m-serve2", protocol.DeployResult{DeployID: id, State: protocol.DeployFailed, Error: "fetching api-linux-amd64 failed"})
-	rb := w.fleet.take(protocol.MsgDeployRollback)
-	if len(rb) != 1 || rb[0].machine != "m-serve" || rb[0].payload.(protocol.DeployRollback).DeployID != id {
+	rb := w.fleet.TakeType(protocol.MsgDeployRollback)
+	if len(rb) != 1 || rb[0].Machine != "m-serve" || rb[0].Payload.(protocol.DeployRollback).DeployID != id {
 		t.Fatalf("rollbacks %+v", rb)
 	}
 	if d, _ := w.svc.Deploy(ctx, id); d.State.Final() {
@@ -744,8 +673,7 @@ func TestSupersedePromoteRollbackAndLost(t *testing.T) {
 	}
 	a := w.apply(t)["m-dev"]
 	// syred restarted without the deploy: once its spool replayed, the deploy is lost.
-	w.fleet.watchers[deploy.ActiveKind].Linked(ctx, fleet.Link{Machine: "m-dev", Seq: 2}, nil)
-	w.fleet.watchers[deploy.ActiveKind].Current(ctx, fleet.Link{Machine: "m-dev", Seq: 2})
+	w.fleet.Link("m-dev")
 	if d, _ := w.svc.Deploy(ctx, a.DeployID); d.State != protocol.DeployFailed || !strings.Contains(d.Error, "lost the deploy") {
 		t.Fatalf("lost %+v", d)
 	}
@@ -1166,17 +1094,17 @@ func TestExternalImageInAComposeService(t *testing.T) {
 	}
 	ask := func(machine, deployID, ref string) protocol.DeployCredential {
 		t.Helper()
-		w.fleet.deliver(t, machine, protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: "q1", DeployID: deployID, Reference: ref})
-		var got []sentMsg
+		w.fleet.Deliver(t, machine, protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: "q1", DeployID: deployID, Reference: ref})
+		var got []fleettest.Sent
 		deadline := time.Now().Add(5 * time.Second)
 		for len(got) == 0 && time.Now().Before(deadline) {
 			time.Sleep(5 * time.Millisecond)
-			got = w.fleet.take(protocol.MsgDeployCredentialResult)
+			got = w.fleet.TakeType(protocol.MsgDeployCredentialResult)
 		}
-		if len(got) != 1 || got[0].machine != machine {
+		if len(got) != 1 || got[0].Machine != machine {
 			t.Fatalf("answers %+v", got)
 		}
-		return got[0].payload.(protocol.DeployCredential)
+		return got[0].Payload.(protocol.DeployCredential)
 	}
 	if c := ask("m-dev", a.DeployID, dbRef); c.ID != "q1" || c.Token != "pull-token" || c.Error != "" || c.ExpiresAt.IsZero() {
 		t.Fatalf("credential %v", c)

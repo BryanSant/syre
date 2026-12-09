@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -20,66 +19,12 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	wgithost "github.com/BryanSant/syre/internal/worker/githost"
 )
-
-type sent struct {
-	machine, msgType string
-	payload          any
-}
-
-// fakeFleet is the test's Dispatcher: it records what is sent and delivers replies.
-type fakeFleet struct {
-	mu       sync.Mutex
-	handlers map[string]fleet.Handler
-	watchers []fleet.Watcher
-	sent     []sent
-	offline  map[string]bool
-}
-
-func (f *fakeFleet) AddQueue(fleet.Queue) {}
-func (f *fakeFleet) Kick()                {}
-func (f *fakeFleet) Send(machine, msgType string, payload any) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.offline[machine] {
-		return fleet.ErrNoLink
-	}
-	f.sent = append(f.sent, sent{machine, msgType, payload})
-	return nil
-}
-func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
-func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
-func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
-func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
-func (f *fakeFleet) Watch(_ string, w fleet.Watcher)                      { f.watchers = append(f.watchers, w) }
-func (f *fakeFleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
-	return fleet.Machine{ID: id, Name: "box-" + id}, true
-}
-
-func (f *fakeFleet) take() []sent {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := f.sent
-	f.sent = nil
-	return out
-}
-
-func (f *fakeFleet) deliver(t *testing.T, machine, msgType string, payload any) {
-	t.Helper()
-	raw, err := protocol.NewEnvelope(msgType, "", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := protocol.DecodeEnvelope(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.handlers[msgType](context.Background(), fleet.Link{Machine: machine, Seq: 1}, env)
-}
 
 // fakeMachines knows one machine, "box" (m-1), and its fleet key.
 type fakeMachines struct{ key string }
@@ -100,7 +45,7 @@ func (f fakeMachines) ByKey(_ context.Context, fp string) (fleet.Machine, bool, 
 
 type mirrorWorld struct {
 	*world
-	fleet *fakeFleet
+	fleet *fleettest.Fleet
 	blobs *blob.Disk
 	root  string
 	key   ssh.PublicKey
@@ -117,7 +62,7 @@ func newMirrorWorld(t *testing.T) *mirrorWorld {
 		t.Fatal(err)
 	}
 	machineKey, _ := ssh.NewPublicKey(pub)
-	ff := &fakeFleet{handlers: map[string]fleet.Handler{}, offline: map[string]bool{}}
+	ff := fleettest.New()
 	w := newWorld(t, func(d *githost.Deps) {
 		d.Fleet, d.Machines, d.Blobs = ff, fakeMachines{key: ssh.FingerprintSHA256(machineKey)}, disk
 	})
@@ -147,17 +92,17 @@ func (m *mirrorWorld) apply(t *testing.T, msg protocol.GitMirror) protocol.GitMi
 		return info.Size, err
 	}
 	res := wgithost.Mirror(context.Background(), m.root, msg, download)
-	m.fleet.deliver(t, "m-1", protocol.MsgGitMirrorSynced, res)
+	m.fleet.Deliver(t, "m-1", protocol.MsgGitMirrorSynced, res)
 	return res
 }
 
 func (m *mirrorWorld) mirrorMsg(t *testing.T) protocol.GitMirror {
 	t.Helper()
-	got := m.fleet.take()
-	if len(got) != 1 || got[0].machine != "m-1" || got[0].msgType != protocol.MsgGitMirror {
+	got := m.fleet.Take()
+	if len(got) != 1 || got[0].Machine != "m-1" || got[0].Type != protocol.MsgGitMirror {
 		t.Fatalf("sent %+v", got)
 	}
-	return got[0].payload.(protocol.GitMirror)
+	return got[0].Payload.(protocol.GitMirror)
 }
 
 func (m *mirrorWorld) state(t *testing.T) githost.MirrorView {
@@ -222,7 +167,7 @@ func TestMirrorFollowsPushes(t *testing.T) {
 	if err := m.svc.OnRefsUpdated(ctx, events.Meta{}, githost.RefsUpdated{RepoID: "repo-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.fleet.take(); len(got) != 0 {
+	if got := m.fleet.Take(); len(got) != 0 {
 		t.Fatalf("a synced mirror was sent %+v", got)
 	}
 
@@ -257,33 +202,24 @@ func TestMirrorFollowsPushes(t *testing.T) {
 	}
 
 	// Offline: the push leaves the mirror pending; linking sends it.
-	m.fleet.mu.Lock()
-	m.fleet.offline["m-1"] = true
-	m.fleet.mu.Unlock()
+	m.fleet.SetOffline("m-1", true)
 	fourth := commit(t, work, "c.go", "package main\n")
 	mustGit(t, work, "push", "-q", "origin", "main")
 	m.events(t)
 	if v := m.state(t); v.State != githost.MirrorPending || v.RequestedAt.IsZero() {
 		t.Fatalf("offline: %+v", v)
 	}
-	m.fleet.mu.Lock()
-	m.fleet.offline["m-1"] = false
-	m.fleet.mu.Unlock()
-	for _, w := range m.fleet.watchers {
-		if w.Linked != nil {
-			w.Linked(ctx, fleet.Link{Machine: "m-1", Seq: 2}, nil)
-		}
-	}
+	m.fleet.Link("m-1")
 	deadline := time.Now().Add(10 * time.Second)
-	var got []sent
+	var got []fleettest.Sent
 	for len(got) == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
-		got = m.fleet.take()
+		got = m.fleet.Take()
 	}
 	if len(got) != 1 {
 		t.Fatalf("nothing sent on link: %+v", got)
 	}
-	if res := m.apply(t, got[0].payload.(protocol.GitMirror)); res.Error != "" || mustGit(t, mirror, "rev-parse", "main") != fourth {
+	if res := m.apply(t, got[0].Payload.(protocol.GitMirror)); res.Error != "" || mustGit(t, mirror, "rev-parse", "main") != fourth {
 		t.Fatalf("after linking: %+v", res)
 	}
 	if v := m.state(t); v.State != githost.MirrorSynced || v.Error != "" {

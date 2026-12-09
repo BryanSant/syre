@@ -63,9 +63,9 @@ func TestPassedRunRecordsItsImages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		svc.Schedule(ctx, &placer{machine: "m1"})
+		svc.Schedule(ctx, placeOn("m1"))
 		manifest := string(blob.DigestOf([]byte("manifest " + sha)))
-		w.fleet.deliver(t, "m1", protocol.MsgPipelineResult, protocol.PipelineResult{RunID: run.ID, SHA: sha, State: protocol.PipelinePassed,
+		w.fleet.Deliver(t, "m1", protocol.MsgPipelineResult, protocol.PipelineResult{RunID: run.ID, SHA: sha, State: protocol.PipelinePassed,
 			Steps:        []protocol.PipelineStepReport{{RunID: run.ID, Index: 0, Name: "image:web", Release: true, State: protocol.StepPassed}},
 			Images:       []protocol.PipelineImage{{Name: "web", Digest: manifest, MediaType: "application/vnd.oci.image.manifest.v1+json", Size: 500, Platform: "linux/amd64"}},
 			DeployFile:   "[service.shop]\n",

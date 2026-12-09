@@ -13,7 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
-	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/maintenance"
 	"github.com/BryanSant/syre/internal/maintenance/maintenancesql"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -23,61 +23,6 @@ import (
 // The maintenance domain against fakes of everything outside it (the legacy core's
 // projects, machines and issues, the runbook domain, the fleet), over its own SQLite
 // store, on a fake clock.
-
-type sent struct {
-	machine string
-	check   protocol.MaintenanceCheck
-}
-
-type fakeFleet struct {
-	mu       sync.Mutex
-	handlers map[string]fleet.Handler
-	watchers []fleet.Watcher
-	offline  map[string]bool
-	sent     []sent
-}
-
-func (f *fakeFleet) AddQueue(fleet.Queue) {}
-func (f *fakeFleet) Kick()                {}
-func (f *fakeFleet) Send(machine, msgType string, payload any) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.offline[machine] {
-		return fleet.ErrNoLink
-	}
-	if msgType == protocol.MsgMaintenanceCheck {
-		f.sent = append(f.sent, sent{machine, payload.(protocol.MaintenanceCheck)})
-	}
-	return nil
-}
-func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
-func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
-func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
-func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
-func (f *fakeFleet) Watch(_ string, w fleet.Watcher)                      { f.watchers = append(f.watchers, w) }
-func (f *fakeFleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
-	return fleet.Machine{ID: id, Name: strings.TrimPrefix(id, "m-")}, true
-}
-
-func (f *fakeFleet) take() []sent {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := f.sent
-	f.sent = nil
-	return out
-}
-
-// link brings a machine online and tells the watchers it caught up.
-func (f *fakeFleet) link(machine string) {
-	f.mu.Lock()
-	delete(f.offline, machine)
-	f.mu.Unlock()
-	for _, w := range f.watchers {
-		if w.Current != nil {
-			w.Current(context.Background(), fleet.Link{Machine: machine, Seq: 2})
-		}
-	}
-}
 
 type fakeProjects struct{}
 
@@ -201,7 +146,7 @@ type world struct {
 	ob        *eventsql.Outbox
 	bus       *events.Bus
 	svc       *maintenance.Service
-	fleet     *fakeFleet
+	fleet     *fleettest.Fleet
 	issues    *fakeIssues
 	clock     *clock
 	cfg       maintenance.Config
@@ -218,7 +163,8 @@ func newWorld(t *testing.T, cfg maintenance.Config) *world {
 	t.Cleanup(func() { _ = db.Close() })
 	ob := eventsql.New(db.DB())
 	w := &world{db: db, ob: ob, bus: events.New(ob, nil), issues: &fakeIssues{}, clock: &clock{t: t0}, cfg: cfg,
-		fleet: &fakeFleet{handlers: map[string]fleet.Handler{}, offline: map[string]bool{}}}
+		fleet: fleettest.New()}
+	w.fleet.NameMachines(func(id string) string { return strings.TrimPrefix(id, "m-") })
 	w.svc = w.service()
 	events.On(w.bus, "maintenance.respond-tripped", w.svc.OnTripped)
 	events.On(w.bus, "maintenance.note-recovered", w.svc.OnRecovered)
@@ -263,7 +209,22 @@ func (w *world) create(t *testing.T, r maintenance.Request) maintenance.Schedule
 func (w *world) tickAt(at time.Time) []sent {
 	w.clock.set(at)
 	w.svc.Tick(context.Background(), at)
-	return w.fleet.take()
+	return w.checks()
+}
+
+// sent is a check sent to a machine.
+type sent struct {
+	machine string
+	check   protocol.MaintenanceCheck
+}
+
+// checks returns and forgets the checks sent.
+func (w *world) checks() []sent {
+	var out []sent
+	for _, m := range w.fleet.TakeType(protocol.MsgMaintenanceCheck) {
+		out = append(out, sent{m.Machine, m.Payload.(protocol.MaintenanceCheck)})
+	}
+	return out
 }
 
 // answer reports a machine's measurement of a check.
@@ -338,7 +299,7 @@ func TestTicksRunOnceAfterAGapAndSurviveARestart(t *testing.T) {
 		wg.Go(func() { svc.Tick(context.Background(), at) })
 	}
 	wg.Wait()
-	if got := w.fleet.take(); len(got) != 1 {
+	if got := w.checks(); len(got) != 1 {
 		t.Fatalf("two ticks at once sent %d, want 1", len(got))
 	}
 	rs, _ := w.svc.Results(context.Background(), v.SID, 50)
@@ -359,7 +320,7 @@ func TestTicksRunOnceAfterAGapAndSurviveARestart(t *testing.T) {
 // due again meanwhile it is not asked twice; it is sent when the machine catches up.
 func TestAnOfflineMachineIsAskedOnceWhenItLinks(t *testing.T) {
 	w := newWorld(t, maintenance.Config{})
-	w.fleet.offline["m-vps"] = true
+	w.fleet.SetOffline("m-vps", true)
 	v := w.create(t, maintenance.Request{Kind: protocol.MaintenanceDisk, Machine: "vps", Interval: "1h", Params: maintenance.Params{Disk: &maintenance.DiskParams{Path: "/srv"}}})
 	w.tickAt(t0)
 	w.tickAt(t0.Add(3 * time.Hour))
@@ -367,8 +328,8 @@ func TestAnOfflineMachineIsAskedOnceWhenItLinks(t *testing.T) {
 	if len(rs) != 1 || rs[0].State != maintenance.RunPending {
 		t.Fatalf("while away: %+v", rs)
 	}
-	w.fleet.link("m-vps")
-	s := w.fleet.take()
+	w.fleet.Link("m-vps")
+	s := w.checks()
 	if len(s) != 1 || s[0].check.RunID != rs[0].ID || s[0].check.Disk == nil || s[0].check.Disk.Path != "/srv" {
 		t.Fatalf("on linking: %+v", s)
 	}
@@ -382,7 +343,7 @@ func TestAnOfflineMachineIsAskedOnceWhenItLinks(t *testing.T) {
 	}
 	// Moved to another machine while a run was outstanding: that run ends in error and
 	// the new machine is asked afresh.
-	w.fleet.offline["m-vps"] = true
+	w.fleet.SetOffline("m-vps", true)
 	w.tickAt(t0.Add(4 * time.Hour))
 	db := "db"
 	if _, err := w.svc.Update(context.Background(), v.SID, maintenance.Change{Machine: &db}); err != nil {

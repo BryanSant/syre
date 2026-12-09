@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/fleet/fleettest"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
@@ -66,74 +67,6 @@ func (f *fakeShadows) DeleteShadow(_ context.Context, repoID string) error {
 }
 
 func (f *fakeShadows) GCShadow(context.Context, string) error { f.gcs++; return nil }
-
-// fakeFleet is the test's Dispatcher; respond plays the machine, answering in Send.
-type fakeFleet struct {
-	mu       sync.Mutex
-	handlers map[string]fleet.Handler
-	watchers []fleet.Watcher
-	sent     []string
-	offline  bool
-	respond  func(msgType string, payload any)
-}
-
-func (f *fakeFleet) AddQueue(fleet.Queue) {}
-func (f *fakeFleet) Kick()                {}
-func (f *fakeFleet) Send(_ string, msgType string, payload any) error {
-	f.mu.Lock()
-	if f.offline {
-		f.mu.Unlock()
-		return fleet.ErrNoLink
-	}
-	f.sent = append(f.sent, msgType)
-	respond := f.respond
-	f.mu.Unlock()
-	if respond != nil {
-		respond(msgType, payload)
-	}
-	return nil
-}
-func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
-func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
-func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
-func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
-func (f *fakeFleet) Watch(_ string, w fleet.Watcher)                      { f.watchers = append(f.watchers, w) }
-func (f *fakeFleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
-	return fleet.Machine{ID: id, Name: id}, true
-}
-
-func (f *fakeFleet) count(msgType string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := 0
-	for _, s := range f.sent {
-		if s == msgType {
-			n++
-		}
-	}
-	return n
-}
-
-func (f *fakeFleet) deliver(t *testing.T, machine, msgType string, payload any) {
-	t.Helper()
-	if err := f.deliverAsync(machine, msgType, payload); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// deliverAsync is deliver off the test's goroutine.
-func (f *fakeFleet) deliverAsync(machine, msgType string, payload any) error {
-	raw, err := protocol.NewEnvelope(msgType, "", payload)
-	if err != nil {
-		return err
-	}
-	env, err := protocol.DecodeEnvelope(raw)
-	if err != nil {
-		return err
-	}
-	f.handlers[msgType](context.Background(), fleet.Link{Machine: machine, Seq: 1}, env)
-	return nil
-}
 
 // fakeChats is the legacy core's chats: one source chat and the forks made.
 type fakeChats struct {
@@ -188,7 +121,7 @@ type world struct {
 	svc     *snapshot.Service
 	store   *snapshotsql.Store
 	bus     *events.Bus
-	fleet   *fakeFleet
+	fleet   *fleettest.Fleet
 	chats   *fakeChats
 	shadows *fakeShadows
 	blobs   *blob.Disk
@@ -212,7 +145,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{store: snapshotsql.New(db.DB(), ob), bus: events.New(ob, nil), fleet: &fakeFleet{handlers: map[string]fleet.Handler{}},
+	w := &world{store: snapshotsql.New(db.DB(), ob), bus: events.New(ob, nil), fleet: fleettest.New(),
 		chats:   &fakeChats{chats: map[string]snapshot.ChatInfo{"chat-1": {ID: "chat-1", SID: "c1abc", Title: "Build it", ProjectID: "p1", IssueID: "issue-1", MachineID: "m-1"}}},
 		shadows: &fakeShadows{root: t.TempDir()}, blobs: disk, work: t.TempDir(), machine: "m-1"}
 	events.On(w.bus, "test.count", func(_ context.Context, _ events.Meta, ev snapshot.TurnSnapshotted) error {
@@ -223,7 +156,8 @@ func newWorld(t *testing.T) *world {
 	})
 	w.svc = snapshot.New(snapshot.Deps{Store: w.store, Shadows: w.shadows, Chats: w.chats, Repos: fakeRepos{checkout: w.work}, Fleet: w.fleet,
 		Blobs: disk, Events: w.bus, Config: snapshot.Config{RestoreTimeout: 20 * time.Second}})
-	w.fleet.respond = w.machineAnswers(t)
+	w.fleet.NameMachines(func(id string) string { return id })
+	w.fleet.Respond(w.machineAnswers(t))
 	git(t, w.work, "init", "-q", "-b", "main")
 	write(t, w.work, "main.go", "package main\n")
 	write(t, w.work, "logo.png", "\x89PNG\x00\x01")
@@ -234,10 +168,11 @@ func newWorld(t *testing.T) *world {
 
 // machineAnswers plays syred on m-1: pulls are bundled from its checkout into the blob
 // store, restores fetch the bundle and check the snapshot out (or revert).
-func (w *world) machineAnswers(t *testing.T) func(string, any) {
-	return func(msgType string, payload any) {
+func (w *world) machineAnswers(t *testing.T) func(fleettest.Sent) {
+	return func(m fleettest.Sent) {
 		ctx := context.Background()
-		switch msgType {
+		payload := m.Payload
+		switch m.Type {
 		case protocol.MsgSnapshotPull:
 			p := payload.(protocol.SnapshotPull)
 			file := filepath.Join(t.TempDir(), "pull.bundle")
@@ -268,7 +203,7 @@ func (w *world) machineAnswers(t *testing.T) func(string, any) {
 				}
 				res.Bundle = &protocol.SnapshotBundle{Digest: string(d), Size: size}
 			}
-			go func() { _ = w.fleet.deliverAsync(w.machine, protocol.MsgSnapshotPushed, res) }() // an envelope that fails to encode leaves the turn pending, which the test sees
+			go func() { _ = w.fleet.DeliverErr(w.machine, protocol.MsgSnapshotPushed, res) }() // an envelope that fails to encode leaves the turn pending, which the test sees
 		case protocol.MsgSnapshotRestore:
 			p := payload.(protocol.SnapshotRestore)
 			res := protocol.SnapshotRestored{OpID: p.OpID}
@@ -308,7 +243,7 @@ func (w *world) machineAnswers(t *testing.T) func(string, any) {
 				}
 				res.Repos = append(res.Repos, out)
 			}
-			w.fleet.deliver(t, w.machine, protocol.MsgSnapshotRestored, res)
+			w.fleet.Deliver(t, w.machine, protocol.MsgSnapshotRestored, res)
 		}
 	}
 }
@@ -352,7 +287,7 @@ func (w *world) turn(t *testing.T, turnID string, edit func()) protocol.TurnSnap
 	rec := protocol.TurnSnapshot{ChatID: "chat-1", ChatSID: "c1abc", TurnID: turnID, Seq: seq, At: time.Now().UTC(), Repos: []protocol.RepoTurnSnapshot{{
 		RepoID: "repo-1", Repo: "api", Source: w.work, Checkout: w.work, BeforeRef: b.Ref, Before: b.Commit, BeforeHead: b.Head,
 		AfterRef: a.Ref, After: a.Commit, AfterHead: a.Head}}}
-	w.fleet.deliver(t, w.machine, protocol.MsgSnapshotTurn, rec)
+	w.fleet.Deliver(t, w.machine, protocol.MsgSnapshotTurn, rec)
 	return rec
 }
 
@@ -391,7 +326,7 @@ func TestTurnsAreStoredAndServed(t *testing.T) {
 	if got := git(t, dir, "rev-parse", "refs/syre/turns/c1abc/1/api/after"); got != rec1.Repos[0].After {
 		t.Fatalf("shadow ref %s", got)
 	}
-	if w.fleet.count(protocol.MsgSnapshotStored) != 1 {
+	if w.fleet.Count(protocol.MsgSnapshotStored) != 1 {
 		t.Fatal("the machine was not told the turn is stored")
 	}
 
@@ -402,10 +337,10 @@ func TestTurnsAreStoredAndServed(t *testing.T) {
 		write(t, w.work, "logo.png", "\x89PNG\x00\x02")
 	})
 	w.waitState(t, 2, snapshot.StateStored)
-	pulls := w.fleet.count(protocol.MsgSnapshotPull)
-	w.fleet.deliver(t, w.machine, protocol.MsgSnapshotTurn, rec2) // replayed by the spool
+	pulls := w.fleet.Count(protocol.MsgSnapshotPull)
+	w.fleet.Deliver(t, w.machine, protocol.MsgSnapshotTurn, rec2) // replayed by the spool
 	time.Sleep(50 * time.Millisecond)
-	if w.fleet.count(protocol.MsgSnapshotPull) != pulls {
+	if w.fleet.Count(protocol.MsgSnapshotPull) != pulls {
 		t.Fatal("a replayed turn was pulled again")
 	}
 	if err := w.bus.Flush(ctx); err != nil {
@@ -466,9 +401,7 @@ func TestTurnsAreStoredAndServed(t *testing.T) {
 func TestPendingTurnsCatchUp(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	w.fleet.mu.Lock()
-	w.fleet.offline = true
-	w.fleet.mu.Unlock()
+	w.fleet.FailSends(fleet.ErrNoLink)
 	w.turn(t, "turn-1", func() { write(t, w.work, "a.txt", "a\n") })
 	deadline := time.Now().Add(10 * time.Second)
 	for r := w.waitState(t, 1, snapshot.StatePending); r.PullID == ""; r = w.waitState(t, 1, snapshot.StatePending) {
@@ -477,29 +410,21 @@ func TestPendingTurnsCatchUp(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	w.fleet.mu.Lock()
-	w.fleet.offline = false
-	w.fleet.mu.Unlock()
-	for _, wt := range w.fleet.watchers {
-		if wt.Current != nil {
-			wt.Current(ctx, fleet.Link{Machine: w.machine, Seq: 2})
-		}
-	}
+	w.fleet.FailSends(nil)
+	w.fleet.Link(w.machine)
 	w.waitState(t, 1, snapshot.StateStored)
 
 	// Gone and none.
 	seq, _ := w.svc.BeginTurn(ctx, snapshot.ChatTurn{ChatID: "chat-1", ChatSID: "c1abc", MachineID: w.machine})
-	w.fleet.mu.Lock()
-	w.fleet.respond = func(msgType string, payload any) {
-		if msgType == protocol.MsgSnapshotPull {
+	w.fleet.Respond(func(m fleettest.Sent) {
+		if m.Type == protocol.MsgSnapshotPull {
 			go func() {
-				_ = w.fleet.deliverAsync(w.machine, protocol.MsgSnapshotPushed, protocol.SnapshotPushed{PullID: payload.(protocol.SnapshotPull).PullID, Gone: true})
+				_ = w.fleet.DeliverErr(w.machine, protocol.MsgSnapshotPushed, protocol.SnapshotPushed{PullID: m.Payload.(protocol.SnapshotPull).PullID, Gone: true})
 			}() // an envelope that fails to encode leaves the turn pending, which the test sees
 		}
-	}
-	w.fleet.mu.Unlock()
+	})
 	missing := strings.Repeat("ab", 20)
-	w.fleet.deliver(t, w.machine, protocol.MsgSnapshotTurn, protocol.TurnSnapshot{ChatID: "chat-1", ChatSID: "c1abc", TurnID: "t", Seq: seq,
+	w.fleet.Deliver(t, w.machine, protocol.MsgSnapshotTurn, protocol.TurnSnapshot{ChatID: "chat-1", ChatSID: "c1abc", TurnID: "t", Seq: seq,
 		Repos: []protocol.RepoTurnSnapshot{{RepoID: "repo-1", Repo: "api", Source: w.work, After: missing, AfterHead: missing},
 			{RepoID: "repo-2", Repo: "web", Error: "no snapshot: the snapshot took longer than its time budget"}}})
 	if r := w.waitState(t, seq, snapshot.StateFailed); r.RepoID != "repo-1" {
@@ -621,7 +546,7 @@ func TestForkRevertAndReap(t *testing.T) {
 	}
 
 	// A deleted fork chat's rows go, and its machine is asked to drop its refs.
-	reaps := w.fleet.count(protocol.MsgSnapshotReap)
+	reaps := w.fleet.Count(protocol.MsgSnapshotReap)
 	if err := w.svc.OnChatDeleted(ctx, events.Meta{}, events.ChatDeleted{ChatID: "chat-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -646,15 +571,11 @@ func TestFetchCommits(t *testing.T) {
 	pin := "refs/syre/provenance/" + merged
 	fetch := snapshot.CommitFetch{RepoID: "repo-1", Chats: []string{"chat-1"}, Branch: "main", Commits: []string{merged}, Pins: map[string]string{pin: merged}}
 
-	w.fleet.mu.Lock()
-	w.fleet.offline = true
-	w.fleet.mu.Unlock()
+	w.fleet.FailSends(fleet.ErrNoLink)
 	if err := w.svc.FetchCommits(ctx, fetch); !errors.Is(err, snapshot.ErrConflict) {
 		t.Fatalf("fetch from an offline machine: %v", err)
 	}
-	w.fleet.mu.Lock()
-	w.fleet.offline = false
-	w.fleet.mu.Unlock()
+	w.fleet.FailSends(nil)
 
 	if err := w.svc.FetchCommits(ctx, fetch); err != nil {
 		t.Fatal(err)
@@ -666,8 +587,8 @@ func TestFetchCommits(t *testing.T) {
 	if left := git(t, dir, "for-each-ref", "refs/syre/fetch/"); left != "" {
 		t.Fatalf("the pull's refs stayed in the shadow repo: %s", left)
 	}
-	pulls := w.fleet.count(protocol.MsgSnapshotPull)
-	if err := w.svc.FetchCommits(ctx, fetch); err != nil || w.fleet.count(protocol.MsgSnapshotPull) != pulls {
+	pulls := w.fleet.Count(protocol.MsgSnapshotPull)
+	if err := w.svc.FetchCommits(ctx, fetch); err != nil || w.fleet.Count(protocol.MsgSnapshotPull) != pulls {
 		t.Fatalf("a commit the shadow repo has was fetched again: %v", err)
 	}
 
