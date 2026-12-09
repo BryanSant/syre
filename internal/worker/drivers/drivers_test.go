@@ -165,7 +165,8 @@ func TestFindBinaryUserInstallDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, file), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := FindBinary(name); !ok || got != filepath.Join(dir, file) {
+	// Windows appends the extension as PATHEXT spells it (.EXE), and its paths ignore case.
+	if got, ok := FindBinary(name); !ok || !strings.EqualFold(got, filepath.Join(dir, file)) {
 		t.Fatalf("FindBinary = %q, %v", got, ok)
 	}
 }
