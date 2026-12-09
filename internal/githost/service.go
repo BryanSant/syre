@@ -21,7 +21,6 @@ import (
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/events"
-	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
@@ -499,8 +498,8 @@ func (s *Service) Serve(ctx context.Context, sess Session) error {
 	if push {
 		defer s.lock(sess.Repo.RepoID)()
 	}
-	cmd := executil.CommandContext(ctx, "git", args...)
-	cmd.Env = gitEnv(env)
+	cmd := gitutil.Command(ctx, "", args...)
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin, cmd.Stdout = sess.Stdin, sess.Stdout
 	// Once git exits, a client that keeps its side of the stream open does not hold the
 	// session: the copy of its input stops after a moment.
@@ -654,20 +653,4 @@ func (s *Service) linked(ctx context.Context, link fleet.Link, _ []string) {
 // output.
 func (s *Service) git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	return runGit(ctx, dir, env, nil, args...)
-}
-
-// gitEnv is the hub's environment for git, without what would point it elsewhere, with
-// no prompt, plus extra.
-func gitEnv(extra []string) []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		switch strings.ToUpper(k) {
-		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-			"GIT_PROTOCOL", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES":
-			continue
-		}
-		env = append(env, kv)
-	}
-	return append(append(env, "GIT_TERMINAL_PROMPT=0"), extra...)
 }

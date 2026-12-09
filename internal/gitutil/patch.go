@@ -9,8 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/BryanSant/syre/internal/executil"
 )
 
 // Patches and hunks between two snapshots or commits of a repository (a bare shadow repo
@@ -30,13 +28,20 @@ func SnapshotPatch(ctx context.Context, dir, from, to string, paths []string, ma
 			return "", false, fmt.Errorf("invalid path %q", p)
 		}
 	}
+	return cappedDiff(ctx, dir, from, to, 3, paths, maxBytes)
+}
+
+// cappedDiff is the unified diff (renames detected, context lines of context) from
+// commit from ("": the empty tree) to commit to in dir, limited to paths when any are
+// given, at most maxBytes long (0: all; a cut ends at a line and truncated says so).
+func cappedDiff(ctx context.Context, dir, from, to string, context int, paths []string, maxBytes int) (patch string, truncated bool, err error) {
 	if from == "" {
 		if from, err = gitIn(ctx, dir, nil, strings.NewReader(""), "hash-object", "-t", "tree", "--stdin"); err != nil {
 			return "", false, err
 		}
 	}
-	args := append([]string{"-C", dir, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", from, to, "--"}, paths...)
-	cmd := executil.CommandContext(ctx, "git", args...)
+	args := append([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U" + strconv.Itoa(context), from, to, "--"}, paths...)
+	cmd := Command(ctx, dir, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", false, err
@@ -67,11 +72,7 @@ func SnapshotPatch(ctx context.Context, dir, from, to string, paths []string, ma
 		_ = cmd.Process.Kill() // the rest is not wanted
 	}
 	if werr := cmd.Wait(); werr != nil && !truncated {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = werr.Error()
-		}
-		return "", false, fmt.Errorf("git diff %s..%s: %s", from, to, msg)
+		return "", false, &Error{Args: args, Stderr: strings.TrimSpace(stderr.String()), Err: werr}
 	}
 	return string(out), truncated, nil
 }

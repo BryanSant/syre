@@ -1,7 +1,6 @@
 package deploy
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -17,7 +16,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy/gitops"
 	"github.com/BryanSant/syre/internal/deploy/spec"
-	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -806,15 +805,10 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 
 // gitIn runs git in dir with stdin (none for "").
 func gitIn(ctx context.Context, dir, stdin string, args ...string) (string, error) {
-	cmd := executil.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var o gitutil.RunOpts
 	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
+		o.Stdin = strings.NewReader(stdin)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(stdout.String()), nil
+	out, err := gitutil.RunWith(ctx, dir, o, args...)
+	return strings.TrimSpace(out), err
 }

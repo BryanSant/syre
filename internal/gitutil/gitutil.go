@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -133,33 +131,14 @@ func ValidateWorkdir(workdir string, allowedRoots []string) (string, error) {
 	return "", fmt.Errorf("%w: %s", ErrWorkdirNotAllowed, resolved)
 }
 
-// quietGit keeps git from starting its own maintenance (gc, repack, prune) in the
-// background after a command: a detached job rewriting objects/ while Syre clones
-// or reads the same repository makes those fail at random. Syre's repositories are
-// short-lived or kept by the hub, and nothing needs git to tidy them on its own.
-var quietGit = []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}
-
+// runGitRaw is Run's output with only its trailing line ending trimmed (for -z output).
 func runGitRaw(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := executil.CommandContext(ctx, "git", slices.Concat(quietGit, []string{"-C", dir}, args)...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
-	}
-	return strings.TrimRight(stdout.String(), "\r\n"), nil
+	out, err := RunWith(ctx, dir, RunOpts{}, args...)
+	return strings.TrimRight(out, "\r\n"), err
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	out, err := runGitRaw(ctx, dir, args...)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(out), nil
+	return Run(ctx, dir, args...)
 }
 
 // Fallback identity for commits Syre makes itself (stack merges, delivery rebases and
@@ -294,16 +273,8 @@ func CloneRepoWith(ctx context.Context, remoteURL, destDir string, o CloneOption
 		// For the clone itself; configure keeps it in the clone after.
 		args = append(args, "-c", "credential.helper=", "-c", "credential.helper="+h)
 	}
-	cmd := executil.CommandContext(ctx, "git", append(args, "clone", "--", remoteURL, destDir)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return fmt.Errorf("git clone %s: %s", remoteURL, msg)
+	if _, err := Run(ctx, "", append(args, "clone", "--", remoteURL, destDir)...); err != nil {
+		return err
 	}
 	return configure()
 }
@@ -323,17 +294,8 @@ func CloneRepo(ctx context.Context, remoteURL, destDir string) error {
 	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
 		return fmt.Errorf("create clone parent: %w", err)
 	}
-	cmd := executil.CommandContext(ctx, "git", "clone", remoteURL, destDir)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return fmt.Errorf("git clone %s: %s", remoteURL, msg)
-	}
-	return nil
+	_, err := Run(ctx, "", "clone", "--", remoteURL, destDir)
+	return err
 }
 
 // StackConflictError is returned when stacking multiple blocker branches onto a

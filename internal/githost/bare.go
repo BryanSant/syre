@@ -3,11 +3,11 @@ package githost
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"io"
 	"os"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 )
 
 // Bare repositories and bundles: what creating a hosted repo, a mirror's sync and
@@ -143,20 +143,8 @@ func snapshot(ctx context.Context, dir string) (Refs, error) {
 func ReadRefs(ctx context.Context, dir string) (Refs, error) { return snapshot(ctx, dir) }
 
 // runGit runs git in dir ("" for none) with extra environment and stdin (nil: none) and
-// returns its trimmed output.
-func runGit(ctx context.Context, dir string, env []string, stdin *bytes.Buffer, args ...string) (string, error) {
-	if dir != "" {
-		args = append([]string{"-C", dir}, args...)
-	}
-	cmd := executil.CommandContext(ctx, "git", args...)
-	cmd.Env = gitEnv(env)
-	if stdin != nil {
-		cmd.Stdin = stdin
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(stdout.String()), nil
+// returns its trimmed output; a failure is a *gitutil.Error.
+func runGit(ctx context.Context, dir string, env []string, stdin io.Reader, args ...string) (string, error) {
+	out, err := gitutil.RunWith(ctx, dir, gitutil.RunOpts{Env: env, Stdin: stdin}, args...)
+	return strings.TrimSpace(out), err
 }

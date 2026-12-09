@@ -1,0 +1,67 @@
+package gitutil
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// Every git Syre runs gets no prompts and the C locale, and does not follow a GIT_DIR
+// (or the like) inherited from whoever started Syre.
+func TestEnvPinsPromptsAndLocale(t *testing.T) {
+	t.Setenv("GIT_DIR", "/elsewhere/.git")
+	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	env := Env("EXTRA=1")
+	for _, kv := range []string{"GIT_DIR=/elsewhere/.git", "LC_ALL=de_DE.UTF-8", "GIT_TERMINAL_PROMPT=1"} {
+		if slices.Contains(env, kv) {
+			t.Fatalf("env kept %s", kv)
+		}
+	}
+	for _, kv := range []string{"GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "EXTRA=1"} {
+		if !slices.Contains(env, kv) {
+			t.Fatalf("env lacks %s", kv)
+		}
+	}
+	if args := Command(context.Background(), "/r", "status").Args; !slices.Equal(args[1:], []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-C", "/r", "status"}) {
+		t.Fatalf("args = %q", args)
+	}
+}
+
+func TestRunFailureIsAnError(t *testing.T) {
+	_, err := Run(context.Background(), t.TempDir(), "rev-parse", "--verify", "HEAD")
+	var gerr *Error
+	if !errors.As(err, &gerr) || gerr.Stderr == "" || !slices.Equal(gerr.Args, []string{"rev-parse", "--verify", "HEAD"}) {
+		t.Fatalf("err = %#v", err)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("err %v does not unwrap to the exit status", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Run(ctx, "", "version"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled run: %v", err)
+	}
+}
+
+// A remote that starts with "-" is a remote, not an option.
+func TestCloneRepoTakesADashURLAsTheRemote(t *testing.T) {
+	root := t.TempDir()
+	src := initCheckpointTestRepo(t)
+	if err := os.Rename(src, filepath.Join(root, "-src")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	dest := filepath.Join(root, "dest")
+	if err := CloneRepo(context.Background(), "-src", dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := IsGitRepo(context.Background(), dest); !ok {
+		t.Fatal("no clone")
+	}
+}

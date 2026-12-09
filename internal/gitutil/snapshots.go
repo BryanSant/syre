@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/BryanSant/syre/internal/executil"
 )
 
 // Checkout snapshots (docs/design/snapshots.md): the state of a working tree recorded as
@@ -296,25 +294,8 @@ func statusPaths(out string) []string {
 // gitIn runs git in dir with extra environment and stdin (nil: none) and returns its
 // trimmed output.
 func gitIn(ctx context.Context, dir string, env []string, stdin io.Reader, args ...string) (string, error) {
-	cmd := executil.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	cmd.Env = append(cmd.Env, env...)
-	if stdin != nil {
-		cmd.Stdin = stdin
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
-	}
-	return strings.TrimSpace(stdout.String()), nil
+	out, err := RunWith(ctx, dir, RunOpts{Env: env, Stdin: stdin}, args...)
+	return strings.TrimSpace(out), err
 }
 
 // --- turn refs ----------------------------------------------------------------------
@@ -643,7 +624,7 @@ func ReadFileAtCommit(ctx context.Context, dir, commit, path string, maxBytes in
 	if f.Size, err = strconv.ParseInt(parts[2], 10, 64); err != nil {
 		return FileAt{}, fmt.Errorf("read the size of %s: %w", path, err)
 	}
-	cmd := executil.CommandContext(ctx, "git", "-C", dir, "cat-file", "blob", f.Blob)
+	cmd := Command(ctx, dir, "cat-file", "blob", f.Blob)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return FileAt{}, err

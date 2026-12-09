@@ -5,12 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/BryanSant/syre/internal/executil"
 )
 
 // Git reads and writes for the provenance domain (docs/design/provenance.md), on the hub's
@@ -172,49 +169,7 @@ func ZeroContextPatch(ctx context.Context, dir, from, to string, maxBytes int) (
 	if !ValidObjectName(to) || (from != "" && !ValidObjectName(from)) {
 		return "", false, fmt.Errorf("invalid commits %q..%q", from, to)
 	}
-	if from == "" {
-		if from, err = gitIn(ctx, dir, nil, strings.NewReader(""), "hash-object", "-t", "tree", "--stdin"); err != nil {
-			return "", false, err
-		}
-	}
-	cmd := executil.CommandContext(ctx, "git", "-C", dir, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U0", from, to)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", false, err
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return "", false, err
-	}
-	var buf bytes.Buffer
-	if maxBytes > 0 {
-		_, err = io.CopyN(&buf, stdout, int64(maxBytes)+1)
-	} else {
-		_, err = io.Copy(&buf, stdout)
-	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		_ = cmd.Process.Kill() // the read failed; its error is the one returned
-		_ = cmd.Wait()         // reaped; the read's error is the one returned
-		return "", false, err
-	}
-	out := buf.Bytes()
-	if maxBytes > 0 && len(out) > maxBytes {
-		truncated = true
-		out = out[:maxBytes]
-		if i := bytes.LastIndexByte(out, '\n'); i >= 0 {
-			out = out[:i+1]
-		}
-		_ = cmd.Process.Kill() // the rest is not wanted
-	}
-	if werr := cmd.Wait(); werr != nil && !truncated {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = werr.Error()
-		}
-		return "", false, fmt.Errorf("git diff %s..%s: %s", from, to, msg)
-	}
-	return string(out), truncated, nil
+	return cappedDiff(ctx, dir, from, to, 0, nil, maxBytes)
 }
 
 // CommitOfTree makes a commit in the repository dir whose tree is commit's tree, with

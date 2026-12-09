@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-
-	"github.com/BryanSant/syre/internal/executil"
 )
 
 // ShowFile reads path (repo-relative, '/'-separated) as it is in commit rev of the repo
@@ -46,7 +44,7 @@ func Tracked(ctx context.Context, dir, path string) (bool, error) {
 // at dir (git check-ignore: a .gitignore, .git/info/exclude or core.excludesFile rule
 // matches it, and it is not tracked).
 func Ignored(ctx context.Context, dir, path string) (bool, error) {
-	cmd := executil.CommandContext(ctx, "git", "-C", dir, "check-ignore", "-q", "--", path)
+	cmd := Command(ctx, dir, "check-ignore", "-q", "--", path)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	err := cmd.Run()
