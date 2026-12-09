@@ -37,13 +37,10 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 	defer fw.close()
 
 	// Wait until worker.hello has registered the worker row (tasks.worker_id FK).
-	regDeadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(regDeadline) {
-		if _, err := st.GetWorker(ctx, "w-digest"); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitFor(t, 10*time.Second, "the worker row", func() bool {
+		_, err := st.GetWorker(ctx, "w-digest")
+		return err == nil
+	})
 
 	task := store.Task{
 		ID:       "t-digest-1",
@@ -80,14 +77,10 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 	})
 
 	// Wait until the hub persists the terminal status and digest.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	waitFor(t, 10*time.Second, "the completed task's digest", func() bool {
 		got, err := st.GetTask(ctx, task.ID)
-		if err == nil && got.Status == protocol.TaskStatusCompleted && got.DigestJSON != "" {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
+		return err == nil && got.Status == protocol.TaskStatusCompleted && got.DigestJSON != ""
+	})
 
 	stored, err := st.GetTask(ctx, task.ID)
 	if err != nil {

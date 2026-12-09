@@ -90,7 +90,7 @@ func TestChatEventsGoOnlyToSessionSubscribers(t *testing.T) {
 	other := th.dialBrowser(t)
 	watcher := th.dialBrowser(t)
 	watcher.send(msgChatSubscribe, chatSubscribePayload{SessionID: "s1"})
-	time.Sleep(50 * time.Millisecond) // let the subscribe frame land first
+	waitFor(t, 10*time.Second, "the watcher's subscription", func() bool { return chatSubscribers(th.h, "s1") == 1 })
 
 	sender.send(protocol.MsgChatSend, protocol.ChatSendPayload{SessionID: "s1", Content: "hi"})
 	waitSignal(t, prov.started, "turn to start")
@@ -186,4 +186,19 @@ func TestChatTurnCanceledOnShutdownAndTimeout(t *testing.T) {
 	waitSignal(t, prov2.started, "turn to start")
 	waitSignal(t, prov2.canceled, "turn to hit its deadline")
 	c2.expect(protocol.MsgChatError, 3*time.Second)
+}
+
+// chatSubscribers counts the browser clients subscribed to a chat session.
+func chatSubscribers(h *Hub, sessionID string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	n := 0
+	for c := range h.clients {
+		c.mu.Lock()
+		if c.chatSubs[sessionID] {
+			n++
+		}
+		c.mu.Unlock()
+	}
+	return n
 }
