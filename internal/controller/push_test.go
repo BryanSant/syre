@@ -147,10 +147,28 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	if code, _ := cs.api(t, "PUT", "/api/push/prefs", map[string]any{"off": []string{"completed"}}); code != 200 {
 		t.Fatal("prefs")
 	}
+	// A witness: another device's subscription, sorted after this one, that wants
+	// everything. Each notification reaches the subscriptions in order, so its push
+	// shows this device's turn was decided.
+	const witness = "https://push.example/witness"
+	wp256, wauth := fakeBrowserKeys(t)
+	if err := cs.st.UpsertPushSubscription(ctx, store.PushSubscription{Endpoint: witness, DeviceID: "witness-device", P256DH: wp256, Auth: wauth,
+		CreatedAt: time.Now().UTC().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	pushedTo := func(endpoint, tag string) int {
+		n := 0
+		for _, m := range rec.all() {
+			if m["_endpoint"] == endpoint && (tag == "" || m["tag"] == tag) {
+				n++
+			}
+		}
+		return n
+	}
 	_, _ = cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusCompleted, "", "", nil, causeScheduler)
-	time.Sleep(200 * time.Millisecond)
-	if len(rec.all()) != 1 {
-		t.Fatalf("pushed anyway: %+v", rec.all()[1:])
+	waitFor(t, 10*time.Second, "the witness's completed push", func() bool { return pushedTo(witness, "session:t-1") == 1 })
+	if pushedTo("https://push.example/one", "") != 1 {
+		t.Fatalf("pushed anyway: %+v", rec.all())
 	}
 	// A visible, focused page on the device shows the alert itself: no push.
 	c := &browserClient{deviceID: "", foreground: true, cancel: func() {}, ctx: context.Background(), sendCh: make(chan wsFrame, 64),
@@ -165,9 +183,9 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	})
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-3", SID: "tpush3", Agent: "claude", Status: protocol.TaskStatusRunning})
 	_, _ = cs.h.setTaskStatus(ctx, "t-3", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
-	time.Sleep(200 * time.Millisecond)
-	if len(rec.all()) != 1 {
-		t.Fatalf("pushed to a foreground device: %+v", rec.all()[1:])
+	waitFor(t, 10*time.Second, "the witness's failed push", func() bool { return pushedTo(witness, "session:t-3") == 1 })
+	if pushedTo("https://push.example/one", "") != 1 {
+		t.Fatalf("pushed to a foreground device: %+v", rec.all())
 	}
 	cs.h.mu.Lock()
 	delete(cs.h.clients, c)

@@ -238,7 +238,8 @@ func TestRestartLocalDaemonThatDied(t *testing.T) {
 		t.Fatalf("restart audits = %+v", ev)
 	}
 	waitFor(t, 3*time.Second, "outage cleared", func() bool { return lt.srv.hub.restarts.view(localID) == nil })
-	time.Sleep(200 * time.Millisecond)
+	// A second restart in this outage could only follow its backoff, and the clock is
+	// still; a stray one would also break the exact counts after the next outage.
 	if calls, _ := lt.runner.installCalls(); len(calls) != 1 {
 		t.Fatalf("one restart per outage: %q", calls)
 	}
@@ -276,12 +277,25 @@ func TestRestartSSHDaemonBacksOffAndShowsState(t *testing.T) {
 		return sshutil.BootstrapResult{OK: false, Target: o.Target, Stage: "configuring_service", Error: "syred install failed: exit status 1"}
 	}
 	lt.mu.Unlock()
+	var dials atomic.Int32
+	dialSSH := lt.srv.attach.dialSSH
+	lt.srv.attach.dialSSH = func(ctx context.Context, target, key, workerID string) (net.Conn, error) {
+		dials.Add(1)
+		return dialSSH(ctx, target, key, workerID)
+	}
+	// moreFailedAttaches waits until the attach loop has failed and handled n more attaches
+	// (it handles one before it dials the next).
+	moreFailedAttaches := func(n int32) {
+		t.Helper()
+		from := dials.Load()
+		waitFor(t, 30*time.Second, "more failed attaches", func() bool { return dials.Load() >= from+n+1 })
+	}
 	w := lt.addSSHWorker(t, remoteID, "box", "me@box")
 	lt.srv.attach.ensure(w)
 
 	waitFor(t, 5*time.Second, "first restart", func() bool { return len(lt.bootstraps()) == 1 })
 	// While it runs, more failed attaches start nothing else.
-	time.Sleep(300 * time.Millisecond)
+	moreFailedAttaches(3)
 	if n := len(lt.bootstraps()); n != 1 {
 		t.Fatalf("starts while one is in flight: %d", n)
 	}
@@ -294,7 +308,7 @@ func TestRestartSSHDaemonBacksOffAndShowsState(t *testing.T) {
 		return strings.Contains(lt.worker(t, remoteID).LaunchError, "syred install failed")
 	})
 	// Not again before the backoff ends...
-	time.Sleep(300 * time.Millisecond)
+	moreFailedAttaches(3)
 	if n := len(lt.bootstraps()); n != 1 {
 		t.Fatalf("restarted before the backoff: %d", n)
 	}

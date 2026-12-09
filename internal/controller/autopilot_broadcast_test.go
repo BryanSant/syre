@@ -25,19 +25,31 @@ func TestAutopilotBroadcastsCoalesce(t *testing.T) {
 	for range 10 {
 		h.broadcastAutopilotUpdate(context.Background())
 	}
-	time.Sleep(3 * autopilotBroadcastDelay)
 	frames := 0
-	for len(c.sendCh) > 0 {
-		frame := <-c.sendCh
-		var env protocol.Envelope
-		if err := json.Unmarshal(frame.data, &env); err != nil {
-			t.Fatal(err)
-		}
-		var p protocol.FleetUpdatePayload
-		if env.Type == protocol.MsgFleetUpdate && json.Unmarshal(env.Payload, &p) == nil && p.Kind == protocol.FleetKindAutopilot {
-			frames++
+	drain := func() {
+		for len(c.sendCh) > 0 {
+			frame := <-c.sendCh
+			var env protocol.Envelope
+			if err := json.Unmarshal(frame.data, &env); err != nil {
+				t.Fatal(err)
+			}
+			var p protocol.FleetUpdatePayload
+			if env.Type == protocol.MsgFleetUpdate && json.Unmarshal(env.Payload, &p) == nil && p.Kind == protocol.FleetKindAutopilot {
+				frames++
+			}
 		}
 	}
+	waitFor(t, 10*time.Second, "the coalesced autopilot snapshot", func() bool { drain(); return frames > 0 })
+	// A second window would have been armed by the time the first fired, so it would
+	// fire within one more delay (a real timer: no clock seam to drive it).
+	h.autopilot.mu.Lock()
+	pending := h.autopilot.broadcastDue
+	h.autopilot.mu.Unlock()
+	if pending {
+		t.Fatal("a second autopilot broadcast is pending")
+	}
+	time.Sleep(autopilotBroadcastDelay)
+	drain()
 	if frames != 1 {
 		t.Fatalf("autopilot frames = %d, want 1", frames)
 	}

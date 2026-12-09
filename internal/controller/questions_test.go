@@ -290,6 +290,14 @@ func mockFleet(t *testing.T) (*chatServer, string) {
 	return cs, acct
 }
 
+// askWaiting reports whether an ask_user call in chatID waits for questionID's answer.
+func (cs *chatServer) askWaiting(chatID, questionID string) bool {
+	rt := cs.h.chatRT(chatID)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.asks[questionElicitationID(questionID)] != nil
+}
+
 func (cs *chatServer) send(t *testing.T, chat store.ChatSession, text string) {
 	t.Helper()
 	if err := cs.h.sendAgentChat(withAuditActor(context.Background(), "tester", auditSourceWS), mustSession(t, cs.st, chat.ID), chatSendRequest{SessionID: chat.ID, Content: text}); err != nil {
@@ -414,7 +422,8 @@ func TestQuestionReaskAndAbandonedAnswerDeliveredAsNote(t *testing.T) {
 	if !again.BlockedSince.Equal(q.BlockedSince) {
 		t.Fatalf("re-ask reset blocked_since: %v vs %v", again.BlockedSince, q.BlockedSince)
 	}
-	time.Sleep(200 * time.Millisecond)
+	// Answered in-turn only once the re-asked call waits for it.
+	waitFor(t, 10*time.Second, "the re-asked call waiting", func() bool { return cs.askWaiting(chat.ID, q.ID) })
 	cs.postQuestion(t, again, "answer", map[string]any{"text": "Do the phone run Friday"})
 	cs.waitReply(t, chat.ID, "Ask result: The user answered: Do the phone run Friday")
 
@@ -743,8 +752,18 @@ func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
 	// 2. ctx.Done() path (client disconnects / cancels tool call).
 	cs.h.AskUserTimeout = 10 * time.Second
 	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go func() {
-		time.Sleep(25 * time.Millisecond)
+		// Cancel once the call waits for its answer (its question is the only one waited on).
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			rt := cs.h.chatRT(chat.ID)
+			rt.mu.Lock()
+			n := len(rt.asks)
+			rt.mu.Unlock()
+			if n > 0 {
+				break
+			}
+		}
 		cancel()
 	}()
 	in2 := in

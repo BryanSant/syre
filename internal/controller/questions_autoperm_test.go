@@ -214,8 +214,11 @@ func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
 	}
 	cs.h.questionForElicitation(ctx, chatAuto, &protocol.AgentElicitation{ID: "p-off", Kind: protocol.ElicitPermission, Title: "Run go build", Options: permOpts})
 
-	// Wait longer than the 50ms test timeout to ensure none of them auto-approve.
-	time.Sleep(180 * time.Millisecond)
+	// The countdown is decided as each question is created: a hub-side auto-approval
+	// needs an armed delivery timer, and none is.
+	if n := armedDelegations(cs.h); n != 0 {
+		t.Fatalf("%d auto-approval countdowns armed", n)
+	}
 
 	checkOpen := func(chatID, elID string, wantHardStop bool, wantReason string) {
 		t.Helper()
@@ -238,10 +241,43 @@ func TestAutoPermOffAskPlanAndHardStopNeverAutoApprove(t *testing.T) {
 		t.Fatalf("question for %s not found", elID)
 	}
 
+	// And a countdown firing for any of them (as one would after the 50ms) answers none.
+	for _, chatID := range []string{chatAsk.ID, chatPlan.ID, chatAuto.ID} {
+		qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range qs {
+			cs.h.deliverDelegation(ctx, q.ID)
+		}
+	}
+
 	checkOpen(chatAsk.ID, "p-ask", false, "")
 	checkOpen(chatPlan.ID, "p-plan", false, "")
 	checkOpen(chatAuto.ID, "p-hardstop", true, "privilege escalation (sudo)")
 	checkOpen(chatAuto.ID, "p-off", false, "")
+}
+
+// armedDelegations counts the hub's pending delegation delivery timers.
+func armedDelegations(h *Hub) int {
+	h.questions.mu.Lock()
+	defer h.questions.mu.Unlock()
+	return len(h.questions.timers)
+}
+
+// delegationArmed reports whether question id has a pending delivery timer.
+func delegationArmed(h *Hub, id string) bool {
+	h.questions.mu.Lock()
+	defer h.questions.mu.Unlock()
+	return h.questions.timers[id] != nil
+}
+
+// disarmDelegation stops question id's pending delivery timer, so the test fires the
+// delivery itself (deliverDelegation, what the timer runs).
+func disarmDelegation(h *Hub, id string) {
+	h.questions.mu.Lock()
+	defer h.questions.mu.Unlock()
+	h.stopDelegationTimer(id)
 }
 
 func TestHoldAndResumeHubSideDelivery(t *testing.T) {
@@ -249,8 +285,10 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 
+	// Long enough that no countdown fires by itself: the test fires them (what the
+	// timer runs) where the deadline would have passed.
 	cs.h.questions.mu.Lock()
-	cs.h.questions.autoPermTimeoutOverride = 220 * time.Millisecond
+	cs.h.questions.autoPermTimeoutOverride = time.Hour
 	cs.h.questions.mu.Unlock()
 
 	cs.connectAgentWorker(t, "worker-hold", "hold-box", claudeAccount("claude", true))
@@ -283,7 +321,11 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 		t.Fatalf("expected active countdown, got status=%s deleg=%+v", q.Status, q.Delegation)
 	}
 
-	// Hold via REST API before the 220ms deadline.
+	if !delegationArmed(cs.h, q.ID) {
+		t.Fatal("no countdown armed")
+	}
+
+	// Hold via REST API before the deadline.
 	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/hold", map[string]any{})
 	if code != 200 {
 		t.Fatalf("POST /hold: %d %s", code, raw)
@@ -296,8 +338,12 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 		t.Fatalf("expected HeldAt and HeldRemainingMS > 0, got %+v", heldView.Delegation)
 	}
 
-	// Wait well past the original 220ms deadline — hub MUST NOT deliver while held.
-	time.Sleep(350 * time.Millisecond)
+	// The hold disarms the countdown; and were it to fire past the original deadline, the
+	// hub MUST NOT deliver while held.
+	if delegationArmed(cs.h, q.ID) {
+		t.Fatal("the countdown is still armed while held")
+	}
+	cs.h.deliverDelegation(ctx, q.ID)
 	cur, err := cs.st.GetQuestion(ctx, q.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +354,9 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 
 	// Simulate hub restart recovery: resumeDelegations must NOT re-arm held questions.
 	cs.h.resumeDelegations(ctx)
-	time.Sleep(260 * time.Millisecond)
+	if delegationArmed(cs.h, q.ID) {
+		t.Fatal("resumeDelegations re-armed a held question")
+	}
 	cur, _ = cs.st.GetQuestion(ctx, q.ID)
 	if cur.Status != store.QuestionDelegated || cur.Answer != nil {
 		t.Fatalf("resumeDelegations must not deliver a held question: status=%s ans=%+v", cur.Status, cur.Answer)
@@ -326,8 +374,14 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 	if resumedView.Delegation == nil || resumedView.Delegation.HeldAt != nil || resumedView.Delegation.HeldRemainingMS != 0 || resumedView.Delegation.DeliverAt == nil {
 		t.Fatalf("expected HeldAt cleared and new DeliverAt set on resume, got %+v", resumedView.Delegation)
 	}
+	if !delegationArmed(cs.h, q.ID) {
+		t.Fatal("resume did not re-arm the countdown")
+	}
+	// The remaining time runs out.
+	disarmDelegation(cs.h, q.ID)
+	cs.h.deliverDelegation(ctx, q.ID)
 
-	waitFor(t, 3*time.Second, "resumed question delivered", func() bool {
+	waitFor(t, 10*time.Second, "resumed question delivered", func() bool {
 		after, err := cs.st.GetQuestion(ctx, q.ID)
 		return err == nil &&
 			after.Status == store.QuestionAnswered &&
@@ -350,8 +404,9 @@ func TestHoldDuringDecisionCheckpointStopsTheAnswer(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
+	// The test fires the countdown itself, to know when its delivery attempt is over.
 	cs.h.questions.mu.Lock()
-	cs.h.questions.autoPermTimeoutOverride = 50 * time.Millisecond
+	cs.h.questions.autoPermTimeoutOverride = time.Hour
 	cs.h.questions.mu.Unlock()
 	w := cs.connectAgentWorker(t, "worker-hold-cp", "hold-cp-box", claudeAccount("claude", true))
 	chat := store.ChatSession{
@@ -371,13 +426,23 @@ func TestHoldDuringDecisionCheckpointStopsTheAnswer(t *testing.T) {
 	}
 
 	// The countdown fires and asks for a checkpoint; the user holds before it is back.
-	req := w.expect(protocol.MsgCheckpointCreate, 3*time.Second)
+	disarmDelegation(cs.h, qid)
+	delivered := make(chan struct{})
+	go func() {
+		defer close(delivered)
+		cs.h.deliverDelegation(ctx, qid)
+	}()
+	req := w.expect(protocol.MsgCheckpointCreate, 10*time.Second)
 	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/hold", map[string]any{}); code != http.StatusOK {
 		t.Fatalf("POST /hold: %d %s", code, raw)
 	}
 	w.sendWithID(protocol.MsgCheckpointCreateResult, req.ID, protocol.CheckpointCreateResult{OK: true, Ref: "refs/syre/decisions/" + q.SID, SHA: "abc"})
 
-	time.Sleep(300 * time.Millisecond)
+	select {
+	case <-delivered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the countdown's delivery did not finish")
+	}
 	cur, _ := cs.st.GetQuestion(ctx, qid)
 	if cur.Status != store.QuestionDelegated || cur.Answer != nil || cur.Delegation == nil || cur.Delegation.HeldAt == nil {
 		t.Fatalf("a held question was answered: status=%s answer=%+v delegation=%+v", cur.Status, cur.Answer, cur.Delegation)

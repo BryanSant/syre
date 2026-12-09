@@ -129,8 +129,8 @@ func TestProjectCapHoldsIssueRuns(t *testing.T) {
 		return n
 	}
 	waitFor(t, 3*time.Second, "one issue running", func() bool { return running() == 1 })
+	// A pass claims what it starts before it returns.
 	cs.h.SchedulePending(ctx)
-	time.Sleep(200 * time.Millisecond)
 	if n := running(); n != 1 {
 		t.Fatalf("%d issues running, cap 1", n)
 	}

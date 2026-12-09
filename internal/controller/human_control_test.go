@@ -599,8 +599,24 @@ func TestOperatorCommandIngestion(t *testing.T) {
 	w.send(protocol.MsgOperatorCommand, operatorCmd(term.ID, "systemctl stop postgres", 1))
 	// Another worker cannot report commands for this terminal.
 	other.send(protocol.MsgOperatorCommand, operatorCmd(term.ID, "systemctl stop redis", 0))
-	time.Sleep(300 * time.Millisecond)
-	cmds, _ := th.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindAction, TaskID: term.ID})
+	// Each connection's messages are handled in order: a command w2 may report, sent after
+	// the refused one, shows the refused one was handled; w1's postgres report is its last.
+	barrier := startTask(t, th.svc, other, userCtx(), "w2", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
+	other.send(protocol.MsgOperatorCommand, operatorCmd(barrier.ID, "git status", 0))
+	waitFor(t, 10*time.Second, "w2's own command recorded", func() bool {
+		evs, _ := th.st.ListEvents(context.Background(), barrier.ID, 0, 50)
+		for _, e := range evs {
+			if e.Kind == "command" && strings.Contains(e.Message, "git status") {
+				return true
+			}
+		}
+		return false
+	})
+	var cmds []store.FleetEvent
+	waitFor(t, 10*time.Second, "w1's failed command recorded", func() bool {
+		cmds, _ = th.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindAction, TaskID: term.ID})
+		return len(cmds) >= 2
+	})
 	if len(cmds) != 2 {
 		t.Fatalf("command events: %+v", cmds)
 	}

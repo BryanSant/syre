@@ -82,11 +82,11 @@ func (cs *chatServer) snoozed(t *testing.T, id string) bool {
 	return isSnoozed(q, time.Now())
 }
 
-// stillSnoozed asserts the question stays snoozed (wakes run in the background, so it
-// gives them time to run first).
+// stillSnoozed asserts the question stays snoozed. Wakes run inline with the activity
+// that causes them (onChatTransitionWake, afterQuestionCreated, issueCommented), so
+// there is nothing to wait for.
 func (cs *chatServer) stillSnoozed(t *testing.T, id, after string) {
 	t.Helper()
-	time.Sleep(250 * time.Millisecond)
 	if !cs.snoozed(t, id) {
 		t.Fatalf("woken by %s", after)
 	}

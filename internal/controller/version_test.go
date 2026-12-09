@@ -67,7 +67,7 @@ func TestWorkerVersionFlowsToFleetAPI(t *testing.T) {
 	wCfg.EnableMockDriver = true
 	daemon := newTestDaemon(t, wCfg, drivers.DefaultRegistry, nil)
 	daemon.SetVersion("1.4.2")
-	daemon.HeartbeatInterval = 200 * time.Millisecond
+	daemon.HeartbeatInterval = 50 * time.Millisecond
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -79,8 +79,19 @@ func TestWorkerVersionFlowsToFleetAPI(t *testing.T) {
 	}()
 
 	waitForWorkerOnline(t, srv.Service(), "worker-ver-1")
-	// Let at least one heartbeat re-read the row from the store.
-	time.Sleep(400 * time.Millisecond)
+	// Let at least one heartbeat re-read the row from the store: each touches it first, so
+	// the second touch after coming online follows a heartbeat that was handled in full.
+	seen := func() time.Time {
+		wk, err := st.GetWorker(ctx, "worker-ver-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wk.LastSeenAt
+	}
+	for range 2 {
+		last := seen()
+		waitFor(t, 30*time.Second, "a heartbeat", func() bool { return seen().After(last) })
+	}
 
 	client := NewRemoteFleetClient(ts.URL, "admin-tok")
 	res, err := client.FleetStatus(ctx)
