@@ -100,171 +100,29 @@ func (h *Hub) sessionIssueScope(ctx context.Context, chatID, requestedIssue stri
 // issue_comment, issue_followup) scoped strictly to cs's own issue.
 func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 	chatID := cs.ID
+	t := chatIssueTools{h: h, chatID: chatID}
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "issue_get",
 		Description: "Return the compiled dispatch packet for this session's issue (objective, unchecked acceptance items, contracts, repos, the gate's verify line); " +
 			"view=diff or view=file reads the issue's change from the hub (a reviewer's reads).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in issueGetInput) (*mcp.CallToolResult, any, error) {
-		curCS, tk, task, err := h.sessionIssueScope(ctx, chatID, in.IssueID)
-		if err != nil {
-			return nil, nil, err
-		}
-		if view := strings.TrimSpace(in.View); view != "" && view != "packet" {
-			if h.mods.reviews == nil {
-				return nil, nil, errors.New("this hub keeps no review state")
-			}
-			text, err := h.mods.reviews.Read(ctx, review.ReadRequest{Issue: tk.ID, View: review.ReadView(view), Repo: in.Repo, Path: in.Path,
-				Base: strings.EqualFold(strings.TrimSpace(in.Since), "base")})
-			if err != nil {
-				return nil, nil, err
-			}
-			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
-		}
-		opts := PacketOptions{WorkerID: curCS.WorkerID}
-		if task != nil {
-			if task.WorkerID != "" {
-				opts.WorkerID = task.WorkerID
-			}
-			opts.Checkouts = task.Checkouts
-		}
-		pkt, err := h.CompileDispatchPacket(ctx, tk.ID, opts)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: pkt.Text()}},
-		}, nil, nil
-	})
+	}, t.get)
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "issue_check",
 		Description: "Mark an acceptance item on this session's issue as done, selected by 0-based index or matching text.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in issueCheckInput) (*mcp.CallToolResult, any, error) {
-		_, tk, _, err := h.sessionIssueScope(ctx, chatID, in.IssueID)
-		if err != nil {
-			return nil, nil, err
-		}
-		idx, err := matchAcceptanceIndex(tk.Acceptance, in.Index, in.Text)
-		if err != nil {
-			return nil, nil, err
-		}
-		tk.Acceptance[idx].Done = true
-		updated, err := h.store.UpdateIssue(ctx, tk)
-		if err != nil {
-			return nil, nil, err
-		}
-		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-		remaining := 0
-		for _, item := range updated.Acceptance {
-			if !item.Done {
-				remaining++
-			}
-		}
-		h.appendIssueEvent(ctx, updated.ID, IssueCaller{Actor: "agent/syre", SessionID: chatID}, store.IssueEventChecked, map[string]any{
-			"index": idx, "done": true, "remaining": remaining,
-		})
-		return fleetapi.JSONToolResult(map[string]any{
-			"ok":        true,
-			"issue_sid": updated.SID,
-			"issue_ref": store.IssueRef(updated),
-			"index":     idx,
-			"text":      updated.Acceptance[idx].Text,
-			"done":      true,
-			"remaining": remaining,
-		})
-	})
+	}, t.check)
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "issue_comment",
 		Description: "Post a typed comment on this session's issue: note, progress (short, <= 500 chars), or decision (pinned in digests and propagated to dependent issues).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in issueCommentInput) (*mcp.CallToolResult, any, error) {
-		curCS, tk, _, err := h.sessionIssueScope(ctx, chatID, in.IssueID)
-		if err != nil {
-			return nil, nil, err
-		}
-		body := strings.TrimSpace(in.Body)
-		if body == "" {
-			return nil, nil, errors.New("body is required")
-		}
-		kind := strings.ToLower(strings.TrimSpace(in.Type))
-		if kind == "" {
-			kind = store.CommentKindProgress
-		}
-		if !store.ValidCommentKind(kind) {
-			return nil, nil, fmt.Errorf("unknown comment type %q", kind)
-		}
-		maxChars := store.MaxTypedCommentChars
-		if kind == store.CommentKindProgress {
-			maxChars = store.MaxIssueCommentChars
-		}
-		if utf8.RuneCountInString(body) > maxChars {
-			return nil, nil, fmt.Errorf("comment text exceeds %d characters", maxChars)
-		}
-		created, err := h.store.CreateIssueComment(ctx, store.IssueComment{
-			IssueID:    tk.ID,
-			Kind:       kind,
-			Author:     curCS.SID,
-			SessionID:  curCS.ID,
-			Supersedes: strings.TrimSpace(in.Supersedes),
-			Body:       body,
-			CreatedAt:  time.Now().UTC(),
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-		h.appendIssueEvent(ctx, tk.ID, IssueCaller{Actor: curCS.SID, SessionID: curCS.ID}, store.IssueEventCommented, map[string]any{
-			"comment_id": created.ID, "kind": created.Kind,
-		})
-		h.questions.IssueCommented(ctx, tk.ID)
-		return fleetapi.JSONToolResult(map[string]any{
-			"ok":        true,
-			"issue_sid": tk.SID,
-			"comment":   created,
-		})
-	})
+	}, t.comment)
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "issue_followup",
 		Description: "Record an out-of-scope finding as a proposed follow-up issue (title, why, scope). It is merged into this task's post-run digest followups.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in issueFollowupInput) (*mcp.CallToolResult, any, error) {
-		_, tk, task, err := h.sessionIssueScope(ctx, chatID, in.IssueID)
-		if err != nil {
-			return nil, nil, err
-		}
-		title := strings.TrimSpace(in.Title)
-		if title == "" {
-			return nil, nil, errors.New("title is required")
-		}
-		if task == nil {
-			if tasks, lErr := h.store.ListTasksByIssue(ctx, tk.ID); lErr == nil && len(tasks) > 0 {
-				t := tasks[0]
-				task = &t
-			}
-		}
-		if task == nil {
-			return nil, nil, errors.New("no task associated with this session to store followup")
-		}
-		f := store.TaskFollowup{
-			Title:     title,
-			Why:       strings.TrimSpace(in.Why),
-			Scope:     strings.TrimSpace(in.Scope),
-			CreatedAt: time.Now().UTC(),
-		}
-		all, err := h.store.AppendTaskFollowup(ctx, task.ID, f)
-		if err != nil {
-			return nil, nil, err
-		}
-		return fleetapi.JSONToolResult(map[string]any{
-			"ok":        true,
-			"issue_sid": tk.SID,
-			"issue_ref": store.IssueRef(tk),
-			"task_sid":  task.SID,
-			"followup":  f,
-			"count":     len(all),
-		})
-	})
+	}, t.followup)
 
 	// Managed fleet sessions also get read-only project issue discovery and the ephemeral
 	// agent-coordination signal sub-channel (writes remain scoped to their leased issue).
@@ -281,6 +139,169 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 	h.AddSignalTools(srv, scopedOpts)
 	h.addManagedReadOnlyIssueTools(srv, scopedOpts)
 	h.addCodeBlameTool(srv, chatID, allowedProjects)
+}
+
+// chatIssueTools are the issue tools of one chat, each scoped to the chat's issue.
+type chatIssueTools struct {
+	h      *Hub
+	chatID string
+}
+
+// get returns the compiled dispatch packet for the chat's issue, or with
+// view=diff or view=file the issue's change as the review domain reads it.
+func (t chatIssueTools) get(ctx context.Context, _ *mcp.CallToolRequest, in issueGetInput) (*mcp.CallToolResult, any, error) {
+	curCS, tk, task, err := t.h.sessionIssueScope(ctx, t.chatID, in.IssueID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if view := strings.TrimSpace(in.View); view != "" && view != "packet" {
+		if t.h.mods.reviews == nil {
+			return nil, nil, errors.New("this hub keeps no review state")
+		}
+		text, err := t.h.mods.reviews.Read(ctx, review.ReadRequest{Issue: tk.ID, View: review.ReadView(view), Repo: in.Repo, Path: in.Path,
+			Base: strings.EqualFold(strings.TrimSpace(in.Since), "base")})
+		if err != nil {
+			return nil, nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
+	}
+	opts := PacketOptions{WorkerID: curCS.WorkerID}
+	if task != nil {
+		if task.WorkerID != "" {
+			opts.WorkerID = task.WorkerID
+		}
+		opts.Checkouts = task.Checkouts
+	}
+	pkt, err := t.h.CompileDispatchPacket(ctx, tk.ID, opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: pkt.Text()}},
+	}, nil, nil
+}
+
+// check marks one acceptance item of the chat's issue done and records the check.
+func (t chatIssueTools) check(ctx context.Context, _ *mcp.CallToolRequest, in issueCheckInput) (*mcp.CallToolResult, any, error) {
+	_, tk, _, err := t.h.sessionIssueScope(ctx, t.chatID, in.IssueID)
+	if err != nil {
+		return nil, nil, err
+	}
+	idx, err := matchAcceptanceIndex(tk.Acceptance, in.Index, in.Text)
+	if err != nil {
+		return nil, nil, err
+	}
+	tk.Acceptance[idx].Done = true
+	updated, err := t.h.store.UpdateIssue(ctx, tk)
+	if err != nil {
+		return nil, nil, err
+	}
+	t.h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+	remaining := 0
+	for _, item := range updated.Acceptance {
+		if !item.Done {
+			remaining++
+		}
+	}
+	t.h.appendIssueEvent(ctx, updated.ID, IssueCaller{Actor: "agent/syre", SessionID: t.chatID}, store.IssueEventChecked, map[string]any{
+		"index": idx, "done": true, "remaining": remaining,
+	})
+	return fleetapi.JSONToolResult(map[string]any{
+		"ok":        true,
+		"issue_sid": updated.SID,
+		"issue_ref": store.IssueRef(updated),
+		"index":     idx,
+		"text":      updated.Acceptance[idx].Text,
+		"done":      true,
+		"remaining": remaining,
+	})
+}
+
+// comment posts a typed comment on the chat's issue.
+func (t chatIssueTools) comment(ctx context.Context, _ *mcp.CallToolRequest, in issueCommentInput) (*mcp.CallToolResult, any, error) {
+	curCS, tk, _, err := t.h.sessionIssueScope(ctx, t.chatID, in.IssueID)
+	if err != nil {
+		return nil, nil, err
+	}
+	body := strings.TrimSpace(in.Body)
+	if body == "" {
+		return nil, nil, errors.New("body is required")
+	}
+	kind := strings.ToLower(strings.TrimSpace(in.Type))
+	if kind == "" {
+		kind = store.CommentKindProgress
+	}
+	if !store.ValidCommentKind(kind) {
+		return nil, nil, fmt.Errorf("unknown comment type %q", kind)
+	}
+	maxChars := store.MaxTypedCommentChars
+	if kind == store.CommentKindProgress {
+		maxChars = store.MaxIssueCommentChars
+	}
+	if utf8.RuneCountInString(body) > maxChars {
+		return nil, nil, fmt.Errorf("comment text exceeds %d characters", maxChars)
+	}
+	created, err := t.h.store.CreateIssueComment(ctx, store.IssueComment{
+		IssueID:    tk.ID,
+		Kind:       kind,
+		Author:     curCS.SID,
+		SessionID:  curCS.ID,
+		Supersedes: strings.TrimSpace(in.Supersedes),
+		Body:       body,
+		CreatedAt:  time.Now().UTC(),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	t.h.appendIssueEvent(ctx, tk.ID, IssueCaller{Actor: curCS.SID, SessionID: curCS.ID}, store.IssueEventCommented, map[string]any{
+		"comment_id": created.ID, "kind": created.Kind,
+	})
+	t.h.questions.IssueCommented(ctx, tk.ID)
+	return fleetapi.JSONToolResult(map[string]any{
+		"ok":        true,
+		"issue_sid": tk.SID,
+		"comment":   created,
+	})
+}
+
+// followup records an out-of-scope finding as a proposed follow-up on the chat's
+// task.
+func (t chatIssueTools) followup(ctx context.Context, _ *mcp.CallToolRequest, in issueFollowupInput) (*mcp.CallToolResult, any, error) {
+	_, tk, task, err := t.h.sessionIssueScope(ctx, t.chatID, in.IssueID)
+	if err != nil {
+		return nil, nil, err
+	}
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		return nil, nil, errors.New("title is required")
+	}
+	if task == nil {
+		if tasks, lErr := t.h.store.ListTasksByIssue(ctx, tk.ID); lErr == nil && len(tasks) > 0 {
+			t := tasks[0]
+			task = &t
+		}
+	}
+	if task == nil {
+		return nil, nil, errors.New("no task associated with this session to store followup")
+	}
+	f := store.TaskFollowup{
+		Title:     title,
+		Why:       strings.TrimSpace(in.Why),
+		Scope:     strings.TrimSpace(in.Scope),
+		CreatedAt: time.Now().UTC(),
+	}
+	all, err := t.h.store.AppendTaskFollowup(ctx, task.ID, f)
+	if err != nil {
+		return nil, nil, err
+	}
+	return fleetapi.JSONToolResult(map[string]any{
+		"ok":        true,
+		"issue_sid": tk.SID,
+		"issue_ref": store.IssueRef(tk),
+		"task_sid":  task.SID,
+		"followup":  f,
+		"count":     len(all),
+	})
 }
 
 func (h *Hub) addManagedReadOnlyIssueTools(srv *mcp.Server, opts IssueMCPOptions) {
