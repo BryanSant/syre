@@ -1483,15 +1483,15 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 		evs = append(evs, ev)
 	}
 	// Permission requests can't outlive their turn.
-	for id, pr := range s.perms {
-		_ = conn.rpc.Reply(pr.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
-		delete(s.perms, id)
+	stale := s.takePermsLocked()
+	for _, id := range stale.ids {
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: id, Kind: protocol.ElicitPermission}, Text: "cancelled"})
 	}
 	closed := s.closed
 	ec := s.ecFor(conn, "prompt")
 	cancelled := t.cancelled
 	s.mu.Unlock()
+	stale.cancel(conn)
 
 	if closed {
 		return
@@ -1726,6 +1726,31 @@ func (s *acpSession) currentStatus() protocol.ChatStatus {
 	return protocol.ChatStatusIdle
 }
 
+// acpStalePerms are permission requests taken from the session, to be answered
+// "cancelled" once s.mu is released (writing to the agent's stdin can block).
+type acpStalePerms struct {
+	ids    []string
+	rpcIDs []jsontext.Value
+}
+
+// takePermsLocked removes every pending permission request. Caller holds s.mu.
+func (s *acpSession) takePermsLocked() acpStalePerms {
+	var out acpStalePerms
+	for id, pr := range s.perms {
+		out.ids = append(out.ids, id)
+		out.rpcIDs = append(out.rpcIDs, pr.rpcID)
+		delete(s.perms, id)
+	}
+	return out
+}
+
+// cancel answers the taken requests "cancelled".
+func (p acpStalePerms) cancel(conn *acpConn) {
+	for _, id := range p.rpcIDs {
+		_ = conn.rpc.Reply(id, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+	}
+}
+
 // cancelTurn sends session/cancel and cancels pending permission requests (as the ACP
 // spec requires); the agent then answers session/prompt with stopReason "cancelled".
 func (s *acpSession) cancelTurn() {
@@ -1737,15 +1762,11 @@ func (s *acpSession) cancelTurn() {
 	}
 	t.cancelled = true
 	conn, sid := s.conn, s.sessionID
-	var resolved []string
-	for id, pr := range s.perms {
-		_ = conn.rpc.Reply(pr.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
-		delete(s.perms, id)
-		resolved = append(resolved, id)
-	}
+	stale := s.takePermsLocked()
 	s.mu.Unlock()
+	stale.cancel(conn)
 	_ = conn.rpc.Notify("session/cancel", map[string]any{"sessionId": sid})
-	for _, id := range resolved {
+	for _, id := range stale.ids {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: t.id, Text: "cancelled",
 			Elicitation: &protocol.AgentElicitation{ID: id, Kind: protocol.ElicitPermission}})
 	}
