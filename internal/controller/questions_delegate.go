@@ -750,19 +750,13 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 		return "", fmt.Errorf("question %s is not waiting for your decision (status %s)", q.SID, q.Status)
 	}
 	d := q.Delegation
-	opt := strings.TrimSpace(in.Option)
-	if opt != "" {
-		found := false
-		for i, o := range q.Options {
-			if strings.EqualFold(o.Label, opt) || opt == strconv.Itoa(i+1) || strings.EqualFold(opt, o.ID) {
-				d.OptionID, d.Label, found = o.ID, o.Label, true
-				break
-			}
-		}
-		if !found {
+	if opt := strings.TrimSpace(in.Option); opt != "" {
+		o := findOption(q, opt)
+		if o == nil {
 			h.questions.mu.Unlock()
 			return "", fmt.Errorf("option %q is not one of: %s", opt, strings.Join(optionLabels(q.Options), " | "))
 		}
+		d.OptionID, d.Label = o.ID, o.Label
 	}
 	d.Text = strings.TrimSpace(in.Text)
 	if d.OptionID == "" && (d.Text == "" || (!q.AllowText && len(q.Options) > 0)) {

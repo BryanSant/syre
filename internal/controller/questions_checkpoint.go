@@ -110,28 +110,10 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 		return q, errQuestionReverted
 	}
 
-	optID, optLabel := "", ""
-	text := strings.TrimSpace(in.Text)
-	if in.OptionID != "" {
-		found := false
-		for _, o := range q.Options {
-			if o.ID == in.OptionID || strings.EqualFold(o.Label, in.OptionID) {
-				optID, optLabel, found = o.ID, o.Label, true
-				break
-			}
-		}
-		if !found {
-			h.questions.mu.Unlock()
-			return q, fmt.Errorf("unknown option %q", in.OptionID)
-		}
-	}
-	if optID == "" && text == "" {
+	a, err := resolveAnswer(q, in)
+	if err != nil {
 		h.questions.mu.Unlock()
-		return q, errors.New("choose an option or type an answer")
-	}
-	if optID == "" && !q.AllowText && len(q.Options) > 0 {
-		h.questions.mu.Unlock()
-		return q, errors.New("this question needs one of its options")
+		return q, err
 	}
 	workerID, workdir := h.resolveQuestionWorkdir(ctx, q)
 	checkpointRef := q.CheckpointRef
@@ -172,15 +154,7 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 		h.questions.mu.Unlock()
 		return q, err
 	}
-	a := &store.QuestionAnswer{
-		OptionID:   optID,
-		Label:      optLabel,
-		Text:       text,
-		By:         cause,
-		At:         now,
-		Correction: true,
-		Reverted:   true,
-	}
+	a.By, a.At, a.Correction, a.Reverted = cause, now, true, true
 	if cur.Delegation != nil {
 		cur.Delegation.State = store.DelegationOverridden
 		cur.Delegation.HeldAt = nil

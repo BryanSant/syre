@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1022,6 +1023,44 @@ type questionAnswerInput struct {
 	Text     string `json:"text,omitempty"`
 }
 
+// findOption is q's option named by ref: its id, its label (any case) or its 1-based
+// number ("2", "option 2"). nil when none is.
+func findOption(q store.Question, ref string) *store.QuestionOption {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+	low := strings.ToLower(ref)
+	for i := range q.Options {
+		o := &q.Options[i]
+		n := strconv.Itoa(i + 1)
+		if o.ID == ref || strings.EqualFold(o.Label, ref) || low == n || low == "option "+n {
+			return o
+		}
+	}
+	return nil
+}
+
+// resolveAnswer is the answer in names for q (choice and text only): an option it has,
+// typed text where q takes it, or both.
+func resolveAnswer(q store.Question, in questionAnswerInput) (*store.QuestionAnswer, error) {
+	a := &store.QuestionAnswer{Text: strings.TrimSpace(in.Text)}
+	if in.OptionID != "" {
+		o := findOption(q, in.OptionID)
+		if o == nil {
+			return nil, fmt.Errorf("unknown option %q", in.OptionID)
+		}
+		a.OptionID, a.Label = o.ID, o.Label
+	}
+	if a.OptionID == "" && a.Text == "" {
+		return nil, errors.New("choose an option or type an answer")
+	}
+	if a.OptionID == "" && !q.AllowText && len(q.Options) > 0 {
+		return nil, errors.New("this question needs one of its options")
+	}
+	return a, nil
+}
+
 // answerQuestion records an answer with the cause in ctx and delivers it (after writing
 // the side-conversation summary, when there was one). Answering a question the
 // orchestrator already answered on the user's behalf is an override: a correction note.
@@ -1055,28 +1094,12 @@ func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswer
 		h.questions.mu.Unlock()
 		return q, errQuestionClosed
 	}
-	a := &store.QuestionAnswer{By: cause, At: time.Now().UTC(), Text: strings.TrimSpace(in.Text), Correction: correction}
-	if in.OptionID != "" {
-		found := false
-		for _, o := range q.Options {
-			if o.ID == in.OptionID || strings.EqualFold(o.Label, in.OptionID) {
-				a.OptionID, a.Label, found = o.ID, o.Label, true
-				break
-			}
-		}
-		if !found {
-			h.questions.mu.Unlock()
-			return q, fmt.Errorf("unknown option %q", in.OptionID)
-		}
-	}
-	if a.OptionID == "" && a.Text == "" {
+	a, err := resolveAnswer(q, in)
+	if err != nil {
 		h.questions.mu.Unlock()
-		return q, errors.New("choose an option or type an answer")
+		return q, err
 	}
-	if a.OptionID == "" && !q.AllowText && len(q.Options) > 0 {
-		h.questions.mu.Unlock()
-		return q, errors.New("this question needs one of its options")
-	}
+	a.By, a.At, a.Correction = cause, time.Now().UTC(), correction
 	if q.Delegation != nil && !isAutoActor(cause.Actor) {
 		switch q.Delegation.State {
 		case store.DelegationPending, store.DelegationDecided, store.DelegationDelivered:
@@ -1273,8 +1296,20 @@ func (h *Hub) closeQuestion(ctx context.Context, id, status, why string) {
 		h.questions.mu.Unlock()
 		return
 	}
-	q.Status = status
+	err = h.closeQuestionLocked(ctx, &q, status, why)
+	h.questions.mu.Unlock()
+	if err != nil {
+		return
+	}
+	h.afterQuestionClosed(ctx, q)
+}
+
+// closeQuestionLocked ends pending q without an answer and stores it: a pending
+// delegation fails with why, a hold and the countdown end. Caller holds h.questions.mu.
+func (h *Hub) closeQuestionLocked(ctx context.Context, q *store.Question, status, why string) error {
 	now := time.Now().UTC()
+	q.Status = status
+	q.SnoozedUntil = nil
 	q.ClosedAt = &now
 	if q.Delegation != nil {
 		if q.Delegation.State == store.DelegationPending {
@@ -1284,11 +1319,12 @@ func (h *Hub) closeQuestion(ctx context.Context, id, status, why string) {
 		q.Delegation.HeldRemainingMS = 0
 	}
 	h.stopDelegationTimer(q.ID)
-	err = h.store.UpdateQuestion(ctx, q)
-	h.questions.mu.Unlock()
-	if err != nil {
-		return
-	}
+	return h.store.UpdateQuestion(ctx, *q)
+}
+
+// afterQuestionClosed tells everyone a question closed without an answer: browsers, its
+// inline card, a chat parked on it, and its side conversation.
+func (h *Hub) afterQuestionClosed(ctx context.Context, q store.Question) {
 	h.broadcastQuestion(ctx, q)
 	h.resolveQuestionCard(ctx, q)
 	if q.Source != store.QuestionSourceAskUser {

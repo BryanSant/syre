@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -493,14 +492,13 @@ func parseDraft(text string, q store.Question) (string, *store.QuestionDraft) {
 	low := strings.ToLower(raw)
 	// An exact label or number wins; otherwise the longest label the draft starts with
 	// ("Keep strict, ..." is "Keep strict", not "Keep").
+	if o := findOption(q, raw); o != nil {
+		d.OptionID, d.Label = o.ID, o.Label
+		return display, d
+	}
 	var best *store.QuestionOption
 	for i := range q.Options {
 		o := &q.Options[i]
-		n := strconv.Itoa(i + 1)
-		if strings.EqualFold(o.Label, raw) || low == n || low == "option "+n {
-			d.OptionID, d.Label = o.ID, o.Label
-			return display, d
-		}
 		label := strings.ToLower(o.Label)
 		if (strings.HasPrefix(low, label+" ") || strings.HasPrefix(low, label+",")) && (best == nil || len(o.Label) > len(best.Label)) {
 			best = o

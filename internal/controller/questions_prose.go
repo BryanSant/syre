@@ -723,25 +723,12 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 		h.questions.mu.Unlock()
 		return q, errQuestionClosed
 	}
-	now := time.Now().UTC()
-	q.Status = store.QuestionDismissed
-	q.SnoozedUntil = nil
-	q.ClosedAt = &now
-	if q.Delegation != nil && q.Delegation.State == store.DelegationPending {
-		q.Delegation.State, q.Delegation.Note = store.DelegationFailed, "dismissed by the user"
-	}
-	h.stopDelegationTimer(q.ID)
-	if err := h.store.UpdateQuestion(ctx, q); err != nil {
+	if err := h.closeQuestionLocked(ctx, &q, store.QuestionDismissed, "dismissed by the user"); err != nil {
 		h.questions.mu.Unlock()
 		return q, err
 	}
 	h.questions.mu.Unlock()
-	h.broadcastQuestion(ctx, q)
-	h.resolveQuestionCard(ctx, q)
-	if q.Source != store.QuestionSourceAskUser {
-		h.settleParkedChatIfDone(ctx, q.ChatID)
-	}
-	h.discardThread(ctx, q.ID)
+	h.afterQuestionClosed(ctx, q)
 	kindLabel := "prose question"
 	if q.Source != store.QuestionSourceProse {
 		kindLabel = "abandoned question"
