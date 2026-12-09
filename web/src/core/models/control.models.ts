@@ -19,7 +19,18 @@ export interface Cause {
   hold_id?: string;
 }
 
-export type FleetEventKind = 'status' | 'action' | 'hold' | 'request' | 'veto' | 'override' | 'notice';
+/** FleetEvent.Kind (store.EventKind* in Go). */
+export type FleetEventKind =
+  | 'status'
+  | 'action'
+  | 'hold'
+  | 'request'
+  | 'veto'
+  | 'override'
+  | 'notice'
+  | 'question'
+  | 'pulse'
+  | 'directive';
 
 export interface FleetEvent {
   id: number;

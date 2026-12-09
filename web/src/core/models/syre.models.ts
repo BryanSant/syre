@@ -72,7 +72,8 @@ export type FleetKind =
 
 /** Whether a machine's syred is connected to the hub (Go store.WorkerStatus). */
 export type WorkerStatus = 'online' | 'offline';
-export type TaskOrigin = 'orchestrator' | 'direct' | 'scratch';
+/** How a task started (protocol.TaskOrigin* in Go). */
+export type TaskOrigin = 'orchestrator' | 'direct' | 'scratch' | 'external';
 export type SessionKind = 'chat' | 'terminal';
 
 export type TaskStatus =

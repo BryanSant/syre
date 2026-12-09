@@ -17,12 +17,11 @@ export type ActivityState =
   | 'done'
   | 'error';
 
-/**
- * Where an activity came from, from the most to the least precise (ActivitySource in Go).
- * 'status' is the browser's own: an activity it derived from a task's or chat's status
- * before the hub sent one.
- */
-export type ActivitySource = 'stream' | 'session_log' | 'hook' | 'passive' | 'hub' | 'status';
+/** Where an activity came from, from the most to the least precise (ActivitySource in Go). */
+export type ActivitySource = 'stream' | 'session_log' | 'hook' | 'passive' | 'hub';
+
+/** The browser's own source: an activity it derived from a task's or chat's status before the hub sent one. */
+export type DerivedActivitySource = 'status';
 
 /**
  * The label of a done activity whose session has not taken a prompt yet (ActivityReadyLabel
@@ -58,7 +57,7 @@ export interface SessionActivity {
   tokens_per_sec?: number;
   /** Best-effort state from a weak signal (session log, hooks, process inspection). */
   coarse?: boolean;
-  source?: ActivitySource;
+  source?: ActivitySource | DerivedActivitySource;
   /** The parent only waits on its sub-agents (every running tool call starts one). */
   waiting?: boolean;
   /**
