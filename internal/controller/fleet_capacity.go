@@ -15,18 +15,21 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Bottleneck classifications for FleetCapacity (SYR-R3J1R).
+// CapacityBottleneck is what limits the fleet's capacity (FleetCapacity.Bottleneck,
+// SYR-R3J1R).
+type CapacityBottleneck string
+
 const (
-	BottleneckNone           = "none"
-	BottleneckOffline        = "offline"
-	BottleneckRAM            = "ram"
-	BottleneckCPU            = "cpu"
-	BottleneckDisk           = "disk"
-	BottleneckPacing         = "pacing"
-	BottleneckCooldown       = "cooldown"
-	BottleneckConcurrencyCap = "concurrency_cap"
-	BottleneckPaused         = "paused"
-	BottleneckProviderQuota  = "provider_quota"
+	BottleneckNone           CapacityBottleneck = "none"
+	BottleneckOffline        CapacityBottleneck = "offline"
+	BottleneckRAM            CapacityBottleneck = "ram"
+	BottleneckCPU            CapacityBottleneck = "cpu"
+	BottleneckDisk           CapacityBottleneck = "disk"
+	BottleneckPacing         CapacityBottleneck = "pacing"
+	BottleneckCooldown       CapacityBottleneck = "cooldown"
+	BottleneckConcurrencyCap CapacityBottleneck = "concurrency_cap"
+	BottleneckPaused         CapacityBottleneck = "paused"
+	BottleneckProviderQuota  CapacityBottleneck = "provider_quota"
 )
 
 // FleetCapacity aggregates compute headroom, smoothed fleet load, and AI provider
@@ -58,8 +61,8 @@ type FleetCapacity struct {
 	Providers []ProviderQuotaSummary `json:"providers,omitempty"`
 
 	// Deterministic binding bottleneck for fleet throughput.
-	Bottleneck        string `json:"bottleneck"`
-	BottleneckSummary string `json:"bottleneck_summary,omitempty"`
+	Bottleneck        CapacityBottleneck `json:"bottleneck"`
+	BottleneckSummary string             `json:"bottleneck_summary,omitempty"`
 
 	// Per-machine drilldown.
 	Nodes []NodeCapacitySummary `json:"nodes,omitempty"`
