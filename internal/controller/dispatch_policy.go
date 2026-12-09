@@ -236,93 +236,16 @@ func orderDispatchableIssues(
 		copy(out, ready)
 		return out
 	}
-
-	type projectIndex struct {
-		byID          map[string]store.Issue
-		epicInProg    map[string]bool
-		initInProg    map[string]bool
-		epicBestPrio  map[string]int
-		initBestPrio  map[string]int
-		effectiveUnit string
-	}
-	projIdx := make(map[string]*projectIndex, len(allByProject))
-
-	getIndex := func(projectID string) *projectIndex {
-		if idx, ok := projIdx[projectID]; ok {
-			return idx
-		}
-		all := allByProject[projectID]
-		byID := make(map[string]store.Issue, len(all))
-		for _, t := range all {
-			byID[t.ID] = t
-		}
-		epicInProg := map[string]bool{}
-		initInProg := map[string]bool{}
-		epicBestPrio := map[string]int{}
-		initBestPrio := map[string]int{}
-
-		for _, t := range all {
-			switch t.Kind {
-			case store.IssueKindEpic:
-				epicBestPrio[t.ID] = issuePriorityRank(t.Priority)
-				if isContainerActiveStatus(t.Status) {
-					epicInProg[t.ID] = true
-				}
-			case store.IssueKindInitiative:
-				initBestPrio[t.ID] = issuePriorityRank(t.Priority)
-				if isContainerActiveStatus(t.Status) {
-					initInProg[t.ID] = true
-				}
-			default:
-				if isWorkInProgressStatus(t.Status) {
-					epic, init := resolveIssueAncestors(t, byID)
-					if epic != nil {
-						epicInProg[epic.ID] = true
-					}
-					if init != nil {
-						initInProg[init.ID] = true
-					}
-				}
-			}
-		}
-
-		unit := store.DispatchUnitEpic
-		if unitForProject != nil {
-			if u := store.NormalizeDispatchUnit(unitForProject(projectID)); store.ValidDispatchUnit(u) {
-				unit = u
-			}
-		}
-		idx := &projectIndex{
-			byID:          byID,
-			epicInProg:    epicInProg,
-			initInProg:    initInProg,
-			epicBestPrio:  epicBestPrio,
-			initBestPrio:  initBestPrio,
-			effectiveUnit: unit,
-		}
-		projIdx[projectID] = idx
-		return idx
+	o := &issueOrdering{
+		allByProject:   allByProject,
+		unitForProject: unitForProject,
+		projIdx:        make(map[string]*dispatchProjectIndex, len(allByProject)),
 	}
 
 	// Fold ready issues' priorities into their parent epic/initiative group priority so
 	// an epic containing a P0 issue ranks ahead of a P2 epic even when both epics are P2.
 	for _, tk := range ready {
-		idx := getIndex(tk.ProjectID)
-		if _, ok := idx.byID[tk.ID]; !ok {
-			idx.byID[tk.ID] = tk
-		}
-		prio := issuePriorityRank(tk.Priority)
-		epic, init := resolveIssueAncestors(tk, idx.byID)
-		if epic != nil {
-			if cur, ok := idx.epicBestPrio[epic.ID]; !ok || prio < cur {
-				idx.epicBestPrio[epic.ID] = prio
-			}
-		}
-		if init != nil {
-			if cur, ok := idx.initBestPrio[init.ID]; !ok || prio < cur {
-				idx.initBestPrio[init.ID] = prio
-			}
-		}
+		o.index(tk.ProjectID).foldReady(tk)
 	}
 
 	type keyed struct {
@@ -331,52 +254,7 @@ func orderDispatchableIssues(
 	}
 	items := make([]keyed, 0, len(ready))
 	for _, tk := range ready {
-		idx := getIndex(tk.ProjectID)
-		prio := issuePriorityRank(tk.Priority)
-		k := dispatchSortKey{
-			pinned:         tk.QueueRank > 0,
-			queueRank:      tk.QueueRank,
-			groupPrio:      prio,
-			groupCreatedAt: tk.CreatedAt,
-			groupID:        tk.ID,
-			subPrio:        prio,
-			subCreatedAt:   tk.CreatedAt,
-			subID:          tk.ID,
-			issuePrio:      prio,
-			issueCreated:   tk.CreatedAt,
-			issueID:        tk.ID,
-		}
-		switch idx.effectiveUnit {
-		case store.DispatchUnitEpic:
-			if epic, _ := resolveIssueAncestors(tk, idx.byID); epic != nil {
-				k.inProgress = idx.epicInProg[epic.ID]
-				k.groupPrio = idx.epicBestPrio[epic.ID]
-				k.groupCreatedAt = epic.CreatedAt
-				k.groupID = epic.ID
-			}
-		case store.DispatchUnitInitiative:
-			epic, init := resolveIssueAncestors(tk, idx.byID)
-			if init != nil {
-				k.inProgress = idx.initInProg[init.ID]
-				k.groupPrio = idx.initBestPrio[init.ID]
-				k.groupCreatedAt = init.CreatedAt
-				k.groupID = init.ID
-				if epic != nil {
-					k.subInProgress = idx.epicInProg[epic.ID]
-					k.subPrio = idx.epicBestPrio[epic.ID]
-					k.subCreatedAt = epic.CreatedAt
-					k.subID = epic.ID
-				}
-			} else if epic != nil {
-				k.inProgress = idx.epicInProg[epic.ID]
-				k.groupPrio = idx.epicBestPrio[epic.ID]
-				k.groupCreatedAt = epic.CreatedAt
-				k.groupID = epic.ID
-			}
-		case store.DispatchUnitIssue:
-			// Already initialized to pure issue priority + created_at + id.
-		}
-		items = append(items, keyed{issue: tk, key: k})
+		items = append(items, keyed{issue: tk, key: o.index(tk.ProjectID).sortKey(tk)})
 	}
 
 	sort.SliceStable(items, func(i, j int) bool {
@@ -388,6 +266,154 @@ func orderDispatchableIssues(
 		out[i] = it.issue
 	}
 	return out
+}
+
+// issueOrdering is one orderDispatchableIssues call: every project's issues, its
+// dispatch unit, and the per-project indexes built so far.
+type issueOrdering struct {
+	allByProject   map[string][]store.Issue
+	unitForProject func(projectID string) string
+	projIdx        map[string]*dispatchProjectIndex
+}
+
+// dispatchProjectIndex is what ordering needs of one project: its issues by id, the
+// epics and initiatives in progress, their best priorities, and its dispatch unit.
+type dispatchProjectIndex struct {
+	byID          map[string]store.Issue
+	epicInProg    map[string]bool
+	initInProg    map[string]bool
+	epicBestPrio  map[string]int
+	initBestPrio  map[string]int
+	effectiveUnit string
+}
+
+// index is the project's index, built on first use.
+func (o *issueOrdering) index(projectID string) *dispatchProjectIndex {
+	if idx, ok := o.projIdx[projectID]; ok {
+		return idx
+	}
+	unit := store.DispatchUnitEpic
+	if o.unitForProject != nil {
+		if u := store.NormalizeDispatchUnit(o.unitForProject(projectID)); store.ValidDispatchUnit(u) {
+			unit = u
+		}
+	}
+	idx := newDispatchProjectIndex(o.allByProject[projectID], unit)
+	o.projIdx[projectID] = idx
+	return idx
+}
+
+// newDispatchProjectIndex indexes a project's issues: epics' and initiatives' own
+// priorities, and which of them are active or hold work in progress.
+func newDispatchProjectIndex(all []store.Issue, unit string) *dispatchProjectIndex {
+	idx := &dispatchProjectIndex{
+		byID:          make(map[string]store.Issue, len(all)),
+		epicInProg:    map[string]bool{},
+		initInProg:    map[string]bool{},
+		epicBestPrio:  map[string]int{},
+		initBestPrio:  map[string]int{},
+		effectiveUnit: unit,
+	}
+	for _, t := range all {
+		idx.byID[t.ID] = t
+	}
+	for _, t := range all {
+		switch t.Kind {
+		case store.IssueKindEpic:
+			idx.epicBestPrio[t.ID] = issuePriorityRank(t.Priority)
+			if isContainerActiveStatus(t.Status) {
+				idx.epicInProg[t.ID] = true
+			}
+		case store.IssueKindInitiative:
+			idx.initBestPrio[t.ID] = issuePriorityRank(t.Priority)
+			if isContainerActiveStatus(t.Status) {
+				idx.initInProg[t.ID] = true
+			}
+		default:
+			if isWorkInProgressStatus(t.Status) {
+				epic, init := resolveIssueAncestors(t, idx.byID)
+				if epic != nil {
+					idx.epicInProg[epic.ID] = true
+				}
+				if init != nil {
+					idx.initInProg[init.ID] = true
+				}
+			}
+		}
+	}
+	return idx
+}
+
+// foldReady adds a ready issue to the index and folds its priority into its epic's and
+// initiative's best priority.
+func (idx *dispatchProjectIndex) foldReady(tk store.Issue) {
+	if _, ok := idx.byID[tk.ID]; !ok {
+		idx.byID[tk.ID] = tk
+	}
+	prio := issuePriorityRank(tk.Priority)
+	epic, init := resolveIssueAncestors(tk, idx.byID)
+	if epic != nil {
+		if cur, ok := idx.epicBestPrio[epic.ID]; !ok || prio < cur {
+			idx.epicBestPrio[epic.ID] = prio
+		}
+	}
+	if init != nil {
+		if cur, ok := idx.initBestPrio[init.ID]; !ok || prio < cur {
+			idx.initBestPrio[init.ID] = prio
+		}
+	}
+}
+
+// sortKey is a ready issue's sort key under the project's dispatch unit: grouped by
+// its epic, by its initiative then epic, or by the issue alone.
+func (idx *dispatchProjectIndex) sortKey(tk store.Issue) dispatchSortKey {
+	prio := issuePriorityRank(tk.Priority)
+	k := dispatchSortKey{
+		pinned:         tk.QueueRank > 0,
+		queueRank:      tk.QueueRank,
+		groupPrio:      prio,
+		groupCreatedAt: tk.CreatedAt,
+		groupID:        tk.ID,
+		subPrio:        prio,
+		subCreatedAt:   tk.CreatedAt,
+		subID:          tk.ID,
+		issuePrio:      prio,
+		issueCreated:   tk.CreatedAt,
+		issueID:        tk.ID,
+	}
+	switch idx.effectiveUnit {
+	case store.DispatchUnitEpic:
+		if epic, _ := resolveIssueAncestors(tk, idx.byID); epic != nil {
+			idx.groupByEpic(&k, epic)
+		}
+	case store.DispatchUnitInitiative:
+		epic, init := resolveIssueAncestors(tk, idx.byID)
+		if init != nil {
+			k.inProgress = idx.initInProg[init.ID]
+			k.groupPrio = idx.initBestPrio[init.ID]
+			k.groupCreatedAt = init.CreatedAt
+			k.groupID = init.ID
+			if epic != nil {
+				k.subInProgress = idx.epicInProg[epic.ID]
+				k.subPrio = idx.epicBestPrio[epic.ID]
+				k.subCreatedAt = epic.CreatedAt
+				k.subID = epic.ID
+			}
+		} else if epic != nil {
+			idx.groupByEpic(&k, epic)
+		}
+	case store.DispatchUnitIssue:
+		// Already initialized to pure issue priority + created_at + id.
+	}
+	return k
+}
+
+// groupByEpic sets the key's group to the epic.
+func (idx *dispatchProjectIndex) groupByEpic(k *dispatchSortKey, epic *store.Issue) {
+	k.inProgress = idx.epicInProg[epic.ID]
+	k.groupPrio = idx.epicBestPrio[epic.ID]
+	k.groupCreatedAt = epic.CreatedAt
+	k.groupID = epic.ID
 }
 
 type epicAffinityPlan struct {
