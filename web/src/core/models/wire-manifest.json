@@ -2849,7 +2849,7 @@
         "type": "string"
       },
       "status": {
-        "type": "string"
+        "type": "controller.VetoStatus"
       },
       "summary": {
         "type": "string"
@@ -22765,6 +22765,13 @@
       "held",
       "no_eligible_machine",
       "wait_for_reset"
+    ],
+    "controller.VetoStatus": [
+      "acknowledged",
+      "delivered",
+      "dismissed",
+      "escalated",
+      "sent"
     ],
     "controller.hubPart": [
       "agent update",

@@ -33,13 +33,16 @@ const defaultVetoAckTimeout = 10 * time.Minute
 // vetoNoAgent is DismissedBy of a veto there was no agent to tell.
 const vetoNoAgent = "syre: no agent to tell"
 
-// Veto statuses as browsers see them (VetoView.Status).
+// VetoStatus is a veto's status as browsers see it (VetoView.Status), derived from its
+// timestamps.
+type VetoStatus string
+
 const (
-	VetoSent         = "sent"         // recorded, not yet told to an agent
-	VetoDelivered    = "delivered"    // told to an agent, its turn still running
-	VetoAcknowledged = "acknowledged" // the agent's turn with the veto ended normally
-	VetoEscalated    = "escalated"    // not acknowledged within the deadline
-	VetoDismissed    = "dismissed"    // closed by the user (or: nobody to tell)
+	VetoSent         VetoStatus = "sent"         // recorded, not yet told to an agent
+	VetoDelivered    VetoStatus = "delivered"    // told to an agent, its turn still running
+	VetoAcknowledged VetoStatus = "acknowledged" // the agent's turn with the veto ended normally
+	VetoEscalated    VetoStatus = "escalated"    // not acknowledged within the deadline
+	VetoDismissed    VetoStatus = "dismissed"    // closed by the user (or: nobody to tell)
 )
 
 // AuditVetoDismiss is the audit action for dismissing an unacknowledged veto.
@@ -48,8 +51,8 @@ const AuditVetoDismiss = "veto.dismiss"
 // VetoView is a veto with its derived status, deadline and the agents' labels.
 type VetoView struct {
 	store.Veto
-	Status      string    `json:"status"`
-	AckDeadline time.Time `json:"ack_deadline"`
+	Status      VetoStatus `json:"status"`
+	AckDeadline time.Time  `json:"ack_deadline"`
 	// DeliveredTo / AckedBy name the chat ("the orchestrator (chat c…)").
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	AckedBy     string `json:"acked_by,omitempty"`
@@ -65,7 +68,7 @@ func (h *Hub) vetoAckTimeout(ctx context.Context) time.Duration {
 	return defaultVetoAckTimeout
 }
 
-func vetoStatus(v store.Veto) string {
+func vetoStatus(v store.Veto) VetoStatus {
 	switch {
 	case v.AckedAt != nil:
 		return VetoAcknowledged
