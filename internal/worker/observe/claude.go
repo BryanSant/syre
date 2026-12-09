@@ -61,16 +61,10 @@ type ClaudeSource struct {
 	// left lists, by config dir, the pid files no running process owns, with their mtime.
 	left map[string]map[string]time.Time
 
-	listed map[string]*claudeListing // by config dir
+	listed map[string]*listing // by config dir
 
 	table   map[int]shells.Proc // the last process snapshot
 	tableAt time.Time
-}
-
-// claudeListing is the last full listing of a config dir's transcripts.
-type claudeListing struct {
-	at     time.Time
-	recent []string // written within claudeRecentKeep then
 }
 
 // procTableTTL is how long a process snapshot is reused. A PID not in it forces a new
@@ -231,51 +225,18 @@ const (
 
 // candidates lists the transcripts of d worth a stat on this poll.
 func (c *ClaudeSource) candidates(d ClaudeDir, live map[string]claudePidFile, prevLive map[string]string) []string {
-	now := time.Now()
-	c.mu.Lock()
-	ls := c.listed[d.Dir]
-	c.mu.Unlock()
-	every := c.ListEvery
-	if every == 0 {
-		every = claudeListEvery
-	}
-	if ls == nil || now.Sub(ls.at) >= every {
+	set, full := startCandidates(&c.mu, &c.listed, d.Dir, c.ListEvery, claudeListEvery, func() []string {
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "projects", "*", "*.jsonl"))
-		ls = &claudeListing{at: now}
-		for _, f := range files {
-			if info, err := os.Stat(f); err == nil && now.Sub(info.ModTime()) < claudeRecentKeep {
-				ls.recent = append(ls.recent, f)
-			}
-		}
-		c.mu.Lock()
-		if c.listed == nil {
-			c.listed = map[string]*claudeListing{}
-		}
-		c.listed[d.Dir] = ls
-		c.mu.Unlock()
 		return files
-	}
-	out := append([]string(nil), ls.recent...)
-	has := map[string]bool{}
-	for _, f := range out {
-		has[f] = true
-	}
-	addPath := func(f string) {
-		if f != "" && !has[f] {
-			has[f] = true
-			out = append(out, f)
-		}
+	})
+	if full {
+		return set.out
 	}
 	for _, pf := range live {
-		addPath(c.transcriptOf(d.Dir, pf))
+		set.add(c.transcriptOf(d.Dir, pf))
 	}
-	prefix := "claude/" + d.Account + "/"
-	for key, path := range prevLive {
-		if strings.HasPrefix(key, prefix) {
-			addPath(path)
-		}
-	}
-	return out
+	set.addAlive(prevLive, "claude/"+d.Account+"/")
+	return set.out
 }
 
 // transcriptOf finds the transcript a live pid file's session writes: under its cwd's

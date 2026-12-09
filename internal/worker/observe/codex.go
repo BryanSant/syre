@@ -59,7 +59,7 @@ type CodexSource struct {
 
 	mu     sync.Mutex
 	meta   *lru[string, codexMeta] // rollout path → its session's cwd and model
-	listed map[string]*claudeListing
+	listed map[string]*listing
 	alive  map[string]string // sessions alive at the last discovery → rollout path
 	finder *procFinder
 	// jobs is what Read keeps between chunks of a rollout (its commands in flight and
@@ -162,64 +162,32 @@ func (c *CodexSource) Discover(_ context.Context, since time.Time) ([]Session, e
 // listing of one or two day dirs, so a new session is seen within a poll), those of
 // sessions alive at the last poll and those a running codex holds open.
 func (c *CodexSource) candidates(d CodexDir, prevAlive map[string]string, procs []agentProc) []string {
-	now := time.Now()
-	c.mu.Lock()
-	ls := c.listed[d.Dir]
-	c.mu.Unlock()
-	every := c.ListEvery
-	if every == 0 {
-		every = codexListEvery
-	}
-	if ls == nil || now.Sub(ls.at) >= every {
+	set, full := startCandidates(&c.mu, &c.listed, d.Dir, c.ListEvery, codexListEvery, func() []string {
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "sessions", "*", "*", "*", "rollout-*.jsonl"))
-		ls = &claudeListing{at: now}
-		for _, f := range files {
-			if info, err := os.Stat(f); err == nil && now.Sub(info.ModTime()) < claudeRecentKeep {
-				ls.recent = append(ls.recent, f)
-			}
-		}
-		c.mu.Lock()
-		if c.listed == nil {
-			c.listed = map[string]*claudeListing{}
-		}
-		c.listed[d.Dir] = ls
-		c.mu.Unlock()
 		return files
+	})
+	if full {
+		return set.out
 	}
-	out := append([]string(nil), ls.recent...)
-	has := map[string]bool{}
-	for _, f := range out {
-		has[f] = true
-	}
-	addPath := func(f string) {
-		if !has[f] {
-			has[f] = true
-			out = append(out, f)
-		}
-	}
+	now := time.Now()
 	// codex names day dirs by local date; a session started before midnight is in
 	// yesterday's.
 	for _, day := range []time.Time{now, now.AddDate(0, 0, -1)} {
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "sessions", day.Format("2006"), day.Format("01"), day.Format("02"), "rollout-*.jsonl"))
 		for _, f := range files {
-			addPath(f)
+			set.add(f)
 		}
 	}
-	prefix := "codex/" + d.Account + "/"
-	for key, path := range prevAlive {
-		if strings.HasPrefix(key, prefix) {
-			addPath(path)
-		}
-	}
+	set.addAlive(prevAlive, "codex/"+d.Account+"/")
 	sessions := filepath.Join(d.Dir, "sessions") + string(filepath.Separator)
 	for _, p := range procs {
 		for _, f := range p.open {
 			if strings.HasPrefix(f, sessions) && codexSessionID(f) != "" {
-				addPath(f)
+				set.add(f)
 			}
 		}
 	}
-	return out
+	return set.out
 }
 
 // procFinder finds the running codex processes (built once from the fields).

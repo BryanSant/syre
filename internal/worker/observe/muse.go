@@ -53,7 +53,7 @@ type MuseSource struct {
 
 	mu      sync.Mutex
 	meta    *lru[string, museMeta] // session.jsonl → its head's cwd and model
-	listed  map[string]*claudeListing
+	listed  map[string]*listing
 	alive   map[string]string // sessions alive at the last discovery → session.jsonl
 	finder  *procFinder
 	replays *lru[string, *museReplay]
@@ -143,54 +143,21 @@ func museDayDirs(now time.Time) []string {
 // between them those written recently, today's and yesterday's, those alive at the last
 // poll and those a running muse holds open.
 func (m *MuseSource) candidates(d MuseDir, prevAlive map[string]string, procs []agentProc) []string {
-	now := time.Now()
-	m.mu.Lock()
-	ls := m.listed[d.Dir]
-	m.mu.Unlock()
-	every := m.ListEvery
-	if every == 0 {
-		every = museListEvery
-	}
 	sessions := filepath.Join(d.Dir, "sessions")
-	if ls == nil || now.Sub(ls.at) >= every {
+	set, full := startCandidates(&m.mu, &m.listed, d.Dir, m.ListEvery, museListEvery, func() []string {
 		files, _ := filepath.Glob(filepath.Join(sessions, "*", "*", "*", "*", "session.jsonl"))
-		ls = &claudeListing{at: now}
-		for _, f := range files {
-			if info, err := os.Stat(f); err == nil && now.Sub(info.ModTime()) < claudeRecentKeep {
-				ls.recent = append(ls.recent, f)
-			}
-		}
-		m.mu.Lock()
-		if m.listed == nil {
-			m.listed = map[string]*claudeListing{}
-		}
-		m.listed[d.Dir] = ls
-		m.mu.Unlock()
 		return files
+	})
+	if full {
+		return set.out
 	}
-	out := append([]string(nil), ls.recent...)
-	has := map[string]bool{}
-	for _, f := range out {
-		has[f] = true
-	}
-	addPath := func(f string) {
-		if !has[f] {
-			has[f] = true
-			out = append(out, f)
-		}
-	}
-	for _, day := range museDayDirs(now) {
+	for _, day := range museDayDirs(time.Now()) {
 		files, _ := filepath.Glob(filepath.Join(sessions, day, "*", "session.jsonl"))
 		for _, f := range files {
-			addPath(f)
+			set.add(f)
 		}
 	}
-	prefix := "muse/" + d.Account + "/"
-	for key, path := range prevAlive {
-		if strings.HasPrefix(key, prefix) {
-			addPath(path)
-		}
-	}
+	set.addAlive(prevAlive, "muse/"+d.Account+"/")
 	for _, p := range procs {
 		for _, f := range p.open {
 			rel, err := filepath.Rel(sessions, f)
@@ -198,11 +165,11 @@ func (m *MuseSource) candidates(d MuseDir, prevAlive map[string]string, procs []
 				continue
 			}
 			if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) >= 5 {
-				addPath(filepath.Join(sessions, parts[0], parts[1], parts[2], parts[3], "session.jsonl"))
+				set.add(filepath.Join(sessions, parts[0], parts[1], parts[2], parts[3], "session.jsonl"))
 			}
 		}
 	}
-	return out
+	return set.out
 }
 
 func (m *MuseSource) procFinder() *procFinder {

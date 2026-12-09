@@ -51,7 +51,7 @@ type PiSource struct {
 
 	mu      sync.Mutex
 	meta    *lru[string, piMeta] // session file → its header's cwd and model
-	listed  map[string]*claudeListing
+	listed  map[string]*listing
 	alive   map[string]string // sessions alive at the last discovery → session file
 	finder  *procFinder
 	replays *lru[string, *piReplay]
@@ -162,59 +162,25 @@ func (p *PiSource) Discover(_ context.Context, since time.Time) ([]Session, erro
 // listing; between them those written recently, those alive at the last poll and those
 // in the folders of the cwds pi runs in.
 func (p *PiSource) candidates(d PiDir, prevAlive map[string]string, procs []agentProc) []string {
-	now := time.Now()
-	p.mu.Lock()
-	ls := p.listed[d.Dir]
-	p.mu.Unlock()
-	every := p.ListEvery
-	if every == 0 {
-		every = piListEvery
-	}
-	if ls == nil || now.Sub(ls.at) >= every {
+	set, full := startCandidates(&p.mu, &p.listed, d.Dir, p.ListEvery, piListEvery, func() []string {
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "*", "*.jsonl"))
 		flat, _ := filepath.Glob(filepath.Join(d.Dir, "*.jsonl")) // a session dir set by hand
-		files = append(files, flat...)
-		ls = &claudeListing{at: now}
-		for _, f := range files {
-			if info, err := os.Stat(f); err == nil && now.Sub(info.ModTime()) < claudeRecentKeep {
-				ls.recent = append(ls.recent, f)
-			}
-		}
-		p.mu.Lock()
-		if p.listed == nil {
-			p.listed = map[string]*claudeListing{}
-		}
-		p.listed[d.Dir] = ls
-		p.mu.Unlock()
-		return files
+		return append(files, flat...)
+	})
+	if full {
+		return set.out
 	}
-	out := append([]string(nil), ls.recent...)
-	has := map[string]bool{}
-	for _, f := range out {
-		has[f] = true
-	}
-	add := func(f string) {
-		if !has[f] {
-			has[f] = true
-			out = append(out, f)
-		}
-	}
-	prefix := "pi/" + d.Account + "/"
-	for key, path := range prevAlive {
-		if strings.HasPrefix(key, prefix) {
-			add(path)
-		}
-	}
+	set.addAlive(prevAlive, "pi/"+d.Account+"/")
 	for _, pr := range procs {
 		if pr.cwd == "" || pr.server {
 			continue
 		}
 		files, _ := filepath.Glob(filepath.Join(d.Dir, piCwdDirName(pr.cwd), "*.jsonl"))
 		for _, f := range files {
-			add(f)
+			set.add(f)
 		}
 	}
-	return out
+	return set.out
 }
 
 func (p *PiSource) procFinder() *procFinder {

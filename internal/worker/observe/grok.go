@@ -46,8 +46,9 @@ type GrokSource struct {
 	ListEvery, ProcTTL time.Duration
 
 	mu      sync.Mutex
-	listed  map[string]*grokListing
-	alive   map[string]string // sessions alive at the last discovery → updates.jsonl
+	listed  map[string]*listing
+	groups  map[string]map[string]time.Time // by sessions dir: each cwd group dir → its mtime at the last full listing
+	alive   map[string]string               // sessions alive at the last discovery → updates.jsonl
 	meta    *lru[string, grokMeta]
 	replays *lru[string, *grokReplay]
 	finder  *procFinder
@@ -56,12 +57,6 @@ type GrokSource struct {
 	hostAlive  map[string]string
 	hostTitles *lru[string, string]
 	hostJobs   *lru[string, map[string]bool] // per session: its sub-agents → ended
-}
-
-type grokListing struct {
-	at     time.Time
-	recent []string
-	groups map[string]time.Time // cwd group dir → its mtime at the listing
 }
 
 type grokMeta struct {
@@ -155,65 +150,41 @@ func (g *GrokSource) Discover(_ context.Context, since time.Time) ([]Session, er
 // listing; between them those written recently, those in a cwd group whose dir changed
 // (a new session), those alive at the last poll and those a running grok holds open.
 func (g *GrokSource) candidates(d GrokDir, prevAlive map[string]string, procs []agentProc) []string {
-	now := time.Now()
 	sessions := filepath.Join(d.Dir, "sessions")
-	g.mu.Lock()
-	ls := g.listed[d.Dir]
-	g.mu.Unlock()
-	every := g.ListEvery
-	if every == 0 {
-		every = grokListEvery
-	}
-	if ls == nil || now.Sub(ls.at) >= every {
+	set, full := startCandidates(&g.mu, &g.listed, d.Dir, g.ListEvery, grokListEvery, func() []string {
 		files, _ := filepath.Glob(filepath.Join(sessions, "*", "*", "updates.jsonl"))
-		ls = &grokListing{at: now, groups: map[string]time.Time{}}
-		for _, f := range files {
-			if info, err := os.Stat(f); err == nil && now.Sub(info.ModTime()) < claudeRecentKeep {
-				ls.recent = append(ls.recent, f)
-			}
-		}
-		groups, _ := filepath.Glob(filepath.Join(sessions, "*"))
+		return files
+	})
+	groups, _ := filepath.Glob(filepath.Join(sessions, "*"))
+	if full {
+		mtimes := map[string]time.Time{}
 		for _, gd := range groups {
 			if info, err := os.Stat(gd); err == nil && info.IsDir() {
-				ls.groups[gd] = info.ModTime()
+				mtimes[gd] = info.ModTime()
 			}
 		}
 		g.mu.Lock()
-		if g.listed == nil {
-			g.listed = map[string]*grokListing{}
+		if g.groups == nil {
+			g.groups = map[string]map[string]time.Time{}
 		}
-		g.listed[d.Dir] = ls
+		g.groups[sessions] = mtimes
 		g.mu.Unlock()
-		return files
+		return set.out
 	}
-	out := append([]string(nil), ls.recent...)
-	has := map[string]bool{}
-	for _, f := range out {
-		has[f] = true
-	}
-	addPath := func(f string) {
-		if !has[f] {
-			has[f] = true
-			out = append(out, f)
-		}
-	}
-	groups, _ := filepath.Glob(filepath.Join(sessions, "*"))
+	g.mu.Lock()
+	listedGroups := g.groups[sessions]
+	g.mu.Unlock()
 	for _, gd := range groups {
 		info, err := os.Stat(gd)
-		if err != nil || !info.IsDir() || info.ModTime().Equal(ls.groups[gd]) {
+		if err != nil || !info.IsDir() || info.ModTime().Equal(listedGroups[gd]) {
 			continue
 		}
 		files, _ := filepath.Glob(filepath.Join(gd, "*", "updates.jsonl"))
 		for _, f := range files {
-			addPath(f)
+			set.add(f)
 		}
 	}
-	prefix := "grok/" + d.Account + "/"
-	for key, path := range prevAlive {
-		if strings.HasPrefix(key, prefix) {
-			addPath(path)
-		}
-	}
+	set.addAlive(prevAlive, "grok/"+d.Account+"/")
 	for _, p := range procs {
 		for _, f := range p.open {
 			rel, err := filepath.Rel(sessions, f)
@@ -221,11 +192,11 @@ func (g *GrokSource) candidates(d GrokDir, prevAlive map[string]string, procs []
 				continue
 			}
 			if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) >= 3 {
-				addPath(filepath.Join(sessions, parts[0], parts[1], "updates.jsonl"))
+				set.add(filepath.Join(sessions, parts[0], parts[1], "updates.jsonl"))
 			}
 		}
 	}
-	return out
+	return set.out
 }
 
 func (g *GrokSource) procFinder() *procFinder {
