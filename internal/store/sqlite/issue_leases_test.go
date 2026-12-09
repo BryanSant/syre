@@ -389,3 +389,22 @@ func TestReleaseIssueFromTaskLeavesAnotherTasksLease(t *testing.T) {
 		t.Fatalf("unconditional release: changed=%v lease=%+v err=%v", changed, got.Lease, err)
 	}
 }
+
+// A fleet run's late end leaves an external agent's lease alone: an external lease has
+// no task, so it is never the ending run's to release.
+func TestReleaseIssueFromTaskLeavesExternalLease(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	proj, _ := setupIssueLeaseFixture(t, st, false)
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Taken by an external agent", Status: store.IssueStatusReady})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.ClaimIssueExternal(ctx, tk.ID, "agent/claude", "sess-1", false, time.Now().UTC(), 5*time.Minute); err != nil || !ok {
+		t.Fatalf("external claim: %v %v", ok, err)
+	}
+	got, changed, err := st.ReleaseIssueFromTask(ctx, tk.ID, "task-old", store.IssueStatusFailed)
+	if err != nil || changed || got.Status != store.IssueStatusRunning || got.Lease == nil || got.Lease.SessionID != "sess-1" {
+		t.Fatalf("late fleet release: changed=%v status=%s lease=%+v err=%v", changed, got.Status, got.Lease, err)
+	}
+}

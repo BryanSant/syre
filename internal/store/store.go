@@ -861,7 +861,8 @@ type Store interface {
 	// ReleaseIssue clears an issue's lease and optionally transitions it to nextStatus.
 	ReleaseIssue(ctx context.Context, issueID, nextStatus string) (Issue, bool, error)
 	// ReleaseIssueFromTask is ReleaseIssue for the end of the run of taskID: it changes
-	// nothing (and reports false) when another task holds the lease by then. A run's end
+	// nothing (and reports false) when another task or an external agent holds the lease
+	// by then. A run's end
 	// is handled some time after the hub read the lease; a migration may have handed the
 	// lease to the task that carries the work on, and that task's lease is not this
 	// run's to release. An empty taskID releases whatever lease there is.

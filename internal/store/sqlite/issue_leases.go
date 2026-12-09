@@ -243,8 +243,9 @@ func (s *SQLiteStore) ReleaseIssueFromTask(ctx context.Context, issueID, taskID,
 	if err != nil {
 		return store.Issue{}, false, err
 	}
-	if taskID != "" && cur.Lease != nil && cur.Lease.TaskID != "" && cur.Lease.TaskID != taskID {
-		// The lease moved to another task: its run decides the issue's status now.
+	if taskID != "" && cur.Lease != nil && cur.Lease.TaskID != taskID {
+		// The lease moved to another task, or an external agent holds it (an external
+		// lease has no task): its holder decides the issue's status now.
 		return cur, false, nil
 	}
 	targetStatus := cur.Status
