@@ -893,6 +893,10 @@ func (s *SQLiteStore) ListTasksByIssue(ctx context.Context, issueID string) ([]s
 	return out, rows.Err()
 }
 
+// pendingCheckoutCleanup selects issue tasks whose checkouts are not cleaned up yet; it
+// is the condition of the partial index idx_tasks_checkout_cleanup, word for word.
+const pendingCheckoutCleanup = `issue_id != '' AND checkouts_json != '' AND checkouts_cleaned_at IS NULL`
+
 func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, limit int) ([]store.Task, error) {
 	if limit <= 0 {
 		limit = 100
@@ -900,7 +904,7 @@ func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, limit
 	rows, err := s.query(ctx, `
 		SELECT `+taskSelectColumns+`
 		FROM tasks
-		WHERE issue_id != '' AND checkouts_json != '' AND checkouts_cleaned_at IS NULL
+		WHERE `+pendingCheckoutCleanup+`
 		ORDER BY created_at ASC
 		LIMIT ?
 	`, limit)
@@ -919,11 +923,8 @@ func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, limit
 	return out, rows.Err()
 }
 
-// ListActiveSessionHolders returns, per machine, all actively working non-PTY sessions
-// across managed work, direct agent chats mid-turn, and external/observed agents
-// (excluding idle sessions and Orchestrator chats).
-func (s *SQLiteStore) ListActiveSessionHolders(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.query(ctx, `
+// activeSessionHoldersQuery lists (worker_id, task id) of every session holding a slot.
+const activeSessionHoldersQuery = `
 		SELECT worker_id, id FROM tasks
 		WHERE mode = 'chat' AND origin != 'direct'
 		  AND worker_id IS NOT NULL AND worker_id != ''
@@ -942,7 +943,13 @@ func (s *SQLiteStore) ListActiveSessionHolders(ctx context.Context) (map[string]
 		SELECT lease_worker_id, lease_task_id FROM issues
 		WHERE lease_worker_id != '' AND lease_task_id != ''
 		  AND status IN ('running', 'awaiting_decision')
-	`)
+	`
+
+// ListActiveSessionHolders returns, per machine, all actively working non-PTY sessions
+// across managed work, direct agent chats mid-turn, and external/observed agents
+// (excluding idle sessions and Orchestrator chats).
+func (s *SQLiteStore) ListActiveSessionHolders(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.query(ctx, activeSessionHoldersQuery)
 	if err != nil {
 		return nil, err
 	}

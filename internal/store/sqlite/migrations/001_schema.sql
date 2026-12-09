@@ -388,6 +388,11 @@ CREATE UNIQUE INDEX idx_tasks_external ON tasks(worker_id, external_id) WHERE ex
 -- Retention candidates: finished tasks not compacted yet, oldest first.
 CREATE INDEX idx_tasks_compact ON tasks(completed_at) WHERE compacted_at IS NULL AND completed_at IS NOT NULL;
 CREATE INDEX idx_tasks_work_key ON tasks(work_key) WHERE work_key != '';
+-- Live chat-mode tasks per machine (ListActiveSessionHolders, the placement gate).
+CREATE INDEX idx_tasks_live ON tasks(worker_id) WHERE mode = 'chat' AND origin != 'direct' AND status NOT IN ('completed', 'failed', 'canceled');
+-- Issue tasks whose checkouts are still to be cleaned up (ListTasksPendingCheckoutCleanup;
+-- the condition matches the query word for word).
+CREATE INDEX idx_tasks_checkout_cleanup ON tasks(created_at) WHERE issue_id != '' AND checkouts_json != '' AND checkouts_cleaned_at IS NULL;
 
 -- Requirements a dispatcher declared for a work key: later work of the same key inherits
 -- them when it declares none.
@@ -472,6 +477,11 @@ CREATE INDEX idx_chat_sessions_updated ON chat_sessions(updated_at DESC);
 CREATE INDEX idx_chat_sessions_compact ON chat_sessions(compact_next_at) WHERE compact_next_at IS NOT NULL;
 CREATE INDEX idx_chat_sessions_worker ON chat_sessions(worker_id, status);
 CREATE INDEX idx_chat_sessions_project ON chat_sessions(project_id, updated_at DESC);
+-- A task's and an issue's chats, looked up per leased issue per heartbeat.
+CREATE INDEX idx_chat_sessions_task ON chat_sessions(task_id, updated_at DESC);
+CREATE INDEX idx_chat_sessions_issue ON chat_sessions(issue_id, updated_at DESC);
+-- Agent chats mid-turn per machine (ListActiveSessionHolders).
+CREATE INDEX idx_chat_sessions_live ON chat_sessions(worker_id) WHERE backend = 'agent' AND fleet_tools = 0 AND status IN ('starting', 'working', 'awaiting_decision');
 
 -- A chat's scope limits where the Orchestrator may send work (SYR-FJA2T); no row means
 -- all machines.
@@ -509,6 +519,7 @@ CREATE TABLE chat_messages (
     created_at TEXT NOT NULL
 );
 CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, id ASC);
+CREATE INDEX idx_chat_messages_user_created ON chat_messages(created_at) WHERE role = 'user';
 
 CREATE TABLE chat_events (
     chat_id    TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
@@ -605,6 +616,8 @@ CREATE INDEX idx_attempts_task ON attempts(task_id, attempt);
 CREATE UNIQUE INDEX idx_attempts_issue_n ON attempts(issue_id, attempt) WHERE issue_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_attempts_adhoc_n ON attempts(task_id, attempt) WHERE issue_id IS NULL;
 CREATE INDEX idx_attempts_work_key ON attempts(work_key, machine_class, ended_at) WHERE work_key != '';
+-- Attempts have no retention: ListAttemptsEndedSince reads a window by end time.
+CREATE INDEX idx_attempts_ended ON attempts(ended_at, id) WHERE ended_at IS NOT NULL;
 
 -- Work profiles, recomputed from the recent attempts of a (work key, machine class) each
 -- time one of them ends.
