@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -71,7 +72,7 @@ func TestSyreMCPBridgesHubWithMCPCredential(t *testing.T) {
 	if _, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "fleet_status"}); err != nil {
 		t.Fatalf("CallTool(fleet_status): %v", err)
 	}
-	pulse, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: controller.PulseResourceURI})
+	pulse, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: fleetapi.PulseResourceURI})
 	if err != nil || len(pulse.Contents) == 0 || !strings.HasPrefix(pulse.Contents[0].Text, "[SYRE PULSE |") {
 		t.Fatalf("ReadResource(syre://pulse) = %+v, %v", pulse, err)
 	}

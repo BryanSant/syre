@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -73,7 +74,7 @@ func TestPlacementSkipsAccountsThatCantEnforceTheApprovalMode(t *testing.T) {
 		{"orchestrator, full access", orchestratorCtx("orch"), protocol.ApprovalModeFullAccess, true},
 	}
 	for _, tc := range cases {
-		res, err := th.svc.DispatchTask(tc.ctx, DispatchRequest{Agent: "pi", RepoPath: "/tmp", Prompt: tc.name, ApprovalMode: tc.mode})
+		res, err := th.svc.DispatchTask(tc.ctx, fleetapi.DispatchRequest{Agent: "pi", RepoPath: "/tmp", Prompt: tc.name, ApprovalMode: tc.mode})
 		if tc.placed {
 			if err != nil || res.WorkerID != "w1" {
 				t.Fatalf("%s: %+v %v; want it placed on w1", tc.name, res, err)

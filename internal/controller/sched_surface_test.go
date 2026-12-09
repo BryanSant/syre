@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -129,7 +130,7 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 		return d
 	}
 	inspectText := func(raw string) string {
-		var res InspectResult
+		var res fleetapi.InspectResult
 		if err := json.Unmarshal([]byte(raw), &res); err != nil {
 			t.Fatalf("inspect result %s: %v", raw, err)
 		}
@@ -163,7 +164,7 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 	// rules: all, for a work key and for a task, with the machine's name.
 	for _, target := range []string{"", "ml/train", f.newTask.SID} {
 		text := inspectText(same("inspect", map[string]any{"kind": "rules", "target": target}))
-		var rules PlacementRules
+		var rules fleetapi.PlacementRules
 		if err := json.Unmarshal([]byte(text), &rules); err != nil {
 			t.Fatalf("rules %s: %v", text, err)
 		}
@@ -194,7 +195,7 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 	out := same("manage_work", map[string]any{"action": "explain", "items": []any{map[string]any{
 		"agent": "mock", "repo": "/src/train", "prompt": "train", "work_key": "ml/train"}}})
 	var mw struct {
-		Results []PlacementExplanation `json:"results"`
+		Results []fleetapi.PlacementExplanation `json:"results"`
 	}
 	if err := json.Unmarshal([]byte(out), &mw); err != nil || len(mw.Results) != 1 {
 		t.Fatalf("explain: %s %v", out, err)
@@ -252,11 +253,11 @@ func TestManageWorkRequeueTask(t *testing.T) {
 	}
 
 	stranded := mk("tstrnd", "w-gone")
-	res, err := cs.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: stranded.SID}}})
+	res, err := cs.svc.ManageWork(orchestratorCtx, fleetapi.ManageWorkInput{Action: "requeue", Items: []fleetapi.WorkItemInput{{ID: stranded.SID}}})
 	if err != nil || len(res.Results) != 1 {
 		t.Fatalf("requeue stranded: %v %+v", err, res)
 	}
-	if ar, ok := res.Results[0].(ActionResult); !ok || !ar.OK || ar.Status != protocol.TaskStatusQueued || ar.TaskID != stranded.ID {
+	if ar, ok := res.Results[0].(fleetapi.ActionResult); !ok || !ar.OK || ar.Status != protocol.TaskStatusQueued || ar.TaskID != stranded.ID {
 		t.Fatalf("requeue result %+v", res.Results[0])
 	}
 	if rows := transferAudits(t, cs.st, AuditTaskRequeue); len(rows) != 1 || rows[0].TaskID != stranded.ID {
@@ -264,7 +265,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 	}
 
 	running := mk("trnng1", "w-a-small")
-	if _, err := cs.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: running.SID}}}); err == nil ||
+	if _, err := cs.svc.ManageWork(orchestratorCtx, fleetapi.ManageWorkInput{Action: "requeue", Items: []fleetapi.WorkItemInput{{ID: running.SID}}}); err == nil ||
 		!errors.Is(err, errRequeueRefused) || !strings.Contains(err.Error(), "stop it (control) or migrate it") {
 		t.Fatalf("requeue of a running task: %v", err)
 	}
@@ -277,7 +278,7 @@ func TestManageWorkRequeueTask(t *testing.T) {
 		Summary: "The user stopped it", Cause: store.Cause{Actor: store.ActorUser, Confidence: store.ConfidenceCertain}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "requeue", Items: []WorkItemInput{{ID: held.SID}}}); err == nil ||
+	if _, err := cs.svc.ManageWork(orchestratorCtx, fleetapi.ManageWorkInput{Action: "requeue", Items: []fleetapi.WorkItemInput{{ID: held.SID}}}); err == nil ||
 		!strings.Contains(err.Error(), "hold") {
 		t.Fatalf("orchestrator requeue past a hold: %v", err)
 	}
@@ -379,7 +380,7 @@ func TestManageWorkMigrate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
+	_, err = r.svc.ManageWork(orchestratorCtx, fleetapi.ManageWorkInput{Action: "migrate", Items: []fleetapi.WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
 	if !errors.Is(err, errMigrateRefused) || !strings.Contains(err.Error(), "hold") {
 		t.Fatalf("migrate past a hold: %v", err)
 	}
@@ -392,7 +393,7 @@ func TestManageWorkMigrate(t *testing.T) {
 
 	mctx, cancel := context.WithTimeout(orchestratorCtx, 2*time.Minute)
 	defer cancel()
-	res, err := r.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver", Note: "the disk is full"}}})
+	res, err := r.svc.ManageWork(mctx, fleetapi.ManageWorkInput{Action: "migrate", Items: []fleetapi.WorkItemInput{{ID: r.task.SID, Machine: "receiver", Note: "the disk is full"}}})
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -56,18 +57,18 @@ func gateHolds(t *testing.T, cs *chatServer, w store.Worker, m *protocol.WorkerM
 	}
 	adm := cs.h.workerAdmission(ctx, w, 0, capacity.UnknownTaskPeakMB, 0)
 	switch adm.State {
-	case AdmissionAccepting:
+	case fleetapi.AdmissionAccepting:
 		return false
-	case AdmissionHolding:
+	case fleetapi.AdmissionHolding:
 		return true
-	case AdmissionPacing, AdmissionCoolingDown, AdmissionFull, AdmissionPaused:
+	case fleetapi.AdmissionPacing, fleetapi.AdmissionCoolingDown, fleetapi.AdmissionFull, fleetapi.AdmissionPaused:
 		t.Fatalf("unexpected admission %+v", adm)
 	}
 	t.Fatalf("unknown admission %+v", adm)
 	return false
 }
 
-func anyFull(mm *MachineMeters) bool { return mm.CPU.Full || mm.Memory.Full || mm.Disk.Full }
+func anyFull(mm *fleetapi.MachineMeters) bool { return mm.CPU.Full || mm.Memory.Full || mm.Disk.Full }
 
 // The meters say a resource is full exactly when the gate holds automatic work, and the
 // limit sits where it starts holding: memory in the measured mode (launch reserve and the
@@ -100,7 +101,7 @@ func TestMetersMemoryMatchAdmission(t *testing.T) {
 		if want := float64(hr.SurvivalReserveMB + hr.PolicyReserveMB); mm.Memory.HeldBack != want {
 			t.Fatalf("held back %.0f, want the gate's reserves %.0f", mm.Memory.HeldBack, want)
 		}
-		if mm.Memory.Agents != 3000 || mm.Memory.State != MeterOK {
+		if mm.Memory.Agents != 3000 || mm.Memory.State != fleetapi.MeterOK {
 			t.Fatalf("memory split: %+v", mm.Memory)
 		}
 	}
@@ -123,7 +124,7 @@ func TestMetersCPUHoldBandMatchesAdmission(t *testing.T) {
 		if holds := gateHolds(t, cs, w, m); mm.CPU.Full != holds {
 			t.Fatalf("cpu %.1f%%: meter full %v, gate holds %v (%+v)", pct, mm.CPU.Full, holds, mm.CPU)
 		}
-		if mm.CPU.Limit == nil || *mm.CPU.Limit != HoldLoadThreshold*16 || mm.CPU.Rule != RuleHoldBand || mm.CPU.HeldBack != 0 {
+		if mm.CPU.Limit == nil || *mm.CPU.Limit != HoldLoadThreshold*16 || mm.CPU.Rule != fleetapi.RuleHoldBand || mm.CPU.HeldBack != 0 {
 			t.Fatalf("cpu limit: %+v", mm.CPU)
 		}
 	}
@@ -145,7 +146,7 @@ func TestMetersPolicyLimitsMatchCheck(t *testing.T) {
 		if holds := gateHolds(t, cs, w, m); mm.CPU.Full != holds {
 			t.Fatalf("loadavg %.1f: meter full %v, gate holds %v (%+v)", la, mm.CPU.Full, holds, mm.CPU)
 		}
-		if mm.CPU.HeldBack != 4 || mm.CPU.Rule != RuleReserveCPU {
+		if mm.CPU.HeldBack != 4 || mm.CPU.Rule != fleetapi.RuleReserveCPU {
 			t.Fatalf("loadavg %.1f: reserve_cpu is the tighter rule: %+v", la, mm.CPU)
 		}
 	}
@@ -156,7 +157,7 @@ func TestMetersPolicyLimitsMatchCheck(t *testing.T) {
 		if holds := gateHolds(t, cs, w, m); mm.Memory.Full != holds {
 			t.Fatalf("used %d: meter full %v, gate holds %v (%+v)", used, mm.Memory.Full, holds, mm.Memory)
 		}
-		if mm.Memory.HeldBack != 800+2000+6000 || mm.Memory.Rule != RuleFreeRAM || *mm.Memory.Limit != 32768-8800 {
+		if mm.Memory.HeldBack != 800+2000+6000 || mm.Memory.Rule != fleetapi.RuleFreeRAM || *mm.Memory.Limit != 32768-8800 {
 			t.Fatalf("memory floor: %+v", mm.Memory)
 		}
 	}
@@ -175,7 +176,7 @@ func TestMetersWindowsHasNoLoadAverageRules(t *testing.T) {
 	w := meterBox(t, cs, "windows", protocol.MachinePolicy{ReserveCPU: 4, MaxLoadAvg: 2})
 	setMetrics(cs, &protocol.WorkerMetrics{CPUPercent: 50, MemTotalMB: 32768, MemUsedMB: 4000, Load: &protocol.MachineLoad{}})
 	mm := cs.h.machineMeters(context.Background(), w)
-	if mm.CPU.HeldBack != 0 || mm.CPU.Rule != RuleHoldBand || mm.CPU.Full || mm.CPU.Room != 0.7*16-8 {
+	if mm.CPU.HeldBack != 0 || mm.CPU.Rule != fleetapi.RuleHoldBand || mm.CPU.Full || mm.CPU.Room != 0.7*16-8 {
 		t.Fatalf("windows cpu: %+v", mm.CPU)
 	}
 }
@@ -198,7 +199,7 @@ func TestMetersDiskMatchAdmission(t *testing.T) {
 		}
 		d := mm.Disk
 		if *d.Limit != (500-capacity.DiskSurvivalReserveGB)*1024 || d.HeldBack != capacity.DiskSurvivalReserveGB*1024 ||
-			d.Agents != 40*1024 || !d.AgentsPartial || d.State != MeterOK || d.Rule != RuleDiskReserve {
+			d.Agents != 40*1024 || !d.AgentsPartial || d.State != fleetapi.MeterOK || d.Rule != fleetapi.RuleDiskReserve {
 			t.Fatalf("free %d GB: %+v", free, d)
 		}
 	}
@@ -211,14 +212,14 @@ func TestMetersMissingData(t *testing.T) {
 	w := meterBox(t, cs, "linux", protocol.MachinePolicy{})
 	ctx := context.Background()
 	mm := cs.h.machineMeters(ctx, w)
-	if mm.CPU.State != MeterNoData || mm.Memory.State != MeterNoData || mm.Disk.State != MeterNoData {
+	if mm.CPU.State != fleetapi.MeterNoData || mm.Memory.State != fleetapi.MeterNoData || mm.Disk.State != fleetapi.MeterNoData {
 		t.Fatalf("no heartbeat: %+v", mm)
 	}
 	// A heartbeat before the first process sample and the first disk walk.
 	setMetrics(cs, &protocol.WorkerMetrics{CPUPercent: 25, MemTotalMB: 32768, MemUsedMB: 9000, DiskTotalGB: 500, DiskFreeGB: 100})
 	mm = cs.h.machineMeters(ctx, w)
-	for name, r := range map[string]ResourceMeter{"cpu": mm.CPU, "memory": mm.Memory, "disk": mm.Disk} {
-		if r.State != MeterUnsplit || r.Agents != 0 || r.Other == 0 {
+	for name, r := range map[string]fleetapi.ResourceMeter{"cpu": mm.CPU, "memory": mm.Memory, "disk": mm.Disk} {
+		if r.State != fleetapi.MeterUnsplit || r.Agents != 0 || r.Other == 0 {
 			t.Fatalf("%s before its split: %+v", name, r)
 		}
 	}
@@ -235,7 +236,7 @@ func TestMetersPreviewUsesTheDraftPolicy(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("preview: %d %s", code, body)
 	}
-	var got MachineMeters
+	var got fleetapi.MachineMeters
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}

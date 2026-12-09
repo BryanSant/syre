@@ -1,0 +1,205 @@
+package fleetapi
+
+import (
+	"strings"
+
+	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/policy"
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
+)
+
+type FleetStatusInput struct {
+	Detail  string `json:"detail,omitempty"`
+	Machine string `json:"machine,omitempty"`
+	// Subject and Range pick a history series (detail=history): a session subject
+	// ("task:<id>", "chat:<id>"), or the machine's agent and other load when only
+	// Machine is set; Range is 1h, 12h (default), 24h, 3d or 1w.
+	Subject string `json:"subject,omitempty"`
+	Range   string `json:"range,omitempty"`
+}
+
+type FleetSummaryResult struct {
+	Online      int                `json:"online"`
+	Total       int                `json:"total"`
+	ActiveTasks int                `json:"active_tasks"`
+	Paused      bool               `json:"paused,omitzero"`
+	Autopilot   AutopilotPlayState `json:"autopilot,omitempty"`
+	Groups      []string           `json:"groups"`
+	Directives  []string           `json:"directives,omitempty"`
+	Holds       []string           `json:"holds,omitempty"`
+	// MachineGroups are the user's saved groups ("Lab: box-1, box-2"); Scope is where
+	// this Orchestrator chat may send work, set by the user (SYR-FJA2T).
+	MachineGroups []string       `json:"machine_groups,omitempty"`
+	Scope         string         `json:"scope,omitempty"`
+	Capacity      *FleetCapacity `json:"capacity,omitzero"`
+}
+
+type MachineDetailRow struct {
+	WorkerID    string                 `json:"worker_id"`
+	WorkerSID   string                 `json:"worker_sid"`
+	WorkerName  string                 `json:"worker_name"`
+	Labels      []string               `json:"labels,omitempty"`
+	Status      store.WorkerStatus     `json:"status"`
+	OS          string                 `json:"os"`
+	Arch        string                 `json:"arch"`
+	Agents      []string               `json:"agents,omitempty"`
+	ActiveTasks int                    `json:"active_tasks"`
+	Drained     bool                   `json:"drained,omitzero"`
+	Facts       *protocol.MachineFacts `json:"facts,omitzero"`
+	// Policy is the machine policy the user set (read-only here).
+	Policy *protocol.MachinePolicy `json:"policy,omitzero"`
+	// Load is the latest split of its processes: per session, agent vs other, the
+	// busiest other processes, how long the user has been idle.
+	Load *protocol.MachineLoad `json:"load,omitzero"`
+	// Headroom is the estimated room for new work (online machines; SYR-0AANJ).
+	Headroom  *capacity.Headroom      `json:"headroom,omitzero"`
+	Admission *WorkerAdmission        `json:"admission,omitzero"`
+	Share     *policy.ShareResolution `json:"share,omitzero"`
+}
+
+type BacklogInput struct {
+	Project string `json:"project,omitempty"`
+	Parent  string `json:"parent,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Limit   int    `json:"limit,omitzero"`
+}
+
+type BacklogResult struct {
+	Projects []BacklogProjectRow `json:"projects,omitempty"`
+	Issues   []BacklogIssueRow   `json:"issues"`
+	Tasks    []BacklogTaskRow    `json:"tasks,omitempty"`
+}
+
+type BacklogProjectRow struct {
+	SID       string   `json:"sid"`
+	Name      string   `json:"name"`
+	Autopilot bool     `json:"autopilot,omitzero"`
+	Repos     []string `json:"repos,omitempty"`
+}
+
+type BacklogIssueRow struct {
+	SID      string   `json:"sid"`
+	ID       string   `json:"id"`
+	Project  string   `json:"project,omitempty"`
+	Parent   string   `json:"parent,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Title    string   `json:"title"`
+	Status   string   `json:"status"`
+	Priority string   `json:"priority,omitempty"`
+	Lease    string   `json:"lease,omitempty"`
+	Blockers []string `json:"blockers,omitempty"`
+}
+
+type BacklogTaskRow struct {
+	SID       string `json:"sid"`
+	ID        string `json:"id"`
+	Title     string `json:"title,omitempty"`
+	Status    string `json:"status"`
+	Machine   string `json:"machine,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	Milestone string `json:"milestone,omitempty"`
+}
+
+// WorkAction is what a manage_work call does to its items.
+type WorkAction string
+
+const (
+	WorkActionCreate        WorkAction = "create"
+	WorkActionUpdate        WorkAction = "update"
+	WorkActionCancel        WorkAction = "cancel"
+	WorkActionRequeue       WorkAction = "requeue"
+	WorkActionDispatch      WorkAction = "dispatch"
+	WorkActionExplain       WorkAction = "explain"
+	WorkActionApplyRunbook  WorkAction = "apply_runbook"
+	WorkActionPromote       WorkAction = "promote"
+	WorkActionRollback      WorkAction = "rollback"
+	WorkActionMigrate       WorkAction = "migrate"
+	WorkActionSwitchMachine WorkAction = "switch_machine"
+	WorkActionLabel         WorkAction = "label"
+	WorkActionUnlabel       WorkAction = "unlabel"
+	WorkActionGroup         WorkAction = "group"
+	WorkActionUngroup       WorkAction = "ungroup"
+	WorkActionCreateProject WorkAction = "create_project"
+	WorkActionAddRepo       WorkAction = "add_repo"
+)
+
+type ManageWorkInput struct {
+	Action WorkAction      `json:"action"`
+	Items  []WorkItemInput `json:"items"`
+}
+
+type WorkItemInput struct {
+	ID            string            `json:"id,omitempty"`
+	Project       string            `json:"project,omitempty"`
+	Parent        string            `json:"parent,omitempty"`
+	Kind          string            `json:"kind,omitempty"`
+	Title         string            `json:"title,omitempty"`
+	Body          string            `json:"body,omitempty"`
+	Status        string            `json:"status,omitempty"`
+	Priority      string            `json:"priority,omitempty"`
+	Acceptance    []string          `json:"acceptance,omitempty"`
+	Labels        []string          `json:"labels,omitempty"`
+	BlockedBy     []string          `json:"blocked_by,omitempty"`
+	Repos         []string          `json:"repos,omitempty"`
+	VerifyCmd     string            `json:"verify_cmd,omitempty"`
+	Hints         *store.IssueHints `json:"hints,omitempty"`
+	Note          string            `json:"note,omitempty"`
+	Agent         string            `json:"agent,omitempty"`
+	Model         string            `json:"model,omitempty"`
+	Machine       string            `json:"machine,omitempty"`
+	Machines      []string          `json:"machines,omitempty"`
+	Repo          string            `json:"repo,omitempty"`
+	Prompt        string            `json:"prompt,omitempty"`
+	Mode          string            `json:"mode,omitempty"`
+	RemoteURL     string            `json:"remote_url,omitempty"`
+	DefaultBranch string            `json:"default_branch,omitempty"`
+	DeliveryMode  string            `json:"delivery_mode,omitempty"`
+	// WorkKey and Requirements apply to dispatch (Kind is then the kind of work).
+	WorkKey      string            `json:"work_key,omitempty"`
+	Requirements *WorkRequirements `json:"requirements,omitempty"`
+}
+
+// GroupMachines is a group's members: machines, or machine as a comma-separated list
+// (the schema documents only machine, to keep the Orchestrator's tool schemas small).
+func (item WorkItemInput) GroupMachines() []string {
+	if len(item.Machines) > 0 {
+		return item.Machines
+	}
+	var out []string
+	for _, m := range strings.Split(item.Machine, ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+type ManageWorkResult struct {
+	Action  WorkAction `json:"action"`
+	Results []any      `json:"results"`
+}
+
+type ControlInput struct {
+	Scope  string `json:"scope"`
+	Target string `json:"target,omitempty"`
+	Action string `json:"action"`
+	Reason string `json:"reason,omitempty"`
+	GraceS int    `json:"grace_s,omitzero"`
+	// Minutes is how much longer a stalled session may wait (action allow_wait).
+	Minutes int `json:"minutes,omitzero"`
+}
+
+type ReplyInput struct {
+	Target  string `json:"target"`
+	Message string `json:"message"`
+	Resume  bool   `json:"resume,omitzero"`
+}
+
+type MemoryInput struct {
+	Action  string `json:"action"`
+	Scope   string `json:"scope,omitempty"`
+	Key     string `json:"key,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Limit   int    `json:"limit,omitzero"`
+}

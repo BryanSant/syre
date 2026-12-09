@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -82,11 +83,11 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 
 	// The Orchestrator's dispatch waits too, saying why; the user's starts.
 	mkChat(t, cs.st, "c-cmd", true)
-	res, err := cs.svc.DispatchTask(orchestratorCtx("c-cmd"), DispatchRequest{ProjectID: capped.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
+	res, err := cs.svc.DispatchTask(orchestratorCtx("c-cmd"), fleetapi.DispatchRequest{ProjectID: capped.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
 	if err != nil || res.WorkerID != "" || !strings.Contains(strings.Join(res.Warnings, " "), "project Capped is at its limit of 1 running at once") {
 		t.Fatalf("automatic dispatch at cap: %+v %v", res, err)
 	}
-	if res, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{ProjectID: capped.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"}); err != nil || res.WorkerID == "" {
+	if res, err := cs.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{ProjectID: capped.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"}); err != nil || res.WorkerID == "" {
 		t.Fatalf("user dispatch at cap: %+v %v", res, err)
 	}
 

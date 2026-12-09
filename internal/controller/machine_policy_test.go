@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -88,8 +89,8 @@ func TestSchedulerRespectsMachinePolicy(t *testing.T) {
 
 	// Control-only: nothing is placed there.
 	setPolicy(t, cs, "w1", protocol.MachinePolicy{Role: protocol.MachineRoleControlOnly})
-	createQueuedTask(t, cs.st, "t-a", WorkerSelector{}, false)
-	createQueuedTask(t, cs.st, "t-b", WorkerSelector{}, false)
+	createQueuedTask(t, cs.st, "t-a", fleetapi.WorkerSelector{}, false)
+	createQueuedTask(t, cs.st, "t-b", fleetapi.WorkerSelector{}, false)
 	cs.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatalf("control-only machine received %d tasks", len(got))
@@ -113,7 +114,7 @@ func TestSchedulerRespectsMachinePolicy(t *testing.T) {
 
 	// Pinned dispatch to a machine whose policy refuses it says why.
 	setPolicy(t, cs, "w1", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkIssue}})
-	_, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
+	_, err := cs.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
 	var refused *errPolicyRefused
 	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "runs only issue work") {
 		t.Fatalf("pinned dispatch: %v", err)

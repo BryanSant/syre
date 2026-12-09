@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -91,7 +92,7 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /api/fleet/capacity = %d: %s", code, raw)
 	}
-	var fc FleetCapacity
+	var fc fleetapi.FleetCapacity
 	if err := json.Unmarshal(raw, &fc, protocol.JSONOptions); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -110,13 +111,13 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	if fc.RAMTotalMB != 32768+8192 || fc.CPUTotalCores != 28 {
 		t.Fatalf("aggregate pool mismatch: ram=%d cpu=%d", fc.RAMTotalMB, fc.CPUTotalCores)
 	}
-	if fc.MachineStates["offline"] != 1 || fc.MachineStates[AdmissionAccepting] != 2 {
+	if fc.MachineStates["offline"] != 1 || fc.MachineStates[fleetapi.AdmissionAccepting] != 2 {
 		t.Fatalf("machine states = %+v", fc.MachineStates)
 	}
 	if !fc.Accepting || fc.Load == nil || fc.Load.Level != capacity.LoadLight {
 		t.Fatalf("expected accepting fleet with light load, got accepting=%v load=%+v", fc.Accepting, fc.Load)
 	}
-	if fc.Bottleneck != BottleneckNone {
+	if fc.Bottleneck != fleetapi.BottleneckNone {
 		t.Fatalf("expected bottleneck none, got %s (%s)", fc.Bottleneck, fc.BottleneckSummary)
 	}
 	if len(fc.Nodes) != 3 {
@@ -132,9 +133,9 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /api/fleet/capacity (ram tight) = %d: %s", code, raw)
 	}
-	fc = FleetCapacity{}
+	fc = fleetapi.FleetCapacity{}
 	_ = json.Unmarshal(raw, &fc, protocol.JSONOptions)
-	if fc.Accepting || fc.Bottleneck != BottleneckRAM || fc.Load == nil || fc.Load.Level != capacity.LoadHeavy {
+	if fc.Accepting || fc.Bottleneck != fleetapi.BottleneckRAM || fc.Load == nil || fc.Load.Level != capacity.LoadHeavy {
 		t.Fatalf("expected accepting=false bottleneck=ram load=heavy, got accepting=%v bottleneck=%s (%s) load=%+v",
 			fc.Accepting, fc.Bottleneck, fc.BottleneckSummary, fc.Load)
 	}
@@ -212,7 +213,7 @@ type fleetLoadVector struct {
 		RAMMB  float64            `json:"ram_mb"`
 		Paused bool               `json:"paused"`
 	} `json:"machines"`
-	Want *FleetLoad `json:"want"`
+	Want *fleetapi.FleetLoad `json:"want"`
 }
 
 func TestFleetLoadSharedVectors(t *testing.T) {
@@ -233,7 +234,7 @@ func TestFleetLoadSharedVectors(t *testing.T) {
 		for _, m := range v.Machines {
 			fm := fleetLoadMachine{ramMB: m.RAMMB, paused: m.Paused}
 			if m.Score != nil {
-				fm.load = &WorkerLoad{Score: *m.Score, Level: capacity.LoadLevelOf(*m.Score), Cause: m.Cause}
+				fm.load = &fleetapi.WorkerLoad{Score: *m.Score, Level: capacity.LoadLevelOf(*m.Score), Cause: m.Cause}
 			}
 			machines = append(machines, fm)
 		}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -503,7 +504,7 @@ func TestLargerMachineMustBeAbleToRunTheIssue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sel := WorkerSelector{OS: "linux", MinRAMMB: 32769}
+	sel := fleetapi.WorkerSelector{OS: "linux", MinRAMMB: 32769}
 	put("w-small", "linux", store.WorkerOnline, 32768)
 	put("w-mac", "darwin", store.WorkerOnline, 131072)
 	if th.h.largerMachineExists(ctx, sel) {

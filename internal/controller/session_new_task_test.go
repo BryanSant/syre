@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -52,7 +53,7 @@ func TestSessionNewTaskCreatesIssueWithBindingsAndDispatchesOnIt(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("POST /api/tasks: %d %s", code, raw)
 	}
-	var res DispatchResult
+	var res fleetapi.DispatchResult
 	if err := json.Unmarshal(raw, &res); err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
@@ -261,16 +262,10 @@ func (c *RemoteFleetClient) SetWorkerPolicy(ctx context.Context, workerID string
 	return res.Policy, err
 }
 
-// PolicyRefusal is why a machine's policy refuses new work now.
-type PolicyRefusal struct {
-	Rule    string `json:"rule"`
-	Message string `json:"message"`
-}
-
 // policyRefusal checks p for work a person starts now (the rules every piece of work
 // meets; an interactive machine's "in use" hold is for automatic work only, and the
 // guardrails' survival reserve is the floor under the RAM rule). nil: it takes work.
-func policyRefusal(p *protocol.MachinePolicy, hosted int, m *protocol.WorkerMetrics, f *protocol.MachineFacts, now time.Time) *PolicyRefusal {
+func policyRefusal(p *protocol.MachinePolicy, hosted int, m *protocol.WorkerMetrics, f *protocol.MachineFacts, now time.Time) *fleetapi.PolicyRefusal {
 	if p == nil {
 		return nil
 	}
@@ -289,7 +284,7 @@ func policyRefusal(p *protocol.MachinePolicy, hosted int, m *protocol.WorkerMetr
 	if v == nil {
 		return nil
 	}
-	return &PolicyRefusal{Rule: v.Rule, Message: strings.TrimPrefix(v.Message, "machine policy: ")}
+	return &fleetapi.PolicyRefusal{Rule: v.Rule, Message: strings.TrimPrefix(v.Message, "machine policy: ")}
 }
 
 // registerMachinePolicyRoutes registers a machine's policy, sharing and meter preview routes.

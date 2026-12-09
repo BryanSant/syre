@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/coder/websocket"
@@ -145,7 +146,7 @@ func TestPipelineArtifactsEndToEnd(t *testing.T) {
 	}
 
 	// inspect names it, well within the digest budget.
-	res, err := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
+	res, err := cs.srv.service.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
 	if err != nil {
 		t.Fatal(err)
 	}

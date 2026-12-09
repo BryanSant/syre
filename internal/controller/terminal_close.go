@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -30,24 +31,24 @@ func isTerminalTask(t store.Task) bool {
 }
 
 // CloseTerminal ends a user's terminal.
-func (s *FleetService) CloseTerminal(ctx context.Context, taskID string) (ActionResult, error) {
+func (s *FleetService) CloseTerminal(ctx context.Context, taskID string) (fleetapi.ActionResult, error) {
 	h := s.hub
 	t, err := s.store.GetTask(ctx, taskID)
 	if err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	if !isTerminalTask(t) {
-		return ActionResult{}, errNotTerminal
+		return fleetapi.ActionResult{}, errNotTerminal
 	}
 	if protocol.IsTerminalTaskStatus(t.Status) {
-		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
 	}
 	causedBy := cause.From(ctx)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditTaskClose, WorkerID: t.WorkerID, TaskID: t.ID,
 		Message: fmt.Sprintf("Closed terminal %s on %s", t.SID, h.workerLabel(ctx, t.WorkerID))})
 	if t.Status == protocol.TaskStatusQueued {
 		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCanceled, "closed", "", nil, causedBy)
-		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 	h.setPendingCause(t.ID, protocol.TaskStatusCanceled, causedBy)
 	h.mu.RLock()
@@ -55,14 +56,14 @@ func (s *FleetService) CloseTerminal(ctx context.Context, taskID string) (Action
 	h.mu.RUnlock()
 	if wc == nil || !h.sendWorkerJSON(wc, protocol.MsgTaskCancel, protocol.TaskCancelPayload{TaskID: t.ID, Hangup: true}) {
 		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCanceled, "closed (machine unreachable)", "", nil, causedBy)
-		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 	ev := store.TaskEvent{TaskID: t.ID, Kind: "control", Message: "Terminal closed", CreatedAt: time.Now().UTC()}
 	if id, err := s.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
 	}
 	h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
-	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
+	return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 }
 
 // handleCloseTerminal serves POST /api/tasks/{id}/close.

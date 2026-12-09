@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -19,82 +20,6 @@ import (
 // and functions the gate decides with (policy.Limits, capacity.Headroom, the hold band's
 // thresholds, the launch reserve), so the web draws the gate's own numbers and never
 // re-derives admission math.
-
-// MeterState is how much of a meter is known.
-type MeterState string
-
-const (
-	// MeterOK: usage and the agents' share of it are known.
-	MeterOK MeterState = "ok"
-	// MeterUnsplit: usage is known, the agents' share is not reported yet (no process
-	// sample yet; for disk, no walk of Syre's files yet). Other holds all of the usage.
-	MeterUnsplit MeterState = "unsplit"
-	// MeterNoData: nothing is known yet (no heartbeat, or the platform reports nothing).
-	MeterNoData MeterState = "no_data"
-)
-
-// MeterUnit is the unit of a meter's amounts.
-type MeterUnit string
-
-const (
-	// MeterThreads: CPU hardware threads (cores as the OS counts them).
-	MeterThreads MeterUnit = "threads"
-	// MeterMB: megabytes (memory, disk).
-	MeterMB MeterUnit = "mb"
-)
-
-// MeterRule is the admission rule that sets a meter's limit.
-type MeterRule string
-
-const (
-	// RuleHoldBand: the load hold band (HoldLoadThreshold) on this resource's component.
-	RuleHoldBand MeterRule = "hold_band"
-	// RuleLaunchReserve: RAM headroom must cover the next launch's reserve.
-	RuleLaunchReserve MeterRule = "launch_reserve"
-	// RuleMaxLoadAvg: the machine policy's max_loadavg (compares the load average).
-	RuleMaxLoadAvg MeterRule = "max_loadavg"
-	// RuleReserveCPU: the machine policy's reserve_cpu (compares the load average).
-	RuleReserveCPU MeterRule = "reserve_cpu"
-	// RuleFreeRAM: the survival reserve plus the policy's min free and reserved RAM.
-	RuleFreeRAM MeterRule = "min_free_ram"
-	// RuleDiskReserve: the disk survival reserve (capacity.DiskSurvivalReserveGB).
-	RuleDiskReserve MeterRule = "disk_reserve"
-)
-
-// ResourceMeter is one resource's meter. Agents + Other is the usage; the free part is
-// what is left of Total after the usage and HeldBack.
-type ResourceMeter struct {
-	State MeterState `json:"state"`
-	Unit  MeterUnit  `json:"unit"`
-	Total float64    `json:"total"`
-	// Agents is what Syre's agents (their sessions, syred and its helpers; for disk,
-	// Syre's own files) use; Other everything else.
-	Agents float64 `json:"agents"`
-	Other  float64 `json:"other"`
-	// AgentsPartial: Agents is a lower bound (the disk walk ran out of its budget).
-	AgentsPartial bool `json:"agents_partial,omitzero"`
-	// HeldBack is what admission keeps for the user and the OS (reserves, the Syre
-	// Share), drawn at the right end of the meter.
-	HeldBack float64 `json:"held_back"`
-	// Limit is the usage at which new automatic work waits (nil: no rule limits this
-	// resource), set by Rule. For a rule on the load average it is the usage plus the
-	// room that rule leaves, so Limit − usage is always the room.
-	Limit *float64  `json:"limit,omitzero"`
-	Rule  MeterRule `json:"rule,omitempty"`
-	// Room is how much more usage new work has before it waits (no limit: what is free).
-	Room float64 `json:"room"`
-	// Full: usage is past a rule's line, so that rule holds new automatic work (the hold
-	// band weighs the smoothed load score, so it closes and reopens a few seconds after
-	// the component crosses its line).
-	Full bool `json:"full,omitzero"`
-}
-
-// MachineMeters are a machine's three meters.
-type MachineMeters struct {
-	CPU    ResourceMeter `json:"cpu"`
-	Memory ResourceMeter `json:"memory"`
-	Disk   ResourceMeter `json:"disk"`
-}
 
 // meterInputs is what the meters are computed from: the gate's own inputs.
 type meterInputs struct {
@@ -117,14 +42,14 @@ type meterInputs struct {
 // meterRule is one rule's verdict on a resource: the room it leaves (negative: over)
 // and whether it holds new work now (its own comparison, exactly as the gate makes it).
 type meterRule struct {
-	rule MeterRule
+	rule fleetapi.MeterRule
 	room float64
 	full bool
 }
 
 // machineMeters are w's meters now, from what the gate weighs for automatic work of
 // unknown size (the same question machineAdmission asks for the views).
-func (h *Hub) machineMeters(ctx context.Context, w store.Worker) *MachineMeters {
+func (h *Hub) machineMeters(ctx context.Context, w store.Worker) *fleetapi.MachineMeters {
 	mm := computeMeters(h.meterInputs(ctx, w))
 	return &mm
 }
@@ -149,12 +74,12 @@ func (h *Hub) meterInputs(ctx context.Context, w store.Worker) meterInputs {
 }
 
 // computeMeters builds the three meters from in.
-func computeMeters(in meterInputs) MachineMeters {
-	return MachineMeters{CPU: cpuMeter(in), Memory: memoryMeter(in), Disk: diskMeter(in)}
+func computeMeters(in meterInputs) fleetapi.MachineMeters {
+	return fleetapi.MachineMeters{CPU: cpuMeter(in), Memory: memoryMeter(in), Disk: diskMeter(in)}
 }
 
-func cpuMeter(in meterInputs) ResourceMeter {
-	rm := ResourceMeter{State: MeterNoData, Unit: MeterThreads}
+func cpuMeter(in meterInputs) fleetapi.ResourceMeter {
+	rm := fleetapi.ResourceMeter{State: fleetapi.MeterNoData, Unit: fleetapi.MeterThreads}
 	m := in.m
 	if m == nil || in.cores <= 0 {
 		return rm
@@ -166,17 +91,17 @@ func cpuMeter(in meterInputs) ResourceMeter {
 	var rules []meterRule
 	if in.mode != protocol.AdmissionLimits {
 		// The hold band's CPU component is CPUPercent/100 (capacity.LoadComponents).
-		rules = append(rules, meterRule{rule: RuleHoldBand, room: HoldLoadThreshold*cores - used,
+		rules = append(rules, meterRule{rule: fleetapi.RuleHoldBand, room: HoldLoadThreshold*cores - used,
 			full: capacity.Clamp01(m.CPUPercent/100) >= HoldLoadThreshold})
 	}
 	if in.loadAvg {
 		if in.lim.MaxLoadAvg > 0 {
-			rules = append(rules, meterRule{rule: RuleMaxLoadAvg, room: in.lim.MaxLoadAvg - m.LoadAvg,
+			rules = append(rules, meterRule{rule: fleetapi.RuleMaxLoadAvg, room: in.lim.MaxLoadAvg - m.LoadAvg,
 				full: m.LoadAvg > in.lim.MaxLoadAvg})
 		}
 		if in.lim.ReservedCPU > 0 {
 			rm.HeldBack = min(in.lim.ReservedCPU, cores)
-			rules = append(rules, meterRule{rule: RuleReserveCPU, room: in.lim.LoadAvgCeiling - m.LoadAvg,
+			rules = append(rules, meterRule{rule: fleetapi.RuleReserveCPU, room: in.lim.LoadAvgCeiling - m.LoadAvg,
 				full: m.LoadAvg > in.lim.LoadAvgCeiling})
 		}
 	}
@@ -193,8 +118,8 @@ func agentCPU(m *protocol.WorkerMetrics, cores float64) *float64 {
 	return &v
 }
 
-func memoryMeter(in meterInputs) ResourceMeter {
-	rm := ResourceMeter{State: MeterNoData, Unit: MeterMB}
+func memoryMeter(in meterInputs) fleetapi.ResourceMeter {
+	rm := fleetapi.ResourceMeter{State: fleetapi.MeterNoData, Unit: fleetapi.MeterMB}
 	m := in.m
 	if m == nil || m.MemTotalMB == 0 {
 		return rm
@@ -212,7 +137,7 @@ func memoryMeter(in meterInputs) ResourceMeter {
 	var rules []meterRule
 	if in.lim.RAMFloorMB > 0 {
 		rm.HeldBack = float64(in.lim.RAMFloorMB)
-		rules = append(rules, meterRule{rule: RuleFreeRAM, room: avail - float64(in.lim.RAMFloorMB),
+		rules = append(rules, meterRule{rule: fleetapi.RuleFreeRAM, room: avail - float64(in.lim.RAMFloorMB),
 			full: avail < float64(in.lim.RAMFloorMB)})
 	}
 	if in.mode != protocol.AdmissionLimits && in.hr != nil {
@@ -220,8 +145,8 @@ func memoryMeter(in meterInputs) ResourceMeter {
 		rm.HeldBack = max(rm.HeldBack, float64(hr.SurvivalReserveMB+hr.PolicyReserveMB))
 		headroom := float64(hr.RAMMB)
 		rules = append(rules,
-			meterRule{rule: RuleLaunchReserve, room: headroom - float64(in.launchMB), full: hr.RAMMB < in.launchMB},
-			meterRule{rule: RuleHoldBand, room: headroom - capacity.MemHoldHeadroomMB(HoldLoadThreshold, m),
+			meterRule{rule: fleetapi.RuleLaunchReserve, room: headroom - float64(in.launchMB), full: hr.RAMMB < in.launchMB},
+			meterRule{rule: fleetapi.RuleHoldBand, room: headroom - capacity.MemHoldHeadroomMB(HoldLoadThreshold, m),
 				full: capacity.MemPressure(headroom, m) >= HoldLoadThreshold})
 	}
 	rm.HeldBack = clampTo(rm.HeldBack, total)
@@ -229,8 +154,8 @@ func memoryMeter(in meterInputs) ResourceMeter {
 	return rm
 }
 
-func diskMeter(in meterInputs) ResourceMeter {
-	rm := ResourceMeter{State: MeterNoData, Unit: MeterMB}
+func diskMeter(in meterInputs) fleetapi.ResourceMeter {
+	rm := fleetapi.ResourceMeter{State: fleetapi.MeterNoData, Unit: fleetapi.MeterMB}
 	m := in.m
 	totalGB, freeGB := 0, 0
 	switch {
@@ -258,7 +183,7 @@ func diskMeter(in meterInputs) ResourceMeter {
 	if in.hr != nil && in.hr.DiskHeadroomGB != nil {
 		headroomGB := *in.hr.DiskHeadroomGB
 		rm.HeldBack = clampTo(float64(freeGB-headroomGB)*1024, total)
-		rules = append(rules, meterRule{rule: RuleDiskReserve, room: float64(headroomGB) * 1024, full: !in.hr.DiskFits()})
+		rules = append(rules, meterRule{rule: fleetapi.RuleDiskReserve, room: float64(headroomGB) * 1024, full: !in.hr.DiskFits()})
 	}
 	limitMeter(&rm, rules, 0)
 	return rm
@@ -266,17 +191,17 @@ func diskMeter(in meterInputs) ResourceMeter {
 
 // splitMeter sets rm's usage: agents of it when known (State ok), else all of it as
 // other (State unsplit).
-func splitMeter(rm *ResourceMeter, used float64, agents *float64) {
+func splitMeter(rm *fleetapi.ResourceMeter, used float64, agents *float64) {
 	if agents == nil {
-		rm.State, rm.Other = MeterUnsplit, used
+		rm.State, rm.Other = fleetapi.MeterUnsplit, used
 		return
 	}
-	rm.State, rm.Agents, rm.Other = MeterOK, *agents, used-*agents
+	rm.State, rm.Agents, rm.Other = fleetapi.MeterOK, *agents, used-*agents
 }
 
 // limitMeter sets rm's limit, room and fullness from the rules (the tightest sets the
 // limit; any that holds work makes the meter full), rounding amounts to places decimals.
-func limitMeter(rm *ResourceMeter, rules []meterRule, places int) {
+func limitMeter(rm *fleetapi.ResourceMeter, rules []meterRule, places int) {
 	used := rm.Agents + rm.Other
 	if len(rules) == 0 {
 		rm.Room = max(0, rm.Total-used-rm.HeldBack)

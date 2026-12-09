@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -27,7 +28,7 @@ func TestSetNarrationHeadlineAndNow(t *testing.T) {
 			p = x
 		}
 	}
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{Agent: "mock", RepoPath: "/repo", ProjectID: p.SID,
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/repo", ProjectID: p.SID,
 		Title: "Questions card on mobile", Prompt: "Implement SYR-2Q0CH on mobile"})
 	if err != nil {
 		t.Fatal(err)

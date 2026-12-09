@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -51,7 +52,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		defer w.close()
 
 		// Running PTY task.
-		task, err := th.svc.DispatchTask(ctx, DispatchRequest{
+		task, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 			Agent:    "mock",
 			RepoPath: t.TempDir(),
 			Prompt:   "run",
@@ -62,7 +63,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 		w.expect(protocol.MsgTaskStart, 3*time.Second)
 
-		if _, err := th.svc.Control(ctx, ControlInput{
+		if _, err := th.svc.Control(ctx, fleetapi.ControlInput{
 			Scope:  "session",
 			Target: task.TaskSID,
 			Action: "stop",
@@ -88,7 +89,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		if err := th.st.CreateChatSession(ctx, cs); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := th.svc.Control(ctx, ControlInput{
+		if _, err := th.svc.Control(ctx, fleetapi.ControlInput{
 			Scope:  "session",
 			Target: cs.ID,
 			Action: "stop",
@@ -143,7 +144,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		task, err := th.svc.DispatchTask(ctx, DispatchRequest{
+		task, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 			Agent:    "mock",
 			RepoPath: t.TempDir(),
 			Prompt:   "issue work",
@@ -175,7 +176,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := th.svc.Control(ctx, ControlInput{
+		if _, err := th.svc.Control(ctx, fleetapi.ControlInput{
 			Scope:  "issue",
 			Target: tk.SID,
 			Action: "stop",
@@ -204,7 +205,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		w := connectStopWorker(t, th, "w-mach", "box-mach")
 		defer w.close()
 
-		task, err := th.svc.DispatchTask(ctx, DispatchRequest{
+		task, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 			Agent:    "mock",
 			RepoPath: t.TempDir(),
 			Prompt:   "machine work",
@@ -228,7 +229,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		res, err := th.svc.Control(ctx, ControlInput{
+		res, err := th.svc.Control(ctx, fleetapi.ControlInput{
 			Scope:  "machine",
 			Target: "box-mach",
 			Action: "stop",
@@ -237,7 +238,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		if err != nil {
 			t.Fatalf("control machine stop: %v", err)
 		}
-		wr := res.(WorkerControlResult)
+		wr := res.(fleetapi.WorkerControlResult)
 		if wr.Affected != 2 || wr.GraceS != 30 {
 			t.Fatalf("machine stop result = %+v, want affected=2 grace_s=30", wr)
 		}
@@ -272,7 +273,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 			}
 		}
 
-		tAlpha, err := th.svc.DispatchTask(ctx, DispatchRequest{
+		tAlpha, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 			ProjectID: alpha.ID,
 			Agent:     "mock",
 			RepoPath:  t.TempDir(),
@@ -284,7 +285,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 		w.expect(protocol.MsgTaskStart, 3*time.Second)
 
-		tBeta, err := th.svc.DispatchTask(ctx, DispatchRequest{
+		tBeta, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 			ProjectID: beta.ID,
 			Agent:     "mock",
 			RepoPath:  t.TempDir(),
@@ -314,7 +315,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		res, err := th.svc.Control(ctx, ControlInput{
+		res, err := th.svc.Control(ctx, fleetapi.ControlInput{
 			Scope:  "project",
 			Target: "Alpha",
 			Action: "stop",
@@ -349,7 +350,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		w := connectStopWorker(t, th, "w-fl", "box-fl")
 		defer w.close()
 
-		task, err := th.svc.DispatchTask(ctx, DispatchRequest{
+		task, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 			Agent:    "mock",
 			RepoPath: t.TempDir(),
 			Prompt:   "fleet work",
@@ -374,7 +375,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 
 		// Request grace_s=600 -> clamped to 300.
-		res, err := th.svc.Control(ctx, ControlInput{
+		res, err := th.svc.Control(ctx, fleetapi.ControlInput{
 			Scope:  "fleet",
 			Action: "stop",
 			GraceS: 600,
@@ -382,7 +383,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		if err != nil {
 			t.Fatalf("control fleet stop: %v", err)
 		}
-		fp := res.(FleetPauseState)
+		fp := res.(fleetapi.FleetPauseState)
 		if !fp.Paused || fp.Affected != 2 || fp.GraceS != protocol.MaxStopGraceS {
 			t.Fatalf("fleet stop = %+v, want paused=true affected=2 grace_s=300", fp)
 		}
@@ -429,7 +430,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("POST /api/fleet/stop = %d: %s", code, raw)
 		}
-		var fp FleetPauseState
+		var fp fleetapi.FleetPauseState
 		if err := json.Unmarshal(raw, &fp); err != nil {
 			t.Fatal(err)
 		}

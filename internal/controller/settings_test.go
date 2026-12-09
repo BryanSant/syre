@@ -14,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -265,7 +266,7 @@ func TestFleetSettingWritersMatchAcrossSurfaces(t *testing.T) {
 			}
 		}},
 		{"RemoteFleetClient", func() {
-			if _, err := remote.Autopilot(ctx, AutopilotInput{Action: "play"}); err != nil {
+			if _, err := remote.Autopilot(ctx, fleetapi.AutopilotInput{Action: "play"}); err != nil {
 				t.Fatalf("RemoteFleetClient.Autopilot: %v", err)
 			}
 		}},

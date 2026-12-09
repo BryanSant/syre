@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
@@ -97,14 +98,6 @@ func (h *Hub) recordIntervention(ctx context.Context, causedBy store.Cause, acti
 
 // --- fleet pause ---------------------------------------------------------------------------
 
-// FleetPauseState is the GET/POST /api/fleet/pause and POST /api/fleet/stop response.
-type FleetPauseState struct {
-	store.FleetPause
-	// Affected counts the sessions the call suspended, stopped, or resumed.
-	Affected int `json:"affected,omitzero"`
-	GraceS   int `json:"grace_s,omitzero"`
-}
-
 func (h *Hub) fleetPause(ctx context.Context) store.FleetPause {
 	raw, _, err := h.store.GetSetting(ctx, fleetPauseSetting)
 	if err != nil {
@@ -130,11 +123,11 @@ func (h *Hub) saveFleetPause(ctx context.Context, p store.FleetPause) error {
 
 // PauseEverything stops all dispatching and suspends every running managed session
 // (tasks and agent chats mid-turn). Resume restores only what the pause suspended.
-func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
+func (h *Hub) PauseEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
 	causedBy := cause.From(ctx)
 	cur := h.fleetPause(ctx)
 	if cur.Paused {
-		return FleetPauseState{FleetPause: cur}, nil
+		return fleetapi.FleetPauseState{FleetPause: cur}, nil
 	}
 	now := time.Now().UTC()
 	p := store.FleetPause{Paused: true, PausedAt: &now, PausedBy: causedBy.ActorID}
@@ -142,7 +135,7 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 		p.PausedBy = cause.DescribeActor(causedBy)
 	}
 	if err := h.saveFleetPause(ctx, p); err != nil {
-		return FleetPauseState{}, err
+		return fleetapi.FleetPauseState{}, err
 	}
 	affected := 0
 	tasks, chats := h.liveSessions(ctx, "")
@@ -165,15 +158,15 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditPause, Message: fmt.Sprintf("Paused everything (%d sessions suspended)", affected)})
 	h.broadcastFleetUpdate(protocol.FleetKindPause, p)
 	h.broadcastAutopilotUpdate(ctx)
-	return FleetPauseState{FleetPause: p, Affected: affected}, nil
+	return fleetapi.FleetPauseState{FleetPause: p, Affected: affected}, nil
 }
 
 // ResumeEverything turns Pause everything off and resumes what it suspended (sessions
 // the user suspended individually stay suspended).
-func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
+func (h *Hub) ResumeEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
 	causedBy := cause.From(ctx)
 	if err := h.saveFleetPause(ctx, store.FleetPause{}); err != nil {
-		return FleetPauseState{}, err
+		return fleetapi.FleetPauseState{}, err
 	}
 	affected := 0
 	// A task the pause asked to suspend may still be running if the worker never
@@ -199,13 +192,13 @@ func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
 	h.broadcastFleetUpdate(protocol.FleetKindPause, store.FleetPause{})
 	h.broadcastAutopilotUpdate(ctx)
 	h.kickScheduler()
-	return FleetPauseState{Affected: affected}, nil
+	return fleetapi.FleetPauseState{Affected: affected}, nil
 }
 
 // StopEverything stops all dispatching (like Pause everything) and gracefully stops
 // every active managed session (tasks and agent chats) across the fleet with graceS,
 // instead of suspending them.
-func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, error) {
+func (h *Hub) StopEverything(ctx context.Context, graceS int) (fleetapi.FleetPauseState, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
 	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
@@ -215,7 +208,7 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 		p.PausedBy = cause.DescribeActor(causedBy)
 	}
 	if err := h.saveFleetPause(ctx, p); err != nil {
-		return FleetPauseState{}, err
+		return fleetapi.FleetPauseState{}, err
 	}
 	affected := 0
 	tasks, chats := h.liveSessions(ctx, "")
@@ -241,7 +234,7 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 	})
 	h.broadcastFleetUpdate(protocol.FleetKindPause, p)
 	h.broadcastAutopilotUpdate(ctx)
-	return FleetPauseState{FleetPause: p, Affected: affected, GraceS: graceS}, nil
+	return fleetapi.FleetPauseState{FleetPause: p, Affected: affected, GraceS: graceS}, nil
 }
 
 // --- tasks ---------------------------------------------------------------------------------
@@ -259,35 +252,35 @@ func suspendable(t store.Task) bool {
 }
 
 // SuspendTask freezes a task's process tree (user action).
-func (h *Hub) SuspendTask(ctx context.Context, taskID string) (ActionResult, error) {
+func (h *Hub) SuspendTask(ctx context.Context, taskID string) (fleetapi.ActionResult, error) {
 	t, err := h.store.GetTask(ctx, taskID)
 	if err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	return h.suspendTask(ctx, t, store.SuspendedByUser)
 }
 
-func (h *Hub) suspendTask(ctx context.Context, t store.Task, by string) (ActionResult, error) {
+func (h *Hub) suspendTask(ctx context.Context, t store.Task, by string) (fleetapi.ActionResult, error) {
 	if t.Status == protocol.TaskStatusSuspended {
-		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
 	}
 	if !suspendable(t) {
-		return ActionResult{}, fmt.Errorf("task %s is %s: only running managed sessions can be suspended", t.SID, t.Status)
+		return fleetapi.ActionResult{}, fmt.Errorf("task %s is %s: only running managed sessions can be suspended", t.SID, t.Status)
 	}
 	causedBy := cause.From(ctx)
 	h.mu.RLock()
 	wc := h.workerForTaskLocked(t.ID)
 	h.mu.RUnlock()
 	if wc == nil {
-		return ActionResult{}, fmt.Errorf("the worker running task %s is not connected", t.SID)
+		return fleetapi.ActionResult{}, fmt.Errorf("the worker running task %s is not connected", t.SID)
 	}
 	if err := h.store.SetTaskSuspendedBy(ctx, t.ID, by); err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	h.setPendingCause(t.ID, protocol.TaskStatusSuspended, causedBy)
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskSuspend, protocol.TaskSuspendPayload{TaskID: t.ID}) {
 		_ = h.store.SetTaskSuspendedBy(ctx, t.ID, "")
-		return ActionResult{}, errors.New("worker send queue full")
+		return fleetapi.ActionResult{}, errors.New("worker send queue full")
 	}
 	if by == store.SuspendedByUser {
 		defer h.beginDeliveryBatch()()
@@ -298,32 +291,32 @@ func (h *Hub) suspendTask(ctx context.Context, t store.Task, by string) (ActionR
 		h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeSession, workerID: t.WorkerID, taskID: t.ID,
 			summary: fmt.Sprintf("The user suspended task %s on %s", t.SID, where)})
 	}
-	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusSuspended}, nil
+	return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusSuspended}, nil
 }
 
 // ResumeTask thaws a suspended task (user action) and releases its suspend hold.
-func (h *Hub) ResumeTask(ctx context.Context, taskID string) (ActionResult, error) {
+func (h *Hub) ResumeTask(ctx context.Context, taskID string) (fleetapi.ActionResult, error) {
 	t, err := h.store.GetTask(ctx, taskID)
 	if err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	return h.resumeTask(ctx, t)
 }
 
-func (h *Hub) resumeTask(ctx context.Context, t store.Task) (ActionResult, error) {
+func (h *Hub) resumeTask(ctx context.Context, t store.Task) (fleetapi.ActionResult, error) {
 	if t.Status != protocol.TaskStatusSuspended && t.SuspendedBy == "" {
-		return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: t.Status}, nil
 	}
 	causedBy := cause.From(ctx)
 	h.mu.RLock()
 	wc := h.workerForTaskLocked(t.ID)
 	h.mu.RUnlock()
 	if wc == nil {
-		return ActionResult{}, fmt.Errorf("the worker running task %s is not connected", t.SID)
+		return fleetapi.ActionResult{}, fmt.Errorf("the worker running task %s is not connected", t.SID)
 	}
 	h.setPendingCause(t.ID, protocol.TaskStatusRunning, causedBy)
 	if !h.sendWorkerJSON(wc, protocol.MsgTaskResume, protocol.TaskSuspendPayload{TaskID: t.ID}) {
-		return ActionResult{}, errors.New("worker send queue full")
+		return fleetapi.ActionResult{}, errors.New("worker send queue full")
 	}
 	if t.Status != protocol.TaskStatusSuspended {
 		// The worker never confirmed the suspension: just forget who asked for it.
@@ -336,21 +329,21 @@ func (h *Hub) resumeTask(ctx context.Context, t store.Task) (ActionResult, error
 		h.recordAudit(ctx, store.AuditEvent{Action: AuditResume, WorkerID: t.WorkerID, TaskID: t.ID, Message: "Resumed the task's process tree"})
 		h.releaseSessionHolds(ctx, t.ID, "", "resumed by the user")
 	}
-	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusRunning}, nil
+	return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusRunning}, nil
 }
 
 // VetoTask cancels a task with a reason the orchestrator must remember.
-func (h *Hub) VetoTask(ctx context.Context, taskID, reason, note string) (ActionResult, error) {
+func (h *Hub) VetoTask(ctx context.Context, taskID, reason, note string) (fleetapi.ActionResult, error) {
 	t, err := h.store.GetTask(ctx, taskID)
 	if err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	if t.Origin == protocol.TaskOriginExternal {
-		return ActionResult{}, fmt.Errorf("task %s was started outside Syre: observed sessions cannot be vetoed", t.SID)
+		return fleetapi.ActionResult{}, fmt.Errorf("task %s was started outside Syre: observed sessions cannot be vetoed", t.SID)
 	}
 	label, err := vetoLabel(reason)
 	if err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	defer h.beginDeliveryBatch()()
 	res, err := h.cancelTask(ctx, t.ID, "veto: "+label)
@@ -601,15 +594,6 @@ func (h *Hub) VetoChat(ctx context.Context, chatID, reason, note string) (store.
 
 // --- machines ------------------------------------------------------------------------------
 
-// WorkerControlResult is the response of machine-scope interventions.
-type WorkerControlResult struct {
-	OK       bool   `json:"ok"`
-	WorkerID string `json:"worker_id"`
-	Drained  bool   `json:"drained"`
-	Affected int    `json:"affected"`
-	GraceS   int    `json:"grace_s,omitzero"`
-}
-
 // ProjectStopResult is the response of project-scope stop interventions.
 type ProjectStopResult struct {
 	OK         bool   `json:"ok"`
@@ -621,14 +605,14 @@ type ProjectStopResult struct {
 
 // DrainWorker sets or clears a machine's drain flag: drained machines finish their
 // current work and receive nothing new.
-func (h *Hub) DrainWorker(ctx context.Context, workerID string, drained bool) (WorkerControlResult, error) {
+func (h *Hub) DrainWorker(ctx context.Context, workerID string, drained bool) (fleetapi.WorkerControlResult, error) {
 	w, err := h.store.GetWorker(ctx, workerID)
 	if err != nil {
-		return WorkerControlResult{}, err
+		return fleetapi.WorkerControlResult{}, err
 	}
 	causedBy := cause.From(ctx)
 	if err := h.store.SetWorkerDrained(ctx, w.ID, drained, time.Now().UTC()); err != nil {
-		return WorkerControlResult{}, err
+		return fleetapi.WorkerControlResult{}, err
 	}
 	w, _ = h.store.GetWorker(ctx, w.ID)
 	action, verb := "drain", "drained"
@@ -645,7 +629,7 @@ func (h *Hub) DrainWorker(ctx context.Context, workerID string, drained bool) (W
 	if !drained {
 		h.kickScheduler()
 	}
-	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: drained}, nil
+	return fleetapi.WorkerControlResult{OK: true, WorkerID: w.ID, Drained: drained}, nil
 }
 
 // broadcastWorker pushes a worker's current view to browsers.
@@ -720,10 +704,10 @@ func (h *Hub) liveSessions(ctx context.Context, workerID string) ([]store.Task, 
 }
 
 // SuspendAll suspends every running managed session on a machine and holds the machine.
-func (h *Hub) SuspendAll(ctx context.Context, workerID string) (WorkerControlResult, error) {
+func (h *Hub) SuspendAll(ctx context.Context, workerID string) (fleetapi.WorkerControlResult, error) {
 	w, err := h.store.GetWorker(ctx, workerID)
 	if err != nil {
-		return WorkerControlResult{}, err
+		return fleetapi.WorkerControlResult{}, err
 	}
 	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
@@ -748,15 +732,15 @@ func (h *Hub) SuspendAll(ctx context.Context, workerID string) (WorkerControlRes
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditSuspendAll, WorkerID: w.ID, Message: msg})
 	h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
 		summary: fmt.Sprintf("The user suspended everything on %s", w.Name)})
-	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n}, nil
+	return fleetapi.WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n}, nil
 }
 
 // ResumeAll resumes the sessions the user suspended on a machine and releases the
 // machine's hold.
-func (h *Hub) ResumeAll(ctx context.Context, workerID string) (WorkerControlResult, error) {
+func (h *Hub) ResumeAll(ctx context.Context, workerID string) (fleetapi.WorkerControlResult, error) {
 	w, err := h.store.GetWorker(ctx, workerID)
 	if err != nil {
-		return WorkerControlResult{}, err
+		return fleetapi.WorkerControlResult{}, err
 	}
 	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
@@ -786,23 +770,23 @@ func (h *Hub) ResumeAll(ctx context.Context, workerID string) (WorkerControlResu
 	msg := fmt.Sprintf("%s resumed %d session(s) on %s", textutil.Capitalize(cause.DescribeActor(causedBy)), n, w.Name)
 	h.recordIntervention(ctx, causedBy, "resume_all", w.ID, "", "", msg)
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditResumeAll, WorkerID: w.ID, Message: msg})
-	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n}, nil
+	return fleetapi.WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n}, nil
 }
 
 // StopAll cancels every managed task and stops every active agent chat on a machine
 // with the default grace period, and holds the machine so nothing restarts automatically.
-func (h *Hub) StopAll(ctx context.Context, workerID string) (WorkerControlResult, error) {
+func (h *Hub) StopAll(ctx context.Context, workerID string) (fleetapi.WorkerControlResult, error) {
 	return h.StopAllWithGrace(ctx, workerID, protocol.DefaultStopGraceS)
 }
 
 // StopAllWithGrace gracefully stops every managed task and active agent chat on a
 // machine with graceS, holds the machine, records audit attribution, and delivers
 // batched fleet events to orchestrators.
-func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int) (WorkerControlResult, error) {
+func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int) (fleetapi.WorkerControlResult, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
 	w, err := h.store.GetWorker(ctx, workerID)
 	if err != nil {
-		return WorkerControlResult{}, err
+		return fleetapi.WorkerControlResult{}, err
 	}
 	causedBy := cause.From(ctx)
 	defer h.beginDeliveryBatch()()
@@ -830,7 +814,7 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 	})
 	h.holdAfterIntervention(ctx, causedBy, holdSpec{scope: store.HoldScopeMachine, workerID: w.ID,
 		summary: fmt.Sprintf("The user stopped everything on %s", w.Name)})
-	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n, GraceS: graceS}, nil
+	return fleetapi.WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n, GraceS: graceS}, nil
 }
 
 // StopProject gracefully stops all active tasks and issue agent chats belonging to a
@@ -1009,7 +993,7 @@ func (s *Server) handleDrainWorker(w http.ResponseWriter, r *http.Request) {
 	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
-func (s *Server) workerControl(fn func(*Hub, context.Context, string) (WorkerControlResult, error)) http.HandlerFunc {
+func (s *Server) workerControl(fn func(*Hub, context.Context, string) (fleetapi.WorkerControlResult, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, err := fn(s.hub, r.Context(), r.PathValue("id"))
 		if err != nil {
@@ -1047,7 +1031,7 @@ func (s *Server) handleStopProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetFleetPause(w http.ResponseWriter, r *http.Request) {
-	hubapi.WriteJSON(w, http.StatusOK, FleetPauseState{FleetPause: s.hub.fleetPause(r.Context())})
+	hubapi.WriteJSON(w, http.StatusOK, fleetapi.FleetPauseState{FleetPause: s.hub.fleetPause(r.Context())})
 }
 
 func (s *Server) handlePauseFleet(w http.ResponseWriter, r *http.Request) {

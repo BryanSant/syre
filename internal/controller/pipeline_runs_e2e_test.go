@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/BryanSant/syre/internal/events/eventsql"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -294,7 +295,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 
 	// inspect kind=pipeline: the run with its steps and the failing step's digest, within
 	// the digest budget; the project's run list names it.
-	res, err := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
+	res, err := cs.srv.service.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +308,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	_, digestText, _ := strings.Cut(res.Text, "digest:\n")
 	tokenbudgettest.Assert(t, "failing_pipeline_step_digest", digestText, tokenbudget.Digest)
 
-	list, err := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: f.proj.Name, Repo: "api"})
+	list, err := cs.srv.service.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindPipeline, Target: f.proj.Name, Repo: "api"})
 	if err != nil {
 		t.Fatal(err)
 	}

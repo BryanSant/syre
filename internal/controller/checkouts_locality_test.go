@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -35,7 +36,7 @@ func TestLocalityPreferredUntilSaturated(t *testing.T) {
 	}
 	var got []string
 	for range 6 {
-		w, _, ok := SelectWorkerScored(workers, counts, WorkerSelector{}, "mock", "", PlacementOpts{Locality: locality, Gate: slots})
+		w, _, ok := SelectWorkerScored(workers, counts, fleetapi.WorkerSelector{}, "mock", "", PlacementOpts{Locality: locality, Gate: slots})
 		if !ok {
 			got = append(got, "-")
 			continue

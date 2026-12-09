@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/clockskew"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -251,7 +252,7 @@ type Hub struct {
 	hostname func() string
 	// chatFleetBackend, when set, serves the fleet tools on per-chat MCP endpoints
 	// of chats with fleet_tools.
-	chatFleetBackend FleetBackend
+	chatFleetBackend fleetapi.FleetBackend
 	// chatTools are the parts' per-chat MCP tools (addChatTools; set in NewHub only).
 	chatTools []chatToolProvider
 	// chatMCP serves a chat's MCP endpoint for a request syred relayed over

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -101,7 +102,7 @@ func TestListIssueAttemptsREST(t *testing.T) {
 		t.Fatalf("missing issue status %d", miss.StatusCode)
 	}
 
-	res, err := srv.service.Inspect(ctx, InspectRequest{Target: tk.ID, Kind: protocol.InspectKindDigest})
+	res, err := srv.service.Inspect(ctx, fleetapi.InspectRequest{Target: tk.ID, Kind: protocol.InspectKindDigest})
 	if err != nil {
 		t.Fatal(err)
 	}

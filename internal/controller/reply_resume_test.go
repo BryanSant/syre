@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -25,7 +26,7 @@ func TestReplyResumeSendsTheResumedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	yes := func(context.Context, string) error { return nil }
-	_, err := th.svc.Reply(ctx, ReplyInput{Target: "chat-susp", Message: "carry on", Resume: true}, yes)
+	_, err := th.svc.Reply(ctx, fleetapi.ReplyInput{Target: "chat-susp", Message: "carry on", Resume: true}, yes)
 	// No machine is connected, so the send itself fails, but not as suspended.
 	if err == nil || strings.Contains(err.Error(), "suspended") {
 		t.Fatalf("reply resume=true: err = %v, want a send error that is not the suspended refusal", err)

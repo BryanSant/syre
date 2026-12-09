@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/spf13/cobra"
 )
@@ -82,13 +82,13 @@ func newPolicyCmd() *cobra.Command {
 	return cmd
 }
 
-func findMachine(list []controller.WorkerStatusView, ref string) (controller.WorkerStatusView, bool) {
+func findMachine(list []fleetapi.WorkerStatusView, ref string) (fleetapi.WorkerStatusView, bool) {
 	for _, w := range list {
 		if w.ID == ref || w.SID == ref || strings.EqualFold(w.Name, ref) {
 			return w, true
 		}
 	}
-	return controller.WorkerStatusView{}, false
+	return fleetapi.WorkerStatusView{}, false
 }
 
 // setPolicyKey applies one key=value to p.

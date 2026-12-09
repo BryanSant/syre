@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
@@ -149,13 +150,13 @@ func (e *auditEnv) do(t *testing.T, cred auditCred, method, path, body string) (
 	return resp.StatusCode, string(raw)
 }
 
-func (e *auditEnv) list(t *testing.T, query string) AuditListResponse {
+func (e *auditEnv) list(t *testing.T, query string) fleetapi.AuditListResponse {
 	t.Helper()
 	code, raw := e.do(t, credBearer, http.MethodGet, "/api/audit?"+query, "")
 	if code != http.StatusOK {
 		t.Fatalf("GET /api/audit?%s: %d %s", query, code, raw)
 	}
-	var out AuditListResponse
+	var out fleetapi.AuditListResponse
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -314,11 +315,11 @@ func TestAuditTaskControlActionsRecordUser(t *testing.T) {
 	// MCP's read-only inspect(kind=audit) sees the same log.
 	res := callTool(t, sess, "inspect", map[string]any{"kind": "audit", "target": "t1"})
 	text := res.Content[0].(*mcp.TextContent).Text
-	var insRes InspectResult
+	var insRes fleetapi.InspectResult
 	if err := json.Unmarshal([]byte(text), &insRes); err != nil {
 		t.Fatalf("inspect audit envelope = %s (%v)", text, err)
 	}
-	var viaMCP AuditListResponse
+	var viaMCP fleetapi.AuditListResponse
 	if err := json.Unmarshal([]byte(insRes.Text), &viaMCP); err != nil {
 		t.Fatalf("inspect audit payload = %s (%v)", insRes.Text, err)
 	}

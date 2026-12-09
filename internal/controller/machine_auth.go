@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -194,74 +195,48 @@ func (s *Server) revokeAndDisconnect(ctx context.Context, workerID, reason strin
 	return n, nil
 }
 
-// CredentialRotation reports what a rotation did for one machine.
-type CredentialRotation struct {
-	WorkerID  string         `json:"worker_id"`
-	WorkerSID string         `json:"worker_sid,omitempty"`
-	Name      string         `json:"name"`
-	Action    RotationAction `json:"action"`
-	NeedsJoin bool           `json:"needs_join,omitzero"`
-	Error     string         `json:"error,omitempty"`
-}
-
-// RotationAction is what a credential rotation did for one machine.
-type RotationAction string
-
-const (
-	// rotationRevoked: its credentials are revoked; it needs a new join code.
-	rotationRevoked RotationAction = "revoked"
-	rotationFailed  RotationAction = "failed"
-)
-
 // rotateMachine retires the credentials of a machine that joined by hand: they are
 // revoked, it is disconnected, and it needs a new join code. Machines the hub installs
 // itself (launch local/ssh) are skipped, as are machines with no credential that are
 // not connected (ok false).
-func (s *Server) rotateMachine(ctx context.Context, w store.Worker) (CredentialRotation, bool) {
+func (s *Server) rotateMachine(ctx context.Context, w store.Worker) (fleetapi.CredentialRotation, bool) {
 	if w.Launch == store.LaunchLocal || w.Launch == store.LaunchSSH {
-		return CredentialRotation{}, false
+		return fleetapi.CredentialRotation{}, false
 	}
-	res := CredentialRotation{WorkerID: w.ID, WorkerSID: w.SID, Name: w.Name, Action: rotationRevoked, NeedsJoin: true}
+	res := fleetapi.CredentialRotation{WorkerID: w.ID, WorkerSID: w.SID, Name: w.Name, Action: fleetapi.RotationRevoked, NeedsJoin: true}
 	creds, err := s.store.ListMachineCredentials(ctx, w.ID)
 	if err != nil {
-		res.Action, res.NeedsJoin, res.Error = rotationFailed, false, err.Error()
+		res.Action, res.NeedsJoin, res.Error = fleetapi.RotationFailed, false, err.Error()
 		return res, true
 	}
 	active := slices.ContainsFunc(creds, func(c store.MachineCredential) bool { return c.RevokedAt == nil })
 	if !active && !s.hub.IsWorkerConnected(w.ID) {
-		return CredentialRotation{}, false
+		return fleetapi.CredentialRotation{}, false
 	}
 	if _, err := s.revokeAndDisconnect(ctx, w.ID, "rotated"); err != nil {
-		res.Action, res.NeedsJoin, res.Error = rotationFailed, false, err.Error()
+		res.Action, res.NeedsJoin, res.Error = fleetapi.RotationFailed, false, err.Error()
 	}
 	return res, true
 }
 
-// RotationResponse is POST /api/machines/credentials/rotate.
-type RotationResponse struct {
-	Results   []CredentialRotation `json:"results"`
-	NeedsJoin int                  `json:"needs_join"`
-	Failed    int                  `json:"failed"`
-}
-
 // rotateMachines rotates the credentials of every manually joined machine (or only of
 // workerID).
-func (s *Server) rotateMachines(ctx context.Context, workerID string) (RotationResponse, error) {
+func (s *Server) rotateMachines(ctx context.Context, workerID string) (fleetapi.RotationResponse, error) {
 	var workers []store.Worker
 	if workerID != "" {
 		w, err := s.store.GetWorker(ctx, workerID)
 		if err != nil {
-			return RotationResponse{}, err
+			return fleetapi.RotationResponse{}, err
 		}
 		workers = []store.Worker{w}
 	} else {
 		all, err := s.store.ListWorkers(ctx)
 		if err != nil {
-			return RotationResponse{}, err
+			return fleetapi.RotationResponse{}, err
 		}
 		workers = all
 	}
-	out := RotationResponse{Results: []CredentialRotation{}}
+	out := fleetapi.RotationResponse{Results: []fleetapi.CredentialRotation{}}
 	for _, w := range workers {
 		res, ok := s.rotateMachine(ctx, w)
 		if !ok {
@@ -273,24 +248,24 @@ func (s *Server) rotateMachines(ctx context.Context, workerID string) (RotationR
 			MetaJSON: audit.Meta(map[string]any{"action": res.Action, "error": res.Error}),
 		})
 		out.Results = append(out.Results, res)
-		if res.Action == rotationFailed {
+		if res.Action == fleetapi.RotationFailed {
 			out.Failed++
 		} else {
 			out.NeedsJoin++
 		}
 	}
-	slices.SortFunc(out.Results, func(a, b CredentialRotation) int {
+	slices.SortFunc(out.Results, func(a, b fleetapi.CredentialRotation) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	return out, nil
 }
 
-func rotationMessage(r CredentialRotation) string {
+func rotationMessage(r fleetapi.CredentialRotation) string {
 	name := cmp.Or(r.Name, r.WorkerID)
 	switch r.Action {
-	case rotationRevoked:
+	case fleetapi.RotationRevoked:
 		return "Revoked the credential of " + name + "; it needs a new join code"
-	case rotationFailed:
+	case fleetapi.RotationFailed:
 		return "Rotating the credential of " + name + " failed: " + r.Error
 	}
 	return "Rotated the credential of " + name
@@ -653,8 +628,8 @@ func (s *Server) handleRotateMachineCredentials(w http.ResponseWriter, r *http.R
 
 // RotateMachineCredentials asks the hub to rotate the credentials of every manually
 // joined machine, or only machine's (an id or m- sid) when it is not empty.
-func (c *RemoteFleetClient) RotateMachineCredentials(ctx context.Context, machine string) (RotationResponse, error) {
-	var res RotationResponse
+func (c *RemoteFleetClient) RotateMachineCredentials(ctx context.Context, machine string) (fleetapi.RotationResponse, error) {
+	var res fleetapi.RotationResponse
 	err := c.doJSON(ctx, http.MethodPost, "/api/machines/credentials/rotate", map[string]string{"machine": machine}, &res)
 	return res, err
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -28,44 +29,7 @@ const (
 // errPolicyReadOnly refuses set_policy when orchestrator_policy_writes is none.
 var errPolicyReadOnly = errors.New("orchestrator_policy_writes is none: set_policy is read-only")
 
-// PolicyBackend is the set_policy surface on the Orchestrator and external /mcp.
-type PolicyBackend interface {
-	SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error)
-}
-
-// PolicyConstraints are the optional kind-specific fields of set_policy.
-type PolicyConstraints struct {
-	Fallback       string `json:"fallback,omitempty" jsonschema:"Agent to prefer when provider.disable blocks the target"`
-	Scope          string `json:"scope,omitempty" jsonschema:"provider.disable scope: agent or account"`
-	MaxConcurrency *int   `json:"max_concurrency,omitempty" jsonschema:"machine.throttle concurrency cap (0 accepts nothing new)"`
-	CPUCeilingPct  *int   `json:"cpu_ceiling_pct,omitempty" jsonschema:"machine.throttle CPU ceiling percent"`
-	SuspendRunning bool   `json:"suspend_running,omitempty" jsonschema:"machine.pause: also suspend work that is already running"`
-	Guardrails     string `json:"guardrails,omitempty" jsonschema:"machine.guardrails mode: passthrough, adaptive or adaptive_strict (stricter applies at once; looser needs request_override)"`
-	AgentSetup     string `json:"agent_setup,omitempty" jsonschema:"agent.setup mode: managed, layered, or host_specific"`
-	AgentProfile   string `json:"agent_profile,omitempty" jsonschema:"agent.setup profile id or name"`
-}
-
-// SetPolicyInput is set_policy(target, directive, until?, constraints?, reason).
-// directive "end" with the directive as target asks to end a directive.
-type SetPolicyInput struct {
-	Target      string             `json:"target" jsonschema:"Machine, project, issue, global, agent name (codex) or account id the directive applies to; for end, the directive id or sid (dr…)"`
-	Directive   string             `json:"directive" jsonschema:"machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause, agent.setup, or end"`
-	Until       string             `json:"until,omitempty" jsonschema:"RFC3339 time the directive lasts until. Omit to leave it open-ended"`
-	Reason      string             `json:"reason,omitempty" jsonschema:"Why this policy change"`
-	Constraints *PolicyConstraints `json:"constraints,omitempty" jsonschema:"Kind-specific fields: fallback, scope, max_concurrency, cpu_ceiling_pct, suspend_running, guardrails"`
-}
-
-// SetPolicyResult is a successful tool result. Loosens is true when the change
-// was not applied and the Orchestrator must call request_override. Pending is set
-// when orchestrator_policy_writes is confirm.
-type SetPolicyResult struct {
-	Applied *store.Directive      `json:"applied,omitempty"`
-	Pending *store.PolicyProposal `json:"pending,omitempty"`
-	Message string                `json:"message,omitempty"`
-	Loosens bool                  `json:"loosens,omitempty"`
-}
-
-func (s *FleetService) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error) {
+func (s *FleetService) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
 	return s.hub.SetPolicy(ctx, in)
 }
 
@@ -84,12 +48,12 @@ func setPolicyDirectives() []any {
 	return append(out, setPolicyAgentSetup, setPolicyEnd)
 }
 
-func registerSetPolicyTool(srv *mcp.Server, backend PolicyBackend) {
+func registerSetPolicyTool(srv *mcp.Server, backend fleetapi.PolicyBackend) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "set_policy",
 		Description: setPolicyDesc,
 		InputSchema: setPolicySchema,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in SetPolicyInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fleetapi.SetPolicyInput) (*mcp.CallToolResult, any, error) {
 		res, err := backend.SetPolicy(ctx, in)
 		if err != nil {
 			return nil, nil, err
@@ -165,12 +129,12 @@ func (h *Hub) orchestratorPolicyCause(ctx context.Context) store.Cause {
 
 // SetPolicy applies a tightening directive, holds it for approval, or tells the
 // Orchestrator to call request_override when the change would loosen policy.
-func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error) {
+func (h *Hub) SetPolicy(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
 	if h == nil || h.store == nil {
-		return SetPolicyResult{}, errors.New("policy is unavailable")
+		return fleetapi.SetPolicyResult{}, errors.New("policy is unavailable")
 	}
 	if h.orchestratorPolicyWrites(ctx) == policyWritesNone {
-		return SetPolicyResult{}, errPolicyReadOnly
+		return fleetapi.SetPolicyResult{}, errPolicyReadOnly
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Directive))
 	if kind == setPolicyEnd {
@@ -183,7 +147,7 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 	if strings.TrimSpace(in.Until) != "" {
 		t, err := parseDirectiveUntil(in.Until)
 		if err != nil {
-			return SetPolicyResult{}, errors.New("until must be RFC3339")
+			return fleetapi.SetPolicyResult{}, errors.New("until must be RFC3339")
 		}
 		until = &t
 	}
@@ -191,10 +155,10 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 		Kind: kind, Target: in.Target, Until: until, Reason: in.Reason, Params: constraintsParams(in.Constraints),
 	})
 	if err != nil {
-		return SetPolicyResult{}, err
+		return fleetapi.SetPolicyResult{}, err
 	}
 	if h.policyLoosens(ctx, prepared) {
-		return SetPolicyResult{
+		return fleetapi.SetPolicyResult{
 			Loosens: true,
 			Message: "Raising a cap loosens operator policy. Call request_override and ask the user to approve it.",
 		}, nil
@@ -203,9 +167,9 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 	if h.orchestratorPolicyWrites(ctx) == policyWritesConfirm {
 		p, err := h.proposePolicy(ctx, prepared, causedBy)
 		if err != nil {
-			return SetPolicyResult{}, err
+			return fleetapi.SetPolicyResult{}, err
 		}
-		return SetPolicyResult{
+		return fleetapi.SetPolicyResult{
 			Pending: &p,
 			Message: "Waiting for approval. The change is a card in Needs you.",
 		}, nil
@@ -214,28 +178,28 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 		Kind: prepared.Kind, Target: prepared.Target, Until: prepared.Until, Reason: prepared.Reason, Params: prepared.Params,
 	})
 	if err != nil {
-		return SetPolicyResult{}, err
+		return fleetapi.SetPolicyResult{}, err
 	}
-	return SetPolicyResult{
+	return fleetapi.SetPolicyResult{
 		Applied: &stored,
 		Message: cause.DescribeActor(causedBy) + " set " + prepared.Kind + " on " + prepared.Target,
 	}, nil
 }
 
-func (h *Hub) setPolicyEnd(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error) {
+func (h *Hub) setPolicyEnd(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
 	ref := strings.TrimSpace(in.Target)
 	if ref == "" {
-		return SetPolicyResult{}, errors.New("target (the directive id) is required to end a directive")
+		return fleetapi.SetPolicyResult{}, errors.New("target (the directive id) is required to end a directive")
 	}
 	id := ids.Resolve(ctx, h.store, ids.Directive, ref)
 	d, err := h.store.GetDirective(ctx, id)
 	if err != nil {
-		return SetPolicyResult{}, err
+		return fleetapi.SetPolicyResult{}, err
 	}
 	if d.EndedAt != nil || !d.ActiveAt(h.directiveClock()) {
-		return SetPolicyResult{}, errors.New("directive is not active")
+		return fleetapi.SetPolicyResult{}, errors.New("directive is not active")
 	}
-	return SetPolicyResult{
+	return fleetapi.SetPolicyResult{
 		Loosens: true,
 		Message: "Ending a directive loosens operator policy. Call request_override and ask the user to approve it.",
 	}, nil
@@ -301,7 +265,7 @@ func (h *Hub) effectiveGuardrails(ctx context.Context, workerID string) string {
 	return "adaptive_strict"
 }
 
-func constraintsParams(c *PolicyConstraints) store.DirectiveParams {
+func constraintsParams(c *fleetapi.PolicyConstraints) store.DirectiveParams {
 	if c == nil {
 		return store.DirectiveParams{}
 	}
@@ -442,7 +406,7 @@ func (h *Hub) policyProposal(ctx context.Context, ref string) (store.PolicyPropo
 }
 
 func (s *Server) handleSetPolicy(w http.ResponseWriter, r *http.Request) {
-	var body SetPolicyInput
+	var body fleetapi.SetPolicyInput
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}

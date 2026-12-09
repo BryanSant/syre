@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -340,7 +341,7 @@ func heartbeatIsHistory(wc *workerConn, env protocol.Envelope, p protocol.Worker
 }
 
 // decorateSpool adds the machine's spool status, wake grace and clock skew to its fleet view.
-func (h *Hub) decorateSpool(v *WorkerStatusView) {
+func (h *Hub) decorateSpool(v *fleetapi.WorkerStatusView) {
 	v.Spool = h.spoolStatusOf(v.ID)
 	v.ReconnectingAfterSleep = h.sleepWake.machineInGrace(v.ID, time.Now())
 	h.decorateSkew(v)

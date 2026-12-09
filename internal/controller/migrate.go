@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/hubchat"
@@ -1098,8 +1099,8 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		_ = json.Unmarshal([]byte(spec.PayloadJSON), &orig, protocol.JSONOptions) //nolint:errcheck // a spec that does not parse keeps the defaults
 	}
 	useCheckout := false
-	req := DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: m.to},
+	req := fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: m.to},
 		ProjectID:      old.ProjectID,
 		RepoID:         old.RepoID,
 		IssueID:        old.IssueID,

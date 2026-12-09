@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -17,7 +18,7 @@ func TestMetricHistoryFromHeartbeats(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	createQueuedTask(t, cs.st, "t-load", WorkerSelector{}, false)
+	createQueuedTask(t, cs.st, "t-load", fleetapi.WorkerSelector{}, false)
 
 	beat := func(cpu float64, rss uint64) {
 		fw.send(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{At: time.Now().UTC(), Metrics: &protocol.WorkerMetrics{
@@ -68,14 +69,14 @@ func TestMetricHistoryFromHeartbeats(t *testing.T) {
 		t.Fatalf("no subject: %d", code)
 	}
 	// fleet_status: a machine's agent and other history, and its current load.
-	v, err := cs.svc.FleetStatusView(ctx, FleetStatusInput{Detail: "history", Machine: "box", Range: "1h"})
+	v, err := cs.svc.FleetStatusView(ctx, fleetapi.FleetStatusInput{Detail: "history", Machine: "box", Range: "1h"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := json.Marshal(v); !strings.Contains(string(b), `"agent:w1"`) || !strings.Contains(string(b), `"other:w1"`) {
 		t.Fatalf("history view: %s", b)
 	}
-	v, _ = cs.svc.FleetStatusView(ctx, FleetStatusInput{Machine: "box"})
+	v, _ = cs.svc.FleetStatusView(ctx, fleetapi.FleetStatusInput{Machine: "box"})
 	if b, _ := json.Marshal(v); !strings.Contains(string(b), `"other_cpu_percent":90`) {
 		t.Fatalf("machines view: %s", b)
 	}

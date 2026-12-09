@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
@@ -24,32 +25,13 @@ import (
 
 // HumanControlBackend is implemented by MCP backends that expose human-control tools.
 type HumanControlBackend interface {
-	RecentEvents(ctx context.Context, in RecentEventsInput) (RecentEventsResult, error)
-	SuspendSession(ctx context.Context, in SessionRefInput) (any, error)
-	ResumeSession(ctx context.Context, in SessionRefInput) (any, error)
-	VetoTask(ctx context.Context, in VetoInput) (ActionResult, error)
-	DrainMachine(ctx context.Context, in DrainInput) (WorkerControlResult, error)
-	PauseEverything(ctx context.Context) (FleetPauseState, error)
-	ResumeEverything(ctx context.Context) (FleetPauseState, error)
-}
-
-// SessionRefInput names a task or an agent chat.
-type SessionRefInput struct {
-	TaskID string `json:"task_id,omitempty" jsonschema:"Task id or sid (t…)"`
-	ChatID string `json:"chat_id,omitempty" jsonschema:"Agent chat id or sid (c…)"`
-}
-
-// VetoInput is the veto_task tool input.
-type VetoInput struct {
-	TaskID string `json:"task_id" jsonschema:"Task id or sid (t…) to veto (it is canceled)"`
-	Reason string `json:"reason" jsonschema:"wrong_approach, wrong_machine, not_now, dangerous or other"`
-	Note   string `json:"note,omitempty" jsonschema:"The user's words: why, and what to do instead"`
-}
-
-// DrainInput is the drain_machine tool input.
-type DrainInput struct {
-	Machine string `json:"machine" jsonschema:"Machine id, sid (m…) or name"`
-	Drained *bool  `json:"drained,omitzero" jsonschema:"true to drain (default), false to undrain"`
+	RecentEvents(ctx context.Context, in fleetapi.RecentEventsInput) (fleetapi.RecentEventsResult, error)
+	SuspendSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error)
+	ResumeSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error)
+	VetoTask(ctx context.Context, in fleetapi.VetoInput) (fleetapi.ActionResult, error)
+	DrainMachine(ctx context.Context, in fleetapi.DrainInput) (fleetapi.WorkerControlResult, error)
+	PauseEverything(ctx context.Context) (fleetapi.FleetPauseState, error)
+	ResumeEverything(ctx context.Context) (fleetapi.FleetPauseState, error)
 }
 
 type releaseHoldInput struct {
@@ -59,11 +41,11 @@ type releaseHoldInput struct {
 
 // --- FleetService (local backend) --------------------------------------------------------
 
-func (s *FleetService) RecentEvents(ctx context.Context, in RecentEventsInput) (RecentEventsResult, error) {
+func (s *FleetService) RecentEvents(ctx context.Context, in fleetapi.RecentEventsInput) (fleetapi.RecentEventsResult, error) {
 	return s.hub.RecentEvents(ctx, in, nil)
 }
 
-func (s *FleetService) SuspendSession(ctx context.Context, in SessionRefInput) (any, error) {
+func (s *FleetService) SuspendSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error) {
 	switch {
 	case in.TaskID != "":
 		t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, in.TaskID))
@@ -82,7 +64,7 @@ func (s *FleetService) SuspendSession(ctx context.Context, in SessionRefInput) (
 	return nil, errors.New("task_id or chat_id is required")
 }
 
-func (s *FleetService) ResumeSession(ctx context.Context, in SessionRefInput) (any, error) {
+func (s *FleetService) ResumeSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error) {
 	switch {
 	case in.TaskID != "":
 		t, err := s.store.GetTask(ctx, ids.Resolve(ctx, s.store, ids.Task, in.TaskID))
@@ -101,26 +83,26 @@ func (s *FleetService) ResumeSession(ctx context.Context, in SessionRefInput) (a
 	return nil, errors.New("task_id or chat_id is required")
 }
 
-func (s *FleetService) VetoTask(ctx context.Context, in VetoInput) (ActionResult, error) {
+func (s *FleetService) VetoTask(ctx context.Context, in fleetapi.VetoInput) (fleetapi.ActionResult, error) {
 	return s.hub.VetoTask(ctx, ids.Resolve(ctx, s.store, ids.Task, in.TaskID), in.Reason, in.Note)
 }
 
-func (s *FleetService) DrainMachine(ctx context.Context, in DrainInput) (WorkerControlResult, error) {
+func (s *FleetService) DrainMachine(ctx context.Context, in fleetapi.DrainInput) (fleetapi.WorkerControlResult, error) {
 	drained := in.Drained == nil || *in.Drained
 	return s.hub.DrainWorker(ctx, s.hub.resolveMachine(ctx, in.Machine), drained)
 }
 
-func (s *FleetService) PauseEverything(ctx context.Context) (FleetPauseState, error) {
+func (s *FleetService) PauseEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
 	return s.hub.PauseEverything(ctx)
 }
 
-func (s *FleetService) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
+func (s *FleetService) ResumeEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
 	return s.hub.ResumeEverything(ctx)
 }
 
 // --- RemoteFleetClient (REST) --------------------------------------------------------------
 
-func (c *RemoteFleetClient) RecentEvents(ctx context.Context, in RecentEventsInput) (RecentEventsResult, error) {
+func (c *RemoteFleetClient) RecentEvents(ctx context.Context, in fleetapi.RecentEventsInput) (fleetapi.RecentEventsResult, error) {
 	q := url.Values{}
 	if in.Machine != "" {
 		q.Set("machine", in.Machine)
@@ -137,12 +119,12 @@ func (c *RemoteFleetClient) RecentEvents(ctx context.Context, in RecentEventsInp
 	if in.All {
 		q.Set("all", "1")
 	}
-	var res RecentEventsResult
+	var res fleetapi.RecentEventsResult
 	err := c.doJSON(ctx, http.MethodGet, "/api/events/recent?"+q.Encode(), nil, &res)
 	return res, err
 }
 
-func (c *RemoteFleetClient) SuspendSession(ctx context.Context, in SessionRefInput) (any, error) {
+func (c *RemoteFleetClient) SuspendSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error) {
 	var out map[string]any
 	if in.TaskID != "" {
 		return out, c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(in.TaskID)+"/suspend", nil, &out)
@@ -153,7 +135,7 @@ func (c *RemoteFleetClient) SuspendSession(ctx context.Context, in SessionRefInp
 	return nil, errors.New("task_id or chat_id is required")
 }
 
-func (c *RemoteFleetClient) ResumeSession(ctx context.Context, in SessionRefInput) (any, error) {
+func (c *RemoteFleetClient) ResumeSession(ctx context.Context, in fleetapi.SessionRefInput) (any, error) {
 	var out map[string]any
 	if in.TaskID != "" {
 		return out, c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(in.TaskID)+"/resume", nil, &out)
@@ -164,36 +146,32 @@ func (c *RemoteFleetClient) ResumeSession(ctx context.Context, in SessionRefInpu
 	return nil, errors.New("task_id or chat_id is required")
 }
 
-func (c *RemoteFleetClient) VetoTask(ctx context.Context, in VetoInput) (ActionResult, error) {
-	var res ActionResult
+func (c *RemoteFleetClient) VetoTask(ctx context.Context, in fleetapi.VetoInput) (fleetapi.ActionResult, error) {
+	var res fleetapi.ActionResult
 	err := c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(in.TaskID)+"/veto", map[string]string{"reason": in.Reason, "note": in.Note}, &res)
 	return res, err
 }
 
-func (c *RemoteFleetClient) DrainMachine(ctx context.Context, in DrainInput) (WorkerControlResult, error) {
-	var res WorkerControlResult
+func (c *RemoteFleetClient) DrainMachine(ctx context.Context, in fleetapi.DrainInput) (fleetapi.WorkerControlResult, error) {
+	var res fleetapi.WorkerControlResult
 	drained := in.Drained == nil || *in.Drained
 	err := c.doJSON(ctx, http.MethodPost, "/api/workers/"+url.PathEscape(in.Machine)+"/drain", map[string]bool{"drained": drained}, &res)
 	return res, err
 }
 
-func (c *RemoteFleetClient) PauseEverything(ctx context.Context) (FleetPauseState, error) {
-	var res FleetPauseState
+func (c *RemoteFleetClient) PauseEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
+	var res fleetapi.FleetPauseState
 	err := c.doJSON(ctx, http.MethodPost, "/api/fleet/pause", nil, &res)
 	return res, err
 }
 
-func (c *RemoteFleetClient) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
-	var res FleetPauseState
+func (c *RemoteFleetClient) ResumeEverything(ctx context.Context) (fleetapi.FleetPauseState, error) {
+	var res fleetapi.FleetPauseState
 	err := c.doJSON(ctx, http.MethodPost, "/api/fleet/resume", nil, &res)
 	return res, err
 }
 
 // --- tool registration -----------------------------------------------------------------------
-
-// confirmFunc asks the user to confirm an action that undoes one of theirs; it returns
-// nil when confirmed. A nil confirmFunc refuses (no way to ask).
-type confirmFunc func(ctx context.Context, question string) error
 
 var errNeedsUI = errors.New("this undoes something the user did: only the user can do it, in the Syre UI (or by telling an orchestrator chat, which asks them to confirm)")
 
@@ -201,7 +179,7 @@ const recentEventsDescription = "Recent fleet events with attribution: what the 
 	"Call it BEFORE investigating anything that changed unexpectedly (a service stopped, a session ended, a port closed): if the user caused it, stop and ask the user instead of investigating or undoing it. Also lists active holds and open requests."
 
 // chatConfirm asks the chat's user to confirm with a yes/no question elicitation.
-func (h *Hub) chatConfirm(chatID string) confirmFunc {
+func (h *Hub) chatConfirm(chatID string) fleetapi.ConfirmFunc {
 	return func(ctx context.Context, question string) error {
 		f := false
 		text, ans, err := h.askUserAnswer(ctx, chatID, askUserInput{
@@ -234,7 +212,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 			Name:        "request_override",
 			Description: requestOverrideDesc,
 			InputSchema: requestOverrideSchema,
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestOverrideInput) (*mcp.CallToolResult, any, error) {
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, in fleetapi.RequestOverrideInput) (*mcp.CallToolResult, any, error) {
 			o, err := h.createOverride(ctx, chatID, in)
 			if err != nil {
 				return nil, nil, err
@@ -243,17 +221,17 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 		})
 		return
 	}
-	recent := func(ctx context.Context, in RecentEventsInput) (RecentEventsResult, error) {
+	recent := func(ctx context.Context, in fleetapi.RecentEventsInput) (fleetapi.RecentEventsResult, error) {
 		cur, err := h.store.GetChatSession(ctx, chatID)
 		if err != nil {
-			return RecentEventsResult{}, err
+			return fleetapi.RecentEventsResult{}, err
 		}
 		return h.RecentEvents(ctx, in, &cur)
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "recent_events", Description: recentEventsDescription,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in RecentEventsInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fleetapi.RecentEventsInput) (*mcp.CallToolResult, any, error) {
 		res, err := recent(ctx, in)
 		if err != nil {
 			return nil, nil, err
@@ -303,7 +281,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 // `syre mcp`).
 func (s *Server) handleRecentEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	in := RecentEventsInput{Machine: q.Get("machine"), TaskID: q.Get("task_id"), All: q.Get("all") == "1"}
+	in := fleetapi.RecentEventsInput{Machine: q.Get("machine"), TaskID: q.Get("task_id"), All: q.Get("all") == "1"}
 	// Absent or not a number: 0, the default.
 	in.SinceMinutes, _ = strconv.Atoi(q.Get("since_minutes"))
 	in.Limit, _ = strconv.Atoi(q.Get("limit"))

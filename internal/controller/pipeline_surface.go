@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/pipeline"
@@ -51,12 +52,12 @@ const pipelineListLimit = 50
 // its steps and, for a failed run, the failing step's digest; else the recent runs of a
 // project (target a project), a repo (target a repo, or repo= within the project), or
 // the whole hub (no target), newest first.
-func (s *FleetService) inspectPipeline(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectPipeline(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	pipes := s.hub.mods.pipelines
 	if pipes == nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub runs no pipelines"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub runs no pipelines"}
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind, Repo: req.Repo}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind, Repo: req.Repo}
 	if req.Target != "" {
 		if run, err := pipes.Get(ctx, req.Target); err == nil {
 			applyPage(&res, protocol.PageText(s.hub.pipelineRunText(ctx, run), req.MaxLines, req.Offset))
@@ -70,19 +71,19 @@ func (s *FleetService) inspectPipeline(ctx context.Context, req InspectRequest) 
 		} else if id, err := s.store.ResolveID(ctx, ids.Repo, req.Target); err == nil {
 			f.RepoID = id
 		} else {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no pipeline run, project or repo " + req.Target}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no pipeline run, project or repo " + req.Target}
 		}
 	}
 	if req.Repo != "" {
 		repo, err := s.resolveRepoInProject(ctx, f.ProjectID, req.Repo)
 		if err != nil {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no repo " + req.Repo}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no repo " + req.Repo}
 		}
 		res.Repo, f.RepoID = repo.Name, repo.ID
 	}
 	runs, err := pipes.List(ctx, f)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	if len(runs) == 0 {
 		res.MaxLines, res.Offset, res.Note = protocol.ClampInspectMaxLines(req.MaxLines), req.Offset, "no pipeline runs"

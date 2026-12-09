@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
@@ -38,10 +39,10 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	var sess *mcp.ClientSession
 	client := mcp.NewClient(&mcp.Implementation{Name: "autopilot-orchestrator", Version: "1.0"}, &mcp.ClientOptions{
 		ResourceUpdatedHandler: func(hctx context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
-			if req.Params.URI != PulseResourceURI {
+			if req.Params.URI != fleetapi.PulseResourceURI {
 				return
 			}
-			if res, err := sess.ReadResource(hctx, &mcp.ReadResourceParams{URI: PulseResourceURI}); err == nil && len(res.Contents) > 0 {
+			if res, err := sess.ReadResource(hctx, &mcp.ReadResourceParams{URI: fleetapi.PulseResourceURI}); err == nil && len(res.Contents) > 0 {
 				mu.Lock()
 				pulses = append(pulses, res.Contents[0].Text)
 				mu.Unlock()
@@ -53,7 +54,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sess.Close()
-	if err := sess.Subscribe(ctx, &mcp.SubscribeParams{URI: PulseResourceURI}); err != nil {
+	if err := sess.Subscribe(ctx, &mcp.SubscribeParams{URI: fleetapi.PulseResourceURI}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,7 +85,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !stRunning.Play || stRunning.State != AutopilotStatePlaying || stRunning.Counts.Running != 1 || stRunning.Counts.Dispatchable != 0 {
+	if !stRunning.Play || stRunning.State != fleetapi.AutopilotStatePlaying || stRunning.Counts.Running != 1 || stRunning.Counts.Dispatchable != 0 {
 		t.Fatalf("unexpected running state: %+v", stRunning)
 	}
 
@@ -126,7 +127,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stDone.Play || stDone.State != AutopilotStateFinished || stDone.Counts.Dispatchable != 0 || stDone.Counts.Running != 0 || stDone.Counts.AwaitingDecision != 0 || stDone.Counts.Review != 1 {
+	if stDone.Play || stDone.State != fleetapi.AutopilotStateFinished || stDone.Counts.Dispatchable != 0 || stDone.Counts.Running != 0 || stDone.Counts.AwaitingDecision != 0 || stDone.Counts.Review != 1 {
 		t.Fatalf("unexpected finished state: %+v", stDone)
 	}
 
@@ -237,7 +238,7 @@ func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
 		t.Fatalf("fleet pause must block autopilot dispatch, got %d opens", len(got))
 	}
 	stA, _ := th.h.ProjectAutopilotState(ctx, projA.ID)
-	if stA.Play || !stA.FleetPaused || stA.State != AutopilotStatePaused {
+	if stA.Play || !stA.FleetPaused || stA.State != fleetapi.AutopilotStatePaused {
 		t.Fatalf("expected Alpha paused while fleet paused, got %+v", stA)
 	}
 
@@ -259,7 +260,7 @@ func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
 		t.Fatalf("expected Beta issue still ready, got %s", curB.Status)
 	}
 	stB, _ := th.h.ProjectAutopilotState(ctx, projB.ID)
-	if stB.Play || !stB.AutopilotPaused || !stB.Global || stB.State != AutopilotStatePaused {
+	if stB.Play || !stB.AutopilotPaused || !stB.Global || stB.State != fleetapi.AutopilotStatePaused {
 		t.Fatalf("expected Beta explicitly paused under global=true, got %+v", stB)
 	}
 }
@@ -309,13 +310,13 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 
 	// GET /api/projects/{id}/autopilot (works with SID too).
 	code, ap0 := doReq(http.MethodGet, "/api/projects/"+projSID+"/autopilot", "")
-	if code != http.StatusOK || ap0["play"] != false || ap0["state"] != string(AutopilotStatePaused) {
+	if code != http.StatusOK || ap0["play"] != false || ap0["state"] != string(fleetapi.AutopilotStatePaused) {
 		t.Fatalf("GET project autopilot = %d %v", code, ap0)
 	}
 
 	// POST /api/projects/{id}/autopilot {"play": true} (user via UI/REST).
 	code, ap1 := doReq(http.MethodPost, "/api/projects/"+projID+"/autopilot", `{"play":true}`)
-	if code != http.StatusOK || ap1["play"] != true || ap1["state"] != string(AutopilotStatePlaying) {
+	if code != http.StatusOK || ap1["play"] != true || ap1["state"] != string(fleetapi.AutopilotStatePlaying) {
 		t.Fatalf("POST project autopilot play=true = %d %v", code, ap1)
 	}
 
@@ -325,7 +326,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 		t.Fatalf("PUT /api/settings autopilot_global = %d %v", code, setResp)
 	}
 	code, fleetAP := doReq(http.MethodGet, "/api/autopilot", "")
-	if code != http.StatusOK || fleetAP["global"] != true || fleetAP["state"] != string(AutopilotStatePlaying) {
+	if code != http.StatusOK || fleetAP["global"] != true || fleetAP["state"] != string(fleetapi.AutopilotStatePlaying) {
 		t.Fatalf("GET /api/autopilot = %d %v", code, fleetAP)
 	}
 
@@ -352,17 +353,17 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("MCP control autopilot_pause failed: err=%v res=%+v", err, res)
 	}
-	var mcpState AutopilotProjectState
+	var mcpState fleetapi.AutopilotProjectState
 	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &mcpState); err != nil {
 		t.Fatal(err)
 	}
-	if mcpState.Play || !mcpState.AutopilotPaused || mcpState.State != AutopilotStatePaused {
+	if mcpState.Play || !mcpState.AutopilotPaused || mcpState.State != fleetapi.AutopilotStatePaused {
 		t.Fatalf("unexpected MCP pause result: %+v", mcpState)
 	}
 
 	// Orchestrator-attributed call (mirrors per-chat orchestrator MCP context).
 	cmdCtx := audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator)
-	if _, err := srv.Hub().Autopilot(cmdCtx, AutopilotInput{Project: projSID, Action: "play"}); err != nil {
+	if _, err := srv.Hub().Autopilot(cmdCtx, fleetapi.AutopilotInput{Project: projSID, Action: "play"}); err != nil {
 		t.Fatalf("orchestrator autopilot play: %v", err)
 	}
 	// Global autopilot state reflected in fleet_status summary via MCP.
@@ -373,11 +374,11 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 	if err != nil || resStatus.IsError {
 		t.Fatalf("MCP fleet_status failed: err=%v res=%+v", err, resStatus)
 	}
-	var sumOut FleetSummaryResult
+	var sumOut fleetapi.FleetSummaryResult
 	if err := json.Unmarshal([]byte(resStatus.Content[0].(*mcp.TextContent).Text), &sumOut); err != nil {
 		t.Fatal(err)
 	}
-	if sumOut.Autopilot != AutopilotStatePlaying {
+	if sumOut.Autopilot != fleetapi.AutopilotStatePlaying {
 		t.Fatalf("unexpected MCP fleet_status autopilot state: %+v", sumOut)
 	}
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
@@ -190,7 +191,7 @@ func TestFleetStatusSummary20MachineTokenBudgetAndDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := th.svc.FleetStatusView(ctx, FleetStatusInput{})
+	res, err := th.svc.FleetStatusView(ctx, fleetapi.FleetStatusInput{})
 	if err != nil {
 		t.Fatalf("FleetStatusView summary: %v", err)
 	}
@@ -203,18 +204,18 @@ func TestFleetStatusSummary20MachineTokenBudgetAndDetail(t *testing.T) {
 	if tokens > fleetStatus20MachineMaxToken {
 		t.Fatalf("20-machine fleet_status summary = %d tokens, exceeds budget %d", tokens, fleetStatus20MachineMaxToken)
 	}
-	sum := res.(FleetSummaryResult)
+	sum := res.(fleetapi.FleetSummaryResult)
 	if sum.Total != 20 || len(sum.Groups) == 0 || len(sum.Directives) != 1 {
 		t.Fatalf("unexpected summary: %+v", sum)
 	}
 
 	// detail=machines with machine filter returns per-machine facts.
-	mRes, err := th.svc.FleetStatusView(ctx, FleetStatusInput{Machine: "node-01"})
+	mRes, err := th.svc.FleetStatusView(ctx, fleetapi.FleetStatusInput{Machine: "node-01"})
 	if err != nil {
 		t.Fatalf("FleetStatusView machine: %v", err)
 	}
 	mMap := mRes.(map[string]any)
-	rows := mMap["machines"].([]MachineDetailRow)
+	rows := mMap["machines"].([]fleetapi.MachineDetailRow)
 	if len(rows) != 1 || rows[0].WorkerName != "node-01" || rows[0].Facts == nil || rows[0].Facts.RAMTotalMB != 64*1024 {
 		t.Fatalf("unexpected machine detail: %+v", rows)
 	}
@@ -226,24 +227,24 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. manage_work: create_project + add_repo + batch create issues with blocked_by, repos, hints
-	projRes, err := th.svc.ManageWork(ctx, ManageWorkInput{
+	projRes, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "create_project",
-		Items:  []WorkItemInput{{Title: "Billing"}},
+		Items:  []fleetapi.WorkItemInput{{Title: "Billing"}},
 	})
 	if err != nil || len(projRes.Results) != 1 {
 		t.Fatalf("create_project: %v %+v", err, projRes)
 	}
-	repoRes, err := th.svc.ManageWork(ctx, ManageWorkInput{
+	repoRes, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "add_repo",
-		Items:  []WorkItemInput{{Project: "Billing", Title: "api", RemoteURL: "https://example.com/billing-api.git"}},
+		Items:  []fleetapi.WorkItemInput{{Project: "Billing", Title: "api", RemoteURL: "https://example.com/billing-api.git"}},
 	})
 	if err != nil || len(repoRes.Results) != 1 {
 		t.Fatalf("add_repo: %v %+v", err, repoRes)
 	}
 
-	createRes, err := th.svc.ManageWork(ctx, ManageWorkInput{
+	createRes, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "create",
-		Items: []WorkItemInput{
+		Items: []fleetapi.WorkItemInput{
 			{
 				Project:    "Billing",
 				Title:      "Add refresh endpoint",
@@ -269,7 +270,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	t2SID := createRes.Results[1].(map[string]any)["sid"].(string)
 
 	// 2. backlog shows projects/repos and issues with blockers.
-	bl, err := th.svc.Backlog(ctx, BacklogInput{Project: "Billing"})
+	bl, err := th.svc.Backlog(ctx, fleetapi.BacklogInput{Project: "Billing"})
 	if err != nil {
 		t.Fatalf("backlog: %v", err)
 	}
@@ -290,9 +291,9 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	}
 
 	// 3. manage_work update + requeue + cancel
-	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{
+	if _, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "update",
-		Items:  []WorkItemInput{{ID: t1SID, Priority: "P1", Agent: "claude", Model: "sonnet", Machine: "box1"}},
+		Items:  []fleetapi.WorkItemInput{{ID: t1SID, Priority: "P1", Agent: "claude", Model: "sonnet", Machine: "box1"}},
 	}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -300,50 +301,50 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 		t.Fatalf("update top-level hints: %+v err=%v", tk.Hints, err)
 	}
 	// Switching agent without a new model clears the previous agent's model hint.
-	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{
+	if _, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "update",
-		Items:  []WorkItemInput{{ID: t1SID, Agent: "agy"}},
+		Items:  []fleetapi.WorkItemInput{{ID: t1SID, Agent: "agy"}},
 	}); err != nil {
 		t.Fatalf("update agent switch: %v", err)
 	}
 	if tk, err := th.st.GetIssue(ctx, t1ID); err != nil || tk.Hints.Agent != "agy" || tk.Hints.Model != "" {
 		t.Fatalf("update agent switch hints: %+v err=%v", tk.Hints, err)
 	}
-	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{
+	if _, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "requeue",
-		Items:  []WorkItemInput{{ID: t1SID, Note: "retry"}},
+		Items:  []fleetapi.WorkItemInput{{ID: t1SID, Note: "retry"}},
 	}); err != nil {
 		t.Fatalf("requeue: %v", err)
 	}
-	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{
+	if _, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "cancel",
-		Items:  []WorkItemInput{{ID: t2SID, Note: "superseded"}},
+		Items:  []fleetapi.WorkItemInput{{ID: t2SID, Note: "superseded"}},
 	}); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
 
 	// 4. control: autopilot play/pause and refuse-on-/mcp for resume/undrain
-	if _, err := th.svc.Control(ctx, ControlInput{Scope: "project", Target: "Billing", Action: "autopilot_play"}, nil); err != nil {
+	if _, err := th.svc.Control(ctx, fleetapi.ControlInput{Scope: "project", Target: "Billing", Action: "autopilot_play"}, nil); err != nil {
 		t.Fatalf("control autopilot_play: %v", err)
 	}
-	if _, err := th.svc.Control(ctx, ControlInput{Scope: "project", Target: "Billing", Action: "autopilot_pause"}, nil); err != nil {
+	if _, err := th.svc.Control(ctx, fleetapi.ControlInput{Scope: "project", Target: "Billing", Action: "autopilot_pause"}, nil); err != nil {
 		t.Fatalf("control autopilot_pause: %v", err)
 	}
-	if _, err := th.svc.Control(ctx, ControlInput{Scope: "fleet", Action: "pause"}, nil); err != nil {
+	if _, err := th.svc.Control(ctx, fleetapi.ControlInput{Scope: "fleet", Action: "pause"}, nil); err != nil {
 		t.Fatalf("control fleet pause: %v", err)
 	}
-	if _, err := th.svc.Control(ctx, ControlInput{Scope: "fleet", Action: "resume"}, nil); err == nil {
+	if _, err := th.svc.Control(ctx, fleetapi.ControlInput{Scope: "fleet", Action: "resume"}, nil); err == nil {
 		t.Fatal("expected control fleet resume without confirm to refuse")
 	}
-	if _, err := th.svc.Control(ctx, ControlInput{Scope: "machine", Target: "box", Action: "undrain"}, nil); err == nil {
+	if _, err := th.svc.Control(ctx, fleetapi.ControlInput{Scope: "machine", Target: "box", Action: "undrain"}, nil); err == nil {
 		t.Fatal("expected control machine undrain without confirm to refuse")
 	}
 
 	// 5. memory save & recall
-	if _, err := th.svc.Memory(ctx, MemoryInput{Action: "save", Scope: "fleet", Key: "k1", Summary: "remember this"}); err != nil {
+	if _, err := th.svc.Memory(ctx, fleetapi.MemoryInput{Action: "save", Scope: "fleet", Key: "k1", Summary: "remember this"}); err != nil {
 		t.Fatalf("memory save: %v", err)
 	}
-	rec, err := th.svc.Memory(ctx, MemoryInput{Action: "recall", Scope: "fleet"})
+	rec, err := th.svc.Memory(ctx, fleetapi.MemoryInput{Action: "recall", Scope: "fleet"})
 	if err != nil {
 		t.Fatalf("memory recall: %v", err)
 	}
@@ -352,11 +353,11 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	}
 
 	// 6. inspect kind=events and kind=audit
-	evRes, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindEvents})
+	evRes, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindEvents})
 	if err != nil || !strings.Contains(evRes.Text, "events") {
 		t.Fatalf("inspect events: %v %+v", err, evRes)
 	}
-	auRes, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindAudit})
+	auRes, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindAudit})
 	if err != nil || !strings.Contains(auRes.Text, "events") {
 		t.Fatalf("inspect audit: %v %+v", err, auRes)
 	}
@@ -481,9 +482,9 @@ func TestManageWorkRefusesProjectAndRepoVerifyCmd(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	for _, in := range []ManageWorkInput{
-		{Action: "create_project", Items: []WorkItemInput{{Title: "Billing", VerifyCmd: "go test ./..."}}},
-		{Action: "add_repo", Items: []WorkItemInput{{Title: "api", RemoteURL: "https://example.com/api.git", VerifyCmd: "go test ./..."}}},
+	for _, in := range []fleetapi.ManageWorkInput{
+		{Action: "create_project", Items: []fleetapi.WorkItemInput{{Title: "Billing", VerifyCmd: "go test ./..."}}},
+		{Action: "add_repo", Items: []fleetapi.WorkItemInput{{Title: "api", RemoteURL: "https://example.com/api.git", VerifyCmd: "go test ./..."}}},
 	} {
 		_, err := th.svc.ManageWork(ctx, in)
 		if err == nil || !strings.Contains(err.Error(), "verify_cmd belongs to an issue") {

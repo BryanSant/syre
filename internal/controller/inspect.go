@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -43,56 +44,10 @@ func eachChatEvent(ctx context.Context, st store.Store, chatID string, fn func(s
 	}
 }
 
-// InspectRequest is one page of an issue/task artifact, task result, recent events, or audit log.
-type InspectRequest struct {
-	Target   string               `json:"target,omitempty" jsonschema:"Issue, task, or machine id/sid (optional for events/audit)"`
-	Kind     protocol.InspectKind `json:"kind" jsonschema:"digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, or profile (work profiles of the target's work key, or of a work key given as target)"`
-	Repo     string               `json:"repo,omitempty" jsonschema:"Repo name when issue has multiple bindings"`
-	Path     string               `json:"path,omitempty" jsonschema:"Relative path (required for file, optional for diff/diff_stat)"`
-	MaxLines int                  `json:"max_lines,omitempty" jsonschema:"Lines per page (default 200, max 2000)"`
-	Offset   int                  `json:"offset,omitempty" jsonschema:"Line offset (use next_offset when truncated)"`
-}
-
-// InspectResult is one capped page. NextOffset is the offset to pass for the next page.
-type InspectResult struct {
-	Target     string               `json:"target"`
-	Kind       protocol.InspectKind `json:"kind"`
-	TaskID     string               `json:"task_id,omitempty"`
-	TaskSID    string               `json:"task_sid,omitempty"`
-	IssueID    string               `json:"issue_id,omitempty"`
-	Repo       string               `json:"repo,omitempty"`
-	Path       string               `json:"path,omitempty"`
-	WorkerID   string               `json:"worker_id,omitempty"`
-	Text       string               `json:"text"`
-	Truncated  bool                 `json:"truncated"`
-	Offset     int                  `json:"offset"`
-	NextOffset int                  `json:"next_offset,omitempty"`
-	MaxLines   int                  `json:"max_lines"`
-	Note       string               `json:"note,omitempty"`
-}
-
-// InspectBackend is the control-plane surface MCP registers inspect against.
-type InspectBackend interface {
-	Inspect(ctx context.Context, req InspectRequest) (InspectResult, error)
-}
-
-// inspectFailure is an inspect error with the HTTP status the REST handler should use.
-type inspectFailure struct {
-	Status int
-	Msg    string
-}
-
-func (e *inspectFailure) Error() string {
-	if e == nil {
-		return ""
-	}
-	return e.Msg
-}
-
 // Inspect returns one capped page of an issue or task artifact. digest and transcript
 // come from the hub. diff, diff_stat, file, stderr, and log are read from the daemon
 // that ran the work, which enforces the byte cap.
-func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) Inspect(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	req.Target = strings.TrimSpace(req.Target)
 	req.Kind = protocol.InspectKind(strings.ToLower(strings.TrimSpace(string(req.Kind))))
 	req.Repo = strings.TrimSpace(req.Repo)
@@ -127,24 +82,24 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		protocol.InspectKindDiff, protocol.InspectKindDiffStat, protocol.InspectKindFile, protocol.InspectKindStderr, protocol.InspectKindLog:
 		return s.inspectRun(ctx, req)
 	}
-	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
+	return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
 }
 
 // noRun is the failure for a run artifact of an issue that never ran.
-var noRun = &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
+var noRun = &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
 
 // inspectRun answers the kinds about one run of an issue or task: its placement,
 // result, digest and transcript from the hub; its diff, files, stderr and log from the
 // daemon that ran it.
-func (s *FleetService) inspectRun(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectRun(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	if req.Target == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
 	}
 	task, issueID, err := s.resolveInspectTarget(ctx, req.Target)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{
+	res := fleetapi.InspectResult{
 		Target:   req.Target,
 		Kind:     req.Kind,
 		TaskID:   task.ID,
@@ -161,54 +116,54 @@ func (s *FleetService) inspectRun(ctx context.Context, req InspectRequest) (Insp
 		return s.inspectDigest(ctx, req, res, task, issueID), nil
 	case protocol.InspectKindTranscript:
 		if task.ID == "" && issueID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
 		}
 		return s.inspectTranscript(ctx, req, res, task, issueID)
 	case protocol.InspectKindResult:
 		if task.ID == "" {
-			return InspectResult{}, noRun
+			return fleetapi.InspectResult{}, noRun
 		}
 		tr, rErr := s.GetTaskResult(ctx, task.ID, false, 0)
 		if rErr != nil {
-			return InspectResult{}, rErr
+			return fleetapi.InspectResult{}, rErr
 		}
 		if err := pageJSON(&res, tr, req); err != nil {
-			return InspectResult{}, err
+			return fleetapi.InspectResult{}, err
 		}
 		return res, nil
 	case protocol.InspectKindDiff, protocol.InspectKindDiffStat, protocol.InspectKindFile:
 		if task.ID == "" {
-			return InspectResult{}, noRun
+			return fleetapi.InspectResult{}, noRun
 		}
 		if task.CheckoutsCleanedAt != nil {
 			msg := "checkout was cleaned up"
 			if req.Repo != "" {
 				msg = "checkout for " + req.Repo + " was cleaned up"
 			}
-			return InspectResult{}, &inspectFailure{Status: http.StatusConflict, Msg: msg}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusConflict, Msg: msg}
 		}
 		wt, wErr := pickCheckout(task.Checkouts, req.Repo)
 		if wErr != nil {
-			return InspectResult{}, wErr
+			return fleetapi.InspectResult{}, wErr
 		}
 		res.Repo = wt.RepoName
 		if req.Kind == protocol.InspectKindFile && req.Path == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "path is required for kind file"}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "path is required for kind file"}
 		}
 		if strings.TrimSpace(wt.Path) == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded"}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded"}
 		}
 		return s.fetchEdge(ctx, res, task.WorkerID, "", wt.Path, req)
 	case protocol.InspectKindStderr:
 		if task.ID == "" {
-			return InspectResult{}, noRun
+			return fleetapi.InspectResult{}, noRun
 		}
 		cs, ok, cErr := s.inspectChat(ctx, task, issueID)
 		if cErr != nil {
-			return InspectResult{}, cErr
+			return fleetapi.InspectResult{}, cErr
 		}
 		if !ok || cs.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no retained stderr for this session"}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no retained stderr for this session"}
 		}
 		workerID := task.WorkerID
 		if cs.WorkerID != "" {
@@ -218,18 +173,18 @@ func (s *FleetService) inspectRun(ctx context.Context, req InspectRequest) (Insp
 		return s.fetchEdge(ctx, res, workerID, cs.ID, "", req)
 	case protocol.InspectKindLog:
 		if task.ID == "" {
-			return InspectResult{}, noRun
+			return fleetapi.InspectResult{}, noRun
 		}
 		return s.fetchEdge(ctx, res, task.WorkerID, "", "", req)
 	case protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindAttempts,
 		protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident,
 		protocol.InspectKindSnapshot, protocol.InspectKindBlame, protocol.InspectKindRunbook:
 	}
-	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("inspect kind %q is not about a run", req.Kind)}
+	return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("inspect kind %q is not about a run", req.Kind)}
 }
 
-func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (InspectResult, error) {
-	in := RecentEventsInput{Limit: req.MaxLines}
+func (s *FleetService) inspectEvents(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
+	in := fleetapi.RecentEventsInput{Limit: req.MaxLines}
 	if req.Target != "" {
 		taskID := ids.Resolve(ctx, s.store, ids.Task, req.Target)
 		if _, err := s.store.GetTask(ctx, taskID); err == nil {
@@ -247,17 +202,17 @@ func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (I
 	}
 	evRes, err := s.hub.RecentEvents(ctx, in, chat)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	if err := pageJSON(&res, evRes, req); err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	return res, nil
 }
 
-func (s *FleetService) inspectAudit(ctx context.Context, req InspectRequest) (InspectResult, error) {
-	in := ListAuditInput{Limit: req.MaxLines}
+func (s *FleetService) inspectAudit(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
+	in := fleetapi.ListAuditInput{Limit: req.MaxLines}
 	if req.Target != "" {
 		taskID := ids.Resolve(ctx, s.store, ids.Task, req.Target)
 		if _, err := s.store.GetTask(ctx, taskID); err == nil {
@@ -273,11 +228,11 @@ func (s *FleetService) inspectAudit(ctx context.Context, req InspectRequest) (In
 	}
 	auRes, err := s.ListAudit(ctx, in)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	if err := pageJSON(&res, auRes, req); err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	return res, nil
 }
@@ -309,7 +264,7 @@ func (s *FleetService) resolveInspectTarget(ctx context.Context, target string) 
 	return tasks[0], tk.ID, nil
 }
 
-func (s *FleetService) inspectDigest(ctx context.Context, req InspectRequest, res InspectResult, task store.Task, issueID string) InspectResult {
+func (s *FleetService) inspectDigest(ctx context.Context, req fleetapi.InspectRequest, res fleetapi.InspectResult, task store.Task, issueID string) fleetapi.InspectResult {
 	text := ""
 	if strings.TrimSpace(task.DigestJSON) != "" {
 		var d protocol.RunDigest
@@ -333,18 +288,18 @@ func (s *FleetService) inspectDigest(ctx context.Context, req InspectRequest, re
 	return res
 }
 
-func (s *FleetService) inspectTranscript(ctx context.Context, req InspectRequest, res InspectResult, task store.Task, issueID string) (InspectResult, error) {
+func (s *FleetService) inspectTranscript(ctx context.Context, req fleetapi.InspectRequest, res fleetapi.InspectResult, task store.Task, issueID string) (fleetapi.InspectResult, error) {
 	cs, ok, err := s.inspectChat(ctx, task, issueID)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	if !ok || cs.ID == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
 	}
 	r := &transcriptReader{ctx: ctx, store: s.store, chatID: cs.ID}
 	page := protocol.PageReader(r, req.MaxLines, req.Offset)
 	if r.err != nil {
-		return InspectResult{}, r.err
+		return fleetapi.InspectResult{}, r.err
 	}
 	applyPage(&res, page)
 	return res, nil
@@ -508,7 +463,7 @@ func flattenLine(s string) string {
 
 func pickCheckout(wts []store.TaskCheckout, repo string) (store.TaskCheckout, error) {
 	if len(wts) == 0 {
-		return store.TaskCheckout{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded"}
+		return store.TaskCheckout{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded"}
 	}
 	repo = strings.TrimSpace(repo)
 	if repo == "" {
@@ -519,19 +474,19 @@ func pickCheckout(wts []store.TaskCheckout, repo string) (store.TaskCheckout, er
 		for _, w := range wts {
 			names = append(names, w.RepoName)
 		}
-		return store.TaskCheckout{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "repo is required when several bindings exist: " + strings.Join(names, ", ")}
+		return store.TaskCheckout{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "repo is required when several bindings exist: " + strings.Join(names, ", ")}
 	}
 	for _, w := range wts {
 		if strings.EqualFold(w.RepoName, repo) {
 			return w, nil
 		}
 	}
-	return store.TaskCheckout{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded for repo " + repo}
+	return store.TaskCheckout{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded for repo " + repo}
 }
 
-func (s *FleetService) fetchEdge(ctx context.Context, res InspectResult, workerID, chatID, workdir string, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) fetchEdge(ctx context.Context, res fleetapi.InspectResult, workerID, chatID, workdir string, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	if s.hub == nil || strings.TrimSpace(workerID) == "" || !s.hub.IsWorkerConnected(workerID) {
-		return InspectResult{}, offlineFailure(ctx, s.hub, workerID)
+		return fleetapi.InspectResult{}, offlineFailure(ctx, s.hub, workerID)
 	}
 	rpcCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -546,20 +501,20 @@ func (s *FleetService) fetchEdge(ctx context.Context, res InspectResult, workerI
 	})
 	if err != nil {
 		if errors.Is(err, errWorkerNotConnected) {
-			return InspectResult{}, offlineFailure(ctx, s.hub, workerID)
+			return fleetapi.InspectResult{}, offlineFailure(ctx, s.hub, workerID)
 		}
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	page, err := protocol.DecodePayload[protocol.ArtifactFetchResult](env)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	if page.Error != "" {
 		status := http.StatusBadRequest
 		if strings.Contains(page.Error, "cleaned up") {
 			status = http.StatusConflict
 		}
-		return InspectResult{}, &inspectFailure{Status: status, Msg: page.Error}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: status, Msg: page.Error}
 	}
 	res.Text = page.Text
 	res.Truncated = page.Truncated
@@ -576,18 +531,18 @@ func (s *FleetService) fetchEdge(ctx context.Context, res InspectResult, workerI
 func offlineFailure(ctx context.Context, h *Hub, workerID string) error {
 	workerID = strings.TrimSpace(workerID)
 	if workerID == "" || h == nil {
-		return &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "the machine that ran this is offline"}
+		return &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "the machine that ran this is offline"}
 	}
 	label := h.workerLabel(ctx, workerID)
 	if label == "" || label == "(none)" {
-		return &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "the machine that ran this is offline"}
+		return &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "the machine that ran this is offline"}
 	}
-	return &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "machine " + label + " is offline"}
+	return &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "machine " + label + " is offline"}
 }
 
 // pageJSON pages v as indented JSON: one value or field per line, so paging by
 // line under the byte cap never cuts a record mid-JSON and later pages are not empty.
-func pageJSON(res *InspectResult, v any, req InspectRequest) error {
+func pageJSON(res *fleetapi.InspectResult, v any, req fleetapi.InspectRequest) error {
 	b, err := json.Marshal(v, protocol.JSONOptions, jsontext.WithIndent("  "))
 	if err != nil {
 		return err
@@ -596,7 +551,7 @@ func pageJSON(res *InspectResult, v any, req InspectRequest) error {
 	return nil
 }
 
-func applyPage(res *InspectResult, page protocol.TextPage) {
+func applyPage(res *fleetapi.InspectResult, page protocol.TextPage) {
 	res.Text = page.Text
 	res.Truncated = page.Truncated
 	res.Offset = page.Offset
@@ -609,7 +564,7 @@ func (s *Server) handleGetIssueInspect(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	maxLines, _ := strconv.Atoi(q.Get("max_lines"))
 	offset, _ := strconv.Atoi(q.Get("offset"))
-	res, err := s.service.Inspect(r.Context(), InspectRequest{
+	res, err := s.service.Inspect(r.Context(), fleetapi.InspectRequest{
 		Target:   r.PathValue("id"),
 		Kind:     protocol.InspectKind(q.Get("kind")),
 		Repo:     q.Get("repo"),
@@ -618,7 +573,7 @@ func (s *Server) handleGetIssueInspect(w http.ResponseWriter, r *http.Request) {
 		Offset:   offset,
 	})
 	if err != nil {
-		var fail *inspectFailure
+		var fail *fleetapi.InspectFailure
 		if errors.As(err, &fail) && fail.Status != 0 {
 			hubapi.WriteJSON(w, fail.Status, map[string]string{"error": fail.Msg})
 			return

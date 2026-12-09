@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func createQueuedTask(t *testing.T, st store.Store, id string, sel WorkerSelector, pinned bool) {
+func createQueuedTask(t *testing.T, st store.Store, id string, sel fleetapi.WorkerSelector, pinned bool) {
 	t.Helper()
 	selJSON, _ := json.Marshal(sel)
 	payJSON, _ := json.Marshal(protocol.TaskStartPayload{
@@ -51,7 +52,7 @@ func TestQueuedTaskWithoutStartSpecIsSkipped(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	createQueuedTask(t, th.st, "t-spec", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-spec", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(context.Background())
 
 	starts := startedTaskIDs(t, fw.drain(protocol.MsgTaskStart, 500*time.Millisecond))
@@ -78,7 +79,7 @@ func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
 
 	const n = 25
 	for i := 0; i < n; i++ {
-		createQueuedTask(t, th.st, fmt.Sprintf("task-%02d", i), WorkerSelector{}, false)
+		createQueuedTask(t, th.st, fmt.Sprintf("task-%02d", i), fleetapi.WorkerSelector{}, false)
 	}
 
 	var wg sync.WaitGroup
@@ -128,8 +129,8 @@ func TestQueuedTaskKeepsSelectorConstraints(t *testing.T) {
 
 	linux := th.connectWorker(t, testWorkerInfo("w-linux", "linux-box"), nil, "w-linux")
 
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{OS: "darwin", RequiredTools: map[string]string{"postgres": "18"}},
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{OS: "darwin", RequiredTools: map[string]string{"postgres": "18"}},
 		Agent:          "mock",
 		RepoPath:       "/repo",
 		Prompt:         "needs postgres on a mac",
@@ -170,7 +171,7 @@ func TestQueuedPayloadSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	noCheckout := false
 	timeout := 123
-	res, err := th1.svc.DispatchTask(ctx, DispatchRequest{
+	res, err := th1.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 		Agent:          "mock",
 		Model:          "mock-large",
 		SessionKind:    "chat",
@@ -220,8 +221,8 @@ func TestFailedDispatchRevertsToQueued(t *testing.T) {
 	th := newTestHub(t)
 	installStuckWorker(t, th, "w-stuck")
 
-	createQueuedTask(t, th.st, "t-free", WorkerSelector{}, false)
-	createQueuedTask(t, th.st, "t-pinned", WorkerSelector{WorkerID: "w-stuck"}, true)
+	createQueuedTask(t, th.st, "t-free", fleetapi.WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-pinned", fleetapi.WorkerSelector{WorkerID: "w-stuck"}, true)
 	th.h.SchedulePending(context.Background())
 
 	free := mustTask(t, th.st, "t-free")
@@ -246,7 +247,7 @@ func TestDirectDispatchSendFailureQueuesTask(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	installStuckWorker(t, th, "w-stuck")
-	res, err := th.svc.DispatchTask(context.Background(), DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "x"})
+	res, err := th.svc.DispatchTask(context.Background(), fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +265,7 @@ func TestRequeuedTaskMovesToDifferentWorker(t *testing.T) {
 	ctx := context.Background()
 
 	a := th.connectWorker(t, testWorkerInfo("w-a", "box-a"), nil, "w-a")
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 		Agent: "mock", RepoPath: "/repo", Prompt: "survive", OrphanPolicy: protocol.OrphanPolicyRequeue,
 	})
 	if err != nil {
@@ -295,8 +296,8 @@ func TestPinnedRequeueWaitsForItsWorker(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	a := th.connectWorker(t, testWorkerInfo("w-a", "box-a"), nil, "w-a")
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-a"},
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-a"},
 		Agent:          "mock", RepoPath: "/repo", Prompt: "only on a", OrphanPolicy: protocol.OrphanPolicyRequeue,
 	})
 	if err != nil {

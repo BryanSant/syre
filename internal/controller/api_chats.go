@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -580,8 +581,8 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 // executorSurfaceProfile resolves the hub-enforced MCP capability profile for an
 // Orchestrator/Executor chat session. Policy/capability restrictions shape the advertised
 // MCP tools directly on the hub while preserving per-chat identity, scope, and confirmations.
-func (h *Hub) executorSurfaceProfile(ctx context.Context, _ store.ChatSession) SurfaceProfile {
-	var p SurfaceProfile
+func (h *Hub) executorSurfaceProfile(ctx context.Context, _ store.ChatSession) fleetapi.SurfaceProfile {
+	var p fleetapi.SurfaceProfile
 	if h.orchestratorPolicyWrites(ctx) == policyWritesNone {
 		p.DisableSetPolicy = true
 	}
@@ -615,7 +616,7 @@ func (h *Hub) addChatTools(p chatToolProvider) { h.chatTools = append(h.chatTool
 //     ask_user, answer_question, escalate_to_human, and human-control tools.
 func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	issueID := h.chatIssueID(context.Background(), cs)
-	var profile SurfaceProfile
+	var profile fleetapi.SurfaceProfile
 	if cs.FleetTools {
 		profile = h.executorSurfaceProfile(context.Background(), cs)
 	}

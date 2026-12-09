@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -491,31 +492,31 @@ const AuditAgentSetupSet = "agent_setup.set"
 // A binding changes what runs (mode, profile, MCP servers and secrets), so under
 // orchestrator_policy_writes=confirm it is the user's to make; otherwise it is
 // applied, audited and recorded in the fleet timeline.
-func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error) {
+func (h *Hub) setPolicyAgentSetup(ctx context.Context, in fleetapi.SetPolicyInput) (fleetapi.SetPolicyResult, error) {
 	if in.Constraints == nil {
-		return SetPolicyResult{}, errors.New("constraints.agent_setup or constraints.agent_profile is required")
+		return fleetapi.SetPolicyResult{}, errors.New("constraints.agent_setup or constraints.agent_profile is required")
 	}
 	mode := protocol.AgentSetupMode(strings.ToLower(strings.TrimSpace(in.Constraints.AgentSetup)))
 	if mode != "" && !protocol.IsValidAgentSetupMode(string(mode)) {
-		return SetPolicyResult{}, fmt.Errorf("invalid agent_setup mode %q (want managed, layered, or host_specific)", mode)
+		return fleetapi.SetPolicyResult{}, fmt.Errorf("invalid agent_setup mode %q (want managed, layered, or host_specific)", mode)
 	}
 	profileRef := strings.TrimSpace(in.Constraints.AgentProfile)
 	if mode == "" && profileRef == "" {
-		return SetPolicyResult{}, errors.New("constraints.agent_setup or constraints.agent_profile is required")
+		return fleetapi.SetPolicyResult{}, errors.New("constraints.agent_setup or constraints.agent_profile is required")
 	}
 	if profileRef != "" {
 		rec, err := h.store.GetAgentProfile(ctx, profileRef)
 		if err != nil {
-			return SetPolicyResult{}, fmt.Errorf("agent profile %q not found", profileRef)
+			return fleetapi.SetPolicyResult{}, fmt.Errorf("agent profile %q not found", profileRef)
 		}
 		profileRef = rec.ID
 	}
 	scopeType, scopeID, err := h.agentSetupScope(ctx, in.Target)
 	if err != nil {
-		return SetPolicyResult{}, err
+		return fleetapi.SetPolicyResult{}, err
 	}
 	if h.orchestratorPolicyWrites(ctx) == policyWritesConfirm {
-		return SetPolicyResult{}, errors.New("orchestrator_policy_writes is confirm: agent.setup is the user's to change; ask the user to set it in Settings")
+		return fleetapi.SetPolicyResult{}, errors.New("orchestrator_policy_writes is confirm: agent.setup is the user's to change; ask the user to set it in Settings")
 	}
 	b := store.AgentSetupBinding{
 		ScopeType: scopeType,
@@ -527,7 +528,7 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 	causedBy := h.orchestratorPolicyCause(ctx)
 	ctx = cause.With(context.WithoutCancel(ctx), causedBy)
 	if err := h.store.UpsertAgentSetupBinding(ctx, b); err != nil {
-		return SetPolicyResult{}, err
+		return fleetapi.SetPolicyResult{}, err
 	}
 	msg := fmt.Sprintf("%s set agent.setup on %s/%s: mode=%s profile=%s", textutil.Capitalize(cause.DescribeActor(causedBy)), scopeType, scopeID, mode, profileRef)
 	if r := strings.TrimSpace(in.Reason); r != "" {
@@ -540,7 +541,7 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 	}
 	h.recordFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindAction, Action: AuditAgentSetupSet, WorkerID: workerID, Summary: msg, MetaJSON: meta})
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditAgentSetupSet, WorkerID: workerID, Message: msg, MetaJSON: meta})
-	return SetPolicyResult{Message: msg}, nil
+	return fleetapi.SetPolicyResult{Message: msg}, nil
 }
 
 // agentSetupScope resolves a set_policy agent.setup target to an existing scope:

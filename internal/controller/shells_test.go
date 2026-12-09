@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -57,7 +58,7 @@ func shellHub(t *testing.T) (*chatServer, *fakeWorker, *fakeWorker, string) {
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
 	browser := cs.dialBrowser(t)
-	res, err := cs.svc.DispatchTask(context.Background(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/repo", Prompt: "build it"})
+	res, err := cs.svc.DispatchTask(context.Background(), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/repo", Prompt: "build it"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -37,7 +38,7 @@ func TestSessionActivityFlowsToBrowsersFromItsHostOnly(t *testing.T) {
 	w2 := th.connectWorker(t, testWorkerInfo("w-2", "two"), nil, "w-2")
 	browser := th.dialBrowser(t)
 
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/repo", Prompt: "do SYR-2Q0CH"})
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/repo", Prompt: "do SYR-2Q0CH"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +161,8 @@ func TestHeartbeatReportsLoadToBrowsers(t *testing.T) {
 	for time.Now().Before(deadline) {
 		env := browser.expect(protocol.MsgFleetUpdate, time.Until(deadline))
 		p, _ := protocol.DecodePayload[struct {
-			Kind   string           `json:"kind"`
-			Worker WorkerStatusView `json:"worker"`
+			Kind   string                    `json:"kind"`
+			Worker fleetapi.WorkerStatusView `json:"worker"`
 		}](env)
 		// The fake worker's first heartbeat (testHeartbeat, sent right after hello) is
 		// broadcast after the hub stores its vitals, so its update can reach a browser
@@ -194,7 +195,7 @@ func TestActivitySummaryShortensPathsAgainstTheCheckout(t *testing.T) {
 	ctx := context.Background()
 	w := th.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")
 	browser := th.dialBrowser(t)
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/home/dev/wc", Prompt: "count words"})
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/home/dev/wc", Prompt: "count words"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestActivitySettlementFlowsPreservesAcrossDetailAndClearsOnResume(t *testin
 	ctx := context.Background()
 	w := th.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")
 	browser := th.dialBrowser(t)
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/home/dev/wc", Prompt: "run"})
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/home/dev/wc", Prompt: "run"})
 	if err != nil {
 		t.Fatal(err)
 	}

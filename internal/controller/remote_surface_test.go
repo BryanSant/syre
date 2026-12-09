@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -24,7 +25,7 @@ func TestRemoteFleetClientManageWorkKeepsEveryInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	cli := NewRemoteFleetClient(e.api.URL, auditAdminTok)
-	res, err := cli.ManageWork(ctx, ManageWorkInput{Action: "create", Items: []WorkItemInput{{
+	res, err := cli.ManageWork(ctx, fleetapi.ManageWorkInput{Action: "create", Items: []fleetapi.WorkItemInput{{
 		Title: "Remote", Kind: store.IssueKindFeature, Status: store.IssueStatusBacklog,
 		Acceptance: []string{"it works"}, BlockedBy: []string{blocker.ID}, Repos: []string{"remote"}, Agent: "claude",
 	}}})
@@ -57,7 +58,7 @@ func TestRemoteFleetClientManageWorkKeepsEveryInput(t *testing.T) {
 
 	// Undoing what the user did needs the user's confirmation, which a remote client
 	// cannot give.
-	_, err = cli.Control(ctx, ControlInput{Scope: "fleet", Action: "resume"}, nil)
+	_, err = cli.Control(ctx, fleetapi.ControlInput{Scope: "fleet", Action: "resume"}, nil)
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
 		t.Fatalf("remote fleet resume: err = %v, want 403", err)

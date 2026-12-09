@@ -10,6 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -107,15 +108,15 @@ const incidentTargetMsg = "inspect kind=incident needs a target: a project or an
 
 // inspectIncident answers inspect kind=incident: one incident with its timeline (target
 // an incident's id or sid), else a project's open incidents (target the project).
-func (s *FleetService) inspectIncident(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectIncident(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	incs := s.hub.mods.incidents
 	if incs == nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub has no incidents"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub has no incidents"}
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	target := strings.TrimSpace(req.Target)
 	if target == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: incidentTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: incidentTargetMsg}
 	}
 	if inc, err := incs.Get(ctx, target); err == nil {
 		applyPage(&res, protocol.PageText(s.hub.incidentText(ctx, incs, inc), req.MaxLines, req.Offset))
@@ -123,11 +124,11 @@ func (s *FleetService) inspectIncident(ctx context.Context, req InspectRequest) 
 	}
 	p, err := incs.FindProject(ctx, target)
 	if err != nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no incident or project " + target}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no incident or project " + target}
 	}
 	list, err := incs.List(ctx, incident.Filter{ProjectID: p.ID, States: []incident.State{incident.StateOpen}, Limit: incidentListLimit + 1})
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	applyPage(&res, protocol.PageText(incidentListText(list), req.MaxLines, req.Offset))
 	return res, nil

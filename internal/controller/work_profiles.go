@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -187,9 +188,9 @@ type workProfilesView struct {
 
 // inspectProfile serves inspect kind=profile: target is an issue or task (its work key)
 // or a work key itself (it contains "/").
-func (s *FleetService) inspectProfile(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectProfile(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	if req.Target == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue, task or work key"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue, task or work key"}
 	}
 	key, target := "", req.Target
 	if strings.Contains(req.Target, "/") {
@@ -197,15 +198,15 @@ func (s *FleetService) inspectProfile(ctx context.Context, req InspectRequest) (
 	}
 	key, list, err := s.WorkProfiles(ctx, key, target)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	text := "No attempts of work key " + key + " have ended yet: its profile is unknown."
 	if len(list) > 0 {
 		// A struct, not a map: json v2 doesn't order map keys, and a page must be stable.
 		b, err := json.Marshal(workProfilesView{WorkKey: key, Profiles: list}, protocol.JSONOptions)
 		if err != nil {
-			return InspectResult{}, err
+			return fleetapi.InspectResult{}, err
 		}
 		text = string(b)
 	}

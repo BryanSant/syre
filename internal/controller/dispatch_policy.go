@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/placement"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -21,19 +22,6 @@ const (
 	epicAffinityScoreActive = 1.0
 	epicAffinityScoreRecent = 0.8
 )
-
-// EpicAffinityExplain summarizes the epic machine affinity factor for ExplainPlacement
-// and placement logs (SYR-RMP1P).
-type EpicAffinityExplain struct {
-	Enabled        bool     `json:"enabled"`
-	EpicID         string   `json:"epic_id,omitempty"`
-	EpicSID        string   `json:"epic_sid,omitempty"`
-	PreferredIDs   []string `json:"preferred_worker_ids,omitempty"`
-	PreferredNames []string `json:"preferred_worker_names,omitempty"`
-	Matched        bool     `json:"matched,omitzero"`
-	Bonus          float64  `json:"bonus,omitzero"`
-	Reason         string   `json:"reason,omitempty"`
-}
 
 func (h *Hub) fleetDispatchUnit(ctx context.Context) string {
 	if h == nil || h.store == nil {
@@ -418,8 +406,8 @@ func (p epicAffinityPlan) score(w store.Worker) float64 {
 	return p.workerScores[w.ID]
 }
 
-func (p epicAffinityPlan) explain(chosen store.Worker, ok bool) *EpicAffinityExplain {
-	ex := &EpicAffinityExplain{
+func (p epicAffinityPlan) explain(chosen store.Worker, ok bool) *fleetapi.EpicAffinityExplain {
+	ex := &fleetapi.EpicAffinityExplain{
 		Enabled:        p.enabled,
 		EpicID:         p.epicID,
 		EpicSID:        p.epicSID,

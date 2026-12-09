@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -25,7 +26,7 @@ func breakGlassSetup(t *testing.T) (*chatServer, *fakeWorker) {
 
 func requestPolicyOverride(t *testing.T, cs *chatServer, minutes int) store.Override {
 	t.Helper()
-	o, err := cs.h.createOverride(orchestratorCtx("c-orchestrator"), "c-orchestrator", requestOverrideInput{
+	o, err := cs.h.createOverride(orchestratorCtx("c-orchestrator"), "c-orchestrator", fleetapi.RequestOverrideInput{
 		Scope: store.OverrideScopePolicy, Target: "box", Rules: []string{"allowed_work"},
 		DurationMinutes: minutes, Reason: "the release build must run on box tonight",
 	})
@@ -45,7 +46,7 @@ func TestPolicyOverrideNeedsApprovalAndExpires(t *testing.T) {
 	if o.Status != store.OverridePending || !strings.Contains(o.Consequences, "allowed_work") {
 		t.Fatalf("request: %+v", o)
 	}
-	createQueuedTask(t, cs.st, "t-bg", WorkerSelector{}, false)
+	createQueuedTask(t, cs.st, "t-bg", fleetapi.WorkerSelector{}, false)
 	cs.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("dispatched before the user approved the override")
@@ -75,7 +76,7 @@ func TestPolicyOverrideNeedsApprovalAndExpires(t *testing.T) {
 	// Past its end the rule applies again, before and after the expiry pass.
 	after := time.Now().Add(31 * time.Minute)
 	cs.h.setDirectiveClock(func() time.Time { return after })
-	createQueuedTask(t, cs.st, "t-late", WorkerSelector{}, false)
+	createQueuedTask(t, cs.st, "t-late", fleetapi.WorkerSelector{}, false)
 	cs.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("dispatched after the override's end")
@@ -123,7 +124,7 @@ func TestOverrideSelfApproveSetting(t *testing.T) {
 	if o.Status != store.OverrideApproved || !strings.Contains(o.DecidedBy, "orchestrator") {
 		t.Fatalf("self-approved: %+v", o)
 	}
-	createQueuedTask(t, cs.st, "t-self", WorkerSelector{}, false)
+	createQueuedTask(t, cs.st, "t-self", fleetapi.WorkerSelector{}, false)
 	cs.h.SchedulePending(ctx)
 	expectTaskStarts(t, fw, "t-self")
 	evs, _ := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{Kind: EventKindOverride, Limit: 10})
@@ -140,7 +141,7 @@ func TestPolicyOverrideRulesValidated(t *testing.T) {
 	t.Parallel()
 	cs, _ := breakGlassSetup(t)
 	for _, rules := range [][]string{nil, {"bedtime"}} {
-		if _, err := cs.h.createOverride(orchestratorCtx("c"), "c", requestOverrideInput{
+		if _, err := cs.h.createOverride(orchestratorCtx("c"), "c", fleetapi.RequestOverrideInput{
 			Scope: store.OverrideScopePolicy, Target: "box", Rules: rules, DurationMinutes: 5, Reason: "x",
 		}); err == nil {
 			t.Fatalf("rules %v accepted", rules)
@@ -163,7 +164,7 @@ func TestSessionOverrideTargetIsTaskOrChat(t *testing.T) {
 	task, _ := cs.st.GetTask(ctx, "t-held")
 	chat, _ := cs.st.GetChatSession(ctx, "c-held")
 	request := func(target string) (store.Override, error) {
-		return cs.h.createOverride(orchestratorCtx("c-orch"), "c-orch", requestOverrideInput{
+		return cs.h.createOverride(orchestratorCtx("c-orch"), "c-orch", fleetapi.RequestOverrideInput{
 			Scope: store.OverrideScopeSession, Target: target, DurationMinutes: 10, Reason: "the fix must land tonight",
 		})
 	}

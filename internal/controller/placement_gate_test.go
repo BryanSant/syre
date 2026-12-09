@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -30,7 +31,7 @@ var gatePaths = []gatePath{
 	{name: "dispatch_pty", run: dispatchGateWork},
 	{name: "dispatch_chat", chat: true, run: dispatchGateWork},
 	{name: "queued_task", run: func(t *testing.T, th *testHub) (string, func() bool) {
-		createQueuedTask(t, th.st, "t-gate", WorkerSelector{}, false)
+		createQueuedTask(t, th.st, "t-gate", fleetapi.WorkerSelector{}, false)
 		th.h.SchedulePending(context.Background())
 		return "t-gate", func() bool { return mustTask(t, th.st, "t-gate").Status != protocol.TaskStatusQueued }
 	}},
@@ -58,7 +59,7 @@ var gatePaths = []gatePath{
 // dispatchGateWork dispatches the Orchestrator's one-shot prompt at once (DispatchTask):
 // a PTY task, or an agent chat on a machine that runs the agent as one.
 func dispatchGateWork(t *testing.T, th *testHub) (string, func() bool) {
-	res, err := th.svc.DispatchTask(context.Background(), DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
+	res, err := th.svc.DispatchTask(context.Background(), fleetapi.DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestPlacementGateSameDecisionOnEveryPath(t *testing.T) {
 				ref, started := p.run(t, th)
 				// A later pass agrees with the first answer.
 				th.h.SchedulePending(context.Background())
-				res, err := th.svc.Inspect(context.Background(), InspectRequest{Target: ref, Kind: protocol.InspectKindPlacement})
+				res, err := th.svc.Inspect(context.Background(), fleetapi.InspectRequest{Target: ref, Kind: protocol.InspectKindPlacement})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -262,7 +263,7 @@ func TestPlacementGatePersonAndAutomatic(t *testing.T) {
 	user := store.Cause{Actor: store.ActorUser, Source: store.SourceUI, ActorID: "tester", Confidence: store.ConfidenceCertain}
 	queueAs := func(t *testing.T, th *testHub, id string, causedBy *store.Cause) {
 		t.Helper()
-		createQueuedTask(t, th.st, id, WorkerSelector{}, false)
+		createQueuedTask(t, th.st, id, fleetapi.WorkerSelector{}, false)
 		if causedBy != nil {
 			// The task as a person queued it: DispatchTask stores its cause.
 			if _, err := th.st.UpdateTaskStatus(context.Background(), id, protocol.TaskStatusQueued, "", "", nil, *causedBy); err != nil {
@@ -288,11 +289,11 @@ func TestPlacementGatePersonAndAutomatic(t *testing.T) {
 		if err := th.st.SetWorkerPolicy(context.Background(), "w1", `{"share_pct":0}`); err != nil {
 			t.Fatal(err)
 		}
-		auto, err := th.svc.DispatchTask(context.Background(), DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
+		auto, err := th.svc.DispatchTask(context.Background(), fleetapi.DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
 		if err != nil || auto.Status != protocol.TaskStatusQueued {
 			t.Fatalf("automatic dispatch: %+v %v", auto, err)
 		}
-		mine, err := th.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
+		mine, err := th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
 		if err != nil || mine.Status == protocol.TaskStatusQueued {
 			t.Fatalf("the user's dispatch: %+v %v", mine, err)
 		}
@@ -311,7 +312,7 @@ func TestPlacementGatePersonAndAutomatic(t *testing.T) {
 		t.Parallel()
 		th, _ := setup(t, 1)
 		occupyChat(t, th)
-		mine, err := th.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
+		mine, err := th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "mock", Prompt: "do it", RepoPath: "/repo"})
 		if err != nil || mine.Status != protocol.TaskStatusQueued {
 			t.Fatalf("the user's dispatch on a full machine: %+v %v", mine, err)
 		}

@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -177,7 +178,7 @@ func (s *Server) handleSaveTask(w http.ResponseWriter, r *http.Request) {
 		Line:  0,
 		Count: protocol.ScrollbackMaxLines,
 	})
-	var failure *inspectFailure
+	var failure *fleetapi.InspectFailure
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})

@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -48,9 +49,9 @@ func expectWhere(t *testing.T, fw *fakeWorker, msgType string, timeout time.Dura
 
 // startTask dispatches a mock task pinned to workerID and waits for its task.start; the
 // fake worker then reports it running.
-func startTask(t *testing.T, svc *FleetService, fw *fakeWorker, ctx context.Context, workerID, prompt string, mutate func(*DispatchRequest)) store.Task {
+func startTask(t *testing.T, svc *FleetService, fw *fakeWorker, ctx context.Context, workerID, prompt string, mutate func(*fleetapi.DispatchRequest)) store.Task {
 	t.Helper()
-	req := DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: workerID}, Agent: "mock", RepoPath: "/tmp", Prompt: prompt, Mode: protocol.TaskModeOneshot}
+	req := fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: workerID}, Agent: "mock", RepoPath: "/tmp", Prompt: prompt, Mode: protocol.TaskModeOneshot}
 	if mutate != nil {
 		mutate(&req)
 	}
@@ -169,7 +170,7 @@ func TestCauseRecordedOnEveryTaskTransition(t *testing.T) {
 	}
 
 	// Queued work placed later: the scheduler did it.
-	res2, err := th.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w2"}, Agent: "mock", RepoPath: "/tmp", Prompt: "later"})
+	res2, err := th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w2"}, Agent: "mock", RepoPath: "/tmp", Prompt: "later"})
 	if err != nil || res2.Status != protocol.TaskStatusQueued {
 		t.Fatalf("queued dispatch: %+v %v", res2, err)
 	}
@@ -311,7 +312,7 @@ func TestDrainAndPauseBlockDispatchAndSurviveRestart(t *testing.T) {
 	if _, err := th.h.DrainWorker(userCtx(), "w1", true); err != nil {
 		t.Fatal(err)
 	}
-	res, err := th.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "x"})
+	res, err := th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "x"})
 	if err != nil || res.Status != protocol.TaskStatusQueued {
 		t.Fatalf("dispatch to drained: %+v %v", res, err)
 	}
@@ -340,7 +341,7 @@ func TestDrainAndPauseBlockDispatchAndSurviveRestart(t *testing.T) {
 		tk := mustTask(t, th.st, res.TaskID)
 		return tk.Status == protocol.TaskStatusSuspended && tk.SuspendedBy == store.SuspendedByPause
 	})
-	if _, err := th.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{Agent: "mock", RepoPath: "/tmp", Prompt: "more"}); err == nil || !strings.Contains(err.Error(), "paused") {
+	if _, err := th.svc.DispatchTask(orchestratorCtx("orch"), fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/tmp", Prompt: "more"}); err == nil || !strings.Contains(err.Error(), "paused") {
 		t.Fatalf("orchestrator dispatch while paused: %v", err)
 	}
 	// Queued work stays queued while paused.
@@ -391,7 +392,7 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	w := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
-	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
+	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *fleetapi.DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
 
 	// The user stops nginx in a Syre terminal, unrequested: nginx on box is held.
 	w.send(protocol.MsgOperatorCommand, operatorCmd(term.ID, "sudo systemctl stop nginx", 0))
@@ -403,19 +404,19 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 	}
 
 	// The orchestrator may not touch nginx there...
-	_, err := cs.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx and check the logs"})
+	_, err := cs.svc.DispatchTask(orchestratorCtx("orch"), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx and check the logs"})
 	if err == nil || !strings.Contains(err.Error(), "on hold") || !strings.Contains(err.Error(), "ask the user") || !strings.Contains(err.Error(), hd.SID) {
 		t.Fatalf("orchestrator dispatch on held resource: %v", err)
 	}
 	// ...but unrelated work is fine, and the user can do anything.
-	if _, err := cs.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "run the unit tests"}); err != nil {
+	if _, err := cs.svc.DispatchTask(orchestratorCtx("orch"), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "run the unit tests"}); err != nil {
 		t.Fatalf("unrelated dispatch refused: %v", err)
 	}
-	if _, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
+	if _, err := cs.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
 		t.Fatalf("user dispatch refused: %v", err)
 	}
 	// No automatic restart of work mentioning the held resource, while unrelated restarts proceed.
-	orphan := startTask(t, cs.svc, w, userCtx(), "w1", "serve nginx", func(r *DispatchRequest) { r.OrphanPolicy = protocol.OrphanPolicyRequeue })
+	orphan := startTask(t, cs.svc, w, userCtx(), "w1", "serve nginx", func(r *fleetapi.DispatchRequest) { r.OrphanPolicy = protocol.OrphanPolicyRequeue })
 	if cs.h.requeueOrphan(context.Background(), mustTask(t, cs.st, orphan.ID), "requeued") {
 		t.Fatal("orphan requeued despite the hold")
 	}
@@ -436,7 +437,7 @@ func TestHoldsRefuseAutomaticActionsUntilReleased(t *testing.T) {
 	if code != 200 || !strings.Contains(string(raw), `"released_at"`) {
 		t.Fatalf("release: %d %s", code, raw)
 	}
-	if _, err := cs.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
+	if _, err := cs.svc.DispatchTask(orchestratorCtx("orch"), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: "restart nginx"}); err != nil {
 		t.Fatalf("dispatch after release: %v", err)
 	}
 	evs, _ := cs.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindHold})
@@ -564,7 +565,7 @@ func TestOperatorCommandIngestion(t *testing.T) {
 	w := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	other := th.connectWorker(t, testWorkerInfo("w2", "box2"), nil, "w2")
 	b := th.dialBrowser(t)
-	term := startTask(t, th.svc, w, userCtx(), "w1", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
+	term := startTask(t, th.svc, w, userCtx(), "w1", "", func(r *fleetapi.DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
 
 	// A start report alone records nothing (the effect is judged when it ends).
 	start := operatorCmd(term.ID, "docker stop web", 0)
@@ -604,7 +605,7 @@ func TestOperatorCommandIngestion(t *testing.T) {
 	other.send(protocol.MsgOperatorCommand, operatorCmd(term.ID, "systemctl stop redis", 0))
 	// Each connection's messages are handled in order: a command w2 may report, sent after
 	// the refused one, shows the refused one was handled; w1's postgres report is its last.
-	barrier := startTask(t, th.svc, other, userCtx(), "w2", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
+	barrier := startTask(t, th.svc, other, userCtx(), "w2", "", func(r *fleetapi.DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
 	other.send(protocol.MsgOperatorCommand, operatorCmd(barrier.ID, "git status", 0))
 	waitFor(t, 10*time.Second, "w2's own command recorded", func() bool {
 		evs, _ := th.st.ListEvents(context.Background(), barrier.ID, 0, 50)
@@ -682,7 +683,7 @@ func TestRequestUserActionResolvedByTerminalCommand(t *testing.T) {
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
 	chat, open, _ := openChat(t, cs, w, b, nil)
-	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
+	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *fleetapi.DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
 	tok := strings.TrimPrefix(open.MCPServers[0].Headers["Authorization"], "Bearer ")
 	sess, err := connectChatMCP(t, w.mcpURL(open.MCPServers[0]), tok)
 	if err != nil {
@@ -868,7 +869,7 @@ func TestEventDeliveryToOrchestratorAndNextTurnNote(t *testing.T) {
 	finishTurn(chat.ID, p2.TurnID)
 
 	// The user stops nginx in a Syre terminal on box.
-	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
+	term := startTask(t, cs.svc, w, userCtx(), "w1", "", func(r *fleetapi.DispatchRequest) { r.SessionKind, r.Mode = "terminal", protocol.TaskModeInteractive })
 	w.send(protocol.MsgOperatorCommand, operatorCmd(term.ID, "sudo systemctl stop nginx", 0))
 
 	// (a) The orchestrator gets a turn with a concise system note.

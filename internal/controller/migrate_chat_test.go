@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -317,14 +318,14 @@ func TestMigrateIssueChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 
 	// The next dispatch of the work key goes to the larger class.
 	code, raw := r.api(t, "POST", "/api/placement/explain", map[string]any{"agent": "mock", "repo_path": "~", "prompt": "again", "work_key": nt.WorkKey})
-	var ex DispatchResult
+	var ex fleetapi.DispatchResult
 	if code != 200 || json.Unmarshal(raw, &ex) != nil || ex.Placement == nil {
 		t.Fatalf("explain: %d %s", code, raw)
 	}
 	if ex.Placement.WorkerID != r.b || len(ex.Placement.Detail.Rules) != 1 || ex.Placement.Detail.Rules[0].ID != rule.ID {
 		t.Fatalf("explain: on %s, rules %+v", ex.Placement.WorkerID, ex.Placement.Detail.Rules)
 	}
-	next, err := r.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", RepoPath: "~", Prompt: "WAIT_INPUT", WorkKey: nt.WorkKey})
+	next, err := r.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "mock", RepoPath: "~", Prompt: "WAIT_INPUT", WorkKey: nt.WorkKey})
 	if err != nil || next.WorkerID != r.b {
 		t.Fatalf("next dispatch: %+v %v", next, err)
 	}
@@ -451,7 +452,7 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	// The retry goes through the orchestrator's manage_work action=migrate, by issue.
 	mctx, cancel := context.WithTimeout(audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator), 2*time.Minute)
 	defer cancel()
-	out, err := r.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: tk.SID, Machine: "big", Note: "small is out of memory"}}})
+	out, err := r.svc.ManageWork(mctx, fleetapi.ManageWorkInput{Action: "migrate", Items: []fleetapi.WorkItemInput{{ID: tk.SID, Machine: "big", Note: "small is out of memory"}}})
 	if err != nil {
 		t.Fatalf("retry: %v", err)
 	}

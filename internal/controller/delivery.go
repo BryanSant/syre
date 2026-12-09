@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -603,46 +604,9 @@ func (h *Hub) initNotesCursor(ctx context.Context, cs *store.ChatSession) {
 
 // --- recent_events ----------------------------------------------------------------------
 
-// RecentEventsInput is the recent_events MCP tool input.
-type RecentEventsInput struct {
-	Machine      string `json:"machine,omitempty" jsonschema:"Only events on this machine (id, sid m… or name)"`
-	TaskID       string `json:"task_id,omitempty" jsonschema:"Only events about this task (id or sid t…)"`
-	SinceMinutes int    `json:"since_minutes,omitzero" jsonschema:"How far back to look (default 120)"`
-	Limit        int    `json:"limit,omitzero" jsonschema:"Maximum events (default 25, max 200)"`
-	All          bool   `json:"all,omitzero" jsonschema:"Include routine status changes (default: only user actions, holds, requests, vetoes and failures)"`
-}
-
-// RecentEventsResult is the recent_events MCP tool output.
-type RecentEventsResult struct {
-	Events []RecentEvent `json:"events"`
-	// ActiveHolds lists holds in effect on the selected scope.
-	ActiveHolds []string `json:"active_holds,omitempty"`
-	// OpenRequests lists requests still waiting for the user.
-	OpenRequests []string `json:"open_requests,omitempty"`
-	Paused       bool     `json:"paused,omitzero"`
-}
-
-// RecentEvent is one event as agents see it.
-type RecentEvent struct {
-	ID         int64  `json:"id"`
-	At         string `json:"at"`
-	Kind       string `json:"kind"`
-	Action     string `json:"action,omitempty"`
-	Actor      string `json:"actor"`
-	Source     string `json:"source,omitempty"`
-	Confidence string `json:"confidence"`
-	Machine    string `json:"machine,omitempty"`
-	Task       string `json:"task,omitempty"`
-	Chat       string `json:"chat,omitempty"`
-	Summary    string `json:"summary"`
-	RequestID  string `json:"request_id,omitempty"`
-	CommandID  string `json:"command_id,omitempty"`
-	HoldID     string `json:"hold_id,omitempty"`
-}
-
 // RecentEvents answers recent_events. forChat, when set, restricts the default view to
 // events that concern that chat (its machine, itself, or everything for the orchestrator).
-func (h *Hub) RecentEvents(ctx context.Context, in RecentEventsInput, forChat *store.ChatSession) (RecentEventsResult, error) {
+func (h *Hub) RecentEvents(ctx context.Context, in fleetapi.RecentEventsInput, forChat *store.ChatSession) (fleetapi.RecentEventsResult, error) {
 	limit := in.Limit
 	if limit <= 0 {
 		limit = 25
@@ -665,7 +629,7 @@ func (h *Hub) RecentEvents(ctx context.Context, in RecentEventsInput, forChat *s
 	}
 	evs, err := h.store.ListFleetEvents(ctx, f)
 	if err != nil {
-		return RecentEventsResult{}, err
+		return fleetapi.RecentEventsResult{}, err
 	}
 	names := map[string]string{}
 	if ws, err := h.store.ListWorkers(ctx); err == nil {
@@ -673,14 +637,14 @@ func (h *Hub) RecentEvents(ctx context.Context, in RecentEventsInput, forChat *s
 			names[w.ID] = w.Name
 		}
 	}
-	out := RecentEventsResult{Events: []RecentEvent{}, Paused: h.fleetPaused(ctx)}
+	out := fleetapi.RecentEventsResult{Events: []fleetapi.RecentEvent{}, Paused: h.fleetPaused(ctx)}
 	for _, e := range evs {
 		if forChat != nil && f.WorkerID == "" && f.TaskID == "" && !in.All {
 			if !forChat.FleetTools && e.ChatID != forChat.ID && e.WorkerID != forChat.WorkerID {
 				continue
 			}
 		}
-		out.Events = append(out.Events, RecentEvent{
+		out.Events = append(out.Events, fleetapi.RecentEvent{
 			ID: e.ID, At: e.CreatedAt.Local().Format(time.RFC3339), Kind: e.Kind, Action: e.Action,
 			Actor: e.Cause.Actor, Source: e.Cause.Source, Confidence: e.Cause.Confidence,
 			Machine: names[e.WorkerID], Task: e.TaskID, Chat: e.ChatID, Summary: e.Summary,

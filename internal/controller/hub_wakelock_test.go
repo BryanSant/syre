@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
 )
@@ -25,7 +26,7 @@ func decodeWake(t *testing.T, env protocol.Envelope) protocol.HostWakeLockPayloa
 }
 
 // expectWorkerWake waits for a fleet.update whose worker wake_lock satisfies pred.
-func expectWorkerWake(t *testing.T, browser *fakeWorker, workerID string, pred func(*WorkerWakeLockView) bool) WorkerWakeLockView {
+func expectWorkerWake(t *testing.T, browser *fakeWorker, workerID string, pred func(*fleetapi.WorkerWakeLockView) bool) fleetapi.WorkerWakeLockView {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for {
@@ -35,8 +36,8 @@ func expectWorkerWake(t *testing.T, browser *fakeWorker, workerID string, pred f
 				continue
 			}
 			var p struct {
-				Kind   string           `json:"kind"`
-				Worker WorkerStatusView `json:"worker"`
+				Kind   string                    `json:"kind"`
+				Worker fleetapi.WorkerStatusView `json:"worker"`
 			}
 			if err := json.Unmarshal(env.Payload, &p); err != nil || p.Kind != "worker" || p.Worker.ID != workerID {
 				continue
@@ -46,7 +47,7 @@ func expectWorkerWake(t *testing.T, browser *fakeWorker, workerID string, pred f
 			}
 		case <-deadline:
 			t.Fatalf("no fleet.update for %s with the expected wake_lock", workerID)
-			return WorkerWakeLockView{}
+			return fleetapi.WorkerWakeLockView{}
 		}
 	}
 }
@@ -59,7 +60,7 @@ func TestHubFleetWakeLockRoutesAndBroadcasts(t *testing.T) {
 	w2 := th.connectWorker(t, testWorkerInfo("w2", "beta"), nil, "w2")
 	w1.send(protocol.MsgHostWakeLockState, protocol.HostWakeLockState{Method: "caffeinate"})
 	w2.send(protocol.MsgHostWakeLockState, protocol.HostWakeLockState{Method: "systemd-inhibit"})
-	expectWorkerWake(t, browser, "w1", func(v *WorkerWakeLockView) bool { return v != nil && v.Method == "caffeinate" && !v.Active })
+	expectWorkerWake(t, browser, "w1", func(v *fleetapi.WorkerWakeLockView) bool { return v != nil && v.Method == "caffeinate" && !v.Active })
 	// No desired state yet: the first report must not trigger a request.
 	if got := w1.drain(protocol.MsgHostWakeLock, 200*time.Millisecond); len(got) != 0 {
 		t.Fatalf("unexpected host.wakelock before any request: %d", len(got))
@@ -75,7 +76,7 @@ func TestHubFleetWakeLockRoutesAndBroadcasts(t *testing.T) {
 		}
 	}
 	w1.send(protocol.MsgHostWakeLockState, protocol.HostWakeLockState{Active: true, Method: "caffeinate", Reason: "night run"})
-	v := expectWorkerWake(t, browser, "w1", func(v *WorkerWakeLockView) bool { return v != nil && v.Active })
+	v := expectWorkerWake(t, browser, "w1", func(v *fleetapi.WorkerWakeLockView) bool { return v != nil && v.Active })
 	if v.Desired == nil || !*v.Desired || v.Method != "caffeinate" {
 		t.Fatalf("view = %+v", v)
 	}

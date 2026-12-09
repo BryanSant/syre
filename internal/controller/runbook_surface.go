@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/deploy"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook"
@@ -106,7 +107,7 @@ const runbookRequestMsg = "apply_runbook needs project, repo (the repo whose .sy
 // runbookRequest answers manage_work action=apply_runbook: it asks for a repo's latest
 // runbook in an environment. It never approves one: an application that waits for a
 // person says so.
-func (s *FleetService) runbookRequest(ctx context.Context, item WorkItemInput) (any, error) {
+func (s *FleetService) runbookRequest(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
 	books := s.hub.mods.runbooks
 	if books == nil {
 		return nil, errors.New("this hub has no runbooks")
@@ -143,23 +144,23 @@ const runbookTargetMsg = "inspect kind=runbook needs a target: a project or an a
 
 // inspectRunbook answers inspect kind=runbook: a project's runbooks one line each, or an
 // application with each target's steps.
-func (s *FleetService) inspectRunbook(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectRunbook(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	books := s.hub.mods.runbooks
 	if books == nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub has no runbooks"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub has no runbooks"}
 	}
 	target := strings.TrimSpace(req.Target)
 	if target == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: runbookTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: runbookTargetMsg}
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	if a, err := books.Application(ctx, target); err == nil {
 		applyPage(&res, protocol.PageText(runbookApplicationText(books.View(ctx, a)), req.MaxLines, req.Offset))
 		return res, nil
 	}
 	list, err := books.Runbooks(ctx, target)
 	if err != nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no runbook application or project " + target}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no runbook application or project " + target}
 	}
 	applyPage(&res, protocol.PageText(runbookListText(list), req.MaxLines, req.Offset))
 	return res, nil

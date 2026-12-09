@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -24,8 +25,8 @@ func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *te
 	reportKept(t, cs.h, w, "w-chat-1", claudeAccount("claude", true))
 
 	execCtx := cause.WithChatOrigin(cause.With(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: "c-exec-root"}), "c-exec-root", true)
-	res, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-chat-1"},
+	res, err := cs.svc.DispatchTask(execCtx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-chat-1"},
 		Agent:          "claude",
 		RepoPath:       "/repo",
 		Title:          "Fix flaky test",
@@ -90,8 +91,8 @@ func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *te
 	}
 
 	// Terminal/shell dispatches still use PTY (task.start).
-	shellRes, err := cs.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-chat-1"},
+	shellRes, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-chat-1"},
 		Agent:          "shell",
 		SessionKind:    "terminal",
 		Origin:         protocol.TaskOriginDirect,
@@ -147,8 +148,8 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 	}
 
 	execCtx := cause.WithChatOrigin(cause.With(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: parent.ID}), parent.ID, true)
-	resFull, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-full-exec"},
+	resFull, err := cs.svc.DispatchTask(execCtx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-full-exec"},
 		Agent:          "agy",
 		RepoPath:       "/repo",
 		Prompt:         "check git status",
@@ -166,8 +167,8 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 	}
 
 	// Same parent dispatching onto a sandboxed worker must cap at auto.
-	resSand, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-sand-exec"},
+	resSand, err := cs.svc.DispatchTask(execCtx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-sand-exec"},
 		Agent:          "agy",
 		PermissionMode: string(store.PermissionSandboxed),
 		RepoPath:       "/repo",

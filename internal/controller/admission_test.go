@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -16,24 +17,24 @@ func TestAdmissionPacingAndBypass(t *testing.T) {
 
 	// Tight host (32G total, 12G headroom < 50%): second launch within 60s enters pacing.
 	tightHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 12000}
-	lightLoad := &WorkerLoad{Score: 0.25, Cause: capacity.LoadCauseCPU}
+	lightLoad := &fleetapi.WorkerLoad{Score: 0.25, Cause: capacity.LoadCauseCPU}
 
 	tr.recordLaunch("w1", 0, t0)
 	adm := tr.evaluate("w1", 1, 4, tightHR, lightLoad, capacity.UnknownTaskPeakMB, "", t0.Add(20*time.Second))
-	if adm.State != AdmissionPacing || adm.NextAdmitAt == nil {
+	if adm.State != fleetapi.AdmissionPacing || adm.NextAdmitAt == nil {
 		t.Fatalf("expected pacing during warmup, got %+v", adm)
 	}
 
 	// After pace window expires, machine accepts again.
 	adm = tr.evaluate("w1", 1, 4, tightHR, lightLoad, capacity.UnknownTaskPeakMB, "", t0.Add(65*time.Second))
-	if adm.State != AdmissionAccepting {
+	if adm.State != fleetapi.AdmissionAccepting {
 		t.Fatalf("expected accepting after pace window, got %+v", adm)
 	}
 
 	// Plenty of RAM (>50% free) + light load bypasses pacing.
 	plentyHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000}
 	adm = tr.evaluate("w1", 1, 4, plentyHR, lightLoad, capacity.UnknownTaskPeakMB, "", t0.Add(10*time.Second))
-	if adm.State != AdmissionAccepting {
+	if adm.State != fleetapi.AdmissionAccepting {
 		t.Fatalf("expected pacing bypass with >50%% RAM free and light load, got %+v", adm)
 	}
 }
@@ -45,42 +46,42 @@ func TestAdmissionWatermarkHysteresisAndCooldown(t *testing.T) {
 
 	// Hold band on load >= 0.70 even when RAM headroom still fits.
 	hr := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 10000}
-	adm := tr.evaluate("w1", 1, 4, hr, &WorkerLoad{Score: 0.72, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
-	if adm.State != AdmissionHolding {
+	adm := tr.evaluate("w1", 1, 4, hr, &fleetapi.WorkerLoad{Score: 0.72, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	if adm.State != fleetapi.AdmissionHolding {
 		t.Fatalf("load 0.72 should hold, got %+v", adm)
 	}
 
 	// Hold band on RAM headroom < launch reserve.
 	lowHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 2048}
-	adm = tr.evaluate("w1", 0, 4, lowHR, &WorkerLoad{Score: 0.30, Cause: capacity.LoadCauseMem}, capacity.UnknownTaskPeakMB, "", t0)
-	if adm.State != AdmissionHolding {
+	adm = tr.evaluate("w1", 0, 4, lowHR, &fleetapi.WorkerLoad{Score: 0.30, Cause: capacity.LoadCauseMem}, capacity.UnknownTaskPeakMB, "", t0)
+	if adm.State != fleetapi.AdmissionHolding {
 		t.Fatalf("RAM headroom below 3072 MB reserve should hold, got %+v", adm)
 	}
 
 	// Hold band on disk free below survival reserve.
 	lowDisk := -2
 	lowDiskHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000, DiskFreeGB: 3, DiskTotalGB: 500, DiskHeadroomGB: &lowDisk}
-	adm = tr.evaluate("w1", 0, 4, lowDiskHR, &WorkerLoad{Score: 0.10, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
-	if adm.State != AdmissionHolding {
+	adm = tr.evaluate("w1", 0, 4, lowDiskHR, &fleetapi.WorkerLoad{Score: 0.10, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	if adm.State != fleetapi.AdmissionHolding {
 		t.Fatalf("low disk should hold, got %+v", adm)
 	}
 
 	// Shed cooldown takes precedence over everything.
 	until := t0.Add(2 * time.Minute)
 	coolHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000, ShedCooldownUntil: &until}
-	adm = tr.evaluate("w1", 0, 4, coolHR, &WorkerLoad{Score: 0.10, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
-	if adm.State != AdmissionCoolingDown || adm.CooldownUntil == nil {
+	adm = tr.evaluate("w1", 0, 4, coolHR, &fleetapi.WorkerLoad{Score: 0.10, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	if adm.State != fleetapi.AdmissionCoolingDown || adm.CooldownUntil == nil {
 		t.Fatalf("shed cooldown should return cooling_down, got %+v", adm)
 	}
 
 	// Explicit operator throttle limit (explicitCap > 0).
-	adm = tr.evaluate("w1", 4, 4, hr, &WorkerLoad{Score: 0.20, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
-	if adm.State != AdmissionFull {
+	adm = tr.evaluate("w1", 4, 4, hr, &fleetapi.WorkerLoad{Score: 0.20, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	if adm.State != fleetapi.AdmissionFull {
 		t.Fatalf("active == explicitCap should return full, got %+v", adm)
 	}
 	// With explicitCap == 0 (unbounded), load & headroom govern — 10 active on light load accepts.
-	adm = tr.evaluate("w1", 10, 0, hr, &WorkerLoad{Score: 0.20, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
-	if adm.State != AdmissionAccepting {
+	adm = tr.evaluate("w1", 10, 0, hr, &fleetapi.WorkerLoad{Score: 0.20, Cause: capacity.LoadCauseCPU}, capacity.UnknownTaskPeakMB, "", t0)
+	if adm.State != fleetapi.AdmissionAccepting {
 		t.Fatalf("unbounded machine with healthy load/headroom should accept, got %+v", adm)
 	}
 }
@@ -93,32 +94,32 @@ func TestAdmissionLimitsModeSkipsTheEstimates(t *testing.T) {
 	var tr admissionTracker
 	t0 := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	limits := protocol.AdmissionLimits
-	hot := &WorkerLoad{Score: 0.95, Cause: capacity.LoadCauseCPU}
+	hot := &fleetapi.WorkerLoad{Score: 0.95, Cause: capacity.LoadCauseCPU}
 	tr.recordLaunch("w1", 0, t0)
 	for name, hr := range map[string]*capacity.Headroom{
 		"RAM headroom below the launch reserve": {TotalRAMMB: 7168, RAMMB: 100},
 		"tight headroom inside the pace window": {TotalRAMMB: 32768, RAMMB: 12000},
 	} {
-		if adm := tr.evaluate("w1", 1, 4, hr, hot, capacity.UnknownTaskPeakMB, protocol.AdmissionMeasured, t0.Add(time.Second)); adm.State == AdmissionAccepting {
+		if adm := tr.evaluate("w1", 1, 4, hr, hot, capacity.UnknownTaskPeakMB, protocol.AdmissionMeasured, t0.Add(time.Second)); adm.State == fleetapi.AdmissionAccepting {
 			t.Fatalf("%s, load %.2f: measured admission accepted", name, hot.Score)
 		}
-		if adm := tr.evaluate("w1", 1, 4, hr, hot, capacity.UnknownTaskPeakMB, limits, t0.Add(time.Second)); adm.State != AdmissionAccepting {
+		if adm := tr.evaluate("w1", 1, 4, hr, hot, capacity.UnknownTaskPeakMB, limits, t0.Add(time.Second)); adm.State != fleetapi.AdmissionAccepting {
 			t.Fatalf("%s, load %.2f: admission by limits gave %+v, want accepting", name, hot.Score, adm)
 		}
 	}
 
 	hr := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000}
-	if adm := tr.evaluate("w1", 4, 4, hr, hot, capacity.UnknownTaskPeakMB, limits, t0); adm.State != AdmissionFull {
+	if adm := tr.evaluate("w1", 4, 4, hr, hot, capacity.UnknownTaskPeakMB, limits, t0); adm.State != fleetapi.AdmissionFull {
 		t.Fatalf("at its cap: %+v, want full", adm)
 	}
 	lowDisk := -2
 	diskHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000, DiskFreeGB: 3, DiskTotalGB: 500, DiskHeadroomGB: &lowDisk}
-	if adm := tr.evaluate("w1", 0, 4, diskHR, nil, capacity.UnknownTaskPeakMB, limits, t0); adm.State != AdmissionHolding {
+	if adm := tr.evaluate("w1", 0, 4, diskHR, nil, capacity.UnknownTaskPeakMB, limits, t0); adm.State != fleetapi.AdmissionHolding {
 		t.Fatalf("disk below its floor: %+v, want holding", adm)
 	}
 	until := t0.Add(time.Minute)
 	coolHR := &capacity.Headroom{TotalRAMMB: 32768, RAMMB: 20000, ShedCooldownUntil: &until}
-	if adm := tr.evaluate("w1", 0, 4, coolHR, nil, capacity.UnknownTaskPeakMB, limits, t0); adm.State != AdmissionCoolingDown {
+	if adm := tr.evaluate("w1", 0, 4, coolHR, nil, capacity.UnknownTaskPeakMB, limits, t0); adm.State != fleetapi.AdmissionCoolingDown {
 		t.Fatalf("cooling down after a shed: %+v, want cooling_down", adm)
 	}
 }
@@ -179,8 +180,8 @@ func TestPacedTaskDispatchedWhenPaceWindowEnds(t *testing.T) {
 	t.Parallel()
 	const window = 400 * time.Millisecond
 	th, fw := pacedWorker(t, window)
-	createQueuedTask(t, th.st, "t-first", WorkerSelector{}, false)
-	createQueuedTask(t, th.st, "t-second", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-first", fleetapi.WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-second", fleetapi.WorkerSelector{}, false)
 	start := time.Now()
 	th.h.SchedulePending(context.Background())
 	_, second := firstStart(t, fw, "t-first", "t-second")
@@ -198,8 +199,8 @@ func TestPacedTaskDispatchedWhenPaceWindowEnds(t *testing.T) {
 func TestPacedTaskDispatchedWhenHeartbeatShowsRoom(t *testing.T) {
 	t.Parallel()
 	th, fw := pacedWorker(t, time.Hour)
-	createQueuedTask(t, th.st, "t-first", WorkerSelector{}, false)
-	createQueuedTask(t, th.st, "t-second", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-first", fleetapi.WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-second", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(context.Background())
 	first, second := firstStart(t, fw, "t-first", "t-second")
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {

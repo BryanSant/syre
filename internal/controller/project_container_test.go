@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -96,7 +97,7 @@ func TestDispatchOfContainerProjectGoesToARuntimeAndCarriesTheImage(t *testing.T
 	plain := cappedProject(t, cs.st, "Plain", 0)
 	setWorkerFacts(t, cs.st, "w-2", podmanFacts)
 
-	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{ProjectID: hermetic.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
+	res, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{ProjectID: hermetic.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestDispatchOfContainerProjectGoesToARuntimeAndCarriesTheImage(t *testing.T
 	}
 
 	// Acceptance 0: a project without an image is placed and started as before.
-	res, err = cs.svc.DispatchTask(ctx, DispatchRequest{ProjectID: plain.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p", WorkerSelector: WorkerSelector{WorkerID: "w-1"}})
+	res, err = cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{ProjectID: plain.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p", WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-1"}})
 	if err != nil || res.WorkerID != "w-1" {
 		t.Fatalf("plain dispatch: %+v %v", res, err)
 	}
@@ -120,12 +121,12 @@ func TestDispatchOfContainerProjectGoesToARuntimeAndCarriesTheImage(t *testing.T
 
 	// A machine that can't is refused, saying why.
 	setWorkerFacts(t, cs.st, "w-1", protocol.MachineFacts{RAMTotalMB: 8192})
-	if why := rejectReason(t, cs, "w-1", WorkerSelector{Container: true}); !strings.Contains(why, "no container runtime") {
+	if why := rejectReason(t, cs, "w-1", fleetapi.WorkerSelector{Container: true}); !strings.Contains(why, "no container runtime") {
 		t.Fatalf("reason = %q", why)
 	}
 }
 
-func rejectReason(t *testing.T, cs *chatServer, id string, sel WorkerSelector) string {
+func rejectReason(t *testing.T, cs *chatServer, id string, sel fleetapi.WorkerSelector) string {
 	t.Helper()
 	w, err := cs.st.GetWorker(context.Background(), id)
 	if err != nil {
@@ -166,8 +167,8 @@ func TestHermeticGuardrailsDirective(t *testing.T) {
 	}
 
 	// Moving work into or out of containers needs approval either way.
-	loose, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
-		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "adaptive_strict"},
+	loose, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "adaptive_strict"},
 	})
 	if err != nil || !loose.Loosens {
 		t.Fatalf("out of hermetic_container: %+v %v", loose, err)
@@ -175,8 +176,8 @@ func TestHermeticGuardrailsDirective(t *testing.T) {
 	th2 := newTestHub(t)
 	upsertBox(t, th2.st, "lin", "lin")
 	setWorkerFacts(t, th2.st, "lin", podman)
-	into, err := th2.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
-		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "hermetic_container"},
+	into, err := th2.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+		Target: "lin", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "hermetic_container"},
 	})
 	if err != nil || !into.Loosens || into.Applied != nil {
 		t.Fatalf("into hermetic_container: %+v %v", into, err)

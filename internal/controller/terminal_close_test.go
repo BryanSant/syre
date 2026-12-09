@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -18,7 +19,7 @@ func TestCloseTerminalHangsUpAndPlacesNoHold(t *testing.T) {
 	info := testWorkerInfo("w1", "box")
 	info.Agents = append(info.Agents, "shell")
 	fw := cs.connectWorker(t, info, nil, "w1")
-	term := startTask(t, cs.svc, fw, userCtx(), "w1", "", func(r *DispatchRequest) {
+	term := startTask(t, cs.svc, fw, userCtx(), "w1", "", func(r *fleetapi.DispatchRequest) {
 		r.Agent, r.SessionKind, r.Mode = "shell", "terminal", protocol.TaskModeInteractive
 	})
 	code, raw := cs.api(t, http.MethodPost, "/api/tasks/"+term.ID+"/close", nil)

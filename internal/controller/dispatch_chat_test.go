@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -47,10 +48,10 @@ func TestDispatchRunsTheSameBeforeAndAfterCapabilities(t *testing.T) {
 	ptyInfo.Agents = []string{"claude"}
 	wPTY := cs.connectWorker(t, ptyInfo, nil, "w-pty")
 
-	dispatch := func(workerID string) DispatchResult {
+	dispatch := func(workerID string) fleetapi.DispatchResult {
 		t.Helper()
-		res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
-			WorkerSelector: WorkerSelector{WorkerID: workerID}, Agent: "claude", RepoPath: "/repo", Prompt: "fix the flaky test",
+		res, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+			WorkerSelector: fleetapi.WorkerSelector{WorkerID: workerID}, Agent: "claude", RepoPath: "/repo", Prompt: "fix the flaky test",
 		})
 		if err != nil {
 			t.Fatalf("dispatch on %s: %v", workerID, err)
@@ -97,8 +98,8 @@ func TestDispatchInteractiveStaysAnOpenSteerableSession(t *testing.T) {
 	w := cs.connectWorker(t, info, nil, "w1")
 	reportKept(t, cs.h, w, "w1", claudeAccount("claude", true))
 
-	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "claude", RepoPath: "/repo",
+	res, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "claude", RepoPath: "/repo",
 		Prompt: "pair with me on the parser", Mode: protocol.TaskModeInteractive,
 	})
 	if err != nil || res.ChatID != "" || res.Status != protocol.TaskStatusAssigned {
@@ -122,7 +123,7 @@ func TestDispatchInteractiveStaysAnOpenSteerableSession(t *testing.T) {
 		t.Fatalf("interactive session after steering: status %s mode %s", tk.Status, tk.Mode)
 	}
 
-	if _, err := cs.svc.DispatchTask(ctx, DispatchRequest{Agent: "claude", RepoPath: "/repo", Prompt: "x", Mode: "chat"}); err == nil ||
+	if _, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{Agent: "claude", RepoPath: "/repo", Prompt: "x", Mode: "chat"}); err == nil ||
 		!strings.Contains(err.Error(), `unknown mode "chat"`) {
 		t.Fatalf("dispatch with mode chat: %v, want refused", err)
 	}
@@ -145,8 +146,8 @@ func TestQueuedDispatchStartsAsChatWhenPlaced(t *testing.T) {
 	mustDirective(t, cs.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
 	first := startTask(t, cs.svc, w, ctx, "w1", "build", nil) // mock: a PTY task, the machine's one slot
 
-	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "claude", RepoPath: "/repo", Prompt: "review the build",
+	res, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "claude", RepoPath: "/repo", Prompt: "review the build",
 	})
 	if err != nil || res.Status != protocol.TaskStatusQueued || res.ChatID != "" {
 		t.Fatalf("dispatch on a full machine: %+v %v, want queued", res, err)

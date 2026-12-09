@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -26,7 +27,7 @@ type NewTaskSpec struct {
 // SessionRequest is the body of POST /api/tasks: a dispatch, optionally for a new
 // task that doesn't exist yet.
 type SessionRequest struct {
-	DispatchRequest
+	fleetapi.DispatchRequest
 	NewTask *NewTaskSpec `json:"new_task,omitzero"`
 }
 
@@ -67,7 +68,7 @@ func kindFromBranch(branch string) string {
 // placement locality and Run on apply as for any issue. The returned issue is the
 // one created (zero when none was). A failed dispatch keeps the issue and returns a
 // *NewTaskDispatchError.
-func (s *FleetService) DispatchSession(ctx context.Context, req SessionRequest) (DispatchResult, store.Issue, error) {
+func (s *FleetService) DispatchSession(ctx context.Context, req SessionRequest) (fleetapi.DispatchResult, store.Issue, error) {
 	nt := req.NewTask
 	if nt == nil || req.DryRun {
 		res, err := s.DispatchTask(ctx, req.DispatchRequest)
@@ -84,7 +85,7 @@ func (s *FleetService) DispatchSession(ctx context.Context, req SessionRequest) 
 	}
 	tk, projectID, repos, err := s.createNewTaskIssue(ctx, req.ProjectID, req.RepoID, req.IssueID, req.Branch, req.UseCheckout, nt)
 	if err != nil {
-		return DispatchResult{}, tk, err
+		return fleetapi.DispatchResult{}, tk, err
 	}
 
 	d := req.DispatchRequest

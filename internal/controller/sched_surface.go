@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -43,8 +44,8 @@ import (
 
 // dispatchRequestFor builds the DispatchRequest of a manage_work dispatch (or explain)
 // item, so a dry run takes exactly the path the real dispatch would.
-func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, item WorkItemInput) DispatchRequest {
-	req := DispatchRequest{
+func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, item fleetapi.WorkItemInput) fleetapi.DispatchRequest {
+	req := fleetapi.DispatchRequest{
 		ProjectID:    projID,
 		Title:        item.Title,
 		Agent:        item.Agent,
@@ -156,7 +157,7 @@ func (s *FleetService) RequeueTask(ctx context.Context, ref, note string) (any, 
 	s.hub.recordAudit(cause.With(ctx, causedBy), store.AuditEvent{Action: AuditTaskRequeue, WorkerID: t.WorkerID, TaskID: t.ID,
 		Message: fmt.Sprintf("Requeued task %s off %s", t.SID, s.hub.workerLabel(ctx, t.WorkerID))})
 	s.hub.kickScheduler()
-	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusQueued}, nil
+	return fleetapi.ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusQueued}, nil
 }
 
 // AuditTaskRequeue is the audit action of requeueing an ad-hoc task.
@@ -211,7 +212,7 @@ func (s *FleetService) summarizeMigration(ctx context.Context, r MigrateResult) 
 
 // migrateItem runs manage_work action=migrate for one item: id (task, or an issue's
 // latest task), machine (where to) and note (why).
-func (s *FleetService) migrateItem(ctx context.Context, item WorkItemInput) (MigrateSummary, error) {
+func (s *FleetService) migrateItem(ctx context.Context, item fleetapi.WorkItemInput) (MigrateSummary, error) {
 	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
 	if ref == "" {
 		return MigrateSummary{}, errors.New("id (the task or issue) is required for migrate")
@@ -244,7 +245,7 @@ type SwitchSummary struct {
 
 // switchItem runs manage_work action=switch_machine for one item: id (the chat) and
 // machine (where to).
-func (s *FleetService) switchItem(ctx context.Context, item WorkItemInput) (SwitchSummary, error) {
+func (s *FleetService) switchItem(ctx context.Context, item fleetapi.WorkItemInput) (SwitchSummary, error) {
 	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
 	if ref == "" || to == "" {
 		return SwitchSummary{}, errors.New("switch_machine needs id (the chat) and machine (where to)")
@@ -300,7 +301,7 @@ type AttemptHistory struct {
 }
 
 // errAttemptsTarget is inspect kind=attempts without a target.
-var errAttemptsTarget = &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue or task"}
+var errAttemptsTarget = &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue or task"}
 
 // maxAttemptHops bounds how many migrations back an ad-hoc lineage is followed.
 const maxAttemptHops = 16
@@ -380,17 +381,17 @@ func (s *FleetService) adHocLineage(ctx context.Context, taskID string) ([]store
 	return rows, nil
 }
 
-func (s *FleetService) inspectAttempts(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectAttempts(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	h, err := s.AttemptHistory(ctx, req.Target)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind, TaskID: h.TaskID, IssueID: h.IssueID}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind, TaskID: h.TaskID, IssueID: h.IssueID}
 	text := "No attempts recorded yet."
 	if len(h.Attempts) > 0 {
 		b, err := json.Marshal(h, protocol.JSONOptions)
 		if err != nil {
-			return InspectResult{}, err
+			return fleetapi.InspectResult{}, err
 		}
 		text = string(b)
 	}
@@ -416,31 +417,10 @@ func (s *Server) handleListTaskAttempts(w http.ResponseWriter, r *http.Request) 
 
 // --- inspect kind=rules -----------------------------------------------------------------
 
-// PlacementRuleView is a placement rule with its machine's name.
-type PlacementRuleView struct {
-	store.PlacementRule `json:",inline"`
-	TargetName          string `json:"target_name,omitempty"`
-}
-
-// PlacementRuleScope is the scope rules were matched against (inspect with a target).
-type PlacementRuleScope struct {
-	Project string `json:"project,omitempty"`
-	Repo    string `json:"repo,omitempty"`
-	Branch  string `json:"branch,omitempty"`
-	WorkKey string `json:"work_key,omitempty"`
-}
-
-// PlacementRules is the read-only rule listing: all active rules (all: ended and
-// expired too), or the active rules that cover target's work.
-type PlacementRules struct {
-	Scope *PlacementRuleScope `json:"scope,omitzero"`
-	Rules []PlacementRuleView `json:"rules"`
-}
-
 // PlacementRules lists placement rules. target is a task, issue or work key (it
 // contains "/"); "" lists every rule. Rules are read through the store, whoever wrote
 // them (the user, the Orchestrator over REST, or learned from migrations).
-func (s *FleetService) PlacementRules(ctx context.Context, target string, all bool) (PlacementRules, error) {
+func (s *FleetService) PlacementRules(ctx context.Context, target string, all bool) (fleetapi.PlacementRules, error) {
 	target = strings.TrimSpace(target)
 	at := s.hub.directiveClock()
 	if all && target == "" {
@@ -448,25 +428,25 @@ func (s *FleetService) PlacementRules(ctx context.Context, target string, all bo
 	}
 	var (
 		rules []store.PlacementRule
-		out   PlacementRules
+		out   fleetapi.PlacementRules
 	)
 	if target == "" {
 		list, err := s.store.ListPlacementRules(ctx, at)
 		if err != nil {
-			return PlacementRules{}, err
+			return fleetapi.PlacementRules{}, err
 		}
 		rules = list
 	} else {
 		sc, err := s.ruleScopeOf(ctx, target)
 		if err != nil {
-			return PlacementRules{}, err
+			return fleetapi.PlacementRules{}, err
 		}
 		rules = s.hub.placementRulesFor(ctx, sc)
-		out.Scope = &PlacementRuleScope{Project: cmp.Or(sc.ProjectSID, sc.ProjectID), Repo: sc.Repo, Branch: sc.Branch, WorkKey: sc.WorkKey}
+		out.Scope = &fleetapi.PlacementRuleScope{Project: cmp.Or(sc.ProjectSID, sc.ProjectID), Repo: sc.Repo, Branch: sc.Branch, WorkKey: sc.WorkKey}
 	}
-	out.Rules = make([]PlacementRuleView, 0, len(rules))
+	out.Rules = make([]fleetapi.PlacementRuleView, 0, len(rules))
 	for _, r := range rules {
-		v := PlacementRuleView{PlacementRule: r}
+		v := fleetapi.PlacementRuleView{PlacementRule: r}
 		if r.TargetKind == store.RuleTargetMachine {
 			v.TargetName = s.hub.workerLabel(ctx, r.Target)
 		}
@@ -503,40 +483,34 @@ func (s *FleetService) ruleScopeOf(ctx context.Context, target string) (placemen
 	return s.hub.placementScopeOf(ctx, tk.ProjectID, repoID, "", branch, key), nil
 }
 
-func (s *FleetService) inspectRules(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectRules(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	rules, err := s.PlacementRules(ctx, req.Target, false)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	b, err := json.Marshal(rules, protocol.JSONOptions)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 	return res, nil
 }
 
 // --- request_override on the external /mcp ----------------------------------------------
 
-// OverrideBackend files break-glass requests from the external /mcp (and `syre mcp`).
-// Orchestrator chats register their own request_override, tied to the chat.
-type OverrideBackend interface {
-	RequestOverride(ctx context.Context, in requestOverrideInput) (store.Override, error)
-}
-
 // RequestOverride files an override request with no chat: it always waits for the
 // user (override_self_approve applies only to an Orchestrator chat's own requests).
-func (s *FleetService) RequestOverride(ctx context.Context, in requestOverrideInput) (store.Override, error) {
+func (s *FleetService) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
 	return s.hub.createOverride(ctx, "", in)
 }
 
-func (b serverControlPlane) RequestOverride(ctx context.Context, in requestOverrideInput) (store.Override, error) {
+func (b serverControlPlane) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
 	return b.FleetService.RequestOverride(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
 }
 
 // RequestOverride is POST /api/overrides.
-func (c *RemoteFleetClient) RequestOverride(ctx context.Context, in requestOverrideInput) (store.Override, error) {
+func (c *RemoteFleetClient) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
 	var o store.Override
 	err := c.doJSON(ctx, http.MethodPost, "/api/overrides", in, &o)
 	return o, err
@@ -551,12 +525,12 @@ func externalOverrideReply(o store.Override) map[string]any {
 	}
 }
 
-func registerRequestOverrideTool(srv *mcp.Server, b OverrideBackend) {
+func registerRequestOverrideTool(srv *mcp.Server, b fleetapi.OverrideBackend) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "request_override",
 		Description: requestOverrideDesc,
 		InputSchema: requestOverrideSchema,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestOverrideInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fleetapi.RequestOverrideInput) (*mcp.CallToolResult, any, error) {
 		o, err := b.RequestOverride(ctx, in)
 		if err != nil {
 			return nil, nil, err
@@ -568,16 +542,16 @@ func registerRequestOverrideTool(srv *mcp.Server, b OverrideBackend) {
 // --- RemoteFleetClient (syre mcp over REST) ---------------------------------------------
 
 // remoteRules is GET /api/placement/rules (inspect kind=rules with no target).
-func (c *RemoteFleetClient) remoteRules(ctx context.Context, req InspectRequest) (InspectResult, error) {
-	var rules PlacementRules
+func (c *RemoteFleetClient) remoteRules(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
+	var rules fleetapi.PlacementRules
 	if err := c.doJSON(ctx, http.MethodGet, "/api/placement/rules", nil, &rules); err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	b, err := json.Marshal(rules, protocol.JSONOptions)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: protocol.InspectKindRules}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: protocol.InspectKindRules}
 	applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 	return res, nil
 }

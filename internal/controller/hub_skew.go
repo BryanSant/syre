@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/clockskew"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -101,7 +102,7 @@ func normalizeWorkerEventTimes(ev protocol.AgentChatEvent, wc *workerConn) proto
 }
 
 // decorateSkew adds the machine's clock skew to its fleet view.
-func (h *Hub) decorateSkew(v *WorkerStatusView) {
+func (h *Hub) decorateSkew(v *fleetapi.WorkerStatusView) {
 	off, ok := h.workerSkew(v.ID)
 	if !ok {
 		return

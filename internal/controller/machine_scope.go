@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -154,7 +155,7 @@ func scopeOverlap(a, b machineScope) bool {
 
 // applyScopes refuses a selector outside either scope or scopes that cannot both hold,
 // then drops machines outside them; the drops are returned as rejections.
-func applyScopes(workers, candidates []store.Worker, sel WorkerSelector, scopes ...machineScope) ([]store.Worker, []Rejection, error) {
+func applyScopes(workers, candidates []store.Worker, sel fleetapi.WorkerSelector, scopes ...machineScope) ([]store.Worker, []fleetapi.Rejection, error) {
 	var live []machineScope
 	for _, sc := range scopes {
 		if !sc.all() {
@@ -175,9 +176,9 @@ func applyScopes(workers, candidates []store.Worker, sel WorkerSelector, scopes 
 	if len(live) == 2 && !scopeOverlap(live[0], live[1]) {
 		return nil, nil, fmt.Errorf("this chat's machines (%s) and issue %s's Run on (%s) share no machine; ask the user to change one of them", live[0].label, live[1].issue, live[1].label)
 	}
-	var rejected []Rejection
+	var rejected []fleetapi.Rejection
 	for _, sc := range live {
-		var dropped []Rejection
+		var dropped []fleetapi.Rejection
 		candidates, dropped = filterScope(candidates, sc)
 		rejected = append(rejected, dropped...)
 	}
@@ -185,12 +186,12 @@ func applyScopes(workers, candidates []store.Worker, sel WorkerSelector, scopes 
 }
 
 // filterScope drops machines outside sc, recording each as a rejection.
-func filterScope(workers []store.Worker, sc machineScope) ([]store.Worker, []Rejection) {
+func filterScope(workers []store.Worker, sc machineScope) ([]store.Worker, []fleetapi.Rejection) {
 	if sc.all() {
 		return workers, nil
 	}
 	kept := make([]store.Worker, 0, len(workers))
-	var rejected []Rejection
+	var rejected []fleetapi.Rejection
 	for _, w := range workers {
 		if sc.in(w.ID) {
 			kept = append(kept, w)
@@ -200,13 +201,13 @@ func filterScope(workers []store.Worker, sc machineScope) ([]store.Worker, []Rej
 		if sc.issue != "" {
 			reason = "user scope (issue: " + sc.label + ")"
 		}
-		rejected = append(rejected, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: reason})
+		rejected = append(rejected, fleetapi.Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: reason})
 	}
 	return kept, rejected
 }
 
 // scopeAllowsSelector refuses a selector that names a machine (by ID or name) outside sc.
-func scopeAllowsSelector(sc machineScope, workers []store.Worker, sel WorkerSelector) error {
+func scopeAllowsSelector(sc machineScope, workers []store.Worker, sel fleetapi.WorkerSelector) error {
 	for _, w := range workers {
 		named := (sel.WorkerID != "" && w.ID == sel.WorkerID) || (sel.WorkerID == "" && sel.Name != "" && strings.EqualFold(w.Name, sel.Name))
 		if named && !sc.in(w.ID) {
@@ -362,7 +363,7 @@ func (h *Hub) saveGroup(ctx context.Context, id, name string, machines []string)
 
 // scopeSummary is fleet_status's view of the saved groups and, for an Orchestrator chat, the
 // machines it may send work to.
-func (h *Hub) scopeSummary(ctx context.Context, workers []WorkerStatusView) (groups []string, scope string) {
+func (h *Hub) scopeSummary(ctx context.Context, workers []fleetapi.WorkerStatusView) (groups []string, scope string) {
 	names := map[string]string{}
 	for _, w := range workers {
 		names[w.ID] = w.Name

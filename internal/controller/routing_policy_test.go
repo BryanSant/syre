@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -615,7 +616,7 @@ func TestRoutingSchedulerWaitForResetHoldsIssue(t *testing.T) {
 	}
 
 	// ExplainPlacement (DryRun) must report WaitForReset and clear reason.
-	res, err := cs.srv.service.DispatchTask(ctx, DispatchRequest{
+	res, err := cs.srv.service.DispatchTask(ctx, fleetapi.DispatchRequest{
 		ProjectID: proj.ID,
 		IssueID:   tk.ID,
 		RepoPath:  "/tmp/repo",
@@ -1053,7 +1054,7 @@ func TestRoutingStagePlan(t *testing.T) {
 		}
 
 		// DryRun DispatchTask in ApprovalModePlan resolves plan stage.
-		dry, err := cs.srv.service.DispatchTask(ctx, DispatchRequest{
+		dry, err := cs.srv.service.DispatchTask(ctx, fleetapi.DispatchRequest{
 			ProjectID:    proj.ID,
 			RepoPath:     "/tmp/repo",
 			Prompt:       "Draft plan",
@@ -1160,19 +1161,19 @@ func TestRoutingStageVerify(t *testing.T) {
 		}
 
 		// 1. Verifying with OS=windows skips claude-1 (not on Windows) and picks codex-win on w-win.
-		resWin := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "windows"})
+		resWin := cs.h.ResolveVerifyRouting(ctx, "", nil, fleetapi.WorkerSelector{OS: "windows"})
 		if !resWin.Decision.Matched || resWin.WorkerID != "w-win" || resWin.Decision.Selected.AccountID != "codex-win" || resWin.Decision.Selected.Model != "gpt-5" {
 			t.Fatalf("verify windows = %+v, want worker=w-win selected=codex-win/gpt-5", resWin)
 		}
 
 		// 2. Verifying with OS=linux picks claude-1 on w-linux.
-		resLin := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "linux"})
+		resLin := cs.h.ResolveVerifyRouting(ctx, "", nil, fleetapi.WorkerSelector{OS: "linux"})
 		if !resLin.Decision.Matched || resLin.WorkerID != "w-linux" || resLin.Decision.Selected.AccountID != "claude-1" || resLin.Decision.Selected.Model != "sonnet" {
 			t.Fatalf("verify linux = %+v, want worker=w-linux selected=claude-1/sonnet", resLin)
 		}
 
 		// 3. Verifying with unsatisfied OS=darwin returns matched decision with no worker/entry.
-		resMac := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "darwin"})
+		resMac := cs.h.ResolveVerifyRouting(ctx, "", nil, fleetapi.WorkerSelector{OS: "darwin"})
 		if !resMac.Decision.Matched || resMac.WorkerID != "" || resMac.Decision.Selected.Agent != "" {
 			t.Fatalf("verify darwin = %+v, want matched with empty worker/selected", resMac)
 		}
@@ -1196,11 +1197,11 @@ func TestRoutingStageVerify(t *testing.T) {
 		if err := cs.st.SetSettings(ctx, map[string]string{routingPolicySetting: string(rawBest)}); err != nil {
 			t.Fatal(err)
 		}
-		dry, err := cs.srv.service.DispatchTask(ctx, DispatchRequest{
+		dry, err := cs.srv.service.DispatchTask(ctx, fleetapi.DispatchRequest{
 			RepoPath:       "/tmp/repo",
 			Prompt:         "Run Windows verification suite",
 			Kind:           store.RoutingStageVerify,
-			WorkerSelector: WorkerSelector{OS: "windows"},
+			WorkerSelector: fleetapi.WorkerSelector{OS: "windows"},
 			DryRun:         true,
 		})
 		if err != nil {
@@ -1220,7 +1221,7 @@ func TestRoutingStageVerify(t *testing.T) {
 		ctx := context.Background()
 
 		// Unconfigured fallback returns Matched=false.
-		unconf := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "windows"})
+		unconf := cs.h.ResolveVerifyRouting(ctx, "", nil, fleetapi.WorkerSelector{OS: "windows"})
 		if unconf.Decision.Matched || unconf.WorkerID != "" {
 			t.Fatalf("unconfigured verify = %+v, want Matched=false", unconf)
 		}
@@ -1253,7 +1254,7 @@ func TestRoutingStageVerify(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		res := cs.h.ResolveVerifyRouting(ctx, "", nil, WorkerSelector{OS: "windows"})
+		res := cs.h.ResolveVerifyRouting(ctx, "", nil, fleetapi.WorkerSelector{OS: "windows"})
 		if !res.Decision.Matched || !res.Decision.WaitForReset || res.Decision.ResetsAt == nil {
 			t.Fatalf("verify wait_for_reset = %+v, want WaitForReset=true with ResetsAt", res)
 		}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -24,9 +25,9 @@ func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
 		{ID: "igpu", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, Agents: []string{"mock"},
 			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 16384, GPUs: []protocol.GPU{{Vendor: "intel", VRAMMB: 256, Integrated: true}}})},
 	}
-	pick := func(r WorkRequirements) string {
-		var sel WorkerSelector
-		r.apply(&sel)
+	pick := func(r fleetapi.WorkRequirements) string {
+		var sel fleetapi.WorkerSelector
+		r.Apply(&sel)
 		w, ok := SelectWorker(workers, nil, sel, "mock", "")
 		if !ok {
 			return "-"
@@ -35,20 +36,20 @@ func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name string
-		r    WorkRequirements
+		r    fleetapi.WorkRequirements
 		want string // "-": never placed; "*": any machine
 	}{
-		{"arm64", WorkRequirements{Arch: "arm64"}, "mac"},
-		{"riscv", WorkRequirements{Arch: "riscv64"}, "-"},
-		{"windows", WorkRequirements{OS: "windows"}, "-"},
-		{"a gpu (an iGPU doesn't count)", WorkRequirements{GPU: true}, "*gpu"},
-		{"nvidia", WorkRequirements{GPU: true, GPUVendor: "nvidia"}, "-"},
-		{"amd", WorkRequirements{GPUVendor: "AMD"}, "amd"},
-		{"12 GB of VRAM", WorkRequirements{MinVRAMGB: 12}, "mac"},
-		{"32 GB of VRAM", WorkRequirements{MinVRAMGB: 32}, "-"},
-		{"xcode 26", WorkRequirements{Tools: map[string]string{"xcode": "26"}}, "mac"},
-		{"cuda", WorkRequirements{Tools: map[string]string{"cuda": ""}}, "-"},
-		{"48 GB of RAM", WorkRequirements{MinRAMGB: 48}, "-"},
+		{"arm64", fleetapi.WorkRequirements{Arch: "arm64"}, "mac"},
+		{"riscv", fleetapi.WorkRequirements{Arch: "riscv64"}, "-"},
+		{"windows", fleetapi.WorkRequirements{OS: "windows"}, "-"},
+		{"a gpu (an iGPU doesn't count)", fleetapi.WorkRequirements{GPU: true}, "*gpu"},
+		{"nvidia", fleetapi.WorkRequirements{GPU: true, GPUVendor: "nvidia"}, "-"},
+		{"amd", fleetapi.WorkRequirements{GPUVendor: "AMD"}, "amd"},
+		{"12 GB of VRAM", fleetapi.WorkRequirements{MinVRAMGB: 12}, "mac"},
+		{"32 GB of VRAM", fleetapi.WorkRequirements{MinVRAMGB: 32}, "-"},
+		{"xcode 26", fleetapi.WorkRequirements{Tools: map[string]string{"xcode": "26"}}, "mac"},
+		{"cuda", fleetapi.WorkRequirements{Tools: map[string]string{"cuda": ""}}, "-"},
+		{"48 GB of RAM", fleetapi.WorkRequirements{MinRAMGB: 48}, "-"},
 	} {
 		got := pick(c.r)
 		switch {
@@ -118,7 +119,7 @@ func TestDispatchPlacesKnownWorkWhereItFits(t *testing.T) {
 	if err := th.st.UpsertWorkProfile(ctx, store.WorkProfile{WorkKey: key, MachineClass: "linux/amd64", Runs: 4, PeakRSSMaxMB: 8000}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := th.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", RepoPath: "/src/train", Prompt: "train", WorkKey: key})
+	res, err := th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/src/train", Prompt: "train", WorkKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}

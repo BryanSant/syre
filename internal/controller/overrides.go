@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -39,18 +40,9 @@ const maxOverrideMinutes = 24 * 60
 // errOverrideDecided is returned when deciding an override that is no longer pending.
 var errOverrideDecided = errors.New("the override request was already decided")
 
-// requestOverrideInput is the request_override MCP tool input (and POST /api/overrides).
-type requestOverrideInput struct {
-	Scope           string   `json:"scope" jsonschema:"hold: lift one hold (h…) for a while; session: lift the session holds on one task or chat; machine: lift the machine and resource holds on a machine; policy: suspend machine policy rules (rules) on a machine"`
-	Target          string   `json:"target" jsonschema:"hold: the hold id or sid (h…); session: the task (t…) or chat (c…); machine and policy: the machine (id, sid m… or name)"`
-	Rules           []string `json:"rules,omitempty" jsonschema:"For policy: the machine policy rules to suspend"`
-	DurationMinutes int      `json:"duration_minutes" jsonschema:"How long the override lasts once approved, in minutes (1-1440)"`
-	Reason          string   `json:"reason" jsonschema:"Why you need it, in one or two sentences the user can judge"`
-}
-
 // createOverride validates and stores an override request from chatID ("" over REST)
 // and tells browsers about it.
-func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverrideInput) (store.Override, error) {
+func (h *Hub) createOverride(ctx context.Context, chatID string, in fleetapi.RequestOverrideInput) (store.Override, error) {
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
 		return store.Override{}, errors.New("reason is required: say why you need the override")
@@ -414,7 +406,7 @@ func (s *Server) handleListOverrides(w http.ResponseWriter, r *http.Request) {
 // handleCreateOverride files an override request over REST (syre mcp, scripts); the
 // orchestrator's own requests come through its request_override tool.
 func (s *Server) handleCreateOverride(w http.ResponseWriter, r *http.Request) {
-	var body requestOverrideInput
+	var body fleetapi.RequestOverrideInput
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}

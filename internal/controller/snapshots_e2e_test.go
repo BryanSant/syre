@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -163,7 +164,7 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 		t.Fatalf("turn 2 %+v (turn 1 %+v)", t2, t1)
 	}
 	// The Orchestrator's view: inspect kind=snapshot, one line per turn and repo.
-	ins, err := cs.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindSnapshot, Target: chat.SID})
+	ins, err := cs.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindSnapshot, Target: chat.SID})
 	if err != nil || !strings.Contains(ins.Text, "#1 api stored 1 files +1 -0") || !strings.Contains(ins.Text, "#2 api stored 2 files") {
 		t.Fatalf("inspect snapshot: %q %v", ins.Text, err)
 	}

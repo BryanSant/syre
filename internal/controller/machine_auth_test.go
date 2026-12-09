@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
@@ -336,7 +337,7 @@ func TestRotateMachineCredentials(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("rotate: %d %v", code, body)
 	}
-	var res RotationResponse
+	var res fleetapi.RotationResponse
 	b, _ := json.Marshal(body)
 	_ = json.Unmarshal(b, &res)
 	// Only the joined machine is rotated; the hub-installed one and the machine without

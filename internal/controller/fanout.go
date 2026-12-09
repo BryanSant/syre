@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -37,15 +38,15 @@ const (
 // FanOutRequest controls a fleet-wide parallel operation with deterministic daemon pre-checking
 // so machines without relevant work are short-circuited at zero agent LLM token cost.
 type FanOutRequest struct {
-	Kind           FanOutKind     `json:"kind"`
-	WorkerSelector WorkerSelector `json:"worker_selector,omitzero"`
-	Query          string         `json:"query,omitempty"`     // substring match (e.g. "epic-123")
-	RootPath       string         `json:"root_path,omitempty"` // optional root to inspect per host
-	Apply          bool           `json:"apply,omitzero"`      // for checkout_cleanup: actually delete removable matches
-	Agent          string         `json:"agent,omitempty"`     // for agent_sweep
-	Prompt         string         `json:"prompt,omitempty"`    // for agent_sweep
-	Precheck       bool           `json:"precheck,omitzero"`   // if true for agent_sweep, skip machines with 0 deterministic matches
-	PermissionMode string         `json:"permission_mode,omitempty"`
+	Kind           FanOutKind              `json:"kind"`
+	WorkerSelector fleetapi.WorkerSelector `json:"worker_selector,omitzero"`
+	Query          string                  `json:"query,omitempty"`     // substring match (e.g. "epic-123")
+	RootPath       string                  `json:"root_path,omitempty"` // optional root to inspect per host
+	Apply          bool                    `json:"apply,omitzero"`      // for checkout_cleanup: actually delete removable matches
+	Agent          string                  `json:"agent,omitempty"`     // for agent_sweep
+	Prompt         string                  `json:"prompt,omitempty"`    // for agent_sweep
+	Precheck       bool                    `json:"precheck,omitzero"`   // if true for agent_sweep, skip machines with 0 deterministic matches
+	PermissionMode string                  `json:"permission_mode,omitempty"`
 }
 
 type FanOutMachineOutcome struct {
@@ -238,8 +239,8 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 				if repoPath == "" {
 					repoPath = "~"
 				}
-				disp, dErr := s.DispatchTask(ctx, DispatchRequest{
-					WorkerSelector: WorkerSelector{WorkerID: w.ID},
+				disp, dErr := s.DispatchTask(ctx, fleetapi.DispatchRequest{
+					WorkerSelector: fleetapi.WorkerSelector{WorkerID: w.ID},
 					Agent:          req.Agent,
 					RepoPath:       repoPath,
 					Prompt:         req.Prompt,

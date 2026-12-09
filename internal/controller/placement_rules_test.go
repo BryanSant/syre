@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -28,9 +29,9 @@ func TestPlacementRulesBeatScoresNeverPolicy(t *testing.T) {
 	cs.h.workerMetrics["w-z-big"] = &protocol.WorkerMetrics{MemTotalMB: 65536, MemUsedMB: 8192}
 	cs.h.mu.Unlock()
 
-	dispatch := func(prompt string) DispatchResult {
+	dispatch := func(prompt string) fleetapi.DispatchResult {
 		t.Helper()
-		res, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", RepoPath: "/src/train", Prompt: prompt, WorkKey: "ml/train"})
+		res, err := cs.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/src/train", Prompt: prompt, WorkKey: "ml/train"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,10 +81,10 @@ func TestPlacementRulesBeatScoresNeverPolicy(t *testing.T) {
 	code, raw := cs.api(t, "GET", "/api/placement/log?limit=10", nil)
 	var log struct {
 		Entries []struct {
-			Subject  string          `json:"subject"`
-			Decider  string          `json:"decider"`
-			WorkerID string          `json:"worker_id"`
-			Detail   PlacementDetail `json:"detail"`
+			Subject  string                   `json:"subject"`
+			Decider  string                   `json:"decider"`
+			WorkerID string                   `json:"worker_id"`
+			Detail   fleetapi.PlacementDetail `json:"detail"`
 		} `json:"entries"`
 	}
 	if code != 200 || json.Unmarshal(raw, &log) != nil {
@@ -91,10 +92,10 @@ func TestPlacementRulesBeatScoresNeverPolicy(t *testing.T) {
 	}
 	// The scheduler's notes of why the queued task waits are not placements.
 	log.Entries = slices.DeleteFunc(log.Entries, func(e struct {
-		Subject  string          `json:"subject"`
-		Decider  string          `json:"decider"`
-		WorkerID string          `json:"worker_id"`
-		Detail   PlacementDetail `json:"detail"`
+		Subject  string                   `json:"subject"`
+		Decider  string                   `json:"decider"`
+		WorkerID string                   `json:"worker_id"`
+		Detail   fleetapi.PlacementDetail `json:"detail"`
 	}) bool {
 		return e.Decider == "scheduler" && e.WorkerID == ""
 	})
@@ -153,7 +154,7 @@ func TestExplainPlacementMatchesRealPlacement(t *testing.T) {
 	body := map[string]any{"agent": "mock", "repo_path": "/src/train", "prompt": "train", "work_key": "ml/train",
 		"requirements": map[string]any{"os": "linux"}}
 	code, raw := cs.api(t, "POST", "/api/placement/explain", body)
-	var dry DispatchResult
+	var dry fleetapi.DispatchResult
 	if code != 200 || json.Unmarshal(raw, &dry) != nil || dry.Placement == nil {
 		t.Fatalf("explain: %d %s", code, raw)
 	}
@@ -173,7 +174,7 @@ func TestExplainPlacementMatchesRealPlacement(t *testing.T) {
 
 	// The real dispatch of the same inputs lands where the dry run said.
 	code, raw = cs.api(t, "POST", "/api/tasks", body)
-	var real DispatchResult
+	var real fleetapi.DispatchResult
 	if code >= 300 || json.Unmarshal(raw, &real) != nil {
 		t.Fatalf("dispatch: %d %s", code, raw)
 	}
@@ -181,7 +182,7 @@ func TestExplainPlacementMatchesRealPlacement(t *testing.T) {
 		t.Fatalf("real placement %s, dry run said %s", real.WorkerID, dry.Placement.WorkerID)
 	}
 	// And inspect kind=placement explains it afterwards.
-	res, err := cs.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPlacement, Target: real.TaskID})
+	res, err := cs.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindPlacement, Target: real.TaskID})
 	if err != nil || !strings.Contains(res.Text, `"worker_id":"w-z-big"`) || !strings.Contains(res.Text, `"decider":"user"`) {
 		t.Fatalf("inspect: %+v %v", res, err)
 	}
@@ -225,7 +226,7 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 	}
 	// claude (the default) is spent; claude2 has room: the Orchestrator's task runs on claude2.
 	report(acct("claude", true, 100, true), acct("claude2", false, 30, false))
-	res, err := th.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "x"})
+	res, err := th.svc.DispatchTask(orchestratorCtx("orch"), fleetapi.DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "x"})
 	if err != nil || res.WorkerID != "w1" {
 		t.Fatalf("dispatch: %+v %v", res, err)
 	}
@@ -236,7 +237,7 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 
 	// Both spent: the Orchestrator's next task waits for a reset instead of being rejected.
 	report(acct("claude", true, 100, true), acct("claude2", false, 100, true))
-	res, err = th.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "y"})
+	res, err = th.svc.DispatchTask(orchestratorCtx("orch"), fleetapi.DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "y"})
 	if err != nil || res.WorkerID != "" || res.Status != protocol.TaskStatusQueued {
 		t.Fatalf("both exhausted: %+v %v", res, err)
 	}

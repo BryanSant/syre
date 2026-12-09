@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -146,10 +147,10 @@ func (h *Hub) kickScheduler() {
 // taskStartSpec returns the persisted task.start payload and worker selector for t,
 // and whether its worker was explicitly pinned. DispatchTask stores the spec with the
 // task, so a task without a valid one is an error.
-func (h *Hub) taskStartSpec(ctx context.Context, t store.Task) (protocol.TaskStartPayload, WorkerSelector, bool, error) {
+func (h *Hub) taskStartSpec(ctx context.Context, t store.Task) (protocol.TaskStartPayload, fleetapi.WorkerSelector, bool, error) {
 	var (
 		payload protocol.TaskStartPayload
-		sel     WorkerSelector
+		sel     fleetapi.WorkerSelector
 	)
 	spec, err := h.store.GetTaskStartSpec(ctx, t.ID)
 	if err != nil {
@@ -254,7 +255,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		eligible := fleet.workers
 		// Work an Orchestrator chat queued stays inside the chat's machines (SYR-FJA2T).
 		// Work for an issue stays inside its Run on (SYR-0M4QQ).
-		var scopeRejected []Rejection
+		var scopeRejected []fleetapi.Rejection
 		if t.ParentChatID != "" {
 			sc, seen := scopes["chat:"+t.ParentChatID]
 			if !seen {
@@ -269,7 +270,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 				sc = h.issueScope(ctx, t.IssueID)
 				scopes["issue:"+t.IssueID] = sc
 			}
-			var dropped []Rejection
+			var dropped []fleetapi.Rejection
 			eligible, dropped = filterScope(eligible, sc)
 			scopeRejected = append(scopeRejected, dropped...)
 		}

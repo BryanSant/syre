@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -67,7 +68,7 @@ func TestWorkspaceFolderSuggestionsSettingAndDispatch(t *testing.T) {
 	mkChat(t, cs.st, "c-1", true)
 	dispatch := func() protocol.TaskStartPayload {
 		t.Helper()
-		if _, err := cs.svc.ManageWork(orchestratorCtx("c-1"), ManageWorkInput{Action: "dispatch", Items: []WorkItemInput{{Machine: "box-2", Agent: "mock", Prompt: "p"}}}); err != nil {
+		if _, err := cs.svc.ManageWork(orchestratorCtx("c-1"), fleetapi.ManageWorkInput{Action: "dispatch", Items: []fleetapi.WorkItemInput{{Machine: "box-2", Agent: "mock", Prompt: "p"}}}); err != nil {
 			t.Fatal(err)
 		}
 		env := fw2.expect(protocol.MsgTaskStart, 3*time.Second)

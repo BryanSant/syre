@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -51,13 +52,6 @@ func (h *Hub) recordAudit(ctx context.Context, e store.AuditEvent) {
 }
 
 // --- REST ---
-
-// AuditListResponse is the GET /api/audit response. NextCursor, when non-zero, is
-// the before_id that fetches the next (older) page.
-type AuditListResponse struct {
-	Events     []store.AuditEvent `json:"events"`
-	NextCursor int64              `json:"next_cursor,omitzero"`
-}
 
 const (
 	auditDefaultLimit = 100
@@ -130,15 +124,15 @@ func auditFilterFromQuery(q map[string][]string) (store.AuditFilter, error) {
 }
 
 // listAudit runs a filtered query and computes the next-page cursor.
-func listAudit(ctx context.Context, st store.Store, f store.AuditFilter) (AuditListResponse, error) {
+func listAudit(ctx context.Context, st store.Store, f store.AuditFilter) (fleetapi.AuditListResponse, error) {
 	events, err := st.ListAudit(ctx, f)
 	if err != nil {
-		return AuditListResponse{}, err
+		return fleetapi.AuditListResponse{}, err
 	}
 	if events == nil {
 		events = []store.AuditEvent{}
 	}
-	resp := AuditListResponse{Events: events}
+	resp := fleetapi.AuditListResponse{Events: events}
 	if f.Limit > 0 && len(events) == f.Limit {
 		resp.NextCursor = events[len(events)-1].ID
 	}
@@ -266,52 +260,13 @@ func (s *Server) setControl(w http.ResponseWriter, r *http.Request, tgt controlT
 
 // --- MCP ---
 
-// AuditBackend is implemented by MCP backends that can read the audit log.
-type AuditBackend interface {
-	ListAudit(ctx context.Context, in ListAuditInput) (AuditListResponse, error)
-}
-
-// ListAuditInput is the read-only MCP list_audit tool input.
-type ListAuditInput struct {
-	WorkerID string `json:"worker_id,omitempty" jsonschema:"only events on this worker/host ID"`
-	TaskID   string `json:"task_id,omitempty" jsonschema:"only events for this task ID"`
-	User     string `json:"user,omitempty" jsonschema:"only events by this user"`
-	Action   string `json:"action,omitempty" jsonschema:"only this action, e.g. task.steer, task.cancel, git.commit"`
-	Since    string `json:"since,omitempty" jsonschema:"RFC3339 lower time bound"`
-	Until    string `json:"until,omitempty" jsonschema:"RFC3339 upper time bound"`
-	BeforeID int64  `json:"before_id,omitzero" jsonschema:"page cursor: next_cursor of the previous call"`
-	Limit    int    `json:"limit,omitzero" jsonschema:"max events (default 100, max 500)"`
-}
-
-func (in ListAuditInput) query() map[string][]string {
-	q := map[string][]string{}
-	set := func(k, v string) {
-		if v != "" {
-			q[k] = []string{v}
-		}
-	}
-	set("worker_id", in.WorkerID)
-	set("task_id", in.TaskID)
-	set("user", in.User)
-	set("action", in.Action)
-	set("since", in.Since)
-	set("until", in.Until)
-	if in.BeforeID > 0 {
-		set("before_id", strconv.FormatInt(in.BeforeID, 10))
-	}
-	if in.Limit > 0 {
-		set("limit", strconv.Itoa(in.Limit))
-	}
-	return q
-}
-
 // ListAudit implements AuditBackend on the local FleetService.
-func (s *FleetService) ListAudit(ctx context.Context, in ListAuditInput) (AuditListResponse, error) {
+func (s *FleetService) ListAudit(ctx context.Context, in fleetapi.ListAuditInput) (fleetapi.AuditListResponse, error) {
 	in.WorkerID = ids.Resolve(ctx, s.store, ids.Machine, in.WorkerID)
 	in.TaskID = ids.Resolve(ctx, s.store, ids.Task, in.TaskID)
-	f, err := auditFilterFromQuery(in.query())
+	f, err := auditFilterFromQuery(in.Query())
 	if err != nil {
-		return AuditListResponse{}, err
+		return fleetapi.AuditListResponse{}, err
 	}
 	return listAudit(ctx, s.store, f)
 }

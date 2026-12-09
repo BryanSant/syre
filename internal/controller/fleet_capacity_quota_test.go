@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -16,7 +17,7 @@ func TestProviderQuotasIgnoreAccountOrder(t *testing.T) {
 	now := time.Now()
 	first := providerQuotas([]protocol.AgentAccount{known, unknown}, now)
 	second := providerQuotas([]protocol.AgentAccount{unknown, known}, now)
-	if !slices.EqualFunc(first, second, func(a, b ProviderQuotaSummary) bool { return a == b }) {
+	if !slices.EqualFunc(first, second, func(a, b fleetapi.ProviderQuotaSummary) bool { return a == b }) {
 		t.Fatalf("order changed the summary: %+v vs %+v", first, second)
 	}
 	if len(first) != 1 || first[0].MaxRemainingPct != 100 || first[0].MinRemainingPct != 30 || first[0].AccountsAvailable != 2 {

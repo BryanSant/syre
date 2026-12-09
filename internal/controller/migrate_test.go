@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -96,8 +97,8 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	checkoutA := filepath.Join(r.rootA, "app")
 	gittest.Run(t, r.rootA, "clone", "-q", origin, checkoutA)
 	useWT := true
-	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: r.a}, Agent: "mock", ProjectID: proj.ID, RepoID: r.repo.ID, RepoPath: checkoutA,
+	res, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: r.a}, Agent: "mock", ProjectID: proj.ID, RepoID: r.repo.ID, RepoPath: checkoutA,
 		Branch: "feature/move", UseCheckout: &useWT, Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive,
 		Origin: protocol.TaskOriginDirect, Title: "move me", IssueID: issueID,
 	})

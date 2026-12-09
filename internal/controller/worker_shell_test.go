@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
@@ -80,8 +81,8 @@ func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
 	}
 
 	// Terminal dispatch without explicit shell inherits machine default_shell.
-	_, err = th.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-win"},
+	_, err = th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-win"},
 		SessionKind:    "terminal",
 		Agent:          "shell",
 		RepoPath:       "~",
@@ -97,8 +98,8 @@ func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
 	}
 
 	// Explicit per-terminal shell overrides machine default.
-	_, err = th.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-win"},
+	_, err = th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-win"},
 		SessionKind:    "terminal",
 		Agent:          "shell",
 		Shell:          protocol.ShellPwsh,
@@ -173,8 +174,8 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	// admission automatic work passes.
 
 	// Agent session receives UseGitBash=true by default.
-	_, err = th.svc.DispatchTask(userCtx(), DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-win-gb"},
+	_, err = th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-win-gb"},
 		SessionKind:    "chat",
 		Agent:          "claude",
 		Prompt:         "hello",
@@ -191,8 +192,8 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	}
 
 	// Terminal session does not set UseGitBash.
-	_, err = th.svc.DispatchTask(userCtx(), DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-win-gb"},
+	_, err = th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-win-gb"},
 		SessionKind:    "terminal",
 		Agent:          "shell",
 		RepoPath:       "~",
@@ -233,8 +234,8 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	}
 
 	// Subsequent agent dispatch receives UseGitBash=false.
-	_, err = th.svc.DispatchTask(userCtx(), DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: "w-win-gb"},
+	_, err = th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-win-gb"},
 		SessionKind:    "chat",
 		Agent:          "claude",
 		Prompt:         "hello again",

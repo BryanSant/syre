@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -102,16 +103,6 @@ func (h *Hub) placementOpts(ctx context.Context, sc placementScope, peak uint64,
 	}
 }
 
-// PlacementDetail is a placement log entry's detail.
-type PlacementDetail struct {
-	PlacementOutcome
-	PeakMB       uint64               `json:"peak_mb,omitzero"`
-	Known        bool                 `json:"known,omitzero"`
-	DispatchUnit string               `json:"dispatch_unit,omitempty"`
-	EpicAffinity *EpicAffinityExplain `json:"epic_affinity,omitzero"`
-	Routing      *RoutingDecision     `json:"routing,omitzero"`
-}
-
 // deciderOf names who placed work: the user, the Orchestrator, or the scheduler.
 func deciderOf(c store.Cause) string {
 	switch c.Actor {
@@ -124,11 +115,11 @@ func deciderOf(c store.Cause) string {
 }
 
 // logPlacement records a placement (chosen "" when nothing was chosen).
-func (h *Hub) logPlacement(ctx context.Context, subject, workKey, decider, chosen string, out PlacementOutcome, w placementWorkInfo) {
+func (h *Hub) logPlacement(ctx context.Context, subject, workKey, decider, chosen string, out fleetapi.PlacementOutcome, w placementWorkInfo) {
 	if h.store == nil {
 		return
 	}
-	raw, err := json.Marshal(PlacementDetail{
+	raw, err := json.Marshal(fleetapi.PlacementDetail{
 		PlacementOutcome: out,
 		PeakMB:           w.peak,
 		Known:            w.peak > 0,
@@ -148,8 +139,8 @@ func (h *Hub) logPlacement(ctx context.Context, subject, workKey, decider, chose
 type placementWorkInfo struct {
 	peak         uint64
 	dispatchUnit string
-	epicAffinity *EpicAffinityExplain
-	routing      *RoutingDecision
+	epicAffinity *fleetapi.EpicAffinityExplain
+	routing      *fleetapi.RoutingDecision
 }
 
 // placementLogKeep is how long the placement log is kept.
@@ -217,7 +208,7 @@ func (s *Server) handleEndPlacementRule(w http.ResponseWriter, r *http.Request) 
 // detail decoded (DetailJSON blanked).
 type placementLogView struct {
 	store.PlacementLogEntry `json:",inline"`
-	Detail                  PlacementDetail `json:"detail"`
+	Detail                  fleetapi.PlacementDetail `json:"detail"`
 }
 
 // handlePlacementLog serves GET /api/placement/log[?subject=task:<id>&limit=n].
@@ -231,7 +222,7 @@ func (s *Server) handlePlacementLog(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]placementLogView, 0, len(rows))
 	for _, e := range rows {
-		var d PlacementDetail
+		var d fleetapi.PlacementDetail
 		_ = json.Unmarshal([]byte(e.DetailJSON), &d, protocol.JSONOptions)
 		e.DetailJSON = ""
 		out = append(out, placementLogView{PlacementLogEntry: e, Detail: d})
@@ -315,28 +306,16 @@ func withDryRun(ctx context.Context) context.Context {
 
 func isDryRun(ctx context.Context) bool { v, _ := ctx.Value(dryRunKey{}).(bool); return v }
 
-// PlacementExplanation is a placement dry run's answer (SYR-QY2TG): the machine the
-// work would go to ("" when it would queue), and why.
-type PlacementExplanation struct {
-	WorkerID     string               `json:"worker_id,omitempty"`
-	WorkerName   string               `json:"worker_name,omitempty"`
-	WorkKey      string               `json:"work_key"`
-	DispatchUnit string               `json:"dispatch_unit,omitempty"`
-	EpicAffinity *EpicAffinityExplain `json:"epic_affinity,omitzero"`
-	Routing      *RoutingDecision     `json:"routing,omitzero"`
-	Detail       PlacementDetail      `json:"detail"`
-}
-
 // droppedBy lists the machines in before but not in after, as rejections for reason.
-func droppedBy(before, after []store.Worker, reason string) []Rejection {
+func droppedBy(before, after []store.Worker, reason string) []fleetapi.Rejection {
 	kept := make(map[string]bool, len(after))
 	for _, w := range after {
 		kept[w.ID] = true
 	}
-	var out []Rejection
+	var out []fleetapi.Rejection
 	for _, w := range before {
 		if !kept[w.ID] {
-			out = append(out, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: reason})
+			out = append(out, fleetapi.Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: reason})
 		}
 	}
 	return out
@@ -344,7 +323,7 @@ func droppedBy(before, after []store.Worker, reason string) []Rejection {
 
 // inspectPlacement answers inspect kind=placement: the latest placements of the task
 // (and of its issue), newest first.
-func (s *FleetService) inspectPlacement(ctx context.Context, req InspectRequest, task store.Task, issueID string) (InspectResult, error) {
+func (s *FleetService) inspectPlacement(ctx context.Context, req fleetapi.InspectRequest, task store.Task, issueID string) (fleetapi.InspectResult, error) {
 	var entries []store.PlacementLogEntry
 	for _, subject := range []string{taskSubject(task.ID), "issue:" + issueID} {
 		if strings.HasSuffix(subject, ":") {
@@ -352,17 +331,17 @@ func (s *FleetService) inspectPlacement(ctx context.Context, req InspectRequest,
 		}
 		rows, err := s.store.ListPlacementLog(ctx, store.PlacementLogFilter{Subject: subject, Limit: 3})
 		if err != nil {
-			return InspectResult{}, err
+			return fleetapi.InspectResult{}, err
 		}
 		entries = append(entries, rows...)
 	}
 	type view struct {
-		At       time.Time       `json:"at"`
-		Subject  string          `json:"subject"`
-		WorkKey  string          `json:"work_key,omitempty"`
-		Decider  string          `json:"decider"`
-		WorkerID string          `json:"worker_id,omitempty"`
-		Detail   PlacementDetail `json:"detail"`
+		At       time.Time                `json:"at"`
+		Subject  string                   `json:"subject"`
+		WorkKey  string                   `json:"work_key,omitempty"`
+		Decider  string                   `json:"decider"`
+		WorkerID string                   `json:"worker_id,omitempty"`
+		Detail   fleetapi.PlacementDetail `json:"detail"`
 	}
 	out := make([]view, 0, len(entries))
 	for _, e := range entries {
@@ -372,16 +351,16 @@ func (s *FleetService) inspectPlacement(ctx context.Context, req InspectRequest,
 	}
 	raw, err := json.Marshal(out, protocol.JSONOptions)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	return InspectResult{Target: req.Target, Kind: req.Kind, TaskID: task.ID, TaskSID: task.SID, IssueID: issueID,
+	return fleetapi.InspectResult{Target: req.Target, Kind: req.Kind, TaskID: task.ID, TaskSID: task.SID, IssueID: issueID,
 		WorkerID: task.WorkerID, Text: string(raw)}, nil
 }
 
 // handleExplainPlacement serves POST /api/placement/explain: a dispatch dry run that
 // says where the work would go and why, dispatching nothing.
 func (s *Server) handleExplainPlacement(w http.ResponseWriter, r *http.Request) {
-	var req DispatchRequest
+	var req fleetapi.DispatchRequest
 	if !hubapi.DecodeJSON(w, r, &req) {
 		return
 	}
@@ -420,7 +399,7 @@ func (h *Hub) withAccounts(ctx context.Context, opts PlacementOpts, agent, accou
 }
 
 // chosenAccount is the account the scorer picked for workerID ("" when none).
-func chosenAccount(out PlacementOutcome, workerID string) string {
+func chosenAccount(out fleetapi.PlacementOutcome, workerID string) string {
 	for _, s := range out.Ranked {
 		if s.ID == workerID {
 			return s.Account

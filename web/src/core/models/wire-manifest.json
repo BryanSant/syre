@@ -369,20 +369,6 @@
         "type": "float64"
       }
     },
-    "controller.ActionResult": {
-      "ok": {
-        "type": "bool"
-      },
-      "status": {
-        "type": "string"
-      },
-      "task_id": {
-        "type": "string"
-      },
-      "task_sid": {
-        "type": "string"
-      }
-    },
     "controller.AdoptObservedRequest": {
       "mode": {
         "type": "string",
@@ -663,38 +649,6 @@
         "optional": true
       }
     },
-    "controller.AuditListResponse": {
-      "events": {
-        "type": "[]store.AuditEvent"
-      },
-      "next_cursor": {
-        "type": "int64",
-        "optional": true
-      }
-    },
-    "controller.AutopilotCounts": {
-      "awaiting_decision": {
-        "type": "int"
-      },
-      "dispatchable": {
-        "type": "int"
-      },
-      "review": {
-        "type": "int"
-      },
-      "running": {
-        "type": "int"
-      }
-    },
-    "controller.AutopilotInput": {
-      "action": {
-        "type": "string"
-      },
-      "project": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.AutopilotPolicyBundle": {
       "dispatch_unit": {
         "type": "string"
@@ -754,171 +708,6 @@
       },
       "routing_policy": {
         "type": "*store.RoutingPolicy"
-      }
-    },
-    "controller.AutopilotProjectState": {
-      "autopilot": {
-        "type": "bool"
-      },
-      "autopilot_paused": {
-        "type": "bool"
-      },
-      "counts": {
-        "type": "controller.AutopilotCounts"
-      },
-      "directive_paused": {
-        "type": "bool",
-        "optional": true
-      },
-      "fleet_paused": {
-        "type": "bool"
-      },
-      "global": {
-        "type": "bool"
-      },
-      "play": {
-        "type": "bool"
-      },
-      "project_id": {
-        "type": "string"
-      },
-      "project_name": {
-        "type": "string"
-      },
-      "project_sid": {
-        "type": "string"
-      },
-      "state": {
-        "type": "controller.AutopilotPlayState"
-      }
-    },
-    "controller.AutopilotState": {
-      "counts": {
-        "type": "controller.AutopilotCounts"
-      },
-      "fleet_paused": {
-        "type": "bool"
-      },
-      "global": {
-        "type": "bool"
-      },
-      "projects": {
-        "type": "[]controller.AutopilotProjectState"
-      },
-      "state": {
-        "type": "controller.AutopilotPlayState"
-      }
-    },
-    "controller.BacklogInput": {
-      "limit": {
-        "type": "int",
-        "optional": true
-      },
-      "parent": {
-        "type": "string",
-        "optional": true
-      },
-      "project": {
-        "type": "string",
-        "optional": true
-      },
-      "status": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.BacklogIssueRow": {
-      "blockers": {
-        "type": "[]string",
-        "optional": true
-      },
-      "id": {
-        "type": "string"
-      },
-      "kind": {
-        "type": "string",
-        "optional": true
-      },
-      "lease": {
-        "type": "string",
-        "optional": true
-      },
-      "parent": {
-        "type": "string",
-        "optional": true
-      },
-      "priority": {
-        "type": "string",
-        "optional": true
-      },
-      "project": {
-        "type": "string",
-        "optional": true
-      },
-      "sid": {
-        "type": "string"
-      },
-      "status": {
-        "type": "string"
-      },
-      "title": {
-        "type": "string"
-      }
-    },
-    "controller.BacklogProjectRow": {
-      "autopilot": {
-        "type": "bool",
-        "optional": true
-      },
-      "name": {
-        "type": "string"
-      },
-      "repos": {
-        "type": "[]string",
-        "optional": true
-      },
-      "sid": {
-        "type": "string"
-      }
-    },
-    "controller.BacklogResult": {
-      "issues": {
-        "type": "[]controller.BacklogIssueRow"
-      },
-      "projects": {
-        "type": "[]controller.BacklogProjectRow",
-        "optional": true
-      },
-      "tasks": {
-        "type": "[]controller.BacklogTaskRow",
-        "optional": true
-      }
-    },
-    "controller.BacklogTaskRow": {
-      "agent": {
-        "type": "string",
-        "optional": true
-      },
-      "id": {
-        "type": "string"
-      },
-      "machine": {
-        "type": "string",
-        "optional": true
-      },
-      "milestone": {
-        "type": "string",
-        "optional": true
-      },
-      "sid": {
-        "type": "string"
-      },
-      "status": {
-        "type": "string"
-      },
-      "title": {
-        "type": "string",
-        "optional": true
       }
     },
     "controller.ChatSettingsPatch": {
@@ -1038,53 +827,6 @@
       },
       "step": {
         "type": "string"
-      }
-    },
-    "controller.ControlInput": {
-      "action": {
-        "type": "string"
-      },
-      "grace_s": {
-        "type": "int",
-        "optional": true
-      },
-      "minutes": {
-        "type": "int",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "scope": {
-        "type": "string"
-      },
-      "target": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.CredentialRotation": {
-      "action": {
-        "type": "controller.RotationAction"
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "name": {
-        "type": "string"
-      },
-      "needs_join": {
-        "type": "bool",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string"
-      },
-      "worker_sid": {
-        "type": "string",
-        "optional": true
       }
     },
     "controller.DeliveryPlan": {
@@ -1235,225 +977,6 @@
         "type": "[]string"
       }
     },
-    "controller.DispatchRequest": {
-      "account_id": {
-        "type": "string",
-        "optional": true
-      },
-      "agent": {
-        "type": "string"
-      },
-      "approval_mode": {
-        "type": "protocol.ApprovalMode",
-        "optional": true
-      },
-      "branch": {
-        "type": "string",
-        "optional": true
-      },
-      "create_workdir": {
-        "type": "bool",
-        "optional": true
-      },
-      "dry_run": {
-        "type": "bool",
-        "optional": true
-      },
-      "effort": {
-        "type": "string",
-        "optional": true
-      },
-      "issue_id": {
-        "type": "string",
-        "optional": true
-      },
-      "issue_title": {
-        "type": "string",
-        "optional": true
-      },
-      "kind": {
-        "type": "string",
-        "optional": true
-      },
-      "mode": {
-        "type": "string",
-        "optional": true
-      },
-      "model": {
-        "type": "string",
-        "optional": true
-      },
-      "origin": {
-        "type": "string",
-        "optional": true
-      },
-      "orphan_policy": {
-        "type": "string",
-        "optional": true
-      },
-      "parent_chat_id": {
-        "type": "string",
-        "optional": true
-      },
-      "permission_mode": {
-        "type": "string",
-        "optional": true
-      },
-      "project_id": {
-        "type": "string",
-        "optional": true
-      },
-      "prompt": {
-        "type": "string"
-      },
-      "repo_id": {
-        "type": "string",
-        "optional": true
-      },
-      "repo_path": {
-        "type": "string"
-      },
-      "requirements": {
-        "type": "*controller.WorkRequirements",
-        "optional": true
-      },
-      "seed": {
-        "type": "string",
-        "optional": true
-      },
-      "session_kind": {
-        "type": "string",
-        "optional": true
-      },
-      "shell": {
-        "type": "string",
-        "optional": true
-      },
-      "stage": {
-        "type": "string",
-        "optional": true
-      },
-      "timeout_seconds": {
-        "type": "*int",
-        "optional": true
-      },
-      "title": {
-        "type": "string",
-        "optional": true
-      },
-      "use_checkout": {
-        "type": "*bool",
-        "optional": true
-      },
-      "work_key": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_selector": {
-        "type": "controller.WorkerSelector",
-        "optional": true
-      }
-    },
-    "controller.DispatchResult": {
-      "agent": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_id": {
-        "type": "string",
-        "optional": true
-      },
-      "chat_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "issue_id": {
-        "type": "string",
-        "optional": true
-      },
-      "model": {
-        "type": "string",
-        "optional": true
-      },
-      "placement": {
-        "type": "*controller.PlacementExplanation",
-        "optional": true
-      },
-      "project_id": {
-        "type": "string",
-        "optional": true
-      },
-      "repo_id": {
-        "type": "string",
-        "optional": true
-      },
-      "session_kind": {
-        "type": "string",
-        "optional": true
-      },
-      "status": {
-        "type": "string"
-      },
-      "task_id": {
-        "type": "string"
-      },
-      "task_sid": {
-        "type": "string"
-      },
-      "warnings": {
-        "type": "[]string",
-        "optional": true
-      },
-      "workdir_effective": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.DrainInput": {
-      "drained": {
-        "type": "*bool",
-        "optional": true
-      },
-      "machine": {
-        "type": "string"
-      }
-    },
-    "controller.EpicAffinityExplain": {
-      "bonus": {
-        "type": "float64",
-        "optional": true
-      },
-      "enabled": {
-        "type": "bool"
-      },
-      "epic_id": {
-        "type": "string",
-        "optional": true
-      },
-      "epic_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "matched": {
-        "type": "bool",
-        "optional": true
-      },
-      "preferred_worker_ids": {
-        "type": "[]string",
-        "optional": true
-      },
-      "preferred_worker_names": {
-        "type": "[]string",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.FanOutMachineOutcome": {
       "cleaned_count": {
         "type": "int",
@@ -1514,7 +1037,7 @@
         "optional": true
       },
       "worker_selector": {
-        "type": "controller.WorkerSelector",
+        "type": "fleetapi.WorkerSelector",
         "optional": true
       }
     },
@@ -1542,172 +1065,6 @@
         "type": "int"
       },
       "total_matches": {
-        "type": "int"
-      }
-    },
-    "controller.FleetCapacity": {
-      "accepting": {
-        "type": "bool"
-      },
-      "active_sessions": {
-        "type": "int"
-      },
-      "bottleneck": {
-        "type": "controller.CapacityBottleneck"
-      },
-      "bottleneck_summary": {
-        "type": "string",
-        "optional": true
-      },
-      "cpu_free_cores": {
-        "type": "float64"
-      },
-      "cpu_total_cores": {
-        "type": "int"
-      },
-      "cpu_used_cores": {
-        "type": "float64"
-      },
-      "load": {
-        "type": "*controller.FleetLoad",
-        "optional": true
-      },
-      "machine_states": {
-        "type": "map[string]int"
-      },
-      "nodes": {
-        "type": "[]controller.NodeCapacitySummary",
-        "optional": true
-      },
-      "providers": {
-        "type": "[]controller.ProviderQuotaSummary",
-        "optional": true
-      },
-      "ram_allocatable_free_mb": {
-        "type": "int"
-      },
-      "ram_reserved_mb": {
-        "type": "int"
-      },
-      "ram_syre_mb": {
-        "type": "int"
-      },
-      "ram_total_mb": {
-        "type": "int"
-      },
-      "ram_used_mb": {
-        "type": "int"
-      }
-    },
-    "controller.FleetLoad": {
-      "cause": {
-        "type": "capacity.LoadCause",
-        "optional": true
-      },
-      "level": {
-        "type": "capacity.LoadLevel"
-      },
-      "score": {
-        "type": "float64"
-      }
-    },
-    "controller.FleetPauseState": {
-      "affected": {
-        "type": "int",
-        "optional": true
-      },
-      "grace_s": {
-        "type": "int",
-        "optional": true
-      },
-      "paused": {
-        "type": "bool"
-      },
-      "paused_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "paused_by": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.FleetStatusInput": {
-      "detail": {
-        "type": "string",
-        "optional": true
-      },
-      "machine": {
-        "type": "string",
-        "optional": true
-      },
-      "range": {
-        "type": "string",
-        "optional": true
-      },
-      "subject": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.FleetStatusResult": {
-      "active_tasks_count": {
-        "type": "int"
-      },
-      "capacity": {
-        "type": "*controller.FleetCapacity",
-        "optional": true
-      },
-      "controller_version": {
-        "type": "string",
-        "optional": true
-      },
-      "pause": {
-        "type": "store.FleetPause"
-      },
-      "workers": {
-        "type": "[]controller.WorkerStatusView"
-      }
-    },
-    "controller.FleetSummaryResult": {
-      "active_tasks": {
-        "type": "int"
-      },
-      "autopilot": {
-        "type": "controller.AutopilotPlayState",
-        "optional": true
-      },
-      "capacity": {
-        "type": "*controller.FleetCapacity",
-        "optional": true
-      },
-      "directives": {
-        "type": "[]string",
-        "optional": true
-      },
-      "groups": {
-        "type": "[]string"
-      },
-      "holds": {
-        "type": "[]string",
-        "optional": true
-      },
-      "machine_groups": {
-        "type": "[]string",
-        "optional": true
-      },
-      "online": {
-        "type": "int"
-      },
-      "paused": {
-        "type": "bool",
-        "optional": true
-      },
-      "scope": {
-        "type": "string",
-        "optional": true
-      },
-      "total": {
         "type": "int"
       }
     },
@@ -1785,83 +1142,6 @@
       },
       "runtimes": {
         "type": "[]string",
-        "optional": true
-      }
-    },
-    "controller.InspectRequest": {
-      "kind": {
-        "type": "protocol.InspectKind"
-      },
-      "max_lines": {
-        "type": "int",
-        "optional": true
-      },
-      "offset": {
-        "type": "int",
-        "optional": true
-      },
-      "path": {
-        "type": "string",
-        "optional": true
-      },
-      "repo": {
-        "type": "string",
-        "optional": true
-      },
-      "target": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.InspectResult": {
-      "issue_id": {
-        "type": "string",
-        "optional": true
-      },
-      "kind": {
-        "type": "protocol.InspectKind"
-      },
-      "max_lines": {
-        "type": "int"
-      },
-      "next_offset": {
-        "type": "int",
-        "optional": true
-      },
-      "note": {
-        "type": "string",
-        "optional": true
-      },
-      "offset": {
-        "type": "int"
-      },
-      "path": {
-        "type": "string",
-        "optional": true
-      },
-      "repo": {
-        "type": "string",
-        "optional": true
-      },
-      "target": {
-        "type": "string"
-      },
-      "task_id": {
-        "type": "string",
-        "optional": true
-      },
-      "task_sid": {
-        "type": "string",
-        "optional": true
-      },
-      "text": {
-        "type": "string"
-      },
-      "truncated": {
-        "type": "bool"
-      },
-      "worker_id": {
-        "type": "string",
         "optional": true
       }
     },
@@ -2458,40 +1738,6 @@
         "type": "string"
       }
     },
-    "controller.ListAuditInput": {
-      "action": {
-        "type": "string",
-        "optional": true
-      },
-      "before_id": {
-        "type": "int64",
-        "optional": true
-      },
-      "limit": {
-        "type": "int",
-        "optional": true
-      },
-      "since": {
-        "type": "string",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string",
-        "optional": true
-      },
-      "until": {
-        "type": "string",
-        "optional": true
-      },
-      "user": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.LoadHistory": {
       "end": {
         "type": "time.Time"
@@ -2630,136 +1876,6 @@
       },
       "worker_id": {
         "type": "string"
-      }
-    },
-    "controller.MachineDaemonStatus": {
-      "at": {
-        "type": "time.Time"
-      },
-      "cannot_ask": {
-        "type": "string",
-        "optional": true
-      },
-      "report": {
-        "type": "*running.Report",
-        "optional": true
-      },
-      "summary": {
-        "type": "string"
-      },
-      "via": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string"
-      }
-    },
-    "controller.MachineDetailRow": {
-      "active_tasks": {
-        "type": "int"
-      },
-      "admission": {
-        "type": "*controller.WorkerAdmission",
-        "optional": true
-      },
-      "agents": {
-        "type": "[]string",
-        "optional": true
-      },
-      "arch": {
-        "type": "string"
-      },
-      "drained": {
-        "type": "bool",
-        "optional": true
-      },
-      "facts": {
-        "type": "*protocol.MachineFacts",
-        "optional": true
-      },
-      "headroom": {
-        "type": "*capacity.Headroom",
-        "optional": true
-      },
-      "labels": {
-        "type": "[]string",
-        "optional": true
-      },
-      "load": {
-        "type": "*protocol.MachineLoad",
-        "optional": true
-      },
-      "os": {
-        "type": "string"
-      },
-      "policy": {
-        "type": "*protocol.MachinePolicy",
-        "optional": true
-      },
-      "share": {
-        "type": "*policy.ShareResolution",
-        "optional": true
-      },
-      "status": {
-        "type": "store.WorkerStatus"
-      },
-      "worker_id": {
-        "type": "string"
-      },
-      "worker_name": {
-        "type": "string"
-      },
-      "worker_sid": {
-        "type": "string"
-      }
-    },
-    "controller.MachineMeters": {
-      "cpu": {
-        "type": "controller.ResourceMeter"
-      },
-      "disk": {
-        "type": "controller.ResourceMeter"
-      },
-      "memory": {
-        "type": "controller.ResourceMeter"
-      }
-    },
-    "controller.ManageWorkInput": {
-      "action": {
-        "type": "controller.WorkAction"
-      },
-      "items": {
-        "type": "[]controller.WorkItemInput"
-      }
-    },
-    "controller.ManageWorkResult": {
-      "action": {
-        "type": "controller.WorkAction"
-      },
-      "results": {
-        "type": "[]any"
-      }
-    },
-    "controller.MemoryInput": {
-      "action": {
-        "type": "string"
-      },
-      "key": {
-        "type": "string",
-        "optional": true
-      },
-      "limit": {
-        "type": "int",
-        "optional": true
-      },
-      "scope": {
-        "type": "string",
-        "optional": true
-      },
-      "summary": {
-        "type": "string",
-        "optional": true
       }
     },
     "controller.MetricSeries": {
@@ -3101,57 +2217,6 @@
         "type": "string"
       }
     },
-    "controller.NodeCapacitySummary": {
-      "active": {
-        "type": "int"
-      },
-      "admission_reason": {
-        "type": "string",
-        "optional": true
-      },
-      "admission_state": {
-        "type": "string"
-      },
-      "cpu_cores": {
-        "type": "int"
-      },
-      "cpu_free_cores": {
-        "type": "*float64",
-        "optional": true
-      },
-      "load": {
-        "type": "*controller.WorkerLoad",
-        "optional": true
-      },
-      "ram_headroom_mb": {
-        "type": "int"
-      },
-      "ram_reserved_mb": {
-        "type": "int"
-      },
-      "ram_syre_mb": {
-        "type": "int"
-      },
-      "ram_total_mb": {
-        "type": "int"
-      },
-      "ram_used_mb": {
-        "type": "int"
-      },
-      "share": {
-        "type": "*policy.ShareResolution",
-        "optional": true
-      },
-      "status": {
-        "type": "store.WorkerStatus"
-      },
-      "worker_id": {
-        "type": "string"
-      },
-      "worker_name": {
-        "type": "string"
-      }
-    },
     "controller.ObservedAdoptUpdate": {
       "chat_id": {
         "type": "string",
@@ -3218,196 +2283,6 @@
         "type": "string"
       },
       "url": {
-        "type": "string"
-      }
-    },
-    "controller.PlacementDetail": {
-      "dispatch_unit": {
-        "type": "string",
-        "optional": true
-      },
-      "epic_affinity": {
-        "type": "*controller.EpicAffinityExplain",
-        "optional": true
-      },
-      "known": {
-        "type": "bool",
-        "optional": true
-      },
-      "peak_mb": {
-        "type": "uint64",
-        "optional": true
-      },
-      "ranked": {
-        "type": "[]placement.Scored"
-      },
-      "rejected": {
-        "type": "[]controller.Rejection",
-        "optional": true
-      },
-      "routing": {
-        "type": "*controller.RoutingDecision",
-        "optional": true
-      },
-      "rules": {
-        "type": "[]store.PlacementRule",
-        "optional": true
-      }
-    },
-    "controller.PlacementExplanation": {
-      "detail": {
-        "type": "controller.PlacementDetail"
-      },
-      "dispatch_unit": {
-        "type": "string",
-        "optional": true
-      },
-      "epic_affinity": {
-        "type": "*controller.EpicAffinityExplain",
-        "optional": true
-      },
-      "routing": {
-        "type": "*controller.RoutingDecision",
-        "optional": true
-      },
-      "work_key": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_name": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.PlacementOutcome": {
-      "ranked": {
-        "type": "[]placement.Scored"
-      },
-      "rejected": {
-        "type": "[]controller.Rejection",
-        "optional": true
-      },
-      "rules": {
-        "type": "[]store.PlacementRule",
-        "optional": true
-      }
-    },
-    "controller.PlacementRuleScope": {
-      "branch": {
-        "type": "string",
-        "optional": true
-      },
-      "project": {
-        "type": "string",
-        "optional": true
-      },
-      "repo": {
-        "type": "string",
-        "optional": true
-      },
-      "work_key": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.PlacementRuleView": {
-      "created_at": {
-        "type": "time.Time"
-      },
-      "created_by": {
-        "type": "string",
-        "optional": true
-      },
-      "effect": {
-        "type": "string"
-      },
-      "ended_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "evidence": {
-        "type": "string",
-        "optional": true
-      },
-      "expires_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "id": {
-        "type": "string"
-      },
-      "provenance": {
-        "type": "string"
-      },
-      "scope_kind": {
-        "type": "string"
-      },
-      "scope_value": {
-        "type": "string",
-        "optional": true
-      },
-      "target": {
-        "type": "string"
-      },
-      "target_kind": {
-        "type": "string"
-      },
-      "target_name": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.PlacementRules": {
-      "rules": {
-        "type": "[]controller.PlacementRuleView"
-      },
-      "scope": {
-        "type": "*controller.PlacementRuleScope",
-        "optional": true
-      }
-    },
-    "controller.PolicyConstraints": {
-      "agent_profile": {
-        "type": "string",
-        "optional": true
-      },
-      "agent_setup": {
-        "type": "string",
-        "optional": true
-      },
-      "cpu_ceiling_pct": {
-        "type": "*int",
-        "optional": true
-      },
-      "fallback": {
-        "type": "string",
-        "optional": true
-      },
-      "guardrails": {
-        "type": "string",
-        "optional": true
-      },
-      "max_concurrency": {
-        "type": "*int",
-        "optional": true
-      },
-      "scope": {
-        "type": "string",
-        "optional": true
-      },
-      "suspend_running": {
-        "type": "bool",
-        "optional": true
-      }
-    },
-    "controller.PolicyRefusal": {
-      "message": {
-        "type": "string"
-      },
-      "rule": {
         "type": "string"
       }
     },
@@ -3538,30 +2413,6 @@
       },
       "project_sid": {
         "type": "string"
-      }
-    },
-    "controller.ProviderQuotaSummary": {
-      "accounts_available": {
-        "type": "int"
-      },
-      "accounts_exhausted": {
-        "type": "int"
-      },
-      "accounts_total": {
-        "type": "int"
-      },
-      "agent": {
-        "type": "string"
-      },
-      "max_remaining_pct": {
-        "type": "float64"
-      },
-      "min_remaining_pct": {
-        "type": "float64"
-      },
-      "next_reset_at": {
-        "type": "*time.Time",
-        "optional": true
       }
     },
     "controller.PushPrefs": {
@@ -4001,108 +2852,6 @@
         "type": "string"
       }
     },
-    "controller.RecentEvent": {
-      "action": {
-        "type": "string",
-        "optional": true
-      },
-      "actor": {
-        "type": "string"
-      },
-      "at": {
-        "type": "string"
-      },
-      "chat": {
-        "type": "string",
-        "optional": true
-      },
-      "command_id": {
-        "type": "string",
-        "optional": true
-      },
-      "confidence": {
-        "type": "string"
-      },
-      "hold_id": {
-        "type": "string",
-        "optional": true
-      },
-      "id": {
-        "type": "int64"
-      },
-      "kind": {
-        "type": "string"
-      },
-      "machine": {
-        "type": "string",
-        "optional": true
-      },
-      "request_id": {
-        "type": "string",
-        "optional": true
-      },
-      "source": {
-        "type": "string",
-        "optional": true
-      },
-      "summary": {
-        "type": "string"
-      },
-      "task": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.RecentEventsInput": {
-      "all": {
-        "type": "bool",
-        "optional": true
-      },
-      "limit": {
-        "type": "int",
-        "optional": true
-      },
-      "machine": {
-        "type": "string",
-        "optional": true
-      },
-      "since_minutes": {
-        "type": "int",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.RecentEventsResult": {
-      "active_holds": {
-        "type": "[]string",
-        "optional": true
-      },
-      "events": {
-        "type": "[]controller.RecentEvent"
-      },
-      "open_requests": {
-        "type": "[]string",
-        "optional": true
-      },
-      "paused": {
-        "type": "bool",
-        "optional": true
-      }
-    },
-    "controller.Rejection": {
-      "reason": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string"
-      },
-      "worker_name": {
-        "type": "string"
-      }
-    },
     "controller.ReleaseChatRequest": {
       "force": {
         "type": "bool",
@@ -4153,63 +2902,12 @@
         "optional": true
       }
     },
-    "controller.ReplyInput": {
-      "message": {
-        "type": "string"
-      },
-      "resume": {
-        "type": "bool",
-        "optional": true
-      },
-      "target": {
-        "type": "string"
-      }
-    },
     "controller.RepoCheckouts": {
       "checkouts": {
         "type": "[]controller.MachineCheckout"
       },
       "remote_url": {
         "type": "string"
-      }
-    },
-    "controller.ResourceMeter": {
-      "agents": {
-        "type": "float64"
-      },
-      "agents_partial": {
-        "type": "bool",
-        "optional": true
-      },
-      "full": {
-        "type": "bool",
-        "optional": true
-      },
-      "held_back": {
-        "type": "float64"
-      },
-      "limit": {
-        "type": "*float64",
-        "optional": true
-      },
-      "other": {
-        "type": "float64"
-      },
-      "room": {
-        "type": "float64"
-      },
-      "rule": {
-        "type": "controller.MeterRule",
-        "optional": true
-      },
-      "state": {
-        "type": "controller.MeterState"
-      },
-      "total": {
-        "type": "float64"
-      },
-      "unit": {
-        "type": "controller.MeterUnit"
       }
     },
     "controller.RetentionDays": {
@@ -4258,66 +2956,6 @@
         "type": "store.Review"
       }
     },
-    "controller.RotationResponse": {
-      "failed": {
-        "type": "int"
-      },
-      "needs_join": {
-        "type": "int"
-      },
-      "results": {
-        "type": "[]controller.CredentialRotation"
-      }
-    },
-    "controller.RoutingDecision": {
-      "blocked_entry": {
-        "type": "*store.RoutingEntry",
-        "optional": true
-      },
-      "matched": {
-        "type": "bool"
-      },
-      "on_exhaustion": {
-        "type": "string",
-        "optional": true
-      },
-      "pool_index": {
-        "type": "int",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "resets_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "rule_index": {
-        "type": "int",
-        "optional": true
-      },
-      "rule_name": {
-        "type": "string",
-        "optional": true
-      },
-      "selected": {
-        "type": "store.RoutingEntry",
-        "optional": true
-      },
-      "stage": {
-        "type": "string",
-        "optional": true
-      },
-      "strategy": {
-        "type": "string",
-        "optional": true
-      },
-      "wait_for_reset": {
-        "type": "bool",
-        "optional": true
-      }
-    },
     "controller.SaveSessionResult": {
       "bytes": {
         "type": "int64"
@@ -4353,16 +2991,6 @@
       },
       "model_source": {
         "type": "string"
-      }
-    },
-    "controller.SessionRefInput": {
-      "chat_id": {
-        "type": "string",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string",
-        "optional": true
       }
     },
     "controller.SessionRequest": {
@@ -4448,7 +3076,7 @@
         "type": "string"
       },
       "requirements": {
-        "type": "*controller.WorkRequirements",
+        "type": "*fleetapi.WorkRequirements",
         "optional": true
       },
       "seed": {
@@ -4484,7 +3112,7 @@
         "optional": true
       },
       "worker_selector": {
-        "type": "controller.WorkerSelector",
+        "type": "fleetapi.WorkerSelector",
         "optional": true
       }
     },
@@ -4529,44 +3157,6 @@
       },
       "task_sid": {
         "type": "string",
-        "optional": true
-      }
-    },
-    "controller.SetPolicyInput": {
-      "constraints": {
-        "type": "*controller.PolicyConstraints",
-        "optional": true
-      },
-      "directive": {
-        "type": "string"
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "target": {
-        "type": "string"
-      },
-      "until": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.SetPolicyResult": {
-      "applied": {
-        "type": "*store.Directive",
-        "optional": true
-      },
-      "loosens": {
-        "type": "bool",
-        "optional": true
-      },
-      "message": {
-        "type": "string",
-        "optional": true
-      },
-      "pending": {
-        "type": "*store.PolicyProposal",
         "optional": true
       }
     },
@@ -4832,7 +3422,7 @@
     },
     "controller.StageRoutingResult": {
       "decision": {
-        "type": "controller.RoutingDecision"
+        "type": "fleetapi.RoutingDecision"
       },
       "worker_id": {
         "type": "string",
@@ -4991,112 +3581,6 @@
       },
       "to": {
         "type": "string"
-      }
-    },
-    "controller.TaskListItem": {
-      "agent": {
-        "type": "string"
-      },
-      "branch": {
-        "type": "string",
-        "optional": true
-      },
-      "created_at": {
-        "type": "string"
-      },
-      "elapsed_seconds": {
-        "type": "int64"
-      },
-      "holds": {
-        "type": "[]string",
-        "optional": true
-      },
-      "last_cause": {
-        "type": "*store.Cause",
-        "optional": true
-      },
-      "last_milestone": {
-        "type": "string",
-        "optional": true
-      },
-      "mode": {
-        "type": "string"
-      },
-      "status": {
-        "type": "string"
-      },
-      "suspended_by": {
-        "type": "string",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string"
-      },
-      "task_sid": {
-        "type": "string"
-      },
-      "workdir": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
-      },
-      "worker_sid": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.TaskResult": {
-      "agent": {
-        "type": "string"
-      },
-      "digest": {
-        "type": "*protocol.RunDigest",
-        "optional": true
-      },
-      "duration_seconds": {
-        "type": "int64"
-      },
-      "exit_code": {
-        "type": "*int",
-        "optional": true
-      },
-      "git_summary": {
-        "type": "*protocol.GitSummary",
-        "optional": true
-      },
-      "holds": {
-        "type": "[]string",
-        "optional": true
-      },
-      "last_cause": {
-        "type": "*store.Cause",
-        "optional": true
-      },
-      "recent_milestones": {
-        "type": "[]string",
-        "optional": true
-      },
-      "status": {
-        "type": "string"
-      },
-      "summary": {
-        "type": "string"
-      },
-      "suspended_by": {
-        "type": "string",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string"
-      },
-      "task_sid": {
-        "type": "string"
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
       }
     },
     "controller.TransferAttempt": {
@@ -5332,18 +3816,6 @@
         "type": "string"
       }
     },
-    "controller.VetoInput": {
-      "note": {
-        "type": "string",
-        "optional": true
-      },
-      "reason": {
-        "type": "string"
-      },
-      "task_id": {
-        "type": "string"
-      }
-    },
     "controller.VetoView": {
       "ack_deadline": {
         "type": "time.Time"
@@ -5443,468 +3915,12 @@
         "type": "[]controller.WorkerWakeLockStatusID"
       }
     },
-    "controller.WorkItemInput": {
-      "acceptance": {
-        "type": "[]string",
-        "optional": true
-      },
-      "agent": {
-        "type": "string",
-        "optional": true
-      },
-      "blocked_by": {
-        "type": "[]string",
-        "optional": true
-      },
-      "body": {
-        "type": "string",
-        "optional": true
-      },
-      "default_branch": {
-        "type": "string",
-        "optional": true
-      },
-      "delivery_mode": {
-        "type": "string",
-        "optional": true
-      },
-      "hints": {
-        "type": "*store.IssueHints",
-        "optional": true
-      },
-      "id": {
-        "type": "string",
-        "optional": true
-      },
-      "kind": {
-        "type": "string",
-        "optional": true
-      },
-      "labels": {
-        "type": "[]string",
-        "optional": true
-      },
-      "machine": {
-        "type": "string",
-        "optional": true
-      },
-      "machines": {
-        "type": "[]string",
-        "optional": true
-      },
-      "mode": {
-        "type": "string",
-        "optional": true
-      },
-      "model": {
-        "type": "string",
-        "optional": true
-      },
-      "note": {
-        "type": "string",
-        "optional": true
-      },
-      "parent": {
-        "type": "string",
-        "optional": true
-      },
-      "priority": {
-        "type": "string",
-        "optional": true
-      },
-      "project": {
-        "type": "string",
-        "optional": true
-      },
-      "prompt": {
-        "type": "string",
-        "optional": true
-      },
-      "remote_url": {
-        "type": "string",
-        "optional": true
-      },
-      "repo": {
-        "type": "string",
-        "optional": true
-      },
-      "repos": {
-        "type": "[]string",
-        "optional": true
-      },
-      "requirements": {
-        "type": "*controller.WorkRequirements",
-        "optional": true
-      },
-      "status": {
-        "type": "string",
-        "optional": true
-      },
-      "title": {
-        "type": "string",
-        "optional": true
-      },
-      "verify_cmd": {
-        "type": "string",
-        "optional": true
-      },
-      "work_key": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.WorkRequirements": {
-      "arch": {
-        "type": "string",
-        "optional": true
-      },
-      "auth": {
-        "type": "[]string",
-        "optional": true
-      },
-      "gpu": {
-        "type": "bool",
-        "optional": true
-      },
-      "gpu_vendor": {
-        "type": "protocol.GPUVendor",
-        "optional": true
-      },
-      "min_disk_free_gb": {
-        "type": "int",
-        "optional": true
-      },
-      "min_ram_gb": {
-        "type": "int",
-        "optional": true
-      },
-      "min_vram_gb": {
-        "type": "int",
-        "optional": true
-      },
-      "os": {
-        "type": "string",
-        "optional": true
-      },
-      "tools": {
-        "type": "map[string]string",
-        "optional": true
-      },
-      "virtualization": {
-        "type": "protocol.Virtualization",
-        "optional": true
-      }
-    },
-    "controller.WorkerAdmission": {
-      "cooldown_until": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "next_admit_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "state": {
-        "type": "string"
-      }
-    },
-    "controller.WorkerControlResult": {
-      "affected": {
-        "type": "int"
-      },
-      "drained": {
-        "type": "bool"
-      },
-      "grace_s": {
-        "type": "int",
-        "optional": true
-      },
-      "ok": {
-        "type": "bool"
-      },
-      "worker_id": {
-        "type": "string"
-      }
-    },
-    "controller.WorkerLoad": {
-      "cause": {
-        "type": "capacity.LoadCause"
-      },
-      "components": {
-        "type": "map[capacity.LoadCause]float64",
-        "optional": true
-      },
-      "full": {
-        "type": "bool",
-        "optional": true
-      },
-      "level": {
-        "type": "capacity.LoadLevel"
-      },
-      "raw": {
-        "type": "float64"
-      },
-      "score": {
-        "type": "float64"
-      },
-      "updated_at": {
-        "type": "time.Time"
-      }
-    },
     "controller.WorkerLoadHistory": {
       "samples": {
         "type": "[]*controller.LoadPoint"
       },
       "worker_id": {
         "type": "string"
-      }
-    },
-    "controller.WorkerRestartView": {
-      "attempt": {
-        "type": "int",
-        "optional": true
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "next_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "since": {
-        "type": "time.Time"
-      },
-      "state": {
-        "type": "string"
-      }
-    },
-    "controller.WorkerSelector": {
-      "arch": {
-        "type": "string",
-        "optional": true
-      },
-      "container": {
-        "type": "bool",
-        "optional": true
-      },
-      "gpu": {
-        "type": "bool",
-        "optional": true
-      },
-      "gpu_vendor": {
-        "type": "protocol.GPUVendor",
-        "optional": true
-      },
-      "host_group": {
-        "type": "string",
-        "optional": true
-      },
-      "min_disk_free_gb": {
-        "type": "uint64",
-        "optional": true
-      },
-      "min_ram_mb": {
-        "type": "uint64",
-        "optional": true
-      },
-      "min_vram_gb": {
-        "type": "int",
-        "optional": true
-      },
-      "name": {
-        "type": "string",
-        "optional": true
-      },
-      "os": {
-        "type": "string",
-        "optional": true
-      },
-      "required_auth": {
-        "type": "[]string",
-        "optional": true
-      },
-      "required_tools": {
-        "type": "map[string]string",
-        "optional": true
-      },
-      "tags": {
-        "type": "map[string]string",
-        "optional": true
-      },
-      "tmp_tmpfs": {
-        "type": "*bool",
-        "optional": true
-      },
-      "virtualization": {
-        "type": "protocol.Virtualization",
-        "optional": true
-      },
-      "worker_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.WorkerStatusView": {
-      "active_tasks": {
-        "type": "int"
-      },
-      "admission": {
-        "type": "*controller.WorkerAdmission",
-        "optional": true
-      },
-      "agents": {
-        "type": "[]string"
-      },
-      "agents_use_git_bash": {
-        "type": "bool"
-      },
-      "arch": {
-        "type": "string"
-      },
-      "clock_skew_ms": {
-        "type": "*int64",
-        "optional": true
-      },
-      "clock_skew_warn": {
-        "type": "bool",
-        "optional": true
-      },
-      "default_shell": {
-        "type": "string",
-        "optional": true
-      },
-      "drained": {
-        "type": "bool"
-      },
-      "drained_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "facts": {
-        "type": "*protocol.MachineFacts",
-        "optional": true
-      },
-      "guest_kind": {
-        "type": "string",
-        "optional": true
-      },
-      "guest_target": {
-        "type": "string",
-        "optional": true
-      },
-      "headroom": {
-        "type": "*capacity.Headroom",
-        "optional": true
-      },
-      "host_group": {
-        "type": "string"
-      },
-      "id": {
-        "type": "string"
-      },
-      "isolation": {
-        "type": "string"
-      },
-      "labels": {
-        "type": "[]string",
-        "optional": true
-      },
-      "last_seen_at": {
-        "type": "time.Time"
-      },
-      "launch": {
-        "type": "string",
-        "optional": true
-      },
-      "launch_at": {
-        "type": "*time.Time",
-        "optional": true
-      },
-      "launch_error": {
-        "type": "string",
-        "optional": true
-      },
-      "launch_state": {
-        "type": "string",
-        "optional": true
-      },
-      "load": {
-        "type": "*controller.WorkerLoad",
-        "optional": true
-      },
-      "meters": {
-        "type": "*controller.MachineMeters",
-        "optional": true
-      },
-      "metrics": {
-        "type": "*protocol.WorkerMetrics",
-        "optional": true
-      },
-      "name": {
-        "type": "string"
-      },
-      "os": {
-        "type": "string"
-      },
-      "parent_worker_id": {
-        "type": "string",
-        "optional": true
-      },
-      "permission_mode": {
-        "type": "string"
-      },
-      "policy": {
-        "type": "*protocol.MachinePolicy",
-        "optional": true
-      },
-      "policy_refusing": {
-        "type": "*controller.PolicyRefusal",
-        "optional": true
-      },
-      "reconnecting_after_sleep": {
-        "type": "bool",
-        "optional": true
-      },
-      "restart": {
-        "type": "*controller.WorkerRestartView",
-        "optional": true
-      },
-      "share": {
-        "type": "*policy.ShareResolution",
-        "optional": true
-      },
-      "sid": {
-        "type": "string"
-      },
-      "spool": {
-        "type": "*protocol.SpoolStatus",
-        "optional": true
-      },
-      "ssh_target": {
-        "type": "string",
-        "optional": true
-      },
-      "status": {
-        "type": "store.WorkerStatus"
-      },
-      "tags": {
-        "type": "map[string]string"
-      },
-      "transport": {
-        "type": "string"
-      },
-      "version": {
-        "type": "string",
-        "optional": true
-      },
-      "wake_lock": {
-        "type": "*controller.WorkerWakeLockView",
-        "optional": true
       }
     },
     "controller.WorkerWakeLockStatusID": {
@@ -5936,31 +3952,6 @@
       },
       "worker_id": {
         "type": "string"
-      }
-    },
-    "controller.WorkerWakeLockView": {
-      "active": {
-        "type": "bool"
-      },
-      "desired": {
-        "type": "*bool",
-        "optional": true
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "method": {
-        "type": "string",
-        "optional": true
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "since": {
-        "type": "*time.Time",
-        "optional": true
       }
     },
     "controller.agentCapabilitiesRefresh": {
@@ -6735,7 +4726,7 @@
         "type": "string"
       },
       "detail": {
-        "type": "controller.PlacementDetail"
+        "type": "fleetapi.PlacementDetail"
       },
       "detail_json": {
         "type": "string"
@@ -6939,24 +4930,6 @@
       "ssh_url": {
         "type": "string",
         "optional": true
-      }
-    },
-    "controller.requestOverrideInput": {
-      "duration_minutes": {
-        "type": "int"
-      },
-      "reason": {
-        "type": "string"
-      },
-      "rules": {
-        "type": "[]string",
-        "optional": true
-      },
-      "scope": {
-        "type": "string"
-      },
-      "target": {
-        "type": "string"
       }
     },
     "controller.requestUserActionInput": {
@@ -8401,6 +6374,2033 @@
       },
       "syncs": {
         "type": "[]epic.Sync"
+      }
+    },
+    "fleetapi.ActionResult": {
+      "ok": {
+        "type": "bool"
+      },
+      "status": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      },
+      "task_sid": {
+        "type": "string"
+      }
+    },
+    "fleetapi.AuditListResponse": {
+      "events": {
+        "type": "[]store.AuditEvent"
+      },
+      "next_cursor": {
+        "type": "int64",
+        "optional": true
+      }
+    },
+    "fleetapi.AutopilotCounts": {
+      "awaiting_decision": {
+        "type": "int"
+      },
+      "dispatchable": {
+        "type": "int"
+      },
+      "review": {
+        "type": "int"
+      },
+      "running": {
+        "type": "int"
+      }
+    },
+    "fleetapi.AutopilotInput": {
+      "action": {
+        "type": "string"
+      },
+      "project": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.AutopilotProjectState": {
+      "autopilot": {
+        "type": "bool"
+      },
+      "autopilot_paused": {
+        "type": "bool"
+      },
+      "counts": {
+        "type": "fleetapi.AutopilotCounts"
+      },
+      "directive_paused": {
+        "type": "bool",
+        "optional": true
+      },
+      "fleet_paused": {
+        "type": "bool"
+      },
+      "global": {
+        "type": "bool"
+      },
+      "play": {
+        "type": "bool"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "project_name": {
+        "type": "string"
+      },
+      "project_sid": {
+        "type": "string"
+      },
+      "state": {
+        "type": "fleetapi.AutopilotPlayState"
+      }
+    },
+    "fleetapi.AutopilotState": {
+      "counts": {
+        "type": "fleetapi.AutopilotCounts"
+      },
+      "fleet_paused": {
+        "type": "bool"
+      },
+      "global": {
+        "type": "bool"
+      },
+      "projects": {
+        "type": "[]fleetapi.AutopilotProjectState"
+      },
+      "state": {
+        "type": "fleetapi.AutopilotPlayState"
+      }
+    },
+    "fleetapi.BacklogInput": {
+      "limit": {
+        "type": "int",
+        "optional": true
+      },
+      "parent": {
+        "type": "string",
+        "optional": true
+      },
+      "project": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.BacklogIssueRow": {
+      "blockers": {
+        "type": "[]string",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "optional": true
+      },
+      "lease": {
+        "type": "string",
+        "optional": true
+      },
+      "parent": {
+        "type": "string",
+        "optional": true
+      },
+      "priority": {
+        "type": "string",
+        "optional": true
+      },
+      "project": {
+        "type": "string",
+        "optional": true
+      },
+      "sid": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      }
+    },
+    "fleetapi.BacklogProjectRow": {
+      "autopilot": {
+        "type": "bool",
+        "optional": true
+      },
+      "name": {
+        "type": "string"
+      },
+      "repos": {
+        "type": "[]string",
+        "optional": true
+      },
+      "sid": {
+        "type": "string"
+      }
+    },
+    "fleetapi.BacklogResult": {
+      "issues": {
+        "type": "[]fleetapi.BacklogIssueRow"
+      },
+      "projects": {
+        "type": "[]fleetapi.BacklogProjectRow",
+        "optional": true
+      },
+      "tasks": {
+        "type": "[]fleetapi.BacklogTaskRow",
+        "optional": true
+      }
+    },
+    "fleetapi.BacklogTaskRow": {
+      "agent": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "machine": {
+        "type": "string",
+        "optional": true
+      },
+      "milestone": {
+        "type": "string",
+        "optional": true
+      },
+      "sid": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.ControlInput": {
+      "action": {
+        "type": "string"
+      },
+      "grace_s": {
+        "type": "int",
+        "optional": true
+      },
+      "minutes": {
+        "type": "int",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "scope": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.CredentialRotation": {
+      "action": {
+        "type": "fleetapi.RotationAction"
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "name": {
+        "type": "string"
+      },
+      "needs_join": {
+        "type": "bool",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string"
+      },
+      "worker_sid": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.DispatchRequest": {
+      "account_id": {
+        "type": "string",
+        "optional": true
+      },
+      "agent": {
+        "type": "string"
+      },
+      "approval_mode": {
+        "type": "protocol.ApprovalMode",
+        "optional": true
+      },
+      "branch": {
+        "type": "string",
+        "optional": true
+      },
+      "create_workdir": {
+        "type": "bool",
+        "optional": true
+      },
+      "dry_run": {
+        "type": "bool",
+        "optional": true
+      },
+      "effort": {
+        "type": "string",
+        "optional": true
+      },
+      "issue_id": {
+        "type": "string",
+        "optional": true
+      },
+      "issue_title": {
+        "type": "string",
+        "optional": true
+      },
+      "kind": {
+        "type": "string",
+        "optional": true
+      },
+      "mode": {
+        "type": "string",
+        "optional": true
+      },
+      "model": {
+        "type": "string",
+        "optional": true
+      },
+      "origin": {
+        "type": "string",
+        "optional": true
+      },
+      "orphan_policy": {
+        "type": "string",
+        "optional": true
+      },
+      "parent_chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "permission_mode": {
+        "type": "string",
+        "optional": true
+      },
+      "project_id": {
+        "type": "string",
+        "optional": true
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "repo_id": {
+        "type": "string",
+        "optional": true
+      },
+      "repo_path": {
+        "type": "string"
+      },
+      "requirements": {
+        "type": "*fleetapi.WorkRequirements",
+        "optional": true
+      },
+      "seed": {
+        "type": "string",
+        "optional": true
+      },
+      "session_kind": {
+        "type": "string",
+        "optional": true
+      },
+      "shell": {
+        "type": "string",
+        "optional": true
+      },
+      "stage": {
+        "type": "string",
+        "optional": true
+      },
+      "timeout_seconds": {
+        "type": "*int",
+        "optional": true
+      },
+      "title": {
+        "type": "string",
+        "optional": true
+      },
+      "use_checkout": {
+        "type": "*bool",
+        "optional": true
+      },
+      "work_key": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_selector": {
+        "type": "fleetapi.WorkerSelector",
+        "optional": true
+      }
+    },
+    "fleetapi.DispatchResult": {
+      "agent": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "issue_id": {
+        "type": "string",
+        "optional": true
+      },
+      "model": {
+        "type": "string",
+        "optional": true
+      },
+      "placement": {
+        "type": "*fleetapi.PlacementExplanation",
+        "optional": true
+      },
+      "project_id": {
+        "type": "string",
+        "optional": true
+      },
+      "repo_id": {
+        "type": "string",
+        "optional": true
+      },
+      "session_kind": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      },
+      "task_sid": {
+        "type": "string"
+      },
+      "warnings": {
+        "type": "[]string",
+        "optional": true
+      },
+      "workdir_effective": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.DrainInput": {
+      "drained": {
+        "type": "*bool",
+        "optional": true
+      },
+      "machine": {
+        "type": "string"
+      }
+    },
+    "fleetapi.EpicAffinityExplain": {
+      "bonus": {
+        "type": "float64",
+        "optional": true
+      },
+      "enabled": {
+        "type": "bool"
+      },
+      "epic_id": {
+        "type": "string",
+        "optional": true
+      },
+      "epic_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "matched": {
+        "type": "bool",
+        "optional": true
+      },
+      "preferred_worker_ids": {
+        "type": "[]string",
+        "optional": true
+      },
+      "preferred_worker_names": {
+        "type": "[]string",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.FleetCapacity": {
+      "accepting": {
+        "type": "bool"
+      },
+      "active_sessions": {
+        "type": "int"
+      },
+      "bottleneck": {
+        "type": "fleetapi.CapacityBottleneck"
+      },
+      "bottleneck_summary": {
+        "type": "string",
+        "optional": true
+      },
+      "cpu_free_cores": {
+        "type": "float64"
+      },
+      "cpu_total_cores": {
+        "type": "int"
+      },
+      "cpu_used_cores": {
+        "type": "float64"
+      },
+      "load": {
+        "type": "*fleetapi.FleetLoad",
+        "optional": true
+      },
+      "machine_states": {
+        "type": "map[string]int"
+      },
+      "nodes": {
+        "type": "[]fleetapi.NodeCapacitySummary",
+        "optional": true
+      },
+      "providers": {
+        "type": "[]fleetapi.ProviderQuotaSummary",
+        "optional": true
+      },
+      "ram_allocatable_free_mb": {
+        "type": "int"
+      },
+      "ram_reserved_mb": {
+        "type": "int"
+      },
+      "ram_syre_mb": {
+        "type": "int"
+      },
+      "ram_total_mb": {
+        "type": "int"
+      },
+      "ram_used_mb": {
+        "type": "int"
+      }
+    },
+    "fleetapi.FleetLoad": {
+      "cause": {
+        "type": "capacity.LoadCause",
+        "optional": true
+      },
+      "level": {
+        "type": "capacity.LoadLevel"
+      },
+      "score": {
+        "type": "float64"
+      }
+    },
+    "fleetapi.FleetPauseState": {
+      "affected": {
+        "type": "int",
+        "optional": true
+      },
+      "grace_s": {
+        "type": "int",
+        "optional": true
+      },
+      "paused": {
+        "type": "bool"
+      },
+      "paused_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "paused_by": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.FleetStatusInput": {
+      "detail": {
+        "type": "string",
+        "optional": true
+      },
+      "machine": {
+        "type": "string",
+        "optional": true
+      },
+      "range": {
+        "type": "string",
+        "optional": true
+      },
+      "subject": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.FleetStatusResult": {
+      "active_tasks_count": {
+        "type": "int"
+      },
+      "capacity": {
+        "type": "*fleetapi.FleetCapacity",
+        "optional": true
+      },
+      "controller_version": {
+        "type": "string",
+        "optional": true
+      },
+      "pause": {
+        "type": "store.FleetPause"
+      },
+      "workers": {
+        "type": "[]fleetapi.WorkerStatusView"
+      }
+    },
+    "fleetapi.FleetSummaryResult": {
+      "active_tasks": {
+        "type": "int"
+      },
+      "autopilot": {
+        "type": "fleetapi.AutopilotPlayState",
+        "optional": true
+      },
+      "capacity": {
+        "type": "*fleetapi.FleetCapacity",
+        "optional": true
+      },
+      "directives": {
+        "type": "[]string",
+        "optional": true
+      },
+      "groups": {
+        "type": "[]string"
+      },
+      "holds": {
+        "type": "[]string",
+        "optional": true
+      },
+      "machine_groups": {
+        "type": "[]string",
+        "optional": true
+      },
+      "online": {
+        "type": "int"
+      },
+      "paused": {
+        "type": "bool",
+        "optional": true
+      },
+      "scope": {
+        "type": "string",
+        "optional": true
+      },
+      "total": {
+        "type": "int"
+      }
+    },
+    "fleetapi.InspectRequest": {
+      "kind": {
+        "type": "protocol.InspectKind"
+      },
+      "max_lines": {
+        "type": "int",
+        "optional": true
+      },
+      "offset": {
+        "type": "int",
+        "optional": true
+      },
+      "path": {
+        "type": "string",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "target": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.InspectResult": {
+      "issue_id": {
+        "type": "string",
+        "optional": true
+      },
+      "kind": {
+        "type": "protocol.InspectKind"
+      },
+      "max_lines": {
+        "type": "int"
+      },
+      "next_offset": {
+        "type": "int",
+        "optional": true
+      },
+      "note": {
+        "type": "string",
+        "optional": true
+      },
+      "offset": {
+        "type": "int"
+      },
+      "path": {
+        "type": "string",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "target": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      },
+      "task_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "text": {
+        "type": "string"
+      },
+      "truncated": {
+        "type": "bool"
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.ListAuditInput": {
+      "action": {
+        "type": "string",
+        "optional": true
+      },
+      "before_id": {
+        "type": "int64",
+        "optional": true
+      },
+      "limit": {
+        "type": "int",
+        "optional": true
+      },
+      "since": {
+        "type": "string",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      },
+      "until": {
+        "type": "string",
+        "optional": true
+      },
+      "user": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.MachineDaemonStatus": {
+      "at": {
+        "type": "time.Time"
+      },
+      "cannot_ask": {
+        "type": "string",
+        "optional": true
+      },
+      "report": {
+        "type": "*running.Report",
+        "optional": true
+      },
+      "summary": {
+        "type": "string"
+      },
+      "via": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "fleetapi.MachineDetailRow": {
+      "active_tasks": {
+        "type": "int"
+      },
+      "admission": {
+        "type": "*fleetapi.WorkerAdmission",
+        "optional": true
+      },
+      "agents": {
+        "type": "[]string",
+        "optional": true
+      },
+      "arch": {
+        "type": "string"
+      },
+      "drained": {
+        "type": "bool",
+        "optional": true
+      },
+      "facts": {
+        "type": "*protocol.MachineFacts",
+        "optional": true
+      },
+      "headroom": {
+        "type": "*capacity.Headroom",
+        "optional": true
+      },
+      "labels": {
+        "type": "[]string",
+        "optional": true
+      },
+      "load": {
+        "type": "*protocol.MachineLoad",
+        "optional": true
+      },
+      "os": {
+        "type": "string"
+      },
+      "policy": {
+        "type": "*protocol.MachinePolicy",
+        "optional": true
+      },
+      "share": {
+        "type": "*policy.ShareResolution",
+        "optional": true
+      },
+      "status": {
+        "type": "store.WorkerStatus"
+      },
+      "worker_id": {
+        "type": "string"
+      },
+      "worker_name": {
+        "type": "string"
+      },
+      "worker_sid": {
+        "type": "string"
+      }
+    },
+    "fleetapi.MachineMeters": {
+      "cpu": {
+        "type": "fleetapi.ResourceMeter"
+      },
+      "disk": {
+        "type": "fleetapi.ResourceMeter"
+      },
+      "memory": {
+        "type": "fleetapi.ResourceMeter"
+      }
+    },
+    "fleetapi.ManageWorkInput": {
+      "action": {
+        "type": "fleetapi.WorkAction"
+      },
+      "items": {
+        "type": "[]fleetapi.WorkItemInput"
+      }
+    },
+    "fleetapi.ManageWorkResult": {
+      "action": {
+        "type": "fleetapi.WorkAction"
+      },
+      "results": {
+        "type": "[]any"
+      }
+    },
+    "fleetapi.MemoryInput": {
+      "action": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string",
+        "optional": true
+      },
+      "limit": {
+        "type": "int",
+        "optional": true
+      },
+      "scope": {
+        "type": "string",
+        "optional": true
+      },
+      "summary": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.NodeCapacitySummary": {
+      "active": {
+        "type": "int"
+      },
+      "admission_reason": {
+        "type": "string",
+        "optional": true
+      },
+      "admission_state": {
+        "type": "string"
+      },
+      "cpu_cores": {
+        "type": "int"
+      },
+      "cpu_free_cores": {
+        "type": "*float64",
+        "optional": true
+      },
+      "load": {
+        "type": "*fleetapi.WorkerLoad",
+        "optional": true
+      },
+      "ram_headroom_mb": {
+        "type": "int"
+      },
+      "ram_reserved_mb": {
+        "type": "int"
+      },
+      "ram_syre_mb": {
+        "type": "int"
+      },
+      "ram_total_mb": {
+        "type": "int"
+      },
+      "ram_used_mb": {
+        "type": "int"
+      },
+      "share": {
+        "type": "*policy.ShareResolution",
+        "optional": true
+      },
+      "status": {
+        "type": "store.WorkerStatus"
+      },
+      "worker_id": {
+        "type": "string"
+      },
+      "worker_name": {
+        "type": "string"
+      }
+    },
+    "fleetapi.PlacementDetail": {
+      "dispatch_unit": {
+        "type": "string",
+        "optional": true
+      },
+      "epic_affinity": {
+        "type": "*fleetapi.EpicAffinityExplain",
+        "optional": true
+      },
+      "known": {
+        "type": "bool",
+        "optional": true
+      },
+      "peak_mb": {
+        "type": "uint64",
+        "optional": true
+      },
+      "ranked": {
+        "type": "[]placement.Scored"
+      },
+      "rejected": {
+        "type": "[]fleetapi.Rejection",
+        "optional": true
+      },
+      "routing": {
+        "type": "*fleetapi.RoutingDecision",
+        "optional": true
+      },
+      "rules": {
+        "type": "[]store.PlacementRule",
+        "optional": true
+      }
+    },
+    "fleetapi.PlacementExplanation": {
+      "detail": {
+        "type": "fleetapi.PlacementDetail"
+      },
+      "dispatch_unit": {
+        "type": "string",
+        "optional": true
+      },
+      "epic_affinity": {
+        "type": "*fleetapi.EpicAffinityExplain",
+        "optional": true
+      },
+      "routing": {
+        "type": "*fleetapi.RoutingDecision",
+        "optional": true
+      },
+      "work_key": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_name": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.PlacementOutcome": {
+      "ranked": {
+        "type": "[]placement.Scored"
+      },
+      "rejected": {
+        "type": "[]fleetapi.Rejection",
+        "optional": true
+      },
+      "rules": {
+        "type": "[]store.PlacementRule",
+        "optional": true
+      }
+    },
+    "fleetapi.PlacementRuleScope": {
+      "branch": {
+        "type": "string",
+        "optional": true
+      },
+      "project": {
+        "type": "string",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "work_key": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.PlacementRuleView": {
+      "created_at": {
+        "type": "time.Time"
+      },
+      "created_by": {
+        "type": "string",
+        "optional": true
+      },
+      "effect": {
+        "type": "string"
+      },
+      "ended_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "evidence": {
+        "type": "string",
+        "optional": true
+      },
+      "expires_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "provenance": {
+        "type": "string"
+      },
+      "scope_kind": {
+        "type": "string"
+      },
+      "scope_value": {
+        "type": "string",
+        "optional": true
+      },
+      "target": {
+        "type": "string"
+      },
+      "target_kind": {
+        "type": "string"
+      },
+      "target_name": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.PlacementRules": {
+      "rules": {
+        "type": "[]fleetapi.PlacementRuleView"
+      },
+      "scope": {
+        "type": "*fleetapi.PlacementRuleScope",
+        "optional": true
+      }
+    },
+    "fleetapi.PolicyConstraints": {
+      "agent_profile": {
+        "type": "string",
+        "optional": true
+      },
+      "agent_setup": {
+        "type": "string",
+        "optional": true
+      },
+      "cpu_ceiling_pct": {
+        "type": "*int",
+        "optional": true
+      },
+      "fallback": {
+        "type": "string",
+        "optional": true
+      },
+      "guardrails": {
+        "type": "string",
+        "optional": true
+      },
+      "max_concurrency": {
+        "type": "*int",
+        "optional": true
+      },
+      "scope": {
+        "type": "string",
+        "optional": true
+      },
+      "suspend_running": {
+        "type": "bool",
+        "optional": true
+      }
+    },
+    "fleetapi.PolicyRefusal": {
+      "message": {
+        "type": "string"
+      },
+      "rule": {
+        "type": "string"
+      }
+    },
+    "fleetapi.ProviderQuotaSummary": {
+      "accounts_available": {
+        "type": "int"
+      },
+      "accounts_exhausted": {
+        "type": "int"
+      },
+      "accounts_total": {
+        "type": "int"
+      },
+      "agent": {
+        "type": "string"
+      },
+      "max_remaining_pct": {
+        "type": "float64"
+      },
+      "min_remaining_pct": {
+        "type": "float64"
+      },
+      "next_reset_at": {
+        "type": "*time.Time",
+        "optional": true
+      }
+    },
+    "fleetapi.RecentEvent": {
+      "action": {
+        "type": "string",
+        "optional": true
+      },
+      "actor": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string"
+      },
+      "chat": {
+        "type": "string",
+        "optional": true
+      },
+      "command_id": {
+        "type": "string",
+        "optional": true
+      },
+      "confidence": {
+        "type": "string"
+      },
+      "hold_id": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "int64"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "machine": {
+        "type": "string",
+        "optional": true
+      },
+      "request_id": {
+        "type": "string",
+        "optional": true
+      },
+      "source": {
+        "type": "string",
+        "optional": true
+      },
+      "summary": {
+        "type": "string"
+      },
+      "task": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.RecentEventsInput": {
+      "all": {
+        "type": "bool",
+        "optional": true
+      },
+      "limit": {
+        "type": "int",
+        "optional": true
+      },
+      "machine": {
+        "type": "string",
+        "optional": true
+      },
+      "since_minutes": {
+        "type": "int",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.RecentEventsResult": {
+      "active_holds": {
+        "type": "[]string",
+        "optional": true
+      },
+      "events": {
+        "type": "[]fleetapi.RecentEvent"
+      },
+      "open_requests": {
+        "type": "[]string",
+        "optional": true
+      },
+      "paused": {
+        "type": "bool",
+        "optional": true
+      }
+    },
+    "fleetapi.Rejection": {
+      "reason": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string"
+      },
+      "worker_name": {
+        "type": "string"
+      }
+    },
+    "fleetapi.ReplyInput": {
+      "message": {
+        "type": "string"
+      },
+      "resume": {
+        "type": "bool",
+        "optional": true
+      },
+      "target": {
+        "type": "string"
+      }
+    },
+    "fleetapi.RequestOverrideInput": {
+      "duration_minutes": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "rules": {
+        "type": "[]string",
+        "optional": true
+      },
+      "scope": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      }
+    },
+    "fleetapi.ResourceMeter": {
+      "agents": {
+        "type": "float64"
+      },
+      "agents_partial": {
+        "type": "bool",
+        "optional": true
+      },
+      "full": {
+        "type": "bool",
+        "optional": true
+      },
+      "held_back": {
+        "type": "float64"
+      },
+      "limit": {
+        "type": "*float64",
+        "optional": true
+      },
+      "other": {
+        "type": "float64"
+      },
+      "room": {
+        "type": "float64"
+      },
+      "rule": {
+        "type": "fleetapi.MeterRule",
+        "optional": true
+      },
+      "state": {
+        "type": "fleetapi.MeterState"
+      },
+      "total": {
+        "type": "float64"
+      },
+      "unit": {
+        "type": "fleetapi.MeterUnit"
+      }
+    },
+    "fleetapi.RotationResponse": {
+      "failed": {
+        "type": "int"
+      },
+      "needs_join": {
+        "type": "int"
+      },
+      "results": {
+        "type": "[]fleetapi.CredentialRotation"
+      }
+    },
+    "fleetapi.RoutingDecision": {
+      "blocked_entry": {
+        "type": "*store.RoutingEntry",
+        "optional": true
+      },
+      "matched": {
+        "type": "bool"
+      },
+      "on_exhaustion": {
+        "type": "string",
+        "optional": true
+      },
+      "pool_index": {
+        "type": "int",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "resets_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "rule_index": {
+        "type": "int",
+        "optional": true
+      },
+      "rule_name": {
+        "type": "string",
+        "optional": true
+      },
+      "selected": {
+        "type": "store.RoutingEntry",
+        "optional": true
+      },
+      "stage": {
+        "type": "string",
+        "optional": true
+      },
+      "strategy": {
+        "type": "string",
+        "optional": true
+      },
+      "wait_for_reset": {
+        "type": "bool",
+        "optional": true
+      }
+    },
+    "fleetapi.SessionRefInput": {
+      "chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.SetPolicyInput": {
+      "constraints": {
+        "type": "*fleetapi.PolicyConstraints",
+        "optional": true
+      },
+      "directive": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "target": {
+        "type": "string"
+      },
+      "until": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.SetPolicyResult": {
+      "applied": {
+        "type": "*store.Directive",
+        "optional": true
+      },
+      "loosens": {
+        "type": "bool",
+        "optional": true
+      },
+      "message": {
+        "type": "string",
+        "optional": true
+      },
+      "pending": {
+        "type": "*store.PolicyProposal",
+        "optional": true
+      }
+    },
+    "fleetapi.TaskListItem": {
+      "agent": {
+        "type": "string"
+      },
+      "branch": {
+        "type": "string",
+        "optional": true
+      },
+      "created_at": {
+        "type": "string"
+      },
+      "elapsed_seconds": {
+        "type": "int64"
+      },
+      "holds": {
+        "type": "[]string",
+        "optional": true
+      },
+      "last_cause": {
+        "type": "*store.Cause",
+        "optional": true
+      },
+      "last_milestone": {
+        "type": "string",
+        "optional": true
+      },
+      "mode": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "suspended_by": {
+        "type": "string",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string"
+      },
+      "task_sid": {
+        "type": "string"
+      },
+      "workdir": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      },
+      "worker_sid": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.TaskResult": {
+      "agent": {
+        "type": "string"
+      },
+      "digest": {
+        "type": "*protocol.RunDigest",
+        "optional": true
+      },
+      "duration_seconds": {
+        "type": "int64"
+      },
+      "exit_code": {
+        "type": "*int",
+        "optional": true
+      },
+      "git_summary": {
+        "type": "*protocol.GitSummary",
+        "optional": true
+      },
+      "holds": {
+        "type": "[]string",
+        "optional": true
+      },
+      "last_cause": {
+        "type": "*store.Cause",
+        "optional": true
+      },
+      "recent_milestones": {
+        "type": "[]string",
+        "optional": true
+      },
+      "status": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "suspended_by": {
+        "type": "string",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string"
+      },
+      "task_sid": {
+        "type": "string"
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.VetoInput": {
+      "note": {
+        "type": "string",
+        "optional": true
+      },
+      "reason": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      }
+    },
+    "fleetapi.WorkItemInput": {
+      "acceptance": {
+        "type": "[]string",
+        "optional": true
+      },
+      "agent": {
+        "type": "string",
+        "optional": true
+      },
+      "blocked_by": {
+        "type": "[]string",
+        "optional": true
+      },
+      "body": {
+        "type": "string",
+        "optional": true
+      },
+      "default_branch": {
+        "type": "string",
+        "optional": true
+      },
+      "delivery_mode": {
+        "type": "string",
+        "optional": true
+      },
+      "hints": {
+        "type": "*store.IssueHints",
+        "optional": true
+      },
+      "id": {
+        "type": "string",
+        "optional": true
+      },
+      "kind": {
+        "type": "string",
+        "optional": true
+      },
+      "labels": {
+        "type": "[]string",
+        "optional": true
+      },
+      "machine": {
+        "type": "string",
+        "optional": true
+      },
+      "machines": {
+        "type": "[]string",
+        "optional": true
+      },
+      "mode": {
+        "type": "string",
+        "optional": true
+      },
+      "model": {
+        "type": "string",
+        "optional": true
+      },
+      "note": {
+        "type": "string",
+        "optional": true
+      },
+      "parent": {
+        "type": "string",
+        "optional": true
+      },
+      "priority": {
+        "type": "string",
+        "optional": true
+      },
+      "project": {
+        "type": "string",
+        "optional": true
+      },
+      "prompt": {
+        "type": "string",
+        "optional": true
+      },
+      "remote_url": {
+        "type": "string",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "repos": {
+        "type": "[]string",
+        "optional": true
+      },
+      "requirements": {
+        "type": "*fleetapi.WorkRequirements",
+        "optional": true
+      },
+      "status": {
+        "type": "string",
+        "optional": true
+      },
+      "title": {
+        "type": "string",
+        "optional": true
+      },
+      "verify_cmd": {
+        "type": "string",
+        "optional": true
+      },
+      "work_key": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.WorkRequirements": {
+      "arch": {
+        "type": "string",
+        "optional": true
+      },
+      "auth": {
+        "type": "[]string",
+        "optional": true
+      },
+      "gpu": {
+        "type": "bool",
+        "optional": true
+      },
+      "gpu_vendor": {
+        "type": "protocol.GPUVendor",
+        "optional": true
+      },
+      "min_disk_free_gb": {
+        "type": "int",
+        "optional": true
+      },
+      "min_ram_gb": {
+        "type": "int",
+        "optional": true
+      },
+      "min_vram_gb": {
+        "type": "int",
+        "optional": true
+      },
+      "os": {
+        "type": "string",
+        "optional": true
+      },
+      "tools": {
+        "type": "map[string]string",
+        "optional": true
+      },
+      "virtualization": {
+        "type": "protocol.Virtualization",
+        "optional": true
+      }
+    },
+    "fleetapi.WorkerAdmission": {
+      "cooldown_until": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "next_admit_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "state": {
+        "type": "string"
+      }
+    },
+    "fleetapi.WorkerControlResult": {
+      "affected": {
+        "type": "int"
+      },
+      "drained": {
+        "type": "bool"
+      },
+      "grace_s": {
+        "type": "int",
+        "optional": true
+      },
+      "ok": {
+        "type": "bool"
+      },
+      "worker_id": {
+        "type": "string"
+      }
+    },
+    "fleetapi.WorkerLoad": {
+      "cause": {
+        "type": "capacity.LoadCause"
+      },
+      "components": {
+        "type": "map[capacity.LoadCause]float64",
+        "optional": true
+      },
+      "full": {
+        "type": "bool",
+        "optional": true
+      },
+      "level": {
+        "type": "capacity.LoadLevel"
+      },
+      "raw": {
+        "type": "float64"
+      },
+      "score": {
+        "type": "float64"
+      },
+      "updated_at": {
+        "type": "time.Time"
+      }
+    },
+    "fleetapi.WorkerRestartView": {
+      "attempt": {
+        "type": "int",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "next_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "since": {
+        "type": "time.Time"
+      },
+      "state": {
+        "type": "string"
+      }
+    },
+    "fleetapi.WorkerSelector": {
+      "arch": {
+        "type": "string",
+        "optional": true
+      },
+      "container": {
+        "type": "bool",
+        "optional": true
+      },
+      "gpu": {
+        "type": "bool",
+        "optional": true
+      },
+      "gpu_vendor": {
+        "type": "protocol.GPUVendor",
+        "optional": true
+      },
+      "host_group": {
+        "type": "string",
+        "optional": true
+      },
+      "min_disk_free_gb": {
+        "type": "uint64",
+        "optional": true
+      },
+      "min_ram_mb": {
+        "type": "uint64",
+        "optional": true
+      },
+      "min_vram_gb": {
+        "type": "int",
+        "optional": true
+      },
+      "name": {
+        "type": "string",
+        "optional": true
+      },
+      "os": {
+        "type": "string",
+        "optional": true
+      },
+      "required_auth": {
+        "type": "[]string",
+        "optional": true
+      },
+      "required_tools": {
+        "type": "map[string]string",
+        "optional": true
+      },
+      "tags": {
+        "type": "map[string]string",
+        "optional": true
+      },
+      "tmp_tmpfs": {
+        "type": "*bool",
+        "optional": true
+      },
+      "virtualization": {
+        "type": "protocol.Virtualization",
+        "optional": true
+      },
+      "worker_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.WorkerStatusView": {
+      "active_tasks": {
+        "type": "int"
+      },
+      "admission": {
+        "type": "*fleetapi.WorkerAdmission",
+        "optional": true
+      },
+      "agents": {
+        "type": "[]string"
+      },
+      "agents_use_git_bash": {
+        "type": "bool"
+      },
+      "arch": {
+        "type": "string"
+      },
+      "clock_skew_ms": {
+        "type": "*int64",
+        "optional": true
+      },
+      "clock_skew_warn": {
+        "type": "bool",
+        "optional": true
+      },
+      "default_shell": {
+        "type": "string",
+        "optional": true
+      },
+      "drained": {
+        "type": "bool"
+      },
+      "drained_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "facts": {
+        "type": "*protocol.MachineFacts",
+        "optional": true
+      },
+      "guest_kind": {
+        "type": "string",
+        "optional": true
+      },
+      "guest_target": {
+        "type": "string",
+        "optional": true
+      },
+      "headroom": {
+        "type": "*capacity.Headroom",
+        "optional": true
+      },
+      "host_group": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "isolation": {
+        "type": "string"
+      },
+      "labels": {
+        "type": "[]string",
+        "optional": true
+      },
+      "last_seen_at": {
+        "type": "time.Time"
+      },
+      "launch": {
+        "type": "string",
+        "optional": true
+      },
+      "launch_at": {
+        "type": "*time.Time",
+        "optional": true
+      },
+      "launch_error": {
+        "type": "string",
+        "optional": true
+      },
+      "launch_state": {
+        "type": "string",
+        "optional": true
+      },
+      "load": {
+        "type": "*fleetapi.WorkerLoad",
+        "optional": true
+      },
+      "meters": {
+        "type": "*fleetapi.MachineMeters",
+        "optional": true
+      },
+      "metrics": {
+        "type": "*protocol.WorkerMetrics",
+        "optional": true
+      },
+      "name": {
+        "type": "string"
+      },
+      "os": {
+        "type": "string"
+      },
+      "parent_worker_id": {
+        "type": "string",
+        "optional": true
+      },
+      "permission_mode": {
+        "type": "string"
+      },
+      "policy": {
+        "type": "*protocol.MachinePolicy",
+        "optional": true
+      },
+      "policy_refusing": {
+        "type": "*fleetapi.PolicyRefusal",
+        "optional": true
+      },
+      "reconnecting_after_sleep": {
+        "type": "bool",
+        "optional": true
+      },
+      "restart": {
+        "type": "*fleetapi.WorkerRestartView",
+        "optional": true
+      },
+      "share": {
+        "type": "*policy.ShareResolution",
+        "optional": true
+      },
+      "sid": {
+        "type": "string"
+      },
+      "spool": {
+        "type": "*protocol.SpoolStatus",
+        "optional": true
+      },
+      "ssh_target": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "store.WorkerStatus"
+      },
+      "tags": {
+        "type": "map[string]string"
+      },
+      "transport": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string",
+        "optional": true
+      },
+      "wake_lock": {
+        "type": "*fleetapi.WorkerWakeLockView",
+        "optional": true
+      }
+    },
+    "fleetapi.WorkerWakeLockView": {
+      "active": {
+        "type": "bool"
+      },
+      "desired": {
+        "type": "*bool",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "method": {
+        "type": "string",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "since": {
+        "type": "*time.Time",
+        "optional": true
       }
     },
     "forge.Check": {
@@ -22569,23 +22569,6 @@
       "fleet",
       "machine"
     ],
-    "controller.AutopilotPlayState": [
-      "finished",
-      "paused",
-      "playing"
-    ],
-    "controller.CapacityBottleneck": [
-      "concurrency_cap",
-      "cooldown",
-      "cpu",
-      "disk",
-      "none",
-      "offline",
-      "pacing",
-      "paused",
-      "provider_quota",
-      "ram"
-    ],
     "controller.FanOutKind": [
       "agent_sweep",
       "checkout_cleanup"
@@ -22639,23 +22622,6 @@
       "updating",
       "waiting"
     ],
-    "controller.MeterRule": [
-      "disk_reserve",
-      "hold_band",
-      "launch_reserve",
-      "max_loadavg",
-      "min_free_ram",
-      "reserve_cpu"
-    ],
-    "controller.MeterState": [
-      "no_data",
-      "ok",
-      "unsplit"
-    ],
-    "controller.MeterUnit": [
-      "mb",
-      "threads"
-    ],
     "controller.MigrateStage": [
       "capture",
       "restore",
@@ -22676,10 +22642,6 @@
       "no_eligible_machine",
       "wait_for_reset"
     ],
-    "controller.RotationAction": [
-      "failed",
-      "revoked"
-    ],
     "controller.UpdatePhase": [
       "checking",
       "downloading",
@@ -22690,23 +22652,10 @@
       "unsupported",
       "up_to_date"
     ],
-    "controller.WorkAction": [
-      "add_repo",
-      "apply_runbook",
-      "cancel",
-      "create",
-      "create_project",
-      "dispatch",
-      "explain",
-      "group",
-      "label",
-      "migrate",
-      "promote",
-      "requeue",
-      "rollback",
-      "switch_machine",
-      "ungroup",
-      "unlabel",
+    "controller.hubPart": [
+      "agent update",
+      "observed",
+      "subscription",
       "update"
     ],
     "controller.hubPart": [
@@ -22765,6 +22714,63 @@
       "pending",
       "resolved",
       "superseded"
+    ],
+    "fleetapi.AutopilotPlayState": [
+      "finished",
+      "paused",
+      "playing"
+    ],
+    "fleetapi.CapacityBottleneck": [
+      "concurrency_cap",
+      "cooldown",
+      "cpu",
+      "disk",
+      "none",
+      "offline",
+      "pacing",
+      "paused",
+      "provider_quota",
+      "ram"
+    ],
+    "fleetapi.MeterRule": [
+      "disk_reserve",
+      "hold_band",
+      "launch_reserve",
+      "max_loadavg",
+      "min_free_ram",
+      "reserve_cpu"
+    ],
+    "fleetapi.MeterState": [
+      "no_data",
+      "ok",
+      "unsplit"
+    ],
+    "fleetapi.MeterUnit": [
+      "mb",
+      "threads"
+    ],
+    "fleetapi.RotationAction": [
+      "failed",
+      "revoked"
+    ],
+    "fleetapi.WorkAction": [
+      "add_repo",
+      "apply_runbook",
+      "cancel",
+      "create",
+      "create_project",
+      "dispatch",
+      "explain",
+      "group",
+      "label",
+      "migrate",
+      "promote",
+      "requeue",
+      "rollback",
+      "switch_machine",
+      "ungroup",
+      "unlabel",
+      "update"
     ],
     "forge.ChecksState": [
       "failed",

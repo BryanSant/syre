@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -22,16 +23,6 @@ import (
 
 // autopilotGlobalSetting is the controller setting key for the global autopilot switch.
 const autopilotGlobalSetting = "autopilot_global"
-
-// AutopilotPlayState is whether autopilot plays (AutopilotState.State,
-// AutopilotProjectState.State).
-type AutopilotPlayState string
-
-const (
-	AutopilotStatePlaying  AutopilotPlayState = "playing"
-	AutopilotStatePaused   AutopilotPlayState = "paused"
-	AutopilotStateFinished AutopilotPlayState = "finished" // the project's work is all done
-)
 
 // autopilotRuntimeState tracks transient per-project completion state (finished) in memory
 // until Play/Pause is toggled again.
@@ -46,49 +37,9 @@ type autopilotRuntimeState struct {
 // asks for into one.
 const autopilotBroadcastDelay = 150 * time.Millisecond
 
-// AutopilotCounts summarizes issue counts relevant to the autopilot loop.
-type AutopilotCounts struct {
-	Dispatchable     int `json:"dispatchable"`
-	Running          int `json:"running"`
-	AwaitingDecision int `json:"awaiting_decision"`
-	Review           int `json:"review"`
-}
-
-// AutopilotProjectState is the effective autopilot state and counts for one project.
-type AutopilotProjectState struct {
-	ProjectID       string `json:"project_id"`
-	ProjectSID      string `json:"project_sid"`
-	ProjectName     string `json:"project_name"`
-	Play            bool   `json:"play"`
-	Autopilot       bool   `json:"autopilot"`
-	AutopilotPaused bool   `json:"autopilot_paused"`
-	Global          bool   `json:"global"`
-	FleetPaused     bool   `json:"fleet_paused"`
-	// DirectivePaused is an active autopilot.pause directive on this project.
-	DirectivePaused bool               `json:"directive_paused,omitempty"`
-	State           AutopilotPlayState `json:"state"`
-	Counts          AutopilotCounts    `json:"counts"`
-}
-
-// AutopilotState is the fleet-wide autopilot snapshot (global switch + every project).
-type AutopilotState struct {
-	Global      bool                    `json:"global"`
-	FleetPaused bool                    `json:"fleet_paused"`
-	State       AutopilotPlayState      `json:"state"`
-	Counts      AutopilotCounts         `json:"counts"`
-	Projects    []AutopilotProjectState `json:"projects"`
-}
-
-// AutopilotInput is the reusable input for autopilot control (exposed now via the MCP
-// `autopilot` tool and reusable when folded into control/manage_work in A7).
-type AutopilotInput struct {
-	Project string `json:"project,omitempty" jsonschema:"Project id, sid (p…) or name; omit for global autopilot"`
-	Action  string `json:"action" jsonschema:"Action: play, pause, or status"`
-}
-
 // AutopilotBackend is implemented by MCP backends that expose autopilot control.
 type AutopilotBackend interface {
-	Autopilot(ctx context.Context, in AutopilotInput) (any, error)
+	Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error)
 }
 
 // autopilotGlobal reports whether the global autopilot switch (autopilot_global) is on.
@@ -157,8 +108,8 @@ func (h *Hub) workIssueCounts(ctx context.Context) map[string]map[string]int {
 
 // projectAutopilotCounts is a project's autopilot counts, from its work issues counted
 // by status.
-func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, byStatus map[string]int) AutopilotCounts {
-	c := AutopilotCounts{
+func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, byStatus map[string]int) fleetapi.AutopilotCounts {
+	c := fleetapi.AutopilotCounts{
 		Running:          byStatus[store.IssueStatusRunning],
 		AwaitingDecision: byStatus[store.IssueStatusAwaitingDecision],
 		Review:           byStatus[store.IssueStatusReview],
@@ -171,21 +122,21 @@ func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, bySt
 	return c
 }
 
-func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project, globalOn, fleetPaused bool, byStatus map[string]int) AutopilotProjectState {
+func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project, globalOn, fleetPaused bool, byStatus map[string]int) fleetapi.AutopilotProjectState {
 	directivePaused := h.projectDirectivePaused(ctx, proj.ID)
 	playing := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, directivePaused)
-	state := AutopilotStatePaused
+	state := fleetapi.AutopilotStatePaused
 	switch {
 	case fleetPaused:
-		state = AutopilotStatePaused
+		state = fleetapi.AutopilotStatePaused
 	case playing:
-		state = AutopilotStatePlaying
+		state = fleetapi.AutopilotStatePlaying
 	case h.isProjectAutopilotFinished(proj.ID):
-		state = AutopilotStateFinished
+		state = fleetapi.AutopilotStateFinished
 	default:
-		state = AutopilotStatePaused
+		state = fleetapi.AutopilotStatePaused
 	}
-	return AutopilotProjectState{
+	return fleetapi.AutopilotProjectState{
 		ProjectID:       proj.ID,
 		ProjectSID:      proj.SID,
 		ProjectName:     proj.Name,
@@ -201,25 +152,25 @@ func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project
 }
 
 // ProjectAutopilotState returns the effective autopilot state and issue counts for projectID.
-func (h *Hub) ProjectAutopilotState(ctx context.Context, projectID string) (AutopilotProjectState, error) {
+func (h *Hub) ProjectAutopilotState(ctx context.Context, projectID string) (fleetapi.AutopilotProjectState, error) {
 	proj, err := h.store.GetProject(ctx, projectID)
 	if err != nil {
-		return AutopilotProjectState{}, err
+		return fleetapi.AutopilotProjectState{}, err
 	}
 	return h.buildProjectAutopilotState(ctx, proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.workIssueCounts(ctx)[proj.ID]), nil
 }
 
 // AutopilotState returns the fleet-wide autopilot state (global switch + all projects).
-func (h *Hub) AutopilotState(ctx context.Context) AutopilotState {
+func (h *Hub) AutopilotState(ctx context.Context) fleetapi.AutopilotState {
 	globalOn := h.autopilotGlobal(ctx)
 	fleetPaused := h.fleetPaused(ctx)
 	projects, _ := h.store.ListProjects(ctx)
 	counts := h.workIssueCounts(ctx)
-	out := AutopilotState{
+	out := fleetapi.AutopilotState{
 		Global:      globalOn,
 		FleetPaused: fleetPaused,
-		State:       AutopilotStatePaused,
-		Projects:    make([]AutopilotProjectState, 0, len(projects)),
+		State:       fleetapi.AutopilotStatePaused,
+		Projects:    make([]fleetapi.AutopilotProjectState, 0, len(projects)),
 	}
 	anyPlaying := false
 	anyFinished := false
@@ -233,19 +184,19 @@ func (h *Hub) AutopilotState(ctx context.Context) AutopilotState {
 		if ps.Play {
 			anyPlaying = true
 		}
-		if ps.State == AutopilotStateFinished {
+		if ps.State == fleetapi.AutopilotStateFinished {
 			anyFinished = true
 		}
 	}
 	switch {
 	case fleetPaused:
-		out.State = AutopilotStatePaused
+		out.State = fleetapi.AutopilotStatePaused
 	case globalOn || anyPlaying:
-		out.State = AutopilotStatePlaying
+		out.State = fleetapi.AutopilotStatePlaying
 	case anyFinished:
-		out.State = AutopilotStateFinished
+		out.State = fleetapi.AutopilotStateFinished
 	default:
-		out.State = AutopilotStatePaused
+		out.State = fleetapi.AutopilotStatePaused
 	}
 	return out
 }
@@ -282,15 +233,15 @@ func (h *Hub) broadcastAutopilotUpdate(context.Context) {
 
 // SetProjectAutopilot turns autopilot Play on or off for one project, recording an
 // attributed audit + fleet event and waking the scheduler when turned on.
-func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bool) (AutopilotProjectState, error) {
+func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bool) (fleetapi.AutopilotProjectState, error) {
 	proj, err := h.store.GetProject(ctx, projectID)
 	if err != nil {
-		return AutopilotProjectState{}, err
+		return fleetapi.AutopilotProjectState{}, err
 	}
 	proj.Autopilot = play
 	proj.AutopilotPaused = !play
 	if err := h.store.UpdateProject(ctx, proj); err != nil {
-		return AutopilotProjectState{}, err
+		return fleetapi.AutopilotProjectState{}, err
 	}
 	h.setProjectAutopilotFinished(proj.ID, false)
 
@@ -333,11 +284,11 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 
 // SetGlobalAutopilot turns the global autopilot switch (autopilot_global) on or off,
 // recording an attributed audit + fleet event and waking the scheduler when turned on.
-func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState, error) {
+func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (fleetapi.AutopilotState, error) {
 	if err := h.store.SetSettings(ctx, map[string]string{
 		autopilotGlobalSetting: strconv.FormatBool(play),
 	}); err != nil {
-		return AutopilotState{}, err
+		return fleetapi.AutopilotState{}, err
 	}
 	if play {
 		h.clearAllAutopilotFinished()
@@ -446,7 +397,7 @@ func (h *Hub) resolveProject(ctx context.Context, ref string) (store.Project, er
 
 // Autopilot is the reusable handler for play/pause/status across global or per-project
 // autopilot. Used by the MCP `autopilot` tool and ready to fold into control/manage_work.
-func (h *Hub) Autopilot(ctx context.Context, in AutopilotInput) (any, error) {
+func (h *Hub) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	switch action {
 	case "play", "pause", "status":
@@ -483,15 +434,15 @@ func (h *Hub) Autopilot(ctx context.Context, in AutopilotInput) (any, error) {
 
 // --- FleetService & RemoteFleetClient & serverControlPlane ---
 
-func (s *FleetService) Autopilot(ctx context.Context, in AutopilotInput) (any, error) {
+func (s *FleetService) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
 	return s.hub.Autopilot(ctx, in)
 }
 
-func (b serverControlPlane) Autopilot(ctx context.Context, in AutopilotInput) (any, error) {
+func (b serverControlPlane) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
 	return b.FleetService.Autopilot(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
 }
 
-func (c *RemoteFleetClient) Autopilot(ctx context.Context, in AutopilotInput) (any, error) {
+func (c *RemoteFleetClient) Autopilot(ctx context.Context, in fleetapi.AutopilotInput) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	switch action {
 	case "play", "pause", "status":
@@ -500,7 +451,7 @@ func (c *RemoteFleetClient) Autopilot(ctx context.Context, in AutopilotInput) (a
 	}
 	projRef := strings.TrimSpace(in.Project)
 	if projRef != "" {
-		var out AutopilotProjectState
+		var out fleetapi.AutopilotProjectState
 		path := "/api/projects/" + url.PathEscape(projRef) + "/autopilot"
 		if action == "status" {
 			return out, c.doJSON(ctx, http.MethodGet, path, nil, &out)
@@ -512,7 +463,7 @@ func (c *RemoteFleetClient) Autopilot(ctx context.Context, in AutopilotInput) (a
 			return nil, err
 		}
 	}
-	var out AutopilotState
+	var out fleetapi.AutopilotState
 	return out, c.doJSON(ctx, http.MethodGet, "/api/autopilot", nil, &out)
 }
 

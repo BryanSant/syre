@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -94,10 +95,10 @@ func (r *learnRig) finish(t *testing.T, nt store.Task, status string) {
 	r.h.recordAdHocAttempt(t.Context(), nt, nt.WorkerID, dig, taskStatus, &zero)
 }
 
-func (r *learnRig) explain(t *testing.T) PlacementExplanation {
+func (r *learnRig) explain(t *testing.T) fleetapi.PlacementExplanation {
 	t.Helper()
 	code, raw := r.api(t, "POST", "/api/placement/explain", map[string]any{"agent": "mock", "repo_path": "/src/train", "prompt": "train", "work_key": learnKey})
-	var res DispatchResult
+	var res fleetapi.DispatchResult
 	if code != 200 || json.Unmarshal(raw, &res) != nil || res.Placement == nil {
 		t.Fatalf("explain: %d %s", code, raw)
 	}
@@ -174,7 +175,7 @@ func TestLearnedRuleFromSuccessfulMigration(t *testing.T) {
 			t.Fatalf("rule bonus on %s: %v (the 64g+ class is big and huge)", s.ID, s.Rule)
 		}
 	}
-	res, err := r.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", RepoPath: "/src/train", Prompt: "train again", WorkKey: learnKey})
+	res, err := r.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/src/train", Prompt: "train again", WorkKey: learnKey})
 	if err != nil || res.WorkerID != "w-big" {
 		t.Fatalf("real dispatch: %+v %v", res, err)
 	}

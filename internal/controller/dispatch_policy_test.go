@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -238,7 +239,7 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	}
 
 	// 1. ExplainPlacement for sib2 with default epic_affinity=true -> picks w-a and reports affinity!
-	exRes, err := cs.svc.DispatchTask(ctx, DispatchRequest{
+	exRes, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 		ProjectID: proj.ID,
 		IssueID:   sib2.ID,
 		RepoPath:  "~",
@@ -276,7 +277,7 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	if err := cs.st.UpdateProject(ctx, proj); err != nil {
 		t.Fatal(err)
 	}
-	exOff, err := cs.svc.DispatchTask(ctx, DispatchRequest{
+	exOff, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 		ProjectID: proj.ID,
 		IssueID:   sib2.ID,
 		RepoPath:  "~",
@@ -303,7 +304,7 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	if err := cs.st.SetWorkerPolicy(ctx, "w-a", `{"max_sessions":1}`); err != nil {
 		t.Fatal(err)
 	}
-	exFull, err := cs.svc.DispatchTask(ctx, DispatchRequest{
+	exFull, err := cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{
 		ProjectID: proj.ID,
 		IssueID:   sib2.ID,
 		RepoPath:  "~",
@@ -493,7 +494,7 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	_ = json.MarshalWrite(&buf, DispatchRequest{
+	_ = json.MarshalWrite(&buf, fleetapi.DispatchRequest{
 		ProjectID: proj.ID,
 		IssueID:   sibNext.ID,
 		RepoPath:  "~",
@@ -507,7 +508,7 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("POST /api/placement/explain status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	var res DispatchResult
+	var res fleetapi.DispatchResult
 	if err := json.Unmarshal(rr.Body.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}

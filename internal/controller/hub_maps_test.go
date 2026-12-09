@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -22,7 +23,7 @@ func TestHubTaskMapsShrinkAfterTasksFinish(t *testing.T) {
 
 	var ids []string
 	for i := 0; i < 3; i++ {
-		res, err := th.svc.DispatchTask(ctx, DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p"})
+		res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +56,7 @@ func TestHubTaskMapsPrunedOnOrphanAndQueuedCancel(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
-	res, err := th.svc.DispatchTask(ctx, DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p", OrphanPolicy: protocol.OrphanPolicyRequeue})
+	res, err := th.svc.DispatchTask(ctx, fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p", OrphanPolicy: protocol.OrphanPolicyRequeue})
 	if err != nil {
 		t.Fatal(err)
 	}

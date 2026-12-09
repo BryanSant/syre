@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -76,11 +77,11 @@ func TestWorkProfileUpdatesAfterRuns(t *testing.T) {
 	}
 
 	// Agents read it with inspect kind=profile, by task or by work key; REST too.
-	res, err := cs.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindProfile, Target: p.WorkKey})
+	res, err := cs.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindProfile, Target: p.WorkKey})
 	if err != nil || !strings.Contains(res.Text, `"success_rate":0.5`) {
 		t.Fatalf("inspect: %+v %v", res, err)
 	}
-	if res, _ = cs.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindProfile, Target: "nobody/adhoc/none"}); !strings.Contains(res.Text, "unknown") {
+	if res, _ = cs.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindProfile, Target: "nobody/adhoc/none"}); !strings.Contains(res.Text, "unknown") {
 		t.Fatalf("unknown key: %q", res.Text)
 	}
 	if code, raw := cs.api(t, http.MethodGet, "/api/work-profiles?target=t-p1", nil); code != http.StatusOK || !strings.Contains(string(raw), `"runs":2`) {

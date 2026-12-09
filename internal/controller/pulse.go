@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -41,9 +42,6 @@ const (
 	defaultPulseDebounceSeconds = 20
 	minPulseDebounceSeconds     = 1
 	maxPulseDebounceSeconds     = 3600
-
-	// PulseResourceURI is the MCP resource URI returning the latest board pulse.
-	PulseResourceURI = "syre://pulse"
 
 	needsDecompositionLabel = "needs_decomposition"
 )
@@ -1068,7 +1066,7 @@ func (h *Hub) notifyPulseMCPServers(ctx context.Context, servers []*mcp.Server) 
 			continue
 		}
 		_ = srv.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{
-			URI: PulseResourceURI,
+			URI: fleetapi.PulseResourceURI,
 		})
 	}
 }

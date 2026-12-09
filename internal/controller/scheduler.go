@@ -6,35 +6,12 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/placement"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
-
-// WorkerSelector filters eligible worker nodes using both identity/tags and cached Machine Facts.
-type WorkerSelector struct {
-	WorkerID       string                  `json:"worker_id,omitempty"`
-	Name           string                  `json:"name,omitempty"` // named host match (e.g. "foo1")
-	HostGroup      string                  `json:"host_group,omitempty"`
-	OS             string                  `json:"os,omitempty"`   // "darwin"/"macos", "linux", "windows"
-	Arch           string                  `json:"arch,omitempty"` // "amd64", "arm64", ...
-	Virtualization protocol.Virtualization `json:"virtualization,omitempty"`
-	RequiredTools  map[string]string       `json:"required_tools,omitempty"` // e.g. {"postgres": "18", "gcloud": ""}
-	RequiredAuth   []string                `json:"required_auth,omitempty"`  // e.g. ["gcloud", "gh"]
-	MinRAMMB       uint64                  `json:"min_ram_mb,omitzero"`
-	MinDiskFreeGB  uint64                  `json:"min_disk_free_gb,omitzero"`
-	TmpTmpfs       *bool                   `json:"tmp_tmpfs,omitzero"`
-	Tags           map[string]string       `json:"tags,omitempty"`
-	// GPU requires a GPU for compute work (not a small integrated one), of GPUVendor
-	// (nvidia, amd, intel, apple) when set, with at least MinVRAMGB of memory (SYR-FSQP8).
-	GPU       bool               `json:"gpu,omitzero"`
-	GPUVendor protocol.GPUVendor `json:"gpu_vendor,omitempty"`
-	MinVRAMGB int                `json:"min_vram_gb,omitzero"`
-	// Container requires a container runtime for hermetic_container work: the project
-	// names an image (Linux with Podman or Docker; SYR-4HJ5Q).
-	Container bool `json:"container,omitzero"`
-}
 
 func normalizeOSName(osName string) string {
 	switch strings.ToLower(strings.TrimSpace(osName)) {
@@ -53,7 +30,7 @@ func normalizeOSName(osName string) string {
 func SelectWorker(
 	workers []store.Worker,
 	activeCounts map[string]int,
-	selector WorkerSelector,
+	selector fleetapi.WorkerSelector,
 	agent string,
 	permMode store.PermissionMode,
 ) (store.Worker, bool) {
@@ -88,21 +65,6 @@ type PlacementOpts struct {
 	// EpicAffinity returns 0..1 when the machine is already running or recently hosted
 	// a sibling issue of the same epic (SYR-RMP1P).
 	EpicAffinity func(w store.Worker) float64
-}
-
-// Rejection is a machine the hard filters or a require rule ruled out, and why.
-type Rejection struct {
-	WorkerID   string `json:"worker_id"`
-	WorkerName string `json:"worker_name"`
-	Reason     string `json:"reason"`
-}
-
-// PlacementOutcome is what a placement saw: the candidates ranked best first, the
-// machines ruled out, and the rules that applied.
-type PlacementOutcome struct {
-	Ranked   []placement.Scored    `json:"ranked"`
-	Rejected []Rejection           `json:"rejected,omitempty"`
-	Rules    []store.PlacementRule `json:"rules,omitempty"`
 }
 
 // ruleTargets reports whether rule r's target is machine w.
@@ -169,15 +131,15 @@ func placementWork(peakMB uint64, seed string) placement.Work {
 func SelectWorkerScored(
 	workers []store.Worker,
 	activeCounts map[string]int,
-	selector WorkerSelector,
+	selector fleetapi.WorkerSelector,
 	agent string,
 	permMode store.PermissionMode,
 	opts PlacementOpts,
-) (store.Worker, PlacementOutcome, bool) {
+) (store.Worker, fleetapi.PlacementOutcome, bool) {
 	if permMode == "" {
 		permMode = store.PermissionFullAccess
 	}
-	var out PlacementOutcome
+	var out fleetapi.PlacementOutcome
 	var requires []store.PlacementRule
 	for _, r := range opts.Rules {
 		if r.Effect == store.RuleEffectRequire {
@@ -188,7 +150,7 @@ func SelectWorkerScored(
 	byID := map[string]store.Worker{}
 	var cands []placement.Candidate
 	reject := func(w store.Worker, why string) {
-		out.Rejected = append(out.Rejected, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: why})
+		out.Rejected = append(out.Rejected, fleetapi.Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: why})
 	}
 	for _, w := range workers {
 		if why := selectorMismatch(w, selector, agent, permMode); why != "" {
@@ -261,7 +223,7 @@ func SelectWorkerScored(
 
 func workerMatchesSelector(
 	w store.Worker,
-	selector WorkerSelector,
+	selector fleetapi.WorkerSelector,
 	agent string,
 	permMode store.PermissionMode,
 ) bool {
@@ -273,7 +235,7 @@ func workerMatchesSelector(
 // may take the work now is the placement gate's answer.
 func selectorMismatch(
 	w store.Worker,
-	selector WorkerSelector,
+	selector fleetapi.WorkerSelector,
 	agent string,
 	permMode store.PermissionMode,
 ) string {
@@ -325,7 +287,7 @@ func selectorMismatch(
 		selector.MinRAMMB > 0 ||
 		selector.MinDiskFreeGB > 0 ||
 		selector.TmpTmpfs != nil ||
-		selector.wantsGPU()
+		selector.WantsGPU()
 
 	if needsFacts {
 		facts := decodeWorkerFacts(w.FactsJSON)
@@ -339,13 +301,8 @@ func selectorMismatch(
 	return ""
 }
 
-// wantsGPU reports a GPU requirement.
-func (sel WorkerSelector) wantsGPU() bool {
-	return sel.GPU || sel.GPUVendor != "" || sel.MinVRAMGB > 0
-}
-
 // hasGPUFor reports a GPU in f that meets sel's GPU requirement.
-func hasGPUFor(f *protocol.MachineFacts, sel WorkerSelector) bool {
+func hasGPUFor(f *protocol.MachineFacts, sel fleetapi.WorkerSelector) bool {
 	for _, g := range f.GPUs {
 		// A requirement is authored by a person or an agent: its case is not the facts'.
 		if g.Integrated || sel.GPUVendor != "" && !strings.EqualFold(string(g.Vendor), strings.TrimSpace(string(sel.GPUVendor))) {
@@ -359,8 +316,8 @@ func hasGPUFor(f *protocol.MachineFacts, sel WorkerSelector) bool {
 	return false
 }
 
-func factsMatchSelector(f *protocol.MachineFacts, sel WorkerSelector) bool {
-	if sel.wantsGPU() && !hasGPUFor(f, sel) {
+func factsMatchSelector(f *protocol.MachineFacts, sel fleetapi.WorkerSelector) bool {
+	if sel.WantsGPU() && !hasGPUFor(f, sel) {
 		return false
 	}
 	if sel.Virtualization != "" && !strings.EqualFold(string(f.Virtualization), strings.TrimSpace(string(sel.Virtualization))) {

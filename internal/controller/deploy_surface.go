@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -67,7 +68,7 @@ func (h *Hub) recordProjectPulse(ctx context.Context, kind, projectID, workerID,
 // deployRequest answers manage_work action=promote|rollback for one item: project names
 // the project, id the environment. It asks for a deploy; a person approves it where the
 // environment requires approval.
-func (s *FleetService) deployRequest(ctx context.Context, action string, item WorkItemInput) (any, error) {
+func (s *FleetService) deployRequest(ctx context.Context, action string, item fleetapi.WorkItemInput) (any, error) {
 	deps := s.hub.mods.deploys
 	if deps == nil {
 		return nil, errors.New("this hub does not deploy")
@@ -109,15 +110,15 @@ const deployListLimit = 10
 
 // inspectDeploy answers inspect kind=deploy: one deploy (target a deploy's id or sid) or
 // release (a release's), else a project's environments, repo heads and recent deploys.
-func (s *FleetService) inspectDeploy(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectDeploy(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	deps := s.hub.mods.deploys
 	if deps == nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub does not deploy"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub does not deploy"}
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind}
 	target := strings.TrimSpace(req.Target)
 	if target == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "inspect kind=deploy needs a target: a project, a deploy or a release"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: "inspect kind=deploy needs a target: a project, a deploy or a release"}
 	}
 	if d, err := deps.Deploy(ctx, target); err == nil {
 		applyPage(&res, protocol.PageText(s.hub.deployText(ctx, deps.View(ctx, d)), req.MaxLines, req.Offset))
@@ -129,11 +130,11 @@ func (s *FleetService) inspectDeploy(ctx context.Context, req InspectRequest) (I
 	}
 	proj, err := deps.FindProject(ctx, target)
 	if err != nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no deploy, release or project " + target}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no deploy, release or project " + target}
 	}
 	text, err := s.hub.projectDeployText(ctx, deps, proj)
 	if err != nil {
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
 	applyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
 	return res, nil

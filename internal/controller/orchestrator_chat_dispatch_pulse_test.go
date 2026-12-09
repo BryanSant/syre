@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -96,13 +97,13 @@ func (r *chatDispatchRig) endTurn(t *testing.T, chatID, turnID, text string) {
 	waitChatTransition(t, r.cs.st, chatID, mark, protocol.ChatStatusDone)
 }
 
-func (r *chatDispatchRig) dispatch(t *testing.T, item WorkItemInput) DispatchResult {
+func (r *chatDispatchRig) dispatch(t *testing.T, item fleetapi.WorkItemInput) fleetapi.DispatchResult {
 	t.Helper()
-	res, err := r.cs.svc.ManageWork(orchestratorCtx(r.orch.ID), ManageWorkInput{Action: "dispatch", Items: []WorkItemInput{item}})
+	res, err := r.cs.svc.ManageWork(orchestratorCtx(r.orch.ID), fleetapi.ManageWorkInput{Action: "dispatch", Items: []fleetapi.WorkItemInput{item}})
 	if err != nil {
 		t.Fatalf("ManageWork dispatch: %v", err)
 	}
-	disp, ok := res.Results[0].(DispatchResult)
+	disp, ok := res.Results[0].(fleetapi.DispatchResult)
 	if !ok {
 		t.Fatalf("unexpected result type %T", res.Results[0])
 	}
@@ -123,7 +124,7 @@ func TestOrchestratorChatDispatchAdHocRepoCheckoutSummaryAttemptAndPulse(t *test
 	r := newChatDispatchRig(t)
 	ctx := context.Background()
 
-	disp := r.dispatch(t, WorkItemInput{Project: r.project.SID, Repo: r.repo.SID, Title: "fix the build", Agent: "claude", Prompt: "fix the build"})
+	disp := r.dispatch(t, fleetapi.WorkItemInput{Project: r.project.SID, Repo: r.repo.SID, Title: "fix the build", Agent: "claude", Prompt: "fix the build"})
 	open := r.expectOpen(t, disp.ChatID)
 	if open.IssueSID != "" {
 		t.Fatalf("ad-hoc chat must not open as an issue chat, got issue_sid %q", open.IssueSID)
@@ -160,11 +161,11 @@ func TestOrchestratorChatDispatchAdHocRepoCheckoutSummaryAttemptAndPulse(t *test
 		t.Fatalf("attempts = %+v, want one completed claude attempt on w-cd in chat %s", hist.Attempts, disp.ChatID)
 	}
 
-	ev, err := r.cs.svc.Inspect(ctx, InspectRequest{Kind: "events", Target: disp.TaskSID})
+	ev, err := r.cs.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: "events", Target: disp.TaskSID})
 	if err != nil {
 		t.Fatalf("inspect events: %v", err)
 	}
-	var evs RecentEventsResult
+	var evs fleetapi.RecentEventsResult
 	if err := json.Unmarshal([]byte(ev.Text), &evs); err != nil {
 		t.Fatalf("decode events %q: %v", ev.Text, err)
 	}
@@ -196,7 +197,7 @@ func TestOrchestratorChatDispatchIssueRunsAndReviewsWithOnePulse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	disp := r.dispatch(t, WorkItemInput{ID: tk.SID, Agent: "claude", Prompt: "add the widget"})
+	disp := r.dispatch(t, fleetapi.WorkItemInput{ID: tk.SID, Agent: "claude", Prompt: "add the widget"})
 	if got, _ := r.cs.st.GetIssue(ctx, tk.ID); got.Status != store.IssueStatusRunning {
 		t.Fatalf("issue status after dispatch = %q, want running", got.Status)
 	}
@@ -275,8 +276,8 @@ func TestManageWorkIssueRejectsRepoField(t *testing.T) {
 	}
 	projs, _ := r.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	for _, action := range []WorkAction{WorkActionCreate, WorkActionUpdate} {
-		_, err := r.svc.ManageWork(orchestratorCtx(""), ManageWorkInput{Action: action, Items: []WorkItemInput{{
+	for _, action := range []fleetapi.WorkAction{fleetapi.WorkActionCreate, fleetapi.WorkActionUpdate} {
+		_, err := r.svc.ManageWork(orchestratorCtx(""), fleetapi.ManageWorkInput{Action: action, Items: []fleetapi.WorkItemInput{{
 			ID: "issue-none", Project: proj.SID, Title: "x", Repo: "api",
 		}}})
 		if err == nil || !errors.Is(err, store.ErrInvalidWork) || !strings.Contains(err.Error(), "repos") {

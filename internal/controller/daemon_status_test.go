@@ -10,11 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func (lt *launchTest) daemonStatus(t *testing.T, id string) MachineDaemonStatus {
+func (lt *launchTest) daemonStatus(t *testing.T, id string) fleetapi.MachineDaemonStatus {
 	t.Helper()
 	resp := doReq(t, http.MethodGet, lt.ts.URL+"/api/workers/"+id+"/daemon?fresh=1", nil, nil)
 	defer resp.Body.Close()
@@ -22,7 +23,7 @@ func (lt *launchTest) daemonStatus(t *testing.T, id string) MachineDaemonStatus 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("daemon status %s: %d %s", id, resp.StatusCode, b)
 	}
-	var v MachineDaemonStatus
+	var v fleetapi.MachineDaemonStatus
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}

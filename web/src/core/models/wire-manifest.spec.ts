@@ -36,7 +36,7 @@ const sources = import.meta.glob<string>('/src/**/*.models.ts', {
 // Go type on the wire (a browser-side shape).
 const GO_NAME: Record<string, string | null> = {
   AgentChatCreateRequest: 'controller.createChatRequest',
-  AuditQuery: 'controller.ListAuditInput',
+  AuditQuery: 'fleetapi.ListAuditInput',
   BlameRange: 'provenance.Range',
   ChangeGuide: 'review.Guide',
   ChatSnapshots: 'snapshot.ChatView',
@@ -88,7 +88,7 @@ const GO_NAME: Record<string, string | null> = {
   PipelineArtifact: 'pipeline.Artifact',
   PipelineStep: 'pipeline.Step',
   PipelineStepTail: 'pipeline/pipelinehttp.StepTail',
-  PlacementRejection: 'controller.Rejection',
+  PlacementRejection: 'fleetapi.Rejection',
   PolicyDirective: 'store.Directive',
   QuestionSettingsUpdate: 'controller.questionSettingsPutRequest',
   ProvenanceComment: 'provenance.ReviewComment',
@@ -120,7 +120,7 @@ const GO_NAME: Record<string, string | null> = {
   SnapshotFile: 'snapshot.FileView',
   SshKey: 'githost.SSHKey',
   StepReport: 'protocol.RunbookStepReport',
-  TaskActionResult: 'controller.ActionResult',
+  TaskActionResult: 'fleetapi.ActionResult',
   TaskCheckout: 'store.TaskCheckout',
   TerminalScrollback: 'protocol.PtyScrollbackResult',
   ToolCallDetail: 'controller.toolCallDetail',
@@ -129,11 +129,11 @@ const GO_NAME: Record<string, string | null> = {
   UpsertAgentProfileRequest: 'controller.upsertAgentProfileRequest',
   UserRequest: 'controller.UserRequestView',
   Veto: 'controller.VetoView',
-  Worker: 'controller.WorkerStatusView',
+  Worker: 'fleetapi.WorkerStatusView',
   WorkerHeadroom: 'capacity.Headroom',
-  WorkerRestart: 'controller.WorkerRestartView',
+  WorkerRestart: 'fleetapi.WorkerRestartView',
   WorkerSpool: 'protocol.SpoolStatus',
-  WorkerWakeLock: 'controller.WorkerWakeLockView',
+  WorkerWakeLock: 'fleetapi.WorkerWakeLockView',
 };
 
 // SENT_BY_WEB lists request bodies: Go decodes a missing field as its zero

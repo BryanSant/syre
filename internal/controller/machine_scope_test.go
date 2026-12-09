@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -66,8 +67,8 @@ func TestMachineLabelsGroupsAndChatScopeREST(t *testing.T) {
 	// The fleet snapshot carries labels and groups.
 	_, raw := cs.api(t, http.MethodGet, "/api/fleet", nil)
 	fleet := decodeInto[struct {
-		Workers []WorkerStatusView   `json:"workers"`
-		Groups  []store.MachineGroup `json:"machine_groups"`
+		Workers []fleetapi.WorkerStatusView `json:"workers"`
+		Groups  []store.MachineGroup        `json:"machine_groups"`
 	}](t, raw)
 	labelsOf := map[string][]string{}
 	for _, w := range fleet.Workers {
@@ -144,8 +145,8 @@ func TestOrchestratorScopeLimitsDispatchAndScheduler(t *testing.T) {
 	cmd := orchestratorCtx("c-1")
 
 	// Pinned outside the scope (by ID or name): refused, naming the scope.
-	for _, sel := range []WorkerSelector{{WorkerID: "w-1"}, {Name: "box-1"}} {
-		_, err := cs.svc.DispatchTask(cmd, DispatchRequest{WorkerSelector: sel, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
+	for _, sel := range []fleetapi.WorkerSelector{{WorkerID: "w-1"}, {Name: "box-1"}} {
+		_, err := cs.svc.DispatchTask(cmd, fleetapi.DispatchRequest{WorkerSelector: sel, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
 		if err == nil || !strings.Contains(err.Error(), "box-1 is outside this chat's machines (label work)") {
 			t.Fatalf("pinned out of scope %+v: %v", sel, err)
 		}
@@ -153,7 +154,7 @@ func TestOrchestratorScopeLimitsDispatchAndScheduler(t *testing.T) {
 
 	// Unpinned: placed inside the scope; the log says why box-1 was left out.
 	for i := 0; i < 4; i++ {
-		res, err := cs.svc.DispatchTask(cmd, DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p", Seed: string(rune('a' + i))})
+		res, err := cs.svc.DispatchTask(cmd, fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p", Seed: string(rune('a' + i))})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +171,7 @@ func TestOrchestratorScopeLimitsDispatchAndScheduler(t *testing.T) {
 	}
 
 	// The user is not limited by a chat's scope.
-	if res, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/repo", Prompt: "p"}); err != nil || res.WorkerID != "w-1" {
+	if res, err := cs.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w-1"}, Agent: "mock", RepoPath: "/repo", Prompt: "p"}); err != nil || res.WorkerID != "w-1" {
 		t.Fatalf("user dispatch to w-1: %+v %v", res, err)
 	}
 	fws["w-1"].expect(protocol.MsgTaskStart, 3*time.Second)
@@ -179,7 +180,7 @@ func TestOrchestratorScopeLimitsDispatchAndScheduler(t *testing.T) {
 	if err := cs.st.SetChatScope(ctx, "c-1", store.MachineTarget{Kind: store.TargetLabel, Label: "GPU"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.DispatchTask(cmd, DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p"}); err == nil || !strings.Contains(err.Error(), "(label GPU) name no machine") {
+	if _, err := cs.svc.DispatchTask(cmd, fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/repo", Prompt: "p"}); err == nil || !strings.Contains(err.Error(), "(label GPU) name no machine") {
 		t.Fatalf("empty scope: %v", err)
 	}
 
@@ -210,34 +211,34 @@ func TestOrchestratorLabelsGroupsAndSeesScopeOverMCP(t *testing.T) {
 	mkChat(t, cs.st, "c-1", true)
 	cmd := orchestratorCtx("c-1")
 
-	if _, err := cs.svc.ManageWork(cmd, ManageWorkInput{Action: "label", Items: []WorkItemInput{{Machine: "box-2", Labels: []string{"Work", "Fast"}}}}); err != nil {
+	if _, err := cs.svc.ManageWork(cmd, fleetapi.ManageWorkInput{Action: "label", Items: []fleetapi.WorkItemInput{{Machine: "box-2", Labels: []string{"Work", "Fast"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.ManageWork(cmd, ManageWorkInput{Action: "unlabel", Items: []WorkItemInput{{Machine: "w-2", Labels: []string{"fast"}}}}); err != nil {
+	if _, err := cs.svc.ManageWork(cmd, fleetapi.ManageWorkInput{Action: "unlabel", Items: []fleetapi.WorkItemInput{{Machine: "w-2", Labels: []string{"fast"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.ManageWork(cmd, ManageWorkInput{Action: "group", Items: []WorkItemInput{{Title: "Pair", Machine: "box-1, box-2"}}}); err != nil {
+	if _, err := cs.svc.ManageWork(cmd, fleetapi.ManageWorkInput{Action: "group", Items: []fleetapi.WorkItemInput{{Title: "Pair", Machine: "box-1, box-2"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.ManageWork(cmd, ManageWorkInput{Action: "label", Items: []WorkItemInput{{Machine: "nope", Labels: []string{"x"}}}}); err == nil {
+	if _, err := cs.svc.ManageWork(cmd, fleetapi.ManageWorkInput{Action: "label", Items: []fleetapi.WorkItemInput{{Machine: "nope", Labels: []string{"x"}}}}); err == nil {
 		t.Fatal("labeling an unknown machine succeeded")
 	}
 	if err := cs.st.SetChatScope(context.Background(), "c-1", store.MachineTarget{Kind: store.TargetLabel, Label: "Work"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := cs.svc.FleetStatusView(cmd, FleetStatusInput{})
+	res, err := cs.svc.FleetStatusView(cmd, fleetapi.FleetStatusInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := res.(FleetSummaryResult)
+	sum := res.(fleetapi.FleetSummaryResult)
 	if !strings.HasPrefix(sum.Scope, "label Work: box-2.") || !slices.Equal(sum.MachineGroups, []string{"Pair: box-1, box-2"}) {
 		t.Fatalf("summary scope %q groups %v", sum.Scope, sum.MachineGroups)
 	}
-	rows, _ := cs.svc.FleetStatusView(cmd, FleetStatusInput{Machine: "box-2"})
-	if m := rows.(map[string]any)["machines"].([]MachineDetailRow); len(m) != 1 || !slices.Equal(m[0].Labels, []string{"Work"}) {
+	rows, _ := cs.svc.FleetStatusView(cmd, fleetapi.FleetStatusInput{Machine: "box-2"})
+	if m := rows.(map[string]any)["machines"].([]fleetapi.MachineDetailRow); len(m) != 1 || !slices.Equal(m[0].Labels, []string{"Work"}) {
 		t.Fatalf("machine rows = %+v", m)
 	}
-	if _, err := cs.svc.ManageWork(cmd, ManageWorkInput{Action: "ungroup", Items: []WorkItemInput{{Title: "pair"}}}); err != nil {
+	if _, err := cs.svc.ManageWork(cmd, fleetapi.ManageWorkInput{Action: "ungroup", Items: []fleetapi.WorkItemInput{{Title: "pair"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if g, _ := cs.st.ListMachineGroups(context.Background()); len(g) != 0 {

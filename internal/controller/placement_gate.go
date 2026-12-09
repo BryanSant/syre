@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -90,7 +91,7 @@ type placementFleet struct {
 	// max_sessions (unless lifted) or machine.throttle directives (0 = unbounded).
 	explicitCap map[string]int
 	// dropped are the machines that take no new work now, and why.
-	dropped []Rejection
+	dropped []fleetapi.Rejection
 	// holds are the active holds at the snapshot.
 	holds []store.Hold
 }
@@ -121,7 +122,7 @@ func (h *Hub) fleetOf(ctx context.Context, all []store.Worker) placementFleet {
 			why = "updating"
 		}
 		if why != "" {
-			f.dropped = append(f.dropped, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: why})
+			f.dropped = append(f.dropped, fleetapi.Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: why})
 			continue
 		}
 		open = append(open, w)
@@ -296,7 +297,7 @@ func (h *Hub) gate(ctx context.Context, f *placementFleet, w store.Worker, ask p
 	if v.slots <= 0 {
 		v.slots = max(occupied+1, 2)
 	}
-	if adm.State != AdmissionAccepting {
+	if adm.State != fleetapi.AdmissionAccepting {
 		v.reason, v.wait = adm.Reason, true
 		if v.reason == "" {
 			v.reason = "admission state: " + adm.State
@@ -397,18 +398,18 @@ func (h *Hub) rescheduleIfAdmitted(ctx context.Context, w store.Worker) {
 // machineAdmission is what the gate says about automatic work of unknown size on w
 // now, for the fleet views: its slot use, and its admission state (paused, full,
 // holding, pacing, cooling down or accepting).
-func (h *Hub) machineAdmission(ctx context.Context, w store.Worker) (int, WorkerAdmission) {
+func (h *Hub) machineAdmission(ctx context.Context, w store.Worker) (int, fleetapi.WorkerAdmission) {
 	f := h.fleetOf(ctx, []store.Worker{w})
 	return h.machineAdmissionIn(ctx, &f, w.ID)
 }
 
 // machineAdmissionIn is machineAdmission for machine id of a fleet snapshot already
 // taken, so a view of every machine computes the fleet's slot use once.
-func (h *Hub) machineAdmissionIn(ctx context.Context, f *placementFleet, id string) (int, WorkerAdmission) {
+func (h *Hub) machineAdmissionIn(ctx context.Context, f *placementFleet, id string) (int, fleetapi.WorkerAdmission) {
 	occupied := f.occupied[id]
 	fw, ok := f.worker(id)
 	if !ok {
-		return occupied, WorkerAdmission{State: AdmissionPaused, Reason: "takes no new work now"}
+		return occupied, fleetapi.WorkerAdmission{State: fleetapi.AdmissionPaused, Reason: "takes no new work now"}
 	}
 	return occupied, h.workerAdmission(ctx, fw, occupied, capacity.UnknownTaskPeakMB, f.explicitCap[id])
 }
@@ -444,7 +445,7 @@ func (l *waitLog) endPass() {
 
 // noteWaiting records in the placement log why the scheduler left subject waiting,
 // when that changed since the last pass.
-func (h *Hub) noteWaiting(ctx context.Context, subject, workKey string, out PlacementOutcome, info placementWorkInfo) {
+func (h *Hub) noteWaiting(ctx context.Context, subject, workKey string, out fleetapi.PlacementOutcome, info placementWorkInfo) {
 	reasons := make([]string, 0, len(out.Rejected))
 	for _, r := range out.Rejected {
 		reasons = append(reasons, r.WorkerID+"="+r.Reason)
@@ -474,7 +475,7 @@ func (h *Hub) notePlaced(subject string) {
 }
 
 // rejectionSummary is a short line naming why each machine refused work.
-func rejectionSummary(rs []Rejection) string {
+func rejectionSummary(rs []fleetapi.Rejection) string {
 	parts := make([]string, 0, len(rs))
 	for _, r := range rs {
 		p := cmp.Or(r.WorkerName, r.WorkerID) + ": " + r.Reason

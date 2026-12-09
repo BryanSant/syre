@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/config"
@@ -161,8 +162,8 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 		t.Fatalf("MCP manage_work dispatch failed: %v res=%+v", err, dispRes)
 	}
 	var mwOut struct {
-		Action  string           `json:"action"`
-		Results []DispatchResult `json:"results"`
+		Action  string                    `json:"action"`
+		Results []fleetapi.DispatchResult `json:"results"`
 	}
 	if err := json.Unmarshal([]byte(dispRes.Content[0].(*mcp.TextContent).Text), &mwOut); err != nil || len(mwOut.Results) != 1 {
 		t.Fatalf("decode manage_work dispatch result: %v %+v", err, mwOut)
@@ -186,11 +187,11 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 	if err != nil || resCall.IsError {
 		t.Fatalf("MCP inspect result failed: %v res=%+v", err, resCall)
 	}
-	var insRes InspectResult
+	var insRes fleetapi.InspectResult
 	if err := json.Unmarshal([]byte(resCall.Content[0].(*mcp.TextContent).Text), &insRes); err != nil {
 		t.Fatalf("decode inspect result: %v", err)
 	}
-	var taskRes TaskResult
+	var taskRes fleetapi.TaskResult
 	if err := json.Unmarshal([]byte(insRes.Text), &taskRes); err != nil {
 		t.Fatalf("decode task result: %v", err)
 	}
@@ -201,7 +202,7 @@ func TestEndToEndMCPDispatchGitDiffAndAuth(t *testing.T) {
 	}
 
 	// A task run (the mock driver) reports its exit and the repo's git diff.
-	direct, err := srv.Service().DispatchTask(ctx, DispatchRequest{
+	direct, err := srv.Service().DispatchTask(ctx, fleetapi.DispatchRequest{
 		Agent: "mock", RepoPath: repo, Prompt: "TOUCH_FILE=hello.txt STREAM_LINES=3",
 		Origin: protocol.TaskOriginDirect, Mode: protocol.TaskModeOneshot,
 	})
@@ -251,7 +252,7 @@ func TestBrowserPtySubscribeInteractiveAndUnsubscribe(t *testing.T) {
 	// Dispatch interactive task
 	workdir := t.TempDir()
 	// A direct dispatch: the Orchestrator's work for a chat-capable agent runs as a chat.
-	disp, err := srv.Service().DispatchTask(ctx, DispatchRequest{
+	disp, err := srv.Service().DispatchTask(ctx, fleetapi.DispatchRequest{
 		Agent:    "mock",
 		RepoPath: workdir,
 		Prompt:   "WAIT_INPUT",
@@ -367,7 +368,7 @@ func TestControllerRestartTaskReadoption(t *testing.T) {
 	// Launch a long-ish interactive task so it stays alive while Controller #1 shuts down.
 	// An interactive session of the agent stays a PTY session even though the mock agent
 	// runs as a chat on this machine: interactive is never turned into a chat.
-	disp, err := srv1.Service().DispatchTask(ctx, DispatchRequest{
+	disp, err := srv1.Service().DispatchTask(ctx, fleetapi.DispatchRequest{
 		Agent:    "mock",
 		RepoPath: t.TempDir(),
 		Prompt:   "WAIT_INPUT",
@@ -766,7 +767,7 @@ func TestTaxonomyAPIAndUnifiedSessionCascade(t *testing.T) {
 	if err != nil || sessResp.StatusCode != http.StatusCreated {
 		t.Fatalf("POST /api/tasks failed: resp=%v err=%v", sessResp, err)
 	}
-	var disp DispatchResult
+	var disp fleetapi.DispatchResult
 	_ = json.UnmarshalRead(sessResp.Body, &disp)
 	_ = sessResp.Body.Close()
 	if disp.ProjectID != projObj.ID || disp.RepoID != repoObj.ID || disp.Model != "claude-sonnet-4-5" {
@@ -1301,7 +1302,7 @@ func TestAuditLogEndToEndWithRealWorker(t *testing.T) {
 	}()
 	waitForWorkerOnline(t, srv.Service(), "worker-audit-1")
 
-	disp, err := srv.Service().DispatchTask(ctx, DispatchRequest{
+	disp, err := srv.Service().DispatchTask(ctx, fleetapi.DispatchRequest{
 		Agent:    "mock",
 		RepoPath: t.TempDir(),
 		Prompt:   "WAIT_INPUT",
@@ -1330,7 +1331,7 @@ func TestAuditLogEndToEndWithRealWorker(t *testing.T) {
 	}
 
 	resp := doReq(t, http.MethodGet, ts.URL+"/api/audit?task_id="+disp.TaskID, nil, nil)
-	var out AuditListResponse
+	var out fleetapi.AuditListResponse
 	if err := json.UnmarshalRead(resp.Body, &out); err != nil {
 		t.Fatal(err)
 	}

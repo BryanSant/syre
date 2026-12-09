@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/deploy"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -373,14 +374,14 @@ func TestDeployEndToEnd(t *testing.T) {
 	}
 	add("packet", pkt.Text())
 	for _, target := range []string{"Factory", pd.SID, pd2.SID, rel1.SID, rel2.SID} {
-		res, err := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindDeploy, Target: target})
+		res, err := cs.srv.service.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindDeploy, Target: target})
 		if err != nil {
 			t.Fatal(err)
 		}
 		add("inspect deploy "+target, res.Text)
 	}
 	for _, run := range []string{f.proj.Name} {
-		res, _ := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run})
+		res, _ := cs.srv.service.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindPipeline, Target: run})
 		add("inspect pipeline", res.Text)
 	}
 	runs, _ := cs.h.mods.pipelines.List(ctx, pipeline.RunFilter{ProjectID: f.proj.ID})

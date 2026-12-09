@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -82,7 +83,7 @@ func TestMovingALeasedIssueEndsItsRun(t *testing.T) {
 			return err
 		}},
 		{"manage_work update", func(tk store.Issue) error {
-			_, err := th.svc.ManageWork(ctx, ManageWorkInput{Action: "update", Items: []WorkItemInput{{ID: tk.ID, Status: store.IssueStatusReady}}})
+			_, err := th.svc.ManageWork(ctx, fleetapi.ManageWorkInput{Action: "update", Items: []fleetapi.WorkItemInput{{ID: tk.ID, Status: store.IssueStatusReady}}})
 			return err
 		}},
 	}

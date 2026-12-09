@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/linkwatch"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -381,7 +382,7 @@ func TestSSHTransportSurvivesDroppedLinkAndHubRestart(t *testing.T) {
 
 	// A direct task runs as a process on the daemon (an orchestrator's would be an agent
 	// chat, whose mock turn ends at once), so there is a live session to keep.
-	disp, err := srv1.Service().DispatchTask(ctx, DispatchRequest{
+	disp, err := srv1.Service().DispatchTask(ctx, fleetapi.DispatchRequest{
 		Agent: "mock", RepoPath: t.TempDir(), Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive, Origin: protocol.TaskOriginDirect,
 	})
 	if err != nil {

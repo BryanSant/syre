@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -234,22 +235,22 @@ const snapshotTargetMsg = "inspect kind=snapshot needs a target: a chat"
 // inspectSnapshot answers inspect kind=snapshot: a chat's turns (target its id or sid),
 // one line per turn and repo: its state, files changed, lines added and removed, and the
 // files it skipped. Read from the hub, whatever the machine is doing.
-func (s *FleetService) inspectSnapshot(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectSnapshot(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	snaps := s.hub.mods.snapshots
 	if snaps == nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub keeps no snapshots"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub keeps no snapshots"}
 	}
 	if req.Target == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: snapshotTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: snapshotTargetMsg}
 	}
 	v, err := snaps.List(ctx, req.Target)
 	if err != nil {
 		if errors.Is(err, snapshot.ErrNotFound) {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no chat " + req.Target}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no chat " + req.Target}
 		}
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind, Repo: req.Repo}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind, Repo: req.Repo}
 	var lines []string
 	if v.Fork != nil {
 		lines = append(lines, fmt.Sprintf("forked from turn %d of %s", v.Fork.FromSeq, v.Fork.FromChatID))

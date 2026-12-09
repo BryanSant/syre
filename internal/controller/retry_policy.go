@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -229,7 +230,7 @@ func workerFacts(w store.Worker) protocol.MachineFacts {
 
 // largerClass raises sel so the issue's next run needs more than the machine its last
 // migrate_machine failure ran on: more RAM (and more free disk after disk_full).
-func (h *Hub) largerClass(ctx context.Context, tk store.Issue, sel *WorkerSelector) {
+func (h *Hub) largerClass(ctx context.Context, tk store.Issue, sel *fleetapi.WorkerSelector) {
 	attempts, err := h.store.ListAttempts(ctx, tk.ID, "")
 	if err != nil {
 		return
@@ -257,7 +258,7 @@ func (h *Hub) largerClass(ctx context.Context, tk store.Issue, sel *WorkerSelect
 // RAM and disk), so an issue is never requeued for a machine that can't run it and left
 // in ready forever. A matching machine that is offline counts: the issue waits in ready
 // for it to come back.
-func (h *Hub) largerMachineExists(ctx context.Context, sel WorkerSelector) bool {
+func (h *Hub) largerMachineExists(ctx context.Context, sel fleetapi.WorkerSelector) bool {
 	workers, err := h.store.ListWorkers(ctx)
 	if err != nil {
 		return false

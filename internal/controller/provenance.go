@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -402,32 +403,32 @@ const blameTargetMsg = "inspect kind=blame needs repo= (or target) and path=<fil
 
 // inspectBlame answers inspect kind=blame: who wrote a line (target or repo: the repo;
 // path: file:line), read at the repo's newest recorded merge.
-func (s *FleetService) inspectBlame(ctx context.Context, req InspectRequest) (InspectResult, error) {
+func (s *FleetService) inspectBlame(ctx context.Context, req fleetapi.InspectRequest) (fleetapi.InspectResult, error) {
 	prov := s.hub.mods.provenance
 	if prov == nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub keeps no provenance"}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub keeps no provenance"}
 	}
 	path, lineText, ok := strings.Cut(req.Path, ":")
 	line, err := strconv.Atoi(lineText)
 	repoRef := cmp.Or(req.Repo, req.Target)
 	if !ok || err != nil || line < 1 || repoRef == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: blameTargetMsg}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: blameTargetMsg}
 	}
 	repo, err := resolveRepoIn(ctx, s.hub.store, "", repoRef)
 	if err != nil {
-		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no repo " + repoRef}
+		return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: "no repo " + repoRef}
 	}
 	b, err := prov.BlameLine(ctx, provenance.LineQuery{Repo: repo.ID, Path: path, Line: line})
 	if err != nil {
 		switch {
 		case errors.Is(err, provenance.ErrNotFound):
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: err.Error()}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusNotFound, Msg: err.Error()}
 		case errors.Is(err, provenance.ErrInvalid):
-			return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: err.Error()}
+			return fleetapi.InspectResult{}, &fleetapi.InspectFailure{Status: http.StatusBadRequest, Msg: err.Error()}
 		}
-		return InspectResult{}, err
+		return fleetapi.InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind, Repo: repo.Name, Path: req.Path}
+	res := fleetapi.InspectResult{Target: req.Target, Kind: req.Kind, Repo: repo.Name, Path: req.Path}
 	applyPage(&res, protocol.PageText(renderBlame(b), req.MaxLines, req.Offset))
 	return res, nil
 }

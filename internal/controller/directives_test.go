@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -183,8 +184,8 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 	fw := th.connectWorker(t, info, nil, "w1")
 
 	pause := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "box"})
-	createQueuedTask(t, th.st, "t-pause-a", WorkerSelector{}, false)
-	createQueuedTask(t, th.st, "t-pause-b", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-pause-a", fleetapi.WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-pause-b", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatalf("paused machine received %d tasks", len(got))
@@ -205,7 +206,7 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 	// A drain directive blocks new work and does not stick to workers.drained.
 	// A manual drain still blocks after that directive ends.
 	drain := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachineDrain, Target: "w1"})
-	createQueuedTask(t, th.st, "t-drain", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-drain", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatalf("drain directive dispatched %d tasks", len(got))
@@ -245,7 +246,7 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 	zero := mustDirective(t, th.h, DirectiveInput{
 		Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(0)},
 	})
-	createQueuedTask(t, th.st, "t-zero", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-zero", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("max_concurrency 0 still dispatched")
@@ -264,8 +265,8 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 	throttle := mustDirective(t, th.h, DirectiveInput{
 		Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)},
 	})
-	createQueuedTask(t, th.st, "t-one", WorkerSelector{}, false)
-	createQueuedTask(t, th.st, "t-two", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-one", fleetapi.WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-two", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
 	first, err := protocol.DecodePayload[protocol.TaskStartPayload](fw.expect(protocol.MsgTaskStart, 3*time.Second))
 	if err != nil || (first.TaskID != "t-one" && first.TaskID != "t-two") {
@@ -298,7 +299,7 @@ func TestSchedulerIgnoresDirectivePastUntil(t *testing.T) {
 	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	until := start.Add(time.Hour)
 	mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "w1", Until: &until})
-	createQueuedTask(t, th.st, "t-later", WorkerSelector{}, false)
+	createQueuedTask(t, th.st, "t-later", fleetapi.WorkerSelector{}, false)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("pause still in the future dispatched")

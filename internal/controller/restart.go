@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -150,22 +151,8 @@ func (st *restartState) visible(p restartPolicy) bool {
 	return st.failure != sshutil.AttachFailureOther && st.failures >= p.failures
 }
 
-// WorkerRestartView is the outage of a machine the hub starts and cannot attach to.
-type WorkerRestartView struct {
-	// State is "unreachable" (ssh cannot reach the host: the hub keeps re-dialing),
-	// "down" (the host answers, syred is not running: the hub restarts it), or
-	// "in_use" (syred is attached to another hub: not restarted).
-	State string `json:"state"`
-	// Attempt counts the restarts in this outage; NextAt is the earliest next one.
-	Attempt int        `json:"attempt,omitempty"`
-	NextAt  *time.Time `json:"next_at,omitzero"`
-	// Error is the last attach error.
-	Error string    `json:"error,omitempty"`
-	Since time.Time `json:"since"`
-}
-
 // view is id's outage, or nil when there is none worth showing.
-func (t *restartTracker) view(id string) *WorkerRestartView {
+func (t *restartTracker) view(id string) *fleetapi.WorkerRestartView {
 	if t == nil {
 		return nil
 	}
@@ -175,7 +162,7 @@ func (t *restartTracker) view(id string) *WorkerRestartView {
 	if st == nil || !st.visible(t.policy) {
 		return nil
 	}
-	v := &WorkerRestartView{State: "down", Attempt: st.attempt, Error: st.lastErr, Since: st.since.UTC()}
+	v := &fleetapi.WorkerRestartView{State: "down", Attempt: st.attempt, Error: st.lastErr, Since: st.since.UTC()}
 	switch st.failure {
 	case sshutil.AttachUnreachable:
 		v.State = "unreachable"
@@ -191,7 +178,7 @@ func (t *restartTracker) view(id string) *WorkerRestartView {
 }
 
 // workerRestartView is the machine view's restart state (nil while it is connected).
-func (h *Hub) workerRestartView(workerID string) *WorkerRestartView {
+func (h *Hub) workerRestartView(workerID string) *fleetapi.WorkerRestartView {
 	if h.IsWorkerConnected(workerID) {
 		return nil
 	}

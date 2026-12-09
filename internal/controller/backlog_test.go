@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -29,7 +30,7 @@ func TestBacklogListsAdHocTasksBehindNewerIssueRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err := th.svc.Backlog(ctx, BacklogInput{Limit: 3})
+	res, err := th.svc.Backlog(ctx, fleetapi.BacklogInput{Limit: 3})
 	if err != nil {
 		t.Fatal(err)
 	}

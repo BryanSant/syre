@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -77,12 +78,12 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 
 	// set_policy provider.disable targeting claude-work disables it; ending the directive restores it.
 	until := time.Now().UTC().Add(3 * time.Hour).Format(time.RFC3339)
-	res, err := srv.hub.SetPolicy(ctx, SetPolicyInput{
+	res, err := srv.hub.SetPolicy(ctx, fleetapi.SetPolicyInput{
 		Target:    p2.Name,
 		Directive: store.DirectiveProviderDisable,
 		Until:     until,
 		Reason:    "save work quota",
-		Constraints: &PolicyConstraints{
+		Constraints: &fleetapi.PolicyConstraints{
 			Scope: store.DirectiveScopeAccount,
 		},
 	})

@@ -44,7 +44,7 @@ func TestHubLoadFloorsAndCooldown(t *testing.T) {
 
 	// Reaching the session limit the user set sets Full without inflating resource demand/load.
 	wh = h.updateLoadWithHeadroom("w1", idle, idleHR, true, t0.Add(4*time.Minute+10*time.Second))
-	if !wh.Full || wh.Level != capacity.LoadLight || wh.holdScore() >= HoldLoadThreshold {
+	if !wh.Full || wh.Level != capacity.LoadLight || wh.HoldScore() >= HoldLoadThreshold {
 		t.Fatalf("full machine with light resources should stay light: %+v", wh)
 	}
 

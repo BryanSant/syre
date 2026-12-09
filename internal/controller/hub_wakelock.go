@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -26,14 +27,6 @@ const maxHostWakeReasonLen = 200
 type WakeLockDesire struct {
 	Enabled bool   `json:"enabled"`
 	Reason  string `json:"reason,omitempty"`
-}
-
-// WorkerWakeLockView is the per-worker wake lock state in WorkerStatusView.
-type WorkerWakeLockView struct {
-	// Desired is the effective hub-side wish (per-worker override, else the fleet-wide
-	// setting); nil when nobody asked for anything.
-	Desired *bool `json:"desired,omitzero"`
-	protocol.HostWakeLockState
 }
 
 // hostWakeLocks keeps desired and reported host wake lock state in memory. Desired state
@@ -71,7 +64,7 @@ func (w *hostWakeLocks) desiredLocked(workerID string) *WakeLockDesire {
 
 // workerWakeLockView returns the wake lock view for workerID, or nil if the hub has
 // neither a report from it nor a wish for it.
-func (h *Hub) workerWakeLockView(workerID string) *WorkerWakeLockView {
+func (h *Hub) workerWakeLockView(workerID string) *fleetapi.WorkerWakeLockView {
 	h.wake.mu.Lock()
 	defer h.wake.mu.Unlock()
 	h.wake.initLocked()
@@ -80,7 +73,7 @@ func (h *Hub) workerWakeLockView(workerID string) *WorkerWakeLockView {
 	if !reported && d == nil {
 		return nil
 	}
-	v := &WorkerWakeLockView{HostWakeLockState: st}
+	v := &fleetapi.WorkerWakeLockView{HostWakeLockState: st}
 	if d != nil {
 		enabled := d.Enabled
 		v.Desired = &enabled
@@ -91,7 +84,7 @@ func (h *Hub) workerWakeLockView(workerID string) *WorkerWakeLockView {
 // withWakeLock attaches live transient views (wake lock, spool, restart, load, share,
 // headroom, meters, admission) to a worker fleet.update payload.
 func (h *Hub) withWakeLock(item any) any {
-	decorate := func(v *WorkerStatusView) {
+	decorate := func(v *fleetapi.WorkerStatusView) {
 		v.WakeLock = h.workerWakeLockView(v.ID)
 		h.decorateSpool(v)
 		v.Restart = h.workerRestartView(v.ID)
@@ -114,10 +107,10 @@ func (h *Hub) withWakeLock(item any) any {
 		}
 	}
 	switch v := item.(type) {
-	case WorkerStatusView:
+	case fleetapi.WorkerStatusView:
 		decorate(&v)
 		return v
-	case *WorkerStatusView:
+	case *fleetapi.WorkerStatusView:
 		if v != nil {
 			cp := *v
 			decorate(&cp)
@@ -222,10 +215,10 @@ func (h *Hub) broadcastWorkerView(ctx context.Context, workerID string) {
 }
 
 // broadcastWorkerViewOf is broadcastWorkerView that returns the view it sent.
-func (h *Hub) broadcastWorkerViewOf(ctx context.Context, workerID string) (WorkerStatusView, error) {
+func (h *Hub) broadcastWorkerViewOf(ctx context.Context, workerID string) (fleetapi.WorkerStatusView, error) {
 	w, err := h.store.GetWorker(ctx, workerID)
 	if err != nil {
-		return WorkerStatusView{}, err
+		return fleetapi.WorkerStatusView{}, err
 	}
 	h.mu.RLock()
 	wc := h.workers[workerID]
@@ -268,7 +261,7 @@ type WakeLockStatus struct {
 type WorkerWakeLockStatusID struct {
 	WorkerID string `json:"worker_id"`
 	Online   bool   `json:"online"`
-	*WorkerWakeLockView
+	*fleetapi.WorkerWakeLockView
 }
 
 func (s *Server) registerWakeLockRoutes() {

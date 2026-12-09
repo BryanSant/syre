@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
@@ -125,10 +126,10 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	if err := srv.store.UpsertWorker(ctx, store.Worker{ID: "w-linux", Name: "linux-box"}); err != nil {
 		t.Fatal(err)
 	}
-	polRes, err := srv.hub.SetPolicy(ctx, SetPolicyInput{
+	polRes, err := srv.hub.SetPolicy(ctx, fleetapi.SetPolicyInput{
 		Target:    "machine:w-linux",
 		Directive: "agent.setup",
-		Constraints: &PolicyConstraints{
+		Constraints: &fleetapi.PolicyConstraints{
 			AgentSetup:   "layered",
 			AgentProfile: "global-prof",
 		},
@@ -153,7 +154,7 @@ func TestSetPolicyAgentSetupHonoursPolicyWrites(t *testing.T) {
 	if err := srv.store.UpsertWorker(ctx, store.Worker{ID: "w-linux", Name: "linux-box"}); err != nil {
 		t.Fatal(err)
 	}
-	in := SetPolicyInput{Target: "linux-box", Directive: "agent.setup", Constraints: &PolicyConstraints{AgentSetup: "layered"}}
+	in := fleetapi.SetPolicyInput{Target: "linux-box", Directive: "agent.setup", Constraints: &fleetapi.PolicyConstraints{AgentSetup: "layered"}}
 
 	// A typo is an error, not a machine binding that never applies.
 	typo := in

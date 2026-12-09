@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -187,7 +188,7 @@ func TestProvenanceEndToEnd(t *testing.T) {
 	if len(fb.Ranges) != 1 || fb.Ranges[0].Seq != 2 || fb.Ranges[0].Confidence != provenance.ConfidenceExact || fb.Merges[fb.Ranges[0].Merge].IssueSID != tk.SID {
 		t.Fatalf("blame of notes.md %+v", fb)
 	}
-	ins, err := cs.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindBlame, Repo: "api", Path: "notes.md:1"})
+	ins, err := cs.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindBlame, Repo: "api", Path: "notes.md:1"})
 	if err != nil || !strings.Contains(ins.Text, "exact") || !strings.Contains(ins.Text, "turn 2") || !strings.Contains(ins.Text, tk.SID) ||
 		!strings.Contains(ins.Text, "review r1") || !strings.Contains(ins.Text, "on this line: Say which turn wrote this.") {
 		t.Fatalf("inspect kind=blame %+v %v", ins, err)

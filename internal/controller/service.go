@@ -15,10 +15,10 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
-	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -35,93 +35,11 @@ func NewFleetService(st store.Store, hub *Hub) *FleetService {
 	return &FleetService{store: st, hub: hub}
 }
 
-type WorkerStatusView struct {
-	ID   string `json:"id"`
-	SID  string `json:"sid"`
-	Name string `json:"name"`
-	// Labels are the user's operator labels (FleetStatus only; "machine_labels" updates
-	// carry changes, so a worker update without them keeps the ones the page has).
-	Labels         []string                `json:"labels,omitempty"`
-	HostGroup      string                  `json:"host_group"`
-	OS             string                  `json:"os"`
-	Arch           string                  `json:"arch"`
-	Isolation      string                  `json:"isolation"`
-	PermissionMode string                  `json:"permission_mode"`
-	Agents         []string                `json:"agents"`
-	Tags           map[string]string       `json:"tags"`
-	Status         store.WorkerStatus      `json:"status"`
-	ActiveTasks    int                     `json:"active_tasks"`
-	LastSeenAt     time.Time               `json:"last_seen_at"`
-	Metrics        *protocol.WorkerMetrics `json:"metrics,omitzero"`
-	Facts          *protocol.MachineFacts  `json:"facts,omitzero"`
-	// Version is the worker's syred build version ("" when unknown).
-	Version string `json:"version,omitempty"`
-	// Launch is how the hub (re)starts this machine's syred ("", "local", "ssh");
-	// LaunchState/LaunchError report the last start attempt ("starting", "failed").
-	Launch string `json:"launch,omitempty"`
-	// Transport is how the machine reaches the hub: "ssh" (the hub attaches over SSH),
-	// "local" (the hub's own machine, over syred's socket) or "outbound" (syred
-	// dials the hub with its machine credential).
-	Transport   string     `json:"transport"`
-	SSHTarget   string     `json:"ssh_target,omitempty"`
-	LaunchState string     `json:"launch_state,omitempty"`
-	LaunchError string     `json:"launch_error,omitempty"`
-	LaunchAt    *time.Time `json:"launch_at,omitzero"`
-	// ParentWorkerID, GuestKind and GuestTarget place a guest machine (launch
-	// "guest"): the host machine it runs on, its kind ("wsl", "container", ...) and
-	// the distro, container or VM it is.
-	ParentWorkerID string `json:"parent_worker_id,omitempty"`
-	GuestKind      string `json:"guest_kind,omitempty"`
-	GuestTarget    string `json:"guest_target,omitempty"`
-	// Restart is the outage of a hub-started daemon the hub cannot attach to: the host
-	// is unreachable, or syred is down and being restarted (nil while connected).
-	Restart *WorkerRestartView `json:"restart,omitzero"`
-	// WakeLock is the host Keep Awake state (nil until reported or requested).
-	WakeLock *WorkerWakeLockView `json:"wake_lock,omitzero"`
-	// Load is the machine's smoothed load score (nil before its first heartbeat).
-	Load *WorkerLoad `json:"load,omitzero"`
-	// Admission is the machine's deterministic admission state (SYR-YQW8V).
-	Admission *WorkerAdmission `json:"admission,omitzero"`
-	// Share is the machine's resolved Syre Share & Boost-when-away state (SYR-6KKCC).
-	Share *policy.ShareResolution `json:"share,omitzero"`
-	// Drained machines finish their current work and accept nothing new.
-	Drained   bool       `json:"drained"`
-	DrainedAt *time.Time `json:"drained_at,omitzero"`
-	// DefaultShell is the operator's preferred terminal shell ID for this machine
-	// ("" = worker default).
-	DefaultShell string `json:"default_shell,omitempty"`
-	// AgentsUseGitBash, on Windows machines with Git Bash installed, configures
-	// supported agent drivers to use Git Bash for their shell tool (default true).
-	AgentsUseGitBash bool `json:"agents_use_git_bash"`
-	// Spool is the machine's outbound spool as it last reported it (size, oldest unsent
-	// record, replay progress, full); nil before its first report.
-	Spool *protocol.SpoolStatus `json:"spool,omitzero"`
-	// ReconnectingAfterSleep is set while the hub, just woken from sleep, waits for this
-	// machine to re-attach (hub_wake.go).
-	ReconnectingAfterSleep bool `json:"reconnecting_after_sleep,omitzero"`
-	// ClockSkewMS is the connected machine's clock minus the hub's, in milliseconds
-	// (positive: fast); nil while it is not connected. ClockSkewWarn is set past
-	// clockskew.WarnAfter (SYR-Q73K8).
-	ClockSkewMS   *int64 `json:"clock_skew_ms,omitzero"`
-	ClockSkewWarn bool   `json:"clock_skew_warn,omitzero"`
-	// Policy is the machine policy the user set (nil: none). Read-only for MCP.
-	Policy *protocol.MachinePolicy `json:"policy,omitzero"`
-	// PolicyRefusing says why the machine's policy refuses new work right now (control-
-	// only, quiet hours, sessions, load, RAM floor); absent when it takes work (SYR-V4RER).
-	PolicyRefusing *PolicyRefusal `json:"policy_refusing,omitzero"`
-	// Headroom is the machine's estimated room for new work (online machines with a
-	// heartbeat; SYR-0AANJ).
-	Headroom *capacity.Headroom `json:"headroom,omitzero"`
-	// Meters are the machine's CPU, memory and disk meters with the admission limits the
-	// gate holds automatic work at (online machines; machine_meters.go).
-	Meters *MachineMeters `json:"meters,omitzero"`
-}
-
 // toWorkerView builds the API/WebSocket view of a worker row with its live
 // active-task count and latest metrics. Facts are decoded from the cached JSON.
-func toWorkerView(w store.Worker, active int, metrics *protocol.WorkerMetrics) WorkerStatusView {
+func toWorkerView(w store.Worker, active int, metrics *protocol.WorkerMetrics) fleetapi.WorkerStatusView {
 	facts := decodeWorkerFacts(w.FactsJSON)
-	return WorkerStatusView{
+	return fleetapi.WorkerStatusView{
 		Policy:           workerPolicy(w),
 		PolicyRefusing:   policyRefusal(workerPolicy(w), active, metrics, facts, time.Now()),
 		ID:               w.ID,
@@ -167,26 +85,15 @@ func decodeWorkerFacts(raw string) *protocol.MachineFacts {
 	return &f
 }
 
-type FleetStatusResult struct {
-	Workers          []WorkerStatusView `json:"workers"`
-	ActiveTasksCount int                `json:"active_tasks_count"`
-	// ControllerVersion is the hub's build version (set by GET /api/fleet).
-	ControllerVersion string `json:"controller_version,omitempty"`
-	// Pause is the fleet-wide Pause everything state.
-	Pause store.FleetPause `json:"pause"`
-	// Capacity is the fleet-wide aggregated capacity pool (SYR-R3J1R).
-	Capacity *FleetCapacity `json:"capacity,omitzero"`
-}
-
-func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, error) {
+func (s *FleetService) FleetStatus(ctx context.Context) (fleetapi.FleetStatusResult, error) {
 	workers, err := s.store.ListWorkers(ctx)
 	if err != nil {
-		return FleetStatusResult{}, err
+		return fleetapi.FleetStatusResult{}, err
 	}
 	fleet := s.hub.fleetOf(ctx, workers)
 	counts := fleet.occupied
 	labels, _ := s.store.ListMachineLabels(ctx)
-	views := make([]WorkerStatusView, 0, len(workers))
+	views := make([]fleetapi.WorkerStatusView, 0, len(workers))
 	totalActive := 0
 	for _, w := range workers {
 		ac := counts[w.ID]
@@ -213,7 +120,7 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 		views = append(views, view)
 	}
 	cap := s.computeFleetCapacity(ctx, views, time.Now())
-	return FleetStatusResult{
+	return fleetapi.FleetStatusResult{
 		Workers:          views,
 		ActiveTasksCount: totalActive,
 		Pause:            s.hub.fleetPause(ctx),
@@ -384,74 +291,6 @@ func (s *FleetService) ResolveSessionDefaults(ctx context.Context, reqMachine, r
 	return res, nil
 }
 
-type DispatchRequest struct {
-	WorkerSelector WorkerSelector `json:"worker_selector,omitzero"`
-	ProjectID      string         `json:"project_id,omitempty"`
-	RepoID         string         `json:"repo_id,omitempty"`
-	IssueID        string         `json:"issue_id,omitempty"`
-	IssueTitle     string         `json:"issue_title,omitempty"`
-	ParentChatID   string         `json:"parent_chat_id,omitempty"`
-	SessionKind    string         `json:"session_kind,omitempty"` // "chat" | "terminal"
-	// Title is a short name for the task shown in the live work views (default: the
-	// prompt's first line).
-	Title       string `json:"title,omitempty" jsonschema:"Short name for the task (max 80 chars), e.g. 'SYR-2Q0CH: questions card on mobile'"`
-	Agent       string `json:"agent"`
-	Model       string `json:"model,omitempty"`
-	RepoPath    string `json:"repo_path"`
-	Branch      string `json:"branch,omitempty"`
-	UseCheckout *bool  `json:"use_checkout,omitzero"`
-	// CreateWorkdir creates a missing home-relative RepoPath on the machine the work
-	// lands on (the fleet workspace folder; SYR-W3SVZ).
-	CreateWorkdir  bool   `json:"create_workdir,omitzero"`
-	Prompt         string `json:"prompt"`
-	Mode           string `json:"mode,omitempty"`
-	Origin         string `json:"origin,omitempty"` // "orchestrator" | "direct" | "scratch"
-	PermissionMode string `json:"permission_mode,omitempty"`
-	OrphanPolicy   string `json:"orphan_policy,omitempty"`
-	TimeoutSeconds *int   `json:"timeout_seconds,omitzero"`
-	// AccountID selects the worker-local agent account ("" = the agent's default);
-	// ApprovalMode and Effort are the agent's own approval mode and effort IDs.
-	AccountID    string                `json:"account_id,omitempty" jsonschema:"Agent account on the worker (see GET /api/agents/accounts); empty = the agent's default account"`
-	ApprovalMode protocol.ApprovalMode `json:"approval_mode,omitempty" jsonschema:"The agent's approval mode ID (from its capabilities); empty = the account default"`
-	Effort       string                `json:"effort,omitempty" jsonschema:"Reasoning effort ID of the model (from capabilities); empty = the model default"`
-	// Stage optionally pins the declarative routing stage ("plan", "implement",
-	// "verify", "review", "orchestrate") for routing policy evaluation (SYR-GAQXS).
-	Stage string `json:"stage,omitempty"`
-	// Shell selects the terminal shell ID (e.g. "git-bash", "pwsh", "powershell",
-	// "zsh", "bash", "fish") for terminal sessions; empty = machine default.
-	Shell string `json:"shell,omitempty" jsonschema:"Terminal shell ID (git-bash, pwsh, powershell, zsh, bash, fish); empty = machine default"`
-	// Kind, WorkKey and Requirements (SYR-2BE8M): the kind of work, appended to the
-	// derived work key; the dispatcher's own work key instead; hard requirements on the
-	// machine, remembered for the work key and inherited by later work of it.
-	Kind         string            `json:"kind,omitempty" jsonschema:"Kind of work (build, test, ml-train, review, …); part of the work key"`
-	WorkKey      string            `json:"work_key,omitempty" jsonschema:"Work key override; default project/epic-or-issue/repo[/kind]"`
-	Requirements *WorkRequirements `json:"requirements,omitzero" jsonschema:"Hard requirements on the machine (os, arch, min_ram_gb, min_disk_free_gb, tools, auth, virtualization); remembered for the work key"`
-	// DryRun explains where the work would go without dispatching it (SYR-QY2TG);
-	// Seed stands in for the task id in the rotation of work with no profile yet.
-	DryRun bool   `json:"dry_run,omitzero"`
-	Seed   string `json:"seed,omitempty"`
-}
-
-type DispatchResult struct {
-	TaskID           string `json:"task_id"`
-	TaskSID          string `json:"task_sid"`
-	ChatID           string `json:"chat_id,omitempty"`
-	ChatSID          string `json:"chat_sid,omitempty"`
-	WorkerID         string `json:"worker_id,omitempty"`
-	ProjectID        string `json:"project_id,omitempty"`
-	RepoID           string `json:"repo_id,omitempty"`
-	IssueID          string `json:"issue_id,omitempty"`
-	SessionKind      string `json:"session_kind,omitempty"`
-	Agent            string `json:"agent,omitempty"`
-	Model            string `json:"model,omitempty"`
-	Status           string `json:"status"`
-	WorkdirEffective string `json:"workdir_effective"`
-	// Warnings are non-fatal notes, e.g. the account's usage window is exhausted.
-	Warnings []string `json:"warnings,omitempty"`
-	// Placement answers a dry run (nothing was dispatched).
-	Placement *PlacementExplanation `json:"placement,omitzero"`
-}
-
 // dispatchParentChat is the chat a dispatch belongs to: the one named, else the chat it
 // came from, else the orchestrator or agent chat that asked.
 func (s *FleetService) dispatchParentChat(ctx context.Context, named string, causedBy store.Cause) string {
@@ -490,14 +329,14 @@ func (s *FleetService) requestedApproval(ctx context.Context, named protocol.App
 	return protocol.NormalizeApprovalMode(mode)
 }
 
-func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
+func (s *FleetService) DispatchTask(ctx context.Context, req fleetapi.DispatchRequest) (fleetapi.DispatchResult, error) {
 	return s.dispatchTask(ctx, req, nil)
 }
 
 // dispatchTask places and starts req. onCreated, when set, runs once the task row
 // exists, before it is sent to its machine (task migration records the task's attempt
 // there, ahead of anything the run reports).
-func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, onCreated func(context.Context, store.Task)) (DispatchResult, error) {
+func (s *FleetService) dispatchTask(ctx context.Context, req fleetapi.DispatchRequest, onCreated func(context.Context, store.Task)) (fleetapi.DispatchResult, error) {
 	if req.DryRun {
 		ctx = withDryRun(ctx)
 	}
@@ -526,7 +365,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	if repoID := strings.TrimSpace(req.RepoID); repoID != "" {
 		repo, err := s.store.GetRepo(ctx, repoID)
 		if err != nil {
-			return DispatchResult{}, fmt.Errorf("repo %s not found: %w", repoID, err)
+			return fleetapi.DispatchResult{}, fmt.Errorf("repo %s not found: %w", repoID, err)
 		}
 		if req.ProjectID == "" {
 			if pid, ok := repo.UnambiguousProjectID(); ok {
@@ -536,7 +375,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	}
 	if projID := strings.TrimSpace(req.ProjectID); projID != "" {
 		if _, err := s.store.GetProject(ctx, projID); err != nil {
-			return DispatchResult{}, fmt.Errorf("project %s not found: %w", projID, err)
+			return fleetapi.DispatchResult{}, fmt.Errorf("project %s not found: %w", projID, err)
 		}
 	}
 	if strings.TrimSpace(req.ProjectID) == "" {
@@ -573,7 +412,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 		}
 	}
 	if strings.TrimSpace(req.Agent) == "" {
-		return DispatchResult{}, fmt.Errorf("agent is required")
+		return fleetapi.DispatchResult{}, fmt.Errorf("agent is required")
 	}
 
 	origin := req.Origin
@@ -589,17 +428,17 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 		}
 	}
 	if err := checkDispatchMode(mode); err != nil {
-		return DispatchResult{}, err
+		return fleetapi.DispatchResult{}, err
 	}
 	if strings.TrimSpace(req.RepoPath) == "" {
 		if origin == protocol.TaskOriginDirect || origin == protocol.TaskOriginScratch || req.Agent == "shell" || sessionKind == "terminal" {
 			req.RepoPath = "~"
 		} else {
-			return DispatchResult{}, fmt.Errorf("repo_path is required")
+			return fleetapi.DispatchResult{}, fmt.Errorf("repo_path is required")
 		}
 	}
 	if strings.TrimSpace(req.Prompt) == "" && req.Agent != "shell" && mode != protocol.TaskModeInteractive {
-		return DispatchResult{}, fmt.Errorf("prompt is required")
+		return fleetapi.DispatchResult{}, fmt.Errorf("prompt is required")
 	}
 
 	permMode := store.PermissionMode(req.PermissionMode)
@@ -622,13 +461,13 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	taskID := ids.UUID()
 	taskSID, err := s.store.NewSID(ctx, ids.Task)
 	if err != nil {
-		return DispatchResult{}, err
+		return fleetapi.DispatchResult{}, err
 	}
 	causedBy := cause.From(ctx)
 	automatic := cause.IsAutomatic(causedBy)
 	// Pause everything stops automatic dispatching; the user may still start work by hand.
 	if automatic && s.hub.fleetPaused(ctx) {
-		return DispatchResult{}, errFleetPaused
+		return fleetapi.DispatchResult{}, errFleetPaused
 	}
 	// Placements are serialized with the scheduler's: a dispatch sees the slots the one
 	// before it took (parallel MCP tool calls would otherwise all see the same free slot).
@@ -640,22 +479,22 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	// (placement_gate.go).
 	fleet, err := s.hub.placementFleet(ctx)
 	if err != nil {
-		return DispatchResult{}, err
+		return fleetapi.DispatchResult{}, err
 	}
 	onlineWorkers := fleet.workers
 	pinnedID := req.WorkerSelector.WorkerID
-	earlier := append([]Rejection(nil), fleet.dropped...) // machines ruled out before scoring, for the placement log
+	earlier := append([]fleetapi.Rejection(nil), fleet.dropped...) // machines ruled out before scoring, for the placement log
 
 	// An Orchestrator chat sends work only to its machines (SYR-FJA2T), and an issue's work
 	// only where its Run on allows (SYR-0M4QQ); from a chat about an issue, both hold. A
 	// machine named outside them is refused, and unpinned work is placed inside them.
 	{
-		var dropped []Rejection
+		var dropped []fleetapi.Rejection
 		var err error
 		onlineWorkers, dropped, err = applyScopes(fleet.all, onlineWorkers, req.WorkerSelector,
 			s.hub.chatScope(ctx), s.hub.issueScope(ctx, cmp.Or(strings.TrimSpace(req.IssueID), detectIssue(req.Title, req.Prompt))))
 		if err != nil {
-			return DispatchResult{}, err
+			return fleetapi.DispatchResult{}, err
 		}
 		earlier = append(earlier, dropped...)
 	}
@@ -665,7 +504,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	if issueID == "" {
 		issueID = detectIssue(req.Title, req.Prompt)
 	}
-	var routingDec *RoutingDecision
+	var routingDec *fleetapi.RoutingDecision
 	var routingWait bool
 	var routingPolicy *store.RoutingPolicy
 	var routingStage string
@@ -752,12 +591,12 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	}
 	kind, kindOK := normalizeWorkKind(req.Kind)
 	if !kindOK {
-		return DispatchResult{}, fmt.Errorf("kind %q: use letters, digits, - or _ (build, test, ml-train, review, …)", req.Kind)
+		return fleetapi.DispatchResult{}, fmt.Errorf("kind %q: use letters, digits, - or _ (build, test, ml-train, review, …)", req.Kind)
 	}
 	workKey := s.hub.taskWorkKey(ctx, "", store.Task{ProjectID: req.ProjectID, RepoID: req.RepoID, Workdir: req.RepoPath, IssueID: issueID},
 		kind, req.WorkKey)
 	reqs, inherited := s.hub.workRequirements(ctx, workKey, req.Requirements, cause.DescribeActor(causedBy))
-	reqs.apply(&req.WorkerSelector)
+	reqs.Apply(&req.WorkerSelector)
 	// hermetic_container: a project that names an image runs its agent sessions in a
 	// container, so they go to a machine that can (terminals stay on the host).
 	var ctrSpec *protocol.ContainerSpec
@@ -795,10 +634,10 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 		if w, found := fleet.worker(pinnedID); found {
 			v := gate.check(w)
 			if v.hold != nil {
-				return DispatchResult{}, holdError(*v.hold, w.Name)
+				return fleetapi.DispatchResult{}, holdError(*v.hold, w.Name)
 			}
 			if v.policy != nil {
-				return DispatchResult{}, &errPolicyRefused{machine: w.Name, v: v.policy}
+				return fleetapi.DispatchResult{}, &errPolicyRefused{machine: w.Name, v: v.policy}
 			}
 		}
 	}
@@ -847,7 +686,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 				}
 			}
 			if selected, pout, ok = SelectWorkerScored(eligible, counts, req.WorkerSelector, req.Agent, permMode, popts); !ok {
-				return DispatchResult{}, loggedOut
+				return fleetapi.DispatchResult{}, loggedOut
 			}
 			if requestedAccount == "" {
 				req.AccountID = chosenAccount(pout, selected.ID)
@@ -904,12 +743,12 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	pout.Rejected = append(earlier, pout.Rejected...)
 	affExplain := affPlan.explain(selected, ok)
 	if req.DryRun {
-		ex := &PlacementExplanation{
+		ex := &fleetapi.PlacementExplanation{
 			WorkKey:      workKey,
 			DispatchUnit: dispatchUnit,
 			EpicAffinity: affExplain,
 			Routing:      routingDec,
-			Detail: PlacementDetail{
+			Detail: fleetapi.PlacementDetail{
 				PlacementOutcome: pout,
 				PeakMB:           peak,
 				Known:            peak > 0,
@@ -921,7 +760,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 		if ok {
 			ex.WorkerID, ex.WorkerName = selected.ID, selected.Name
 		}
-		return DispatchResult{Status: "dry_run", WorkerID: ex.WorkerID, Agent: req.Agent, Model: strings.TrimSpace(req.Model), Warnings: warnings, Placement: ex}, nil
+		return fleetapi.DispatchResult{Status: "dry_run", WorkerID: ex.WorkerID, Agent: req.Agent, Model: strings.TrimSpace(req.Model), Warnings: warnings, Placement: ex}, nil
 	}
 	task := store.Task{
 		ID:             taskID,
@@ -964,7 +803,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 
 	shell := strings.TrimSpace(req.Shell)
 	if shell != "" && !protocol.ValidTerminalShellID(shell) {
-		return DispatchResult{}, fmt.Errorf("unknown terminal shell %q", shell)
+		return fleetapi.DispatchResult{}, fmt.Errorf("unknown terminal shell %q", shell)
 	}
 	if shell == "" && ok && (req.Agent == "shell" || sessionKind == "terminal") {
 		shell = selected.DefaultShell
@@ -1018,7 +857,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 		spec.PayloadJSON = string(b)
 	}
 	if err := s.store.CreateTaskWithStartSpec(ctx, task, spec); err != nil {
-		return DispatchResult{}, err
+		return fleetapi.DispatchResult{}, err
 	}
 	s.hub.recordTaskTransition(ctx, task, "", causedBy, "")
 	s.hub.logPlacement(ctx, taskSubject(task.ID), workKey, deciderOf(causedBy), task.WorkerID, pout, placementWorkInfo{
@@ -1057,7 +896,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	if ok && useAgentChat {
 		cs, err := s.hub.startTaskChat(ctx, task, startPayload, selected.ID, causedBy)
 		if err != nil {
-			return DispatchResult{}, err
+			return fleetapi.DispatchResult{}, err
 		}
 		spawnedChat = cs
 		substituted()
@@ -1090,7 +929,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 		s.hub.startOrchestratorIssueTask(ctx, task)
 	}
 
-	return DispatchResult{
+	return fleetapi.DispatchResult{
 		TaskID:           task.ID,
 		TaskSID:          task.SID,
 		ChatID:           spawnedChat.ID,
@@ -1108,28 +947,7 @@ func (s *FleetService) dispatchTask(ctx context.Context, req DispatchRequest, on
 	}, nil
 }
 
-type TaskListItem struct {
-	TaskID         string `json:"task_id"`
-	TaskSID        string `json:"task_sid"`
-	WorkerID       string `json:"worker_id,omitempty"`
-	WorkerSID      string `json:"worker_sid,omitempty"`
-	Agent          string `json:"agent"`
-	Status         string `json:"status"`
-	Branch         string `json:"branch,omitempty"`
-	Workdir        string `json:"workdir"`
-	Mode           string `json:"mode"`
-	ElapsedSeconds int64  `json:"elapsed_seconds"`
-	LastMilestone  string `json:"last_milestone,omitempty"`
-	CreatedAt      string `json:"created_at"`
-	// LastCause attributes the last status change (who, through what, how sure).
-	LastCause *store.Cause `json:"last_cause,omitzero"`
-	// SuspendedBy is "user" or "pause" while the task is suspended.
-	SuspendedBy string `json:"suspended_by,omitempty"`
-	// Holds lists active holds on the task's session or machine ("h… summary").
-	Holds []string `json:"holds,omitempty"`
-}
-
-func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID string, limit int) ([]TaskListItem, error) {
+func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID string, limit int) ([]fleetapi.TaskListItem, error) {
 	workerID = ids.Resolve(ctx, s.store, ids.Machine, workerID)
 	tasks, err := s.store.ListTasks(ctx, statusFilter, workerID, limit)
 	if err != nil {
@@ -1142,7 +960,7 @@ func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID str
 	}
 	latest, _ := s.store.LatestTaskEvents(ctx, taskIDs)
 	now := time.Now().UTC()
-	out := make([]TaskListItem, 0, len(tasks))
+	out := make([]fleetapi.TaskListItem, 0, len(tasks))
 	for _, t := range tasks {
 		var elapsed int64
 		start := t.CreatedAt
@@ -1158,7 +976,7 @@ func (s *FleetService) ListTasks(ctx context.Context, statusFilter, workerID str
 			elapsed = 0
 		}
 
-		out = append(out, TaskListItem{
+		out = append(out, fleetapi.TaskListItem{
 			TaskID:         t.ID,
 			TaskSID:        t.SID,
 			WorkerID:       t.WorkerID,
@@ -1190,29 +1008,11 @@ func (s *FleetService) workerSIDs(ctx context.Context) map[string]string {
 	return out
 }
 
-type TaskResult struct {
-	TaskID           string               `json:"task_id"`
-	TaskSID          string               `json:"task_sid"`
-	WorkerID         string               `json:"worker_id,omitempty"`
-	Agent            string               `json:"agent"`
-	Status           string               `json:"status"`
-	ExitCode         *int                 `json:"exit_code,omitzero"`
-	DurationSeconds  int64                `json:"duration_seconds"`
-	Summary          string               `json:"summary"`
-	Digest           *protocol.RunDigest  `json:"digest,omitzero"`
-	GitSummary       *protocol.GitSummary `json:"git_summary,omitzero"`
-	RecentMilestones []string             `json:"recent_milestones,omitempty"`
-	// LastCause attributes the last status change; Holds lists active holds covering it.
-	LastCause   *store.Cause `json:"last_cause,omitzero"`
-	SuspendedBy string       `json:"suspended_by,omitempty"`
-	Holds       []string     `json:"holds,omitempty"`
-}
-
-func (s *FleetService) GetTaskResult(ctx context.Context, taskID string, wait bool, timeoutSeconds int) (TaskResult, error) {
+func (s *FleetService) GetTaskResult(ctx context.Context, taskID string, wait bool, timeoutSeconds int) (fleetapi.TaskResult, error) {
 	taskID = ids.Resolve(ctx, s.store, ids.Task, taskID)
 	t, err := s.store.GetTask(ctx, taskID)
 	if err != nil {
-		return TaskResult{}, err
+		return fleetapi.TaskResult{}, err
 	}
 
 	if wait && !protocol.IsTerminalTaskStatus(t.Status) {
@@ -1236,7 +1036,7 @@ func (s *FleetService) GetTaskResult(ctx context.Context, taskID string, wait bo
 					t = latest
 				}
 			case <-ctx.Done():
-				return TaskResult{}, ctx.Err()
+				return fleetapi.TaskResult{}, ctx.Err()
 			}
 		}
 	}
@@ -1282,7 +1082,7 @@ func (s *FleetService) GetTaskResult(ctx context.Context, taskID string, wait bo
 		}
 	}
 
-	return TaskResult{
+	return fleetapi.TaskResult{
 		TaskID:           t.ID,
 		TaskSID:          t.SID,
 		WorkerID:         t.WorkerID,
@@ -1300,34 +1100,27 @@ func (s *FleetService) GetTaskResult(ctx context.Context, taskID string, wait bo
 	}, nil
 }
 
-type ActionResult struct {
-	OK      bool   `json:"ok"`
-	TaskID  string `json:"task_id"`
-	TaskSID string `json:"task_sid"`
-	Status  string `json:"status"`
-}
-
-func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, appendNewline bool) (ActionResult, error) {
+func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, appendNewline bool) (fleetapi.ActionResult, error) {
 	taskID = ids.Resolve(ctx, s.store, ids.Task, taskID)
 	t, err := s.store.GetTask(ctx, taskID)
 	if err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	if protocol.IsTerminalTaskStatus(t.Status) {
-		return ActionResult{}, fmt.Errorf("task %s is already %s", t.SID, t.Status)
+		return fleetapi.ActionResult{}, fmt.Errorf("task %s is already %s", t.SID, t.Status)
 	}
 	linkedChat, linkedErr := s.store.GetChatSessionByTaskID(ctx, taskID)
 	hasLinkedChat := linkedErr == nil && linkedChat.ID != ""
 	if causedBy := cause.From(ctx); cause.IsAutomatic(causedBy) {
 		if t.Status == protocol.TaskStatusSuspended {
-			return ActionResult{}, fmt.Errorf("task %s is suspended by the user; ask the user (ask_user) before steering it", t.SID)
+			return fleetapi.ActionResult{}, fmt.Errorf("task %s is suspended by the user; ask the user (ask_user) before steering it", t.SID)
 		}
 		holdChatID := t.ParentChatID
 		if hasLinkedChat {
 			holdChatID = linkedChat.ID
 		}
 		if hold, held := s.hub.holdBlocking(ctx, holdCheck{workerID: t.WorkerID, taskID: t.ID, chatID: holdChatID, text: inputText}); held {
-			return ActionResult{}, holdError(hold, s.hub.workerLabel(ctx, t.WorkerID))
+			return fleetapi.ActionResult{}, holdError(hold, s.hub.workerLabel(ctx, t.WorkerID))
 		}
 	}
 	if hasLinkedChat {
@@ -1337,10 +1130,10 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 			rt.followUps = append(rt.followUps, inputText)
 			rt.mu.Unlock()
 		} else if err := s.hub.sendAgentChat(ctx, linkedChat, hubchat.SendRequest{SessionID: linkedChat.ID, Content: inputText}); err != nil {
-			return ActionResult{}, err
+			return fleetapi.ActionResult{}, err
 		}
 	} else if err := s.hub.SendSteer(taskID, inputText, appendNewline); err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 
 	// Audit event
@@ -1363,36 +1156,36 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 		MetaJSON: audit.Meta(map[string]any{"bytes": len(inputText), "append_newline": appendNewline}),
 	})
 
-	return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: t.Status}, nil
+	return fleetapi.ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: t.Status}, nil
 }
 
-func (s *FleetService) CancelTask(ctx context.Context, taskID string) (ActionResult, error) {
+func (s *FleetService) CancelTask(ctx context.Context, taskID string) (fleetapi.ActionResult, error) {
 	return s.hub.cancelTaskWithGrace(ctx, ids.Resolve(ctx, s.store, ids.Task, taskID), "", protocol.DefaultStopGraceS)
 }
 
-func (s *FleetService) CancelTaskWithGrace(ctx context.Context, taskID string, graceS int) (ActionResult, error) {
+func (s *FleetService) CancelTaskWithGrace(ctx context.Context, taskID string, graceS int) (fleetapi.ActionResult, error) {
 	return s.hub.cancelTaskWithGrace(ctx, ids.Resolve(ctx, s.store, ids.Task, taskID), "", graceS)
 }
 
 // cancelTask cancels a task with the cause in ctx using the default grace period.
-func (h *Hub) cancelTask(ctx context.Context, taskID, note string) (ActionResult, error) {
+func (h *Hub) cancelTask(ctx context.Context, taskID, note string) (fleetapi.ActionResult, error) {
 	return h.cancelTaskWithGrace(ctx, taskID, note, protocol.DefaultStopGraceS)
 }
 
 // cancelTaskWithGrace cancels a task with the cause in ctx and a normalized grace period.
 // note (a veto reason) is added to the audit message. A cancel by the user that no agent
 // asked for places a hold on the session so the orchestrator doesn't simply restart it.
-func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, graceS int) (ActionResult, error) {
+func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, graceS int) (fleetapi.ActionResult, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
 	t, err := h.store.GetTask(ctx, taskID)
 	if err != nil {
-		return ActionResult{}, err
+		return fleetapi.ActionResult{}, err
 	}
 	if t.Origin == protocol.TaskOriginExternal {
-		return ActionResult{}, fmt.Errorf("task %s was started outside Syre: observed sessions cannot be canceled from Syre", t.SID)
+		return fleetapi.ActionResult{}, fmt.Errorf("task %s was started outside Syre: observed sessions cannot be canceled from Syre", t.SID)
 	}
 	if protocol.IsTerminalTaskStatus(t.Status) {
-		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: t.Status}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: t.Status}, nil
 	}
 	linkedChat, linkedErr := h.store.GetChatSessionByTaskID(ctx, taskID)
 	hasLinkedChat := linkedErr == nil && linkedChat.ID != ""
@@ -1403,7 +1196,7 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 			holdChatID = linkedChat.ID
 		}
 		if hold, held := h.holdBlocking(ctx, holdCheck{taskID: t.ID, chatID: holdChatID, sessionOnly: true}); held {
-			return ActionResult{}, holdError(hold, h.workerLabel(ctx, t.WorkerID))
+			return fleetapi.ActionResult{}, holdError(hold, h.workerLabel(ctx, t.WorkerID))
 		}
 	}
 	audit := func(msg string) {
@@ -1431,13 +1224,13 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled", "", nil, causedBy)
 		_, _ = h.StopChatWithGrace(ctx, linkedChat.ID, graceS)
 		hold()
-		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 	if t.Status == protocol.TaskStatusQueued {
 		audit("Canceled while queued")
 		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled while queued", "", nil, causedBy)
 		hold()
-		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 
 	h.setPendingCause(taskID, protocol.TaskStatusCanceled, causedBy)
@@ -1445,7 +1238,7 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 		audit("Canceled (worker unreachable)")
 		_, _ = h.setTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "canceled (worker unreachable)", "", nil, causedBy)
 		hold()
-		return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
+		return fleetapi.ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 	}
 
 	ev := store.TaskEvent{
@@ -1460,7 +1253,7 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	audit("Cancellation requested")
 	hold()
-	return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
+	return fleetapi.ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 }
 
 // --- orchestrator.ContextProvider & daemon-first RPC helpers ---
@@ -1623,7 +1416,7 @@ func (s *FleetService) ExecuteTool(ctx context.Context, name string, args jsonte
 	ctx = audit.WithDefaultActor(ctx, audit.SourceOrchestrator, audit.SourceOrchestrator)
 	switch name {
 	case "fleet_status":
-		var in FleetStatusInput
+		var in fleetapi.FleetStatusInput
 		if len(args) > 0 {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return nil, fmt.Errorf("invalid fleet_status args: %w", err)
@@ -1632,7 +1425,7 @@ func (s *FleetService) ExecuteTool(ctx context.Context, name string, args jsonte
 		return s.FleetStatusView(ctx, in)
 
 	case "backlog":
-		var in BacklogInput
+		var in fleetapi.BacklogInput
 		if len(args) > 0 {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return nil, fmt.Errorf("invalid backlog args: %w", err)
@@ -1641,42 +1434,42 @@ func (s *FleetService) ExecuteTool(ctx context.Context, name string, args jsonte
 		return s.Backlog(ctx, in)
 
 	case "manage_work":
-		var in ManageWorkInput
+		var in fleetapi.ManageWorkInput
 		if err := json.Unmarshal(args, &in); err != nil {
 			return nil, fmt.Errorf("invalid manage_work args: %w", err)
 		}
 		return s.ManageWork(ctx, in)
 
 	case "control":
-		var in ControlInput
+		var in fleetapi.ControlInput
 		if err := json.Unmarshal(args, &in); err != nil {
 			return nil, fmt.Errorf("invalid control args: %w", err)
 		}
 		return s.Control(ctx, in, nil)
 
 	case "set_policy":
-		var in SetPolicyInput
+		var in fleetapi.SetPolicyInput
 		if err := json.Unmarshal(args, &in); err != nil {
 			return nil, fmt.Errorf("invalid set_policy args: %w", err)
 		}
 		return s.SetPolicy(ctx, in)
 
 	case "reply":
-		var in ReplyInput
+		var in fleetapi.ReplyInput
 		if err := json.Unmarshal(args, &in); err != nil {
 			return nil, fmt.Errorf("invalid reply args: %w", err)
 		}
 		return s.Reply(ctx, in, nil)
 
 	case "inspect":
-		var req InspectRequest
+		var req fleetapi.InspectRequest
 		if err := json.Unmarshal(args, &req); err != nil {
 			return nil, fmt.Errorf("invalid inspect args: %w", err)
 		}
 		return s.Inspect(ctx, req)
 
 	case "memory":
-		var in MemoryInput
+		var in fleetapi.MemoryInput
 		if err := json.Unmarshal(args, &in); err != nil {
 			return nil, fmt.Errorf("invalid memory args: %w", err)
 		}

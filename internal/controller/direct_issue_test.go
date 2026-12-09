@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -31,7 +32,7 @@ func newDirectIssueHarness(t *testing.T) *directIssueHarness {
 
 // start starts a direct terminal session from the New session dialog: on a new task
 // when title is set, else on issueID.
-func (d *directIssueHarness) start(t *testing.T, title, issueID string) DispatchResult {
+func (d *directIssueHarness) start(t *testing.T, title, issueID string) fleetapi.DispatchResult {
 	t.Helper()
 	body := map[string]any{
 		"worker_selector": map[string]any{"worker_id": "w-1"},
@@ -52,7 +53,7 @@ func (d *directIssueHarness) start(t *testing.T, title, issueID string) Dispatch
 	if code != http.StatusCreated {
 		t.Fatalf("POST /api/tasks: %d %s", code, raw)
 	}
-	var res DispatchResult
+	var res fleetapi.DispatchResult
 	if err := json.Unmarshal(raw, &res); err != nil {
 		t.Fatal(err)
 	}

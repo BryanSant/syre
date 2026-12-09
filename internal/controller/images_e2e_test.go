@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/oci/ocitest"
 	"github.com/BryanSant/syre/internal/pipeline"
@@ -190,7 +191,7 @@ func TestContainerServiceEndToEnd(t *testing.T) {
 	if len(view.Images) != 1 || view.Images[0].Reference != "factory/web:"+sha1 || view.Images[0].Digest != string(img1.root.Digest) {
 		t.Fatalf("run images %+v", view.Images)
 	}
-	runText, err := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run1.SID})
+	runText, err := cs.srv.service.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindPipeline, Target: run1.SID})
 	if err != nil || !strings.Contains(runText.Text, "images: web ") || !strings.Contains(runText.Text, string(img1.root.Digest)[:len("sha256:")+12]) {
 		t.Fatalf("inspect run: %v\n%s", err, runText.Text)
 	}
@@ -239,7 +240,7 @@ func TestContainerServiceEndToEnd(t *testing.T) {
 			t.Fatalf("staging fetched %d bytes of %s, want %d", len(got), dg, len(b))
 		}
 	}
-	insp, err := cs.srv.service.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindDeploy, Target: rel1.SID})
+	insp, err := cs.srv.service.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindDeploy, Target: rel1.SID})
 	if err != nil || !strings.Contains(insp.Text, "shop compose web=web@"+string(img1.root.Digest)[:len("sha256:")+12]) {
 		t.Fatalf("inspect release: %v\n%s", err, insp.Text)
 	}

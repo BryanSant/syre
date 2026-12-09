@@ -11,112 +11,18 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
-	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// CapacityBottleneck is what limits the fleet's capacity (FleetCapacity.Bottleneck,
-// SYR-R3J1R).
-type CapacityBottleneck string
-
-const (
-	BottleneckNone           CapacityBottleneck = "none"
-	BottleneckOffline        CapacityBottleneck = "offline"
-	BottleneckRAM            CapacityBottleneck = "ram"
-	BottleneckCPU            CapacityBottleneck = "cpu"
-	BottleneckDisk           CapacityBottleneck = "disk"
-	BottleneckPacing         CapacityBottleneck = "pacing"
-	BottleneckCooldown       CapacityBottleneck = "cooldown"
-	BottleneckConcurrencyCap CapacityBottleneck = "concurrency_cap"
-	BottleneckPaused         CapacityBottleneck = "paused"
-	BottleneckProviderQuota  CapacityBottleneck = "provider_quota"
-)
-
-// FleetCapacity aggregates compute headroom, smoothed fleet load, and AI provider
-// quotas across the fleet into a single logical pool (SYR-R3J1R).
-type FleetCapacity struct {
-	// ActiveSessions is the sessions working on the online machines, whatever started them
-	// (slotUse: Syre's work, chats mid-turn, observed sessions; never an Orchestrator chat).
-	ActiveSessions int `json:"active_sessions"`
-	// Load is the fleet's load on the machines' spectrum (fleetLoad); nil before any load
-	// data.
-	Load *FleetLoad `json:"load,omitzero"`
-	// Accepting reports whether an online machine takes new automatic work now.
-	Accepting bool `json:"accepting"`
-
-	// Aggregate compute pool (Kubernetes Node Allocatable style).
-	RAMTotalMB           int     `json:"ram_total_mb"`
-	RAMUsedMB            int     `json:"ram_used_mb"`
-	RAMSyreMB            int     `json:"ram_syre_mb"`
-	RAMReservedMB        int     `json:"ram_reserved_mb"`
-	RAMAllocatableFreeMB int     `json:"ram_allocatable_free_mb"`
-	CPUTotalCores        int     `json:"cpu_total_cores"`
-	CPUUsedCores         float64 `json:"cpu_used_cores"`
-	CPUFreeCores         float64 `json:"cpu_free_cores"`
-
-	// Counts of machines by admission state (accepting, pacing, holding, cooling_down, full, paused, offline).
-	MachineStates map[string]int `json:"machine_states"`
-
-	// Provider quota summary across all online machines' reported agent accounts.
-	Providers []ProviderQuotaSummary `json:"providers,omitempty"`
-
-	// Deterministic binding bottleneck for fleet throughput.
-	Bottleneck        CapacityBottleneck `json:"bottleneck"`
-	BottleneckSummary string             `json:"bottleneck_summary,omitempty"`
-
-	// Per-machine drilldown.
-	Nodes []NodeCapacitySummary `json:"nodes,omitempty"`
-}
-
-// summary is fc for fleet_status's summary: the fleet's pool without the per-machine
-// drilldown, which detail=machines carries (each machine's admission and headroom).
-func (fc *FleetCapacity) summary() *FleetCapacity {
-	if fc == nil {
-		return nil
-	}
-	out := *fc
-	out.Nodes = nil
-	return &out
-}
-
-// ProviderQuotaSummary aggregates remaining quota across all accounts of one agent/provider.
-type ProviderQuotaSummary struct {
-	Agent             string     `json:"agent"`
-	AccountsTotal     int        `json:"accounts_total"`
-	AccountsAvailable int        `json:"accounts_available"`
-	AccountsExhausted int        `json:"accounts_exhausted"`
-	MinRemainingPct   float64    `json:"min_remaining_pct"`
-	MaxRemainingPct   float64    `json:"max_remaining_pct"`
-	NextResetAt       *time.Time `json:"next_reset_at,omitzero"`
-}
-
-// NodeCapacitySummary is one machine's contribution to FleetCapacity.
-type NodeCapacitySummary struct {
-	WorkerID        string                  `json:"worker_id"`
-	WorkerName      string                  `json:"worker_name"`
-	Status          store.WorkerStatus      `json:"status"`
-	Active          int                     `json:"active"`
-	Load            *WorkerLoad             `json:"load,omitzero"`
-	AdmissionState  string                  `json:"admission_state"`
-	AdmissionReason string                  `json:"admission_reason,omitempty"`
-	RAMTotalMB      int                     `json:"ram_total_mb"`
-	RAMUsedMB       int                     `json:"ram_used_mb"`
-	RAMSyreMB       int                     `json:"ram_syre_mb"`
-	RAMReservedMB   int                     `json:"ram_reserved_mb"`
-	RAMHeadroomMB   int                     `json:"ram_headroom_mb"`
-	CPUCores        int                     `json:"cpu_cores"`
-	CPUFreeCores    *float64                `json:"cpu_free_cores,omitzero"`
-	Share           *policy.ShareResolution `json:"share,omitzero"`
-}
-
 // computeFleetCapacity builds FleetCapacity from decorated WorkerStatusViews and the
 // hub's reported agent accounts.
-func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerStatusView, now time.Time) FleetCapacity {
-	fc := FleetCapacity{
+func (s *FleetService) computeFleetCapacity(ctx context.Context, views []fleetapi.WorkerStatusView, now time.Time) fleetapi.FleetCapacity {
+	fc := fleetapi.FleetCapacity{
 		MachineStates: map[string]int{},
-		Bottleneck:    BottleneckNone,
+		Bottleneck:    fleetapi.BottleneckNone,
 	}
 	onlineCount := 0
 	var cpuFreeSum, cpuUsedSum float64
@@ -127,7 +33,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 	seenAccts := map[acctKey]protocol.AgentAccount{}
 
 	for _, v := range views {
-		node := NodeCapacitySummary{
+		node := fleetapi.NodeCapacitySummary{
 			WorkerID:   v.ID,
 			WorkerName: v.Name,
 			Status:     v.Status,
@@ -148,10 +54,10 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			node.AdmissionState = v.Admission.State
 			node.AdmissionReason = v.Admission.Reason
 		} else {
-			node.AdmissionState = AdmissionAccepting
+			node.AdmissionState = fleetapi.AdmissionAccepting
 		}
 		if v.Drained {
-			node.AdmissionState = AdmissionPaused
+			node.AdmissionState = fleetapi.AdmissionPaused
 			node.AdmissionReason = "machine is drained"
 		}
 		fc.MachineStates[node.AdmissionState]++
@@ -200,7 +106,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			}
 		}
 
-		if node.AdmissionState == AdmissionHolding {
+		if node.AdmissionState == fleetapi.AdmissionHolding {
 			switch {
 			case v.Headroom != nil && !v.Headroom.DiskFits():
 				holdingDisk++
@@ -227,13 +133,13 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 
 	fc.CPUFreeCores = math.Round(cpuFreeSum*10) / 10
 	fc.CPUUsedCores = math.Round(cpuUsedSum*10) / 10
-	fc.Accepting = fc.MachineStates[AdmissionAccepting] > 0
+	fc.Accepting = fc.MachineStates[fleetapi.AdmissionAccepting] > 0
 	fc.Load = fleetLoadOf(views, fc.MachineStates, onlineCount)
 
 	fc.Providers = providerQuotas(slices.Collect(maps.Values(seenAccts)), now)
 
 	// Determine binding bottleneck.
-	var exhaustedProviders []ProviderQuotaSummary
+	var exhaustedProviders []fleetapi.ProviderQuotaSummary
 	for _, p := range fc.Providers {
 		if p.AccountsTotal > 0 && p.AccountsAvailable == 0 {
 			exhaustedProviders = append(exhaustedProviders, p)
@@ -241,48 +147,48 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 	}
 	switch {
 	case onlineCount == 0:
-		fc.Bottleneck = BottleneckOffline
+		fc.Bottleneck = fleetapi.BottleneckOffline
 		fc.BottleneckSummary = "no machines online"
 	case len(exhaustedProviders) > 0 && len(exhaustedProviders) == len(fc.Providers):
-		fc.Bottleneck = BottleneckProviderQuota
+		fc.Bottleneck = fleetapi.BottleneckProviderQuota
 		fc.BottleneckSummary = formatExhaustedSummary(exhaustedProviders)
 	case fc.Accepting:
 		if len(exhaustedProviders) > 0 {
-			fc.Bottleneck = BottleneckProviderQuota
+			fc.Bottleneck = fleetapi.BottleneckProviderQuota
 			fc.BottleneckSummary = formatExhaustedSummary(exhaustedProviders)
 		} else {
-			fc.Bottleneck = BottleneckNone
+			fc.Bottleneck = fleetapi.BottleneckNone
 		}
-	case fc.MachineStates[AdmissionPacing] > 0:
-		fc.Bottleneck = BottleneckPacing
+	case fc.MachineStates[fleetapi.AdmissionPacing] > 0:
+		fc.Bottleneck = fleetapi.BottleneckPacing
 		fc.BottleneckSummary = "pacing recent launches for warmup"
-	case fc.MachineStates[AdmissionCoolingDown] > 0:
-		fc.Bottleneck = BottleneckCooldown
+	case fc.MachineStates[fleetapi.AdmissionCoolingDown] > 0:
+		fc.Bottleneck = fleetapi.BottleneckCooldown
 		fc.BottleneckSummary = "cooling down after memory-pressure shed"
 	case holdingDisk > 0:
-		fc.Bottleneck = BottleneckDisk
+		fc.Bottleneck = fleetapi.BottleneckDisk
 		fc.BottleneckSummary = "disk space low across online machines"
 	case holdingRAM > 0:
-		fc.Bottleneck = BottleneckRAM
+		fc.Bottleneck = fleetapi.BottleneckRAM
 		fc.BottleneckSummary = "RAM headroom tight across online machines"
 	case holdingCPU > 0:
-		fc.Bottleneck = BottleneckCPU
+		fc.Bottleneck = fleetapi.BottleneckCPU
 		fc.BottleneckSummary = "CPU load in hold band across online machines"
-	case fc.MachineStates[AdmissionFull] > 0:
-		fc.Bottleneck = BottleneckConcurrencyCap
+	case fc.MachineStates[fleetapi.AdmissionFull] > 0:
+		fc.Bottleneck = fleetapi.BottleneckConcurrencyCap
 		fc.BottleneckSummary = "at configured throttle limit"
-	case fc.MachineStates[AdmissionPaused] == onlineCount:
-		fc.Bottleneck = BottleneckPaused
+	case fc.MachineStates[fleetapi.AdmissionPaused] == onlineCount:
+		fc.Bottleneck = fleetapi.BottleneckPaused
 		fc.BottleneckSummary = "all online machines paused or drained"
 	default:
-		fc.Bottleneck = BottleneckRAM
+		fc.Bottleneck = fleetapi.BottleneckRAM
 		fc.BottleneckSummary = "insufficient headroom for new tasks"
 	}
 
 	return fc
 }
 
-func formatExhaustedSummary(ps []ProviderQuotaSummary) string {
+func formatExhaustedSummary(ps []fleetapi.ProviderQuotaSummary) string {
 	parts := make([]string, 0, len(ps))
 	for _, p := range ps {
 		s := p.Agent + " quota exhausted"
@@ -306,13 +212,13 @@ func (s *Server) handleFleetCapacity(w http.ResponseWriter, r *http.Request) {
 // providerQuotas sums accounts' quota by provider, sorted by provider. An available
 // account whose remaining share is unknown counts as 100% remaining toward the
 // provider's maximum, whatever order the accounts come in.
-func providerQuotas(accts []protocol.AgentAccount, now time.Time) []ProviderQuotaSummary {
-	byAgent := map[string]*ProviderQuotaSummary{}
+func providerQuotas(accts []protocol.AgentAccount, now time.Time) []fleetapi.ProviderQuotaSummary {
+	byAgent := map[string]*fleetapi.ProviderQuotaSummary{}
 	for _, acct := range accts {
 		ag := strings.ToLower(acct.Agent)
 		ps, ok := byAgent[ag]
 		if !ok {
-			ps = &ProviderQuotaSummary{Agent: ag, MinRemainingPct: 100}
+			ps = &fleetapi.ProviderQuotaSummary{Agent: ag, MinRemainingPct: 100}
 			byAgent[ag] = ps
 		}
 		ps.AccountsTotal++
@@ -333,7 +239,7 @@ func providerQuotas(accts []protocol.AgentAccount, now time.Time) []ProviderQuot
 		}
 		ps.MaxRemainingPct = max(ps.MaxRemainingPct, pct)
 	}
-	out := make([]ProviderQuotaSummary, 0, len(byAgent))
+	out := make([]fleetapi.ProviderQuotaSummary, 0, len(byAgent))
 	for _, ps := range byAgent {
 		if ps.AccountsAvailable == 0 {
 			ps.MinRemainingPct = 0

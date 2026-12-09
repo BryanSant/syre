@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -56,23 +57,23 @@ func TestSetPolicyGuardrailsTightenFreelyLoosenWithApproval(t *testing.T) {
 	upsertBox(t, th.st, "w1", "box")
 	setWorkerGuardFacts(t, th.st, "w1", "adaptive")
 
-	loose, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
-		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "passthrough"},
+	loose, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "passthrough"},
 	})
 	if err != nil || !loose.Loosens || loose.Applied != nil {
 		t.Fatalf("passthrough below adaptive must need request_override: %+v %v", loose, err)
 	}
 
-	tight, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
+	tight, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
 		Target: "w1", Directive: store.DirectiveMachineGuardrails, Reason: "keeps wedging",
-		Constraints: &PolicyConstraints{Guardrails: "adaptive_strict"},
+		Constraints: &fleetapi.PolicyConstraints{Guardrails: "adaptive_strict"},
 	})
 	if err != nil || tight.Loosens || tight.Applied == nil || tight.Applied.Params.Guardrails != "adaptive_strict" {
 		t.Fatalf("tightening to adaptive_strict: %+v %v", tight, err)
 	}
 	// With adaptive_strict now in force, adaptive is a loosening.
-	again, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
-		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &PolicyConstraints{Guardrails: "adaptive"},
+	again, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+		Target: "w1", Directive: store.DirectiveMachineGuardrails, Constraints: &fleetapi.PolicyConstraints{Guardrails: "adaptive"},
 	})
 	if err != nil || !again.Loosens {
 		t.Fatalf("adaptive under an adaptive_strict directive must loosen: %+v %v", again, err)

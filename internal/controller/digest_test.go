@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite/sqlitetest"
@@ -112,7 +113,7 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/tasks/%s status = %d", task.ID, resp.StatusCode)
 	}
-	var apiRes TaskResult
+	var apiRes fleetapi.TaskResult
 	if err := json.UnmarshalRead(resp.Body, &apiRes, protocol.JSONOptions); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,7 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 		rows[0].DurationS == nil || *rows[0].DurationS != 42 || !strings.Contains(rows[0].GitJSON, "api") {
 		t.Fatalf("adhoc attempt: %+v", rows)
 	}
-	ins, err := srv.service.Inspect(ctx, InspectRequest{Target: task.ID, Kind: protocol.InspectKindDigest})
+	ins, err := srv.service.Inspect(ctx, fleetapi.InspectRequest{Target: task.ID, Kind: protocol.InspectKindDigest})
 	if err != nil {
 		t.Fatal(err)
 	}

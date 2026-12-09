@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -33,38 +34,23 @@ import (
 // daemonStatusTTL is how long an answer is reused.
 const daemonStatusTTL = 30 * time.Second
 
-// MachineDaemonStatus is GET /api/workers/{id}/daemon.
-type MachineDaemonStatus struct {
-	WorkerID string `json:"worker_id"`
-	// Via is how the hub asked: "local" (its own machine), "ssh" or "guest"; "" when it
-	// did not ask (the machine is connected, or it cannot ask).
-	Via string `json:"via,omitempty"`
-	// Report is what `syred status --json` said there.
-	Report *running.Report `json:"report,omitempty"`
-	// CannotAsk says why the hub cannot ask this machine.
-	CannotAsk string `json:"cannot_ask,omitempty"`
-	// Summary is the answer in one line, for the machine's detail and `syre status`.
-	Summary string    `json:"summary"`
-	At      time.Time `json:"at"`
-}
-
 type daemonStatusCache struct {
 	mu sync.Mutex
-	m  map[string]MachineDaemonStatus
+	m  map[string]fleetapi.MachineDaemonStatus
 }
 
-func (c *daemonStatusCache) get(id string, now time.Time) (MachineDaemonStatus, bool) {
+func (c *daemonStatusCache) get(id string, now time.Time) (fleetapi.MachineDaemonStatus, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	v, ok := c.m[id]
 	return v, ok && now.Sub(v.At) < daemonStatusTTL
 }
 
-func (c *daemonStatusCache) put(v MachineDaemonStatus) {
+func (c *daemonStatusCache) put(v fleetapi.MachineDaemonStatus) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.m == nil {
-		c.m = map[string]MachineDaemonStatus{}
+		c.m = map[string]fleetapi.MachineDaemonStatus{}
 	}
 	c.m[v.WorkerID] = v
 }
@@ -92,13 +78,13 @@ func (s *Server) handleGetWorkerDaemon(w http.ResponseWriter, r *http.Request) {
 }
 
 // askDaemonStatus asks w's machine why its syred is not running (see above).
-func (s *Server) askDaemonStatus(ctx context.Context, w store.Worker) MachineDaemonStatus {
-	v := MachineDaemonStatus{WorkerID: w.ID, At: time.Now().UTC()}
+func (s *Server) askDaemonStatus(ctx context.Context, w store.Worker) fleetapi.MachineDaemonStatus {
+	v := fleetapi.MachineDaemonStatus{WorkerID: w.ID, At: time.Now().UTC()}
 	if s.hub.IsWorkerConnected(w.ID) {
 		v.Summary = "syred is running and connected to the hub"
 		return v
 	}
-	cannot := func(why string) MachineDaemonStatus {
+	cannot := func(why string) fleetapi.MachineDaemonStatus {
 		v.CannotAsk = why
 		v.Summary = "The hub cannot ask this machine why syred is not running: " + why
 		return v

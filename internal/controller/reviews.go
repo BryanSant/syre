@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/decision"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
@@ -287,8 +288,8 @@ func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Tas
 		return "", "", "", errors.New("no dispatcher")
 	}
 	title := textutil.FirstNonBlank(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200))
-	follow, err := svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: t.WorkerID},
+	follow, err := svc.DispatchTask(ctx, fleetapi.DispatchRequest{
+		WorkerSelector: fleetapi.WorkerSelector{WorkerID: t.WorkerID},
 		Agent:          t.Agent,
 		Model:          t.Model,
 		ProjectID:      t.ProjectID,

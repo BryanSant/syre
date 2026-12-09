@@ -6,7 +6,7 @@ import (
 	"io"
 	"text/tabwriter"
 
-	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/spf13/cobra"
 )
@@ -58,7 +58,7 @@ itself (its own machine, SSH machines) are not affected.`,
 	return cmd
 }
 
-func writeRotation(w io.Writer, res controller.RotationResponse) {
+func writeRotation(w io.Writer, res fleetapi.RotationResponse) {
 	if len(res.Results) == 0 {
 		fmt.Fprintln(w, "No joined machines to rotate.")
 		return

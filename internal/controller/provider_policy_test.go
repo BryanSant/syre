@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -199,7 +200,7 @@ func TestUnpinnedTaskPicksAnotherAgent(t *testing.T) {
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude", "codex"}
 	fw := th.connectWorker(t, info, nil, "w1")
-	res, err := th.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "codex", RepoPath: "/tmp", Prompt: "x"})
+	res, err := th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "codex", RepoPath: "/tmp", Prompt: "x"})
 	if err != nil || res.Agent != "claude" || res.Status != protocol.TaskStatusAssigned {
 		t.Fatalf("dispatch: %+v %v", res, err)
 	}
@@ -225,7 +226,7 @@ func TestUsageHeldTaskKeepsRequestedAgent(t *testing.T) {
 	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{exhausted("mock"), exhausted("mock2")}})
 	waitFor(t, 3*time.Second, "both accounts disabled", func() bool { return len(providerDirectives(t, th.st)) == 2 })
 
-	res, err := th.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", RepoPath: "/tmp", Prompt: "WAIT_INPUT", Mode: "interactive"})
+	res, err := th.svc.DispatchTask(userCtx(), fleetapi.DispatchRequest{Agent: "mock", RepoPath: "/tmp", Prompt: "WAIT_INPUT", Mode: "interactive"})
 	// Every mock subscription is held, yet the run keeps the requested agent and is placed
 	// (a used-up window is a warning) on a cooling-down subscription: an interactive
 	// session, so a PTY task.
@@ -384,9 +385,9 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")
 	until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
-	in := SetPolicyInput{
+	in := fleetapi.SetPolicyInput{
 		Target: "codex", Directive: store.DirectiveProviderDisable, Until: until.Format(time.RFC3339), Reason: "quiet",
-		Constraints: &PolicyConstraints{Fallback: "claude"},
+		Constraints: &fleetapi.PolicyConstraints{Fallback: "claude"},
 	}
 	res, err := th.h.SetPolicy(orchestratorCtx("chat-1"), in)
 	if err != nil || res.Loosens || res.Pending != nil || res.Applied == nil {
@@ -408,14 +409,14 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		t.Fatalf("audit cause: %+v %v", audits, err)
 	}
 
-	endRes, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end", Target: d.SID})
+	endRes, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end", Target: d.SID})
 	if err != nil || !endRes.Loosens || !strings.Contains(endRes.Message, "request_override") || endRes.Pending != nil {
 		t.Fatalf("end loosen: %+v %v", endRes, err)
 	}
 	if cur, _ := th.st.GetDirective(ctx, d.ID); cur.EndedAt != nil {
 		t.Fatal("end applied the loosen")
 	}
-	if _, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "directive id) is required") {
+	if _, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "directive id) is required") {
 		t.Fatalf("missing id: %v", err)
 	}
 	ended, err := th.h.EndDirective(userCtx(), d.ID)
@@ -439,7 +440,7 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	}
 	// Ending still asks for request_override and does not file a card.
 	active := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "w1"})
-	loose, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end", Target: active.SID})
+	loose, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Directive: "end", Target: active.SID})
 	if err != nil || !loose.Loosens || loose.Pending != nil || !strings.Contains(loose.Message, "request_override") {
 		t.Fatalf("confirm end: %+v %v", loose, err)
 	}
@@ -451,7 +452,7 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	if err != nil || approved.Provenance != store.ProvenanceUser || approved.Actor != "local" || approved.Kind != store.DirectiveProviderDisable {
 		t.Fatalf("approve: %+v %v", approved, err)
 	}
-	deniedIn, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Target: "grok", Directive: store.DirectiveProviderDisable})
+	deniedIn, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Target: "grok", Directive: store.DirectiveProviderDisable})
 	if err != nil || deniedIn.Pending == nil {
 		t.Fatalf("second proposal: %+v %v", deniedIn, err)
 	}
@@ -474,15 +475,15 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	low := 1
-	capped, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
-		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &PolicyConstraints{MaxConcurrency: &low},
+	capped, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &fleetapi.PolicyConstraints{MaxConcurrency: &low},
 	})
 	if err != nil || capped.Applied == nil || capped.Applied.Target != "w1" || capped.Applied.Params.MaxConcurrency == nil || *capped.Applied.Params.MaxConcurrency != 1 {
 		t.Fatalf("lower cap: %+v %v", capped, err)
 	}
 	high := 8
-	raised, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
-		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &PolicyConstraints{MaxConcurrency: &high},
+	raised, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{
+		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &fleetapi.PolicyConstraints{MaxConcurrency: &high},
 	})
 	if err != nil || !raised.Loosens || !strings.Contains(raised.Message, "request_override") || raised.Applied != nil {
 		t.Fatalf("raise cap: %+v %v", raised, err)
@@ -559,7 +560,7 @@ func TestApprovePolicyProposalTwiceCreatesOneDirective(t *testing.T) {
 	if err := th.st.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesConfirm}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Target: "codex", Directive: store.DirectiveProviderDisable})
+	res, err := th.h.SetPolicy(orchestratorCtx(""), fleetapi.SetPolicyInput{Target: "codex", Directive: store.DirectiveProviderDisable})
 	if err != nil || res.Pending == nil {
 		t.Fatalf("propose: %+v %v", res, err)
 	}

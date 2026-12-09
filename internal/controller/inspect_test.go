@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -51,7 +52,7 @@ func TestInspect(t *testing.T) {
 		}()
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
-		res, err := th.svc.Inspect(callCtx, InspectRequest{Target: tk.SID, Kind: "diff", Repo: "WEB", MaxLines: 50})
+		res, err := th.svc.Inspect(callCtx, fleetapi.InspectRequest{Target: tk.SID, Kind: "diff", Repo: "WEB", MaxLines: 50})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +79,7 @@ func TestInspect(t *testing.T) {
 		}
 		_, task := seedInspectTask(t, th, w1, "digest me", store.Task{DigestJSON: string(raw)})
 		dropFrames(fw1)
-		res, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindDigest})
+		res, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: task.SID, Kind: protocol.InspectKindDigest})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +105,7 @@ func TestInspect(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		res, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindDigest})
+		res, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: task.SID, Kind: protocol.InspectKindDigest})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,8 +117,8 @@ func TestInspect(t *testing.T) {
 
 	t.Run("offline", func(t *testing.T) {
 		_, task := seedInspectTask(t, th, "w-off", "offline run", store.Task{})
-		_, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindLog})
-		var fail *inspectFailure
+		_, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: task.SID, Kind: protocol.InspectKindLog})
+		var fail *fleetapi.InspectFailure
 		if !errors.As(err, &fail) || fail.Status != http.StatusServiceUnavailable || !strings.Contains(err.Error(), "offline") {
 			t.Fatalf("err=%v", err)
 		}
@@ -134,8 +135,8 @@ func TestInspect(t *testing.T) {
 			t.Fatal(err)
 		}
 		dropFrames(fw1)
-		_, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindDiff})
-		var fail *inspectFailure
+		_, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: task.SID, Kind: protocol.InspectKindDiff})
+		var fail *fleetapi.InspectFailure
 		if !errors.As(err, &fail) || fail.Status != http.StatusConflict || !strings.Contains(err.Error(), "cleaned") {
 			t.Fatalf("err=%v", err)
 		}
@@ -155,8 +156,8 @@ func TestInspect(t *testing.T) {
 		}()
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
-		_, err := th.svc.Inspect(callCtx, InspectRequest{Target: tk.SID, Kind: protocol.InspectKindDiff})
-		var fail *inspectFailure
+		_, err := th.svc.Inspect(callCtx, fleetapi.InspectRequest{Target: tk.SID, Kind: protocol.InspectKindDiff})
+		var fail *fleetapi.InspectFailure
 		if !errors.As(err, &fail) || fail.Status != http.StatusConflict || !strings.Contains(err.Error(), "cleaned up") {
 			t.Fatalf("err=%v", err)
 		}
@@ -176,7 +177,7 @@ func TestInspect(t *testing.T) {
 			ToolCall: &protocol.AgentToolCall{ID: "done", Name: "Bash", Title: "Run tests", Status: "completed", Output: "SENTINEL-OUTPUT"},
 		})
 		appendInspectEvent(t, th, cs.ID, 5, protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "world"})
-		res, err := th.svc.Inspect(ctx, InspectRequest{Target: tk.SID, Kind: protocol.InspectKindTranscript, MaxLines: 2})
+		res, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: tk.SID, Kind: protocol.InspectKindTranscript, MaxLines: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,14 +206,14 @@ func TestInspect(t *testing.T) {
 			t.Fatal(err)
 		}
 		appendInspectEvent(t, th, cs.ID, n, protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "LAST-MESSAGE"})
-		res, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 2000, Offset: n - 1})
+		res, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 2000, Offset: n - 1})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if res.Text != "assistant: LAST-MESSAGE" || res.Truncated {
 			t.Fatalf("last page = %+v", res)
 		}
-		first, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 3})
+		first, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 3})
 		if err != nil || first.Text != "assistant: m\nassistant: m\nassistant: m\n" || !first.Truncated || first.NextOffset != 3 {
 			t.Fatalf("first page = %+v, %v", first, err)
 		}
@@ -224,7 +225,7 @@ func TestInspect(t *testing.T) {
 		appendInspectEvent(t, th, cs.ID, 1, protocol.AgentChatEvent{
 			Kind: protocol.EventMessage, Text: strings.Repeat("a", 200*1024) + "ENDMARKER",
 		})
-		res, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 2000})
+		res, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 2000})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +349,7 @@ func TestInspectAuditPagesLargeJSON(t *testing.T) {
 	var all strings.Builder
 	offset := 0
 	for range 100 {
-		page, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindAudit, MaxLines: 2000, Offset: offset})
+		page, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindAudit, MaxLines: 2000, Offset: offset})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -361,7 +362,7 @@ func TestInspectAuditPagesLargeJSON(t *testing.T) {
 		}
 		offset = page.NextOffset
 	}
-	var got AuditListResponse
+	var got fleetapi.AuditListResponse
 	if err := json.Unmarshal([]byte(all.String()), &got); err != nil {
 		t.Fatalf("pages do not reassemble into JSON: %v", err)
 	}

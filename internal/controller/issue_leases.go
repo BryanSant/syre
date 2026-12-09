@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -222,7 +223,7 @@ func (h *Hub) issueLeaseTTL(ctx context.Context) time.Duration {
 }
 
 // issueWorkerSelector maps an issue's placement hints onto a WorkerSelector.
-func (h *Hub) issueWorkerSelector(ctx context.Context, tk store.Issue) WorkerSelector {
+func (h *Hub) issueWorkerSelector(ctx context.Context, tk store.Issue) fleetapi.WorkerSelector {
 	sel := h.hintsSelector(ctx, tk.Hints)
 	// A project that names a container image runs its issues in one (SYR-4HJ5Q).
 	sel.Container = h.projectContainerSpec(ctx, tk.ProjectID) != nil
@@ -233,15 +234,15 @@ func (h *Hub) issueWorkerSelector(ctx context.Context, tk store.Issue) WorkerSel
 
 // hintsSelector maps the machine part of an issue's placement hints onto a
 // WorkerSelector (requiresSelector).
-func (h *Hub) hintsSelector(ctx context.Context, hints store.IssueHints) WorkerSelector {
+func (h *Hub) hintsSelector(ctx context.Context, hints store.IssueHints) fleetapi.WorkerSelector {
 	return h.requiresSelector(ctx, fleet.Requires{Machine: hints.Machine, OS: hints.OS, Arch: hints.Arch, GPU: hints.GPU,
 		MinRAMGB: hints.MinRAMGB, Tools: hints.Tools})
 }
 
 // requiresSelector maps what work requires of a machine (an issue's hints, a domain's
 // fleet.Ask) onto a WorkerSelector: os, arch, machine, min_ram_gb, gpu, tools.
-func (h *Hub) requiresSelector(ctx context.Context, hints fleet.Requires) WorkerSelector {
-	sel := WorkerSelector{
+func (h *Hub) requiresSelector(ctx context.Context, hints fleet.Requires) fleetapi.WorkerSelector {
+	sel := fleetapi.WorkerSelector{
 		OS:   strings.TrimSpace(hints.OS),
 		Arch: strings.TrimSpace(hints.Arch),
 	}
@@ -386,7 +387,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		model := strings.TrimSpace(tk.Hints.Model)
 		effort := strings.TrimSpace(tk.Hints.Effort)
 		accountID := ""
-		var routingDec *RoutingDecision
+		var routingDec *fleetapi.RoutingDecision
 		bestOnMachineRule := false
 		var routingPolicy *store.RoutingPolicy
 		var routingIssueCtx RoutingIssueContext
@@ -459,7 +460,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		}
 
 		// The issue's Run on limits where its work goes (SYR-0M4QQ).
-		var scopeRejected []Rejection
+		var scopeRejected []fleetapi.Rejection
 		eligible, scopeRejected = filterScope(eligible, h.issueScope(ctx, tk.ID))
 
 		var dec providerDecision
@@ -557,7 +558,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			// The issue goes back to ready, and inspect says why it waits.
 			h.logger.Warn("compile dispatch packet failed; releasing lease", "issue_id", tk.ID, "err", err)
 			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
-			h.noteWaiting(ctx, "issue:"+tk.ID, issueKey, PlacementOutcome{Rejected: []Rejection{{
+			h.noteWaiting(ctx, "issue:"+tk.ID, issueKey, fleetapi.PlacementOutcome{Rejected: []fleetapi.Rejection{{
 				WorkerID: w.ID, WorkerName: w.Name, Reason: "dispatch packet: " + err.Error(),
 			}}}, placementWorkInfo{peak: peak, routing: routingDec, dispatchUnit: dispatchUnit})
 			continue

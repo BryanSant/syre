@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -233,9 +234,9 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 
 	// MCP manage_work(action=update) moves epic back to Billing using project (case-insensitive).
 	svc := NewFleetService(cs.st, cs.h)
-	if _, err := svc.ManageWork(ctx, ManageWorkInput{
+	if _, err := svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "update",
-		Items:  []WorkItemInput{{ID: epic.SID, Project: "BILLING"}},
+		Items:  []fleetapi.WorkItemInput{{ID: epic.SID, Project: "BILLING"}},
 	}); err != nil {
 		t.Fatalf("MCP manage_work(update, project): %v", err)
 	}
@@ -359,9 +360,9 @@ func TestProjectReposM2MRESTMCPAndDisambiguation(t *testing.T) {
 
 	// MCP manage_work(action=add_repo) with existing remote_url links instead of failing or duplicating.
 	svc := NewFleetService(cs.st, cs.h)
-	mcpRes, err := svc.ManageWork(ctx, ManageWorkInput{
+	mcpRes, err := svc.ManageWork(ctx, fleetapi.ManageWorkInput{
 		Action: "add_repo",
-		Items: []WorkItemInput{
+		Items: []fleetapi.WorkItemInput{
 			{Project: pC.Name, RemoteURL: "https://github.com/acme/shared.git"},
 		},
 	})

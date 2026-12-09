@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -59,7 +60,7 @@ func (s *Server) handleTerminalScrollback(w http.ResponseWriter, r *http.Request
 		Query:   q.Get("q"),
 	}
 	res, err := s.hub.TerminalScrollback(r.Context(), r.PathValue("id"), req)
-	var failure *inspectFailure
+	var failure *fleetapi.InspectFailure
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})

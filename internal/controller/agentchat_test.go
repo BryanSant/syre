@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -907,7 +908,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 	code, raw = cs.api(t, http.MethodPost, "/api/tasks", map[string]any{
 		"agent": "claude", "account_id": "claude3", "approval_mode": "auto", "effort": "low", "repo_path": "/tmp", "prompt": "x",
 	})
-	var res DispatchResult
+	var res fleetapi.DispatchResult
 	_ = json.Unmarshal(raw, &res)
 	if code != http.StatusCreated || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "substituted claude for claude3") || strings.Contains(res.Warnings[0], "five_hour") {
 		t.Fatalf("exhausted dispatch: %d %s", code, raw)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -33,15 +34,15 @@ func TestIssueRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
 		t.Fatalf("set Run on: %d %s", code, raw)
 	}
 
-	req := func(sel WorkerSelector) DispatchRequest {
-		return DispatchRequest{WorkerSelector: sel, IssueID: tk.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"}
+	req := func(sel fleetapi.WorkerSelector) fleetapi.DispatchRequest {
+		return fleetapi.DispatchRequest{WorkerSelector: sel, IssueID: tk.ID, Agent: "mock", RepoPath: "/repo", Prompt: "p"}
 	}
 	// Pinned outside the Run on: refused, naming the issue.
-	if _, err := cs.svc.DispatchTask(userCtx(), req(WorkerSelector{WorkerID: "w-1"})); err == nil || !strings.Contains(err.Error(), "box-1 is outside issue "+tk.SID+"'s Run on (2 machines)") {
+	if _, err := cs.svc.DispatchTask(userCtx(), req(fleetapi.WorkerSelector{WorkerID: "w-1"})); err == nil || !strings.Contains(err.Error(), "box-1 is outside issue "+tk.SID+"'s Run on (2 machines)") {
 		t.Fatalf("pinned outside Run on: %v", err)
 	}
 	// Unpinned: inside it.
-	res, err := cs.svc.DispatchTask(userCtx(), req(WorkerSelector{}))
+	res, err := cs.svc.DispatchTask(userCtx(), req(fleetapi.WorkerSelector{}))
 	if err != nil || (res.WorkerID != "w-2" && res.WorkerID != "w-3") {
 		t.Fatalf("unpinned: %+v %v", res, err)
 	}
@@ -57,7 +58,7 @@ func TestIssueRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		res, err := cs.svc.DispatchTask(orchestratorCtx("c-1"), req(WorkerSelector{}))
+		res, err := cs.svc.DispatchTask(orchestratorCtx("c-1"), req(fleetapi.WorkerSelector{}))
 		if err != nil || res.WorkerID != "w-3" {
 			t.Fatalf("chat + issue dispatch %d: %+v %v", i, res, err)
 		}
@@ -66,7 +67,7 @@ func TestIssueRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
 	if err := cs.st.SetChatScope(ctx, "c-1", store.MachineTarget{Kind: store.TargetMachine, ID: "w-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.svc.DispatchTask(orchestratorCtx("c-1"), req(WorkerSelector{})); err == nil || !strings.Contains(err.Error(), "this chat's machines (box-1) and issue "+tk.SID+"'s Run on (2 machines) share no machine") {
+	if _, err := cs.svc.DispatchTask(orchestratorCtx("c-1"), req(fleetapi.WorkerSelector{})); err == nil || !strings.Contains(err.Error(), "this chat's machines (box-1) and issue "+tk.SID+"'s Run on (2 machines) share no machine") {
 		t.Fatalf("no overlap: %v", err)
 	}
 }

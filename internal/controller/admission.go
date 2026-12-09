@@ -8,21 +8,13 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Admission states (SYR-YQW8V): deterministic two-tier watermark hysteresis separating
-// "admit new work", "hold queue while running work finishes", and "shed running work".
 const (
-	AdmissionAccepting   = "accepting"
-	AdmissionPacing      = "pacing"
-	AdmissionHolding     = "holding"
-	AdmissionCoolingDown = "cooling_down"
-	AdmissionFull        = "full"
-	AdmissionPaused      = "paused"
-
 	// DefaultPaceWindow is the minimum stagger between consecutive task launches on a
 	// machine with active >= 1 (bypassed when >50% of total RAM is free and load is light).
 	DefaultPaceWindow = 60 * time.Second
@@ -35,14 +27,6 @@ const (
 	// held before the worker's heartbeat reflects the live session RSS.
 	provisionalTTL = 20 * time.Second
 )
-
-// WorkerAdmission is a machine's deterministic admission state for new work.
-type WorkerAdmission struct {
-	State         string     `json:"state"`
-	Reason        string     `json:"reason,omitempty"`
-	NextAdmitAt   *time.Time `json:"next_admit_at,omitzero"`
-	CooldownUntil *time.Time `json:"cooldown_until,omitzero"`
-}
 
 type provisionalLaunch struct {
 	at     time.Time
@@ -183,27 +167,27 @@ func (a *admissionTracker) evaluate(
 	workerID string,
 	active, explicitCap int,
 	hr *capacity.Headroom,
-	load *WorkerLoad,
+	load *fleetapi.WorkerLoad,
 	nextReserveMB int,
 	mode protocol.AdmissionMode,
 	now time.Time,
-) WorkerAdmission {
+) fleetapi.WorkerAdmission {
 	if nextReserveMB <= 0 {
 		nextReserveMB = capacity.UnknownTaskPeakMB
 	}
-	wa := WorkerAdmission{
-		State: AdmissionAccepting,
+	wa := fleetapi.WorkerAdmission{
+		State: fleetapi.AdmissionAccepting,
 	}
 	if hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil) {
-		return wa.coolingDown(*hr.ShedCooldownUntil, now)
+		return wa.CoolingDown(*hr.ShedCooldownUntil, now)
 	}
 	if explicitCap > 0 && active >= explicitCap {
-		wa.State = AdmissionFull
+		wa.State = fleetapi.AdmissionFull
 		wa.Reason = "at configured throttle limit"
 		return wa
 	}
 	if hr != nil && !hr.DiskFits() {
-		wa.State = AdmissionHolding
+		wa.State = fleetapi.AdmissionHolding
 		wa.Reason = fmt.Sprintf("holding: disk free %d GB below survival reserve %d GB", hr.DiskFreeGB, capacity.DiskSurvivalReserveGB)
 		return wa
 	}
@@ -211,13 +195,13 @@ func (a *admissionTracker) evaluate(
 		return wa
 	}
 	if hr != nil && hr.RAMMB < nextReserveMB {
-		wa.State = AdmissionHolding
+		wa.State = fleetapi.AdmissionHolding
 		wa.Reason = fmt.Sprintf("holding: RAM headroom %d MB below launch reserve %d MB", hr.RAMMB, nextReserveMB)
 		return wa
 	}
-	if load != nil && load.holdScore() >= HoldLoadThreshold {
-		wa.State = AdmissionHolding
-		wa.Reason = fmt.Sprintf("holding: machine load %.0f%% in hold band (%s)", load.holdScore()*100, load.Cause)
+	if load != nil && load.HoldScore() >= HoldLoadThreshold {
+		wa.State = fleetapi.AdmissionHolding
+		wa.Reason = fmt.Sprintf("holding: machine load %.0f%% in hold band (%s)", load.HoldScore()*100, load.Cause)
 		return wa
 	}
 	if active >= 1 {
@@ -229,9 +213,9 @@ func (a *admissionTracker) evaluate(
 				// paced, and that heartbeat runs the scheduler again.
 				plentyRAM := hr != nil && hr.TotalRAMMB > 0 && hr.RAMMB > hr.TotalRAMMB/2
 				diskOK := hr == nil || hr.DiskFits()
-				lightLoad := load == nil || load.holdScore() < capacity.LoadMediumAt
+				lightLoad := load == nil || load.HoldScore() < capacity.LoadMediumAt
 				if !(plentyRAM && diskOK && lightLoad) {
-					wa.State = AdmissionPacing
+					wa.State = fleetapi.AdmissionPacing
 					wa.NextAdmitAt = &next
 					wa.Reason = fmt.Sprintf("pacing launches for warmup (%s left)", next.Sub(now).Round(time.Second))
 					return wa
@@ -251,22 +235,14 @@ func (h *Hub) workerShare(w store.Worker) policy.ShareResolution {
 	return policy.ResolveShare(workerPolicy(w), userIdleS)
 }
 
-// coolingDown is a's state while the machine cools down after a memory-pressure shed.
-func (a WorkerAdmission) coolingDown(until, now time.Time) WorkerAdmission {
-	a.State = AdmissionCoolingDown
-	a.CooldownUntil = &until
-	a.Reason = fmt.Sprintf("cooling down after memory-pressure shed (%s left)", until.Sub(now).Round(time.Second))
-	return a
-}
-
 // workerAdmission computes w's deterministic admission state for automatic work with
 // active sessions in use, under an optional explicitCap (0 = unbounded, governed by
 // measured load and headroom).
-func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextReserveMB, explicitCap int) WorkerAdmission {
+func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextReserveMB, explicitCap int) fleetapi.WorkerAdmission {
 	share := h.workerShare(w)
 	if share.EffectiveSharePct <= 0 {
-		return WorkerAdmission{
-			State:  AdmissionPaused,
+		return fleetapi.WorkerAdmission{
+			State:  fleetapi.AdmissionPaused,
 			Reason: "Syre Share is set to 0% (paused)",
 		}
 	}
@@ -275,7 +251,7 @@ func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextR
 	if hr == nil {
 		// No headroom measured yet: the shed cooldown still holds.
 		if until, ok := h.shedCooldown.until(w.ID); ok {
-			return WorkerAdmission{}.coolingDown(until, now)
+			return fleetapi.WorkerAdmission{}.CoolingDown(until, now)
 		}
 	}
 	var mode protocol.AdmissionMode

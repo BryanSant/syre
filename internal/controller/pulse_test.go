@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -254,10 +255,10 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 	defer sess.Close()
 
 	// Subscribe to syre://pulse and read initial snapshot.
-	if err := sess.Subscribe(ctx, &mcp.SubscribeParams{URI: PulseResourceURI}); err != nil {
+	if err := sess.Subscribe(ctx, &mcp.SubscribeParams{URI: fleetapi.PulseResourceURI}); err != nil {
 		t.Fatalf("subscribe syre://pulse: %v", err)
 	}
-	res0, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: PulseResourceURI})
+	res0, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: fleetapi.PulseResourceURI})
 	if err != nil {
 		t.Fatalf("read initial pulse resource: %v", err)
 	}
@@ -278,12 +279,12 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 	mu.Lock()
 	gotURI := updatedURIs[0]
 	mu.Unlock()
-	if gotURI != PulseResourceURI {
-		t.Fatalf("expected resource updated URI %q, got %q", PulseResourceURI, gotURI)
+	if gotURI != fleetapi.PulseResourceURI {
+		t.Fatalf("expected resource updated URI %q, got %q", fleetapi.PulseResourceURI, gotURI)
 	}
 
 	// Reading the `pulse` resource now returns the latest emitted pulse.
-	res1, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: PulseResourceURI})
+	res1, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: fleetapi.PulseResourceURI})
 	if err != nil {
 		t.Fatalf("read updated pulse resource: %v", err)
 	}
@@ -342,10 +343,10 @@ func TestIssueVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	var sess *mcp.ClientSession
 	client := mcp.NewClient(&mcp.Implementation{Name: "e2e-orchestrator", Version: "1.0"}, &mcp.ClientOptions{
 		ResourceUpdatedHandler: func(hctx context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
-			if req.Params.URI != PulseResourceURI {
+			if req.Params.URI != fleetapi.PulseResourceURI {
 				return
 			}
-			if res, err := sess.ReadResource(hctx, &mcp.ReadResourceParams{URI: PulseResourceURI}); err == nil && len(res.Contents) > 0 {
+			if res, err := sess.ReadResource(hctx, &mcp.ReadResourceParams{URI: fleetapi.PulseResourceURI}); err == nil && len(res.Contents) > 0 {
 				mu.Lock()
 				pulses = append(pulses, res.Contents[0].Text)
 				mu.Unlock()
@@ -357,7 +358,7 @@ func TestIssueVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sess.Close()
-	if err := sess.Subscribe(ctx, &mcp.SubscribeParams{URI: PulseResourceURI}); err != nil {
+	if err := sess.Subscribe(ctx, &mcp.SubscribeParams{URI: fleetapi.PulseResourceURI}); err != nil {
 		t.Fatalf("subscribe syre://pulse: %v", err)
 	}
 
@@ -768,14 +769,14 @@ func TestManageWorkDispatchIssueBindsAndPulsesOrchestrator(t *testing.T) {
 	finishTurn(exec.ID, p0.TurnID)
 
 	// 1. Dispatch tk1 by SID via manage_work from the Orchestrator chat (without explicit project/repo).
-	mwRes, err := cs.svc.ManageWork(orchestratorCtx(exec.ID), ManageWorkInput{
+	mwRes, err := cs.svc.ManageWork(orchestratorCtx(exec.ID), fleetapi.ManageWorkInput{
 		Action: "dispatch",
-		Items:  []WorkItemInput{{ID: tk1.SID, Agent: "mock", Prompt: "implement tk1"}},
+		Items:  []fleetapi.WorkItemInput{{ID: tk1.SID, Agent: "mock", Prompt: "implement tk1"}},
 	})
 	if err != nil {
 		t.Fatalf("ManageWork dispatch tk1: %v", err)
 	}
-	disp1, ok := mwRes.Results[0].(DispatchResult)
+	disp1, ok := mwRes.Results[0].(fleetapi.DispatchResult)
 	if !ok {
 		t.Fatalf("unexpected result type %T", mwRes.Results[0])
 	}
@@ -823,14 +824,14 @@ func TestManageWorkDispatchIssueBindsAndPulsesOrchestrator(t *testing.T) {
 	}
 
 	// 2. Dispatch tk2 and fail it -> issue transitions to failed and wakes Orchestrator.
-	mwRes2, err := cs.svc.ManageWork(orchestratorCtx(exec.ID), ManageWorkInput{
+	mwRes2, err := cs.svc.ManageWork(orchestratorCtx(exec.ID), fleetapi.ManageWorkInput{
 		Action: "dispatch",
-		Items:  []WorkItemInput{{ID: tk2.SID, Agent: "mock", Prompt: "fix tk2"}},
+		Items:  []fleetapi.WorkItemInput{{ID: tk2.SID, Agent: "mock", Prompt: "fix tk2"}},
 	})
 	if err != nil {
 		t.Fatalf("ManageWork dispatch tk2: %v", err)
 	}
-	disp2 := mwRes2.Results[0].(DispatchResult)
+	disp2 := mwRes2.Results[0].(fleetapi.DispatchResult)
 	code1 := 1
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
 		TaskID: disp2.TaskID, Status: protocol.TaskStatusFailed, ExitCode: &code1, Summary: "build failed",
@@ -890,14 +891,14 @@ func TestManageWorkDispatchAdHocPulsesOrchestrator(t *testing.T) {
 	primeIdle(spawner.ID)
 
 	// 1. Ad-hoc task dispatched by spawner -> ParentChatID bound to spawner.
-	mwRes, err := cs.svc.ManageWork(orchestratorCtx(spawner.ID), ManageWorkInput{
+	mwRes, err := cs.svc.ManageWork(orchestratorCtx(spawner.ID), fleetapi.ManageWorkInput{
 		Action: "dispatch",
-		Items:  []WorkItemInput{{Title: "ad-hoc build", Agent: "claude", Prompt: "run build"}},
+		Items:  []fleetapi.WorkItemInput{{Title: "ad-hoc build", Agent: "claude", Prompt: "run build"}},
 	})
 	if err != nil {
 		t.Fatalf("ManageWork ad-hoc dispatch: %v", err)
 	}
-	disp := mwRes.Results[0].(DispatchResult)
+	disp := mwRes.Results[0].(fleetapi.DispatchResult)
 	task := mustTask(t, cs.st, disp.TaskID)
 	if task.IssueID != "" {
 		t.Fatalf("expected empty IssueID for ad-hoc task, got %q", task.IssueID)
@@ -941,14 +942,14 @@ func TestManageWorkDispatchAdHocPulsesOrchestrator(t *testing.T) {
 
 	// 2. Ad-hoc task dispatched without a ParentChatID (origin=orchestrator) -> falls back to designated Orchestrator on failure.
 	execActorCtx := audit.WithActor(ctx, "orchestrator", audit.SourceOrchestrator)
-	mwRes2, err := cs.svc.ManageWork(execActorCtx, ManageWorkInput{
+	mwRes2, err := cs.svc.ManageWork(execActorCtx, fleetapi.ManageWorkInput{
 		Action: "dispatch",
-		Items:  []WorkItemInput{{Title: "orphan check", Agent: "claude", Prompt: "check logs"}},
+		Items:  []fleetapi.WorkItemInput{{Title: "orphan check", Agent: "claude", Prompt: "check logs"}},
 	})
 	if err != nil {
 		t.Fatalf("ManageWork fallback dispatch: %v", err)
 	}
-	disp2 := mwRes2.Results[0].(DispatchResult)
+	disp2 := mwRes2.Results[0].(fleetapi.DispatchResult)
 	code1 := 1
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
 		TaskID: disp2.TaskID, Status: protocol.TaskStatusFailed, ExitCode: &code1, Summary: "boom",

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -45,22 +46,6 @@ type RoutingInput struct {
 	// failed attempts when recovery triggers switch_model_or_agent). An entry
 	// with an empty Model excludes all models for that Agent.
 	Excluded []store.RoutingEntry
-}
-
-// RoutingDecision is the deterministic result of evaluating a RoutingPolicy for a stage.
-type RoutingDecision struct {
-	Matched      bool                `json:"matched"`
-	Stage        string              `json:"stage,omitempty"`
-	RuleName     string              `json:"rule_name,omitempty"`
-	RuleIndex    int                 `json:"rule_index,omitzero"`
-	Strategy     string              `json:"strategy,omitempty"`
-	OnExhaustion string              `json:"on_exhaustion,omitempty"`
-	Selected     store.RoutingEntry  `json:"selected,omitzero"`
-	PoolIndex    int                 `json:"pool_index,omitzero"`
-	WaitForReset bool                `json:"wait_for_reset,omitzero"`
-	ResetsAt     *time.Time          `json:"resets_at,omitzero"`
-	BlockedEntry *store.RoutingEntry `json:"blocked_entry,omitzero"`
-	Reason       string              `json:"reason,omitempty"`
 }
 
 func parseRoutingPolicy(raw string) *store.RoutingPolicy {
@@ -484,14 +469,14 @@ func entryExcluded(entry store.RoutingEntry, resolvedAgent string, excluded []st
 
 // evaluateRoutingPolicy deterministically selects a RoutingEntry (or returns a
 // WaitForReset decision) for in.Stage and in.Issue.
-func evaluateRoutingPolicy(policy *store.RoutingPolicy, in RoutingInput) RoutingDecision {
+func evaluateRoutingPolicy(policy *store.RoutingPolicy, in RoutingInput) fleetapi.RoutingDecision {
 	stage := strings.ToLower(strings.TrimSpace(in.Stage))
 	rule, ruleIdx, ok := matchingRoutingRule(policy, stage, in.Issue)
 	if !ok {
-		return RoutingDecision{Matched: false, Stage: stage}
+		return fleetapi.RoutingDecision{Matched: false, Stage: stage}
 	}
 
-	base := RoutingDecision{
+	base := fleetapi.RoutingDecision{
 		Matched:      true,
 		Stage:        stage,
 		RuleName:     rule.Name,
@@ -510,7 +495,7 @@ func evaluateRoutingPolicy(policy *store.RoutingPolicy, in RoutingInput) Routing
 	}
 }
 
-func evaluatePriorityOrder(base RoutingDecision, rule store.RoutingRule, in RoutingInput) RoutingDecision {
+func evaluatePriorityOrder(base fleetapi.RoutingDecision, rule store.RoutingRule, in RoutingInput) fleetapi.RoutingDecision {
 	machineScoped := len(in.MachineAccounts) > 0
 	excludedCount := 0
 	for i, raw := range rule.Pool {
@@ -563,7 +548,7 @@ func evaluatePriorityOrder(base RoutingDecision, rule store.RoutingRule, in Rout
 	return base
 }
 
-func evaluateLoadBalanceEven(base RoutingDecision, rule store.RoutingRule, in RoutingInput) RoutingDecision {
+func evaluateLoadBalanceEven(base fleetapi.RoutingDecision, rule store.RoutingRule, in RoutingInput) fleetapi.RoutingDecision {
 	machineScoped := len(in.MachineAccounts) > 0
 	bestIdx := -1
 	bestCount := 0
@@ -645,7 +630,7 @@ func evaluateLoadBalanceEven(base RoutingDecision, rule store.RoutingRule, in Ro
 	return base
 }
 
-func evaluateBestOnMachine(base RoutingDecision, rule store.RoutingRule, in RoutingInput) RoutingDecision {
+func evaluateBestOnMachine(base fleetapi.RoutingDecision, rule store.RoutingRule, in RoutingInput) fleetapi.RoutingDecision {
 	excludedCount := 0
 	for i, raw := range rule.Pool {
 		agent := resolveEntryAgent(raw, in.ProviderIndex, in.MachineAccounts)
@@ -786,7 +771,7 @@ func issueRoutingStage(tk store.Issue) string {
 // dispatchRoutingStage determines the declarative routing stage for a
 // DispatchRequest (SYR-GAQXS). Precedence: explicit req.Stage > ApprovalModePlan
 // > req.Kind ("verify"|"plan") > issue labels > "implement" (when issue-backed).
-func dispatchRoutingStage(req DispatchRequest, tk *store.Issue) string {
+func dispatchRoutingStage(req fleetapi.DispatchRequest, tk *store.Issue) string {
 	if st := strings.ToLower(strings.TrimSpace(req.Stage)); store.ValidRoutingStage(st) {
 		return st
 	}
@@ -813,17 +798,17 @@ type StageRoutingRequest struct {
 	ProjectID      string
 	Issue          *store.Issue
 	TargetWorkerID string
-	WorkerSelector WorkerSelector
+	WorkerSelector fleetapi.WorkerSelector
 }
 
 // StageRoutingResult pairs the RoutingDecision with the resolved target WorkerID
 // when machine/OS constraints or a target host were evaluated.
 type StageRoutingResult struct {
-	Decision RoutingDecision `json:"decision"`
-	WorkerID string          `json:"worker_id,omitempty"`
+	Decision fleetapi.RoutingDecision `json:"decision"`
+	WorkerID string                   `json:"worker_id,omitempty"`
 }
 
-func hasWorkerSelectorConstraints(sel WorkerSelector) bool {
+func hasWorkerSelectorConstraints(sel fleetapi.WorkerSelector) bool {
 	return strings.TrimSpace(sel.WorkerID) != "" ||
 		strings.TrimSpace(sel.Name) != "" ||
 		strings.TrimSpace(sel.HostGroup) != "" ||
@@ -836,7 +821,7 @@ func hasWorkerSelectorConstraints(sel WorkerSelector) bool {
 		sel.MinDiskFreeGB > 0 ||
 		sel.TmpTmpfs != nil ||
 		len(sel.Tags) > 0 ||
-		sel.wantsGPU() ||
+		sel.WantsGPU() ||
 		sel.Container
 }
 
@@ -846,7 +831,7 @@ func hasWorkerSelectorConstraints(sel WorkerSelector) bool {
 func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) StageRoutingResult {
 	stage := strings.ToLower(strings.TrimSpace(req.Stage))
 	if h == nil || !store.ValidRoutingStage(stage) {
-		return StageRoutingResult{Decision: RoutingDecision{Matched: false, Stage: stage}}
+		return StageRoutingResult{Decision: fleetapi.RoutingDecision{Matched: false, Stage: stage}}
 	}
 	projectID := strings.TrimSpace(req.ProjectID)
 	var tkCtx RoutingIssueContext
@@ -858,11 +843,11 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 	}
 	policy := h.effectiveRoutingPolicy(ctx, projectID)
 	if policy == nil {
-		return StageRoutingResult{Decision: RoutingDecision{Matched: false, Stage: stage}}
+		return StageRoutingResult{Decision: fleetapi.RoutingDecision{Matched: false, Stage: stage}}
 	}
 	rule, ruleIdx, matched := matchingRoutingRule(policy, stage, tkCtx)
 	if !matched {
-		return StageRoutingResult{Decision: RoutingDecision{Matched: false, Stage: stage}}
+		return StageRoutingResult{Decision: fleetapi.RoutingDecision{Matched: false, Stage: stage}}
 	}
 
 	idx, _ := h.loadProviderIndex(ctx)
@@ -873,7 +858,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		w, err := h.store.GetWorker(ctx, targetID)
 		if err != nil {
 			return StageRoutingResult{
-				Decision: RoutingDecision{
+				Decision: fleetapi.RoutingDecision{
 					Matched:      true,
 					Stage:        stage,
 					RuleName:     rule.Name,
@@ -887,7 +872,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		if hasWorkerSelectorConstraints(req.WorkerSelector) {
 			if why := selectorMismatch(w, req.WorkerSelector, "", ""); why != "" {
 				return StageRoutingResult{
-					Decision: RoutingDecision{
+					Decision: fleetapi.RoutingDecision{
 						Matched:      true,
 						Stage:        stage,
 						RuleName:     rule.Name,
@@ -923,7 +908,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		}
 		if len(matching) == 0 {
 			return StageRoutingResult{
-				Decision: RoutingDecision{
+				Decision: fleetapi.RoutingDecision{
 					Matched:      true,
 					Stage:        stage,
 					RuleName:     rule.Name,
@@ -993,7 +978,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 			return *firstWait
 		}
 		return StageRoutingResult{
-			Decision: RoutingDecision{
+			Decision: fleetapi.RoutingDecision{
 				Matched:      true,
 				Stage:        stage,
 				RuleName:     rule.Name,
@@ -1017,7 +1002,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 // ResolveVerifyRouting resolves the effective "verify" stage routing policy,
 // honoring explicit OS/machine constraints on sel (and inheriting issue placement
 // hints when tk is provided and sel does not override them) (SYR-GAQXS).
-func (h *Hub) ResolveVerifyRouting(ctx context.Context, projectID string, tk *store.Issue, sel WorkerSelector) StageRoutingResult {
+func (h *Hub) ResolveVerifyRouting(ctx context.Context, projectID string, tk *store.Issue, sel fleetapi.WorkerSelector) StageRoutingResult {
 	if tk != nil {
 		if projectID == "" {
 			projectID = tk.ProjectID

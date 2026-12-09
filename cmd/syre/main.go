@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/logx"
 	"github.com/BryanSant/syre/internal/mcpbridge"
@@ -477,8 +478,8 @@ func newStatusCmd() *cobra.Command {
 // writeOfflineReasons asks the hub, for each machine that is not online, why its syred
 // is not running (GET /api/workers/{id}/daemon: the hub asks the machines it starts,
 // and says when it cannot ask), all at once, and prints the answers.
-func writeOfflineReasons(ctx context.Context, out io.Writer, client *controller.RemoteFleetClient, workers []controller.WorkerStatusView) {
-	var offline []controller.WorkerStatusView
+func writeOfflineReasons(ctx context.Context, out io.Writer, client *controller.RemoteFleetClient, workers []fleetapi.WorkerStatusView) {
+	var offline []fleetapi.WorkerStatusView
 	for _, wk := range workers {
 		if wk.Status != store.WorkerOnline {
 			offline = append(offline, wk)
@@ -524,8 +525,8 @@ func newDispatchCmd() *cobra.Command {
 		Short: "Dispatch a coding agent task to the fleet",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			client := remoteClientFromFlags(url, token)
-			res, err := client.DispatchTask(context.Background(), controller.DispatchRequest{
-				WorkerSelector: controller.WorkerSelector{
+			res, err := client.DispatchTask(context.Background(), fleetapi.DispatchRequest{
+				WorkerSelector: fleetapi.WorkerSelector{
 					WorkerID:  workerID,
 					HostGroup: hostGroup,
 				},

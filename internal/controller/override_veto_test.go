@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/cause"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -121,9 +122,9 @@ func mustVeto(t *testing.T, st store.Store) store.Veto {
 	return vs[0]
 }
 
-func dispatchOn(t *testing.T, cs *chatServer, ctx context.Context, prompt string) (DispatchResult, error) {
+func dispatchOn(t *testing.T, cs *chatServer, ctx context.Context, prompt string) (fleetapi.DispatchResult, error) {
 	t.Helper()
-	return cs.svc.DispatchTask(ctx, DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: prompt, Mode: protocol.TaskModeOneshot})
+	return cs.svc.DispatchTask(ctx, fleetapi.DispatchRequest{WorkerSelector: fleetapi.WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/tmp", Prompt: prompt, Mode: protocol.TaskModeOneshot})
 }
 
 // The orchestrator asks for a 2nd session on a one-slot machine; once the user approves,
@@ -134,7 +135,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	cs, w := o.cs, o.w
 	octx := orchestratorCtx(o.orch.ID)
 	startTask(t, cs.svc, w, octx, "w1", "build the site", nil)
-	second, err := cs.svc.DispatchTask(octx, DispatchRequest{Agent: "mock", Prompt: "run the e2e suite", RepoPath: "/repo"})
+	second, err := cs.svc.DispatchTask(octx, fleetapi.DispatchRequest{Agent: "mock", Prompt: "run the e2e suite", RepoPath: "/repo"})
 	if err != nil || second.Status != protocol.TaskStatusQueued {
 		t.Fatalf("second task on a full machine: %+v %v", second, err)
 	}
@@ -214,7 +215,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	o.finish(o.orch.ID, p.TurnID)
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: second.TaskID, Status: protocol.TaskStatusCompleted})
 	waitFor(t, 3*time.Second, "second done", func() bool { return mustTask(t, cs.st, second.TaskID).Status == protocol.TaskStatusCompleted })
-	third, err := cs.svc.DispatchTask(octx, DispatchRequest{Agent: "mock", Prompt: "lint", RepoPath: "/repo"})
+	third, err := cs.svc.DispatchTask(octx, fleetapi.DispatchRequest{Agent: "mock", Prompt: "lint", RepoPath: "/repo"})
 	if err != nil || third.Status != protocol.TaskStatusQueued {
 		t.Fatalf("third task after expiry (one slot, one running): %+v %v", third, err)
 	}

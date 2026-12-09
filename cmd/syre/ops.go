@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/spf13/cobra"
@@ -173,7 +174,7 @@ func newLogsCmd() *cobra.Command {
 // logsClient is the slice of RemoteFleetClient that `syre logs` needs.
 type logsClient interface {
 	ListTaskEvents(ctx context.Context, taskID string, afterID int64) ([]store.TaskEvent, error)
-	GetTaskResult(ctx context.Context, taskID string, wait bool, timeoutSeconds int) (controller.TaskResult, error)
+	GetTaskResult(ctx context.Context, taskID string, wait bool, timeoutSeconds int) (fleetapi.TaskResult, error)
 }
 
 // streamTaskLogs prints events after afterID; with follow it polls (using after_id)

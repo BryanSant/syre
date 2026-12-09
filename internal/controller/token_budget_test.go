@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -208,7 +209,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 					}
 				}
 
-				res, err := th.svc.FleetStatusView(ctx, FleetStatusInput{})
+				res, err := th.svc.FleetStatusView(ctx, fleetapi.FleetStatusInput{})
 				if err != nil {
 					t.Fatalf("FleetStatusView: %v", err)
 				}
@@ -241,7 +242,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 				_, dig := longFailure(run.SID, run.SHA)
 				raw, _ := json.Marshal(dig, protocol.JSONOptions)
 				_, _ = pipeStore(th).FinishRun(ctx, pipeline.RunEnd{ID: run.ID, State: protocol.PipelineFailed, DigestJSON: string(raw), At: time.Now()})
-				res, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
+				res, err := th.svc.Inspect(ctx, fleetapi.InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
 				if err != nil {
 					t.Fatal(err)
 				}
