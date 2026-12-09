@@ -214,8 +214,8 @@ func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
 		srv.AddTool(t, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			c := callerFromMCPRequest(req, opts)
 			// Auto-renew any active external leases held by this session on MCP activity.
-			if c.SessionID != "" && c.ScopedIssueID == "" {
-				_, _ = h.store.RenewExternalLease(ctx, c.SessionID, time.Now().UTC(), store.DefaultExternalIssueLeaseTTL)
+			if now := time.Now().UTC(); c.SessionID != "" && c.ScopedIssueID == "" && h.issuePresence.renewDue(c.SessionID, now) {
+				_, _ = h.store.RenewExternalLease(ctx, c.SessionID, now, store.DefaultExternalIssueLeaseTTL)
 			}
 			res, issueRef, err := fn(ctx, c, req.Params.Arguments)
 			h.issuePresence.Touch(c, name, issueRef)

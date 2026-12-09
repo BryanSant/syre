@@ -171,6 +171,27 @@ type IssuePresence struct {
 	mu       sync.RWMutex
 	sessions map[string]PresenceSession
 	pruned   time.Time
+	// renewed is when each session's external leases were last renewed.
+	renewed map[string]time.Time
+}
+
+// leaseRenewEvery is the least time between renewals of a session's external leases
+// on bus activity; far inside DefaultExternalIssueLeaseTTL.
+const leaseRenewEvery = time.Minute
+
+// renewDue reports whether sessionID's external leases are due a renewal at now, and
+// if so records it as done.
+func (p *IssuePresence) renewDue(sessionID string, now time.Time) bool {
+	if p == nil {
+		return true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if last, ok := p.renewed[sessionID]; ok && now.Sub(last) < leaseRenewEvery {
+		return false
+	}
+	p.renewed[sessionID] = now
+	return true
 }
 
 // presenceRetention is how long a quiet session stays in presence: longer than any
@@ -178,7 +199,7 @@ type IssuePresence struct {
 const presenceRetention = time.Hour
 
 func newIssuePresence() *IssuePresence {
-	return &IssuePresence{sessions: map[string]PresenceSession{}}
+	return &IssuePresence{sessions: map[string]PresenceSession{}, renewed: map[string]time.Time{}}
 }
 
 // Touch records activity for an MCP session.
@@ -208,6 +229,11 @@ func (p *IssuePresence) Touch(c IssueCaller, tool, issueRef string) {
 		for id, s := range p.sessions {
 			if now.Sub(s.LastSeen) > presenceRetention {
 				delete(p.sessions, id)
+			}
+		}
+		for id, at := range p.renewed {
+			if now.Sub(at) > presenceRetention {
+				delete(p.renewed, id)
 			}
 		}
 	}
@@ -1498,6 +1524,12 @@ func (h *Hub) IssueCheck(ctx context.Context, c IssueCaller, in IssueCheckIn) (s
 	return updated, prog, nil
 }
 
+// askPollFirst and askPollMax bound how often a waiting IssueAsk reads its question.
+const (
+	askPollFirst = 500 * time.Millisecond
+	askPollMax   = 5 * time.Second
+)
+
 // IssueAsk files a question on the issue and routes it into Syre's unified Needs-You
 // question queue (desktop + phone), optionally waiting up to in.Wait for an answer.
 func (h *Hub) IssueAsk(ctx context.Context, c IssueCaller, in IssueAskIn) (*IssueAskOut, error) {
@@ -1578,15 +1610,20 @@ func (h *Hub) IssueAsk(ctx context.Context, c IssueCaller, in IssueAskIn) (*Issu
 		wait := min(in.Wait, 10*time.Minute)
 		deadline := time.NewTimer(wait)
 		defer deadline.Stop()
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
+		// The poll backs off: an answer within seconds is seen at once, and a wait of
+		// minutes reads the store every few seconds rather than twice a second.
+		poll := askPollFirst
+		tick := time.NewTimer(poll)
+		defer tick.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return out, nil
 			case <-deadline.C:
 				return out, nil
-			case <-ticker.C:
+			case <-tick.C:
+				poll = min(2*poll, askPollMax)
+				tick.Reset(poll)
 				q, qErr := h.store.GetQuestion(ctx, created.ID)
 				if qErr == nil && q.Status == store.QuestionAnswered && q.Answer != nil {
 					out.Answered = true

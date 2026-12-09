@@ -47,3 +47,21 @@ func TestProgressThrottleForgetsExpiredEntries(t *testing.T) {
 		t.Errorf("throttle = %v, want only the live entry", th.h.progressThrottle)
 	}
 }
+
+// Bus activity renews a session's external leases at most once per leaseRenewEvery.
+func TestLeaseRenewalIsDueOncePerInterval(t *testing.T) {
+	p := newIssuePresence()
+	now := time.Now().UTC()
+	if !p.renewDue("s1", now) {
+		t.Fatal("first call is not due")
+	}
+	if p.renewDue("s1", now.Add(leaseRenewEvery/2)) {
+		t.Error("due again inside the interval")
+	}
+	if !p.renewDue("s2", now) {
+		t.Error("another session is not due")
+	}
+	if !p.renewDue("s1", now.Add(leaseRenewEvery)) {
+		t.Error("not due after the interval")
+	}
+}

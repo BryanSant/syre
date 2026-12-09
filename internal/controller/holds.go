@@ -136,19 +136,31 @@ func textMentionsResource(text string, r *store.Resource) bool {
 		return false
 	}
 	lower := strings.ToLower(text)
-	if r.Name != "" {
-		re := regexp.MustCompile(`(^|[^a-z0-9_.-])` + regexp.QuoteMeta(strings.ToLower(r.Name)) + `($|[^a-z0-9_-])`)
-		if re.MatchString(lower) {
+	isDigit := func(b byte) bool { return '0' <= b && b <= '9' }
+	isNameByte := func(b byte) bool { return 'a' <= b && b <= 'z' || isDigit(b) || b == '_' || b == '-' }
+	// A name stands alone when no name byte (or a dot) precedes it and no name byte
+	// follows it: "postgres" in "stop postgres." but not in "postgresql" or "my.postgres".
+	if r.Name != "" && containsBounded(lower, strings.ToLower(r.Name),
+		func(b byte) bool { return isNameByte(b) || b == '.' }, isNameByte) {
+		return true
+	}
+	return r.Port > 0 && containsBounded(lower, strconv.Itoa(r.Port), isDigit, isDigit)
+}
+
+// containsBounded reports whether word occurs in s with neither the byte before it
+// matching joinsBefore nor the byte after it matching joinsAfter.
+func containsBounded(s, word string, joinsBefore, joinsAfter func(byte) bool) bool {
+	for from := 0; ; {
+		i := strings.Index(s[from:], word)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(word)
+		if (start == 0 || !joinsBefore(s[start-1])) && (end == len(s) || !joinsAfter(s[end])) {
 			return true
 		}
+		from = start + 1
 	}
-	if r.Port > 0 {
-		re := regexp.MustCompile(`(^|[^0-9])` + strconv.Itoa(r.Port) + `($|[^0-9])`)
-		if re.MatchString(lower) {
-			return true
-		}
-	}
-	return false
 }
 
 // holdError is the error an automatic action gets on a held scope. It tells the agent
