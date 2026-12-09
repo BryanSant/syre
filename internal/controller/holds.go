@@ -467,155 +467,247 @@ func analyzeCommand(cmd string) commandEffect {
 		head = head[i+1:]
 	}
 	head = strings.TrimSuffix(head, ".exe")
-	args := w[1:]
-	pos := positional(args)
-	svc := func(verb, name string) commandEffect {
-		name = strings.TrimSuffix(strings.Trim(name, `"'`), ".service")
-		if name == "" || name == "…" {
-			return commandEffect{intervention: true, verb: verb}
-		}
-		return commandEffect{intervention: true, verb: verb, resource: &store.Resource{Kind: "service", Name: name}}
-	}
+	c := commandLine{head: head, args: w[1:], pos: positional(w[1:])}
 	switch head {
 	case "systemctl":
-		if len(pos) >= 1 && serviceVerbs[strings.ToLower(pos[0])] {
-			if len(pos) >= 2 {
-				return svc(strings.ToLower(pos[0]), pos[1])
-			}
-			return commandEffect{intervention: true, verb: strings.ToLower(pos[0])}
-		}
-		if len(pos) >= 1 && (pos[0] == "reboot" || pos[0] == "poweroff" || pos[0] == "halt" || pos[0] == "suspend") {
-			return commandEffect{intervention: true, verb: pos[0]}
-		}
+		return c.systemctl()
 	case "service":
-		if len(pos) >= 2 && serviceVerbs[strings.ToLower(pos[1])] {
-			return svc(strings.ToLower(pos[1]), pos[0])
-		}
+		return c.service()
 	case "launchctl":
-		if len(pos) >= 1 {
-			switch v := strings.ToLower(pos[0]); v {
-			case "stop", "start", "kickstart", "bootout", "unload", "load", "kill", "bootstrap", "disable", "enable":
-				if len(pos) >= 2 {
-					name := pos[len(pos)-1]
-					if i := strings.LastIndex(name, "/"); i >= 0 {
-						name = name[i+1:]
-					}
-					name = strings.TrimSuffix(name, ".plist")
-					return commandEffect{intervention: true, verb: v, resource: &store.Resource{Kind: "service", Name: name}}
-				}
-				return commandEffect{intervention: true, verb: v}
-			}
-		}
+		return c.launchctl()
 	case "brew":
-		if len(pos) >= 2 && pos[0] == "services" && serviceVerbs[strings.ToLower(pos[1])] {
-			if len(pos) >= 3 {
-				return svc(strings.ToLower(pos[1]), pos[2])
-			}
-			return commandEffect{intervention: true, verb: strings.ToLower(pos[1])}
-		}
+		return c.brewServices()
 	case "sc", "net":
-		if len(pos) >= 2 {
-			switch v := strings.ToLower(pos[0]); v {
-			case "stop", "start", "pause", "continue":
-				return svc(v, pos[1])
-			}
-		}
+		return c.windowsService()
 	case "stop-service", "start-service", "restart-service", "suspend-service":
-		verb := strings.TrimSuffix(head, "-service")
-		name := ""
-		for i := 0; i < len(args); i++ {
-			if strings.EqualFold(args[i], "-name") && i+1 < len(args) {
-				name = args[i+1]
-				break
-			}
-		}
-		if name == "" && len(pos) > 0 {
-			name = pos[0]
-		}
-		return svc(verb, name)
+		return c.serviceCmdlet()
 	case "stop-process", "taskkill":
-		name := ""
-		for i := 0; i < len(args); i++ {
-			if (strings.EqualFold(args[i], "-name") || strings.EqualFold(args[i], "/im")) && i+1 < len(args) {
-				name = strings.TrimSuffix(args[i+1], ".exe")
-				break
-			}
-		}
-		if name != "" {
-			return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "process", Name: name}}
-		}
-		return commandEffect{intervention: true, verb: "kill"}
+		return c.stopProcess()
 	case "pkill", "killall":
-		if len(pos) >= 1 {
-			return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "process", Name: pos[len(pos)-1]}}
-		}
-		return commandEffect{intervention: true, verb: "kill"}
+		return c.killByName()
 	case "kill":
-		if len(pos) >= 1 {
-			if _, err := strconv.Atoi(pos[0]); err == nil {
-				return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "process", Name: "pid " + pos[0]}}
-			}
-		}
-		return commandEffect{intervention: true, verb: "kill"}
+		return c.killPID()
 	case "fuser":
-		for _, a := range pos {
-			p, _, _ := strings.Cut(a, "/")
-			if n, err := strconv.Atoi(p); err == nil && n > 0 {
-				return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "port", Port: n}}
-			}
-		}
+		return c.fuser()
 	case "docker", "podman", "nerdctl":
-		if len(pos) >= 1 {
-			v := strings.ToLower(pos[0])
-			if v == "container" && len(pos) >= 2 {
-				v, pos = strings.ToLower(pos[1]), pos[1:]
-			}
-			switch v {
-			case "stop", "kill", "restart", "rm", "start", "pause", "unpause":
-				if len(pos) >= 2 {
-					return commandEffect{intervention: true, verb: v, resource: &store.Resource{Kind: "container", Name: pos[1]}}
-				}
-				return commandEffect{intervention: true, verb: v}
-			case "compose":
-				if len(pos) >= 2 {
-					switch cv := strings.ToLower(pos[1]); cv {
-					case "down", "stop", "restart", "up", "kill", "rm":
-						if len(pos) >= 3 {
-							return commandEffect{intervention: true, verb: cv, resource: &store.Resource{Kind: "container", Name: pos[2]}}
-						}
-						return commandEffect{intervention: true, verb: cv}
-					}
-				}
-			}
-		}
+		return c.container()
 	case "docker-compose":
-		if len(pos) >= 1 {
-			switch cv := strings.ToLower(pos[0]); cv {
-			case "down", "stop", "restart", "up", "kill", "rm":
-				if len(pos) >= 2 {
-					return commandEffect{intervention: true, verb: cv, resource: &store.Resource{Kind: "container", Name: pos[1]}}
-				}
-				return commandEffect{intervention: true, verb: cv}
-			}
-		}
+		return composeEffect(c.pos)
 	case "nginx", "apachectl", "httpd", "caddy":
-		for i, a := range args {
-			if (a == "-s" || a == "-k") && i+1 < len(args) {
-				return commandEffect{intervention: true, verb: args[i+1], resource: &store.Resource{Kind: "service", Name: head}}
-			}
-		}
-		if len(pos) >= 1 && (pos[0] == "stop" || pos[0] == "reload" || pos[0] == "restart" || pos[0] == "graceful") {
-			return commandEffect{intervention: true, verb: pos[0], resource: &store.Resource{Kind: "service", Name: head}}
-		}
+		return c.webServer()
 	case "pg_ctl", "pg_ctlcluster":
-		for _, a := range pos {
-			switch a {
-			case "stop", "start", "restart", "reload":
-				return commandEffect{intervention: true, verb: a, resource: &store.Resource{Kind: "service", Name: "postgres"}}
-			}
-		}
+		return c.postgres()
 	case "shutdown", "reboot", "halt", "poweroff":
 		return commandEffect{intervention: true, verb: head}
+	}
+	return commandEffect{}
+}
+
+// commandLine is a terminal command as analyzeCommand reads it: the program name
+// (lowercased, without path or .exe), its arguments, and their non-flag words.
+type commandLine struct {
+	head string
+	args []string
+	pos  []string
+}
+
+// serviceEffect is an intervention of verb on the named service; on no service when
+// the name is empty or redacted.
+func serviceEffect(verb, name string) commandEffect {
+	name = strings.TrimSuffix(strings.Trim(name, `"'`), ".service")
+	if name == "" || name == "…" {
+		return commandEffect{intervention: true, verb: verb}
+	}
+	return commandEffect{intervention: true, verb: verb, resource: &store.Resource{Kind: "service", Name: name}}
+}
+
+// systemctl is a systemctl service verb on a unit, or a power verb.
+func (c commandLine) systemctl() commandEffect {
+	pos := c.pos
+	if len(pos) >= 1 && serviceVerbs[strings.ToLower(pos[0])] {
+		if len(pos) >= 2 {
+			return serviceEffect(strings.ToLower(pos[0]), pos[1])
+		}
+		return commandEffect{intervention: true, verb: strings.ToLower(pos[0])}
+	}
+	if len(pos) >= 1 && (pos[0] == "reboot" || pos[0] == "poweroff" || pos[0] == "halt" || pos[0] == "suspend") {
+		return commandEffect{intervention: true, verb: pos[0]}
+	}
+	return commandEffect{}
+}
+
+// service is `service <name> <verb>`.
+func (c commandLine) service() commandEffect {
+	if len(c.pos) >= 2 && serviceVerbs[strings.ToLower(c.pos[1])] {
+		return serviceEffect(strings.ToLower(c.pos[1]), c.pos[0])
+	}
+	return commandEffect{}
+}
+
+// launchctl is a launchctl verb on a launchd job, named by its label or plist.
+func (c commandLine) launchctl() commandEffect {
+	pos := c.pos
+	if len(pos) == 0 {
+		return commandEffect{}
+	}
+	switch v := strings.ToLower(pos[0]); v {
+	case "stop", "start", "kickstart", "bootout", "unload", "load", "kill", "bootstrap", "disable", "enable":
+		if len(pos) >= 2 {
+			name := pos[len(pos)-1]
+			if i := strings.LastIndex(name, "/"); i >= 0 {
+				name = name[i+1:]
+			}
+			name = strings.TrimSuffix(name, ".plist")
+			return commandEffect{intervention: true, verb: v, resource: &store.Resource{Kind: "service", Name: name}}
+		}
+		return commandEffect{intervention: true, verb: v}
+	}
+	return commandEffect{}
+}
+
+// brewServices is `brew services <verb> <name>`.
+func (c commandLine) brewServices() commandEffect {
+	pos := c.pos
+	if len(pos) >= 2 && pos[0] == "services" && serviceVerbs[strings.ToLower(pos[1])] {
+		if len(pos) >= 3 {
+			return serviceEffect(strings.ToLower(pos[1]), pos[2])
+		}
+		return commandEffect{intervention: true, verb: strings.ToLower(pos[1])}
+	}
+	return commandEffect{}
+}
+
+// windowsService is `sc` or `net` stop, start, pause or continue on a service.
+func (c commandLine) windowsService() commandEffect {
+	if len(c.pos) >= 2 {
+		switch v := strings.ToLower(c.pos[0]); v {
+		case "stop", "start", "pause", "continue":
+			return serviceEffect(v, c.pos[1])
+		}
+	}
+	return commandEffect{}
+}
+
+// serviceCmdlet is a PowerShell *-Service cmdlet on the service its -Name or first
+// word names.
+func (c commandLine) serviceCmdlet() commandEffect {
+	verb := strings.TrimSuffix(c.head, "-service")
+	name := ""
+	for i := 0; i < len(c.args); i++ {
+		if strings.EqualFold(c.args[i], "-name") && i+1 < len(c.args) {
+			name = c.args[i+1]
+			break
+		}
+	}
+	if name == "" && len(c.pos) > 0 {
+		name = c.pos[0]
+	}
+	return serviceEffect(verb, name)
+}
+
+// stopProcess is Stop-Process or taskkill on the process its -Name or /IM names.
+func (c commandLine) stopProcess() commandEffect {
+	name := ""
+	for i := 0; i < len(c.args); i++ {
+		if (strings.EqualFold(c.args[i], "-name") || strings.EqualFold(c.args[i], "/im")) && i+1 < len(c.args) {
+			name = strings.TrimSuffix(c.args[i+1], ".exe")
+			break
+		}
+	}
+	if name != "" {
+		return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "process", Name: name}}
+	}
+	return commandEffect{intervention: true, verb: "kill"}
+}
+
+// killByName is pkill or killall on the process its last word names.
+func (c commandLine) killByName() commandEffect {
+	if len(c.pos) >= 1 {
+		return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "process", Name: c.pos[len(c.pos)-1]}}
+	}
+	return commandEffect{intervention: true, verb: "kill"}
+}
+
+// killPID is kill on the pid its first word names.
+func (c commandLine) killPID() commandEffect {
+	if len(c.pos) >= 1 {
+		if _, err := strconv.Atoi(c.pos[0]); err == nil {
+			return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "process", Name: "pid " + c.pos[0]}}
+		}
+	}
+	return commandEffect{intervention: true, verb: "kill"}
+}
+
+// fuser is fuser on the first port it names (`8080/tcp`).
+func (c commandLine) fuser() commandEffect {
+	for _, a := range c.pos {
+		p, _, _ := strings.Cut(a, "/")
+		if n, err := strconv.Atoi(p); err == nil && n > 0 {
+			return commandEffect{intervention: true, verb: "kill", resource: &store.Resource{Kind: "port", Port: n}}
+		}
+	}
+	return commandEffect{}
+}
+
+// container is a docker, podman or nerdctl container verb (with or without
+// `container`), or their compose subcommand.
+func (c commandLine) container() commandEffect {
+	pos := c.pos
+	if len(pos) == 0 {
+		return commandEffect{}
+	}
+	v := strings.ToLower(pos[0])
+	if v == "container" && len(pos) >= 2 {
+		v, pos = strings.ToLower(pos[1]), pos[1:]
+	}
+	switch v {
+	case "stop", "kill", "restart", "rm", "start", "pause", "unpause":
+		if len(pos) >= 2 {
+			return commandEffect{intervention: true, verb: v, resource: &store.Resource{Kind: "container", Name: pos[1]}}
+		}
+		return commandEffect{intervention: true, verb: v}
+	case "compose":
+		return composeEffect(pos[1:])
+	}
+	return commandEffect{}
+}
+
+// composeEffect is a compose verb (pos[0]) on the service pos[1] names.
+func composeEffect(pos []string) commandEffect {
+	if len(pos) == 0 {
+		return commandEffect{}
+	}
+	switch cv := strings.ToLower(pos[0]); cv {
+	case "down", "stop", "restart", "up", "kill", "rm":
+		if len(pos) >= 2 {
+			return commandEffect{intervention: true, verb: cv, resource: &store.Resource{Kind: "container", Name: pos[1]}}
+		}
+		return commandEffect{intervention: true, verb: cv}
+	}
+	return commandEffect{}
+}
+
+// webServer is a web server's -s/-k signal or stop, reload, restart or graceful verb,
+// on the server itself.
+func (c commandLine) webServer() commandEffect {
+	for i, a := range c.args {
+		if (a == "-s" || a == "-k") && i+1 < len(c.args) {
+			return commandEffect{intervention: true, verb: c.args[i+1], resource: &store.Resource{Kind: "service", Name: c.head}}
+		}
+	}
+	if len(c.pos) >= 1 && (c.pos[0] == "stop" || c.pos[0] == "reload" || c.pos[0] == "restart" || c.pos[0] == "graceful") {
+		return commandEffect{intervention: true, verb: c.pos[0], resource: &store.Resource{Kind: "service", Name: c.head}}
+	}
+	return commandEffect{}
+}
+
+// postgres is pg_ctl or pg_ctlcluster stop, start, restart or reload.
+func (c commandLine) postgres() commandEffect {
+	for _, a := range c.pos {
+		switch a {
+		case "stop", "start", "restart", "reload":
+			return commandEffect{intervention: true, verb: a, resource: &store.Resource{Kind: "service", Name: "postgres"}}
+		}
 	}
 	return commandEffect{}
 }
