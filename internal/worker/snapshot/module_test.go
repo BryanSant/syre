@@ -53,6 +53,21 @@ func sourceRepo(t *testing.T) (dir, head string) {
 	return dir, git(t, dir, "rev-parse", "HEAD")
 }
 
+// Hub-sent operation ids name bundle files: one that leaves the bundle folder is refused.
+func TestOperationIDsThatLeaveTheBundleFolderAreRefused(t *testing.T) {
+	m := &Module{host: fakeHost{state: t.TempDir(), root: t.TempDir()}}
+	bad := "../../escape"
+	if res := m.pull(context.Background(), protocol.SnapshotPull{PullID: bad, Checkout: t.TempDir()}); !strings.Contains(res.Error, "operation id") || res.Gone {
+		t.Fatalf("pull: %+v", res)
+	}
+	if res := m.capture(context.Background(), bad, protocol.SnapshotCaptureRepo{Repo: "a", Dir: t.TempDir()}); !strings.Contains(res.Error, "operation id") {
+		t.Fatalf("capture: %+v", res)
+	}
+	if err := m.fetch(context.Background(), bad, t.TempDir(), protocol.SnapshotBundle{}); err == nil || !strings.Contains(err.Error(), "operation id") {
+		t.Fatalf("fetch: %v", err)
+	}
+}
+
 // A restore that fails at a later repo still says where a reused checkout's uncommitted
 // work was stashed: the reused checkout is not put back.
 func TestCheckoutsAbortKeepsAReusedCheckoutsStash(t *testing.T) {

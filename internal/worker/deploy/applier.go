@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -563,6 +564,10 @@ func validateApply(root string, p protocol.DeployApply) (envDir, error) {
 	if !validSegment(p.ReleaseDir) {
 		return envDir{}, fmt.Errorf("release directory %q is not a plain name", p.ReleaseDir)
 	}
+	// The release's sid goes into its units' Environment= line (unitFile).
+	if !releaseSID.MatchString(p.ReleaseSID) {
+		return envDir{}, fmt.Errorf("release sid %q is not a plain id", p.ReleaseSID)
+	}
 	if p.Previous != nil && p.Previous.ReleaseDir != "" && !validSegment(p.Previous.ReleaseDir) {
 		return envDir{}, fmt.Errorf("previous release directory %q is not a plain name", p.Previous.ReleaseDir)
 	}
@@ -615,6 +620,10 @@ func validateApply(root string, p protocol.DeployApply) (envDir, error) {
 	}
 	return e, errors.Join(errs...)
 }
+
+// releaseSID is a release's short id: nothing a unit file line would read as a
+// separator, a quote, an escape, a specifier or a new line.
+var releaseSID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // hasManifest reports whether release rel is laid out completely in e.
 func hasManifest(e envDir, rel string) bool {

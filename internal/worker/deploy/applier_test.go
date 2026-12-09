@@ -579,6 +579,18 @@ func TestReapplyingTheRunningReleaseIsANoOp(t *testing.T) {
 	}
 }
 
+// The release sid goes into a unit file line: a new line in it would add directives.
+func TestValidateApplyRefusesAnUnsafeReleaseSID(t *testing.T) {
+	p := protocol.DeployApply{DeployID: "d1", Project: "Factory", Environment: "staging", ReleaseDir: "rl1",
+		Services: []protocol.DeployService{{Name: "api", Kind: protocol.ServiceCompose}}}
+	for _, sid := range []string{"", "rl1\nExecStartPre=/bin/sh -c evil", "rl 1", "rl%n"} {
+		p.ReleaseSID = sid
+		if _, err := validateApply(t.TempDir(), p); err == nil || !strings.Contains(err.Error(), "release sid") {
+			t.Errorf("sid %q: %v", sid, err)
+		}
+	}
+}
+
 func TestSecretsLaidOut(t *testing.T) {
 	e := envDir{dir: t.TempDir()}
 	p := protocol.DeployApply{ReleaseDir: "rl1", Services: []protocol.DeployService{

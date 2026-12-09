@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/hublink"
@@ -131,6 +132,11 @@ func (m *Module) onApply(ctx context.Context, env protocol.Envelope) {
 		refuse(msg)
 		return
 	}
+	// The application id names its plan directory (apply).
+	if err := gitutil.ValidatePathSegment(p.ApplicationID); err != nil {
+		refuse("application id: " + err.Error())
+		return
+	}
 	if msg := m.host.Refusal(protocol.WorkDeploy); msg != "" {
 		m.logger.Info("refused a runbook", "application", p.ApplicationSID, "reason", msg)
 		refuse(msg)
@@ -167,7 +173,7 @@ func (m *Module) apply(ctx context.Context, p protocol.RunbookApply) protocol.Ru
 	}()
 	// Tofu plans of a plan pass wait under plans/<application> for its apply.
 	m.sweepPlans()
-	plans := filepath.Join(m.cfg.Root, plansDir, filepath.Base(p.ApplicationID))
+	plans := filepath.Join(m.cfg.Root, plansDir, p.ApplicationID)
 	if err := os.MkdirAll(plans, 0o700); err != nil {
 		return fail("could not make the plan directory: " + err.Error())
 	}

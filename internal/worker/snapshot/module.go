@@ -99,6 +99,9 @@ func (m *Module) capture(ctx context.Context, opID string, r protocol.SnapshotCa
 		out.Error = err.Error()
 		return out
 	}
+	if err := validOpID(opID); err != nil {
+		return fail(err)
+	}
 	dir, err := m.host.ValidateDir(r.Dir)
 	if err != nil {
 		return fail(err)
@@ -152,6 +155,14 @@ func (m *Module) Record(rec protocol.TurnSnapshot) {
 	m.host.Send(protocol.MsgSnapshotTurn, rec)
 }
 
+// validOpID checks a hub-sent pull or restore id, which names a bundle file in tmpDir.
+func validOpID(id string) error {
+	if err := gitutil.ValidatePathSegment(id); err != nil {
+		return fmt.Errorf("operation id: %w", err)
+	}
+	return nil
+}
+
 // tmpDir is where bundles are written and downloaded.
 func (m *Module) tmpDir() (string, error) {
 	dir := filepath.Join(m.host.StateDir(), Dir, ".tmp")
@@ -179,6 +190,9 @@ func (m *Module) onPull(ctx context.Context, env protocol.Envelope) {
 
 // pull bundles the pull's refs and puts the bundle into the hub's blob store.
 func (m *Module) pull(ctx context.Context, p protocol.SnapshotPull) protocol.SnapshotPushed {
+	if err := validOpID(p.PullID); err != nil {
+		return protocol.SnapshotPushed{Error: err.Error()}
+	}
 	dir, err := m.host.ValidateDir(p.Checkout)
 	if err != nil {
 		return protocol.SnapshotPushed{Gone: true, Error: err.Error()}
@@ -576,6 +590,9 @@ func (m *Module) source(ctx context.Context, r protocol.SnapshotRestoreRepo) (st
 
 // fetch downloads a bundle of the hub's and fetches it into dir.
 func (m *Module) fetch(ctx context.Context, opID, dir string, b protocol.SnapshotBundle) error {
+	if err := validOpID(opID); err != nil {
+		return err
+	}
 	tmp, err := m.tmpDir()
 	if err != nil {
 		return err

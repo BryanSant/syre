@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -207,6 +210,49 @@ func TestApplyRefusesBeforeAnyStep(t *testing.T) {
 	res = Apply(context.Background(), h, steps[:1], nil, nil)
 	if !strings.Contains(res.Error, "was not sent") {
 		t.Fatalf("missing script: %+v", res)
+	}
+	// A step's name names its plan files: one that leaves the plan directory is refused.
+	escape := []protocol.RunbookStep{step("../../escape", "has:one", "one.sh")}
+	res = Apply(context.Background(), h, escape, scripts, nil)
+	if res.Outcome != protocol.RunbookFailed || !strings.Contains(res.Error, "step name") || len(h.ran) != 0 {
+		t.Fatalf("escaping step name: %+v ran %v", res, h.ran)
+	}
+}
+
+type refusalHost struct{ send func(string, any) }
+
+func (h refusalHost) Send(msgType string, payload any) { h.send(msgType, payload) }
+func (refusalHost) Refusal(string) string              { return "" }
+
+// The application id names its plan directory: ".." would make it the runbooks root,
+// which the apply then removes.
+func TestOnApplyRefusesAnUnsafeApplicationID(t *testing.T) {
+	root := t.TempDir()
+	keep := filepath.Join(root, "keep")
+	if err := os.WriteFile(keep, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sent []protocol.RunbookResult
+	m := &Module{cfg: Config{Root: filepath.Join(root, "runbooks"), Refusal: func() string { return "" }},
+		host: refusalHost{send: func(_ string, p any) {
+			if r, ok := p.(protocol.RunbookResult); ok {
+				sent = append(sent, r)
+			}
+		}}, logger: slog.New(slog.DiscardHandler), apps: map[string]bool{}, proofs: map[string]bool{}}
+	raw, err := protocol.NewEnvelope(protocol.MsgRunbookApply, "", protocol.RunbookApply{ApplicationID: ".."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := protocol.DecodeEnvelope(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.onApply(context.Background(), env)
+	if len(sent) != 1 || sent[0].Outcome != protocol.RunbookFailed || !strings.Contains(sent[0].Error, "application id") {
+		t.Fatalf("sent %+v", sent)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal(err)
 	}
 }
 

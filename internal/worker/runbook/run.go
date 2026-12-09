@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/runbook/spec"
 	"github.com/BryanSant/syre/internal/worker/redact"
@@ -87,6 +88,10 @@ func VerifyScripts(steps []protocol.RunbookStep, scripts []protocol.RunbookScrip
 		paths = append(paths, s.Path)
 	}
 	for _, st := range steps {
+		// A step's name names its kept plan files (planFileName).
+		if err := gitutil.ValidatePathSegment(st.Name); err != nil {
+			return fmt.Errorf("step name: %w", err)
+		}
 		switch st.Kind {
 		case protocol.RunbookStepTofu:
 			if st.Tofu == nil || !slices.ContainsFunc(paths, func(p string) bool { return spec.InDir(p, st.Tofu.Dir) }) {
