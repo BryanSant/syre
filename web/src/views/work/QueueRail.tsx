@@ -124,9 +124,8 @@ function labeledIssue(item: QueueItem): LabeledIssue {
   };
 }
 
-interface ChildLineProps {
-  line: StoryLine;
-  activeId: string;
+/** What every queue line reads and calls, handed down the tree as one object. */
+interface LineContext {
   isChildrenCollapsed: (l: StoryLine) => boolean;
   toggleChildren: (key: string, ev: MouseEvent) => void;
   spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
@@ -136,17 +135,61 @@ interface ChildLineProps {
   onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
 }
 
-function QueueChildrenTree(props: {
-  lines: readonly StoryLine[];
-  activeId: string;
-  isChildrenCollapsed: (l: StoryLine) => boolean;
-  toggleChildren: (key: string, ev: MouseEvent) => void;
-  spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
-  isChildActive: (c: StoryLine) => boolean;
-  onOpenLine: (l: StoryLine) => void;
-  onOpenDecision: (l: StoryLine) => void;
-  onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
-}) {
+/** A top-level line also reads the view, the open tab and its machine. */
+interface TopLineContext extends LineContext {
+  view: () => QueueView;
+  activeId: () => string;
+  focusedSub: (sessionId: string) => string | null;
+  osIcon: (l: StoryLine) => string;
+  osTip: (l: StoryLine) => MachineOsTooltip;
+  /** Opens the session the line's conversation went on in (StoryLine.continuedIn). */
+  onOpenContinued: (l: StoryLine) => void;
+}
+
+/** The elapsed time at a line's end, when it has one. */
+function LineElapsed(props: { line: StoryLine }) {
+  return (
+    <Show when={props.line.elapsed}>
+      {(el) => (
+        <span class="sy-queue-elapsed font-mono-ide" data-testid="line-elapsed">
+          {el()}
+        </span>
+      )}
+    </Show>
+  );
+}
+
+/** "→ Decisions" on a line that is asking. */
+function LineAsk(props: { line: StoryLine; ctx: LineContext }) {
+  return (
+    <Show when={props.line.state === 'asking'}>
+      <button
+        type="button"
+        class="sy-focusable sy-queue-ask"
+        data-testid="line-decisions"
+        aria-label={`Decisions: ${props.line.title}`}
+        onClick={() => props.ctx.onOpenDecision(props.line)}
+      >
+        → Decisions
+      </button>
+    </Show>
+  );
+}
+
+/**
+ * A line's children. The children it shuts with stay showing while it shuts: the last
+ * child to go, or all of them when the row is collapsed, shrink out with the region, once.
+ */
+function LineChildren(props: { line: StoryLine; collapsed: boolean; ctx: LineContext }) {
+  const children = () => props.line.children ?? [];
+  return (
+    <Collapse when={!props.collapsed && children().length > 0 && children()}>
+      {(shown) => <QueueChildrenTree lines={shown()} ctx={props.ctx} />}
+    </Collapse>
+  );
+}
+
+function QueueChildrenTree(props: { lines: readonly StoryLine[]; ctx: LineContext }) {
   const sections = createMemo(() => childSections(props.lines));
   const hdrId = `sy-queue-sec-${createUniqueId()}`;
 
@@ -164,17 +207,7 @@ function QueueChildrenTree(props: {
             >
               <PresenceList each={sec().lines} keyOf={(c) => c.key} flipId={(c) => c.key} gap={0.25}>
                 {(c) => (
-                  <QueueChildLine
-                    line={c()}
-                    activeId={props.activeId}
-                    isChildrenCollapsed={props.isChildrenCollapsed}
-                    toggleChildren={props.toggleChildren}
-                    spinnerDetailFor={props.spinnerDetailFor}
-                    isChildActive={props.isChildActive}
-                    onOpenLine={props.onOpenLine}
-                    onOpenDecision={props.onOpenDecision}
-                    onLineContextMenu={props.onLineContextMenu}
-                  />
+                  <QueueChildLine line={c()} ctx={props.ctx} />
                 )}
               </PresenceList>
             </ul>
@@ -185,9 +218,9 @@ function QueueChildrenTree(props: {
   );
 }
 
-function QueueChildLine(props: ChildLineProps) {
+function QueueChildLine(props: { line: StoryLine; ctx: LineContext }) {
   const children = () => props.line.children ?? [];
-  const collapsed = () => props.isChildrenCollapsed(props.line);
+  const collapsed = () => props.ctx.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
   const subtitle = () => lineSubtitle(props.line, collapsed());
   /** A named server's command line, which its tooltip shows under the name. */
@@ -201,14 +234,14 @@ function QueueChildLine(props: ChildLineProps) {
       <div
         class={[
           'sy-queue-line sy-queue-child-line',
-          { 'sy-queue-active': props.isChildActive(props.line) },
+          { 'sy-queue-active': props.ctx.isChildActive(props.line) },
         ]}
         data-work-item={props.line.sid}
         data-state={props.line.state}
         data-node={props.line.nodeId ?? undefined}
         data-node-kind={props.line.nodeKind ?? undefined}
         data-testid="child-line"
-        onContextMenu={(ev) => props.onLineContextMenu(props.line, ev)}
+        onContextMenu={(ev) => props.ctx.onLineContextMenu(props.line, ev)}
       >
         <Show
           when={children().length > 0}
@@ -219,15 +252,15 @@ function QueueChildLine(props: ChildLineProps) {
             expanded={!collapsed()}
             aria-label={childCount()}
             data-testid="children-toggle"
-            onClick={(ev) => props.toggleChildren(props.line.key, ev)}
+            onClick={(ev) => props.ctx.toggleChildren(props.line.key, ev)}
           />
         </Show>
         <button
           type="button"
           class="sy-focusable sy-queue-open sy-queue-child-open"
-          aria-current={props.isChildActive(props.line) ? 'true' : undefined}
+          aria-current={props.ctx.isChildActive(props.line) ? 'true' : undefined}
           disabled={!props.line.item}
-          onClick={() => props.onOpenLine(props.line)}
+          onClick={() => props.ctx.onOpenLine(props.line)}
         >
           <Show
             when={props.line.nodeKind !== 'shell' && props.line.nodeKind !== 'server'}
@@ -265,7 +298,7 @@ function QueueChildLine(props: ChildLineProps) {
               coarse={props.line.coarse}
               tps={props.line.tps}
               size={22}
-              detail={props.spinnerDetailFor(props.line)}
+              detail={props.ctx.spinnerDetailFor(props.line)}
               fading={props.line.doneFading}
             />
           </Show>
@@ -308,74 +341,25 @@ function QueueChildLine(props: ChildLineProps) {
               </Tooltip>
             </Show>
           </span>
-          <Show when={props.line.elapsed}>
-            {(el) => (
-              <span class="sy-queue-elapsed font-mono-ide" data-testid="line-elapsed">
-                {el()}
-              </span>
-            )}
-          </Show>
+          <LineElapsed line={props.line} />
         </button>
-        <Show when={props.line.state === 'asking'}>
-          <button
-            type="button"
-            class="sy-focusable sy-queue-ask"
-            data-testid="line-decisions"
-            aria-label={`Decisions: ${props.line.title}`}
-            onClick={() => props.onOpenDecision(props.line)}
-          >
-            → Decisions
-          </button>
-        </Show>
+        <LineAsk line={props.line} ctx={props.ctx} />
       </div>
-      {/* The children it shuts with stay showing while it shuts: the last child to go, or
-          all of them when the row is collapsed, shrink out with the region, once. */}
-      <Collapse when={!collapsed() && children().length > 0 && children()}>
-        {(shown) => (
-          <QueueChildrenTree
-            lines={shown()}
-            activeId={props.activeId}
-            isChildrenCollapsed={props.isChildrenCollapsed}
-            toggleChildren={props.toggleChildren}
-            spinnerDetailFor={props.spinnerDetailFor}
-            isChildActive={props.isChildActive}
-            onOpenLine={props.onOpenLine}
-            onOpenDecision={props.onOpenDecision}
-            onLineContextMenu={props.onLineContextMenu}
-          />
-        )}
-      </Collapse>
+      <LineChildren line={props.line} collapsed={collapsed()} ctx={props.ctx} />
     </>
   );
 }
 
-interface TopLineProps {
-  line: StoryLine;
-  view: QueueView;
-  activeId: string;
-  focusedSub: (sessionId: string) => string | null;
-  osIcon: (l: StoryLine) => string;
-  osTip: (l: StoryLine) => MachineOsTooltip;
-  isChildrenCollapsed: (l: StoryLine) => boolean;
-  toggleChildren: (key: string, ev: MouseEvent) => void;
-  spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
-  isChildActive: (c: StoryLine) => boolean;
-  onOpenLine: (l: StoryLine) => void;
-  onOpenDecision: (l: StoryLine) => void;
-  /** Opens the session the line's conversation went on in (StoryLine.continuedIn). */
-  onOpenContinued: (l: StoryLine) => void;
-  onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
-}
-
-function QueueLine(props: TopLineProps) {
-  const isActive = () => props.activeId === props.line.id && !props.focusedSub(props.line.id);
+function QueueLine(props: { line: StoryLine; ctx: TopLineContext }) {
+  const isActive = () =>
+    props.ctx.activeId() === props.line.id && !props.ctx.focusedSub(props.line.id);
   // The machine's load ticks every few seconds; the tooltip changes only when its words do.
-  const tip = createMemo(() => props.osTip(props.line), {
+  const tip = createMemo(() => props.ctx.osTip(props.line), {
     equals: (a, b) => a.title === b.title && a.body === b.body,
   });
-  const icon = createMemo(() => props.osIcon(props.line));
+  const icon = createMemo(() => props.ctx.osIcon(props.line));
   const children = () => props.line.children ?? [];
-  const collapsed = () => props.isChildrenCollapsed(props.line);
+  const collapsed = () => props.ctx.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
   const subtitle = () => lineSubtitle(props.line, collapsed());
 
@@ -385,7 +369,7 @@ function QueueLine(props: TopLineProps) {
         class={['sy-queue-line', { 'sy-queue-active': isActive() }]}
         data-work-item={props.line.sid}
         data-state={props.line.state}
-        onContextMenu={(ev) => props.onLineContextMenu(props.line, ev)}
+        onContextMenu={(ev) => props.ctx.onLineContextMenu(props.line, ev)}
       >
         <Show
           when={children().length > 0}
@@ -397,7 +381,7 @@ function QueueLine(props: TopLineProps) {
               expanded={!collapsed()}
               aria-label={childCount()}
               data-testid="children-toggle"
-              onClick={(ev) => props.toggleChildren(props.line.key, ev)}
+              onClick={(ev) => props.ctx.toggleChildren(props.line.key, ev)}
             />
           </Tooltip>
         </Show>
@@ -406,7 +390,7 @@ function QueueLine(props: TopLineProps) {
           class="sy-focusable sy-queue-open"
           aria-current={isActive() ? 'true' : undefined}
           disabled={!props.line.item}
-          onClick={() => props.onOpenLine(props.line)}
+          onClick={() => props.ctx.onOpenLine(props.line)}
         >
           <Tooltip title={tip().title} text={tip().body}>
             <span class="sy-queue-os" data-testid="live-os">
@@ -426,7 +410,7 @@ function QueueLine(props: TopLineProps) {
             agentMark={true}
             coarse={props.line.coarse}
             tps={props.line.tps}
-            detail={props.spinnerDetailFor(props.line)}
+            detail={props.ctx.spinnerDetailFor(props.line)}
             fading={props.line.doneFading}
           />
           <span class="flex-1 min-w-0 flex flex-col">
@@ -435,7 +419,7 @@ function QueueLine(props: TopLineProps) {
                 {props.line.title}
               </span>
             </Tooltip>
-            <Show when={props.view === 'machine' && props.line.project}>
+            <Show when={props.ctx.view() === 'machine' && props.line.project}>
               <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">
                 {props.line.project}
               </span>
@@ -463,54 +447,22 @@ function QueueLine(props: TopLineProps) {
               </span>
             </Tooltip>
           </span>
-          <Show when={props.line.elapsed}>
-            {(el) => (
-              <span class="sy-queue-elapsed font-mono-ide" data-testid="line-elapsed">
-                {el()}
-              </span>
-            )}
-          </Show>
+          <LineElapsed line={props.line} />
         </button>
-        <Show when={props.line.state === 'asking'}>
-          <button
-            type="button"
-            class="sy-focusable sy-queue-ask"
-            data-testid="line-decisions"
-            aria-label={`Decisions: ${props.line.title}`}
-            onClick={() => props.onOpenDecision(props.line)}
-          >
-            → Decisions
-          </button>
-        </Show>
+        <LineAsk line={props.line} ctx={props.ctx} />
         <Show when={props.line.continuedIn && (props.line.state === 'idle' || props.line.state === 'done')}>
           <button
             type="button"
             class="sy-focusable sy-queue-ask"
             data-testid="line-continued"
             aria-label={`Open the session it continued in: ${props.line.continuedIn?.title ?? ''}`}
-            onClick={() => props.onOpenContinued(props.line)}
+            onClick={() => props.ctx.onOpenContinued(props.line)}
           >
             → Continued
           </button>
         </Show>
       </div>
-      {/* The children it shuts with stay showing while it shuts: the last child to go, or
-          all of them when the row is collapsed, shrink out with the region, once. */}
-      <Collapse when={!collapsed() && children().length > 0 && children()}>
-        {(shown) => (
-          <QueueChildrenTree
-            lines={shown()}
-            activeId={props.activeId}
-            isChildrenCollapsed={props.isChildrenCollapsed}
-            toggleChildren={props.toggleChildren}
-            spinnerDetailFor={props.spinnerDetailFor}
-            isChildActive={props.isChildActive}
-            onOpenLine={props.onOpenLine}
-            onOpenDecision={props.onOpenDecision}
-            onLineContextMenu={props.onLineContextMenu}
-          />
-        )}
-      </Collapse>
+      <LineChildren line={props.line} collapsed={collapsed()} ctx={props.ctx} />
     </>
   );
 }
@@ -787,6 +739,22 @@ export function QueueRail(props: QueueRailProps) {
     return formatMachineOsTooltip(w, h, l.agent, active);
   };
 
+  const lineCtx: TopLineContext = {
+    view: () => view(),
+    activeId: () => props.activeId ?? '',
+    focusedSub,
+    osIcon,
+    osTip,
+    isChildrenCollapsed,
+    toggleChildren,
+    spinnerDetailFor,
+    isChildActive,
+    onOpenLine: openLine,
+    onOpenDecision: openDecision,
+    onOpenContinued: openContinued,
+    onLineContextMenu,
+  };
+
   const formatBadgeCount = (n: number) => n.toLocaleString('en-US');
 
   const openScoreboard = (g: StoryGroup, category: ScoreboardCategory) => {
@@ -1054,22 +1022,7 @@ export function QueueRail(props: QueueRailProps) {
                         reset={() => view()}
                       >
                         {(l) => (
-                          <QueueLine
-                            line={l()}
-                            view={view()}
-                            activeId={props.activeId ?? ''}
-                            focusedSub={focusedSub}
-                            osIcon={osIcon}
-                            osTip={osTip}
-                            isChildrenCollapsed={isChildrenCollapsed}
-                            toggleChildren={toggleChildren}
-                            spinnerDetailFor={spinnerDetailFor}
-                            isChildActive={isChildActive}
-                            onOpenLine={openLine}
-                            onOpenDecision={openDecision}
-                            onOpenContinued={openContinued}
-                            onLineContextMenu={onLineContextMenu}
-                          />
+                          <QueueLine line={l()} ctx={lineCtx} />
                         )}
                       </PresenceList>
 
@@ -1098,22 +1051,7 @@ export function QueueRail(props: QueueRailProps) {
                                 reset={() => view()}
                               >
                                 {(l) => (
-                                  <QueueLine
-                                    line={l()}
-                                    view={view()}
-                                    activeId={props.activeId ?? ''}
-                                    focusedSub={focusedSub}
-                                    osIcon={osIcon}
-                                    osTip={osTip}
-                                    isChildrenCollapsed={isChildrenCollapsed}
-                                    toggleChildren={toggleChildren}
-                                    spinnerDetailFor={spinnerDetailFor}
-                                    isChildActive={isChildActive}
-                                    onOpenLine={openLine}
-                                    onOpenDecision={openDecision}
-                                    onOpenContinued={openContinued}
-                                    onLineContextMenu={onLineContextMenu}
-                                  />
+                                  <QueueLine line={l()} ctx={lineCtx} />
                                 )}
                               </PresenceList>
                             </ul>
@@ -1131,22 +1069,7 @@ export function QueueRail(props: QueueRailProps) {
                       >
                         {(l) => (
                           <div style={{ opacity: l().opacity }}>
-                            <QueueLine
-                              line={l()}
-                              view={view()}
-                              activeId={props.activeId ?? ''}
-                              focusedSub={focusedSub}
-                              osIcon={osIcon}
-                              osTip={osTip}
-                              isChildrenCollapsed={isChildrenCollapsed}
-                              toggleChildren={toggleChildren}
-                              spinnerDetailFor={spinnerDetailFor}
-                              isChildActive={isChildActive}
-                              onOpenLine={openLine}
-                              onOpenDecision={openDecision}
-                              onOpenContinued={openContinued}
-                              onLineContextMenu={onLineContextMenu}
-                            />
+                            <QueueLine line={l()} ctx={lineCtx} />
                           </div>
                         )}
                       </PresenceList>
