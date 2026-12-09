@@ -98,51 +98,49 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	if req.Offset < 0 {
 		req.Offset = 0
 	}
-	if !validInspectKind(req.Kind) {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
-	}
-	if req.Kind == protocol.InspectKindEvents {
+	switch req.Kind {
+	case protocol.InspectKindEvents:
 		return s.inspectEvents(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindAudit {
+	case protocol.InspectKindAudit:
 		return s.inspectAudit(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindProfile {
+	case protocol.InspectKindProfile:
 		return s.inspectProfile(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindAttempts {
+	case protocol.InspectKindAttempts:
 		return s.inspectAttempts(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindRules {
+	case protocol.InspectKindRules:
 		return s.inspectRules(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindPipeline {
+	case protocol.InspectKindPipeline:
 		return s.inspectPipeline(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindDeploy {
+	case protocol.InspectKindDeploy:
 		return s.inspectDeploy(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindIncident {
+	case protocol.InspectKindIncident:
 		return s.inspectIncident(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindSnapshot {
+	case protocol.InspectKindSnapshot:
 		return s.inspectSnapshot(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindBlame {
+	case protocol.InspectKindBlame:
 		return s.inspectBlame(ctx, req)
-	}
-	if req.Kind == protocol.InspectKindRunbook {
+	case protocol.InspectKindRunbook:
 		return s.inspectRunbook(ctx, req)
+	case protocol.InspectKindPlacement, protocol.InspectKindResult, protocol.InspectKindDigest, protocol.InspectKindTranscript,
+		protocol.InspectKindDiff, protocol.InspectKindDiffStat, protocol.InspectKindFile, protocol.InspectKindStderr, protocol.InspectKindLog:
+		return s.inspectRun(ctx, req)
 	}
+	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
+}
+
+// noRun is the failure for a run artifact of an issue that never ran.
+var noRun = &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
+
+// inspectRun answers the kinds about one run of an issue or task: its placement,
+// result, digest and transcript from the hub; its diff, files, stderr and log from the
+// daemon that ran it.
+func (s *FleetService) inspectRun(ctx context.Context, req InspectRequest) (InspectResult, error) {
 	if req.Target == "" {
 		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
 	}
 	task, issueID, err := s.resolveInspectTarget(ctx, req.Target)
 	if err != nil {
 		return InspectResult{}, err
-	}
-	if req.Kind == protocol.InspectKindPlacement {
-		return s.inspectPlacement(ctx, req, task, issueID)
 	}
 	res := InspectResult{
 		Target:   req.Target,
@@ -155,9 +153,18 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		Path:     req.Path,
 	}
 	switch req.Kind {
+	case protocol.InspectKindPlacement:
+		return s.inspectPlacement(ctx, req, task, issueID)
+	case protocol.InspectKindDigest:
+		return s.inspectDigest(ctx, req, res, task, issueID), nil
+	case protocol.InspectKindTranscript:
+		if task.ID == "" && issueID == "" {
+			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
+		}
+		return s.inspectTranscript(ctx, req, res, task, issueID)
 	case protocol.InspectKindResult:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
+			return InspectResult{}, noRun
 		}
 		tr, rErr := s.GetTaskResult(ctx, task.ID, false, 0)
 		if rErr != nil {
@@ -167,16 +174,9 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 			return InspectResult{}, err
 		}
 		return res, nil
-	case protocol.InspectKindDigest:
-		return s.inspectDigest(ctx, req, res, task, issueID), nil
-	case protocol.InspectKindTranscript:
-		if task.ID == "" && issueID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
-		}
-		return s.inspectTranscript(ctx, req, res, task, issueID)
 	case protocol.InspectKindDiff, protocol.InspectKindDiffStat, protocol.InspectKindFile:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
+			return InspectResult{}, noRun
 		}
 		if task.CheckoutsCleanedAt != nil {
 			msg := "checkout was cleaned up"
@@ -199,7 +199,7 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		return s.fetchEdge(ctx, res, task.WorkerID, "", wt.Path, req)
 	case protocol.InspectKindStderr:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
+			return InspectResult{}, noRun
 		}
 		cs, ok, cErr := s.inspectChat(ctx, task, issueID)
 		if cErr != nil {
@@ -216,30 +216,14 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		return s.fetchEdge(ctx, res, workerID, cs.ID, "", req)
 	case protocol.InspectKindLog:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
+			return InspectResult{}, noRun
 		}
 		return s.fetchEdge(ctx, res, task.WorkerID, "", "", req)
-	case protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile,
-		protocol.InspectKindPlacement, protocol.InspectKindAttempts, protocol.InspectKindRules,
-		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident, protocol.InspectKindRunbook,
-		protocol.InspectKindSnapshot, protocol.InspectKindBlame:
-		// Answered above.
+	case protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindAttempts,
+		protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident,
+		protocol.InspectKindSnapshot, protocol.InspectKindBlame, protocol.InspectKindRunbook:
 	}
-	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
-}
-
-func validInspectKind(kind protocol.InspectKind) bool {
-	switch kind {
-	case protocol.InspectKindDigest, protocol.InspectKindDiffStat, protocol.InspectKindDiff,
-		protocol.InspectKindStderr, protocol.InspectKindLog, protocol.InspectKindTranscript,
-		protocol.InspectKindFile, protocol.InspectKindResult, protocol.InspectKindEvents,
-		protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindPlacement,
-		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident,
-		protocol.InspectKindRunbook, protocol.InspectKindSnapshot, protocol.InspectKindBlame:
-		return true
-	default:
-		return false
-	}
+	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("inspect kind %q is not about a run", req.Kind)}
 }
 
 func (s *FleetService) inspectEvents(ctx context.Context, req InspectRequest) (InspectResult, error) {
