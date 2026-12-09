@@ -316,3 +316,46 @@ func TestLoginThrottle(t *testing.T) {
 		t.Fatalf("after reset: got %d, want 401", got)
 	}
 }
+
+// Under --no-auth the hub answers only to names a DNS-rebinding page cannot own: a
+// rebound name gets 421, while IP literals, localhost and the public URL work.
+func TestNoAuthRefusesForeignHost(t *testing.T) {
+	t.Parallel()
+	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
+		c.PublicURL = "https://hub.example.ts.net"
+	})
+	for host, want := range map[string]int{
+		"rebind.attacker.example:4200": http.StatusMisdirectedRequest,
+		"localhost:4200":               http.StatusOK,
+		"127.0.0.1:4200":               http.StatusOK,
+		"hub.example.ts.net":           http.StatusOK,
+	} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/settings", nil)
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("Host %s: %d, want %d", host, resp.StatusCode, want)
+		}
+	}
+}
+
+// With credentials required, the Host is not checked (a LAN name reaches the hub).
+func TestAuthRequiredAcceptsAnyHost(t *testing.T) {
+	t.Parallel()
+	_, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) { c.NoAuth = false; c.RecoveryKey = "k" })
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/settings", nil)
+	req.Host = "box.lan:4200"
+	req.Header.Set("Authorization", "Bearer k")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}

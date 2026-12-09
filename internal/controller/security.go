@@ -7,11 +7,14 @@ import (
 	"io"
 	"math"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/worker"
 )
@@ -100,6 +103,43 @@ func checkOrigin(r *http.Request, patterns []string) (allowed, explicit bool) {
 	return strings.EqualFold(r.Host, u.Host), false
 }
 
+// osHostname is this machine's host name, lowercased ("" if unknown).
+func osHostname() string {
+	h, _ := os.Hostname()
+	return strings.ToLower(strings.TrimSpace(h))
+}
+
+// hostAllowed reports whether a loopback request's Host names this hub. It matters
+// only when the hub trusts something other than a credential (--no-auth, or Tailscale
+// headers from a loopback peer): there a DNS-rebinding page in a browser on this host,
+// same-origin under its own name and a loopback peer to the hub, would otherwise be
+// let in. (A --no-auth hub listening beyond loopback is open to that whole network
+// anyway; prepare warns about it.) A rebinding
+// attacker needs a name whose DNS they control, so IP literals, localhost, this
+// machine's own name, the public URL, the configured origins and (with Tailscale
+// headers trusted) MagicDNS names pass.
+func (s *Server) hostAllowed(r *http.Request) bool {
+	s.cfgMu.RLock()
+	trustTS, public := s.cfg.TrustTailscaleHeaders, s.cfg.PublicURL
+	s.cfgMu.RUnlock()
+	if (!s.auth.NoAuth() && !trustTS) || !auth.IsLoopbackRemote(r) {
+		return true
+	}
+	host := strings.ToLower(auth.HostOnly(r.Host))
+	switch {
+	case host == "", auth.IsLoopbackHost(host), strings.HasSuffix(host, ".localhost"), net.ParseIP(host) != nil:
+		return true
+	case s.hostname != "" && (host == s.hostname || host == s.hostname+".local" || host == strings.Split(s.hostname, ".")[0]):
+		return true
+	case trustTS && strings.HasSuffix(host, ".ts.net"):
+		return true
+	}
+	if u, err := url.Parse(strings.TrimSpace(public)); err == nil && u.Host != "" && strings.EqualFold(auth.HostOnly(u.Host), host) {
+		return true
+	}
+	return originMatchesPatterns(&url.URL{Scheme: auth.RequestScheme(r), Host: r.Host}, s.originPatterns)
+}
+
 func isSafeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
@@ -119,6 +159,11 @@ func requestHasBody(r *http.Request) bool {
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setSecurityHeaders(w.Header())
+		if !s.hostAllowed(r) {
+			s.logger.Warn("rejected request for a host that is not this hub", "host", r.Host, "path", r.URL.Path)
+			writeJSON(w, http.StatusMisdirectedRequest, map[string]string{"error": "this hub does not answer to host " + r.Host})
+			return
+		}
 		isAPI := strings.HasPrefix(r.URL.Path, "/api/")
 		isMCP := r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/")
 		if !isAPI && !isMCP {

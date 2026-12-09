@@ -53,6 +53,8 @@ type Server struct {
 
 	// originPatterns are the extra browser origins allowed besides the request Host.
 	originPatterns []string
+	// hostname is this machine's name, a Host the hub answers to (hostAllowed).
+	hostname string
 	loginLimiter   *auth.LoginLimiter
 	// pairLimiter and pairGlobal throttle failed pairing-code redemptions per peer and
 	// across all peers; loginCodeLimiter and loginCodeGlobal cap CLI login codes per peer and
@@ -163,6 +165,7 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 		version: version,
 
 		originPatterns: buildOriginPatterns(cfg),
+		hostname:       osHostname(),
 		loginLimiter:   auth.NewLoginLimiter(),
 		pairLimiter:    auth.NewLoginLimiter(),
 		pairGlobal: &auth.LoginLimiter{FreeAttempts: 50, BaseDelay: time.Second, MaxDelay: time.Minute,
