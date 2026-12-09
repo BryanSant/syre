@@ -49,15 +49,12 @@ registerRoute(
 );
 
 // Take over open pages at once: a notification click right after the first install can
-// navigate the tab only once this worker controls it. Caches of the Angular app's worker
-// (ngsw) are dropped.
+// navigate the tab only once this worker controls it. The previous build's chunks are dropped.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       await self.clients.claim();
-      for (const key of await caches.keys()) {
-        if (key.startsWith('ngsw:') || key === CHUNK_CACHE) await caches.delete(key);
-      }
+      await caches.delete(CHUNK_CACHE);
     })(),
   );
 });
