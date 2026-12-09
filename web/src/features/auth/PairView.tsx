@@ -53,7 +53,7 @@ export function PairView(props: PairViewProps) {
     <main class="min-h-dvh w-screen flex items-center justify-center bg-[var(--sy-bg-canvas)] px-4 py-8">
       <form
         onSubmit={handleSubmit}
-        class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[#18191c] p-6 shadow-2xl space-y-5"
+        class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[var(--sy-surface-2)] p-6 shadow-2xl space-y-5"
         aria-labelledby="pair-title"
       >
         <div class="flex items-center gap-3">
@@ -90,7 +90,7 @@ export function PairView(props: PairViewProps) {
             autocomplete="off"
             class="w-full rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-14 text-[var(--sy-text)] focus:bg-[var(--sy-field-bg-focus)] focus:outline-none"
           />
-          <p class="mt-1.5 fs-11 leading-snug text-[#7c7e86]">
+          <p class="mt-1.5 fs-11 leading-snug text-[var(--sy-text-muted)]">
             Shown in Settings → Devices, where you can revoke it. It stays signed in while you use
             it at least every few months.
           </p>
@@ -111,7 +111,7 @@ export function PairView(props: PairViewProps) {
           <button
             type="submit"
             disabled={submitting() || !name().trim()}
-            class="flex-1 rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#111214] transition cursor-pointer"
+            class="flex-1 rounded-lg bg-[var(--sy-primary-bg)] hover:bg-[var(--sy-primary-bg-hover)] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[var(--sy-primary-fg)] transition cursor-pointer"
           >
             {submitting() ? 'Signing in...' : 'Sign in'}
           </button>

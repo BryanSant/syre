@@ -649,7 +649,7 @@ export function XtermPane(props: XtermPaneProps) {
     <div
       data-testid="xterm-pane"
       class={[
-        'h-full w-full flex flex-col bg-[#111214]',
+        'h-full w-full flex flex-col bg-[var(--sy-bg-canvas)]',
         {
           'p-2': framed(),
           'sy-term-dark': darkTheme(),
@@ -666,14 +666,14 @@ export function XtermPane(props: XtermPaneProps) {
             'border-[#4a668a]':
               framed() && interactiveMode() && task()?.status !== 'waiting_input',
             'border-[#d9a043]/70': framed() && task()?.status === 'waiting_input',
-            'border-[#26282e]':
+            'border-[var(--sy-border)]':
               framed() && !interactiveMode() && task()?.status !== 'waiting_input',
           },
         ]}
       >
         {/* Whisper-slim Frame Header */}
         <Show when={!embedded() && !bare()}>
-          <div class="h-8 flex items-center justify-between gap-2 px-3 border-b border-[#22242a] bg-[#151619] shrink-0">
+          <div class="h-8 flex items-center justify-between gap-2 px-3 border-b border-[var(--sy-hairline)] bg-[var(--sy-bg-chrome)] shrink-0">
             <div class="flex items-center gap-2 min-w-0 fs-12">
               <Icon name={task()?.agent || 'shell'} size={13} />
               <span class="font-medium text-[var(--sy-text)] shrink-0">{displayAgent()}</span>
@@ -728,9 +728,9 @@ export function XtermPane(props: XtermPaneProps) {
                       class={[
                         'rounded px-1.5 py-0.5 fs-10 font-mono-ide',
                         {
-                          'text-[#69b879]': task()?.status === 'completed',
-                          'text-[#e05d5d]': task()?.status === 'failed',
-                          'text-[#8e9098]': task()?.status === 'canceled',
+                          'text-[var(--sy-green)]': task()?.status === 'completed',
+                          'text-[var(--sy-red)]': task()?.status === 'failed',
+                          'text-[var(--sy-text-muted)]': task()?.status === 'canceled',
                         },
                       ]}
                     >
@@ -760,8 +760,8 @@ export function XtermPane(props: XtermPaneProps) {
                 class={[
                   'sy-hit inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 fs-11 font-medium border transition cursor-pointer',
                   {
-                    'border-[#4a668a] bg-[#4a668a]/20 text-[#d8e6f7]': interactiveMode(),
-                    'border-[#2a2c33] bg-[#1d1e22] text-[#8e9098] hover:text-[#ececed]':
+                    'border-[#4a668a] bg-[#4a668a]/20 text-[var(--sy-text)]': interactiveMode(),
+                    'border-[var(--sy-border)] bg-[var(--sy-bg-elevated)] text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]':
                       !interactiveMode(),
                   },
                 ]}
@@ -795,7 +795,7 @@ export function XtermPane(props: XtermPaneProps) {
 
         {/* Subtle Read-Only Toast Hint */}
         <Show when={readOnlyToast()}>
-          <div class="px-3 py-1.5 bg-[#1e1d18] border-b border-[#d9a043]/30 fs-11 text-[var(--sy-amber)] flex items-center justify-between shrink-0">
+          <div class="px-3 py-1.5 bg-[var(--sy-amber-soft)] border-b border-[#d9a043]/30 fs-11 text-[var(--sy-amber)] flex items-center justify-between shrink-0">
             <span>
               Read-Only observation mode — click <strong>Read-Only</strong> to take interactive control.
             </span>
@@ -896,12 +896,12 @@ export function XtermPane(props: XtermPaneProps) {
             ]}
           >
             <Show when={findOpen()}>
-              <div class="flex items-center gap-1 rounded-md border border-[#2a2c33] bg-[#18191c] px-1.5 py-0.5">
+              <div class="flex items-center gap-1 rounded-md border border-[var(--sy-border)] bg-[var(--sy-bg-elevated)] px-1.5 py-0.5">
                 <input
                   ref={(el) => {
                     findInputEl = el;
                   }}
-                  class="w-40 bg-transparent fs-11 font-mono-ide text-[var(--sy-text)] outline-none placeholder:text-[#6b6d75]"
+                  class="w-40 bg-transparent fs-11 font-mono-ide text-[var(--sy-text)] outline-none placeholder:text-[var(--sy-field-placeholder)]"
                   placeholder="Find in scrollback"
                   aria-label="Find in scrollback"
                   data-testid="term-find-input"
@@ -983,25 +983,25 @@ export function XtermPane(props: XtermPaneProps) {
 
         {/* Mobile Touch Quick-Keys (only when Interactive on < 768px) */}
         <Show when={interactiveMode()}>
-          <div class="md:hidden flex items-center justify-around gap-1.5 px-2 py-1.5 border-t border-[#22242a] bg-[var(--sy-bg-chrome)] shrink-0">
+          <div class="md:hidden flex items-center justify-around gap-1.5 px-2 py-1.5 border-t border-[var(--sy-hairline)] bg-[var(--sy-bg-chrome)] shrink-0">
             <button
               type="button"
               onClick={() => sendKey('\x03')}
-              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-[#d9a043]/25 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[var(--sy-amber)]"
+              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-[#d9a043]/25 border border-[var(--sy-border)] py-1.5 fs-11 font-mono-ide text-[var(--sy-amber)]"
             >
               Ctrl+C
             </button>
             <button
               type="button"
               onClick={() => sendKey('\x1b')}
-              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]"
+              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-white/10 border border-[var(--sy-border)] py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]"
             >
               Esc
             </button>
             <button
               type="button"
               onClick={() => sendKey('\t')}
-              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-white/10 border border-[#2e3038] py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]"
+              class="sy-hit flex-1 rounded bg-[var(--sy-bg-elevated)] active:bg-white/10 border border-[var(--sy-border)] py-1.5 fs-11 font-mono-ide text-[var(--sy-text)]"
             >
               Tab
             </button>

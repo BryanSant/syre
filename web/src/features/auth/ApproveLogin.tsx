@@ -88,7 +88,7 @@ export function ApproveLogin(props: ApproveLoginProps) {
     <div class="block min-h-dvh w-screen bg-[var(--sy-bg-canvas)]">
       <main class="min-h-dvh flex items-center justify-center px-4 py-8">
         <section
-          class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[#18191c] p-6 shadow-2xl space-y-5"
+          class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[var(--sy-surface-2)] p-6 shadow-2xl space-y-5"
           aria-labelledby="approve-title"
         >
           <div class="flex items-center gap-3">
@@ -127,12 +127,12 @@ export function ApproveLogin(props: ApproveLoginProps) {
                     {r().name}
                   </dd>
                   <dt class="text-[var(--sy-text-muted)]">Kind</dt>
-                  <dd class="m-0 text-[#c4c5ca]">{kindLabel(r().kind)}</dd>
+                  <dd class="m-0 text-[var(--sy-text-secondary)]">{kindLabel(r().kind)}</dd>
                   <Show when={r().created_ip}>
                     {(ip) => (
                       <>
                         <dt class="text-[var(--sy-text-muted)]">From</dt>
-                        <dd class="m-0 text-[#c4c5ca] font-mono-ide">{ip()}</dd>
+                        <dd class="m-0 text-[var(--sy-text-secondary)] font-mono-ide">{ip()}</dd>
                       </>
                     )}
                   </Show>
@@ -144,7 +144,7 @@ export function ApproveLogin(props: ApproveLoginProps) {
 
                 <Switch
                   fallback={
-                    <p role="status" class="fs-13 text-[#f0c895]">
+                    <p role="status" class="fs-13 text-[var(--sy-amber-fg)]">
                       This request expired. Run <code class="font-mono-ide">syre login</code> again.
                     </p>
                   }
@@ -158,7 +158,7 @@ export function ApproveLogin(props: ApproveLoginProps) {
                     <div class="flex gap-2">
                       <button
                         type="button"
-                        class="flex-1 rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#111214] cursor-pointer"
+                        class="flex-1 rounded-lg bg-[var(--sy-primary-bg)] hover:bg-[var(--sy-primary-bg-hover)] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[var(--sy-primary-fg)] cursor-pointer"
                         disabled={busy()}
                         onClick={() => void decide(true)}
                       >
@@ -166,7 +166,7 @@ export function ApproveLogin(props: ApproveLoginProps) {
                       </button>
                       <button
                         type="button"
-                        class="rounded-lg border border-[var(--sy-border)] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 fs-13 text-[var(--sy-text)] cursor-pointer"
+                        class="rounded-lg border border-[var(--sy-border)] hover:border-[var(--sy-text-muted)] disabled:opacity-40 px-4 py-2 fs-13 text-[var(--sy-text)] cursor-pointer"
                         disabled={busy()}
                         onClick={() => void decide(false)}
                       >

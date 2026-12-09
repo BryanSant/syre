@@ -290,7 +290,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
         <Switch>
           <Match when={view() === 'list'}>
             <Show when={!app.devices.authRequired()}>
-              <p class="mb-3 rounded-md bg-[#f0c895]/10 px-3 py-2 text-[#f0c895]">
+              <p class="mb-3 rounded-md bg-[#f0c895]/10 px-3 py-2 text-[var(--sy-amber-fg)]">
                 Authentication is off (--no-auth): anyone who can reach this hub is signed in.
               </p>
             </Show>
@@ -350,7 +350,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                   <Show when={net().firewall?.state === 'blocked' ? net().firewall : undefined}>
                     {(fw) => (
                       <div
-                        class="mt-2 flex items-center justify-between gap-2 rounded-md bg-[#f0c895]/10 px-2.5 py-1.5 fs-11.5 text-[#f0c895]"
+                        class="mt-2 flex items-center justify-between gap-2 rounded-md bg-[#f0c895]/10 px-2.5 py-1.5 fs-11.5 text-[var(--sy-amber-fg)]"
                         data-testid="firewall-warning"
                       >
                         <span class="min-w-0">{fw().summary}</span>
@@ -430,7 +430,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                                 {d.name}
                               </span>
                               <Show when={d.current}>
-                                <span class="shrink-0 rounded-full bg-[#4a668a]/25 px-2 py-0.5 fs-10.5 text-[#a9c1e0]">
+                                <span class="shrink-0 rounded-full bg-[#4a668a]/25 px-2 py-0.5 fs-10.5 text-[var(--sy-blue)]">
                                   This device
                                 </span>
                               </Show>
@@ -475,7 +475,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                         </div>
 
                         <Show when={!d.expired}>
-                          <div class="fs-11 text-[var(--sy-text-faint,#6b6d75)]">
+                          <div class="fs-11 text-[var(--sy-text-muted)]">
                             Signed out if unused {expiresIn(d.expires_at)}
                           </div>
                         </Show>
@@ -677,7 +677,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                       <Show when={activeInsecurePublic()}>
                         <p
                           role="alert"
-                          class="m-0 max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[#f0c895] text-left"
+                          class="m-0 max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[var(--sy-amber-fg)] text-left"
                           data-testid="insecure-public-warning"
                         >
                           Warning: this link uses unencrypted HTTP over a public internet address.
@@ -722,7 +722,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                       <Show when={network()?.firewall?.state === 'blocked' ? network()?.firewall : undefined}>
                         {(fw) => (
                           <div
-                            class="max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[#f0c895] text-left"
+                            class="max-w-md rounded-md bg-[#f0c895]/10 px-3 py-2 fs-11.5 text-[var(--sy-amber-fg)] text-left"
                             data-testid="pair-firewall-hint"
                           >
                             {fw().summary}
@@ -742,7 +742,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                           </p>
                         }
                       >
-                        <p class="text-[#f0c895]">This code expired.</p>
+                        <p class="text-[var(--sy-amber-fg)]">This code expired.</p>
                         <button
                           type="button"
                           class="sy-btn sy-btn-primary"
@@ -799,7 +799,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                   </>
                 }
               >
-                <p class="rounded-md bg-[#f0c895]/10 px-3 py-2 text-[#f0c895]">
+                <p class="rounded-md bg-[#f0c895]/10 px-3 py-2 text-[var(--sy-amber-fg)]">
                   Copy it now: the credential is shown only once.
                 </p>
                 <div>

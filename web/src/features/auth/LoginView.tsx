@@ -109,7 +109,7 @@ export function LoginView(props: LoginViewProps) {
 
   return (
     <main class="min-h-dvh w-screen flex items-center justify-center bg-[var(--sy-bg-canvas)] px-4 py-8">
-      <div class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[#18191c] p-6 shadow-2xl">
+      <div class="w-full max-w-sm rounded-xl border border-[var(--sy-border)] bg-[var(--sy-surface-2)] p-6 shadow-2xl">
         <div class="flex items-center gap-3 mb-5">
           <img src="/logo.svg" alt="" class="h-9 w-9 rounded-lg" />
           <div>
@@ -120,7 +120,7 @@ export function LoginView(props: LoginViewProps) {
 
         <Show when={approving()}>
           <p
-            class="mb-4 rounded-lg border border-[#4a668a]/40 bg-[#4a668a]/10 px-3 py-2 fs-12 text-[#c9d6e8]"
+            class="mb-4 rounded-lg border border-[#4a668a]/40 bg-[#4a668a]/10 px-3 py-2 fs-12 text-[var(--sy-text)]"
             data-testid="approve-hint"
           >
             A CLI is asking to sign in. Sign this browser in first, then approve it.
@@ -135,7 +135,7 @@ export function LoginView(props: LoginViewProps) {
                 type="button"
                 onClick={signInHere}
                 data-testid="sign-in-here"
-                class="w-full rounded-lg bg-[#ececed] hover:bg-white px-4 py-2.5 fs-13.5 font-medium text-[#111214] cursor-pointer"
+                class="w-full rounded-lg bg-[var(--sy-primary-bg)] hover:bg-[var(--sy-primary-bg-hover)] px-4 py-2.5 fs-13.5 font-medium text-[var(--sy-primary-fg)] cursor-pointer"
               >
                 Sign in on {machine}
               </button>
@@ -146,7 +146,7 @@ export function LoginView(props: LoginViewProps) {
                 <p
                   role="status"
                   data-testid="launch-hint"
-                  class="mt-3 rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-12 leading-relaxed text-[#c4c5ca]"
+                  class="mt-3 rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-secondary)]"
                 >
                   Nothing opened? Run{' '}
                   <code class="font-mono-ide fs-11.5 text-[var(--sy-text)]">syre open</code> in a
@@ -163,7 +163,7 @@ export function LoginView(props: LoginViewProps) {
             </>
           }
         >
-          <ol class="space-y-2.5 fs-12.5 leading-relaxed text-[#c4c5ca] list-none p-0 m-0">
+          <ol class="space-y-2.5 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] list-none p-0 m-0">
             <li class="flex gap-2.5">
               <span class="text-[var(--sy-text-muted)] font-mono-ide">1</span>
               <span>
@@ -203,7 +203,7 @@ export function LoginView(props: LoginViewProps) {
               <button
                 type="submit"
                 disabled={!validCode()}
-                class="rounded-lg bg-[#ececed] hover:bg-white disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[#111214] cursor-pointer"
+                class="rounded-lg bg-[var(--sy-primary-bg)] hover:bg-[var(--sy-primary-bg-hover)] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[var(--sy-primary-fg)] cursor-pointer"
               >
                 Continue
               </button>
@@ -232,7 +232,7 @@ export function LoginView(props: LoginViewProps) {
             >
               Use a code
             </button>
-            <span class="mx-1.5 fs-12 text-[#5e6068]" aria-hidden="true">
+            <span class="mx-1.5 fs-12 text-[var(--sy-text-muted)]" aria-hidden="true">
               ·
             </span>
           </Show>
@@ -272,7 +272,7 @@ export function LoginView(props: LoginViewProps) {
                   autocomplete="current-password"
                   class="w-full rounded-lg border border-[var(--sy-border)] bg-[var(--sy-bg-canvas)] px-3 py-2 fs-13 text-[var(--sy-text)] placeholder-[var(--sy-field-placeholder)] font-mono-ide focus:bg-[var(--sy-field-bg-focus)] focus:outline-none"
                 />
-                <p class="mt-1.5 fs-11 leading-snug text-[#7c7e86]">
+                <p class="mt-1.5 fs-11 leading-snug text-[var(--sy-text-muted)]">
                   For emergencies. It is <code class="font-mono-ide">recovery_key</code> in the
                   hub&apos;s <code class="font-mono-ide">syre-tokens.json</code>.
                 </p>
@@ -280,7 +280,7 @@ export function LoginView(props: LoginViewProps) {
               <button
                 type="submit"
                 disabled={submitting() || !token().trim()}
-                class="w-full rounded-lg border border-[var(--sy-border)] hover:border-[#4a4d57] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[var(--sy-text)] transition cursor-pointer"
+                class="w-full rounded-lg border border-[var(--sy-border)] hover:border-[var(--sy-text-muted)] disabled:opacity-40 px-4 py-2 fs-13 font-medium text-[var(--sy-text)] transition cursor-pointer"
               >
                 {submitting() ? 'Signing in...' : 'Sign In'}
               </button>

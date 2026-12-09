@@ -3,11 +3,11 @@
   display: none !important;
 }
 .sy-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--sy-scrollbar-thumb);
 }
 .sy-rail:hover .sy-thumb,
 .sy-thumb:active {
-  background: rgba(255, 255, 255, 0.26);
+  background: var(--sy-scrollbar-thumb-hover);
 }
 .sy-hrow {
   white-space: pre;
@@ -35,19 +35,26 @@
   width: 22px;
   height: 22px;
   border-radius: 5px;
-  border: 1px solid #2a2c33;
-  background: #18191c;
-  color: #8e9098;
+  border: 1px solid var(--sy-border);
+  background: var(--sy-bg-elevated);
+  color: var(--sy-text-muted);
   cursor: pointer;
 }
 .sy-tool:hover {
-  color: #ececed;
+  color: var(--sy-text);
 }
 /* Force dark tokens inside the terminal pane (e.g. Windows workers in light mode). */
 .sy-term-dark {
   --sy-bg-canvas: #111214;
   --sy-bg-chrome: #16171a;
   --sy-bg-elevated: #222328;
+  --sy-border: #26282e;
+  --sy-hairline: rgba(255, 255, 255, 0.07);
+  --sy-amber-soft: rgba(224, 168, 76, 0.14);
+  --sy-field-placeholder: #80828a;
+  --sy-green: #69b879;
+  --sy-red: #e86b6b;
+  --sy-amber: #e0a84c;
   --sy-text: #ececed;
   --sy-text-secondary: #9a9ca4;
   --sy-text-muted: #8f9199;
