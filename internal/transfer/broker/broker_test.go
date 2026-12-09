@@ -2,7 +2,9 @@ package broker
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -229,5 +231,31 @@ func TestGrantExpiresAndIsSingleUse(t *testing.T) {
 		if _, _, err := r.s.Authorize(ctx, req); err == nil {
 			t.Errorf("%s: authorized", name)
 		}
+	}
+}
+
+// The grant key comes from LoadSigner once, and a broker without one signs with a key
+// of its own.
+func TestGrantKeyLoadsOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	loads := 0
+	s := New(Deps{LoadSigner: func() ed25519.PrivateKey {
+		loads++
+		sk, err := transferkey.LoadOrCreateSigner(filepath.Join(dir, GrantKeyFileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sk
+	}})
+	first := s.GrantKey()
+	if !s.GrantKey().Equal(first) || loads != 1 {
+		t.Fatalf("the grant key was loaded %d times", loads)
+	}
+	if _, err := os.Stat(filepath.Join(dir, GrantKeyFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if own := New(Deps{}).GrantKey(); len(own) == 0 || own.Equal(first) {
+		t.Fatal("a broker without a signer did not make its own key")
 	}
 }
