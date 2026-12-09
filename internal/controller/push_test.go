@@ -277,6 +277,13 @@ func TestPushQuestionsP1AtOnceOthersAfterThreshold(t *testing.T) {
 	if n := cs.h.pushQuestionSweep(ctx, now.Add(16*time.Minute)); n != 1 {
 		t.Fatalf("the fresh question after the threshold: %d", n)
 	}
+	// A restarted hub (nothing in memory) does not push them again.
+	cs.h.pushedQuestions.mu.Lock()
+	cs.h.pushedQuestions.sent, cs.h.pushedQuestions.loaded = nil, false
+	cs.h.pushedQuestions.mu.Unlock()
+	if n := cs.h.pushQuestionSweep(ctx, now.Add(17*time.Minute)); n != 0 {
+		t.Fatalf("re-pushed %d after a restart", n)
+	}
 }
 
 func TestRevokedDeviceLosesItsSubscriptions(t *testing.T) {

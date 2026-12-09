@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"encoding/json/v2"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,10 +87,22 @@ func pushFirstLine(s string) string {
 	return truncateRunes(s, 160)
 }
 
-// pushQuestions tracks the questions already pushed.
+// pushedQuestionsSetting keeps the open questions already pushed (a JSON list of ids),
+// so a hub restart does not push them again.
+const pushedQuestionsSetting = "push_questions_sent"
+
+// pushQuestionsLimit is how many open questions one sweep reads.
+const pushQuestionsLimit = 200
+
+// pushQuestions tracks the questions already pushed and the credential warnings sent.
 type pushQuestions struct {
-	mu   sync.Mutex
-	sent map[string]time.Time
+	mu sync.Mutex
+	// sent: the open questions pushed (loaded from pushedQuestionsSetting on the first
+	// sweep; answered ones drop out).
+	sent   map[string]bool
+	loaded bool
+	// credWarned: when each credential's expiry warning was last pushed.
+	credWarned map[string]time.Time
 }
 
 // pushQuestionsLoop escalates pending questions every 30 seconds.
@@ -116,21 +131,34 @@ func (h *Hub) pushQuestionSweep(ctx context.Context, now time.Time) int {
 			after = time.Duration(n) * time.Minute
 		}
 	}
-	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen}, Limit: 200})
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen}, Limit: pushQuestionsLimit})
 	if err != nil {
 		return 0
 	}
-	h.pushedQuestions.mu.Lock()
-	if h.pushedQuestions.sent == nil {
-		h.pushedQuestions.sent = map[string]time.Time{}
+	pq := &h.pushedQuestions
+	pq.mu.Lock()
+	defer pq.mu.Unlock()
+	if !pq.loaded {
+		raw, _, err := h.store.GetSetting(ctx, pushedQuestionsSetting)
+		if err != nil {
+			return 0 // not knowing what was pushed, push nothing yet
+		}
+		var ids []string
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &ids); err != nil {
+				h.logger.Warn("unreadable pushed-questions list; starting over", "err", err)
+			}
+		}
+		pq.sent = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			pq.sent[id] = true
+		}
+		pq.loaded = true
 	}
-	h.pushedQuestions.mu.Unlock()
+	sent := maps.Clone(pq.sent)
 	pushed := 0
 	for _, q := range qs {
-		h.pushedQuestions.mu.Lock()
-		_, done := h.pushedQuestions.sent[q.ID]
-		h.pushedQuestions.mu.Unlock()
-		if done || q.SnoozedUntil != nil && q.SnoozedUntil.After(now) {
+		if sent[q.ID] || q.SnoozedUntil != nil && q.SnoozedUntil.After(now) {
 			continue
 		}
 		p1 := h.questionIsP1(ctx, q)
@@ -143,10 +171,24 @@ func (h *Hub) pushQuestionSweep(ctx context.Context, now time.Time) int {
 		}
 		h.notifyDevices(pushMessage{Category: PushQuestion, Title: title, Body: pushFirstLine(q.Prompt), URL: "/inbox/" + q.SID,
 			Tag: "question:" + q.ID, Urgency: webpush.UrgencyHigh})
-		h.pushedQuestions.mu.Lock()
-		h.pushedQuestions.sent[q.ID] = now
-		h.pushedQuestions.mu.Unlock()
+		sent[q.ID] = true
 		pushed++
+	}
+	if len(qs) < pushQuestionsLimit {
+		// Every open question was read: the ones no longer open drop out.
+		open := make(map[string]bool, len(qs))
+		for _, q := range qs {
+			open[q.ID] = true
+		}
+		maps.DeleteFunc(sent, func(id string, _ bool) bool { return !open[id] })
+	}
+	if !maps.Equal(sent, pq.sent) {
+		pq.sent = sent
+		ids := slices.Sorted(maps.Keys(sent))
+		raw, _ := json.Marshal(ids)
+		if err := h.store.SetSettings(ctx, map[string]string{pushedQuestionsSetting: string(raw)}); err != nil {
+			h.logger.Warn("save pushed questions failed", "err", err)
+		}
 	}
 	return pushed
 }
@@ -192,14 +234,14 @@ func (h *Hub) pushCredentialExpiring(profileID, provider, name string, expiresAt
 	key := "cred-expiring:" + profileID
 	now := time.Now().UTC()
 	h.pushedQuestions.mu.Lock()
-	if h.pushedQuestions.sent == nil {
-		h.pushedQuestions.sent = map[string]time.Time{}
+	if h.pushedQuestions.credWarned == nil {
+		h.pushedQuestions.credWarned = map[string]time.Time{}
 	}
-	if last, ok := h.pushedQuestions.sent[key]; ok && now.Sub(last) < 12*time.Hour {
+	if last, ok := h.pushedQuestions.credWarned[key]; ok && now.Sub(last) < 12*time.Hour {
 		h.pushedQuestions.mu.Unlock()
 		return
 	}
-	h.pushedQuestions.sent[key] = now
+	h.pushedQuestions.credWarned[key] = now
 	h.pushedQuestions.mu.Unlock()
 
 	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
