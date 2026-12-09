@@ -834,3 +834,33 @@ func waitUntil(t *testing.T, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// A deploy of the current release can be rolled back to the release it replaced even
+// when the current release was deployed again since, so pruning keeps that release.
+func TestPruneKeepsWhatARollbackReturnsTo(t *testing.T) {
+	e := envDir{dir: t.TempDir()}
+	at := time.Now().Add(-time.Hour)
+	for i := 1; i <= 5; i++ {
+		dir := e.release(fmt.Sprintf("rl%d", i))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(time.Minute)
+		if err := os.Chtimes(dir, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := State{Current: "rl5", Previous: "rl4", Deploys: []Record{
+		{DeployID: "d1", Release: "rl5", Before: "rl1", State: protocol.DeploySucceeded},
+		{DeployID: "d2", Release: "rl4", Before: "rl5", State: protocol.DeploySucceeded},
+		{DeployID: "d3", Release: "rl5", Before: "rl4", State: protocol.DeploySucceeded},
+	}}
+	if _, _, err := prune(e, st); err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]bool{"rl1": true, "rl2": false, "rl3": false, "rl4": true, "rl5": true} {
+		if _, err := os.Stat(e.release(rel)); (err == nil) != want {
+			t.Errorf("%s kept = %v, want %v", rel, err == nil, want)
+		}
+	}
+}

@@ -291,7 +291,8 @@ func switchCurrent(e envDir, rel string) error {
 }
 
 // prune removes release directories beyond keepReleases, oldest first, never the
-// current or the previous one, nor one a recent deploy would roll back to. It returns the
+// current or the previous one, one an operation in progress uses, nor one a remembered
+// deploy of the current release would roll back to. It returns the
 // manifests of the releases it removed (with their directory names), so what they loaded
 // elsewhere (a compose service's images) can go too.
 func prune(e envDir, s State) ([]Manifest, []string, error) {
@@ -306,6 +307,15 @@ func prune(e envDir, s State) ([]Manifest, []string, error) {
 	if s.Op != nil {
 		keep[s.Op.Release], keep[s.Op.From] = true, true
 	}
+	// deploy.rollback of a deploy that put the current release here returns to the
+	// release that deploy replaced, which need not be the previous one (the current
+	// release was deployed again since).
+	for _, r := range s.Deploys {
+		if r.Release == s.Current && r.Release != "" {
+			keep[r.Before] = true
+		}
+	}
+	delete(keep, "")
 	type rel struct {
 		name string
 		at   time.Time
@@ -322,12 +332,7 @@ func prune(e envDir, s State) ([]Manifest, []string, error) {
 		others = append(others, rel{ent.Name(), info.ModTime()})
 	}
 	slices.SortFunc(others, func(a, b rel) int { return b.at.Compare(a.at) })
-	room := keepReleases
-	for k := range keep {
-		if k != "" {
-			room--
-		}
-	}
+	room := keepReleases - len(keep)
 	var (
 		errs   []error
 		pruned []Manifest
