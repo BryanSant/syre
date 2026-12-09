@@ -698,3 +698,32 @@ func isMetadataOnlyObject(o map[string]any) bool {
 	}
 	return true
 }
+
+// rawOutputTexts is the text a tool's rawOutput holds, for finding links in it: a JSON
+// string, an MCP result's text blocks ({"content":[{"type":"text","text":…}]}), or else
+// the JSON itself.
+func rawOutputTexts(raw jsontext.Value) []string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var s string
+	if unmarshal(raw, &s) == nil {
+		return []string{s}
+	}
+	var mcp struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if unmarshal(raw, &mcp) == nil && len(mcp.Content) > 0 {
+		var out []string
+		for _, c := range mcp.Content {
+			if c.Type == "text" && c.Text != "" {
+				out = append(out, c.Text)
+			}
+		}
+		return out
+	}
+	return []string{string(raw)}
+}

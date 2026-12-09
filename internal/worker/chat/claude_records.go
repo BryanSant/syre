@@ -64,78 +64,36 @@ func (r ClaudeAgentResult) Async() bool {
 	return r.IsAsync || r.Status == claudeAgentAsyncLaunched
 }
 
-// ClaudeToolLinks extracts external resource links (such as claude.ai artifacts) from a
-// Claude tool_result's raw content and/or the record's top-level mcpMeta. It runs on the
-// un-truncated payload so large responses (e.g. create_from_type) never lose their URL.
+// ClaudeToolLinks finds the links a Claude tool_result names: the artifacts in its whole
+// (uncut) content (ToolLinks), and the url the record's mcpMeta carries for an MCP
+// result, an artifact when the artifacts server sent it.
 func ClaudeToolLinks(toolName string, content, mcpMeta jsontext.Value) []protocol.AgentLink {
-	isArtifactTool := strings.HasPrefix(toolName, "mcp__claude-artifacts__")
-	if !isArtifactTool && len(mcpMeta) == 0 {
-		return nil
+	kind := protocol.ToolCallKind("")
+	if strings.HasPrefix(toolName, "mcp__") {
+		kind = protocol.ToolOther
 	}
-
-	var rawURL, title, id string
-	isArtifact := isArtifactTool
-
-	if len(mcpMeta) > 0 {
-		var meta struct {
-			URL   string `json:"url"`
-			Title string `json:"title"`
-			Meta  struct {
-				ServerInfo struct {
-					Name string `json:"name"`
-				} `json:"io.modelcontextprotocol/serverInfo"`
-			} `json:"_meta"`
-		}
-		if json.Unmarshal(mcpMeta, &meta) == nil {
-			rawURL = strings.TrimSpace(meta.URL)
-			title = strings.TrimSpace(meta.Title)
-			if meta.Meta.ServerInfo.Name == "artifacts" {
-				isArtifact = true
-			}
-		}
+	links := ToolLinks(toolName, kind, claudeResultTextBlocks(content)...)
+	if len(mcpMeta) == 0 {
+		return links
 	}
-
-	if isArtifact {
-		for _, text := range claudeResultTextBlocks(content) {
-			var payload struct {
-				URL   string `json:"url"`
-				Title string `json:"title"`
-				Slug  string `json:"slug"`
-			}
-			if json.Unmarshal([]byte(text), &payload) != nil {
-				continue
-			}
-			if rawURL == "" {
-				rawURL = strings.TrimSpace(payload.URL)
-			}
-			if title == "" {
-				title = strings.TrimSpace(payload.Title)
-			}
-			if id == "" {
-				id = strings.TrimSpace(payload.Slug)
-			}
-			if rawURL != "" && id != "" {
-				break
-			}
-		}
+	var meta struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+		Meta  struct {
+			ServerInfo struct {
+				Name string `json:"name"`
+			} `json:"io.modelcontextprotocol/serverInfo"`
+		} `json:"_meta"`
 	}
-
-	if !isSafeHTTPURL(rawURL) {
-		return nil
+	if json.Unmarshal(mcpMeta, &meta) != nil || !isSafeHTTPURL(strings.TrimSpace(meta.URL)) {
+		return links
 	}
-	kind := protocol.LinkExternal
-	if isArtifact || isClaudeArtifactURL(rawURL) {
-		kind = protocol.LinkArtifact
+	link := artifactURLLink(strings.TrimSpace(meta.URL), meta.Title)
+	if meta.Meta.ServerInfo.Name == "artifacts" || isArtifactToolName(toolName) {
+		link.Kind = protocol.LinkArtifact
 	}
-	if id == "" {
-		id = rawURL
-	}
-	return []protocol.AgentLink{{
-		URL:   rawURL,
-		Title: ccTruncate(title, 200),
-		Kind:  kind,
-		ID:    id,
-	}}
+	// The reply's own slug and title, when it has them, win over mcpMeta's.
+	return MergeLinks([]protocol.AgentLink{link}, links...)
 }
 
 func claudeResultTextBlocks(raw jsontext.Value) []string {

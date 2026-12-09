@@ -1480,6 +1480,8 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 			c.turnLastMessage = ev.Text
 		}
 	case protocol.EventToolCall:
+		// Every agent's artifacts show, whatever its driver extracts itself.
+		ev.ToolCall = AddToolLinks(ev.ToolCall)
 		if ev.ToolCall != nil && ev.ToolCall.Output != "" {
 			appendTurnToolOutput(&c.turnToolOutput, ev.ToolCall.Output)
 		}

@@ -2138,18 +2138,8 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 		tc.Kind, tc.Title = protocol.ToolRead, "Read: "+path
 	case "Write":
 		tc.Kind, tc.Title = protocol.ToolEdit, "Write: "+path
-		if IsClaudePlanPath(path) {
-			if link, ok := ArtifactFileLink(path, filepath.Base(filepath.Clean(path))); ok {
-				tc.Links = MergeLinks(tc.Links, link)
-			}
-		}
 	case "Edit", "MultiEdit", "NotebookEdit":
 		tc.Kind, tc.Title = protocol.ToolEdit, "Edit: "+path
-		if IsClaudePlanPath(path) {
-			if link, ok := ArtifactFileLink(path, filepath.Base(filepath.Clean(path))); ok {
-				tc.Links = MergeLinks(tc.Links, link)
-			}
-		}
 	case "Glob", "Grep":
 		tc.Kind, tc.Title = protocol.ToolSearch, "Search: "+firstLine(str("pattern"))
 		if p := str("path"); p != "" {

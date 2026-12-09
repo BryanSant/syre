@@ -1780,6 +1780,8 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 			tc.Output = it.Error.Message
 		} else if len(it.Result) > 0 && string(it.Result) != "null" {
 			tc.Output, tc.Images = codexMCPResult(it.Result)
+			// Read from the whole result: the card's output is cut below.
+			tc.Links = MergeLinks(tc.Links, ToolLinks(tc.Name, tc.Kind, tc.Output)...)
 		}
 	case "dynamicToolCall":
 		tc.Name, tc.Kind, tc.Title = it.Tool, protocol.ToolOther, it.Tool

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
 // Registry defaults.
@@ -278,6 +279,12 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		if err != nil {
 			r.cfg.Logger.Debug("observe: read failed", "session", s.Key(), "err", err)
 			return
+		}
+		// Every agent's artifacts show, whatever its source extracts itself.
+		for i := range evs {
+			if evs[i].Kind == protocol.EventToolCall {
+				evs[i].ToolCall = chat.AddToolLinks(evs[i].ToolCall)
+			}
 		}
 		// Only a read that reached the end counts as caught up; a capped read goes again.
 		if next >= s.Size {

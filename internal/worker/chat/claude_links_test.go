@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json/jsontext"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -80,18 +81,30 @@ func TestClaudeToolLinks(t *testing.T) {
 	})
 }
 
-func TestClaudePlanFileLink(t *testing.T) {
-	tc := claudeToolCall("tu-plan", "Write", jsontext.Value(`{"file_path":"/home/alice/.claude/plans/capacity-meter.md","content":"# Plan"}`))
-	if len(tc.Links) != 1 {
-		t.Fatalf("len(Links) = %d, want 1", len(tc.Links))
+func TestSessionDocumentLinks(t *testing.T) {
+	cases := []struct {
+		name, agent, tool, input string
+		want                     string // the link's title, "" for none
+	}{
+		{"a claude plan", "claude", "Write", `{"file_path":"/home/alice/.claude/plans/capacity-meter.md","content":"# Plan"}`, "capacity-meter.md"},
+		{"a repo file", "claude", "Write", `{"file_path":"/home/alice/repo/README.md","content":"# Hi"}`, ""},
 	}
-	if tc.Links[0].Kind != protocol.LinkFile || tc.Links[0].Title != "capacity-meter.md" {
-		t.Fatalf("unexpected link: %+v", tc.Links[0])
+	for _, c := range cases {
+		tc := AddToolLinks(claudeToolCall("tu", c.tool, jsontext.Value(c.input)))
+		if c.want == "" {
+			if len(tc.Links) != 0 {
+				t.Fatalf("%s: got %+v, want no link", c.name, tc.Links)
+			}
+			continue
+		}
+		if len(tc.Links) != 1 || tc.Links[0].Kind != protocol.LinkFile || tc.Links[0].Title != c.want {
+			t.Fatalf("%s: got %+v", c.name, tc.Links)
+		}
 	}
-
-	tc2 := claudeToolCall("tu-other", "Write", jsontext.Value(`{"file_path":"/home/alice/repo/README.md","content":"# Hi"}`))
-	if len(tc2.Links) != 0 {
-		t.Fatalf("expected regular repo file to produce no artifact links, got %+v", tc2.Links)
+	copilot := AddToolLinks(&protocol.AgentToolCall{ID: "c", Name: "edit", Kind: protocol.ToolEdit,
+		Paths: []string{"/home/alice/.copilot/session-state/5d1c/plan.md", "/home/alice/repo/plan.md"}})
+	if len(copilot.Links) != 1 || copilot.Links[0].Title != "plan.md" || copilot.Links[0].Path != filepath.Clean("/home/alice/.copilot/session-state/5d1c/plan.md") {
+		t.Fatalf("copilot plan: %+v", copilot.Links)
 	}
 }
 

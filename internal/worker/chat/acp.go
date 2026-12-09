@@ -1039,6 +1039,10 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 		SetFullInput(tc, joined, acpToolTextMax, Redact)
 	}
 	out := content.text
+	// Artifacts are read from the whole output: the card keeps only its head.
+	if links := ToolLinks(tc.Name+" "+tc.Title, tc.Kind, append([]string{out}, rawOutputTexts(u.RawOutput)...)...); len(links) > 0 {
+		tc.Links = MergeLinks(tc.Links, links...)
+	}
 	if out != "" {
 		tc.Output = truncate(out, acpToolTextMax)
 	} else if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
