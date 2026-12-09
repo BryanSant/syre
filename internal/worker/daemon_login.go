@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/login"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"github.com/coder/websocket"
 )
 
@@ -191,13 +192,16 @@ func (d *Daemon) harvestAndShipSubscriptionStage(st subscriptionStage) {
 		LoginID:          st.loginID,
 		SubscriptionName: st.subscriptionName,
 		Provider:         st.provider,
-		AuthType:         protocol.SubscriptionAuthOAuthBundle,
-		Bundle:           bundle,
-		ExpiresAt:        exp,
-		RefreshSupported: providers.CentralRefresh(st.provider),
 	}
 	if err != nil {
 		res.Error = err.Error()
+	} else if bundle != nil {
+		res.Found = []protocol.HarvestedCredential{{
+			AuthType:         protocol.SubscriptionAuthOAuthBundle,
+			Bundle:           bundle,
+			ExpiresAt:        exp,
+			RefreshSupported: providers.CentralRefresh(st.provider),
+		}}
 	}
 	d.sendJSON(protocol.MsgCredentialHarvestResult, res)
 }
@@ -356,17 +360,14 @@ func (d *Daemon) handleCredentialHarvestRequest(req protocol.CredentialHarvestRe
 		})
 		return
 	}
-	bundle, exp, err := prov.Harvest(home)
+	found := providers.Discover(prov, home, shellenv.Environ())
 	res := protocol.CredentialHarvestResult{
-		RequestID:        req.RequestID,
-		Provider:         provName,
-		AuthType:         protocol.SubscriptionAuthOAuthBundle,
-		Bundle:           bundle,
-		ExpiresAt:        exp,
-		RefreshSupported: providers.CentralRefresh(provName),
+		RequestID: req.RequestID,
+		Provider:  provName,
+		Found:     found,
 	}
-	if err != nil {
-		res.Error = err.Error()
+	if len(found) == 0 {
+		res.Error = "no " + provName + " credentials found in " + home
 	}
 	d.sendJSON(protocol.MsgCredentialHarvestResult, res)
 }

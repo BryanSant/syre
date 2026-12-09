@@ -186,6 +186,7 @@ type Hub struct {
 	harvestWaiters map[string]chan protocol.CredentialHarvestResult
 	// autoHarvests are the sign-in detections asked of machines (subscription_detect.go).
 	autoHarvests       map[string]autoHarvest
+	agentInstalls      agentInstallState
 	subscriptionLeases map[string]string // ownerKey ("task:<id>" or "chat:<id>") -> subscription ID
 	credRefresherOnce  sync.Once
 	// pendingCauses holds the cause of an intervention sent to a worker (cancel, suspend,

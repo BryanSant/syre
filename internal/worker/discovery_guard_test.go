@@ -27,7 +27,7 @@ func TestDiscoveryOffSharesNoHostSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Bundle != nil || !strings.Contains(res.Error, DisableAgentDiscoveryEnv) {
+	if len(res.Found) != 0 || !strings.Contains(res.Error, DisableAgentDiscoveryEnv) {
 		t.Fatalf("harvest result %+v: want a refusal and no bundle", res)
 	}
 }

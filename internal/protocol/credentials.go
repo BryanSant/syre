@@ -104,15 +104,24 @@ type CredentialHarvestRequest struct {
 	Provider  string `json:"provider"`
 }
 
-// CredentialHarvestResult returns a harvested CredentialBundle (or error) to the hub.
-type CredentialHarvestResult struct {
-	RequestID        string               `json:"request_id,omitempty"`
-	LoginID          string               `json:"login_id,omitempty"`
-	SubscriptionName string               `json:"subscription_name,omitempty"`
-	Provider         string               `json:"provider"`
+// HarvestedCredential is one sign-in or API key discovered for a provider on a host
+// (or harvested from a relayed login staging slot).
+type HarvestedCredential struct {
 	AuthType         SubscriptionAuthType `json:"auth_type,omitempty"`
 	Bundle           *CredentialBundle    `json:"bundle,omitempty"`
 	ExpiresAt        *time.Time           `json:"expires_at,omitempty"`
 	RefreshSupported bool                 `json:"refresh_supported,omitempty"`
-	Error            string               `json:"error,omitempty"`
+	// Source identifies where on the host this credential came from (e.g. ".claude2" or
+	// "env:XAI_API_KEY"), used to disambiguate unnamed profiles on the same machine.
+	Source string `json:"source,omitempty"`
+}
+
+// CredentialHarvestResult returns all harvested credentials (or an error) to the hub.
+type CredentialHarvestResult struct {
+	RequestID        string                `json:"request_id,omitempty"`
+	LoginID          string                `json:"login_id,omitempty"`
+	SubscriptionName string                `json:"subscription_name,omitempty"`
+	Provider         string                `json:"provider"`
+	Found            []HarvestedCredential `json:"found,omitempty"`
+	Error            string                `json:"error,omitempty"`
 }

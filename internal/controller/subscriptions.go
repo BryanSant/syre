@@ -255,6 +255,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.hub.broadcastSubscriptionsChanged(r.Context())
+	s.hub.reconcileFleetAgents(r.Context())
 	writeJSON(w, http.StatusCreated, subscriptionToMeta(created))
 }
 
@@ -421,11 +422,12 @@ func (h *Hub) onCredentialHarvestResult(ctx context.Context, _ *workerConn, env 
 		}
 		return
 	}
-	if res.Error != "" || res.Bundle == nil {
+	if res.Error != "" || len(res.Found) == 0 || res.Found[0].Bundle == nil {
 		h.logger.Warn("subscription sign-in harvest failed", "login_id", res.LoginID, "provider", res.Provider, "err", res.Error)
 		return
 	}
-	if _, err := h.saveHarvestedSubscription(ctx, res.SubscriptionName, res.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, 2); err != nil {
+	first := res.Found[0]
+	if _, err := h.saveHarvestedSubscription(ctx, res.SubscriptionName, res.Provider, first.AuthType, first.Bundle, first.ExpiresAt, first.RefreshSupported, 2); err != nil {
 		h.logger.Warn("save harvested credential failed", "login_id", res.LoginID, "subscription", res.SubscriptionName, "err", err)
 	}
 }
@@ -493,6 +495,7 @@ func (h *Hub) saveHarvestedSubscription(ctx context.Context, name, provider stri
 		return store.Subscription{}, err
 	}
 	h.broadcastSubscriptionsChanged(ctx)
+	h.reconcileFleetAgents(ctx)
 	return created, nil
 }
 
@@ -573,11 +576,12 @@ func (s *Server) handleImportSubscriptionFromMachine(w http.ResponseWriter, r *h
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": res.Error})
 			return
 		}
-		if res.Bundle == nil {
+		if len(res.Found) == 0 || res.Found[0].Bundle == nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "worker returned empty credential bundle"})
 			return
 		}
-		saved, err := s.hub.saveHarvestedSubscription(r.Context(), req.Name, req.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, req.MaxConcurrentSlots)
+		first := res.Found[0]
+		saved, err := s.hub.saveHarvestedSubscription(r.Context(), req.Name, req.Provider, first.AuthType, first.Bundle, first.ExpiresAt, first.RefreshSupported, req.MaxConcurrentSlots)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return

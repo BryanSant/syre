@@ -55,32 +55,45 @@ func (h *Hub) takeAutoHarvest(reqID string) (autoHarvest, bool) {
 	return a, ok
 }
 
-// onDetectedSignIn keeps a sign-in a machine reported: as a new subscription named for
-// its account (else for the machine it came from), or to revive the same subscription
-// when it no longer works. A working subscription of the same name is left as it is: the
-// hub refreshes its own tokens, and a second copy would only race it.
+// onDetectedSignIn keeps every sign-in or API key a machine reported: as a new
+// subscription named for its account (else for the machine and source dir it came from),
+// or to revive the same subscription when it no longer works. A working subscription of
+// the same name is left as it is: the hub refreshes its own tokens, and a second copy
+// would only race it.
 func (h *Hub) onDetectedSignIn(ctx context.Context, a autoHarvest, res protocol.CredentialHarvestResult) {
-	if res.Error != "" || !providers.BundleSignedIn(res.Provider, res.Bundle) {
+	if res.Error != "" || len(res.Found) == 0 {
 		h.logger.Debug("no sign-in to detect", "worker_id", a.workerID, "provider", res.Provider, "err", res.Error)
 		return
 	}
-	name := detectedSubscriptionName(res.Provider, providers.BundleAccount(res.Provider, res.Bundle), a.machine)
-	if p, err := h.store.GetSubscription(ctx, name); err == nil && p.Status == protocol.SubscriptionStatusActive {
-		return
+	savedAny := false
+	for _, item := range res.Found {
+		if !providers.BundleSignedIn(res.Provider, item.Bundle) {
+			continue
+		}
+		name := detectedSubscriptionName(res.Provider, providers.BundleAccount(res.Provider, item.Bundle), a.machine, item.Source)
+		if p, err := h.store.GetSubscription(ctx, name); err == nil && p.Status == protocol.SubscriptionStatusActive {
+			continue
+		}
+		if _, err := h.saveHarvestedSubscription(ctx, name, res.Provider, item.AuthType, item.Bundle, item.ExpiresAt, item.RefreshSupported, 0); err != nil {
+			h.logger.Warn("could not keep a detected subscription", "worker_id", a.workerID, "provider", res.Provider, "name", name, "err", err)
+			continue
+		}
+		h.logger.Info("detected a subscription", "worker_id", a.workerID, "provider", res.Provider, "name", name)
+		savedAny = true
 	}
-	if _, err := h.saveHarvestedSubscription(ctx, name, res.Provider, res.AuthType, res.Bundle, res.ExpiresAt, res.RefreshSupported, 0); err != nil {
-		h.logger.Warn("could not keep a detected subscription", "worker_id", a.workerID, "provider", res.Provider, "err", err)
-		return
+	if savedAny {
+		h.assignKeepersSoon()
 	}
-	h.logger.Info("detected a subscription", "worker_id", a.workerID, "provider", res.Provider, "name", name)
-	h.assignKeepersSoon()
 }
 
 // detectedSubscriptionName names a detected sign-in: "<agent> · <account>", or
-// "<agent> · <machine>" when its files don't name the account.
-func detectedSubscriptionName(provider, account, machine string) string {
+// "<agent> · <machine> (<source>)" / "<agent> · <machine>" when its files don't name the account.
+func detectedSubscriptionName(provider, account, machine, source string) string {
 	if account != "" {
 		return provider + " · " + account
+	}
+	if source != "" {
+		return provider + " · " + machine + " (" + source + ")"
 	}
 	return provider + " · " + machine
 }

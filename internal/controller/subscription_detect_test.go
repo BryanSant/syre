@@ -33,16 +33,16 @@ func TestSubscriptionsDetectedOnConnect(t *testing.T) {
 	settingsOnly := &protocol.CredentialBundle{Files: map[string][]byte{".claude.json": []byte(`{}`)}}
 
 	// answer replies to each harvest request the machine gets, by agent.
-	answer := func(fw *fakeWorker, bundles map[string]*protocol.CredentialBundle) {
+	answer := func(fw *fakeWorker, found map[string][]protocol.HarvestedCredential) {
 		t.Helper()
-		for range bundles {
+		for range found {
 			env := fw.expect(protocol.MsgCredentialHarvestRequest, 5*time.Second)
 			req, err := protocol.DecodePayload[protocol.CredentialHarvestRequest](env)
 			if err != nil {
 				t.Fatal(err)
 			}
-			res := protocol.CredentialHarvestResult{RequestID: req.RequestID, Provider: req.Provider, AuthType: "oauth_bundle", Bundle: bundles[req.Provider]}
-			if res.Bundle == nil {
+			res := protocol.CredentialHarvestResult{RequestID: req.RequestID, Provider: req.Provider, Found: found[req.Provider]}
+			if len(res.Found) == 0 {
 				res.Error = "not signed in"
 			}
 			fw.send(protocol.MsgCredentialHarvestResult, res)
@@ -63,32 +63,72 @@ func TestSubscriptionsDetectedOnConnect(t *testing.T) {
 		return func() bool { return strings.Join(names(), ",") == strings.Join(want, ",") }
 	}
 
+	claudeSecond := &protocol.CredentialBundle{Files: map[string][]byte{
+		".credentials.json": []byte(`{"claudeAiOauth":{"accessToken":"a2","refreshToken":"r2","expiresAt":4102444800000}}`),
+		".claude.json":      []byte(`{"oauthAccount":{"emailAddress":"work@example.com"}}`),
+	}}
+	grokOne := &protocol.CredentialBundle{Files: map[string][]byte{
+		"auth.json": []byte(`{"default":{"email":"dev@example.com","token":"g1"}}`),
+	}}
+	grokTwo := &protocol.CredentialBundle{Files: map[string][]byte{
+		"auth.json": []byte(`{"default":{"email":"partner@example.com","token":"g2"}}`),
+	}}
+	grokKey := &protocol.CredentialBundle{EnvVars: map[string]string{
+		"XAI_API_KEY": "xai-1234567890abcdef9999",
+	}}
+
 	a := testWorkerInfo("w-a", "alpha")
 	a.Agents = []string{"claude", "codex", "grok"}
 	fwA := th.dialWorker(t, a, nil)
-	answer(fwA, map[string]*protocol.CredentialBundle{"claude": claudeSignIn, "codex": codexSignIn, "grok": nil})
-	waitFor(t, 5*time.Second, "the detected subscriptions", has("claude · dev@example.com", "codex · dev@example.com"))
+	answer(fwA, map[string][]protocol.HarvestedCredential{
+		"claude": {
+			{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: claudeSignIn},
+			{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: claudeSecond, Source: ".claude2"},
+		},
+		"codex": {{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: codexSignIn}},
+		"grok":  {{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: grokOne}},
+	})
+	waitFor(t, 5*time.Second, "the detected subscriptions", has(
+		"claude · dev@example.com",
+		"claude · work@example.com",
+		"codex · dev@example.com",
+		"grok · dev@example.com",
+	))
 
-	// The same claude account on another machine, and a machine with only settings.
+	// A second machine with the same claude account + a second grok account, and a third
+	// machine with only claude settings + a grok API key.
 	b := testWorkerInfo("w-b", "beta")
-	b.Agents = []string{"claude"}
+	b.Agents = []string{"claude", "grok"}
 	fwB := th.dialWorker(t, b, nil)
-	answer(fwB, map[string]*protocol.CredentialBundle{"claude": claudeSignIn})
+	answer(fwB, map[string][]protocol.HarvestedCredential{
+		"claude": {{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: claudeSignIn}},
+		"grok":   {{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: grokTwo}},
+	})
 	c := testWorkerInfo("w-c", "gamma")
-	c.Agents = []string{"claude"}
+	c.Agents = []string{"claude", "grok"}
 	fwC := th.dialWorker(t, c, nil)
-	answer(fwC, map[string]*protocol.CredentialBundle{"claude": settingsOnly})
-	time.Sleep(200 * time.Millisecond)
-	if !has("claude · dev@example.com", "codex · dev@example.com")() {
-		t.Fatalf("subscriptions after the other machines: %q", names())
-	}
+	answer(fwC, map[string][]protocol.HarvestedCredential{
+		"claude": {{AuthType: protocol.SubscriptionAuthOAuthBundle, Bundle: settingsOnly}},
+		"grok":   {{AuthType: protocol.SubscriptionAuthAPIKey, Bundle: grokKey, Source: "env:XAI_API_KEY"}},
+	})
+	waitFor(t, 5*time.Second, "all three grok subscriptions", has(
+		"claude · dev@example.com",
+		"claude · work@example.com",
+		"codex · dev@example.com",
+		"grok · dev@example.com",
+		"grok · key …9999",
+		"grok · partner@example.com",
+	))
 }
 
 func TestDetectedSubscriptionName(t *testing.T) {
-	if got := detectedSubscriptionName("claude", "dev@example.com", "alpha"); got != "claude · dev@example.com" {
+	if got := detectedSubscriptionName("claude", "dev@example.com", "alpha", ".claude2"); got != "claude · dev@example.com" {
 		t.Fatal(got)
 	}
-	if got := detectedSubscriptionName("grok", "", "alpha"); got != "grok · alpha" {
+	if got := detectedSubscriptionName("claude", "", "alpha", ".claude2"); got != "claude · alpha (.claude2)" {
+		t.Fatal(got)
+	}
+	if got := detectedSubscriptionName("grok", "", "alpha", ""); got != "grok · alpha" {
 		t.Fatal(got)
 	}
 }

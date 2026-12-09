@@ -36,10 +36,9 @@ func BundleAccount(provider string, b *protocol.CredentialBundle) string {
 				EmailAddress string `json:"emailAddress"`
 			} `json:"oauthAccount"`
 		}
-		if json.Unmarshal(b.Files[".claude.json"], &cj) == nil {
+		if json.Unmarshal(b.Files[".claude.json"], &cj) == nil && strings.TrimSpace(cj.OAuthAccount.EmailAddress) != "" {
 			return strings.TrimSpace(cj.OAuthAccount.EmailAddress)
 		}
-		return ""
 	case "codex":
 		var auth struct {
 			APIKey string `json:"OPENAI_API_KEY"`
@@ -48,24 +47,24 @@ func BundleAccount(provider string, b *protocol.CredentialBundle) string {
 				AccountID string `json:"account_id"`
 			} `json:"tokens"`
 		}
-		if json.Unmarshal(b.Files["auth.json"], &auth) != nil {
-			return ""
+		if json.Unmarshal(b.Files["auth.json"], &auth) == nil {
+			if email := jwtEmail(auth.Tokens.IDToken); email != "" {
+				return email
+			}
+			if id := strings.TrimSpace(auth.Tokens.AccountID); id != "" {
+				return id
+			}
+			if len(strings.TrimSpace(auth.APIKey)) >= minKeyLen {
+				return keyName(auth.APIKey)
+			}
 		}
-		if email := jwtEmail(auth.Tokens.IDToken); email != "" {
-			return email
-		}
-		if id := strings.TrimSpace(auth.Tokens.AccountID); id != "" {
-			return id
-		}
-		if len(strings.TrimSpace(auth.APIKey)) >= minKeyLen {
-			return keyName(auth.APIKey)
-		}
-		return ""
 	case "copilot":
 		if login := copilotLogin(b.Files["copilot/config.json"]); login != "" {
 			return login
 		}
-		return ghHostsUser(b.Files["gh/hosts.yml"])
+		if user := ghHostsUser(b.Files["gh/hosts.yml"]); user != "" {
+			return user
+		}
 	case "grok":
 		var auth map[string]struct {
 			Email string `json:"email"`
@@ -104,11 +103,24 @@ func BundleAccount(provider string, b *protocol.CredentialBundle) string {
 		}
 	}
 	for _, k := range slices.Sorted(mapKeys(b.EnvVars)) {
-		if strings.HasSuffix(k, "_API_KEY") && len(b.EnvVars[k]) >= minKeyLen {
+		if isCredEnvKey(k) && len(strings.TrimSpace(b.EnvVars[k])) >= minKeyLen {
 			return keyName(b.EnvVars[k])
 		}
 	}
 	return ""
+}
+
+func isCredEnvKey(k string) bool {
+	return strings.HasSuffix(k, "_API_KEY") || k == "COPILOT_GITHUB_TOKEN" || k == "CLAUDE_CODE_OAUTH_TOKEN"
+}
+
+func hasEnvCred(env map[string]string) bool {
+	for k, v := range env {
+		if isCredEnvKey(k) && len(strings.TrimSpace(v)) >= minKeyLen {
+			return true
+		}
+	}
+	return false
 }
 
 // minKeyLen is the shortest value taken for an API key.
@@ -161,6 +173,9 @@ func findAPIKey(v any, depth int) string {
 func BundleSignedIn(provider string, b *protocol.CredentialBundle) bool {
 	if b == nil || len(b.Files) == 0 && len(b.EnvVars) == 0 {
 		return false
+	}
+	if hasEnvCred(b.EnvVars) {
+		return true
 	}
 	switch provider {
 	case "claude":

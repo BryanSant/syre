@@ -6,10 +6,41 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"sync"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
+
+// agentInstallState tracks which (worker, agent) pairs have already been requested for
+// automatic fleet-wide provisioning during a worker's current connection so unsupported
+// or failed installs are never retried in a loop.
+type agentInstallState struct {
+	mu        sync.Mutex
+	attempted map[string]map[protocol.AgentCLI]bool
+}
+
+func (s *agentInstallState) markAttempted(workerID string, agent protocol.AgentCLI) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.attempted == nil {
+		s.attempted = map[string]map[protocol.AgentCLI]bool{}
+	}
+	if s.attempted[workerID] == nil {
+		s.attempted[workerID] = map[protocol.AgentCLI]bool{}
+	}
+	if s.attempted[workerID][agent] {
+		return false
+	}
+	s.attempted[workerID][agent] = true
+	return true
+}
+
+func (s *agentInstallState) forget(workerID string) {
+	s.mu.Lock()
+	delete(s.attempted, workerID)
+	s.mu.Unlock()
+}
 
 // MsgAgentInstallStatus (hub -> browsers) relays a machine's progress installing an
 // agent's CLI (the Add Agent wizard).
@@ -103,5 +134,74 @@ func (h *Hub) onWorkerAgents(ctx context.Context, wc *workerConn, env protocol.E
 		h.ensureMockSubscriptions(ctx, added)
 		h.detectSubscriptions(wc, added)
 		h.assignKeepersSoon()
+	}
+}
+
+// desiredFleetAgents returns the sorted list of installable agent CLIs that have at least
+// one non-disabled subscription in the fleet.
+func (h *Hub) desiredFleetAgents(ctx context.Context) []protocol.AgentCLI {
+	subs, err := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
+	if err != nil {
+		return nil
+	}
+	seen := map[protocol.AgentCLI]bool{}
+	var out []protocol.AgentCLI
+	for _, sub := range subs {
+		if sub.Status == protocol.SubscriptionStatusDisabled {
+			continue
+		}
+		agent, ok := protocol.ParseAgentCLI(sub.Provider)
+		if !ok || seen[agent] {
+			continue
+		}
+		seen[agent] = true
+		out = append(out, agent)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// reconcileWorkerAgents ensures a connected machine has every agent CLI backed by an
+// active fleet subscription, automatically queuing installs for missing CLIs at most once
+// per connection.
+func (h *Hub) reconcileWorkerAgents(ctx context.Context, wc *workerConn, installed []string) {
+	if wc == nil {
+		return
+	}
+	desired := h.desiredFleetAgents(ctx)
+	for _, agent := range desired {
+		if slices.Contains(installed, string(agent)) {
+			continue
+		}
+		if !h.agentInstalls.markAttempted(wc.id, agent) {
+			continue
+		}
+		if !h.sendWorkerJSON(wc, protocol.MsgWorkerAgentInstall, protocol.WorkerAgentInstall{Agent: agent}) {
+			continue
+		}
+		h.logger.Info("auto-provisioning agent CLI on worker", "worker_id", wc.id, "machine", wc.name, "agent", agent)
+		h.recordAudit(ctx, store.AuditEvent{
+			Action:   AuditAgentInstall,
+			WorkerID: wc.id,
+			Message:  fmt.Sprintf("Auto-install %s on %s", agent, wc.name),
+			MetaJSON: auditMeta(map[string]any{"agent": string(agent), "auto": true}),
+		})
+	}
+}
+
+// reconcileFleetAgents queues missing subscribed agent CLIs across all connected workers.
+func (h *Hub) reconcileFleetAgents(ctx context.Context) {
+	h.mu.RLock()
+	conns := make([]*workerConn, 0, len(h.workers))
+	for _, wc := range h.workers {
+		conns = append(conns, wc)
+	}
+	h.mu.RUnlock()
+	for _, wc := range conns {
+		w, err := h.store.GetWorker(ctx, wc.id)
+		if err != nil {
+			continue
+		}
+		h.reconcileWorkerAgents(ctx, wc, w.Agents)
 	}
 }

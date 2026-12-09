@@ -284,8 +284,10 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	h.updates.onWorkerHello(ctx, wc, wModel.Version)
 	// The subscriptions this machine keeps (a new connection is a new syred state).
 	h.keepers.forget(wc.id)
+	h.agentInstalls.forget(wc.id)
 	h.ensureMockSubscriptions(ctx, wModel.Agents)
 	h.detectSubscriptions(wc, wModel.Agents)
+	h.reconcileWorkerAgents(ctx, wc, wModel.Agents)
 	h.assignKeepersSoon()
 	helloView := toWorkerView(wModel, h.slotUse(ctx)[wc.id], nil)
 	helloView.Facts = hello.Worker.Facts
@@ -398,6 +400,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		h.cancelWorkerPendingAdopts(wModel.ID, "Machine disconnected")
 		// What it kept moves to another machine with the CLI.
 		h.keepers.forget(wModel.ID)
+		h.agentInstalls.forget(wModel.ID)
 		h.assignKeepersSoon()
 	}
 	if dead.Load() && current {
