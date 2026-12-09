@@ -4,6 +4,7 @@ import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { Issue } from '../../core/models/syre.models';
+import { AutopilotControl } from './AutopilotControl';
 import { IssuePanel } from './IssuePanel';
 import { NewIssueDialog } from './NewIssueDialog';
 import { PlanView } from './PlanView';
@@ -211,6 +212,25 @@ describe('Plan board', () => {
     expect(container.querySelector('[data-card="tb"]')).toBeTruthy();
     expect(container.querySelector('[data-card="ta"]')).toBe(card);
     unmount();
+    app.dispose();
+  });
+});
+
+describe('AutopilotControl', () => {
+  it('shows a failed Play instead of leaving an unhandled rejection', async () => {
+    const app = createAppContainer({ hostWindow: null });
+    vi.spyOn(app.api, 'updateSettings').mockRejectedValue(new Error('hub said no'));
+    const toast = vi.spyOn(app.toast, 'error').mockImplementation(() => {});
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <AutopilotControl />
+      </AppContext>
+    ));
+    fireEvent.click(screen.getByTestId('autopilot-toggle'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Could not play autopilot', 'hub said no'));
+    await waitFor(() => expect(screen.getByTestId('autopilot-toggle')).not.toBeDisabled());
+    unmount();
+    vi.restoreAllMocks();
     app.dispose();
   });
 });

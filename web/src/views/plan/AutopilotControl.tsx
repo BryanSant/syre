@@ -115,6 +115,11 @@ export function AutopilotControl(props: AutopilotControlProps) {
         const ps = await app.api.setProjectAutopilot(s, nextPlay);
         app.fleet.applyAutopilotProject(ps);
       }
+    } catch (err) {
+      app.toast.error(
+        nextPlay ? 'Could not play autopilot' : 'Could not pause autopilot',
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       setBusy(false);
     }

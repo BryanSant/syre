@@ -581,14 +581,25 @@ export function QueueRail(props: QueueRailProps) {
     countWorkerSlots(app.fleet.tasks(), app.work.items()),
   );
 
+  /** Bumped by every queue read or write, so only the newest response lands. */
+  let upNextSeq = 0;
   const refreshUpNext = async () => {
+    const seq = ++upNextSeq;
     try {
       const res = await app.api.getQueue();
-      setUpNext(res.items ?? []);
+      if (seq === upNextSeq) setUpNext(res.items ?? []);
     } catch {
       // Keep last known queue on transient network errors.
     }
   };
+
+  /** What of the fleet the queue's placement reads; a heartbeat alone changes none of it. */
+  const queueFleetKey = createMemo(() =>
+    app.fleet
+      .workers()
+      .map((w) => `${w.id}:${w.status}:${w.drained ? 1 : 0}:${w.active_tasks ?? 0}:${w.policy_refusing ? 1 : 0}`)
+      .join(','),
+  );
 
   onSettled(() => {
     const t = setInterval(() => setNow(Date.now()), 20_000);
@@ -608,7 +619,7 @@ export function QueueRail(props: QueueRailProps) {
 
   // Refresh the "Up next" conveyor-belt queue whenever issues, holds, or workers change.
   createEffect(
-    () => [app.issues.issues(), app.control.holds(), app.fleet.workers()] as const,
+    () => [app.issues.issues(), app.control.holds(), queueFleetKey()] as const,
     () => {
       void refreshUpNext();
     },
@@ -796,35 +807,38 @@ export function QueueRail(props: QueueRailProps) {
     if (it.item) props.onOpen(it.item);
   };
 
-  const bumpToTop = async (item: QueueItem) => {
+  /** Runs a queue change with the rail busy; a failure is shown, never left unhandled. */
+  const queueAction = async (failure: string, fn: () => Promise<void>): Promise<void> => {
     setQueueBusy(true);
     try {
-      const res = await app.api.reorderQueue({ bump_issue_id: item.issue_id });
-      setUpNext(res.items ?? []);
+      await fn();
+    } catch (err) {
+      app.toast.error(failure, err instanceof Error ? err.message : String(err));
     } finally {
       setQueueBusy(false);
     }
   };
 
-  const holdIssue = async (item: QueueItem) => {
-    setQueueBusy(true);
-    try {
+  const bumpToTop = (item: QueueItem) =>
+    queueAction('Could not move it to the top', async () => {
+      const seq = ++upNextSeq;
+      const res = await app.api.reorderQueue({ bump_issue_id: item.issue_id });
+      if (seq === upNextSeq) setUpNext(res.items ?? []);
+    });
+
+  const holdIssue = (item: QueueItem) =>
+    queueAction('Could not hold it', async () => {
       await app.api.createHold({ issue_id: item.issue_id });
       await refreshUpNext();
-    } finally {
-      setQueueBusy(false);
-    }
-  };
+    });
 
-  const resumeIssue = async (item: QueueItem) => {
-    if (!item.hold_id) return;
-    setQueueBusy(true);
-    try {
-      await app.api.releaseHold(item.hold_id);
+  const resumeIssue = (item: QueueItem) => {
+    const holdId = item.hold_id;
+    if (!holdId) return Promise.resolve();
+    return queueAction('Could not resume it', async () => {
+      await app.api.releaseHold(holdId);
       await refreshUpNext();
-    } finally {
-      setQueueBusy(false);
-    }
+    });
   };
 
   const closeSteerForm = () => {
@@ -845,23 +859,21 @@ export function QueueRail(props: QueueRailProps) {
     setSteerNote(item.steering_note ?? '');
   };
 
-  const saveSteer = async (item: QueueItem, ev: Event) => {
+  const saveSteer = (item: QueueItem, ev: Event) => {
     ev.preventDefault();
-    setQueueBusy(true);
-    try {
-      await app.api.steerIssue(item.issue_id, {
-        agent: steerAgent().trim(),
-        model: steerModel().trim(),
-        effort: steerEffort().trim(),
-        os: steerOS().trim(),
-        machine: steerMachine().trim(),
-        steering_note: steerNote().trim(),
-      });
+    const steer = {
+      agent: steerAgent().trim(),
+      model: steerModel().trim(),
+      effort: steerEffort().trim(),
+      os: steerOS().trim(),
+      machine: steerMachine().trim(),
+      steering_note: steerNote().trim(),
+    };
+    return queueAction('Could not save the steering', async () => {
+      await app.api.steerIssue(item.issue_id, steer);
       closeSteerForm();
       await refreshUpNext();
-    } finally {
-      setQueueBusy(false);
-    }
+    });
   };
 
   return (
