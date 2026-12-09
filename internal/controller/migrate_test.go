@@ -569,3 +569,29 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 		t.Fatalf("task %+v", tk)
 	}
 }
+
+// A caller that goes away once A has stopped (a closed tab) does not strand the task:
+// the migration still starts it on B.
+func TestMigrateTaskOutlivesItsCaller(t *testing.T) {
+	t.Parallel()
+	r := newMigrateRig(t, false)
+	ctx, cancel := context.WithCancel(withAuditActor(context.Background(), "tester", auditSourceREST))
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if tk, err := r.st.GetTask(context.Background(), r.task.ID); err == nil && protocol.IsTerminalTaskStatus(tk.Status) {
+				cancel()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	res, err := r.svc.MigrateTask(ctx, r.task.ID, MigrateRequest{To: r.b, Reason: "the disk is full"})
+	if err != nil || !res.OK {
+		t.Fatalf("migrate after the caller left: %v (%+v)", err, res)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the caller never went away; the test proves nothing")
+	}
+	r.checkNewTask(t, res)
+}

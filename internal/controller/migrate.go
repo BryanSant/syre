@@ -298,6 +298,12 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 	}
 	defer h.migrating.end(t.ID)
 
+	// From here a migration runs to its end (each step has its own deadline): a caller
+	// that goes away (a closed tab cancels the request) must not leave the session
+	// stopped on A and not started on B. Only the hub's shutdown cancels it.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(h.ctx, cancel)()
 	ctx = withDefaultAuditActor(ctx, "system", auditSourceWS)
 	m := &migration{s: s, h: h, req: req, task: t, from: from, to: to, res: &res, chat: chat, issue: issue, fromOnline: fromOnline,
 		fromName: h.workerLabel(ctx, from), toName: h.workerLabel(ctx, to), cause: causeFrom(ctx)}
