@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
 
@@ -32,11 +33,7 @@ func writeIfChanged(path string, b []byte, mode os.FileMode) error {
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, b) {
 		return nil
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, mode); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, b, mode)
 }
 
 type macMsg struct {

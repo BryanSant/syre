@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -364,7 +365,7 @@ func (s *Server) copyRemoteFile(ctx context.Context, sc fileScope, wk store.Work
 	// is writable again.
 	_ = os.Chmod(dst, 0o644)
 	_ = os.Remove(dst)
-	if err := os.Rename(tmp.Name(), dst); err != nil {
+	if err := atomicfile.Replace(tmp.Name(), dst); err != nil {
 		return "", err
 	}
 	// The copy's modification time is when it was made, which pruning reads.

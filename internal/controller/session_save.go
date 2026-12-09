@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -595,7 +596,7 @@ func writeSavedFile(dir string, startedAt time.Time, title, shortID, ext string,
 	if err := tmp.Close(); err != nil {
 		return SaveSessionResult{}, fmt.Errorf("close saved session: %w", err)
 	}
-	if err := os.Rename(tmpPath, fullPath); err != nil {
+	if err := atomicfile.Replace(tmpPath, fullPath); err != nil {
 		return SaveSessionResult{}, fmt.Errorf("move saved session into place: %w", err)
 	}
 	keep = true

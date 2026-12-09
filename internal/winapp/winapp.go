@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/desktop"
 )
 
@@ -132,11 +133,7 @@ func SaveWindowState(path string, s WindowState) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, append(b, '\n'), 0o600)
 }
 
 // --- Messages from the page ---

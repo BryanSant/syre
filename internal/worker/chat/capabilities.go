@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -252,11 +253,7 @@ func (c *Capabilities) saveOverlaysLocked() {
 	if err := os.MkdirAll(filepath.Dir(c.opts.PersistPath), 0o700); err != nil {
 		return
 	}
-	tmp := c.opts.PersistPath + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return
-	}
-	_ = os.Rename(tmp, c.opts.PersistPath)
+	_ = atomicfile.Write(c.opts.PersistPath, b, 0o600)
 }
 
 // saveSoonLocked writes the usage cache unless it was written within the last minute

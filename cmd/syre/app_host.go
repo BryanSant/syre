@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // installAppHost writes bin (the Linux app's host, cmd/syre-app) to
@@ -20,24 +22,7 @@ func installAppHost(dir string, bin []byte) (string, error) {
 	if err := os.MkdirAll(appDir, 0o700); err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp(appDir, ".syre-app-*")
-	if err != nil {
-		return "", err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp) // a no-op after the rename
-	if _, err := f.Write(bin); err != nil {
-		_ = f.Close()
-		return "", err
-	}
-	if err := f.Chmod(0o755); err != nil {
-		_ = f.Close()
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicfile.Write(path, bin, 0o755); err != nil {
 		return "", err
 	}
 	return path, nil

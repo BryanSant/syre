@@ -1,15 +1,13 @@
 package deploy
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -130,25 +128,8 @@ func writeSecrets(dir string, secrets protocol.SecretValues) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, secretsFile)
-	tmp := path + ".tmp"
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.WriteString(text); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp) // the half-written file must not stay
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp) // as above
-		return err
-	}
-	return os.Rename(tmp, path)
+	// atomicfile creates its temporary file 0600, so the secrets are never readable by others.
+	return atomicfile.Write(filepath.Join(dir, secretsFile), []byte(text), 0o600)
 }
 
 // unitNames lists the units of m's services in e.

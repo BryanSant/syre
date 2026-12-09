@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // Source is content a push reads: an image layout or an archive a runtime saved.
@@ -161,7 +163,7 @@ func (l *Layout) Write(ctx context.Context, d Descriptor, r io.Reader) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, final)
+		err = atomicfile.Replace(tmp, final)
 	}
 	if err != nil {
 		_ = os.Remove(tmp) // best effort: the temporary file is never read
@@ -188,11 +190,7 @@ func (l *Layout) Tag(_ context.Context, d Descriptor, name string) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(l.dir, ".index.json.tmp")
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(l.dir, indexFile))
+	return atomicfile.Write(filepath.Join(l.dir, indexFile), b, 0o644)
 }
 
 // Resolve finds the manifest index.json names name (ErrNotFound when none does).

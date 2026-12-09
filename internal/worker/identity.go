@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/google/uuid"
@@ -70,12 +71,8 @@ func ResolveStableWorkerID(baseDir, name, hostGroup, isolation string) string {
 	rec := identityRecord{ID: ids.UUID(), OSMachineHash: osHash}
 	raw, err := json.Marshal(rec)
 	if err == nil && os.MkdirAll(dir, 0o700) == nil {
-		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err == nil {
-			if err := os.Rename(tmp, path); err == nil {
-				return rec.ID
-			}
-			_ = os.Remove(tmp)
+		if atomicfile.Write(path, append(raw, '\n'), 0o600) == nil {
+			return rec.ID
 		}
 	}
 	return deterministicWorkerID(name, hostGroup, isolation)

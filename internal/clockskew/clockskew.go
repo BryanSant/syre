@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // Window is how long one bucket of samples is kept; the estimate covers the current
@@ -115,21 +117,7 @@ func Save(stateDir string, s Saved) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(stateDir, FileName+".*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(b)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(stateDir, FileName)); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return atomicfile.Write(filepath.Join(stateDir, FileName), b, 0o600)
 }
 
 // HubOffset returns the offset saved in stateDir for hubID (hub minus local), or 0

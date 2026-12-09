@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // BuildStamp returns a deterministic fingerprint for the current Syre installation so
@@ -36,11 +38,7 @@ func WriteCacheEpoch(stampFile, stamp string) error {
 	if err := os.MkdirAll(filepath.Dir(stampFile), 0o700); err != nil {
 		return err
 	}
-	tmp := stampFile + ".tmp"
-	if err := os.WriteFile(tmp, []byte(stamp+"\n"), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, stampFile)
+	return atomicfile.Write(stampFile, []byte(stamp+"\n"), 0o600)
 }
 
 // webView2CacheDirs are Chromium HTTP/code/GPU/ServiceWorker cache directories inside a

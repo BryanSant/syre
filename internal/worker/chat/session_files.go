@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/auth/providers"
 )
 
@@ -155,7 +156,7 @@ func PlaceSessionFile(agent, configDir, cwd, id, rel string, r io.Reader) (strin
 		_ = os.Remove(tmp.Name()) // the copy's error is what is reported
 		return "", err
 	}
-	if err := os.Rename(tmp.Name(), dst); err != nil {
+	if err := atomicfile.Replace(tmp.Name(), dst); err != nil {
 		_ = os.Remove(tmp.Name()) // the rename's error is what is reported
 		return "", err
 	}

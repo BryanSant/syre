@@ -54,11 +54,13 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/BryanSant/syre/internal/executil"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 //go:embed all:scripts
@@ -125,21 +127,8 @@ func Prepare(base string) (string, error) {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return "", err
 		}
-		tmp, err := os.CreateTemp(filepath.Dir(dst), ".tmp-*")
-		if err != nil {
+		if err := atomicfile.Write(dst, b, 0o600); err != nil {
 			return "", err
-		}
-		_, werr := tmp.Write(b)
-		cerr := tmp.Close()
-		if werr == nil {
-			werr = cerr
-		}
-		if werr == nil {
-			werr = os.Rename(tmp.Name(), dst)
-		}
-		if werr != nil {
-			_ = os.Remove(tmp.Name())
-			return "", werr
 		}
 	}
 	return dir, nil

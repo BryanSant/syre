@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/oci"
 )
@@ -244,7 +245,8 @@ func (p *wslProvisioner) prepared(ctx context.Context, ref, arch string) (string
 		_ = os.Remove(tmp) // a partial export is useless
 		return "", failure("wsl --export "+g.name, r)
 	}
-	if err := os.Rename(tmp, out); err != nil {
+	if err := atomicfile.Replace(tmp, out); err != nil {
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	return out, nil

@@ -11,6 +11,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/atomicfile"
 )
 
 // maxBinary bounds one extracted binary.
@@ -76,7 +78,11 @@ func writeMember(dir, name string, r io.Reader) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dst)
+	if err := atomicfile.Replace(tmp, dst); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func extractTarGz(archive, dir string, want map[string]bool) error {

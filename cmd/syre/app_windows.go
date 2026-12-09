@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/desktop"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/winapp"
@@ -271,11 +272,7 @@ func writeIfChanged(path string, b []byte) error {
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, b) {
 		return nil
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, b, 0o644)
 }
 
 // --- Running work on the UI thread ---
