@@ -853,214 +853,272 @@ func ClaudeSidechainEvents(sessionID string, lines []byte) []protocol.AgentChatE
 	return claudeEvents(sessionID, lines, true, nil)
 }
 
+// claudeEvents is ClaudeEvents for a main or side-chain transcript, with the tool calls
+// still running kept in tools (nil for none) across reads.
 func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[string]*protocol.AgentToolCall) []protocol.AgentChatEvent {
-	var out []protocol.AgentChatEvent
 	if tools == nil {
 		tools = map[string]*protocol.AgentToolCall{}
 	}
-	var status protocol.ChatStatus
-	var lastAt time.Time
-	add := func(ev protocol.AgentChatEvent, at time.Time) {
-		if at.IsZero() {
-			at = lastAt // records such as ai-title carry no time of their own
-		}
-		ev.At, ev.AgentSessionID = at, sessionID
-		if ev.Kind == protocol.EventStatus {
-			if ev.Status == status {
-				return
-			}
-			status = ev.Status
-		}
-		out = append(out, ev)
+	p := &claudeReader{sessionID: sessionID, sidechain: sidechain, tools: tools}
+	for line := range bytes.Lines(lines) {
+		p.line(line)
 	}
-	turnEnd := func(reason protocol.StopReason, at time.Time) {
-		if status == protocol.ChatStatusIdle {
+	return p.out
+}
+
+// claudeReader is the state claudeEvents keeps across the records of one read.
+type claudeReader struct {
+	sessionID string
+	sidechain bool
+	tools     map[string]*protocol.AgentToolCall
+	out       []protocol.AgentChatEvent
+	// status is the last status emitted; lastAt the last record time seen.
+	status protocol.ChatStatus
+	lastAt time.Time
+}
+
+// add appends ev, stamped with the record's time (the last one seen when it has none)
+// and the session; a status that repeats the last one is dropped.
+func (p *claudeReader) add(ev protocol.AgentChatEvent, at time.Time) {
+	if at.IsZero() {
+		at = p.lastAt // records such as ai-title carry no time of their own
+	}
+	ev.At, ev.AgentSessionID = at, p.sessionID
+	if ev.Kind == protocol.EventStatus {
+		if ev.Status == p.status {
 			return
 		}
-		add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
-		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
+		p.status = ev.Status
 	}
-	for line := range bytes.Lines(lines) {
-		var r claudeRecord
-		if unmarshal(line, &r) != nil {
-			continue
+	p.out = append(p.out, ev)
+}
+
+// working emits the working status.
+func (p *claudeReader) working(at time.Time) {
+	p.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
+}
+
+// turnEnd ends the turn with reason and goes idle, unless the session is idle.
+func (p *claudeReader) turnEnd(reason protocol.StopReason, at time.Time) {
+	if p.status == protocol.ChatStatusIdle {
+		return
+	}
+	p.add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
+	p.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
+}
+
+// line turns one transcript record into events.
+func (p *claudeReader) line(line []byte) {
+	var r claudeRecord
+	if unmarshal(line, &r) != nil {
+		return
+	}
+	if !r.Timestamp.IsZero() {
+		p.lastAt = r.Timestamp
+	}
+	switch r.Type {
+	case "ai-title":
+		if r.AITitle != "" {
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.AITitle}, r.Timestamp)
 		}
-		if !r.Timestamp.IsZero() {
-			lastAt = r.Timestamp
+	case "custom-title":
+		if r.CustomTitle != "" {
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.CustomTitle}, r.Timestamp)
 		}
-		switch r.Type {
-		case "ai-title":
-			if r.AITitle != "" {
-				add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.AITitle}, r.Timestamp)
+	case "continued-in":
+		if r.ContinuedInSessionID != "" && r.ContinuedInSessionID != p.sessionID {
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventContinued, ContinuedIn: r.ContinuedInSessionID}, r.Timestamp)
+		}
+	case "system":
+		if r.Subtype == "turn_duration" || r.Subtype == "stop_hook_summary" {
+			p.turnEnd("end_turn", r.Timestamp)
+		}
+	case "user":
+		p.user(r)
+	case "assistant":
+		p.assistant(r)
+	}
+}
+
+// user handles a user record: the tool results it carries, then its text as a prompt,
+// an interruption, a task notification or nothing (a slash command). Meta records,
+// compaction summaries and another chain's side-chain records produce nothing.
+func (p *claudeReader) user(r claudeRecord) {
+	if r.IsMeta || r.IsSidechain && !p.sidechain || r.IsCompactSummary {
+		return
+	}
+	var m claudeRecMessage
+	if unmarshal(r.Message, &m) != nil {
+		return
+	}
+	var prompt []string
+	blocks := m.blocks()
+	if j := claudeResultJob(blocks, r.ToolUseResult); j != nil {
+		p.add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
+	}
+	var mcpMeta jsontext.Value
+	if len(r.MCPMeta) > 0 {
+		resultCount := 0
+		for _, b := range blocks {
+			if b.Type == "tool_result" {
+				resultCount++
 			}
-		case "custom-title":
-			if r.CustomTitle != "" {
-				add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.CustomTitle}, r.Timestamp)
-			}
-		case "continued-in":
-			if r.ContinuedInSessionID != "" && r.ContinuedInSessionID != sessionID {
-				add(protocol.AgentChatEvent{Kind: protocol.EventContinued, ContinuedIn: r.ContinuedInSessionID}, r.Timestamp)
-			}
-		case "system":
-			if r.Subtype == "turn_duration" || r.Subtype == "stop_hook_summary" {
-				turnEnd("end_turn", r.Timestamp)
-			}
-		case "user":
-			if r.IsMeta || r.IsSidechain && !sidechain || r.IsCompactSummary {
-				continue
-			}
-			var m claudeRecMessage
-			if unmarshal(r.Message, &m) != nil {
-				continue
-			}
-			var prompt []string
-			blocks := m.blocks()
-			if j := claudeResultJob(blocks, r.ToolUseResult); j != nil {
-				add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
-			}
-			var mcpMeta jsontext.Value
-			if len(r.MCPMeta) > 0 {
-				resultCount := 0
-				for _, b := range blocks {
-					if b.Type == "tool_result" {
-						resultCount++
-					}
-				}
-				if resultCount == 1 {
-					mcpMeta = r.MCPMeta
-				}
-			}
-			for _, b := range blocks {
-				switch b.Type {
-				case "text":
-					prompt = append(prompt, b.Text)
-				case "tool_result":
-					tc := tools[b.ToolUseID]
-					if tc == nil {
-						// Leave Name empty so the web merge keeps the name from the earlier tool_use.
-						tc = &protocol.AgentToolCall{ID: b.ToolUseID}
-					}
-					delete(tools, b.ToolUseID)
-					tc.Status = protocol.ToolCompleted
-					if b.IsError {
-						tc.Status = protocol.ToolFailed
-					}
-					rawText, imgs := chat.ClaudeToolResult(b.Content, tc.Paths)
-					if !b.IsError {
-						if links := chat.ClaudeToolLinks(tc.Name, b.Content, mcpMeta); len(links) > 0 {
-							tc.Links = chat.MergeLinks(tc.Links, links...)
-						}
-					}
-					if tc.Kind == protocol.ToolExecute || tc.Name == "" {
-						if code, ok := chat.ClaudeExitCode(rawText); ok {
-							tc.ExitCode = &code
-							if code != 0 {
-								tc.Status = protocol.ToolFailed
-							}
-						}
-					}
-					tc.Output = redactCut(rawText, chat.ClaudeOutputMax)
-					if len(imgs) > 0 {
-						tc.Images = imgs
-					}
-					add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, r.Timestamp)
-				}
-			}
-			text := strings.TrimSpace(strings.Join(prompt, "\n"))
-			switch {
-			case text == "":
-			case strings.HasPrefix(text, claudeInterrupted):
-				turnEnd("cancelled", r.Timestamp)
-			case strings.HasPrefix(text, "<command-name>"), strings.HasPrefix(text, "<local-command"):
-				// A slash command handled by the CLI itself, not a prompt.
-			case r.Origin.Kind == "task-notification" || isClaudeTaskNotification(text):
-				// The CLI tells the agent a background job ended; it wakes the agent.
-				for _, n := range claudeTaskNotices(text) {
-					add(protocol.AgentChatEvent{Kind: protocol.EventNotice, MessageID: r.UUID, Text: redactCut(n, claudeNoticeMax)}, r.Timestamp)
-				}
-				for _, j := range claudeNotificationJobs(text) {
-					add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
-				}
-				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
-			default:
-				add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: r.UUID,
-					Text: redactCut(text, claudePromptMax)}, r.Timestamp)
-				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
-			}
-		case "assistant":
-			if r.IsSidechain && !sidechain {
-				continue
-			}
-			var m claudeRecMessage
-			if unmarshal(r.Message, &m) != nil {
-				continue
-			}
-			if r.IsAPIError {
-				if r.Error == "rate_limit" {
-					// A usage limit was hit: the text says which and when it resets
-					// (SYR-3GQ0B).
-					if rl, ok := claudeLimitHit(m, r.Timestamp); ok {
-						add(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &rl}, r.Timestamp)
-					}
-				}
-				turnEnd("error", r.Timestamp)
-				continue
-			}
-			usedTool, hadText := false, false
-			for _, b := range m.blocks() {
-				switch b.Type {
-				case "text":
-					if strings.TrimSpace(b.Text) == "" {
-						continue
-					}
-					hadText = true
-					add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
-					add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: r.UUID, Model: m.Model,
-						Text: redactCut(b.Text, claudeMessageMax)}, r.Timestamp)
-				case "thinking":
-					// Redacted thinking is written with an empty text: nothing to show.
-					if strings.TrimSpace(b.Thinking) == "" {
-						continue
-					}
-					add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
-					add(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: redactCut(b.Thinking, claudeMessageMax)}, r.Timestamp)
-				case "tool_use":
-					usedTool = true
-					add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, r.Timestamp)
-					if b.Name == "TodoWrite" {
-						if plan := chat.ClaudePlan(b.Input); plan != nil {
-							add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, r.Timestamp)
-						}
-					}
-					if j := claudeStartJob(b); j != nil {
-						add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
-					}
-					tc := chat.ClaudeToolCall(b.ID, b.Name, b.Input)
-					tc.Input = chat.Redact(tc.Input)
-					tc.Status = protocol.ToolRunning
-					chat.SetFullInput(tc, string(b.Input), chat.ClaudeInputMax, chat.Redact)
-					tools[b.ID] = tc
-					cp := *tc
-					tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
-					add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, Model: m.Model, ToolCall: &cp}, r.Timestamp)
-				}
-			}
-			if u := m.Usage; u != nil && m.ID != "" {
-				add(protocol.AgentChatEvent{Kind: protocol.EventUsage, MessageID: m.ID, Model: m.Model,
-					Usage: &protocol.AgentTokenUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
-						CacheReadTokens: u.CacheReadTokens, CacheCreateTokens: u.CacheCreateTokens}}, r.Timestamp)
-			}
-			// A message is written one content block per record, each with the message's
-			// stop reason: the turn ends with its text, not with the thinking before it.
-			if !usedTool && hadText {
-				switch m.StopReason {
-				case "end_turn", "max_tokens", "stop_sequence", "refusal":
-					turnEnd(chat.StopReasonOf(m.StopReason), r.Timestamp)
-				}
+		}
+		if resultCount == 1 {
+			mcpMeta = r.MCPMeta
+		}
+	}
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			prompt = append(prompt, b.Text)
+		case "tool_result":
+			p.toolResult(b, mcpMeta, r.Timestamp)
+		}
+	}
+	p.userText(r, strings.TrimSpace(strings.Join(prompt, "\n")))
+}
+
+// toolResult emits the tool call b finishes, completed or failed, with its links, exit
+// code, output and images. mcpMeta is the record's MCP metadata when b is its only result.
+func (p *claudeReader) toolResult(b claudeRecBlock, mcpMeta jsontext.Value, at time.Time) {
+	tc := p.tools[b.ToolUseID]
+	if tc == nil {
+		// Leave Name empty so the web merge keeps the name from the earlier tool_use.
+		tc = &protocol.AgentToolCall{ID: b.ToolUseID}
+	}
+	delete(p.tools, b.ToolUseID)
+	tc.Status = protocol.ToolCompleted
+	if b.IsError {
+		tc.Status = protocol.ToolFailed
+	}
+	rawText, imgs := chat.ClaudeToolResult(b.Content, tc.Paths)
+	if !b.IsError {
+		if links := chat.ClaudeToolLinks(tc.Name, b.Content, mcpMeta); len(links) > 0 {
+			tc.Links = chat.MergeLinks(tc.Links, links...)
+		}
+	}
+	if tc.Kind == protocol.ToolExecute || tc.Name == "" {
+		if code, ok := chat.ClaudeExitCode(rawText); ok {
+			tc.ExitCode = &code
+			if code != 0 {
+				tc.Status = protocol.ToolFailed
 			}
 		}
 	}
-	return out
+	tc.Output = redactCut(rawText, chat.ClaudeOutputMax)
+	if len(imgs) > 0 {
+		tc.Images = imgs
+	}
+	p.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
+}
+
+// userText handles a user record's text: an interruption ends the turn, a slash command
+// is nothing, a task notification (a background job ended) wakes the agent with its
+// notices and jobs, and anything else is the user's prompt.
+func (p *claudeReader) userText(r claudeRecord, text string) {
+	switch {
+	case text == "":
+	case strings.HasPrefix(text, claudeInterrupted):
+		p.turnEnd("cancelled", r.Timestamp)
+	case strings.HasPrefix(text, "<command-name>"), strings.HasPrefix(text, "<local-command"):
+		// A slash command handled by the CLI itself, not a prompt.
+	case r.Origin.Kind == "task-notification" || isClaudeTaskNotification(text):
+		// The CLI tells the agent a background job ended; it wakes the agent.
+		for _, n := range claudeTaskNotices(text) {
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventNotice, MessageID: r.UUID, Text: redactCut(n, claudeNoticeMax)}, r.Timestamp)
+		}
+		for _, j := range claudeNotificationJobs(text) {
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
+		}
+		p.working(r.Timestamp)
+	default:
+		p.add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, MessageID: r.UUID,
+			Text: redactCut(text, claudePromptMax)}, r.Timestamp)
+		p.working(r.Timestamp)
+	}
+}
+
+// assistant handles an assistant record: an API error ends the turn (a usage limit hit
+// first emits the exhausted window); otherwise its content blocks, its usage, and the
+// turn's end when it is a final text answer.
+func (p *claudeReader) assistant(r claudeRecord) {
+	if r.IsSidechain && !p.sidechain {
+		return
+	}
+	var m claudeRecMessage
+	if unmarshal(r.Message, &m) != nil {
+		return
+	}
+	if r.IsAPIError {
+		if r.Error == "rate_limit" {
+			// A usage limit was hit: the text says which and when it resets
+			// (SYR-3GQ0B).
+			if rl, ok := claudeLimitHit(m, r.Timestamp); ok {
+				p.add(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, RateLimit: &rl}, r.Timestamp)
+			}
+		}
+		p.turnEnd("error", r.Timestamp)
+		return
+	}
+	usedTool, hadText := false, false
+	for _, b := range m.blocks() {
+		switch b.Type {
+		case "text":
+			if strings.TrimSpace(b.Text) == "" {
+				continue
+			}
+			hadText = true
+			p.working(r.Timestamp)
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: r.UUID, Model: m.Model,
+				Text: redactCut(b.Text, claudeMessageMax)}, r.Timestamp)
+		case "thinking":
+			// Redacted thinking is written with an empty text: nothing to show.
+			if strings.TrimSpace(b.Thinking) == "" {
+				continue
+			}
+			p.working(r.Timestamp)
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: redactCut(b.Thinking, claudeMessageMax)}, r.Timestamp)
+		case "tool_use":
+			usedTool = true
+			p.toolUse(b, m.Model, r.Timestamp)
+		}
+	}
+	if u := m.Usage; u != nil && m.ID != "" {
+		p.add(protocol.AgentChatEvent{Kind: protocol.EventUsage, MessageID: m.ID, Model: m.Model,
+			Usage: &protocol.AgentTokenUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+				CacheReadTokens: u.CacheReadTokens, CacheCreateTokens: u.CacheCreateTokens}}, r.Timestamp)
+	}
+	// A message is written one content block per record, each with the message's
+	// stop reason: the turn ends with its text, not with the thinking before it.
+	if !usedTool && hadText {
+		switch m.StopReason {
+		case "end_turn", "max_tokens", "stop_sequence", "refusal":
+			p.turnEnd(chat.StopReasonOf(m.StopReason), r.Timestamp)
+		}
+	}
+}
+
+// toolUse emits a tool call that started (its full input once, with the start), with
+// the plan of a TodoWrite and the job of a background start, and keeps it running.
+func (p *claudeReader) toolUse(b claudeRecBlock, model string, at time.Time) {
+	p.working(at)
+	if b.Name == "TodoWrite" {
+		if plan := chat.ClaudePlan(b.Input); plan != nil {
+			p.add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
+		}
+	}
+	if j := claudeStartJob(b); j != nil {
+		p.add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, at)
+	}
+	tc := chat.ClaudeToolCall(b.ID, b.Name, b.Input)
+	tc.Input = chat.Redact(tc.Input)
+	tc.Status = protocol.ToolRunning
+	chat.SetFullInput(tc, string(b.Input), chat.ClaudeInputMax, chat.Redact)
+	p.tools[b.ID] = tc
+	cp := *tc
+	tc.FullInput, tc.FullInputTruncated = "", false // once, with the call's start
+	p.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, Model: model, ToolCall: &cp}, at)
 }
 
 // claudeLimitHit reads a rate_limit API error entry's text into an exhausted window,
