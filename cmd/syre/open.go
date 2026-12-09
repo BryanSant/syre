@@ -167,114 +167,170 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 			logw = io.MultiWriter(out, f)
 		}
 	}
-	logf := func(format string, args ...any) {
-		fmt.Fprintf(logw, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
+	r := &openRun{out: out, o: o, dir: dir, logs: logs, logw: logw}
+
+	if err := r.locateHub(ctx); err != nil {
+		return err
+	}
+	if !hubHealthy(ctx, r.hubURL) {
+		if err := r.startHub(ctx); err != nil {
+			return err
+		}
 	}
 
+	client := newHubClient(resolveHub(r.hubURL, "", ""), auditSourceCLI)
+	if note := ensureLocalMachine(ctx, client); note != "" {
+		r.logf("%s", note)
+	}
+	if r.openApp() {
+		return nil
+	}
+	return r.signIn(ctx, client)
+}
+
+// openRun is one syre open: its options, the Syre home and its logs directory, where it
+// logs, and the hub's config and URL as it finds them.
+type openRun struct {
+	out       io.Writer
+	o         openOptions
+	dir, logs string
+	logw      io.Writer
+	hubConfig string
+	hubURL    string
+}
+
+// logf logs a time-stamped line.
+func (r *openRun) logf(format string, args ...any) {
+	fmt.Fprintf(r.logw, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
+}
+
+// locateHub finds the hub's config and URL, moving this home's hub to a free port when
+// another user's hub holds its own.
+func (r *openRun) locateHub(ctx context.Context) error {
+	dir := r.dir
 	// The hub's config, <home>/hub.toml, says where it listens (another user's hub may
 	// hold the default port: SYR-X3J64); without one it listens on the default.
-	hubConfig := setupHubConfig(dir)
-	if _, err := os.Stat(hubConfig); err != nil {
-		hubConfig = ""
+	r.hubConfig = setupHubConfig(dir)
+	if _, err := os.Stat(r.hubConfig); err != nil {
+		r.hubConfig = ""
 	}
-	hubURL := setupHubURL(hubConfig)
-	if hubConfig == "" {
+	r.hubURL = setupHubURL(r.hubConfig)
+	if r.hubConfig == "" {
 		// No hub config: the default port, or where this home's hub last ran, may be
 		// held by another user's hub, which this user cannot sign in to (SYR-264ZE). Use
 		// setup's rule: that hub is this user's only if it accepts their recovery key;
 		// otherwise this user's hub moves to a free port, kept in hub.toml.
-		moved, err := ensureOwnHubPort(ctx, dir, hubURL)
+		moved, err := ensureOwnHubPort(ctx, dir, r.hubURL)
 		if err != nil {
 			return err
 		}
 		if moved.URL != "" {
-			logf("%s; this home's hub listens on %s instead, recorded in %s", moved.Why, moved.URL, setupHubConfig(dir))
-			hubConfig, hubURL = setupHubConfig(dir), moved.URL
+			r.logf("%s; this home's hub listens on %s instead, recorded in %s", moved.Why, moved.URL, setupHubConfig(dir))
+			r.hubConfig, r.hubURL = setupHubConfig(dir), moved.URL
 		}
 	}
-	if !hubHealthy(ctx, hubURL) {
-		// The hub keeps its data in the Syre home, whatever the caller's cwd (SYR-M11SV: a
-		// launch from a test's temp dir, or a stale local-hub.json, put the user's hub
-		// and its database there), and runs in the user's home directory: never the
-		// caller's cwd, and never the Syre home, which a working directory there would
-		// keep `syre uninstall --purge` from removing on Windows. A plain `syre serve`
-		// reads <home>/hub.toml, exactly as the logon service does, and without one
-		// listens on loopback only.
-		data, err := hubDataDir()
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(data, 0o700); err != nil {
-			return err
-		}
-		// A hub started from here on that refuses its database says why (noteHubRefusal).
-		since := time.Now()
-		// `syre stop` stopped the hub's logon service: start that again rather than a
-		// second hub beside it.
-		started, err := restartStoppedHub(ctx, dir, logw)
-		if err != nil {
-			logf("%v; starting the hub directly", err)
-		}
-		if len(started) > 0 {
-			for _, s := range started {
-				logf("starting the hub's %s again (syre stop had stopped it)", s)
-			}
-		} else {
-			args := []string{"serve"}
-			logf("starting the hub on %s (log: %s)", data, filepath.Join(logs, "hub.log"))
-			if configHubURL(hubConfig) == "" {
-				logf("no listen_addr in %s, so the hub listens on %s, this machine only. "+
-					"For LAN access, run syre setup --lan, or set listen_addr (for example \":8420\") there",
-					setupHubConfig(dir), defaultOpenListen)
-			}
-			if err := startHubProcess(syrehome.StartDir(), args, filepath.Join(logs, "hub.log")); err != nil {
-				return fmt.Errorf("start the hub: %w", err)
-			}
-		}
-		deadline := time.Now().Add(hubStartTimeout)
-		for {
-			hubURL = setupHubURL(hubConfig)
-			if hubHealthy(ctx, hubURL) {
-				break
-			}
-			if why := hubRefusal(dir, since); why != "" {
-				// A launcher shows no terminal: open.log keeps the reason too.
-				logf("the hub refused to start: %s", why)
-				return fmt.Errorf("the hub refused to start: %s", why)
-			}
-			if time.Now().After(deadline) {
-				if why := hubRefusal(dir, time.Time{}); why != "" {
-					return fmt.Errorf("the hub didn't come up within %s; it last refused to start: %s", hubStartTimeout, why)
-				}
-				return fmt.Errorf("the hub didn't come up within %s: see %s", hubStartTimeout, filepath.Join(logs, "hub.log"))
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(200 * time.Millisecond):
-			}
-		}
-	}
+	return nil
+}
 
-	client := newHubClient(resolveHub(hubURL, "", ""), auditSourceCLI)
-	if note := ensureLocalMachine(ctx, client); note != "" {
-		logf("%s", note)
+// startHub starts the hub (its stopped logon service again, else a detached syre serve)
+// and waits for it to come up.
+func (r *openRun) startHub(ctx context.Context) error {
+	dir, logs := r.dir, r.logs
+	// The hub keeps its data in the Syre home, whatever the caller's cwd (SYR-M11SV: a
+	// launch from a test's temp dir, or a stale local-hub.json, put the user's hub
+	// and its database there), and runs in the user's home directory: never the
+	// caller's cwd, and never the Syre home, which a working directory there would
+	// keep `syre uninstall --purge` from removing on Windows. A plain `syre serve`
+	// reads <home>/hub.toml, exactly as the logon service does, and without one
+	// listens on loopback only.
+	data, err := hubDataDir()
+	if err != nil {
+		return err
 	}
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return err
+	}
+	// A hub started from here on that refuses its database says why (noteHubRefusal).
+	since := time.Now()
+	// `syre stop` stopped the hub's logon service: start that again rather than a
+	// second hub beside it.
+	started, err := restartStoppedHub(ctx, dir, r.logw)
+	if err != nil {
+		r.logf("%v; starting the hub directly", err)
+	}
+	if len(started) > 0 {
+		for _, s := range started {
+			r.logf("starting the hub's %s again (syre stop had stopped it)", s)
+		}
+	} else {
+		args := []string{"serve"}
+		r.logf("starting the hub on %s (log: %s)", data, filepath.Join(logs, "hub.log"))
+		if configHubURL(r.hubConfig) == "" {
+			r.logf("no listen_addr in %s, so the hub listens on %s, this machine only. "+
+				"For LAN access, run syre setup --lan, or set listen_addr (for example \":8420\") there",
+				setupHubConfig(dir), defaultOpenListen)
+		}
+		if err := startHubProcess(syrehome.StartDir(), args, filepath.Join(logs, "hub.log")); err != nil {
+			return fmt.Errorf("start the hub: %w", err)
+		}
+	}
+	return r.awaitHub(ctx, since)
+}
+
+// awaitHub waits for the hub started at since to answer healthy, failing when it refuses
+// to start or does not come up in time.
+func (r *openRun) awaitHub(ctx context.Context, since time.Time) error {
+	deadline := time.Now().Add(hubStartTimeout)
+	for {
+		r.hubURL = setupHubURL(r.hubConfig)
+		if hubHealthy(ctx, r.hubURL) {
+			return nil
+		}
+		if why := hubRefusal(r.dir, since); why != "" {
+			// A launcher shows no terminal: open.log keeps the reason too.
+			r.logf("the hub refused to start: %s", why)
+			return fmt.Errorf("the hub refused to start: %s", why)
+		}
+		if time.Now().After(deadline) {
+			if why := hubRefusal(r.dir, time.Time{}); why != "" {
+				return fmt.Errorf("the hub didn't come up within %s; it last refused to start: %s", hubStartTimeout, why)
+			}
+			return fmt.Errorf("the hub didn't come up within %s: see %s", hubStartTimeout, filepath.Join(r.logs, "hub.log"))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// openApp starts the Syre app, or brings it forward, when this open is for it; done is
+// true when the app opened.
+func (r *openRun) openApp() (done bool) {
+	o := r.o
 	// The Syre app (SYR-MAZXQ) signs its own window in: start it, or bring it forward.
 	// The app's own `syre open --json` carries desktop.EnvApp, so it never loops back.
 	if !o.json && !o.noBrowser && !o.browser && !o.fallback && os.Getenv(desktop.EnvApp) == "" {
 		if o.path != "" {
 			// The running app takes it when it shows its window; a starting one when it
 			// signs in (below, with --json).
-			_ = desktop.WriteOpenPath(dir, o.path)
+			_ = desktop.WriteOpenPath(r.dir, o.path)
 		}
-		if started, err := startDesktopApp(dir, o.path); started {
-			logf("opening the Syre app")
-			return nil
+		if started, err := startDesktopApp(r.dir, o.path); started {
+			r.logf("opening the Syre app")
+			return true
 		} else if err != nil {
-			logf("the Syre app did not start (%v); opening the browser", err)
+			r.logf("the Syre app did not start (%v); opening the browser", err)
 		}
 	}
+	return false
+}
+
+// signIn makes a single-use sign-in link and hands it on: as JSON to the app, printed,
+// in a fallback app window, or opened in the default browser.
+func (r *openRun) signIn(ctx context.Context, client *fleetapi.RemoteFleetClient) error {
+	o, out, hubURL := r.o, r.out, r.hubURL
 	var pc controller.PairingCode
 	if err := client.DoJSON(ctx, http.MethodPost, "/api/pairing-codes", map[string]any{"launcher": true}, &pc); err != nil {
 		return friendlyAPIError(fmt.Errorf("sign-in link: %w", err))
@@ -282,7 +338,7 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 	link := pc.URL
 	if o.json {
 		// A deep link left for the app (the tray started it): it opens once signed in.
-		link = desktop.WithNext(link, desktop.TakeOpenPath(dir))
+		link = desktop.WithNext(link, desktop.TakeOpenPath(r.dir))
 	} else {
 		link = desktop.WithNext(link, o.path)
 	}
@@ -292,7 +348,7 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		if err != nil {
 			return err
 		}
-		logf("signing the Syre app in at %s", hubURL)
+		r.logf("signing the Syre app in at %s", hubURL)
 		fmt.Fprintln(out, string(b))
 		return nil
 	}
@@ -305,10 +361,10 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		if err != nil {
 			return fmt.Errorf("open the browser: %w (sign in at %s within a minute)", err, pc.URL)
 		}
-		logf("opening Syre at %s in %s", hubURL, how)
+		r.logf("opening Syre at %s in %s", hubURL, how)
 		return nil
 	}
-	logf("opening Syre at %s", hubURL)
+	r.logf("opening Syre at %s", hubURL)
 	if err := openURL(pc.URL); err != nil {
 		return fmt.Errorf("open the browser: %w (sign in at %s within a minute)", err, pc.URL)
 	}
