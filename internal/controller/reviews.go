@@ -361,9 +361,9 @@ func (h *Hub) appendTaskEvent(ctx context.Context, taskID, kind, msg string) {
 // Acceptance is what a task was asked to achieve: its issue's acceptance
 // items, else the bullet lines of its prompt, else its goal.
 type Acceptance struct {
-	Source     string           `json:"source"` // issue | prompt | goal
-	IssueID    string           `json:"issue_id,omitempty"`
-	IssueTitle string           `json:"issue_title,omitempty"`
+	Source     string                 `json:"source"` // issue | prompt | goal
+	IssueID    string                 `json:"issue_id,omitempty"`
+	IssueTitle string                 `json:"issue_title,omitempty"`
 	Items      []store.AcceptanceItem `json:"items"`
 }
 
