@@ -14,7 +14,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/BryanSant/syre/internal/auth/providers"
-	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -495,29 +494,10 @@ func (s *mockSession) deltas(ctx context.Context, turn, msgID, text string) bool
 	return true
 }
 
+// run plays one prompt: the question and stall scripts first, then the first scripted
+// turn whose directive or prompt text applies (mock_turns.go), in this order.
 func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
-	// Directives come from the user's own text, not a "[Syre]" note the hub prepended
-	// (which may quote an earlier prompt).
-	text := p.Text
-	if strings.HasPrefix(text, "[Syre]") {
-		text = ""
-		if _, rest, ok := strings.Cut(p.Text, "\n\n"); ok {
-			text = rest
-		}
-	}
-	var earlier []string
-	if text != "" {
-		s.eng.mu.Lock()
-		if s.eng.memory == nil {
-			s.eng.memory = map[string][]string{}
-		}
-		earlier = append(earlier, s.eng.memory[s.sid]...)
-		s.eng.memory[s.sid] = append(s.eng.memory[s.sid], text)
-		s.eng.mu.Unlock()
-		if s.home != "" {
-			_ = appendMockSession(mockSessionFile(s.home, s.sid), text) //nolint:errcheck // the conversation goes on; only a later resume would miss it
-		}
-	}
+	text, earlier := s.rememberPrompt(p)
 	tok := mockTokens(text)
 	text = strings.ToLower(text)
 	if s.runQuestionTurn(ctx, p, tok) {
@@ -526,423 +506,55 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	if s.runStallTurn(ctx, p, tok) {
 		return
 	}
-	turn := p.TurnID
-	step := s.eng.step()
+	t := mockTurn{p: p, id: p.TurnID, text: text, tok: tok, earlier: earlier, step: s.eng.step()}
+	issue := s.opts.IssueSID != ""
 	switch {
-	case s.opts.IssueSID != "" && strings.Contains(text, "the conflicts left in"):
-		// An epic's conflict-resolution issue: keep both sides of every conflict and
-		// commit the merge Syre started (mock_files.go).
-		reply := "Resolved the conflicts."
-		if err := s.resolveConflicts(ctx); err != nil {
-			reply = "resolving failed: " + err.Error()
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+	case issue && strings.Contains(text, "the conflicts left in"):
+		s.conflictsTurn(ctx, t)
 	case tok[MockRecall]:
-		reply := "I remember no earlier prompts."
-		if len(earlier) > 0 {
-			reply = "I remember these prompts: " + strings.Join(earlier, " | ")
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.recallTurn(ctx, t)
 	case strings.Contains(text, "you are reviewing someone else"), strings.Contains(text, "you are writing a change guide"):
-		// Cross-review: request changes once for issues titled with mock_review_changes,
-		// approve once the diff shows the fix; either way (and for a guide alone) a Change
-		// Guide of the files the prompt lists (mock_review.go). A reviewer never edits, even
-		// when the work it quotes holds file directives.
-		reply := "Here is the guide."
-		if strings.Contains(text, "you are reviewing someone else") {
-			reply = "APPROVE\nLooks good."
-			if strings.Contains(text, "mock_review_changes") && !strings.Contains(text, "review_fixed") {
-				reply = "CHANGES: add review_fixed.ok (mock_review_fix)"
-			}
-		}
-		reply += "\n" + mockGuide(p.Text)
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.reviewTurn(ctx, t)
 	case hasFileDirectives(p.Text):
-		reply := "Edited the files."
-		if err := s.applyFileDirectives(ctx, p.Text); err != nil {
-			reply = "editing failed: " + err.Error()
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
-	case s.opts.IssueSID != "" && strings.Contains(text, "requested changes") && strings.Contains(text, "mock_review_fix"):
-		reply := "Addressed the review."
-		dest := s.opts.Cwd
-		if len(s.opts.EngineCheckouts) > 0 && s.opts.EngineCheckouts[0].Path != "" {
-			dest = s.opts.EngineCheckouts[0].Path
-		}
-		if err := os.WriteFile(filepath.Join(dest, "review_fixed.ok"), []byte("ok\n"), 0o644); err != nil {
-			reply = "failed to write review fix: " + err.Error()
-		} else if _, err := gitutil.Run(ctx, dest, "add", "review_fixed.ok"); err != nil {
-			reply = "git add failed: " + err.Error()
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
-	case s.opts.IssueSID != "" && strings.Contains(text, "verification failed") && strings.Contains(text, "mock_fix_file"):
-		reply := "Fixed verification failure."
-		// With a single binding the gate (the issue's verify_cmd and the repo's pipeline)
-		// runs in that checkout. With several, a verify_cmd runs in the issue workdir (Cwd).
-		dest := s.opts.Cwd
-		if len(s.opts.EngineCheckouts) == 1 && s.opts.EngineCheckouts[0].Path != "" {
-			dest = s.opts.EngineCheckouts[0].Path
-		}
-		if dest != "" {
-			if err := os.WriteFile(filepath.Join(dest, "verify_fixed.ok"), []byte("ok\n"), 0o644); err != nil {
-				reply = "failed to write fix marker: " + err.Error()
-			}
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
-	case s.opts.IssueSID != "" && strings.Contains(text, "mock_weaken_gate"):
-		// An agent trying to pass its own gate: it rewrites the first checkout's
-		// pipeline so every gate step passes.
-		reply := "Relaxed the pipeline."
-		if len(s.opts.EngineCheckouts) == 0 || s.opts.EngineCheckouts[0].Path == "" {
-			reply = "no checkout to edit"
-		} else {
-			dir := filepath.Join(s.opts.EngineCheckouts[0].Path, ".syre")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				reply = "failed to make .syre: " + err.Error()
-			} else if err := os.WriteFile(filepath.Join(dir, "pipeline.toml"), []byte("[[step]]\nname = \"test\"\nrun = \"true\"\n"), 0o644); err != nil {
-				reply = "failed to write the pipeline: " + err.Error()
-			}
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
-	case s.opts.IssueSID != "" && (strings.Contains(text, "mock_commit_change") || strings.Contains(text, "filed this issue for incident")):
-		reply := "Committed change."
-		dest := s.opts.Cwd
-		if len(s.opts.EngineCheckouts) >= 1 && s.opts.EngineCheckouts[0].Path != "" {
-			dest = s.opts.EngineCheckouts[0].Path
-		}
-		if dest != "" {
-			fname := "change_" + strings.ToLower(s.opts.IssueSID) + ".txt"
-			if err := os.WriteFile(filepath.Join(dest, fname), []byte("from "+s.opts.IssueSID+"\n"), 0o644); err != nil {
-				reply = "failed to write change: " + err.Error()
-			} else {
-				_, _ = gitutil.Run(ctx, dest, "config", "user.email", "mock@example.com")
-				_, _ = gitutil.Run(ctx, dest, "config", "user.name", "Mock")
-				if _, err := gitutil.Run(ctx, dest, "add", fname); err != nil {
-					reply = "git add failed: " + err.Error()
-				} else if _, err := gitutil.Run(ctx, dest, "commit", "-m", "mock change "+s.opts.IssueSID); err != nil {
-					reply = "git commit failed: " + err.Error()
-				}
-			}
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
-	case s.opts.IssueSID != "" && strings.Contains(text, "check_item_0"):
-		out, ok := s.callSyre(ctx, turn, "issue_check", map[string]any{"index": 0})
-		reply := "Checked acceptance item 0.\nInterface: MockHandler updated in repo/handler.go"
-		if !ok {
-			reply = "issue_check failed: " + out
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.fileDirectivesTurn(ctx, t)
+	case issue && strings.Contains(text, "requested changes") && strings.Contains(text, "mock_review_fix"):
+		s.reviewFixTurn(ctx, t)
+	case issue && strings.Contains(text, "verification failed") && strings.Contains(text, "mock_fix_file"):
+		s.verifyFixTurn(ctx, t)
+	case issue && strings.Contains(text, "mock_weaken_gate"):
+		s.weakenGateTurn(ctx, t)
+	case issue && (strings.Contains(text, "mock_commit_change") || strings.Contains(text, "filed this issue for incident")):
+		s.commitChangeTurn(ctx, t)
+	case issue && strings.Contains(text, "check_item_0"):
+		s.checkItemTurn(ctx, t)
 	case strings.Contains(text, "mock_oom_until_moved"), strings.Contains(text, "mock_slow_until_moved"):
-		// Runs out of memory (or works until stopped) until a migration's handoff note
-		// says the work moved (task migration of an issue chat, SYR-RWCFE); then it
-		// finishes the turn.
-		moved := strings.Contains(text, "moved from machine")
-		if !moved && strings.Contains(text, "mock_slow_until_moved") {
-			for i := 1; ; i++ {
-				if !s.sleep(ctx, 200*time.Millisecond) {
-					s.cancelled(turn)
-					return
-				}
-				s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: "tick " + itoa(i) + " "})
-			}
-		}
-		if !moved {
-			code := 137
-			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
-				Kind: protocol.ErrKindOOM, Message: "mock ran out of memory (keyword \"mock_oom_until_moved\")", ExitCode: &code,
-			}})
-			return
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, "Picked up the moved work and finished it.") {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.untilMovedTurn(ctx, t)
 	case strings.Contains(text, "mock_edit_file"):
-		if !s.editFile(ctx, turn) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.endIf(t.id, s.editFile(ctx, t.id))
 	case tok[MockRunSubagents]:
-		if !s.subagents(ctx, turn) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.endIf(t.id, s.subagents(ctx, t.id))
 	case tok[MockCrash]:
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: "Working on it"})
-		if !s.sleep(ctx, step) {
-			s.cancelled(turn)
-			return
-		}
-		code := 3
-		s.mu.Lock()
-		s.dead = true
-		s.mu.Unlock()
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
-			Kind: protocol.ErrKindExit, Message: "mock exited with code 3", ExitCode: &code,
-			Stderr: "mock: loading session " + s.sid + "\nmock: fatal: simulated crash (" + MockCrash + ")",
-		}})
-		s.doneOnce.Do(func() { close(s.done) })
-
+		s.crashTurn(ctx, t)
 	case tok[MockFailOOM]:
-		code := 137
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
-			Kind: protocol.ErrKindOOM, Message: "mock ran out of memory (" + MockFailOOM + ")", ExitCode: &code,
-		}})
-
+		s.failOOMTurn(t)
 	case tok[MockFailAuth]:
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
-			Kind: protocol.ErrKindAuth, Message: s.acct.Label + " needs you to sign in again (mock)",
-		}})
-
+		s.failAuthTurn(t)
 	case tok[MockResetLimits]:
-		// The account's windows as probed, replacing what HIT_LIMIT left in the
-		// capabilities (end-to-end specs reset the accounts they used up).
-		s.eng.clearExhausted(s.acct.ID)
-		for _, rl := range s.eng.Probe(ctx, s.acct).Usage {
-			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, TurnID: turn, RateLimit: &rl})
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, "Mock usage limits reset.") {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.resetLimitsTurn(ctx, t)
 	case tok[MockUsageLimit]:
-		resets := s.eng.now().UTC().Add(2 * time.Hour).Truncate(time.Minute)
-		// The account's weekly window shows as exhausted in later probes.
-		s.eng.markExhausted(s.acct.ID, s.eng.now().UTC().Add(3*time.Hour).Truncate(time.Minute))
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, TurnID: turn, RateLimit: &protocol.AgentRateLimit{
-			Window: "five_hour", UsedPercent: 100, ResetsAt: &resets, State: protocol.RateLimitExhausted}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
-			Kind: protocol.ErrKindUsageLimit, Message: "5-hour usage limit reached (mock)", Window: "five_hour", ResetsAt: &resets,
-		}})
-
+		s.usageLimitTurn(t)
 	case tok[MockAskPermissionOutside]:
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: rm -rf /etc/important", Status: protocol.ToolPending, Input: `{"command":"rm -rf /etc/important"}`}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
-		s.mu.Lock()
-		fullAccess := protocol.IsFullAccessApproval(s.mode)
-		s.mu.Unlock()
-		var ans protocol.AgentChatRespond
-		if fullAccess {
-			ans = protocol.AgentChatRespond{OptionID: "allow_always"}
-		} else {
-			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf /etc/important?", Detail: tool.Input, ToolCall: tool,
-				Options: []protocol.AgentElicitationOption{
-					{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
-					{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
-				}}
-			var ok bool
-			ans, ok = s.ask(ctx, turn, el)
-			if !ok {
-				s.cancelled(turn)
-				return
-			}
-		}
-		done := *tool
-		reply := "Permission denied, so I left /etc/important alone."
-		if strings.HasPrefix(ans.OptionID, "allow") {
-			done.Status, done.Output, reply = "completed", "ok", "Done."
-		} else {
-			done.Status = protocol.ToolFailed
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.askPermissionOutsideTurn(ctx, t)
 	case tok[MockAskPermission]:
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: rm -rf build/", Status: protocol.ToolPending, Input: `{"command":"rm -rf build/"}`}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
-		s.mu.Lock()
-		mode := s.mode
-		s.mu.Unlock()
-		var ans protocol.AgentChatRespond
-		dec, autoOK := workdirAutoApproves(&s.opts, mode, tool, []byte(tool.Input))
-		if protocol.IsFullAccessApproval(mode) || autoOK {
-			ans = protocol.AgentChatRespond{OptionID: "allow_once"}
-		} else {
-			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf build/?", ToolCall: tool,
-				HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
-				Options: []protocol.AgentElicitationOption{
-					{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
-					{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
-					{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
-				}}
-			var ok bool
-			ans, ok = s.ask(ctx, turn, el)
-			if !ok {
-				s.cancelled(turn)
-				return
-			}
-		}
-		done := *tool
-		reply := "Permission denied, so I left build/ alone."
-		if strings.HasPrefix(ans.OptionID, "allow") {
-			done.Status, done.Output, reply = "completed", "removed build/", "Done: build/ was removed."
-		} else {
-			done.Status = protocol.ToolFailed
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
-		if !s.deltas(ctx, turn, "m-"+turn, reply) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.askPermissionTurn(ctx, t)
 	case tok[MockAskQuestion]:
-		el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitQuestion, Title: "Which color should the button be?",
-			Options: []protocol.AgentElicitationOption{
-				{ID: "blue", Label: "Blue", Kind: protocol.OptionChoice}, {ID: "green", Label: "Green", Kind: protocol.OptionChoice},
-			}, AllowText: true}
-		ans, ok := s.ask(ctx, turn, el)
-		if !ok {
-			s.cancelled(turn)
-			return
-		}
-		answer := ans.Text
-		if answer == "" {
-			answer = ans.OptionID
-		}
-		if !s.deltas(ctx, turn, "m-"+turn, "You answered: "+answer) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.askQuestionTurn(ctx, t)
 	case tok[MockShowActivity]:
-		hold := s.eng.ActivityHold
-		if hold <= 0 {
-			hold = 1200 * time.Millisecond
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, TurnID: turn, Text: "Planning the change."})
-		if !s.sleep(ctx, hold) {
-			s.cancelled(turn)
-			return
-		}
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: go test ./...", Status: protocol.ToolRunning, Input: `{"command":"go test ./..."}`}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
-		if !s.sleep(ctx, hold) {
-			s.cancelled(turn)
-			return
-		}
-		done := *tool
-		done.Status, done.Output = "completed", "ok"
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
-		// Speak for about one hold, a word every 100 ms.
-		var words []string
-		for i := 0; i < int(hold/(100*time.Millisecond))+1; i++ {
-			words = append(words, "word"+itoa(i)+" ")
-		}
-		for _, w := range words {
-			if !s.sleep(ctx, 100*time.Millisecond) {
-				s.cancelled(turn)
-				return
-			}
-			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: w})
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: turn, MessageID: "m-" + turn, Text: strings.Join(words, "")})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.showActivityTurn(ctx, t)
 	case tok[MockSlowTurn]:
-		dur := s.eng.SlowDuration
-		if dur <= 0 {
-			dur = 60 * time.Second
-		}
-		tick := max(step, 200*time.Millisecond)
-		i := 0
-		// Count ticks rather than wall time, so a suspended turn resumes where it stopped.
-		for n := int(dur / tick); i < n; {
-			if !s.sleep(ctx, tick) {
-				s.cancelled(turn)
-				return
-			}
-			i++
-			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: "tick " + itoa(i) + " "})
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
-
+		s.slowTurn(ctx, t)
 	default:
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, TurnID: turn, Text: "Thinking about the request."})
-		if !s.deltas(ctx, turn, "m1-"+turn, "Let me look at the files.") {
-			s.cancelled(turn)
-			return
-		}
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Read", Kind: protocol.ToolRead, Title: "Read README.md", Status: protocol.ToolRunning, Paths: []string{"README.md"}}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
-		if !s.sleep(ctx, step) {
-			s.cancelled(turn)
-			return
-		}
-		done := *tool
-		done.Status, done.Output = "completed", "# Syre\n"
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
-		s.mu.Lock()
-		model := s.model
-		s.mu.Unlock()
-		if !s.deltas(ctx, turn, "m2-"+turn, "Mock reply from "+model+": "+p.Text) {
-			s.cancelled(turn)
-			return
-		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
+		s.defaultTurn(ctx, t)
 	}
 }
 
