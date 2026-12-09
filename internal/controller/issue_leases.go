@@ -890,341 +890,464 @@ func (h *Hub) renewWorkerIssueLeases(ctx context.Context, workerID string, activ
 //   - turn_end (cancelled) -> persist digest, issue canceled (lease released, chat closed)
 //   - turn_end (error) / error -> persist digest with failure category, issue failed (lease released, chat closed)
 func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
-	// A cross-reviewer's chat names its issue but is not the issue's run: its turn
-	// end is the verdict (onCrossReviewEvent), not the run's end.
-	if cs.IssueID == "" || cs.QuestionID != "" || cs.Origin == store.ChatOriginReview {
+	r, ok := h.loadIssueRunEvent(ctx, cs, ev)
+	if !ok {
 		return
 	}
-	tk, err := h.store.GetIssue(ctx, cs.IssueID)
-	if err != nil {
-		return
-	}
-	var task *store.Task
-	if cs.TaskID != "" {
-		if t, err := h.store.GetTask(ctx, cs.TaskID); err == nil {
-			task = &t
-		}
-	}
-
 	if ev.Kind == protocol.EventSessionReady {
-		if ev.Workdir != "" && cs.Cwd != ev.Workdir {
-			cs.Cwd = ev.Workdir
-			_ = h.store.UpdateChatSession(ctx, cs)
-		}
-		if task != nil {
-			if ev.Workdir != "" {
-				_ = h.store.UpdateTaskAssignment(ctx, task.ID, cs.WorkerID, ev.Workdir)
-			}
-			if len(ev.Checkouts) > 0 {
-				wts := make([]store.TaskCheckout, len(ev.Checkouts))
-				for i, wt := range ev.Checkouts {
-					wts[i] = store.TaskCheckout{
-						RepoName:   wt.RepoName,
-						SourcePath: wt.SourcePath,
-						Path:       wt.Path,
-						Branch:     wt.Branch,
-						BaseSHA:    wt.BaseSHA,
-						Prep:       wt.Prep,
-					}
-				}
-				_ = h.store.UpdateTaskCheckouts(ctx, task.ID, wts)
-			}
-		}
+		r.applySessionReady(ctx)
 		return
 	}
-
-	// Build a fallback digest for hub-generated elicitations (ask_user) or errors when syred
-	// did not attach one.
-	dig := ev.Digest
-	if dig == nil && task != nil {
-		switch ev.Kind {
-		case protocol.EventElicitation:
-			if ev.Elicitation != nil {
-				dig = &protocol.RunDigest{
-					IssueSID: tk.SID,
-					Status:   protocol.DigestStatusAwaitingDecision,
-					Agent:    cs.Agent,
-					Model:    cs.Model,
-					Question: &protocol.DigestQuestion{Text: protocol.FormatElicitationText(ev.Elicitation)},
-				}
-			}
-		case protocol.EventError:
-			if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
-				dig = &protocol.RunDigest{
-					IssueSID: tk.SID,
-					Status:   protocol.DigestStatusAwaitingDecision,
-					Agent:    cs.Agent,
-					Model:    cs.Model,
-					Question: &protocol.DigestQuestion{Text: ev.Error.Message},
-				}
-			} else if ev.Error != nil {
-				cat := ev.Error.Kind
-				if cat == "" || cat == protocol.ErrKindExit || cat == protocol.ErrKindOther || cat == protocol.ErrKindProtocol {
-					cat = protocol.ErrKindAgentError
-				}
-				if cat == protocol.ErrKindNotFound {
-					cat = protocol.ErrKindMissingTool
-				}
-				dig = &protocol.RunDigest{
-					IssueSID: tk.SID,
-					Status:   protocol.DigestStatusFailed,
-					Agent:    cs.Agent,
-					Model:    cs.Model,
-					Summary:  ev.Error.Message,
-					Failure:  &protocol.DigestFailure{Category: cat},
-				}
-			}
-		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
-			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
-			protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
-			protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
-		}
-	}
-	// Keep merged digest around for pulse triggers below.
-	var mergedDig *protocol.RunDigest
-	if dig != nil {
-		d := *dig
-		// The issue counter names the attempt. The worker's per-turn count
-		// climbs on follow-ups that stay on the same attempt row.
-		d.Attempt = max(tk.Attempt, 1)
-		if task != nil {
-			mergeTaskFollowupsIntoDigest(&d, task.Followups)
-			keepDirectChatChanges(*task, &d)
-			if b, err := json.Marshal(&d, protocol.JSONOptions); err == nil {
-				_ = h.store.UpdateTaskDigest(ctx, task.ID, string(b))
-			}
-		}
-		mergedDig = &d
-	}
+	r.dig = r.digest()
+	r.persistDigest(ctx)
 
 	// The user's own session on the issue moves it only when it starts and ends
 	// (direct_issue.go): its turns only run and idle its task.
-	if task != nil && task.ParentChatID == cs.ID && isDirectChatSession(*task) {
-		h.syncDirectChatSession(ctx, cs, *task, ev)
+	if r.task != nil && r.task.ParentChatID == cs.ID && isDirectChatSession(*r.task) {
+		h.syncDirectChatSession(ctx, cs, *r.task, ev)
 		return
 	}
 
 	// Only drive issue transitions if this chat belongs to the issue's current run.
-	if tk.Lease != nil && tk.Lease.TaskID != "" && cs.TaskID != "" && tk.Lease.TaskID != cs.TaskID {
+	if r.tk.Lease != nil && r.tk.Lease.TaskID != "" && cs.TaskID != "" && r.tk.Lease.TaskID != cs.TaskID {
 		return
 	}
 
 	switch ev.Kind {
 	case protocol.EventElicitation:
-		if tk.Status == store.IssueStatusRunning || tk.Status == store.IssueStatusAwaitingDecision {
-			if tk.Status == store.IssueStatusRunning {
-				if updated, ok := h.moveRunIssue(ctx, tk.ID, cs.TaskID, store.IssueStatusRunning, store.IssueStatusAwaitingDecision); ok {
-					h.pulseIssueTransition(ctx, updated, task, mergedDig, "question")
-				}
-			}
-			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, "", nil, 0)
-		}
-		if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, "", "", nil, cause.Scheduler)
-		}
-
+		r.onElicitation(ctx)
 	case protocol.EventElicitationOK:
-		if tk.Status == store.IssueStatusAwaitingDecision {
-			h.moveRunIssue(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision, store.IssueStatusRunning)
-		}
-		if task != nil && task.Status == protocol.TaskStatusWaitingInput {
-			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusRunning, "", "", nil, cause.Scheduler)
-		}
-
+		r.onElicitationResolved(ctx)
 	case protocol.EventTurnEnd:
-		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
-			return
-		}
-		if ev.StopReason == protocol.StopCancelled && h.stalls.Interrupted(cs.ID, ev.TurnID) {
-			// Syre interrupted the turn (stall handling): the run goes on with its note.
-			return
-		}
-		summary := ""
-		if dig != nil {
-			summary = dig.Summary
-		}
-		switch ev.StopReason {
-		case protocol.StopCancelled:
-			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
-			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusCanceled); err == nil && changed {
-				h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-				h.checkProjectBoardIdle(ctx, updated.ProjectID)
-			}
-			if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, summary, "", nil, cause.Scheduler)
-			}
-			h.closeChat(ctx, cs.ID)
-		case "error":
-			errCode := 1
-			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, "", &errCode, 0)
-			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusFailed); err == nil && changed {
-				h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-				h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindAgentError)
-			}
-			if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-				code := 1
-				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &code, cause.Scheduler)
-			}
-			h.closeChat(ctx, cs.ID)
-		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle, "":
-			if cs.Status == protocol.ChatStatusAwaitingDecision {
-				return
-			}
-			if h.stalls.HoldsRun(cs.ID) {
-				// The session declared wait_for and ended its turn: Syre waits and wakes it,
-				// and the run (lease, slots) stays open meanwhile.
-				return
-			}
-			if isVerifyFailureDigest(dig) {
-				retryLimit, escalateOnBlocker := h.issueAutonomy(ctx, tk)
-				currentAttempt := max(tk.Attempt, 1)
-				if dig != nil && dig.Attempt > currentAttempt {
-					currentAttempt = dig.Attempt
-				}
-				exitCode := 1
-				if dig != nil && dig.Verify != nil && dig.Verify.Exit != 0 {
-					exitCode = dig.Verify.Exit
-				}
-				h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, protocol.ErrKindVerify, &exitCode, currentAttempt)
-				// Attempts the guardrails shed were not the work failing: they do not
-				// spend the retry budget.
-				if currentAttempt-h.issueShedCount(ctx, tk.ID) < retryLimit {
-					tk.Attempt = currentAttempt + 1
-					if updated, _, uErr := store.MutateIssue(ctx, h.store, tk.ID, func(cur *store.Issue) (bool, error) {
-						cur.Attempt = tk.Attempt
-						return true, nil
-					}); uErr == nil {
-						h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-					}
-					repairN := 0
-					if task != nil {
-						repairN = h.beginAttempt(ctx, store.Attempt{
-							IssueID:   tk.ID,
-							TaskID:    task.ID,
-							ChatID:    cs.ID,
-							Attempt:   tk.Attempt,
-							WorkerID:  cs.WorkerID,
-							AccountID: cs.AccountID,
-							Agent:     cs.Agent,
-							Model:     cs.Model,
-						})
-					}
-					repairPrompt := formatVerifyRepairPrompt(currentAttempt, retryLimit, dig)
-					if sErr := h.SendIssueTurn(ctx, tk.ID, repairPrompt); sErr == nil {
-						return
-					} else {
-						if task != nil {
-							h.abandonAttempt(ctx, tk.ID, task.ID, repairN)
-						}
-						h.logger.Warn("self-repair turn dispatch failed; escalating issue",
-							"issue_id", tk.ID, "issue_sid", tk.SID, "attempt", currentAttempt, "err", sErr)
-					}
-				}
-				// Retries exhausted (or repair dispatch failed). The failed row was
-				// recorded above; exitCode is the verify command's exit.
-				if escalateOnBlocker {
-					if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision); err == nil && changed {
-						h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-						h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
-						h.kickScheduler()
-					}
-					if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-						_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, summary, "", &exitCode, cause.Scheduler)
-					}
-					return
-				}
-				if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusFailed); err == nil && changed {
-					h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-					h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
-					h.kickScheduler()
-				}
-				if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
-					_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &exitCode, cause.Scheduler)
-				}
-				h.closeChat(ctx, cs.ID)
-				return
-			}
-			// Optional cross-agent review before the issue reaches review (crossreview.go).
-			if h.maybeStartCrossReview(ctx, tk, cs, task, mergedDig, summary) {
-				return
-			}
-			h.completeIssueRun(ctx, tk, cs, task, mergedDig, summary)
-		}
-
+		r.onTurnEnd(ctx)
 	case protocol.EventError:
-		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
-			return
-		}
-		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
-			errCode := 1
-			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, protocol.ErrKindConflict, &errCode, 0)
-			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision); err == nil && changed {
-				h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-				h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
-				h.kickScheduler()
-			}
-			if task != nil {
-				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, ev.Error.Message, "", &errCode, cause.Scheduler)
-			}
-			h.closeChat(ctx, cs.ID)
-			return
-		}
-		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindMemoryPressureShed {
-			h.handleIssueShed(ctx, tk, cs, task, mergedDig, ev.Error)
-			return
-		}
-		errCode := 1
-		if ev.Error != nil && ev.Error.ExitCode != nil {
-			errCode = *ev.Error.ExitCode
-		}
-		// What failed decides what happens next (SYR-DNFEV): the classifier's category
-		// when the digest has one, else the error's kind.
-		var category protocol.ErrorKind
-		if mergedDig != nil && mergedDig.Failure != nil {
-			category = mergedDig.Failure.Category
-		}
-		if category == "" && ev.Error != nil {
-			category = ev.Error.Kind
-		}
-		if category == "" || category == protocol.ErrKindExit || category == protocol.ErrKindOther {
-			category = protocol.ErrKindAgentError
-		}
-		h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, category, &errCode, 0)
-		next, note := h.retryOutcome(ctx, tk, category)
-		pulseKind := category
-		if next == store.IssueStatusFailed && pulseKind != protocol.ErrKindAgentError {
-			pulseKind = protocol.ErrKindAgentError
-		}
-		if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, next); err == nil && changed {
-			h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-			if next != store.IssueStatusReady {
-				h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
-			}
-		}
-		if next == store.IssueStatusReady {
-			h.logger.Info("issue run failed; retrying", "issue_id", tk.ID, "issue_sid", tk.SID, "category", category)
-			h.kickScheduler()
-		}
-		if task != nil {
-			msg := note
-			var code *int
-			if ev.Error != nil {
-				msg = strings.TrimSpace(ev.Error.Message + " " + note)
-				code = ev.Error.ExitCode
-			}
-			if code == nil {
-				c := 1
-				code = &c
-			}
-			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, msg, "", code, cause.Scheduler)
-		}
-		h.closeChat(ctx, cs.ID)
+		r.onError(ctx)
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
 		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
+}
+
+// issueRunEvent is one chat event syncIssueFromChatEvent applies to the issue run
+// the chat belongs to: the chat, its issue and task, and the event's digest.
+type issueRunEvent struct {
+	h    *Hub
+	cs   store.ChatSession
+	ev   protocol.AgentChatEvent
+	tk   store.Issue
+	task *store.Task
+	// dig is the event's digest, or the fallback digest built for it.
+	dig *protocol.RunDigest
+	// merged is dig with the attempt number and the task's follow-ups merged in;
+	// it is what attempts and pulse triggers record.
+	merged *protocol.RunDigest
+}
+
+// loadIssueRunEvent loads the issue and task an issue run's chat names; it reports
+// false for chats that are not an issue's run (no issue, question chats,
+// cross-reviewers) or whose issue is gone.
+func (h *Hub) loadIssueRunEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) (*issueRunEvent, bool) {
+	// A cross-reviewer's chat names its issue but is not the issue's run: its turn
+	// end is the verdict (onCrossReviewEvent), not the run's end.
+	if cs.IssueID == "" || cs.QuestionID != "" || cs.Origin == store.ChatOriginReview {
+		return nil, false
+	}
+	tk, err := h.store.GetIssue(ctx, cs.IssueID)
+	if err != nil {
+		return nil, false
+	}
+	r := &issueRunEvent{h: h, cs: cs, ev: ev, tk: tk}
+	if cs.TaskID != "" {
+		if t, err := h.store.GetTask(ctx, cs.TaskID); err == nil {
+			r.task = &t
+		}
+	}
+	return r, true
+}
+
+// applySessionReady persists the workdir and checkouts the daemon provisioned on the
+// chat and its task.
+func (r *issueRunEvent) applySessionReady(ctx context.Context) {
+	h, cs, ev, task := r.h, r.cs, r.ev, r.task
+	if ev.Workdir != "" && cs.Cwd != ev.Workdir {
+		cs.Cwd = ev.Workdir
+		_ = h.store.UpdateChatSession(ctx, cs)
+	}
+	if task == nil {
+		return
+	}
+	if ev.Workdir != "" {
+		_ = h.store.UpdateTaskAssignment(ctx, task.ID, cs.WorkerID, ev.Workdir)
+	}
+	if len(ev.Checkouts) > 0 {
+		wts := make([]store.TaskCheckout, len(ev.Checkouts))
+		for i, wt := range ev.Checkouts {
+			wts[i] = store.TaskCheckout{
+				RepoName:   wt.RepoName,
+				SourcePath: wt.SourcePath,
+				Path:       wt.Path,
+				Branch:     wt.Branch,
+				BaseSHA:    wt.BaseSHA,
+				Prep:       wt.Prep,
+			}
+		}
+		_ = h.store.UpdateTaskCheckouts(ctx, task.ID, wts)
+	}
+}
+
+// digest returns the event's digest, or for hub-generated elicitations (ask_user)
+// and errors syred did not attach one to, a fallback digest built from the event.
+func (r *issueRunEvent) digest() *protocol.RunDigest {
+	ev, tk, cs := r.ev, r.tk, r.cs
+	if ev.Digest != nil || r.task == nil {
+		return ev.Digest
+	}
+	switch ev.Kind {
+	case protocol.EventElicitation:
+		if ev.Elicitation != nil {
+			return &protocol.RunDigest{
+				IssueSID: tk.SID,
+				Status:   protocol.DigestStatusAwaitingDecision,
+				Agent:    cs.Agent,
+				Model:    cs.Model,
+				Question: &protocol.DigestQuestion{Text: protocol.FormatElicitationText(ev.Elicitation)},
+			}
+		}
+	case protocol.EventError:
+		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
+			return &protocol.RunDigest{
+				IssueSID: tk.SID,
+				Status:   protocol.DigestStatusAwaitingDecision,
+				Agent:    cs.Agent,
+				Model:    cs.Model,
+				Question: &protocol.DigestQuestion{Text: ev.Error.Message},
+			}
+		} else if ev.Error != nil {
+			cat := ev.Error.Kind
+			if cat == "" || cat == protocol.ErrKindExit || cat == protocol.ErrKindOther || cat == protocol.ErrKindProtocol {
+				cat = protocol.ErrKindAgentError
+			}
+			if cat == protocol.ErrKindNotFound {
+				cat = protocol.ErrKindMissingTool
+			}
+			return &protocol.RunDigest{
+				IssueSID: tk.SID,
+				Status:   protocol.DigestStatusFailed,
+				Agent:    cs.Agent,
+				Model:    cs.Model,
+				Summary:  ev.Error.Message,
+				Failure:  &protocol.DigestFailure{Category: cat},
+			}
+		}
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
+	}
+	return nil
+}
+
+// persistDigest sets merged from dig (the issue's attempt number, the task's
+// follow-ups and direct-chat changes) and stores it on the task.
+func (r *issueRunEvent) persistDigest(ctx context.Context) {
+	if r.dig == nil {
+		return
+	}
+	d := *r.dig
+	// The issue counter names the attempt. The worker's per-turn count
+	// climbs on follow-ups that stay on the same attempt row.
+	d.Attempt = max(r.tk.Attempt, 1)
+	if r.task != nil {
+		mergeTaskFollowupsIntoDigest(&d, r.task.Followups)
+		keepDirectChatChanges(*r.task, &d)
+		if b, err := json.Marshal(&d, protocol.JSONOptions); err == nil {
+			_ = r.h.store.UpdateTaskDigest(ctx, r.task.ID, string(b))
+		}
+	}
+	r.merged = &d
+}
+
+// summary is the digest's summary, the text a finished task records.
+func (r *issueRunEvent) summary() string {
+	if r.dig == nil {
+		return ""
+	}
+	return r.dig.Summary
+}
+
+// setTaskStatusIfLive moves the run's task to status unless it has none or it has
+// already ended.
+func (r *issueRunEvent) setTaskStatusIfLive(ctx context.Context, status, msg string, code *int) {
+	if r.task != nil && !protocol.IsTerminalTaskStatus(r.task.Status) {
+		_, _ = r.h.setTaskStatus(ctx, r.task.ID, status, msg, "", code, cause.Scheduler)
+	}
+}
+
+// onElicitation moves a running issue to awaiting_decision, records the attempt as
+// awaiting a decision and the task as waiting for input.
+func (r *issueRunEvent) onElicitation(ctx context.Context) {
+	h, tk, cs := r.h, r.tk, r.cs
+	if tk.Status == store.IssueStatusRunning || tk.Status == store.IssueStatusAwaitingDecision {
+		if tk.Status == store.IssueStatusRunning {
+			if updated, ok := h.moveRunIssue(ctx, tk.ID, cs.TaskID, store.IssueStatusRunning, store.IssueStatusAwaitingDecision); ok {
+				h.pulseIssueTransition(ctx, updated, r.task, r.merged, "question")
+			}
+		}
+		h.finishIssueAttempt(ctx, tk, cs, r.task, r.merged, store.AttemptAwaitingDecision, "", nil, 0)
+	}
+	r.setTaskStatusIfLive(ctx, protocol.TaskStatusWaitingInput, "", nil)
+}
+
+// onElicitationResolved moves an issue awaiting a decision, and its waiting task,
+// back to running.
+func (r *issueRunEvent) onElicitationResolved(ctx context.Context) {
+	h, tk, task := r.h, r.tk, r.task
+	if tk.Status == store.IssueStatusAwaitingDecision {
+		h.moveRunIssue(ctx, tk.ID, r.cs.TaskID, store.IssueStatusAwaitingDecision, store.IssueStatusRunning)
+	}
+	if task != nil && task.Status == protocol.TaskStatusWaitingInput {
+		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusRunning, "", "", nil, cause.Scheduler)
+	}
+}
+
+// onTurnEnd ends a live run's turn by its stop reason: cancelled, errored, or done
+// (which may retry a failed verify, wait on a declared wait_for, or go to review).
+func (r *issueRunEvent) onTurnEnd(ctx context.Context) {
+	tk, ev := r.tk, r.ev
+	if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
+		return
+	}
+	if ev.StopReason == protocol.StopCancelled && r.h.stalls.Interrupted(r.cs.ID, ev.TurnID) {
+		// Syre interrupted the turn (stall handling): the run goes on with its note.
+		return
+	}
+	switch ev.StopReason {
+	case protocol.StopCancelled:
+		r.turnCancelled(ctx)
+	case "error":
+		r.turnErrored(ctx)
+	case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle, "":
+		r.turnDone(ctx)
+	}
+}
+
+// turnCancelled records the attempt canceled, releases the issue as canceled and
+// closes the chat.
+func (r *issueRunEvent) turnCancelled(ctx context.Context) {
+	h, tk, cs := r.h, r.tk, r.cs
+	h.finishIssueAttempt(ctx, tk, cs, r.task, r.merged, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
+	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusCanceled); err == nil && changed {
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+		h.checkProjectBoardIdle(ctx, updated.ProjectID)
+	}
+	r.setTaskStatusIfLive(ctx, protocol.TaskStatusCanceled, r.summary(), nil)
+	h.closeChat(ctx, cs.ID)
+}
+
+// turnErrored records the attempt failed, releases the issue as failed and closes
+// the chat.
+func (r *issueRunEvent) turnErrored(ctx context.Context) {
+	h, tk, cs := r.h, r.tk, r.cs
+	errCode := 1
+	h.finishIssueAttempt(ctx, tk, cs, r.task, r.merged, store.AttemptFailed, "", &errCode, 0)
+	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusFailed); err == nil && changed {
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+		h.pulseIssueTransition(ctx, updated, r.task, r.merged, protocol.ErrKindAgentError)
+	}
+	code := 1
+	r.setTaskStatusIfLive(ctx, protocol.TaskStatusFailed, r.summary(), &code)
+	h.closeChat(ctx, cs.ID)
+}
+
+// turnDone handles a turn that ended normally: a chat awaiting a decision or held
+// for a declared wait_for stays open, a failed verify retries or ends the run, and
+// otherwise the run goes to cross-review or completes.
+func (r *issueRunEvent) turnDone(ctx context.Context) {
+	h := r.h
+	if r.cs.Status == protocol.ChatStatusAwaitingDecision {
+		return
+	}
+	if h.stalls.HoldsRun(r.cs.ID) {
+		// The session declared wait_for and ended its turn: Syre waits and wakes it,
+		// and the run (lease, slots) stays open meanwhile.
+		return
+	}
+	if isVerifyFailureDigest(r.dig) {
+		r.verifyFailed(ctx)
+		return
+	}
+	// Optional cross-agent review before the issue reaches review (crossreview.go).
+	if h.maybeStartCrossReview(ctx, r.tk, r.cs, r.task, r.merged, r.summary()) {
+		return
+	}
+	h.completeIssueRun(ctx, r.tk, r.cs, r.task, r.merged, r.summary())
+}
+
+// verifyFailed records the failed verify attempt and, while the retry budget lasts,
+// sends a self-repair turn; once it is spent (or the repair turn cannot be sent)
+// the issue escalates to awaiting_decision or fails.
+func (r *issueRunEvent) verifyFailed(ctx context.Context) {
+	h, dig := r.h, r.dig
+	retryLimit, escalateOnBlocker := h.issueAutonomy(ctx, r.tk)
+	currentAttempt := max(r.tk.Attempt, 1)
+	if dig != nil && dig.Attempt > currentAttempt {
+		currentAttempt = dig.Attempt
+	}
+	exitCode := 1
+	if dig != nil && dig.Verify != nil && dig.Verify.Exit != 0 {
+		exitCode = dig.Verify.Exit
+	}
+	h.finishIssueAttempt(ctx, r.tk, r.cs, r.task, r.merged, store.AttemptFailed, protocol.ErrKindVerify, &exitCode, currentAttempt)
+	// Attempts the guardrails shed were not the work failing: they do not
+	// spend the retry budget.
+	if currentAttempt-h.issueShedCount(ctx, r.tk.ID) < retryLimit && r.sendVerifyRepair(ctx, currentAttempt, retryLimit) {
+		return
+	}
+	// Retries exhausted (or repair dispatch failed). The failed row was
+	// recorded above; exitCode is the verify command's exit.
+	next := store.IssueStatusFailed
+	if escalateOnBlocker {
+		next = store.IssueStatusAwaitingDecision
+	}
+	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, r.tk.ID, r.cs.TaskID, next); err == nil && changed {
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+		h.pulseIssueTransition(ctx, updated, r.task, r.merged, protocol.ErrKindVerify)
+		h.kickScheduler()
+	}
+	if escalateOnBlocker {
+		r.setTaskStatusIfLive(ctx, protocol.TaskStatusWaitingInput, r.summary(), &exitCode)
+		return
+	}
+	r.setTaskStatusIfLive(ctx, protocol.TaskStatusFailed, r.summary(), &exitCode)
+	h.closeChat(ctx, r.cs.ID)
+}
+
+// sendVerifyRepair bumps the issue's attempt, opens the next attempt row and sends
+// the self-repair turn; it reports false (abandoning the row) when the turn could
+// not be sent.
+func (r *issueRunEvent) sendVerifyRepair(ctx context.Context, currentAttempt, retryLimit int) bool {
+	h, cs, task := r.h, r.cs, r.task
+	r.tk.Attempt = currentAttempt + 1
+	if updated, _, uErr := store.MutateIssue(ctx, h.store, r.tk.ID, func(cur *store.Issue) (bool, error) {
+		cur.Attempt = r.tk.Attempt
+		return true, nil
+	}); uErr == nil {
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+	}
+	repairN := 0
+	if task != nil {
+		repairN = h.beginAttempt(ctx, store.Attempt{
+			IssueID:   r.tk.ID,
+			TaskID:    task.ID,
+			ChatID:    cs.ID,
+			Attempt:   r.tk.Attempt,
+			WorkerID:  cs.WorkerID,
+			AccountID: cs.AccountID,
+			Agent:     cs.Agent,
+			Model:     cs.Model,
+		})
+	}
+	repairPrompt := formatVerifyRepairPrompt(currentAttempt, retryLimit, r.dig)
+	sErr := h.SendIssueTurn(ctx, r.tk.ID, repairPrompt)
+	if sErr == nil {
+		return true
+	}
+	if task != nil {
+		h.abandonAttempt(ctx, r.tk.ID, task.ID, repairN)
+	}
+	h.logger.Warn("self-repair turn dispatch failed; escalating issue",
+		"issue_id", r.tk.ID, "issue_sid", r.tk.SID, "attempt", currentAttempt, "err", sErr)
+	return false
+}
+
+// onError ends a live run on an agent error: a conflict waits for a decision, a
+// memory-pressure shed requeues through handleIssueShed, and anything else fails
+// the attempt and retries or fails the issue by its category.
+func (r *issueRunEvent) onError(ctx context.Context) {
+	h, tk, ev := r.h, r.tk, r.ev
+	if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
+		return
+	}
+	if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
+		r.errorConflict(ctx)
+		return
+	}
+	if ev.Error != nil && ev.Error.Kind == protocol.ErrKindMemoryPressureShed {
+		h.handleIssueShed(ctx, tk, r.cs, r.task, r.merged, ev.Error)
+		return
+	}
+	r.errorFailed(ctx)
+}
+
+// errorConflict records a conflicted attempt, releases the issue to
+// awaiting_decision and closes the chat.
+func (r *issueRunEvent) errorConflict(ctx context.Context) {
+	h, tk, cs := r.h, r.tk, r.cs
+	errCode := 1
+	h.finishIssueAttempt(ctx, tk, cs, r.task, r.merged, store.AttemptAwaitingDecision, protocol.ErrKindConflict, &errCode, 0)
+	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision); err == nil && changed {
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+		h.pulseIssueTransition(ctx, updated, r.task, r.merged, protocol.ErrKindConflict)
+		h.kickScheduler()
+	}
+	if r.task != nil {
+		_, _ = h.setTaskStatus(ctx, r.task.ID, protocol.TaskStatusWaitingInput, r.ev.Error.Message, "", &errCode, cause.Scheduler)
+	}
+	h.closeChat(ctx, cs.ID)
+}
+
+// errorFailed records the failed attempt under its failure category, releases the
+// issue to the status retryOutcome picks (ready retries) and closes the chat.
+func (r *issueRunEvent) errorFailed(ctx context.Context) {
+	h, tk, cs, ev := r.h, r.tk, r.cs, r.ev
+	errCode := 1
+	if ev.Error != nil && ev.Error.ExitCode != nil {
+		errCode = *ev.Error.ExitCode
+	}
+	// What failed decides what happens next (SYR-DNFEV): the classifier's category
+	// when the digest has one, else the error's kind.
+	var category protocol.ErrorKind
+	if r.merged != nil && r.merged.Failure != nil {
+		category = r.merged.Failure.Category
+	}
+	if category == "" && ev.Error != nil {
+		category = ev.Error.Kind
+	}
+	if category == "" || category == protocol.ErrKindExit || category == protocol.ErrKindOther {
+		category = protocol.ErrKindAgentError
+	}
+	h.finishIssueAttempt(ctx, tk, cs, r.task, r.merged, store.AttemptFailed, category, &errCode, 0)
+	next, note := h.retryOutcome(ctx, tk, category)
+	pulseKind := category
+	if next == store.IssueStatusFailed && pulseKind != protocol.ErrKindAgentError {
+		pulseKind = protocol.ErrKindAgentError
+	}
+	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, next); err == nil && changed {
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+		if next != store.IssueStatusReady {
+			h.pulseIssueTransition(ctx, updated, r.task, r.merged, pulseKind)
+		}
+	}
+	if next == store.IssueStatusReady {
+		h.logger.Info("issue run failed; retrying", "issue_id", tk.ID, "issue_sid", tk.SID, "category", category)
+		h.kickScheduler()
+	}
+	if r.task != nil {
+		msg := note
+		var code *int
+		if ev.Error != nil {
+			msg = strings.TrimSpace(ev.Error.Message + " " + note)
+			code = ev.Error.ExitCode
+		}
+		if code == nil {
+			c := 1
+			code = &c
+		}
+		_, _ = h.setTaskStatus(ctx, r.task.ID, protocol.TaskStatusFailed, msg, "", code, cause.Scheduler)
+	}
+	h.closeChat(ctx, cs.ID)
 }
 
 // isTaskLeasedIssue reports whether t is currently the active leased task of a Syre issue.
