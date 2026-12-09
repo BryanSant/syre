@@ -142,7 +142,14 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
   });
 
   const versionLabel = createMemo(() => props.worker.version?.trim() || 'unknown');
-  const spoolLine = createMemo(() => spoolSummary(props.worker, Date.now()));
+  // "Last seen", the spool's age and the outage time read the clock: tick it while open.
+  const [now, setNow] = createSignal(Date.now());
+  onSettled(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  });
+
+  const spoolLine = createMemo(() => spoolSummary(props.worker, now()));
   const clockSkewLabel = createMemo(() => clockSkewText(props.worker.clock_skew_ms ?? 0));
   const versionMismatch = createMemo(() =>
     isVersionMismatch(app.fleet.controllerVersion(), props.worker.version),
@@ -166,7 +173,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
     if (!raw) return '—';
     const d = new Date(raw);
     if (isNaN(d.getTime())) return raw;
-    const secs = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    const secs = Math.max(0, Math.floor((now() - d.getTime()) / 1000));
     if (secs < 10) return 'just now';
     if (secs < 60) return `${secs}s ago`;
     const mins = Math.floor(secs / 60);
@@ -177,7 +184,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
   const transport = createMemo(() => transportLabel(props.worker));
   const transportHintText = createMemo(() => transportHint(props.worker));
   const windowsStart = createMemo(() => windowsStartText(props.worker));
-  const restartText = createMemo(() => offlineText(props.worker, Date.now()));
+  const restartText = createMemo(() => offlineText(props.worker, now()));
   const launchLabel = createMemo(() => {
     const w = props.worker;
     switch (w.launch) {
