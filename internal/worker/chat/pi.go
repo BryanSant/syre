@@ -606,10 +606,17 @@ func (s *piSession) Control(ctx context.Context, c protocol.AgentChatControl) er
 		s.mu.Lock()
 		changed := ap != s.approval
 		oldProc, oldCli := s.proc, s.cli
+		tid := ""
 		if changed {
 			s.approval = ap
 			// Detached first, so its exit is a restart, not a dead session.
 			s.proc, s.cli = nil, nil
+			// Pi takes the mode only at launch: the restart ends a running turn.
+			tid = s.turnID
+			s.turnID = ""
+			s.turnUsage = protocol.AgentTokenUsage{}
+			clear(s.pendingUI)
+			s.steers = nil
 		}
 		s.mu.Unlock()
 		if changed {
@@ -618,6 +625,9 @@ func (s *piSession) Control(ctx context.Context, c protocol.AgentChatControl) er
 			}
 			if oldProc != nil {
 				oldProc.Kill(piKillGrace)
+			}
+			if tid != "" {
+				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCancelled})
 			}
 			if err := s.startProcess(ctx); err != nil {
 				return err

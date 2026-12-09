@@ -422,6 +422,38 @@ func TestPiProcessUsesChatGuard(t *testing.T) {
 	}
 }
 
+// Pi takes its approval mode only at launch: changing it mid-turn restarts Pi, which ends
+// the running turn, and the next prompt runs instead of failing on a turn that is gone.
+func TestPiApprovalChangeMidTurnEndsTheTurn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	evs := newPiEvents()
+	sess, err := NewPiEngine().Open(ctx, fakePiAccount(t), protocol.AgentChatOpen{
+		ChatID: "c1", Agent: "pi", Cwd: t.TempDir(), ApprovalMode: protocol.ApprovalModeFullAccess,
+	}, evs.emit)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer sess.Close()
+	if err := sess.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t1", Text: "sleep"}); err != nil {
+		t.Fatalf("Prompt: %v", err)
+	}
+	evs.waitFor(t, ctx, "the running tool", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventToolCall })
+	if err := sess.Control(ctx, protocol.AgentChatControl{ApprovalMode: protocol.ApprovalModePlan}); err != nil {
+		t.Fatalf("Control: %v", err)
+	}
+	end := evs.waitFor(t, ctx, "turn end", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventTurnEnd })
+	if end.TurnID != "t1" || end.StopReason != protocol.StopCancelled {
+		t.Fatalf("turn end = %+v; want t1 cancelled", end)
+	}
+	if err := sess.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t2", Text: "hi"}); err != nil {
+		t.Fatalf("Prompt after the mode change: %v", err)
+	}
+	if end := evs.waitFor(t, ctx, "t2 end", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventTurnEnd }); end.TurnID != "t2" {
+		t.Fatalf("turn end = %+v; want t2", end)
+	}
+}
+
 // A Pi RPC call Pi never answers gives up instead of holding the chat's op queue.
 func TestPiRPCCallTimesOut(t *testing.T) {
 	old := piRPCTimeout
