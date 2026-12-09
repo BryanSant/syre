@@ -330,3 +330,8 @@ func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj 
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }
+
+// deploy is manage_work promote and rollback: it runs the batch's deploy action on the item.
+func (b *workBatch) deploy(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	return b.svc.deployRequest(ctx, string(b.action), item)
+}

@@ -614,3 +614,48 @@ func (s *Server) handleSetIssueScope(w http.ResponseWriter, r *http.Request) {
 	s.hub.kickScheduler()
 	hubapi.WriteJSON(w, http.StatusOK, v)
 }
+
+// label is manage_work label and unlabel: it adds the item's labels to its machine,
+// or removes them.
+func (b *workBatch) label(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	m := strings.TrimSpace(item.Machine)
+	if m == "" || len(item.Labels) == 0 {
+		return nil, errors.New(string(b.action) + " needs machine and labels")
+	}
+	id := b.svc.hub.resolveMachine(ctx, m)
+	labels, err := b.svc.hub.labelMachine(ctx, id, item.Labels, b.action == fleetapi.WorkActionUnlabel)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("no machine %q", m)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return machineLabelsUpdate{WorkerID: id, Labels: labels}, nil
+}
+
+// group is manage_work group: it creates a machine group, or replaces the one the
+// item's id names.
+func (b *workBatch) group(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	id := ""
+	if ref := strings.TrimSpace(item.ID); ref != "" {
+		g, err := b.svc.hub.findGroup(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		id = g.ID
+	}
+	return b.svc.hub.saveGroup(ctx, id, item.Title, item.GroupMachines())
+}
+
+// ungroup is manage_work ungroup: it deletes the machine group the item's id or title names.
+func (b *workBatch) ungroup(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	g, err := b.svc.hub.findGroup(ctx, cmp.Or(strings.TrimSpace(item.ID), strings.TrimSpace(item.Title)))
+	if err != nil {
+		return nil, err
+	}
+	if err := b.svc.store.DeleteMachineGroup(ctx, g.ID); err != nil {
+		return nil, err
+	}
+	b.svc.hub.broadcastMachineGroups(ctx)
+	return map[string]any{"ok": true, "deleted": g.Name}, nil
+}

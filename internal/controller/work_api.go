@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/branchtpl"
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
@@ -1564,4 +1565,269 @@ func (s *Server) registerIssueRoutes() {
 	s.mux.Handle("DELETE /api/issues/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRemoveExternalRef)))
 	s.mux.Handle("POST /api/issues/{id}/requeue", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRequeueIssue)))
 	s.mux.Handle("POST /api/issues/{id}/cancel", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleCancelIssue)))
+}
+
+// workItemAcceptance is a manage_work item's non-blank acceptance lines as acceptance items.
+func workItemAcceptance(item fleetapi.WorkItemInput) []store.AcceptanceItem {
+	var acc []store.AcceptanceItem
+	for _, line := range item.Acceptance {
+		if line = strings.TrimSpace(line); line != "" {
+			acc = append(acc, store.AcceptanceItem{Text: line})
+		}
+	}
+	return acc
+}
+
+// create is manage_work create: it files one issue with its blockers and repo
+// bindings and remembers it so later items in the batch can name it.
+func (b *workBatch) create(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	s := b.svc
+	projID, err := b.resolveProjID(ctx, item.Project)
+	if err != nil {
+		return nil, err
+	}
+	parentID := ""
+	if strings.TrimSpace(item.Parent) != "" {
+		parentID = b.resolveBlocker(ctx, item.Parent)
+	}
+	acc := workItemAcceptance(item)
+	var hints store.IssueHints
+	applyWorkItemHints(&hints, item)
+	blockers, err := b.resolveBlockers(ctx, item.BlockedBy)
+	if err != nil {
+		return nil, err
+	}
+	repoIDs, err := s.resolveReposInProject(ctx, projID, item.Repos)
+	if err != nil {
+		return nil, err
+	}
+	tk, err := s.store.CreateIssue(ctx, store.Issue{
+		ProjectID:  projID,
+		ParentID:   parentID,
+		Kind:       item.Kind,
+		Title:      item.Title,
+		Body:       item.Body,
+		Acceptance: acc,
+		Labels:     item.Labels,
+		Priority:   item.Priority,
+		Status:     item.Status,
+		Hints:      hints,
+		VerifyCmd:  strings.TrimSpace(item.VerifyCmd),
+	})
+	if err != nil {
+		return nil, err
+	}
+	b.byRef[tk.SID] = tk.ID
+	b.byRef[tk.Title] = tk.ID
+	if err := s.linkIssue(ctx, tk.ID, blockers, repoIDs); err != nil {
+		return nil, err
+	}
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
+	s.hub.pulseIssueDecompositionCheck(ctx, tk)
+	if tk.Status == store.IssueStatusReady {
+		s.hub.kickScheduler()
+	}
+	return map[string]any{"id": tk.ID, "sid": tk.SID, "title": tk.Title, "status": tk.Status}, nil
+}
+
+// update is manage_work update: it applies an item's non-empty fields to an
+// existing issue, adds its blockers and repo bindings, then applies its status.
+func (b *workBatch) update(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	s := b.svc
+	id := ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(item.ID))
+	if id == "" {
+		return nil, errors.New("id is required for update")
+	}
+	cur, err := s.store.GetIssue(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	projID := cur.ProjectID
+	if projRef := strings.TrimSpace(item.Project); projRef != "" {
+		if projID, err = b.resolveProjID(ctx, projRef); err != nil {
+			return nil, err
+		}
+	}
+	parentID := ""
+	if item.Parent != "" {
+		parentID = b.resolveBlocker(ctx, item.Parent)
+	}
+	blockers, err := b.resolveBlockers(ctx, item.BlockedBy)
+	if err != nil {
+		return nil, err
+	}
+	repoIDs, err := s.resolveReposInProject(ctx, projID, item.Repos)
+	if err != nil {
+		return nil, err
+	}
+	acc := workItemAcceptance(item)
+	if item.Status != "" && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(item.Status))) {
+		return nil, fmt.Errorf("%w: unknown status %q", store.ErrInvalidWork, item.Status)
+	}
+	var prevProjectID string
+	updated, _, err := store.MutateIssue(ctx, s.store, id, func(tk *store.Issue) (bool, error) {
+		prevProjectID = tk.ProjectID
+		if strings.TrimSpace(item.Project) != "" {
+			tk.ProjectID = projID
+		}
+		if item.Parent != "" {
+			tk.ParentID = parentID
+		}
+		applyWorkItemFields(tk, item, acc)
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.linkIssue(ctx, updated.ID, blockers, repoIDs); err != nil {
+		return nil, err
+	}
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
+	if updated.ProjectID != prevProjectID {
+		s.hub.broadcastMovedSubtree(ctx, updated)
+	}
+	if item.Status != "" {
+		if updated, err = s.hub.setIssueStatus(ctx, updated.ID, item.Status, false); err != nil {
+			return nil, err
+		}
+	}
+	s.hub.pulseIssueDecompositionCheck(ctx, updated)
+	if updated.Status == store.IssueStatusReady {
+		s.hub.kickScheduler()
+	}
+	return map[string]any{"id": updated.ID, "sid": updated.SID, "title": updated.Title, "status": updated.Status}, nil
+}
+
+// applyWorkItemFields copies a manage_work update item's non-empty content fields
+// (kind, title, body, priority, verify command, hints, labels, acceptance) onto tk.
+func applyWorkItemFields(tk *store.Issue, item fleetapi.WorkItemInput, acc []store.AcceptanceItem) {
+	if item.Kind != "" {
+		tk.Kind = item.Kind
+	}
+	if item.Title != "" {
+		tk.Title = item.Title
+	}
+	if item.Body != "" {
+		tk.Body = item.Body
+	}
+	if item.Priority != "" {
+		tk.Priority = item.Priority
+	}
+	if item.VerifyCmd != "" {
+		tk.VerifyCmd = strings.TrimSpace(item.VerifyCmd)
+	}
+	applyWorkItemHints(&tk.Hints, item)
+	if len(item.Labels) > 0 {
+		tk.Labels = item.Labels
+	}
+	if len(item.Acceptance) > 0 {
+		tk.Acceptance = acc
+	}
+}
+
+// cancel is manage_work cancel: it cancels the issue the ref names, or else the task.
+func (b *workBatch) cancel(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	s := b.svc
+	ref := strings.TrimSpace(item.ID)
+	if ref == "" {
+		return nil, errors.New("id is required for cancel")
+	}
+	tkID := ids.Resolve(ctx, s.store, ids.Issue, ref)
+	if _, err := s.store.GetIssue(ctx, tkID); err == nil {
+		updated, err := s.hub.CancelIssue(ctx, tkID, item.Note)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": updated.ID, "sid": updated.SID, "status": updated.Status}, nil
+	}
+	return s.CancelTask(ctx, ref)
+}
+
+// createProject is manage_work create_project: it creates a project named by the
+// item's title, or else its project field.
+func (b *workBatch) createProject(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	s := b.svc
+	name := strings.TrimSpace(item.Title)
+	if name == "" {
+		name = strings.TrimSpace(item.Project)
+	}
+	if name == "" {
+		return nil, errors.New("title (project name) is required for create_project")
+	}
+	deliveryMode := strings.TrimSpace(item.DeliveryMode)
+	if !store.ValidDeliveryMode(deliveryMode) {
+		return nil, fmt.Errorf("invalid delivery_mode %q", deliveryMode)
+	}
+	sid, err := s.store.NewSID(ctx, ids.Project)
+	if err != nil {
+		return nil, err
+	}
+	proj := store.Project{
+		ID:           ids.UUID(),
+		SID:          sid,
+		Name:         name,
+		DeliveryMode: deliveryMode,
+		CreatedAt:    time.Now().UTC(),
+	}
+	if err := s.store.CreateProject(ctx, proj); err != nil {
+		return nil, err
+	}
+	s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
+	s.hub.broadcastAutopilotUpdate(ctx)
+	return proj, nil
+}
+
+// addRepo is manage_work add_repo: it links the repo with the item's remote URL to
+// the project, creating the repo when none has that URL yet.
+func (b *workBatch) addRepo(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	s := b.svc
+	projID, err := b.resolveProjID(ctx, item.Project)
+	if err != nil {
+		return nil, err
+	}
+	remoteURL := strings.TrimSpace(item.RemoteURL)
+	if remoteURL == "" {
+		return nil, errors.New("remote_url is required for add_repo")
+	}
+	// If a repo with the same normalized remote_url already exists, link it to
+	// projID instead of failing or duplicating.
+	if existing, err := s.store.GetRepoByRemoteURL(ctx, remoteURL); err == nil {
+		if err := s.store.LinkRepoToProject(ctx, projID, existing.ID); err != nil {
+			return nil, err
+		}
+		updated, err := s.store.GetRepo(ctx, existing.ID)
+		if err != nil {
+			return nil, err
+		}
+		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
+		return updated, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	name := strings.TrimSpace(item.Title)
+	if name == "" {
+		name = strings.TrimSpace(item.Repo)
+	}
+	if name == "" {
+		name = deriveRepoName(remoteURL)
+	}
+	sid, err := s.store.NewSID(ctx, ids.Repo)
+	if err != nil {
+		return nil, err
+	}
+	repo := store.Repo{
+		ID:            ids.UUID(),
+		SID:           sid,
+		ProjectIDs:    []string{projID},
+		Name:          name,
+		RemoteURL:     remoteURL,
+		DefaultBranch: strings.TrimSpace(item.DefaultBranch),
+		DeliveryMode:  strings.TrimSpace(item.DeliveryMode),
+		CreatedAt:     time.Now().UTC(),
+	}
+	if err := s.store.CreateRepo(ctx, repo); err != nil {
+		return nil, err
+	}
+	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
+	return repo, nil
 }

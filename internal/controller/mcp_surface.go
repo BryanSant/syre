@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
@@ -381,421 +380,111 @@ func resolveRepoIn(ctx context.Context, st store.Store, projectID, ref string) (
 	return store.Repo{}, fmt.Errorf("%w: repo %q", store.ErrNotFound, ref)
 }
 
+// workArm applies one manage_work action to one item and returns that item's result.
+type workArm func(context.Context, fleetapi.WorkItemInput) (any, error)
+
+// workBatch is one manage_work call: the action every item gets and the issues
+// created earlier in the batch, so later items can name them in blocked_by or parent.
+type workBatch struct {
+	svc    *FleetService
+	action fleetapi.WorkAction
+	// byRef maps the SID and title of each issue created in this batch to its id.
+	byRef map[string]string
+}
+
+// resolveBlocker resolves an issue ref, preferring issues created earlier in the batch.
+func (b *workBatch) resolveBlocker(ctx context.Context, ref string) string {
+	ref = strings.TrimSpace(ref)
+	if id, ok := b.byRef[ref]; ok {
+		return id
+	}
+	return ids.Resolve(ctx, b.svc.store, ids.Issue, ref)
+}
+
+// resolveBlockers resolves blocked_by refs to existing issues, before anything is written.
+func (b *workBatch) resolveBlockers(ctx context.Context, refs []string) ([]string, error) {
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		id := b.resolveBlocker(ctx, ref)
+		if _, err := b.svc.store.GetIssue(ctx, id); err != nil {
+			return nil, fmt.Errorf("blocked_by %q: %w", ref, err)
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// resolveProjID resolves a project ref to its id; an empty ref is the default project.
+func (b *workBatch) resolveProjID(ctx context.Context, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return store.DefaultProjectID, nil
+	}
+	p, err := b.svc.hub.resolveProject(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	return p.ID, nil
+}
+
+// arm is the method that applies the batch's action to one item; nil for an unknown action.
+func (b *workBatch) arm() workArm {
+	switch b.action {
+	case fleetapi.WorkActionCreate:
+		return b.create
+	case fleetapi.WorkActionUpdate:
+		return b.update
+	case fleetapi.WorkActionCancel:
+		return b.cancel
+	case fleetapi.WorkActionRequeue:
+		return b.requeue
+	case fleetapi.WorkActionDispatch, fleetapi.WorkActionExplain:
+		return b.dispatch
+	case fleetapi.WorkActionApplyRunbook:
+		return b.svc.runbookRequest
+	case fleetapi.WorkActionPromote, fleetapi.WorkActionRollback:
+		return b.deploy
+	case fleetapi.WorkActionMigrate:
+		return b.migrate
+	case fleetapi.WorkActionSwitchMachine:
+		return b.switchMachine
+	case fleetapi.WorkActionLabel, fleetapi.WorkActionUnlabel:
+		return b.label
+	case fleetapi.WorkActionGroup:
+		return b.group
+	case fleetapi.WorkActionUngroup:
+		return b.ungroup
+	case fleetapi.WorkActionCreateProject:
+		return b.createProject
+	case fleetapi.WorkActionAddRepo:
+		return b.addRepo
+	default:
+		return nil
+	}
+}
+
+// ManageWork applies one action to every item of a manage_work call in order. It
+// stops at the first failing item; Results then holds the items done before it.
 func (s *FleetService) ManageWork(ctx context.Context, in fleetapi.ManageWorkInput) (fleetapi.ManageWorkResult, error) {
 	action := fleetapi.WorkAction(strings.ToLower(strings.TrimSpace(string(in.Action))))
 	if len(in.Items) == 0 {
 		return fleetapi.ManageWorkResult{}, errors.New("items must be non-empty")
 	}
 	out := fleetapi.ManageWorkResult{Action: action, Results: make([]any, 0, len(in.Items))}
-	// Track issues created earlier in the same batch by title or SID so blocked_by can reference them.
-	batchByRef := map[string]string{}
-
-	resolveBlocker := func(ref string) string {
-		ref = strings.TrimSpace(ref)
-		if id, ok := batchByRef[ref]; ok {
-			return id
-		}
-		return ids.Resolve(ctx, s.store, ids.Issue, ref)
-	}
-
-	// resolveBlockers resolves blocked_by refs to existing issues, before anything is written.
-	resolveBlockers := func(refs []string) ([]string, error) {
-		out := make([]string, 0, len(refs))
-		for _, ref := range refs {
-			id := resolveBlocker(ref)
-			if _, err := s.store.GetIssue(ctx, id); err != nil {
-				return nil, fmt.Errorf("blocked_by %q: %w", ref, err)
-			}
-			out = append(out, id)
-		}
-		return out, nil
-	}
-
-	resolveProjID := func(ref string) (string, error) {
-		ref = strings.TrimSpace(ref)
-		if ref == "" {
-			return store.DefaultProjectID, nil
-		}
-		p, err := s.hub.resolveProject(ctx, ref)
-		if err != nil {
-			return "", err
-		}
-		return p.ID, nil
-	}
-
 	if err := checkWorkItemFields(action, in.Items); err != nil {
 		return out, err
 	}
-
-	switch action {
-	case fleetapi.WorkActionCreate:
-		for _, item := range in.Items {
-			projID, err := resolveProjID(item.Project)
-			if err != nil {
-				return out, err
-			}
-			parentID := ""
-			if strings.TrimSpace(item.Parent) != "" {
-				parentID = resolveBlocker(item.Parent)
-			}
-			var acc []store.AcceptanceItem
-			for _, line := range item.Acceptance {
-				if line = strings.TrimSpace(line); line != "" {
-					acc = append(acc, store.AcceptanceItem{Text: line})
-				}
-			}
-			var hints store.IssueHints
-			applyWorkItemHints(&hints, item)
-			blockers, err := resolveBlockers(item.BlockedBy)
-			if err != nil {
-				return out, err
-			}
-			repoIDs, err := s.resolveReposInProject(ctx, projID, item.Repos)
-			if err != nil {
-				return out, err
-			}
-			tk, err := s.store.CreateIssue(ctx, store.Issue{
-				ProjectID:  projID,
-				ParentID:   parentID,
-				Kind:       item.Kind,
-				Title:      item.Title,
-				Body:       item.Body,
-				Acceptance: acc,
-				Labels:     item.Labels,
-				Priority:   item.Priority,
-				Status:     item.Status,
-				Hints:      hints,
-				VerifyCmd:  strings.TrimSpace(item.VerifyCmd),
-			})
-			if err != nil {
-				return out, err
-			}
-			batchByRef[tk.SID] = tk.ID
-			batchByRef[tk.Title] = tk.ID
-			if err := s.linkIssue(ctx, tk.ID, blockers, repoIDs); err != nil {
-				return out, err
-			}
-			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
-			s.hub.pulseIssueDecompositionCheck(ctx, tk)
-			if tk.Status == store.IssueStatusReady {
-				s.hub.kickScheduler()
-			}
-			out.Results = append(out.Results, map[string]any{"id": tk.ID, "sid": tk.SID, "title": tk.Title, "status": tk.Status})
-		}
-
-	case fleetapi.WorkActionUpdate:
-		for _, item := range in.Items {
-			id := ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(item.ID))
-			if id == "" {
-				return out, errors.New("id is required for update")
-			}
-			cur, err := s.store.GetIssue(ctx, id)
-			if err != nil {
-				return out, err
-			}
-			projID := cur.ProjectID
-			if projRef := strings.TrimSpace(item.Project); projRef != "" {
-				if projID, err = resolveProjID(projRef); err != nil {
-					return out, err
-				}
-			}
-			parentID := ""
-			if item.Parent != "" {
-				parentID = resolveBlocker(item.Parent)
-			}
-			blockers, err := resolveBlockers(item.BlockedBy)
-			if err != nil {
-				return out, err
-			}
-			repoIDs, err := s.resolveReposInProject(ctx, projID, item.Repos)
-			if err != nil {
-				return out, err
-			}
-			var acc []store.AcceptanceItem
-			for _, line := range item.Acceptance {
-				if line = strings.TrimSpace(line); line != "" {
-					acc = append(acc, store.AcceptanceItem{Text: line})
-				}
-			}
-			if item.Status != "" && !store.ValidIssueStatus(strings.ToLower(strings.TrimSpace(item.Status))) {
-				return out, fmt.Errorf("%w: unknown status %q", store.ErrInvalidWork, item.Status)
-			}
-			var prevProjectID string
-			updated, _, err := store.MutateIssue(ctx, s.store, id, func(tk *store.Issue) (bool, error) {
-				prevProjectID = tk.ProjectID
-				if strings.TrimSpace(item.Project) != "" {
-					tk.ProjectID = projID
-				}
-				if item.Parent != "" {
-					tk.ParentID = parentID
-				}
-				if item.Kind != "" {
-					tk.Kind = item.Kind
-				}
-				if item.Title != "" {
-					tk.Title = item.Title
-				}
-				if item.Body != "" {
-					tk.Body = item.Body
-				}
-				if item.Priority != "" {
-					tk.Priority = item.Priority
-				}
-				if item.VerifyCmd != "" {
-					tk.VerifyCmd = strings.TrimSpace(item.VerifyCmd)
-				}
-				applyWorkItemHints(&tk.Hints, item)
-				if len(item.Labels) > 0 {
-					tk.Labels = item.Labels
-				}
-				if len(item.Acceptance) > 0 {
-					tk.Acceptance = acc
-				}
-				return true, nil
-			})
-			if err != nil {
-				return out, err
-			}
-			if err := s.linkIssue(ctx, updated.ID, blockers, repoIDs); err != nil {
-				return out, err
-			}
-			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
-			if updated.ProjectID != prevProjectID {
-				s.hub.broadcastMovedSubtree(ctx, updated)
-			}
-			if item.Status != "" {
-				if updated, err = s.hub.setIssueStatus(ctx, updated.ID, item.Status, false); err != nil {
-					return out, err
-				}
-			}
-			s.hub.pulseIssueDecompositionCheck(ctx, updated)
-			if updated.Status == store.IssueStatusReady {
-				s.hub.kickScheduler()
-			}
-			out.Results = append(out.Results, map[string]any{"id": updated.ID, "sid": updated.SID, "title": updated.Title, "status": updated.Status})
-		}
-
-	case fleetapi.WorkActionCancel:
-		for _, item := range in.Items {
-			ref := strings.TrimSpace(item.ID)
-			if ref == "" {
-				return out, errors.New("id is required for cancel")
-			}
-			tkID := ids.Resolve(ctx, s.store, ids.Issue, ref)
-			if _, err := s.store.GetIssue(ctx, tkID); err == nil {
-				updated, err := s.hub.CancelIssue(ctx, tkID, item.Note)
-				if err != nil {
-					return out, err
-				}
-				out.Results = append(out.Results, map[string]any{"id": updated.ID, "sid": updated.SID, "status": updated.Status})
-				continue
-			}
-			res, err := s.CancelTask(ctx, ref)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		}
-
-	case fleetapi.WorkActionRequeue:
-		for _, item := range in.Items {
-			res, err := s.RequeueTask(ctx, item.ID, item.Note)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		}
-
-	case fleetapi.WorkActionDispatch, fleetapi.WorkActionExplain:
-		for _, item := range in.Items {
-			projID, err := resolveProjID(item.Project)
-			if err != nil {
-				return out, err
-			}
-			req := s.dispatchRequestFor(ctx, projID, item)
-			req.DryRun = action == fleetapi.WorkActionExplain
-			res, err := s.DispatchTask(ctx, req)
-			if err != nil {
-				return out, err
-			}
-			if req.DryRun && res.Placement != nil {
-				out.Results = append(out.Results, res.Placement)
-				continue
-			}
-			out.Results = append(out.Results, res)
-		}
-
-	case fleetapi.WorkActionApplyRunbook:
-		for _, item := range in.Items {
-			res, err := s.runbookRequest(ctx, item)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		}
-
-	case fleetapi.WorkActionPromote, fleetapi.WorkActionRollback:
-		for _, item := range in.Items {
-			res, err := s.deployRequest(ctx, string(action), item)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		}
-
-	case fleetapi.WorkActionMigrate:
-		for _, item := range in.Items {
-			res, err := s.migrateItem(ctx, item)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		}
-
-	case fleetapi.WorkActionSwitchMachine:
-		for _, item := range in.Items {
-			res, err := s.switchItem(ctx, item)
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, res)
-		}
-
-	case fleetapi.WorkActionLabel, fleetapi.WorkActionUnlabel:
-		for _, item := range in.Items {
-			m := strings.TrimSpace(item.Machine)
-			if m == "" || len(item.Labels) == 0 {
-				return out, errors.New(string(action) + " needs machine and labels")
-			}
-			id := s.hub.resolveMachine(ctx, m)
-			labels, err := s.hub.labelMachine(ctx, id, item.Labels, action == fleetapi.WorkActionUnlabel)
-			if errors.Is(err, store.ErrNotFound) {
-				return out, fmt.Errorf("no machine %q", m)
-			}
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, machineLabelsUpdate{WorkerID: id, Labels: labels})
-		}
-
-	case fleetapi.WorkActionGroup:
-		for _, item := range in.Items {
-			id := ""
-			if ref := strings.TrimSpace(item.ID); ref != "" {
-				g, err := s.hub.findGroup(ctx, ref)
-				if err != nil {
-					return out, err
-				}
-				id = g.ID
-			}
-			g, err := s.hub.saveGroup(ctx, id, item.Title, item.GroupMachines())
-			if err != nil {
-				return out, err
-			}
-			out.Results = append(out.Results, g)
-		}
-
-	case fleetapi.WorkActionUngroup:
-		for _, item := range in.Items {
-			g, err := s.hub.findGroup(ctx, cmp.Or(strings.TrimSpace(item.ID), strings.TrimSpace(item.Title)))
-			if err != nil {
-				return out, err
-			}
-			if err := s.store.DeleteMachineGroup(ctx, g.ID); err != nil {
-				return out, err
-			}
-			s.hub.broadcastMachineGroups(ctx)
-			out.Results = append(out.Results, map[string]any{"ok": true, "deleted": g.Name})
-		}
-
-	case fleetapi.WorkActionCreateProject:
-		for _, item := range in.Items {
-			name := strings.TrimSpace(item.Title)
-			if name == "" {
-				name = strings.TrimSpace(item.Project)
-			}
-			if name == "" {
-				return out, errors.New("title (project name) is required for create_project")
-			}
-			deliveryMode := strings.TrimSpace(item.DeliveryMode)
-			if !store.ValidDeliveryMode(deliveryMode) {
-				return out, fmt.Errorf("invalid delivery_mode %q", deliveryMode)
-			}
-			sid, err := s.store.NewSID(ctx, ids.Project)
-			if err != nil {
-				return out, err
-			}
-			proj := store.Project{
-				ID:           ids.UUID(),
-				SID:          sid,
-				Name:         name,
-				DeliveryMode: deliveryMode,
-				CreatedAt:    time.Now().UTC(),
-			}
-			if err := s.store.CreateProject(ctx, proj); err != nil {
-				return out, err
-			}
-			s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
-			s.hub.broadcastAutopilotUpdate(ctx)
-			out.Results = append(out.Results, proj)
-		}
-
-	case fleetapi.WorkActionAddRepo:
-		for _, item := range in.Items {
-			projID, err := resolveProjID(item.Project)
-			if err != nil {
-				return out, err
-			}
-			remoteURL := strings.TrimSpace(item.RemoteURL)
-			if remoteURL == "" {
-				return out, errors.New("remote_url is required for add_repo")
-			}
-			// If a repo with the same normalized remote_url already exists, link it to
-			// projID instead of failing or duplicating.
-			if existing, err := s.store.GetRepoByRemoteURL(ctx, remoteURL); err == nil {
-				if err := s.store.LinkRepoToProject(ctx, projID, existing.ID); err != nil {
-					return out, err
-				}
-				updated, err := s.store.GetRepo(ctx, existing.ID)
-				if err != nil {
-					return out, err
-				}
-				s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
-				out.Results = append(out.Results, updated)
-				continue
-			} else if !errors.Is(err, store.ErrNotFound) {
-				return out, err
-			}
-			name := strings.TrimSpace(item.Title)
-			if name == "" {
-				name = strings.TrimSpace(item.Repo)
-			}
-			if name == "" {
-				name = deriveRepoName(remoteURL)
-			}
-			sid, err := s.store.NewSID(ctx, ids.Repo)
-			if err != nil {
-				return out, err
-			}
-			repo := store.Repo{
-				ID:            ids.UUID(),
-				SID:           sid,
-				ProjectIDs:    []string{projID},
-				Name:          name,
-				RemoteURL:     remoteURL,
-				DefaultBranch: strings.TrimSpace(item.DefaultBranch),
-				DeliveryMode:  strings.TrimSpace(item.DeliveryMode),
-				CreatedAt:     time.Now().UTC(),
-			}
-			if err := s.store.CreateRepo(ctx, repo); err != nil {
-				return out, err
-			}
-			s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
-			out.Results = append(out.Results, repo)
-		}
-
-	default:
+	b := &workBatch{svc: s, action: action, byRef: map[string]string{}}
+	arm := b.arm()
+	if arm == nil {
 		return out, fmt.Errorf("invalid manage_work action %q", in.Action)
+	}
+	for _, item := range in.Items {
+		res, err := arm(ctx, item)
+		if err != nil {
+			return out, err
+		}
+		out.Results = append(out.Results, res)
 	}
 	return out, nil
 }

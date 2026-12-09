@@ -504,3 +504,37 @@ func (s *FleetService) RequestOverride(ctx context.Context, in fleetapi.RequestO
 func (b serverControlPlane) RequestOverride(ctx context.Context, in fleetapi.RequestOverrideInput) (store.Override, error) {
 	return b.FleetService.RequestOverride(audit.WithDefaultActor(ctx, audit.SourceMCP, audit.SourceMCP), in)
 }
+
+// requeue is manage_work requeue: it requeues the task or issue the item names.
+func (b *workBatch) requeue(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	return b.svc.RequeueTask(ctx, item.ID, item.Note)
+}
+
+// dispatch is manage_work dispatch and explain: it dispatches the item, or for
+// explain dry-runs it and returns the placement explanation.
+func (b *workBatch) dispatch(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	projID, err := b.resolveProjID(ctx, item.Project)
+	if err != nil {
+		return nil, err
+	}
+	req := b.svc.dispatchRequestFor(ctx, projID, item)
+	req.DryRun = b.action == fleetapi.WorkActionExplain
+	res, err := b.svc.DispatchTask(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if req.DryRun && res.Placement != nil {
+		return res.Placement, nil
+	}
+	return res, nil
+}
+
+// migrate is manage_work migrate: it moves the item's task to another machine.
+func (b *workBatch) migrate(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	return b.svc.migrateItem(ctx, item)
+}
+
+// switchMachine is manage_work switch_machine: it moves the item's chat to another machine.
+func (b *workBatch) switchMachine(ctx context.Context, item fleetapi.WorkItemInput) (any, error) {
+	return b.svc.switchItem(ctx, item)
+}
