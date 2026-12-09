@@ -748,7 +748,6 @@ func (h *Hub) pushWorkerDirectives(ctx context.Context, wc *workerConn) {
 			Params: protocol.WorkerDirectiveParams{
 				MaxConcurrency: d.Params.MaxConcurrency,
 				CPUCeilingPct:  d.Params.CPUCeilingPct,
-				HeavyOK:        d.Params.HeavyOK,
 				SuspendRunning: d.Params.SuspendRunning,
 				Guardrails:     d.Params.Guardrails,
 			},

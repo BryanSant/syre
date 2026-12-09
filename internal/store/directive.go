@@ -28,15 +28,14 @@ const (
 )
 
 // DirectiveParams is the kind-specific payload. Throttle uses MaxConcurrency (0 drops
-// the machine), CPUCeilingPct and HeavyOK. Pause uses SuspendRunning. provider.disable
+// the machine) and CPUCeilingPct. Pause uses SuspendRunning. provider.disable
 // uses Fallback (an agent name) and Scope (agent or account). Pointers keep an omitted
 // cap distinct from zero. syred enforces throttle CPU priority and cpu_ceiling_pct
-// through its guardrails; heavy_ok is stored and forwarded only. Guardrails is the
+// through its guardrails. Guardrails is the
 // machine.guardrails mode.
 type DirectiveParams struct {
 	MaxConcurrency *int   `json:"max_concurrency,omitempty"`
 	CPUCeilingPct  *int   `json:"cpu_ceiling_pct,omitempty"`
-	HeavyOK        *bool  `json:"heavy_ok,omitempty"`
 	SuspendRunning bool   `json:"suspend_running,omitzero"`
 	Fallback       string `json:"fallback,omitempty"`
 	Scope          string `json:"scope,omitempty"`

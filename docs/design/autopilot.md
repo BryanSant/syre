@@ -268,7 +268,7 @@ enforced by the scheduler and the daemon.
 | Directive | Effect |
 |---|---|
 | `machine.pause(until)` | No new work; running work finishes or is suspended (choice) |
-| `machine.throttle(max_concurrency, cpu_ceiling_pct, heavy_ok, until)` | Caps; envelopes enforce CPU where the OS can |
+| `machine.throttle(max_concurrency, cpu_ceiling_pct, until)` | Caps; envelopes enforce CPU where the OS can |
 | `machine.drain` | Finish running work, accept none |
 | `provider.disable(agent or account, until, fallback)` | Skip it in placement; reroute preferring `fallback` |
 | `autopilot.pause(project, until)` | Stop dispatching for the project |

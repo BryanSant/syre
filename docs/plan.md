@@ -459,7 +459,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 ### Phase A6: Policy directives (timed pause/throttle/drain, provider disable with fallback, usage-limit auto-directives, orchestrator_policy_writes)
 
-- `directives` table and hub expiry timers for typed, attributed directives: `machine.pause`, `machine.throttle` (concurrency, CPU ceiling, `heavy_ok`), `machine.drain`, `provider.disable` (with preferred `fallback`), and `autopilot.pause`.
+- `directives` table and hub expiry timers for typed, attributed directives: `machine.pause`, `machine.throttle` (concurrency, CPU ceiling), `machine.drain`, `provider.disable` (with preferred `fallback`), and `autopilot.pause`.
 - Scheduler and daemon enforcement of active directives, including rerouting away from disabled providers and respecting throttle caps.
 - Tighten vs loosen rule: tightening directives apply immediately when set by the Orchestrator (attributed "user via Orchestrator" with receipt and one-click undo), governed by `orchestrator_policy_writes` (`tighten` default | `confirm` | `none`); loosening operator policy still goes through `request_override` and approval.
 - Automatic `provider.disable` directives (provenance `system`) created until reset time when daemons report usage-limit windows, plus directive badges on machines in the PWA.

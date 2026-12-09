@@ -1566,7 +1566,6 @@ export interface AuthMe {
 export interface DirectiveParams {
   max_concurrency?: number;
   cpu_ceiling_pct?: number;
-  heavy_ok?: boolean;
   suspend_running?: boolean;
   /** provider.disable: agent to prefer when the target is skipped. */
   fallback?: string;

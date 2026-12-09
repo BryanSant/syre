@@ -1177,13 +1177,11 @@ const (
 
 // WorkerDirectiveParams is the machine-facing copy of a directive's params.
 // syred enforces pause, drain, the concurrency cap, the guardrail mode, and
-// throttle CPU priority / cpu_ceiling_pct through its guardrails; heavy_ok is
-// forwarded only.
+// throttle CPU priority / cpu_ceiling_pct through its guardrails.
 type WorkerDirectiveParams struct {
-	MaxConcurrency *int  `json:"max_concurrency,omitempty"`
-	CPUCeilingPct  *int  `json:"cpu_ceiling_pct,omitempty"`
-	HeavyOK        *bool `json:"heavy_ok,omitempty"`
-	SuspendRunning bool  `json:"suspend_running,omitzero"`
+	MaxConcurrency *int `json:"max_concurrency,omitempty"`
+	CPUCeilingPct  *int `json:"cpu_ceiling_pct,omitempty"`
+	SuspendRunning bool `json:"suspend_running,omitzero"`
 	// Guardrails is machine.guardrails' mode: passthrough, adaptive or adaptive_strict.
 	Guardrails string `json:"guardrails,omitempty"`
 }

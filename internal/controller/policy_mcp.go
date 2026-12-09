@@ -33,7 +33,6 @@ type PolicyConstraints struct {
 	Scope          string `json:"scope,omitempty" jsonschema:"provider.disable scope: agent or account"`
 	MaxConcurrency *int   `json:"max_concurrency,omitempty" jsonschema:"machine.throttle concurrency cap (0 accepts nothing new)"`
 	CPUCeilingPct  *int   `json:"cpu_ceiling_pct,omitempty" jsonschema:"machine.throttle CPU ceiling percent"`
-	HeavyOK        *bool  `json:"heavy_ok,omitempty" jsonschema:"machine.throttle: whether heavy work may still start"`
 	SuspendRunning bool   `json:"suspend_running,omitempty" jsonschema:"machine.pause: also suspend work that is already running"`
 	Guardrails     string `json:"guardrails,omitempty" jsonschema:"machine.guardrails mode: passthrough, adaptive or adaptive_strict (stricter applies at once; looser needs request_override)"`
 	AgentSetup     string `json:"agent_setup,omitempty" jsonschema:"agent.setup mode: managed, layered, or host_specific"`
@@ -47,7 +46,7 @@ type SetPolicyInput struct {
 	Directive   string             `json:"directive" jsonschema:"machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause, agent.setup, or end"`
 	Until       string             `json:"until,omitempty" jsonschema:"RFC3339 time the directive lasts until. Omit to leave it open-ended"`
 	Reason      string             `json:"reason,omitempty" jsonschema:"Why this policy change"`
-	Constraints *PolicyConstraints `json:"constraints,omitempty" jsonschema:"Kind-specific fields: fallback, scope, max_concurrency, cpu_ceiling_pct, heavy_ok, suspend_running, guardrails"`
+	Constraints *PolicyConstraints `json:"constraints,omitempty" jsonschema:"Kind-specific fields: fallback, scope, max_concurrency, cpu_ceiling_pct, suspend_running, guardrails"`
 }
 
 // SetPolicyResult is a successful tool result. Loosens is true when the change
@@ -288,7 +287,6 @@ func constraintsParams(c *PolicyConstraints) store.DirectiveParams {
 	return store.DirectiveParams{
 		MaxConcurrency: c.MaxConcurrency,
 		CPUCeilingPct:  c.CPUCeilingPct,
-		HeavyOK:        c.HeavyOK,
 		SuspendRunning: c.SuspendRunning,
 		Fallback:       c.Fallback,
 		Scope:          c.Scope,
