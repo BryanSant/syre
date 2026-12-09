@@ -600,70 +600,11 @@ func (s *Server) handleDisambiguateSharedRepo(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisambiguateRequest) (SharedRepoDisambiguateResponse, error) {
-	// Resolve candidate projects from repo_id, remote_url, or explicit candidate_project_ids.
-	var candidateIDs []string
-	var repoName string
-
-	if repoRef := strings.TrimSpace(req.RepoID); repoRef != "" {
-		rid, err := s.store.ResolveID(ctx, ids.Repo, repoRef)
-		if err != nil {
-			return SharedRepoDisambiguateResponse{}, err
-		}
-		repo, err := s.store.GetRepo(ctx, rid)
-		if err != nil {
-			return SharedRepoDisambiguateResponse{}, err
-		}
-		repoName = repo.Name
-		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
-	} else if remote := strings.TrimSpace(req.RemoteURL); remote != "" {
-		repo, err := s.store.GetRepoByRemoteURL(ctx, remote)
-		if err != nil {
-			return SharedRepoDisambiguateResponse{}, err
-		}
-		repoName = repo.Name
-		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
+	candidateIDs, repoName, err := s.sharedRepoCandidateIDs(ctx, req)
+	if err != nil {
+		return SharedRepoDisambiguateResponse{}, err
 	}
-
-	for _, ref := range req.CandidateProjectIDs {
-		ref = strings.TrimSpace(ref)
-		if ref == "" {
-			continue
-		}
-		pid, err := s.store.ResolveID(ctx, ids.Project, ref)
-		if err != nil {
-			return SharedRepoDisambiguateResponse{}, err
-		}
-		if !slices.Contains(candidateIDs, pid) {
-			candidateIDs = append(candidateIDs, pid)
-		}
-	}
-
-	type candidateInfo struct {
-		ID    string   `json:"id"`
-		Name  string   `json:"name"`
-		Repos []string `json:"repos,omitempty"`
-	}
-	var candidates []candidateInfo
-	byID := map[string]candidateInfo{}
-	for _, pid := range candidateIDs {
-		if pid == "" || pid == store.DefaultProjectID {
-			continue
-		}
-		p, err := s.store.GetProject(ctx, pid)
-		if err != nil || p.IsDefault {
-			continue
-		}
-		var repoNames []string
-		if linked, err := s.store.ListRepos(ctx, p.ID); err == nil {
-			for _, lr := range linked {
-				repoNames = append(repoNames, lr.Name)
-			}
-		}
-		ci := candidateInfo{ID: p.ID, Name: p.Name, Repos: repoNames}
-		candidates = append(candidates, ci)
-		byID[p.ID] = ci
-	}
-
+	candidates := s.sharedRepoCandidates(ctx, candidateIDs)
 	if len(candidates) == 0 {
 		return SharedRepoDisambiguateResponse{
 			Mode:           "deterministic",
@@ -697,7 +638,83 @@ func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisam
 			FallbackReason: err.Error(),
 		}, nil
 	}
+	return sharedRepoDecision(raw, model, effort, candidates), nil
+}
 
+// sharedRepoCandidate is a project the classifier may choose, with its repos' names.
+type sharedRepoCandidate struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Repos []string `json:"repos,omitempty"`
+}
+
+// sharedRepoCandidateIDs resolves the candidate projects from repo_id or remote_url
+// (the repo's projects, and the repo's name) and explicit candidate_project_ids.
+func (s *Server) sharedRepoCandidateIDs(ctx context.Context, req SharedRepoDisambiguateRequest) ([]string, string, error) {
+	var candidateIDs []string
+	var repoName string
+	if repoRef := strings.TrimSpace(req.RepoID); repoRef != "" {
+		rid, err := s.store.ResolveID(ctx, ids.Repo, repoRef)
+		if err != nil {
+			return nil, "", err
+		}
+		repo, err := s.store.GetRepo(ctx, rid)
+		if err != nil {
+			return nil, "", err
+		}
+		repoName = repo.Name
+		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
+	} else if remote := strings.TrimSpace(req.RemoteURL); remote != "" {
+		repo, err := s.store.GetRepoByRemoteURL(ctx, remote)
+		if err != nil {
+			return nil, "", err
+		}
+		repoName = repo.Name
+		candidateIDs = append(candidateIDs, repo.ProjectIDs...)
+	}
+	for _, ref := range req.CandidateProjectIDs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		pid, err := s.store.ResolveID(ctx, ids.Project, ref)
+		if err != nil {
+			return nil, "", err
+		}
+		if !slices.Contains(candidateIDs, pid) {
+			candidateIDs = append(candidateIDs, pid)
+		}
+	}
+	return candidateIDs, repoName, nil
+}
+
+// sharedRepoCandidates is the candidate projects that exist and are not the default
+// project, each with its repos' names.
+func (s *Server) sharedRepoCandidates(ctx context.Context, candidateIDs []string) []sharedRepoCandidate {
+	var candidates []sharedRepoCandidate
+	for _, pid := range candidateIDs {
+		if pid == "" || pid == store.DefaultProjectID {
+			continue
+		}
+		p, err := s.store.GetProject(ctx, pid)
+		if err != nil || p.IsDefault {
+			continue
+		}
+		var repoNames []string
+		if linked, err := s.store.ListRepos(ctx, p.ID); err == nil {
+			for _, lr := range linked {
+				repoNames = append(repoNames, lr.Name)
+			}
+		}
+		candidates = append(candidates, sharedRepoCandidate{ID: p.ID, Name: p.Name, Repos: repoNames})
+	}
+	return candidates
+}
+
+// sharedRepoDecision reads the classifier's answer: its chosen candidate, no choice
+// (ambiguous), or the deterministic fallback when the answer is invalid or names an
+// unknown project.
+func sharedRepoDecision(raw, model, effort string, candidates []sharedRepoCandidate) SharedRepoDisambiguateResponse {
 	cleaned := extractJSONObject(raw)
 	var parsed llmDisambiguateOutput
 	if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
@@ -706,9 +723,8 @@ func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisam
 			Model:          model,
 			Effort:         effort,
 			FallbackReason: fmt.Sprintf("invalid classifier JSON: %v", err),
-		}, nil
+		}
 	}
-
 	pid := strings.TrimSpace(parsed.ProjectID)
 	if pid == "" {
 		return SharedRepoDisambiguateResponse{
@@ -717,17 +733,18 @@ func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisam
 			Rationale:  strings.TrimSpace(parsed.Rationale),
 			Model:      model,
 			Effort:     effort,
-		}, nil
+		}
 	}
-	chosen, ok := byID[pid]
-	if !ok {
+	i := slices.IndexFunc(candidates, func(c sharedRepoCandidate) bool { return c.ID == pid })
+	if i < 0 {
 		return SharedRepoDisambiguateResponse{
 			Mode:           "deterministic",
 			Model:          model,
 			Effort:         effort,
 			FallbackReason: "classifier selected an unknown project_id",
-		}, nil
+		}
 	}
+	chosen := candidates[i]
 	return SharedRepoDisambiguateResponse{
 		Mode:        "ai",
 		ProjectID:   chosen.ID,
@@ -736,7 +753,7 @@ func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisam
 		Rationale:   strings.TrimSpace(parsed.Rationale),
 		Model:       model,
 		Effort:      effort,
-	}, nil
+	}
 }
 
 func normalizeConfidence(c string) string {
