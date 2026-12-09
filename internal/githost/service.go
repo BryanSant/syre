@@ -437,12 +437,28 @@ func (s *Service) PushFrom(ctx context.Context, repoID, src, branch string, by h
 		s.logger.Warn("record a push failed; the hub publishes it when it starts", "repo_id", repoID, "err", err)
 	}
 	if perr != nil {
-		if strings.Contains(perr.Error(), "non-fast-forward") || strings.Contains(perr.Error(), "fetch first") || strings.Contains(perr.Error(), "[rejected]") {
+		if pushRejected(perr) {
 			return fmt.Errorf("%w: %s moved on: %w", ErrConflict, branch, perr)
 		}
 		return perr
 	}
 	return nil
+}
+
+// pushRejected reports a `git push --porcelain` that failed because the remote refused
+// to move a ref (its status line, on stdout, flags it "!" and says "[rejected]": the
+// branch moved on, not fast-forward).
+func pushRejected(err error) bool {
+	var gerr *gitutil.Error
+	if !errors.As(err, &gerr) {
+		return false
+	}
+	for line := range strings.SplitSeq(gerr.Stdout, "\n") {
+		if flag, rest, ok := strings.Cut(line, "\t"); ok && flag == "!" && strings.Contains(rest, "[rejected]") {
+			return true
+		}
+	}
+	return false
 }
 
 // Session is one git request (smart HTTP) or conversation (SSH) on a hosted repo.
@@ -654,3 +670,4 @@ func (s *Service) linked(ctx context.Context, link fleet.Link, _ []string) {
 func (s *Service) git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	return runGit(ctx, dir, env, nil, args...)
 }
+

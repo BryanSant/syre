@@ -397,3 +397,23 @@ func TestDiff(t *testing.T) {
 		t.Fatal("ValidBranch")
 	}
 }
+
+// PushFrom fast-forwards a branch; one that moved on since is ErrConflict (git's
+// porcelain says so on stdout).
+func TestPushFromRefusesABranchThatMovedOn(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	by := hubapi.Principal{Kind: hubapi.PrincipalPerson, Name: "laptop"}
+	first := t.TempDir()
+	mustGit(t, first, "init", "-q")
+	commit(t, first, "a.txt", "a")
+	if err := w.svc.PushFrom(ctx, "repo-1", first, "main", by); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	mustGit(t, other, "init", "-q")
+	commit(t, other, "b.txt", "b")
+	if err := w.svc.PushFrom(ctx, "repo-1", other, "main", by); !errors.Is(err, githost.ErrConflict) {
+		t.Fatalf("push of a branch that moved on: %v", err)
+	}
+}
