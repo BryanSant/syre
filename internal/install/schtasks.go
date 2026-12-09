@@ -48,10 +48,13 @@ import (
 // logged on.
 type schtasksBackend struct{}
 
+// TaskLogon is a Task Scheduler principal's LogonType, as the task XML names it.
+type TaskLogon string
+
 // Task Scheduler logon types syred registers.
 const (
-	TaskLogonS4U         = "S4U"
-	TaskLogonInteractive = "InteractiveToken"
+	TaskLogonS4U         TaskLogon = "S4U"
+	TaskLogonInteractive TaskLogon = "InteractiveToken"
 )
 
 // HeadlessHint tells a user whose syred is a logon task how to have it start with
@@ -75,7 +78,7 @@ type TaskXMLParams struct {
 	StartBoundary string
 	// LogonType is TaskLogonS4U (runs whether or not the user is signed in, with a boot
 	// trigger as well) or TaskLogonInteractive ("" means interactive).
-	LogonType string
+	LogonType TaskLogon
 }
 
 // RenderTaskXML renders the Task Scheduler definition (UTF-8 text; see EncodeUTF16 for
@@ -125,7 +128,7 @@ func RenderTaskXML(p TaskXMLParams) string {
   <Principals>
     <Principal id="Author">
       <UserId>` + esc(p.UserSID) + `</UserId>
-      <LogonType>` + logon + `</LogonType>
+      <LogonType>` + string(logon) + `</LogonType>
       <RunLevel>LeastPrivilege</RunLevel>
     </Principal>
   </Principals>
@@ -251,7 +254,7 @@ func (s schtasksBackend) params(in *Installer, spec Spec) TaskXMLParams {
 
 // logonType is S4U when the install runs elevated (only then may it register one),
 // else InteractiveToken.
-func (schtasksBackend) logonType(in *Installer) string {
+func (schtasksBackend) logonType(in *Installer) TaskLogon {
 	if in.Env.Elevated {
 		return TaskLogonS4U
 	}
@@ -430,11 +433,11 @@ func (s schtasksBackend) status(ctx context.Context, in *Installer, instance str
 
 // taskLogonType reads the principal's LogonType from a task definition (schtasks /Query
 // /XML), "" when absent.
-func taskLogonType(def string) string {
+func taskLogonType(def string) TaskLogon {
 	_, rest, ok := strings.Cut(def, "<LogonType>")
 	if !ok {
 		return ""
 	}
 	v, _, _ := strings.Cut(rest, "</LogonType>")
-	return strings.TrimSpace(v)
+	return TaskLogon(strings.TrimSpace(v))
 }

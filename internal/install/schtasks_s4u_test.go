@@ -15,8 +15,8 @@ type taskDoc struct {
 		Time  *struct{} `xml:"TimeTrigger"`
 	} `xml:"Triggers"`
 	Principal struct {
-		LogonType string `xml:"LogonType"`
-		RunLevel  string `xml:"RunLevel"`
+		LogonType TaskLogon `xml:"LogonType"`
+		RunLevel  string    `xml:"RunLevel"`
 	} `xml:"Principals>Principal"`
 	Description string `xml:"RegistrationInfo>Description"`
 }
@@ -75,7 +75,7 @@ func TestSchtasksS4UWhenElevated(t *testing.T) {
 }
 
 func TestSchtasksStatusSaysWhenItRuns(t *testing.T) {
-	for logon, want := range map[string]string{
+	for logon, want := range map[TaskLogon]string{
 		TaskLogonS4U:         "whether or not you are signed in",
 		TaskLogonInteractive: "only while you are signed in",
 	} {
