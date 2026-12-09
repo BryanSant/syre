@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 )
 
 // imageTag is the local tag of the image a Containerfile builds: a digest of its path,
@@ -107,9 +107,7 @@ func hashBuildInputs(ctx context.Context, h hash.Hash, ctxDir string, srcs []str
 var gitFiles = func(ctx context.Context, dir string, args []string) ([]byte, error) {
 	c, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := executil.CommandContext(c, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
-	return cmd.Output()
+	return gitutil.Command(c, dir, args...).Output()
 }
 
 // hashTree folds every file under specs (outside a git checkout) into h, path first.

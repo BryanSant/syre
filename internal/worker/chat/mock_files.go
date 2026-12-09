@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 )
 
 // The mock engine's file directives: a prompt line "mock_write <path> <content>" writes
@@ -69,11 +69,7 @@ func (s *mockSession) resolveConflicts(ctx context.Context) error {
 		dir = s.opts.EngineCheckouts[0].Path
 	}
 	git := func(args ...string) (string, error) {
-		out, err := executil.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Mock", "-c", "user.email=mock@example.com"}, args...)...).CombinedOutput()
-		if err != nil {
-			return "", errors.New("git " + args[0] + ": " + strings.TrimSpace(string(out)))
-		}
-		return string(out), nil
+		return gitutil.Run(ctx, dir, append(slices.Clone(mockGitIdentity), args...)...)
 	}
 	out, err := git("diff", "--name-only", "--diff-filter=U")
 	if err != nil {
@@ -121,8 +117,11 @@ func hasFileDirectives(text string) bool {
 	return false
 }
 
+// mockGitIdentity is who the mock agent commits as.
+var mockGitIdentity = []string{"-c", "user.name=Mock", "-c", "user.email=mock@example.com"}
+
 // applyFileDirectives carries out text's file directives.
-func (s *mockSession) applyFileDirectives(text string) error {
+func (s *mockSession) applyFileDirectives(ctx context.Context, text string) error {
 	text = ownText(text)
 	dir := s.opts.Cwd
 	if len(s.opts.EngineCheckouts) > 0 && s.opts.EngineCheckouts[0].Path != "" {
@@ -175,10 +174,11 @@ func (s *mockSession) applyFileDirectives(text string) error {
 			}
 		case strings.HasPrefix(line, mockCommit):
 			msg := strings.TrimSpace(strings.TrimPrefix(line, mockCommit))
-			for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=Mock", "-c", "user.email=mock@example.com", "commit", "-q", "-m", msg}} {
-				if out, err := executil.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-					return errors.New("git " + args[0] + ": " + strings.TrimSpace(string(out)))
-				}
+			if _, err := gitutil.Run(ctx, dir, "add", "-A"); err != nil {
+				return err
+			}
+			if _, err := gitutil.Run(ctx, dir, append(slices.Clone(mockGitIdentity), "commit", "-q", "-m", msg)...); err != nil {
+				return err
 			}
 		}
 	}

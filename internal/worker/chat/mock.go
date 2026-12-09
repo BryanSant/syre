@@ -14,7 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/BryanSant/syre/internal/auth/providers"
-	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -566,7 +566,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 
 	case hasFileDirectives(p.Text):
 		reply := "Edited the files."
-		if err := s.applyFileDirectives(p.Text); err != nil {
+		if err := s.applyFileDirectives(ctx, p.Text); err != nil {
 			reply = "editing failed: " + err.Error()
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
@@ -583,8 +583,8 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		if err := os.WriteFile(filepath.Join(dest, "review_fixed.ok"), []byte("ok\n"), 0o644); err != nil {
 			reply = "failed to write review fix: " + err.Error()
-		} else if out, err := executil.CommandContext(ctx, "git", "-C", dest, "add", "review_fixed.ok").CombinedOutput(); err != nil {
-			reply = "git add failed: " + string(out)
+		} else if _, err := gitutil.Run(ctx, dest, "add", "review_fixed.ok"); err != nil {
+			reply = "git add failed: " + err.Error()
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
 			s.cancelled(turn)
@@ -643,12 +643,12 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			if err := os.WriteFile(filepath.Join(dest, fname), []byte("from "+s.opts.IssueSID+"\n"), 0o644); err != nil {
 				reply = "failed to write change: " + err.Error()
 			} else {
-				_ = executil.CommandContext(ctx, "git", "-C", dest, "config", "user.email", "mock@example.com").Run()
-				_ = executil.CommandContext(ctx, "git", "-C", dest, "config", "user.name", "Mock").Run()
-				if out, err := executil.CommandContext(ctx, "git", "-C", dest, "add", fname).CombinedOutput(); err != nil {
-					reply = "git add failed: " + string(out)
-				} else if out, err := executil.CommandContext(ctx, "git", "-C", dest, "commit", "-m", "mock change "+s.opts.IssueSID).CombinedOutput(); err != nil {
-					reply = "git commit failed: " + string(out)
+				_, _ = gitutil.Run(ctx, dest, "config", "user.email", "mock@example.com")
+				_, _ = gitutil.Run(ctx, dest, "config", "user.name", "Mock")
+				if _, err := gitutil.Run(ctx, dest, "add", fname); err != nil {
+					reply = "git add failed: " + err.Error()
+				} else if _, err := gitutil.Run(ctx, dest, "commit", "-m", "mock change "+s.opts.IssueSID); err != nil {
+					reply = "git commit failed: " + err.Error()
 				}
 			}
 		}

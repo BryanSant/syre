@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -63,7 +63,7 @@ func Mirror(ctx context.Context, root string, p protocol.GitMirror, download fun
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 			return fail(false, "create %s: %v", filepath.Dir(dir), err)
 		}
-		if _, err := git(ctx, "", nil, "init", "--bare", "--quiet", dir); err != nil {
+		if _, err := gitutil.Run(ctx, "", "init", "--bare", "--quiet", dir); err != nil {
 			return fail(false, "%v", err)
 		}
 	} else if err != nil {
@@ -79,11 +79,11 @@ func Mirror(ctx context.Context, root string, p protocol.GitMirror, download fun
 		if _, err := download(ctx, p.SyncID, p.Bundle.Digest, file); err != nil {
 			return fail(false, "download the bundle: %v", err)
 		}
-		if _, err := git(ctx, dir, nil, "bundle", "verify", file); err != nil {
+		if _, err := gitutil.Run(ctx, dir, "bundle", "verify", file); err != nil {
 			// The bundle is incremental against refs this mirror confirmed: it lacks them.
 			return fail(strings.Contains(err.Error(), "prerequisite"), "%v", err)
 		}
-		if _, err := git(ctx, dir, nil, "bundle", "unbundle", file); err != nil {
+		if _, err := gitutil.Run(ctx, dir, "bundle", "unbundle", file); err != nil {
 			return fail(false, "%v", err)
 		}
 	}
@@ -115,12 +115,12 @@ func Mirror(ctx context.Context, root string, p protocol.GitMirror, download fun
 	}
 	if script.Len() > 0 {
 		// One transaction: every ref moves, or none does.
-		if _, err := git(ctx, dir, &script, "update-ref", "--stdin"); err != nil {
+		if _, err := gitutil.RunWith(ctx, dir, gitutil.RunOpts{Stdin: &script}, "update-ref", "--stdin"); err != nil {
 			return fail(false, "%v", err)
 		}
 	}
 	if p.Head != "" {
-		if _, err := git(ctx, dir, nil, "symbolic-ref", "HEAD", "refs/heads/"+p.Head); err != nil {
+		if _, err := gitutil.Run(ctx, dir, "symbolic-ref", "HEAD", "refs/heads/"+p.Head); err != nil {
 			return fail(false, "%v", err)
 		}
 	}
@@ -141,7 +141,7 @@ func absent(ctx context.Context, dir string, want map[string]string) ([]string, 
 	for _, sha := range want {
 		in.WriteString(sha + "\n")
 	}
-	out, err := git(ctx, dir, &in, "cat-file", "--batch-check=%(objectname)")
+	out, err := gitutil.RunWith(ctx, dir, gitutil.RunOpts{Stdin: &in}, "cat-file", "--batch-check=%(objectname)")
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func absent(ctx context.Context, dir string, want map[string]string) ([]string, 
 
 // refs reads every ref of the repository dir.
 func refs(ctx context.Context, dir string) (map[string]string, error) {
-	out, err := git(ctx, dir, nil, "for-each-ref", "--format=%(objectname) %(refname)")
+	out, err := gitutil.Run(ctx, dir, "for-each-ref", "--format=%(objectname) %(refname)")
 	if err != nil {
 		return nil, err
 	}
@@ -167,23 +167,4 @@ func refs(ctx context.Context, dir string) (map[string]string, error) {
 		}
 	}
 	return m, nil
-}
-
-// git runs git in dir ("" for none) with stdin (nil: none), never prompting, and
-// returns its trimmed output.
-func git(ctx context.Context, dir string, stdin *bytes.Buffer, args ...string) (string, error) {
-	if dir != "" {
-		args = append([]string{"-C", dir}, args...)
-	}
-	cmd := executil.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if stdin != nil {
-		cmd.Stdin = stdin
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(stdout.String()), nil
 }

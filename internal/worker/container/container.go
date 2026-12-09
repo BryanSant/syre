@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
@@ -345,11 +346,10 @@ func workMounts(ctx context.Context, roots []string) []Mount {
 var gitCommonDir = func(ctx context.Context, dir string) string {
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := executil.CommandContext(c, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	p, err := gitutil.Run(c, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return ""
 	}
-	p := strings.TrimSpace(string(out))
 	if !filepath.IsAbs(p) {
 		return ""
 	}
