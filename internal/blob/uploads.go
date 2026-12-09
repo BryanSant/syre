@@ -27,6 +27,11 @@ const uploadsPerLink = 4
 // ackTimeout bounds how long acking a chunk may wait for room on the link.
 const ackTimeout = 10 * time.Second
 
+// uploadIdle ends an upload whose machine sent nothing for it this long (longer than
+// syred's own stall timer, after which it gives up and retries with a new upload): an
+// abandoned upload otherwise holds one of its link's uploadsPerLink and a store Put.
+const uploadIdle = 2 * time.Minute
+
 type upload struct {
 	id     string
 	link   fleet.Link
@@ -39,6 +44,9 @@ type upload struct {
 	// stored: the store already finished (another upload of the digest won); further
 	// chunks are acknowledged and dropped.
 	stored bool
+	// idle fails the upload when nothing arrives for it (Service.idle); each chunk
+	// resets it, and taking the upload stops it.
+	idle *time.Timer
 }
 
 // onPut opens an upload, or answers that the blob is there already or why not.
@@ -91,6 +99,9 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 	_, dup := s.uploads[p.ID]
 	if !dup && open < uploadsPerLink {
 		s.uploads[p.ID] = u
+		u.idle = time.AfterFunc(s.idle, func() {
+			s.fail(s.lifetime, u, fmt.Sprintf("nothing arrived for the upload in %s", s.idle))
+		})
 	}
 	s.mu.Unlock()
 	switch {
@@ -134,6 +145,7 @@ func (s *Service) onChunk(ctx context.Context, from fleet.Link, raw []byte) {
 		s.fail(ctx, u, fmt.Sprintf("chunk %d arrived after chunk %d", seq, u.seq))
 		return
 	}
+	u.idle.Reset(s.idle)
 	u.seq, u.bytes = seq, u.bytes+int64(len(data))
 	if !u.stored {
 		if _, err := u.pw.Write(data); err != nil {
@@ -230,6 +242,7 @@ func (s *Service) take(link fleet.Link, id string) *upload {
 		return nil
 	}
 	delete(s.uploads, id)
+	u.idle.Stop()
 	return u
 }
 
@@ -241,6 +254,7 @@ func (s *Service) abortLink(_ context.Context, link fleet.Link) {
 		if u.link == link {
 			gone = append(gone, u)
 			delete(s.uploads, id)
+			u.idle.Stop()
 		}
 	}
 	for _, dl := range s.gets {

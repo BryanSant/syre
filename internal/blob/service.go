@@ -107,6 +107,8 @@ type Service struct {
 	lifetime  context.Context
 	logger    *slog.Logger
 	now       func() time.Time
+	// idle ends an upload no chunk or close arrived for in this long (uploadIdle).
+	idle time.Duration
 
 	mu      sync.Mutex
 	uploads map[string]*upload // upload id
@@ -128,7 +130,7 @@ type Service struct {
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, max: d.MaxSize, fleet: d.Fleet, scope: d.Scope, downloads: d.Downloads, referrers: d.Referrers,
 		lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()), logger: cmp.Or(d.Logger, slog.Default()), now: d.Now,
-		uploads: map[string]*upload{}, gets: map[string]*download{}, recent: map[Digest]time.Time{}}
+		idle: uploadIdle, uploads: map[string]*upload{}, gets: map[string]*download{}, recent: map[Digest]time.Time{}}
 	if s.now == nil {
 		s.now = time.Now
 	}
