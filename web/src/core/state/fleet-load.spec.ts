@@ -39,6 +39,9 @@ function worker(over: Partial<Worker>): Worker {
     status: 'online',
     active_tasks: 0,
     last_seen_at: '2026-12-06T18:30:00Z',
+    transport: 'outbound',
+    drained: false,
+    agents_use_git_bash: false,
     ...over,
   };
 }

@@ -134,8 +134,8 @@ describe('work items (work-logic)', () => {
 
   it('groups queue work by project, attention first', () => {
     const projects = [
-      { id: 'p-web', sid: 'pweb', name: 'web', is_default: false, created_at: '' },
-      { id: 'p-api', sid: 'papi', name: 'api', is_default: false, created_at: '' },
+      { id: 'p-web', sid: 'pweb', name: 'web', is_default: false, created_at: '', autopilot: false, autopilot_paused: false },
+      { id: 'p-api', sid: 'papi', name: 'api', is_default: false, created_at: '', autopilot: false, autopilot_paused: false },
     ];
     const items = buildWorkItems(
       inputs({
@@ -154,9 +154,9 @@ describe('work items (work-logic)', () => {
 
   it('never generates synthetic lanes and resolves tasks/chats to real projects or Ad-hoc', () => {
     const projects = [
-      { id: '00000000-0000-0000-0000-000000000001', sid: 'pdef', name: 'Ad-hoc', is_default: true, created_at: '' },
-      { id: 'p-syre', sid: 'psyre', name: 'Syre', is_default: false, created_at: '' },
-      { id: 'p-web', sid: 'pweb', name: 'Website', is_default: false, created_at: '' },
+      { id: '00000000-0000-0000-0000-000000000001', sid: 'pdef', name: 'Ad-hoc', is_default: true, created_at: '', autopilot: false, autopilot_paused: false },
+      { id: 'p-syre', sid: 'psyre', name: 'Syre', is_default: false, created_at: '', autopilot: false, autopilot_paused: false },
+      { id: 'p-web', sid: 'pweb', name: 'Website', is_default: false, created_at: '', autopilot: false, autopilot_paused: false },
     ];
     const repos = [
       { id: 'r-syre', sid: 'rsyre', project_ids: ['p-syre'], name: 'syre', identity: 'remote' as const, remote_url: 'https://github.com/org/syre.git', created_at: '' },
@@ -164,6 +164,7 @@ describe('work items (work-logic)', () => {
     const workers = {
       w1: worker({
         facts: {
+          collected_at: '',
           cpu_cores: 8,
           ram_total_mb: 16384,
           swap_total_mb: 0,

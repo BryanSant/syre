@@ -6,7 +6,7 @@ import { buildWorkItems, countWorkerSlots, isManagedChatItem } from './work-logi
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =>
   ({ id, sid: 'p' + id, name, is_default: false, created_at: '', ...extra }) as Project;
-const defProj = { id: 'def', sid: 'pdef', name: 'Default Project', is_default: true, created_at: '' } as Project;
+const defProj = { id: 'def', sid: 'pdef', name: 'Default Project', is_default: true, created_at: '', autopilot: false, autopilot_paused: false } as Project;
 const repo = (projectId: string, name: string): Repo =>
   ({ id: 'r-' + name, sid: 'r', project_ids: [projectId], name, remote_url: `https://github.com/org/${name}.git`, created_at: '' }) as Repo;
 
@@ -118,8 +118,13 @@ describe('activity logic', () => {
         agents: ['claude'],
         tags: {},
         status: 'online',
+        active_tasks: 0,
         last_seen_at: '',
+        transport: 'outbound',
+        drained: false,
+        agents_use_git_bash: false,
         facts: {
+          collected_at: '',
           cpu_cores: 8,
           ram_total_mb: 16384,
           swap_total_mb: 0,
@@ -195,6 +200,7 @@ describe('activity logic', () => {
         host_group: 'desk',
         status: 'online',
         facts: {
+          collected_at: '',
           cpu_cores: 8,
           ram_total_mb: 16384,
           swap_total_mb: 0,

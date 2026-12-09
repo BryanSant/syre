@@ -25,9 +25,10 @@ import {
   summarySegments,
 } from './work-context-logic';
 
-const project = (id: string, name: string, isDefault = false): Project => ({ id, sid: id, name, is_default: isDefault, created_at: '' });
+const project = (id: string, name: string, isDefault = false): Project => ({ id, sid: id, name, is_default: isDefault, created_at: '', autopilot: false, autopilot_paused: false });
 const repo = (id: string, name: string, projectId = 'p1', remote = `github.com/acme/${name}`): Repo => ({ id, sid: id, project_ids: [projectId], name, identity: 'remote', remote_url: remote, created_at: '' });
 const issue = (over: Partial<Issue> = {}): Issue => ({
+  orphan_policy: '',
   id: 't1',
   sid: 'ih2n68',
   slug: 'project-first-new',
@@ -54,8 +55,12 @@ const worker = (id: string, name: string, checkouts: { path: string; remote_url:
   agents: [],
   tags: {},
   status,
+  active_tasks: 0,
   last_seen_at: '',
-  facts: { cpu_cores: 8, ram_total_mb: 1, swap_total_mb: 0, swap_used_mb: 0, disk_total_gb: 100, disk_free_gb: 18, tmp_is_tmpfs: false, is_wsl: false, is_container: false, is_mac_container: false, is_vm: false, checkouts },
+  transport: 'outbound',
+  drained: false,
+  agents_use_git_bash: false,
+  facts: { collected_at: '', cpu_cores: 8, ram_total_mb: 1, swap_total_mb: 0, swap_used_mb: 0, disk_total_gb: 100, disk_free_gb: 18, tmp_is_tmpfs: false, is_wsl: false, is_container: false, is_mac_container: false, is_vm: false, checkouts },
 });
 const none = new Set<WorkStep>();
 

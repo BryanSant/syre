@@ -4,10 +4,11 @@ import { WorkItem } from '../../core/state/work-logic';
 import { BoardInputs, buildIssueBoard, columnForStatus, defaultLaneBy, descendantWorkIssues, digestLineFromJSON, isRollupBlocked, rollupOf, unfinishedBlockers } from './board-logic';
 import { deriveSlugPreview } from '../../core/models/issue-label';
 
-const project = (id: string, name: string): Project => ({ id, sid: `p${id}`, name, is_default: false, created_at: '' });
+const project = (id: string, name: string): Project => ({ id, sid: `p${id}`, name, is_default: false, created_at: '', autopilot: false, autopilot_paused: false });
 
 function issue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>): Issue {
   return {
+    orphan_policy: '',
     sid: partial.sid ?? partial.id,
     slug: deriveSlugPreview(partial.title),
     project_id: 'proj',

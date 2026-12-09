@@ -10,6 +10,7 @@ import { ReviewPanel } from './ReviewPanel';
 
 function makeIssue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>): Issue {
   return {
+    orphan_policy: '',
     sid: partial.sid ?? partial.id,
     slug: partial.slug ?? partial.title.toLowerCase().replace(/\s+/g, '-'),
     project_id: 'p1',
@@ -68,7 +69,7 @@ describe('Plan, Fleet, and PaneSash Solid 2.0 views', () => {
   it('PlanView renders board lanes, dims blocked cards, and reveals backlog on toggle', () => {
     const app = createAppContainer({ hostWindow: null });
     app.fleet.mergeProjects([
-      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z' },
+      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z', autopilot: false, autopilot_paused: false },
     ]);
     app.issues.upsert(makeIssue({ id: 'epic', sid: 'iep1c1', title: 'Checkout', kind: 'epic', status: 'backlog' }));
     app.issues.upsert(makeIssue({ id: 'a', sid: 'ta', title: 'Schema', parent_id: 'epic', status: 'ready' }));
@@ -113,7 +114,7 @@ describe('Plan, Fleet, and PaneSash Solid 2.0 views', () => {
     });
 
     app.fleet.mergeProjects([
-      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z' },
+      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z', autopilot: false, autopilot_paused: false },
     ]);
     app.fleet.upsertWorker({
       id: 'w1',
@@ -131,6 +132,8 @@ describe('Plan, Fleet, and PaneSash Solid 2.0 views', () => {
       agents: ['claude'],
       active_tasks: 0,
       last_seen_at: '2026-11-25T12:00:00Z',
+      drained: false,
+      agents_use_git_bash: false,
     });
     flush();
 

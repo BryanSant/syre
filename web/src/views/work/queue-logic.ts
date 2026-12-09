@@ -1081,7 +1081,7 @@ export function formatWaitBadge(item: Pick<QueueItem, 'held' | 'wait_reason' | '
       return { label: 'Autopilot paused', tone: 'muted', title: 'Project autopilot is paused' };
     case 'no_eligible_machine':
       return { label: 'No eligible machine', tone: 'amber', title: item.wait_detail || 'No online machine satisfies constraints' };
-    default:
+    case undefined:
       return null;
   }
 }

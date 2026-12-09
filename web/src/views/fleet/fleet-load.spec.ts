@@ -18,6 +18,9 @@ function worker(over: Partial<Worker> = {}): Worker {
     status: 'online',
     active_tasks: 0,
     last_seen_at: '2026-12-06T18:30:00Z',
+    transport: 'outbound',
+    drained: false,
+    agents_use_git_bash: false,
     ...over,
   };
 }
@@ -39,6 +42,8 @@ function task(id: string, over: Partial<Task> = {}): Task {
     status: 'idle',
     prompt: 'Work',
     summary: '',
+    suspended_by: '',
+    keep: false,
     created_at: '2026-12-06T18:00:00Z',
     ...over,
   };
@@ -55,6 +60,10 @@ function chat(id: string, over: Partial<ChatSession> = {}): ChatSession {
     worker_id: 'w1',
     agent: 'claude',
     status: 'working',
+    project_id: '',
+    fleet_tools: false,
+    suspended_by: '',
+    keep: false,
     created_at: '2026-12-06T18:00:00Z',
     updated_at: '2026-12-06T18:10:00Z',
     ...over,

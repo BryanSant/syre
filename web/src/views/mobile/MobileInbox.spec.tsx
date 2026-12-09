@@ -21,6 +21,10 @@ describe('MobileInbox (wired to full AppContainer)', () => {
         worker_id: 'w-1',
         agent: 'claude',
         status: 'working',
+        project_id: '',
+        fleet_tools: false,
+        suspended_by: '',
+        keep: false,
       },
     ]);
     flush();

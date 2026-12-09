@@ -6,6 +6,7 @@ import { QueueRail } from './QueueRail';
 
 const item: QueueItem = {
   issue_id: 'i1',
+  ref: '',
   sid: 'ti1',
   slug: 'schema',
   display_id: 'SYR-1',
@@ -58,6 +59,9 @@ describe('QueueRail Up next', () => {
       agents: [],
       active_tasks: 0,
       last_seen_at: '2026-12-01T00:00:00Z',
+      transport: 'outbound' as const,
+      drained: false,
+      agents_use_git_bash: false,
     };
     app.fleet.upsertWorker(worker);
     const { unmount } = render(() => (

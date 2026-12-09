@@ -160,6 +160,7 @@ export class FleetStore {
       total_output_tokens: 0,
       total_requests: 0,
       by_provider: [],
+      quotas: [],
     });
     this.usage = usage;
     this.setUsageSignal = setUsageSignal;

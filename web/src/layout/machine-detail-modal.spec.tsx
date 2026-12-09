@@ -30,7 +30,11 @@ describe("MachineDetailModal", () => {
       tags: {},
       status: "online",
       agents: [],
+      active_tasks: 0,
       last_seen_at: "2026-12-01T00:00:00Z",
+      transport: "outbound",
+      drained: false,
+      agents_use_git_bash: false,
     };
     const { unmount } = render(() => (
       <AppContext value={app}>

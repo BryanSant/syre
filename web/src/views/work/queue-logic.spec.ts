@@ -622,11 +622,11 @@ describe('fleet machine rows', () => {
     const until = new Date(NOW + 3 * 3600_000);
     const hh = String(until.getHours()).padStart(2, '0');
     const mm = String(until.getMinutes()).padStart(2, '0');
-    const pause: PolicyDirective = { id: '1', sid: 'drpause', kind: 'machine.pause', target: 'w1', until: until.toISOString(), created_at: iso(NOW) };
-    const throttle: PolicyDirective = { id: '2', sid: 'drthr', kind: 'machine.throttle', target: 'w1', params: { max_concurrency: 1 }, created_at: iso(NOW) };
-    const past: PolicyDirective = { id: '3', sid: 'drold', kind: 'machine.drain', target: 'w1', until: iso(NOW - 1000), created_at: iso(NOW) };
-    const ended: PolicyDirective = { id: '4', sid: 'drend', kind: 'machine.pause', target: 'w1', ended_at: iso(NOW), created_at: iso(NOW) };
-    const other: PolicyDirective = { id: '5', sid: 'drelse', kind: 'machine.drain', target: 'w9', created_at: iso(NOW) };
+    const pause: PolicyDirective = { id: '1', sid: 'drpause', kind: 'machine.pause', target: 'w1', params: {}, provenance: '', until: until.toISOString(), created_at: iso(NOW) };
+    const throttle: PolicyDirective = { id: '2', sid: 'drthr', kind: 'machine.throttle', target: 'w1', params: { max_concurrency: 1 }, created_at: iso(NOW), provenance: '' };
+    const past: PolicyDirective = { id: '3', sid: 'drold', kind: 'machine.drain', target: 'w1', params: {}, provenance: '', until: iso(NOW - 1000), created_at: iso(NOW) };
+    const ended: PolicyDirective = { id: '4', sid: 'drend', kind: 'machine.pause', target: 'w1', params: {}, provenance: '', ended_at: iso(NOW), created_at: iso(NOW) };
+    const other: PolicyDirective = { id: '5', sid: 'drelse', kind: 'machine.drain', target: 'w9', params: {}, provenance: '', created_at: iso(NOW) };
     expect(directiveBadgeText(pause)).toBe(`paused until ${hh}:${mm}`);
     expect(directiveBadgeText(throttle)).toBe('throttled max 1');
     expect(directiveBadgeText({ ...other, kind: 'machine.drain' })).toBe('drained');
@@ -643,11 +643,11 @@ describe('fleet machine rows', () => {
     const mm = String(until.getMinutes()).padStart(2, '0');
     const disable: PolicyDirective = {
       id: 'p', sid: 'drp', kind: 'provider.disable', target: 'codex', until: until.toISOString(),
-      params: { fallback: 'claude', scope: 'agent' }, created_at: iso(NOW),
+      params: { fallback: 'claude', scope: 'agent' }, provenance: '', created_at: iso(NOW),
     };
     const acct: PolicyDirective = {
       id: 'a', sid: 'dra', kind: 'provider.disable', target: 'claude2', until: until.toISOString(),
-      params: { scope: 'account', fallback: 'grok' }, created_at: iso(NOW),
+      params: { scope: 'account', fallback: 'grok' }, provenance: '', created_at: iso(NOW),
     };
     // The day and clock follow the locale, with the day unless it's today (SYR-H7Z9S).
     const when = formatResetTime(until.toISOString(), new Date(NOW));

@@ -1,7 +1,8 @@
 import type { MachineGroup } from '../../shared/machines/machine-target';
 import type { AgentPins } from './agent-update.models';
 import type { Device } from './device.models';
-import type { SessionActivity, SessionStall, WorkerLoad } from './activity.models';
+import type { LoadCause, LoadLevel, SessionActivity, SessionStall, WorkerLoad } from './activity.models';
+import type { RecoveryPolicy, RoutingPolicy } from './autopilot-policy.models';
 import type { ApprovalMode, ChatStatus, ErrorKind } from './agent-chat.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
@@ -233,6 +234,8 @@ export interface ReportedCheckout {
   branch?: string;
   head?: string;
   last_fetch?: string;
+  suggested_name?: string;
+  summary?: string;
 }
 
 /** Who made a GPU (Go protocol.GPUVendor). */
@@ -249,6 +252,20 @@ export type StorageType = 'nvme' | 'ssd' | 'hdd' | 'unknown';
 
 /** What a machine runs on (Go protocol.Virtualization). */
 export type Virtualization = 'bare_metal' | 'wsl' | 'container' | 'mac_container' | 'vm';
+
+/** A container runtime on a machine (protocol.ContainerRuntime). */
+export interface ContainerRuntime {
+  name: string;
+  path: string;
+  version?: string;
+  rootless?: boolean;
+}
+
+/** A home folder holding git repos (protocol.HomeFolder). */
+export interface HomeFolder {
+  path: string;
+  repos: number;
+}
 
 export interface MachineFacts {
   gpus?: MachineGPU[];
@@ -295,7 +312,24 @@ export interface MachineFacts {
    * only runs while the user is signed in).
    */
   start_mode?: StartMode;
-  collected_at?: string;
+  collected_at: string;
+  /** The Linux distribution (os-release ID and ID_LIKE). */
+  os_id?: string;
+  os_like?: string[];
+  /** RAM the machine policy reserves (the guardrails trip at the floor plus it). */
+  policy_reserve_mb?: number;
+  /** The image (or Containerfile) of hermetic container sessions of projects that name none. */
+  container_image?: string;
+  containerfile?: string;
+  /** Guest runtimes it can run ("wsl", "docker", "podman", ...). */
+  guest_runtimes?: string[];
+  /** Proof backends it can prove runbooks on. */
+  proof_backends?: string[];
+  default_wsl_distro?: string;
+  /** Container runtimes it has (docker, podman, ...). */
+  container_runtimes?: ContainerRuntime[];
+  /** Home folders that hold git repos, with how many. */
+  home_folders?: HomeFolder[];
 }
 
 export interface Worker {
@@ -311,7 +345,7 @@ export interface Worker {
   agents: string[];
   tags: Record<string, string>;
   status: WorkerStatus;
-  active_tasks?: number;
+  active_tasks: number;
   last_seen_at: string;
   /** Host Keep Awake state; absent until the worker reports it or one is requested. */
   wake_lock?: WorkerWakeLock;
@@ -333,7 +367,7 @@ export interface Worker {
    * 'local' (the hub's own machine, over syred's socket) or 'outbound' (syred dials
    * the hub with its machine credential).
    */
-  transport?: WorkerTransport;
+  transport: WorkerTransport;
   /** Last start attempt by the hub; absent once the daemon is connected. */
   launch_state?: WorkerLaunchState;
   launch_error?: string;
@@ -341,12 +375,12 @@ export interface Worker {
   /** Outage of a hub-started daemon the hub cannot attach to; absent while connected. */
   restart?: WorkerRestart;
   /** Drained: the machine accepts no new work and finishes what it runs. */
-  drained?: boolean;
+  drained: boolean;
   drained_at?: string;
   /** Operator's preferred default terminal shell ID for this machine ('' = automatic). */
   default_shell?: string;
   /** Windows: configure supported agent CLIs to use Git Bash for their shell tool (default true). */
-  agents_use_git_bash?: boolean;
+  agents_use_git_bash: boolean;
   /** Smoothed load score; absent while offline or before the first heartbeat. */
   load?: WorkerLoad;
   /** The machine's outbound spool as it last reported it; absent before the first report. */
@@ -373,6 +407,14 @@ export interface Worker {
   share?: ShareResolution;
 }
 
+/** A session's RAM in a machine's headroom (capacity.Session). */
+export interface HeadroomSession {
+  subject: string;
+  work_key?: string;
+  rss_mb: number;
+  expected_peak_mb?: number;
+}
+
 export interface WorkerHeadroom {
   ram_mb: number;
   cpu?: number;
@@ -387,6 +429,8 @@ export interface WorkerHeadroom {
   expected_growth_mb?: number;
   weight: number;
   shed_cooldown_until?: string;
+  /** The machine's sessions with their RAM. */
+  sessions?: HeadroomSession[];
 }
 
 /** How much of a meter is known (Go MeterState). */
@@ -443,8 +487,8 @@ export interface WorkerAdmission {
 /** The fleet's load on the machines' spectrum (FleetCapacity.load; Go FleetLoad). */
 export interface FleetLoad {
   score: number;
-  level: WorkerLoad['level'];
-  cause?: WorkerLoad['cause'];
+  level: LoadLevel;
+  cause?: LoadCause;
 }
 
 export interface ShareResolution {
@@ -485,6 +529,19 @@ export interface NodeCapacitySummary {
   share?: ShareResolution;
 }
 
+/** What limits the fleet's capacity right now (CapacityBottleneck in Go). */
+export type CapacityBottleneck =
+  | 'none'
+  | 'offline'
+  | 'paused'
+  | 'concurrency_cap'
+  | 'cooldown'
+  | 'pacing'
+  | 'provider_quota'
+  | 'cpu'
+  | 'ram'
+  | 'disk';
+
 export interface FleetCapacity {
   active_sessions: number;
   load?: FleetLoad;
@@ -499,7 +556,7 @@ export interface FleetCapacity {
   cpu_free_cores: number;
   machine_states: Record<string, number>;
   providers?: ProviderQuotaSummary[];
-  bottleneck: string;
+  bottleneck: CapacityBottleneck;
   bottleneck_summary?: string;
   nodes?: NodeCapacitySummary[];
 }
@@ -720,6 +777,8 @@ export interface MachineCredential {
   source: 'join' | 'local' | 'ssh' | string;
   created_at: string;
   last_used_at?: string;
+  revoked_at?: string;
+  revoked_reason?: string;
 }
 
 /** GET /api/workers/{id}/credential. */
@@ -801,8 +860,8 @@ export interface Project {
   headline?: string;
   headline_at?: string;
   autonomy?: AutonomyPolicy;
-  autopilot?: boolean;
-  autopilot_paused?: boolean;
+  autopilot: boolean;
+  autopilot_paused: boolean;
   delivery_mode?: DeliveryMode;
   merge_style?: MergeStyle;
   /** At most this many of the project's tasks and issue runs at once (0/absent = no cap; SYR-WZGZ6). */
@@ -813,6 +872,11 @@ export interface Project {
   /** Branch-name template for this project's work ('' = the fleet's; SYR-3XZER). */
   branch_template?: string;
   created_at: string;
+  /** Overrides of the fleet's dispatch unit, epic affinity, routing and recovery ('' / absent: inherit). */
+  dispatch_unit?: string;
+  epic_affinity?: boolean;
+  routing_policy?: RoutingPolicy;
+  recovery_policy?: RecoveryPolicy;
 }
 
 /** What a repo is known by (store.RepoIdentity). */
@@ -834,6 +898,18 @@ export interface RepoMirror {
   requested_at?: string;
   /** When it last confirmed a sync. */
   synced_at?: string;
+}
+
+/** A machine's checkout of a repo (MachineCheckout in Go). */
+export interface MachineCheckout {
+  worker_id: string;
+  worker_sid?: string;
+  worker_name: string;
+  status: WorkerStatus;
+  path: string;
+  branch?: string;
+  head?: string;
+  last_fetch?: string;
 }
 
 export interface Repo {
@@ -864,6 +940,8 @@ export interface Repo {
   delivery_mode?: DeliveryMode;
   merge_style?: MergeStyle;
   created_at: string;
+  /** Where machines have it checked out. */
+  checkouts?: MachineCheckout[];
 }
 
 /** Whether a repo is linked to projectId. */
@@ -957,23 +1035,27 @@ export interface Issue {
   /** How many times Autopilot has attempted this issue. */
   attempt?: number;
   lease?: IssueLease;
-  orphan_policy?: string;
+  orphan_policy: string;
   created_at: string;
   updated_at: string;
   /** The ID part of its reference: external_id, else the primary external ref's ID, else the upper-case sid (PLAT-1043, I7QK3M; see issueLabel). */
   display_id?: string;
   /** The primary external ref (most recently synced). */
   ref?: ExternalRef;
+  assignee?: string;
 }
 
 /** One ready/re-queued issue in GET /api/queue with predicted placement and hold/steering state. */
+/** Why a ready issue in the queue preview is not starting (QueueWaitReason in Go). */
+export type QueueWaitReason = 'held' | 'wait_for_reset' | 'no_eligible_machine' | 'fleet_paused' | 'autopilot_paused';
+
 export interface QueueItem {
   issue_id: string;
   sid: string;
   slug: string;
   external_id?: string;
   display_id: string;
-  ref?: string;
+  ref: string;
   project_id: string;
   project_name: string;
   parent_id?: string;
@@ -998,7 +1080,7 @@ export interface QueueItem {
   predicted_agent?: string;
   predicted_model?: string;
   predicted_effort?: string;
-  wait_reason?: string;
+  wait_reason?: QueueWaitReason;
   wait_detail?: string;
   resets_at?: string;
 }
@@ -1019,9 +1101,16 @@ export interface IssueComment {
   author: string;
   body: string;
   created_at: string;
+  kind: string;
+  session_id?: string;
+  /** The comment this one replaces. */
+  supersedes?: string;
 }
 
 /** One loop iteration of an issue (GET /api/issues/{id}/attempts). */
+/** Why an attempt continues an earlier one (AttemptCause in Go). */
+export type AttemptCause = '' | 'machine_switch' | 'migration';
+
 export interface Attempt {
   id: string;
   issue_id?: string;
@@ -1049,6 +1138,16 @@ export interface Attempt {
   tokens_out?: number;
   cost_usd?: number;
   git_json?: string;
+  work_key?: string;
+  machine_class?: string;
+  peak_rss_mb?: number;
+  cpu_s?: number;
+  /** Why this attempt continues an earlier one (prev_attempt_id); detail is a line about it. */
+  cause?: AttemptCause;
+  prev_attempt_id?: string;
+  detail?: string;
+  /** The provider or model it ran on instead of the one requested (a provider.disable was in force). */
+  substitution?: string;
 }
 
 /** One-line view of an issue's latest run digest (board cards). */
@@ -1083,6 +1182,9 @@ export interface RunDigest {
   failure?: { category?: string; tests?: string[]; tail?: string[] };
   question?: { text?: string; context?: string[] };
   termination_reason?: TerminationReason;
+  peak_rss_mb?: number;
+  host_avail_ram_at_exit_mb?: number;
+  syre_changed?: string[];
 }
 
 export interface IssueEdge {
@@ -1104,6 +1206,7 @@ export interface ExternalRef {
   external_id: string;
   url?: string;
   version?: string;
+  synced_at?: string;
 }
 
 export interface IssueRollup {
@@ -1180,6 +1283,7 @@ export interface SSHBootstrapStage {
   label: string;
   status: StageStatus;
   detail?: string;
+  bootstrap_id: string;
 }
 
 export interface SSHBootstrapResult {
@@ -1321,6 +1425,8 @@ export interface AutopilotProjectState {
   fleet_paused: boolean;
   state: AutopilotPlayState;
   counts: AutopilotCounts;
+  /** An active autopilot.pause directive on this project. */
+  directive_paused?: boolean;
 }
 
 export interface AutopilotState {
@@ -1352,6 +1458,14 @@ export interface TaskCheckout {
   prep?: CheckoutPrep;
 }
 
+/** A follow-up an agent proposed at the end of its run (store.TaskFollowup). */
+export interface TaskFollowup {
+  title: string;
+  why?: string;
+  scope?: string;
+  created_at?: string;
+}
+
 export interface Task {
   id: string;
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
@@ -1366,7 +1480,7 @@ export interface Task {
   effective_dir: string;
   branch: string;
   mode: 'oneshot' | 'interactive' | string;
-  origin?: TaskOrigin;
+  origin: TaskOrigin;
   /** The app that started an observed session, as its agent records it ("vscode-agent-host", "github/cli", ...). */
   client?: string;
   /** The observed session's row its conversation went on in (claude moved it to a background session). */
@@ -1388,7 +1502,7 @@ export interface Task {
   /** Attribution of the last status transition. */
   cause?: Cause;
   /** Who suspended it ("user" or "pause"); empty unless suspended. */
-  suspended_by?: string;
+  suspended_by: string;
   /** The orchestrator chat that dispatched it. */
   parent_chat_id?: string;
   /** The owning parent task when an observed session was spawned inside another session's process tree. */
@@ -1402,13 +1516,23 @@ export interface Task {
   issue_id?: string;
   issue_title?: string;
   /** Pinned by the user ("Keep"): retention never compacts it. */
-  keep?: boolean;
+  keep: boolean;
   /** When retention dropped its verbose events (milestones are kept). */
   compacted_at?: string | null;
   /** The chat session the user started on an issue: when its last turn ended. */
   turn_ended_at?: string | null;
   /** The chat session the user started on an issue: when its agent last reported anything. */
   agent_active_at?: string | null;
+  /** The worker's key for a discovered session. */
+  external_id?: string;
+  followups?: TaskFollowup[];
+  checkouts_cleaned_at?: string;
+  peak_rss_mb?: number;
+  peak_cpu_pct?: number;
+  work_key?: string;
+  work_kind?: string;
+  /** The issue status this session moved its issue from when it moved it to running. */
+  issue_from?: string;
 }
 
 export interface TaskEvent {
@@ -1435,6 +1559,7 @@ export interface AuditEvent {
   task_sid?: string;
   message?: string;
   meta_json?: string;
+  cause?: Cause;
 }
 
 export interface AuditListResponse {
@@ -1463,7 +1588,7 @@ export interface UsageBucket {
 }
 
 export interface SubscriptionQuota {
-  id?: string;
+  id: string;
   provider: string;
   label: string;
   window_label?: string;
@@ -1471,7 +1596,7 @@ export interface SubscriptionQuota {
   reset_at?: string | null;
   source?: string;
   worker_id?: string;
-  updated_at?: string;
+  updated_at: string;
 }
 
 export interface UsageSummary {
@@ -1479,7 +1604,7 @@ export interface UsageSummary {
   total_output_tokens: number;
   total_requests: number;
   by_provider: UsageBucket[];
-  quotas?: SubscriptionQuota[];
+  quotas: SubscriptionQuota[];
 }
 
 export interface ChatSession {
@@ -1500,7 +1625,7 @@ export interface ChatSession {
   effort?: string;
   approval_mode?: ApprovalMode;
   cwd?: string;
-  project_id?: string;
+  project_id: string;
   task_id?: string;
   issue_id?: string;
   /** Who launched this chat ("direct", "orchestrator", "autopilot", "review"). */
@@ -1509,15 +1634,13 @@ export interface ChatSession {
   parent_chat_id?: string;
   agent_session_id?: string;
   status?: ChatStatus;
-  fleet_tools?: boolean;
-  /** Last seq the hub persisted for this chat (for catch-up). */
-  last_seq?: number;
+  fleet_tools: boolean;
   /** Attribution of the last status transition. */
   cause?: Cause;
   /** Who suspended it ("user" or "pause"); empty unless suspended. */
-  suspended_by?: string;
+  suspended_by: string;
   /** Pinned by the user ("Keep"): retention never compacts it. */
-  keep?: boolean;
+  keep: boolean;
   /** Cumulative uncached input tokens across all turns. */
   input_tokens?: number;
   /** Cumulative output tokens across all turns. */
@@ -1530,6 +1653,13 @@ export interface ChatSession {
    *  ended before compacted_before; the transcript is kept. */
   compacted_at?: string | null;
   compacted_before?: string | null;
+  last_error_json?: string;
+  /** The status it had when it was suspended. */
+  suspended_prev?: ChatStatus;
+  /** The question it answers, for a chat the hub opened to answer one. */
+  question_id?: string;
+  /** The chat whose agent session it forked. */
+  fork_of?: string;
 }
 
 export interface ChatMessage {
@@ -1584,10 +1714,10 @@ export interface PolicyDirective {
   sid: string;
   kind: string;
   target: string;
-  params?: DirectiveParams;
+  params: DirectiveParams;
   /** RFC3339. Absent when the directive lasts until someone ends it. */
   until?: string;
-  provenance?: string;
+  provenance: string;
   actor?: string;
   reason?: string;
   created_at: string;
@@ -1613,7 +1743,7 @@ export interface PolicyProposal {
   chat_id?: string;
   kind: string;
   target: string;
-  params?: DirectiveParams;
+  params: DirectiveParams;
   until?: string;
   reason?: string;
   summary: string;
@@ -1712,6 +1842,9 @@ export interface Envelope<T = unknown> {
   id?: string;
   ts: string;
   payload?: T;
+  /** The spool sequence of a record the worker spooled. */
+  seq?: number;
+  sent?: string;
 }
 
 export interface PtyFrameEvent {
@@ -1741,6 +1874,7 @@ export interface TerminalScrollback {
   matches?: number[];
   more?: boolean;
   error?: string;
+  task_id: string;
 }
 export const FRAME_TASK_ID_SIZE = 36; // a UUIDv7 task id
 export const FRAME_HEADER_SIZE = 1 + FRAME_TASK_ID_SIZE;
@@ -1796,20 +1930,20 @@ export interface CompactionStep {
 }
 
 export interface CompactionRun {
-  trigger?: string;
+  trigger: string;
   running: boolean;
   step?: string;
-  steps?: CompactionStep[] | null;
-  batches?: number;
-  rows?: number;
-  freed_bytes?: number;
+  steps: CompactionStep[] | null;
+  batches: number;
+  rows: number;
+  freed_bytes: number;
   /** What deleting unused blobs freed (outside the database). */
-  freed_blob_bytes?: number;
-  longest_batch_ms?: number;
-  started_at?: string;
+  freed_blob_bytes: number;
+  longest_batch_ms: number;
+  started_at: string;
   finished_at?: string;
-  duration_ms?: number;
-  complete?: boolean;
+  duration_ms: number;
+  complete: boolean;
   error?: string;
 }
 
@@ -1882,8 +2016,11 @@ export interface PlacementLogEntry {
 }
 
 /** A device's Web Push choices (SYR-Z15J6): categories switched off, quiet hours. */
+/** The kind of a notification (PushCategory in Go); test is the Settings test send. */
+export type PushCategory = 'waiting' | 'question' | 'failed' | 'completed' | 'test';
+
 export interface PushPrefs {
-  off?: ('waiting' | 'question' | 'failed' | 'completed')[];
+  off?: PushCategory[];
   quiet?: { start: string; end: string; days?: string[] };
   time_zone?: string;
 }

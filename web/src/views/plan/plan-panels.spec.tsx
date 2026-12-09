@@ -11,6 +11,7 @@ import { PlanView } from './PlanView';
 
 function makeIssue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>): Issue {
   return {
+    orphan_policy: '',
     sid: partial.sid ?? partial.id,
     slug: partial.slug ?? partial.title.toLowerCase().replace(/\s+/g, '-'),
     project_id: 'p1',
@@ -61,7 +62,7 @@ describe('Plan side panel', () => {
     app = createAppContainer({ hostWindow: null });
     stubIssueReads(app, [issue]);
     app.fleet.mergeProjects([
-      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z' },
+      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z', autopilot: false, autopilot_paused: false },
     ]);
     app.issues.upsert(issue);
     app.issues.setLoaded(true);
@@ -107,7 +108,7 @@ describe('IssuePanel', () => {
     vi.mocked(app.api.listIssueComments).mockImplementation((id: string) =>
       id === 'a'
         ? Promise.resolve({
-            comments: [{ id: 'c1', issue_id: 'a', author: 'me', body: 'about A', created_at: '' }],
+            comments: [{ id: 'c1', issue_id: 'a', kind: 'note', author: 'me', body: 'about A', created_at: '' }],
           })
         : new Promise(() => {}),
     );
@@ -140,8 +141,8 @@ describe('NewIssueDialog', () => {
   beforeEach(() => {
     app = createAppContainer({ hostWindow: null });
     app.fleet.mergeProjects([
-      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z' },
-      { id: 'p2', sid: 'pp2', name: 'Search', is_default: false, created_at: '2026-11-25T00:00:00Z' },
+      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z', autopilot: false, autopilot_paused: false },
+      { id: 'p2', sid: 'pp2', name: 'Search', is_default: false, created_at: '2026-11-25T00:00:00Z', autopilot: false, autopilot_paused: false },
     ]);
     app.issues.upsert(blocker);
     flush();
@@ -194,7 +195,7 @@ describe('Plan board', () => {
   it('keeps a card\'s element when the board is rebuilt', () => {
     const app = createAppContainer({ hostWindow: null });
     app.fleet.mergeProjects([
-      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z' },
+      { id: 'p1', sid: 'pp1', name: 'Billing', is_default: true, created_at: '2026-11-25T00:00:00Z', autopilot: false, autopilot_paused: false },
     ]);
     app.issues.upsert(makeIssue({ id: 'a', sid: 'ta', title: 'Schema' }));
     app.issues.setLoaded(true);

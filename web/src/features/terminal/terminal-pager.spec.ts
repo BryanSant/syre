@@ -93,13 +93,13 @@ function fakeWorker(total: () => number, first = 0) {
     if (q.q) {
       const matches: number[] = [];
       for (let n = first; n < end; n++) if (`line ${n}`.includes(q.q)) matches.push(n);
-      return { first_line: first, end_line: end, bytes: 0, line: 0, matches };
+      return { task_id: 't1', first_line: first, end_line: end, bytes: 0, line: 0, matches };
     }
     const start = Math.max(first, q.line ?? 0);
     const stop = Math.min(q.endLine && q.endLine < end ? q.endLine : end, start + (q.count ?? 200));
     const lines: string[] = [];
     for (let n = start; n < stop; n++) lines.push(n === end - 1 ? '' : `line ${n}`); // the last is the line being written
-    return { first_line: first, end_line: end, bytes: 0, line: start, lines };
+    return { task_id: 't1', first_line: first, end_line: end, bytes: 0, line: start, lines };
   });
   return { fetch, calls };
 }
