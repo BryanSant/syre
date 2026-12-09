@@ -151,13 +151,7 @@ func xmlError(w http.ResponseWriter, status int, code, msg string) {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/token" && s.Token != "" {
-		s.count("token")
-		if err := r.ParseForm(); err != nil || r.PostForm.Get("grant_type") != "urn:ietf:params:oauth:grant-type:jwt-bearer" || r.PostForm.Get("assertion") == "" {
-			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"access_token":%q,"expires_in":3600,"token_type":"Bearer"}`, s.Token)
+		s.serveToken(w, r)
 		return
 	}
 	body, err := io.ReadAll(r.Body)
@@ -189,48 +183,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.list(w, q)
 	case r.Method == http.MethodPost && q.Has("uploads"):
 		s.count("POST uploads")
-		s.mu.Lock()
-		s.seq++
-		id := strconv.Itoa(s.seq)
-		s.uploads[id] = &upload{key: key, parts: map[int][]byte{}, initiated: s.Now()}
-		s.mu.Unlock()
-		fmt.Fprintf(w, "<InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>", s.Bucket, key, id)
+		s.initiateUpload(w, key)
 	case r.Method == http.MethodPut && q.Has("uploadId"):
 		s.count("PUT part")
-		n, _ := strconv.Atoi(q.Get("partNumber")) //nolint:errcheck // a bad number is part 0, refused below
-		s.mu.Lock()
-		u, ok := s.uploads[q.Get("uploadId")]
-		fail := s.FailPart != 0 && n == s.FailPart
-		if ok && n > 0 && !fail {
-			u.parts[n] = body
-		}
-		s.mu.Unlock()
-		switch {
-		case !ok || u.key != key:
-			xmlError(w, http.StatusNotFound, "NoSuchUpload", "no upload")
-		case fail:
-			xmlError(w, http.StatusInternalServerError, "InternalError", "part refused")
-		case n <= 0:
-			xmlError(w, http.StatusBadRequest, "InvalidArgument", "partNumber")
-		default:
-			w.Header().Set("ETag", etag(body))
-		}
+		s.putPart(w, q, key, body)
 	case r.Method == http.MethodPost && q.Has("uploadId"):
 		s.count("POST complete")
 		s.complete(w, key, q.Get("uploadId"), body)
 	case r.Method == http.MethodDelete && q.Has("uploadId"):
 		s.count("DELETE upload")
-		s.mu.Lock()
-		u, ok := s.uploads[q.Get("uploadId")]
-		if ok && u.key == key {
-			delete(s.uploads, q.Get("uploadId"))
-		}
-		s.mu.Unlock()
-		if !ok {
-			xmlError(w, http.StatusNotFound, "NoSuchUpload", "no upload")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		s.abortUpload(w, key, q.Get("uploadId"))
 	case r.Method == http.MethodPut:
 		s.count("PUT")
 		s.mu.Lock()
@@ -239,36 +201,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", etag(body))
 	case r.Method == http.MethodHead || r.Method == http.MethodGet:
 		s.count(r.Method)
-		s.mu.Lock()
-		o, ok := s.objects[key]
-		s.mu.Unlock()
-		if !ok {
-			if r.Method == http.MethodHead {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			xmlError(w, http.StatusNotFound, "NoSuchKey", "no key "+key)
-			return
-		}
-		w.Header().Set("Last-Modified", o.modTime.UTC().Format(http.TimeFormat))
-		w.Header().Set("ETag", etag(o.data))
-		w.Header().Set("Accept-Ranges", "bytes")
-		data, status := o.data, http.StatusOK
-		if rg := r.Header.Get("Range"); rg != "" && r.Method == http.MethodGet {
-			from, ok := strings.CutPrefix(rg, "bytes=")
-			start, err := strconv.ParseInt(strings.TrimSuffix(from, "-"), 10, 64)
-			if !ok || !strings.HasSuffix(from, "-") || err != nil || start < 0 || start > int64(len(data)) {
-				xmlError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange", rg)
-				return
-			}
-			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)))
-			data, status = data[start:], http.StatusPartialContent
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-		w.WriteHeader(status)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(data) // the client may have gone
-		}
+		s.getObject(w, r, key)
 	case r.Method == http.MethodDelete:
 		s.count("DELETE")
 		s.mu.Lock()
@@ -277,6 +210,100 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		xmlError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", r.Method)
+	}
+}
+
+// serveToken answers an OAuth JWT-bearer token request with s.Token.
+func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
+	s.count("token")
+	if err := r.ParseForm(); err != nil || r.PostForm.Get("grant_type") != "urn:ietf:params:oauth:grant-type:jwt-bearer" || r.PostForm.Get("assertion") == "" {
+		http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"access_token":%q,"expires_in":3600,"token_type":"Bearer"}`, s.Token)
+}
+
+// initiateUpload begins a multipart upload of key and answers its id.
+func (s *Server) initiateUpload(w http.ResponseWriter, key string) {
+	s.mu.Lock()
+	s.seq++
+	id := strconv.Itoa(s.seq)
+	s.uploads[id] = &upload{key: key, parts: map[int][]byte{}, initiated: s.Now()}
+	s.mu.Unlock()
+	fmt.Fprintf(w, "<InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>", s.Bucket, key, id)
+}
+
+// putPart stores body as a part of the multipart upload of key, unless
+// FailPart refuses it.
+func (s *Server) putPart(w http.ResponseWriter, q url.Values, key string, body []byte) {
+	n, _ := strconv.Atoi(q.Get("partNumber")) //nolint:errcheck // a bad number is part 0, refused below
+	s.mu.Lock()
+	u, ok := s.uploads[q.Get("uploadId")]
+	fail := s.FailPart != 0 && n == s.FailPart
+	if ok && n > 0 && !fail {
+		u.parts[n] = body
+	}
+	s.mu.Unlock()
+	switch {
+	case !ok || u.key != key:
+		xmlError(w, http.StatusNotFound, "NoSuchUpload", "no upload")
+	case fail:
+		xmlError(w, http.StatusInternalServerError, "InternalError", "part refused")
+	case n <= 0:
+		xmlError(w, http.StatusBadRequest, "InvalidArgument", "partNumber")
+	default:
+		w.Header().Set("ETag", etag(body))
+	}
+}
+
+// abortUpload drops the multipart upload id of key.
+func (s *Server) abortUpload(w http.ResponseWriter, key, id string) {
+	s.mu.Lock()
+	u, ok := s.uploads[id]
+	if ok && u.key == key {
+		delete(s.uploads, id)
+	}
+	s.mu.Unlock()
+	if !ok {
+		xmlError(w, http.StatusNotFound, "NoSuchUpload", "no upload")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// getObject answers a HEAD or GET of key, honouring an open-ended byte Range
+// on a GET.
+func (s *Server) getObject(w http.ResponseWriter, r *http.Request, key string) {
+	s.mu.Lock()
+	o, ok := s.objects[key]
+	s.mu.Unlock()
+	if !ok {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		xmlError(w, http.StatusNotFound, "NoSuchKey", "no key "+key)
+		return
+	}
+	w.Header().Set("Last-Modified", o.modTime.UTC().Format(http.TimeFormat))
+	w.Header().Set("ETag", etag(o.data))
+	w.Header().Set("Accept-Ranges", "bytes")
+	data, status := o.data, http.StatusOK
+	if rg := r.Header.Get("Range"); rg != "" && r.Method == http.MethodGet {
+		from, ok := strings.CutPrefix(rg, "bytes=")
+		start, err := strconv.ParseInt(strings.TrimSuffix(from, "-"), 10, 64)
+		if !ok || !strings.HasSuffix(from, "-") || err != nil || start < 0 || start > int64(len(data)) {
+			xmlError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange", rg)
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)))
+		data, status = data[start:], http.StatusPartialContent
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(status)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(data) // the client may have gone
 	}
 }
 
