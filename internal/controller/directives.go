@@ -973,3 +973,14 @@ func (s *Server) resolveDirectiveTarget(ctx context.Context, ref string) string 
 	}
 	return ref
 }
+
+// registerDirectiveRoutes registers the policy directive and proposal routes.
+func (s *Server) registerDirectiveRoutes() {
+	s.mux.Handle("GET /api/directives", s.requireBrowserAuth(s.handleListDirectives))
+	s.mux.Handle("POST /api/directives", s.requireBrowserAuth(s.handleCreateDirective))
+	s.mux.Handle("POST /api/directives/{id}/end", s.requireBrowserAuth(s.byRef(ids.Directive, s.handleEndDirective)))
+	s.mux.Handle("POST /api/policy", s.requireBrowserAuth(s.handleSetPolicy))
+	s.mux.Handle("GET /api/policy-proposals", s.requireBrowserAuth(s.handleListPolicyProposals))
+	s.mux.Handle("POST /api/policy-proposals/{id}/approve", s.requireBrowserAuth(s.byRef(ids.Policy, s.handleApprovePolicyProposal)))
+	s.mux.Handle("POST /api/policy-proposals/{id}/deny", s.requireBrowserAuth(s.byRef(ids.Policy, s.handleDenyPolicyProposal)))
+}

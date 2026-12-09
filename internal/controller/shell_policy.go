@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
@@ -543,4 +544,18 @@ func (s *Server) handleKeepShells(kind string) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
+}
+
+// registerShellRoutes registers the routes of shells left running by finished sessions (SYR-DCEZV): kill, ask, keep, reminders and the policy.
+func (s *Server) registerShellRoutes() {
+	s.mux.Handle("POST /api/tasks/{id}/shells/kill", s.requireBrowserAuth(s.byRef(ids.Task, s.handleShellAction("task", "kill"))))
+	s.mux.Handle("POST /api/tasks/{id}/shells/ask", s.requireBrowserAuth(s.byRef(ids.Task, s.handleShellAction("task", "ask"))))
+	s.mux.Handle("POST /api/chats/{id}/shells/kill", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleShellAction("chat", "kill"))))
+	s.mux.Handle("POST /api/chats/{id}/shells/ask", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleShellAction("chat", "ask"))))
+	// Shells left running by finished sessions (SYR-DCEZV): reminders, Keep running, policy.
+	s.mux.Handle("POST /api/tasks/{id}/shells/keep", s.requireBrowserAuth(s.byRef(ids.Task, s.handleKeepShells("task"))))
+	s.mux.Handle("POST /api/chats/{id}/shells/keep", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleKeepShells("chat"))))
+	s.mux.Handle("GET /api/shells/reminders", s.requireBrowserAuth(s.handleListShellReminders))
+	s.mux.Handle("GET /api/settings/shells", s.requireBrowserAuth(s.handleGetShellPolicy))
+	s.mux.Handle("PUT /api/settings/shells", s.requireBrowserAuth(s.handlePutShellPolicy))
 }

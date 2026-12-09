@@ -656,3 +656,15 @@ func (c *RemoteFleetClient) RotateMachineCredentials(ctx context.Context, machin
 	err := c.doJSON(ctx, http.MethodPost, "/api/machines/credentials/rotate", map[string]string{"machine": machine}, &res)
 	return res, err
 }
+
+// registerMachineAuthRoutes registers the machine credential and join code routes. /api/machines/join is authenticated by the join code itself and rate-limited.
+func (s *Server) registerMachineAuthRoutes() {
+	// Machine credentials and join codes (machine_auth.go). /api/machines/join is
+	// authenticated by the join code itself and rate-limited.
+	s.mux.HandleFunc("POST /api/machines/join", s.handleMachineJoin)
+	s.mux.Handle("POST /api/machines/join-codes", s.requireBrowserAuth(s.handleCreateJoinCode))
+	s.mux.Handle("GET /api/machines/join-codes/{id}", s.requireBrowserAuth(s.handleGetJoinCode))
+	s.mux.Handle("POST /api/machines/credentials/rotate", s.requireBrowserAuth(s.handleRotateMachineCredentials))
+	s.mux.Handle("GET /api/workers/{id}/credential", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetMachineCredential)))
+	s.mux.Handle("POST /api/workers/{id}/credential/revoke", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleRevokeMachineCredential)))
+}

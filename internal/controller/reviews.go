@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/decision"
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
@@ -517,4 +518,14 @@ func (s *Server) handleTaskAcceptance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.hub.TaskAcceptance(r.Context(), t))
+}
+
+// registerReviewRoutes registers the review routes: delivery plans, acceptance, expedite, reviews and review decisions.
+func (s *Server) registerReviewRoutes() {
+	s.mux.Handle("GET /api/tasks/{id}/delivery", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskDeliveryPlan)))
+	s.mux.Handle("GET /api/tasks/{id}/acceptance", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskAcceptance)))
+	s.mux.Handle("PUT /api/tasks/{id}/expedite", s.requireBrowserAuth(s.byRef(ids.Task, s.handleExpedite("task"))))
+	s.mux.Handle("PUT /api/chats/{id}/expedite", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleExpedite("chat"))))
+	s.mux.Handle("GET /api/reviews", s.requireBrowserAuth(s.handleListReviews))
+	s.mux.Handle("GET /api/review-decisions", s.requireBrowserAuth(s.handleReviewDecisions))
 }

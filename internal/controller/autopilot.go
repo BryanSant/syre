@@ -553,3 +553,12 @@ func (s *Server) handleSetProjectAutopilot(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+// registerAutopilotRoutes registers the autopilot routes: state, policy and per-project autopilot.
+func (s *Server) registerAutopilotRoutes() {
+	s.mux.Handle("GET /api/autopilot", s.requireBrowserAuth(s.handleGetAutopilot))
+	s.mux.Handle("GET /api/autopilot/policy", s.requireBrowserAuth(s.handleGetAutopilotPolicy))
+	s.mux.Handle("PUT /api/autopilot/policy", s.requireBrowserAuth(s.handlePutAutopilotPolicy))
+	s.mux.Handle("GET /api/projects/{id}/autopilot", s.requireBrowserAuth(s.byRef(ids.Project, s.handleGetProjectAutopilot)))
+	s.mux.Handle("POST /api/projects/{id}/autopilot", s.requireBrowserAuth(s.byRef(ids.Project, s.handleSetProjectAutopilot)))
+}

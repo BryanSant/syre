@@ -1486,3 +1486,50 @@ func (s *Server) handleUpsertQuotas(w http.ResponseWriter, r *http.Request) {
 	s.hub.broadcastJSON(protocol.MsgUsageUpdate, sum)
 	writeJSON(w, http.StatusOK, sum)
 }
+
+// registerProjectRoutes registers the project, repo, orchestrator memory, quota, session default, work profile and checkout routes.
+func (s *Server) registerProjectRoutes() {
+	s.mux.Handle("GET /api/work-profiles", s.requireBrowserAuth(s.handleWorkProfiles))
+	s.mux.Handle("POST /api/fleet/fanout", s.requireBrowserAuth(s.handleFleetFanOut))
+	s.mux.Handle("GET /api/workers/{id}/facts", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetWorkerFacts)))
+	s.mux.Handle("GET /api/orchestrator/memory", s.requireBrowserAuth(s.handleListMemory))
+	s.mux.Handle("POST /api/orchestrator/memory", s.requireBrowserAuth(s.handleUpsertMemory))
+	s.mux.Handle("DELETE /api/orchestrator/memory", s.requireBrowserAuth(s.handleDeleteMemory))
+	s.mux.Handle("POST /api/usage/quotas", s.requireBrowserAuth(s.handleUpsertQuotas))
+	s.mux.Handle("GET /api/projects", s.requireBrowserAuth(s.handleListProjects))
+	s.mux.Handle("POST /api/projects", s.requireBrowserAuth(s.handleCreateProject))
+	s.mux.Handle("PATCH /api/projects/{id}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProject)))
+	s.mux.Handle("DELETE /api/projects/{id}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProject)))
+	s.mux.Handle("GET /api/projects/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Project, s.handleListProjectRepos)))
+	s.mux.Handle("GET /api/repos", s.requireBrowserAuth(s.handleListRepos))
+	s.mux.Handle("GET /api/checkouts", s.requireBrowserAuth(http.HandlerFunc(s.handleListCheckouts)))
+	s.mux.Handle("POST /api/projects/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Project, s.handleCreateProjectRepo)))
+	s.mux.Handle("PATCH /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProjectRepo)))
+	s.mux.Handle("DELETE /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProjectRepo)))
+	s.mux.Handle("GET /api/sessions/defaults", s.requireBrowserAuth(s.handleSessionDefaults))
+}
+
+// registerIssueRoutes registers the issue routes: CRUD, rollup, packet, comments, attempts, edges, repo bindings, external refs, requeue and cancel.
+func (s *Server) registerIssueRoutes() {
+	s.mux.Handle("GET /api/issues", s.requireBrowserAuth(s.handleListIssues))
+	s.mux.Handle("POST /api/issues", s.requireBrowserAuth(s.handleCreateIssue))
+	s.mux.Handle("GET /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssue)))
+	s.mux.Handle("PATCH /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleUpdateIssue)))
+	s.mux.Handle("DELETE /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleDeleteIssue)))
+	s.mux.Handle("GET /api/issues/{id}/rollup", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssueRollup)))
+	s.mux.Handle("GET /api/issues/{id}/packet", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssuePacket)))
+	s.mux.Handle("GET /api/issues/{id}/comments", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueComments)))
+	s.mux.Handle("GET /api/issues/{id}/attempts", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueAttempts)))
+	s.mux.Handle("POST /api/issues/{id}/comments", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleCreateIssueComment)))
+	s.mux.Handle("GET /api/issues/{id}/edges", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueEdges)))
+	s.mux.Handle("POST /api/issues/{id}/edges", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleAddIssueEdge)))
+	s.mux.Handle("DELETE /api/issues/{id}/edges/{blockerId}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRemoveIssueEdge)))
+	s.mux.Handle("GET /api/issues/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueRepoBindings)))
+	s.mux.Handle("PUT /api/issues/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handlePutIssueRepoBinding)))
+	s.mux.Handle("DELETE /api/issues/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRemoveIssueRepoBinding)))
+	s.mux.Handle("GET /api/issues/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListExternalRefs)))
+	s.mux.Handle("POST /api/issues/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Issue, s.handlePutExternalRef)))
+	s.mux.Handle("DELETE /api/issues/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRemoveExternalRef)))
+	s.mux.Handle("POST /api/issues/{id}/requeue", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRequeueIssue)))
+	s.mux.Handle("POST /api/issues/{id}/cancel", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleCancelIssue)))
+}

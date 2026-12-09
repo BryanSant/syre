@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
@@ -353,4 +354,12 @@ func (h *Hub) workerHostname(workerID string) string {
 		return wc.hostname
 	}
 	return ""
+}
+
+// registerEditorRoutes registers the editor settings and machine SSH routes.
+func (s *Server) registerEditorRoutes() {
+	s.mux.Handle("GET /api/settings/editor", s.requireBrowserAuth(http.HandlerFunc(s.handleGetEditorSettings)))
+	s.mux.Handle("PUT /api/settings/editor", s.requireBrowserAuth(http.HandlerFunc(s.handlePutEditorSettings)))
+	s.mux.Handle("PUT /api/workers/{id}/ssh-host", s.requireBrowserAuth(s.byRef(ids.Machine, s.handlePutWorkerSSHHost)))
+	s.mux.Handle("POST /api/workers/{id}/ssh-test", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleTestWorkerSSH)))
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -288,4 +289,12 @@ func policyRefusal(p *protocol.MachinePolicy, hosted int, m *protocol.WorkerMetr
 		return nil
 	}
 	return &PolicyRefusal{Rule: v.Rule, Message: strings.TrimPrefix(v.Message, "machine policy: ")}
+}
+
+// registerMachinePolicyRoutes registers a machine's policy, sharing and meter preview routes.
+func (s *Server) registerMachinePolicyRoutes() {
+	s.mux.Handle("GET /api/workers/{id}/policy", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetWorkerPolicy)))
+	s.mux.Handle("PUT /api/workers/{id}/policy", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleSetWorkerPolicy)))
+	s.mux.Handle("POST /api/workers/{id}/meters/preview", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleMetersPreview)))
+	s.mux.Handle("PATCH /api/workers/{id}/share", s.requireBrowserAuth(s.byRef(ids.Machine, s.handlePatchWorkerShare)))
 }

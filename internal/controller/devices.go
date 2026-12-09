@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/qrcode"
 	"github.com/BryanSant/syre/internal/store"
@@ -803,4 +804,24 @@ func launchNote(launch bool) string {
 		return " via the local launcher (syre open)"
 	}
 	return ""
+}
+
+// registerAuthRoutes registers the browser auth routes: login, pairing, device codes, the recovery key and devices.
+func (s *Server) registerAuthRoutes() {
+	// Browser Auth
+	s.mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/auth/me", s.handleMe)
+	s.mux.HandleFunc("POST /api/auth/pair", s.handlePair)
+	s.mux.HandleFunc("POST /api/auth/device-code", s.handleStartLogin)
+	s.mux.HandleFunc("POST /api/auth/device-code/poll", s.handlePollLogin)
+	s.mux.Handle("GET /api/auth/device-code/{code}", s.requireBrowserAuth(s.handleGetLogin))
+	s.mux.Handle("POST /api/auth/device-code/{code}/approve", s.requireBrowserAuth(s.handleDecideLogin(true)))
+	s.mux.Handle("POST /api/auth/device-code/{code}/deny", s.requireBrowserAuth(s.handleDecideLogin(false)))
+	s.mux.Handle("POST /api/auth/recovery-key/rotate", s.requireBrowserAuth(s.handleRotateRecoveryKey))
+	s.mux.Handle("POST /api/pairing-codes", s.requireBrowserAuth(s.handleCreatePairingCode))
+	s.mux.Handle("GET /api/devices", s.requireBrowserAuth(s.handleListDevices))
+	s.mux.Handle("POST /api/devices/mcp", s.requireBrowserAuth(s.handleCreateMCPDevice))
+	s.mux.Handle("PATCH /api/devices/{id}", s.requireBrowserAuth(s.byRef(ids.Device, s.handleRenameDevice)))
+	s.mux.Handle("DELETE /api/devices/{id}", s.requireBrowserAuth(s.byRef(ids.Device, s.handleRevokeDevice)))
 }

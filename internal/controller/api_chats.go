@@ -711,3 +711,16 @@ func closeMCPServerSessions(srv *mcp.Server) {
 		_ = sess.Close()
 	}
 }
+
+// registerChatRoutes registers the chat routes: agent chats (subscription-backed; see hub_agentchat.go) and orchestrator chats.
+func (s *Server) registerChatRoutes() {
+	// Chats: agent chats (subscription-backed; see hub_agentchat.go) and orchestrator chats.
+	s.mux.Handle("GET /api/chats", s.requireBrowserAuth(s.handleListChatSessions))
+	s.mux.Handle("POST /api/chats", s.requireBrowserAuth(s.handleCreateChatSession))
+	s.mux.Handle("POST /api/chats/orchestrator", s.requireBrowserAuth(s.handleEnsureOrchestratorChat))
+	s.mux.Handle("GET /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleGetChat)))
+	s.mux.Handle("PATCH /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleRenameChatSession)))
+	s.mux.Handle("DELETE /api/chats/{id}", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleDeleteChatSession)))
+	s.mux.Handle("GET /api/chats/{id}/events", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatEvents)))
+	s.mux.Handle("GET /api/chats/{id}/messages", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleListChatMessages)))
+}

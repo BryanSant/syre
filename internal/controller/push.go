@@ -441,3 +441,12 @@ func shortUA(ua string) string {
 	return textutil.TruncateBytes(ua, 200)
 
 }
+
+// registerPushRoutes registers the Web Push routes.
+func (s *Server) registerPushRoutes() {
+	s.mux.Handle("GET /api/push", s.requireBrowserAuth(http.HandlerFunc(s.handlePushConfig)))
+	s.mux.Handle("POST /api/push/subscriptions", s.requireBrowserAuth(http.HandlerFunc(s.handlePushSubscribe)))
+	s.mux.Handle("DELETE /api/push/subscriptions", s.requireBrowserAuth(http.HandlerFunc(s.handlePushUnsubscribe)))
+	s.mux.Handle("PUT /api/push/prefs", s.requireBrowserAuth(http.HandlerFunc(s.handlePushPrefs)))
+	s.mux.Handle("POST /api/push/test", s.requireBrowserAuth(http.HandlerFunc(s.handlePushTest)))
+}

@@ -2022,3 +2022,15 @@ func checkWorkItemFields(action WorkAction, items []WorkItemInput) error {
 	}
 	return nil
 }
+
+// registerSurfaceRoutes registers the REST face of the MCP surface: manage_work, control, reply, inspect, requeue, attempts, terminal close and recent events.
+func (s *Server) registerSurfaceRoutes() {
+	s.mux.Handle("POST /api/surface/manage_work", s.requireBrowserAuth(s.handleSurfaceManageWork))
+	s.mux.Handle("POST /api/surface/control", s.requireBrowserAuth(s.handleSurfaceControl))
+	s.mux.Handle("POST /api/surface/reply", s.requireBrowserAuth(s.handleSurfaceReply))
+	s.mux.Handle("GET /api/issues/{id}/inspect", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssueInspect)))
+	s.mux.Handle("POST /api/tasks/{id}/requeue", s.requireBrowserAuth(s.byRef(ids.Task, s.handleRequeueTask)))
+	s.mux.Handle("GET /api/tasks/{id}/attempts", s.requireBrowserAuth(s.byRef(ids.Task, s.handleListTaskAttempts)))
+	s.mux.Handle("POST /api/tasks/{id}/close", s.requireBrowserAuth(s.byRef(ids.Task, s.handleCloseTerminal)))
+	s.mux.Handle("GET /api/events/recent", s.requireBrowserAuth(s.handleRecentEvents))
+}

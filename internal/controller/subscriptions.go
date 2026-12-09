@@ -171,6 +171,10 @@ func (s *Server) registerSubscriptionRoutes() {
 	s.mux.Handle("GET /api/subscriptions/{id}", s.requireBrowserAuth(s.handleGetSubscription))
 	s.mux.Handle("PATCH /api/subscriptions/{id}", s.requireBrowserAuth(s.handleUpdateSubscription))
 	s.mux.Handle("DELETE /api/subscriptions/{id}", s.requireBrowserAuth(s.handleDeleteSubscription))
+	s.mux.Handle("GET /api/agents/accounts", s.requireBrowserAuth(s.handleListAgentAccounts))
+	s.mux.Handle("POST /api/agents/accounts/refresh", s.requireBrowserAuth(s.handleRefreshAgentAccounts))
+	s.mux.Handle("PUT /api/agents/accounts/xai-management-key", s.requireBrowserAuth(s.handlePutXAIManagementKey))
+	s.mux.Handle("DELETE /api/agents/accounts/xai-management-key", s.requireBrowserAuth(s.handleDeleteXAIManagementKey))
 }
 
 func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request) {

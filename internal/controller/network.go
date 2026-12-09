@@ -160,3 +160,9 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 
 	writeJSON(w, http.StatusOK, s.networkStatus(r))
 }
+
+// registerNetworkRoutes registers the network access routes.
+func (s *Server) registerNetworkRoutes() {
+	s.mux.Handle("GET /api/network", s.requireBrowserAuth(s.handleGetNetwork))
+	s.mux.Handle("POST /api/network/access", s.requireBrowserAuth(s.handleSetNetworkAccess))
+}

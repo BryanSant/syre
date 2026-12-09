@@ -663,3 +663,10 @@ func (s *Server) writeQueueRanks(ctx context.Context, w http.ResponseWriter, ran
 	}
 	return true
 }
+
+// registerQueueRoutes registers the queue routes: the queue, reorder and issue steering.
+func (s *Server) registerQueueRoutes() {
+	s.mux.Handle("POST /api/issues/{id}/steer", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleSteerIssue)))
+	s.mux.Handle("GET /api/queue", s.requireBrowserAuth(s.handleQueue))
+	s.mux.Handle("POST /api/queue/reorder", s.requireBrowserAuth(s.handleQueueReorder))
+}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/sshutil"
@@ -769,4 +770,15 @@ func (s *Server) reconcileLaunches(ctx context.Context) {
 			s.setLaunchState(ctx, w.ID, store.LaunchStateNone, "")
 		}
 	}
+}
+
+// registerLaunchRoutes registers the routes that start daemons: local and hub-started machines, daemon status, setup and guests.
+func (s *Server) registerLaunchRoutes() {
+	s.mux.Handle("POST /api/workers/local", s.requireBrowserAuth(s.handleAddLocalWorker))
+	s.mux.Handle("POST /api/workers/{id}/start", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleStartWorker)))
+	s.mux.Handle("GET /api/workers/{id}/daemon", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetWorkerDaemon)))
+	s.mux.Handle("GET /api/setup", s.requireBrowserAuth(s.handleGetSetup))
+	s.mux.Handle("POST /api/setup/dismiss", s.requireBrowserAuth(s.handleDismissSetup))
+	s.mux.Handle("GET /api/guests/discover", s.requireBrowserAuth(s.handleDiscoverGuests))
+	s.mux.Handle("POST /api/guests/bootstrap", s.requireBrowserAuth(s.handleGuestBootstrap))
 }

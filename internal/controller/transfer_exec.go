@@ -751,3 +751,10 @@ func (h *Hub) openRelay(ctx context.Context, wc *workerConn, id string) {
 	h.xfer.mu.Unlock()
 	answer(nil)
 }
+
+// registerTransferRoutes registers the transfer execution routes (SYR-M32P9): move repo state between machines, probe a pair.
+func (s *Server) registerTransferRoutes() {
+	// Transfer execution (SYR-M32P9): move repo state between machines, probe a pair.
+	s.mux.Handle("POST /api/transfers", s.requireBrowserAuth(s.handleMoveFiles))
+	s.mux.Handle("POST /api/transfers/probe", s.requireBrowserAuth(s.handleProbeTransfer))
+}

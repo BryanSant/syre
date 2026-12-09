@@ -415,3 +415,10 @@ func (s *FleetService) ListAudit(ctx context.Context, in ListAuditInput) (AuditL
 	}
 	return listAudit(ctx, s.store, f)
 }
+
+// registerAuditRoutes registers the audited control routes and the audit log.
+func (s *Server) registerAuditRoutes() {
+	s.mux.Handle("POST /api/tasks/{id}/control", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskControl)))
+	s.mux.Handle("POST /api/chats/{id}/control", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatControl)))
+	s.mux.Handle("GET /api/audit", s.requireBrowserAuth(s.handleListAudit))
+}

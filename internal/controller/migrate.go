@@ -1348,3 +1348,9 @@ func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, c
 		TaskID: m.task.ID, TaskSID: m.task.SID, Message: textutil.Clip(summary, 500), MetaJSON: meta, Cause: &m.cause})
 	return fmt.Errorf("migrating task %s failed at %s: %w", label, at, cause)
 }
+
+// registerSessionMoveRoutes registers the session move routes: task migration and chat machine switches.
+func (s *Server) registerSessionMoveRoutes() {
+	s.mux.Handle("POST /api/tasks/{id}/migrate", s.requireBrowserAuth(s.byRef(ids.Task, s.handleMigrateTask)))
+	s.mux.Handle("POST /api/chats/{id}/switch-machine", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSwitchChatMachine)))
+}

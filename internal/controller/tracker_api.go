@@ -158,3 +158,12 @@ func (s *Server) handleSyncTracker(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, t)
 }
+
+// registerTrackerRoutes registers the external tracker routes.
+func (s *Server) registerTrackerRoutes() {
+	s.mux.Handle("GET /api/projects/{id}/trackers", s.requireBrowserAuth(s.byRef(ids.Project, s.handleListTrackers)))
+	s.mux.Handle("POST /api/projects/{id}/trackers", s.requireBrowserAuth(s.byRef(ids.Project, s.handleCreateTracker)))
+	s.mux.Handle("PATCH /api/trackers/{id}", s.requireBrowserAuth(s.handleUpdateTracker))
+	s.mux.Handle("DELETE /api/trackers/{id}", s.requireBrowserAuth(s.handleDeleteTracker))
+	s.mux.Handle("POST /api/trackers/{id}/sync", s.requireBrowserAuth(s.handleSyncTracker))
+}

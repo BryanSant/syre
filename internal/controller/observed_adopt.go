@@ -927,3 +927,15 @@ func (s *Server) handleReadoptChat(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, code, res)
 }
+
+// registerObservedRoutes registers the observed session routes: adopt, release, readopt, transcripts and ports.
+func (s *Server) registerObservedRoutes() {
+	s.mux.Handle("GET /api/workers/{id}/ports", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleGetWorkerPorts)))
+	s.mux.Handle("GET /api/tasks/{id}/transcript", s.requireBrowserAuth(s.byRef(ids.Task, s.handleObservedTranscript)))
+	s.mux.Handle("POST /api/tasks/{id}/adopt", s.requireBrowserAuth(s.byRef(ids.Task, s.handleAdoptObservedTask)))
+	s.mux.Handle("DELETE /api/tasks/{id}/adopt", s.requireBrowserAuth(s.byRef(ids.Task, s.handleCancelPendingAdopt)))
+	s.mux.Handle("GET /api/observed/adopts", s.requireBrowserAuth(s.handleListPendingAdopts))
+	s.mux.Handle("POST /api/chats/{id}/release", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleReleaseChat)))
+	s.mux.Handle("GET /api/chats/{id}/release-hint", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatReleaseHint)))
+	s.mux.Handle("POST /api/chats/{id}/readopt", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleReadoptChat)))
+}

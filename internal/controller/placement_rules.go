@@ -426,3 +426,15 @@ func chosenAccount(out PlacementOutcome, workerID string) string {
 	}
 	return ""
 }
+
+// registerPlacementRoutes registers the placement routes: fleet load and capacity, metrics, placement rules, the log and explain.
+func (s *Server) registerPlacementRoutes() {
+	s.mux.Handle("GET /api/fleet/load", s.requireBrowserAuth(s.handleFleetLoad))
+	s.mux.Handle("GET /api/fleet/capacity", s.requireBrowserAuth(s.handleFleetCapacity))
+	s.mux.Handle("GET /api/metrics", s.requireBrowserAuth(s.handleMetrics))
+	s.mux.Handle("GET /api/placement/rules", s.requireBrowserAuth(http.HandlerFunc(s.handleListPlacementRules)))
+	s.mux.Handle("POST /api/placement/rules", s.requireBrowserAuth(http.HandlerFunc(s.handleCreatePlacementRule)))
+	s.mux.Handle("POST /api/placement/rules/{id}/end", s.requireBrowserAuth(http.HandlerFunc(s.handleEndPlacementRule)))
+	s.mux.Handle("GET /api/placement/log", s.requireBrowserAuth(http.HandlerFunc(s.handlePlacementLog)))
+	s.mux.Handle("POST /api/placement/explain", s.requireBrowserAuth(http.HandlerFunc(s.handleExplainPlacement)))
+}

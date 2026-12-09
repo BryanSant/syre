@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/registry"
 	"github.com/BryanSant/syre/internal/store"
@@ -192,4 +193,14 @@ func writeKeepError(w http.ResponseWriter, err error) {
 		return
 	}
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+}
+
+// registerStorageRoutes registers the storage routes: keep, usage, retention and compaction.
+func (s *Server) registerStorageRoutes() {
+	s.mux.Handle("PUT /api/tasks/{id}/keep", s.requireBrowserAuth(s.byRef(ids.Task, s.handleKeep("task"))))
+	s.mux.Handle("PUT /api/chats/{id}/keep", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleKeep("chat"))))
+	s.mux.Handle("GET /api/storage", s.requireBrowserAuth(s.handleGetStorage))
+	s.mux.Handle("PUT /api/storage/retention", s.requireBrowserAuth(s.handlePutRetention))
+	s.mux.Handle("GET /api/storage/compact", s.requireBrowserAuth(s.handleGetCompaction))
+	s.mux.Handle("POST /api/storage/compact", s.requireBrowserAuth(s.handleCompactNow))
 }
