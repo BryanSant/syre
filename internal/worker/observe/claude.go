@@ -592,6 +592,9 @@ type claudeRecord struct {
 	// ToolUseResult is the CLI's structured result of a tool call (a user record with
 	// one tool_result): backgroundTaskId for a background shell, agentId for an agent.
 	ToolUseResult jsontext.Value `json:"toolUseResult"`
+	// MCPMeta is the MCP server metadata attached to a user record with one MCP
+	// tool_result (e.g. claude-artifacts url and title).
+	MCPMeta jsontext.Value `json:"mcpMeta"`
 	// Origin says who wrote a user record: "human", or the CLI itself, e.g.
 	// "task-notification" when a background shell or agent finishes.
 	Origin struct {
@@ -939,6 +942,18 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 			if j := claudeResultJob(blocks, r.ToolUseResult); j != nil {
 				add(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j}, r.Timestamp)
 			}
+			var mcpMeta jsontext.Value
+			if len(r.MCPMeta) > 0 {
+				resultCount := 0
+				for _, b := range blocks {
+					if b.Type == "tool_result" {
+						resultCount++
+					}
+				}
+				if resultCount == 1 {
+					mcpMeta = r.MCPMeta
+				}
+			}
 			for _, b := range blocks {
 				switch b.Type {
 				case "text":
@@ -955,6 +970,11 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 						tc.Status = protocol.ToolFailed
 					}
 					rawText, imgs := chat.ClaudeToolResult(b.Content, tc.Paths)
+					if !b.IsError {
+						if links := chat.ClaudeToolLinks(tc.Name, b.Content, mcpMeta); len(links) > 0 {
+							tc.Links = chat.MergeLinks(tc.Links, links...)
+						}
+					}
 					if tc.Kind == protocol.ToolExecute || tc.Name == "" {
 						if code, ok := chat.ClaudeExitCode(rawText); ok {
 							tc.ExitCode = &code

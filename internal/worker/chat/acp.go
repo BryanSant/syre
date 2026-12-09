@@ -1022,10 +1022,16 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 		raw := compactJSON(u.RawInput)
 		tc.Input = TruncateJSON(raw, acpToolTextMax)
 		SetFullInput(tc, raw, acpToolTextMax, Redact)
+		if link, ok := AgyArtifactLink(tc.Name, u.RawInput); ok {
+			tc.Links = MergeLinks(tc.Links, link)
+		}
 	}
 	content := extractToolContent(u.Content, allowInlineImages)
 	if len(content.images) > 0 {
 		tc.Images = mergeImages(tc.Images, content.images...)
+	}
+	if len(content.links) > 0 {
+		tc.Links = MergeLinks(tc.Links, content.links...)
 	}
 	if len(content.diffs) > 0 && !hasEditInput(tc.Input) {
 		joined := strings.Join(content.diffs, "\n")

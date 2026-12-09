@@ -8,6 +8,7 @@ import {
   AgentChatEvent,
   AgentElicitation,
   AgentImage,
+  AgentLink,
   AgentPlanItem,
   AgentRateLimit,
   AgentTokenUsage,
@@ -766,6 +767,7 @@ function mergeToolCall(cur: ShownToolCall, upd: AgentToolCall): ShownToolCall {
     exit_code: upd.exit_code ?? cur.exit_code,
     paths: upd.paths?.length ? upd.paths : cur.paths,
     images: mergeImages(cur.images, upd.images),
+    links: mergeLinks(cur.links, upd.links),
     started_at: upd.started_at || cur.started_at,
     ended_at: upd.ended_at || cur.ended_at,
     duration_ms: upd.duration_ms ?? cur.duration_ms,
@@ -783,6 +785,82 @@ function mergeImages(cur?: AgentImage[], next?: AgentImage[]): AgentImage[] | un
       (x) => (img.id && x.id === img.id) || (img.path && x.path === img.path),
     );
     if (!dup) out.push(img);
+  }
+  return out;
+}
+
+function linkKey(link: AgentLink): string {
+  return link.id || link.url || link.path || '';
+}
+
+function mergeLinks(cur?: AgentLink[], next?: AgentLink[]): AgentLink[] | undefined {
+  if (!cur?.length) return next?.length ? [...next] : undefined;
+  if (!next?.length) return cur;
+  const out = [...cur];
+  for (const link of next) {
+    if (!link.url && !link.path) continue;
+    const key = linkKey(link);
+    const idx = out.findIndex(
+      (x) =>
+        linkKey(x) === key ||
+        (!!link.url && x.url === link.url) ||
+        (!!link.path && x.path === link.path),
+    );
+    if (idx >= 0) {
+      out[idx] = {
+        ...out[idx],
+        ...link,
+        url: link.url || out[idx].url,
+        path: link.path || out[idx].path,
+        title: link.title || out[idx].title,
+        kind: link.kind || out[idx].kind,
+        id: link.id || out[idx].id,
+      };
+    } else {
+      out.push(link);
+    }
+  }
+  return out;
+}
+
+/**
+ * Collects unique remote links and local artifact files from a transcript's tool calls,
+ * deduplicated by resource id / url / path while keeping the richest title seen.
+ */
+export function collectSessionLinks(items: readonly TranscriptItem[]): AgentLink[] {
+  const out: AgentLink[] = [];
+  const visit = (call: ShownToolCall) => {
+    if (!call.links?.length) return;
+    for (const link of call.links) {
+      if (!link.url && !link.path) continue;
+      const key = linkKey(link);
+      const idx = out.findIndex(
+        (x) =>
+          linkKey(x) === key ||
+          (!!link.url && x.url === link.url) ||
+          (!!link.path && x.path === link.path),
+      );
+      if (idx >= 0) {
+        out[idx] = {
+          ...out[idx],
+          ...link,
+          url: link.url || out[idx].url,
+          path: link.path || out[idx].path,
+          title: link.title || out[idx].title,
+          kind: link.kind || out[idx].kind,
+          id: link.id || out[idx].id,
+        };
+      } else {
+        out.push({ ...link });
+      }
+    }
+  };
+  for (const item of items) {
+    if (item.type !== 'tool') continue;
+    visit(item.call);
+    if (item.children?.length) {
+      for (const child of item.children) visit(child.call);
+    }
   }
   return out;
 }

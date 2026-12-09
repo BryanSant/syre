@@ -2,6 +2,9 @@ package chat
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"net/url"
+	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -59,4 +62,125 @@ const claudeAgentAsyncLaunched = "async_launched"
 // and, on its own, for others too, so the call's input does not tell: its result does.
 func (r ClaudeAgentResult) Async() bool {
 	return r.IsAsync || r.Status == claudeAgentAsyncLaunched
+}
+
+// ClaudeToolLinks extracts external resource links (such as claude.ai artifacts) from a
+// Claude tool_result's raw content and/or the record's top-level mcpMeta. It runs on the
+// un-truncated payload so large responses (e.g. create_from_type) never lose their URL.
+func ClaudeToolLinks(toolName string, content, mcpMeta jsontext.Value) []protocol.AgentLink {
+	isArtifactTool := strings.HasPrefix(toolName, "mcp__claude-artifacts__")
+	if !isArtifactTool && len(mcpMeta) == 0 {
+		return nil
+	}
+
+	var rawURL, title, id string
+	isArtifact := isArtifactTool
+
+	if len(mcpMeta) > 0 {
+		var meta struct {
+			URL   string `json:"url"`
+			Title string `json:"title"`
+			Meta  struct {
+				ServerInfo struct {
+					Name string `json:"name"`
+				} `json:"io.modelcontextprotocol/serverInfo"`
+			} `json:"_meta"`
+		}
+		if json.Unmarshal(mcpMeta, &meta) == nil {
+			rawURL = strings.TrimSpace(meta.URL)
+			title = strings.TrimSpace(meta.Title)
+			if meta.Meta.ServerInfo.Name == "artifacts" {
+				isArtifact = true
+			}
+		}
+	}
+
+	if isArtifact {
+		for _, text := range claudeResultTextBlocks(content) {
+			var payload struct {
+				URL   string `json:"url"`
+				Title string `json:"title"`
+				Slug  string `json:"slug"`
+			}
+			if json.Unmarshal([]byte(text), &payload) != nil {
+				continue
+			}
+			if rawURL == "" {
+				rawURL = strings.TrimSpace(payload.URL)
+			}
+			if title == "" {
+				title = strings.TrimSpace(payload.Title)
+			}
+			if id == "" {
+				id = strings.TrimSpace(payload.Slug)
+			}
+			if rawURL != "" && id != "" {
+				break
+			}
+		}
+	}
+
+	if !isSafeHTTPURL(rawURL) {
+		return nil
+	}
+	kind := protocol.LinkExternal
+	if isArtifact || isClaudeArtifactURL(rawURL) {
+		kind = protocol.LinkArtifact
+	}
+	if id == "" {
+		id = rawURL
+	}
+	return []protocol.AgentLink{{
+		URL:   rawURL,
+		Title: ccTruncate(title, 200),
+		Kind:  kind,
+		ID:    id,
+	}}
+}
+
+func claudeResultTextBlocks(raw jsontext.Value) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if s == "" {
+			return nil
+		}
+		return []string{s}
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(blocks))
+	for _, b := range blocks {
+		if b.Type == "text" && b.Text != "" {
+			out = append(out, b.Text)
+		}
+	}
+	return out
+}
+
+func isSafeHTTPURL(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http"
+}
+
+func isClaudeArtifactURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return (host == "claude.ai" || strings.HasSuffix(host, ".claude.ai")) && strings.HasPrefix(u.Path, "/artifact/")
 }

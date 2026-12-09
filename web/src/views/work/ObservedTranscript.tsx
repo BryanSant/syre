@@ -7,6 +7,7 @@ import { createSubagentTabs } from '../../features/chat/background-jobs/subagent
 import { SubagentTranscript } from '../../features/chat/background-jobs/SubagentTranscript';
 import { activityTranscriptSubtitle } from '../../features/chat/StatusPill';
 import { ChatTranscript } from '../../features/chat/transcript/ChatTranscript';
+import { SessionLinks } from '../../features/chat/transcript/SessionLinks';
 import { TimestampsToggle } from '../../features/chat/transcript/TimestampsToggle';
 
 export interface ObservedTranscriptProps {
@@ -135,6 +136,11 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
                     )}
                   </Show>
                 </div>
+                <SessionLinks
+                  class="shrink-0 sy-chat-band pt-1.5"
+                  items={v().transcript.items}
+                  source={{ scope: 'tasks', id: props.taskId }}
+                />
                 <BackgroundJobs
                   class="shrink-0 sy-chat-band"
                   activity={activity()}

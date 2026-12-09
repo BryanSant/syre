@@ -49,6 +49,7 @@ import { ReleasedBanner } from './ReleasedBanner';
 import { reloginRequest } from './relogin.service';
 import { StatusPill, activityTranscriptSubtitle } from './StatusPill';
 import { ChatTranscript, type ChatTranscriptHandle } from './transcript/ChatTranscript';
+import { SessionLinks } from './transcript/SessionLinks';
 import { TimestampsToggle } from './transcript/TimestampsToggle';
 import type { ElicitationAnswer } from './transcript/ElicitationCard';
 
@@ -1399,6 +1400,7 @@ export function ChatView(props: ChatViewProps) {
                       <span>Session dormant — no agent running. Send a message to revive.</span>
                     </div>
                   </Show>
+                  <SessionLinks items={items()} source={{ scope: 'chats', id: a().id }} />
                   <BackgroundJobs
                     activity={app.activity.forChat(a().id)}
                     sessionKind="chat"

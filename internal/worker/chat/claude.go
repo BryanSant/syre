@@ -969,6 +969,7 @@ type claudeLine struct {
 	Event           jsontext.Value `json:"event"`
 	Message         jsontext.Value `json:"message"`
 	ToolUseResult   jsontext.Value `json:"tool_use_result"` // a user line's structured tool result: ClaudeAgentResult for an Agent call
+	MCPMeta         jsontext.Value `json:"mcpMeta"`         // MCP server metadata (e.g. claude-artifacts url/title)
 	ParentToolUseID *string        `json:"parent_tool_use_id"`
 	// Raw is the whole line (system lines only: task events are decoded from it).
 	Raw            jsontext.Value `json:"-"`
@@ -1469,7 +1470,20 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		s.mu.Unlock()
 		return
 	}
-	for _, b := range m.blocks() {
+	blocks := m.blocks()
+	var mcpMeta jsontext.Value
+	if len(l.MCPMeta) > 0 {
+		resultCount := 0
+		for _, b := range blocks {
+			if b.Type == "tool_result" {
+				resultCount++
+			}
+		}
+		if resultCount == 1 {
+			mcpMeta = l.MCPMeta
+		}
+	}
+	for _, b := range blocks {
 		if b.Type != "tool_result" {
 			continue
 		}
@@ -1482,6 +1496,11 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 			tc.Status = protocol.ToolFailed
 		}
 		rawText, imgs := claudeToolResult(b.Content, tc.Paths, s.opts.Cwd, true)
+		if !b.IsError {
+			if links := ClaudeToolLinks(tc.Name, b.Content, mcpMeta); len(links) > 0 {
+				tc.Links = MergeLinks(tc.Links, links...)
+			}
+		}
 		if tc.Kind == protocol.ToolExecute || tc.Name == "tool" {
 			if code, ok := claudeToolExitCode(rawText); ok {
 				tc.ExitCode = &code
@@ -2119,8 +2138,18 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 		tc.Kind, tc.Title = protocol.ToolRead, "Read: "+path
 	case "Write":
 		tc.Kind, tc.Title = protocol.ToolEdit, "Write: "+path
+		if IsClaudePlanPath(path) {
+			if link, ok := ArtifactFileLink(path, filepath.Base(filepath.Clean(path))); ok {
+				tc.Links = MergeLinks(tc.Links, link)
+			}
+		}
 	case "Edit", "MultiEdit", "NotebookEdit":
 		tc.Kind, tc.Title = protocol.ToolEdit, "Edit: "+path
+		if IsClaudePlanPath(path) {
+			if link, ok := ArtifactFileLink(path, filepath.Base(filepath.Clean(path))); ok {
+				tc.Links = MergeLinks(tc.Links, link)
+			}
+		}
 	case "Glob", "Grep":
 		tc.Kind, tc.Title = protocol.ToolSearch, "Search: "+firstLine(str("pattern"))
 		if p := str("path"); p != "" {
@@ -2138,7 +2167,14 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 		if strings.HasPrefix(name, "mcp__") {
 			parts := strings.SplitN(strings.TrimPrefix(name, "mcp__"), "__", 2)
 			if len(parts) == 2 {
-				tc.Title = parts[0] + ": " + parts[1]
+				if parts[0] == "claude-artifacts" {
+					if title := firstLine(str("title")); title != "" {
+						tc.Title = "Artifact: " + title
+					}
+				}
+				if tc.Title == "" {
+					tc.Title = parts[0] + ": " + parts[1]
+				}
 			}
 		}
 		if tc.Title == "" {

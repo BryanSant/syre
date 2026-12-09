@@ -13,6 +13,7 @@ import { Collapse } from '../../../shared/motion/Collapse';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Tooltip } from '../../../shared/Tooltip';
 import { ChatImages } from './ChatImages';
+import { AgentLinkChip, resolveAgentLinks } from './SessionLinks';
 import { ActivityStamp } from './ActivityStamp';
 import {
   type AnsiSpan,
@@ -118,6 +119,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
   const showTimestamps = () => app.chatActivityPref.showTimestamps();
   const roots = createMemo(() => app.pathRoots.peek(host?.source()));
   const view = createMemo<ToolView>(() => toolView(props.call));
+  const links = createMemo(() => resolveAgentLinks(props.call.links ?? []));
   const tone = createMemo(() => toolCallTone(props.call.kind, props.call.name));
   const icon = createMemo(() => toolIcon(props.call.kind, props.call.name));
 
@@ -450,6 +452,24 @@ export function ToolCallCard(props: ToolCallCardProps) {
         <Show when={props.call.images?.length && !raw()}>
           <div class={['px-3 pb-2.5', { 'pt-0.5': !expanded() }]}>
             <ChatImages images={props.call.images ?? []} />
+          </div>
+        </Show>
+
+        <Show when={links().length > 0 && !raw()}>
+          <div
+            class={['flex flex-wrap items-center gap-1.5 px-3 pb-2.5', { 'pt-0.5': !expanded() }]}
+            data-testid="tool-links"
+          >
+            <For each={links()} keyed={(l) => l.key}>
+              {(link) => (
+                <AgentLinkChip
+                  link={link()}
+                  source={host?.source()}
+                  testId="tool-link"
+                  class="max-w-full px-2.5"
+                />
+              )}
+            </For>
           </div>
         </Show>
 

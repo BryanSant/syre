@@ -383,6 +383,27 @@ const (
 	StopInferredIdle StopReason = "inferred_idle"
 )
 
+// AgentLinkKind classifies a resource or artifact produced by a tool call (AgentLink.Kind).
+type AgentLinkKind string
+
+const (
+	LinkArtifact AgentLinkKind = "artifact" // hosted interactive artifact URL (e.g. claude.ai/artifact/...)
+	LinkFile     AgentLinkKind = "file"     // local session artifact file on the session's machine (e.g. agy brain .md, claude plan .md)
+	LinkExternal AgentLinkKind = "external" // any other external resource URL
+)
+
+// AgentLink is a remote URL or local artifact file created or updated by a tool call.
+// Exactly one of URL (for LinkArtifact/LinkExternal) or Path (for LinkFile) is set.
+type AgentLink struct {
+	URL   string        `json:"url,omitempty"`
+	Path  string        `json:"path,omitempty"`
+	Title string        `json:"title,omitempty"`
+	Kind  AgentLinkKind `json:"kind,omitempty"`
+	// ID identifies the resource across updates (e.g. an artifact slug or cleaned path),
+	// so UIs can deduplicate links when the same resource is updated in a session.
+	ID string `json:"id,omitempty"`
+}
+
 // AgentToolCall is a tool invocation shown as a card in the transcript.
 type AgentToolCall struct {
 	ID         string         `json:"id"`
@@ -395,6 +416,7 @@ type AgentToolCall struct {
 	ExitCode   *int           `json:"exit_code,omitzero"`
 	Paths      []string       `json:"paths,omitempty"`
 	Images     []AgentImage   `json:"images,omitempty"`
+	Links      []AgentLink    `json:"links,omitempty"`
 	StartedAt  *time.Time     `json:"started_at,omitzero"`
 	EndedAt    *time.Time     `json:"ended_at,omitzero"`
 	DurationMS *int64         `json:"duration_ms,omitzero"`

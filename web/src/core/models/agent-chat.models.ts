@@ -117,6 +117,19 @@ export type ToolCallKind = 'read' | 'edit' | 'execute' | 'search' | 'fetch' | 't
 /** Where a tool call is (ToolCallStatus in Go). */
 export type ToolCallStatus = 'pending' | 'running' | 'completed' | 'failed';
 
+/** What kind of resource or artifact a tool call linked (AgentLinkKind in Go). */
+export type AgentLinkKind = 'artifact' | 'file' | 'external';
+
+/** A remote URL or local artifact file created or updated by a tool call (AgentLink in Go). */
+export interface AgentLink {
+  url?: string;
+  path?: string;
+  title?: string;
+  kind?: AgentLinkKind;
+  /** Stable resource identifier across updates (e.g. an artifact slug or file path). */
+  id?: string;
+}
+
 export interface AgentToolCall {
   id: string;
   name: string;
@@ -128,6 +141,7 @@ export interface AgentToolCall {
   exit_code?: number;
   paths?: string[];
   images?: AgentImage[];
+  links?: AgentLink[];
   started_at?: string;
   ended_at?: string;
   duration_ms?: number;

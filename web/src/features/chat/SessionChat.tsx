@@ -42,6 +42,7 @@ import { ReleasedBanner } from './ReleasedBanner';
 import { reloginRequest } from './relogin.service';
 import { activityTranscriptSubtitle } from './StatusPill';
 import { ChatTranscript, type ChatTranscriptHandle } from './transcript/ChatTranscript';
+import { SessionLinks } from './transcript/SessionLinks';
 import type { ElicitationAnswer } from './transcript/ElicitationCard';
 import './SessionChat.css';
 
@@ -621,6 +622,7 @@ export function SessionChat(props: SessionChatProps) {
                     </div>
                   </Show>
 
+                  <SessionLinks items={transcript().items} source={{ scope: 'chats', id: s().id }} />
                   <BackgroundJobs
                     activity={activity()}
                     sessionKind="chat"
@@ -677,6 +679,7 @@ export function SessionChat(props: SessionChatProps) {
                     compact() ? 'px-2.5 pb-2' : 'sy-chat-band pb-3 pt-1',
                   ]}
                 >
+                  <SessionLinks items={transcript().items} source={{ scope: 'chats', id: s().id }} />
                   <BackgroundJobs
                     activity={activity()}
                     sessionKind="chat"
@@ -714,6 +717,7 @@ export function SessionChat(props: SessionChatProps) {
                     sendCompact();
                   }}
                 >
+                  <SessionLinks class="mx-auto" items={transcript().items} source={{ scope: 'chats', id: s().id }} />
                   <BackgroundJobs
                     class="mx-auto"
                     activity={activity()}

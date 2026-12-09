@@ -887,6 +887,9 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 		if a.Path != "" {
 			tc.Paths, tc.Title = []string{a.Path}, "Edit: "+a.Path
 		}
+		if link, ok := chat.AgyArtifactLink(name, jsontext.Value(args)); ok {
+			tc.Links = chat.MergeLinks(tc.Links, link)
+		}
 	case "read_file", "view_file":
 		tc.Kind = protocol.ToolRead
 		if a.Path != "" {

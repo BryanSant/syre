@@ -20,6 +20,7 @@ type acpToolContent struct {
 	diffs     []string
 	diffPaths []string
 	images    []protocol.AgentImage
+	links     []protocol.AgentLink
 }
 
 // acpBlockImage extracts an image reference from an ACP image or resource_link block.
@@ -76,6 +77,9 @@ func extractToolContent(raw jsontext.Value, allowInline bool) acpToolContent {
 		case "content":
 			if img, ok := acpBlockImage(it.Content, allowInline); ok {
 				res.images = mergeImages(res.images, img)
+			} else if link, ok := acpBlockLink(it.Content); ok {
+				res.links = MergeLinks(res.links, link)
+				parts = append(parts, it.Content.URI)
 			} else if it.Content != nil && it.Content.Text != "" {
 				parts = append(parts, it.Content.Text)
 			} else if it.Content != nil && it.Content.URI != "" {
@@ -84,6 +88,9 @@ func extractToolContent(raw jsontext.Value, allowInline bool) acpToolContent {
 		case "image", "resource_link":
 			if img, ok := acpBlockImage(&it, allowInline); ok {
 				res.images = mergeImages(res.images, img)
+			} else if link, ok := acpBlockLink(&it); ok {
+				res.links = MergeLinks(res.links, link)
+				parts = append(parts, it.URI)
 			} else if it.URI != "" {
 				parts = append(parts, it.URI)
 			}
