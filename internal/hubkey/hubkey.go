@@ -87,9 +87,12 @@ func ForcedCommand(goos, exe string, workerIDs []string) string {
 	return quoteExe(goos, exe) + " attach --allow=" + strings.Join(workerIDs, ",")
 }
 
-// quoteExe quotes exe for the remote shell when it has spaces or shell characters.
+// plainExe matches a path the remote shell takes literally; anything else is quoted.
+var plainExe = regexp.MustCompile(`^[A-Za-z0-9_./\\:+,=@-]+$`)
+
+// quoteExe quotes exe for the remote shell unless every character is plain.
 func quoteExe(goos, exe string) string {
-	if !strings.ContainsAny(exe, " \t'&()^%!") {
+	if plainExe.MatchString(exe) {
 		return exe
 	}
 	if goos == "windows" {

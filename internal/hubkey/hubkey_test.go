@@ -41,6 +41,15 @@ func TestLineIsRestrictedToAttach(t *testing.T) {
 	if l := Line(posix, []string{idA}); !strings.HasPrefix(l, `command="'/opt/my apps/syred' attach`) {
 		t.Fatalf("posix line with a space = %s", l)
 	}
+	// Shell metacharacters without a space are quoted too.
+	for _, exe := range []string{"/opt/a;b/syred", "/opt/a|b/syred", "/opt/$HOME/syred", "/opt/a*/syred", "/opt/a#b/syred", "/opt/a<b>/syred", "/opt/a?/syred"} {
+		if got := quoteExe("linux", exe); got != "'"+exe+"'" {
+			t.Errorf("quoteExe(linux, %q) = %q, want it single-quoted", exe, got)
+		}
+		if got := quoteExe("windows", exe); got != `"`+exe+`"` {
+			t.Errorf("quoteExe(windows, %q) = %q, want it double-quoted", exe, got)
+		}
+	}
 }
 
 func TestAddIsIdempotentAndKeepsOtherLines(t *testing.T) {
