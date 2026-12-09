@@ -66,135 +66,131 @@ func Compile(in CompileInput, existingDir string) (*CompiledSetup, error) {
 		return out, nil
 	}
 
-	var (
-		directives string
-		skills     []protocol.AgentProfileSkill
-		mcpServers map[string]protocol.AgentProfileMCPServer
-		plugins    []protocol.AgentProfilePlugin
-	)
+	c := &profileCompile{out: out, in: in, existingDir: existingDir}
 	if in.Profile != nil {
-		directives = strings.TrimSpace(in.Profile.DirectivesMD)
-		skills = FilterSkills(in.Profile.Skills, in.IssueTags)
-		mcpServers = in.Profile.MCPServers
+		c.directives = strings.TrimSpace(in.Profile.DirectivesMD)
+		c.skills = FilterSkills(in.Profile.Skills, in.IssueTags)
+		c.mcpServers = in.Profile.MCPServers
 		if in.Profile.Plugins != nil {
-			plugins = in.Profile.Plugins[prov]
+			c.plugins = in.Profile.Plugins[prov]
 		}
 	}
 
+	var err error
 	switch prov {
 	case "claude":
-		if directives != "" {
-			out.Files["CLAUDE.md"] = mergeMarkdown(filepath.Join(existingDir, "CLAUDE.md"), directives)
-		}
-		renderSkills(out.Files, "skills", skills)
-		claudeJSON, err := buildClaudeJSON(filepath.Join(existingDir, ".claude.json"), mcpServers, in.MCPSecrets, in.CheckoutPath)
-		if err != nil {
-			return nil, err
-		}
-		if len(claudeJSON) > 0 {
-			out.Files[".claude.json"] = claudeJSON
-		}
-		if len(plugins) > 0 {
-			settingsJSON, err := mergeClaudePlugins(filepath.Join(existingDir, "settings.json"), plugins)
-			if err != nil {
-				return nil, err
-			}
-			out.Files["settings.json"] = settingsJSON
-		}
-
+		err = c.claude()
 	case "codex":
-		if directives != "" {
-			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
-		}
-		renderSkills(out.Files, "skills", skills)
-		tomlBytes := buildCodexConfigTOML(filepath.Join(existingDir, "config.toml"), mcpServers, in.MCPSecrets, in.CheckoutPath)
-		if len(tomlBytes) > 0 {
-			out.Files["config.toml"] = tomlBytes
-		}
-
+		c.codex()
 	case "copilot":
-		if directives != "" {
-			out.Files["copilot/AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
-		}
-		renderSkills(out.Files, "copilot/skills", skills)
-		if len(mcpServers) > 0 {
-			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "mcp-config.json"), mcpServers, in.MCPSecrets)
-			if err != nil {
-				return nil, err
-			}
-			out.Files["copilot/mcp-config.json"] = mcpJSON
-		}
-
+		err = c.generic("copilot/AGENTS.md", "copilot/skills", "mcp-config.json", "copilot/mcp-config.json")
 	case "agy":
-		if directives != "" {
-			md := mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
-			out.Files["agy/AGENTS.md"] = md
-			out.Files["agy/GEMINI.md"] = mergeMarkdown(filepath.Join(existingDir, "GEMINI.md"), directives)
-		}
-		renderSkills(out.Files, "agy/skills", skills)
-		if len(mcpServers) > 0 {
-			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "mcp.json"), mcpServers, in.MCPSecrets)
-			if err != nil {
-				return nil, err
-			}
-			out.Files["agy/mcp.json"] = mcpJSON
-		}
-
+		err = c.agy()
 	case "grok":
-		if directives != "" {
-			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
-			out.CLIExtraArgs = append(out.CLIExtraArgs, "--system-prompt", directives)
-		}
-		renderSkills(out.Files, "skills", skills)
-		if len(mcpServers) > 0 {
-			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "mcp.json"), mcpServers, in.MCPSecrets)
-			if err != nil {
-				return nil, err
-			}
-			out.Files["mcp.json"] = mcpJSON
-		}
-
+		err = c.grok()
 	case "muse", "pi":
-		if directives != "" {
-			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
-		}
-		renderSkills(out.Files, "skills", skills)
-		if len(mcpServers) > 0 {
-			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "mcp.json"), mcpServers, in.MCPSecrets)
-			if err != nil {
-				return nil, err
-			}
-			out.Files["mcp.json"] = mcpJSON
-		}
-
+		err = c.generic("AGENTS.md", "skills", "mcp.json", "mcp.json")
 	case "opencode":
-		if directives != "" {
-			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
-		}
-		renderSkills(out.Files, "skills", skills)
-		if len(mcpServers) > 0 {
-			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "opencode.json"), mcpServers, in.MCPSecrets)
-			if err != nil {
-				return nil, err
-			}
-			out.Files["opencode.json"] = mcpJSON
-		}
-
+		err = c.generic("AGENTS.md", "skills", "opencode.json", "opencode.json")
 	case "kiro":
-		if directives != "" {
-			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
-		}
-		renderSkills(out.Files, "skills", skills)
-		if len(mcpServers) > 0 {
-			mcpJSON, err := buildGenericMCPJSON(filepath.Join(existingDir, "settings", "mcp.json"), mcpServers, in.MCPSecrets)
-			if err != nil {
-				return nil, err
-			}
-			out.Files["settings/mcp.json"] = mcpJSON
-		}
+		err = c.generic("AGENTS.md", "skills", filepath.Join("settings", "mcp.json"), "settings/mcp.json")
 	}
-
+	if err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// profileCompile is one Compile: the profile's parts for the provider, and the
+// files they compile to.
+type profileCompile struct {
+	out         *CompiledSetup
+	in          CompileInput
+	existingDir string
+	directives  string
+	skills      []protocol.AgentProfileSkill
+	mcpServers  map[string]protocol.AgentProfileMCPServer
+	plugins     []protocol.AgentProfilePlugin
+}
+
+// markdown writes the directives, merged over existingDir's existingName, to
+// the file key when there are any.
+func (c *profileCompile) markdown(key, existingName string) {
+	if c.directives != "" {
+		c.out.Files[key] = mergeMarkdown(filepath.Join(c.existingDir, existingName), c.directives)
+	}
+}
+
+// genericMCP writes the MCP servers as a generic MCP JSON, merged over
+// existingDir's existingRel, to the file key when there are any.
+func (c *profileCompile) genericMCP(existingRel, key string) error {
+	if len(c.mcpServers) > 0 {
+		mcpJSON, err := buildGenericMCPJSON(filepath.Join(c.existingDir, existingRel), c.mcpServers, c.in.MCPSecrets)
+		if err != nil {
+			return err
+		}
+		c.out.Files[key] = mcpJSON
+	}
+	return nil
+}
+
+// generic compiles for a CLI that reads AGENTS.md directives, a skills
+// directory and a generic MCP JSON.
+func (c *profileCompile) generic(mdKey, skillsPrefix, mcpExistingRel, mcpKey string) error {
+	c.markdown(mdKey, "AGENTS.md")
+	renderSkills(c.out.Files, skillsPrefix, c.skills)
+	return c.genericMCP(mcpExistingRel, mcpKey)
+}
+
+// claude compiles CLAUDE.md, skills, .claude.json and, with plugins,
+// settings.json.
+func (c *profileCompile) claude() error {
+	c.markdown("CLAUDE.md", "CLAUDE.md")
+	renderSkills(c.out.Files, "skills", c.skills)
+	claudeJSON, err := buildClaudeJSON(filepath.Join(c.existingDir, ".claude.json"), c.mcpServers, c.in.MCPSecrets, c.in.CheckoutPath)
+	if err != nil {
+		return err
+	}
+	if len(claudeJSON) > 0 {
+		c.out.Files[".claude.json"] = claudeJSON
+	}
+	if len(c.plugins) > 0 {
+		settingsJSON, err := mergeClaudePlugins(filepath.Join(c.existingDir, "settings.json"), c.plugins)
+		if err != nil {
+			return err
+		}
+		c.out.Files["settings.json"] = settingsJSON
+	}
+	return nil
+}
+
+// codex compiles AGENTS.md, skills and config.toml.
+func (c *profileCompile) codex() {
+	c.markdown("AGENTS.md", "AGENTS.md")
+	renderSkills(c.out.Files, "skills", c.skills)
+	tomlBytes := buildCodexConfigTOML(filepath.Join(c.existingDir, "config.toml"), c.mcpServers, c.in.MCPSecrets, c.in.CheckoutPath)
+	if len(tomlBytes) > 0 {
+		c.out.Files["config.toml"] = tomlBytes
+	}
+}
+
+// agy compiles AGENTS.md and GEMINI.md, skills and mcp.json under agy/.
+func (c *profileCompile) agy() error {
+	c.markdown("agy/AGENTS.md", "AGENTS.md")
+	c.markdown("agy/GEMINI.md", "GEMINI.md")
+	renderSkills(c.out.Files, "agy/skills", c.skills)
+	return c.genericMCP("mcp.json", "agy/mcp.json")
+}
+
+// grok compiles AGENTS.md (also passed as --system-prompt), skills and
+// mcp.json.
+func (c *profileCompile) grok() error {
+	if c.directives != "" {
+		c.markdown("AGENTS.md", "AGENTS.md")
+		c.out.CLIExtraArgs = append(c.out.CLIExtraArgs, "--system-prompt", c.directives)
+	}
+	renderSkills(c.out.Files, "skills", c.skills)
+	return c.genericMCP("mcp.json", "mcp.json")
 }
 
 func mergeMarkdown(existingPath, syreMD string) []byte {
