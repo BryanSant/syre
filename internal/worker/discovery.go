@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
-	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
@@ -287,7 +286,7 @@ func (s *SessionDiscovery) PollHookEvents(ctx context.Context) {
 		}
 		s.recordHookMeta(payload.ExternalID, ev, payload.Status == protocol.ChatStatusDone)
 		if payload.Cwd != "" && payload.Branch == "" {
-			if b := quickGitBranch(ctx, payload.Cwd); b != "" {
+			if b := gitBranchOf(payload.Cwd); b != "" {
 				payload.Branch = b
 			}
 		}
@@ -571,7 +570,7 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 			status = protocol.ChatStatusWorking
 		}
 
-		branch := quickGitBranch(ctx, cwd)
+		branch := gitBranchOf(cwd)
 		s.mu.Lock()
 		if s.passiveAncestors == nil {
 			s.passiveAncestors = make(map[string][]int)
@@ -627,23 +626,26 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	}
 }
 
-// cachedProcessCwd resolves a process cwd with its own timeout. A successful result is
-// cached per PID (guarded by comm against PID reuse); a failed lookup falls back to the
-// cached value.
+// cachedProcessCwd is a process's cwd, resolved (with its own timeout) once per process
+// and cached by PID, guarded by comm against PID reuse: an agent keeps the folder it was
+// started in, and resolving costs an lsof on macOS and a PEB read on Windows. Entries
+// of processes that exited are dropped by scanProcessList.
 func (s *SessionDiscovery) cachedProcessCwd(ctx context.Context, p psEntry) string {
+	s.mu.Lock()
+	c, ok := s.cwdCache[p.pid]
+	s.mu.Unlock()
+	if ok && c.comm == p.comm {
+		return c.cwd
+	}
 	cctx, cancel := context.WithTimeout(ctx, s.cwdTimeout)
 	cwd := s.resolveCwd(cctx, p.pid)
 	cancel()
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if cwd != "" {
+		s.mu.Lock()
 		s.cwdCache[p.pid] = cachedCwd{comm: p.comm, cwd: cwd}
-		return cwd
+		s.mu.Unlock()
 	}
-	if c, ok := s.cwdCache[p.pid]; ok && c.comm == p.comm {
-		return c.cwd
-	}
-	return ""
+	return cwd
 }
 
 // ancestorChain walks parent from pid upward (nearest first, up to 64 hops).
@@ -747,18 +749,57 @@ func resolveProcessCwd(ctx context.Context, pid int) string {
 	return ""
 }
 
-func quickGitBranch(ctx context.Context, dir string) string {
+// gitBranchOf is the branch checked out in the repository holding dir, as git
+// rev-parse --abbrev-ref HEAD prints it ("HEAD" when detached; "" outside a repository),
+// read from .git/HEAD without running git: discovery asks it for every hook event and
+// observed process.
+func gitBranchOf(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	bCtx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
-	defer cancel()
-	if _, isGit := gitutil.IsGitRepo(bCtx, dir); !isGit {
-		return ""
+	for d := filepath.Clean(dir); ; {
+		if head := gitHeadFile(d); head != "" {
+			raw, err := os.ReadFile(head)
+			if err != nil {
+				return ""
+			}
+			ref, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "ref:")
+			if !ok {
+				return "HEAD" // detached
+			}
+			return strings.TrimPrefix(strings.TrimSpace(ref), "refs/heads/")
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return ""
+		}
+		d = parent
 	}
-	out, err := executil.Probe(bCtx, 400*time.Millisecond, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD")
+}
+
+// gitHeadFile is the HEAD file of the repository whose top is dir ("" when dir has no
+// .git): .git/HEAD, or for a linked worktree or submodule (.git a file naming its git
+// dir) that git dir's HEAD.
+func gitHeadFile(dir string) string {
+	dotGit := filepath.Join(dir, ".git")
+	fi, err := os.Stat(dotGit)
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	if fi.IsDir() {
+		return filepath.Join(dotGit, "HEAD")
+	}
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return ""
+	}
+	gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+	if !ok {
+		return ""
+	}
+	gitDir = filepath.FromSlash(strings.TrimSpace(gitDir))
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(dir, gitDir)
+	}
+	return filepath.Join(gitDir, "HEAD")
 }

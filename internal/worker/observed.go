@@ -322,7 +322,7 @@ func (o *observedSessions) handle(u observe.Update) {
 	p := &st.p
 	if s.Cwd != "" && s.Cwd != p.Cwd {
 		p.Cwd = s.Cwd
-		p.Branch = quickGitBranch(context.Background(), s.Cwd)
+		p.Branch = gitBranchOf(s.Cwd)
 	}
 	if s.Model != "" {
 		p.Model = s.Model
