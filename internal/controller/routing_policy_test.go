@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -37,27 +38,27 @@ func testAgentAccount(id, agent string, loggedIn bool, exhaustedUntil *time.Time
 	return a
 }
 
-func testProviderIndex(now time.Time, accounts []protocol.AgentAccount, extraDirectives ...store.Directive) providerIndex {
-	idx := providerIndex{
-		now:      now,
-		agents:   map[string]store.Directive{},
-		accounts: map[string]store.Directive{},
-		reported: append([]protocol.AgentAccount(nil), accounts...),
+func testProviderIndex(now time.Time, accounts []protocol.AgentAccount, extraDirectives ...store.Directive) routing.ProviderIndex {
+	idx := routing.ProviderIndex{
+		Now:      now,
+		Agents:   map[string]store.Directive{},
+		Accounts: map[string]store.Directive{},
+		Reported: append([]protocol.AgentAccount(nil), accounts...),
 	}
 	for _, d := range extraDirectives {
 		if d.Params.Scope == store.DirectiveScopeAccount {
-			idx.accounts[d.Target] = preferDirective(idx.accounts[d.Target], d)
+			idx.Accounts[d.Target] = routing.PreferDirective(idx.Accounts[d.Target], d)
 		} else {
-			idx.agents[strings.ToLower(d.Target)] = preferDirective(idx.agents[strings.ToLower(d.Target)], d)
+			idx.Agents[strings.ToLower(d.Target)] = routing.PreferDirective(idx.Agents[strings.ToLower(d.Target)], d)
 		}
 	}
 	for _, a := range accounts {
-		if _, exists := idx.accounts[a.ID]; exists {
+		if _, exists := idx.Accounts[a.ID]; exists {
 			continue
 		}
 		if u, ex := a.ExhaustedWindow(now); ex && u.ResetsAt != nil && u.ResetsAt.After(now) {
 			until := u.ResetsAt.UTC()
-			idx.accounts[a.ID] = store.Directive{
+			idx.Accounts[a.ID] = store.Directive{
 				Kind:       store.DirectiveProviderDisable,
 				Target:     a.ID,
 				Until:      &until,

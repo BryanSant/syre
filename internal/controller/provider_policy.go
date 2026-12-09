@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/cause"
 	"github.com/BryanSant/syre/internal/directive"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
@@ -50,49 +51,38 @@ func providerAgentLabel(name string) string {
 	}
 }
 
-// providerIndex is the active provider.disable set plus the accounts workers
-// have reported. An exhausted usage window with a future resets_at is included
-// as an account disable so placement skips it as soon as the report is stored.
-type providerIndex struct {
-	now           time.Time
-	agents        map[string]store.Directive
-	accounts      map[string]store.Directive
-	reported      []protocol.AgentAccount
-	subscriptions []store.Subscription
-}
-
-func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
-	idx := providerIndex{
-		now:      h.directiveClock(),
-		agents:   map[string]store.Directive{},
-		accounts: map[string]store.Directive{},
+func (h *Hub) loadProviderIndex(ctx context.Context) (routing.ProviderIndex, error) {
+	idx := routing.ProviderIndex{
+		Now:      h.directiveClock(),
+		Agents:   map[string]store.Directive{},
+		Accounts: map[string]store.Directive{},
 	}
 	if h == nil || h.store == nil {
 		return idx, nil
 	}
 	list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{
-		Kind: store.DirectiveProviderDisable, ActiveOnly: true, Now: idx.now, Limit: 1000,
+		Kind: store.DirectiveProviderDisable, ActiveOnly: true, Now: idx.Now, Limit: 1000,
 	})
 	if err != nil {
 		return idx, err
 	}
 	for _, d := range list {
-		if !d.ActiveAt(idx.now) {
+		if !d.ActiveAt(idx.Now) {
 			continue
 		}
 		if d.Params.Scope == store.DirectiveScopeAccount {
-			idx.accounts[d.Target] = preferDirective(idx.accounts[d.Target], d)
+			idx.Accounts[d.Target] = routing.PreferDirective(idx.Accounts[d.Target], d)
 			continue
 		}
 		key := strings.ToLower(d.Target)
-		idx.agents[key] = preferDirective(idx.agents[key], d)
+		idx.Agents[key] = routing.PreferDirective(idx.Agents[key], d)
 	}
 	for _, a := range h.subscriptions.FleetAccounts(ctx) {
-		idx.reported = append(idx.reported, a)
-		if _, exists := idx.accounts[a.ID]; exists {
+		idx.Reported = append(idx.Reported, a)
+		if _, exists := idx.Accounts[a.ID]; exists {
 			continue
 		}
-		u, exhausted := a.ExhaustedWindow(idx.now)
+		u, exhausted := a.ExhaustedWindow(idx.Now)
 		if !exhausted {
 			continue
 		}
@@ -104,7 +94,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 		var untilPtr *time.Time
 		reason := "usage window exhausted"
 		if u.ResetsAt != nil {
-			if !u.ResetsAt.After(idx.now) {
+			if !u.ResetsAt.After(idx.Now) {
 				continue
 			}
 			until := u.ResetsAt.UTC()
@@ -112,7 +102,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 		} else {
 			reason = "API credits exhausted"
 		}
-		idx.accounts[a.ID] = store.Directive{
+		idx.Accounts[a.ID] = store.Directive{
 			Kind:       store.DirectiveProviderDisable,
 			Target:     a.ID,
 			Until:      untilPtr,
@@ -122,20 +112,20 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 		}
 	}
 	if vps, vErr := h.store.ListSubscriptions(ctx, store.SubscriptionFilter{}); vErr == nil && len(vps) > 0 {
-		idx.subscriptions = vps
+		idx.Subscriptions = vps
 		for _, vp := range vps {
 			if vp.ID == "" {
 				continue
 			}
-			if _, exists := idx.accounts[vp.ID]; exists {
+			if _, exists := idx.Accounts[vp.ID]; exists {
 				continue
 			}
 			switch vp.Status {
 			case protocol.SubscriptionStatusActive:
 			case protocol.SubscriptionStatusCoolingDown:
-				if vp.CooldownUntil != nil && vp.CooldownUntil.After(idx.now) {
+				if vp.CooldownUntil != nil && vp.CooldownUntil.After(idx.Now) {
 					until := vp.CooldownUntil.UTC()
-					idx.accounts[vp.ID] = store.Directive{
+					idx.Accounts[vp.ID] = store.Directive{
 						Kind:       store.DirectiveProviderDisable,
 						Target:     vp.ID,
 						Until:      &until,
@@ -145,7 +135,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 					}
 				}
 			case protocol.SubscriptionStatusExpired, protocol.SubscriptionStatusDisabled:
-				idx.accounts[vp.ID] = store.Directive{
+				idx.Accounts[vp.ID] = store.Directive{
 					Kind:       store.DirectiveProviderDisable,
 					Target:     vp.ID,
 					Provenance: store.ProvenanceSystem,
@@ -158,304 +148,25 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 	return idx, nil
 }
 
-// preferDirective keeps the tightest disable. An open-ended until hides the
-// clock. A fallback on either row is kept. A zero cur means next is the first row.
-func preferDirective(cur, next store.Directive) store.Directive {
-	if cur.Kind == "" {
-		return next
-	}
-	out := cur
-	if out.Params.Fallback == "" {
-		out.Params.Fallback = next.Params.Fallback
-	}
-	switch {
-	case out.Until == nil || next.Until == nil:
-		out.Until = nil
-	case next.Until.Before(*out.Until):
-		out.Until = next.Until
-	}
-	return out
-}
-
-func (idx providerIndex) accountDisabled(id string) bool {
-	if id == "" {
-		return false
-	}
-	_, ok := idx.accounts[id]
-	return ok
-}
-
-// agentBlocked reports an agent-wide directive, or that every reported account
-// is disabled by the operator (user or orchestrator). A system usage-window
-// directive is account-scoped and does not by itself retire the agent.
-func (idx providerIndex) agentBlocked(agent string) bool {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" || agent == "shell" {
-		return false
-	}
-	if _, ok := idx.agents[agent]; ok {
-		return true
-	}
-	n, blocked := 0, 0
-	for _, a := range idx.reported {
-		if !strings.EqualFold(a.Agent, agent) {
-			continue
-		}
-		n++
-		d, ok := idx.accounts[a.ID]
-		if ok && d.Provenance != store.ProvenanceSystem {
-			blocked++
-		}
-	}
-	return n > 0 && blocked == n
-}
-
-// accountsHeld reports that every reported account of the agent is disabled.
-// An agent-wide directive is left to agentBlocked.
-func (idx providerIndex) accountsHeld(agent string) (store.Directive, bool) {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" || agent == "shell" {
-		return store.Directive{}, false
-	}
-	if _, ok := idx.agents[agent]; ok {
-		return store.Directive{}, false
-	}
-	var d store.Directive
-	n := 0
-	for _, a := range idx.reported {
-		if !strings.EqualFold(a.Agent, agent) {
-			continue
-		}
-		n++
-		ad, ok := idx.accounts[a.ID]
-		if !ok {
-			return store.Directive{}, false
-		}
-		if n == 1 {
-			d = ad
-			continue
-		}
-		d = preferDirective(d, ad)
-	}
-	return d, n > 0
-}
-
-func (idx providerIndex) blockInfo(agent string) (store.Directive, bool) {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if d, ok := idx.agents[agent]; ok {
-		return d, true
-	}
-	if !idx.agentBlocked(agent) {
-		return store.Directive{}, false
-	}
-	var d store.Directive
-	found := false
-	for _, a := range idx.reported {
-		if !strings.EqualFold(a.Agent, agent) {
-			continue
-		}
-		ad, ok := idx.accounts[a.ID]
-		if !ok {
-			continue
-		}
-		if !found {
-			d = ad
-			found = true
-			continue
-		}
-		d = preferDirective(d, ad)
-	}
-	return d, found
-}
-
-func (idx providerIndex) otherAccount(agent, skipID string) (protocol.AgentAccount, bool) {
-	var loggedIn, anyUsable *protocol.AgentAccount
-	for i := range idx.reported {
-		a := idx.reported[i]
-		if !strings.EqualFold(a.Agent, agent) || a.ID == skipID {
-			continue
-		}
-		if idx.accountDisabled(a.ID) || !a.ChatUsable() {
-			continue
-		}
-		if a.IsDefault && a.LoggedIn() {
-			return a, true
-		}
-		if a.LoggedIn() && loggedIn == nil {
-			loggedIn = &idx.reported[i]
-		}
-		if anyUsable == nil {
-			anyUsable = &idx.reported[i]
-		}
-	}
-	if loggedIn != nil {
-		return *loggedIn, true
-	}
-	if anyUsable != nil {
-		return *anyUsable, true
-	}
-	return protocol.AgentAccount{}, false
-}
-
-// heldBySystem reports an account disabled only by Syre itself (a used-up usage window,
-// a subscription cooldown, an expired subscription), not by the operator. A chat aimed at
-// such an account keeps it: sending warns of the window or reports the subscription's reason.
-func (idx providerIndex) heldBySystem(a protocol.AgentAccount) bool {
-	d, ok := idx.accounts[a.ID]
-	return ok && d.Provenance == store.ProvenanceSystem && !idx.agentBlocked(a.Agent)
-}
-
-func (idx providerIndex) enabledAccounts(accts []protocol.AgentAccount) []protocol.AgentAccount {
-	out := make([]protocol.AgentAccount, 0, len(accts))
-	for _, a := range accts {
-		if idx.accountDisabled(a.ID) || idx.agentBlocked(a.Agent) {
-			continue
-		}
-		out = append(out, a)
-	}
-	return out
-}
-
-// providerDecision is where a preferred agent and account should run.
-// Wait means a pinned issue stays ready. An empty Agent with Wait false means
-// any eligible agent.
-type providerDecision struct {
-	Agent        string
-	AccountID    string
-	Substitution string
-	Wait         bool
-	BlockedAgent string
-	Until        *time.Time
-}
-
-func decideProvider(idx providerIndex, agent, accountID string, pinned bool, workers []store.Worker) providerDecision {
-	agent = strings.TrimSpace(agent)
-	accountID = strings.TrimSpace(accountID)
-	if canon, ok := protocol.CanonicalAgent(agent); ok {
-		agent = canon
-	}
-	if agent == "shell" {
-		return providerDecision{Agent: agent, AccountID: accountID}
-	}
-
-	if accountID != "" && idx.accountDisabled(accountID) {
-		d := idx.accounts[accountID]
-		if agent == "" {
-			agent = agentOfAccount(idx, accountID)
-		}
-		// An operator disable of the whole agent wins over a usage window on one account.
-		if !idx.agentBlocked(agent) {
-			if fb := usableFallback(idx, d.Params.Fallback, workers); fb != "" {
-				return providerDecision{
-					Agent: fb, Substitution: substitutionNote(accountID, fb, d.Until), Until: d.Until,
-				}
-			}
-			if alt, ok := idx.otherAccount(agent, accountID); ok {
-				return providerDecision{
-					Agent: alt.Agent, AccountID: alt.ID,
-					Substitution: substitutionNote(accountID, alt.ID, d.Until), Until: d.Until,
-				}
-			}
-			// A usage window with no sibling account stays on the requested agent.
-			// The exhausted account id is not selected. An explicit chat keeps the
-			// account the user aimed at, because this decision has no substitution.
-			if !pinned && d.Provenance == store.ProvenanceSystem {
-				return providerDecision{Agent: agent, Until: d.Until}
-			}
-			accountID = ""
-			blocked := agent
-			if blocked == "" {
-				blocked = d.Target
-			}
-			if pinned {
-				return providerDecision{Wait: true, Agent: agent, BlockedAgent: blocked, Until: d.Until}
-			}
-			return providerDecision{BlockedAgent: blocked, Until: d.Until}
-		}
-	}
-
-	if agent != "" && idx.agentBlocked(agent) {
-		d, _ := idx.blockInfo(agent)
-		if fb := usableFallback(idx, d.Params.Fallback, workers); fb != "" {
-			return providerDecision{
-				Agent: fb, Substitution: substitutionNote(agent, fb, d.Until), Until: d.Until,
-			}
-		}
-		if pinned {
-			return providerDecision{Wait: true, Agent: agent, BlockedAgent: agent, Until: d.Until}
-		}
-		return providerDecision{BlockedAgent: agent, Until: d.Until}
-	}
-	// Every account is in a usage window. A pinned issue waits. An unpinned
-	// task keeps the agent it asked for, so placement does not hop to another
-	// installed agent solely because the subscription is exhausted.
-	if pinned && agent != "" {
-		if d, held := idx.accountsHeld(agent); held {
-			return providerDecision{Wait: true, Agent: agent, BlockedAgent: agent, Until: d.Until}
-		}
-	}
-	return providerDecision{Agent: agent, AccountID: accountID}
-}
-
-func agentOfAccount(idx providerIndex, accountID string) string {
-	for _, a := range idx.reported {
-		if a.ID == accountID {
-			if canon, ok := protocol.CanonicalAgent(a.Agent); ok {
-				return canon
-			}
-			return strings.ToLower(strings.TrimSpace(a.Agent))
-		}
-	}
-	return ""
-}
-
-func usableFallback(idx providerIndex, fb string, workers []store.Worker) string {
-	fb = strings.TrimSpace(fb)
-	if fb == "" {
-		return ""
-	}
-	canon, ok := protocol.CanonicalAgent(fb)
-	if !ok {
-		canon = strings.ToLower(fb)
-	}
-	if canon == "" || idx.agentBlocked(canon) {
-		return ""
-	}
-	for _, w := range workers {
-		if slices.Contains(w.Agents, canon) {
-			return canon
-		}
-	}
-	return ""
-}
-
-func substitutionNote(from, to string, until *time.Time) string {
-	msg := fmt.Sprintf("substituted %s for %s", to, from)
-	if until != nil {
-		return msg + " (" + from + " disabled until " + until.UTC().Format(time.RFC3339) + ")"
-	}
-	return msg + " (" + from + " disabled)"
-}
-
-func (h *Hub) decideProvider(ctx context.Context, agent, accountID string, pinned bool, workers []store.Worker) providerDecision {
+func (h *Hub) decideProvider(ctx context.Context, agent, accountID string, pinned bool, workers []store.Worker) routing.ProviderDecision {
 	idx, err := h.loadProviderIndex(ctx)
 	if err != nil {
 		h.logger.Warn("list provider directives failed", "err", err)
-		return providerDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}
+		return routing.ProviderDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}
 	}
-	return decideProvider(idx, agent, accountID, pinned, workers)
+	return routing.DecideProvider(idx, agent, accountID, pinned, workers)
 }
 
 // filterProviderWorkers keeps machines that can run agent. An empty agent keeps
 // machines that still have some agent placement has not disabled.
-func filterProviderWorkers(workers []store.Worker, agent string, idx providerIndex) []store.Worker {
+func filterProviderWorkers(workers []store.Worker, agent string, idx routing.ProviderIndex) []store.Worker {
 	if agent == "shell" {
 		return workers
 	}
 	out := make([]store.Worker, 0, len(workers))
 	for _, w := range workers {
 		if agent != "" {
-			if slices.Contains(w.Agents, agent) && !idx.agentBlocked(agent) {
+			if slices.Contains(w.Agents, agent) && !idx.AgentBlocked(agent) {
 				out = append(out, w)
 			}
 			continue
@@ -469,14 +180,14 @@ func filterProviderWorkers(workers []store.Worker, agent string, idx providerInd
 
 // pickAllowedAgent chooses an installed agent placement has not disabled.
 // Agents with non-exhausted accounts are preferred over usage-held agents.
-func pickAllowedAgent(w store.Worker, idx providerIndex) string {
+func pickAllowedAgent(w store.Worker, idx routing.ProviderIndex) string {
 	for _, allowHeld := range []bool{false, true} {
 		allowed := func(a string) bool {
-			if idx.agentBlocked(a) {
+			if idx.AgentBlocked(a) {
 				return false
 			}
 			if !allowHeld {
-				if _, held := idx.accountsHeld(a); held {
+				if _, held := idx.AccountsHeld(a); held {
 					return false
 				}
 			}
@@ -573,7 +284,7 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 			}
 			continue
 		}
-		dec := decideProvider(idx, agent, "", true, workers)
+		dec := routing.DecideProvider(idx, agent, "", true, workers)
 		if !dec.Wait {
 			continue
 		}
@@ -616,13 +327,13 @@ func (h *Hub) schedulingWorkers(ctx context.Context) []store.Worker {
 
 // applyProviderPlacement rewrites a preferred agent and account for one
 // placement. pinned is true only when an issue hint names the agent.
-func (h *Hub) applyProviderPlacement(ctx context.Context, agent, accountID string, pinned bool, workers []store.Worker) (providerDecision, providerIndex) {
+func (h *Hub) applyProviderPlacement(ctx context.Context, agent, accountID string, pinned bool, workers []store.Worker) (routing.ProviderDecision, routing.ProviderIndex) {
 	idx, err := h.loadProviderIndex(ctx)
 	if err != nil {
 		h.logger.Warn("list provider directives failed", "err", err)
-		return providerDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}, idx
+		return routing.ProviderDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}, idx
 	}
-	return decideProvider(idx, agent, accountID, pinned, workers), idx
+	return routing.DecideProvider(idx, agent, accountID, pinned, workers), idx
 }
 
 // retargetChat moves a chat off an operator-disabled agent or account. A usage
@@ -680,14 +391,14 @@ func (h *Hub) retargetChat(ctx context.Context, cs *store.ChatSession) (note, bl
 			}
 			cs.WorkerID = wid
 			applyAccountDefaults(cs, a)
-			return substitutionNote(from, a.Agent, dec.Until), ""
+			return routing.SubstitutionNote(from, a.Agent, dec.Until), ""
 		}
 		return "", h.disabledChatMessage(dec)
 	}
 	return "", ""
 }
 
-func (h *Hub) disabledChatMessage(dec providerDecision) string {
+func (h *Hub) disabledChatMessage(dec routing.ProviderDecision) string {
 	name := providerAgentLabel(dec.BlockedAgent)
 	if name == "Agent" && dec.BlockedAgent != "" {
 		name = dec.BlockedAgent

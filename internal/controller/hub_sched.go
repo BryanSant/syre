@@ -514,7 +514,7 @@ func (h *Hub) workerForTaskLocked(taskID string) *workerConn {
 
 // providerPass is the provider directives one scheduler pass places with, read once.
 type providerPass struct {
-	idx providerIndex
+	idx routing.ProviderIndex
 	err error
 }
 
@@ -527,9 +527,9 @@ func (h *Hub) loadProviderPass(ctx context.Context) providerPass {
 }
 
 // decide is applyProviderPlacement over the pass's directives.
-func (p providerPass) decide(agent, accountID string, pinned bool, workers []store.Worker) providerDecision {
+func (p providerPass) decide(agent, accountID string, pinned bool, workers []store.Worker) routing.ProviderDecision {
 	if p.err != nil {
-		return providerDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}
+		return routing.ProviderDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}
 	}
-	return decideProvider(p.idx, agent, accountID, pinned, workers)
+	return routing.DecideProvider(p.idx, agent, accountID, pinned, workers)
 }

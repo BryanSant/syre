@@ -34,7 +34,7 @@ type RoutingIssueContext struct {
 type RoutingInput struct {
 	Stage         string
 	Issue         RoutingIssueContext
-	ProviderIndex providerIndex
+	ProviderIndex routing.ProviderIndex
 	// ActiveCounts tracks active sessions/tasks keyed by account ID (if non-empty)
 	// and/or canonical agent name (lowercase).
 	ActiveCounts map[string]int
@@ -202,7 +202,7 @@ func matchingRoutingRule(policy *store.RoutingPolicy, stage string, tk RoutingIs
 	return store.RoutingRule{}, 0, false
 }
 
-func resolveEntryAgent(entry store.RoutingEntry, idx providerIndex, machineAccounts []protocol.AgentAccount) string {
+func resolveEntryAgent(entry store.RoutingEntry, idx routing.ProviderIndex, machineAccounts []protocol.AgentAccount) string {
 	if a := strings.TrimSpace(entry.Agent); a != "" {
 		if canon, ok := protocol.CanonicalAgent(a); ok {
 			return canon
@@ -210,7 +210,7 @@ func resolveEntryAgent(entry store.RoutingEntry, idx providerIndex, machineAccou
 		return strings.ToLower(a)
 	}
 	if entry.AccountID != "" {
-		if a := agentOfAccount(idx, entry.AccountID); a != "" {
+		if a := idx.AgentOfAccount(entry.AccountID); a != "" {
 			return a
 		}
 		for _, ma := range machineAccounts {
@@ -246,13 +246,13 @@ func routingEntryLabel(entry store.RoutingEntry, resolvedAgent string) string {
 
 // entryExhaustionState reports whether entry is currently disabled/exhausted in idx.
 // exhaustedWithReset is true when the disable has a future resets_at timestamp.
-func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedAgent string) (disabled bool, exhaustedWithReset bool, resetsAt *time.Time, reason string) {
-	now := idx.now
+func entryExhaustionState(idx routing.ProviderIndex, entry store.RoutingEntry, resolvedAgent string) (disabled bool, exhaustedWithReset bool, resetsAt *time.Time, reason string) {
+	now := idx.Now
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	if entry.AccountID != "" {
-		if d, ok := idx.accounts[entry.AccountID]; ok {
+		if d, ok := idx.Accounts[entry.AccountID]; ok {
 			r := strings.TrimSpace(d.Reason)
 			if r == "" {
 				r = "account disabled"
@@ -263,8 +263,8 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 			}
 			return true, false, nil, r
 		}
-		// Fallback check against idx.reported in case idx was constructed directly with reported accounts.
-		for _, a := range idx.reported {
+		// Fallback check against idx.Reported in case idx was constructed directly with reported accounts.
+		for _, a := range idx.Reported {
 			if a.ID == entry.AccountID {
 				if u, ex := a.ExhaustedWindow(now); ex {
 					r := "usage window exhausted"
@@ -280,8 +280,8 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 				break
 			}
 		}
-		if resolvedAgent != "" && idx.agentBlocked(resolvedAgent) {
-			d, _ := idx.blockInfo(resolvedAgent)
+		if resolvedAgent != "" && idx.AgentBlocked(resolvedAgent) {
+			d, _ := idx.BlockInfo(resolvedAgent)
 			r := strings.TrimSpace(d.Reason)
 			if r == "" {
 				r = resolvedAgent + " disabled"
@@ -298,8 +298,8 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 	if resolvedAgent == "" {
 		return false, false, nil, ""
 	}
-	if idx.agentBlocked(resolvedAgent) {
-		d, _ := idx.blockInfo(resolvedAgent)
+	if idx.AgentBlocked(resolvedAgent) {
+		d, _ := idx.BlockInfo(resolvedAgent)
 		r := strings.TrimSpace(d.Reason)
 		if r == "" {
 			r = resolvedAgent + " disabled"
@@ -310,7 +310,7 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 		}
 		return true, false, nil, r
 	}
-	if d, held := idx.accountsHeld(resolvedAgent); held {
+	if d, held := idx.AccountsHeld(resolvedAgent); held {
 		r := strings.TrimSpace(d.Reason)
 		if r == "" {
 			r = "usage window exhausted"
@@ -321,12 +321,12 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 		}
 		return true, false, nil, r
 	}
-	// Direct reported check when idx.accounts wasn't populated (e.g. unit test fixtures).
+	// Direct reported check when idx.Accounts wasn't populated (e.g. unit test fixtures).
 	matchedAccounts := 0
 	exhaustedAccounts := 0
 	var earliest *time.Time
 	exhaustedReason := "usage window exhausted"
-	for _, a := range idx.reported {
+	for _, a := range idx.Reported {
 		if !strings.EqualFold(a.Agent, resolvedAgent) {
 			continue
 		}
@@ -352,7 +352,7 @@ func entryExhaustionState(idx providerIndex, entry store.RoutingEntry, resolvedA
 
 // entryAvailableOnMachine reports whether entry's account/agent is logged in and
 // available on the target machine. Returns the matched account ID (when known).
-func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, machineAccounts []protocol.AgentAccount, machineAgents []string, idx providerIndex) (string, bool) {
+func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, machineAccounts []protocol.AgentAccount, machineAgents []string, idx routing.ProviderIndex) (string, bool) {
 	if len(machineAccounts) > 0 {
 		if entry.AccountID != "" {
 			for _, a := range machineAccounts {
@@ -368,7 +368,7 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 				return "", false
 			}
 			// A subscription: injectable on any machine that has the agent installed.
-			for _, vp := range idx.subscriptions {
+			for _, vp := range idx.Subscriptions {
 				if vp.ID != entry.AccountID {
 					continue
 				}
@@ -415,7 +415,7 @@ func entryAvailableOnMachine(entry store.RoutingEntry, resolvedAgent string, mac
 		}
 		// Fallback to a subscription for this provider when the agent is installed on the machine.
 		if resolvedAgent != "" && (len(machineAgents) == 0 || slices.Contains(machineAgents, resolvedAgent)) {
-			for _, vp := range idx.subscriptions {
+			for _, vp := range idx.Subscriptions {
 				if !strings.EqualFold(vp.Provider, resolvedAgent) {
 					continue
 				}
@@ -450,7 +450,7 @@ func entryActiveCount(counts map[string]int, entry store.RoutingEntry, resolvedA
 	return 0
 }
 
-func entryExcluded(entry store.RoutingEntry, resolvedAgent string, excluded []store.RoutingEntry, idx providerIndex, machineAccounts []protocol.AgentAccount) bool {
+func entryExcluded(entry store.RoutingEntry, resolvedAgent string, excluded []store.RoutingEntry, idx routing.ProviderIndex, machineAccounts []protocol.AgentAccount) bool {
 	if len(excluded) == 0 || resolvedAgent == "" {
 		return false
 	}

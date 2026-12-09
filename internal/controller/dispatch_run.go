@@ -64,7 +64,7 @@ type dispatchRun struct {
 	routingIssueCtx  RoutingIssueContext
 	switchExcluded   []store.RoutingEntry
 	bestOnMachine    bool
-	provider         providerDecision
+	provider         routing.ProviderDecision
 
 	// placementOpts: what placement asks of a machine.
 	kind         string
@@ -367,7 +367,7 @@ func (d *dispatchRun) chooseProvider(ctx context.Context) {
 		d.earlier = append(d.earlier, droppedBy(beforeProvider, d.workers, "the provider policy")...)
 		return
 	}
-	var idx providerIndex
+	var idx routing.ProviderIndex
 	d.provider, idx = h.applyProviderPlacement(ctx, req.Agent, req.AccountID, false, d.workers)
 	req.Agent = d.provider.Agent
 	req.AccountID = d.provider.AccountID
@@ -530,7 +530,7 @@ func (d *dispatchRun) settle(ctx context.Context) {
 		// Leave the preference on the queued task. A later pass substitutes.
 		req.Agent = d.requestedAgent
 		req.AccountID = d.requestedAccount
-		d.provider = providerDecision{}
+		d.provider = routing.ProviderDecision{}
 		d.warnings = nil
 	}
 	if d.ok {

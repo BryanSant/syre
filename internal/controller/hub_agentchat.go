@@ -959,7 +959,7 @@ func (h *Hub) defaultAgentTarget(ctx context.Context) (string, protocol.AgentAcc
 	// reset time stays a last resort: the window may already have cleared.
 	for _, allowExhausted := range []bool{false, true} {
 		usable := func(a protocol.AgentAccount) bool {
-			if idx.accountDisabled(a.ID) || idx.agentBlocked(a.Agent) {
+			if idx.AccountDisabled(a.ID) || idx.AgentBlocked(a.Agent) {
 				return false
 			}
 			return a.ChatUsable() && (allowExhausted || !accountExhausted(a))
@@ -1065,7 +1065,7 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 	accts := all
 	idx, idxErr := h.loadProviderIndex(ctx)
 	if idxErr == nil {
-		accts = idx.enabledAccounts(all)
+		accts = idx.EnabledAccounts(all)
 	}
 	if a, ok := findAccount(accts, cs.Agent, cs.AccountID); ok {
 		applyAccountDefaults(cs, a)
@@ -1075,7 +1075,7 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 	// the chat's, as it does when a chat is created on it: dropping it left the chat with
 	// no agent, which sending reported as the agent not being installed.
 	if cs.AccountID != "" && idxErr == nil {
-		if a, ok := findAccount(all, cs.Agent, cs.AccountID); ok && idx.heldBySystem(a) {
+		if a, ok := findAccount(all, cs.Agent, cs.AccountID); ok && idx.HeldBySystem(a) {
 			applyAccountDefaults(cs, a)
 			return
 		}

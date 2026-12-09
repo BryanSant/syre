@@ -204,10 +204,10 @@ type issuePlacement struct {
 	outcome fleetapi.PlacementOutcome
 	ok      bool
 	// provider is the provider policy's decision (its substitution is the run's).
-	provider providerDecision
+	provider routing.ProviderDecision
 	// providerWait is set when the provider policy says wait; the scheduler places
 	// nothing then, the preview still predicts a machine.
-	providerWait *providerDecision
+	providerWait *routing.ProviderDecision
 	gate         *gateRun
 	affinity     epicAffinityPlan
 	workKey      string
