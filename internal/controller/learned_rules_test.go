@@ -280,7 +280,10 @@ func TestClassMatchesAtLeastTier(t *testing.T) {
 		{"linux/arm64/128g", "linux/amd64/64g+", false},
 		{"linux/amd64", "linux/amd64/64g+", false},
 		{"linux/amd64/64g", "linux/amd64", true},
-		{"linux/amd64/64g", "linux/amd64/6", true}, // a plain prefix stays a prefix
+		{"linux/amd64/64g", "linux/amd64/", true},
+		{"linux/amd64/64g", "linux/amd64/6", false}, // whole segments only
+		{"linux/arm64/16g", "linux/arm", false},
+		{"linux/arm/16g", "linux/arm", true},
 		{"linux/amd64/64g", "", false},
 	} {
 		if got := classMatches(c.class, c.target); got != c.want {

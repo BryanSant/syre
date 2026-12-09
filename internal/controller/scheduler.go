@@ -118,15 +118,17 @@ func ruleTargets(r store.PlacementRule, w store.Worker, class func(store.Worker)
 }
 
 // classMatches reports whether machine class c (os/arch/RAM tier[/isolation]) is in
-// class target t: a prefix of it, or, when t ends in "+" after a RAM tier such as
-// linux/amd64/64g+, the same os/arch with that tier or a larger one (SYR-KX2YR).
+// class target t: its leading whole segments (linux/arm is not linux/arm64), or, when t
+// ends in "+" after a RAM tier such as linux/amd64/64g+, the same os/arch with that
+// tier or a larger one (SYR-KX2YR).
 func classMatches(c, t string) bool {
 	if t == "" {
 		return false
 	}
 	base, atLeast := strings.CutSuffix(t, "+")
 	if !atLeast {
-		return strings.HasPrefix(c, t)
+		t = strings.TrimSuffix(t, "/")
+		return c == t || strings.HasPrefix(c, t+"/")
 	}
 	want, cs := strings.Split(base, "/"), strings.Split(c, "/")
 	if len(cs) < len(want) {
