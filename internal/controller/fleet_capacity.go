@@ -2,8 +2,10 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -223,46 +225,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 	fc.Accepting = fc.MachineStates[AdmissionAccepting] > 0
 	fc.Load = fleetLoadOf(views, fc.MachineStates, onlineCount)
 
-	// Aggregate provider quotas.
-	byAgent := map[string]*ProviderQuotaSummary{}
-	for _, acct := range seenAccts {
-		ag := strings.ToLower(acct.Agent)
-		ps, ok := byAgent[ag]
-		if !ok {
-			ps = &ProviderQuotaSummary{Agent: ag, MinRemainingPct: 100}
-			byAgent[ag] = ps
-		}
-		ps.AccountsTotal++
-		if u, exhausted := exhaustedWindow(acct, now); exhausted {
-			ps.AccountsExhausted++
-			ps.MinRemainingPct = 0
-			if u.ResetsAt != nil && (ps.NextResetAt == nil || u.ResetsAt.Before(*ps.NextResetAt)) {
-				t := *u.ResetsAt
-				ps.NextResetAt = &t
-			}
-		} else {
-			ps.AccountsAvailable++
-			if rem, known := accountRemaining(acct); known {
-				pct := math.Round(rem * 100)
-				if pct < ps.MinRemainingPct {
-					ps.MinRemainingPct = pct
-				}
-				if pct > ps.MaxRemainingPct {
-					ps.MaxRemainingPct = pct
-				}
-			} else if ps.MaxRemainingPct == 0 {
-				ps.MaxRemainingPct = 100
-			}
-		}
-	}
-	for _, ps := range byAgent {
-		if ps.AccountsAvailable == 0 {
-			ps.MinRemainingPct = 0
-			ps.MaxRemainingPct = 0
-		}
-		fc.Providers = append(fc.Providers, *ps)
-	}
-	sort.Slice(fc.Providers, func(i, j int) bool { return fc.Providers[i].Agent < fc.Providers[j].Agent })
+	fc.Providers = providerQuotas(slices.Collect(maps.Values(seenAccts)), now)
 
 	// Determine binding bottleneck.
 	var exhaustedProviders []ProviderQuotaSummary
@@ -333,4 +296,46 @@ func (s *Server) handleFleetCapacity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, status.Capacity)
+}
+
+// providerQuotas sums accounts' quota by provider, sorted by provider. An available
+// account whose remaining share is unknown counts as 100% remaining toward the
+// provider's maximum, whatever order the accounts come in.
+func providerQuotas(accts []protocol.AgentAccount, now time.Time) []ProviderQuotaSummary {
+	byAgent := map[string]*ProviderQuotaSummary{}
+	for _, acct := range accts {
+		ag := strings.ToLower(acct.Agent)
+		ps, ok := byAgent[ag]
+		if !ok {
+			ps = &ProviderQuotaSummary{Agent: ag, MinRemainingPct: 100}
+			byAgent[ag] = ps
+		}
+		ps.AccountsTotal++
+		if u, exhausted := exhaustedWindow(acct, now); exhausted {
+			ps.AccountsExhausted++
+			ps.MinRemainingPct = 0
+			if u.ResetsAt != nil && (ps.NextResetAt == nil || u.ResetsAt.Before(*ps.NextResetAt)) {
+				t := *u.ResetsAt
+				ps.NextResetAt = &t
+			}
+			continue
+		}
+		ps.AccountsAvailable++
+		pct := 100.0
+		if rem, known := accountRemaining(acct); known {
+			pct = math.Round(rem * 100)
+			ps.MinRemainingPct = min(ps.MinRemainingPct, pct)
+		}
+		ps.MaxRemainingPct = max(ps.MaxRemainingPct, pct)
+	}
+	out := make([]ProviderQuotaSummary, 0, len(byAgent))
+	for _, ps := range byAgent {
+		if ps.AccountsAvailable == 0 {
+			ps.MinRemainingPct = 0
+			ps.MaxRemainingPct = 0
+		}
+		out = append(out, *ps)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Agent < out[j].Agent })
+	return out
 }
