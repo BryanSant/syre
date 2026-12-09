@@ -146,4 +146,14 @@ describe('ChatView: + New chat and /clear start an untitled New session', () => 
     unmount();
     localStorage.removeItem('syre.composer.last');
   });
+
+  it('opens a draft when the stored last selection is "null" (F12)', async () => {
+    localStorage.setItem('syre.composer.last', 'null');
+    app.orchestrator.activeSessionId.set('');
+    flush();
+    const { unmount } = mount();
+    expect(await screen.findByTestId('composer-input')).toBeTruthy();
+    unmount();
+    localStorage.removeItem('syre.composer.last');
+  });
 });

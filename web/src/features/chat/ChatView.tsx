@@ -57,7 +57,9 @@ const LAST_SELECTION_KEY = 'syre.composer.last';
 
 function loadLastSelection(): Partial<ComposerSelection> {
   try {
-    return JSON.parse(localStorage.getItem(LAST_SELECTION_KEY) || '{}') as Partial<ComposerSelection>;
+    const v: unknown = JSON.parse(localStorage.getItem(LAST_SELECTION_KEY) || '{}');
+    // Anything but an object (a stored "null", a number) is no selection.
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Partial<ComposerSelection>) : {};
   } catch {
     return {};
   }
