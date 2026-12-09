@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -374,7 +375,7 @@ func (c *RemoteFleetClient) DispatchTask(ctx context.Context, req DispatchReques
 }
 
 func (c *RemoteFleetClient) ListTasks(ctx context.Context, statusFilter, workerID string, limit int) ([]TaskListItem, error) {
-	q := fmt.Sprintf("/api/tasks?status=%s&worker_id=%s&limit=%d", statusFilter, workerID, limit)
+	q := "/api/tasks?" + url.Values{"status": {statusFilter}, "worker_id": {workerID}, "limit": {strconv.Itoa(limit)}}.Encode()
 	var resp struct {
 		Tasks []TaskListItem `json:"tasks"`
 	}
@@ -437,6 +438,10 @@ func (c *RemoteFleetClient) RecallMemory(ctx context.Context, scope string, limi
 	var resp struct {
 		Entries []store.MemoryEntry `json:"entries"`
 	}
-	err := c.doJSON(ctx, http.MethodGet, "/api/orchestrator/memory?scope="+scope, nil, &resp)
+	q := url.Values{"scope": {scope}}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/api/orchestrator/memory?"+q.Encode(), nil, &resp)
 	return resp.Entries, err
 }

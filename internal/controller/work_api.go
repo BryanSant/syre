@@ -1365,7 +1365,11 @@ func (s *Server) handleGetWorkerFacts(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListMemory(w http.ResponseWriter, r *http.Request) {
 	scope := r.URL.Query().Get("scope")
-	entries, err := s.store.ListMemory(r.Context(), scope, 50)
+	limit := 50
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
+		limit = min(n, 500)
+	}
+	entries, err := s.store.ListMemory(r.Context(), scope, limit)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
