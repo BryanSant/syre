@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/BryanSant/syre/internal/events"
@@ -34,7 +35,7 @@ func (h *Hub) onMerged(ctx context.Context, t store.Task, repoID, branch, delive
 		// A caller that names the task by id only: the issue it worked on is the task's.
 		if full, err := h.store.GetTask(ctx, t.ID); err == nil {
 			t.IssueID = full.IssueID
-			t.ProjectID = cmpOr(t.ProjectID, full.ProjectID)
+			t.ProjectID = cmp.Or(t.ProjectID, full.ProjectID)
 		}
 	}
 	h.publish(ctx, events.MergeLanded{

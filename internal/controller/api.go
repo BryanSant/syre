@@ -1031,7 +1031,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		VetoAckMinutes:           int(s.hub.vetoAckTimeout(ctx).Minutes()),
 		DeviceIdleDays:           deviceIdleDays(saved),
 		DefaultDeliveryMode:      saved[deliveryModeSetting],
-		DefaultMergeStyle:        firstNonEmpty(saved[mergeStyleSetting], store.MergeStyleSquash),
+		DefaultMergeStyle:        textutil.FirstNonBlank(saved[mergeStyleSetting], store.MergeStyleSquash),
 		IssueLeaseTTLSeconds:     int(s.hub.issueLeaseTTL(ctx).Seconds()),
 		VerifyTimeoutSeconds:     int(s.hub.verifyTimeout(ctx).Seconds()),
 		PulseDebounceSeconds:     int(s.hub.pulseDebounce(ctx).Seconds()),

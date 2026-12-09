@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // AuditPlacementSubstitute records that placement ran work on a different agent
@@ -149,7 +150,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 						Target:     vp.ID,
 						Until:      &until,
 						Provenance: store.ProvenanceSystem,
-						Reason:     firstNonEmpty(vp.CooldownReason, "subscription cooling down"),
+						Reason:     textutil.FirstNonBlank(vp.CooldownReason, "subscription cooling down"),
 						Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 					}
 				}
@@ -158,7 +159,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 					Kind:       store.DirectiveProviderDisable,
 					Target:     vp.ID,
 					Provenance: store.ProvenanceSystem,
-					Reason:     firstNonEmpty(vp.CooldownReason, "subscription "+string(vp.Status)),
+					Reason:     textutil.FirstNonBlank(vp.CooldownReason, "subscription "+string(vp.Status)),
 					Params:     store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 				}
 			}

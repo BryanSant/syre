@@ -10,6 +10,7 @@ package chat
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -76,7 +77,7 @@ func (e *piEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccoun
 	rep := protocol.AgentAccount{
 		ID:              acct.ID,
 		Agent:           "pi",
-		Label:           cmpOrString(acct.Label, "Pi"),
+		Label:           cmp.Or(acct.Label, "Pi"),
 		Approvals:       append([]protocol.AgentApprovalMode(nil), piApprovals...),
 		DefaultApproval: protocol.ApprovalModeFullAccess,
 		CheckedAt:       time.Now().UTC(),
@@ -112,7 +113,7 @@ func (e *piEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccoun
 			}
 			am := protocol.AgentModel{
 				ID:            id,
-				DisplayName:   cmpOrString(m.Name, id),
+				DisplayName:   cmp.Or(m.Name, id),
 				ContextTokens: m.ContextWindow,
 				IsDefault:     i == 0,
 			}
@@ -535,7 +536,7 @@ func (s *piSession) Respond(ctx context.Context, r protocol.AgentChatRespond) er
 // when the user gave nothing.
 func piUIResponse(r protocol.AgentChatRespond, method piUIMethod) map[string]any {
 	out := map[string]any{"type": "extension_ui_response", "id": r.ElicitationID}
-	val := cmpOrString(r.OptionID, r.Text)
+	val := cmp.Or(r.OptionID, r.Text)
 	switch method {
 	case piUIConfirm:
 		switch r.OptionID {
@@ -848,7 +849,7 @@ func (s *piSession) handleEvent(raw []byte) {
 		el := &protocol.AgentElicitation{
 			ID:    ev.ID,
 			Kind:  protocol.ElicitQuestion,
-			Title: cmpOrString(ev.Title, "Pi asks"),
+			Title: cmp.Or(ev.Title, "Pi asks"),
 		}
 		switch ev.Method {
 		case piUISelect:
@@ -1183,7 +1184,7 @@ func (c *piRPCClient) call(ctx context.Context, command string, params map[strin
 			return fmt.Errorf("awaiting %s: %w", command, errPiClosed)
 		}
 		if !resp.Success {
-			return errors.New(cmpOrString(resp.Error, "pi command "+command+" failed"))
+			return errors.New(cmp.Or(resp.Error, "pi command "+command+" failed"))
 		}
 		if out != nil && len(resp.Data) > 0 {
 			if err := unmarshal(resp.Data, out); err != nil {

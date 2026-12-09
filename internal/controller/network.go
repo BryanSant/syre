@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"net/http"
@@ -151,7 +152,7 @@ func (s *Server) handleSetNetworkAccess(w http.ResponseWriter, r *http.Request) 
 	if body.Enabled {
 		msg = "Enabled network access (bound to " + newBound + ")"
 	}
-	s.hub.recordAudit(withDefaultAuditActor(r.Context(), cmpOr(id.User, "system"), auditSourceREST), store.AuditEvent{
+	s.hub.recordAudit(withDefaultAuditActor(r.Context(), cmp.Or(id.User, "system"), auditSourceREST), store.AuditEvent{
 		Action:   AuditNetworkAccessChanged,
 		Message:  msg,
 		MetaJSON: auditMeta(map[string]any{"enabled": body.Enabled, "listen_addr": target, "bound_addr": newBound}),

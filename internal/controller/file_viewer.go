@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // The file viewer's hub side (SYR-AGZBX, SYR-3K9GB, SYR-4BX4X). An edit call's full
@@ -368,7 +369,7 @@ func writeFSError(w http.ResponseWriter, code, errText, what string) bool {
 	case "":
 		return false
 	case protocol.FSReadOutside:
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": firstNonEmpty(errText, "access denied")})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": textutil.FirstNonBlank(errText, "access denied")})
 	case protocol.FSReadNotFound:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": what + " not found"})
 	case protocol.FSReadTooLarge:

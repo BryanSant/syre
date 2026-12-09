@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"log/slog"
@@ -926,17 +927,10 @@ func keepLastUsage(res protocol.AgentAccount, prev capEntry, now time.Time) prot
 	if res.Plan == "" {
 		res.Plan = prev.acct.Plan
 	}
-	why := cmpOrStr(res.UsageNote, res.Auth.Detail)
+	why := cmp.Or(res.UsageNote, res.Auth.Detail)
 	res.UsageNote = "Last reading from " + prev.at.Local().Format("15:04")
 	if why != "" {
 		res.UsageNote += " (" + why + ")"
 	}
 	return res
-}
-
-func cmpOrStr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

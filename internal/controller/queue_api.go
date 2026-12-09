@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // QueueItem is one ready/re-queued issue in the queue's "Up next"
@@ -330,9 +331,9 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 								item.ResetsAt = rd.ResetsAt
 							}
 							if rd.BlockedEntry != nil {
-								agent = firstNonEmpty(agent, rd.BlockedEntry.Agent)
-								model = firstNonEmpty(model, rd.BlockedEntry.Model)
-								effort = firstNonEmpty(effort, rd.BlockedEntry.Effort)
+								agent = textutil.FirstNonBlank(agent, rd.BlockedEntry.Agent)
+								model = textutil.FirstNonBlank(model, rd.BlockedEntry.Model)
+								effort = textutil.FirstNonBlank(effort, rd.BlockedEntry.Effort)
 							}
 						} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
 							agent = rd.Selected.Agent
@@ -397,7 +398,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 			}
 			return matched, matched == len(resolved), true
 		}
-		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
+		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmp.Or(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
 		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		// The approval mode is the task's, checked again when it dispatches.
 		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, "", true)
@@ -431,9 +432,9 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 						item.ResetsAt = rd.ResetsAt
 					}
 					if rd.BlockedEntry != nil {
-						agent = firstNonEmpty(agent, rd.BlockedEntry.Agent)
-						model = firstNonEmpty(model, rd.BlockedEntry.Model)
-						effort = firstNonEmpty(effort, rd.BlockedEntry.Effort)
+						agent = textutil.FirstNonBlank(agent, rd.BlockedEntry.Agent)
+						model = textutil.FirstNonBlank(model, rd.BlockedEntry.Model)
+						effort = textutil.FirstNonBlank(effort, rd.BlockedEntry.Effort)
 					}
 				} else if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
 					agent = rd.Selected.Agent

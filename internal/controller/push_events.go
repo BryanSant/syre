@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"maps"
@@ -40,20 +41,20 @@ func taskTransitionPush(t store.Task, from string) (pushMessage, bool) {
 	if t.Origin == protocol.TaskOriginScratch || t.Agent == "shell" || t.SessionKind == "terminal" || from == t.Status {
 		return pushMessage{}, false
 	}
-	name := cmpOr(t.Title, t.SID)
+	name := cmp.Or(t.Title, t.SID)
 	m := pushMessage{URL: "/work/" + t.SID, Tag: "session:" + t.ID}
 	switch t.Status {
 	case protocol.TaskStatusWaitingInput:
-		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cmpOr(t.Narration, t.Agent+" needs your input"), webpush.UrgencyHigh
+		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cmp.Or(t.Narration, t.Agent+" needs your input"), webpush.UrgencyHigh
 	case protocol.TaskStatusFailed:
-		m.Category, m.Title, m.Body = PushFailed, name+" failed", cmpOr(textutil.EllipsizeRunes(textutil.FirstLine(t.Summary), 160), t.Agent+" stopped with an error")
+		m.Category, m.Title, m.Body = PushFailed, name+" failed", cmp.Or(textutil.EllipsizeRunes(textutil.FirstLine(t.Summary), 160), t.Agent+" stopped with an error")
 	case protocol.TaskStatusCompleted:
 		// An observed session takes its title from its first prompt: one with neither a
 		// title nor a summary was opened (or cleared) and closed without being used.
 		if t.Origin == protocol.TaskOriginExternal && strings.TrimSpace(t.Title) == "" && strings.TrimSpace(t.Summary) == "" {
 			return pushMessage{}, false
 		}
-		m.Category, m.Title, m.Body, m.Urgency = PushCompleted, name+" is done", cmpOr(textutil.EllipsizeRunes(textutil.FirstLine(t.Summary), 160), t.Agent+" finished"), webpush.UrgencyLow
+		m.Category, m.Title, m.Body, m.Urgency = PushCompleted, name+" is done", cmp.Or(textutil.EllipsizeRunes(textutil.FirstLine(t.Summary), 160), t.Agent+" finished"), webpush.UrgencyLow
 	default:
 		return pushMessage{}, false
 	}
@@ -65,7 +66,7 @@ func (h *Hub) pushChatTransition(cs store.ChatSession, from protocol.ChatStatus)
 	if cs.Status == from || cs.QuestionID != "" {
 		return
 	}
-	name := cmpOr(cs.Title, cs.SID)
+	name := cmp.Or(cs.Title, cs.SID)
 	m := pushMessage{URL: "/work/" + cs.SID, Tag: "session:" + cs.ID}
 	switch cs.Status {
 	case protocol.ChatStatusAwaitingDecision:
@@ -209,8 +210,8 @@ func (h *Hub) questionIsP1(ctx context.Context, q store.Question) bool {
 // pushCredentialExpired notifies devices when a subscription's auth expires or
 // its OAuth refresh token is rejected, so the user can reconnect before sessions stall.
 func (h *Hub) pushCredentialExpired(profileID, provider, name, reason string) {
-	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
-	body := cmpOr(textutil.EllipsizeRunes(textutil.FirstLine(reason), 160), "Sign in again so chats and runs can continue.")
+	label := cmp.Or(strings.TrimSpace(name), providerAgentName(provider))
+	body := cmp.Or(textutil.EllipsizeRunes(textutil.FirstLine(reason), 160), "Sign in again so chats and runs can continue.")
 	h.notifyDevices(pushMessage{
 		Category: PushWaiting,
 		Title:    label + " needs reauthorization",
@@ -237,7 +238,7 @@ func (h *Hub) pushCredentialExpiring(profileID, provider, name string, expiresAt
 	h.pushedQuestions.credWarned[key] = now
 	h.pushedQuestions.mu.Unlock()
 
-	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
+	label := cmp.Or(strings.TrimSpace(name), providerAgentName(provider))
 	title, body := label+" sign-in expired", "Sign in again so chats and runs can continue."
 	if rem := time.Until(expiresAt).Round(time.Minute); rem > 0 {
 		title, body = label+" sign-in expires soon", "Expires in "+rem.String()+". Reconnect soon to avoid interrupting sessions."

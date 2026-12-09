@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"strconv"
@@ -122,7 +123,7 @@ func (s *codexJobState) commandEnded(it codexRecItem) *protocol.AgentJob {
 	for i, j := range s.running {
 		if it.ProcessID != "" && j.taskID == it.ProcessID || j.taskID == "" && j.cmd == script {
 			s.running = append(s.running[:i], s.running[i+1:]...)
-			return &protocol.AgentJob{ToolCallID: j.id, TaskID: cmpOr(j.taskID, it.ProcessID),
+			return &protocol.AgentJob{ToolCallID: j.id, TaskID: cmp.Or(j.taskID, it.ProcessID),
 				Status: codexJobStatus(it.Status, it.ExitCode), ExitCode: it.ExitCode}
 		}
 	}
@@ -214,7 +215,7 @@ func codexExecCommands(name, input string) []string {
 			Command []string `json:"command"`
 		}
 		if unmarshal([]byte(input), &a) == nil {
-			if s := strings.TrimSpace(cmpOr(a.Cmd, codexCommandLine(a.Command))); s != "" {
+			if s := strings.TrimSpace(cmp.Or(a.Cmd, codexCommandLine(a.Command))); s != "" {
 				cmds = append(cmds, s)
 			}
 		}

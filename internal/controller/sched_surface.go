@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -218,7 +219,7 @@ func (s *FleetService) migrateItem(ctx context.Context, item WorkItemInput) (Mig
 	res, err := s.MigrateTask(ctx, ref, MigrateRequest{To: to, Reason: strings.TrimSpace(item.Note)})
 	if err != nil {
 		if res.Stage != "" {
-			return MigrateSummary{}, fmt.Errorf("migration of %s failed at %s: %w; the old task is stopped, so migrate or requeue it again", cmpOr(res.TaskSID, ref), res.Stage, err)
+			return MigrateSummary{}, fmt.Errorf("migration of %s failed at %s: %w; the old task is stopped, so migrate or requeue it again", cmp.Or(res.TaskSID, ref), res.Stage, err)
 		}
 		return MigrateSummary{}, err
 	}
@@ -458,7 +459,7 @@ func (s *FleetService) PlacementRules(ctx context.Context, target string, all bo
 			return PlacementRules{}, err
 		}
 		rules = s.hub.placementRulesFor(ctx, sc)
-		out.Scope = &PlacementRuleScope{Project: cmpOr(sc.ProjectSID, sc.ProjectID), Repo: sc.Repo, Branch: sc.Branch, WorkKey: sc.WorkKey}
+		out.Scope = &PlacementRuleScope{Project: cmp.Or(sc.ProjectSID, sc.ProjectID), Repo: sc.Repo, Branch: sc.Branch, WorkKey: sc.WorkKey}
 	}
 	out.Rules = make([]PlacementRuleView, 0, len(rules))
 	for _, r := range rules {
@@ -494,7 +495,7 @@ func (s *FleetService) ruleScopeOf(ctx context.Context, target string) (placemen
 	}
 	repoID, branch := "", ""
 	if bs, bErr := s.store.ListIssueRepoBindings(ctx, tk.ID); bErr == nil && len(bs) > 0 {
-		repoID, branch = bs[0].RepoID, cmpOr(bs[0].TargetBranch, bs[0].BaseBranch)
+		repoID, branch = bs[0].RepoID, cmp.Or(bs[0].TargetBranch, bs[0].BaseBranch)
 	}
 	return s.hub.placementScopeOf(ctx, tk.ProjectID, repoID, "", branch, key), nil
 }

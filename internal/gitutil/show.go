@@ -2,6 +2,7 @@ package gitutil
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -56,7 +57,7 @@ func Ignored(ctx context.Context, dir, path string) (bool, error) {
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		return false, nil
 	}
-	return false, fmt.Errorf("git check-ignore %s: %s", path, cmpOr(strings.TrimSpace(stderr.String()), err.Error()))
+	return false, fmt.Errorf("git check-ignore %s: %s", path, cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
 }
 
 // ChangedUnder reports whether the checkout at dir differs from commit base anywhere

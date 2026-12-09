@@ -520,7 +520,7 @@ func copilotSubagentEvents(lines []byte, agentID, parentToolCallID string) []pro
 		case "assistant.message":
 			var text string
 			if unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
-				out = append(out, protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmpOr(d.MessageID, e.ID), Text: redactCut(text, claudeMessageMax), At: at})
+				out = append(out, protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmp.Or(d.MessageID, e.ID), Text: redactCut(text, claudeMessageMax), At: at})
 			}
 		case "tool.execution_start":
 			tc := copilotToolCall(d.ToolCallID, d.ToolName, d.ToolTitle, d.Arguments)

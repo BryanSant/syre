@@ -15,6 +15,7 @@
 package ghissues
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -106,8 +107,8 @@ func New(cfg Config, creds tracker.Credentials, hc *http.Client) (*Tracker, erro
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return nil, fmt.Errorf("github_issues tracker config needs repo as owner/name, not %q", cfg.Repo)
 	}
-	cfg.Host = forge.NormalizeHost(cmpOr(cfg.Host, "github.com"))
-	cfg.ReadyLabel = cmpOr(strings.TrimSpace(cfg.ReadyLabel), DefaultReadyLabel)
+	cfg.Host = forge.NormalizeHost(cmp.Or(cfg.Host, "github.com"))
+	cfg.ReadyLabel = cmp.Or(strings.TrimSpace(cfg.ReadyLabel), DefaultReadyLabel)
 	api := strings.TrimRight(strings.TrimSpace(cfg.APIURL), "/")
 	if api == "" {
 		api = forge.APIBaseFor("https", forge.GitHub, cfg.Host)
@@ -395,11 +396,4 @@ func (g *Tracker) claim(ctx context.Context, c *apiclient.Client, target string,
 		return is, fmt.Errorf("github: decode issue: %w", err)
 	}
 	return out, nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

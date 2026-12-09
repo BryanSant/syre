@@ -241,7 +241,7 @@ func (h *Hub) shellSessionInfoFor(ctx context.Context, a protocol.SessionActivit
 		if err != nil {
 			return in, false
 		}
-		in.title = firstNonEmpty(cs.Title, "chat "+cs.SID)
+		in.title = textutil.FirstNonBlank(cs.Title, "chat "+cs.SID)
 		in.workerID, in.keep = cs.WorkerID, cs.Keep
 		in.canAsk = cs.Backend == store.ChatBackendAgent && cs.Status != protocol.ChatStatusSuspended
 		in.projectID = h.projectForPath(ctx, cs.WorkerID, cs.Cwd)
@@ -251,12 +251,12 @@ func (h *Hub) shellSessionInfoFor(ctx context.Context, a protocol.SessionActivit
 	if err != nil {
 		return in, false
 	}
-	in.title = firstNonEmpty(t.Title, textutil.Clip(textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), 80), "task "+t.SID)
+	in.title = textutil.FirstNonBlank(t.Title, textutil.Clip(textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), 80), "task "+t.SID)
 	in.workerID, in.keep = t.WorkerID, t.Keep
 	in.canAsk = !protocol.IsTerminalTaskStatus(t.Status) && t.Status != protocol.TaskStatusSuspended
 	in.projectID = t.ProjectID
 	if in.projectID == "" {
-		in.projectID = h.projectForPath(ctx, t.WorkerID, firstNonEmpty(t.EffectiveDir, t.Workdir))
+		in.projectID = h.projectForPath(ctx, t.WorkerID, textutil.FirstNonBlank(t.EffectiveDir, t.Workdir))
 	}
 	return in, true
 }
@@ -428,7 +428,7 @@ func (h *Hub) raiseShellReminder(a protocol.SessionActivity, info shellSessionIn
 		return
 	}
 	r := ShellReminder{
-		ID: key, TaskID: a.TaskID, ChatID: a.ChatID, WorkerID: firstNonEmpty(a.WorkerID, info.workerID),
+		ID: key, TaskID: a.TaskID, ChatID: a.ChatID, WorkerID: textutil.FirstNonBlank(a.WorkerID, info.workerID),
 		Title: shellsTitle(len(shells), info.title), SessionTitle: info.title,
 		Shells: len(shells), ShellList: shells, IdleSince: since.UTC(), CanAsk: info.canAsk,
 		Mode: mode, Note: note, CreatedAt: now.UTC(),

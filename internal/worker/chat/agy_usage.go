@@ -5,6 +5,7 @@ package chat
 // (agy ≥ 1.5). Each model group has a weekly and a 5-hour bucket with the fraction left.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -144,7 +145,7 @@ func copilotUsage(_ context.Context, acct Account) acpUsage {
 			rl.State = protocol.RateLimitExhausted
 		}
 		out = append(out, rl)
-		plan = cmpOrString(plan, q.Plan)
+		plan = cmp.Or(plan, q.Plan)
 	}
 	if len(out) == 0 {
 		return acpUsage{Note: "Copilot hasn't cached its plan yet: it shows after a Copilot session"}

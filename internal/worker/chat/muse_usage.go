@@ -14,6 +14,7 @@ package chat
 // bare.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -48,7 +49,7 @@ type museUsageOut struct {
 // museUsage runs `muse usage --json` with the account's env. "Not signed in" and "nothing
 // observed yet" are notes, not errors.
 func museUsage(ctx context.Context, acct Account) acpUsage {
-	bin := cmpOrString(acct.Binary, "muse")
+	bin := cmp.Or(acct.Binary, "muse")
 	args := append(append([]string(nil), acct.ArgsPrefix...), "usage", "--json")
 	out, errOut, code, err := RunQuickBoth(ctx, "", bin, args, acct.Env, 10*time.Second)
 	if err != nil {
@@ -85,9 +86,9 @@ func parseMuseUsage(raw []byte) (acpUsage, error) {
 		case "not_logged_in", "logged_out", "unauthenticated":
 			return acpUsage{Note: "Not signed in to Muse"}, nil
 		}
-		return acpUsage{Note: cmpOrString(o.Hint, "Muse reported no usage: "+o.Reason)}, nil
+		return acpUsage{Note: cmp.Or(o.Hint, "Muse reported no usage: "+o.Reason)}, nil
 	}
-	u := acpUsage{Plan: cmpOrString(sub.TierName, sub.Tier)}
+	u := acpUsage{Plan: cmp.Or(sub.TierName, sub.Tier)}
 	add := func(window string, b museUsageBlock) {
 		if b.UsedPercent == nil {
 			return

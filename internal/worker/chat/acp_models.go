@@ -8,6 +8,7 @@ package chat
 //     variants are grouped into one model and effort is switched by set_model on the variant.
 
 import (
+	"cmp"
 	"regexp"
 	"sort"
 	"strings"
@@ -238,7 +239,7 @@ func buildConfigCatalog(res *acpSessionResult) acpCatalog {
 	cur := opt.current()
 	for _, v := range opt.Options {
 		e := acpModelEntry{
-			Model:       protocol.AgentModel{ID: v.Value, DisplayName: cmpOrString(v.Name, v.Value), Description: v.Description},
+			Model:       protocol.AgentModel{ID: v.Value, DisplayName: cmp.Or(v.Name, v.Value), Description: v.Description},
 			Variants:    map[string]string{"": v.Value},
 			FixedEffort: true,
 		}

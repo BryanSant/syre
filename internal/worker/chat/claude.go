@@ -12,6 +12,7 @@ package chat
 // `can_use_tool`, answered by a `control_response` carrying {behavior: allow|deny}.
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -1130,7 +1131,7 @@ func (s *claudeSession) handle(l *claudeLine) {
 	case "rate_limit_event":
 		s.handleRateLimit(l)
 	case "ai-title", "custom-title":
-		if title := strings.TrimSpace(firstNonEmpty(l.CustomTitle, l.AITitle, l.Title)); title != "" {
+		if title := strings.TrimSpace(cmp.Or(l.CustomTitle, l.AITitle, l.Title)); title != "" {
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTitle, TurnID: s.turnID(), Text: textutil.EllipsizeBytes(title, 200)})
 		}
 	}
@@ -1208,7 +1209,7 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 	if s.turn != nil {
 		tid = s.turn.id
 	}
-	st := firstNonEmpty(ev.Status, ev.Patch.Status)
+	st := cmp.Or(ev.Status, ev.Patch.Status)
 	if l.Subtype == "task_started" && ev.TaskType == "local_bash" || l.Subtype != "task_started" && s.shellTasks[ev.TaskID] != "" {
 		job := s.shellTaskJob(l.Subtype, ev.TaskID, ev.ToolUseID, ev.Description, st, ev.Summary, ev.OutputFile)
 		s.mu.Unlock()
@@ -1283,7 +1284,7 @@ func (s *claudeSession) shellTaskJob(subtype, taskID, toolUseID, desc, status, s
 	}
 	switch {
 	case subtype == "task_started":
-		s.shellTasks[taskID] = cmpOr(id, taskID)
+		s.shellTasks[taskID] = cmp.Or(id, taskID)
 		return &protocol.AgentJob{ToolCallID: id, TaskID: taskID, Kind: protocol.JobShell, Command: textutil.EllipsizeBytes(desc, 2000),
 			Background: true, Status: protocol.JobRunning, OutputFile: outputFile}
 	case !taskEnded(status):
@@ -1308,13 +1309,6 @@ func (s *claudeSession) shellTaskJob(subtype, taskID, toolUseID, desc, status, s
 		j.Status = protocol.JobDone
 	}
 	return j
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func (s *claudeSession) handleStreamEvent(l *claudeLine) {

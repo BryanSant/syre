@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"io"
@@ -254,9 +255,9 @@ func (c *CodexSource) metaOf(path string) codexMeta {
 		switch r.Type {
 		case "session_meta", "turn_context":
 			if unmarshal(r.Payload, &p) == nil {
-				m.cwd = cmpOr(m.cwd, p.Cwd)
-				m.model = cmpOr(m.model, p.Model)
-				m.parent = cmpOr(m.parent, cmpOr(p.ParentThreadID, p.Source.Subagent.ThreadSpawn.ParentThreadID))
+				m.cwd = cmp.Or(m.cwd, p.Cwd)
+				m.model = cmp.Or(m.model, p.Model)
+				m.parent = cmp.Or(m.parent, cmp.Or(p.ParentThreadID, p.Source.Subagent.ThreadSpawn.ParentThreadID))
 			}
 		}
 		if m.cwd != "" && m.model != "" {
@@ -273,13 +274,6 @@ func (c *CodexSource) metaOf(path string) codexMeta {
 	c.meta.put(path, m)
 	c.mu.Unlock()
 	return m
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // Read implements Source.
@@ -547,7 +541,7 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 		at := r.Timestamp
 		switch r.Type {
 		case "turn_context":
-			model = cmpOr(p.Model, model)
+			model = cmp.Or(p.Model, model)
 		case "event_msg":
 			switch p.Type {
 			case "task_started":
@@ -595,7 +589,7 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 					continue
 				}
 				working(at)
-				input := cmpOr(p.Input, p.Arguments)
+				input := cmp.Or(p.Input, p.Arguments)
 				if p.Name == "update_plan" {
 					if plan := codexPlan(input); plan != nil {
 						add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)

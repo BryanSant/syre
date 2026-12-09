@@ -1150,7 +1150,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 
 	case WorkActionUngroup:
 		for _, item := range in.Items {
-			g, err := s.hub.findGroup(ctx, cmpOr(strings.TrimSpace(item.ID), strings.TrimSpace(item.Title)))
+			g, err := s.hub.findGroup(ctx, cmp.Or(strings.TrimSpace(item.ID), strings.TrimSpace(item.Title)))
 			if err != nil {
 				return out, err
 			}

@@ -136,7 +136,7 @@ func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID, decisio
 	cause := causeFrom(ctx)
 	now := h.deliveryClock()
 	cur, err := h.saveReview(ctx, t.ID, "", func(r *store.Review) {
-		r.Decision, r.Note, r.DecidedBy, r.DecidedAt = decision, note, firstNonEmpty(cause.ActorID, cause.Actor), &now
+		r.Decision, r.Note, r.DecidedBy, r.DecidedAt = decision, note, textutil.FirstNonBlank(cause.ActorID, cause.Actor), &now
 		r.FollowUpTaskID = ""
 	})
 	if err != nil {
@@ -281,14 +281,14 @@ func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Tas
 	if svc == nil {
 		return "", "", "", errors.New("no dispatcher")
 	}
-	title := firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200))
+	title := textutil.FirstNonBlank(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200))
 	follow, err := svc.DispatchTask(ctx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: t.WorkerID},
 		Agent:          t.Agent,
 		Model:          t.Model,
 		ProjectID:      t.ProjectID,
 		RepoID:         t.RepoID,
-		RepoPath:       firstNonEmpty(t.EffectiveDir, t.Workdir),
+		RepoPath:       textutil.FirstNonBlank(t.EffectiveDir, t.Workdir),
 		Branch:         t.Branch,
 		Title:          textutil.Clip("Changes: "+title, 80),
 		Prompt:         changeRequestPrompt(t, note),
@@ -340,7 +340,7 @@ func (h *Hub) workChat(ctx context.Context, t store.Task) (store.ChatSession, bo
 // changes to finished work.
 func changeRequestPrompt(t store.Task, note string) string {
 	return strings.Join([]string{
-		fmt.Sprintf("Changes requested on %s (%q):", t.SID, firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200))),
+		fmt.Sprintf("Changes requested on %s (%q):", t.SID, textutil.FirstNonBlank(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200))),
 		strings.TrimSpace(note),
 		"",
 		"The original task was:",
@@ -383,7 +383,7 @@ func (h *Hub) TaskAcceptance(ctx context.Context, t store.Task) Acceptance {
 				}
 			}
 			if len(items) > 0 {
-				return Acceptance{Source: "issue", IssueID: t.IssueID, IssueTitle: firstNonEmpty(t.IssueTitle, tk.Title), Items: items}
+				return Acceptance{Source: "issue", IssueID: t.IssueID, IssueTitle: textutil.FirstNonBlank(t.IssueTitle, tk.Title), Items: items}
 			}
 		}
 	}

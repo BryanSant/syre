@@ -131,3 +131,12 @@ func TestLogTailOfOutput(t *testing.T) {
 		t.Fatalf("tail without a line = %q", got)
 	}
 }
+
+func TestFirstNonBlank(t *testing.T) {
+	if got := FirstNonBlank("", " \n", " x ", "y"); got != " x " {
+		t.Errorf("FirstNonBlank = %q", got)
+	}
+	if got := FirstNonBlank(" ", ""); got != "" {
+		t.Errorf("FirstNonBlank all blank = %q", got)
+	}
+}

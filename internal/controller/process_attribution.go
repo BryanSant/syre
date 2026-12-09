@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -173,7 +174,7 @@ func (h *Hub) attributeProcessExit(ctx context.Context, workerID string, p proto
 	}
 	cause := store.Cause{Actor: store.ActorUser, Source: store.SourceSSH, Confidence: store.ConfidenceLikely}
 	meta["ssh_tty"], meta["ssh_last_input"] = typed.TTY, typed.LastInput
-	summary := fmt.Sprintf("The user likely stopped %s on %s over SSH (%s had input when it exited; not a Syre terminal or an agent)", what, where, cmpOr(typed.TTY, "a terminal"))
+	summary := fmt.Sprintf("The user likely stopped %s on %s over SSH (%s had input when it exited; not a Syre terminal or an agent)", what, where, cmp.Or(typed.TTY, "a terminal"))
 	defer h.beginDeliveryBatch()()
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindAction, Action: "process_exit", Cause: cause, WorkerID: workerID, CreatedAt: p.Before,

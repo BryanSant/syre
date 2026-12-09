@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -201,7 +202,7 @@ func (h *Hub) previousAttemptLesson(ctx context.Context, issueID string) string 
 	if last == nil || last.FailureCategory != protocol.ErrKindStalled {
 		return ""
 	}
-	return textutil.Clip(cmpOr(last.Detail, "it stalled: no progress through Syre's notes"), 240)
+	return textutil.Clip(cmp.Or(last.Detail, "it stalled: no progress through Syre's notes"), 240)
 }
 
 func (h *Hub) workerWorkdirRoot(ctx context.Context, workerID string) string {

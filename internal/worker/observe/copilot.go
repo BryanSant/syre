@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -367,12 +368,12 @@ type copilotPermission struct {
 
 // waiting says what the prompt waits for: "approve shell: make clean".
 func (p *copilotPermission) waiting() string {
-	what := cmpOr(p.FullCommandText, cmpOr(p.FileName, cmpOr(p.Path, p.URL)))
+	what := cmp.Or(p.FullCommandText, cmp.Or(p.FileName, cmp.Or(p.Path, p.URL)))
 	if what == "" && p.ServerName != "" {
-		what = p.ServerName + "/" + cmpOr(p.ToolTitle, p.ToolName)
+		what = p.ServerName + "/" + cmp.Or(p.ToolTitle, p.ToolName)
 	}
-	what = cmpOr(what, cmpOr(p.ToolTitle, p.Intention))
-	w := "approve " + cmpOr(p.Kind, "tool")
+	what = cmp.Or(what, cmp.Or(p.ToolTitle, p.Intention))
+	w := "approve " + cmp.Or(p.Kind, "tool")
 	if what != "" {
 		w += ": " + what
 	}
@@ -389,22 +390,22 @@ func (p *copilotPermission) elicitation(id string) *protocol.AgentElicitation {
 		name, title = "bash", "Run a shell command"
 		args["command"] = p.FullCommandText
 	case "write":
-		name, title = "edit", "Write "+cmpOr(p.FileName, p.Path)
-		args["path"] = cmpOr(p.FileName, p.Path)
+		name, title = "edit", "Write "+cmp.Or(p.FileName, p.Path)
+		args["path"] = cmp.Or(p.FileName, p.Path)
 	case "read":
-		name, title = "view", "Read "+cmpOr(p.Path, p.FileName)
-		args["path"] = cmpOr(p.Path, p.FileName)
+		name, title = "view", "Read "+cmp.Or(p.Path, p.FileName)
+		args["path"] = cmp.Or(p.Path, p.FileName)
 	case "url":
 		name, title = "web_fetch", "Fetch "+p.URL
 		args["url"] = p.URL
 	case "mcp":
-		name = cmpOr(p.ToolName, p.ToolTitle)
-		title = "Use " + p.ServerName + "/" + cmpOr(p.ToolTitle, p.ToolName)
+		name = cmp.Or(p.ToolName, p.ToolTitle)
+		title = "Use " + p.ServerName + "/" + cmp.Or(p.ToolTitle, p.ToolName)
 	default:
-		name, title = cmpOr(p.ToolName, p.Kind), "Approve "+cmpOr(p.Kind, "tool")
+		name, title = cmp.Or(p.ToolName, p.Kind), "Approve "+cmp.Or(p.Kind, "tool")
 	}
 	raw, _ := json.Marshal(args)
-	callID := cmpOr(p.ToolCallID, id)
+	callID := cmp.Or(p.ToolCallID, id)
 	tc := copilotToolCall(callID, name, "", raw)
 	tc.Status = protocol.ToolPending
 	if len(args) == 0 {
@@ -434,7 +435,7 @@ func copilotPromptTool(name string, args jsontext.Value) string {
 	var w, what string
 	switch name {
 	case "ask_user":
-		w, what = "answer", cmpOr(a.Message, a.Question)
+		w, what = "answer", cmp.Or(a.Message, a.Question)
 	case "exit_plan_mode":
 		w, what = "approve plan", a.Summary
 	default:
@@ -475,7 +476,7 @@ func copilotShellExitCode(s string) (int, bool) {
 
 // copilotToolCall describes a tool call from its name and arguments.
 func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.AgentToolCall {
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: cmpOr(title, name),
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: cmp.Or(title, name),
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		Command     string `json:"command"`
@@ -644,7 +645,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 				model = d.NewModel
 			}
 		case "session.auto_mode_resolved":
-			model = cmpOr(d.ChosenModel, model)
+			model = cmp.Or(d.ChosenModel, model)
 		case "user.message":
 			var text string
 			if unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
@@ -656,7 +657,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			set(protocol.ChatStatusWorking, at)
 			final = false
 		case "assistant.message":
-			model = cmpOr(d.Model, model)
+			model = cmp.Or(d.Model, model)
 			if e.AgentID == "" && strings.TrimSpace(d.ReasoningText) != "" {
 				set(protocol.ChatStatusWorking, at)
 				add(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: redactCut(d.ReasoningText, claudeMessageMax)}, at)
@@ -664,7 +665,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			var text string
 			if unmarshal(d.Content, &text) == nil && strings.TrimSpace(text) != "" {
 				set(protocol.ChatStatusWorking, at)
-				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmpOr(d.MessageID, e.ID), Text: redactCut(text, claudeMessageMax)}, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmp.Or(d.MessageID, e.ID), Text: redactCut(text, claudeMessageMax)}, at)
 			}
 			final = len(d.ToolRequests) == 0
 		case "tool.execution_start":

@@ -7,6 +7,7 @@ package chat
 // and says why in usage_note; it never reports 0%.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -72,7 +73,7 @@ func (e *acpEngine) withUsage(ctx context.Context, acct Account, key string, res
 		case u.Err != nil:
 			ent.note = u.Err.Error()
 		default:
-			ent.note = cmpOrString(u.Note, "no usage reported")
+			ent.note = cmp.Or(u.Note, "no usage reported")
 		}
 	}
 	if len(ent.last.Windows) == 0 {
@@ -91,13 +92,6 @@ func (e *acpEngine) withUsage(ctx context.Context, acct Account, key string, res
 		res.UsageNote = "As of " + ent.good.Local().Format("15:04") + ": " + ent.note
 	}
 	return res
-}
-
-func cmpOrString(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // --- vendor HTTP calls ---------------------------------------------------------------

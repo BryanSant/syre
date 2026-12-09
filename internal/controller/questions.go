@@ -428,15 +428,15 @@ func answerNoteText(q store.Question) string {
 		if q.Delegation != nil {
 			switch q.Delegation.Source {
 			case QuestionAnswerSourceRecommendation:
-				prev = fmt.Sprintf(" Syre had auto-answered %q;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+				prev = fmt.Sprintf(" Syre had auto-answered %q;", textutil.FirstNonBlank(q.Delegation.Label, q.Delegation.Text))
 			case QuestionAnswerSourceAutoPermission:
-				prev = fmt.Sprintf(" Auto mode had approved %q;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+				prev = fmt.Sprintf(" Auto mode had approved %q;", textutil.FirstNonBlank(q.Delegation.Label, q.Delegation.Text))
 			default:
-				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", textutil.FirstNonBlank(q.Delegation.Label, q.Delegation.Text))
 			}
 		}
 		s := fmt.Sprintf("Checkout reverted to pre-decision checkpoint (%s) for question %s (%q).%s The user now answers %s.",
-			firstNonEmpty(shortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, textutil.Clip(q.Prompt, 200), prev, answerChoiceText(a))
+			textutil.FirstNonBlank(shortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, textutil.Clip(q.Prompt, 200), prev, answerChoiceText(a))
 		if a.Summary != "" {
 			s += " Side conversation: " + a.Summary
 		}
@@ -446,9 +446,9 @@ func answerNoteText(q store.Question) string {
 		prev := ""
 		if q.Delegation != nil {
 			if q.Delegation.Source == QuestionAnswerSourceRecommendation {
-				prev = fmt.Sprintf(" Syre had auto-answered %q;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+				prev = fmt.Sprintf(" Syre had auto-answered %q;", textutil.FirstNonBlank(q.Delegation.Label, q.Delegation.Text))
 			} else {
-				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
+				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", textutil.FirstNonBlank(q.Delegation.Label, q.Delegation.Text))
 			}
 		}
 		s := fmt.Sprintf("Correction to your question %s (%q):%s the user overrides it with %s.", q.SID, textutil.Clip(q.Prompt, 200), prev, answerChoiceText(a))
@@ -459,15 +459,6 @@ func answerNoteText(q store.Question) string {
 	}
 	return fmt.Sprintf("Answer to your earlier question %s (%q): %s Continue with this answer; don't ask it again.",
 		q.SID, textutil.Clip(q.Prompt, 200), answerResultText(q))
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // normalizedPrompt is the dedupe key of a question: prompt and option labels, folded.
@@ -635,7 +626,7 @@ func (h *Hub) askUserWait(ctx context.Context, chatID string, raw askUserInput) 
 	case "superseded":
 		return "This call was replaced by a newer identical question; the answer goes there.", "", nil
 	case "cancelled":
-		return "no answer: " + firstNonEmpty(ans.text, "the question was cancelled"), "", nil
+		return "no answer: " + textutil.FirstNonBlank(ans.text, "the question was cancelled"), "", nil
 	}
 	// The agent stops waiting (timeout, its MCP client gave up, hub shutdown): the
 	// question stays open, and an answer that arrived in the meantime is returned now.
@@ -821,7 +812,7 @@ func (h *Hub) downstreamBlockedIssues(ctx context.Context, issueID string) []str
 			if tk.Status == store.IssueStatusDone || tk.Status == store.IssueStatusCanceled {
 				continue
 			}
-			label := "issue " + firstNonEmpty(tk.SID, tk.ID)
+			label := "issue " + textutil.FirstNonBlank(tk.SID, tk.ID)
 			if !seenLabel[label] {
 				seenLabel[label] = true
 				out = append(out, label)
@@ -1888,7 +1879,7 @@ func (v *viewContext) load(ctx context.Context) {
 		}
 	}
 	for _, a := range v.h.fleetAccounts(ctx) {
-		v.accounts[a.ID] = firstNonEmpty(a.Label, a.ID)
+		v.accounts[a.ID] = textutil.FirstNonBlank(a.Label, a.ID)
 	}
 }
 
@@ -1908,7 +1899,7 @@ func (v *viewContext) accountLabel(accountID, agent string) string {
 	if l := v.accounts[accountID]; l != "" {
 		return l
 	}
-	return firstNonEmpty(accountID, agent)
+	return textutil.FirstNonBlank(accountID, agent)
 }
 
 func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question, withMessages bool) QuestionView {

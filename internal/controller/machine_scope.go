@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -75,14 +76,14 @@ func (h *Hub) resolveScope(ctx context.Context, t store.MachineTarget) machineSc
 	}
 	switch t.Kind {
 	case store.TargetMachine:
-		sc.label = cmpOr(names[t.ID], t.ID)
+		sc.label = cmp.Or(names[t.ID], t.ID)
 	case store.TargetMachines:
 		sc.label = fmt.Sprintf("%d machines", len(t.IDs))
 		if len(t.IDs) == 1 {
-			sc.label = cmpOr(names[t.IDs[0]], t.IDs[0])
+			sc.label = cmp.Or(names[t.IDs[0]], t.IDs[0])
 		}
 	case store.TargetGroup:
-		sc.label = "group " + cmpOr(groupName, "(deleted)")
+		sc.label = "group " + cmp.Or(groupName, "(deleted)")
 	case store.TargetLabel:
 		sc.label = "label " + t.Label
 	}
@@ -367,12 +368,12 @@ func (h *Hub) scopeSummary(ctx context.Context, workers []WorkerStatusView) (gro
 	nameList := func(ids []string) string {
 		out := make([]string, 0, len(ids))
 		for _, id := range ids {
-			out = append(out, cmpOr(names[id], id))
+			out = append(out, cmp.Or(names[id], id))
 		}
 		return strings.Join(out, ", ")
 	}
 	for _, g := range h.machineGroups(ctx) {
-		groups = append(groups, g.Name+": "+cmpOr(nameList(g.WorkerIDs), "(empty)"))
+		groups = append(groups, g.Name+": "+cmp.Or(nameList(g.WorkerIDs), "(empty)"))
 	}
 	if o, ok := chatOriginFrom(ctx); ok && o.orchestrator {
 		sc := h.scopeOfChat(ctx, o.id)
@@ -385,7 +386,7 @@ func (h *Hub) scopeSummary(ctx context.Context, workers []WorkerStatusView) (gro
 				in = append(in, w.ID)
 			}
 		}
-		scope = fmt.Sprintf("%s: %s. Work goes only to these machines; the user changes them in the chat.", sc.label, cmpOr(nameList(in), "no machines"))
+		scope = fmt.Sprintf("%s: %s. Work goes only to these machines; the user changes them in the chat.", sc.label, cmp.Or(nameList(in), "no machines"))
 	}
 	return groups, scope
 }

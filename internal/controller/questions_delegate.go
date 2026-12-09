@@ -406,7 +406,7 @@ func (h *Hub) autoAnswerByRecommendation(ctx context.Context, q store.Question, 
 	if rec == nil {
 		return q, false
 	}
-	rationale := firstNonEmpty(strings.TrimSpace(q.Rationale), "Auto-answered with the asking agent's recommended option.")
+	rationale := textutil.FirstNonBlank(strings.TrimSpace(q.Rationale), "Auto-answered with the asking agent's recommended option.")
 	cause := store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}
 	now := time.Now().UTC()
 
@@ -785,15 +785,15 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 	cause := causeFrom(ctx)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: cause, WorkerID: q.WorkerID, ChatID: q.ChatID,
-		Summary:  fmt.Sprintf("The orchestrator decided question %s (%s): %q because %s", q.SID, textutil.Clip(q.Prompt, 100), firstNonEmpty(d.Label, d.Text), textutil.Clip(d.Rationale, 200)),
+		Summary:  fmt.Sprintf("The orchestrator decided question %s (%s): %q because %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.FirstNonBlank(d.Label, d.Text), textutil.Clip(d.Rationale, 200)),
 		MetaJSON: auditMeta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID}),
 	})
 	if grace <= 0 {
 		h.deliverDelegation(ctx, q.ID)
-		return fmt.Sprintf("Recorded and committed immediately: %q for %s.", firstNonEmpty(d.Label, d.Text), q.SID), nil
+		return fmt.Sprintf("Recorded and committed immediately: %q for %s.", textutil.FirstNonBlank(d.Label, d.Text), q.SID), nil
 	}
 	h.scheduleDelegationDelivery(q.ID, grace)
-	return fmt.Sprintf("Recorded: %q for %s. The user sees your rationale and can override it; it reaches the asking agent in %s otherwise.", firstNonEmpty(d.Label, d.Text), q.SID, grace.Round(time.Second)), nil
+	return fmt.Sprintf("Recorded: %q for %s. The user sees your rationale and can override it; it reaches the asking agent in %s otherwise.", textutil.FirstNonBlank(d.Label, d.Text), q.SID, grace.Round(time.Second)), nil
 }
 
 // escalateQuestionInput is the orchestrator's escalate_to_human MCP tool input.

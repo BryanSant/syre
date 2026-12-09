@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Mandatory self-update (SYR-6CE34). The hub finds a newer release on syre.dev (the
@@ -309,7 +310,7 @@ func (u *updateMgr) setSettings(ctx context.Context, st UpdateSettings) error {
 // hubUpdatable says whether this hub can install a release itself ("" when it can).
 func (u *updateMgr) hubUnsupported() string {
 	if !release.Updatable(u.h.version) {
-		return "This hub is a development build (" + cmpOrDev(u.h.version) + "); update it from source."
+		return "This hub is a development build (" + textutil.FirstNonBlank(u.h.version, "dev") + "); update it from source."
 	}
 	exe, err := u.exe()
 	if err != nil {
@@ -319,13 +320,6 @@ func (u *updateMgr) hubUnsupported() string {
 		return pkg.Manager + " installed Syre; update it with " + pkg.Hint() + "."
 	}
 	return ""
-}
-
-func cmpOrDev(v string) string {
-	if strings.TrimSpace(v) == "" {
-		return "dev"
-	}
-	return v
 }
 
 // Status returns the current update status.
@@ -398,7 +392,7 @@ func (u *updateMgr) releaseClient() *release.Client {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.client == nil {
-		u.client = release.NewClient("syre-hub/" + cmpOrDev(u.h.version))
+		u.client = release.NewClient("syre-hub/" + textutil.FirstNonBlank(u.h.version, "dev"))
 	}
 	return u.client
 }
@@ -1318,7 +1312,7 @@ func interruptNote(a protocol.SessionActivity, version string, at time.Time, mac
 		if j.Finished() {
 			continue
 		}
-		label := strings.TrimSpace(cmpStr(j.Title, cmpStr(j.Command, j.ID)))
+		label := strings.TrimSpace(textutil.FirstNonBlank(j.Title, j.Command, j.ID))
 		if j.Kind == protocol.NodeServer {
 			continue
 		}
@@ -1336,13 +1330,6 @@ func interruptNote(a protocol.SessionActivity, version string, at time.Time, mac
 	}
 	b.WriteString(" Check the working tree and any partial results, then continue where you left off.")
 	return b.String()
-}
-
-func cmpStr(a, b string) string {
-	if strings.TrimSpace(a) != "" {
-		return a
-	}
-	return b
 }
 
 func quoteList(items []string) string {

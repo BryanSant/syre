@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -117,7 +118,7 @@ func (h *Hub) pipelineNames(ctx context.Context) pipelineNameIndex {
 // node-01 12-06 14:02".
 func pipelineRunLine(r pipeline.Run, ix pipelineNameIndex) string {
 	var b strings.Builder
-	b.WriteString(r.SID + " " + cmpOr(ix.repos[r.RepoID], r.RepoID) + " " + pipelineAt(r) + " " + r.State)
+	b.WriteString(r.SID + " " + cmp.Or(ix.repos[r.RepoID], r.RepoID) + " " + pipelineAt(r) + " " + r.State)
 	if step := pipeline.FailingStep(r); step != "" && r.State == protocol.PipelineFailed {
 		b.WriteString(" (" + step + ")")
 	}

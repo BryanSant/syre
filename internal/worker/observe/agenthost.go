@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/hex"
@@ -331,7 +332,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 			}
 			if t := strings.TrimSpace(b.String()); t != "" {
 				set(protocol.ChatStatusWorking)
-				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmpOr(m.ID, m.BlobID), Text: redactCut(t, claudeMessageMax)})
+				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: cmp.Or(m.ID, m.BlobID), Text: redactCut(t, claudeMessageMax)})
 			}
 			// A batch that continues a turn starts with no status: its final step still
 			// ends the turn.
@@ -455,7 +456,7 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 		Description string `json:"description"`
 	}
 	_ = unmarshal(args, &a)
-	path := cmpOr(a.Path, cmpOr(a.FilePath, a.TargetFile))
+	path := cmp.Or(a.Path, cmp.Or(a.FilePath, a.TargetFile))
 	switch strings.ToLower(name) {
 	case "shell", "bash", "run_terminal_cmd":
 		tc.Kind = protocol.ToolExecute
@@ -476,7 +477,7 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 		}
 	case "grep", "glob", "codebase_search", "file_search", "list_dir", "ls":
 		tc.Kind = protocol.ToolSearch
-		if q := cmpOr(a.Pattern, a.Glob); q != "" {
+		if q := cmp.Or(a.Pattern, a.Glob); q != "" {
 			tc.Title = name + ": " + textutil.EllipsizeBytes(q, 120)
 		}
 	case "websearch", "web_search", "webfetch", "fetch":

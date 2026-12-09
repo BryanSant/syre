@@ -240,7 +240,7 @@ func (h *Hub) taskStatusActivity(t store.Task) {
 			a.Settlement = protocol.ExtractLastParagraph(t.Summary, protocol.MaxSettlementRunes)
 		}
 	case protocol.TaskStatusFailed:
-		a.State, a.Label = protocol.ActivityError, textutil.Clip(firstNonEmpty(textutil.EllipsizeBytes(textutil.FirstLine(t.Summary), 200), "Failed"), 160)
+		a.State, a.Label = protocol.ActivityError, textutil.Clip(textutil.FirstNonBlank(textutil.EllipsizeBytes(textutil.FirstLine(t.Summary), 200), "Failed"), 160)
 	default:
 		return
 	}
@@ -276,7 +276,7 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		a.State, a.Label = protocol.ActivityDone, protocol.ActivityReadyLabel
 	case protocol.ChatStatusIdle, protocol.ChatStatusDone:
 		a.State = protocol.ActivityDone
-		a.Settlement = protocol.ExtractLastParagraph(firstNonEmpty(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
+		a.Settlement = protocol.ExtractLastParagraph(textutil.FirstNonBlank(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
 	case protocol.ChatStatusFailed:
 		a.State, a.Label = protocol.ActivityError, p.Summary
 	case protocol.ChatStatusStarting, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
@@ -356,7 +356,7 @@ func (h *Hub) activityDir(a protocol.SessionActivity) string {
 			dir = cs.Cwd
 		}
 	} else if t, err := h.store.GetTask(ctx, a.TaskID); err == nil {
-		dir = firstNonEmpty(t.EffectiveDir, t.Workdir)
+		dir = textutil.FirstNonBlank(t.EffectiveDir, t.Workdir)
 	}
 	if dir != "" {
 		h.activity.mu.Lock()

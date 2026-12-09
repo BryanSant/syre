@@ -587,17 +587,17 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec.detail = "Checking for an update"
 	case protocol.AgentUpdateUpdating:
 		rec.state = FleetAgentUpdateUpdating
-		rec.detail = "Updating via " + cmpOr(string(st.Method), "CLI")
+		rec.detail = "Updating via " + cmp.Or(string(st.Method), "CLI")
 		if rec.version != "" {
-			rec.detail = "Installing " + rec.version + " via " + cmpOr(string(st.Method), "CLI")
+			rec.detail = "Installing " + rec.version + " via " + cmp.Or(string(st.Method), "CLI")
 		}
 	case protocol.AgentUpdateBusy:
 		rec.state = FleetAgentUpdateWaiting
-		rec.detail = "Waiting: " + cmpOr(st.Error, "the machine is running "+string(agent))
+		rec.detail = "Waiting: " + cmp.Or(st.Error, "the machine is running "+string(agent))
 		rec.notBefore = now.Add(agentUpdateBusyRetry)
 	case protocol.AgentUpdateUpdated:
 		rec.state = FleetAgentUpdateUpdated
-		rec.detail = "Updated " + cmpOr(st.OldVersion, "?") + " -> " + cmpOr(st.NewVersion, "latest")
+		rec.detail = "Updated " + cmp.Or(st.OldVersion, "?") + " -> " + cmp.Or(st.NewVersion, "latest")
 		rec.updatedAt = &now
 	case protocol.AgentUpdateUpToDate:
 		rec.state = FleetAgentUpdateUpToDate
@@ -605,7 +605,7 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec.updatedAt = &now
 	case protocol.AgentUpdatePinned:
 		rec.state = FleetAgentUpdatePinned
-		rec.detail = "Pinned to " + cmpOr(st.NewVersion, st.OldVersion)
+		rec.detail = "Pinned to " + cmp.Or(st.NewVersion, st.OldVersion)
 		rec.updatedAt = &now
 	case protocol.AgentUpdateUnsupported:
 		rec.state = FleetAgentUpdateUnsupported
@@ -615,8 +615,8 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec.detail = st.Error
 	case protocol.AgentUpdateRolledBack:
 		rec.state = FleetAgentUpdateRolledBack
-		rec.detail = "Rolled back to " + cmpOr(st.OldVersion, "the last known good version") +
-			" and pinned it on this machine: " + cmpOr(st.NewVersion, "the new version") + " " + cmpOr(st.Error, "failed its health check")
+		rec.detail = "Rolled back to " + cmp.Or(st.OldVersion, "the last known good version") +
+			" and pinned it on this machine: " + cmp.Or(st.NewVersion, "the new version") + " " + cmp.Or(st.Error, "failed its health check")
 		rec.newVersion = st.OldVersion
 		rec.updatedAt = &now
 		autoPin = true

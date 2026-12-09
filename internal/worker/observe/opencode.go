@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/jsontext"
@@ -454,7 +455,7 @@ func opencodeEvents(sessionID string, msgs []opencodeMessage, offset int64, st *
 				status(protocol.ChatStatusWorking, at)
 			}
 		case "assistant":
-			st.model = cmpOr(m.Data.ModelID, st.model)
+			st.model = cmp.Or(m.Data.ModelID, st.model)
 			done := m.Data.Time.Completed > 0
 			if done {
 				at = time.UnixMilli(m.Data.Time.Completed)
@@ -546,7 +547,7 @@ func opencodeParts(m opencodeMessage, done bool, st *opencodeReplay, add func(pr
 				tc.Status = protocol.ToolCompleted
 				out := p.State.Output
 				if p.State.Status == "error" {
-					tc.Status, out = protocol.ToolFailed, cmpOr(p.State.Error, out)
+					tc.Status, out = protocol.ToolFailed, cmp.Or(p.State.Error, out)
 				}
 				tc.Output = redactCut(out, chat.ClaudeOutputMax)
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)

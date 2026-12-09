@@ -6,6 +6,7 @@ package chat
 // in acp_agents.go.
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -469,19 +470,10 @@ func (s *acpSession) fork(ctx context.Context, conn *acpConn, id string, mcp []a
 	default:
 		return "", errors.New(s.ad.Label + " can't fork sessions")
 	}
-	if nid := firstNonEmptyStr(res.NewSessionID, res.SessionID); nid != "" {
+	if nid := cmp.Or(res.NewSessionID, res.SessionID); nid != "" {
 		return nid, nil
 	}
 	return "", &protocolError{msg: "fork returned no session id"}
-}
-
-func firstNonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // resume tries session/resume (no history replay) then session/load (replayed updates

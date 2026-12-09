@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -456,7 +457,7 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 			}
 		}
 	}
-	label := cmpOr(t.SID, t.ID)
+	label := cmp.Or(t.SID, t.ID)
 	summary := label + " → " + stateLabel
 	if title := textutil.Clip(t.Title, 40); title != "" {
 		summary += " (" + title + ")"

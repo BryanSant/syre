@@ -9,6 +9,7 @@ package chat
 // otherwise retries a 401 websocket several times before failing.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
@@ -385,7 +386,7 @@ func CodexRolloutLimits(raw []byte) []protocol.AgentRateLimit {
 	}
 	out := codexLimits(snap)
 	if r.LimitID != "" && r.LimitID != "codex" {
-		slug := codexLimitSlug(cmpOrStr(strings.TrimSpace(r.LimitName), r.LimitID))
+		slug := codexLimitSlug(cmp.Or(strings.TrimSpace(r.LimitName), r.LimitID))
 		for i := range out {
 			out[i].Window += "_" + slug
 		}
@@ -1314,7 +1315,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		if unmarshal(params, &n) != nil {
 			return
 		}
-		title := strings.TrimSpace(firstNonEmpty(n.ThreadName, n.Name, n.Title))
+		title := strings.TrimSpace(cmp.Or(n.ThreadName, n.Name, n.Title))
 		if title == "" {
 			return
 		}

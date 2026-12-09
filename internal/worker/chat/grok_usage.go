@@ -9,6 +9,7 @@ package chat
 // refreshes a token: the grok CLI owns it.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -80,7 +81,7 @@ func grokUsage(ctx context.Context, acct Account) acpUsage {
 		u, _ := cursorConnectUsage(ctx, Account{ID: "grok-" + acct.ID}, login.Key)
 		return u
 	}
-	base := strings.TrimRight(cmpOrString(acct.Env["GROK_CLI_CHAT_PROXY_BASE_URL"], cmpOrString(os.Getenv("GROK_CLI_CHAT_PROXY_BASE_URL"), grokDefaultProxy)), "/")
+	base := strings.TrimRight(cmp.Or(acct.Env["GROK_CLI_CHAT_PROXY_BASE_URL"], cmp.Or(os.Getenv("GROK_CLI_CHAT_PROXY_BASE_URL"), grokDefaultProxy)), "/")
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+login.Key)
 	h.Set("X-XAI-Token-Auth", "xai-grok-cli")
@@ -174,7 +175,7 @@ func parseGrokBilling(raw []byte) (acpUsage, bool) {
 			case strings.Contains(b.CurrentPeriod.Type, "DAY") && !strings.Contains(b.CurrentPeriod.Type, "WEEK"):
 				window = "daily"
 			}
-			end = cmpOrString(b.CurrentPeriod.End, end)
+			end = cmp.Or(b.CurrentPeriod.End, end)
 		}
 		u.Windows = []protocol.AgentRateLimit{grokWindow(window, "Credits", *b.CreditUsagePercent, resets(end))}
 		return u, true

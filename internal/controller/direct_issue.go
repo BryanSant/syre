@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -186,7 +187,7 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 			}
 		}
 		repoID = b.RepoID
-		branch = cmpOr(b.TargetBranch, b.BaseBranch)
+		branch = cmp.Or(b.TargetBranch, b.BaseBranch)
 	} else if _, err := h.store.GetRepo(ctx, repoID); repoID != "" && err != nil {
 		repoID = ""
 	}

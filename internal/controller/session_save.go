@@ -359,7 +359,7 @@ func (s *Server) buildChatSaveMeta(ctx context.Context, cs store.ChatSession) se
 	}
 	if cs.WorkerID != "" {
 		if wk, err := s.store.GetWorker(ctx, cs.WorkerID); err == nil {
-			meta.Machine = firstNonEmpty(wk.Name, wk.SID, wk.ID)
+			meta.Machine = textutil.FirstNonBlank(wk.Name, wk.SID, wk.ID)
 		}
 	}
 	var projectID, repoID, issueID string
@@ -433,7 +433,7 @@ func (s *Server) buildTaskSaveMeta(ctx context.Context, t store.Task) sessionSav
 	}
 	if t.WorkerID != "" {
 		if wk, err := s.store.GetWorker(ctx, t.WorkerID); err == nil {
-			meta.Machine = firstNonEmpty(wk.Name, wk.SID, wk.ID)
+			meta.Machine = textutil.FirstNonBlank(wk.Name, wk.SID, wk.ID)
 		}
 	}
 	projectID := t.ProjectID

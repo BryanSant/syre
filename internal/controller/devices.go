@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -183,19 +184,12 @@ func (s *Server) mintCode(ctx context.Context, base, createdBy, ip, purpose stri
 		msg = "Created local launcher sign-in code " + rec.SID + " (syre open)"
 		link += "#launch" // the pairing page signs in without asking (see pair-view)
 	}
-	s.hub.recordAudit(withDefaultAuditActor(ctx, cmpOr(createdBy, "system"), auditSourceREST), store.AuditEvent{
+	s.hub.recordAudit(withDefaultAuditActor(ctx, cmp.Or(createdBy, "system"), auditSourceREST), store.AuditEvent{
 		Action:   AuditDevicePairCode,
 		Message:  msg,
 		MetaJSON: auditMeta(map[string]any{"code_sid": rec.SID, "expires_at": rec.ExpiresAt}),
 	})
 	return PairingCode{Code: code, SID: rec.SID, URL: link, ExpiresAt: rec.ExpiresAt, QR: qr}, nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // handleCreatePairingCode serves POST /api/pairing-codes: "Add a device" and `syre pair`.
@@ -601,7 +595,7 @@ func (s *Server) handleStartLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "authentication is off (--no-auth): no sign-in needed"})
 		return
 	}
-	kind := cmpOr(body.Kind, store.DeviceKindCLI)
+	kind := cmp.Or(body.Kind, store.DeviceKindCLI)
 	if kind != store.DeviceKindCLI && kind != store.DeviceKindMCP {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "kind must be cli or mcp"})
 		return
@@ -745,7 +739,7 @@ func (s *Server) handlePollLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "redeemed"})
 		return
 	}
-	s.hub.recordAudit(withAuditActor(r.Context(), cmpOr(rec.ApprovedBy, "system"), auditSourceCLI), store.AuditEvent{
+	s.hub.recordAudit(withAuditActor(r.Context(), cmp.Or(rec.ApprovedBy, "system"), auditSourceCLI), store.AuditEvent{
 		Action:   AuditDeviceLogin,
 		Message:  "Signed in " + d.Name + " (" + d.SID + ", " + d.Kind + ") with code " + rec.SID,
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "ip": ip}),

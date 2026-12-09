@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"strings"
 	"time"
@@ -90,8 +91,8 @@ func (c *chatState) recordSubagentEvent(ev protocol.AgentChatEvent, now time.Tim
 				TypeName     string `json:"TypeName"`
 			}
 			if json.Unmarshal([]byte(tc.Input), &in) == nil {
-				prompt := firstNonEmpty(in.Prompt, in.PromptCap)
-				agentType := firstNonEmpty(in.SubagentType, in.AgentType, in.TypeName)
+				prompt := cmp.Or(in.Prompt, in.PromptCap)
+				agentType := cmp.Or(in.SubagentType, in.AgentType, in.TypeName)
 				if prompt != "" || agentType != "" {
 					l := c.ensureSubLog(tc.ID, now)
 					if prompt != "" && l.prompt == "" {
@@ -208,8 +209,8 @@ func (m *Manager) ChatJobInfo(chatID, jobID string) ChatJobInfo {
 	info := ChatJobInfo{
 		Found:          true,
 		Agent:          c.opts.Agent,
-		AgentSessionID: firstNonEmpty(c.agentSessionID, c.opts.AgentSessionID),
-		Cwd:            firstNonEmpty(c.effectiveDir, c.opts.Cwd),
+		AgentSessionID: cmp.Or(c.agentSessionID, c.opts.AgentSessionID),
+		Cwd:            cmp.Or(c.effectiveDir, c.opts.Cwd),
 		OutputFile:     c.jobOutputs[jobID],
 	}
 	if l := c.subLogs[jobID]; l != nil {

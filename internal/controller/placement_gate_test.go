@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -188,7 +189,7 @@ func TestPlacementGateWorkClassesByRole(t *testing.T) {
 				// A person's ask: admission and the in-use hold are for automatic work.
 				v := th.h.gate(ctx, &fleet, w, placementAsk{work: work, subject: work})
 				if runs := v.reason == ""; runs != want[m.id][i] {
-					t.Errorf("%s (%s) %s work: runs=%v (%q), want %v", m.id, cmpOr(m.role, "no policy"), work, runs, v.reason, want[m.id][i])
+					t.Errorf("%s (%s) %s work: runs=%v (%q), want %v", m.id, cmp.Or(m.role, "no policy"), work, runs, v.reason, want[m.id][i])
 				}
 			}
 		}

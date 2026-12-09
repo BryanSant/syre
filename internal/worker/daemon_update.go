@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/release"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // Self-update on the daemon (SYR-8S8HF, SYR-4NR3V). The hub sends worker.update with
@@ -180,7 +181,7 @@ func (d *Daemon) runUpdate(req protocol.WorkerUpdate) error {
 		return unsupportedErr(why)
 	}
 	if !release.Updatable(d.version) {
-		return unsupportedErr(fmt.Sprintf("this syred is a development build (%s); update it from source", cmpOr(d.version, "dev")))
+		return unsupportedErr(fmt.Sprintf("this syred is a development build (%s); update it from source", textutil.FirstNonBlank(d.version, "dev")))
 	}
 	// A validly signed older release is still older: a hub (compromised, or downgraded)
 	// cannot take this machine back to one with fixed bugs.
@@ -328,7 +329,7 @@ func (d *Daemon) confirmUpdateLoop(ctx context.Context) {
 	if rb, ok := selfupdate.TakeRollBack(d.updateRolledBackPath()); ok {
 		d.logger.Warn("an update did not start and was rolled back", "version", rb.Version, "reason", rb.Reason)
 		d.sendUpdateStatus(protocol.WorkerUpdateStatus{Version: rb.Version, State: protocol.UpdateStateFailed, RolledBack: true,
-			Error: "syred " + rb.Version + " did not start on this machine (" + rb.Reason + "); it was rolled back to " + cmpOr(d.version, "the previous version")})
+			Error: "syred " + rb.Version + " did not start on this machine (" + rb.Reason + "); it was rolled back to " + textutil.FirstNonBlank(d.version, "the previous version")})
 	}
 	t := time.NewTimer(updateConfirmAfter)
 	defer t.Stop()
@@ -357,13 +358,6 @@ func (d *Daemon) confirmUpdate() {
 // updateConfirmAfter is how long a freshly started syred runs before it confirms an
 // update (a variable for tests).
 var updateConfirmAfter = 15 * time.Second
-
-func cmpOr(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return v
-}
 
 // checkNewBinary runs `<bin> --version` and checks it names version: the binary runs on
 // this machine and is the release it claims to be.

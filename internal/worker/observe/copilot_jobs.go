@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -115,8 +116,8 @@ func copilotJobs(e copilotEvent, tools map[string]*protocol.AgentToolCall) []*pr
 	case "subagent.started":
 		if d.ToolCallID != "" {
 			return []*protocol.AgentJob{{ToolCallID: d.ToolCallID, TaskID: e.AgentID, Kind: protocol.JobAgent,
-				Title:     textutil.EllipsizeBytes(textutil.FirstLine(cmpOr(d.AgentDescription, d.AgentDisplayName)), 160),
-				AgentType: cmpOr(d.AgentType, d.AgentName), Background: d.ExecutionMode == "background",
+				Title:     textutil.EllipsizeBytes(textutil.FirstLine(cmp.Or(d.AgentDescription, d.AgentDisplayName)), 160),
+				AgentType: cmp.Or(d.AgentType, d.AgentName), Background: d.ExecutionMode == "background",
 				Status: protocol.JobRunning}}
 		}
 	case "subagent.completed", "subagent.failed":

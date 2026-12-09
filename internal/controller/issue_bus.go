@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -799,7 +800,7 @@ func (h *Hub) IssueNext(ctx context.Context, c IssueCaller, in IssueNextIn) (*Is
 		withinID = anc.ID
 	}
 
-	projFilter = cmpOr(projFilter, c.onlyProject())
+	projFilter = cmp.Or(projFilter, c.onlyProject())
 	all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projFilter})
 	if err != nil {
 		return nil, err

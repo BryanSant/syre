@@ -2,6 +2,7 @@ package gitutil
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -108,7 +109,7 @@ func CreateCheckout(ctx context.Context, s CheckoutSpec) (Checkout, error) {
 		_, err = runGit(ctx, path, "checkout", "--quiet", "--no-track", "-B", s.Branch, start)
 	}
 	if err != nil {
-		return fail(fmt.Errorf("check out %s: %w", cmpOr(s.Branch, start), err))
+		return fail(fmt.Errorf("check out %s: %w", cmp.Or(s.Branch, start), err))
 	}
 	for _, m := range merges {
 		if _, err := runGitAs(ctx, path, "merge", "--no-edit", m.sha); err != nil {
@@ -466,11 +467,4 @@ func removeTree(dir string) error {
 		return fmt.Errorf("remove %s: %w", dir, err)
 	}
 	return nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

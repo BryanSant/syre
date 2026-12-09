@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"errors"
 	"io"
@@ -217,7 +218,7 @@ func cursorResultJob(p cursorPart, call cursorToolUse, opts jsontext.Value, text
 				return nil
 			}
 		}
-		cmd := cmpOr(a.Command, out.Success.Command)
+		cmd := cmp.Or(a.Command, out.Success.Command)
 		return &protocol.AgentJob{ToolCallID: id, TaskID: shellID, Kind: protocol.JobShell,
 			Title: textutil.EllipsizeBytes(textutil.FirstLine(a.Description), 160), Command: redactCut(cmd, claudeJobCommandMax),
 			Background: true, Status: protocol.JobRunning, OutputFile: file, PID: out.Success.PID}

@@ -6,6 +6,7 @@ package apiclient
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -79,7 +80,7 @@ func (c *Client) Do(ctx context.Context, method, url string, body any) (Response
 	for k, vs := range c.Header {
 		req.Header[k] = vs
 	}
-	req.Header.Set("Accept", cmpOr(c.Accept, "application/json"))
+	req.Header.Set("Accept", cmp.Or(c.Accept, "application/json"))
 	req.Header.Set("User-Agent", "syre")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -183,11 +184,4 @@ func NextLink(h http.Header) string {
 		}
 	}
 	return ""
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

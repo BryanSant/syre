@@ -8,6 +8,7 @@ package chat
 // prompts). cursor-agent is gone: grok 2.0 (Grok Build) replaced it.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -450,7 +451,7 @@ var museAdapter = &acpAdapter{
 // prints JSON on stdout (e.g. {"allowance":null,"reason":"no_allowance",...}); a signed-out
 // one exits 1 with `muse usage: not logged in: run `muse login` first` on stderr.
 func museStatus(ctx context.Context, acct Account) (state protocol.AuthState, email, detail string) {
-	out, errOut, code, err := RunQuickBoth(ctx, "", cmpOrString(acct.Binary, "muse"), append(append([]string{}, acct.ArgsPrefix...), "usage", "--json"), acct.Env, 10*time.Second)
+	out, errOut, code, err := RunQuickBoth(ctx, "", cmp.Or(acct.Binary, "muse"), append(append([]string{}, acct.ArgsPrefix...), "usage", "--json"), acct.Env, 10*time.Second)
 	if err != nil {
 		return protocol.AuthUnknown, "", ""
 	}
@@ -550,7 +551,7 @@ func opencodeStatus(ctx context.Context, acct Account) (state protocol.AuthState
 	if hasBYOKEnv(acct.Env) {
 		return protocol.AuthOK, "", "API key configured"
 	}
-	out, errOut, _, err := RunQuickBoth(ctx, "", cmpOrString(acct.Binary, "opencode"), append(append([]string{}, acct.ArgsPrefix...), "auth", "list"), acct.Env, 10*time.Second)
+	out, errOut, _, err := RunQuickBoth(ctx, "", cmp.Or(acct.Binary, "opencode"), append(append([]string{}, acct.ArgsPrefix...), "auth", "list"), acct.Env, 10*time.Second)
 	if err != nil {
 		return protocol.AuthUnknown, "", ""
 	}
@@ -608,7 +609,7 @@ func kiroStatus(ctx context.Context, acct Account) (state protocol.AuthState, em
 	if strings.TrimSpace(acct.Env["KIRO_API_KEY"]) != "" || strings.TrimSpace(os.Getenv("KIRO_API_KEY")) != "" {
 		return protocol.AuthOK, "", "KIRO_API_KEY configured"
 	}
-	out, errOut, code, err := RunQuickBoth(ctx, "", cmpOrString(acct.Binary, "kiro-cli"), append(append([]string{}, acct.ArgsPrefix...), "whoami", "--format", "json"), acct.Env, 10*time.Second)
+	out, errOut, code, err := RunQuickBoth(ctx, "", cmp.Or(acct.Binary, "kiro-cli"), append(append([]string{}, acct.ArgsPrefix...), "whoami", "--format", "json"), acct.Env, 10*time.Second)
 	if err != nil {
 		return protocol.AuthUnknown, "", ""
 	}
@@ -627,7 +628,7 @@ func parseKiroStatus(out string, code int) (state protocol.AuthState, email, det
 		if o.Account == nil {
 			return protocol.AuthLoggedOut, "", "Not logged in; run 'kiro-cli login' or set KIRO_API_KEY."
 		}
-		return protocol.AuthOK, cmpOrString(o.Account.Email, o.Account.Username), o.Account.Label
+		return protocol.AuthOK, cmp.Or(o.Account.Email, o.Account.Username), o.Account.Label
 	}
 	if code != 0 {
 		return protocol.AuthLoggedOut, "", ""
@@ -704,7 +705,7 @@ func (a *acpAdapter) deleteSession(ctx context.Context, acct Account, sessionID,
 		return nil
 	}
 	args := append(append([]string{}, acct.ArgsPrefix...), a.deleteSessionArgs(sessionID)...)
-	_, errOut, code, err := RunQuickBoth(ctx, cwd, cmpOrString(acct.Binary, a.DefaultBinary), args, acct.Env, 30*time.Second)
+	_, errOut, code, err := RunQuickBoth(ctx, cwd, cmp.Or(acct.Binary, a.DefaultBinary), args, acct.Env, 30*time.Second)
 	if err != nil {
 		return err
 	}

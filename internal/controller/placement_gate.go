@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sort"
@@ -476,7 +477,7 @@ func (h *Hub) notePlaced(subject string) {
 func rejectionSummary(rs []Rejection) string {
 	parts := make([]string, 0, len(rs))
 	for _, r := range rs {
-		p := cmpOr(r.WorkerName, r.WorkerID) + ": " + r.Reason
+		p := cmp.Or(r.WorkerName, r.WorkerID) + ": " + r.Reason
 		if !slices.Contains(parts, p) {
 			parts = append(parts, p)
 		}

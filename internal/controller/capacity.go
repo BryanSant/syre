@@ -107,7 +107,7 @@ func (h *Hub) sessionEstimate(ctx context.Context, taskID, subject, class string
 		if rows, err := h.store.ListAttempts(ctx, "", taskID); err == nil && len(rows) > 0 {
 			a = rows[len(rows)-1]
 		}
-		e.key = cmpOr(task.WorkKey, h.workKeyFor(ctx, a, task))
+		e.key = cmp.Or(task.WorkKey, h.workKeyFor(ctx, a, task))
 		e.peak = h.expectedPeak(ctx, e.key, class)
 	}
 	h.estimates.mu.Lock()
@@ -234,7 +234,7 @@ func (h *Hub) placementAccount(ctx context.Context, w store.Worker, agent, accou
 }
 
 func unsupportedApprovalReason(a protocol.AgentAccount, mode protocol.ApprovalMode) string {
-	return cmpOr(a.Label, a.ID) + " can't enforce the " + string(protocol.CanonicalApprovalMode(mode)) + " approval mode"
+	return cmp.Or(a.Label, a.ID) + " can't enforce the " + string(protocol.CanonicalApprovalMode(mode)) + " approval mode"
 }
 
 // accountSupportsApprovalMode reports whether a can enforce the canonical approval mode
@@ -261,7 +261,7 @@ func accountSupportsApprovalMode(a protocol.AgentAccount, mode protocol.Approval
 }
 
 func exhaustedReason(a protocol.AgentAccount, u protocol.AgentRateLimit) string {
-	label := cmpOr(a.Label, a.ID)
+	label := cmp.Or(a.Label, a.ID)
 	if u.Window == protocol.RateLimitWindowCredits {
 		msg := label + " is out of API credits"
 		if u.BillingURL != "" {

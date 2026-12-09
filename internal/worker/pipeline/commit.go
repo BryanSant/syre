@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -438,7 +439,7 @@ func commitDigest(cr CommitRun, sha string, r Result) *protocol.RunDigest {
 	}
 	in := digest.Input{
 		TaskStatus: protocol.TaskStatusCompleted,
-		Machine:    cmpOr(cr.Machine.Name, cr.Machine.ID),
+		Machine:    cmp.Or(cr.Machine.Name, cr.Machine.ID),
 		Duration:   dur,
 		Verify:     r.Digest(),
 	}
@@ -477,11 +478,4 @@ func short(sha string) string {
 		return sha[:12]
 	}
 	return sha
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

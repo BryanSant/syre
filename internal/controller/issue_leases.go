@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 const (
@@ -473,7 +474,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			}
 			eligible = filterProviderWorkers(eligible, agent, idx)
 		}
-		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
+		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmp.Or(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
 		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		// The approval mode is the task's, checked again when it dispatches.
 		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, "", true)
@@ -597,7 +598,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			CreatedAt:  now,
 			UpdatedAt:  now,
 			// The account chosen by routing policy or the placement scorer (most quota left; SYR-NCEHE).
-			AccountID: firstNonEmpty(accountID, chosenAccount(pout, w.ID)),
+			AccountID: textutil.FirstNonBlank(accountID, chosenAccount(pout, w.ID)),
 		}
 		h.resolveChatTarget(ctx, &cs)
 		if routingStage == store.RoutingStagePlan {

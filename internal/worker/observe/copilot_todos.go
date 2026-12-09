@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 
@@ -58,7 +59,7 @@ func (t *copilotTodos) done(callID string, ok bool) []protocol.AgentPlanItem {
 func (t *copilotTodos) plan() []protocol.AgentPlanItem {
 	var out []protocol.AgentPlanItem
 	for _, it := range t.items {
-		if p, ok := planItem(cmpOr(it.title, it.id), it.status); ok {
+		if p, ok := planItem(cmp.Or(it.title, it.id), it.status); ok {
 			out = append(out, p)
 		}
 	}

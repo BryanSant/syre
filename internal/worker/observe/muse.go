@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"io"
@@ -230,8 +231,8 @@ func (m *MuseSource) metaOf(path string) museMeta {
 			} `json:"record"`
 		}
 		if unmarshal(r.Payload, &p) == nil {
-			meta.cwd = cmpOr(meta.cwd, p.Record.WorkspaceRoot)
-			meta.model = cmpOr(meta.model, p.Record.ModelID)
+			meta.cwd = cmp.Or(meta.cwd, p.Record.WorkspaceRoot)
+			meta.model = cmp.Or(meta.model, p.Record.ModelID)
 		}
 		if meta.cwd != "" && meta.model != "" {
 			break
@@ -443,7 +444,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 			}
 		case "assistant_tool_calls_committed":
 			for _, c := range ev.ToolCalls {
-				id := cmpOr(c.CallID, c.ID)
+				id := cmp.Or(c.CallID, c.ID)
 				if id == "" || c.Name == "" {
 					continue
 				}
@@ -467,7 +468,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 				}
 			}
 			for _, res := range results {
-				id := cmpOr(res.ToolCallID, res.CallID)
+				id := cmp.Or(res.ToolCallID, res.CallID)
 				tc := st.tools[id]
 				if tc == nil {
 					continue // a call read in an earlier pass
@@ -477,11 +478,11 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 				if res.IsError || len(res.Error) > 0 && string(res.Error) != "null" {
 					tc.Status = protocol.ToolFailed
 				}
-				tc.Output = redactCut(cmpOr(res.Text, museOutputText(res.Output)), chat.ClaudeOutputMax)
+				tc.Output = redactCut(cmp.Or(res.Text, museOutputText(res.Output)), chat.ClaudeOutputMax)
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
 			}
 		case "model_completed":
-			st.model = cmpOr(ev.Model, st.model)
+			st.model = cmp.Or(ev.Model, st.model)
 			if u := ev.Usage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
 				cached := max(u.CachedTokens, u.CacheReadTokens)
 				add(protocol.AgentChatEvent{Kind: protocol.EventUsage, MessageID: usageID(sessionID, r.RecordedAt),

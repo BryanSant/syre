@@ -6,6 +6,7 @@ package chat
 // the CLI's home are removed. Results are cached for acpProbeTTL.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -164,7 +165,7 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		case st.state == protocol.AuthLoggedOut && out.Auth.State != protocol.AuthLoggedOut:
 			// The CLI says logged out; a session/new that still worked means a cached
 			// credential is about to fail. Trust the explicit status.
-			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: firstNonEmpty(st.detail, "Not logged in")}
+			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: cmp.Or(st.detail, "Not logged in")}
 		case st.state == protocol.AuthOK && out.Auth.State == protocol.AuthUnknown:
 			out.Auth.State = protocol.AuthOK
 		}
@@ -177,15 +178,6 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 	}
 	out.CheckedAt = time.Now()
 	return out
-}
-
-func firstNonEmpty(xs ...string) string {
-	for _, x := range xs {
-		if x != "" {
-			return x
-		}
-	}
-	return ""
 }
 
 // fillFromSession maps models, the default model and plan details from session/new.

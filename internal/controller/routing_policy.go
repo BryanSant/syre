@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 const (
@@ -867,7 +868,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 	idx, _ := h.loadProviderIndex(ctx)
 	activeCounts := h.activeRoutingCounts(ctx)
 
-	targetID := firstNonEmpty(strings.TrimSpace(req.TargetWorkerID), strings.TrimSpace(req.WorkerSelector.WorkerID))
+	targetID := textutil.FirstNonBlank(strings.TrimSpace(req.TargetWorkerID), strings.TrimSpace(req.WorkerSelector.WorkerID))
 	if targetID != "" {
 		w, err := h.store.GetWorker(ctx, targetID)
 		if err != nil {

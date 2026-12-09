@@ -647,7 +647,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		var dropped []Rejection
 		var err error
 		onlineWorkers, dropped, err = applyScopes(fleet.all, onlineWorkers, req.WorkerSelector,
-			s.hub.chatScope(ctx), s.hub.issueScope(ctx, cmpOr(strings.TrimSpace(req.IssueID), detectIssue(req.Title, req.Prompt))))
+			s.hub.chatScope(ctx), s.hub.issueScope(ctx, cmp.Or(strings.TrimSpace(req.IssueID), detectIssue(req.Title, req.Prompt))))
 		if err != nil {
 			return DispatchResult{}, err
 		}
@@ -762,7 +762,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	peak := s.hub.expectedPeak(ctx, workKey, "")
 	scope := s.hub.placementScopeOf(ctx, req.ProjectID, req.RepoID, req.RepoPath, req.Branch, workKey)
-	popts := s.hub.placementOpts(ctx, scope, peak, cmpOr(req.Seed, taskID), nil)
+	popts := s.hub.placementOpts(ctx, scope, peak, cmp.Or(req.Seed, taskID), nil)
 	dispatchUnit := s.hub.effectiveDispatchUnit(ctx, req.ProjectID)
 	affPlan, affFn := s.hub.epicAffinityForIssue(ctx, req.ProjectID, issueID)
 	popts.EpicAffinity = affFn

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -27,7 +28,7 @@ func (h *Hub) workKeyFor(ctx context.Context, a store.Attempt, task store.Task) 
 	scope := "adhoc"
 	if a.IssueID != "" {
 		if tk, err := h.store.GetIssue(ctx, a.IssueID); err == nil {
-			pid = cmpOr(pid, tk.ProjectID)
+			pid = cmp.Or(pid, tk.ProjectID)
 			scope = tk.SID
 			if tk.ParentID != "" {
 				if parent, err := h.store.GetIssue(ctx, tk.ParentID); err == nil {
@@ -48,7 +49,7 @@ func (h *Hub) workKeyFor(ctx context.Context, a store.Attempt, task store.Task) 
 		if r, err := h.store.GetRepo(ctx, task.RepoID); err == nil && r.Name != "" {
 			repo = r.Name
 		}
-	} else if dir := cmpOr(task.Workdir, task.EffectiveDir); dir != "" {
+	} else if dir := cmp.Or(task.Workdir, task.EffectiveDir); dir != "" {
 		repo = filepathBase(dir) // as a placement rule's scope names it
 	}
 	return project + "/" + scope + "/" + repo
@@ -67,7 +68,7 @@ func (h *Hub) machineClassFor(ctx context.Context, workerID string) string {
 
 // machineClass is machineClassFor of a worker already read.
 func machineClass(w store.Worker) string {
-	class := cmpOr(w.OS, "unknown") + "/" + cmpOr(w.Arch, "unknown")
+	class := cmp.Or(w.OS, "unknown") + "/" + cmp.Or(w.Arch, "unknown")
 	var f protocol.MachineFacts
 	if w.FactsJSON != "" && json.Unmarshal([]byte(w.FactsJSON), &f, protocol.JSONOptions) == nil && f.RAMTotalMB > 0 {
 		gib := float64(f.RAMTotalMB) / 1024
@@ -126,7 +127,7 @@ func (h *Hub) attemptEnded(ctx context.Context, issueID, taskID string, n int) {
 	if err != nil {
 		return
 	}
-	key, class := cmpOr(task.WorkKey, h.workKeyFor(ctx, *a, task)), h.machineClassFor(ctx, a.WorkerID)
+	key, class := cmp.Or(task.WorkKey, h.workKeyFor(ctx, *a, task)), h.machineClassFor(ctx, a.WorkerID)
 	peak, cpu := h.attemptResources(ctx, *a)
 	if peak == 0 && task.PeakRSSMB > 0 {
 		peak = task.PeakRSSMB

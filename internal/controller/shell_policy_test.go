@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 // endedWithShells finishes the shellHub task (status) and returns when its activity
@@ -258,7 +259,7 @@ func TestShellPolicyProjectOverride(t *testing.T) {
 	}
 	projectID := task.ProjectID
 	if projectID == "" {
-		projectID = cs.h.projectForPath(ctx, task.WorkerID, firstNonEmpty(task.EffectiveDir, task.Workdir))
+		projectID = cs.h.projectForPath(ctx, task.WorkerID, textutil.FirstNonBlank(task.EffectiveDir, task.Workdir))
 	}
 	if projectID == "" {
 		t.Skip("the dispatched task has no project")

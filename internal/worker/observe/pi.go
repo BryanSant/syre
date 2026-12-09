@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"io"
@@ -128,7 +129,7 @@ func (p *PiSource) Discover(_ context.Context, since time.Time) ([]Session, erro
 				continue
 			}
 			m := p.metaOf(path)
-			id := cmpOr(m.id, piSessionID(path))
+			id := cmp.Or(m.id, piSessionID(path))
 			key := "pi/" + d.Account + "/" + id
 			_, wasAlive := prevAlive[key]
 			s := Session{Agent: "pi", Store: StorePi, Account: d.Account, ID: id, Path: path, Cwd: m.cwd, Model: m.model,
@@ -221,7 +222,7 @@ func (p *PiSource) metaOf(path string) piMeta {
 		case "session":
 			meta.id, meta.cwd = r.ID, r.Cwd
 		case "model_change":
-			meta.model = cmpOr(meta.model, r.ModelID)
+			meta.model = cmp.Or(meta.model, r.ModelID)
 		}
 		if meta.cwd != "" && meta.model != "" {
 			break
@@ -363,7 +364,7 @@ func piEvents(sessionID string, lines []byte, st *piReplay) []protocol.AgentChat
 		at := r.Timestamp
 		switch r.Type {
 		case "model_change":
-			st.model = cmpOr(r.ModelID, st.model)
+			st.model = cmp.Or(r.ModelID, st.model)
 			continue
 		case "message":
 		default:
@@ -381,7 +382,7 @@ func piEvents(sessionID string, lines []byte, st *piReplay) []protocol.AgentChat
 				status(protocol.ChatStatusWorking, at)
 			}
 		case "assistant":
-			st.model = cmpOr(m.Model, st.model)
+			st.model = cmp.Or(m.Model, st.model)
 			if text := piText(blocks); text != "" {
 				status(protocol.ChatStatusWorking, at)
 				add(protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: r.ID, Text: redactCut(text, claudeMessageMax)}, at)

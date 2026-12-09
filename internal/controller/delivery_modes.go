@@ -97,7 +97,7 @@ func (h *Hub) deliveryClock() time.Time {
 // branch names for task t by consulting repo override -> project override -> global
 // setting -> automatic default (pr_merge with remote, direct without).
 func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker bool) resolvedDelivery {
-	dir := firstNonEmpty(t.EffectiveDir, t.Workdir)
+	dir := textutil.FirstNonBlank(t.EffectiveDir, t.Workdir)
 	out := resolvedDelivery{
 		mergeStyle:    store.MergeStyleSquash,
 		defaultBranch: "main",
@@ -165,7 +165,7 @@ func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker boo
 	}
 
 	// Merge style: repo -> project -> global -> squash.
-	out.mergeStyle = firstNonEmpty(repo.MergeStyle, proj.MergeStyle, saved[mergeStyleSetting], store.MergeStyleSquash)
+	out.mergeStyle = textutil.FirstNonBlank(repo.MergeStyle, proj.MergeStyle, saved[mergeStyleSetting], store.MergeStyleSquash)
 
 	// Delivery mode: repo -> project -> global (if applicable) -> auto default.
 	switch {
@@ -259,8 +259,8 @@ func (h *Hub) TaskDeliveryPlan(ctx context.Context, t store.Task) DeliveryPlan {
 
 // FormatApproveLabel renders the plain-English description of what Approve will do.
 func FormatApproveLabel(p DeliveryPlan) string {
-	base := firstNonEmpty(p.DefaultBranch, "main")
-	style := firstNonEmpty(p.MergeStyle, store.MergeStyleSquash)
+	base := textutil.FirstNonBlank(p.DefaultBranch, "main")
+	style := textutil.FirstNonBlank(p.MergeStyle, store.MergeStyleSquash)
 	switch p.Mode {
 	case store.DeliveryModeDirect:
 		verb := mergeStyleVerb(style)
@@ -372,9 +372,9 @@ func (h *Hub) pushBranch(ctx context.Context, t store.Task, cfg resolvedDelivery
 		return "", err
 	}
 	if !pushRes.OK {
-		return "", errors.New(firstNonEmpty(pushRes.Error, "git push failed"))
+		return "", errors.New(textutil.FirstNonBlank(pushRes.Error, "git push failed"))
 	}
-	return firstNonEmpty(pushRes.Branch, cfg.branch), nil
+	return textutil.FirstNonBlank(pushRes.Branch, cfg.branch), nil
 }
 
 // manualPROutcome is a branch pushed with no forge to open its PR/MR: the review shows
@@ -417,7 +417,7 @@ func (h *Hub) prepareReviewPR(ctx context.Context, t store.Task) {
 		return
 	}
 
-	prTitle := firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), "Task "+t.SID)
+	prTitle := textutil.FirstNonBlank(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), "Task "+t.SID)
 	settle := func(o deliveryOutcome) {
 		review := o.review
 		_, saved, _ := h.saveReviewIf(ctx, t.ID, "", func(r *store.Review) bool {
@@ -478,7 +478,7 @@ func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Ta
 		t.EffectiveDir, t.Workdir, t.Branch = wt.Path, wt.Path, cmp.Or(wt.Branch, t.Branch)
 	}
 	cfg := h.resolveDelivery(ctx, t, true)
-	title := firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), "Task "+t.SID)
+	title := textutil.FirstNonBlank(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200), "Task "+t.SID)
 
 	switch cfg.mode {
 	case store.DeliveryModeKeepBranch:
@@ -524,7 +524,7 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 		Push:          cfg.hasRemote,
 		Remote:        cfg.remoteName,
 		CommitMessage: h.commitMessage(ctx, t, cfg.remoteURL, title),
-		TaskSID:       firstNonEmpty(t.SID, t.ID),
+		TaskSID:       textutil.FirstNonBlank(t.SID, t.ID),
 		StackBaseSHA:  h.issueStackRetargetBaseSHA(ctx, t, cfg.defaultBranch),
 	})
 	if err != nil {
@@ -534,15 +534,15 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 	if mRes.Conflict {
 		conflictNote := fmt.Sprintf(
 			"Merge conflict while delivering %s into %s (%s). Conflicting files: %s.\nPlease resolve the conflicts against %s and ensure tests pass.",
-			firstNonEmpty(cfg.branch, "your branch"),
-			firstNonEmpty(mRes.TargetBranch, cfg.defaultBranch),
+			textutil.FirstNonBlank(cfg.branch, "your branch"),
+			textutil.FirstNonBlank(mRes.TargetBranch, cfg.defaultBranch),
 			cfg.mergeStyle,
 			strings.Join(mRes.ConflictFiles, ", "),
-			firstNonEmpty(mRes.TargetBranch, cfg.defaultBranch),
+			textutil.FirstNonBlank(mRes.TargetBranch, cfg.defaultBranch),
 		)
 		var res ReviewResult
 		res.Delivered, res.FollowUpTaskID, res.FollowUpTaskSID, err = h.deliverChanges(ctx, svc, t, conflictNote)
-		msg := firstNonEmpty(mRes.Error, "Merge conflict; sent back to the agent to resolve.")
+		msg := textutil.FirstNonBlank(mRes.Error, "Merge conflict; sent back to the agent to resolve.")
 		if err != nil {
 			h.logger.Warn("could not deliver conflict note to agent", "task_id", t.ID, "err", err)
 			msg += " (Could not notify agent: " + err.Error() + ")"
@@ -562,10 +562,10 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 	}
 
 	if !mRes.OK {
-		return failed(firstNonEmpty(mRes.Error, "Direct merge failed."))
+		return failed(textutil.FirstNonBlank(mRes.Error, "Direct merge failed."))
 	}
 
-	target := firstNonEmpty(mRes.TargetBranch, cfg.defaultBranch)
+	target := textutil.FirstNonBlank(mRes.TargetBranch, cfg.defaultBranch)
 	verb := mergeStylePastTense(cfg.mergeStyle)
 	msg := fmt.Sprintf("%s into %s (local only).", verb, target)
 	if mRes.Pushed {
@@ -597,7 +597,7 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 
 func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review, cfg resolvedDelivery, title string) (ReviewResult, error) {
 	const mode = store.DeliveryModePRMerge
-	remoteURL := firstNonEmpty(cur.PRRemoteURL, cfg.remoteURL)
+	remoteURL := textutil.FirstNonBlank(cur.PRRemoteURL, cfg.remoteURL)
 	if remoteURL == "" {
 		return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
 			msg: "No git remote configured; cannot open or merge a PR/MR."})
@@ -619,7 +619,7 @@ func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review
 			return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusOffline,
 				msg: h.workerLabel(ctx, t.WorkerID) + " is offline; cannot push branch."})
 		}
-		cmpURL := firstNonEmpty(cur.CompareURL, compareURLFallback(remoteURL, branch, cfg.defaultBranch))
+		cmpURL := textutil.FirstNonBlank(cur.CompareURL, compareURLFallback(remoteURL, branch, cfg.defaultBranch))
 		return h.settleDelivery(ctx, t, manualPROutcome(mode, "Branch pushed; open and merge the PR/MR by hand (no forge credential).", cmpURL, remoteURL))
 	}
 
@@ -652,7 +652,7 @@ func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review
 			review: prFields(pr, firstPRState(pr.State, forge.PROpen), remoteURL)})
 	}
 
-	method := firstNonEmpty(string(mergeRes.Method), cfg.mergeStyle)
+	method := textutil.FirstNonBlank(string(mergeRes.Method), cfg.mergeStyle)
 	var status, msg string
 	var prState forge.PRState
 	switch {
@@ -685,14 +685,14 @@ func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review
 			r.PRAutoMerge = mergeRes.AutoMergeSet
 		}})
 	if mergeRes.Merged {
-		h.onMerged(ctx, t, h.repoOfRemote(ctx, t, remoteURL), cmpOr(pr.Base, cfg.defaultBranch), cfg.defaultBranch, mergeRes.SHA)
+		h.onMerged(ctx, t, h.repoOfRemote(ctx, t, remoteURL), cmp.Or(pr.Base, cfg.defaultBranch), cfg.defaultBranch, mergeRes.SHA)
 	}
 	return res, sErr
 }
 
 func (h *Hub) deliverPROpen(ctx context.Context, t store.Task, cur store.Review, cfg resolvedDelivery, title string) (ReviewResult, error) {
 	const mode = store.DeliveryModePROpen
-	remoteURL := firstNonEmpty(cur.PRRemoteURL, cfg.remoteURL)
+	remoteURL := textutil.FirstNonBlank(cur.PRRemoteURL, cfg.remoteURL)
 	if remoteURL == "" {
 		return h.settleDelivery(ctx, t, deliveryOutcome{mode: mode, status: store.DeliveryStatusFailed,
 			msg: "No git remote configured; cannot open a PR/MR."})
@@ -763,9 +763,9 @@ func (h *Hub) pushAndOpenPR(ctx context.Context, t store.Task, cfg resolvedDeliv
 		return forge.PR{}, fmt.Errorf("push branch: %w", err)
 	}
 	if !pushRes.OK {
-		return forge.PR{}, fmt.Errorf("push branch: %s", firstNonEmpty(pushRes.Error, "git push failed"))
+		return forge.PR{}, fmt.Errorf("push branch: %s", textutil.FirstNonBlank(pushRes.Error, "git push failed"))
 	}
-	branch := firstNonEmpty(pushRes.Branch, cfg.branch)
+	branch := textutil.FirstNonBlank(pushRes.Branch, cfg.branch)
 
 	findHead := branch
 	if headOwner != "" {
@@ -1018,7 +1018,7 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 		// The delivery event of a PR merged outside Syre's own merge (by a person, or by
 		// the forge's auto-merge): a merge into the default branch starts a pipeline run.
 		if pr.State == forge.PRMerged && r.PRState != string(forge.PRMerged) && taskErr == nil {
-			h.onMerged(ctx, task, h.repoOfRemote(ctx, task, r.PRRemoteURL), cmpOr(pr.Base, r.PRBase), "", pr.MergeSHA)
+			h.onMerged(ctx, task, h.repoOfRemote(ctx, task, r.PRRemoteURL), cmp.Or(pr.Base, r.PRBase), "", pr.MergeSHA)
 		}
 	}
 
@@ -1095,7 +1095,7 @@ func formatPRReviewComments(prNumber int, comments []forge.ReviewComment) string
 			}
 			loc = " (" + loc + ")"
 		}
-		author := firstNonEmpty(c.Author, "reviewer")
+		author := textutil.FirstNonBlank(c.Author, "reviewer")
 		fmt.Fprintf(&b, "- %s%s: %s\n", author, loc, strings.TrimSpace(c.Body))
 	}
 	return strings.TrimSpace(b.String())

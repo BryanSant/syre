@@ -239,7 +239,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		r.Excerpt = issueExcerpt(pr.Body)
 	case "task":
 		if t, err := h.store.GetTask(ctx, resolveRef(ctx, h.store, ids.Task, r.Ref)); err == nil {
-			r.Title, r.Status, r.Resolved = textutil.Clip(firstNonEmpty(t.Summary, t.Prompt), 120), t.Status, true
+			r.Title, r.Status, r.Resolved = textutil.Clip(textutil.FirstNonBlank(t.Summary, t.Prompt), 120), t.Status, true
 			r.Excerpt = textutil.Clip(t.Prompt, 240)
 		}
 	case "chat":

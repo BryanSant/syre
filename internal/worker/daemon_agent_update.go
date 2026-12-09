@@ -312,7 +312,7 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 		if !ok {
 			send(protocol.WorkerAgentUpdateStatus{
 				State: protocol.AgentUpdateUnsupported, OldVersion: oldVer, Method: plan.Method,
-				Error: fmt.Sprintf("%s can't install a given version through %s; it stays at %s", agent, plan.Method, cmpOr(oldVer, "the installed version")),
+				Error: fmt.Sprintf("%s can't install a given version through %s; it stays at %s", agent, plan.Method, textutil.FirstNonBlank(oldVer, "the installed version")),
 			})
 			return
 		}
@@ -393,7 +393,7 @@ func (d *Daemon) runAgentUpdate(req protocol.WorkerAgentUpdate) {
 	if err != nil {
 		send(protocol.WorkerAgentUpdateStatus{
 			State: protocol.AgentUpdateFailed, OldVersion: oldVer, NewVersion: newVer, Method: plan.Method,
-			Error: why + "; the restored " + cmpOr(oldVer, "install") + " fails too: " + err.Error(),
+			Error: why + "; the restored " + textutil.FirstNonBlank(oldVer, "install") + " fails too: " + err.Error(),
 		})
 		return
 	}

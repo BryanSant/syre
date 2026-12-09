@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -36,7 +37,7 @@ func (h *Hub) taskRepoBindings(ctx context.Context, t store.Task, workerID strin
 		}
 	}
 	if target == "" {
-		target = "syre/" + cmpOr(t.SID, t.ID)
+		target = "syre/" + cmp.Or(t.SID, t.ID)
 	}
 	return []protocol.TaskRepoBinding{{
 		RepoID:       repo.ID,

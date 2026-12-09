@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 const decisionCheckpointTimeout = 3 * time.Second
@@ -37,7 +38,7 @@ func (h *Hub) resolveQuestionWorkdir(ctx context.Context, q store.Question) (wor
 	if (workdir == "" || workerID == "") && taskID != "" {
 		if tk, err := h.store.GetTask(ctx, taskID); err == nil {
 			if workdir == "" {
-				workdir = strings.TrimSpace(firstNonEmpty(tk.EffectiveDir, tk.Workdir))
+				workdir = strings.TrimSpace(textutil.FirstNonBlank(tk.EffectiveDir, tk.Workdir))
 			}
 			if workerID == "" {
 				workerID = strings.TrimSpace(tk.WorkerID)
@@ -144,7 +145,7 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 		return q, fmt.Errorf("decode checkpoint revert result: %w", err)
 	}
 	if !res.OK {
-		return q, errors.New(firstNonEmpty(res.Error, "failed to revert checkout to decision checkpoint"))
+		return q, errors.New(textutil.FirstNonBlank(res.Error, "failed to revert checkout to decision checkpoint"))
 	}
 
 	now := time.Now().UTC()
@@ -174,7 +175,7 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 	h.broadcastQuestion(ctx, cur)
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "reverted", Cause: cause, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
-		Summary: fmt.Sprintf("%s reverted %s to checkpoint %s and answered %s", capitalize(describeActor(cause)), cur.SID, firstNonEmpty(shortSHA(checkpointSHA), checkpointRef), answerChoiceText(a)),
+		Summary: fmt.Sprintf("%s reverted %s to checkpoint %s and answered %s", capitalize(describeActor(cause)), cur.SID, textutil.FirstNonBlank(shortSHA(checkpointSHA), checkpointRef), answerChoiceText(a)),
 		MetaJSON: auditMeta(map[string]any{
 			"question_sid":   cur.SID,
 			"option_id":      a.OptionID,

@@ -18,6 +18,7 @@
 package linear
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -129,7 +130,7 @@ func New(cfg Config, creds tracker.Credentials, hc *http.Client) (*Tracker, erro
 		return nil, errors.New("linear tracker config needs team (the team's key, such as ENG)")
 	}
 	cfg.ClaimAs = strings.TrimSpace(cfg.ClaimAs)
-	api := strings.TrimSpace(cmpOr(cfg.APIURL, DefaultAPIURL))
+	api := strings.TrimSpace(cmp.Or(cfg.APIURL, DefaultAPIURL))
 	u, err := url.Parse(api)
 	if err != nil || u.Host == "" {
 		return nil, fmt.Errorf("linear tracker config: api_url %q is not a URL", cfg.APIURL)
@@ -376,7 +377,7 @@ func (l *Tracker) item(is lnIssue) tracker.Item {
 		if l.cfg.ClaimAs != "" && strings.EqualFold(a.Email, l.cfg.ClaimAs) {
 			it.Claim = &tracker.Claim{By: tracker.SyreActor, Authority: tracker.SyreAuthority}
 		} else {
-			it.Assignee = cmpOr(a.Email, a.Name)
+			it.Assignee = cmp.Or(a.Email, a.Name)
 		}
 	}
 	if is.Parent != nil {
@@ -520,13 +521,13 @@ func (t *team) stateFor(status string) string {
 	}
 	switch status {
 	case store.IssueStatusBacklog:
-		return cmpOr(first(stateBacklog, nil), first(stateTriage, nil))
+		return cmp.Or(first(stateBacklog, nil), first(stateTriage, nil))
 	case store.IssueStatusReady:
 		return first(stateUnstarted, nil)
 	case store.IssueStatusRunning:
-		return cmpOr(first(stateStarted, func(s wfState) bool { return !isReview(s.Name) }), first(stateStarted, nil))
+		return cmp.Or(first(stateStarted, func(s wfState) bool { return !isReview(s.Name) }), first(stateStarted, nil))
 	case store.IssueStatusReview:
-		return cmpOr(first(stateStarted, func(s wfState) bool { return isReview(s.Name) }), first(stateStarted, nil))
+		return cmp.Or(first(stateStarted, func(s wfState) bool { return isReview(s.Name) }), first(stateStarted, nil))
 	case store.IssueStatusDone:
 		return first(stateCompleted, nil)
 	case store.IssueStatusCanceled:
@@ -809,11 +810,4 @@ func (l *Tracker) update(ctx context.Context, c *apiclient.Client, id string, in
 		return lnIssue{}, errors.New("linear: the issue was not updated")
 	}
 	return *data.IssueUpdate.Issue, nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

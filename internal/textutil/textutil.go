@@ -110,3 +110,14 @@ func OneLine(s string) string {
 func Clip(s string, n int) string {
 	return EllipsizeRunes(OneLine(s), n)
 }
+
+// FirstNonBlank is the first of vals with something other than white space in
+// it, unchanged, or "" when there is none: cmp.Or for text that may be blank.
+func FirstNonBlank(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}

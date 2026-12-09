@@ -57,7 +57,7 @@ type runningTool struct {
 
 // newRunningTool is the running state of tool call tc, started at now.
 func newRunningTool(tc *protocol.AgentToolCall, now time.Time) runningTool {
-	rt := runningTool{id: tc.ID, name: tc.Name, label: firstNonEmpty(tc.Title, tc.Name), asks: IsUserTool(tc.Name) || IsUserTool(tc.Title),
+	rt := runningTool{id: tc.ID, name: tc.Name, label: textutil.FirstNonBlank(tc.Title, tc.Name), asks: IsUserTool(tc.Name) || IsUserTool(tc.Title),
 		subagent: IsSubagentTool(tc.Name), at: now}
 	rt.command, _ = ShellCommand(tc)
 	return rt
@@ -182,7 +182,7 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.onTool(ev.ToolCall, now)
 	case protocol.EventElicitation:
 		if el := ev.Elicitation; el != nil {
-			c.pending[el.ID] = firstNonEmpty(el.Title, el.Detail, string(el.Kind))
+			c.pending[el.ID] = textutil.FirstNonBlank(el.Title, el.Detail, string(el.Kind))
 		}
 		c.settle()
 	case protocol.EventElicitationOK:
@@ -337,7 +337,7 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 		if el == nil {
 			return true
 		}
-		q := firstNonEmpty(el.Title, el.Detail, string(el.Kind))
+		q := textutil.FirstNonBlank(el.Title, el.Detail, string(el.Kind))
 		main := q
 		if _, rest, named := strings.Cut(q, subagentAsks); named && strings.HasPrefix(q, "Sub-agent") {
 			q = rest // already named (SubagentQuestion)
@@ -481,7 +481,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 	switch ev.Status {
 	case protocol.ChatStatusStarting:
 		c.clearTurnText()
-		c.set(protocol.ActivityQueued, "", firstNonEmpty(ev.Text, "Starting the agent"))
+		c.set(protocol.ActivityQueued, "", textutil.FirstNonBlank(ev.Text, "Starting the agent"))
 	case protocol.ChatStatusWorking:
 		c.suspended = false
 		switch c.state {
@@ -499,7 +499,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 	case protocol.ChatStatusAwaitingDecision:
 		c.suspended = false
 		if len(c.pending) == 0 && !c.toolAsks() {
-			c.set(protocol.ActivityAsking, "", firstNonEmpty(ev.Text, "Waiting for you"))
+			c.set(protocol.ActivityAsking, "", textutil.FirstNonBlank(ev.Text, "Waiting for you"))
 		} else {
 			c.settle()
 		}
@@ -521,7 +521,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 	case protocol.ChatStatusFailed:
 		c.clearTurnText()
 		c.endTurn()
-		c.set(protocol.ActivityError, "", firstNonEmpty(ev.Text, "Failed"))
+		c.set(protocol.ActivityError, "", textutil.FirstNonBlank(ev.Text, "Failed"))
 	case protocol.ChatStatusCancelled:
 		settlement := c.consumeSettlement()
 		c.endTurn()
@@ -679,7 +679,7 @@ func (c *Chat) clearTurnText() {
 func (c *Chat) consumeSettlement() string {
 	// Prefer turnMsgBuf when non-empty (deltas arrived after any earlier EventMessage);
 	// EventMessage clears turnMsgBuf and stores the finalized text in turnLastMsg.
-	raw := firstNonEmpty(c.turnMsgBuf.String(), c.turnLastMsg)
+	raw := textutil.FirstNonBlank(c.turnMsgBuf.String(), c.turnLastMsg)
 	c.clearTurnText()
 	return protocol.ExtractLastParagraph(raw, protocol.MaxSettlementRunes)
 }
@@ -838,13 +838,4 @@ func (c *Chat) pruneJobs(now time.Time) {
 		}
 	}
 	c.jobs = keep
-}
-
-func firstNonEmpty(v ...string) string {
-	for _, s := range v {
-		if strings.TrimSpace(s) != "" {
-			return s
-		}
-	}
-	return ""
 }

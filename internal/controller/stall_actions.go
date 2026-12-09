@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -251,7 +252,7 @@ func (h *Hub) stallWakeOrchestrator(ctx context.Context, cs store.ChatSession, v
 		ProjectID:   cs.ProjectID,
 		ProjectName: projName,
 		IssueID:     tk.ID,
-		IssueSID:    cmpOr(tk.SID, label),
+		IssueSID:    cmp.Or(tk.SID, label),
 		Summary:     summary,
 	}, cs.WorkerID, cs.TaskID, targetChat)
 	h.stallNotice(ctx, cs.ID, "Syre woke the Orchestrator about this session: "+summary)
@@ -268,7 +269,7 @@ func (h *Hub) stallDiffStat(ctx context.Context, cs store.ChatSession) string {
 	if err != nil {
 		return ""
 	}
-	workdir := cmpOr(t.EffectiveDir, t.Workdir)
+	workdir := cmp.Or(t.EffectiveDir, t.Workdir)
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	env, err := h.RequestWorker(rctx, cs.WorkerID, protocol.MsgArtifactFetch, protocol.ArtifactFetchRequest{

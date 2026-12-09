@@ -151,7 +151,7 @@ func (c coreReviewWork) issueSubject(ctx context.Context, tk store.Issue, task *
 // one.
 func (c coreReviewWork) taskSubject(ctx context.Context, t store.Task) review.Subject {
 	h := c.h
-	sub := review.Subject{Kind: review.SubjectTask, ID: t.ID, SID: t.SID, Title: firstNonEmpty(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200)), ProjectID: t.ProjectID,
+	sub := review.Subject{Kind: review.SubjectTask, ID: t.ID, SID: t.SID, Title: textutil.FirstNonBlank(t.Title, textutil.EllipsizeBytes(textutil.FirstLine(t.Prompt), 200)), ProjectID: t.ProjectID,
 		TaskID: t.ID, MachineID: t.WorkerID}
 	for _, a := range acceptanceFromPrompt(t.Prompt).Items {
 		sub.Acceptance = append(sub.Acceptance, a.Text)
