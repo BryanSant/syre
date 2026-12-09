@@ -234,4 +234,24 @@ func TestProjectsDiscoveryLifecycle(t *testing.T) {
 	if len(shared.ProjectIDs) != 2 {
 		t.Fatalf("billing-api project_ids = %v, want 2 linked projects", shared.ProjectIDs)
 	}
+
+	// 6. A bad item is a 400 before anything is written: no roots saved, no project made.
+	rootsBefore, _ := cs.st.GetAllSettings(ctx)
+	projectsBefore, _ := cs.st.ListProjects(ctx)
+	code, raw = doDiscoveryAPI(t, cs, http.MethodPost, "/api/projects/discovery/apply", map[string]any{
+		"workspace_roots": []string{t.TempDir()},
+		"items": []map[string]any{
+			{"project_name": "Half Applied", "remote_url": "github.com/acme/half"},
+			{"project_name": "Half Applied", "remote_url": ""},
+		},
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("POST apply with a bad item = %d: %s", code, raw)
+	}
+	rootsAfter, _ := cs.st.GetAllSettings(ctx)
+	projectsAfter, _ := cs.st.ListProjects(ctx)
+	if rootsAfter[workspaceRootsSetting] != rootsBefore[workspaceRootsSetting] || len(projectsAfter) != len(projectsBefore) {
+		t.Fatalf("a rejected apply wrote roots %q (was %q) or projects %d (was %d)",
+			rootsAfter[workspaceRootsSetting], rootsBefore[workspaceRootsSetting], len(projectsAfter), len(projectsBefore))
+	}
 }

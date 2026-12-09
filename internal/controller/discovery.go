@@ -308,7 +308,8 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 1. Validate & optionally persist confirmed workspace roots.
+	// 1. Validate everything before writing anything: a bad item must not leave the roots
+	// saved and earlier projects created.
 	var savedRoots []string
 	if body.WorkspaceRoots != nil {
 		seen := map[string]bool{}
@@ -331,6 +332,45 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 		if savedRoots == nil {
 			savedRoots = []string{}
 		}
+	}
+	// Named projects (project_id), resolved once here and reused below.
+	namedProjects := map[string]store.Project{}
+	for _, item := range body.Items {
+		remoteURL := strings.TrimSpace(item.RemoteURL)
+		if remoteURL == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url is required for each item"})
+			return
+		}
+		if gitutil.NormalizeRemoteURL(remoteURL) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid remote_url"})
+			return
+		}
+		pidRef := strings.TrimSpace(item.ProjectID)
+		if pidRef == "" {
+			if strings.TrimSpace(item.ProjectName) == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project_id or project_name is required for each item"})
+				return
+			}
+			continue
+		}
+		if _, ok := namedProjects[pidRef]; ok {
+			continue
+		}
+		pid, err := s.store.ResolveID(ctx, ids.Project, pidRef)
+		if err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		p, err := s.store.GetProject(ctx, pid)
+		if err != nil {
+			writeWorkError(w, err)
+			return
+		}
+		namedProjects[pidRef] = p
+	}
+
+	// 2. Persist the confirmed workspace roots.
+	if body.WorkspaceRoots != nil {
 		encoded, err := json.Marshal(savedRoots)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -346,7 +386,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	// 2. Record any ignored repos.
+	// 3. Record any ignored repos.
 	ignoredCount := 0
 	for _, ig := range body.Ignore {
 		if strings.TrimSpace(ig.Key) == "" && strings.TrimSpace(ig.RemoteURL) == "" && strings.TrimSpace(ig.Path) == "" {
@@ -364,7 +404,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 		ignoredCount++
 	}
 
-	// 3. Batch-create/reuse projects (case-insensitive) and create/link repos (M:N).
+	// 4. Batch-create/reuse projects (case-insensitive) and create/link repos (M:N).
 	existingProjects, err := s.store.ListProjects(ctx)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -384,36 +424,18 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 
 	for _, item := range body.Items {
 		remoteURL := strings.TrimSpace(item.RemoteURL)
-		if remoteURL == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url is required for each item"})
-			return
-		}
 		normRemote := gitutil.NormalizeRemoteURL(remoteURL)
-		if normRemote == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid remote_url"})
-			return
-		}
 
 		// Resolve or create target project.
 		var proj store.Project
 		if pidRef := strings.TrimSpace(item.ProjectID); pidRef != "" {
-			pid, err := s.store.ResolveID(ctx, ids.Project, pidRef)
-			if err != nil {
-				writeWorkError(w, err)
-				return
+			proj = namedProjects[pidRef]
+			if _, ok := byID[proj.ID]; !ok {
+				byID[proj.ID] = proj
+				byLowerName[strings.ToLower(strings.TrimSpace(proj.Name))] = proj
 			}
-			p, ok := byID[pid]
-			if !ok {
-				p, err = s.store.GetProject(ctx, pid)
-				if err != nil {
-					writeWorkError(w, err)
-					return
-				}
-				byID[p.ID] = p
-				byLowerName[strings.ToLower(strings.TrimSpace(p.Name))] = p
-			}
-			proj = p
-		} else if pName := strings.TrimSpace(item.ProjectName); pName != "" {
+		} else {
+			pName := strings.TrimSpace(item.ProjectName)
 			lower := strings.ToLower(pName)
 			if existing, ok := byLowerName[lower]; ok {
 				proj = existing
@@ -438,9 +460,6 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 				byLowerName[lower] = proj
 				s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 			}
-		} else {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project_id or project_name is required for each item"})
-			return
 		}
 
 		if _, seen := touchedProjects[proj.ID]; !seen {
