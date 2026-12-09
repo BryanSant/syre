@@ -50,6 +50,20 @@ func TestPickCheapestModelAndEffort(t *testing.T) {
 	if model2 != "gemini-2.5-flash-lite" || effort2 != "minimal" {
 		t.Fatalf("pickCheapestModelAndEffort(gemini) = (%q, %q), want (gemini-2.5-flash-lite, minimal)", model2, effort2)
 	}
+
+	// "mini" is a word of gpt-5-mini, not a part of gemini: with only Pro and Flash, Flash.
+	acct3 := protocol.AgentAccount{
+		Agent:        "gemini",
+		DefaultModel: "gemini-2.5-pro",
+		Models:       []protocol.AgentModel{{ID: "gemini-2.5-pro", DisplayName: "Pro"}, {ID: "gemini-2.5-flash", DisplayName: "Flash"}},
+	}
+	if model3, _ := pickCheapestModelAndEffort(acct3); model3 != "gemini-2.5-flash" {
+		t.Fatalf("pickCheapestModelAndEffort(gemini pro/flash) = %q, want gemini-2.5-flash", model3)
+	}
+	acct4 := protocol.AgentAccount{Agent: "codex", Models: []protocol.AgentModel{{ID: "gpt-5"}, {ID: "gpt-5-mini"}}}
+	if model4, _ := pickCheapestModelAndEffort(acct4); model4 != "gpt-5-mini" {
+		t.Fatalf("pickCheapestModelAndEffort(codex) = %q, want gpt-5-mini", model4)
+	}
 }
 
 func TestDiscoveryClassifyAIMultiRepoGroupingAndNoMutation(t *testing.T) {

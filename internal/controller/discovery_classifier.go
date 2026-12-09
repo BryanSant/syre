@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
@@ -107,6 +108,24 @@ func (h *Hub) dispatchEphemeralChatEvent(ev protocol.AgentChatEvent) bool {
 	return true
 }
 
+// modelWords are the lower-case words of a model id or name ("gemini-2.5-flash-lite" ->
+// gemini, 2, 5, flash, lite).
+func modelWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// hasModelWords reports whether kw (words split by "-") appears as consecutive whole words
+// in words: "mini" is in gpt-5-mini, not in gemini.
+func hasModelWords(words []string, kw string) bool {
+	want := strings.Split(kw, "-")
+	for i := 0; i+len(want) <= len(words); i++ {
+		if slices.Equal(words[i:i+len(want)], want) {
+			return true
+		}
+	}
+	return false
+}
+
 // pickCheapestModelAndEffort selects the lightest/cheapest model and lowest reasoning effort
 // reported by an agent account's capabilities.
 func pickCheapestModelAndEffort(acct protocol.AgentAccount) (model, effort string) {
@@ -117,9 +136,7 @@ func pickCheapestModelAndEffort(acct protocol.AgentAccount) (model, effort strin
 	for _, kw := range cheapestKeywords {
 		for i := range acct.Models {
 			m := &acct.Models[i]
-			idLower := strings.ToLower(m.ID)
-			nameLower := strings.ToLower(m.DisplayName)
-			if strings.Contains(idLower, kw) || strings.Contains(nameLower, kw) {
+			if hasModelWords(modelWords(m.ID), kw) || hasModelWords(modelWords(m.DisplayName), kw) {
 				chosen = m
 				break
 			}
