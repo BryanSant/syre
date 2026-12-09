@@ -50,7 +50,7 @@ func gateHolds(t *testing.T, cs *chatServer, w store.Worker, m *protocol.WorkerM
 	ctx := context.Background()
 	cs.h.forgetLoad(w.ID)
 	hr := cs.h.workerHeadroom(ctx, w)
-	cs.h.updateLoadWithHeadroom(w.ID, m, hr, 16, false, time.Now())
+	cs.h.updateLoadWithHeadroom(w.ID, m, hr, false, time.Now())
 	if vi, _ := cs.h.policyViolation(withDryRun(ctx), w, "", 0, "", true); vi != nil {
 		return true
 	}

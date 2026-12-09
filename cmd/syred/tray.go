@@ -103,7 +103,7 @@ func spokeTraySnapshot(home string) tray.Snapshot {
 	if l := ls.Load; l != nil {
 		m.Active = l.Active
 		if l.Metrics != nil {
-			score, cause := controller.RawLoad(controller.LoadComponents(l.Metrics, l.Cores))
+			score, cause := controller.RawLoad(controller.LoadComponents(l.Metrics))
 			m.LoadScore, m.LoadLevel, m.LoadCause = score, string(controller.LoadLevelOf(score)), string(cause)
 		}
 		// A spoke's own row shows its load even while the link is down.

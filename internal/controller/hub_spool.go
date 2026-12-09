@@ -313,13 +313,7 @@ func (h *Hub) storeLateVitals(ctx context.Context, wc *workerConn, p protocol.Wo
 	if p.Metrics == nil || p.At.IsZero() {
 		return
 	}
-	cores := 0
-	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
-		if f := decodeWorkerFacts(w.FactsJSON); f != nil {
-			cores = f.CPUCores
-		}
-	}
-	comps := LoadComponents(p.Metrics, cores)
+	comps := LoadComponents(p.Metrics)
 	score, cause := rawLoad(comps)
 	m := p.Metrics
 	s := store.VitalsSample{

@@ -143,7 +143,7 @@ func TestFleetLoadEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A live heartbeat: its in-progress bucket is in the last point.
-	srv.Hub().updateLoad("w1", &protocol.WorkerMetrics{CPUPercent: 50, MemUsedMB: 1000, MemTotalMB: 10000}, 8, false, now)
+	srv.Hub().updateLoad("w1", &protocol.WorkerMetrics{CPUPercent: 50, MemUsedMB: 1000, MemTotalMB: 10000}, false, now)
 
 	get := func(query string) (int, LoadHistory) {
 		t.Helper()
@@ -321,10 +321,10 @@ func TestVitalsBucketFlushedAndKeptAcrossShutdown(t *testing.T) {
 	// fixed date months back lost its rows when that pass landed mid-test (SYR-ADP7T).
 	t0 := time.Now().UTC().Truncate(time.Hour)
 	m := &protocol.WorkerMetrics{CPUPercent: 40, MemUsedMB: 1000, MemTotalMB: 10000}
-	th.h.updateLoad("w1", m, 8, false, t0)
-	th.h.updateLoad("w1", m, 8, false, t0.Add(10*time.Second))
+	th.h.updateLoad("w1", m, false, t0)
+	th.h.updateLoad("w1", m, false, t0.Add(10*time.Second))
 	// The next bucket's first heartbeat finishes the first; a flush writes it.
-	th.h.updateLoad("w1", m, 8, false, t0.Add(20*time.Second))
+	th.h.updateLoad("w1", m, false, t0.Add(20*time.Second))
 	th.h.flushVitals(ctx, false)
 	got, _ := th.st.ListVitals(ctx, t0, t0.Add(time.Hour))
 	if len(got) != 1 || got[0].N != 2 || got[0].LoadMax != 0.4 || got[0].CPU != 40 || got[0].Cause != string(LoadCauseCPU) {

@@ -188,13 +188,13 @@ func memHoldHeadroomMB(score float64, m *protocol.WorkerMetrics) float64 {
 
 // LoadComponents computes the 0..1 resource components of one sample without hub headroom
 // context (used by syred's tray and spool replay).
-func LoadComponents(m *protocol.WorkerMetrics, cores int) map[LoadCause]float64 {
-	return LoadComponentsWithHeadroom(m, nil, cores)
+func LoadComponents(m *protocol.WorkerMetrics) map[LoadCause]float64 {
+	return LoadComponentsWithHeadroom(m, nil)
 }
 
 // LoadComponentsWithHeadroom computes the 0..1 resource components of one sample using
 // the hub's capacity.Headroom when available, falling back to raw metrics.
-func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom, cores int) map[LoadCause]float64 {
+func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom) map[LoadCause]float64 {
 	c := map[LoadCause]float64{}
 	if m != nil {
 		c[LoadCauseCPU] = clamp01(m.CPUPercent / 100)
@@ -277,19 +277,19 @@ type loadState struct {
 }
 
 // updateLoad folds a heartbeat into a worker's load without headroom context.
-func (h *Hub) updateLoad(workerID string, m *protocol.WorkerMetrics, cores int, full bool, now time.Time, spoolSeq ...uint64) WorkerLoad {
-	return h.updateLoadWithHeadroom(workerID, m, nil, cores, full, now, spoolSeq...)
+func (h *Hub) updateLoad(workerID string, m *protocol.WorkerMetrics, full bool, now time.Time, spoolSeq ...uint64) WorkerLoad {
+	return h.updateLoadWithHeadroom(workerID, m, nil, full, now, spoolSeq...)
 }
 
 // updateLoadWithHeadroom folds a heartbeat and its computed capacity.Headroom into a
 // worker's load and returns it. The heartbeat's vitals and smoothed score are also folded
 // into the worker's current history bucket; a finished bucket waits in pending for flush.
-func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics, hr *capacity.Headroom, cores int, full bool, now time.Time, spoolSeq ...uint64) WorkerLoad {
+func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics, hr *capacity.Headroom, full bool, now time.Time, spoolSeq ...uint64) WorkerLoad {
 	var seq uint64
 	if len(spoolSeq) > 0 {
 		seq = spoolSeq[0]
 	}
-	comps := LoadComponentsWithHeadroom(m, hr, cores)
+	comps := LoadComponentsWithHeadroom(m, hr)
 	raw, cause := rawLoad(comps)
 	ramSaturated := (hr != nil && hr.RAMMB < capacity.SmallClassPeakMB) || comps[LoadCauseMem] >= 0.90
 	diskSaturated := (hr != nil && !hr.DiskFits()) || comps[LoadCauseDisk] >= 1

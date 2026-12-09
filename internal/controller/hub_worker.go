@@ -636,17 +636,12 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		if metrics == nil {
 			metrics = h.WorkerMetrics(wc.id)
 		}
-		facts := decodeWorkerFacts(w.FactsJSON)
-		cores := 0
-		if facts != nil {
-			cores = facts.CPUCores
-		}
 		hr := h.workerHeadroom(ctx, w)
 		f := h.fleetOf(ctx, []store.Worker{w})
 		occupied := f.occupied[w.ID]
 		explicitCap := f.explicitCap[w.ID]
 		full := explicitCap > 0 && occupied >= explicitCap
-		h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, full, time.Now(), env.Seq)
+		h.updateLoadWithHeadroom(wc.id, metrics, hr, full, time.Now(), env.Seq)
 		h.broadcastFleetUpdate(protocol.FleetKindWorker, toWorkerView(w, occupied, p.Metrics))
 		h.rescheduleIfAdmitted(ctx, w)
 	}
