@@ -233,34 +233,12 @@ func (s *Service) attemptUninstall(ctx context.Context, rec PendingRemoval) {
 	rec.Attempts++
 	if err == nil {
 		s.Forget(ctx, rec.WorkerID)
-		msg := "Uninstalled syred from " + machineLabel(rec)
-		switch sum := summarizeUninstall(out); {
-		case strings.Contains(out, "Nothing installed"):
-			// The daemon got 4001 and removed itself first; the hub's run confirms it.
-			msg = "syred on " + machineLabel(rec) + " uninstalled itself; nothing of it is left"
-		case !strings.Contains(out, "Removed the ") && strings.Contains(out, "Removed /"):
-			// Only state the stopping daemon wrote on its way out.
-			msg = "syred on " + machineLabel(rec) + " was already uninstalled; removed its leftover state"
-		case out != "":
-			msg += ": " + sum
-		}
-		s.auditUninstall(ctx, rec, true, msg, out)
+		s.auditUninstall(ctx, rec, true, uninstalledMessage(rec, out), out)
 		return
 	}
 	now := s.clock()
 	if rec.Launch == store.LaunchSSH && now.Sub(rec.RemovedAt) < removalExpiry {
-		delay := removalRetryDelays[min(rec.Attempts-1, len(removalRetryDelays)-1)]
-		rec.NextAt = now.Add(delay)
-		first := rec.LastError == ""
-		rec.LastError = err.Error()
-		s.putRemoval(ctx, rec)
-		if first {
-			why := "could not uninstall"
-			if errors.Is(err, sshutil.ErrUnreachable) {
-				why = "could not reach it to uninstall"
-			}
-			s.auditUninstall(ctx, rec, false, fmt.Sprintf("Removed %s, but %s syred (%v); retrying for 30 days", machineLabel(rec), why, err), out)
-		}
+		s.scheduleRetry(ctx, rec, now, err, out)
 		return
 	}
 	s.Forget(ctx, rec.WorkerID)
@@ -269,6 +247,39 @@ func (s *Service) attemptUninstall(ctx context.Context, rec PendingRemoval) {
 		msg = fmt.Sprintf("Gave up uninstalling syred from %s after 30 days: %v", machineLabel(rec), err)
 	}
 	s.auditUninstall(ctx, rec, false, msg, out)
+}
+
+// uninstalledMessage is the audit message of a successful uninstall with output out.
+func uninstalledMessage(rec PendingRemoval, out string) string {
+	msg := "Uninstalled syred from " + machineLabel(rec)
+	switch sum := summarizeUninstall(out); {
+	case strings.Contains(out, "Nothing installed"):
+		// The daemon got 4001 and removed itself first; the hub's run confirms it.
+		msg = "syred on " + machineLabel(rec) + " uninstalled itself; nothing of it is left"
+	case !strings.Contains(out, "Removed the ") && strings.Contains(out, "Removed /"):
+		// Only state the stopping daemon wrote on its way out.
+		msg = "syred on " + machineLabel(rec) + " was already uninstalled; removed its leftover state"
+	case out != "":
+		msg += ": " + sum
+	}
+	return msg
+}
+
+// scheduleRetry keeps a failed ssh uninstall pending until its next backoff delay,
+// auditing only the first failure.
+func (s *Service) scheduleRetry(ctx context.Context, rec PendingRemoval, now time.Time, err error, out string) {
+	delay := removalRetryDelays[min(rec.Attempts-1, len(removalRetryDelays)-1)]
+	rec.NextAt = now.Add(delay)
+	first := rec.LastError == ""
+	rec.LastError = err.Error()
+	s.putRemoval(ctx, rec)
+	if first {
+		why := "could not uninstall"
+		if errors.Is(err, sshutil.ErrUnreachable) {
+			why = "could not reach it to uninstall"
+		}
+		s.auditUninstall(ctx, rec, false, fmt.Sprintf("Removed %s, but %s syred (%v); retrying for 30 days", machineLabel(rec), why, err), out)
+	}
 }
 
 // runUninstall runs `syred uninstall --worker <id>` for rec: over the user's SSH for
