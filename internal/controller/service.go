@@ -170,7 +170,8 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 	if err != nil {
 		return FleetStatusResult{}, err
 	}
-	counts := s.hub.slotUse(ctx)
+	fleet := s.hub.fleetOf(ctx, workers)
+	counts := fleet.occupied
 	labels, _ := s.store.ListMachineLabels(ctx)
 	views := make([]WorkerStatusView, 0, len(workers))
 	totalActive := 0
@@ -193,7 +194,7 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 			view.Load = s.hub.workerLoad(w.ID)
 			view.Headroom = s.hub.workerHeadroom(ctx, w)
 			view.Meters = s.hub.machineMeters(ctx, w)
-			_, adm := s.hub.machineAdmission(ctx, w)
+			_, adm := s.hub.machineAdmissionIn(ctx, &fleet, w.ID)
 			view.Admission = &adm
 		}
 		views = append(views, view)

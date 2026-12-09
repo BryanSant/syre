@@ -398,12 +398,18 @@ func (h *Hub) rescheduleIfAdmitted(ctx context.Context, w store.Worker) {
 // holding, pacing, cooling down or accepting).
 func (h *Hub) machineAdmission(ctx context.Context, w store.Worker) (int, WorkerAdmission) {
 	f := h.fleetOf(ctx, []store.Worker{w})
-	occupied := f.occupied[w.ID]
-	fw, ok := f.worker(w.ID)
+	return h.machineAdmissionIn(ctx, &f, w.ID)
+}
+
+// machineAdmissionIn is machineAdmission for machine id of a fleet snapshot already
+// taken, so a view of every machine computes the fleet's slot use once.
+func (h *Hub) machineAdmissionIn(ctx context.Context, f *placementFleet, id string) (int, WorkerAdmission) {
+	occupied := f.occupied[id]
+	fw, ok := f.worker(id)
 	if !ok {
 		return occupied, WorkerAdmission{State: AdmissionPaused, Reason: "takes no new work now"}
 	}
-	return occupied, h.workerAdmission(ctx, fw, occupied, capacity.UnknownTaskPeakMB, f.explicitCap[w.ID])
+	return occupied, h.workerAdmission(ctx, fw, occupied, capacity.UnknownTaskPeakMB, f.explicitCap[id])
 }
 
 // waitLog remembers, per waiting task or issue, the refusals last written to the
