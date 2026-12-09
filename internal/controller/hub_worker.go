@@ -97,11 +97,12 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		return
 	}
 
-	// hello.Worker.ID is syred's persistent UUID: the workers.id. identityMu keeps two
-	// simultaneous hellos for the same identity from both taking the slot.
-	h.identityMu.Lock()
+	// hello.Worker.ID is syred's persistent UUID: the workers.id. Its identity lock
+	// keeps two simultaneous hellos for the same identity from both taking the slot.
+	identityMu := h.identityLock(hello.Worker.ID)
+	identityMu.Lock()
 	if !h.supersedeExistingConn(ctx, hello.Worker.ID) {
-		h.identityMu.Unlock()
+		identityMu.Unlock()
 		h.logger.Warn("rejecting duplicate syred connection; the existing one is still alive",
 			"worker_id", hello.Worker.ID, "name", hello.Worker.Name)
 		_ = conn.Close(websocket.StatusTryAgainLater, "another syred with this identity is connected") // dropping the link: a failed close handshake changes nothing
@@ -184,7 +185,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	prevConn := h.workers[wModel.ID]
 	h.workers[wModel.ID] = wc
 	h.mu.Unlock()
-	h.identityMu.Unlock()
+	identityMu.Unlock()
 
 	if prevConn != nil && prevConn != wc {
 		// The previous connection failed its liveness ping, so it is a dead or
@@ -470,6 +471,12 @@ const supersedePingTimeout = 3 * time.Second
 // workerID. If a connection is already registered, it is pinged: a live one
 // keeps its place (the newcomer is a duplicate daemon and should retry later),
 // while a dead or half-open one is replaced.
+// identityLock is the lock of one machine identity's hellos.
+func (h *Hub) identityLock(workerID string) *sync.Mutex {
+	m, _ := h.identityLocks.LoadOrStore(workerID, &sync.Mutex{})
+	return m.(*sync.Mutex)
+}
+
 func (h *Hub) supersedeExistingConn(ctx context.Context, workerID string) bool {
 	h.mu.RLock()
 	prev := h.workers[workerID]
