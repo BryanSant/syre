@@ -912,8 +912,16 @@ export interface IssueHints {
   tools?: string[];
 }
 
+/** Who holds an issue's lease (IssueLease.HolderType in Go). */
+export type IssueLeaseHolder = 'fleet' | 'external';
+
 export interface IssueLease {
-  worker_id: string;
+  holder_type?: IssueLeaseHolder;
+  /** An external holder's name (an agent outside the fleet). */
+  actor?: string;
+  session_id?: string;
+  /** Absent for an external holder. */
+  worker_id?: string;
   task_id?: string;
   expires_at: string;
   heartbeat_at?: string;
