@@ -41,25 +41,18 @@ func (h *Hub) loadProjectCaps(ctx context.Context) *projectCaps {
 	if len(pc.caps) == 0 {
 		return nil
 	}
-	for _, st := range slotTaskStatuses {
-		tasks, err := h.store.ListTasks(ctx, st, "", liveTaskLimit)
-		if err != nil {
-			// Live work cannot be counted: every capped project counts as full rather
-			// than letting its cap be exceeded.
-			h.logger.Warn("count live work for project caps failed", "status", st, "err", err)
-			pc.unknown = true
-			return pc
-		}
-		for _, t := range tasks {
-			// An observed session is not Syre's work; the user's chat session on an issue
-			// holds no slot of its own (its turns count as its chat's, which caps never did).
-			if t.Origin == protocol.TaskOriginExternal || isDirectChatSession(t) {
-				continue
-			}
-			if _, capped := pc.caps[t.ProjectID]; capped {
-				pc.running[t.ProjectID]++
-			}
-		}
+	// An observed session is not Syre's work; the user's chat session on an issue holds
+	// no slot of its own (its turns count as its chat's, which caps never did).
+	counts, err := h.store.CountProjectSlotTasks(ctx, slotTaskStatuses)
+	if err != nil {
+		// Live work cannot be counted: every capped project counts as full rather than
+		// letting its cap be exceeded.
+		h.logger.Warn("count live work for project caps failed", "err", err)
+		pc.unknown = true
+		return pc
+	}
+	for id := range pc.caps {
+		pc.running[id] = counts[id]
 	}
 	return pc
 }

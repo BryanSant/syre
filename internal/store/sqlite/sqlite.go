@@ -1063,6 +1063,36 @@ func (s *SQLiteStore) ListTasks(ctx context.Context, status, workerID string, li
 	return s.queryTasks(ctx, query, args...)
 }
 
+// CountProjectSlotTasks implements store.Store.
+func (s *SQLiteStore) CountProjectSlotTasks(ctx context.Context, statuses []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(statuses) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(statuses)+3)
+	for _, st := range statuses {
+		args = append(args, st)
+	}
+	args = append(args, protocol.TaskOriginExternal, "chat", protocol.TaskOriginDirect)
+	rows, err := s.query(ctx, `SELECT project_id, COUNT(*) FROM tasks
+		WHERE status IN (`+strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",")+`)
+		  AND origin != ? AND NOT (mode = ? AND origin = ?)
+		GROUP BY project_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var project string
+		var n int
+		if err := rows.Scan(&project, &n); err != nil {
+			return nil, err
+		}
+		out[project] = n
+	}
+	return out, rows.Err()
+}
+
 // ListOldestQueuedTasks implements store.Store.
 func (s *SQLiteStore) ListOldestQueuedTasks(ctx context.Context, limit int) ([]store.Task, error) {
 	if limit <= 0 {

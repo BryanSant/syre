@@ -948,6 +948,10 @@ type Store interface {
 	// ErrNotFound when there is none.
 	GetExternalTask(ctx context.Context, workerID, externalID string) (Task, error)
 	ListTasks(ctx context.Context, status, workerID string, limit int) ([]Task, error)
+	// CountProjectSlotTasks counts, by project id, the tasks in one of statuses that hold
+	// one of their project's slots: neither observed sessions (origin external) nor the
+	// user's own chat session on an issue (mode chat, origin direct).
+	CountProjectSlotTasks(ctx context.Context, statuses []string) (map[string]int, error)
 	// ListOldestQueuedTasks returns the limit longest-waiting queued tasks, newest
 	// first (ListTasks' order), so a long queue never starves its oldest.
 	ListOldestQueuedTasks(ctx context.Context, limit int) ([]Task, error)

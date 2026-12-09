@@ -45,6 +45,10 @@ func (failingTaskListStore) ListTasks(context.Context, string, string, int) ([]s
 	return nil, errors.New("disk I/O error")
 }
 
+func (failingTaskListStore) CountProjectSlotTasks(context.Context, []string) (map[string]int, error) {
+	return nil, errors.New("disk I/O error")
+}
+
 // When live work cannot be counted, a capped project counts as full instead of
 // letting its cap be exceeded.
 func TestProjectCapsFailClosed(t *testing.T) {

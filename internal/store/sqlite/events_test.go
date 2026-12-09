@@ -93,3 +93,40 @@ func TestLatestTaskEventsIsOnePerTask(t *testing.T) {
 		t.Fatalf("latest = %+v", got)
 	}
 }
+
+func TestCountProjectSlotTasks(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	for _, name := range []string{"A", "B"} {
+		if err := s.CreateProject(ctx, store.Project{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projs, _ := s.ListProjects(ctx)
+	pid := map[string]string{}
+	for _, p := range projs {
+		pid[p.Name] = p.ID
+	}
+	n := 0
+	mk := func(project, status, mode, origin string) {
+		t.Helper()
+		n++
+		id := "t" + strconv.Itoa(n)
+		if err := s.CreateTask(ctx, store.Task{ID: id, SID: "s" + id, ProjectID: project, Agent: "claude", Status: status, Mode: mode, Origin: origin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(pid["A"], protocol.TaskStatusRunning, "oneshot", protocol.TaskOriginOrchestrator)
+	mk(pid["A"], protocol.TaskStatusIdle, "chat", protocol.TaskOriginOrchestrator)
+	mk(pid["A"], protocol.TaskStatusRunning, "chat", protocol.TaskOriginDirect)          // the user's own chat session
+	mk(pid["A"], protocol.TaskStatusRunning, "interactive", protocol.TaskOriginExternal) // observed
+	mk(pid["A"], protocol.TaskStatusCompleted, "oneshot", protocol.TaskOriginOrchestrator)
+	mk(pid["B"], protocol.TaskStatusAssigned, "oneshot", protocol.TaskOriginDirect)
+	got, err := s.CountProjectSlotTasks(ctx, []string{protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[pid["A"]] != 2 || got[pid["B"]] != 1 {
+		t.Fatalf("counts = %v, want A:2 B:1", got)
+	}
+}
