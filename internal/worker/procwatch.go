@@ -124,10 +124,7 @@ func underSSHD(p procs.Proc, byPID map[int]procs.Proc) bool {
 const killGrace = 5 * time.Second
 
 // readProcTable is the process table a kill is checked against (tests replace it).
-var readProcTable = func() ([]procs.Proc, error) {
-	smp, err := procs.NewSampler().Sample()
-	return smp.Procs, err
-}
+var readProcTable = procs.ReadTable
 
 // killProcess stops one process for the user: never syred, its ancestors or PID 1, and
 // only the process that started at StartedAt (a reused PID is left alone).
@@ -167,13 +164,16 @@ func (d *Daemon) killProcess(p protocol.ProcessKillPayload, killer shells.Killer
 		res.Error = err.Error()
 		return res
 	}
+	// Each check reads the whole process table: they back off from 50 ms to a second,
+	// so a process that stops at once is seen at once and one that takes the whole grace
+	// costs about ten reads.
 	deadline := time.Now().Add(killGrace)
-	for time.Now().Before(deadline) {
+	for wait := 50 * time.Millisecond; time.Now().Before(deadline); wait = min(2*wait, time.Second) {
 		if !procAlive(p.PID, target.Start) {
 			res.Killed = true
 			return res
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(min(wait, time.Until(deadline)))
 	}
 	if err := killer.Kill(p.PID); err != nil {
 		res.Error = err.Error()
