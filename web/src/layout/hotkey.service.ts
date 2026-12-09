@@ -29,20 +29,32 @@ export type HotkeyAction =
   | { kind: 'close-tab' }
   | { kind: 'escape' };
 
+/** Whether the key event was typed into a terminal (xterm's input lives inside `.xterm`). */
+function inTerminal(ev: KeyboardEvent): boolean {
+  const target = ev.target as { closest?: (sel: string) => unknown } | null;
+  return typeof target?.closest === 'function' && !!target.closest('.xterm');
+}
+
 /**
  * Maps a keydown to a shell shortcut, or null.
  *
- * ⌘/Ctrl+K and ⌘/Ctrl+Shift+P open the palette. Tab switching (1-9) and close-tab (W)
- * use ⌘ (Meta) on Apple platforms and Ctrl on Windows/Linux.
+ * The primary modifier is ⌘ (Meta) on Apple platforms and Ctrl on Windows/Linux:
+ * primary+K and primary+Shift+P open the palette, primary+1-9 switch tabs and
+ * primary+W closes the tab. Off Apple platforms Ctrl+K (kill-line) and Ctrl+W
+ * (delete-word) typed into a terminal belong to the shell, not the app.
  */
 export function resolveHotkey(ev: KeyboardEvent, apple: boolean = isApplePlatform()): HotkeyAction | null {
   const key = ev.key.toLowerCase();
-  const meta = ev.metaKey || ev.ctrlKey;
-  if (meta && !ev.altKey && (key === 'k' || (ev.shiftKey && key === 'p'))) return { kind: 'palette' };
   const primary = apple ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
-  if (primary && !ev.altKey && !ev.shiftKey) {
-    if (ev.key >= '1' && ev.key <= '9') return { kind: 'select-tab', index: Number(ev.key) - 1 };
-    if (key === 'w') return { kind: 'close-tab' };
+  if (primary && !ev.altKey) {
+    const shellKey = !apple && !ev.shiftKey && (key === 'k' || key === 'w') && inTerminal(ev);
+    if (!shellKey) {
+      if (key === 'k' || (ev.shiftKey && key === 'p')) return { kind: 'palette' };
+      if (!ev.shiftKey) {
+        if (ev.key >= '1' && ev.key <= '9') return { kind: 'select-tab', index: Number(ev.key) - 1 };
+        if (key === 'w') return { kind: 'close-tab' };
+      }
+    }
   }
   if (ev.key === 'Escape') return { kind: 'escape' };
   return null;

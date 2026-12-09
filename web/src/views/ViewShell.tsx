@@ -245,7 +245,7 @@ export function ViewShell(props: ViewShellProps) {
             type="button"
             class="sy-focusable flex items-center gap-2 w-full max-w-[380px] h-8 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 fs-12.5 text-[var(--sy-text-muted)] hover:bg-[var(--sy-surface-2)]"
             data-testid="open-palette"
-            aria-keyshortcuts="Meta+K Control+K"
+            aria-keyshortcuts={ariaShortcut('k', false, apple)}
             onClick={() => app.ui.paletteOpen.set(true)}
           >
             <span class="sy-kbd">{paletteShortcut}</span>
