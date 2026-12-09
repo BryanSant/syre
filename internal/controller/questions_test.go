@@ -199,7 +199,7 @@ func mockFleet(t *testing.T) (*chatServer, string) {
 	waitFor(t, 10*time.Second, "mock account", func() bool {
 		views, _ := cs.h.agentAccountViews(ctx)
 		for _, v := range views {
-			if v.Agent == "mock" && v.ChatSupported {
+			if v.Agent == "mock" && v.ChatSupported && v.Fork { // Fork: the machine has reported it, not the unread default
 				acct = v.ID
 				return true
 			}
