@@ -570,35 +570,70 @@ var observedClaudeDirs = claudeConfigDirs
 // started in a plain terminal keeps its sessions, and any ~/.claude<N> with sessions in it.
 func claudeConfigDirs() []observe.ClaudeDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.ClaudeDir
+	cands := []homeCandidate{{dir: os.Getenv("CLAUDE_CONFIG_DIR")}, {dir: under(home, ".claude")}}
+	// ~/.claude2 and the like: logins kept apart by hand, named after the dir.
+	cands = append(cands, numberedHomes(home, "claude", "projects")...)
+	return agentHomes(cands, nil, func(account, dir string) observe.ClaudeDir {
+		return observe.ClaudeDir{Account: account, Dir: dir}
+	})
+}
+
+// homeCandidate is a folder an agent may keep its sessions in, and the account it stands
+// for ("" the agent's own).
+type homeCandidate struct{ account, dir string }
+
+// under is base joined with parts ("" when base is).
+func under(base string, parts ...string) string {
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(append([]string{base}, parts...)...)
+}
+
+// numberedHomes are home's ~/.<name><N> folders (logins kept apart by hand), each
+// named after its folder and kept only when it holds sub ("" any).
+func numberedHomes(home, name, sub string) []homeCandidate {
+	if home == "" {
+		return nil
+	}
+	matches, _ := filepath.Glob(filepath.Join(home, "."+name+"[0-9]*"))
+	var out []homeCandidate
+	for _, m := range matches {
+		account := filepath.Base(m)[1:]
+		if strings.Trim(account[len(name):], "0123456789") == "" && (sub == "" || dirExists(filepath.Join(m, sub))) {
+			out = append(out, homeCandidate{account: account, dir: m})
+		}
+	}
+	return out
+}
+
+// agentHomes is the candidates that hold an agent's sessions (has; nil keeps every one),
+// in order and once each, "~/" expanded and the path cleaned, made into mk's type.
+func agentHomes[T any](cands []homeCandidate, has func(dir string) bool, mk func(account, dir string) T) []T {
+	home, _ := os.UserHomeDir()
+	var out []T
 	seen := map[string]bool{}
-	add := func(account, dir string) {
+	for _, c := range cands {
+		dir := c.dir
 		if dir == "" {
-			return
+			continue
 		}
 		if strings.HasPrefix(dir, "~/") && home != "" {
 			dir = filepath.Join(home, dir[2:])
 		}
 		dir = filepath.Clean(dir)
-		if seen[dir] {
-			return
+		if seen[dir] || has != nil && !has(dir) {
+			continue
 		}
 		seen[dir] = true
-		out = append(out, observe.ClaudeDir{Account: account, Dir: dir})
-	}
-	add("", os.Getenv("CLAUDE_CONFIG_DIR"))
-	if home != "" {
-		add("", filepath.Join(home, ".claude"))
-		// ~/.claude2 and the like: logins kept apart by hand, named after the dir.
-		matches, _ := filepath.Glob(filepath.Join(home, ".claude[0-9]*"))
-		for _, m := range matches {
-			name := filepath.Base(m)[1:]
-			if strings.Trim(name[len("claude"):], "0123456789") == "" && dirExists(filepath.Join(m, "projects")) {
-				add(name, m)
-			}
-		}
+		out = append(out, mk(c.account, dir))
 	}
 	return out
+}
+
+// holds is a has for agentHomes: the folder holds the sub folder.
+func holds(sub ...string) func(dir string) bool {
+	return func(dir string) bool { return dirExists(filepath.Join(append([]string{dir}, sub...)...)) }
 }
 
 // observedCodexDirs is replaced by tests, as observedClaudeDirs.
@@ -608,34 +643,11 @@ var observedCodexDirs = codexHomes
 // ~/.codex, and any ~/.codex<N>.
 func codexHomes() []observe.CodexDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.CodexDir
-	seen := map[string]bool{}
-	add := func(account, dir string) {
-		if dir == "" {
-			return
-		}
-		if strings.HasPrefix(dir, "~/") && home != "" {
-			dir = filepath.Join(home, dir[2:])
-		}
-		dir = filepath.Clean(dir)
-		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) && !dirExists(filepath.Join(dir, "agent-host", "sessions")) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.CodexDir{Account: account, Dir: dir})
-	}
-	add("", os.Getenv("CODEX_HOME"))
-	if home != "" {
-		add("", filepath.Join(home, ".codex"))
-		matches, _ := filepath.Glob(filepath.Join(home, ".codex[0-9]*"))
-		for _, m := range matches {
-			name := filepath.Base(m)[1:]
-			if strings.Trim(name[len("codex"):], "0123456789") == "" {
-				add(name, m)
-			}
-		}
-	}
-	return out
+	cands := append([]homeCandidate{{dir: os.Getenv("CODEX_HOME")}, {dir: under(home, ".codex")}}, numberedHomes(home, "codex", "")...)
+	has := func(dir string) bool { return holds("sessions")(dir) || holds("agent-host", "sessions")(dir) }
+	return agentHomes(cands, has, func(account, dir string) observe.CodexDir {
+		return observe.CodexDir{Account: account, Dir: dir}
+	})
 }
 
 // observedMuseDirs is replaced by tests, as observedClaudeDirs.
@@ -645,33 +657,10 @@ var observedMuseDirs = museHomes
 // XDG_DATA_HOME/muse and ~/.local/share/muse.
 func museHomes() []observe.MuseDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.MuseDir
-	seen := map[string]bool{}
-	add := func(account, dir string) {
-		if dir == "" {
-			return
-		}
-		if strings.HasPrefix(dir, "~/") && home != "" {
-			dir = filepath.Join(home, dir[2:])
-		}
-		dir = filepath.Clean(dir)
-		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.MuseDir{Account: account, Dir: dir})
-	}
-	data := func(xdg string) string {
-		if xdg == "" {
-			return ""
-		}
-		return filepath.Join(xdg, "muse")
-	}
-	add("", data(os.Getenv("XDG_DATA_HOME")))
-	if home != "" {
-		add("", filepath.Join(home, ".local", "share", "muse"))
-	}
-	return out
+	cands := []homeCandidate{{dir: under(os.Getenv("XDG_DATA_HOME"), "muse")}, {dir: under(home, ".local", "share", "muse")}}
+	return agentHomes(cands, holds("sessions"), func(account, dir string) observe.MuseDir {
+		return observe.MuseDir{Account: account, Dir: dir}
+	})
 }
 
 // observedPiDirs is replaced by tests, as observedClaudeDirs.
@@ -681,27 +670,12 @@ var observedPiDirs = piHomes
 // PI_CODING_AGENT_DIR/sessions and ~/.pi/agent/sessions, each only when it exists.
 func piHomes() []observe.PiDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.PiDir
-	seen := map[string]bool{}
-	add := func(dir string) {
-		if dir == "" {
-			return
-		}
-		dir = filepath.Clean(dir)
-		if seen[dir] || !dirExists(dir) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.PiDir{Dir: dir})
+	cands := []homeCandidate{
+		{dir: os.Getenv("PI_CODING_AGENT_SESSION_DIR")},
+		{dir: under(os.Getenv("PI_CODING_AGENT_DIR"), "sessions")},
+		{dir: under(home, ".pi", "agent", "sessions")},
 	}
-	add(os.Getenv("PI_CODING_AGENT_SESSION_DIR"))
-	if d := os.Getenv("PI_CODING_AGENT_DIR"); d != "" {
-		add(filepath.Join(d, "sessions"))
-	}
-	if home != "" {
-		add(filepath.Join(home, ".pi", "agent", "sessions"))
-	}
-	return out
+	return agentHomes(cands, holds(), func(_, dir string) observe.PiDir { return observe.PiDir{Dir: dir} })
 }
 
 // observedOpencodeDirs is replaced by tests, as observedClaudeDirs.
@@ -711,23 +685,9 @@ var observedOpencodeDirs = opencodeHomes
 // XDG_DATA_HOME/opencode and ~/.local/share/opencode.
 func opencodeHomes() []observe.OpencodeDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.OpencodeDir
-	seen := map[string]bool{}
-	add := func(dir string) {
-		dir = filepath.Clean(dir)
-		if info, err := os.Stat(filepath.Join(dir, "opencode.db")); seen[dir] || err != nil || !info.Mode().IsRegular() {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.OpencodeDir{Dir: dir})
-	}
-	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
-		add(filepath.Join(x, "opencode"))
-	}
-	if home != "" {
-		add(filepath.Join(home, ".local", "share", "opencode"))
-	}
-	return out
+	cands := []homeCandidate{{dir: under(os.Getenv("XDG_DATA_HOME"), "opencode")}, {dir: under(home, ".local", "share", "opencode")}}
+	has := func(dir string) bool { return regularFileExists(filepath.Join(dir, "opencode.db")) }
+	return agentHomes(cands, has, func(_, dir string) observe.OpencodeDir { return observe.OpencodeDir{Dir: dir} })
 }
 
 // observedKiroDirs is replaced by tests, as observedClaudeDirs.
@@ -737,24 +697,8 @@ var observedKiroDirs = kiroHomes
 // and ~/.kiro.
 func kiroHomes() []observe.KiroDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.KiroDir
-	seen := map[string]bool{}
-	add := func(root string) {
-		if root == "" {
-			return
-		}
-		dir := filepath.Clean(root)
-		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.KiroDir{Dir: dir})
-	}
-	add(os.Getenv("KIRO_HOME"))
-	if home != "" {
-		add(filepath.Join(home, ".kiro"))
-	}
-	return out
+	cands := []homeCandidate{{dir: os.Getenv("KIRO_HOME")}, {dir: under(home, ".kiro")}}
+	return agentHomes(cands, holds("sessions"), func(_, dir string) observe.KiroDir { return observe.KiroDir{Dir: dir} })
 }
 
 // observedGrokDirs is replaced by tests, as observedClaudeDirs.
@@ -764,27 +708,10 @@ var observedGrokDirs = grokHomes
 // and ~/.grok.
 func grokHomes() []observe.GrokDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.GrokDir
-	seen := map[string]bool{}
-	add := func(account, dir string) {
-		if dir == "" {
-			return
-		}
-		if strings.HasPrefix(dir, "~/") && home != "" {
-			dir = filepath.Join(home, dir[2:])
-		}
-		dir = filepath.Clean(dir)
-		if seen[dir] || !dirExists(filepath.Join(dir, "sessions")) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.GrokDir{Account: account, Dir: dir})
-	}
-	add("", os.Getenv("GROK_HOME"))
-	if home != "" {
-		add("", filepath.Join(home, ".grok"))
-	}
-	return out
+	cands := []homeCandidate{{dir: os.Getenv("GROK_HOME")}, {dir: under(home, ".grok")}}
+	return agentHomes(cands, holds("sessions"), func(account, dir string) observe.GrokDir {
+		return observe.GrokDir{Account: account, Dir: dir}
+	})
 }
 
 // observedCopilotDirs is replaced by tests, as observedClaudeDirs.
@@ -794,27 +721,10 @@ var observedCopilotDirs = copilotHomes
 // COPILOT_HOME and ~/.copilot.
 func copilotHomes() []observe.CopilotDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.CopilotDir
-	seen := map[string]bool{}
-	add := func(account, dir string) {
-		if dir == "" {
-			return
-		}
-		if strings.HasPrefix(dir, "~/") && home != "" {
-			dir = filepath.Join(home, dir[2:])
-		}
-		dir = filepath.Clean(dir)
-		if seen[dir] || !dirExists(filepath.Join(dir, "session-state")) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.CopilotDir{Account: account, Dir: dir})
-	}
-	add("", os.Getenv("COPILOT_HOME"))
-	if home != "" {
-		add("", filepath.Join(home, ".copilot"))
-	}
-	return out
+	cands := []homeCandidate{{dir: os.Getenv("COPILOT_HOME")}, {dir: under(home, ".copilot")}}
+	return agentHomes(cands, holds("session-state"), func(account, dir string) observe.CopilotDir {
+		return observe.CopilotDir{Account: account, Dir: dir}
+	})
 }
 
 // osProcTable is the process table observed sources check PIDs against.
@@ -827,21 +737,10 @@ var observedAgyDirs = agyHomes
 // <HOME>/.gemini/antigravity-cli. agy has no config-dir variable of its own.
 func agyHomes() []observe.AgyDir {
 	home, _ := os.UserHomeDir()
-	var out []observe.AgyDir
-	seen := map[string]bool{}
-	add := func(account, h string) {
-		if h == "" {
-			return
-		}
-		dir := filepath.Clean(filepath.Join(h, ".gemini", "antigravity-cli"))
-		if seen[dir] || !dirExists(filepath.Join(dir, "conversations")) {
-			return
-		}
-		seen[dir] = true
-		out = append(out, observe.AgyDir{Account: account, Dir: dir})
-	}
-	add("", home)
-	return out
+	cands := []homeCandidate{{dir: under(home, ".gemini", "antigravity-cli")}}
+	return agentHomes(cands, holds("conversations"), func(account, dir string) observe.AgyDir {
+		return observe.AgyDir{Account: account, Dir: dir}
+	})
 }
 
 func isObservedPlaceholderTitle(title string) bool {
