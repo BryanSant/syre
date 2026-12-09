@@ -853,23 +853,23 @@ export function XtermPane(props: XtermPaneProps) {
               onWheel={onHistoryWheel}
               onKeyDown={onHistoryKey}
             >
-              <For each={pv().view}>
+              <For each={pv().view} keyed={(r) => r.key}>
                 {(row) => (
                   <div
                     class={[
                       'sy-hrow',
                       {
-                        'sy-hrow-loading': row.loading,
-                        'sy-hrow-hit': row.line >= 0 && row.line === pv().highlight,
+                        'sy-hrow-loading': row().loading,
+                        'sy-hrow-hit': row().line >= 0 && row().line === pv().highlight,
                       },
                     ]}
                     style={{
                       height: `${rowPx()}px`,
                       'line-height': `${rowPx()}px`,
                     }}
-                    data-line={row.line}
+                    data-line={row().line}
                   >
-                    <For each={row.segments}>
+                    <For each={row().segments}>
                       {(seg) => <span style={seg.style || undefined}>{seg.text}</span>}
                     </For>
                   </div>

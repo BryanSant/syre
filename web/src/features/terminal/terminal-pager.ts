@@ -181,6 +181,8 @@ export type ScrollbackFetch = (q: {
 
 /** One row of the history view. */
 export interface HistoryRow {
+  /** Stable across refreshes while the row shows the same line or buffer row: the view keys rows by it. */
+  key: string;
   /** The row's line number (history) or -1 for a row of xterm's own buffer. */
   line: number;
   segments: AnsiSegment[];
@@ -251,6 +253,8 @@ export class TerminalPager {
   private matches: number[] = [];
   private query = '';
   private wheelRest = 0;
+  /** The rows last drawn, by key, with the text they were made from: an unchanged row is handed out again as the same object, so the view keeps its DOM (and a selection in it). */
+  private drawn = new Map<string, { src: string | undefined; row: HistoryRow }>();
 
   constructor(
     private readonly term: Terminal,
@@ -275,6 +279,7 @@ export class TerminalPager {
     this.matches = [];
     this.cache.clear();
     this.inflight.clear();
+    this.drawn.clear();
     this.term.options.scrollback = this.enabled ? TERMINAL_SCROLLBACK_BUDGET : UNPAGED_SCROLLBACK;
     this.refresh();
   }
@@ -381,21 +386,40 @@ export class TerminalPager {
 
   private rowsAt(pos: number, g: ReturnType<TerminalPager['geometry']>): HistoryRow[] {
     const out: HistoryRow[] = [];
+    const drawn = new Map<string, { src: string | undefined; row: HistoryRow }>();
+    const reuse = (key: string, src: string | undefined, make: () => HistoryRow): HistoryRow => {
+      const prev = this.drawn.get(key);
+      const row = prev && prev.src === src ? prev.row : make();
+      drawn.set(key, { src, row });
+      return row;
+    };
     for (let i = 0; i < g.rows; i++) {
       const at = pos + i;
       if (at < g.history) {
         const line = this.firstLine + at;
         const raw = this.cache.get(line);
-        out.push({
-          line,
-          segments: raw === undefined ? [] : ansiSegments(raw),
-          loading: raw === undefined,
-        });
+        out.push(
+          reuse(`h${line}`, raw, () => ({
+            key: `h${line}`,
+            line,
+            segments: raw === undefined ? [] : ansiSegments(raw),
+            loading: raw === undefined,
+          })),
+        );
       } else {
-        const text = this.buffer.getLine(g.top.row + at - g.history)?.translateToString(true) ?? '';
-        out.push({ line: -1, segments: text ? [{ text, style: '' }] : [], loading: false });
+        const row = g.top.row + at - g.history;
+        const text = this.buffer.getLine(row)?.translateToString(true) ?? '';
+        out.push(
+          reuse(`b${row}`, text, () => ({
+            key: `b${row}`,
+            line: -1,
+            segments: text ? [{ text, style: '' }] : [],
+            loading: false,
+          })),
+        );
       }
     }
+    this.drawn = drawn;
     const lines = out.filter((r) => r.line >= 0).map((r) => r.line);
     if (lines.length) {
       this.cache.touch(chunksIn(lines[0], lines[lines.length - 1] + 1, this.cache.chunkLines));

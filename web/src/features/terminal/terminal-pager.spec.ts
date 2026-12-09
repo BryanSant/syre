@@ -200,6 +200,22 @@ describe('TerminalPager', () => {
     expect(viewOf(pager).cachedLines).toBeLessThanOrEqual(HISTORY_MAX_CHUNKS * HISTORY_CHUNK_LINES);
   });
 
+  it('hands out the same row objects while the history view shows the same lines', async () => {
+    const { pager, more } = await setup(100_000, 95_000);
+    pager.jumpToStart();
+    await pager.ensure(0, 100);
+    pager.refresh();
+    const before = viewOf(pager).view;
+    // The agent prints: the view refreshes, but the rows on screen did not change, so the
+    // view must not rebuild (and remount) them, or a selection in history is lost.
+    await more(50);
+    const after = viewOf(pager).view;
+    expect(after).not.toBe(before);
+    expect(after[0]).toBe(before[0]);
+    expect(after[19]).toBe(before[19]);
+    expect(new Set(after.map((r) => r.key)).size).toBe(after.length);
+  });
+
   it('scrolls from xterm into history and back without a jump', async () => {
     const { pager } = await setup(10_000, 5_000);
     const h = viewOf(pager).history;
