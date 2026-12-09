@@ -158,17 +158,10 @@ func (s *Server) mintMachineCredential(ctx context.Context, workerID, source str
 
 func (s *Server) auditCredMint(ctx context.Context, workerID string, cred store.MachineCredential) {
 	s.hub.recordAudit(ctx, store.AuditEvent{
-		Action: AuditMachineCredMint, WorkerID: workerID, WorkerSID: s.workerSID(ctx, workerID),
+		Action: AuditMachineCredMint, WorkerID: workerID, WorkerSID: s.hub.workerSID(ctx, workerID),
 		Message:  "Issued machine credential " + cred.SID + " (" + cred.Source + ")",
 		MetaJSON: auditMeta(map[string]any{"credential": cred.SID, "source": cred.Source}),
 	})
-}
-
-func (s *Server) workerSID(ctx context.Context, workerID string) string {
-	if w, err := s.store.GetWorker(ctx, workerID); err == nil {
-		return w.SID
-	}
-	return ""
 }
 
 // revokeAndDisconnect revokes every credential of workerID and closes its connection

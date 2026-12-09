@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -419,15 +420,6 @@ func writeChatError(w http.ResponseWriter, err error) {
 
 // --- per-chat MCP endpoint ---------------------------------------------------------
 
-// bearerToken extracts an Authorization: Bearer token.
-func bearerToken(r *http.Request) string {
-	v := r.Header.Get("Authorization")
-	if len(v) > 7 && strings.EqualFold(v[:7], "bearer ") {
-		return strings.TrimSpace(v[7:])
-	}
-	return ""
-}
-
 // serveRelayedChatMCP serves a chat's Streamable HTTP MCP server for a request
 // syred relayed over workerID's link (SYR-DTN92). It is authenticated by that chat's
 // bearer token (never a browser cookie), and only the link of the machine the chat runs
@@ -438,7 +430,7 @@ func (s *Server) serveRelayedChatMCP(w http.ResponseWriter, r *http.Request, wor
 		s.serveRelayedTaskMCP(w, r, workerID, strings.TrimPrefix(rawID, "task-"))
 		return
 	}
-	cs, ok := s.hub.verifyChatToken(r.Context(), r.PathValue("id"), bearerToken(r))
+	cs, ok := s.hub.verifyChatToken(r.Context(), r.PathValue("id"), auth.BearerToken(r))
 	if !ok || workerID == "" || cs.WorkerID != workerID {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
@@ -533,7 +525,7 @@ func (h *Hub) closeAllTaskMCP() {
 }
 
 func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, workerID, taskID string) {
-	tok := bearerToken(r)
+	tok := auth.BearerToken(r)
 	s.hub.taskMCPMu.Lock()
 	entry := s.hub.taskMCP[taskID]
 	if entry == nil || workerID == "" || entry.workerID != workerID || tok == "" || subtle.ConstantTimeCompare([]byte(entry.token), []byte(tok)) != 1 {

@@ -154,7 +154,7 @@ func (a tokenAuth) Principal(r *http.Request) (hubapi.Principal, error) {
 		if !ok || b.removed != nil || b.workerID == "" {
 			return hubapi.Principal{}, hubapi.ErrUnauthorized
 		}
-		return hubapi.Principal{Kind: hubapi.PrincipalMachine, Name: s.workerSID(r.Context(), b.workerID), MachineID: b.workerID}, nil
+		return hubapi.Principal{Kind: hubapi.PrincipalMachine, Name: s.hub.workerSID(r.Context(), b.workerID), MachineID: b.workerID}, nil
 	}
 	// The token as a bearer, never the request's cookies.
 	rr := r.Clone(r.Context())
