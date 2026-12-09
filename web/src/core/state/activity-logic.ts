@@ -12,6 +12,7 @@ import {
   OTHER_WORK_NAME,
   ProjectGroup,
   SessionActivity,
+  ShownActivity,
   WorkBucket,
   WorkCounts,
   WorkItem,
@@ -33,7 +34,7 @@ export function isNewerActivity(prev: SessionActivity | undefined, next: Session
 }
 
 /** A coarse activity from a task's status, for tasks with no reported activity. */
-export function activityFromTaskStatus(t: Task): SessionActivity {
+export function activityFromTaskStatus(t: Task): ShownActivity {
   let state: ActivityState;
   let label: string | undefined;
   switch (t.status) {
@@ -72,7 +73,7 @@ export function activityFromTaskStatus(t: Task): SessionActivity {
 }
 
 /** A coarse activity from a chat's status pill, for chats with no reported activity. */
-export function activityFromChatStatus(c: ChatSession): SessionActivity {
+export function activityFromChatStatus(c: ChatSession): ShownActivity {
   let state: ActivityState;
   let label: string | undefined;
   switch (c.status) {
@@ -114,7 +115,7 @@ export function activityFromChatStatus(c: ChatSession): SessionActivity {
 }
 
 /** The bucket a session counts in. A terminal task status wins over a stale activity. */
-export function bucketOf(a: SessionActivity, taskStatus?: string): WorkBucket {
+export function bucketOf(a: ShownActivity, taskStatus?: string): WorkBucket {
   if (taskStatus && TERMINAL_TASK.has(taskStatus)) return 'done';
   switch (a.state) {
     case 'asking':
@@ -307,7 +308,7 @@ export function taskTitle(t: Task): { text: string; source: NarrationSource; unt
  * A task's one-line "now": the orchestrator's narration, else the live tool label (or
  * question / error), else its title. Never blank.
  */
-export function taskNow(t: Task, a: SessionActivity): { text: string; source: NarrationSource } {
+export function taskNow(t: Task, a: ShownActivity): { text: string; source: NarrationSource } {
   if (t.narration?.trim()) return { text: firstLine(t.narration), source: 'orchestrator' };
   const live = liveLine(a);
   if (live) return { text: live, source: 'activity' };
@@ -319,14 +320,14 @@ export function taskNow(t: Task, a: SessionActivity): { text: string; source: Na
  * The full tool line of a working session (the raw label, e.g. "Run: cd /x && go test
  * ./..."), for the now line's hover title; undefined otherwise.
  */
-export function nowTitle(a: SessionActivity | undefined): string | undefined {
+export function nowTitle(a: ShownActivity | undefined): string | undefined {
   if (!a || a.state !== 'working') return undefined;
   const label = (a.label ?? '').trim();
   return label || undefined;
 }
 
 /** A chat's one-line "now": the live line, else its title, else the agent. */
-export function chatNow(c: ChatSession, a: SessionActivity): { text: string; source: NarrationSource } {
+export function chatNow(c: ChatSession, a: ShownActivity): { text: string; source: NarrationSource } {
   const live = liveLine(a);
   if (live) return { text: live, source: 'activity' };
   if (!isUntitledChat(c) && c.title?.trim()) return { text: firstLine(c.title), source: 'title' };
@@ -337,7 +338,7 @@ export function chatNow(c: ChatSession, a: SessionActivity): { text: string; sou
  * The activity's own line, when it says something specific: the hub's summary of the
  * running tool ("running tests"), else its raw label; the question; the error.
  */
-function liveLine(a: SessionActivity): string {
+function liveLine(a: ShownActivity): string {
   const label = firstLine(a.label);
   switch (a.state) {
     case 'working':

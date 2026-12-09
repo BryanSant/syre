@@ -1,4 +1,4 @@
-import { DEFAULT_WORK_NAME, SessionActivity, SessionStall, WaitCondition } from '../models/activity.models';
+import { DEFAULT_WORK_NAME, SessionStall, ShownActivity, WaitCondition } from '../models/activity.models';
 import { Hold } from '../models/control.models';
 import { ChatSession, DEFAULT_PROJECT_ID, GitSummary, Project, Repo, Task, Worker, unambiguousRepoProjectId } from '../models/syre.models';
 import { QuestionView, isPending } from '../models/question.models';
@@ -127,7 +127,7 @@ export function occupiesSlot(t: Pick<Task, 'status' | 'origin'> & Partial<Pick<T
  * turns (its task idle), an agent in a terminal at its prompt (waiting_input), or a shell
  * with no command running (its activity, when known, is not working).
  */
-export function sessionWaitsForUser(t: Pick<Task, 'status' | 'agent'>, activity?: SessionActivity): boolean {
+export function sessionWaitsForUser(t: Pick<Task, 'status' | 'agent'>, activity?: ShownActivity): boolean {
   if (t.status === 'idle' || t.status === 'waiting_input') return true;
   return t.status === 'running' && t.agent === 'shell' && activity?.state !== 'working';
 }

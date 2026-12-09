@@ -57,7 +57,7 @@ export interface SessionActivity {
   tokens_per_sec?: number;
   /** Best-effort state from a weak signal (session log, hooks, process inspection). */
   coarse?: boolean;
-  source?: ActivitySource | DerivedActivitySource;
+  source?: ActivitySource;
   /** The parent only waits on its sub-agents (every running tool call starts one). */
   waiting?: boolean;
   /**
@@ -71,6 +71,11 @@ export interface SessionActivity {
   since: string;
   /** When this was derived. */
   at: string;
+}
+
+/** An activity as the page shows it: the hub's, or one the browser derived from a status. */
+export interface ShownActivity extends Omit<SessionActivity, 'source'> {
+  source?: ActivitySource | DerivedActivitySource;
 }
 
 /** What a node of a session's tree is. */
@@ -324,7 +329,7 @@ export interface WorkItem {
   settlement?: string;
   issueId?: string;
   issueTitle?: string;
-  activity: SessionActivity;
+  activity: ShownActivity;
   bucket: WorkBucket;
   /** A session started outside Syre (observed). */
   observed: boolean;

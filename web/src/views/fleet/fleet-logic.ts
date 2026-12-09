@@ -3,7 +3,7 @@ import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/sy
 import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, countWorkerSlots } from '../../core/state/work-logic';
-import { SessionActivity } from '../../core/models/activity.models';
+import { ShownActivity } from '../../core/models/activity.models';
 import { SpinnerDetail, SpinnerState, activityPhrase, epochMs, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
 import { usageText, machineSpec } from '../../shared/machines/machine-specs';
 import { elapsedSince, formatDuration } from '../../shared/duration';
@@ -467,7 +467,7 @@ export interface RowInputs {
   /** Active policy directives. */
   directives: readonly PolicyDirective[];
   /** A terminal's activity: working while a command runs, else idle at its prompt. */
-  terminalActivity?: (taskId: string) => SessionActivity | undefined;
+  terminalActivity?: (taskId: string) => ShownActivity | undefined;
 }
 
 /** One row per machine with the sessions running on it (inside-out view of the projects). */

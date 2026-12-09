@@ -1,7 +1,7 @@
 import { createMemo, type Accessor } from 'solid-js';
 import {
   type ProjectGroup as ActivityProjectGroup,
-  type SessionActivity,
+  type ShownActivity,
   type SessionStall,
   type WorkItem as ActivityWorkItem,
   activeAgentNodes,
@@ -264,7 +264,7 @@ export class WorkStore {
   }
 
   /** A task's activity: the reported one, else a coarse one from its status. */
-  taskActivity(taskId: string): SessionActivity | undefined {
+  taskActivity(taskId: string): ShownActivity | undefined {
     const a = this.activity.forTask(taskId);
     if (a) return a;
     const t = this.fleet.tasksById()[taskId];
@@ -282,7 +282,7 @@ export class WorkStore {
   }
 
   /** A chat's activity: the reported one, else a coarse one from its status pill. */
-  chatActivity(chatId: string): SessionActivity | undefined {
+  chatActivity(chatId: string): ShownActivity | undefined {
     const a = this.activity.forChat(chatId);
     if (a) return a;
     const c = this.orch.sessions().find((s) => s.id === chatId);

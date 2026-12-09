@@ -1,7 +1,7 @@
 import { ActivityNode, NodeKind, OTHER_WORK_KEY, ProjectGroup, SubagentState, WorkItem as ActivityItem, WorkerLoad, activeAgentNodes, agentStateOfNode, isNodeFinished, shellCounts } from '../../core/models/activity.models';
 import { childrenByParent } from '../../shared/node-tree';
 import { QueueItem, Worker } from '../../core/models/syre.models';
-import { ACTIVITY_READY_LABEL, SessionActivity, SessionStall } from '../../core/models/activity.models';
+import { ACTIVITY_READY_LABEL, ShownActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf, newSessionLabel } from '../../core/state/activity-logic';
 import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
 import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, epochMs, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
@@ -209,13 +209,13 @@ export interface StoryInputs {
   /** Start of today: the bar's "done" counts what finished today. */
   today: number;
   /** A terminal's activity (task:<id>): working while a command runs, else at its prompt. */
-  terminalActivity?: (taskId: string) => SessionActivity | undefined;
+  terminalActivity?: (taskId: string) => ShownActivity | undefined;
   /** A session's stall record by "chat:<id>" / "task:<id>" (stall handling). */
   stallOf?: (key: string) => SessionStall | undefined;
 }
 
 /** A user terminal's ring and line: you, held, running a command, or idle at the prompt. */
-export function terminalState(mi: WorkItem, a: SessionActivity | undefined): { state: SpinnerState; now: string } {
+export function terminalState(mi: WorkItem, a: ShownActivity | undefined): { state: SpinnerState; now: string } {
   if (mi.control === 'YOU') return { state: 'you', now: 'you have control' };
   if (mi.stale) return { state: 'idle', now: 'machine not reporting' };
   if (mi.control === 'SUSPENDED' || mi.control === 'HELD') return { state: 'held', now: 'held' };

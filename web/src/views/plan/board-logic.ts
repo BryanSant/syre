@@ -1,6 +1,6 @@
 import { displayId } from '../../core/models/issue-label';
 import { Project, RunDigest, Task, Issue, IssueDigestLine, IssueEdge, IssueRollup, IssueStatus, Worker } from '../../core/models/syre.models';
-import { SessionActivity, SessionStall } from '../../core/models/activity.models';
+import { ShownActivity, SessionStall } from '../../core/models/activity.models';
 import { WorkColumn, WorkItem, sessionStallLine, sessionWaitsForUser } from '../../core/state/work-logic';
 import { issueInternalNote, issueLabel } from '../../core/models/issue-label';
 
@@ -82,7 +82,7 @@ export interface BoardInputs {
   /** Tasks and chats already turned into work items. Ones linked to an issue are dropped. */
   adHoc: readonly WorkItem[];
   /** What a task's session is doing (task:<id>), for a shell at its prompt. */
-  taskActivity?: (taskId: string) => SessionActivity | undefined;
+  taskActivity?: (taskId: string) => ShownActivity | undefined;
   expedited: (id: string) => boolean;
   /** The stall record of an issue's session (its leased task's chat, else its latest). */
   issueStall?: (issue: Issue) => SessionStall | undefined;
