@@ -308,245 +308,319 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
 	}
+	a := &discoveryApply{s: s, body: body, namedProjects: map[string]store.Project{}}
+	if err := a.run(ctx); err != nil {
+		writeDiscoveryApplyError(w, err)
+		return
+	}
+	hubapi.WriteJSON(w, http.StatusOK, a.result(ctx))
+}
 
-	// 1. Validate everything before writing anything: a bad item must not leave the roots
-	// saved and earlier projects created.
-	var savedRoots []string
-	if body.WorkspaceRoots != nil {
-		seen := map[string]bool{}
-		for _, raw := range *body.WorkspaceRoots {
-			norm, err := normalizeWorkspaceFolder(raw)
-			if err != nil {
-				hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-				return
-			}
-			if norm == "" {
-				continue
-			}
-			k := strings.ToLower(norm)
-			if seen[k] {
-				continue
-			}
-			seen[k] = true
-			savedRoots = append(savedRoots, norm)
-		}
-		if savedRoots == nil {
-			savedRoots = []string{}
+// writeDiscoveryApplyError answers an httpError with its own status and any other
+// error as writeWorkError does.
+func writeDiscoveryApplyError(w http.ResponseWriter, err error) {
+	var he httpError
+	if errors.As(err, &he) {
+		hubapi.WriteJSON(w, he.code, map[string]string{"error": he.msg})
+		return
+	}
+	writeWorkError(w, err)
+}
+
+// discoveryApply is one confirmed discovery the user applies: the workspace roots
+// to save, the repos to ignore, and the items to adopt into projects, with what it
+// created and linked so far.
+type discoveryApply struct {
+	s    *Server
+	body discoveryApplyRequest
+	// savedRoots are the normalized workspace roots (nil: the request sets none).
+	savedRoots []string
+	// namedProjects are the items' project_id projects, resolved once while validating.
+	namedProjects map[string]store.Project
+	ignoredCount  int
+
+	byLowerName     map[string]store.Project
+	byID            map[string]store.Project
+	touchedProjects map[string]store.Project
+	touchedRepos    map[string]store.Repo
+	projectOrder    []string
+	repoOrder       []string
+}
+
+// run validates everything before writing anything (a bad item must not leave the
+// roots saved and earlier projects created), then saves the roots, records the
+// ignored repos and adopts each item.
+func (a *discoveryApply) run(ctx context.Context) error {
+	// 1. Validate.
+	if err := a.normalizeRoots(); err != nil {
+		return err
+	}
+	if err := a.resolveNamedProjects(ctx); err != nil {
+		return err
+	}
+	// 2. Persist the confirmed workspace roots.
+	if err := a.saveRoots(ctx); err != nil {
+		return err
+	}
+	// 3. Record any ignored repos.
+	if err := a.recordIgnores(ctx); err != nil {
+		return err
+	}
+	// 4. Batch-create/reuse projects (case-insensitive) and create/link repos (M:N).
+	if err := a.loadProjects(ctx); err != nil {
+		return err
+	}
+	for _, item := range a.body.Items {
+		if err := a.adopt(ctx, item); err != nil {
+			return err
 		}
 	}
-	// Named projects (project_id), resolved once here and reused below.
-	namedProjects := map[string]store.Project{}
-	for _, item := range body.Items {
+	if len(a.projectOrder) > 0 {
+		a.s.hub.broadcastAutopilotUpdate(ctx)
+	}
+	return nil
+}
+
+// normalizeRoots normalizes and dedupes (case-insensitively) the requested
+// workspace roots into savedRoots.
+func (a *discoveryApply) normalizeRoots() error {
+	if a.body.WorkspaceRoots == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, raw := range *a.body.WorkspaceRoots {
+		norm, err := normalizeWorkspaceFolder(raw)
+		if err != nil {
+			return httpError{http.StatusBadRequest, err.Error()}
+		}
+		if norm == "" {
+			continue
+		}
+		k := strings.ToLower(norm)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		a.savedRoots = append(a.savedRoots, norm)
+	}
+	if a.savedRoots == nil {
+		a.savedRoots = []string{}
+	}
+	return nil
+}
+
+// resolveNamedProjects checks each item's remote and project and resolves the
+// projects items name by project_id.
+func (a *discoveryApply) resolveNamedProjects(ctx context.Context) error {
+	for _, item := range a.body.Items {
 		remoteURL := strings.TrimSpace(item.RemoteURL)
 		if remoteURL == "" {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_url is required for each item"})
-			return
+			return httpError{http.StatusBadRequest, "remote_url is required for each item"}
 		}
 		if gitutil.NormalizeRemoteURL(remoteURL) == "" {
-			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid remote_url"})
-			return
+			return httpError{http.StatusBadRequest, "invalid remote_url"}
 		}
 		pidRef := strings.TrimSpace(item.ProjectID)
 		if pidRef == "" {
 			if strings.TrimSpace(item.ProjectName) == "" {
-				hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "project_id or project_name is required for each item"})
-				return
+				return httpError{http.StatusBadRequest, "project_id or project_name is required for each item"}
 			}
 			continue
 		}
-		if _, ok := namedProjects[pidRef]; ok {
+		if _, ok := a.namedProjects[pidRef]; ok {
 			continue
 		}
-		pid, err := s.store.ResolveID(ctx, ids.Project, pidRef)
+		pid, err := a.s.store.ResolveID(ctx, ids.Project, pidRef)
 		if err != nil {
-			writeWorkError(w, err)
-			return
+			return err
 		}
-		p, err := s.store.GetProject(ctx, pid)
+		p, err := a.s.store.GetProject(ctx, pid)
 		if err != nil {
-			writeWorkError(w, err)
-			return
+			return err
 		}
-		namedProjects[pidRef] = p
+		a.namedProjects[pidRef] = p
 	}
+	return nil
+}
 
-	// 2. Persist the confirmed workspace roots.
-	if body.WorkspaceRoots != nil {
-		encoded, err := json.Marshal(savedRoots)
-		if err != nil {
-			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		updates := map[string]string{workspaceRootsSetting: string(encoded)}
-		if len(savedRoots) > 0 {
-			updates[workspaceFolderSetting] = savedRoots[0]
-		}
-		if err := s.store.SetSettings(ctx, updates); err != nil {
-			hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
+// saveRoots stores the workspace roots, the first of them as the workspace folder.
+func (a *discoveryApply) saveRoots(ctx context.Context) error {
+	if a.body.WorkspaceRoots == nil {
+		return nil
 	}
+	encoded, err := json.Marshal(a.savedRoots)
+	if err != nil {
+		return httpError{http.StatusInternalServerError, err.Error()}
+	}
+	updates := map[string]string{workspaceRootsSetting: string(encoded)}
+	if len(a.savedRoots) > 0 {
+		updates[workspaceFolderSetting] = a.savedRoots[0]
+	}
+	if err := a.s.store.SetSettings(ctx, updates); err != nil {
+		return httpError{http.StatusInternalServerError, err.Error()}
+	}
+	return nil
+}
 
-	// 3. Record any ignored repos.
-	ignoredCount := 0
-	for _, ig := range body.Ignore {
+// recordIgnores records the repos the user chose to ignore, counting them.
+func (a *discoveryApply) recordIgnores(ctx context.Context) error {
+	for _, ig := range a.body.Ignore {
 		if strings.TrimSpace(ig.Key) == "" && strings.TrimSpace(ig.RemoteURL) == "" && strings.TrimSpace(ig.Path) == "" {
 			continue
 		}
-		if err := s.store.IgnoreRepo(ctx, store.IgnoredRepo{
+		if err := a.s.store.IgnoreRepo(ctx, store.IgnoredRepo{
 			Key:       ig.Key,
 			RemoteURL: ig.RemoteURL,
 			Path:      ig.Path,
 			CreatedAt: time.Now().UTC(),
 		}); err != nil {
-			writeWorkError(w, err)
-			return
+			return err
 		}
-		ignoredCount++
+		a.ignoredCount++
 	}
+	return nil
+}
 
-	// 4. Batch-create/reuse projects (case-insensitive) and create/link repos (M:N).
-	existingProjects, err := s.store.ListProjects(ctx)
+// loadProjects indexes the existing projects by id and lower-case name.
+func (a *discoveryApply) loadProjects(ctx context.Context) error {
+	existingProjects, err := a.s.store.ListProjects(ctx)
 	if err != nil {
-		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
+		return httpError{http.StatusInternalServerError, err.Error()}
 	}
-	byLowerName := make(map[string]store.Project, len(existingProjects))
-	byID := make(map[string]store.Project, len(existingProjects))
+	a.byLowerName = make(map[string]store.Project, len(existingProjects))
+	a.byID = make(map[string]store.Project, len(existingProjects))
 	for _, p := range existingProjects {
-		byLowerName[strings.ToLower(strings.TrimSpace(p.Name))] = p
-		byID[p.ID] = p
+		a.byLowerName[strings.ToLower(strings.TrimSpace(p.Name))] = p
+		a.byID[p.ID] = p
 	}
+	a.touchedProjects = map[string]store.Project{}
+	a.touchedRepos = map[string]store.Repo{}
+	return nil
+}
 
-	touchedProjects := map[string]store.Project{}
-	touchedRepos := map[string]store.Repo{}
-	var projectOrder []string
-	var repoOrder []string
+// adopt puts one item's repo in its project: it resolves or creates the project,
+// creates or links the repo, and clears any ignore entry for it.
+func (a *discoveryApply) adopt(ctx context.Context, item discoveryApplyItem) error {
+	proj, err := a.project(ctx, item)
+	if err != nil {
+		return err
+	}
+	if _, seen := a.touchedProjects[proj.ID]; !seen {
+		a.projectOrder = append(a.projectOrder, proj.ID)
+	}
+	a.touchedProjects[proj.ID] = proj
 
-	for _, item := range body.Items {
-		remoteURL := strings.TrimSpace(item.RemoteURL)
-		normRemote := gitutil.NormalizeRemoteURL(remoteURL)
+	repo, err := a.repo(ctx, proj, item)
+	if err != nil {
+		return err
+	}
+	// Clear any prior ignore entry for this repo now that the user explicitly adopted it.
+	_ = a.s.store.UnignoreRepo(ctx, gitutil.NormalizeRemoteURL(strings.TrimSpace(item.RemoteURL)))
 
-		// Resolve or create target project.
-		var proj store.Project
-		if pidRef := strings.TrimSpace(item.ProjectID); pidRef != "" {
-			proj = namedProjects[pidRef]
-			if _, ok := byID[proj.ID]; !ok {
-				byID[proj.ID] = proj
-				byLowerName[strings.ToLower(strings.TrimSpace(proj.Name))] = proj
-			}
-		} else {
-			pName := strings.TrimSpace(item.ProjectName)
-			lower := strings.ToLower(pName)
-			if existing, ok := byLowerName[lower]; ok {
-				proj = existing
-			} else {
-				sid, err := s.store.NewSID(ctx, ids.Project)
-				if err != nil {
-					hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-					return
-				}
-				proj = store.Project{
-					ID:        ids.UUID(),
-					SID:       sid,
-					Name:      pName,
-					IsDefault: false,
-					CreatedAt: time.Now().UTC(),
-				}
-				if err := s.store.CreateProject(ctx, proj); err != nil {
-					writeWorkError(w, err)
-					return
-				}
-				byID[proj.ID] = proj
-				byLowerName[lower] = proj
-				s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
-			}
+	a.s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
+	if _, seen := a.touchedRepos[repo.ID]; !seen {
+		a.repoOrder = append(a.repoOrder, repo.ID)
+	}
+	a.touchedRepos[repo.ID] = repo
+	return nil
+}
+
+// project returns the item's project: the one it names by id, the existing one
+// with its name (case-insensitively), or a new one.
+func (a *discoveryApply) project(ctx context.Context, item discoveryApplyItem) (store.Project, error) {
+	if pidRef := strings.TrimSpace(item.ProjectID); pidRef != "" {
+		proj := a.namedProjects[pidRef]
+		if _, ok := a.byID[proj.ID]; !ok {
+			a.byID[proj.ID] = proj
+			a.byLowerName[strings.ToLower(strings.TrimSpace(proj.Name))] = proj
 		}
+		return proj, nil
+	}
+	pName := strings.TrimSpace(item.ProjectName)
+	lower := strings.ToLower(pName)
+	if existing, ok := a.byLowerName[lower]; ok {
+		return existing, nil
+	}
+	sid, err := a.s.store.NewSID(ctx, ids.Project)
+	if err != nil {
+		return store.Project{}, httpError{http.StatusInternalServerError, err.Error()}
+	}
+	proj := store.Project{
+		ID:        ids.UUID(),
+		SID:       sid,
+		Name:      pName,
+		IsDefault: false,
+		CreatedAt: time.Now().UTC(),
+	}
+	if err := a.s.store.CreateProject(ctx, proj); err != nil {
+		return store.Project{}, err
+	}
+	a.byID[proj.ID] = proj
+	a.byLowerName[lower] = proj
+	a.s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
+	return proj, nil
+}
 
-		if _, seen := touchedProjects[proj.ID]; !seen {
-			projectOrder = append(projectOrder, proj.ID)
+// repo links the item's existing repo to proj (M:N via project_repos), or creates
+// it in proj, and returns it as stored.
+func (a *discoveryApply) repo(ctx context.Context, proj store.Project, item discoveryApplyItem) (store.Repo, error) {
+	st := a.s.store
+	remoteURL := strings.TrimSpace(item.RemoteURL)
+	existingRepo, err := st.GetRepoByRemoteURL(ctx, remoteURL)
+	if err == nil {
+		if err := st.LinkRepoToProject(ctx, proj.ID, existingRepo.ID); err != nil {
+			return store.Repo{}, err
 		}
-		touchedProjects[proj.ID] = proj
-
-		// Create or link repo (M:N via project_repos).
-		var repo store.Repo
-		existingRepo, err := s.store.GetRepoByRemoteURL(ctx, remoteURL)
-		if err == nil {
-			if err := s.store.LinkRepoToProject(ctx, proj.ID, existingRepo.ID); err != nil {
-				writeWorkError(w, err)
-				return
-			}
-			repo, err = s.store.GetRepo(ctx, existingRepo.ID)
-			if err != nil {
-				writeWorkError(w, err)
-				return
-			}
-		} else if errors.Is(err, store.ErrNotFound) {
-			repoName := strings.TrimSpace(item.RepoName)
-			if repoName == "" {
-				repoName = deriveRepoName(remoteURL)
-			}
-			repoSID, err := s.store.NewSID(ctx, ids.Repo)
-			if err != nil {
-				hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
-			repo = store.Repo{
-				ID:            ids.UUID(),
-				SID:           repoSID,
-				ProjectIDs:    []string{proj.ID},
-				Name:          repoName,
-				RemoteURL:     remoteURL,
-				DefaultBranch: strings.TrimSpace(item.DefaultBranch),
-				CreatedAt:     time.Now().UTC(),
-			}
-			if err := s.store.CreateRepo(ctx, repo); err != nil {
-				writeWorkError(w, err)
-				return
-			}
-			repo, err = s.store.GetRepo(ctx, repo.ID)
-			if err != nil {
-				writeWorkError(w, err)
-				return
-			}
-		} else {
-			writeWorkError(w, err)
-			return
-		}
-
-		// Clear any prior ignore entry for this repo now that the user explicitly adopted it.
-		_ = s.store.UnignoreRepo(ctx, normRemote)
-
-		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
-		if _, seen := touchedRepos[repo.ID]; !seen {
-			repoOrder = append(repoOrder, repo.ID)
-		}
-		touchedRepos[repo.ID] = repo
+		return st.GetRepo(ctx, existingRepo.ID)
 	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return store.Repo{}, err
+	}
+	repoName := strings.TrimSpace(item.RepoName)
+	if repoName == "" {
+		repoName = deriveRepoName(remoteURL)
+	}
+	repoSID, err := st.NewSID(ctx, ids.Repo)
+	if err != nil {
+		return store.Repo{}, httpError{http.StatusInternalServerError, err.Error()}
+	}
+	repo := store.Repo{
+		ID:            ids.UUID(),
+		SID:           repoSID,
+		ProjectIDs:    []string{proj.ID},
+		Name:          repoName,
+		RemoteURL:     remoteURL,
+		DefaultBranch: strings.TrimSpace(item.DefaultBranch),
+		CreatedAt:     time.Now().UTC(),
+	}
+	if err := st.CreateRepo(ctx, repo); err != nil {
+		return store.Repo{}, err
+	}
+	return st.GetRepo(ctx, repo.ID)
+}
 
-	if len(projectOrder) > 0 {
-		s.hub.broadcastAutopilotUpdate(ctx)
+// result is the response: the projects and repos touched, in the order first
+// touched, the ignored count, and the workspace roots now saved.
+func (a *discoveryApply) result(ctx context.Context) map[string]any {
+	outProjects := make([]store.Project, 0, len(a.projectOrder))
+	for _, id := range a.projectOrder {
+		outProjects = append(outProjects, a.touchedProjects[id])
 	}
-
-	outProjects := make([]store.Project, 0, len(projectOrder))
-	for _, id := range projectOrder {
-		outProjects = append(outProjects, touchedProjects[id])
+	outRepos := make([]store.Repo, 0, len(a.repoOrder))
+	for _, id := range a.repoOrder {
+		outRepos = append(outRepos, a.touchedRepos[id])
 	}
-	outRepos := make([]store.Repo, 0, len(repoOrder))
-	for _, id := range repoOrder {
-		outRepos = append(outRepos, touchedRepos[id])
-	}
+	savedRoots := a.savedRoots
 	if savedRoots == nil {
-		settings, _ := s.store.GetAllSettings(ctx)
+		settings, _ := a.s.store.GetAllSettings(ctx)
 		savedRoots = parseSavedWorkspaceRoots(settings)
 	}
-
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"projects":        outProjects,
 		"repos":           outRepos,
-		"ignored":         ignoredCount,
+		"ignored":         a.ignoredCount,
 		"workspace_roots": savedRoots,
-	})
+	}
 }
 
 func (s *Server) handleIgnoreDiscoveredRepo(w http.ResponseWriter, r *http.Request) {
