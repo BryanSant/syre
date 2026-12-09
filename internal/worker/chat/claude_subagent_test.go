@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json/jsontext"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -257,5 +258,40 @@ func TestClaudeAsyncSubagent(t *testing.T) {
 		if sa != nil && (sa.ID != "toolu_1" || sa.TaskID != "a1" || !sa.Background || sa.Status != protocol.SubagentRunning) {
 			t.Errorf("%s: sub-agent = %+v", in, sa)
 		}
+	}
+}
+
+// TestClaudeRestartEndsBackgroundTasks: when Syre itself replaces the claude process (a
+// restart for a new effort), its background sub-agents and shells die with it and are
+// reported ended, not left running.
+func TestClaudeRestartEndsBackgroundTasks(t *testing.T) {
+	var prompts atomic.Int32
+	e, _ := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
+		if prompts.Add(1) == 1 {
+			p.send(`{"type":"system","subtype":"task_started","task_id":"a5229","tool_use_id":"toolu_A","description":"Count files","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}`)
+			p.send(`{"type":"system","subtype":"task_started","task_id":"b0001","tool_use_id":"toolu_S","description":"sleep 300","task_type":"local_bash"}`)
+		}
+		p.send(`{"type":"result","subtype":"success","is_error":false,"result":"ok","stop_reason":"end_turn","session_id":"s"}`)
+	}})
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "claude"}, protocol.AgentChatOpen{Cwd: t.TempDir(), Effort: "low"}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "go"})
+	rec.wait(t, isKind(protocol.EventTurnEnd))
+	if err := s.Control(context.Background(), protocol.AgentChatControl{Effort: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t2", Text: "again"})
+	_, seen := rec.wait(t, isKind(protocol.EventTurnEnd))
+	var agentDone, shellKilled bool
+	for _, ev := range seen {
+		agentDone = agentDone || ev.Kind == protocol.EventSubagent && *ev.Subagent == (protocol.AgentSubagent{ID: "toolu_A", Status: protocol.SubagentDone})
+		shellKilled = shellKilled || ev.Kind == protocol.EventJob && ev.Job.ToolCallID == "toolu_S" && ev.Job.Status == protocol.JobKilled
+	}
+	if !agentDone || !shellKilled {
+		t.Fatalf("after the restart: sub-agent ended %v, shell killed %v", agentDone, shellKilled)
 	}
 }

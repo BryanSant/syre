@@ -433,6 +433,10 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 	s.proc = nil
 	s.procGen++
 	gen := s.procGen
+	var orphans claudeOrphans
+	if old != nil {
+		orphans = s.takeOrphansLocked()
+	}
 	s.needRestart = ""
 	args, err := s.argsLocked()
 	s.launchedEffort, s.launchedMode = s.effort, s.mode
@@ -440,6 +444,7 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 	s.mu.Unlock()
 	if old != nil {
 		old.Kill()
+		s.endOrphans(orphans)
 	}
 	if err != nil {
 		return err
@@ -907,15 +912,18 @@ func (s *claudeSession) cancel(ctx context.Context) error {
 		s.mu.Lock()
 		stuck := s.turn == t && s.procGen == gen && s.proc != nil
 		var proc ccProcess
+		var orphans claudeOrphans
 		if stuck {
 			proc = s.proc
 			s.proc = nil
 			s.procGen++
 			s.turn = nil
+			orphans = s.takeOrphansLocked()
 		}
 		s.mu.Unlock()
 		if stuck {
 			proc.Kill()
+			s.endOrphans(orphans)
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		}
 	}()
@@ -2006,6 +2014,36 @@ func claudeQuestions(input jsontext.Value) []claudeQuestion {
 	return in.Questions
 }
 
+// claudeOrphans are the sub-agents and background shells of a claude process that is
+// gone: they died with it.
+type claudeOrphans struct {
+	agents []string          // Task tool_use ids
+	shells map[string]string // claude task id -> Bash tool_use id
+}
+
+// takeOrphansLocked hands over the running sub-agents and background shells of the
+// process being dropped. Every path that drops a process (an exit, or a kill of
+// Syre's) takes them, so none stays "running". Caller holds s.mu.
+func (s *claudeSession) takeOrphansLocked() claudeOrphans {
+	o := claudeOrphans{agents: make([]string, 0, len(s.agentTasks)), shells: s.shellTasks}
+	for _, id := range s.agentTasks {
+		o.agents = append(o.agents, id)
+	}
+	s.agentTasks, s.shellTasks = nil, nil
+	return o
+}
+
+// endOrphans reports the end of the orphans' sub-agents (background ones included) and
+// background shells (as far as claude tracked them).
+func (s *claudeSession) endOrphans(o claudeOrphans) {
+	for _, id := range o.agents {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: id, Status: protocol.SubagentDone}})
+	}
+	for task, id := range o.shells {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{ToolCallID: id, TaskID: task, Status: protocol.JobKilled}})
+	}
+}
+
 func (s *claudeSession) handleExit(gen, code int, stderr string) {
 	s.mu.Lock()
 	if gen != s.procGen {
@@ -2018,23 +2056,10 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 	s.pending = map[string]*claudePending{}
 	closed := s.closed
 	rejected := s.lastRejected
-	orphans := make([]string, 0, len(s.agentTasks))
-	for _, id := range s.agentTasks {
-		orphans = append(orphans, id)
-	}
-	s.agentTasks = nil
-	shells := s.shellTasks
-	s.shellTasks = nil
+	orphans := s.takeOrphansLocked()
 	s.mu.Unlock()
 	s.failWaiters()
-	// Its sub-agents (background ones included) died with the process.
-	for _, id := range orphans {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: id, Status: protocol.SubagentDone}})
-	}
-	// So did its background shells, as far as claude tracked them.
-	for task, id := range shells {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{ToolCallID: id, TaskID: task, Status: protocol.JobKilled}})
-	}
+	s.endOrphans(orphans)
 	if closed || t == nil {
 		return // idle exit: the next Prompt restarts with --resume
 	}
