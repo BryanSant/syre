@@ -594,7 +594,10 @@ func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 
-	res := s.runGuestBootstrap(ctx, parent, kind, target, body.User, body.Name, body.Sandbox, body.EnableMock, emitStage)
+	res := s.runGuestBootstrap(ctx, guestBootstrap{
+		parent: parent, kind: kind, target: target, user: body.User, name: body.Name,
+		sandbox: body.Sandbox, enableMock: body.EnableMock, emitStage: emitStage,
+	})
 	sseMu.Lock()
 	b, _ := json.Marshal(map[string]any{"type": "done", "result": res}, protocol.JSONOptions)
 	_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
@@ -602,161 +605,207 @@ func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 	sseMu.Unlock()
 }
 
-func (s *Server) runGuestBootstrap(
-	ctx context.Context,
-	parent *store.Worker,
-	kind guest.Kind,
-	target, user, name string,
-	sandbox, enableMock bool,
-	emitStage func(stage, label string, status protocol.StageStatus, detail string),
-) GuestBootstrapAPIResult {
-	out := GuestBootstrapAPIResult{Kind: string(kind), Target: target}
-	acquireBin := func(bctx context.Context, goos, goarch string) (string, func(), error) {
+// guestBootstrap is one guest the user asked to bootstrap: on the hub's own
+// machine (parent nil or local) or through an SSH host, reporting its stages to
+// emitStage (nil: none).
+type guestBootstrap struct {
+	parent     *store.Worker
+	kind       guest.Kind
+	target     string
+	user       string
+	name       string
+	sandbox    bool
+	enableMock bool
+	emitStage  func(stage, label string, status protocol.StageStatus, detail string)
+}
+
+// bootedGuest is what a bootstrap reports about the guest's daemon, and the host
+// the guest machine is recorded under.
+type bootedGuest struct {
+	workerID        string
+	name            string
+	os, arch        string
+	serviceMode     string
+	hooksInstalled  bool
+	parentID        string
+	parentSSHTarget string
+	hostGroup       string
+}
+
+// runGuestBootstrap bootstraps the guest's daemon on the hub or its host, then
+// records the guest machine and attaches to it.
+func (s *Server) runGuestBootstrap(ctx context.Context, b guestBootstrap) GuestBootstrapAPIResult {
+	out := GuestBootstrapAPIResult{Kind: string(b.kind), Target: b.target}
+	var booted bootedGuest
+	var err error
+	if b.parent == nil || b.parent.Launch == store.LaunchLocal {
+		booted, err = s.bootstrapGuestOnHub(ctx, b)
+	} else {
+		booted, err = s.bootstrapGuestOnHost(ctx, b)
+	}
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	row, err := s.recordGuestMachine(ctx, b, booted)
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	out.OK = true
+	out.WorkerID = row.ID
+	out.WorkerSID = row.SID
+	out.Name = row.Name
+	out.OS = booted.os
+	out.Arch = booted.arch
+	out.ServiceMode = booted.serviceMode
+	out.HooksInstalled = booted.hooksInstalled
+	return out
+}
+
+// acquireGuestBinary fetches the daemon binary for goos/goarch, reporting the
+// download as a running stage.
+func (s *Server) acquireGuestBinary(b guestBootstrap) func(bctx context.Context, goos, goarch string) (string, func(), error) {
+	return func(bctx context.Context, goos, goarch string) (string, func(), error) {
 		opts := sshutil.BootstrapOptions{
 			HubVersion: s.version,
 			CacheDir:   s.releaseCacheDir(),
 			Logger:     s.logger,
 		}
-		return sshutil.AcquireDaemonBinary(bctx, target, goos, goarch, opts, func(stage, label, detail string) {
-			if emitStage != nil {
-				emitStage(stage, label, protocol.StageRunning, detail)
+		return sshutil.AcquireDaemonBinary(bctx, b.target, goos, goarch, opts, func(stage, label, detail string) {
+			if b.emitStage != nil {
+				b.emitStage(stage, label, protocol.StageRunning, detail)
 			}
 		})
 	}
+}
 
-	var (
-		workerID       string
-		finalName      string
-		rOS, rArch     string
-		serviceMode    string
-		hooksInstalled bool
-		parentID       string
-		parentSSHTgt   string
-		hostGroup      string
-	)
-
-	if parent == nil || parent.Launch == store.LaunchLocal {
-		drv := guest.DriverFor(kind)
-		if drv == nil {
-			out.Error = fmt.Sprintf("unsupported guest runtime %q on %s", kind, runtime.GOOS)
-			return out
-		}
-		hostGroup = s.launch.hostname()
-		if parent != nil {
-			parentID = parent.ID
-			if parent.HostGroup != "" {
-				hostGroup = parent.HostGroup
-			}
-		}
-		res, err := guest.Bootstrap(ctx, guest.BootstrapOptions{
-			Driver:     drv,
-			Target:     target,
-			User:       user,
-			Name:       name,
-			HostGroup:  hostGroup,
-			StateDir:   syrehome.SyredStateDir(s.launch.syredHome),
-			Sandbox:    sandbox,
-			EnableMock: enableMock,
-			AcquireBinary: func(bctx context.Context, goos, goarch string) (io.ReadCloser, error) {
-				p, cleanup, aerr := acquireBin(bctx, goos, goarch)
-				if aerr != nil {
-					return nil, aerr
-				}
-				f, ferr := os.Open(p)
-				if ferr != nil {
-					cleanup()
-					return nil, ferr
-				}
-				return &cleanupReadCloser{ReadCloser: f, cleanup: cleanup}, nil
-			},
-			OnStage: emitStage,
-		})
-		if err != nil {
-			out.Error = err.Error()
-			return out
-		}
-		workerID = res.Entry.WorkerID
-		finalName = res.Entry.Name
-		rOS, rArch = res.OS, res.Arch
-		serviceMode = res.ServiceMode
-		hooksInstalled = res.HooksInstalled
-	} else {
-		parentID = parent.ID
-		parentSSHTgt = parent.SSHTarget
-		hostGroup = parent.HostGroup
-		if hostGroup == "" {
-			hostGroup = parent.Name
-		}
-		grant, err := s.hubKeyGrant(ctx)
-		if err != nil {
-			out.Error = err.Error()
-			return out
-		}
-		bootstrapID := ids.UUID()
-		s.hub.guests.registerBootstrap(bootstrapID, &activeGuestBootstrap{
-			onStage: func(st protocol.GuestBootstrapStage) {
-				if emitStage != nil {
-					emitStage(st.Stage, st.Label, st.Status, st.Detail)
-				}
-			},
-			acquireFn: acquireBin,
-		})
-		defer s.hub.guests.unregisterBootstrap(bootstrapID)
-
-		rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		env, rerr := s.hub.RequestWorker(rctx, parent.ID, protocol.MsgGuestBootstrap, protocol.GuestBootstrapRequest{
-			BootstrapID:  bootstrapID,
-			Kind:         string(kind),
-			Target:       target,
-			User:         user,
-			Name:         name,
-			HostGroup:    hostGroup,
-			HubID:        grant.HubID,
-			HubPublicKey: grant.PublicKey,
-			Sandbox:      sandbox,
-			EnableMock:   enableMock,
-		})
-		cancel()
-		if rerr != nil {
-			out.Error = rerr.Error()
-			return out
-		}
-		res, derr := protocol.DecodePayload[protocol.GuestBootstrapResult](env)
-		if derr != nil {
-			out.Error = derr.Error()
-			return out
-		}
-		if !res.OK {
-			out.Error = res.Error
-			return out
-		}
-		workerID = res.WorkerID
-		finalName = res.Name
-		rOS, rArch = res.OS, res.Arch
-		serviceMode = res.ServiceMode
-		hooksInstalled = res.HooksInstalled
+// bootstrapGuestOnHub bootstraps the guest with the hub's own driver for its kind.
+func (s *Server) bootstrapGuestOnHub(ctx context.Context, b guestBootstrap) (bootedGuest, error) {
+	var booted bootedGuest
+	drv := guest.DriverFor(b.kind)
+	if drv == nil {
+		return booted, fmt.Errorf("unsupported guest runtime %q on %s", b.kind, runtime.GOOS)
 	}
+	booted.hostGroup = s.launch.hostname()
+	if b.parent != nil {
+		booted.parentID = b.parent.ID
+		if b.parent.HostGroup != "" {
+			booted.hostGroup = b.parent.HostGroup
+		}
+	}
+	acquireBin := s.acquireGuestBinary(b)
+	res, err := guest.Bootstrap(ctx, guest.BootstrapOptions{
+		Driver:     drv,
+		Target:     b.target,
+		User:       b.user,
+		Name:       b.name,
+		HostGroup:  booted.hostGroup,
+		StateDir:   syrehome.SyredStateDir(s.launch.syredHome),
+		Sandbox:    b.sandbox,
+		EnableMock: b.enableMock,
+		AcquireBinary: func(bctx context.Context, goos, goarch string) (io.ReadCloser, error) {
+			p, cleanup, aerr := acquireBin(bctx, goos, goarch)
+			if aerr != nil {
+				return nil, aerr
+			}
+			f, ferr := os.Open(p)
+			if ferr != nil {
+				cleanup()
+				return nil, ferr
+			}
+			return &cleanupReadCloser{ReadCloser: f, cleanup: cleanup}, nil
+		},
+		OnStage: b.emitStage,
+	})
+	if err != nil {
+		return booted, err
+	}
+	booted.workerID = res.Entry.WorkerID
+	booted.name = res.Entry.Name
+	booted.os, booted.arch = res.OS, res.Arch
+	booted.serviceMode = res.ServiceMode
+	booted.hooksInstalled = res.HooksInstalled
+	return booted, nil
+}
 
+// bootstrapGuestOnHost asks the guest's SSH host to bootstrap it, relaying the
+// host's stages and binary requests while it runs.
+func (s *Server) bootstrapGuestOnHost(ctx context.Context, b guestBootstrap) (bootedGuest, error) {
+	parent := b.parent
+	booted := bootedGuest{parentID: parent.ID, parentSSHTarget: parent.SSHTarget, hostGroup: parent.HostGroup}
+	if booted.hostGroup == "" {
+		booted.hostGroup = parent.Name
+	}
+	grant, err := s.hubKeyGrant(ctx)
+	if err != nil {
+		return booted, err
+	}
+	bootstrapID := ids.UUID()
+	s.hub.guests.registerBootstrap(bootstrapID, &activeGuestBootstrap{
+		onStage: func(st protocol.GuestBootstrapStage) {
+			if b.emitStage != nil {
+				b.emitStage(st.Stage, st.Label, st.Status, st.Detail)
+			}
+		},
+		acquireFn: s.acquireGuestBinary(b),
+	})
+	defer s.hub.guests.unregisterBootstrap(bootstrapID)
+
+	rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	env, rerr := s.hub.RequestWorker(rctx, parent.ID, protocol.MsgGuestBootstrap, protocol.GuestBootstrapRequest{
+		BootstrapID:  bootstrapID,
+		Kind:         string(b.kind),
+		Target:       b.target,
+		User:         b.user,
+		Name:         b.name,
+		HostGroup:    booted.hostGroup,
+		HubID:        grant.HubID,
+		HubPublicKey: grant.PublicKey,
+		Sandbox:      b.sandbox,
+		EnableMock:   b.enableMock,
+	})
+	cancel()
+	if rerr != nil {
+		return booted, rerr
+	}
+	res, derr := protocol.DecodePayload[protocol.GuestBootstrapResult](env)
+	if derr != nil {
+		return booted, derr
+	}
+	if !res.OK {
+		return booted, errors.New(res.Error)
+	}
+	booted.workerID = res.WorkerID
+	booted.name = res.Name
+	booted.os, booted.arch = res.OS, res.Arch
+	booted.serviceMode = res.ServiceMode
+	booted.hooksInstalled = res.HooksInstalled
+	return booted, nil
+}
+
+// recordGuestMachine stores the guest machine's row, forgets any credential the
+// id had, and attaches to it.
+func (s *Server) recordGuestMachine(ctx context.Context, b guestBootstrap, booted bootedGuest) (store.Worker, error) {
 	isolation := "vm"
-	if guest.IsContainerKind(kind) {
+	if guest.IsContainerKind(b.kind) {
 		isolation = "container"
 	}
 	row, err := s.store.EnsureWorker(ctx, store.Worker{
-		ID:             workerID,
-		Name:           finalName,
-		HostGroup:      hostGroup,
-		OS:             rOS,
-		Arch:           rArch,
+		ID:             booted.workerID,
+		Name:           booted.name,
+		HostGroup:      booted.hostGroup,
+		OS:             booted.os,
+		Arch:           booted.arch,
 		Isolation:      isolation,
 		Launch:         store.LaunchGuest,
-		SSHTarget:      parentSSHTgt,
-		ParentWorkerID: parentID,
-		GuestKind:      string(kind),
-		GuestTarget:    target,
+		SSHTarget:      booted.parentSSHTarget,
+		ParentWorkerID: booted.parentID,
+		GuestKind:      string(b.kind),
+		GuestTarget:    b.target,
 	})
 	if err != nil {
-		out.Error = err.Error()
-		return out
+		return row, err
 	}
 	s.machineAuth.Forget(ctx, row.ID)
 	s.markSetupCompleted(ctx)
@@ -764,16 +813,7 @@ func (s *Server) runGuestBootstrap(
 	s.attach.ensure(row)
 	s.attach.poke(row.ID)
 	s.hub.broadcastWorkerView(ctx, row.ID)
-
-	out.OK = true
-	out.WorkerID = row.ID
-	out.WorkerSID = row.SID
-	out.Name = row.Name
-	out.OS = rOS
-	out.Arch = rArch
-	out.ServiceMode = serviceMode
-	out.HooksInstalled = hooksInstalled
-	return out
+	return row, nil
 }
 
 type cleanupReadCloser struct {
