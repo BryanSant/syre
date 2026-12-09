@@ -122,93 +122,94 @@ func unresolvedTop(dir, top string) string {
 	return alias
 }
 
-// fsRead reads a file for the viewer. Access is governed by the OS user's permissions
-// and, when the daemon configures allowed_roots, confined to those folders.
+// fsRefusal is why a viewer open was refused: an FSRead* code and a message.
+type fsRefusal struct{ code, msg string }
+
+func fsRefuse(err error) *fsRefusal {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return &fsRefusal{protocol.FSReadNotFound, "file not found"}
+	case errors.Is(err, fs.ErrPermission):
+		return &fsRefusal{protocol.FSReadOutside, "permission denied"}
+	default:
+		return &fsRefusal{protocol.FSReadInvalid, err.Error()}
+	}
+}
+
+// openViewable opens the regular file at path (absolute) for the file viewer and chat
+// thumbnails. Access is governed by the OS user's permissions and, when the daemon
+// configures allowed_roots, confined to those folders: the open itself goes through an
+// os.Root, so a path component replaced by a symlink after the check can't escape. It
+// returns the open file, its resolved path and its stat (always a regular file).
+func openViewable(path string, allowed []string) (*os.File, string, fs.FileInfo, *fsRefusal) {
+	if !filepath.IsAbs(path) {
+		return nil, "", nil, &fsRefusal{protocol.FSReadInvalid, "the path must be absolute"}
+	}
+	path = filepath.Clean(path)
+	outside := &fsRefusal{protocol.FSReadOutside, "outside the folders this machine allows"}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) && len(allowed) > 0 && !inside(path, resolveRoots(allowed)) && !inside(path, allowed) {
+			return nil, "", nil, outside
+		}
+		return nil, "", nil, fsRefuse(err)
+	}
+	stat, open := os.Stat, os.Open
+	name := resolved
+	if len(allowed) > 0 {
+		allowedRoot := containingRoot(resolved, resolveRoots(allowed))
+		if allowedRoot == "" {
+			return nil, "", nil, outside
+		}
+		root, err := os.OpenRoot(allowedRoot)
+		if err != nil {
+			return nil, "", nil, fsRefuse(err)
+		}
+		defer root.Close()
+		if name, err = filepath.Rel(allowedRoot, resolved); err != nil {
+			return nil, "", nil, &fsRefusal{protocol.FSReadInvalid, err.Error()}
+		}
+		stat, open = root.Stat, root.Open
+	}
+	// Stat before opening: opening a FIFO or a device could block or have effects.
+	info, err := stat(name)
+	if err != nil {
+		return nil, "", nil, fsRefuse(err)
+	}
+	if info.IsDir() {
+		return nil, "", nil, &fsRefusal{protocol.FSReadIsDir, "that is a folder, not a file"}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, "", nil, &fsRefusal{protocol.FSReadInvalid, "that is not a regular file"}
+	}
+	fh, err := open(name)
+	if err != nil {
+		return nil, "", nil, fsRefuse(err)
+	}
+	st, err := fh.Stat()
+	if err != nil {
+		_ = fh.Close()
+		return nil, "", nil, &fsRefusal{protocol.FSReadInvalid, err.Error()}
+	}
+	if !st.Mode().IsRegular() {
+		_ = fh.Close()
+		return nil, "", nil, &fsRefusal{protocol.FSReadInvalid, "that is not a regular file"}
+	}
+	return fh, resolved, st, nil
+}
+
+// fsRead reads a file for the viewer (openViewable says what it may open).
 func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult {
 	res := protocol.FSReadResult{Path: req.Path}
 	fail := func(code, msg string) protocol.FSReadResult {
 		res.Code, res.Error = code, msg
 		return res
 	}
-	failErr := func(err error) protocol.FSReadResult {
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return fail(protocol.FSReadNotFound, "file not found")
-		case errors.Is(err, fs.ErrPermission):
-			return fail(protocol.FSReadOutside, "permission denied")
-		default:
-			return fail(protocol.FSReadInvalid, err.Error())
-		}
-	}
-	path := req.Path
-	if !filepath.IsAbs(path) {
-		return fail(protocol.FSReadInvalid, "the path must be absolute")
-	}
-	path = filepath.Clean(path)
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) && len(allowed) > 0 {
-			if !inside(path, resolveRoots(allowed)) && !inside(path, allowed) {
-				return fail(protocol.FSReadOutside, "outside the folders this machine allows")
-			}
-		}
-		return failErr(err)
-	}
-	var fh *os.File
-	if len(allowed) > 0 {
-		allowedRoot := containingRoot(resolved, resolveRoots(allowed))
-		if allowedRoot == "" {
-			return fail(protocol.FSReadOutside, "outside the folders this machine allows")
-		}
-		// Root confines the actual open even if a path component is replaced by a
-		// symlink after the initial authorization check.
-		root, err := os.OpenRoot(allowedRoot)
-		if err != nil {
-			return failErr(err)
-		}
-		defer root.Close()
-		rel, err := filepath.Rel(allowedRoot, resolved)
-		if err != nil {
-			return fail(protocol.FSReadInvalid, err.Error())
-		}
-		info, err := root.Stat(rel)
-		if err != nil {
-			return failErr(err)
-		}
-		if info.IsDir() {
-			return fail(protocol.FSReadIsDir, "that is a folder, not a file")
-		}
-		if !info.Mode().IsRegular() {
-			return fail(protocol.FSReadInvalid, "that is not a regular file")
-		}
-		fh, err = root.Open(rel)
-		if err != nil {
-			return failErr(err)
-		}
-	} else {
-		info, err := os.Stat(resolved)
-		if err != nil {
-			return failErr(err)
-		}
-		if info.IsDir() {
-			return fail(protocol.FSReadIsDir, "that is a folder, not a file")
-		}
-		if !info.Mode().IsRegular() {
-			return fail(protocol.FSReadInvalid, "that is not a regular file")
-		}
-		fh, err = os.Open(resolved)
-		if err != nil {
-			return failErr(err)
-		}
+	fh, resolved, st, refused := openViewable(req.Path, allowed)
+	if refused != nil {
+		return fail(refused.code, refused.msg)
 	}
 	defer fh.Close()
-	st, err := fh.Stat()
-	if err != nil {
-		return fail(protocol.FSReadInvalid, err.Error())
-	}
-	if !st.Mode().IsRegular() {
-		return fail(protocol.FSReadInvalid, "that is not a regular file")
-	}
 	res.Size = st.Size()
 	res.Modified = st.ModTime().UTC().Format(time.RFC3339Nano)
 	res.Version = fmt.Sprintf("%d:%d", st.Size(), st.ModTime().UnixNano())
@@ -313,7 +314,7 @@ func isSVG(b []byte) bool {
 	}
 }
 
-// fsImage reads a bounded image file (inside allowed, when set) for chat
+// fsImage reads a bounded image file (openViewable says what it may open) for chat
 // thumbnails (SYR-5FQ0H). Only raster image types are served.
 func fsImage(req protocol.FSImageRequest, allowed []string) protocol.FSImageResult {
 	res := protocol.FSImageResult{Path: req.Path}
@@ -321,45 +322,11 @@ func fsImage(req protocol.FSImageRequest, allowed []string) protocol.FSImageResu
 		res.Code, res.Error = code, msg
 		return res
 	}
-	failErr := func(err error) protocol.FSImageResult {
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return fail(protocol.FSReadNotFound, "file not found")
-		case errors.Is(err, fs.ErrPermission):
-			return fail(protocol.FSReadOutside, "permission denied")
-		default:
-			return fail(protocol.FSReadInvalid, err.Error())
-		}
-	}
-	path := strings.TrimSpace(req.Path)
-	if path == "" || !filepath.IsAbs(path) {
-		return fail(protocol.FSReadInvalid, "the path must be absolute")
-	}
-	path = filepath.Clean(path)
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) && len(allowed) > 0 {
-			if !inside(path, resolveRoots(allowed)) && !inside(path, allowed) {
-				return fail(protocol.FSReadOutside, "outside the folders this machine allows")
-			}
-		}
-		return failErr(err)
-	}
-	if len(allowed) > 0 && !inside(resolved, resolveRoots(allowed)) {
-		return fail(protocol.FSReadOutside, "outside the folders this machine allows")
-	}
-	fh, err := os.Open(resolved)
-	if err != nil {
-		return failErr(err)
+	fh, resolved, st, refused := openViewable(strings.TrimSpace(req.Path), allowed)
+	if refused != nil {
+		return fail(refused.code, refused.msg)
 	}
 	defer fh.Close()
-	st, err := fh.Stat()
-	if err != nil {
-		return fail(protocol.FSReadInvalid, err.Error())
-	}
-	if st.IsDir() {
-		return fail(protocol.FSReadIsDir, "that is a folder, not a file")
-	}
 	maxBytes := req.MaxBytes
 	if maxBytes <= 0 || maxBytes > protocol.ChatImageMax {
 		maxBytes = protocol.ChatImageMax
