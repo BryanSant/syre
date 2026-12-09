@@ -261,3 +261,27 @@ func TestDiscoveryDisambiguateSharedRepo(t *testing.T) {
 		t.Fatalf("expected clean fallback, got %+v", fallbackResp)
 	}
 }
+
+// The classifier turn reads untrusted repo text, so it opens in the account's
+// least-privileged approval mode, not its default.
+func TestDiscoveryClassifierTurnOpensReadOnly(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	acct := claudeAccount("claude", true)
+	acct.Approvals = []protocol.AgentApprovalMode{{ID: "default", Label: "Ask", Risk: 2}, {ID: "plan", Label: "Plan", Risk: 1}, {ID: "auto", Label: "Auto", Risk: 3}}
+	acct.DefaultApproval = "auto"
+	w := cs.connectAgentWorker(t, "worker-classify", "classify-box", acct)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _, _, _ = cs.h.runEphemeralClassifierTurn(ctx, "system", "untrusted repo text")
+	}()
+	open, err := protocol.DecodePayload[protocol.AgentChatOpen](w.expect(protocol.MsgAgentChatOpen, 5*time.Second))
+	if err != nil || open.ApprovalMode != "plan" {
+		t.Fatalf("the classifier opened with %+v (err %v)", open, err)
+	}
+	cancel()
+	<-done
+}

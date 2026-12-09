@@ -211,7 +211,9 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 		AccountID:    acct.ID,
 		Model:        model,
 		Effort:       effort,
-		ApprovalMode: acct.DefaultApproval,
+		// The prompt carries untrusted repo text: the account's least-privileged mode, never
+		// its default, so the turn cannot edit or run anything on its say-so.
+		ApprovalMode: readOnlyMode(acct),
 		Cwd:          "~",
 		SystemPrompt: systemPrompt,
 	}
