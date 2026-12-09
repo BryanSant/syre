@@ -436,92 +436,146 @@ func (s *Service) advance(ctx context.Context) {
 	}
 	s.mu.Unlock()
 
-	busy := s.busyByWorkerAgent(ctx)
-	now := s.now().UTC()
-	changed := false
-	workers, _ := s.store.ListWorkers(ctx)
-	tools := map[string]map[string]string{}
-	for _, w := range workers {
-		tools[w.ID] = workerTools(w)
+	p := s.newAdvancePass(ctx)
+	s.mu.Lock()
+	sends, changed := s.planLocked(p)
+	s.mu.Unlock()
+	s.sendUpdates(sends, p.now)
+	if changed {
+		s.broadcast(ctx)
 	}
-	pins := newAgentPins(s.Settings(ctx), workers)
+}
+
+// advancePass is what one advance pass reads before it changes any entry: the pairs in
+// order, the hub's view of busy pairs, the machines' tools, pins and links, and the
+// agents and machines an update runs on (which planLocked updates as it starts or ends
+// one).
+type advancePass struct {
+	now           time.Time
+	keys          []workerAgentKey
+	busy          map[workerAgentKey]int
+	tools         map[string]map[string]string
+	pins          agentPins
+	linked        map[string]bool
+	runningAgent  map[protocol.AgentCLI]bool
+	runningWorker map[string]bool
+}
+
+// updateSend is one update request advance sends once s.mu is released.
+type updateSend struct {
+	k       workerAgentKey
+	version string
+}
+
+// newAdvancePass reads the store, then the entries (under s.mu), then the links (off
+// it: the hub's lock is never taken under s.mu here).
+func (s *Service) newAdvancePass(ctx context.Context) *advancePass {
+	p := &advancePass{
+		busy:          s.busyByWorkerAgent(ctx),
+		now:           s.now().UTC(),
+		tools:         map[string]map[string]string{},
+		linked:        map[string]bool{},
+		runningAgent:  map[protocol.AgentCLI]bool{},
+		runningWorker: map[string]bool{},
+	}
+	workers, _ := s.store.ListWorkers(ctx)
+	for _, w := range workers {
+		p.tools[w.ID] = workerTools(w)
+	}
+	p.pins = newAgentPins(s.Settings(ctx), workers)
 
 	s.mu.Lock()
-	keys := make([]workerAgentKey, 0, len(s.entries))
-	runningAgent := map[protocol.AgentCLI]bool{}
-	runningWorker := map[string]bool{}
+	p.keys = make([]workerAgentKey, 0, len(s.entries))
 	for k, rec := range s.entries {
-		keys = append(keys, k)
+		p.keys = append(p.keys, k)
 		if rec.state == FleetAgentUpdateUpdating || rec.state == FleetAgentUpdateChecking {
-			runningAgent[k.agent] = true
-			runningWorker[k.workerID] = true
+			p.runningAgent[k.agent] = true
+			p.runningWorker[k.workerID] = true
 		}
 	}
 	s.mu.Unlock()
-	slices.SortFunc(keys, func(a, b workerAgentKey) int {
+	slices.SortFunc(p.keys, func(a, b workerAgentKey) int {
 		return cmp.Or(cmp.Compare(a.agent, b.agent), cmp.Compare(a.workerID, b.workerID))
 	})
-	// The links are read before s.mu is taken again: the hub's lock is never taken under
-	// s.mu here.
-	linked := map[string]bool{}
-	for _, k := range keys {
-		if _, seen := linked[k.workerID]; !seen {
-			linked[k.workerID] = s.links.Linked(k.workerID)
+	for _, k := range p.keys {
+		if _, seen := p.linked[k.workerID]; !seen {
+			p.linked[k.workerID] = s.links.Linked(k.workerID)
 		}
 	}
+	return p
+}
 
-	type send struct {
-		k       workerAgentKey
-		version string
-	}
-	var sends []send
-	s.mu.Lock()
-	for _, k := range keys {
+// planLocked walks the pass's pairs in order: a running update past its deadline ends,
+// and a waiting one starts when it may. It returns the requests to send and whether any
+// entry changed. s.mu is held.
+func (s *Service) planLocked(p *advancePass) (sends []updateSend, changed bool) {
+	for _, k := range p.keys {
 		rec := s.entries[k]
 		if rec == nil {
 			continue
 		}
 		switch rec.state {
 		case FleetAgentUpdateUpdating, FleetAgentUpdateChecking:
-			if now.Sub(rec.since) <= agentUpdateRunTimeout {
-				continue
-			}
-			changed = true
-			runningAgent[k.agent], runningWorker[k.workerID] = false, false
-			if !linked[k.workerID] {
-				// The machine went away mid-update: not a verdict on the release.
-				rec.state, rec.detail, rec.since = FleetAgentUpdateWaiting, "The machine disconnected during the update", now
-				continue
-			}
-			rec.state, rec.detail, rec.since = FleetAgentUpdateFailed, "agent CLI update timed out", now
+			changed = p.expire(k, rec) || changed
 		case FleetAgentUpdateWaiting:
-			// Pinned after it was queued: it leaves the queue and never starts.
-			pin := pins.pin(k.workerID, k.agent)
-			if pin.holds(s.installedLocked(k, tools[k.workerID])) {
-				delete(s.entries, k)
-				changed = true
-				continue
+			c, start := s.startLocked(p, k, rec)
+			changed = c || changed
+			if start {
+				sends = append(sends, updateSend{k, rec.version})
 			}
-			rec.version = pin.version
-			// The hub's view of the sessions is a first filter; the machine checks again
-			// (its own sessions and every process of the agent) before it changes anything.
-			if runningAgent[k.agent] || runningWorker[k.workerID] || busy[k] > 0 || now.Before(rec.notBefore) {
-				continue
-			}
-			if !linked[k.workerID] {
-				continue
-			}
-			rec.state, rec.detail, rec.since = FleetAgentUpdateChecking, "Asking the machine to update "+string(k.agent), now
-			runningAgent[k.agent], runningWorker[k.workerID] = true, true
-			sends = append(sends, send{k, rec.version})
-			changed = true
 		case FleetAgentUpdateIdle, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
 			FleetAgentUpdateFailed, FleetAgentUpdateUnsupported, FleetAgentUpdateRolledBack,
 			FleetAgentUpdatePinned:
 		}
 	}
-	s.mu.Unlock()
+	return sends, changed
+}
 
+// expire ends a running update that has had no reply within agentUpdateRunTimeout: it
+// fails on a machine still linked, and waits again on one that went away. It reports
+// whether rec changed.
+func (p *advancePass) expire(k workerAgentKey, rec *agentUpdateRecord) bool {
+	if p.now.Sub(rec.since) <= agentUpdateRunTimeout {
+		return false
+	}
+	p.runningAgent[k.agent], p.runningWorker[k.workerID] = false, false
+	if !p.linked[k.workerID] {
+		// The machine went away mid-update: not a verdict on the release.
+		rec.state, rec.detail, rec.since = FleetAgentUpdateWaiting, "The machine disconnected during the update", p.now
+		return true
+	}
+	rec.state, rec.detail, rec.since = FleetAgentUpdateFailed, "agent CLI update timed out", p.now
+	return true
+}
+
+// startLocked starts a waiting update when nothing holds it back: a pin it is now at
+// drops it from the queue, and an update of the same agent or on the same machine, a
+// busy pair, a busy retry or a missing link keeps it waiting. It reports whether the
+// entries changed and whether to send the request. s.mu is held.
+func (s *Service) startLocked(p *advancePass, k workerAgentKey, rec *agentUpdateRecord) (changed, start bool) {
+	// Pinned after it was queued: it leaves the queue and never starts.
+	pin := p.pins.pin(k.workerID, k.agent)
+	if pin.holds(s.installedLocked(k, p.tools[k.workerID])) {
+		delete(s.entries, k)
+		return true, false
+	}
+	rec.version = pin.version
+	// The hub's view of the sessions is a first filter; the machine checks again
+	// (its own sessions and every process of the agent) before it changes anything.
+	if p.runningAgent[k.agent] || p.runningWorker[k.workerID] || p.busy[k] > 0 || p.now.Before(rec.notBefore) {
+		return false, false
+	}
+	if !p.linked[k.workerID] {
+		return false, false
+	}
+	rec.state, rec.detail, rec.since = FleetAgentUpdateChecking, "Asking the machine to update "+string(k.agent), p.now
+	p.runningAgent[k.agent], p.runningWorker[k.workerID] = true, true
+	return true, true
+}
+
+// sendUpdates sends the planned requests; one the machine's link did not take waits
+// again, held back as after a busy answer.
+func (s *Service) sendUpdates(sends []updateSend, now time.Time) {
 	for _, sd := range sends {
 		if s.links.Send(sd.k.workerID, protocol.MsgWorkerAgentUpdate, protocol.WorkerAgentUpdate{Agent: sd.k.agent, Version: sd.version}) != nil {
 			s.mu.Lock()
@@ -532,9 +586,6 @@ func (s *Service) advance(ctx context.Context) {
 			}
 			s.mu.Unlock()
 		}
-	}
-	if changed {
-		s.broadcast(ctx)
 	}
 }
 
@@ -567,7 +618,18 @@ func (s *Service) onStatus(ctx context.Context, from fleet.Link, env protocol.En
 		rec.newVersion = st.NewVersion
 	}
 	rec.since = now
-	autoPin := false
+	autoPin := rec.apply(st, agent, now)
+	s.mu.Unlock()
+	if autoPin {
+		// The machine keeps the version that works until someone changes the pin.
+		s.autoPin(ctx, from.Machine, agent, st.OldVersion)
+	}
+	s.broadcast(ctx)
+}
+
+// apply sets the record's state and detail from the machine's report st on agent. It
+// reports whether the machine rolled back, so the agent is to be pinned there.
+func (rec *agentUpdateRecord) apply(st protocol.WorkerAgentUpdateStatus, agent protocol.AgentCLI, now time.Time) (autoPin bool) {
 	switch st.State {
 	case protocol.AgentUpdateChecking:
 		rec.state = FleetAgentUpdateChecking
@@ -606,14 +668,9 @@ func (s *Service) onStatus(ctx context.Context, from fleet.Link, env protocol.En
 			" and pinned it on this machine: " + cmp.Or(st.NewVersion, "the new version") + " " + cmp.Or(st.Error, "failed its health check")
 		rec.newVersion = st.OldVersion
 		rec.updatedAt = &now
-		autoPin = true
+		return true
 	}
-	s.mu.Unlock()
-	if autoPin {
-		// The machine keeps the version that works until someone changes the pin.
-		s.autoPin(ctx, from.Machine, agent, st.OldVersion)
-	}
-	s.broadcast(ctx)
+	return false
 }
 
 // autoPin pins agent on one machine to version, the last known good one it rolled back
