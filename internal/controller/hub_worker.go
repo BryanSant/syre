@@ -373,7 +373,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 			if h.dispatch.frame(connCtx, wc, data) {
 				continue
 			}
-			h.handleWorkerBinary(data)
+			h.handleWorkerBinary(wc, data)
 		case websocket.MessageText:
 			env, decErr := protocol.DecodeEnvelope(data)
 			if decErr != nil {
@@ -858,6 +858,12 @@ func (h *Hub) onTaskEvent(ctx context.Context, wc *workerConn, env protocol.Enve
 	if err != nil {
 		return
 	}
+	// A quota reading is the machine's own; anything else belongs to a task, which
+	// must be this machine's (as for task.status).
+	if p.Kind != "quota" && !h.workerOwnsTask(ctx, wc.id, p.TaskID) {
+		h.logger.Warn("ignoring task.event for a task this worker does not run", "task_id", p.TaskID, "worker_id", wc.id, "kind", p.Kind)
+		return
+	}
 	// Record worker-scraped subscription quota events (e.g. Codex 5h rolling %) directly into subscription_quotas.
 	if p.Kind == "quota" && p.Meta != nil {
 		prov, _ := p.Meta["provider"].(string)
@@ -915,6 +921,16 @@ func (h *Hub) onTaskEvent(ctx context.Context, wc *workerConn, env protocol.Enve
 	h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 }
 
+// workerOwnsTask reports whether taskID is a stored task assigned to workerID (or to no
+// machine yet).
+func (h *Hub) workerOwnsTask(ctx context.Context, workerID, taskID string) bool {
+	if taskID == "" {
+		return false
+	}
+	t, err := h.store.GetTask(ctx, taskID)
+	return err == nil && (t.WorkerID == "" || t.WorkerID == workerID)
+}
+
 // broadcastUsageSummary pushes the current usage and quota summary to every client.
 func (h *Hub) broadcastUsageSummary(ctx context.Context) {
 	if sum, err := h.store.GetUsageSummary(ctx); err == nil {
@@ -922,29 +938,50 @@ func (h *Hub) broadcastUsageSummary(ctx context.Context) {
 	}
 }
 
-func (h *Hub) handleWorkerBinary(raw []byte) {
+// ptyOwnerLocked is the machine whose PTY frames for taskID are accepted: a login
+// terminal's machine, else the task's.
+func (h *Hub) ptyOwnerLocked(taskID string) string {
+	if ls, ok := h.loginPtys[taskID]; ok {
+		return ls.workerID
+	}
+	return h.taskWorker[taskID]
+}
+
+// handleWorkerBinary relays a PTY frame from wc to the task's subscribers, if wc runs
+// that task. Only a snapshot (which marks its subscribers served) takes the write lock.
+func (h *Hub) handleWorkerBinary(wc *workerConn, raw []byte) {
 	ft, taskID, _, err := protocol.DecodeFrame(raw)
 	if err != nil {
 		return
 	}
+	snapshot := ft == protocol.FramePtySnapshot || ft == protocol.FramePtySnapshotLines
+	var targets []*browserClient
+	if snapshot {
+		h.mu.Lock()
+		if h.ptyOwnerLocked(taskID) == wc.id {
+			subs := h.ptySubs[taskID]
+			for c, needsSnap := range subs {
+				if needsSnap {
+					targets = append(targets, c)
+					subs[c] = false
+				}
+			}
+		}
+		h.mu.Unlock()
+	} else {
+		h.mu.RLock()
+		if h.ptyOwnerLocked(taskID) == wc.id {
+			for c := range h.ptySubs[taskID] {
+				targets = append(targets, c)
+			}
+		}
+		h.mu.RUnlock()
+	}
+	if len(targets) == 0 {
+		return
+	}
 	frameCopy := make([]byte, len(raw))
 	copy(frameCopy, raw)
-
-	snapshot := ft == protocol.FramePtySnapshot || ft == protocol.FramePtySnapshotLines
-	h.mu.Lock()
-	subs := h.ptySubs[taskID]
-	var targets []*browserClient
-	for c, needsSnap := range subs {
-		if snapshot {
-			if needsSnap {
-				targets = append(targets, c)
-				subs[c] = false
-			}
-		} else {
-			targets = append(targets, c)
-		}
-	}
-	h.mu.Unlock()
 
 	msg := wsFrame{msgType: websocket.MessageBinary, data: frameCopy}
 	for _, c := range targets {
