@@ -61,10 +61,29 @@ func readRegistryEnvKey(root registry.Key, path string) ([]regEnvVal, error) {
 	return out, nil
 }
 
+// sessionKeys are the variables Windows sets from the logon session, after the
+// machine key and before the user key (CreateEnvironmentBlock). The machine key
+// holds SYSTEM's own values for some of them (USERNAME=SYSTEM), so a machine
+// value never overrides one.
+var sessionKeys = map[string]bool{
+	"USERNAME":                  true,
+	"USERDOMAIN":                true,
+	"USERDOMAIN_ROAMINGPROFILE": true,
+	"USERPROFILE":               true,
+	"HOMEDRIVE":                 true,
+	"HOMEPATH":                  true,
+	"HOMESHARE":                 true,
+	"LOGONSERVER":               true,
+	"APPDATA":                   true,
+	"LOCALAPPDATA":              true,
+}
+
 // mergeWindowsRegistryEnv combines HKLM and HKCU registry environment values
 // the same way Windows Explorer does: user variables override machine
 // variables, except PATH which is concatenated as Machine PATH + ";" + User
-// PATH. REG_EXPAND_SZ values are expanded against the merged environment.
+// PATH; the machine key does not set the logon session's variables
+// (sessionKeys). REG_EXPAND_SZ values are expanded against the merged
+// environment.
 func mergeWindowsRegistryEnv(machine, user []regEnvVal, base []string) map[string]string {
 	// Lookup table for %VAR% expansion, seeded with base env (SystemRoot,
 	// USERPROFILE, etc.) and updated with non-expand values first.
@@ -83,6 +102,9 @@ func mergeWindowsRegistryEnv(machine, user []regEnvVal, base []string) map[strin
 		uk := strings.ToUpper(rv.name)
 		if uk == "PATH" {
 			machinePath, hasMachinePath = rv, true
+			continue
+		}
+		if sessionKeys[uk] {
 			continue
 		}
 		raw[uk] = rv
