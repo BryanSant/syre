@@ -935,6 +935,29 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 	return out
 }
 
+// pulseTriggerPage is how many pulse triggers one read takes.
+const pulseTriggerPage = 200
+
+// pulseTriggersAfter returns every pulse trigger after cursor afterID, oldest first,
+// read a page at a time so a burst of triggers loses none.
+func (h *Hub) pulseTriggersAfter(ctx context.Context, afterID int64) []store.FleetEvent {
+	var out []store.FleetEvent
+	for {
+		page, err := h.store.ListFleetEvents(ctx, store.FleetEventFilter{
+			Kind: store.EventKindPulse, AfterID: afterID, Limit: pulseTriggerPage, Oldest: true,
+		})
+		if err != nil {
+			h.logger.Warn("could not read pulse triggers", "err", err)
+			return out
+		}
+		out = append(out, page...)
+		if len(page) < pulseTriggerPage {
+			return out
+		}
+		afterID = page[len(page)-1].ID
+	}
+}
+
 // deliverPulses runs after the pulse debounce window expires:
 //   - updates the latest pulse and pushes MCP notifications to external MCP orchestrators;
 //   - starts a turn in every idle internal Orchestrator chat whose work or projects are affected
@@ -951,14 +974,8 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 	afterID := h.pulse.mcpCursor
 	h.pulse.mu.Unlock()
 
-	evs, err := h.store.ListFleetEvents(ctx, store.FleetEventFilter{
-		Kind:    store.EventKindPulse,
-		AfterID: afterID,
-		Limit:   200,
-	})
-	if err == nil && len(evs) > 0 {
-		// ListFleetEvents returns newest first; reverse to chronological order.
-		slices.Reverse(evs)
+	evs := h.pulseTriggersAfter(ctx, afterID)
+	if len(evs) > 0 {
 		maxID := evs[len(evs)-1].ID
 		pulseText := h.buildBoardPulse(ctx, evs).Text()
 

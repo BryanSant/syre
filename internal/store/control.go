@@ -83,7 +83,8 @@ type FleetEvent struct {
 	MetaJSON string `json:"meta_json,omitempty"`
 }
 
-// FleetEventFilter selects fleet events, newest first. Zero values mean no filter.
+// FleetEventFilter selects fleet events, newest first (oldest first with Oldest). Zero
+// values mean no filter.
 type FleetEventFilter struct {
 	WorkerID string
 	TaskID   string
@@ -97,6 +98,9 @@ type FleetEventFilter struct {
 	AfterID  int64
 	BeforeID int64
 	Limit    int
+	// Oldest returns the oldest matching events first: with AfterID it pages forward
+	// from a cursor without skipping any.
+	Oldest bool
 }
 
 // Hold scopes.

@@ -105,7 +105,8 @@ func (s *SQLiteStore) AppendFleetEvent(ctx context.Context, e store.FleetEvent) 
 	return res.LastInsertId()
 }
 
-// ListFleetEvents returns fleet events matching f, newest first.
+// ListFleetEvents returns fleet events matching f, newest first (oldest first with
+// f.Oldest).
 func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFilter) ([]store.FleetEvent, error) {
 	limit := f.Limit
 	if limit <= 0 {
@@ -156,7 +157,11 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += " ORDER BY id DESC LIMIT ?"
+	if f.Oldest {
+		q += " ORDER BY id ASC LIMIT ?"
+	} else {
+		q += " ORDER BY id DESC LIMIT ?"
+	}
 	args = append(args, limit)
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {

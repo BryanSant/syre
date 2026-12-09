@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1046,5 +1047,30 @@ func TestPulseNotSentStaysForTheNextTurn(t *testing.T) {
 	}
 	if mustSession(t, cs.st, cmdr.ID).NotesCursor <= before {
 		t.Fatal("the notes cursor did not move once the pulse was told")
+	}
+}
+
+// A burst of more pulse triggers than one read takes is read whole, oldest first, from
+// the cursor: none of the oldest are skipped.
+func TestPulseTriggersAfterPagesForward(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	var ids []int64
+	for i := range 2*pulseTriggerPage + 7 {
+		id, err := th.st.AppendFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindPulse, Action: protocol.PulseTriggerReview, Summary: strconv.Itoa(i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	got := th.h.pulseTriggersAfter(ctx, ids[0])
+	if len(got) != len(ids)-1 {
+		t.Fatalf("read %d triggers after the cursor, want %d", len(got), len(ids)-1)
+	}
+	for i, e := range got {
+		if e.ID != ids[i+1] {
+			t.Fatalf("trigger %d is %d, want %d (oldest first)", i, e.ID, ids[i+1])
+		}
 	}
 }
