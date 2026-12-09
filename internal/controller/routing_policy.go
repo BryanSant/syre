@@ -210,154 +210,140 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 	if !matched {
 		return StageRoutingResult{Decision: fleetapi.RoutingDecision{Matched: false, Stage: stage}}
 	}
-
-	idx, _ := h.loadProviderIndex(ctx)
-	activeCounts := h.activeRoutingCounts(ctx)
+	sr := &stageRoute{h: h, req: req, policy: policy, stage: stage, tkCtx: tkCtx, rule: rule, ruleIdx: ruleIdx}
+	sr.idx, _ = h.loadProviderIndex(ctx)
+	sr.activeCounts = h.activeRoutingCounts(ctx)
 
 	targetID := textutil.FirstNonBlank(strings.TrimSpace(req.TargetWorkerID), strings.TrimSpace(req.WorkerSelector.WorkerID))
 	if targetID != "" {
-		w, err := h.store.GetWorker(ctx, targetID)
-		if err != nil {
-			return StageRoutingResult{
-				Decision: fleetapi.RoutingDecision{
-					Matched:      true,
-					Stage:        stage,
-					RuleName:     rule.Name,
-					RuleIndex:    ruleIdx,
-					Strategy:     rule.Strategy,
-					OnExhaustion: rule.OnExhaustion,
-					Reason:       "target worker not found",
-				},
-			}
-		}
-		if routing.HasSelectorConstraints(req.WorkerSelector) {
-			if why := routing.SelectorMismatch(w, req.WorkerSelector, "", ""); why != "" {
-				return StageRoutingResult{
-					Decision: fleetapi.RoutingDecision{
-						Matched:      true,
-						Stage:        stage,
-						RuleName:     rule.Name,
-						RuleIndex:    ruleIdx,
-						Strategy:     rule.Strategy,
-						OnExhaustion: rule.OnExhaustion,
-						Reason:       "target worker does not satisfy machine/OS constraints: " + why,
-					},
-				}
-			}
-		}
-		rd := routing.Evaluate(policy, routing.Input{
-			Stage:           stage,
-			Issue:           tkCtx,
-			ProviderIndex:   idx,
-			ActiveCounts:    activeCounts,
-			MachineAccounts: h.subscriptions.WorkerAccounts(ctx, w.ID),
-			MachineAgents:   w.Agents,
-		})
-		return StageRoutingResult{Decision: rd, WorkerID: w.ID}
+		return sr.onTarget(ctx, targetID)
 	}
-
 	if routing.HasSelectorConstraints(req.WorkerSelector) {
-		workers := h.schedulingWorkers(ctx)
-		if req.Issue != nil {
-			workers, _ = filterScope(workers, h.issueScope(ctx, req.Issue.ID))
-		}
-		matching := make([]store.Worker, 0, len(workers))
-		for _, w := range workers {
-			if routing.SelectorMismatch(w, req.WorkerSelector, "", "") == "" {
-				matching = append(matching, w)
-			}
-		}
-		if len(matching) == 0 {
-			return StageRoutingResult{
-				Decision: fleetapi.RoutingDecision{
-					Matched:      true,
-					Stage:        stage,
-					RuleName:     rule.Name,
-					RuleIndex:    ruleIdx,
-					Strategy:     rule.Strategy,
-					OnExhaustion: rule.OnExhaustion,
-					Reason:       "no online worker satisfies machine/OS constraints",
-				},
-			}
-		}
-		counts := h.slotUse(ctx)
-		if rule.Strategy == store.RoutingStrategyBestOnMachine {
-			w, _, ok := routing.SelectWorkerScored(matching, counts, req.WorkerSelector, "", "", routing.PlacementOpts{})
-			if !ok {
-				w = matching[0]
-			}
-			rd := routing.Evaluate(policy, routing.Input{
-				Stage:           stage,
-				Issue:           tkCtx,
-				ProviderIndex:   idx,
-				ActiveCounts:    activeCounts,
-				MachineAccounts: h.subscriptions.WorkerAccounts(ctx, w.ID),
-				MachineAgents:   w.Agents,
-			})
-			return StageRoutingResult{Decision: rd, WorkerID: w.ID}
-		}
+		return sr.onSelector(ctx)
+	}
+	return StageRoutingResult{Decision: sr.evaluate(ctx, nil)}
+}
 
-		// Evaluate fleet-wide first; if the selected entry can run on a matching worker,
-		// pair it with that worker. Otherwise fall back to evaluating against each
-		// matching worker's local accounts so OS/machine constraints are always respected.
-		rd := routing.Evaluate(policy, routing.Input{
-			Stage:         stage,
-			Issue:         tkCtx,
-			ProviderIndex: idx,
-			ActiveCounts:  activeCounts,
-		})
-		if rd.WaitForReset {
-			return StageRoutingResult{Decision: rd}
-		}
-		if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
-			popts := h.withAccounts(ctx, routing.PlacementOpts{}, rd.Selected.Agent, rd.Selected.AccountID, "", true)
-			if w, _, ok := routing.SelectWorkerScored(matching, counts, req.WorkerSelector, rd.Selected.Agent, "", popts); ok {
-				if h.checkAccountLoggedIn(ctx, w.ID, rd.Selected.Agent, rd.Selected.AccountID) == nil {
-					return StageRoutingResult{Decision: rd, WorkerID: w.ID}
-				}
-			}
-		}
-		var firstWait *StageRoutingResult
-		for _, w := range matching {
-			local := routing.Evaluate(policy, routing.Input{
-				Stage:           stage,
-				Issue:           tkCtx,
-				ProviderIndex:   idx,
-				ActiveCounts:    activeCounts,
-				MachineAccounts: h.subscriptions.WorkerAccounts(ctx, w.ID),
-				MachineAgents:   w.Agents,
-			})
-			if local.Selected.Agent != "" || local.Selected.AccountID != "" {
-				return StageRoutingResult{Decision: local, WorkerID: w.ID}
-			}
-			if local.WaitForReset && firstWait == nil {
-				cp := StageRoutingResult{Decision: local, WorkerID: w.ID}
-				firstWait = &cp
-			}
-		}
-		if firstWait != nil {
-			return *firstWait
-		}
-		return StageRoutingResult{
-			Decision: fleetapi.RoutingDecision{
-				Matched:      true,
-				Stage:        stage,
-				RuleName:     rule.Name,
-				RuleIndex:    ruleIdx,
-				Strategy:     rule.Strategy,
-				OnExhaustion: rule.OnExhaustion,
-				Reason:       "no eligible routing entry available on workers matching machine/OS constraints",
-			},
+// stageRoute is one ResolveStageRouting lookup once a rule matched: the policy, the
+// stage and issue it evaluates for, the matched rule and the provider pass inputs.
+type stageRoute struct {
+	h            *Hub
+	req          StageRoutingRequest
+	policy       *store.RoutingPolicy
+	stage        string
+	tkCtx        routing.IssueContext
+	rule         store.RoutingRule
+	ruleIdx      int
+	idx          routing.ProviderIndex
+	activeCounts map[string]int
+}
+
+// refused is the matched rule's decision with no entry selected, for reason.
+func (sr *stageRoute) refused(reason string) StageRoutingResult {
+	return StageRoutingResult{
+		Decision: fleetapi.RoutingDecision{
+			Matched:      true,
+			Stage:        sr.stage,
+			RuleName:     sr.rule.Name,
+			RuleIndex:    sr.ruleIdx,
+			Strategy:     sr.rule.Strategy,
+			OnExhaustion: sr.rule.OnExhaustion,
+			Reason:       reason,
+		},
+	}
+}
+
+// evaluate evaluates the policy fleet-wide (w nil) or against machine w's accounts and
+// agents.
+func (sr *stageRoute) evaluate(ctx context.Context, w *store.Worker) fleetapi.RoutingDecision {
+	in := routing.Input{
+		Stage:         sr.stage,
+		Issue:         sr.tkCtx,
+		ProviderIndex: sr.idx,
+		ActiveCounts:  sr.activeCounts,
+	}
+	if w != nil {
+		in.MachineAccounts = sr.h.subscriptions.WorkerAccounts(ctx, w.ID)
+		in.MachineAgents = w.Agents
+	}
+	return routing.Evaluate(sr.policy, in)
+}
+
+// onTarget evaluates against the named target machine, refusing when it is unknown or
+// fails the selector's constraints.
+func (sr *stageRoute) onTarget(ctx context.Context, targetID string) StageRoutingResult {
+	w, err := sr.h.store.GetWorker(ctx, targetID)
+	if err != nil {
+		return sr.refused("target worker not found")
+	}
+	if routing.HasSelectorConstraints(sr.req.WorkerSelector) {
+		if why := routing.SelectorMismatch(w, sr.req.WorkerSelector, "", ""); why != "" {
+			return sr.refused("target worker does not satisfy machine/OS constraints: " + why)
 		}
 	}
+	return StageRoutingResult{Decision: sr.evaluate(ctx, &w), WorkerID: w.ID}
+}
 
-	rd := routing.Evaluate(policy, routing.Input{
-		Stage:         stage,
-		Issue:         tkCtx,
-		ProviderIndex: idx,
-		ActiveCounts:  activeCounts,
-	})
-	return StageRoutingResult{Decision: rd}
+// onSelector evaluates against the scheduling machines that meet the selector's
+// constraints: on the best of them for best_on_machine, else through onMatching.
+func (sr *stageRoute) onSelector(ctx context.Context) StageRoutingResult {
+	h, req := sr.h, sr.req
+	workers := h.schedulingWorkers(ctx)
+	if req.Issue != nil {
+		workers, _ = filterScope(workers, h.issueScope(ctx, req.Issue.ID))
+	}
+	matching := make([]store.Worker, 0, len(workers))
+	for _, w := range workers {
+		if routing.SelectorMismatch(w, req.WorkerSelector, "", "") == "" {
+			matching = append(matching, w)
+		}
+	}
+	if len(matching) == 0 {
+		return sr.refused("no online worker satisfies machine/OS constraints")
+	}
+	counts := h.slotUse(ctx)
+	if sr.rule.Strategy == store.RoutingStrategyBestOnMachine {
+		w, _, ok := routing.SelectWorkerScored(matching, counts, req.WorkerSelector, "", "", routing.PlacementOpts{})
+		if !ok {
+			w = matching[0]
+		}
+		return StageRoutingResult{Decision: sr.evaluate(ctx, &w), WorkerID: w.ID}
+	}
+	return sr.onMatching(ctx, matching, counts)
+}
+
+// onMatching evaluates fleet-wide first; if the selected entry can run on a matching
+// worker, it pairs it with that worker. Otherwise it falls back to evaluating against
+// each matching worker's local accounts so OS/machine constraints are always respected.
+func (sr *stageRoute) onMatching(ctx context.Context, matching []store.Worker, counts map[string]int) StageRoutingResult {
+	h := sr.h
+	rd := sr.evaluate(ctx, nil)
+	if rd.WaitForReset {
+		return StageRoutingResult{Decision: rd}
+	}
+	if rd.Selected.Agent != "" || rd.Selected.AccountID != "" {
+		popts := h.withAccounts(ctx, routing.PlacementOpts{}, rd.Selected.Agent, rd.Selected.AccountID, "", true)
+		if w, _, ok := routing.SelectWorkerScored(matching, counts, sr.req.WorkerSelector, rd.Selected.Agent, "", popts); ok {
+			if h.checkAccountLoggedIn(ctx, w.ID, rd.Selected.Agent, rd.Selected.AccountID) == nil {
+				return StageRoutingResult{Decision: rd, WorkerID: w.ID}
+			}
+		}
+	}
+	var firstWait *StageRoutingResult
+	for _, w := range matching {
+		local := sr.evaluate(ctx, &w)
+		if local.Selected.Agent != "" || local.Selected.AccountID != "" {
+			return StageRoutingResult{Decision: local, WorkerID: w.ID}
+		}
+		if local.WaitForReset && firstWait == nil {
+			cp := StageRoutingResult{Decision: local, WorkerID: w.ID}
+			firstWait = &cp
+		}
+	}
+	if firstWait != nil {
+		return *firstWait
+	}
+	return sr.refused("no eligible routing entry available on workers matching machine/OS constraints")
 }
 
 // ResolveVerifyRouting resolves the effective "verify" stage routing policy,
