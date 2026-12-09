@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -50,7 +49,7 @@ func (h *Hub) workKeyFor(ctx context.Context, a store.Attempt, task store.Task) 
 			repo = r.Name
 		}
 	} else if dir := cmpOr(task.Workdir, task.EffectiveDir); dir != "" {
-		repo = filepath.Base(filepath.Clean(dir))
+		repo = filepathBase(dir) // as a placement rule's scope names it
 	}
 	return project + "/" + scope + "/" + repo
 }

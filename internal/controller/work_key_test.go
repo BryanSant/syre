@@ -91,3 +91,18 @@ func TestDeclaredProbeIsSelectable(t *testing.T) {
 		t.Fatalf("xcode 27 placed on %s", w.ID)
 	}
 }
+
+// A task's work key and a placement rule's scope name a directory's repo alike, a
+// Windows path included, whatever OS the hub runs on.
+func TestWorkKeyAndRuleScopeNameTheRepoAlike(t *testing.T) {
+	th := newTestHub(t)
+	ctx := context.Background()
+	for _, dir := range []string{`C:\src\app\`, "/home/me/src/app", "/home/me/src/app/"} {
+		task := store.Task{Workdir: dir}
+		key := th.h.workKeyFor(ctx, store.Attempt{}, task)
+		sc := th.h.placementScopeOf(ctx, "", "", dir, "", key)
+		if !strings.HasSuffix(key, "/app") || sc.Repo != "app" {
+			t.Errorf("%s: work key %q, rule scope repo %q; want both to name app", dir, key, sc.Repo)
+		}
+	}
+}
