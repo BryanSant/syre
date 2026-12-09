@@ -55,9 +55,9 @@ type ClaudeSource struct {
 	ProcTTL, ListEvery time.Duration
 
 	mu    sync.Mutex
-	cwds  map[string]string                             // transcript path → cwd from its records
-	tools map[string]map[string]*protocol.AgentToolCall // transcript path → in-flight tool calls by id
-	live  map[string]string                             // sessions a live pid file reported at the last discovery → transcript
+	cwds  *lru[string, string]                             // transcript path → cwd from its records
+	tools *lru[string, map[string]*protocol.AgentToolCall] // transcript path → in-flight tool calls by id
+	live  map[string]string                                // sessions a live pid file reported at the last discovery → transcript
 	// left lists, by config dir, the pid files no running process owns, with their mtime.
 	left map[string]map[string]time.Time
 
@@ -460,7 +460,7 @@ const cwdHeadMax = 256 << 10
 // yet: the next discovery looks again).
 func (c *ClaudeSource) cwdOf(path string) string {
 	c.mu.Lock()
-	cwd, ok := c.cwds[path]
+	cwd, ok := c.cwds.get(path)
 	c.mu.Unlock()
 	if ok {
 		return cwd
@@ -487,10 +487,10 @@ func (c *ClaudeSource) cwdOf(path string) string {
 		return ""
 	}
 	c.mu.Lock()
-	if c.cwds == nil || len(c.cwds) > 4096 {
-		c.cwds = map[string]string{}
+	if c.cwds == nil {
+		c.cwds = newLRU[string, string](4096)
 	}
-	c.cwds[path] = cwd
+	c.cwds.put(path, cwd)
 	c.mu.Unlock()
 	return cwd
 }
@@ -506,11 +506,11 @@ func (c *ClaudeSource) takeTools(path string, reset bool) map[string]*protocol.A
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if reset {
-		delete(c.tools, path)
+		c.tools.delete(path)
 		return map[string]*protocol.AgentToolCall{}
 	}
-	m := c.tools[path]
-	delete(c.tools, path)
+	m := c.tools.value(path)
+	c.tools.delete(path)
 	if m == nil {
 		return map[string]*protocol.AgentToolCall{}
 	}
@@ -521,13 +521,13 @@ func (c *ClaudeSource) putTools(path string, tools map[string]*protocol.AgentToo
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(tools) == 0 || len(tools) > claudeToolsMax {
-		delete(c.tools, path)
+		c.tools.delete(path)
 		return
 	}
-	if c.tools == nil || len(c.tools) > 4096 {
-		c.tools = map[string]map[string]*protocol.AgentToolCall{}
+	if c.tools == nil {
+		c.tools = newLRU[string, map[string]*protocol.AgentToolCall](4096)
 	}
-	c.tools[path] = tools
+	c.tools.put(path, tools)
 }
 
 // Read implements Source.

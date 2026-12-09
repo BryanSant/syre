@@ -48,14 +48,14 @@ type GrokSource struct {
 	mu      sync.Mutex
 	listed  map[string]*grokListing
 	alive   map[string]string // sessions alive at the last discovery → updates.jsonl
-	meta    map[string]grokMeta
-	replays map[string]*grokReplay
+	meta    *lru[string, grokMeta]
+	replays *lru[string, *grokReplay]
 	finder  *procFinder
 	// hostAlive and hostTitles are alive and the title last reported, for grok 2.0
 	// sessions (grok_host.go).
 	hostAlive  map[string]string
-	hostTitles map[string]string
-	hostJobs   map[string]map[string]bool // per session: its sub-agents → ended
+	hostTitles *lru[string, string]
+	hostJobs   *lru[string, map[string]bool] // per session: its sub-agents → ended
 }
 
 type grokListing struct {
@@ -273,7 +273,7 @@ func (g *GrokSource) metaOf(dir string) grokMeta {
 	sum := filepath.Join(dir, "summary.json")
 	info, err := os.Stat(sum)
 	g.mu.Lock()
-	m, ok := g.meta[dir]
+	m, ok := g.meta.get(dir)
 	g.mu.Unlock()
 	if ok && (err != nil || info.ModTime().Equal(m.mod)) {
 		return m
@@ -304,10 +304,10 @@ func (g *GrokSource) metaOf(dir string) grokMeta {
 		}
 	}
 	g.mu.Lock()
-	if g.meta == nil || len(g.meta) > 4096 {
-		g.meta = map[string]grokMeta{}
+	if g.meta == nil {
+		g.meta = newLRU[string, grokMeta](4096)
 	}
-	g.meta[dir] = m
+	g.meta.put(dir, m)
 	g.mu.Unlock()
 	return m
 }
@@ -322,16 +322,16 @@ func (g *GrokSource) Read(ctx context.Context, s Session, offset int64) ([]proto
 		return nil, next, err
 	}
 	g.mu.Lock()
-	st := g.replays[s.Path]
+	st := g.replays.value(s.Path)
 	if st == nil || st.next != offset {
 		// A read that doesn't continue the last (a transcript fetch from the start, or a
 		// restart) gets its own replay; one from the start becomes the session's.
 		st = &grokReplay{next: offset, r: chat.NewACPReplay(s.ID)}
-		if offset == 0 || g.replays[s.Path] == nil {
-			if g.replays == nil || len(g.replays) > 1024 {
-				g.replays = map[string]*grokReplay{}
+		if offset == 0 || g.replays.value(s.Path) == nil {
+			if g.replays == nil {
+				g.replays = newLRU[string, *grokReplay](1024)
 			}
-			g.replays[s.Path] = st
+			g.replays.put(s.Path, st)
 		}
 	}
 	g.mu.Unlock()

@@ -54,7 +54,7 @@ type KiroSource struct {
 	mu      sync.Mutex
 	alive   map[string]string // sessions alive at the last discovery → messages file
 	finder  *procFinder
-	replays map[string]*kiroReplay
+	replays *lru[string, *kiroReplay]
 }
 
 // kiroSession is a session.json.
@@ -232,14 +232,14 @@ func (k *KiroSource) Read(_ context.Context, s Session, offset int64) ([]protoco
 		return nil, next, err
 	}
 	k.mu.Lock()
-	st := k.replays[s.Path]
+	st := k.replays.value(s.Path)
 	if st == nil || st.next != offset {
 		st = &kiroReplay{next: offset, model: s.Model}
-		if offset == 0 || k.replays[s.Path] == nil {
-			if k.replays == nil || len(k.replays) > 1024 {
-				k.replays = map[string]*kiroReplay{}
+		if offset == 0 || k.replays.value(s.Path) == nil {
+			if k.replays == nil {
+				k.replays = newLRU[string, *kiroReplay](1024)
 			}
-			k.replays[s.Path] = st
+			k.replays.put(s.Path, st)
 		}
 	}
 	k.mu.Unlock()

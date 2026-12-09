@@ -156,7 +156,7 @@ func (g *GrokSource) hostChildJobs(ctx context.Context, s Session) []protocol.Ag
 		return nil
 	}
 	g.mu.Lock()
-	seen := g.hostJobs[s.Key()]
+	seen := g.hostJobs.value(s.Key())
 	g.mu.Unlock()
 	var calls map[string]string
 	var evs []protocol.AgentChatEvent
@@ -183,10 +183,10 @@ func (g *GrokSource) hostChildJobs(ctx context.Context, s Session) []protocol.Ag
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventJob, Job: j, At: s.ModTime, AgentSessionID: s.ID})
 	}
 	g.mu.Lock()
-	if g.hostJobs == nil || len(g.hostJobs) > 1024 {
-		g.hostJobs = map[string]map[string]bool{}
+	if g.hostJobs == nil {
+		g.hostJobs = newLRU[string, map[string]bool](1024)
 	}
-	g.hostJobs[s.Key()] = next
+	g.hostJobs.put(s.Key(), next)
 	g.mu.Unlock()
 	return evs
 }
@@ -328,11 +328,12 @@ func (g *GrokSource) readHost(ctx context.Context, s Session, offset int64) ([]p
 	}
 	title := ""
 	g.mu.Lock()
-	if m.Title != "" && g.hostTitles[s.Key()] != m.Title {
-		if g.hostTitles == nil || len(g.hostTitles) > 4096 {
-			g.hostTitles = map[string]string{}
+	if m.Title != "" && g.hostTitles.value(s.Key()) != m.Title {
+		if g.hostTitles == nil {
+			g.hostTitles = newLRU[string, string](4096)
 		}
-		title, g.hostTitles[s.Key()] = m.Title, m.Title
+		title = m.Title
+		g.hostTitles.put(s.Key(), m.Title)
 	}
 	g.mu.Unlock()
 	jobs := g.hostChildJobs(ctx, s)

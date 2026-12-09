@@ -52,11 +52,11 @@ type MuseSource struct {
 	ListEvery, ProcTTL time.Duration
 
 	mu      sync.Mutex
-	meta    map[string]museMeta // session.jsonl → its head's cwd and model
+	meta    *lru[string, museMeta] // session.jsonl → its head's cwd and model
 	listed  map[string]*claudeListing
 	alive   map[string]string // sessions alive at the last discovery → session.jsonl
 	finder  *procFinder
-	replays map[string]*museReplay
+	replays *lru[string, *museReplay]
 }
 
 type museMeta struct{ cwd, model string }
@@ -236,7 +236,7 @@ func isMuseName(name string) bool {
 // metaOf reads a session log's head for its workspace and model (cached once known).
 func (m *MuseSource) metaOf(path string) museMeta {
 	m.mu.Lock()
-	meta, ok := m.meta[path]
+	meta, ok := m.meta.get(path)
 	m.mu.Unlock()
 	if ok {
 		return meta
@@ -273,10 +273,10 @@ func (m *MuseSource) metaOf(path string) museMeta {
 		return meta
 	}
 	m.mu.Lock()
-	if m.meta == nil || len(m.meta) > 4096 {
-		m.meta = map[string]museMeta{}
+	if m.meta == nil {
+		m.meta = newLRU[string, museMeta](4096)
 	}
-	m.meta[path] = meta
+	m.meta.put(path, meta)
 	m.mu.Unlock()
 	return meta
 }
@@ -288,16 +288,16 @@ func (m *MuseSource) Read(_ context.Context, s Session, offset int64) ([]protoco
 		return nil, next, err
 	}
 	m.mu.Lock()
-	st := m.replays[s.Path]
+	st := m.replays.value(s.Path)
 	if st == nil || st.next != offset {
 		// A read that doesn't continue the last (a transcript fetch from the start, or a
 		// restart) gets its own state; one from the start becomes the session's.
 		st = &museReplay{next: offset, model: s.Model}
-		if offset == 0 || m.replays[s.Path] == nil {
-			if m.replays == nil || len(m.replays) > 1024 {
-				m.replays = map[string]*museReplay{}
+		if offset == 0 || m.replays.value(s.Path) == nil {
+			if m.replays == nil {
+				m.replays = newLRU[string, *museReplay](1024)
 			}
-			m.replays[s.Path] = st
+			m.replays.put(s.Path, st)
 		}
 	}
 	m.mu.Unlock()

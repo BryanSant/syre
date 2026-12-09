@@ -13,7 +13,7 @@ import (
 // tool.execution_complete says it succeeded. The caller serializes access.
 type copilotTodos struct {
 	items   []copilotTodo
-	pending map[string]string // tool call id → its sql query
+	pending *lru[string, string] // tool call id → its sql query
 }
 
 type copilotTodo struct{ id, title, status string }
@@ -27,20 +27,20 @@ func (t *copilotTodos) start(callID, name string, args []byte) {
 	if !strings.Contains(strings.ToLower(q), "todos") {
 		return
 	}
-	if t.pending == nil || len(t.pending) > 256 {
-		t.pending = map[string]string{}
+	if t.pending == nil {
+		t.pending = newLRU[string, string](256)
 	}
-	t.pending[callID] = q
+	t.pending.put(callID, q)
 }
 
 // done applies the call's statements when it succeeded and returns the plan when it
 // changed (nil otherwise).
 func (t *copilotTodos) done(callID string, ok bool) []protocol.AgentPlanItem {
-	q, found := t.pending[callID]
+	q, found := t.pending.get(callID)
 	if !found {
 		return nil
 	}
-	delete(t.pending, callID)
+	t.pending.delete(callID)
 	if !ok {
 		return nil
 	}

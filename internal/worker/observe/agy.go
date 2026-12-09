@@ -76,11 +76,11 @@ type AgySource struct {
 	alive      map[string]string // conversations alive at the last discovery → .db
 	hist       map[string]*agyHistory
 	sums       map[string]*agySummaries
-	meta       map[string]*agyDBMeta   // .db → what was read from it
-	unfinished map[string]bool         // .db → its last step read had not finished
-	counts     map[string]agyStepCount // .db → its steps, as last counted
-	reads      map[string]agyReadMark
-	procCwds   map[string]string // .db → the cwd of the agy process matched to it
+	meta       *lru[string, *agyDBMeta]   // .db → what was read from it
+	unfinished *lru[string, bool]         // .db → its last step read had not finished
+	counts     *lru[string, agyStepCount] // .db → its steps, as last counted
+	reads      *lru[string, agyReadMark]
+	procCwds   *lru[string, string] // .db → the cwd of the agy process matched to it
 	finder     *procFinder
 	// metaOpens counts database opens for metadata (tests).
 	metaOpens int
@@ -186,7 +186,7 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			}
 			if c.s.Cwd == "" {
 				a.mu.Lock()
-				c.s.Cwd = a.procCwds[path]
+				c.s.Cwd = a.procCwds.value(path)
 				a.mu.Unlock()
 			}
 			convs = append(convs, c)
@@ -203,7 +203,7 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			alive = true
 		case agyLockUnknown:
 			a.mu.Lock()
-			unfinished := a.unfinished[c.s.Path]
+			unfinished := a.unfinished.value(c.s.Path)
 			a.mu.Unlock()
 			alive = c.proc != nil || c.wasAlive && unfinished && len(procs) > 0
 		case agyLockFree:
@@ -225,10 +225,10 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 				if s.Cwd == "" && c.proc.cwd != "" {
 					s.Cwd = c.proc.cwd
 					a.mu.Lock()
-					if a.procCwds == nil || len(a.procCwds) > agyCacheMax {
-						a.procCwds = map[string]string{}
+					if a.procCwds == nil {
+						a.procCwds = newLRU[string, string](agyCacheMax)
 					}
-					a.procCwds[s.Path] = s.Cwd // kept once the process is gone
+					a.procCwds.put(s.Path, s.Cwd) // kept once the process is gone
 					a.mu.Unlock()
 				}
 			}
@@ -469,7 +469,7 @@ func (a *AgySource) summaries(ctx context.Context, dir string) map[string]agySum
 // again only after it changed while one is still missing.
 func (a *AgySource) dbMeta(ctx context.Context, path string, mod time.Time, size int64) agyDBMeta {
 	a.mu.Lock()
-	m, ok := a.meta[path]
+	m, ok := a.meta.get(path)
 	a.mu.Unlock()
 	if ok && (m.cwd != "" && !m.created.IsZero() || m.mod.Equal(mod) && m.size == size) {
 		return *m
@@ -502,10 +502,10 @@ func (a *AgySource) dbMeta(ctx context.Context, path string, mod time.Time, size
 	}
 	a.mu.Lock()
 	a.metaOpens++
-	if a.meta == nil || len(a.meta) > agyCacheMax {
-		a.meta = map[string]*agyDBMeta{}
+	if a.meta == nil {
+		a.meta = newLRU[string, *agyDBMeta](agyCacheMax)
 	}
-	a.meta[path] = &next
+	a.meta.put(path, &next)
 	a.mu.Unlock()
 	return next
 }
@@ -521,7 +521,7 @@ type agyStepCount struct {
 // -1 when it can't be read (tried again next time).
 func (a *AgySource) stepCount(ctx context.Context, path string, mod time.Time, size int64) int64 {
 	a.mu.Lock()
-	c, ok := a.counts[path]
+	c, ok := a.counts.get(path)
 	a.mu.Unlock()
 	if ok && c.mod.Equal(mod) && c.size == size {
 		return c.n
@@ -538,10 +538,10 @@ func (a *AgySource) stepCount(ctx context.Context, path string, mod time.Time, s
 		return -1
 	}
 	a.mu.Lock()
-	if a.counts == nil || len(a.counts) > agyCacheMax {
-		a.counts = map[string]agyStepCount{}
+	if a.counts == nil {
+		a.counts = newLRU[string, agyStepCount](agyCacheMax)
 	}
-	a.counts[path] = agyStepCount{mod: mod, size: size, n: n}
+	a.counts.put(path, agyStepCount{mod: mod, size: size, n: n})
 	a.mu.Unlock()
 	return n
 }
@@ -619,7 +619,7 @@ func agyTurnOpen(steps []agyStep, prev bool) bool {
 // from this offset isn't opened again.
 func (a *AgySource) Read(ctx context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
 	a.mu.Lock()
-	mark, ok := a.reads[s.Path]
+	mark, ok := a.reads.get(s.Path)
 	a.mu.Unlock()
 	if ok && mark.mod.Equal(s.ModTime) && mark.size == s.Size && mark.next == offset {
 		return nil, offset, nil
@@ -658,17 +658,17 @@ func (a *AgySource) Read(ctx context.Context, s Session, offset int64) ([]protoc
 		}
 	}
 	a.mu.Lock()
-	if a.reads == nil || len(a.reads) > agyCacheMax {
-		a.reads = map[string]agyReadMark{}
+	if a.reads == nil {
+		a.reads = newLRU[string, agyReadMark](agyCacheMax)
 	}
-	if a.unfinished == nil || len(a.unfinished) > agyCacheMax {
-		a.unfinished = map[string]bool{}
+	if a.unfinished == nil {
+		a.unfinished = newLRU[string, bool](agyCacheMax)
 	}
 	if len(steps) < agyReadMax { // read to the end: the next read waits for a change
-		a.reads[s.Path] = agyReadMark{mod: s.ModTime, size: s.Size, next: next}
-		a.unfinished[s.Path] = agyTurnOpen(steps, a.unfinished[s.Path])
+		a.reads.put(s.Path, agyReadMark{mod: s.ModTime, size: s.Size, next: next})
+		a.unfinished.put(s.Path, agyTurnOpen(steps, a.unfinished.value(s.Path)))
 	} else {
-		delete(a.reads, s.Path)
+		a.reads.delete(s.Path)
 	}
 	a.mu.Unlock()
 	return evs, next, nil

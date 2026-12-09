@@ -50,11 +50,11 @@ type PiSource struct {
 	ListEvery, ProcTTL time.Duration
 
 	mu      sync.Mutex
-	meta    map[string]piMeta // session file → its header's cwd and model
+	meta    *lru[string, piMeta] // session file → its header's cwd and model
 	listed  map[string]*claudeListing
 	alive   map[string]string // sessions alive at the last discovery → session file
 	finder  *procFinder
-	replays map[string]*piReplay
+	replays *lru[string, *piReplay]
 }
 
 type piMeta struct{ id, cwd, model string }
@@ -225,7 +225,7 @@ func (p *PiSource) procFinder() *procFinder {
 // metaOf reads a session file's head for its id, cwd and model (cached once known).
 func (p *PiSource) metaOf(path string) piMeta {
 	p.mu.Lock()
-	meta, ok := p.meta[path]
+	meta, ok := p.meta.get(path)
 	p.mu.Unlock()
 	if ok {
 		return meta
@@ -255,10 +255,10 @@ func (p *PiSource) metaOf(path string) piMeta {
 		return meta
 	}
 	p.mu.Lock()
-	if p.meta == nil || len(p.meta) > 4096 {
-		p.meta = map[string]piMeta{}
+	if p.meta == nil {
+		p.meta = newLRU[string, piMeta](4096)
 	}
-	p.meta[path] = meta
+	p.meta.put(path, meta)
 	p.mu.Unlock()
 	return meta
 }
@@ -270,14 +270,14 @@ func (p *PiSource) Read(_ context.Context, s Session, offset int64) ([]protocol.
 		return nil, next, err
 	}
 	p.mu.Lock()
-	st := p.replays[s.Path]
+	st := p.replays.value(s.Path)
 	if st == nil || st.next != offset {
 		st = &piReplay{next: offset, model: s.Model}
-		if offset == 0 || p.replays[s.Path] == nil {
-			if p.replays == nil || len(p.replays) > 1024 {
-				p.replays = map[string]*piReplay{}
+		if offset == 0 || p.replays.value(s.Path) == nil {
+			if p.replays == nil {
+				p.replays = newLRU[string, *piReplay](1024)
 			}
-			p.replays[s.Path] = st
+			p.replays.put(s.Path, st)
 		}
 	}
 	p.mu.Unlock()

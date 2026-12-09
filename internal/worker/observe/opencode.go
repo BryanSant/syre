@@ -52,8 +52,8 @@ type OpencodeSource struct {
 	mu      sync.Mutex
 	alive   map[string]string // sessions alive at the last discovery → the database
 	finder  *procFinder
-	reads   map[string]agyReadMark
-	replays map[string]*opencodeReplay
+	reads   *lru[string, agyReadMark]
+	replays *lru[string, *opencodeReplay]
 }
 
 // opencodeReplay carries a session's read state while reads continue each other: the
@@ -269,7 +269,7 @@ const opencodeReadMax = 200
 func (o *OpencodeSource) Read(ctx context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
 	key := s.Key()
 	o.mu.Lock()
-	mark, ok := o.reads[key]
+	mark, ok := o.reads.get(key)
 	o.mu.Unlock()
 	if ok && mark.mod.Equal(s.ModTime) && mark.size == s.Size && mark.next == offset {
 		return nil, offset, nil
@@ -279,27 +279,27 @@ func (o *OpencodeSource) Read(ctx context.Context, s Session, offset int64) ([]p
 		return nil, offset, err
 	}
 	o.mu.Lock()
-	st := o.replays[key]
+	st := o.replays.value(key)
 	if st == nil || st.next != offset {
 		st = &opencodeReplay{next: offset, model: s.Model}
-		if offset == 0 || o.replays[key] == nil {
-			if o.replays == nil || len(o.replays) > 1024 {
-				o.replays = map[string]*opencodeReplay{}
+		if offset == 0 || o.replays.value(key) == nil {
+			if o.replays == nil {
+				o.replays = newLRU[string, *opencodeReplay](1024)
 			}
-			o.replays[key] = st
+			o.replays.put(key, st)
 		}
 	}
 	o.mu.Unlock()
 	evs, next := opencodeEvents(s.ID, msgs, offset, st)
 	st.next = next
 	o.mu.Lock()
-	if o.reads == nil || len(o.reads) > agyCacheMax {
-		o.reads = map[string]agyReadMark{}
+	if o.reads == nil {
+		o.reads = newLRU[string, agyReadMark](agyCacheMax)
 	}
 	if len(msgs) < opencodeReadMax {
-		o.reads[key] = agyReadMark{mod: s.ModTime, size: s.Size, next: next}
+		o.reads.put(key, agyReadMark{mod: s.ModTime, size: s.Size, next: next})
 	} else {
-		delete(o.reads, key)
+		o.reads.delete(key)
 	}
 	o.mu.Unlock()
 	return evs, next, nil

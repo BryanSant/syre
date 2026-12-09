@@ -54,12 +54,12 @@ type CopilotSource struct {
 
 	mu      sync.Mutex
 	alive   map[string]string // sessions alive at the last discovery → events.jsonl
-	cwds    map[string]string
-	ws      map[string]copilotWorkspace // session dir → workspace.yaml metadata
+	cwds    *lru[string, string]
+	ws      *lru[string, copilotWorkspace] // session dir → workspace.yaml metadata
 	table   map[int]shells.Proc
 	tableAt time.Time
 	// todos is each session's todo list, kept between chunks of its events.jsonl.
-	todos map[string]*copilotTodos
+	todos *lru[string, *copilotTodos]
 }
 
 // Agent implements Source.
@@ -172,7 +172,7 @@ func (c *CopilotSource) snapshot() {
 // cwdOf reads the cwd from the session's session.start event (cached once found).
 func (c *CopilotSource) cwdOf(path string) string {
 	c.mu.Lock()
-	cwd, ok := c.cwds[path]
+	cwd, ok := c.cwds.get(path)
 	c.mu.Unlock()
 	if ok {
 		return cwd
@@ -197,10 +197,10 @@ func (c *CopilotSource) cwdOf(path string) string {
 		return ""
 	}
 	c.mu.Lock()
-	if c.cwds == nil || len(c.cwds) > 4096 {
-		c.cwds = map[string]string{}
+	if c.cwds == nil {
+		c.cwds = newLRU[string, string](4096)
 	}
-	c.cwds[path] = cwd
+	c.cwds.put(path, cwd)
 	c.mu.Unlock()
 	return cwd
 }
@@ -223,7 +223,7 @@ func (c *CopilotSource) workspaceOf(dir string) copilotWorkspace {
 		return copilotWorkspace{}
 	}
 	c.mu.Lock()
-	prev, ok := c.ws[dir]
+	prev, ok := c.ws.get(dir)
 	c.mu.Unlock()
 	if ok && prev.mod.Equal(info.ModTime()) && prev.size == info.Size() {
 		return prev
@@ -239,10 +239,10 @@ func (c *CopilotSource) workspaceOf(dir string) copilotWorkspace {
 		summary: copilotYAMLField(b, "summary:", 200),
 	}
 	c.mu.Lock()
-	if c.ws == nil || len(c.ws) > 4096 {
-		c.ws = map[string]copilotWorkspace{}
+	if c.ws == nil {
+		c.ws = newLRU[string, copilotWorkspace](4096)
 	}
-	c.ws[dir] = ws
+	c.ws.put(dir, ws)
 	c.mu.Unlock()
 	return ws
 }
@@ -285,13 +285,13 @@ func (c *CopilotSource) Read(_ context.Context, s Session, offset int64) ([]prot
 		return nil, next, err
 	}
 	c.mu.Lock()
-	if c.todos == nil || len(c.todos) > 1024 {
-		c.todos = map[string]*copilotTodos{}
+	if c.todos == nil {
+		c.todos = newLRU[string, *copilotTodos](1024)
 	}
-	td := c.todos[s.Path]
+	td := c.todos.value(s.Path)
 	if td == nil || offset == 0 {
 		td = &copilotTodos{}
-		c.todos[s.Path] = td
+		c.todos.put(s.Path, td)
 	}
 	c.mu.Unlock()
 	return copilotEvents(s.ID, chunk, td), next, nil

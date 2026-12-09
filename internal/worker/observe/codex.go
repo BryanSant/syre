@@ -58,13 +58,13 @@ type CodexSource struct {
 	ListEvery, ProcTTL time.Duration
 
 	mu     sync.Mutex
-	meta   map[string]codexMeta // rollout path → its session's cwd and model
+	meta   *lru[string, codexMeta] // rollout path → its session's cwd and model
 	listed map[string]*claudeListing
 	alive  map[string]string // sessions alive at the last discovery → rollout path
 	finder *procFinder
 	// jobs is what Read keeps between chunks of a rollout (its commands in flight and
 	// background jobs), by rollout path.
-	jobs map[string]*codexJobState
+	jobs *lru[string, *codexJobState]
 }
 
 type codexMeta struct {
@@ -248,7 +248,7 @@ func isCodexName(name string) bool {
 // metaOf reads a rollout's head for its cwd and model (cached once the cwd is known).
 func (c *CodexSource) metaOf(path string) codexMeta {
 	c.mu.Lock()
-	m, ok := c.meta[path]
+	m, ok := c.meta.get(path)
 	c.mu.Unlock()
 	if ok {
 		return m
@@ -292,10 +292,10 @@ func (c *CodexSource) metaOf(path string) codexMeta {
 		return m
 	}
 	c.mu.Lock()
-	if c.meta == nil || len(c.meta) > 4096 {
-		c.meta = map[string]codexMeta{}
+	if c.meta == nil {
+		c.meta = newLRU[string, codexMeta](4096)
 	}
-	c.meta[path] = m
+	c.meta.put(path, m)
 	c.mu.Unlock()
 	return m
 }
@@ -314,13 +314,13 @@ func (c *CodexSource) Read(_ context.Context, s Session, offset int64) ([]protoc
 		return nil, next, err
 	}
 	c.mu.Lock()
-	if c.jobs == nil || len(c.jobs) > 1024 {
-		c.jobs = map[string]*codexJobState{}
+	if c.jobs == nil {
+		c.jobs = newLRU[string, *codexJobState](1024)
 	}
-	st := c.jobs[s.Path]
+	st := c.jobs.value(s.Path)
 	if st == nil || offset == 0 {
 		st = &codexJobState{}
-		c.jobs[s.Path] = st
+		c.jobs.put(s.Path, st)
 	}
 	c.mu.Unlock()
 	st.mu.Lock()
