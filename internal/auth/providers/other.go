@@ -186,6 +186,11 @@ func (p *AgyProvider) Harvest(userHome string) (*protocol.CredentialBundle, *tim
 	if len(bundle.Files) == 0 {
 		return nil, nil, errors.New("no agy credentials found in " + userHome)
 	}
+	// Antigravity shares ~/.gemini: google_accounts.json names the signed-in account
+	// (no secret; it only names the subscription, BundleAccount).
+	if data, ok, err := readFileIfExists(filepath.Join(userHome, ".gemini", "google_accounts.json")); err == nil && ok && len(bytes.TrimSpace(data)) > 0 {
+		bundle.Files["gemini/google_accounts.json"] = data
+	}
 	exp := parseAgyExpiresAt(bundle)
 	return bundle, exp, nil
 }
