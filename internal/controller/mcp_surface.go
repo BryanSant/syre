@@ -163,148 +163,193 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in fleetapi.FleetSta
 }
 
 func (s *FleetService) Backlog(ctx context.Context, in fleetapi.BacklogInput) (fleetapi.BacklogResult, error) {
-	limit := in.Limit
-	if limit <= 0 {
-		limit = 50
+	b := &backlogView{s: s, status: strings.TrimSpace(in.Status), limit: in.Limit}
+	if b.limit <= 0 {
+		b.limit = 50
 	}
-	if limit > 200 {
-		limit = 200
+	if b.limit > 200 {
+		b.limit = 200
 	}
-	var projID string
 	if ref := strings.TrimSpace(in.Project); ref != "" {
 		if p, err := s.hub.resolveProject(ctx, ref); err == nil {
-			projID = p.ID
+			b.projID = p.ID
 		} else {
-			projID = ids.Resolve(ctx, s.store, ids.Project, ref)
+			b.projID = ids.Resolve(ctx, s.store, ids.Project, ref)
 		}
 	}
-	parentID := ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(in.Parent))
+	b.parentID = ids.Resolve(ctx, s.store, ids.Issue, strings.TrimSpace(in.Parent))
 
+	out := fleetapi.BacklogResult{Issues: []fleetapi.BacklogIssueRow{}}
+	out.Projects = b.projectRows(ctx)
+	if err := b.addIssues(ctx, &out); err != nil {
+		return fleetapi.BacklogResult{}, err
+	}
+	// Include ad-hoc tasks (no issue_id) when not filtering by a specific parent issue.
+	if b.parentID == "" {
+		if err := b.addAdHocTasks(ctx, &out); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// backlogView is one Backlog call: its filters, and the project and machine names and
+// issue SIDs it has read.
+type backlogView struct {
+	s            *FleetService
+	projID       string
+	parentID     string
+	status       string
+	limit        int
+	projNames    map[string]string
+	issueSIDByID map[string]string
+	workerNames  map[string]string
+}
+
+// projectRows records every project's name and lists the projects the filter keeps,
+// each with its repos.
+func (b *backlogView) projectRows(ctx context.Context) []fleetapi.BacklogProjectRow {
+	s := b.s
 	projects, _ := s.store.ListProjects(ctx)
-	projNames := map[string]string{}
+	b.projNames = map[string]string{}
 	reposByProj := map[string][]string{}
-	if repos, err := s.store.ListRepos(ctx, projID); err == nil {
+	if repos, err := s.store.ListRepos(ctx, b.projID); err == nil {
 		for _, r := range repos {
 			for _, pid := range r.ProjectIDs {
 				reposByProj[pid] = append(reposByProj[pid], r.SID+":"+r.Name)
 			}
 		}
 	}
-	out := fleetapi.BacklogResult{Issues: []fleetapi.BacklogIssueRow{}}
+	var rows []fleetapi.BacklogProjectRow
 	for _, p := range projects {
-		projNames[p.ID] = p.Name
-		if projID != "" && p.ID != projID {
+		b.projNames[p.ID] = p.Name
+		if b.projID != "" && p.ID != b.projID {
 			continue
 		}
-		out.Projects = append(out.Projects, fleetapi.BacklogProjectRow{
+		rows = append(rows, fleetapi.BacklogProjectRow{
 			SID:       p.SID,
 			Name:      p.Name,
 			Autopilot: p.Autopilot,
 			Repos:     reposByProj[p.ID],
 		})
 	}
+	return rows
+}
 
+// addIssues lists the issues the filter keeps, each with its parent's and blockers'
+// SIDs and its lease.
+func (b *backlogView) addIssues(ctx context.Context, out *fleetapi.BacklogResult) error {
+	s := b.s
 	issues, err := s.store.ListIssues(ctx, store.IssueFilter{
-		ProjectID: projID,
-		ParentID:  parentID,
-		Status:    strings.TrimSpace(in.Status),
-		Limit:     limit,
+		ProjectID: b.projID,
+		ParentID:  b.parentID,
+		Status:    b.status,
+		Limit:     b.limit,
 	})
 	if err != nil {
-		return fleetapi.BacklogResult{}, err
+		return err
 	}
-	edges, _ := s.store.ListIssueEdgesByProject(ctx, projID)
+	edges, _ := s.store.ListIssueEdgesByProject(ctx, b.projID)
 	// SIDs of the listed issues and of the parents and blockers they name.
-	issueSIDByID := map[string]string{}
+	b.issueSIDByID = map[string]string{}
 	for _, tk := range issues {
-		issueSIDByID[tk.ID] = tk.SID
+		b.issueSIDByID[tk.ID] = tk.SID
 	}
 	shown := make(map[string]bool, len(issues))
 	for _, tk := range issues {
 		shown[tk.ID] = true
 	}
-	sidOf := func(id string) string {
-		if id == "" {
-			return ""
-		}
-		if sid, ok := issueSIDByID[id]; ok {
-			return sid
-		}
-		sid := id
-		if tk, err := s.store.GetIssue(ctx, id); err == nil {
-			sid = tk.SID
-		}
-		issueSIDByID[id] = sid
-		return sid
-	}
 	blockersByIssue := map[string][]string{}
 	for _, e := range edges {
 		if shown[e.IssueID] {
-			blockersByIssue[e.IssueID] = append(blockersByIssue[e.IssueID], sidOf(e.BlockedByID))
+			blockersByIssue[e.IssueID] = append(blockersByIssue[e.IssueID], b.sidOf(ctx, e.BlockedByID))
 		}
 	}
-	workerNames := map[string]string{}
+	b.workerNames = map[string]string{}
 	if workers, err := s.store.ListWorkers(ctx); err == nil {
 		for _, w := range workers {
-			workerNames[w.ID] = w.Name
+			b.workerNames[w.ID] = w.Name
 		}
 	}
-
 	for _, tk := range issues {
-		row := fleetapi.BacklogIssueRow{
+		out.Issues = append(out.Issues, fleetapi.BacklogIssueRow{
 			SID:      tk.SID,
 			ID:       tk.ID,
-			Project:  projNames[tk.ProjectID],
-			Parent:   sidOf(tk.ParentID),
+			Project:  b.projNames[tk.ProjectID],
+			Parent:   b.sidOf(ctx, tk.ParentID),
 			Kind:     tk.Kind,
 			Title:    tk.Title,
 			Status:   tk.Status,
 			Priority: tk.Priority,
 			Blockers: blockersByIssue[tk.ID],
-		}
-		if tk.Lease != nil {
-			m := workerNames[tk.Lease.WorkerID]
-			if m == "" {
-				m = tk.Lease.WorkerID
-			}
-			agent := tk.Hints.Agent
-			if tk.Lease.TaskID != "" {
-				if t, err := s.store.GetTask(ctx, tk.Lease.TaskID); err == nil && t.Agent != "" {
-					agent = t.Agent
-				}
-			}
-			if agent != "" {
-				row.Lease = m + "/" + agent
-			} else {
-				row.Lease = m
-			}
-		}
-		out.Issues = append(out.Issues, row)
+			Lease:    b.leaseOf(ctx, tk),
+		})
 	}
+	return nil
+}
 
-	// Include ad-hoc tasks (no issue_id) when not filtering by a specific parent issue.
-	if parentID == "" {
-		tasks, err := s.store.ListAdHocTasks(ctx, projID, strings.TrimSpace(in.Status), limit)
-		if err != nil {
-			return out, err
-		}
-		for _, t := range tasks {
-			m := workerNames[t.WorkerID]
-			if m == "" {
-				m = t.WorkerID
-			}
-			out.Tasks = append(out.Tasks, fleetapi.BacklogTaskRow{
-				SID:       t.SID,
-				ID:        t.ID,
-				Title:     cmp.Or(t.Title, textutil.Clip(t.Prompt, 60)),
-				Status:    t.Status,
-				Machine:   m,
-				Agent:     t.Agent,
-				Milestone: textutil.Clip(s.lastTaskMilestone(ctx, t.ID), 80),
-			})
+// sidOf is the issue id's SID, read once ("" for no id; the id when it is unknown).
+func (b *backlogView) sidOf(ctx context.Context, id string) string {
+	if id == "" {
+		return ""
+	}
+	if sid, ok := b.issueSIDByID[id]; ok {
+		return sid
+	}
+	sid := id
+	if tk, err := b.s.store.GetIssue(ctx, id); err == nil {
+		sid = tk.SID
+	}
+	b.issueSIDByID[id] = sid
+	return sid
+}
+
+// leaseOf is the issue's lease as "machine/agent" (the leased task's agent, else the
+// issue's hint), "" when it has none.
+func (b *backlogView) leaseOf(ctx context.Context, tk store.Issue) string {
+	if tk.Lease == nil {
+		return ""
+	}
+	m := b.workerNames[tk.Lease.WorkerID]
+	if m == "" {
+		m = tk.Lease.WorkerID
+	}
+	agent := tk.Hints.Agent
+	if tk.Lease.TaskID != "" {
+		if t, err := b.s.store.GetTask(ctx, tk.Lease.TaskID); err == nil && t.Agent != "" {
+			agent = t.Agent
 		}
 	}
-	return out, nil
+	if agent != "" {
+		return m + "/" + agent
+	}
+	return m
+}
+
+// addAdHocTasks lists the ad-hoc tasks (no issue) the filter keeps, each with its
+// machine and latest milestone.
+func (b *backlogView) addAdHocTasks(ctx context.Context, out *fleetapi.BacklogResult) error {
+	s := b.s
+	tasks, err := s.store.ListAdHocTasks(ctx, b.projID, b.status, b.limit)
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		m := b.workerNames[t.WorkerID]
+		if m == "" {
+			m = t.WorkerID
+		}
+		out.Tasks = append(out.Tasks, fleetapi.BacklogTaskRow{
+			SID:       t.SID,
+			ID:        t.ID,
+			Title:     cmp.Or(t.Title, textutil.Clip(t.Prompt, 60)),
+			Status:    t.Status,
+			Machine:   m,
+			Agent:     t.Agent,
+			Milestone: textutil.Clip(s.lastTaskMilestone(ctx, t.ID), 80),
+		})
+	}
+	return nil
 }
 
 // lastTaskMilestone is the message of task taskID's latest event ("" when none).
