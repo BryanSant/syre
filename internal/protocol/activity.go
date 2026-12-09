@@ -209,10 +209,10 @@ type ActivityNode struct {
 	// agent's description of a shell it started.
 	Title string `json:"title,omitempty"`
 	// Command is a process's command line (cleaned, capped, its secrets redacted by the
-	// hub). Summary is a shell's or server's readable line, set by the hub and shown
-	// above Command: its Title, else internal/nowline's summary of a shell's command
-	// when nowline recognises it; never equal to Command, and "" when there is nothing
-	// to say beyond it, so Command alone is the line.
+	// hub). Summary is a shell's or server's readable line, set by the hub: its Title,
+	// else internal/nowline's summary of a shell command or server package/LSP when
+	// nowline recognises it; never equal to Command, and "" when there is nothing to say
+	// beyond it, so Command alone is the line.
 	Command string    `json:"command,omitempty"`
 	Summary string    `json:"summary,omitempty"`
 	State   NodeState `json:"state"`

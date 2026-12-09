@@ -1027,7 +1027,7 @@ describe('the ownership tree in the Work Queue', () => {
     expect(sub.children![0].elapsed).toBeUndefined(); // no age from Go's zero time
   });
 
-  it("shows 2 lines (the hub's summary + mono command) when a shell or server has a summary, else 1 mono line", () => {
+  it("shows 2 lines for summarized shells, 1 line for servers (keeping the command in the tooltip)", () => {
     const t = task('w', 'running', { origin: 'external', title: 'Shell display' });
     const a = act('w', 'working', {
       nodes: [
@@ -1039,6 +1039,7 @@ describe('the ownership tree in the Work Queue', () => {
         { id: 'sh-left', kind: 'shell', command: 'npm run dev', state: 'running', dangling: true },
         { id: 'srv', kind: 'server', command: 'npx @playwright/mcp@latest', state: 'running' },
         { id: 'srv-desc', kind: 'server', title: 'Browser MCP', command: 'npx chrome-devtools-mcp', summary: 'Browser MCP', state: 'running' },
+        { id: 'srv-left', kind: 'server', command: 'npx @playwright/mcp@latest', summary: 'Playwright', state: 'running', dangling: true },
       ],
     });
     const kids = storyFor([t], [a]).flatMap((p) => p.inFlight).find((l) => l.id === 'w')!.children!;
@@ -1049,8 +1050,10 @@ describe('the ownership tree in the Work Queue', () => {
       ['sh-idle', 'bash', true, 'idle', false],
       ['sh-left', 'npm run dev', true, 'left running', false],
       ['srv', 'npx @playwright/mcp@latest', true, '', false],
-      ['srv-desc', 'Browser MCP', false, 'npx chrome-devtools-mcp', true],
+      ['srv-desc', 'Browser MCP', false, '', false],
+      ['srv-left', 'Playwright', false, 'left running', false],
     ]);
+    expect(kids.find((c) => c.nodeId === 'srv-desc')?.nowTitle).toBe('npx chrome-devtools-mcp');
   });
 
   it('groups the children of a row under Sub-agents, Tasks, Shells and Servers, each in order', () => {

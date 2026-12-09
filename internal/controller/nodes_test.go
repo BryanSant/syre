@@ -52,8 +52,8 @@ func TestObservedSessionTreeStaysOnItsActivity(t *testing.T) {
 	if a.Nodes[1].ParentID != "ta" || a.Nodes[1].Summary != "running tests" {
 		t.Fatalf("the sub-agent's shell moved or has wrong summary: %+v", a.Nodes[1])
 	}
-	if a.Nodes[2].Summary != "" {
-		t.Fatalf("server node should not get a synthetic nowline summary: %+v", a.Nodes[2])
+	if a.Nodes[2].Summary != "Playwright" {
+		t.Fatalf("server node should get its friendly name: %+v", a.Nodes[2])
 	}
 	status("awaiting_decision")
 	if a, _ = th.h.sessionActivity("task:" + task.ID); a.State != protocol.ActivityAsking || len(a.Nodes) != 3 {
@@ -101,7 +101,10 @@ func TestProcLine(t *testing.T) {
 		{"unrecognised command", protocol.ActivityNode{Kind: protocol.NodeShell, Command: "./scripts/release.sh v1"}, ""},
 		{"summary equal to the command", protocol.ActivityNode{Kind: protocol.NodeShell, Command: "git status"}, ""},
 		{"description equal to the command", protocol.ActivityNode{Kind: protocol.NodeShell, Title: "make e2e", Command: "make e2e"}, "running e2e tests"},
-		{"server: description only", protocol.ActivityNode{Kind: protocol.NodeServer, Command: "npm run dev"}, ""},
+		{"server: unrecognised command", protocol.ActivityNode{Kind: protocol.NodeServer, Command: "npm run dev"}, ""},
+		{"server: MCP package", protocol.ActivityNode{Kind: protocol.NodeServer, Command: "npx chrome-devtools-mcp@1.11.0"}, "Chrome DevTools"},
+		{"server: scoped MCP package", protocol.ActivityNode{Kind: protocol.NodeServer, Command: "npx @playwright/mcp@latest"}, "Playwright"},
+		{"server: bare LSP matches command", protocol.ActivityNode{Kind: protocol.NodeServer, Command: "gopls"}, ""},
 		{"server with a description", protocol.ActivityNode{Kind: protocol.NodeServer, Title: "Browser MCP", Command: "npx chrome-devtools-mcp"}, "Browser MCP"},
 		{"wrapped in WSL", protocol.ActivityNode{Kind: protocol.NodeShell, Command: "wsl -d Ubuntu -- cargo build"}, "building"},
 		{"no command", protocol.ActivityNode{Kind: protocol.NodeShell}, ""},

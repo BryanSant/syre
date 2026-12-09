@@ -73,8 +73,8 @@ func summarizeNodes(nodes []protocol.ActivityNode, dir string) []protocol.Activi
 	return out
 }
 
-// procLine is a shell's or server's readable line, shown above its command: the agent's
-// description of it, else nowline's summary when nowline recognises a shell's command.
+// procLine is a shell's or server's readable line: the agent's description of it, else
+// nowline's summary when nowline recognises a shell's command or a server's package/LSP.
 // It is "" when neither says more than the command, so the command alone is the line,
 // and for every other kind of node.
 func procLine(n protocol.ActivityNode, dir string) string {
@@ -86,7 +86,13 @@ func procLine(n protocol.ActivityNode, dir string) string {
 	if n.Title != "" && n.Title != n.Command {
 		return n.Title
 	}
-	if n.Kind != protocol.NodeShell || n.Command == "" {
+	if n.Command == "" {
+		return ""
+	}
+	if n.Kind == protocol.NodeServer {
+		if s := nowline.ServerSummary(n.Command); s != "" && s != n.Command {
+			return s
+		}
 		return ""
 	}
 	if s := nowline.CommandSummary(n.Command, nowline.Context{Dir: dir}); s != n.Command {

@@ -265,7 +265,23 @@ function QueueChildLine(props: ChildLineProps) {
             />
           </Show>
           <span class="flex-1 min-w-0 flex flex-col">
-            <Tooltip text={props.line.title} triggerClass="block min-w-0">
+            <Tooltip
+              title={
+                props.line.nodeKind === 'server' &&
+                props.line.nowTitle &&
+                props.line.nowTitle !== props.line.title
+                  ? props.line.title
+                  : undefined
+              }
+              text={
+                props.line.nodeKind === 'server' &&
+                props.line.nowTitle &&
+                props.line.nowTitle !== props.line.title
+                  ? props.line.nowTitle
+                  : props.line.title
+              }
+              triggerClass="block min-w-0"
+            >
               <span
                 class={[
                   'block truncate fs-12 text-[var(--sy-text-secondary)]',

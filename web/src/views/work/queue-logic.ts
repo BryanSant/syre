@@ -469,7 +469,7 @@ function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: s
             : 'idle';
         break;
       case 'server':
-        now = n.dangling ? 'left running' : n.summary ? (n.command ?? '') : '';
+        now = n.dangling ? 'left running' : '';
         break;
     }
     const nowMono = proc && !!n.command && now === n.command;
