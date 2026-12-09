@@ -74,6 +74,41 @@ type launcher struct {
 
 	mu       sync.Mutex
 	inFlight map[string]bool // worker id -> a start is running
+	// localIDs caches `syred id` per syred path and hostname: a machine's worker id is
+	// stable, and GET /api/setup asks for it on every call.
+	localIDs map[localIDKey]string
+}
+
+type localIDKey struct{ syred, hostname string }
+
+// localWorkerID is the worker id `syred id --name hostname` prints for the syred at
+// path, run once per path and hostname.
+func (l *launcher) localWorkerID(ctx context.Context, path, hostname string) (string, error) {
+	key := localIDKey{path, hostname}
+	l.mu.Lock()
+	id, ok := l.localIDs[key]
+	l.mu.Unlock()
+	if ok {
+		return id, nil
+	}
+	idCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	out, err := l.runner.Run(idCtx, "", path, "id", "--name", hostname)
+	cancel()
+	if err != nil {
+		return "", fmt.Errorf("syred id failed (is %s from this Syre build?): %w", path, err)
+	}
+	m := uuidRe.FindStringSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("syred id printed no worker id: %q", strings.TrimSpace(out))
+	}
+	id = strings.ToLower(m[1])
+	l.mu.Lock()
+	if l.localIDs == nil {
+		l.localIDs = map[localIDKey]string{}
+	}
+	l.localIDs[key] = id
+	l.mu.Unlock()
+	return id, nil
 }
 
 // newLauncher returns the hub's launcher. syredHome is the Syre home of this machine's
@@ -144,7 +179,6 @@ func (l *launcher) localRefusal(name string) (running.Refused, bool) {
 	return r, true
 }
 
-// begin claims the right to start workerID; false if a start is already running.
 // begin claims workerID's start. release ends the claim; it is safe to call more than
 // once (a start ends early, before its failure shows, and again on exit) and never
 // ends a later start's claim.
@@ -277,16 +311,11 @@ func (s *Server) detectLocal(ctx context.Context) LocalHost {
 	if !v.SyredFound {
 		v.Fix = syredNotFoundFix()
 	} else {
-		idCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		out, err := l.runner.Run(idCtx, "", v.SyredPath, "id", "--name", v.Hostname)
-		cancel()
-		if m := uuidRe.FindStringSubmatch(out); err == nil && m != nil {
-			v.WorkerID = strings.ToLower(m[1])
-		} else if err != nil {
-			v.Error = fmt.Sprintf("syred id failed (is %s from this Syre build?): %v", v.SyredPath, err)
-		} else {
-			v.Error = fmt.Sprintf("syred id printed no worker id: %q", strings.TrimSpace(out))
+		id, err := l.localWorkerID(ctx, v.SyredPath, v.Hostname)
+		if err != nil {
+			v.Error = err.Error()
 		}
+		v.WorkerID = id
 	}
 	if id := s.hub.localConnectedWorker(v.WorkerID, v.Hostname); id != "" {
 		v.WorkerID, v.Connected = id, true

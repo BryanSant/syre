@@ -228,6 +228,16 @@ func TestSetupStatus(t *testing.T) {
 	if _, body := lt.do(t, http.MethodGet, "/api/setup"); body["needs_setup"] != false {
 		t.Fatalf("after dismiss: %v", body)
 	}
+	// The machine's worker id is asked of syred once, not on every GET.
+	ids := 0
+	for _, c := range lt.runner.calls {
+		if len(c) > 1 && c[1] == "id" {
+			ids++
+		}
+	}
+	if ids != 1 {
+		t.Fatalf("syred id ran %d times for two GET /api/setup", ids)
+	}
 
 	// No syred: setup says how to fix it.
 	lt2 := newLaunchTest(t)
