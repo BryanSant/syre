@@ -20,125 +20,161 @@ import (
 // computeFleetCapacity builds FleetCapacity from decorated WorkerStatusViews and the
 // hub's reported agent accounts.
 func (s *FleetService) computeFleetCapacity(ctx context.Context, views []fleetapi.WorkerStatusView, now time.Time) fleetapi.FleetCapacity {
-	fc := fleetapi.FleetCapacity{
-		MachineStates: map[string]int{},
-		Bottleneck:    fleetapi.BottleneckNone,
+	t := &capacityTally{
+		fc: fleetapi.FleetCapacity{
+			MachineStates: map[string]int{},
+			Bottleneck:    fleetapi.BottleneckNone,
+		},
+		seenAccts: map[capacityAcctKey]protocol.AgentAccount{},
 	}
-	onlineCount := 0
-	var cpuFreeSum, cpuUsedSum float64
-	holdingRAM, holdingCPU, holdingDisk := 0, 0, 0
-
-	// Deduplicate accounts by (agent, accountID) across workers so shared accounts aren't double-counted.
-	type acctKey struct{ agent, id string }
-	seenAccts := map[acctKey]protocol.AgentAccount{}
-
 	for _, v := range views {
-		node := fleetapi.NodeCapacitySummary{
-			WorkerID:   v.ID,
-			WorkerName: v.Name,
-			Status:     v.Status,
-			Active:     v.ActiveTasks,
-			Load:       v.Load,
-			Share:      v.Share,
-		}
+		node := nodeCapacity(v)
 		if v.Status != store.WorkerOnline {
-			node.AdmissionState = "offline"
-			fc.MachineStates["offline"]++
-			fc.Nodes = append(fc.Nodes, node)
+			t.fc.MachineStates["offline"]++
+			t.fc.Nodes = append(t.fc.Nodes, node)
 			continue
 		}
-		onlineCount++
-		fc.ActiveSessions += v.ActiveTasks
-
-		if v.Admission != nil {
-			node.AdmissionState = v.Admission.State
-			node.AdmissionReason = v.Admission.Reason
-		} else {
-			node.AdmissionState = fleetapi.AdmissionAccepting
-		}
-		if v.Drained {
-			node.AdmissionState = fleetapi.AdmissionPaused
-			node.AdmissionReason = "machine is drained"
-		}
-		fc.MachineStates[node.AdmissionState]++
-
-		if v.Metrics != nil {
-			node.RAMTotalMB = int(v.Metrics.MemTotalMB)
-			node.RAMUsedMB = int(v.Metrics.MemUsedMB)
-			if v.Metrics.Load != nil {
-				for _, sess := range v.Metrics.Load.Sessions {
-					if sess.TaskID != "" || sess.ChatID != "" {
-						node.RAMSyreMB += int(sess.RSSMB)
-					}
-				}
-			}
-		} else if v.Facts != nil {
-			node.RAMTotalMB = int(v.Facts.RAMTotalMB)
-		}
-		if v.Facts != nil {
-			node.CPUCores = v.Facts.CPUCores
-		}
-		if v.Headroom != nil {
-			if node.RAMTotalMB == 0 {
-				node.RAMTotalMB = v.Headroom.TotalRAMMB
-			}
-			if node.CPUCores == 0 {
-				node.CPUCores = v.Headroom.CPUs
-			}
-			node.RAMReservedMB = v.Headroom.SurvivalReserveMB + v.Headroom.PolicyReserveMB
-			node.RAMHeadroomMB = v.Headroom.RAMMB
-			node.CPUFreeCores = v.Headroom.CPU
-		}
-
-		fc.RAMTotalMB += node.RAMTotalMB
-		fc.RAMUsedMB += node.RAMUsedMB
-		fc.RAMSyreMB += node.RAMSyreMB
-		fc.RAMReservedMB += node.RAMReservedMB
-		if node.RAMHeadroomMB > 0 {
-			fc.RAMAllocatableFreeMB += node.RAMHeadroomMB
-		}
-		fc.CPUTotalCores += node.CPUCores
-		if node.CPUFreeCores != nil {
-			free := math.Max(0, *node.CPUFreeCores)
-			cpuFreeSum += free
-			if node.CPUCores > 0 {
-				cpuUsedSum += math.Max(0, float64(node.CPUCores)-free)
-			}
-		}
-
-		if node.AdmissionState == fleetapi.AdmissionHolding {
-			switch {
-			case v.Headroom != nil && !v.Headroom.DiskFits():
-				holdingDisk++
-			case v.Load != nil && v.Load.Cause == capacity.LoadCauseCPU:
-				holdingCPU++
-			default:
-				holdingRAM++
-			}
-		}
-		fc.Nodes = append(fc.Nodes, node)
-
+		t.addOnline(v, node)
 		if s.hub != nil {
-			for _, acct := range s.hub.subscriptions.WorkerAccounts(ctx, v.ID) {
-				if acct.Auth.State == protocol.AuthLoggedOut {
-					continue
-				}
-				k := acctKey{agent: strings.ToLower(acct.Agent), id: acct.ID}
-				if _, exists := seenAccts[k]; !exists {
-					seenAccts[k] = acct
-				}
-			}
+			t.addAccounts(s.hub.subscriptions.WorkerAccounts(ctx, v.ID))
 		}
 	}
 
-	fc.CPUFreeCores = math.Round(cpuFreeSum*10) / 10
-	fc.CPUUsedCores = math.Round(cpuUsedSum*10) / 10
+	fc := &t.fc
+	fc.CPUFreeCores = math.Round(t.cpuFreeSum*10) / 10
+	fc.CPUUsedCores = math.Round(t.cpuUsedSum*10) / 10
 	fc.Accepting = fc.MachineStates[fleetapi.AdmissionAccepting] > 0
-	fc.Load = fleetLoadOf(views, fc.MachineStates, onlineCount)
+	fc.Load = fleetLoadOf(views, fc.MachineStates, t.onlineCount)
 
-	fc.Providers = providerQuotas(slices.Collect(maps.Values(seenAccts)), now)
+	fc.Providers = providerQuotas(slices.Collect(maps.Values(t.seenAccts)), now)
+	t.setBottleneck()
+	return t.fc
+}
 
-	// Determine binding bottleneck.
+// capacityAcctKey deduplicates accounts by (agent, accountID) across workers so shared
+// accounts aren't double-counted.
+type capacityAcctKey struct{ agent, id string }
+
+// capacityTally is the fleet capacity as computeFleetCapacity sums it over the
+// machines: the totals, the online count, the CPU sums, the holding machines by cause
+// and the accounts seen.
+type capacityTally struct {
+	fc                                  fleetapi.FleetCapacity
+	onlineCount                         int
+	cpuFreeSum, cpuUsedSum              float64
+	holdingRAM, holdingCPU, holdingDisk int
+	seenAccts                           map[capacityAcctKey]protocol.AgentAccount
+}
+
+// nodeCapacity is one machine's capacity summary: its admission state and its RAM and
+// CPU from metrics, facts and headroom (offline when the machine is not online).
+func nodeCapacity(v fleetapi.WorkerStatusView) fleetapi.NodeCapacitySummary {
+	node := fleetapi.NodeCapacitySummary{
+		WorkerID:   v.ID,
+		WorkerName: v.Name,
+		Status:     v.Status,
+		Active:     v.ActiveTasks,
+		Load:       v.Load,
+		Share:      v.Share,
+	}
+	if v.Status != store.WorkerOnline {
+		node.AdmissionState = "offline"
+		return node
+	}
+	if v.Admission != nil {
+		node.AdmissionState = v.Admission.State
+		node.AdmissionReason = v.Admission.Reason
+	} else {
+		node.AdmissionState = fleetapi.AdmissionAccepting
+	}
+	if v.Drained {
+		node.AdmissionState = fleetapi.AdmissionPaused
+		node.AdmissionReason = "machine is drained"
+	}
+	if v.Metrics != nil {
+		node.RAMTotalMB = int(v.Metrics.MemTotalMB)
+		node.RAMUsedMB = int(v.Metrics.MemUsedMB)
+		if v.Metrics.Load != nil {
+			for _, sess := range v.Metrics.Load.Sessions {
+				if sess.TaskID != "" || sess.ChatID != "" {
+					node.RAMSyreMB += int(sess.RSSMB)
+				}
+			}
+		}
+	} else if v.Facts != nil {
+		node.RAMTotalMB = int(v.Facts.RAMTotalMB)
+	}
+	if v.Facts != nil {
+		node.CPUCores = v.Facts.CPUCores
+	}
+	if v.Headroom != nil {
+		if node.RAMTotalMB == 0 {
+			node.RAMTotalMB = v.Headroom.TotalRAMMB
+		}
+		if node.CPUCores == 0 {
+			node.CPUCores = v.Headroom.CPUs
+		}
+		node.RAMReservedMB = v.Headroom.SurvivalReserveMB + v.Headroom.PolicyReserveMB
+		node.RAMHeadroomMB = v.Headroom.RAMMB
+		node.CPUFreeCores = v.Headroom.CPU
+	}
+	return node
+}
+
+// addOnline adds an online machine's node to the totals, and counts it by cause when
+// it is holding.
+func (t *capacityTally) addOnline(v fleetapi.WorkerStatusView, node fleetapi.NodeCapacitySummary) {
+	fc := &t.fc
+	t.onlineCount++
+	fc.ActiveSessions += v.ActiveTasks
+	fc.MachineStates[node.AdmissionState]++
+
+	fc.RAMTotalMB += node.RAMTotalMB
+	fc.RAMUsedMB += node.RAMUsedMB
+	fc.RAMSyreMB += node.RAMSyreMB
+	fc.RAMReservedMB += node.RAMReservedMB
+	if node.RAMHeadroomMB > 0 {
+		fc.RAMAllocatableFreeMB += node.RAMHeadroomMB
+	}
+	fc.CPUTotalCores += node.CPUCores
+	if node.CPUFreeCores != nil {
+		free := math.Max(0, *node.CPUFreeCores)
+		t.cpuFreeSum += free
+		if node.CPUCores > 0 {
+			t.cpuUsedSum += math.Max(0, float64(node.CPUCores)-free)
+		}
+	}
+
+	if node.AdmissionState == fleetapi.AdmissionHolding {
+		switch {
+		case v.Headroom != nil && !v.Headroom.DiskFits():
+			t.holdingDisk++
+		case v.Load != nil && v.Load.Cause == capacity.LoadCauseCPU:
+			t.holdingCPU++
+		default:
+			t.holdingRAM++
+		}
+	}
+	fc.Nodes = append(fc.Nodes, node)
+}
+
+// addAccounts records a machine's signed-in accounts, the first report of each
+// (agent, account) winning.
+func (t *capacityTally) addAccounts(accts []protocol.AgentAccount) {
+	for _, acct := range accts {
+		if acct.Auth.State == protocol.AuthLoggedOut {
+			continue
+		}
+		k := capacityAcctKey{agent: strings.ToLower(acct.Agent), id: acct.ID}
+		if _, exists := t.seenAccts[k]; !exists {
+			t.seenAccts[k] = acct
+		}
+	}
+}
+
+// setBottleneck determines the binding bottleneck and its summary from the totals.
+func (t *capacityTally) setBottleneck() {
+	fc := &t.fc
 	var exhaustedProviders []fleetapi.ProviderQuotaSummary
 	for _, p := range fc.Providers {
 		if p.AccountsTotal > 0 && p.AccountsAvailable == 0 {
@@ -146,7 +182,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []fleetap
 		}
 	}
 	switch {
-	case onlineCount == 0:
+	case t.onlineCount == 0:
 		fc.Bottleneck = fleetapi.BottleneckOffline
 		fc.BottleneckSummary = "no machines online"
 	case len(exhaustedProviders) > 0 && len(exhaustedProviders) == len(fc.Providers):
@@ -165,27 +201,25 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []fleetap
 	case fc.MachineStates[fleetapi.AdmissionCoolingDown] > 0:
 		fc.Bottleneck = fleetapi.BottleneckCooldown
 		fc.BottleneckSummary = "cooling down after memory-pressure shed"
-	case holdingDisk > 0:
+	case t.holdingDisk > 0:
 		fc.Bottleneck = fleetapi.BottleneckDisk
 		fc.BottleneckSummary = "disk space low across online machines"
-	case holdingRAM > 0:
+	case t.holdingRAM > 0:
 		fc.Bottleneck = fleetapi.BottleneckRAM
 		fc.BottleneckSummary = "RAM headroom tight across online machines"
-	case holdingCPU > 0:
+	case t.holdingCPU > 0:
 		fc.Bottleneck = fleetapi.BottleneckCPU
 		fc.BottleneckSummary = "CPU load in hold band across online machines"
 	case fc.MachineStates[fleetapi.AdmissionFull] > 0:
 		fc.Bottleneck = fleetapi.BottleneckConcurrencyCap
 		fc.BottleneckSummary = "at configured throttle limit"
-	case fc.MachineStates[fleetapi.AdmissionPaused] == onlineCount:
+	case fc.MachineStates[fleetapi.AdmissionPaused] == t.onlineCount:
 		fc.Bottleneck = fleetapi.BottleneckPaused
 		fc.BottleneckSummary = "all online machines paused or drained"
 	default:
 		fc.Bottleneck = fleetapi.BottleneckRAM
 		fc.BottleneckSummary = "insufficient headroom for new tasks"
 	}
-
-	return fc
 }
 
 func formatExhaustedSummary(ps []fleetapi.ProviderQuotaSummary) string {
