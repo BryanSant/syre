@@ -15,12 +15,7 @@ import {
   windowName,
   windowResetText,
 } from '../core/models/agent-usage';
-import {
-  isSubscriptionProvider,
-  providerBillingUrl,
-  providerSupportsSignIn,
-  type SubscriptionProviderId,
-} from '../core/models/subscription.models';
+import { isSubscriptionProvider, providerBillingUrl } from '../core/models/subscription.models';
 import type { PolicyDirective } from '../core/models/syre.models';
 import { agentRanks } from '../core/state/agent-use.store';
 import { reloginRequest } from '../features/chat/relogin.service';
@@ -39,7 +34,7 @@ import {
 
 /**
  * One entry in the footer: an account with its usage, or a muted one that says why it has
- * no number ("no usage data", "click to sign in").
+ * no number ("no usage data", "click to set up").
  */
 export interface FooterEntry {
   key: string;
@@ -111,7 +106,7 @@ export function footerEntries(
       key: 'agent/' + a,
       agent: a,
       label: providerAgentLabel(a),
-      reason: 'click to sign in',
+      reason: 'click to set up',
     }));
   const all = [...accounts, ...missing];
   const rank = agentRanks(
@@ -153,7 +148,7 @@ export function entryTooltip(
       : `${e.label} · ${a.credits?.balance} credits left`;
   }
   if (e.row) return `${e.label}: ${footerStateLine(e.row.account, now)}`;
-  return 'Click to sign in';
+  return `${e.label}: not signed in. Click to set it up.`;
 }
 
 const FIT_CLASSES = [
@@ -241,15 +236,6 @@ export function FooterUsage(props: FooterUsageProps) {
     saving: boolean;
     error: string;
   } | null>(null);
-  /** The open inline API-key form for an installed agent with no subscription yet. */
-  const [apiKeyForm, setApiKeyForm] = createSignal<{
-    agent: SubscriptionProviderId;
-    name: string;
-    key: string;
-    saving: boolean;
-    error: string;
-  } | null>(null);
-
   /** Every subscription, its agent most used first (SYR-EJN4F); the popover lists them so. */
   const rows = createMemo<FooterAccountRow[]>(() => {
     const list = app.agentAccounts.accounts();
@@ -347,53 +333,11 @@ export function FooterUsage(props: FooterUsageProps) {
     app.relogin.show(reloginRequest(r.account));
   }
 
-  function signInNewAgent(agent: string, label: string): void {
+  /** Opens the Add Agent wizard on agent: install where needed, sign in or API key, check. */
+  function setUpAgent(agent: string): void {
+    if (!isSubscriptionProvider(agent)) return;
     setOpen(false);
-    setApiKeyForm(null);
-    app.relogin.show({
-      accountId: '',
-      provider: agent,
-      subscriptionName: label,
-      label,
-      mode: 'add',
-      onDone: () => {
-        void app.subscriptions.refresh();
-        void app.agentAccounts.refresh();
-      },
-    });
-  }
-
-  function openApiKeyForm(agent: SubscriptionProviderId, label: string): void {
-    setApiKeyForm({ agent, name: label, key: '', saving: false, error: '' });
-  }
-
-  function apiKeyDraft(field: 'name' | 'key', value: string): void {
-    setApiKeyForm((f) => (f ? { ...f, [field]: value } : f));
-  }
-
-  async function saveApiKey(): Promise<void> {
-    const f = apiKeyForm();
-    if (!f || f.saving) return;
-    const name = f.name.trim();
-    const key = f.key.trim();
-    if (!name || !key) return;
-    setApiKeyForm({ ...f, saving: true, error: '' });
-    try {
-      await app.subscriptions.create({
-        name,
-        provider: f.agent,
-        auth_type: 'api_key',
-        api_key: key,
-      });
-      setApiKeyForm(null);
-      void app.agentAccounts.refresh();
-    } catch (e) {
-      setApiKeyForm({
-        ...f,
-        saving: false,
-        error: e instanceof Error ? e.message : 'Could not save the key',
-      });
-    }
+    app.subscriptions.openAddAgent(agent);
   }
 
   return (
@@ -878,105 +822,35 @@ export function FooterUsage(props: FooterUsageProps) {
           </For>
 
           <For each={agentsWithoutAccounts()} keyed={(e) => e.agent}>
-            {(e) => {
-              const canSignIn = () => providerSupportsSignIn(e().agent);
-              const canApiKey = () => isSubscriptionProvider(e().agent);
-              const activeKeyForm = () => {
-                const f = apiKeyForm();
-                return f && f.agent === e().agent ? f : null;
-              };
-              return (
-                <div
-                  class="rounded-[var(--sy-radius-md)] px-2 py-2 hover:bg-[var(--sy-raised)]"
-                  data-agent-row={e().agent}
-                >
-                  <div class="flex items-center gap-2">
-                    <Icon name={e().agent} size={14} class="opacity-60" />
-                    <span class="flex-1 min-w-0 truncate fs-12.5 font-medium text-[var(--sy-text-secondary)]">
-                      {e().label}
-                    </span>
-                    <span class="flex items-center gap-1 shrink-0">
-                      <Show when={canSignIn()}>
-                        <button
-                          type="button"
-                          class="sy-btn sy-btn-sm sy-btn-soft"
-                          data-testid="usage-agent-signin"
-                          onClick={() => signInNewAgent(e().agent, e().label)}
-                        >
-                          Sign in
-                        </button>
-                      </Show>
-                      <Show when={canApiKey()}>
-                        <button
-                          type="button"
-                          class="sy-btn sy-btn-sm"
-                          data-testid="usage-agent-apikey"
-                          onClick={() => {
-                            const agent = e().agent;
-                            if (isSubscriptionProvider(agent)) {
-                              openApiKeyForm(agent, e().label);
-                            }
-                          }}
-                        >
-                          API key
-                        </button>
-                      </Show>
-                    </span>
-                  </div>
-                  <Show when={activeKeyForm()}>
-                    {(form) => (
-                      <div class="mt-2 ml-[22px] flex flex-col gap-1" data-testid="agent-apikey-form">
-                        <input
-                          type="text"
-                          class="sy-field sy-field-sm"
-                          placeholder="Subscription name"
-                          aria-label="Subscription name"
-                          data-testid="agent-apikey-name"
-                          autocomplete="off"
-                          value={form().name}
-                          onInput={(ev) => apiKeyDraft('name', ev.currentTarget.value)}
-                        />
-                        <input
-                          type="password"
-                          class="sy-field sy-field-sm"
-                          placeholder="API key"
-                          aria-label="API key"
-                          data-testid="agent-apikey-input"
-                          autocomplete="off"
-                          value={form().key}
-                          onInput={(ev) => apiKeyDraft('key', ev.currentTarget.value)}
-                        />
-                        <Show when={form().error}>
-                          {(err) => (
-                            <span class="fs-11 text-[var(--sy-red)]" data-testid="agent-apikey-error">
-                              {err()}
-                            </span>
-                          )}
-                        </Show>
-                        <span class="flex gap-2">
-                          <button
-                            type="button"
-                            class="sy-btn sy-btn-sm sy-btn-soft"
-                            data-testid="agent-apikey-save"
-                            disabled={form().saving || !form().name.trim() || !form().key.trim()}
-                            onClick={() => void saveApiKey()}
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            class="sy-btn sy-btn-sm"
-                            onClick={() => setApiKeyForm(null)}
-                          >
-                            Cancel
-                          </button>
-                        </span>
-                      </div>
-                    )}
-                  </Show>
-                </div>
-              );
-            }}
+            {(e) => (
+              <div
+                class="rounded-[var(--sy-radius-md)] px-2 py-2 flex items-center gap-2 hover:bg-[var(--sy-raised)]"
+                data-agent-row={e().agent}
+              >
+                <Icon name={e().agent} size={14} class="opacity-60" />
+                <span class="flex-1 min-w-0">
+                  <span class="block truncate fs-12.5 font-medium text-[var(--sy-text-secondary)]">
+                    {e().label}
+                  </span>
+                  <span
+                    class="block truncate fs-11.5 text-[var(--sy-text-muted)]"
+                    data-testid="usage-state"
+                  >
+                    Installed, but not signed in on any machine
+                  </span>
+                </span>
+                <Show when={isSubscriptionProvider(e().agent)}>
+                  <button
+                    type="button"
+                    class="sy-btn sy-btn-sm sy-btn-soft shrink-0"
+                    data-testid="usage-agent-setup"
+                    onClick={() => setUpAgent(e().agent)}
+                  >
+                    Set up
+                  </button>
+                </Show>
+              </div>
+            )}
           </For>
         </div>
 

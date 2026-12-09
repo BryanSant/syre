@@ -104,4 +104,20 @@ describe('AddAgentWizard', () => {
     again.unmount();
     app.dispose();
   });
+
+  it('opens on the agent it was opened for', async () => {
+    const app = createAppContainer({ hostWindow: null });
+    app.fleet.upsertWorker(box);
+    vi.spyOn(app.socket, 'onAgentInstallStatus').mockImplementation(() => () => {});
+    app.subscriptions.openAddAgent('grok');
+    flush();
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <AddAgentWizard onClose={() => {}} />
+      </AppContext>
+    ));
+    expect(await screen.findByRole('radio', { name: 'Grok' })).toBeChecked();
+    unmount();
+    app.dispose();
+  });
 });

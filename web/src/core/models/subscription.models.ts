@@ -34,10 +34,6 @@ export function isSubscriptionProvider(agent: string): agent is SubscriptionProv
   return SUBSCRIPTION_PROVIDERS.some((p) => p.id === agent);
 }
 
-export function providerSupportsSignIn(agent: string): boolean {
-  return SIGN_IN_SUBSCRIPTION_PROVIDERS.some((p) => p.id === agent);
-}
-
 export function providerBillingUrl(agent: string): string | undefined {
   return SUBSCRIPTION_PROVIDERS.find((p) => p.id === agent)?.billingUrl;
 }

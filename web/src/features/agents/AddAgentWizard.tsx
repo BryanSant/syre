@@ -44,7 +44,9 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
   const app = useApp();
 
   const [step, setStep] = createSignal<AddAgentStep>('pick');
-  const [agent, setAgent] = createSignal<SubscriptionProviderId>('claude');
+  const [agent, setAgent] = createSignal<SubscriptionProviderId>(
+    untrack(() => app.subscriptions.addAgentFor()) ?? 'claude',
+  );
   const [workerId, setWorkerId] = createSignal('');
   const [install, setInstall] = createSignal<AgentInstallStatus | null>(null);
   const [way, setWay] = createSignal<SignInWay>('sign_in');

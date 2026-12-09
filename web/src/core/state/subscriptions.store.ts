@@ -3,6 +3,7 @@ import type {
   CreateSubscriptionRequest,
   SubscriptionMeta,
   ImportSubscriptionRequest,
+  SubscriptionProviderId,
   UpdateSubscriptionRequest,
 } from '../models/subscription.models';
 import type { ApiClientService } from '../services/api-client.service';
@@ -21,6 +22,9 @@ export class SubscriptionsStore {
   /** Whether the Add Agent wizard is open. */
   readonly addAgentOpen: Accessor<boolean>;
   private readonly setAddAgentOpen: Setter<boolean>;
+  /** The agent the wizard opens on, when it was opened for one (the footer's Set up). */
+  readonly addAgentFor: Accessor<SubscriptionProviderId | null>;
+  private readonly setAddAgentFor: Setter<SubscriptionProviderId | null>;
 
   constructor(private readonly api: ApiClientService) {
     const [list, setList] = createSignal<SubscriptionMeta[]>([]);
@@ -38,10 +42,17 @@ export class SubscriptionsStore {
     const [addAgentOpen, setAddAgentOpen] = createSignal(false);
     this.addAgentOpen = addAgentOpen;
     this.setAddAgentOpen = setAddAgentOpen;
+    const [addAgentFor, setAddAgentFor] = createSignal<SubscriptionProviderId | null>(null);
+    this.addAgentFor = addAgentFor;
+    this.setAddAgentFor = setAddAgentFor;
   }
 
-  /** Opens the Add Agent wizard. Every "Add agent" entry point goes through here. */
-  openAddAgent(): void {
+  /**
+   * Opens the Add Agent wizard, on agent when given. Every "Add agent" and "Set up"
+   * entry point goes through here.
+   */
+  openAddAgent(agent?: SubscriptionProviderId): void {
+    this.setAddAgentFor(agent ?? null);
     this.setAddAgentOpen(true);
   }
 
