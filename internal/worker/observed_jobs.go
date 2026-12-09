@@ -44,9 +44,6 @@ const (
 	jobPollEvery = 2 * time.Second
 	// jobOutputTail bounds a shell job detail reply.
 	jobOutputTail = 16 << 10
-	// hydrateMaxChunks bounds how many Read chunks startup job hydration scans for one
-	// carried live session (8 * 4 MiB = 32 MiB for JSONL transcripts).
-	hydrateMaxChunks = 8
 	// maxBashCalls bounds the running Bash calls remembered per session.
 	maxBashCalls = 64
 )
@@ -145,6 +142,12 @@ func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.Agen
 		}
 	}
 	for _, ev := range evs {
+		if ev.Kind == protocol.EventUserMessage {
+			if sj != nil {
+				sj.continued = false
+			}
+			continue
+		}
 		if ev.Kind == protocol.EventContinued {
 			if sj != nil && sj.handOff() {
 				sj.dirty = true
@@ -175,6 +178,9 @@ func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.Agen
 		}
 	}
 	if sj != nil {
+		if s.ContinuedIn != "" && sj.handOff() {
+			sj.dirty = true
+		}
 		sj.path, sj.live, sj.agent = s.Path, s.Live(), s.Agent
 	}
 }
@@ -683,17 +689,20 @@ func readTail(path string, size, limit int64) ([]byte, error) {
 // ansiEscape matches terminal escape sequences in a shell's output.
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)`)
 
-// hydrateJobs replays s from offset 0 (bounded by hydrateMaxChunks) to rebuild any
-// background shells and sub-agents that were already running before syred restarted.
+// hydrateJobs replays s from offset 0 to EOF to rebuild any background shells and
+// sub-agents that were already running before syred restarted, and returns the
+// conversation id it continued in ("" if none or resumed since).
 // Must be called without o.mu held.
-func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) {
+func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) string {
 	src := o.source(s.Agent)
 	if src == nil || s.Path == "" {
-		return
+		return ""
 	}
 	var collected []protocol.AgentChatEvent
+	var continuedIn string
+	seenIDs := map[string]bool{}
 	var offset int64
-	for range hydrateMaxChunks {
+	for {
 		if ctx.Err() != nil {
 			break
 		}
@@ -702,8 +711,37 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) {
 			break
 		}
 		for _, ev := range evs {
-			if ev.Kind == protocol.EventJob || ev.Kind == protocol.EventToolCall {
+			switch ev.Kind {
+			case protocol.EventContinued:
+				continuedIn = ev.ContinuedIn
 				collected = append(collected, ev)
+			case protocol.EventUserMessage:
+				continuedIn = ""
+				collected = append(collected, ev)
+			case protocol.EventJob:
+				if ev.Job != nil && ev.Job.ToolCallID != "" {
+					seenIDs[ev.Job.ToolCallID] = true
+				}
+				collected = append(collected, ev)
+			case protocol.EventToolCall:
+				tc := ev.ToolCall
+				if tc == nil {
+					continue
+				}
+				if tc.Status == protocol.ToolRunning {
+					if _, ok := activity.ShellCommand(tc); ok {
+						seenIDs[tc.ID] = true
+						collected = append(collected, ev)
+					}
+				} else if seenIDs[tc.ID] {
+					delete(seenIDs, tc.ID)
+					collected = append(collected, ev)
+				}
+			case protocol.EventSessionReady, protocol.EventMessage, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+				protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+				protocol.EventRateLimit, protocol.EventSubagent, protocol.EventStatus, protocol.EventTurnEnd,
+				protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+				protocol.EventSyreNote, protocol.EventMachineSwitched:
 			}
 		}
 		offset = next
@@ -712,7 +750,7 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) {
 		}
 	}
 	if len(collected) == 0 {
-		return
+		return continuedIn
 	}
 	now := o.now()
 	o.mu.Lock()
@@ -740,6 +778,7 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) {
 			sj.dirty = true
 		}
 	}
+	return continuedIn
 }
 
 // NodeDetail reads one node's detail for MsgNodeDetail.

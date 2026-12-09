@@ -60,6 +60,9 @@ type Session struct {
 	// no status (codex): its status still comes from the records, but it doesn't age out
 	// while the process runs.
 	Alive bool
+	// ContinuedIn is the session id this conversation moved to, when the agent's live
+	// PID file reports it directly (claude's parkedJobId → the background session's id).
+	ContinuedIn string
 }
 
 // Live reports whether the session has a running agent process: one publishing its

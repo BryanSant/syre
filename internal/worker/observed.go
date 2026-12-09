@@ -290,8 +290,9 @@ func (o *observedSessions) handle(u observe.Update) {
 	st := o.st[key]
 	needsHydrate := u.Kind == observe.UpdateEvents && st == nil && u.Carried && s.Live() && o.jobs[s.ID] == nil
 	o.mu.Unlock()
+	var hydratedContinuedIn string
 	if needsHydrate {
-		o.hydrateJobs(context.Background(), s)
+		hydratedContinuedIn = o.hydrateJobs(context.Background(), s)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -313,6 +314,9 @@ func (o *observedSessions) handle(u observe.Update) {
 		}
 		st = &observedState{conv: s.ID, hadWork: u.Carried, p: protocol.ExternalSessionPayload{Agent: s.Agent, Account: account, Source: protocol.ObservedSourceTranscript}}
 		o.st[key] = st
+	}
+	if hydratedContinuedIn != "" && st.continuedIn == "" {
+		st.continuedIn = hydratedContinuedIn
 	}
 	st.idle.heard(u, now)
 	p := &st.p
@@ -344,7 +348,7 @@ func (o *observedSessions) handle(u observe.Update) {
 				p.Title, st.titled, st.hadWork = title, true, true
 			}
 		case protocol.EventUserMessage:
-			st.lastMessage, st.hadWork = "", true
+			st.lastMessage, st.hadWork, st.continuedIn = "", true, ""
 			if !st.titled && (p.Title == "" || isObservedPlaceholderTitle(p.Title)) {
 				p.Title = firstLine(ev.Text, 160)
 			}
@@ -381,6 +385,9 @@ func (o *observedSessions) handle(u observe.Update) {
 			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
+	}
+	if s.ContinuedIn != "" {
+		st.continuedIn = s.ContinuedIn
 	}
 	st.live = s.Live()
 	st.pid = s.PID

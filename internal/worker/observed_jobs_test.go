@@ -543,3 +543,128 @@ func TestObservedJobsHandOffToContinuedSession(t *testing.T) {
 		t.Fatalf("after a restart: %s", jobLines(got))
 	}
 }
+
+// Reproduces syred restarting after Claude already continued a conversation in a
+// background session: observe.Registry has the old transcript's offset at EOF
+// (u.Carried == true, no new events), and hydrateJobs replays the file from byte 0.
+// The continued-in record at the end must still hand off the old sub-agents AND
+// restore st.continuedIn so the old row doesn't resurrect zombie sub-agents.
+func TestObservedJobsHydrateContinuedSessionAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 8, 22, 0, 0, 0, time.UTC)
+	sessPath := filepath.Join(dir, "sess1.jsonl")
+	bgAgent2 := strings.NewReplacer(`"m2"`, `"m3"`, `"ta"`, `"tc"`, "Survey code", "Fix tests").Replace(bgAgent)
+	agentRes2 := strings.NewReplacer(`"ta"`, `"tc"`, `"a7"`, `"a9"`).Replace(agentRes)
+	continued := `{"type":"continued-in","timestamp":"2026-12-08T16:36:06Z","sessionId":"sess1","continuedInSessionId":"sess2"}`
+	raw := strings.Join([]string{bgAgent, agentRes, bgAgent2, agentRes2, continued}, "\n") + "\n"
+	if err := os.WriteFile(sessPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Stale subagent folder whose metas never got finished:true (Claude finished them in sess2).
+	sub := filepath.Join(dir, "sess1", "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []struct{ id, tool string }{{"a7", "ta"}, {"a9", "tc"}} {
+		if err := os.WriteFile(filepath.Join(sub, "agent-"+a.id+".jsonl"), []byte(`{"type":"assistant","isSidechain":true,"message":{"id":"m","content":[{"type":"text","text":"done"}]},"timestamp":"2026-12-08T16:40:00Z"}`+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sub, "agent-"+a.id+".meta.json"), []byte(`{"agentType":"general-purpose","toolUseId":"`+a.tool+`","requestShape":"background"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	o := newObservedSessions(observedConfig{
+		ClaudeDirs: func() []observe.ClaudeDir { return []observe.ClaudeDir{{Dir: dir}} },
+		Now:        func() time.Time { return now },
+	}, func(protocol.ExternalSessionPayload) {})
+
+	info, err := os.Stat(sessPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := observe.Session{
+		Agent:   "claude",
+		ID:      "sess1",
+		Path:    sessPath,
+		Size:    info.Size(),
+		ModTime: info.ModTime(),
+		Status:  protocol.ChatStatusIdle,
+	}
+	// Carried == true with empty Events simulates syred restarting with offset already at EOF.
+	o.handle(observe.Update{Kind: observe.UpdateEvents, Session: sess, Carried: true})
+
+	o.mu.Lock()
+	st := o.st[sess.Key()]
+	gotContinued := ""
+	if st != nil {
+		gotContinued = st.continuedIn
+	}
+	o.mu.Unlock()
+	if gotContinued != "sess2" {
+		t.Fatalf("st.continuedIn after restart hydration = %q, want sess2", gotContinued)
+	}
+
+	var sent []protocol.ExternalSessionNodes
+	o.tickJobs(func(m protocol.ExternalSessionNodes) { sent = append(sent, m) })
+	if len(sent) != 0 {
+		t.Fatalf("expected 0 zombie sub-agents after restart hydration, got %+v", sent)
+	}
+	// Even after another sub-agent poll interval, the stale subagents/ folder is not resurrected.
+	now = now.Add(subagentLookEvery)
+	o.tickJobs(func(m protocol.ExternalSessionNodes) { sent = append(sent, m) })
+	if len(sent) != 0 {
+		t.Fatalf("stale subagents resurrected on later poll: %+v", sent)
+	}
+}
+
+type chunkedSource struct {
+	agent  string
+	chunks [][]protocol.AgentChatEvent
+}
+
+func (c *chunkedSource) Agent() string { return c.agent }
+func (c *chunkedSource) Discover(context.Context, time.Time) ([]observe.Session, error) {
+	return nil, nil
+}
+func (c *chunkedSource) Read(_ context.Context, _ observe.Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
+	i := int(offset)
+	if i < 0 || i >= len(c.chunks) {
+		return nil, offset, nil
+	}
+	return c.chunks[i], offset + 1, nil
+}
+
+// hydrateJobs must scan to EOF past 8 chunks so large transcripts (>32 MiB) never miss
+// job completions or continued-in records near the end of the file.
+func TestObservedJobsHydrateScansPastEightChunks(t *testing.T) {
+	now := time.Date(2026, 12, 8, 22, 0, 0, 0, time.UTC)
+	chunks := make([][]protocol.AgentChatEvent, 12)
+	chunks[0] = []protocol.AgentChatEvent{{
+		Kind: protocol.EventJob,
+		At:   now.Add(-time.Hour),
+		Job:  &protocol.AgentJob{ToolCallID: "ta", TaskID: "a7", Kind: protocol.JobAgent, Status: protocol.JobRunning, Background: true, Title: "Early agent"},
+	}}
+	// Chunk 11 (past the old 8-chunk cap) finishes the agent and continues the session.
+	chunks[11] = []protocol.AgentChatEvent{{
+		Kind:        protocol.EventContinued,
+		At:          now.Add(-30 * time.Minute),
+		ContinuedIn: "sess2",
+	}}
+	src := &chunkedSource{agent: "claude", chunks: chunks}
+	o := &observedSessions{
+		sources: []observe.Source{src},
+		now:     func() time.Time { return now },
+		st:      map[string]*observedState{},
+		jobs:    map[string]*sessionJobs{},
+		rowJobs: map[string]*rowJobs{},
+	}
+	sess := observe.Session{Agent: "claude", ID: "sess1", Path: "/fake/sess1.jsonl", Size: int64(len(chunks)), Status: protocol.ChatStatusIdle}
+	gotContinued := o.hydrateJobs(context.Background(), sess)
+	if gotContinued != "sess2" {
+		t.Fatalf("hydrateJobs continuedIn = %q, want sess2", gotContinued)
+	}
+	if sj := o.jobs["sess1"]; sj != nil && len(sj.order) != 0 {
+		t.Fatalf("expected 0 active jobs after scanning chunk 11, got %d", len(sj.order))
+	}
+}

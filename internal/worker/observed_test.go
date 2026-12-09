@@ -269,6 +269,44 @@ func TestObservedContinuedInBackground(t *testing.T) {
 	}
 }
 
+// Even before a transcript's continued-in record is read (e.g. partial backlog read of a
+// multi-chunk file), Claude's parkedJobId in sessions/<pid>.json links the old row to the
+// background session and hands off its running sub-agents immediately.
+func TestObservedParkedJobIDHandsOffWithoutTranscriptRecord(t *testing.T) {
+	h := newObsHarness(t, nil)
+	// Transcript has a running background sub-agent launch and NO continued-in record yet.
+	launch := `{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"ta","name":"Agent","input":{"description":"Survey code","prompt":"read it","run_in_background":true}}]},"timestamp":"2026-01-01T00:00:01Z"}` + "\n" +
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ta","content":"async_launched"}]},"toolUseResult":{"status":"async_launched","agentId":"a7","description":"Survey code"},"timestamp":"2026-01-01T00:00:02Z"}` + "\n"
+	h.write("projects/-work-demo/old.jsonl", fixture(t)+launch, h.now)
+	h.write("projects/-work-demo/7b7493f1-new.jsonl", fixture(t), h.now)
+	started := strconv.FormatInt(h.now.Add(-time.Hour).UnixMilli(), 10)
+	h.write("sessions/4242.json",
+		`{"pid":4242,"sessionId":"old","cwd":"/work/demo","startedAt":`+started+`,"status":"idle","parkedJobId":"7b7493f1"}`, h.now)
+	h.write("sessions/5000.json",
+		`{"pid":5000,"sessionId":"7b7493f1-new","cwd":"/work/demo","startedAt":`+started+`,"status":"busy","jobId":"7b7493f1"}`, h.now)
+	h.procs.procs = []shells.Proc{
+		{PID: 4242, PPID: 1, Start: h.now.Add(-3 * time.Hour), Name: "claude"},
+		{PID: 5000, PPID: 1, Start: h.now.Add(-time.Hour), Name: "claude"},
+	}
+	h.procs.argv = map[int][]string{
+		4242: {"claude"},
+		5000: {"claude", "--session-id", "7b7493f1-new"},
+	}
+	_ = h.poll()
+	var nodes []protocol.ExternalSessionNodes
+	h.o.tickJobs(func(m protocol.ExternalSessionNodes) { nodes = append(nodes, m) })
+	for _, m := range nodes {
+		if m.ExternalID == "old" && len(m.Nodes) != 0 {
+			t.Fatalf("parked session surfaced sub-agents: %+v", m.Nodes)
+		}
+	}
+	h.now = h.now.Add(time.Second)
+	got := h.poll()
+	if len(got) != 1 || got[0].ExternalID != "old" || got[0].ContinuedIn != "7b7493f1-new" {
+		t.Fatalf("after new row was reported: %+v", got)
+	}
+}
+
 func TestObservedHistoryIsQuiet(t *testing.T) {
 	h := newObsHarness(t, nil)
 	// Written 40 minutes ago, no process: within the lookback but already done.

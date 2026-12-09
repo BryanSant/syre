@@ -84,12 +84,14 @@ func (c *ClaudeSource) Agent() string { return "claude" }
 
 // claudePidFile is claude's sessions/<pid>.json (the fields used here).
 type claudePidFile struct {
-	PID        int    `json:"pid"`
-	SessionID  string `json:"sessionId"`
-	Cwd        string `json:"cwd"`
-	StartedAt  int64  `json:"startedAt"` // unix ms
-	Status     string `json:"status"`    // busy, shell, idle, waiting
-	WaitingFor string `json:"waitingFor"`
+	PID         int    `json:"pid"`
+	SessionID   string `json:"sessionId"`
+	Cwd         string `json:"cwd"`
+	StartedAt   int64  `json:"startedAt"` // unix ms
+	Status      string `json:"status"`    // busy, shell, idle, waiting
+	WaitingFor  string `json:"waitingFor"`
+	JobID       string `json:"jobId"`
+	ParkedJobID string `json:"parkedJobId"`
 
 	ancestors []int
 }
@@ -115,6 +117,23 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 		}
 		seen[d.Dir] = true
 		live := c.livePidFiles(d.Dir)
+		// Map live background sessions by their short jobId so a parked interactive
+		// session's parkedJobId resolves directly to the continuation's session id.
+		byJobID := map[string]string{}
+		for id, pf := range live {
+			if pf.JobID != "" {
+				byJobID[pf.JobID] = id
+			}
+		}
+		continuedTarget := func(id string, pf claudePidFile) string {
+			if pf.ParkedJobID == "" {
+				return ""
+			}
+			if target := byJobID[pf.ParkedJobID]; target != "" && target != id {
+				return target
+			}
+			return ""
+		}
 		// A claude that publishes live status writes sessions/ at start: there, a session
 		// no running process publishes is over, whatever its records say.
 		publishes := c.Procs != nil && isDir(filepath.Join(d.Dir, "sessions"))
@@ -141,6 +160,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				s.PID, s.Cwd = pf.PID, pf.Cwd
 				s.Status, s.Waiting = claudeLiveStatus(pf.Status), pf.WaitingFor
 				s.Ancestors = pf.ancestors
+				s.ContinuedIn = continuedTarget(id, pf)
 			case wasLive, publishes:
 				s.Status = protocol.ChatStatusDone // its process exited
 			}
@@ -172,11 +192,12 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				ID:        id,
 				PID:       pf.PID,
 				Cwd:       pf.Cwd,
-				Status:    claudeLiveStatus(pf.Status),
-				Waiting:   pf.WaitingFor,
-				Ancestors: pf.ancestors,
-				Alive:     true,
-				ModTime:   mod,
+				Status:      claudeLiveStatus(pf.Status),
+				Waiting:     pf.WaitingFor,
+				Ancestors:   pf.ancestors,
+				Alive:       true,
+				ContinuedIn: continuedTarget(id, pf),
+				ModTime:     mod,
 			})
 		}
 		// One that ended (or was cleared again) before its first prompt is reported done.

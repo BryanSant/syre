@@ -605,3 +605,40 @@ func TestRegistryTranscriptlessClaudeSession(t *testing.T) {
 		t.Fatalf("unchanged poll reported: %+v", updates[3:])
 	}
 }
+
+// A parked interactive Claude session's PID file carries parkedJobId pointing at the
+// background session's jobId; Discover resolves it directly into Session.ContinuedIn.
+func TestClaudeParkedJobIDResolvesContinuedIn(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	writeFile(t, filepath.Join(dir, "projects", "-work-demo", "old-sess.jsonl"), `{"type":"user","message":{"role":"user","content":"hi"}}`+"\n", now)
+	writeFile(t, filepath.Join(dir, "projects", "-work-demo", "7b7493f1-full-uuid.jsonl"), `{"type":"user","message":{"role":"user","content":"hi"}}`+"\n", now)
+	writeFile(t, filepath.Join(dir, "sessions", "4242.json"),
+		fmt.Sprintf(`{"pid":4242,"sessionId":"old-sess","cwd":"/work/demo","startedAt":%d,"status":"idle","parkedJobId":"7b7493f1"}`, now.UnixMilli()), now)
+	writeFile(t, filepath.Join(dir, "sessions", "5000.json"),
+		fmt.Sprintf(`{"pid":5000,"sessionId":"7b7493f1-full-uuid","cwd":"/work/demo","startedAt":%d,"status":"busy","jobId":"7b7493f1"}`, now.UnixMilli()), now)
+
+	src := &ClaudeSource{
+		Dirs: func() []ClaudeDir { return []ClaudeDir{{Dir: dir}} },
+		Procs: &fakeProcs{procs: []shells.Proc{
+			{PID: 4242, Name: "claude", Start: now.Add(-time.Hour)},
+			{PID: 5000, Name: "claude", Start: now.Add(-time.Minute)},
+		}},
+		ProcTTL:   -1,
+		ListEvery: -1,
+	}
+	found, err := src.Discover(context.Background(), now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Session{}
+	for _, s := range found {
+		byID[s.ID] = s
+	}
+	if byID["old-sess"].ContinuedIn != "7b7493f1-full-uuid" {
+		t.Fatalf("old-sess.ContinuedIn = %q, want 7b7493f1-full-uuid", byID["old-sess"].ContinuedIn)
+	}
+	if byID["7b7493f1-full-uuid"].ContinuedIn != "" {
+		t.Fatalf("new session ContinuedIn = %q, want empty", byID["7b7493f1-full-uuid"].ContinuedIn)
+	}
+}
