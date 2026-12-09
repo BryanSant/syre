@@ -1184,6 +1184,28 @@ func (s *SQLiteStore) ListAdHocTasks(ctx context.Context, projectID, status stri
 	return tasks, rows.Err()
 }
 
+func (s *SQLiteStore) CountWorkIssuesByStatus(ctx context.Context) (map[string]map[string]int, error) {
+	rows, err := s.query(ctx, `SELECT project_id, status, COUNT(*) FROM issues
+		WHERE kind NOT IN ('initiative', 'epic') GROUP BY project_id, status`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]int{}
+	for rows.Next() {
+		var project, status string
+		var n int
+		if err := rows.Scan(&project, &status, &n); err != nil {
+			return nil, err
+		}
+		if out[project] == nil {
+			out[project] = map[string]int{}
+		}
+		out[project][status] = n
+	}
+	return out, rows.Err()
+}
+
 func (s *SQLiteStore) DeleteIssue(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

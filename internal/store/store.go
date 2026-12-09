@@ -799,6 +799,9 @@ type Store interface {
 	// ListAdHocTasks lists the newest tasks that belong to no issue, in projectID and
 	// with status when set, up to limit.
 	ListAdHocTasks(ctx context.Context, projectID, status string, limit int) ([]Task, error)
+	// CountWorkIssuesByStatus counts the issues that are not containers (initiatives,
+	// epics), by project id and then status.
+	CountWorkIssuesByStatus(ctx context.Context) (map[string]map[string]int, error)
 
 	// AddIssueEdge records that issueID is blocked by blockedByID, rejecting cycles.
 	AddIssueEdge(ctx context.Context, issueID, blockedByID string) error

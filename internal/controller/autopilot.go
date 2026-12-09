@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -33,7 +34,13 @@ const (
 type autopilotRuntimeState struct {
 	mu       sync.Mutex
 	finished map[string]bool
+	// broadcastDue is a coalesced autopilot broadcast waiting to go out.
+	broadcastDue bool
 }
+
+// autopilotBroadcastDelay coalesces the autopilot broadcasts a burst of issue updates
+// asks for into one.
+const autopilotBroadcastDelay = 150 * time.Millisecond
 
 // AutopilotCounts summarizes issue counts relevant to the autopilot loop.
 type AutopilotCounts struct {
@@ -138,30 +145,32 @@ func (h *Hub) clearAllAutopilotFinished() {
 	h.autopilot.mu.Unlock()
 }
 
-func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string) AutopilotCounts {
-	var c AutopilotCounts
-	if disp, err := h.store.ListDispatchableIssues(ctx, projectID, 1000); err == nil {
-		c.Dispatchable = len(disp)
+// workIssueCounts is CountWorkIssuesByStatus (none when the store cannot count).
+func (h *Hub) workIssueCounts(ctx context.Context) map[string]map[string]int {
+	counts, err := h.store.CountWorkIssuesByStatus(ctx)
+	if err != nil {
+		h.logger.Warn("count issues by status failed", "err", err)
 	}
-	if issues, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Limit: 1000}); err == nil {
-		for _, tk := range issues {
-			if store.IsContainerKind(tk.Kind) {
-				continue
-			}
-			switch tk.Status {
-			case store.IssueStatusRunning:
-				c.Running++
-			case store.IssueStatusAwaitingDecision:
-				c.AwaitingDecision++
-			case store.IssueStatusReview:
-				c.Review++
-			}
+	return counts
+}
+
+// projectAutopilotCounts is a project's autopilot counts, from its work issues counted
+// by status.
+func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string, byStatus map[string]int) AutopilotCounts {
+	c := AutopilotCounts{
+		Running:          byStatus[store.IssueStatusRunning],
+		AwaitingDecision: byStatus[store.IssueStatusAwaitingDecision],
+		Review:           byStatus[store.IssueStatusReview],
+	}
+	if byStatus[store.IssueStatusReady] > 0 {
+		if disp, err := h.store.ListDispatchableIssues(ctx, projectID, 1000); err == nil {
+			c.Dispatchable = len(disp)
 		}
 	}
 	return c
 }
 
-func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project, globalOn, fleetPaused bool) AutopilotProjectState {
+func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project, globalOn, fleetPaused bool, byStatus map[string]int) AutopilotProjectState {
 	directivePaused := h.projectDirectivePaused(ctx, proj.ID)
 	playing := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, directivePaused)
 	state := AutopilotStatePaused
@@ -186,7 +195,7 @@ func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project
 		FleetPaused:     fleetPaused,
 		DirectivePaused: directivePaused,
 		State:           state,
-		Counts:          h.projectAutopilotCounts(ctx, proj.ID),
+		Counts:          h.projectAutopilotCounts(ctx, proj.ID, byStatus),
 	}
 }
 
@@ -196,7 +205,7 @@ func (h *Hub) ProjectAutopilotState(ctx context.Context, projectID string) (Auto
 	if err != nil {
 		return AutopilotProjectState{}, err
 	}
-	return h.buildProjectAutopilotState(ctx, proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx)), nil
+	return h.buildProjectAutopilotState(ctx, proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.workIssueCounts(ctx)[proj.ID]), nil
 }
 
 // AutopilotState returns the fleet-wide autopilot state (global switch + all projects).
@@ -204,6 +213,7 @@ func (h *Hub) AutopilotState(ctx context.Context) AutopilotState {
 	globalOn := h.autopilotGlobal(ctx)
 	fleetPaused := h.fleetPaused(ctx)
 	projects, _ := h.store.ListProjects(ctx)
+	counts := h.workIssueCounts(ctx)
 	out := AutopilotState{
 		Global:      globalOn,
 		FleetPaused: fleetPaused,
@@ -213,7 +223,7 @@ func (h *Hub) AutopilotState(ctx context.Context) AutopilotState {
 	anyPlaying := false
 	anyFinished := false
 	for _, proj := range projects {
-		ps := h.buildProjectAutopilotState(ctx, proj, globalOn, fleetPaused)
+		ps := h.buildProjectAutopilotState(ctx, proj, globalOn, fleetPaused, counts[proj.ID])
 		out.Projects = append(out.Projects, ps)
 		out.Counts.Dispatchable += ps.Counts.Dispatchable
 		out.Counts.Running += ps.Counts.Running
@@ -239,8 +249,9 @@ func (h *Hub) AutopilotState(ctx context.Context) AutopilotState {
 	return out
 }
 
-// broadcastAutopilotUpdate pushes the current AutopilotState to connected browsers.
-func (h *Hub) broadcastAutopilotUpdate(ctx context.Context) {
+// broadcastAutopilotUpdate pushes the current AutopilotState to connected browsers,
+// once per autopilotBroadcastDelay however many updates ask for it meanwhile.
+func (h *Hub) broadcastAutopilotUpdate(context.Context) {
 	if h == nil || h.store == nil {
 		return
 	}
@@ -250,7 +261,22 @@ func (h *Hub) broadcastAutopilotUpdate(ctx context.Context) {
 	if !hasClients {
 		return
 	}
-	h.broadcastFleetUpdate(protocol.FleetKindAutopilot, h.AutopilotState(context.WithoutCancel(ctx)))
+	h.autopilot.mu.Lock()
+	due := h.autopilot.broadcastDue
+	h.autopilot.broadcastDue = true
+	h.autopilot.mu.Unlock()
+	if due {
+		return
+	}
+	time.AfterFunc(autopilotBroadcastDelay, func() {
+		h.autopilot.mu.Lock()
+		h.autopilot.broadcastDue = false
+		h.autopilot.mu.Unlock()
+		if h.ctx.Err() != nil {
+			return
+		}
+		h.broadcastFleetUpdate(protocol.FleetKindAutopilot, h.AutopilotState(h.ctx))
+	})
 }
 
 // SetProjectAutopilot turns autopilot Play on or off for one project, recording an
@@ -301,7 +327,7 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 	if play && !h.fleetPaused(ctx) {
 		h.kickScheduler()
 	}
-	return h.buildProjectAutopilotState(ctx, proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx)), nil
+	return h.buildProjectAutopilotState(ctx, proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.workIssueCounts(ctx)[proj.ID]), nil
 }
 
 // SetGlobalAutopilot turns the global autopilot switch (autopilot_global) on or off,
