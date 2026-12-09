@@ -228,148 +228,179 @@ func loadWebKit() (webkitLib, error) {
 // bind resolves every function through h (the WebKitGTK library: dlsym also searches
 // its dependencies, GTK, GLib and JavaScriptCore).
 func bind(h uintptr, lib webkitLib) error {
-	var missing []string
-	reg := func(fptr any, name string) {
-		p, err := purego.Dlsym(h, name)
-		if err != nil || p == 0 {
-			missing = append(missing, name)
-			return
-		}
-		purego.RegisterFunc(fptr, p)
-	}
-	optional := func(fptr any, name string) bool {
-		p, err := purego.Dlsym(h, name)
-		if err != nil || p == 0 {
-			return false
-		}
-		purego.RegisterFunc(fptr, p)
-		return true
-	}
-
-	reg(&gMainLoopNew, "g_main_loop_new")
-	reg(&gMainLoopRun, "g_main_loop_run")
-	reg(&gMainLoopQuit, "g_main_loop_quit")
-	reg(&gIdleAdd, "g_idle_add")
-	reg(&gSetPrgname, "g_set_prgname")
-	reg(&gSetApplicationName, "g_set_application_name")
-	reg(&gFree, "g_free")
-	reg(&gSignalConnectData, "g_signal_connect_data")
-	reg(&gObjectUnref, "g_object_unref")
-	reg(&gObjectNew2, "g_object_new")
-
-	reg(&gtkWindowSetTitle, "gtk_window_set_title")
-	reg(&gtkWindowSetIconName, "gtk_window_set_icon_name")
-	reg(&gtkWindowSetDefaultSize, "gtk_window_set_default_size")
-	reg(&gtkWindowMaximize, "gtk_window_maximize")
-	reg(&gtkWindowIsMaximized, "gtk_window_is_maximized")
-	reg(&gtkWindowPresent, "gtk_window_present")
-	reg(&gtkWindowSetStartupID, "gtk_window_set_startup_id")
-	reg(&gdkSetAllowedBackends, "gdk_set_allowed_backends")
+	b := &binder{h: h}
+	b.bindCommon()
 	if lib.gtk4 {
-		reg(&gtk4InitCheck, "gtk_init_check")
-		reg(&gtk4WindowNew, "gtk_window_new")
-		reg(&gtkWindowSetChild, "gtk_window_set_child")
-		reg(&gtkWidgetGetWidth, "gtk_widget_get_width")
-		reg(&gtkWidgetGetHeight, "gtk_widget_get_height")
-		reg(&gtkEventControllerKeyNew, "gtk_event_controller_key_new")
-		reg(&gtkEventControllerSetPropagationPhase, "gtk_event_controller_set_propagation_phase")
-		reg(&gtkWidgetAddController, "gtk_widget_add_controller")
-		reg(&webkitRegisterScriptMessageHandler6, "webkit_user_content_manager_register_script_message_handler")
-		reg(&webkitNetworkSessionNew, "webkit_network_session_new")
-		reg(&webkitNetworkSessionGetCookieManager, "webkit_network_session_get_cookie_manager")
-
-		hasGTK4Overlay = optional(&gObjectGetPtr, "g_object_get") &&
-			optional(&gtkWindowSetTitlebar, "gtk_window_set_titlebar") &&
-			optional(&gtkWindowUnmaximize, "gtk_window_unmaximize") &&
-			optional(&gtkWindowMinimize, "gtk_window_minimize") &&
-			optional(&gtkWindowIsFullscreen, "gtk_window_is_fullscreen") &&
-			optional(&gtkBoxNew, "gtk_box_new") &&
-			optional(&gtkOverlayNew, "gtk_overlay_new") &&
-			optional(&gtkOverlaySetChild, "gtk_overlay_set_child") &&
-			optional(&gtkOverlayAddOverlay, "gtk_overlay_add_overlay") &&
-			optional(&gtkWindowControlsNew, "gtk_window_controls_new") &&
-			optional(&gtkWindowControlsGetEmpty, "gtk_window_controls_get_empty") &&
-			optional(&gtkWidgetSetVisible, "gtk_widget_set_visible") &&
-			optional(&gtkWidgetSetHalign, "gtk_widget_set_halign") &&
-			optional(&gtkWidgetSetValign, "gtk_widget_set_valign") &&
-			optional(&gtkWidgetSetMarginTop, "gtk_widget_set_margin_top") &&
-			optional(&gtkWidgetSetMarginStart, "gtk_widget_set_margin_start") &&
-			optional(&gtkWidgetSetMarginEnd, "gtk_widget_set_margin_end") &&
-			optional(&gtkWidgetMeasure, "gtk_widget_measure") &&
-			optional(&gtkSettingsGetDefault, "gtk_settings_get_default") &&
-			optional(&gtkNativeGetSurface, "gtk_native_get_surface") &&
-			optional(&gtkEventControllerLegacyNew, "gtk_event_controller_legacy_new") &&
-			optional(&gdkEventGetEventType, "gdk_event_get_event_type") &&
-			optional(&gdkButtonEventGetButton, "gdk_button_event_get_button") &&
-			optional(&gdkEventGetDevice, "gdk_event_get_device") &&
-			optional(&gdkEventGetTime, "gdk_event_get_time") &&
-			optional(&gdkEventGetPosition, "gdk_event_get_position") &&
-			optional(&gdkToplevelBeginMove, "gdk_toplevel_begin_move")
-		optional(&webkitWebViewGetZoomLevel, "webkit_web_view_get_zoom_level")
+		b.bindGTK4()
 	} else {
-		reg(&gtk3InitCheck, "gtk_init_check")
-		reg(&gtk3WindowNew, "gtk_window_new")
-		reg(&gtkContainerAdd, "gtk_container_add")
-		reg(&gtkWidgetShowAll, "gtk_widget_show_all")
-		reg(&gtkWindowGetSize, "gtk_window_get_size")
-		reg(&gtkWindowGetPosition, "gtk_window_get_position")
-		reg(&gtkWindowMove, "gtk_window_move")
-		reg(&gdkEventGetKeyval, "gdk_event_get_keyval")
-		reg(&gdkEventGetState, "gdk_event_get_state")
-		reg(&gdkSetProgramClass, "gdk_set_program_class")
-		reg(&webkitRegisterScriptMessageHandler4, "webkit_user_content_manager_register_script_message_handler")
-		reg(&webkitJavascriptResultGetJSValue, "webkit_javascript_result_get_js_value")
-		reg(&webkitWebsiteDataManagerNew, "webkit_website_data_manager_new")
-		reg(&webkitWebContextNewWithDataManager, "webkit_web_context_new_with_website_data_manager")
-		reg(&webkitWebContextGetCookieManager, "webkit_web_context_get_cookie_manager")
+		b.bindGTK3()
 	}
+	b.bindWebKit()
 
-	reg(&webkitWebViewGetType, "webkit_web_view_get_type")
-	hasSpellCheck = optional(&webkitWebViewGetContext, "webkit_web_view_get_context") &&
-		optional(&webkitWebContextSetSpellChecking, "webkit_web_context_set_spell_checking_enabled") &&
-		optional(&webkitWebContextSetSpellCheckingLangs, "webkit_web_context_set_spell_checking_languages")
-	hasSpellCheckMenu = optional(&webkitContextMenuGetNItems, "webkit_context_menu_get_n_items") &&
-		optional(&webkitContextMenuGetItemAtPosition, "webkit_context_menu_get_item_at_position") &&
-		optional(&webkitContextMenuRemove, "webkit_context_menu_remove") &&
-		optional(&webkitContextMenuItemGetStockAction, "webkit_context_menu_item_get_stock_action") &&
-		optional(&webkitContextMenuItemIsSeparator, "webkit_context_menu_item_is_separator") &&
-		optional(&webkitHitTestResultContextIsEditable, "webkit_hit_test_result_context_is_editable")
-	reg(&webkitUserContentManagerNew, "webkit_user_content_manager_new")
-	reg(&webkitUserScriptNew, "webkit_user_script_new")
-	reg(&webkitUserContentManagerAddScript, "webkit_user_content_manager_add_script")
-	reg(&webkitUserScriptUnref, "webkit_user_script_unref")
-	reg(&webkitWebViewGetSettings, "webkit_web_view_get_settings")
-	reg(&webkitSettingsSetUserAgentWithAppInfo, "webkit_settings_set_user_agent_with_application_details")
-	reg(&webkitSettingsSetEnableDeveloperExtras, "webkit_settings_set_enable_developer_extras")
-	optional(&webkitSettingsSetBackForwardGestures, "webkit_settings_set_enable_back_forward_navigation_gestures")
-	reg(&webkitWebViewLoadURI, "webkit_web_view_load_uri")
-	reg(&webkitWebViewLoadHTML, "webkit_web_view_load_html")
-	reg(&webkitWebViewReload, "webkit_web_view_reload")
-	reg(&webkitWebViewReloadBypassCache, "webkit_web_view_reload_bypass_cache")
-	reg(&webkitWebViewExecuteEditingCommand, "webkit_web_view_execute_editing_command")
-	reg(&webkitWebViewGetURI, "webkit_web_view_get_uri")
-	hasEvaluateJavascript = optional(&webkitWebViewEvaluateJavascript, "webkit_web_view_evaluate_javascript")
-	if !hasEvaluateJavascript {
-		reg(&webkitWebViewRunJavascript, "webkit_web_view_run_javascript")
-	}
-	reg(&webkitNavigationDecisionGetAction, "webkit_navigation_policy_decision_get_navigation_action")
-	reg(&webkitNavigationActionGetRequest, "webkit_navigation_action_get_request")
-	reg(&webkitNavigationActionGetType, "webkit_navigation_action_get_navigation_type")
-	reg(&webkitNavigationActionIsUserGesture, "webkit_navigation_action_is_user_gesture")
-	// 2.40 and later: without it, every navigation action is policed (subframes too).
-	hasResponseCheck = optional(&webkitResponseDecisionIsMainFrameMain, "webkit_response_policy_decision_is_main_frame_main_resource")
-	reg(&webkitResponseDecisionGetResponse, "webkit_response_policy_decision_get_response")
-	reg(&webkitURIResponseGetURI, "webkit_uri_response_get_uri")
-	reg(&webkitURIRequestGetURI, "webkit_uri_request_get_uri")
-	reg(&webkitPolicyDecisionIgnore, "webkit_policy_decision_ignore")
-	reg(&webkitPolicyDecisionUse, "webkit_policy_decision_use")
-	reg(&jscValueToString, "jsc_value_to_string")
-	reg(&webkitCookieManagerSetPersistent, "webkit_cookie_manager_set_persistent_storage")
-
-	if len(missing) > 0 {
-		return fmt.Errorf("missing %s", strings.Join(missing, ", "))
+	if len(b.missing) > 0 {
+		return fmt.Errorf("missing %s", strings.Join(b.missing, ", "))
 	}
 	return nil
+}
+
+// binder resolves functions through the library handle h, listing the required ones it
+// could not find.
+type binder struct {
+	h       uintptr
+	missing []string
+}
+
+// reg registers the required function name into fptr.
+func (b *binder) reg(fptr any, name string) {
+	p, err := purego.Dlsym(b.h, name)
+	if err != nil || p == 0 {
+		b.missing = append(b.missing, name)
+		return
+	}
+	purego.RegisterFunc(fptr, p)
+}
+
+// optional registers the function name into fptr when the library has it.
+func (b *binder) optional(fptr any, name string) bool {
+	p, err := purego.Dlsym(b.h, name)
+	if err != nil || p == 0 {
+		return false
+	}
+	purego.RegisterFunc(fptr, p)
+	return true
+}
+
+// bindCommon binds the GLib and GTK functions both GTK versions have.
+func (b *binder) bindCommon() {
+	b.reg(&gMainLoopNew, "g_main_loop_new")
+	b.reg(&gMainLoopRun, "g_main_loop_run")
+	b.reg(&gMainLoopQuit, "g_main_loop_quit")
+	b.reg(&gIdleAdd, "g_idle_add")
+	b.reg(&gSetPrgname, "g_set_prgname")
+	b.reg(&gSetApplicationName, "g_set_application_name")
+	b.reg(&gFree, "g_free")
+	b.reg(&gSignalConnectData, "g_signal_connect_data")
+	b.reg(&gObjectUnref, "g_object_unref")
+	b.reg(&gObjectNew2, "g_object_new")
+
+	b.reg(&gtkWindowSetTitle, "gtk_window_set_title")
+	b.reg(&gtkWindowSetIconName, "gtk_window_set_icon_name")
+	b.reg(&gtkWindowSetDefaultSize, "gtk_window_set_default_size")
+	b.reg(&gtkWindowMaximize, "gtk_window_maximize")
+	b.reg(&gtkWindowIsMaximized, "gtk_window_is_maximized")
+	b.reg(&gtkWindowPresent, "gtk_window_present")
+	b.reg(&gtkWindowSetStartupID, "gtk_window_set_startup_id")
+	b.reg(&gdkSetAllowedBackends, "gdk_set_allowed_backends")
+}
+
+// bindGTK4 binds the GTK 4 (WebKitGTK 6.0) functions, and the overlay title bar's when
+// they are all there.
+func (b *binder) bindGTK4() {
+	b.reg(&gtk4InitCheck, "gtk_init_check")
+	b.reg(&gtk4WindowNew, "gtk_window_new")
+	b.reg(&gtkWindowSetChild, "gtk_window_set_child")
+	b.reg(&gtkWidgetGetWidth, "gtk_widget_get_width")
+	b.reg(&gtkWidgetGetHeight, "gtk_widget_get_height")
+	b.reg(&gtkEventControllerKeyNew, "gtk_event_controller_key_new")
+	b.reg(&gtkEventControllerSetPropagationPhase, "gtk_event_controller_set_propagation_phase")
+	b.reg(&gtkWidgetAddController, "gtk_widget_add_controller")
+	b.reg(&webkitRegisterScriptMessageHandler6, "webkit_user_content_manager_register_script_message_handler")
+	b.reg(&webkitNetworkSessionNew, "webkit_network_session_new")
+	b.reg(&webkitNetworkSessionGetCookieManager, "webkit_network_session_get_cookie_manager")
+
+	hasGTK4Overlay = b.optional(&gObjectGetPtr, "g_object_get") &&
+		b.optional(&gtkWindowSetTitlebar, "gtk_window_set_titlebar") &&
+		b.optional(&gtkWindowUnmaximize, "gtk_window_unmaximize") &&
+		b.optional(&gtkWindowMinimize, "gtk_window_minimize") &&
+		b.optional(&gtkWindowIsFullscreen, "gtk_window_is_fullscreen") &&
+		b.optional(&gtkBoxNew, "gtk_box_new") &&
+		b.optional(&gtkOverlayNew, "gtk_overlay_new") &&
+		b.optional(&gtkOverlaySetChild, "gtk_overlay_set_child") &&
+		b.optional(&gtkOverlayAddOverlay, "gtk_overlay_add_overlay") &&
+		b.optional(&gtkWindowControlsNew, "gtk_window_controls_new") &&
+		b.optional(&gtkWindowControlsGetEmpty, "gtk_window_controls_get_empty") &&
+		b.optional(&gtkWidgetSetVisible, "gtk_widget_set_visible") &&
+		b.optional(&gtkWidgetSetHalign, "gtk_widget_set_halign") &&
+		b.optional(&gtkWidgetSetValign, "gtk_widget_set_valign") &&
+		b.optional(&gtkWidgetSetMarginTop, "gtk_widget_set_margin_top") &&
+		b.optional(&gtkWidgetSetMarginStart, "gtk_widget_set_margin_start") &&
+		b.optional(&gtkWidgetSetMarginEnd, "gtk_widget_set_margin_end") &&
+		b.optional(&gtkWidgetMeasure, "gtk_widget_measure") &&
+		b.optional(&gtkSettingsGetDefault, "gtk_settings_get_default") &&
+		b.optional(&gtkNativeGetSurface, "gtk_native_get_surface") &&
+		b.optional(&gtkEventControllerLegacyNew, "gtk_event_controller_legacy_new") &&
+		b.optional(&gdkEventGetEventType, "gdk_event_get_event_type") &&
+		b.optional(&gdkButtonEventGetButton, "gdk_button_event_get_button") &&
+		b.optional(&gdkEventGetDevice, "gdk_event_get_device") &&
+		b.optional(&gdkEventGetTime, "gdk_event_get_time") &&
+		b.optional(&gdkEventGetPosition, "gdk_event_get_position") &&
+		b.optional(&gdkToplevelBeginMove, "gdk_toplevel_begin_move")
+	b.optional(&webkitWebViewGetZoomLevel, "webkit_web_view_get_zoom_level")
+}
+
+// bindGTK3 binds the GTK 3 (WebKitGTK 4.x) functions.
+func (b *binder) bindGTK3() {
+	b.reg(&gtk3InitCheck, "gtk_init_check")
+	b.reg(&gtk3WindowNew, "gtk_window_new")
+	b.reg(&gtkContainerAdd, "gtk_container_add")
+	b.reg(&gtkWidgetShowAll, "gtk_widget_show_all")
+	b.reg(&gtkWindowGetSize, "gtk_window_get_size")
+	b.reg(&gtkWindowGetPosition, "gtk_window_get_position")
+	b.reg(&gtkWindowMove, "gtk_window_move")
+	b.reg(&gdkEventGetKeyval, "gdk_event_get_keyval")
+	b.reg(&gdkEventGetState, "gdk_event_get_state")
+	b.reg(&gdkSetProgramClass, "gdk_set_program_class")
+	b.reg(&webkitRegisterScriptMessageHandler4, "webkit_user_content_manager_register_script_message_handler")
+	b.reg(&webkitJavascriptResultGetJSValue, "webkit_javascript_result_get_js_value")
+	b.reg(&webkitWebsiteDataManagerNew, "webkit_website_data_manager_new")
+	b.reg(&webkitWebContextNewWithDataManager, "webkit_web_context_new_with_website_data_manager")
+	b.reg(&webkitWebContextGetCookieManager, "webkit_web_context_get_cookie_manager")
+}
+
+// bindWebKit binds the WebKitGTK and JavaScriptCore functions, noting the optional
+// features the library has.
+func (b *binder) bindWebKit() {
+	b.reg(&webkitWebViewGetType, "webkit_web_view_get_type")
+	hasSpellCheck = b.optional(&webkitWebViewGetContext, "webkit_web_view_get_context") &&
+		b.optional(&webkitWebContextSetSpellChecking, "webkit_web_context_set_spell_checking_enabled") &&
+		b.optional(&webkitWebContextSetSpellCheckingLangs, "webkit_web_context_set_spell_checking_languages")
+	hasSpellCheckMenu = b.optional(&webkitContextMenuGetNItems, "webkit_context_menu_get_n_items") &&
+		b.optional(&webkitContextMenuGetItemAtPosition, "webkit_context_menu_get_item_at_position") &&
+		b.optional(&webkitContextMenuRemove, "webkit_context_menu_remove") &&
+		b.optional(&webkitContextMenuItemGetStockAction, "webkit_context_menu_item_get_stock_action") &&
+		b.optional(&webkitContextMenuItemIsSeparator, "webkit_context_menu_item_is_separator") &&
+		b.optional(&webkitHitTestResultContextIsEditable, "webkit_hit_test_result_context_is_editable")
+	b.reg(&webkitUserContentManagerNew, "webkit_user_content_manager_new")
+	b.reg(&webkitUserScriptNew, "webkit_user_script_new")
+	b.reg(&webkitUserContentManagerAddScript, "webkit_user_content_manager_add_script")
+	b.reg(&webkitUserScriptUnref, "webkit_user_script_unref")
+	b.reg(&webkitWebViewGetSettings, "webkit_web_view_get_settings")
+	b.reg(&webkitSettingsSetUserAgentWithAppInfo, "webkit_settings_set_user_agent_with_application_details")
+	b.reg(&webkitSettingsSetEnableDeveloperExtras, "webkit_settings_set_enable_developer_extras")
+	b.optional(&webkitSettingsSetBackForwardGestures, "webkit_settings_set_enable_back_forward_navigation_gestures")
+	b.reg(&webkitWebViewLoadURI, "webkit_web_view_load_uri")
+	b.reg(&webkitWebViewLoadHTML, "webkit_web_view_load_html")
+	b.reg(&webkitWebViewReload, "webkit_web_view_reload")
+	b.reg(&webkitWebViewReloadBypassCache, "webkit_web_view_reload_bypass_cache")
+	b.reg(&webkitWebViewExecuteEditingCommand, "webkit_web_view_execute_editing_command")
+	b.reg(&webkitWebViewGetURI, "webkit_web_view_get_uri")
+	hasEvaluateJavascript = b.optional(&webkitWebViewEvaluateJavascript, "webkit_web_view_evaluate_javascript")
+	if !hasEvaluateJavascript {
+		b.reg(&webkitWebViewRunJavascript, "webkit_web_view_run_javascript")
+	}
+	b.reg(&webkitNavigationDecisionGetAction, "webkit_navigation_policy_decision_get_navigation_action")
+	b.reg(&webkitNavigationActionGetRequest, "webkit_navigation_action_get_request")
+	b.reg(&webkitNavigationActionGetType, "webkit_navigation_action_get_navigation_type")
+	b.reg(&webkitNavigationActionIsUserGesture, "webkit_navigation_action_is_user_gesture")
+	// 2.40 and later: without it, every navigation action is policed (subframes too).
+	hasResponseCheck = b.optional(&webkitResponseDecisionIsMainFrameMain, "webkit_response_policy_decision_is_main_frame_main_resource")
+	b.reg(&webkitResponseDecisionGetResponse, "webkit_response_policy_decision_get_response")
+	b.reg(&webkitURIResponseGetURI, "webkit_uri_response_get_uri")
+	b.reg(&webkitURIRequestGetURI, "webkit_uri_request_get_uri")
+	b.reg(&webkitPolicyDecisionIgnore, "webkit_policy_decision_ignore")
+	b.reg(&webkitPolicyDecisionUse, "webkit_policy_decision_use")
+	b.reg(&jscValueToString, "jsc_value_to_string")
+	b.reg(&webkitCookieManagerSetPersistent, "webkit_cookie_manager_set_persistent_storage")
 }
 
 // goString copies a NUL-terminated C string ("" for NULL).
