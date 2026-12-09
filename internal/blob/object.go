@@ -346,7 +346,13 @@ func (o *Object) Put(ctx context.Context, d Digest, size int64, r io.Reader) (In
 		src = io.LimitReader(src, o.maxSize+1)
 	}
 	h := NewHasher()
-	first, last, err := o.readPart(src, h)
+	// One buffer, reused for every part: sized for the blob when it is small and its size
+	// is known, grown as read otherwise (never a whole part for a small blob).
+	var buf bytes.Buffer
+	if size >= 0 {
+		buf.Grow(int(min(size+1, o.partSize)))
+	}
+	first, last, err := o.readPart(src, h, &buf)
 	if err != nil {
 		return Info{}, err
 	}
@@ -362,24 +368,20 @@ func (o *Object) Put(ctx context.Context, d Digest, size int64, r io.Reader) (In
 		_ = resp.Body.Close() // the answer is its status
 		return o.Stat(ctx, d)
 	}
-	return o.multipart(ctx, d, size, src, h, first)
+	return o.multipart(ctx, d, size, src, h, first, &buf)
 }
 
-// readPart reads up to a part's bytes from src into a new buffer, hashing them; last is
-// true when src ended within them.
-func (o *Object) readPart(src io.Reader, h *Hasher) ([]byte, bool, error) {
-	buf := make([]byte, o.partSize)
-	n, err := io.ReadFull(src, buf)
-	switch {
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		buf, err = buf[:n], nil
-		_, _ = h.Write(buf) // a hash never fails
-		return buf, true, nil
-	case err != nil:
+// readPart reads up to a part's bytes from src into buf (emptied first), hashing them,
+// and returns them (valid until the next read into buf); last is true when src ended
+// within them.
+func (o *Object) readPart(src io.Reader, h *Hasher, buf *bytes.Buffer) ([]byte, bool, error) {
+	buf.Reset()
+	n, err := buf.ReadFrom(io.LimitReader(src, o.partSize))
+	if err != nil {
 		return nil, false, err
 	}
-	_, _ = h.Write(buf) // a hash never fails
-	return buf, false, nil
+	_, _ = h.Write(buf.Bytes()) // a hash never fails
+	return buf.Bytes(), n < o.partSize, nil
 }
 
 // check compares what was read with the digest, the announced size and the limit.
@@ -402,7 +404,7 @@ type completePart struct {
 
 // multipart uploads a blob larger than a part: every part as it is read, then completes
 // the upload only if the bytes matched (else aborts it: nothing appears).
-func (o *Object) multipart(ctx context.Context, d Digest, size int64, src io.Reader, h *Hasher, first []byte) (Info, error) {
+func (o *Object) multipart(ctx context.Context, d Digest, size int64, src io.Reader, h *Hasher, first []byte, buf *bytes.Buffer) (Info, error) {
 	key := o.key(d)
 	resp, err := o.do(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, []byte{}, http.Header{"Content-Type": {"application/octet-stream"}}, http.StatusOK)
 	if err != nil {
@@ -446,7 +448,7 @@ func (o *Object) multipart(ctx context.Context, d Digest, size int64, src io.Rea
 		if last {
 			break
 		}
-		if part, last, err = o.readPart(src, h); err != nil {
+		if part, last, err = o.readPart(src, h, buf); err != nil {
 			return abort(err)
 		}
 	}
