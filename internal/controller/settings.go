@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
+	"github.com/BryanSant/syre/internal/stall"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -90,7 +91,7 @@ type SettingsUpdate struct {
 	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
 	// Stall is the stall handling ladder, replaced as a whole
 	// (docs/design/stall-handling.md).
-	Stall *StallSettings `json:"stall"`
+	Stall *stall.Settings `json:"stall"`
 }
 
 // applySettings validates, persists and activates a settings change in one place:
@@ -141,8 +142,8 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 		updates["default_agent"] = strings.TrimSpace(*u.DefaultAgent)
 	}
 	if u.Stall != nil {
-		if err := applyStallSettings(*u.Stall, updates); err != nil {
-			return err
+		if err := stall.ApplySettings(*u.Stall, updates); err != nil {
+			return errInvalidSettings{err}
 		}
 	}
 	if u.BranchTemplate != nil {

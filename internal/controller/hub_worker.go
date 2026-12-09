@@ -702,7 +702,7 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 	}
 	h.renewWorkerIssueLeases(ctx, wc.id, p.ActiveTaskIDs, p.ActiveChatIDs, now)
 	skew, _ := wc.skew.Offset()
-	h.stallOnProgress(ctx, p.Progress, skew, p.At, h.stallClock())
+	h.stalls.OnProgress(ctx, p.Progress, skew, p.At)
 	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
 		metrics := p.Metrics
 		if metrics == nil {

@@ -2735,7 +2735,7 @@
         "type": "*store.RoutingPolicy"
       },
       "stall": {
-        "type": "*controller.StallSettings"
+        "type": "*stall.Settings"
       },
       "terminal_font_size": {
         "type": "*int"
@@ -2925,32 +2925,6 @@
       "worker_id": {
         "type": "string",
         "optional": true
-      }
-    },
-    "controller.StallSettings": {
-      "end_minutes": {
-        "type": "int"
-      },
-      "interrupt_minutes": {
-        "type": "int"
-      },
-      "max_wait_minutes": {
-        "type": "int"
-      },
-      "note_user_sessions": {
-        "type": "bool"
-      },
-      "orchestrator_minutes": {
-        "type": "int"
-      },
-      "quiet_minutes": {
-        "type": "int"
-      },
-      "second_note_minutes": {
-        "type": "int"
-      },
-      "third_note_minutes": {
-        "type": "int"
       }
     },
     "controller.StorageResponse": {
@@ -4300,7 +4274,7 @@
         "optional": true
       },
       "stall": {
-        "type": "controller.StallSettings"
+        "type": "stall.Settings"
       },
       "terminal_font_size": {
         "type": "int"
@@ -4313,88 +4287,6 @@
       },
       "workspace_folder": {
         "type": "string"
-      }
-    },
-    "controller.stallDoc": {
-      "agent_at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "attempt": {
-        "type": "string",
-        "optional": true
-      },
-      "cap_told": {
-        "type": "bool",
-        "optional": true
-      },
-      "ci_poll": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "durs": {
-        "type": "controller.stallDurs"
-      },
-      "floor": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "job_seen": {
-        "type": "bool",
-        "optional": true
-      },
-      "pause_start": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "requested_until": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "steer_id": {
-        "type": "string",
-        "optional": true
-      },
-      "syre_from": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "syre_turn": {
-        "type": "string",
-        "optional": true
-      },
-      "syre_until": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "view": {
-        "type": "protocol.SessionStall"
-      }
-    },
-    "controller.stallDurs": {
-      "note_q_ns": {
-        "type": "int64",
-        "optional": true
-      },
-      "orch_q_ns": {
-        "type": "int64",
-        "optional": true
-      },
-      "paused_ns": {
-        "type": "int64",
-        "optional": true
-      },
-      "quiet_ns": {
-        "type": "int64",
-        "optional": true
-      },
-      "wait_grant_ns": {
-        "type": "int64",
-        "optional": true
-      },
-      "waited_ns": {
-        "type": "int64",
-        "optional": true
       }
     },
     "controller.stopRequest": {
@@ -4501,59 +4393,6 @@
         "type": "string"
       },
       "reason": {
-        "type": "string"
-      }
-    },
-    "controller.waitConditionInput": {
-      "at": {
-        "type": "string",
-        "optional": true
-      },
-      "issue": {
-        "type": "string",
-        "optional": true
-      },
-      "job": {
-        "type": "string",
-        "optional": true
-      },
-      "kind": {
-        "type": "string"
-      },
-      "pr": {
-        "type": "int",
-        "optional": true
-      },
-      "repo": {
-        "type": "string",
-        "optional": true
-      },
-      "status": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.waitForInput": {
-      "condition": {
-        "type": "controller.waitConditionInput"
-      },
-      "reason": {
-        "type": "string",
-        "optional": true
-      },
-      "timeout_minutes": {
-        "type": "int"
-      }
-    },
-    "controller.waitingOnInput": {
-      "condition": {
-        "type": "*controller.waitConditionInput",
-        "optional": true
-      },
-      "minutes": {
-        "type": "int"
-      },
-      "what": {
         "type": "string"
       }
     },
@@ -19217,6 +19056,167 @@
         "type": "gitutil.DiffStats"
       },
       "turn_id": {
+        "type": "string"
+      }
+    },
+    "stall.Settings": {
+      "end_minutes": {
+        "type": "int"
+      },
+      "interrupt_minutes": {
+        "type": "int"
+      },
+      "max_wait_minutes": {
+        "type": "int"
+      },
+      "note_user_sessions": {
+        "type": "bool"
+      },
+      "orchestrator_minutes": {
+        "type": "int"
+      },
+      "quiet_minutes": {
+        "type": "int"
+      },
+      "second_note_minutes": {
+        "type": "int"
+      },
+      "third_note_minutes": {
+        "type": "int"
+      }
+    },
+    "stall.doc": {
+      "agent_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "attempt": {
+        "type": "string",
+        "optional": true
+      },
+      "cap_told": {
+        "type": "bool",
+        "optional": true
+      },
+      "ci_poll": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "durs": {
+        "type": "stall.durs"
+      },
+      "floor": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "job_seen": {
+        "type": "bool",
+        "optional": true
+      },
+      "pause_start": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "requested_until": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "steer_id": {
+        "type": "string",
+        "optional": true
+      },
+      "syre_from": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "syre_turn": {
+        "type": "string",
+        "optional": true
+      },
+      "syre_until": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "view": {
+        "type": "protocol.SessionStall"
+      }
+    },
+    "stall.durs": {
+      "note_q_ns": {
+        "type": "int64",
+        "optional": true
+      },
+      "orch_q_ns": {
+        "type": "int64",
+        "optional": true
+      },
+      "paused_ns": {
+        "type": "int64",
+        "optional": true
+      },
+      "quiet_ns": {
+        "type": "int64",
+        "optional": true
+      },
+      "wait_grant_ns": {
+        "type": "int64",
+        "optional": true
+      },
+      "waited_ns": {
+        "type": "int64",
+        "optional": true
+      }
+    },
+    "stall.waitConditionInput": {
+      "at": {
+        "type": "string",
+        "optional": true
+      },
+      "issue": {
+        "type": "string",
+        "optional": true
+      },
+      "job": {
+        "type": "string",
+        "optional": true
+      },
+      "kind": {
+        "type": "string"
+      },
+      "pr": {
+        "type": "int",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "stall.waitForInput": {
+      "condition": {
+        "type": "stall.waitConditionInput"
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "timeout_minutes": {
+        "type": "int"
+      }
+    },
+    "stall.waitingOnInput": {
+      "condition": {
+        "type": "*stall.waitConditionInput",
+        "optional": true
+      },
+      "minutes": {
+        "type": "int"
+      },
+      "what": {
         "type": "string"
       }
     },

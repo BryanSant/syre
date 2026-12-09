@@ -1,4 +1,4 @@
-package controller
+package stall
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 // wakes the session); waiting_on keeps the session's own watcher but says until when.
 // While a declared wait is within its deadline there are no notes and no interrupt.
 
-// ciPollEvery paces the forge reads of a CI-checks condition (Hub.stallCIPoll in tests).
+// ciPollEvery paces the forge reads of a CI-checks condition (Deps.CIPoll in tests).
 const ciPollEvery = time.Minute
 
 // maxWaitMinutes bounds one declaration (a day).
@@ -58,12 +58,12 @@ type waitingOnInput struct {
 	Condition *waitConditionInput `json:"condition,omitempty" jsonschema:"optional: a condition Syre can check to verify the wait"`
 }
 
-// addStallTools registers wait_for and waiting_on on a chat's MCP server.
-func (h *Hub) addStallTools(srv *mcp.Server, chatID string) {
+// AddTools registers wait_for and waiting_on on chatID's MCP server.
+func (s *Service) AddTools(srv *mcp.Server, chatID string) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "wait_for", Description: waitForDescription},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in waitForInput) (*mcp.CallToolResult, any, error) {
 			c := in.Condition
-			res, err := h.declareWait(ctx, chatID, protocol.WaitFor, in.Reason, in.TimeoutMinutes, &c)
+			res, err := s.declareWait(ctx, chatID, protocol.WaitFor, in.Reason, in.TimeoutMinutes, &c)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -71,7 +71,7 @@ func (h *Hub) addStallTools(srv *mcp.Server, chatID string) {
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "waiting_on", Description: waitingOnDescription},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in waitingOnInput) (*mcp.CallToolResult, any, error) {
-			res, err := h.declareWait(ctx, chatID, protocol.WaitingOn, in.What, in.Minutes, in.Condition)
+			res, err := s.declareWait(ctx, chatID, protocol.WaitingOn, in.What, in.Minutes, in.Condition)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -79,9 +79,23 @@ func (h *Hub) addStallTools(srv *mcp.Server, chatID string) {
 		})
 }
 
+// declaration is one wait being recorded: what was asked, and what recording it did.
+type declaration struct {
+	kind protocol.WaitKind
+	what string
+	cond *protocol.WaitCondition
+	now  time.Time
+
+	wait     *protocol.DeclaredWait
+	extend   bool   // the wait that holds was extended
+	capNote  string // what the session is told of the per-attempt cap, if it applied
+	tellCap  bool   // the Orchestrator is told of the cap now
+	recorded protocol.SessionStall
+}
+
 // declareWait records a declared wait (or extends the one that holds) and returns what
 // the session is told.
-func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.WaitKind, what string, minutes int, cin *waitConditionInput) (string, error) {
+func (s *Service) declareWait(ctx context.Context, chatID string, kind protocol.WaitKind, what string, minutes int, cin *waitConditionInput) (string, error) {
 	if minutes <= 0 || minutes > maxWaitMinutes {
 		return "", fmt.Errorf("give how long to wait in minutes (1 to %d)", maxWaitMinutes)
 	}
@@ -92,43 +106,51 @@ func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.Wait
 	if kind == protocol.WaitFor && cin == nil {
 		return "", errors.New("wait_for needs a condition Syre can check")
 	}
-	cs, err := h.store.GetChatSession(ctx, chatID)
+	cs, err := s.store.GetChatSession(ctx, chatID)
 	if err != nil {
 		return "", err
 	}
-	now := h.stallClock()
-	var cond *protocol.WaitCondition
+	dc := declaration{kind: kind, what: what, now: s.Now()}
 	if cin != nil && strings.TrimSpace(cin.Kind) != "" {
-		c, already, err := h.resolveCondition(ctx, chatID, *cin, now)
+		c, already, err := s.resolveCondition(ctx, chatID, *cin, dc.now)
 		if err != nil {
 			return "", err
 		}
 		if already != "" {
 			return fmt.Sprintf("Already resolved: %s. No wait recorded; carry on.", already), nil
 		}
-		cond = &c
+		dc.cond = &c
 	}
-	until := now.Add(time.Duration(minutes) * time.Minute)
-	automatic := h.chatAutomatic(ctx, cs)
-	cfg := h.stallConfig(ctx)
+	until := dc.now.Add(time.Duration(minutes) * time.Minute)
+	automatic := s.automatic(ctx, cs)
+	cfg := s.config(ctx)
 
-	attempt := h.stallAttemptKey(ctx, cs)
-	h.stallLoad(ctx)
-	h.stalls.mu.Lock()
-	r := h.stallRecLocked(chatID)
-	d := &r.doc
+	attempt := s.attemptKey(ctx, cs)
+	s.load(ctx)
+	s.mu.Lock()
+	d := &s.recLocked(chatID).doc
 	d.setAttempt(attempt)
+	dc.record(d, until, automatic, cfg)
+	s.mu.Unlock()
+	s.save(ctx, chatID)
+	return s.declared(ctx, cs, dc), nil
+}
+
+// record writes the declaration into d (a new wait, or the one that holds extended),
+// cutting it to the per-attempt cap for automatic work. s.mu is held.
+func (dc *declaration) record(d *doc, until time.Time, automatic bool, cfg config) {
+	now := dc.now
 	prev := d.View.Wait
-	extend := prev.Holds(now) && prev.Kind == kind
-	w := &protocol.DeclaredWait{Kind: kind, What: what, Condition: cond, DeclaredAt: now, Until: until}
+	dc.extend = prev.Holds(now) && prev.Kind == dc.kind
+	w := &protocol.DeclaredWait{Kind: dc.kind, What: dc.what, Condition: dc.cond, DeclaredAt: now, Until: until}
 	counted := until.Sub(now)
-	if extend {
+	if dc.extend {
 		w = prev
-		if what != "" {
-			w.What = what
+		if dc.what != "" {
+			w.What = dc.what
 		}
-		if cond != nil {
-			w.Condition = cond
+		if dc.cond != nil {
+			w.Condition = dc.cond
 		}
 		counted = max(0, until.Sub(w.Until))
 		w.Extensions = append(w.Extensions, protocol.WaitExtension{At: now, Until: until})
@@ -137,7 +159,6 @@ func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.Wait
 		// The other kind replaces it: what Syre counted stops at now.
 		d.WaitedFor -= max(0, prev.Until.Sub(now))
 	}
-	capNote := ""
 	capped := false
 	if automatic {
 		allowed := cfg.maxWait + d.WaitGrant - d.WaitedFor
@@ -149,7 +170,7 @@ func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.Wait
 			}
 			counted = max(0, allowed)
 			w.Capped, capped = true, true
-			capNote = fmt.Sprintf(" Automatic work may declare %s of waiting per attempt: this wait was cut to %s and the Orchestrator was told.", fmtDur(cfg.maxWait+d.WaitGrant), clockHHMM(w.Until))
+			dc.capNote = fmt.Sprintf(" Automatic work may declare %s of waiting per attempt: this wait was cut to %s and the Orchestrator was told.", fmtDur(cfg.maxWait+d.WaitGrant), clockHHMM(w.Until))
 		}
 	}
 	d.WaitedFor += counted
@@ -160,37 +181,41 @@ func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.Wait
 	d.resetLadder()
 	d.JobSeen = false
 	d.LastCIPoll = time.Time{}
-	tellCap := capped && !d.CapTold
-	if tellCap {
+	dc.tellCap = capped && !d.CapTold
+	if dc.tellCap {
 		d.CapTold = true
 	}
-	view := d.snapshot()
-	h.stalls.mu.Unlock()
-	h.stallSave(ctx, chatID)
+	dc.wait = w
+	dc.recorded = d.snapshot()
+}
 
+// declared audits a recorded declaration, shows it in the transcript, tells the
+// Orchestrator of a cap, and returns what the session is told.
+func (s *Service) declared(ctx context.Context, cs store.ChatSession, dc declaration) string {
+	w, kind := dc.wait, dc.kind
 	verb := "Declared"
-	if extend {
+	if dc.extend {
 		verb = "Extended"
 	}
-	h.stallAudit(ctx, cs, AuditStallWait, fmt.Sprintf("%s %s for chat %s: %s until %s", verb, kind, cs.SID, w.Label(), clockHHMM(w.Until)), view,
+	s.audit(ctx, cs, AuditWait, fmt.Sprintf("%s %s for chat %s: %s until %s", verb, kind, cs.SID, w.Label(), clockHHMM(w.Until)), dc.recorded,
 		map[string]any{"kind": kind, "until": w.Until, "extensions": len(w.Extensions), "capped": w.Capped})
-	h.stallNotice(ctx, chatID, fmt.Sprintf("%s %s: %s until %s.", verb, kind, w.Label(), clockHHMM(w.Until)))
-	if tellCap {
-		h.stallWakeOrchestrator(ctx, cs, view, "declared waiting reached the per-attempt cap")
+	s.notice(ctx, cs.ID, fmt.Sprintf("%s %s: %s until %s.", verb, kind, w.Label(), clockHHMM(w.Until)))
+	if dc.tellCap {
+		s.wakeOrchestrator(ctx, cs, dc.recorded, "declared waiting reached the per-attempt cap")
 	}
 	if kind == protocol.WaitFor {
-		return fmt.Sprintf("Syre waits for %s until %s and wakes you with a message when it is met, fails or times out. End your turn now.%s", w.Label(), clockHHMM(w.Until), capNote), nil
+		return fmt.Sprintf("Syre waits for %s until %s and wakes you with a message when it is met, fails or times out. End your turn now.%s", w.Label(), clockHHMM(w.Until), dc.capNote)
 	}
 	tail := ""
-	if cond != nil {
+	if dc.cond != nil {
 		tail = " Syre checks it and tells you as soon as it resolves."
 	}
-	return fmt.Sprintf("Noted: you wait on %s until %s; no notes before then.%s%s", w.Label(), clockHHMM(w.Until), tail, capNote), nil
+	return fmt.Sprintf("Noted: you wait on %s until %s; no notes before then.%s%s", w.Label(), clockHHMM(w.Until), tail, dc.capNote)
 }
 
 // resolveCondition validates a condition. already is set when it is resolved now (no
 // wait is needed).
-func (h *Hub) resolveCondition(ctx context.Context, chatID string, in waitConditionInput, now time.Time) (protocol.WaitCondition, string, error) {
+func (s *Service) resolveCondition(ctx context.Context, chatID string, in waitConditionInput, now time.Time) (protocol.WaitCondition, string, error) {
 	c := protocol.WaitCondition{Kind: protocol.ConditionKind(strings.ToLower(strings.TrimSpace(in.Kind)))}
 	switch c.Kind {
 	case protocol.ConditionTime:
@@ -207,40 +232,25 @@ func (h *Hub) resolveCondition(ctx context.Context, chatID string, in waitCondit
 		if c.Job == "" {
 			return c, "", errors.New("a job condition needs job (a pid, job id or command)")
 		}
-		h.stalls.mu.Lock()
+		s.mu.Lock()
 		var jobs []protocol.JobProgress
-		if r := h.stalls.recs[chatID]; r != nil {
+		if r := s.recs[chatID]; r != nil {
 			jobs = r.progress.Jobs
 		}
-		h.stalls.mu.Unlock()
+		s.mu.Unlock()
 		j, ok := matchJob(jobs, c.Job)
 		if !ok {
 			return c, "", fmt.Errorf("no running job of this session matches %q", c.Job)
 		}
 		c.JobID = j.ID
 	case protocol.ConditionIssue:
-		ref := strings.TrimSpace(in.Issue)
-		id, err := h.store.ResolveID(ctx, ids.Issue, ref)
-		if err != nil {
-			return c, "", fmt.Errorf("no issue %q", ref)
-		}
-		tk, err := h.store.GetIssue(ctx, id)
-		if err != nil {
-			return c, "", err
-		}
-		c.Issue, c.Status = tk.SID, strings.TrimSpace(in.Status)
-		if c.Status != "" && !slices.Contains(store.IssueStatuses, c.Status) {
-			return c, "", fmt.Errorf("unknown issue status %q", c.Status)
-		}
-		if issueReached(tk.Status, c.Status) {
-			return c, "issue " + tk.SID + " is " + tk.Status, nil
-		}
+		return s.issueCondition(ctx, c, in)
 	case protocol.ConditionCIChecks:
 		c.Repo, c.PR = strings.TrimSpace(in.Repo), in.PR
 		if c.Repo == "" || c.PR <= 0 {
 			return c, "", errors.New("a ci_checks condition needs repo and pr")
 		}
-		state, err := h.ciChecks(ctx, c)
+		state, err := s.ciChecks(ctx, c)
 		if err != nil {
 			return c, "", fmt.Errorf("cannot read the checks of PR %d: %w", c.PR, err)
 		}
@@ -249,6 +259,28 @@ func (h *Hub) resolveCondition(ctx context.Context, chatID string, in waitCondit
 		}
 	default:
 		return c, "", fmt.Errorf("unknown condition kind %q: use time, job, issue or ci_checks", in.Kind)
+	}
+	return c, "", nil
+}
+
+// issueCondition validates an issue condition (resolveCondition): the issue and the
+// status it is to reach.
+func (s *Service) issueCondition(ctx context.Context, c protocol.WaitCondition, in waitConditionInput) (protocol.WaitCondition, string, error) {
+	ref := strings.TrimSpace(in.Issue)
+	id, err := s.store.ResolveID(ctx, ids.Issue, ref)
+	if err != nil {
+		return c, "", fmt.Errorf("no issue %q", ref)
+	}
+	tk, err := s.store.GetIssue(ctx, id)
+	if err != nil {
+		return c, "", err
+	}
+	c.Issue, c.Status = tk.SID, strings.TrimSpace(in.Status)
+	if c.Status != "" && !slices.Contains(store.IssueStatuses, c.Status) {
+		return c, "", fmt.Errorf("unknown issue status %q", c.Status)
+	}
+	if issueReached(tk.Status, c.Status) {
+		return c, "issue " + tk.SID + " is " + tk.Status, nil
 	}
 	return c, "", nil
 }
@@ -283,10 +315,10 @@ func issueReached(status, want string) bool {
 }
 
 // ciChecks reads the checks state of a pull request through the forge clients.
-func (h *Hub) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge.ChecksState, error) {
+func (s *Service) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge.ChecksState, error) {
 	remote := c.Repo
 	if !strings.Contains(remote, "/") && !strings.Contains(remote, ":") {
-		repos, err := h.store.ListRepos(ctx, "")
+		repos, err := s.store.ListRepos(ctx, "")
 		if err != nil {
 			return "", err
 		}
@@ -300,7 +332,7 @@ func (h *Hub) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge.Che
 			return "", fmt.Errorf("no repo named %q in Syre", c.Repo)
 		}
 	}
-	fRepo, client, err := h.resolveForgeClient(ctx, remote)
+	fRepo, client, err := s.forge.ClientFor(ctx, remote)
 	if err != nil {
 		return "", err
 	}
@@ -316,97 +348,118 @@ func (h *Hub) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge.Che
 	return pr.Checks, nil
 }
 
-// stallCheckWait checks a chat's declared wait: its condition (zero tokens: hub state,
-// the machine's heartbeat, the forge) and its deadline.
-func (h *Hub) stallCheckWait(ctx context.Context, cs store.ChatSession, now time.Time) {
-	h.stalls.mu.Lock()
-	r := h.stalls.recs[cs.ID]
-	if r == nil || r.doc.View.Wait == nil || !r.doc.View.Wait.ResolvedAt.IsZero() {
-		h.stalls.mu.Unlock()
+// pendingWait is a chat's unresolved declared wait as a check reads it, copied out of its
+// record.
+type pendingWait struct {
+	wait       protocol.DeclaredWait
+	jobs       []protocol.JobProgress
+	progressAt time.Time
+	jobSeen    bool
+	pollCI     bool
+}
+
+// checkWait checks a chat's declared wait: its condition (zero tokens: hub state, the
+// machine's heartbeat, the forge) and its deadline.
+func (s *Service) checkWait(ctx context.Context, cs store.ChatSession, now time.Time) {
+	pw, ok := s.pendingWait(cs.ID, now)
+	if !ok {
 		return
 	}
-	w := *r.doc.View.Wait
-	jobs := r.progress.Jobs
-	progressAt := r.progressAt
-	jobSeen := r.doc.JobSeen
-	every := ciPollEvery
-	if h.stallCIPoll > 0 {
-		every = h.stallCIPoll
-	}
-	pollCI := now.Sub(r.doc.LastCIPoll) >= every
-	if w.Condition != nil && w.Condition.Kind == protocol.ConditionCIChecks && pollCI {
-		r.doc.LastCIPoll = now
-	}
-	h.stalls.mu.Unlock()
-
-	var outcome protocol.WaitOutcome
-	detail := ""
-	if c := w.Condition; c != nil {
-		switch c.Kind {
-		case protocol.ConditionTime:
-			if !now.Before(c.At) {
-				outcome, detail = protocol.WaitMet, "it is "+clockHHMM(c.At)
-			}
-		case protocol.ConditionJob:
-			present := false
-			for _, j := range jobs {
-				if j.ID == c.JobID {
-					present = true
-				}
-			}
-			if !present && (jobSeen || progressAt.After(w.DeclaredAt)) {
-				outcome, detail = protocol.WaitMet, "job "+protocol.QuoteCommand(c.Job)+" exited"
-			}
-		case protocol.ConditionIssue:
-			if id, err := h.store.ResolveID(ctx, ids.Issue, c.Issue); err == nil {
-				if tk, err := h.store.GetIssue(ctx, id); err == nil && issueReached(tk.Status, c.Status) {
-					outcome, detail = protocol.WaitMet, "issue "+tk.SID+" is "+tk.Status
-				}
-			}
-		case protocol.ConditionCIChecks:
-			if pollCI {
-				switch st, err := h.ciChecks(ctx, *c); {
-				case err != nil:
-					h.logger.Debug("ci checks read failed", "chat_id", cs.ID, "err", err)
-				case st == forge.ChecksFailed:
-					outcome, detail = protocol.WaitFailed, fmt.Sprintf("the CI checks of PR %d failed", c.PR)
-				case st != forge.ChecksPending:
-					outcome, detail = protocol.WaitMet, fmt.Sprintf("the CI checks of PR %d are %s", c.PR, st)
-				}
-			}
-		}
-	}
-	if outcome == "" && !now.Before(w.Until) {
-		outcome, detail = protocol.WaitTimedOut, "the deadline "+clockHHMM(w.Until)+" passed"
+	outcome, detail := s.waitOutcome(ctx, cs, pw, now)
+	if outcome == "" && !now.Before(pw.wait.Until) {
+		outcome, detail = protocol.WaitTimedOut, "the deadline "+clockHHMM(pw.wait.Until)+" passed"
 	}
 	if outcome == "" {
 		return
 	}
-	h.stalls.mu.Lock()
-	if r := h.stalls.recs[cs.ID]; r != nil && r.doc.View.Wait != nil && r.doc.View.Wait.ResolvedAt.IsZero() {
+	s.mu.Lock()
+	if r := s.recs[cs.ID]; r != nil && r.doc.View.Wait != nil && r.doc.View.Wait.ResolvedAt.IsZero() {
 		r.doc.View.Wait.ResolvedAt, r.doc.View.Wait.Outcome, r.doc.View.Wait.Detail = now, outcome, detail
 	}
-	h.stalls.mu.Unlock()
+	s.mu.Unlock()
 }
 
-// stallAllowWait is the Orchestrator's answer to a stalled session (control allow_wait):
+// pendingWait copies chatID's unresolved wait out of its record (false: none), and marks
+// a CI-checks condition polled when its poll is due.
+func (s *Service) pendingWait(chatID string, now time.Time) (pendingWait, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.recs[chatID]
+	if r == nil || r.doc.View.Wait == nil || !r.doc.View.Wait.ResolvedAt.IsZero() {
+		return pendingWait{}, false
+	}
+	pw := pendingWait{wait: *r.doc.View.Wait, jobs: r.progress.Jobs, progressAt: r.progressAt, jobSeen: r.doc.JobSeen}
+	every := ciPollEvery
+	if s.ciPoll != nil && s.ciPoll() > 0 {
+		every = s.ciPoll()
+	}
+	pw.pollCI = now.Sub(r.doc.LastCIPoll) >= every
+	if c := pw.wait.Condition; c != nil && c.Kind == protocol.ConditionCIChecks && pw.pollCI {
+		r.doc.LastCIPoll = now
+	}
+	return pw, true
+}
+
+// waitOutcome checks pw's condition: its outcome and detail, or "" while it holds.
+func (s *Service) waitOutcome(ctx context.Context, cs store.ChatSession, pw pendingWait, now time.Time) (protocol.WaitOutcome, string) {
+	c := pw.wait.Condition
+	if c == nil {
+		return "", ""
+	}
+	switch c.Kind {
+	case protocol.ConditionTime:
+		if !now.Before(c.At) {
+			return protocol.WaitMet, "it is " + clockHHMM(c.At)
+		}
+	case protocol.ConditionJob:
+		present := false
+		for _, j := range pw.jobs {
+			if j.ID == c.JobID {
+				present = true
+			}
+		}
+		if !present && (pw.jobSeen || pw.progressAt.After(pw.wait.DeclaredAt)) {
+			return protocol.WaitMet, "job " + protocol.QuoteCommand(c.Job) + " exited"
+		}
+	case protocol.ConditionIssue:
+		if id, err := s.store.ResolveID(ctx, ids.Issue, c.Issue); err == nil {
+			if tk, err := s.store.GetIssue(ctx, id); err == nil && issueReached(tk.Status, c.Status) {
+				return protocol.WaitMet, "issue " + tk.SID + " is " + tk.Status
+			}
+		}
+	case protocol.ConditionCIChecks:
+		if !pw.pollCI {
+			return "", ""
+		}
+		switch st, err := s.ciChecks(ctx, *c); {
+		case err != nil:
+			s.logger.Debug("ci checks read failed", "chat_id", cs.ID, "err", err)
+		case st == forge.ChecksFailed:
+			return protocol.WaitFailed, fmt.Sprintf("the CI checks of PR %d failed", c.PR)
+		case st != forge.ChecksPending:
+			return protocol.WaitMet, fmt.Sprintf("the CI checks of PR %d are %s", c.PR, st)
+		}
+	}
+	return "", ""
+}
+
+// AllowWait is the Orchestrator's answer to a stalled session (control allow_wait):
 // minutes more of declared waiting for this attempt, applied at once as a wait that holds
 // off every note, interrupt and stalled ending.
-func (h *Hub) stallAllowWait(ctx context.Context, chatID string, minutes int, reason string) (string, error) {
+func (s *Service) AllowWait(ctx context.Context, chatID string, minutes int, reason string) (string, error) {
 	if minutes <= 0 || minutes > maxWaitMinutes {
 		return "", fmt.Errorf("minutes must be 1 to %d", maxWaitMinutes)
 	}
-	cs, err := h.store.GetChatSession(ctx, chatID)
+	cs, err := s.store.GetChatSession(ctx, chatID)
 	if err != nil {
 		return "", err
 	}
-	now := h.stallClock()
+	now := s.Now()
 	grant := time.Duration(minutes) * time.Minute
-	attempt := h.stallAttemptKey(ctx, cs)
-	h.stallLoad(ctx)
-	h.stalls.mu.Lock()
-	r := h.stallRecLocked(chatID)
-	d := &r.doc
+	attempt := s.attemptKey(ctx, cs)
+	s.load(ctx)
+	s.mu.Lock()
+	d := &s.recLocked(chatID).doc
 	d.setAttempt(attempt)
 	d.WaitGrant += grant
 	w := d.View.Wait
@@ -422,8 +475,8 @@ func (h *Hub) stallAllowWait(ctx context.Context, chatID string, minutes int, re
 		w.Extensions = append(w.Extensions, protocol.WaitExtension{At: now, Until: w.Until})
 	default:
 		what := "a longer wait the Orchestrator allowed"
-		if s := strings.TrimSpace(reason); s != "" {
-			what = textutil.Clip(s, 120)
+		if r := strings.TrimSpace(reason); r != "" {
+			what = textutil.Clip(r, 120)
 		}
 		w = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: what, DeclaredAt: now, Until: now.Add(grant)}
 		d.View.Wait = w
@@ -434,11 +487,11 @@ func (h *Hub) stallAllowWait(ctx context.Context, chatID string, minutes int, re
 	d.resetLadder()
 	view := d.snapshot()
 	until := w.Until
-	h.stalls.mu.Unlock()
-	h.stallSave(ctx, chatID)
+	s.mu.Unlock()
+	s.save(ctx, chatID)
 	ctx = cause.With(ctx, store.Cause{Actor: store.ActorOrchestrator, Source: "stall", Confidence: store.ConfidenceCertain})
-	h.stallAudit(ctx, cs, AuditStallWait, fmt.Sprintf("The Orchestrator allowed chat %s to wait %d more minutes (until %s)", cs.SID, minutes, clockHHMM(until)), view,
+	s.audit(ctx, cs, AuditWait, fmt.Sprintf("The Orchestrator allowed chat %s to wait %d more minutes (until %s)", cs.SID, minutes, clockHHMM(until)), view,
 		map[string]any{"allow_minutes": minutes})
-	h.stallNotice(ctx, chatID, fmt.Sprintf("The Orchestrator allowed this session to wait until %s.", clockHHMM(until)))
+	s.notice(ctx, chatID, fmt.Sprintf("The Orchestrator allowed this session to wait until %s.", clockHHMM(until)))
 	return fmt.Sprintf("Session %s may wait until %s: no notes, interrupt or stalled ending before then.", cs.SID, clockHHMM(until)), nil
 }

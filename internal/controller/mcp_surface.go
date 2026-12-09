@@ -590,7 +590,7 @@ func (s *FleetService) Control(ctx context.Context, in fleetapi.ControlInput, co
 			if cs, err := s.store.GetChatSessionByTaskID(ctx, taskID); err == nil {
 				chatID = cs.ID
 			}
-			return s.hub.stallAllowWait(ctx, chatID, in.Minutes, in.Reason)
+			return s.hub.stalls.AllowWait(ctx, chatID, in.Minutes, in.Reason)
 		}
 		if t, err := s.store.GetTask(ctx, taskID); err == nil {
 			switch action {
@@ -654,7 +654,7 @@ func (s *FleetService) Control(ctx context.Context, in fleetapi.ControlInput, co
 			if err != nil {
 				return nil, fmt.Errorf("issue %s runs no agent chat", tk.SID)
 			}
-			return s.hub.stallAllowWait(ctx, cs.ID, in.Minutes, in.Reason)
+			return s.hub.stalls.AllowWait(ctx, cs.ID, in.Minutes, in.Reason)
 		case "stop":
 			return s.hub.CancelIssueWithGrace(ctx, tk.ID, in.Reason, in.GraceS)
 		case "pause", "suspend":

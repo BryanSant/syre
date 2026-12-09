@@ -176,7 +176,7 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 		h.questions.CreateFromProse(ctx, cs, out)
 	}
 	if ok {
-		h.stallOnChatEvent(cs, out)
+		h.stalls.OnChatEvent(cs, out)
 	}
 	if ok && o.FromMachine() {
 		// The agent reported something: the user's open session on an issue records it.
@@ -218,10 +218,10 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && cs.Status == protocol.ChatStatusAwaitingDecision {
 			return
 		}
-		if ev.StopReason == protocol.StopCancelled && h.stallInterrupted(cs.ID, ev.TurnID) {
+		if ev.StopReason == protocol.StopCancelled && h.stalls.Interrupted(cs.ID, ev.TurnID) {
 			return // Syre interrupted the turn (stall handling): the task goes on with its note
 		}
-		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && h.stallHoldsRun(cs.ID) {
+		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && h.stalls.HoldsRun(cs.ID) {
 			return // a declared wait_for: Syre wakes the session, the task stays open
 		}
 		status := protocol.TaskStatusCompleted
@@ -577,7 +577,7 @@ func (h *Hub) onAgentChatEvent(ctx context.Context, wc *workerConn, env protocol
 	if ev.Kind == protocol.EventSteerHeard {
 		// A note Syre delivered into the running turn reached the agent: stall handling
 		// only, never part of the transcript.
-		h.stallOnChatEvent(cs, ev)
+		h.stalls.OnChatEvent(cs, ev)
 		return
 	}
 	if el := ev.Elicitation; el != nil && el.ToolCall != nil {

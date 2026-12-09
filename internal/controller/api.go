@@ -35,6 +35,7 @@ import (
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/sshutil"
+	"github.com/BryanSant/syre/internal/stall"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/transferkey"
@@ -372,7 +373,7 @@ func (s *Server) handleGetFleet(w http.ResponseWriter, r *http.Request) {
 		"pause":              res.Pause,
 		"autopilot":          s.hub.AutopilotState(r.Context()),
 		"activity":           s.hub.activityList(),
-		"stalls":             s.hub.stallList(r.Context()),
+		"stalls":             s.hub.stalls.List(r.Context()),
 		"reviews":            reviews,
 		"directives":         directives,
 		"machine_groups":     s.hub.machineGroups(r.Context()),
@@ -709,7 +710,7 @@ type settingsResponse struct {
 	// RecoveryPolicy is the fleet default per-category failure recovery policy (SYR-8D5WZ).
 	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy,omitzero"`
 	// Stall is the stall handling ladder (docs/design/stall-handling.md).
-	Stall StallSettings `json:"stall"`
+	Stall stall.Settings `json:"stall"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own).
 	OrchestratorWorkerID string `json:"orchestrator_worker_id"`
 	// WorkspaceFolder is the fleet workspace folder as stored ("" until the user picks one).
@@ -784,7 +785,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		EpicAffinity:             parseEpicAffinity(saved[epicAffinitySetting]),
 		RoutingPolicy:            parseRoutingPolicy(saved[routingPolicySetting]),
 		RecoveryPolicy:           mergeRecoveryPolicies(parseRecoveryPolicy(saved[recoveryPolicySetting]), nil),
-		Stall:                    stallSettingsFrom(saved),
+		Stall:                    stall.SettingsFrom(saved),
 		OrchestratorPolicyWrites: s.hub.orchestratorPolicyWrites(ctx),
 		OverrideSelfApprove:      s.hub.overrideSelfApprove(ctx),
 		OrchestratorBackend:      store.ChatBackendAgent,

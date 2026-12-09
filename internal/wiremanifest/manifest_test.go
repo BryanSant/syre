@@ -71,6 +71,7 @@ var wirePackages = []string{
 	"runbook/runbookhttp",
 	"snapshot",
 	"snapshot/snapshothttp",
+	"stall",
 	"store",
 	"tracker",
 	"transfer/broker",

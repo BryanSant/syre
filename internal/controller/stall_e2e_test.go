@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/stall"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -23,7 +24,7 @@ import (
 
 // Stall handling end to end (docs/design/stall-handling.md): a real syred with the mock
 // engine, whose stall directives run real processes, so the CPU and I/O syred samples
-// are a real command's. The ladder runs in seconds (Hub.Stall).
+// are a real command's. The ladder runs in seconds (stall.Timings, on the test's stall clock).
 
 // startStallDaemon boots a real syred (mock engine) that reports progress often.
 func startStallDaemon(t *testing.T, cs *chatServer, workerID, root string) *worker.Daemon {
@@ -65,13 +66,6 @@ func startStallDaemon(t *testing.T, cs *chatServer, workerID, root string) *work
 	return d
 }
 
-// setStallTimings sets the ladder (seconds), also while sweeps run.
-func (h *Hub) setStallTimings(tm StallTimings) {
-	h.stalls.mu.Lock()
-	h.stalls.timings = tm
-	h.stalls.mu.Unlock()
-}
-
 // stallClock is the stall monitor's clock in a test: the wall clock moved ahead by what
 // the test skipped.
 type stallClock struct{ skew atomic.Int64 }
@@ -83,19 +77,17 @@ func (c *stallClock) now() time.Time { return time.Now().Add(time.Duration(c.ske
 func (c *stallClock) quietFor(cs *chatServer, d, step time.Duration) {
 	for skipped := time.Duration(0); skipped < d; skipped += step {
 		c.skew.Add(int64(step))
-		cs.h.stallSweep(context.Background())
+		cs.h.stalls.Sweep(context.Background())
 	}
 }
 
 // runStallLadder sets a ladder in seconds and sweeps it until the test ends; the
 // monitor reads the returned clock.
-func runStallLadder(t *testing.T, cs *chatServer, tm StallTimings) *stallClock {
+func runStallLadder(t *testing.T, cs *chatServer, tm stall.Timings) *stallClock {
 	t.Helper()
 	clock := &stallClock{}
-	cs.h.stalls.mu.Lock() // the hub's own sweeps read stallNow after taking this lock
 	cs.h.stallNow = clock.now
-	cs.h.stalls.timings = tm
-	cs.h.stalls.mu.Unlock()
+	cs.h.stalls.SetTimings(tm)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -107,7 +99,7 @@ func runStallLadder(t *testing.T, cs *chatServer, tm StallTimings) *stallClock {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				cs.h.stallSweep(ctx)
+				cs.h.stalls.Sweep(ctx)
 			}
 		}
 	}()
@@ -119,12 +111,8 @@ func runStallLadder(t *testing.T, cs *chatServer, tm StallTimings) *stallClock {
 }
 
 func (cs *chatServer) stallView(chatID string) protocol.SessionStall {
-	cs.h.stalls.mu.Lock()
-	defer cs.h.stalls.mu.Unlock()
-	if r := cs.h.stalls.recs[chatID]; r != nil {
-		return r.doc.View
-	}
-	return protocol.SessionStall{}
+	v, _ := cs.h.stalls.View(chatID)
+	return v
 }
 
 // chatTexts returns the chat's events of kind with their text.
@@ -182,7 +170,7 @@ func (cs *chatServer) stallState(t *testing.T, chatID string) string {
 func (cs *chatServer) ladderTrail(t *testing.T) string {
 	t.Helper()
 	var rows []store.AuditEvent
-	for _, a := range []string{AuditStallNote, AuditStallInterrupt, AuditStallOrchestrator, AuditStallEnd, AuditStallWait} {
+	for _, a := range []string{stall.AuditNote, stall.AuditInterrupt, stall.AuditOrchestrator, stall.AuditEnd, stall.AuditWait} {
 		rows = append(rows, cs.audits(t, a)...)
 	}
 	slices.SortFunc(rows, func(a, b store.AuditEvent) int { return cmp.Compare(a.ID, b.ID) })
@@ -211,7 +199,7 @@ func TestStallE2EBackgroundJobAfterTurnEnd(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	startStallDaemon(t, cs, "w-stall-job", "")
-	runStallLadder(t, cs, StallTimings{Quiet: 3 * time.Second, Interrupt: 30 * time.Second, SecondNote: time.Minute, ThirdNote: time.Minute})
+	runStallLadder(t, cs, stall.Timings{Quiet: 3 * time.Second, Interrupt: 30 * time.Second, SecondNote: time.Minute, ThirdNote: time.Minute})
 	chat := cs.createChat(t, map[string]any{"worker_id": "w-stall-job", "agent": "mock", "account_id": mockAccountID(t, cs, "w-stall-job"), "cwd": t.TempDir()})
 	cs.send(t, chat, "run the e2e suite in the background LEAVE_SILENT_JOB")
 
@@ -234,7 +222,7 @@ func TestStallE2EBackgroundJobAfterTurnEnd(t *testing.T) {
 	if v := cs.stallView(chat.ID); v.Notes != 0 || !v.InterruptedAt.IsZero() || !v.StalledAt.IsZero() {
 		t.Fatalf("after the session acted: %+v", v)
 	}
-	notes := cs.audits(t, AuditStallNote)
+	notes := cs.audits(t, stall.AuditNote)
 	if len(notes) != 1 || !strings.Contains(notes[0].MetaJSON, "new_turn") {
 		t.Fatalf("note audits = %+v", notes)
 	}
@@ -286,7 +274,7 @@ func TestStallE2EInertCommandIsInterrupted(t *testing.T) {
 	cs := newChatServer(t)
 	root := t.TempDir()
 	startStallDaemon(t, cs, "w-stall-inert", root)
-	runStallLadder(t, cs, StallTimings{Quiet: 3 * time.Second, Interrupt: 6 * time.Second, SecondNote: time.Minute, ThirdNote: time.Minute})
+	runStallLadder(t, cs, stall.Timings{Quiet: 3 * time.Second, Interrupt: 6 * time.Second, SecondNote: time.Minute, ThirdNote: time.Minute})
 	tk := stallIssue(t, cs, root, "Inert command", "Run the integration suite. HANG_INERT")
 	cs.h.SchedulePending(context.Background())
 
@@ -299,7 +287,7 @@ func TestStallE2EInertCommandIsInterrupted(t *testing.T) {
 	waitFor(t, 30*time.Second, "the foreground command classified inert", func() bool {
 		return cs.stallView(chat.ID).CommandState == protocol.CommandInert
 	})
-	waitFor(t, 30*time.Second, "the interrupt", func() bool { return len(cs.audits(t, AuditStallInterrupt)) == 1 })
+	waitFor(t, 30*time.Second, "the interrupt", func() bool { return len(cs.audits(t, stall.AuditInterrupt)) == 1 })
 	waitFor(t, 20*time.Second, "the note as a new turn", func() bool {
 		return hasText(cs.chatTexts(t, chat.ID, protocol.EventUserMessage), "Syre interrupted your turn")
 	})
@@ -310,10 +298,10 @@ func TestStallE2EInertCommandIsInterrupted(t *testing.T) {
 		cur, _ := cs.st.GetIssue(context.Background(), tk.ID)
 		return cur.Status == store.IssueStatusReview
 	})
-	if n := len(cs.audits(t, AuditStallInterrupt)); n != 1 {
+	if n := len(cs.audits(t, stall.AuditInterrupt)); n != 1 {
 		t.Fatalf("%d interrupts:%s", n, cs.ladderTrail(t))
 	}
-	if n := len(cs.audits(t, AuditStallEnd)); n != 0 {
+	if n := len(cs.audits(t, stall.AuditEnd)); n != 0 {
 		t.Fatalf("%d stalled endings", n)
 	}
 }
@@ -332,7 +320,7 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	// No step fires before the wait is declared, however long the run takes to get there
 	// (an MCP call on a loaded machine can take seconds): the claim is about the ladder
 	// during the declared wait, which runs in seconds from then on.
-	clock := runStallLadder(t, cs, StallTimings{Quiet: time.Hour, Interrupt: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour, Orchestrator: time.Hour, End: time.Hour})
+	clock := runStallLadder(t, cs, stall.Timings{Quiet: time.Hour, Interrupt: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour, Orchestrator: time.Hour, End: time.Hour})
 	tk := stallIssue(t, cs, root, "Wait for CI", "Push and wait for CI. DECLARE_WAIT_CI")
 	cs.h.SchedulePending(context.Background())
 
@@ -354,10 +342,10 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	waitFor(t, 30*time.Second, "the declaring turn ends", func() bool {
 		return len(cs.chatTexts(t, chat.ID, protocol.EventTurnEnd)) == 1
 	})
-	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second, Orchestrator: 2 * time.Second, End: 2 * time.Second})
+	cs.h.stalls.SetTimings(stall.Timings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second, Orchestrator: 2 * time.Second, End: 2 * time.Second})
 	// Quiet well past every threshold of the ladder: no note, no interrupt, the run open.
 	clock.quietFor(cs, time.Minute, 2*time.Second)
-	if n := len(cs.audits(t, AuditStallNote)) + len(cs.audits(t, AuditStallInterrupt)) + len(cs.audits(t, AuditStallOrchestrator)); n != 0 {
+	if n := len(cs.audits(t, stall.AuditNote)) + len(cs.audits(t, stall.AuditInterrupt)) + len(cs.audits(t, stall.AuditOrchestrator)); n != 0 {
 		t.Fatalf("%d ladder actions during a declared wait:%s", n, cs.ladderTrail(t))
 	}
 	cur, _ := cs.st.GetIssue(context.Background(), tk.ID)
@@ -375,8 +363,8 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 		return cur.Status == store.IssueStatusReview
 	})
 	// The wake is audited after it is delivered, so the woken run may finish first.
-	waitFor(t, 10*time.Second, "the wake audited", func() bool { return len(cs.audits(t, AuditStallWaitResolved)) > 0 })
-	if len(cs.audits(t, AuditStallWait)) != 1 || len(cs.audits(t, AuditStallWaitResolved)) != 1 {
+	waitFor(t, 10*time.Second, "the wake audited", func() bool { return len(cs.audits(t, stall.AuditWaitResolved)) > 0 })
+	if len(cs.audits(t, stall.AuditWait)) != 1 || len(cs.audits(t, stall.AuditWaitResolved)) != 1 {
 		t.Fatalf("the wait and its resolution must be audited once each:%s", cs.ladderTrail(t))
 	}
 }
@@ -390,7 +378,7 @@ func TestStallE2EAutomaticRunStalledAndRetriedWithLesson(t *testing.T) {
 	cs := newChatServer(t)
 	root := t.TempDir()
 	startStallDaemon(t, cs, "w-stall-end", root)
-	runStallLadder(t, cs, StallTimings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: time.Second, ThirdNote: time.Second, Orchestrator: time.Second, End: time.Second})
+	runStallLadder(t, cs, stall.Timings{Quiet: 2 * time.Second, Interrupt: 4 * time.Second, SecondNote: time.Second, ThirdNote: time.Second, Orchestrator: time.Second, End: time.Second})
 	tk := stallIssue(t, cs, root, "Poll forever", "Wait for the remote deploy. HANG_POLLING")
 	ctx := context.Background()
 	cs.h.SchedulePending(ctx)
@@ -409,13 +397,13 @@ func TestStallE2EAutomaticRunStalledAndRetriedWithLesson(t *testing.T) {
 		rows, _ := cs.st.ListAttempts(ctx, tk.ID, "")
 		return len(rows) > 0 && rows[0].FailureCategory == protocol.ErrKindStalled
 	})
-	if n := len(cs.audits(t, AuditStallInterrupt)); n != 0 {
+	if n := len(cs.audits(t, stall.AuditInterrupt)); n != 0 {
 		t.Fatalf("a polling command was interrupted (%d):%s", n, cs.ladderTrail(t))
 	}
-	if n := len(cs.audits(t, AuditStallOrchestrator)); n != 1 {
+	if n := len(cs.audits(t, stall.AuditOrchestrator)); n != 1 {
 		t.Fatalf("Orchestrator woken %d times, want once:%s", n, cs.ladderTrail(t))
 	}
-	if n := len(cs.audits(t, AuditStallNote)); n != 3 {
+	if n := len(cs.audits(t, stall.AuditNote)); n != 3 {
 		t.Fatalf("%d notes, want 3:%s", n, cs.ladderTrail(t))
 	}
 	rows, _ := cs.st.ListAttempts(ctx, tk.ID, "")
@@ -483,16 +471,14 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	// until the session has answered the first (its waiting_on call can take seconds on a
 	// loaded machine); from the declaration on, the ladder's notes run in seconds, and
 	// none goes out during the declared wait.
-	clock := runStallLadder(t, cs, StallTimings{Quiet: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour})
+	clock := runStallLadder(t, cs, stall.Timings{Quiet: time.Hour, SecondNote: time.Hour, ThirdNote: time.Hour})
 	chat := cs.createChat(t, map[string]any{"worker_id": "w-stall-decl", "agent": "mock", "account_id": mockAccountID(t, cs, "w-stall-decl"), "cwd": t.TempDir()})
 	cs.send(t, chat, "deploy and watch it LEAVE_SILENT_JOB DECLARE_ON_PROD")
 	waitFor(t, 30*time.Second, "the silent job reported", func() bool {
-		cs.h.stalls.mu.Lock()
-		defer cs.h.stalls.mu.Unlock()
-		r := cs.h.stalls.recs[chat.ID]
-		return r != nil && slices.ContainsFunc(r.progress.Jobs, unfinishedJob)
+		v := cs.stallView(chat.ID)
+		return v.Shape == protocol.StallBetweenTurns && v.Subject != ""
 	})
-	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, SecondNote: time.Hour, ThirdNote: time.Hour})
+	cs.h.stalls.SetTimings(stall.Timings{Quiet: 2 * time.Second, SecondNote: time.Hour, ThirdNote: time.Hour})
 	waitForState(t, 60*time.Second, "the declared wait", func() bool {
 		v := cs.stallView(chat.ID)
 		return v.State == protocol.StallDeclared && v.Wait != nil && v.Wait.Kind == protocol.WaitingOn
@@ -500,9 +486,9 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	if w := cs.stallView(chat.ID).Wait; w.Label() != "the release build" || w.Until.Sub(w.DeclaredAt) != time.Hour {
 		t.Fatalf("wait = %+v", w)
 	}
-	cs.h.setStallTimings(StallTimings{Quiet: 2 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second})
+	cs.h.stalls.SetTimings(stall.Timings{Quiet: 2 * time.Second, SecondNote: 2 * time.Second, ThirdNote: 2 * time.Second})
 	clock.quietFor(cs, time.Minute, 2*time.Second)
-	if n := len(cs.audits(t, AuditStallNote)); n != 1 {
+	if n := len(cs.audits(t, stall.AuditNote)); n != 1 {
 		t.Fatalf("%d notes, want 1 (none during the declared wait):%s", n, cs.ladderTrail(t))
 	}
 }

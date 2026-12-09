@@ -866,7 +866,7 @@ func (h *Hub) renewWorkerIssueLeases(ctx context.Context, workerID string, activ
 		var alive bool
 		if cs, err := h.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID); err == nil {
 			// A run Syre holds open for a declared wait_for lives while its machine does.
-			alive = activeChats[cs.ID] || h.stallHoldsRun(cs.ID)
+			alive = activeChats[cs.ID] || h.stalls.HoldsRun(cs.ID)
 		} else {
 			alive = activeTasks[tk.Lease.TaskID]
 		}
@@ -1036,7 +1036,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 			return
 		}
-		if ev.StopReason == protocol.StopCancelled && h.stallInterrupted(cs.ID, ev.TurnID) {
+		if ev.StopReason == protocol.StopCancelled && h.stalls.Interrupted(cs.ID, ev.TurnID) {
 			// Syre interrupted the turn (stall handling): the run goes on with its note.
 			return
 		}
@@ -1071,7 +1071,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			if cs.Status == protocol.ChatStatusAwaitingDecision {
 				return
 			}
-			if h.stallHoldsRun(cs.ID) {
+			if h.stalls.HoldsRun(cs.ID) {
 				// The session declared wait_for and ended its turn: Syre waits and wakes it,
 				// and the run (lease, slots) stays open meanwhile.
 				return

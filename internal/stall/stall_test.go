@@ -1,4 +1,4 @@
-package controller
+package stall
 
 import (
 	"context"
@@ -17,8 +17,8 @@ import (
 
 var stallT0 = time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 
-func testStallConfig() stallConfig {
-	return stallConfig{
+func testStallConfig() config {
+	return config{
 		quiet: 10 * time.Minute, interrupt: 30 * time.Minute, secondNote: 30 * time.Minute, thirdNote: 90 * time.Minute,
 		orchestrator: 30 * time.Minute, end: 30 * time.Minute, maxWait: 4 * time.Hour, noteUser: true,
 	}
@@ -27,21 +27,21 @@ func testStallConfig() stallConfig {
 // stallRun drives one record minute by minute and collects what it decided, by minute.
 type stallRun struct {
 	t    *testing.T
-	doc  stallDoc
-	in   stallInput
-	acts map[int][]stallAction
+	doc  doc
+	in   input
+	acts map[int][]action
 }
 
-func newStallRun(t *testing.T, in stallInput) *stallRun {
+func newStallRun(t *testing.T, in input) *stallRun {
 	in.cfg = testStallConfig()
 	in.canInterrupt = true
-	return &stallRun{t: t, in: in, acts: map[int][]stallAction{}}
+	return &stallRun{t: t, in: in, acts: map[int][]action{}}
 }
 
 // at runs the decision at minute m (progress and inputs as set).
-func (r *stallRun) at(m int) []stallAction {
+func (r *stallRun) at(m int) []action {
 	r.in.now = stallT0.Add(time.Duration(m) * time.Minute)
-	acts := stallDecide(&r.doc, r.in)
+	acts := decide(&r.doc, r.in)
 	if len(acts) > 0 {
 		r.acts[m] = append(r.acts[m], acts...)
 	}
@@ -60,7 +60,7 @@ func (r *stallRun) kinds() []string {
 	var out []string
 	for m := 0; m <= 24*60; m++ {
 		for _, a := range r.acts[m] {
-			name := map[stallActKind]string{actNote: "note", actInterrupt: "interrupt", actWake: "wake", actTell: "tell", actOrchestrator: "orchestrator", actEnd: "end"}[a.kind]
+			name := map[actKind]string{actNote: "note", actInterrupt: "interrupt", actWake: "wake", actTell: "tell", actOrchestrator: "orchestrator", actEnd: "end"}[a.kind]
 			if a.kind == actNote {
 				name += "/" + a.mode
 			}
@@ -89,7 +89,7 @@ func sameKinds(t *testing.T, got, want []string) {
 // as a new turn; then the widening notes, one Orchestrator wake and the stalled ending.
 func TestStallLadderAutomaticInertCommand(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+	r := newStallRun(t, input{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.at(0)
 	if r.doc.View.State != protocol.StallActive {
@@ -123,7 +123,7 @@ func TestStallLadderAutomaticInertCommand(t *testing.T) {
 // note and interrupt again at once).
 func TestStallInterruptGapIsNotANewSpell(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+	r := newStallRun(t, input{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.through(0, 30)
 	// The interrupted turn ended; Syre's note turn is queued (the hub claims its turn id
@@ -144,7 +144,7 @@ func TestStallInterruptGapIsNotANewSpell(t *testing.T) {
 // interrupt; three notes without progress wake the Orchestrator once, then it ends.
 func TestStallPollingCommandIsNeverInterrupted(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true, canSteer: true})
+	r := newStallRun(t, input{automatic: true, turnActive: true, canSteer: true})
 	for m := 0; m <= 300; m++ {
 		fg := inertCommand(stallT0)
 		fg.IOAt = stallT0.Add(time.Duration(m) * time.Minute) // I/O every minute
@@ -168,7 +168,7 @@ func TestStallPollingJudgedAsOfItsReport(t *testing.T) {
 	t.Parallel()
 	fg := inertCommand(stallT0)
 	fg.IOAt = stallT0.Add(29 * time.Minute)
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+	r := newStallRun(t, input{automatic: true, turnActive: true,
 		progress:   protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg},
 		reportedAt: stallT0.Add(29*time.Minute + 30*time.Second)})
 	r.through(0, 45)
@@ -180,7 +180,7 @@ func TestStallPollingJudgedAsOfItsReport(t *testing.T) {
 // A note steered into the turn and heard: no interrupt (the session heard the facts).
 func TestStallHeardNoteIsNotInterrupted(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true, canSteer: true,
+	r := newStallRun(t, input{automatic: true, turnActive: true, canSteer: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.through(0, 10)
 	r.doc.View.NoteHeard = true // EventSteerHeard
@@ -196,13 +196,13 @@ func TestStallHeardNoteIsNotInterrupted(t *testing.T) {
 // Orchestrator wake or an ending, however long it stays quiet.
 func TestStallUserSessionOnlyNotes(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: false, turnActive: true,
+	r := newStallRun(t, input{automatic: false, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.through(0, 24*60)
 	sameKinds(t, r.kinds(), []string{"10m0s:note/held", "40m0s:note/held", "2h10m0s:note/held"})
 
 	// Between turns with a silent background job: the notes are new messages.
-	r = newStallRun(t, stallInput{automatic: false, turnActive: false,
+	r = newStallRun(t, input{automatic: false, turnActive: false,
 		progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
 			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "npm run e2e", StartedAt: stallT0}}}})
 	r.through(0, 24*60)
@@ -212,7 +212,7 @@ func TestStallUserSessionOnlyNotes(t *testing.T) {
 	}
 
 	// Notes to the user's own sessions turned off: nothing is sent.
-	r = newStallRun(t, stallInput{automatic: false, turnActive: false,
+	r = newStallRun(t, input{automatic: false, turnActive: false,
 		progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
 			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "x"}}}})
 	r.in.cfg.noteUser = false
@@ -223,7 +223,7 @@ func TestStallUserSessionOnlyNotes(t *testing.T) {
 // Between turns with nothing left running, the session waits for the user: no ladder.
 func TestStallBetweenTurnsWithoutJobsWaitsForUser(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
+	r := newStallRun(t, input{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
 		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeIdle}}}})
 	r.through(0, 300)
 	if len(r.kinds()) != 0 || r.doc.View.State != protocol.StallWaitingUser {
@@ -235,7 +235,7 @@ func TestStallBetweenTurnsWithoutJobsWaitsForUser(t *testing.T) {
 // the ladder; I/O alone and the agent's answer to a note do not.
 func TestStallProgressResetsTheLadder(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+	r := newStallRun(t, input{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.through(0, 12)
 	if r.doc.View.Notes != 1 {
@@ -275,7 +275,7 @@ func TestStallProgressResetsTheLadder(t *testing.T) {
 func TestStallClockStopsWhilePaused(t *testing.T) {
 	t.Parallel()
 	for _, pause := range []string{"suspended", "offline", "question", "starting"} {
-		r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+		r := newStallRun(t, input{automatic: true, turnActive: true,
 			progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 		r.through(0, 5)
 		switch pause {
@@ -302,7 +302,7 @@ func TestStallClockStopsWhilePaused(t *testing.T) {
 // deadline that passes with no progress wakes the Orchestrator (automatic work).
 func TestStallDeclaredWaitSuppressesTheLadder(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+	r := newStallRun(t, input{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.at(0)
 	until := stallT0.Add(90 * time.Minute)
@@ -328,7 +328,7 @@ func TestStallDeclaredWaitSuppressesTheLadder(t *testing.T) {
 // resolves while the session still waits is told at once.
 func TestStallWaitResolutionWakesOrTells(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
+	r := newStallRun(t, input{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
 	r.at(0)
 	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
 		Condition: &protocol.WaitCondition{Kind: protocol.ConditionCIChecks, Repo: "r", PR: 12}}
@@ -343,7 +343,7 @@ func TestStallWaitResolutionWakesOrTells(t *testing.T) {
 		t.Fatal("woke twice")
 	}
 
-	r = newStallRun(t, stallInput{automatic: false, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
+	r = newStallRun(t, input{automatic: false, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
 	r.at(0)
 	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: "CI", DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
 		Condition: &protocol.WaitCondition{Kind: protocol.ConditionIssue, Issue: "i7", Status: "done"}}
@@ -357,14 +357,14 @@ func TestStallWaitResolutionWakesOrTells(t *testing.T) {
 // A silent agent with no command running counts as inert (nothing survives to wait on).
 func TestStallSilentAgentIsInterrupted(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
+	r := newStallRun(t, input{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
 	r.through(0, 31)
 	sameKinds(t, r.kinds(), []string{"10m0s:note/held", "30m0s:interrupt"})
 	if r.doc.View.Subject != "the agent" {
 		t.Fatalf("subject = %q", r.doc.View.Subject)
 	}
 	// Unknown I/O (the OS does not say) is never treated as inert.
-	r = newStallRun(t, stallInput{automatic: true, turnActive: true})
+	r = newStallRun(t, input{automatic: true, turnActive: true})
 	fg := inertCommand(stallT0)
 	fg.IOKnown = false
 	r.in.progress = protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}
@@ -377,7 +377,7 @@ func TestStallExitedCommandFacts(t *testing.T) {
 	t.Parallel()
 	fg := inertCommand(stallT0)
 	fg.ExitedAt = stallT0.Add(2 * time.Minute)
-	r := newStallRun(t, stallInput{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}})
+	r := newStallRun(t, input{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}})
 	r.through(0, 10)
 	if v := r.doc.View; v.CommandState != protocol.CommandInert || !strings.Contains(v.Facts, "its process exited at") {
 		t.Fatalf("view = %+v", v)
@@ -387,14 +387,14 @@ func TestStallExitedCommandFacts(t *testing.T) {
 // The record and its view round-trip through JSON (the store and the browsers).
 func TestStallDocJSON(t *testing.T) {
 	t.Parallel()
-	d := stallDoc{View: protocol.SessionStall{ChatID: "c1", State: protocol.StallQuiet, Quiet: 3 * time.Second,
+	d := doc{View: protocol.SessionStall{ChatID: "c1", State: protocol.StallQuiet, Quiet: 3 * time.Second,
 		Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0}}, PausedFor: time.Second, NoteQ: time.Minute,
 		OrchQ: time.Minute, WaitedFor: time.Hour, WaitGrant: time.Hour}
 	raw, err := d.encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := decodeStallDoc(raw)
+	back, err := decodeDoc(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +410,7 @@ func TestStallDocJSON(t *testing.T) {
 // heartbeat at the next note still reports the previous answer's stream.
 func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
 	t.Parallel()
-	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
+	r := newStallRun(t, input{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
 		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "x"}}}})
 	answer := func(m int) {
 		// Syre's note turn at m: the agent answers within the minute, the turn ends.
@@ -436,39 +436,39 @@ func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
 func TestStallTurnClockStartsWhenItsSessionIsReady(t *testing.T) {
 	t.Parallel()
 	now := stallT0
-	h := &Hub{stallNow: func() time.Time { return now }}
+	s := New(Deps{Now: func() time.Time { return now }})
 	cs := store.ChatSession{ID: "c1", Backend: store.ChatBackendAgent}
 	starting := func() bool {
-		h.stalls.mu.Lock()
-		defer h.stalls.mu.Unlock()
-		return h.stalls.recs["c1"].startTurn != ""
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.recs["c1"].startTurn != ""
 	}
 	floor := func() time.Time {
-		h.stalls.mu.Lock()
-		defer h.stalls.mu.Unlock()
-		return h.stalls.recs["c1"].doc.Floor
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.recs["c1"].doc.Floor
 	}
 
-	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t1"})
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t1"})
 	if !starting() || !floor().Equal(stallT0) {
 		t.Fatalf("after the message: starting %v floor %v", starting(), floor())
 	}
 	now = stallT0.Add(3 * time.Minute)
-	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSessionReady, TurnID: "t1"})
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSessionReady, TurnID: "t1"})
 	if starting() || !floor().Equal(now) {
 		t.Fatalf("after its session is ready: starting %v floor %v, want the clock to start at %v", starting(), floor(), now)
 	}
 
 	// The ready first, then the message: the session is ready already.
-	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSessionReady, TurnID: "t2"})
-	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t2"})
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSessionReady, TurnID: "t2"})
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t2"})
 	if starting() {
 		t.Fatal("a turn whose session reported ready first is starting")
 	}
 
 	// A turn that fails before its session is ready.
-	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t3"})
-	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: "t3"})
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t3"})
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: "t3"})
 	if starting() {
 		t.Fatal("a turn that ended before its session was ready still holds the clock")
 	}
@@ -478,20 +478,20 @@ func TestStallTurnClockStartsWhenItsSessionIsReady(t *testing.T) {
 // the heartbeat's own delay: a report that arrived late says nothing happened later.
 func TestStallProgressMovesBySkewNotDelay(t *testing.T) {
 	t.Parallel()
-	h := &Hub{}
+	s := New(Deps{})
 	stream := stallT0.Add(-time.Second)
 	report := func() []protocol.SessionProgress {
 		return []protocol.SessionProgress{{ChatID: "c1", StreamAt: stream}}
 	}
 	// Same clock, sampled at T0 and delivered three seconds later: its times stay, and
 	// its commands are judged as of T0.
-	h.stallOnProgress(t.Context(), report(), 0, stallT0, stallT0.Add(3*time.Second))
-	if r := h.stalls.recs["c1"]; !r.progress.StreamAt.Equal(stream) || !r.progressAt.Equal(stallT0) {
+	s.onProgress(t.Context(), report(), 0, stallT0, stallT0.Add(3*time.Second))
+	if r := s.recs["c1"]; !r.progress.StreamAt.Equal(stream) || !r.progressAt.Equal(stallT0) {
 		t.Fatalf("a late heartbeat: stream %v judged as of %v, want %v as of %v", r.progress.StreamAt, r.progressAt, stream, stallT0)
 	}
 	// A machine ten minutes fast, its heartbeat sampled at T0 on the hub's clock.
-	h.stallOnProgress(t.Context(), report(), 10*time.Minute, stallT0.Add(10*time.Minute), stallT0.Add(time.Second))
-	if r := h.stalls.recs["c1"]; !r.progress.StreamAt.Equal(stream.Add(-10*time.Minute)) || !r.progressAt.Equal(stallT0) {
+	s.onProgress(t.Context(), report(), 10*time.Minute, stallT0.Add(10*time.Minute), stallT0.Add(time.Second))
+	if r := s.recs["c1"]; !r.progress.StreamAt.Equal(stream.Add(-10*time.Minute)) || !r.progressAt.Equal(stallT0) {
 		t.Fatalf("a fast machine: stream %v judged as of %v, want %v as of %v", r.progress.StreamAt, r.progressAt, stream.Add(-10*time.Minute), stallT0)
 	}
 }
@@ -501,7 +501,7 @@ func TestStallProgressMovesBySkewNotDelay(t *testing.T) {
 func TestStallWakeWaitsForAReachableSession(t *testing.T) {
 	t.Parallel()
 	for _, cut := range []string{"offline", "suspended"} {
-		r := newStallRun(t, stallInput{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
+		r := newStallRun(t, input{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
 		r.at(0)
 		r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
 			ResolvedAt: stallT0.Add(5 * time.Minute), Outcome: protocol.WaitMet, Detail: "it is 12:05",
@@ -522,16 +522,16 @@ func TestStallWakeWaitsForAReachableSession(t *testing.T) {
 // since is left alone.
 func TestStallUntellRetriesOnlyTheSameWait(t *testing.T) {
 	t.Parallel()
-	h := &Hub{}
+	s := New(Deps{})
 	w := &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Told: true}
-	h.stalls.mu.Lock()
-	h.stallRecLocked("c1").doc.View.Wait = w
-	h.stalls.mu.Unlock()
-	h.stallUntell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0.Add(-time.Minute)})
+	s.mu.Lock()
+	s.recLocked("c1").doc.View.Wait = w
+	s.mu.Unlock()
+	s.untell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0.Add(-time.Minute)})
 	if !w.Told {
 		t.Fatal("untold a newer wait")
 	}
-	h.stallUntell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0})
+	s.untell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0})
 	if w.Told {
 		t.Fatal("the undelivered wake stays told")
 	}
@@ -541,7 +541,7 @@ func TestStallUntellRetriesOnlyTheSameWait(t *testing.T) {
 // lock) does not change a view being marshalled outside it.
 func TestStallSnapshotSharesNoWait(t *testing.T) {
 	t.Parallel()
-	d := stallDoc{View: protocol.SessionStall{ChatID: "c1", Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0,
+	d := doc{View: protocol.SessionStall{ChatID: "c1", Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0,
 		Condition:  &protocol.WaitCondition{Kind: protocol.ConditionJob, Job: "make"},
 		Extensions: []protocol.WaitExtension{{At: stallT0, Until: stallT0}}}}}
 	v := d.snapshot()
@@ -563,14 +563,14 @@ func (chatReadFails) GetChatSession(context.Context, string) (store.ChatSession,
 // gone is forgotten.
 func TestStallStepKeepsTheRecordOnAReadError(t *testing.T) {
 	t.Parallel()
-	h := &Hub{store: chatReadFails{}, logger: slog.New(slog.DiscardHandler)}
-	h.stalls.mu.Lock()
-	h.stallRecLocked("c1").doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(time.Hour)}
-	h.stalls.mu.Unlock()
-	h.stallStep(context.Background(), "c1", testStallConfig())
-	h.stalls.mu.Lock()
-	defer h.stalls.mu.Unlock()
-	if r := h.stalls.recs["c1"]; r == nil || r.doc.View.Wait == nil {
+	s := New(Deps{Store: chatReadFails{}, Logger: slog.New(slog.DiscardHandler)})
+	s.mu.Lock()
+	s.recLocked("c1").doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(time.Hour)}
+	s.mu.Unlock()
+	s.step(context.Background(), "c1", testStallConfig())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.recs["c1"]; r == nil || r.doc.View.Wait == nil {
 		t.Fatal("a transient read error forgot the chat's declared wait")
 	}
 }

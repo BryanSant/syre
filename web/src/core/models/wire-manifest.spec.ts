@@ -123,6 +123,7 @@ const GO_NAME: Record<string, string | null> = {
   SnapshotDiff: 'snapshot.DiffView',
   SnapshotFile: 'snapshot.FileView',
   SshKey: 'githost.SSHKey',
+  StallSettings: 'stall.Settings',
   StepReport: 'protocol.RunbookStepReport',
   TaskActionResult: 'fleetapi.ActionResult',
   TaskCheckout: 'store.TaskCheckout',

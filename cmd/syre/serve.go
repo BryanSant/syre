@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/setup"
+	"github.com/BryanSant/syre/internal/stall"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
@@ -80,7 +81,7 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	}
 	var bg sync.WaitGroup
 	bg.Go(srv.PruneRemoteCopies) // read-only copies of other machines' files, after 7 days
-	if v := os.Getenv(controller.StallMinuteEnv); v != "" {
+	if v := os.Getenv(stall.MinuteEnv); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			srv.Hub().StallMinute = d
 		}

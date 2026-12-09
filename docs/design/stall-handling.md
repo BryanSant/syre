@@ -13,7 +13,7 @@ that waits legitimately (a CI run, a remote service) says so, and is left alone.
 Everything here is detected, timed and decided by `syred` and hub code on a wall clock
 (AGENTS.md, Deterministic Over Prompted). No model is asked whether a session is stuck, and
 Syre never reads an agent's prose to decide anything. There is one quiet-turn detector, in
-the hub (`internal/controller/stall*.go`); the chat engines' own 10-minute watchdogs and
+the hub (`internal/stall`, wired in by `internal/controller/wire_stall.go`); the chat engines' own 10-minute watchdogs and
 the hub code that ignored their `timeout` errors are gone.
 
 ## What each engine can do
