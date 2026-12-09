@@ -608,28 +608,11 @@ export function WorkView() {
     },
   );
 
-  // Automatically remove any terminal tab whose shell has exited.
+  // WorkspaceRoot closes the tab of a shell that exited; a pending "end it?" for it goes too.
   createEffect(
-    () => app.work.byId(),
-    (byId) => {
-      const exited = app.workTabs.tabs().filter((t) => {
-        if (t.kind === 'file') return false;
-        const it = byId[t.id];
-        return !!it && it.sessionKind === 'terminal' && !it.live;
-      });
-      if (exited.length === 0) return;
-      const active = activeId();
-      let activeExited = false;
-      for (const t of exited) {
-        if (t.kind === 'file') continue;
-        if (confirmClose()?.id === t.id) setConfirmClose(null);
-        if (t.id === active) {
-          activeExited = true;
-          continue;
-        }
-        app.workTabs.closeTab(t.id);
-      }
-      if (activeExited) closeTab(active);
+    () => ({ pending: confirmClose()?.id, ids: app.workTabs.ids() }),
+    ({ pending, ids }) => {
+      if (pending && !ids.includes(pending)) setConfirmClose(null);
     },
   );
 
@@ -676,7 +659,7 @@ export function WorkView() {
     },
   );
 
-  // Prune tabs whose session is gone or whose terminal has exited once everything has loaded.
+  // Prune tabs whose session is gone once everything has loaded (WorkspaceRoot closes exited shells).
   createEffect(
     () => ({
       loaded: app.ui.workLoaded(),
@@ -686,11 +669,7 @@ export function WorkView() {
     ({ loaded, byId, chats }) => {
       if (!loaded) return;
       if (Object.keys(byId).length === 0) return;
-      app.workTabs.prune((id) => {
-        const it = byId[id];
-        if (it) return !(it.sessionKind === 'terminal' && !it.live);
-        return chats.some((c) => c.id === id);
-      });
+      app.workTabs.prune((id) => !!byId[id] || chats.some((c) => c.id === id));
     },
   );
 
