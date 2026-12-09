@@ -983,6 +983,25 @@ func (h *Hub) claimDelivery(ctx context.Context, id, how string) (store.Question
 	return q, true
 }
 
+// unclaimDelivery undoes claimDelivery(how) after the send it was claimed for failed, so
+// the answer is delivered later (as a note) instead of shown delivered and lost.
+func (h *Hub) unclaimDelivery(ctx context.Context, id, how string) (store.Question, bool) {
+	h.questions.mu.Lock()
+	defer h.questions.mu.Unlock()
+	q, err := h.store.GetQuestion(ctx, id)
+	if err != nil || q.Answer == nil || q.Answer.DeliveredAt == nil || q.Answer.Delivery != how {
+		return q, false
+	}
+	q.Answer.Delivery, q.Answer.DeliveredAt = "", nil
+	if q.Delegation != nil && q.Delegation.State == store.DelegationDelivered && isAutoActor(q.Answer.By.Actor) {
+		q.Delegation.State = store.DelegationDecided
+	}
+	if err := h.store.UpdateQuestion(ctx, q); err != nil {
+		return q, false
+	}
+	return q, true
+}
+
 // --- answering --------------------------------------------------------------------------
 
 // errQuestionClosed is returned when answering a question that no longer waits.
@@ -1103,19 +1122,24 @@ func (h *Hub) deliverAnswer(ctx context.Context, q store.Question) {
 	}
 	switch q.Source {
 	case store.QuestionSourceElicitation:
-		cur, ok := h.claimDelivery(ctx, q.ID, store.DeliveryWorker)
-		if !ok {
-			return
-		}
-		cs, err := h.store.GetChatSession(ctx, cur.ChatID)
+		cs, err := h.store.GetChatSession(ctx, q.ChatID)
 		if err != nil {
 			return
 		}
 		wc := h.workerConnFor(cs.WorkerID)
-		if wc == nil || !h.sendWorkerJSON(wc, protocol.MsgAgentChatRespond, protocol.AgentChatRespond{
+		if wc == nil {
+			h.logger.Warn("could not forward an answer to the worker: not connected", "question", q.SID)
+			return
+		}
+		cur, ok := h.claimDelivery(ctx, q.ID, store.DeliveryWorker)
+		if !ok {
+			return
+		}
+		if !h.sendWorkerJSON(wc, protocol.MsgAgentChatRespond, protocol.AgentChatRespond{
 			ChatID: cs.ID, ElicitationID: cur.ElicitationID, OptionID: cur.Answer.OptionID, Text: cur.Answer.Text,
 		}) {
 			h.logger.Warn("could not forward an answer to the worker", "question", cur.SID)
+			h.unclaimDelivery(ctx, cur.ID, store.DeliveryWorker)
 		}
 		return
 	case store.QuestionSourceProse:
@@ -1201,7 +1225,9 @@ func (h *Hub) takeAnswerNotes(ctx context.Context, chatID string) string {
 	sort.Slice(qs, func(i, j int) bool { return qs[i].CreatedAt.Before(qs[j].CreatedAt) })
 	var lines []string
 	for _, q := range qs {
-		if q.Source != store.QuestionSourceAskUser && (q.Answer == nil || !q.Answer.Correction) {
+		// ask_user and prose answers go as notes; an agent's own prompt (elicitation) only
+		// takes its answer while it waits, so only a correction of one is told later.
+		if q.Source == store.QuestionSourceElicitation && (q.Answer == nil || !q.Answer.Correction) {
 			continue
 		}
 		cur, ok := h.claimDelivery(ctx, q.ID, store.DeliveryNote)

@@ -739,19 +739,20 @@ func (h *Hub) dismissQuestion(ctx context.Context, id string) (store.Question, e
 }
 
 // deliverProseAnswer sends an answered prose question's reply as a normal user turn in its
-// chat (with any side-conversation summary prepended).
+// chat (with any side-conversation summary prepended). The answer is only marked delivered
+// once the turn went out: when the machine is offline or the send fails it stays
+// undelivered and goes as a note with the chat's next prompt.
 func (h *Hub) deliverProseAnswer(ctx context.Context, q store.Question) {
-	cur, ok := h.claimDelivery(ctx, q.ID, store.DeliveryChat)
-	if !ok {
-		return
-	}
-	h.broadcastQuestion(ctx, cur)
-	cs, err := h.store.GetChatSession(ctx, cur.ChatID)
+	cs, err := h.store.GetChatSession(ctx, q.ChatID)
 	if err != nil {
 		return
 	}
 	if h.workerConnFor(cs.WorkerID) == nil {
-		h.logger.Warn("could not deliver prose question answer: worker not connected", "question", cur.SID)
+		h.logger.Warn("prose question answer waits for the chat's next prompt: worker not connected", "question", q.SID)
+		return
+	}
+	cur, ok := h.claimDelivery(ctx, q.ID, store.DeliveryChat)
+	if !ok {
 		return
 	}
 	content := proseAnswerMessage(cur)
@@ -760,8 +761,13 @@ func (h *Hub) deliverProseAnswer(ctx context.Context, q store.Question) {
 	}
 	dctx := withCause(ctx, cur.Answer.By)
 	if err := h.sendAgentChat(dctx, cs, chatSendRequest{SessionID: cs.ID, Content: content}); err != nil {
-		h.logger.Warn("prose question answer delivery failed", "question", cur.SID, "chat_id", cs.ID, "err", err)
+		h.logger.Warn("prose question answer delivery failed; it goes with the chat's next prompt", "question", cur.SID, "chat_id", cs.ID, "err", err)
+		if back, ok := h.unclaimDelivery(ctx, cur.ID, store.DeliveryChat); ok {
+			h.broadcastQuestion(ctx, back)
+		}
+		return
 	}
+	h.broadcastQuestion(ctx, cur)
 }
 
 func proseAnswerMessage(q store.Question) string {

@@ -453,3 +453,39 @@ func TestProseQuestionLifecycle(t *testing.T) {
 		t.Fatalf("active ask_user after user message: status=%q, want open", got.Status)
 	}
 }
+
+// A prose question answered while its machine is offline is not shown delivered: the
+// answer goes to the chat as a note once the machine is back.
+func TestProseAnswerWhileOfflineGoesWhenTheMachineIsBack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "worker-prose-off", "prose-off", claudeAccount("claude", true))
+	chat := cs.createChat(t, map[string]any{"title": "prose offline"})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "t1", Text: "Should I continue?"}, emitOpts{})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "t1", StopReason: "end_turn"}, emitOpts{})
+	qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []string{store.QuestionOpen}})
+	if len(qs) != 1 || qs[0].Source != store.QuestionSourceProse {
+		t.Fatalf("prose questions %+v", qs)
+	}
+	w.close()
+	waitFor(t, 3*time.Second, "the machine offline", func() bool { return cs.h.workerConnFor(chat.WorkerID) == nil })
+
+	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+qs[0].ID+"/answer", map[string]any{"text": "Yes, continue"})
+	if code != http.StatusOK {
+		t.Fatalf("answer: %d %s", code, raw)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qs[0].ID); got.Status != store.QuestionAnswered || got.Answer == nil || got.Answer.DeliveredAt != nil {
+		t.Fatalf("the answer while offline %+v", got.Answer)
+	}
+
+	// The chat goes idle again once its machine is back, and the answer goes to it then.
+	w = cs.connectAgentWorker(t, "worker-prose-off", "prose-off", claudeAccount("claude", true))
+	p, err := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 5*time.Second))
+	if err != nil || !strings.Contains(p.Text, "Yes, continue") {
+		t.Fatalf("the next prompt %q (err %v)", p.Text, err)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qs[0].ID); got.Answer == nil || got.Answer.DeliveredAt == nil || got.Answer.Delivery != store.DeliveryNote {
+		t.Fatalf("the answer after the next prompt %+v", got.Answer)
+	}
+}
