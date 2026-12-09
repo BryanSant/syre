@@ -523,8 +523,8 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 class={[
                   'inline-flex items-center gap-1 rounded-full px-2 py-0.5 fs-10.5 font-medium',
                   {
-                    'bg-[#69b879]/15 text-[#8fd49d]': props.worker.status === 'online',
-                    'bg-[#2a2c34] text-[#8e9098]': props.worker.status !== 'online',
+                    'bg-[var(--sy-green-soft)] text-[var(--sy-green)]': props.worker.status === 'online',
+                    'bg-[var(--sy-surface-1)] text-[var(--sy-text-muted)]': props.worker.status !== 'online',
                   },
                 ]}
               >
@@ -532,8 +532,8 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                   class={[
                     'h-1.5 w-1.5 rounded-full',
                     {
-                      'bg-[#69b879]': props.worker.status === 'online',
-                      'bg-[#686a72]': props.worker.status !== 'online',
+                      'bg-[var(--sy-green)]': props.worker.status === 'online',
+                      'bg-[var(--sy-text-muted)]': props.worker.status !== 'online',
                     },
                   ]}
                 />
@@ -590,8 +590,8 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
             class={[
               'font-mono-ide mt-0.5 font-medium',
               {
-                'text-[#d9a043]': props.worker.permission_mode === 'full_access',
-                'text-[#8fd49d]': props.worker.permission_mode !== 'full_access',
+                'text-[var(--sy-amber)]': props.worker.permission_mode === 'full_access',
+                'text-[var(--sy-green)]': props.worker.permission_mode !== 'full_access',
               },
             ]}
           >
@@ -626,7 +626,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
               type="button"
               onClick={() => void copyMachineLink()}
               data-testid="copy-machine-link"
-              class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
+              class="inline-flex items-center gap-1 rounded bg-[var(--sy-surface-1)] hover:bg-[var(--sy-raised)] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
             >
               <Icon name={copiedLink() ? 'check' : 'link'} size={10} />
               <span>{copiedLink() ? 'Copied' : 'Copy link'}</span>
@@ -635,7 +635,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
           <button
             type="button"
             onClick={() => void copyWorkerId()}
-            class="inline-flex items-center gap-1 rounded bg-[#22242b] hover:bg-[#2b2e37] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
+            class="inline-flex items-center gap-1 rounded bg-[var(--sy-surface-1)] hover:bg-[var(--sy-raised)] px-2 py-0.5 fs-10.5 text-[var(--sy-text)] transition cursor-pointer"
           >
             <Icon name="copy" size={10} />
             <span>{copiedId() ? 'Copied' : 'Copy'}</span>
@@ -666,7 +666,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
               {(b) => (
                 <span
                   class="rounded-full px-2 py-0.5 fs-10.5 font-medium"
-                  style={{ color: '#9ec5ff', 'box-shadow': 'inset 0 0 0 1px var(--sy-blue)' }}
+                  style={{ color: 'var(--sy-blue)', 'box-shadow': 'inset 0 0 0 1px var(--sy-blue)' }}
                   data-badge="DIRECTIVE"
                   data-testid="directive-badge"
                 >
@@ -739,11 +739,11 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
             class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] border border-[var(--sy-red)]/40 bg-[var(--sy-red-soft)] px-3 py-2 fs-12"
             data-testid="machine-stop-confirm-panel"
           >
-            <span class="text-[#f6c0c0]">
+            <span class="text-[var(--sy-red)]">
               Stop every managed session on <strong>{props.worker.name}</strong>?
             </span>
             <div class="flex items-center gap-2">
-              <label class="flex items-center gap-1.5 text-[#f6c0c0]">
+              <label class="flex items-center gap-1.5 text-[var(--sy-red)]">
                 <span>Grace</span>
                 <select
                   class="sy-field sy-field-sm"
@@ -965,7 +965,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
               <For each={workspaceRoots()}>
                 {(root) => (
                   <span
-                    class="inline-flex items-center gap-1 rounded bg-[#22242b] px-2 py-0.5 font-mono-ide fs-10.5 text-[var(--sy-text)]"
+                    class="inline-flex items-center gap-1 rounded bg-[var(--sy-surface-1)] px-2 py-0.5 font-mono-ide fs-10.5 text-[var(--sy-text)]"
                     data-testid="workspace-root-chip"
                   >
                     <span>{root}</span>
@@ -1209,7 +1209,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
         <Show when={versionMismatch()}>
           <Tooltip text={mismatchText()}>
             <span
-              class="inline-flex items-center gap-1 rounded-full bg-[#d9a043]/15 px-2 py-0.5 fs-10.5 font-medium text-[#e6b566] shrink-0"
+              class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 fs-10.5 font-medium text-[var(--sy-amber)] shrink-0"
               data-testid="worker-version-mismatch"
             >
               Differs from hub {app.fleet.controllerVersion()}
@@ -1234,7 +1234,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
             <Tooltip text="Liveness and transfer grants are corrected for it, but logs and other deadlines are not: fix this machine's time sync (NTP, or w32time on Windows)">
               <span
                 role="alert"
-                class="inline-flex items-center gap-1 rounded-full bg-[#d9a043]/15 px-2 py-0.5 fs-10.5 font-medium text-[#e6b566] shrink-0"
+                class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-amber-soft)] px-2 py-0.5 fs-10.5 font-medium text-[var(--sy-amber)] shrink-0"
                 data-testid="worker-clock-skew-warn"
               >
                 Fix time sync
@@ -1428,7 +1428,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
               <div class="flex flex-wrap gap-1 pt-1">
                 <For each={toolEntries()}>
                   {(entry) => (
-                    <span class="rounded bg-[#1e2027] px-1.5 py-0.5 fs-10 font-mono-ide text-[var(--sy-text-secondary)]">
+                    <span class="rounded bg-[var(--sy-surface-well)] px-1.5 py-0.5 fs-10 font-mono-ide text-[var(--sy-text-secondary)]">
                       {entry.name}
                       <Show when={entry.version}>
                         {(v) => <span class="text-[var(--sy-text-muted)]"> {v()}</span>}
@@ -1507,7 +1507,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
           </Show>
           <Show when={shellError()}>
             {(err) => (
-              <div role="alert" class="fs-11 text-[#fca5a5]">
+              <div role="alert" class="fs-11 text-[var(--sy-red)]">
                 {err()}
               </div>
             )}
@@ -1583,12 +1583,12 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
           </div>
         }
       >
-        <div class="rounded-lg bg-[#e05d5d]/10 p-3.5 space-y-3">
+        <div class="rounded-lg bg-[var(--sy-red-soft)] p-3.5 space-y-3">
           <div class="space-y-1">
-            <div class="fs-12.5 font-semibold text-[#f5b4b4]">
+            <div class="fs-12.5 font-semibold text-[var(--sy-red)]">
               Are you sure you want to remove &quot;{props.worker.name}&quot;?
             </div>
-            <p class="m-0 fs-11.5 text-[#e6b8b8]/85 leading-relaxed">
+            <p class="m-0 fs-11.5 text-[var(--sy-text-secondary)] leading-relaxed">
               This uninstalls its <code class="font-mono-ide">syred</code> daemon (its service, and
               the agent hooks unless another syred on the same account still uses them) and removes
               its saved spaces and repo links. Task history is preserved. The result appears in the
@@ -1596,7 +1596,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
             </p>
           </div>
           <Show when={removeError()}>
-            {(err) => <div class="fs-11.5 text-[#fca5a5]">{err()}</div>}
+            {(err) => <div class="fs-11.5 text-[var(--sy-red)]">{err()}</div>}
           </Show>
           <div class="flex items-center justify-end gap-2">
             <button
@@ -1611,7 +1611,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
               type="button"
               onClick={() => void confirmDeleteMachine()}
               disabled={removing()}
-              class="rounded-md bg-[#c94a4a] hover:bg-[#d85555] disabled:opacity-50 px-3.5 py-1.5 fs-11.5 font-medium text-white transition cursor-pointer"
+              class="rounded-md bg-[var(--sy-red)] hover:opacity-90 disabled:opacity-50 px-3.5 py-1.5 fs-11.5 font-medium text-white transition cursor-pointer"
             >
               {removing() ? 'Removing...' : 'Yes, Remove Machine'}
             </button>

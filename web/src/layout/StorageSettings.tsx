@@ -400,7 +400,7 @@ export function StorageSettings() {
 
               <div class="pt-1" data-testid="storage-retention-text">
                 <div class="mb-1 fs-11 text-[var(--sy-text-muted)]">What is kept</div>
-                <ul class="m-0 space-y-1 pl-4 list-disc marker:text-[#5b5e66]">
+                <ul class="m-0 space-y-1 pl-4 list-disc marker:text-[var(--sy-text-muted)]">
                   <For each={d().retention_text}>
                     {(line) => <li class="fs-12 leading-relaxed text-[var(--sy-text)]">{line}</li>}
                   </For>
@@ -456,7 +456,7 @@ export function StorageSettings() {
                     </button>
                     <Show when={savedNote()}>
                       {(msg) => (
-                        <span class="fs-11 text-[#9ece6a]" role="status">
+                        <span class="fs-11 text-[var(--sy-green)]" role="status">
                           {msg()}
                         </span>
                       )}

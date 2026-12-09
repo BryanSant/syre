@@ -713,7 +713,7 @@ export function SettingsModal(props: SettingsModalProps) {
                     max="20"
                     value={chatFontSize()}
                     onInput={(e) => setChatFontSize(Number(e.currentTarget.value))}
-                    class="w-full accent-[#4a668a] mt-2"
+                    class="w-full accent-[var(--sy-blue)] mt-2"
                   />
                 </div>
 
@@ -732,7 +732,7 @@ export function SettingsModal(props: SettingsModalProps) {
                     max="18"
                     value={fontSize()}
                     onInput={(e) => setFontSize(Number(e.currentTarget.value))}
-                    class="w-full accent-[#4a668a] mt-2"
+                    class="w-full accent-[var(--sy-blue)] mt-2"
                   />
                 </div>
               </div>
@@ -744,7 +744,7 @@ export function SettingsModal(props: SettingsModalProps) {
                     name="notifySound"
                     checked={notifySound()}
                     onChange={(e) => setNotifySound(e.currentTarget.checked)}
-                    class="accent-[#4a668a]"
+                    class="accent-[var(--sy-blue)]"
                   />
                   <span>Subtle sound alerts</span>
                 </label>
@@ -754,7 +754,7 @@ export function SettingsModal(props: SettingsModalProps) {
                     name="notifyDesktop"
                     checked={notifyDesktop()}
                     onChange={(e) => onToggleDesktop(e.currentTarget.checked)}
-                    class="accent-[#4a668a]"
+                    class="accent-[var(--sy-blue)]"
                   />
                   <span>Desktop notifications</span>
                 </label>
@@ -1158,11 +1158,11 @@ export function SettingsModal(props: SettingsModalProps) {
                     </label>
                     <Show when={apiKeySet()}>
                       <span class="inline-flex items-center gap-2 fs-10">
-                        <span class="text-[#69b879]">● Configured</span>
+                        <span class="text-[var(--sy-green)]">● Configured</span>
                         <button
                           type="button"
                           onClick={clearKey}
-                          class="text-[var(--sy-text-muted)] hover:text-[#f09595] underline cursor-pointer"
+                          class="text-[var(--sy-text-muted)] hover:text-[var(--sy-red)] underline cursor-pointer"
                         >
                           Clear
                         </button>
@@ -1225,11 +1225,11 @@ export function SettingsModal(props: SettingsModalProps) {
         <div class="shrink-0 space-y-2 border-t border-[var(--sy-hairline)] px-6 py-3">
           <Show when={error()}>
             {(err) => (
-              <div class="rounded-md bg-[#e05d5d]/10 px-3 py-2.5 text-[var(--sy-red)]">{err()}</div>
+              <div class="rounded-md bg-[var(--sy-red-soft)] px-3 py-2.5 text-[var(--sy-red)]">{err()}</div>
             )}
           </Show>
           <Show when={savedNotice()}>
-            <div class="rounded-md bg-[#69b879]/10 px-3 py-2.5 text-[var(--sy-green)]">
+            <div class="rounded-md bg-[var(--sy-green-soft)] px-3 py-2.5 text-[var(--sy-green)]">
               Settings saved and applied.
             </div>
           </Show>
