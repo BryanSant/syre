@@ -969,50 +969,16 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 	if err != nil {
 		return store.Issue{}, err
 	}
-	if t.ProjectID == "" {
-		t.ProjectID = curProject
-	}
-	moving := t.ProjectID != curProject
-	if moving {
-		var projExists int
-		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ?`, t.ProjectID).Scan(&projExists); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return store.Issue{}, fmt.Errorf("%w: project %s not found", store.ErrNotFound, t.ProjectID)
-			}
-			return store.Issue{}, err
-		}
-		// If the caller moved the issue without explicitly reparenting it, detach from the
-		// old project's parent so it becomes a root in the destination project.
-		if t.ParentID != "" && t.ParentID == curParentID.String {
-			t.ParentID = ""
-		}
+	moving, err := resolveIssueMoveInTx(ctx, tx, &t, curProject, curParentID)
+	if err != nil {
+		return store.Issue{}, err
 	}
 	if err := s.validateParentInTx(ctx, tx, t.ID, t.ProjectID, t.Kind, t.ParentID); err != nil {
 		return store.Issue{}, err
 	}
 	if t.Kind != curKind {
-		// Validate that existing children remain valid under the new kind.
-		rows, err := tx.QueryContext(ctx, `SELECT kind FROM issues WHERE parent_id = ?`, t.ID)
-		if err != nil {
+		if err := validateChildKindsInTx(ctx, tx, t.ID, t.Kind); err != nil {
 			return store.Issue{}, err
-		}
-		var childKinds []string
-		for rows.Next() {
-			var ck string
-			if err := rows.Scan(&ck); err != nil {
-				_ = rows.Close()
-				return store.Issue{}, err
-			}
-			childKinds = append(childKinds, ck)
-		}
-		_ = rows.Close()
-		if err := rows.Err(); err != nil {
-			return store.Issue{}, err
-		}
-		for _, ck := range childKinds {
-			if err := store.ValidateIssueHierarchy(ck, t.Kind); err != nil {
-				return store.Issue{}, err
-			}
 		}
 	}
 
@@ -1048,33 +1014,7 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 		return store.Issue{}, fmt.Errorf("%w: issue %s", store.ErrStale, t.ID)
 	}
 	if moving {
-		// Move the entire descendant subtree together and drop repo bindings that do not
-		// belong to the destination project.
-		if _, err := tx.ExecContext(ctx, `
-			WITH RECURSIVE subtree(id) AS (
-				SELECT id FROM issues WHERE id = ?
-				UNION ALL
-				SELECT c.id FROM issues c JOIN subtree s ON c.parent_id = s.id
-			)
-			UPDATE issues
-			SET project_id = ?, updated_at = ?
-			WHERE id IN (SELECT id FROM subtree WHERE id != ?)
-		`, t.ID, t.ProjectID, nowStr, t.ID); err != nil {
-			if isExternalIDConflict(err) {
-				return store.Issue{}, fmt.Errorf("%w: a child issue's external_id already exists in the destination project", store.ErrDuplicate)
-			}
-			return store.Issue{}, err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			WITH RECURSIVE subtree(id) AS (
-				SELECT id FROM issues WHERE id = ?
-				UNION ALL
-				SELECT c.id FROM issues c JOIN subtree s ON c.parent_id = s.id
-			)
-			DELETE FROM issue_repo_bindings
-			WHERE issue_id IN (SELECT id FROM subtree)
-			  AND repo_id NOT IN (SELECT repo_id FROM project_repos WHERE project_id = ?)
-		`, t.ID, t.ProjectID); err != nil {
+		if err := moveIssueSubtreeInTx(ctx, tx, t.ID, t.ProjectID, nowStr); err != nil {
 			return store.Issue{}, err
 		}
 	}
@@ -1086,6 +1026,94 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 		return store.Issue{}, err
 	}
 	return updated, nil
+}
+
+// resolveIssueMoveInTx defaults t's project to its current one and reports
+// whether the update moves it to another project; a move checks the
+// destination exists and detaches t from its old parent unless the caller
+// reparented it.
+func resolveIssueMoveInTx(ctx context.Context, tx *sql.Tx, t *store.Issue, curProject string, curParentID sql.NullString) (bool, error) {
+	if t.ProjectID == "" {
+		t.ProjectID = curProject
+	}
+	moving := t.ProjectID != curProject
+	if moving {
+		var projExists int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ?`, t.ProjectID).Scan(&projExists); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return false, fmt.Errorf("%w: project %s not found", store.ErrNotFound, t.ProjectID)
+			}
+			return false, err
+		}
+		// If the caller moved the issue without explicitly reparenting it, detach from the
+		// old project's parent so it becomes a root in the destination project.
+		if t.ParentID != "" && t.ParentID == curParentID.String {
+			t.ParentID = ""
+		}
+	}
+	return moving, nil
+}
+
+// validateChildKindsInTx checks that the existing children of issue id remain
+// valid under its new kind.
+func validateChildKindsInTx(ctx context.Context, tx *sql.Tx, id, kind string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT kind FROM issues WHERE parent_id = ?`, id)
+	if err != nil {
+		return err
+	}
+	var childKinds []string
+	for rows.Next() {
+		var ck string
+		if err := rows.Scan(&ck); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		childKinds = append(childKinds, ck)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, ck := range childKinds {
+		if err := store.ValidateIssueHierarchy(ck, kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveIssueSubtreeInTx moves the entire descendant subtree of issue id to
+// projectID together and drops repo bindings that do not belong to the
+// destination project.
+func moveIssueSubtreeInTx(ctx context.Context, tx *sql.Tx, id, projectID, nowStr string) error {
+	if _, err := tx.ExecContext(ctx, `
+			WITH RECURSIVE subtree(id) AS (
+				SELECT id FROM issues WHERE id = ?
+				UNION ALL
+				SELECT c.id FROM issues c JOIN subtree s ON c.parent_id = s.id
+			)
+			UPDATE issues
+			SET project_id = ?, updated_at = ?
+			WHERE id IN (SELECT id FROM subtree WHERE id != ?)
+		`, id, projectID, nowStr, id); err != nil {
+		if isExternalIDConflict(err) {
+			return fmt.Errorf("%w: a child issue's external_id already exists in the destination project", store.ErrDuplicate)
+		}
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+			WITH RECURSIVE subtree(id) AS (
+				SELECT id FROM issues WHERE id = ?
+				UNION ALL
+				SELECT c.id FROM issues c JOIN subtree s ON c.parent_id = s.id
+			)
+			DELETE FROM issue_repo_bindings
+			WHERE issue_id IN (SELECT id FROM subtree)
+			  AND repo_id NOT IN (SELECT repo_id FROM project_repos WHERE project_id = ?)
+		`, id, projectID); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *SQLiteStore) ListIssues(ctx context.Context, f store.IssueFilter) ([]store.Issue, error) {
