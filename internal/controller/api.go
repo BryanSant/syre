@@ -672,7 +672,7 @@ func (s *Server) setWorkerSetting(w http.ResponseWriter, r *http.Request, key st
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	view, err := s.hub.broadcastWorkerView(r.Context(), id)
+	view, err := s.hub.broadcastWorkerViewOf(r.Context(), id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

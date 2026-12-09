@@ -214,7 +214,12 @@ func (h *Hub) FleetWakeLock() *WakeLockDesire {
 }
 
 // broadcastWorkerView pushes a fresh fleet.update for one worker.
-func (h *Hub) broadcastWorkerView(ctx context.Context, workerID string) (WorkerStatusView, error) {
+func (h *Hub) broadcastWorkerView(ctx context.Context, workerID string) {
+	_, _ = h.broadcastWorkerViewOf(ctx, workerID)
+}
+
+// broadcastWorkerViewOf is broadcastWorkerView that returns the view it sent.
+func (h *Hub) broadcastWorkerViewOf(ctx context.Context, workerID string) (WorkerStatusView, error) {
 	w, err := h.store.GetWorker(ctx, workerID)
 	if err != nil {
 		return WorkerStatusView{}, err
