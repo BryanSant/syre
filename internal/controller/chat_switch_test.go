@@ -176,6 +176,14 @@ func TestSwitchChatMachineMovesTheAgentSession(t *testing.T) {
 	if !fileExists(fileB) {
 		t.Fatalf("the session file is not on big (%s)", fileB)
 	}
+	// The hub's shadow repo keeps no capture refs once the switch is done.
+	shadow, err := r.h.mods.githost.ShadowPath(r.repos[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := gitT(t, shadow, "for-each-ref", gitutil.CaptureRefPrefix); out != "" {
+		t.Fatalf("the shadow repo keeps %s", out)
+	}
 
 	// The next turn runs on big, resuming the session: it remembers the issue's prompt.
 	r.say(t, chat.ID, "RECALL_PROMPTS")

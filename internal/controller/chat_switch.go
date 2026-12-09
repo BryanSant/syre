@@ -228,7 +228,8 @@ func (sw *chatSwitch) run(ctx context.Context) (SwitchResult, error) {
 	if err != nil {
 		return SwitchResult{}, err
 	}
-	defer snaps.Release(context.WithoutCancel(ctx), sw.capture)
+	// A closure: the capture is only known once sw.states has run.
+	defer func() { snaps.Release(context.WithoutCancel(ctx), sw.capture) }()
 
 	// The checkouts: each repo's state into the hub's shadow repo, then onto the new
 	// machine.
