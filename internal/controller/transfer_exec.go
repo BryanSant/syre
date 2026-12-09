@@ -82,6 +82,17 @@ func (x *hubTransfers) route(id string) *relayRoute {
 	return x.relays[id]
 }
 
+// openRouteFrom returns relay id when it is open and from is its sender (open is set
+// by openRelay's goroutine, so it is read under the lock).
+func (x *hubTransfers) openRouteFrom(id, from string) *relayRoute {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if r := x.relays[id]; r != nil && r.open && r.from == from {
+		return r
+	}
+	return nil
+}
+
 // MoveRequest asks to move files from one machine to another: Files, relative paths
 // under Dir on From.
 type MoveRequest struct {
@@ -672,7 +683,7 @@ func (h *Hub) handleTransferRelay(ctx context.Context, wc *workerConn, env proto
 		go h.openRelay(ctx, wc, p.TransferID)
 	case protocol.MsgTransferRelayClose:
 		p, err := protocol.DecodePayload[protocol.TransferRelayClose](env)
-		if r := h.xfer.route(p.TransferID); err == nil && r != nil && r.from == wc.id && r.open {
+		if r := h.xfer.openRouteFrom(p.TransferID, wc.id); err == nil && r != nil {
 			h.forwardJSON(ctx, r.to, protocol.MsgTransferRelayClose, p)
 		}
 	case protocol.MsgTransferRelayAck:
