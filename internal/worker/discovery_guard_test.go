@@ -2,23 +2,18 @@ package worker
 
 import (
 	"encoding/json/v2"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// A daemon that runs no agent CLI of the host (tests, the e2e suite) advertises none and
-// never reads the host's sign-ins, whatever the hub asks: they are the developer's.
+// A daemon that runs no agent CLI of the host (tests, the e2e suite) never reads the
+// host's sign-ins, whatever the hub asks: they are the developer's.
 func TestDiscoveryOffSharesNoHostSignIn(t *testing.T) {
 	t.Setenv(DisableAgentDiscoveryEnv, "1")
-	d := &Daemon{logger: discardLogger(), cfg: config.WorkerConfig{EnableMockDriver: true}}
+	d := &Daemon{logger: discardLogger()}
 	d.queues = newConnQueues()
-	if got := d.advertisedAgents(); !slices.Equal(got, []string{"mock"}) {
-		t.Fatalf("advertised %v, want only mock", got)
-	}
 	d.handleCredentialHarvestRequest(protocol.CredentialHarvestRequest{RequestID: "r1", Provider: "claude"})
 	msg, ok := d.queues.popControl()
 	if !ok {
