@@ -1,5 +1,5 @@
-import {  describe, expect, it } from 'vitest';
-import { isVersionMismatch, normalizeVersion } from '../core/models/version';
+import { describe, expect, it } from 'vitest';
+import { isVersionMismatch, normalizeVersion } from './version';
 
 describe('version helpers', () => {
   it('treats empty and dev versions as unknown', () => {
