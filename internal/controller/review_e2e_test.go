@@ -240,7 +240,7 @@ func TestReviewEndToEnd(t *testing.T) {
 	var approved review.DecisionView
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
 	rec, _ := approved.Review.(map[string]any)
-	if approved.Round.Round != 2 || approved.Round.Verdict != review.VerdictApproved || rec["delivery_status"] != store.DeliveryStatusDelivered {
+	if approved.Round.Round != 2 || approved.Round.Verdict != review.VerdictApproved || rec["delivery_status"] != string(store.DeliveryStatusDelivered) {
 		t.Fatalf("approve %+v", approved)
 	}
 	if got := gittest.Run(t, origin, "show", "main:notes.md"); got != "turn two" {

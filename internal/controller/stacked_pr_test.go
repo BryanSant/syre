@@ -18,7 +18,7 @@ func TestStackedPROpensOnBlockerBranchAndRetargetsAfterMerge(t *testing.T) {
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
-	_ = e.th.st.SetSettings(ctx, map[string]string{deliveryModeSetting: store.DeliveryModePROpen})
+	_ = e.th.st.SetSettings(ctx, map[string]string{deliveryModeSetting: string(store.DeliveryModePROpen)})
 	ff := &fakeForge{repoInfo: forge.RepoInfo{DefaultBranch: "main", CanPush: true}}
 	e.th.h.SetForge(ff)
 

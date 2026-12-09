@@ -47,26 +47,26 @@ const (
 
 // DeliveryPlan describes what Approve will do for a task (GET /api/tasks/{id}/delivery).
 type DeliveryPlan struct {
-	Mode          string `json:"mode"`
-	MergeStyle    string `json:"merge_style"`
-	HasRemote     bool   `json:"has_remote"`
-	RemoteURL     string `json:"remote_url,omitempty"`
-	DefaultBranch string `json:"default_branch"`
-	Branch        string `json:"branch,omitempty"`
-	CanPush       bool   `json:"can_push"`
-	Fork          string `json:"fork,omitempty"`
-	HasForge      bool   `json:"has_forge"`
-	ApproveLabel  string `json:"approve_label"`
-	PRNumber      int    `json:"pr_number,omitzero"`
-	PRURL         string `json:"pr_url,omitempty"`
-	PRState       string `json:"pr_state,omitempty"`
-	PRChecks      string `json:"pr_checks,omitempty"`
-	PRAutoMerge   bool   `json:"pr_auto_merge,omitzero"`
-	CompareURL    string `json:"compare_url,omitempty"`
+	Mode          store.DeliveryMode `json:"mode"`
+	MergeStyle    string             `json:"merge_style"`
+	HasRemote     bool               `json:"has_remote"`
+	RemoteURL     string             `json:"remote_url,omitempty"`
+	DefaultBranch string             `json:"default_branch"`
+	Branch        string             `json:"branch,omitempty"`
+	CanPush       bool               `json:"can_push"`
+	Fork          string             `json:"fork,omitempty"`
+	HasForge      bool               `json:"has_forge"`
+	ApproveLabel  string             `json:"approve_label"`
+	PRNumber      int                `json:"pr_number,omitzero"`
+	PRURL         string             `json:"pr_url,omitempty"`
+	PRState       string             `json:"pr_state,omitempty"`
+	PRChecks      string             `json:"pr_checks,omitempty"`
+	PRAutoMerge   bool               `json:"pr_auto_merge,omitzero"`
+	CompareURL    string             `json:"compare_url,omitempty"`
 }
 
 type resolvedDelivery struct {
-	mode string
+	mode store.DeliveryMode
 	// hosted: the hub hosts the repo; delivery is direct (or keep_branch) and pushes to it.
 	hosted        bool
 	mergeStyle    string
@@ -194,7 +194,7 @@ func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker boo
 	case proj.DeliveryMode != "":
 		out.mode = proj.DeliveryMode
 	case saved[deliveryModeSetting] != "":
-		gm := saved[deliveryModeSetting]
+		gm := store.DeliveryMode(saved[deliveryModeSetting])
 		if out.hasRemote || gm == store.DeliveryModeDirect || gm == store.DeliveryModeKeepBranch {
 			out.mode = gm
 		} else {
@@ -218,10 +218,12 @@ func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker boo
 
 // hostedDeliveryMode reports whether a repo the hub hosts can deliver with mode ("" is
 // the default): direct or keep_branch; pull request modes need a forge.
-func hostedDeliveryMode(mode string) bool {
+func hostedDeliveryMode(mode store.DeliveryMode) bool {
 	switch mode {
 	case "", store.DeliveryModeDirect, store.DeliveryModeKeepBranch:
 		return true
+	case store.DeliveryModePRMerge, store.DeliveryModePROpen, store.DeliveryModeEpic:
+		return false
 	}
 	return false
 }
@@ -312,6 +314,8 @@ func FormatApproveLabel(p DeliveryPlan) string {
 			return fmt.Sprintf("Approve → mark accepted and keep branch %s", p.Branch)
 		}
 		return "Approve → mark accepted and keep branch"
+	case store.DeliveryModeEpic:
+		return "Approve"
 	default:
 		return "Approve"
 	}
@@ -342,7 +346,9 @@ func mergeStylePastTense(style string) string {
 // deliveryOutcome is how one delivery attempt ended: what the task's review records, and
 // what its log and the audit say.
 type deliveryOutcome struct {
-	mode, status, msg string
+	mode   store.DeliveryMode
+	status store.DeliveryStatus
+	msg    string
 	// meta is the audit's fields beyond mode and status.
 	meta map[string]any
 	// review sets the review's fields beyond the delivery mode, status and message.
@@ -399,7 +405,7 @@ func (h *Hub) pushBranch(ctx context.Context, t store.Task, cfg resolvedDelivery
 
 // manualPROutcome is a branch pushed with no forge to open its PR/MR: the review shows
 // the compare URL.
-func manualPROutcome(mode, msg, cmpURL, remoteURL string) deliveryOutcome {
+func manualPROutcome(mode store.DeliveryMode, msg, cmpURL, remoteURL string) deliveryOutcome {
 	return deliveryOutcome{mode: mode, status: store.DeliveryStatusManual, msg: msg,
 		meta: map[string]any{"compare_url": cmpURL},
 		review: func(r *store.Review) {
@@ -518,6 +524,10 @@ func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Ta
 	case store.DeliveryModePROpen:
 		return h.deliverPROpen(ctx, t, cur, cfg, title)
 
+	case store.DeliveryModeEpic:
+		// An epic child's mode lives on its review record, never in a setting, so
+		// resolveDelivery cannot answer it.
+		fallthrough
 	default:
 		return h.settleDelivery(ctx, t, deliveryOutcome{mode: cfg.mode, status: store.DeliveryStatusFailed,
 			msg: fmt.Sprintf("Unknown delivery mode %q", cfg.mode)})
@@ -673,7 +683,8 @@ func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review
 	}
 
 	method := textutil.FirstNonBlank(string(mergeRes.Method), cfg.mergeStyle)
-	var status, msg string
+	var status store.DeliveryStatus
+	var msg string
 	var prState forge.PRState
 	switch {
 	case mergeRes.Merged:
@@ -920,7 +931,7 @@ func (h *Hub) workerGitMerge(ctx context.Context, workerID string, req protocol.
 	return protocol.DecodePayload[protocol.GitMergeResult](env)
 }
 
-func (h *Hub) recordDeliveryOutcome(ctx context.Context, t store.Task, mode, status, msg string, extra map[string]any) {
+func (h *Hub) recordDeliveryOutcome(ctx context.Context, t store.Task, mode store.DeliveryMode, status store.DeliveryStatus, msg string, extra map[string]any) {
 	h.appendTaskEvent(ctx, t.ID, "delivery", msg)
 	meta := map[string]any{"mode": mode, "status": status}
 	for k, v := range extra {
@@ -1037,7 +1048,7 @@ type prPoll struct {
 
 // deliveryOutcome is the delivery status and message the PR's state gives ("" when it
 // changes neither).
-func (p prPoll) deliveryOutcome() (status, msg string) {
+func (p prPoll) deliveryOutcome() (status store.DeliveryStatus, msg string) {
 	pr := p.pr
 	switch {
 	case pr.State == forge.PRClosed:

@@ -131,31 +131,31 @@ type ManageWorkInput struct {
 }
 
 type WorkItemInput struct {
-	ID            string            `json:"id,omitempty"`
-	Project       string            `json:"project,omitempty"`
-	Parent        string            `json:"parent,omitempty"`
-	Kind          string            `json:"kind,omitempty"`
-	Title         string            `json:"title,omitempty"`
-	Body          string            `json:"body,omitempty"`
-	Status        string            `json:"status,omitempty"`
-	Priority      string            `json:"priority,omitempty"`
-	Acceptance    []string          `json:"acceptance,omitempty"`
-	Labels        []string          `json:"labels,omitempty"`
-	BlockedBy     []string          `json:"blocked_by,omitempty"`
-	Repos         []string          `json:"repos,omitempty"`
-	VerifyCmd     string            `json:"verify_cmd,omitempty"`
-	Hints         *store.IssueHints `json:"hints,omitempty"`
-	Note          string            `json:"note,omitempty"`
-	Agent         string            `json:"agent,omitempty"`
-	Model         string            `json:"model,omitempty"`
-	Machine       string            `json:"machine,omitempty"`
-	Machines      []string          `json:"machines,omitempty"`
-	Repo          string            `json:"repo,omitempty"`
-	Prompt        string            `json:"prompt,omitempty"`
-	Mode          string            `json:"mode,omitempty"`
-	RemoteURL     string            `json:"remote_url,omitempty"`
-	DefaultBranch string            `json:"default_branch,omitempty"`
-	DeliveryMode  string            `json:"delivery_mode,omitempty"`
+	ID            string             `json:"id,omitempty"`
+	Project       string             `json:"project,omitempty"`
+	Parent        string             `json:"parent,omitempty"`
+	Kind          string             `json:"kind,omitempty"`
+	Title         string             `json:"title,omitempty"`
+	Body          string             `json:"body,omitempty"`
+	Status        string             `json:"status,omitempty"`
+	Priority      string             `json:"priority,omitempty"`
+	Acceptance    []string           `json:"acceptance,omitempty"`
+	Labels        []string           `json:"labels,omitempty"`
+	BlockedBy     []string           `json:"blocked_by,omitempty"`
+	Repos         []string           `json:"repos,omitempty"`
+	VerifyCmd     string             `json:"verify_cmd,omitempty"`
+	Hints         *store.IssueHints  `json:"hints,omitempty"`
+	Note          string             `json:"note,omitempty"`
+	Agent         string             `json:"agent,omitempty"`
+	Model         string             `json:"model,omitempty"`
+	Machine       string             `json:"machine,omitempty"`
+	Machines      []string           `json:"machines,omitempty"`
+	Repo          string             `json:"repo,omitempty"`
+	Prompt        string             `json:"prompt,omitempty"`
+	Mode          string             `json:"mode,omitempty"`
+	RemoteURL     string             `json:"remote_url,omitempty"`
+	DefaultBranch string             `json:"default_branch,omitempty"`
+	DeliveryMode  store.DeliveryMode `json:"delivery_mode,omitempty"`
 	// WorkKey and Requirements apply to dispatch (Kind is then the kind of work).
 	WorkKey      string            `json:"work_key,omitempty"`
 	Requirements *WorkRequirements `json:"requirements,omitempty"`

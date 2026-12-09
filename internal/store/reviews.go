@@ -47,16 +47,18 @@ const (
 	ReviewChangesRequested = "changes_requested"
 )
 
-// Delivery modes (SYR-H50YW): what Approve does with an agent's branch.
-// Empty string on a project/repo/global setting means "inherit / auto default".
+// DeliveryMode is what Approve does with an agent's branch (SYR-H50YW). The zero value
+// on a project/repo/global setting means "inherit / auto default".
+type DeliveryMode string
+
 const (
-	DeliveryModeDirect     = "direct"
-	DeliveryModePRMerge    = "pr_merge"
-	DeliveryModePROpen     = "pr_open"
-	DeliveryModeKeepBranch = "keep_branch"
+	DeliveryModeDirect     DeliveryMode = "direct"
+	DeliveryModePRMerge    DeliveryMode = "pr_merge"
+	DeliveryModePROpen     DeliveryMode = "pr_open"
+	DeliveryModeKeepBranch DeliveryMode = "keep_branch"
 	// DeliveryModeEpic is an epic child's Approve (a review record's mode, never a
 	// setting): its work lands with the epic's integration branch, delivered once.
-	DeliveryModeEpic = "epic"
+	DeliveryModeEpic DeliveryMode = "epic"
 )
 
 // Merge styles (SYR-H50YW). Empty string means "inherit / default (squash)".
@@ -66,23 +68,27 @@ const (
 	MergeStyleRebase = "rebase"
 )
 
-// Delivery statuses (Review.DeliveryStatus).
+// DeliveryStatus is the outcome of a delivery (Review.DeliveryStatus).
+type DeliveryStatus string
+
 const (
-	DeliveryStatusDelivered = "delivered"  // merged (direct or PR) or keep_branch accepted
-	DeliveryStatusPROpen    = "pr_open"    // PR/MR is open (pre-approval in pr_merge, or delivered in pr_open)
-	DeliveryStatusAutoMerge = "auto_merge" // PR/MR has auto-merge enabled when checks pass
-	DeliveryStatusManual    = "manual"     // branch pushed; no forge credential, CompareURL shown
-	DeliveryStatusConflict  = "conflict"   // direct merge conflicted; sent back to the agent
-	DeliveryStatusClosed    = "closed"     // tracked PR/MR was closed without merging
-	DeliveryStatusFailed    = "failed"     // delivery failed; DeliveryMessage explains why
-	DeliveryStatusOffline   = "offline"    // owning machine was offline
+	DeliveryStatusDelivered DeliveryStatus = "delivered"  // merged (direct or PR) or keep_branch accepted
+	DeliveryStatusPROpen    DeliveryStatus = "pr_open"    // PR/MR is open (pre-approval in pr_merge, or delivered in pr_open)
+	DeliveryStatusAutoMerge DeliveryStatus = "auto_merge" // PR/MR has auto-merge enabled when checks pass
+	DeliveryStatusManual    DeliveryStatus = "manual"     // branch pushed; no forge credential, CompareURL shown
+	DeliveryStatusConflict  DeliveryStatus = "conflict"   // direct merge conflicted; sent back to the agent
+	DeliveryStatusClosed    DeliveryStatus = "closed"     // tracked PR/MR was closed without merging
+	DeliveryStatusFailed    DeliveryStatus = "failed"     // delivery failed; DeliveryMessage explains why
+	DeliveryStatusOffline   DeliveryStatus = "offline"    // owning machine was offline
 )
 
 // ValidDeliveryMode reports whether m is empty (inherit/auto) or a known delivery mode.
-func ValidDeliveryMode(m string) bool {
+func ValidDeliveryMode(m DeliveryMode) bool {
 	switch m {
 	case "", DeliveryModeDirect, DeliveryModePRMerge, DeliveryModePROpen, DeliveryModeKeepBranch:
 		return true
+	case DeliveryModeEpic:
+		return false
 	}
 	return false
 }
@@ -111,18 +117,18 @@ type Review struct {
 	DecidedBy string     `json:"decided_by,omitempty"`
 	DecidedAt *time.Time `json:"decided_at,omitzero"`
 	// Delivery outcome and PR/MR tracking (SYR-H50YW).
-	DeliveryMode    string `json:"delivery_mode,omitempty"`
-	DeliveryStatus  string `json:"delivery_status,omitempty"`
-	DeliveryMessage string `json:"delivery_message,omitempty"`
-	MergeMethod     string `json:"merge_method,omitempty"`
-	MergeSHA        string `json:"merge_sha,omitempty"`
-	PRNumber        int    `json:"pr_number,omitzero"`
-	PRURL           string `json:"pr_url,omitempty"`
-	PRState         string `json:"pr_state,omitempty"`
-	PRChecks        string `json:"pr_checks,omitempty"`
-	PRAutoMerge     bool   `json:"pr_auto_merge,omitzero"`
-	CompareURL      string `json:"compare_url,omitempty"`
-	PRRemoteURL     string `json:"pr_remote_url,omitempty"`
+	DeliveryMode    DeliveryMode   `json:"delivery_mode,omitempty"`
+	DeliveryStatus  DeliveryStatus `json:"delivery_status,omitempty"`
+	DeliveryMessage string         `json:"delivery_message,omitempty"`
+	MergeMethod     string         `json:"merge_method,omitempty"`
+	MergeSHA        string         `json:"merge_sha,omitempty"`
+	PRNumber        int            `json:"pr_number,omitzero"`
+	PRURL           string         `json:"pr_url,omitempty"`
+	PRState         string         `json:"pr_state,omitempty"`
+	PRChecks        string         `json:"pr_checks,omitempty"`
+	PRAutoMerge     bool           `json:"pr_auto_merge,omitzero"`
+	CompareURL      string         `json:"compare_url,omitempty"`
+	PRRemoteURL     string         `json:"pr_remote_url,omitempty"`
 	// PRBase is the PR's base branch: the default branch, or a blocker's branch while
 	// the issue is stacked on an unmerged PR (retargeted when that PR merges).
 	PRBase          string     `json:"pr_base,omitempty"`

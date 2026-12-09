@@ -333,7 +333,7 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		Review map[string]any `json:"review"`
 	}
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+deliveryTask.SID+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
-	if approved.Review["delivery_status"] != store.DeliveryStatusDelivered {
+	if approved.Review["delivery_status"] != string(store.DeliveryStatusDelivered) {
 		t.Fatalf("epic delivery %+v", approved.Review)
 	}
 	if n := gittest.Run(t, origin, "rev-list", "--count", main2+"..main"); n != "1" {

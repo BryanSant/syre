@@ -465,7 +465,8 @@ func (h *Hub) hostedKeys(ctx context.Context, repos []store.Repo) map[string]str
 
 // hostedRepoRequest is a new hosted repo (POST /api/projects/{id}/repos with hosted).
 type hostedRepoRequest struct {
-	Name, DefaultBranch, Pipeline, DeliveryMode, MergeStyle string
+	Name, DefaultBranch, Pipeline, MergeStyle string
+	DeliveryMode                              store.DeliveryMode
 	// ImportURL, when set, is fetched into the new repo once: every branch and tag.
 	ImportURL string
 	// RemoteURL must be empty: a hosted repo has none.
@@ -502,7 +503,7 @@ func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projec
 			return
 		}
 	}
-	mode, style := strings.TrimSpace(req.DeliveryMode), strings.TrimSpace(req.MergeStyle)
+	mode, style := req.DeliveryMode, strings.TrimSpace(req.MergeStyle)
 	if !store.ValidDeliveryMode(mode) || !store.ValidMergeStyle(style) {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode or merge_style"})
 		return

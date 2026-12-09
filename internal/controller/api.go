@@ -692,8 +692,8 @@ type settingsResponse struct {
 	// again (sliding expiry).
 	DeviceIdleDays int `json:"device_idle_days"`
 	// Global delivery defaults (SYR-H50YW).
-	DefaultDeliveryMode string `json:"default_delivery_mode"`
-	DefaultMergeStyle   string `json:"default_merge_style"`
+	DefaultDeliveryMode store.DeliveryMode `json:"default_delivery_mode"`
+	DefaultMergeStyle   string             `json:"default_merge_style"`
 	// IssueLeaseTTLSeconds is how long an issue lease lasts without a heartbeat (default 600 = 10m).
 	IssueLeaseTTLSeconds int `json:"issue_lease_ttl_seconds"`
 	// VerifyTimeoutSeconds is the timeout for issue verification commands in seconds (default 1200 = 20m).
@@ -776,7 +776,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		NotifyDesktop:            notifyDesktop,
 		VetoAckMinutes:           int(s.hub.vetoAckTimeout(ctx).Minutes()),
 		DeviceIdleDays:           deviceIdleDays(saved),
-		DefaultDeliveryMode:      saved[deliveryModeSetting],
+		DefaultDeliveryMode:      store.DeliveryMode(saved[deliveryModeSetting]),
 		DefaultMergeStyle:        textutil.FirstNonBlank(saved[mergeStyleSetting], store.MergeStyleSquash),
 		IssueLeaseTTLSeconds:     int(s.hub.issueLeaseTTL(ctx).Seconds()),
 		VerifyTimeoutSeconds:     int(s.hub.verifyTimeout(ctx).Seconds()),

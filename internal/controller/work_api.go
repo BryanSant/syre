@@ -98,9 +98,8 @@ func normalizeAutonomy(a *store.AutonomyPolicy) error {
 	return nil
 }
 
-// normalizeDeliveryMode is a request's delivery_mode, trimmed, or why it is invalid.
-func normalizeDeliveryMode(mode string) (string, error) {
-	mode = strings.TrimSpace(mode)
+// normalizeDeliveryMode is a request's delivery_mode, or why it is invalid.
+func normalizeDeliveryMode(mode store.DeliveryMode) (store.DeliveryMode, error) {
 	if !store.ValidDeliveryMode(mode) {
 		return "", errors.New("invalid delivery_mode")
 	}
@@ -146,7 +145,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Name           string                `json:"name"`
 		Autonomy       store.AutonomyPolicy  `json:"autonomy"`
 		Autopilot      bool                  `json:"autopilot"`
-		DeliveryMode   string                `json:"delivery_mode"`
+		DeliveryMode   store.DeliveryMode    `json:"delivery_mode"`
 		MergeStyle     string                `json:"merge_style"`
 		DispatchUnit   string                `json:"dispatch_unit"`
 		EpicAffinity   *bool                 `json:"epic_affinity"`
@@ -222,7 +221,7 @@ type projectUpdateRequest struct {
 	Name         *string               `json:"name"`
 	Autonomy     *store.AutonomyPolicy `json:"autonomy"`
 	Autopilot    *bool                 `json:"autopilot"`
-	DeliveryMode *string               `json:"delivery_mode"`
+	DeliveryMode *store.DeliveryMode   `json:"delivery_mode"`
 	MergeStyle   *string               `json:"merge_style"`
 	// MaxConcurrent caps the project's work at once (0 = no cap; SYR-WZGZ6).
 	MaxConcurrent *int `json:"max_concurrent"`
@@ -508,13 +507,13 @@ func (s *Server) handleListProjectRepos(w http.ResponseWriter, r *http.Request) 
 
 // projectRepoRequest is the POST /api/projects/{id}/repos body.
 type projectRepoRequest struct {
-	RepoID        string `json:"repo_id"`
-	Name          string `json:"name"`
-	RemoteURL     string `json:"remote_url"`
-	DefaultBranch string `json:"default_branch"`
-	Pipeline      string `json:"pipeline"`
-	DeliveryMode  string `json:"delivery_mode"`
-	MergeStyle    string `json:"merge_style"`
+	RepoID        string             `json:"repo_id"`
+	Name          string             `json:"name"`
+	RemoteURL     string             `json:"remote_url"`
+	DefaultBranch string             `json:"default_branch"`
+	Pipeline      string             `json:"pipeline"`
+	DeliveryMode  store.DeliveryMode `json:"delivery_mode"`
+	MergeStyle    string             `json:"merge_style"`
 	// Hosted: the hub hosts the new repo (no remote_url); ImportURL, optional, is a
 	// repository (a remote URL the hub reaches) whose branches and tags
 	// it starts with.
@@ -680,12 +679,12 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var body struct {
-		Name          *string `json:"name"`
-		RemoteURL     *string `json:"remote_url"`
-		DefaultBranch *string `json:"default_branch"`
-		Pipeline      *string `json:"pipeline"`
-		DeliveryMode  *string `json:"delivery_mode"`
-		MergeStyle    *string `json:"merge_style"`
+		Name          *string             `json:"name"`
+		RemoteURL     *string             `json:"remote_url"`
+		DefaultBranch *string             `json:"default_branch"`
+		Pipeline      *string             `json:"pipeline"`
+		DeliveryMode  *store.DeliveryMode `json:"delivery_mode"`
+		MergeStyle    *string             `json:"merge_style"`
 	}
 	if !hubapi.DecodeJSON(w, r, &body) {
 		return
@@ -1829,7 +1828,7 @@ func (b *workBatch) createProject(ctx context.Context, item fleetapi.WorkItemInp
 	if name == "" {
 		return nil, errors.New("title (project name) is required for create_project")
 	}
-	deliveryMode := strings.TrimSpace(item.DeliveryMode)
+	deliveryMode := item.DeliveryMode
 	if !store.ValidDeliveryMode(deliveryMode) {
 		return nil, fmt.Errorf("invalid delivery_mode %q", deliveryMode)
 	}
@@ -1897,7 +1896,7 @@ func (b *workBatch) addRepo(ctx context.Context, item fleetapi.WorkItemInput) (a
 		Name:          name,
 		RemoteURL:     remoteURL,
 		DefaultBranch: strings.TrimSpace(item.DefaultBranch),
-		DeliveryMode:  strings.TrimSpace(item.DeliveryMode),
+		DeliveryMode:  item.DeliveryMode,
 		CreatedAt:     time.Now().UTC(),
 	}
 	if err := s.store.CreateRepo(ctx, repo); err != nil {

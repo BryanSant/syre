@@ -10,26 +10,29 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// deliveryRanks orders outcomes from best to worst; a multi-repo delivery reports the
-// worst of its repos.
-var deliveryRanks = map[string]int{
-	store.DeliveryStatusDelivered: 0,
-	store.DeliveryStatusAutoMerge: 1,
-	store.DeliveryStatusPROpen:    2,
-	store.DeliveryStatusManual:    3,
-	store.DeliveryStatusOffline:   4,
-	store.DeliveryStatusClosed:    5,
-	store.DeliveryStatusConflict:  6,
-	store.DeliveryStatusFailed:    7,
-}
-
-// deliveryRank is status's place in deliveryRanks; a status it doesn't know (or none)
-// ranks as failed, never as delivered.
-func deliveryRank(status string) int {
-	if r, ok := deliveryRanks[status]; ok {
-		return r
+// deliveryRank orders outcomes from best (0) to worst; a multi-repo delivery reports the
+// worst of its repos. No status (or one it doesn't know) ranks as failed, never as
+// delivered.
+func deliveryRank(status store.DeliveryStatus) int {
+	switch status {
+	case store.DeliveryStatusDelivered:
+		return 0
+	case store.DeliveryStatusAutoMerge:
+		return 1
+	case store.DeliveryStatusPROpen:
+		return 2
+	case store.DeliveryStatusManual:
+		return 3
+	case store.DeliveryStatusOffline:
+		return 4
+	case store.DeliveryStatusClosed:
+		return 5
+	case store.DeliveryStatusConflict:
+		return 6
+	case store.DeliveryStatusFailed:
+		return 7
 	}
-	return deliveryRanks[store.DeliveryStatusFailed]
+	return 7
 }
 
 // deliverMultiRepo delivers each of a multi-repo issue's checkouts in turn (each one
@@ -53,7 +56,7 @@ func (h *Hub) deliverMultiRepo(ctx context.Context, svc *FleetService, t store.T
 	var (
 		parts    []string
 		worst    = store.DeliveryStatusDelivered
-		mode     string
+		mode     store.DeliveryMode
 		primary  *store.Review
 		repoPRs  []store.RepoPR
 		lastRes  ReviewResult

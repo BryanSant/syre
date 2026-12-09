@@ -769,7 +769,7 @@
         "type": "string"
       },
       "mode": {
-        "type": "string"
+        "type": "store.DeliveryMode"
       },
       "pr_auto_merge": {
         "type": "bool",
@@ -2390,7 +2390,7 @@
         "type": "*string"
       },
       "default_delivery_mode": {
-        "type": "*string"
+        "type": "*store.DeliveryMode"
       },
       "default_merge_style": {
         "type": "*string"
@@ -3578,7 +3578,7 @@
         "type": "string"
       },
       "delivery_mode": {
-        "type": "string"
+        "type": "store.DeliveryMode"
       },
       "hosted": {
         "type": "bool"
@@ -3619,7 +3619,7 @@
         "type": "*string"
       },
       "delivery_mode": {
-        "type": "*string"
+        "type": "*store.DeliveryMode"
       },
       "dispatch_unit": {
         "type": "*string"
@@ -3739,7 +3739,7 @@
         "optional": true
       },
       "delivery_mode": {
-        "type": "string",
+        "type": "store.DeliveryMode",
         "optional": true
       },
       "id": {
@@ -3839,7 +3839,7 @@
         "type": "string"
       },
       "default_delivery_mode": {
-        "type": "string"
+        "type": "store.DeliveryMode"
       },
       "default_merge_style": {
         "type": "string"
@@ -6580,7 +6580,7 @@
         "optional": true
       },
       "delivery_mode": {
-        "type": "string",
+        "type": "store.DeliveryMode",
         "optional": true
       },
       "hints": {
@@ -20707,7 +20707,7 @@
         "type": "time.Time"
       },
       "delivery_mode": {
-        "type": "string",
+        "type": "store.DeliveryMode",
         "optional": true
       },
       "dispatch_unit": {
@@ -21255,7 +21255,7 @@
         "optional": true
       },
       "delivery_mode": {
-        "type": "string",
+        "type": "store.DeliveryMode",
         "optional": true
       },
       "id": {
@@ -21351,11 +21351,11 @@
         "optional": true
       },
       "delivery_mode": {
-        "type": "string",
+        "type": "store.DeliveryMode",
         "optional": true
       },
       "delivery_status": {
-        "type": "string",
+        "type": "store.DeliveryStatus",
         "optional": true
       },
       "expedite": {
@@ -23795,6 +23795,23 @@
       "same",
       "switched",
       "unused"
+    ],
+    "store.DeliveryMode": [
+      "direct",
+      "epic",
+      "keep_branch",
+      "pr_merge",
+      "pr_open"
+    ],
+    "store.DeliveryStatus": [
+      "auto_merge",
+      "closed",
+      "conflict",
+      "delivered",
+      "failed",
+      "manual",
+      "offline",
+      "pr_open"
     ],
     "store.QuestionStatus": [
       "answered",

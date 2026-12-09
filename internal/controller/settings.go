@@ -54,8 +54,8 @@ type SettingsUpdate struct {
 	// DeviceIdleDays is the sliding expiry of device credentials (1-3650 days).
 	DeviceIdleDays *int `json:"device_idle_days"`
 	// Global delivery defaults (SYR-H50YW).
-	DefaultDeliveryMode *string `json:"default_delivery_mode"`
-	DefaultMergeStyle   *string `json:"default_merge_style"`
+	DefaultDeliveryMode *store.DeliveryMode `json:"default_delivery_mode"`
+	DefaultMergeStyle   *string             `json:"default_merge_style"`
 	// IssueLeaseTTLSeconds is the duration of an issue lease in seconds (default 600 = 10m).
 	IssueLeaseTTLSeconds *int `json:"issue_lease_ttl_seconds"`
 	// VerifyTimeoutSeconds is the verification command timeout in seconds (default 1200 = 20m).
@@ -259,11 +259,11 @@ func boundedSettings(u SettingsUpdate, updates map[string]string) error {
 		updates[deviceIdleSetting] = strconv.Itoa(*u.DeviceIdleDays)
 	}
 	if u.DefaultDeliveryMode != nil {
-		v := strings.TrimSpace(*u.DefaultDeliveryMode)
+		v := *u.DefaultDeliveryMode
 		if !store.ValidDeliveryMode(v) {
 			return errInvalidSettings{fmt.Errorf("invalid default_delivery_mode %q", v)}
 		}
-		updates[deliveryModeSetting] = v
+		updates[deliveryModeSetting] = string(v)
 	}
 	if u.DefaultMergeStyle != nil {
 		v := strings.TrimSpace(*u.DefaultMergeStyle)

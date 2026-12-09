@@ -154,7 +154,7 @@ type Project struct {
 	Autonomy        AutonomyPolicy `json:"autonomy,omitzero"`
 	Autopilot       bool           `json:"autopilot"`
 	AutopilotPaused bool           `json:"autopilot_paused"`
-	DeliveryMode    string         `json:"delivery_mode,omitempty"`
+	DeliveryMode    DeliveryMode   `json:"delivery_mode,omitempty"`
 	MergeStyle      string         `json:"merge_style,omitempty"`
 	// MaxConcurrent caps the project's tasks and issue runs at once (0 = no cap; SYR-WZGZ6).
 	MaxConcurrent int `json:"max_concurrent,omitzero"`
@@ -194,10 +194,10 @@ type Repo struct {
 	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline/spec) for a repo
 	// that cannot carry .syre/pipeline.toml (someone else's repo). "" = the repo's own
 	// file, if any.
-	Pipeline     string    `json:"pipeline,omitempty"`
-	DeliveryMode string    `json:"delivery_mode,omitempty"`
-	MergeStyle   string    `json:"merge_style,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	Pipeline     string       `json:"pipeline,omitempty"`
+	DeliveryMode DeliveryMode `json:"delivery_mode,omitempty"`
+	MergeStyle   string       `json:"merge_style,omitempty"`
+	CreatedAt    time.Time    `json:"created_at"`
 }
 
 // ConversationChange says how an external session's report relates to the conversation

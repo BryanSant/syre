@@ -136,7 +136,7 @@ func TestProvenanceEndToEnd(t *testing.T) {
 	gittest.Run(t, checkout, "config", "user.email", "machine@example.com")
 	var approved review.DecisionView
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
-	if rec, _ := approved.Review.(map[string]any); rec["delivery_status"] != store.DeliveryStatusDelivered {
+	if rec, _ := approved.Review.(map[string]any); rec["delivery_status"] != string(store.DeliveryStatusDelivered) {
 		t.Fatalf("approve %+v", approved)
 	}
 	merged := gittest.Run(t, origin, "rev-parse", "main")

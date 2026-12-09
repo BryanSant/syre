@@ -191,7 +191,7 @@ func TestDeliveryModeKeepBranch(t *testing.T) {
 	t.Parallel()
 	e := newAuditEnv(t)
 	ctx := context.Background()
-	_ = e.th.st.SetSettings(ctx, map[string]string{deliveryModeSetting: store.DeliveryModeKeepBranch})
+	_ = e.th.st.SetSettings(ctx, map[string]string{deliveryModeSetting: string(store.DeliveryModeKeepBranch)})
 	if err := e.th.st.CreateTask(ctx, store.Task{
 		ID: "t-keep", Agent: "mock", Workdir: "/r", Branch: "syre/t-keep",
 		Prompt: "experiment", Status: protocol.TaskStatusCompleted,
@@ -432,7 +432,7 @@ func TestDeliveryModePROpenForkPathAndTrackingAndCommentDedupe(t *testing.T) {
 	e := newAuditEnv(t)
 	ctx := context.Background()
 	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
-	_ = e.th.st.SetSettings(ctx, map[string]string{deliveryModeSetting: store.DeliveryModePROpen})
+	_ = e.th.st.SetSettings(ctx, map[string]string{deliveryModeSetting: string(store.DeliveryModePROpen)})
 
 	ff := &fakeForge{
 		repo: forge.Repo{Kind: forge.GitHub, Host: "github.com", Owner: "upstream", Name: "lib"},
