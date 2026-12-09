@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,11 +85,16 @@ type runningTask struct {
 	stopGrace time.Duration
 	// hangup: the user closed this terminal (TaskCancelPayload.Hangup).
 	hangup bool
+	// events are the task's latest telemetry events (at most maxTaskEvents), for the
+	// driver's summary at exit.
 	events []drivers.TelemetryEvent
 	// suspended is set while the process tree is frozen; prevStatus is restored on resume.
 	suspended  bool
 	prevStatus string
 }
+
+// maxTaskEvents bounds the telemetry events a task keeps: a summary reads the latest.
+const maxTaskEvents = 256
 
 // Runner manages the lifecycle of all executing tasks on a worker node.
 type Runner struct {
@@ -849,6 +855,9 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 		}, func(ev drivers.TelemetryEvent) {
 			rt.mu.Lock()
 			rt.events = append(rt.events, ev)
+			if over := len(rt.events) - maxTaskEvents; over > 0 {
+				rt.events = slices.Delete(rt.events, 0, over)
+			}
 			if ev.Kind == "waiting_input" && rt.status == protocol.TaskStatusRunning {
 				rt.status = protocol.TaskStatusWaitingInput
 			}
