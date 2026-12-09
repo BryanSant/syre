@@ -677,7 +677,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res}}}, nil, nil
 			})
 		}
-		h.addChatControlTools(srv, cs, control, profile)
+		h.addChatControlTools(srv, cs, control)
 	}
 	if rt.mcpSrv != nil {
 		closeMCPServerSessions(rt.mcpSrv)

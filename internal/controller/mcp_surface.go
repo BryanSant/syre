@@ -1899,92 +1899,80 @@ func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind protocol.Ins
 
 // --- MCP Registration ---
 
-func registerSurfaceToolsWithProfile(srv *mcp.Server, b SurfaceBackend, confirm confirmFunc, profile SurfaceProfile) {
-	if profile.Allows("fleet_status") {
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "fleet_status",
-			Description: fleetStatusDesc,
-			InputSchema: fleetStatusSchema,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in FleetStatusInput) (*mcp.CallToolResult, any, error) {
-			res, err := b.FleetStatusView(ctx, in)
-			if err != nil {
-				return nil, nil, err
-			}
-			return jsonToolResult(res)
-		})
-	}
+func registerSurfaceTools(srv *mcp.Server, b SurfaceBackend, confirm confirmFunc) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "fleet_status",
+		Description: fleetStatusDesc,
+		InputSchema: fleetStatusSchema,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in FleetStatusInput) (*mcp.CallToolResult, any, error) {
+		res, err := b.FleetStatusView(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonToolResult(res)
+	})
 
-	if profile.Allows("backlog") {
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "backlog",
-			Description: backlogDesc,
-			InputSchema: backlogSchema,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in BacklogInput) (*mcp.CallToolResult, any, error) {
-			res, err := b.Backlog(ctx, in)
-			if err != nil {
-				return nil, nil, err
-			}
-			return jsonToolResult(res)
-		})
-	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "backlog",
+		Description: backlogDesc,
+		InputSchema: backlogSchema,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in BacklogInput) (*mcp.CallToolResult, any, error) {
+		res, err := b.Backlog(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonToolResult(res)
+	})
 
-	if profile.Allows("manage_work") {
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "manage_work",
-			Description: manageWorkDesc,
-			InputSchema: manageWorkSchema,
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in ManageWorkInput) (*mcp.CallToolResult, any, error) {
-			res, err := b.ManageWork(ctx, in)
-			if err != nil {
-				return nil, nil, err
-			}
-			return jsonToolResult(res)
-		})
-	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "manage_work",
+		Description: manageWorkDesc,
+		InputSchema: manageWorkSchema,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ManageWorkInput) (*mcp.CallToolResult, any, error) {
+		res, err := b.ManageWork(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonToolResult(res)
+	})
 
-	if profile.Allows("control") {
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "control",
-			Description: controlDesc,
-			InputSchema: controlSchema,
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in ControlInput) (*mcp.CallToolResult, any, error) {
-			res, err := b.Control(ctx, in, confirm)
-			if err != nil {
-				return nil, nil, err
-			}
-			return jsonToolResult(res)
-		})
-	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "control",
+		Description: controlDesc,
+		InputSchema: controlSchema,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ControlInput) (*mcp.CallToolResult, any, error) {
+		res, err := b.Control(ctx, in, confirm)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonToolResult(res)
+	})
 
-	if profile.Allows("reply") {
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "reply",
-			Description: replyDesc,
-			InputSchema: replySchema,
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in ReplyInput) (*mcp.CallToolResult, any, error) {
-			res, err := b.Reply(ctx, in, confirm)
-			if err != nil {
-				return nil, nil, err
-			}
-			return jsonToolResult(res)
-		})
-	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "reply",
+		Description: replyDesc,
+		InputSchema: replySchema,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ReplyInput) (*mcp.CallToolResult, any, error) {
+		res, err := b.Reply(ctx, in, confirm)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonToolResult(res)
+	})
 
-	if profile.Allows("memory") {
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "memory",
-			Description: memoryDesc,
-			InputSchema: memorySchema,
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in MemoryInput) (*mcp.CallToolResult, any, error) {
-			res, err := b.Memory(ctx, in)
-			if err != nil {
-				return nil, nil, err
-			}
-			return jsonToolResult(res)
-		})
-	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "memory",
+		Description: memoryDesc,
+		InputSchema: memorySchema,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in MemoryInput) (*mcp.CallToolResult, any, error) {
+		res, err := b.Memory(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonToolResult(res)
+	})
 }
 
 // checkWorkItemFields refuses fields an action would otherwise drop without a word: an

@@ -420,49 +420,6 @@ func TestReplyEnforcesAnswerQuestionRules(t *testing.T) {
 	_, _ = cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/answer", map[string]any{"option_id": q.Options[0].ID})
 }
 
-func TestSurfaceProfileFiltering(t *testing.T) {
-	t.Parallel()
-	cs := newChatServer(t)
-
-	toolNames := func(profile SurfaceProfile) []string {
-		srv := NewMCPServerWithProfile(cs.svc, "test", profile, cs.srv.Orchestrator())
-		sess := connectInMemoryMCP(t, srv)
-		listed, err := sess.ListTools(context.Background(), nil)
-		if err != nil {
-			t.Fatalf("ListTools: %v", err)
-		}
-		out := make([]string, 0, len(listed.Tools))
-		for _, tl := range listed.Tools {
-			out = append(out, tl.Name)
-		}
-		slices.Sort(out)
-		return out
-	}
-
-	ro := toolNames(SurfaceProfile{ReadOnly: true})
-	wantRO := []string{"ask_orchestrator", "backlog", "fleet_status", "inspect"}
-	if !slices.Equal(ro, wantRO) {
-		t.Fatalf("ReadOnly tools = %v, want %v", ro, wantRO)
-	}
-
-	allow := toolNames(SurfaceProfile{AllowTools: []string{"fleet_status", "inspect"}})
-	wantAllow := []string{"fleet_status", "inspect"}
-	if !slices.Equal(allow, wantAllow) {
-		t.Fatalf("AllowTools = %v, want %v", allow, wantAllow)
-	}
-
-	deny := toolNames(SurfaceProfile{DenyTools: []string{"set_policy", "request_override", "ask_orchestrator"}})
-	for _, forbidden := range []string{"set_policy", "request_override", "ask_orchestrator"} {
-		if slices.Contains(deny, forbidden) {
-			t.Fatalf("DenyTools still exposed %q: %v", forbidden, deny)
-		}
-	}
-
-	if (SurfaceProfile{AllowTools: []string{"b", "a"}}).Key() != (SurfaceProfile{AllowTools: []string{"a", "b"}}).Key() {
-		t.Fatal("SurfaceProfile.Key() must be order-independent for AllowTools")
-	}
-}
-
 func TestExecutorMCPOmitsSetPolicyWhenPolicyWritesNoneAndRebuilds(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)

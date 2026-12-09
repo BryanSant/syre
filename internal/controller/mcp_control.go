@@ -225,22 +225,20 @@ func (h *Hub) chatConfirm(chatID string) confirmFunc {
 // addChatControlTools registers the per-chat human-control tools:
 // - Orchestrator chats (fleet != nil): request_override (interventions live in `control` and `inspect`).
 // - Non-orchestrator agent chats: recent_events (scoped to the chat), request_user_action, release_hold.
-func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet HumanControlBackend, profile SurfaceProfile) {
+func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet HumanControlBackend) {
 	chatID := cs.ID
 	if fleet != nil {
-		if profile.Allows("request_override") {
-			mcp.AddTool(srv, &mcp.Tool{
-				Name:        "request_override",
-				Description: requestOverrideDesc,
-				InputSchema: requestOverrideSchema,
-			}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestOverrideInput) (*mcp.CallToolResult, any, error) {
-				o, err := h.createOverride(ctx, chatID, in)
-				if err != nil {
-					return nil, nil, err
-				}
-				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: requestOverrideReply(o)}}}, nil, nil
-			})
-		}
+		mcp.AddTool(srv, &mcp.Tool{
+			Name:        "request_override",
+			Description: requestOverrideDesc,
+			InputSchema: requestOverrideSchema,
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestOverrideInput) (*mcp.CallToolResult, any, error) {
+			o, err := h.createOverride(ctx, chatID, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: requestOverrideReply(o)}}}, nil, nil
+		})
 		return
 	}
 	recent := func(ctx context.Context, in RecentEventsInput) (RecentEventsResult, error) {
