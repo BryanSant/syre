@@ -95,35 +95,44 @@ func TestBuiltinFlowClaudePasteCodeAndIgnoresLocalhostShimURL(t *testing.T) {
 	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
 
-func TestBuiltinFlowCodexDeviceAuth(t *testing.T) {
+// The device-code flows: the agent prints a URL and a code to type there, and the
+// sign-in finishes on its own once the user has.
+func TestBuiltinDeviceCodeFlows(t *testing.T) {
 	tests := []struct {
-		name       string
-		probeEmail string
-		wantKind   protocol.LoginEventKind
+		agent, fixture string
+		// loginArgs, when set, is what the account's engine asks the login command to run.
+		loginArgs func(chat.Account, string) ([]string, bool)
+		wantURL   string
+		wantCode  string
+		wantArgs  []string
+		done      string
 	}{
-		{name: "signed in", probeEmail: "alice@example.com", wantKind: protocol.LoginEventDone},
+		{agent: "codex", fixture: "codex_login.ansi", wantURL: "https://auth.openai.com/codex/device",
+			wantCode: "TEST-12345", wantArgs: []string{"login", "--device-auth"}, done: "Successfully logged in\r\n"},
+		{agent: "copilot", fixture: "copilot_login.ansi",
+			// ACP terminal-auth advertises ["login"]; the device code is forced.
+			loginArgs: func(chat.Account, string) ([]string, bool) { return chat.ForceDeviceCodeArgs([]string{"login"}), true },
+			wantURL:   "https://github.com/login/device", wantCode: "TEST-1234", wantArgs: []string{"login", "--device-code"},
+			done: "\r\nLogged in as testuser\r\n"},
+		{agent: "grok", fixture: "grok_login.ansi", wantURL: "https://accounts.x.ai/oauth2/device?user_code=TEST-5678",
+			wantCode: "TEST-5678", wantArgs: []string{"login"}, done: "\r\nSuccessfully logged in.\r\n"},
 	}
-
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.agent, func(t *testing.T) {
 			fp := newFakePty()
 			var gotSpec LaunchSpec
 			events := make(chan protocol.AgentLoginEvent, 16)
-
 			eng := NewEngine(Options{
 				ResolveAccount: func(id string) (chat.Account, error) {
-					return chat.Account{ID: id, Agent: "codex", Binary: "/usr/local/bin/codex"}, nil
+					return chat.Account{ID: id, Agent: tc.agent, Binary: "/usr/local/bin/" + tc.agent}, nil
 				},
+				ResolveLoginArgs: tc.loginArgs,
 				StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) {
 					gotSpec = spec
 					return fp, nil
 				},
 				StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
-					return protocol.AgentAccount{
-						ID:    acct.ID,
-						Agent: acct.Agent,
-						Auth:  protocol.AgentAuthStatus{State: protocol.AuthOK, Email: tc.probeEmail},
-					}
+					return protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
 				},
 				OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
 				Flows:       BuiltinFlows(),
@@ -131,124 +140,25 @@ func TestBuiltinFlowCodexDeviceAuth(t *testing.T) {
 			})
 			defer eng.Shutdown()
 
-			if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "codex"}); err != nil {
+			if _, err := eng.Start(protocol.AgentLoginStart{AccountID: tc.agent}); err != nil {
 				t.Fatalf("Start: %v", err)
 			}
+			fp.EmitFixture(t, tc.fixture)
 
-			fp.EmitFixture(t, "codex_login.ansi")
-
-			urlEv := expectEvent(t, events, protocol.LoginEventURL, 5*time.Second)
-			if urlEv.URL != "https://auth.openai.com/codex/device" {
-				t.Fatalf("url = %q, want https://auth.openai.com/codex/device", urlEv.URL)
+			if ev := expectEvent(t, events, protocol.LoginEventURL, 5*time.Second); ev.URL != tc.wantURL {
+				t.Fatalf("url = %q, want %q", ev.URL, tc.wantURL)
 			}
-			codeEv := expectEvent(t, events, protocol.LoginEventUserCode, 5*time.Second)
-			if codeEv.UserCode != "TEST-12345" {
-				t.Fatalf("user_code = %q, want TEST-12345", codeEv.UserCode)
+			if ev := expectEvent(t, events, protocol.LoginEventUserCode, 5*time.Second); ev.UserCode != tc.wantCode {
+				t.Fatalf("user_code = %q, want %q", ev.UserCode, tc.wantCode)
 			}
-			if wantArgs := []string{"login", "--device-auth"}; !slices.Equal(gotSpec.Args, wantArgs) {
-				t.Fatalf("launch args = %v, want %v", gotSpec.Args, wantArgs)
+			if !slices.Equal(gotSpec.Args, tc.wantArgs) {
+				t.Fatalf("launch args = %v, want %v", gotSpec.Args, tc.wantArgs)
 			}
-
-			fp.Emit([]byte("Successfully logged in\r\n"))
+			fp.Emit([]byte(tc.done))
 			fp.Exit()
-
-			expectEvent(t, events, tc.wantKind, 5*time.Second)
+			expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 		})
 	}
-}
-
-func TestBuiltinFlowCopilotDeviceCode(t *testing.T) {
-	fp := newFakePty()
-	var gotSpec LaunchSpec
-	events := make(chan protocol.AgentLoginEvent, 16)
-
-	eng := NewEngine(Options{
-		ResolveAccount: func(id string) (chat.Account, error) {
-			return chat.Account{ID: id, Agent: "copilot", Binary: "/usr/local/bin/copilot"}, nil
-		},
-		ResolveLoginArgs: func(acct chat.Account, launch string) ([]string, bool) {
-			// Simulate ACP terminal-auth advertising ["login"] and forcing --device-code.
-			return chat.ForceDeviceCodeArgs([]string{"login"}), true
-		},
-		StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) {
-			gotSpec = spec
-			return fp, nil
-		},
-		StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
-			return protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
-		},
-		OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
-		Flows:       BuiltinFlows(),
-		DisableShim: true,
-	})
-	defer eng.Shutdown()
-
-	if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "copilot"}); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	fp.EmitFixture(t, "copilot_login.ansi")
-
-	urlEv := expectEvent(t, events, protocol.LoginEventURL, 5*time.Second)
-	if urlEv.URL != "https://github.com/login/device" {
-		t.Fatalf("url = %q, want https://github.com/login/device", urlEv.URL)
-	}
-	codeEv := expectEvent(t, events, protocol.LoginEventUserCode, 5*time.Second)
-	if codeEv.UserCode != "TEST-1234" {
-		t.Fatalf("user_code = %q, want TEST-1234", codeEv.UserCode)
-	}
-	if wantArgs := []string{"login", "--device-code"}; !slices.Equal(gotSpec.Args, wantArgs) {
-		t.Fatalf("launch args = %v, want %v", gotSpec.Args, wantArgs)
-	}
-
-	fp.Emit([]byte("\r\nLogged in as testuser\r\n"))
-	fp.Exit()
-	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
-}
-
-func TestBuiltinFlowGrokDeviceCode(t *testing.T) {
-	fp := newFakePty()
-	var gotSpec LaunchSpec
-	events := make(chan protocol.AgentLoginEvent, 16)
-
-	eng := NewEngine(Options{
-		ResolveAccount: func(id string) (chat.Account, error) {
-			return chat.Account{ID: id, Agent: "grok", Binary: "/usr/local/bin/grok"}, nil
-		},
-		StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) {
-			gotSpec = spec
-			return fp, nil
-		},
-		StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
-			return protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
-		},
-		OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
-		Flows:       BuiltinFlows(),
-		DisableShim: true,
-	})
-	defer eng.Shutdown()
-
-	if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "grok"}); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	fp.EmitFixture(t, "grok_login.ansi")
-
-	urlEv := expectEvent(t, events, protocol.LoginEventURL, 5*time.Second)
-	if urlEv.URL != "https://accounts.x.ai/oauth2/device?user_code=TEST-5678" {
-		t.Fatalf("url = %q, want https://accounts.x.ai/oauth2/device?user_code=TEST-5678", urlEv.URL)
-	}
-	codeEv := expectEvent(t, events, protocol.LoginEventUserCode, 5*time.Second)
-	if codeEv.UserCode != "TEST-5678" {
-		t.Fatalf("user_code = %q, want TEST-5678", codeEv.UserCode)
-	}
-	if wantArgs := []string{"login"}; !slices.Equal(gotSpec.Args, wantArgs) {
-		t.Fatalf("launch args = %v, want %v", gotSpec.Args, wantArgs)
-	}
-
-	fp.Emit([]byte("\r\nSuccessfully logged in.\r\n"))
-	fp.Exit()
-	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
 
 func TestBuiltinFlowAgyPasteCode(t *testing.T) {
