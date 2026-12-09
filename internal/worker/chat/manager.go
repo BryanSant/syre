@@ -1829,12 +1829,22 @@ func (m *Manager) Sweep() {
 		}
 		switch {
 		case c.turnActive && !c.cancelAt.IsZero() && now.Sub(c.cancelAt) >= m.opts.CancelGrace:
-			// The engine did not end a cancelled turn: end it here.
-			turn := c.turnID
+			// The engine did not end a cancelled turn: end it here, and close the engine,
+			// which still holds the turn and would refuse the next prompt; the next
+			// prompt resumes the agent session.
+			turn, sess, gen := c.turnID, c.sess, c.gen
 			c.turnActive = false
 			c.pending = map[string]bool{}
 			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
-			m.enqueue(c, func() { m.finishTurnSnapshots(c, turn) })
+			m.enqueue(c, func() {
+				m.finishTurnSnapshots(c, turn)
+				c.mu.Lock()
+				stuck := sess != nil && c.sess == sess && c.gen == gen && !c.turnActive
+				c.mu.Unlock()
+				if stuck {
+					m.closeSession(c, "the agent did not stop the cancelled turn")
+				}
+			})
 		}
 		idle := c.sess != nil && !c.turnActive && now.Sub(c.lastActivity) >= m.opts.IdleTimeout
 		c.mu.Unlock()

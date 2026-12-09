@@ -391,6 +391,13 @@ func TestManagerQuietTurnAndCancelGrace(t *testing.T) {
 	if end.StopReason != "cancelled" || end.TurnID != "t1" {
 		t.Fatalf("turn_end = %+v", end)
 	}
+	// The engine still holds the turn it ignored the cancel of: it is closed, so the next
+	// prompt opens a fresh one instead of failing on a turn that never ends.
+	select {
+	case <-eng.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the engine that ignored the cancel was not closed")
+	}
 }
 
 func TestManagerElicitationWaitsForTheUser(t *testing.T) {
