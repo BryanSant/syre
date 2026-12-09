@@ -193,6 +193,31 @@ func TestInspect(t *testing.T) {
 		}
 	})
 
+	t.Run("transcript reaches the end of a long chat", func(t *testing.T) {
+		tk, task := seedInspectTask(t, th, w1, "transcript long", store.Task{})
+		cs := seedInspectChat(t, th, task, tk.ID)
+		const n = 20050 // more events than a transcript used to read
+		if _, err := th.st.DB().ExecContext(ctx, `
+			WITH RECURSIVE seqs(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seqs WHERE i < ?)
+			INSERT INTO chat_events (chat_id, seq, turn_id, kind, json, created_at)
+			SELECT ?, i, '', 'message', '{"kind":"message","text":"m"}', ? FROM seqs`,
+			n-1, cs.ID, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			t.Fatal(err)
+		}
+		appendInspectEvent(t, th, cs.ID, n, protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "LAST-MESSAGE"})
+		res, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 2000, Offset: n - 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Text != "assistant: LAST-MESSAGE" || res.Truncated {
+			t.Fatalf("last page = %+v", res)
+		}
+		first, err := th.svc.Inspect(ctx, InspectRequest{Target: task.SID, Kind: protocol.InspectKindTranscript, MaxLines: 3})
+		if err != nil || first.Text != "assistant: m\nassistant: m\nassistant: m\n" || !first.Truncated || first.NextOffset != 3 {
+			t.Fatalf("first page = %+v, %v", first, err)
+		}
+	})
+
 	t.Run("transcript byte cap", func(t *testing.T) {
 		tk, task := seedInspectTask(t, th, w1, "transcript bytes", store.Task{})
 		cs := seedInspectChat(t, th, task, tk.ID)

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,13 +20,8 @@ import (
 // inspectToolDescription is the shared MCP and orchestrator description of inspect.
 const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of a record; offset=next_offset pages on. target: an issue or task (placement, attempts; profile: or a work key); events, audit: a machine, task or none; rules: optional; pipeline, deploy, incident, runbook: a project or one of its records; blame: repo= and path=file:line."
 
-const (
-	transcriptBatch    = 5000
-	transcriptEventCap = 20000
-	// transcriptRenderCap bounds the rendered transcript the hub holds while paging.
-	// Pages are taken from this text, so a later offset still sees the same lines.
-	transcriptRenderCap = 8 << 20
-)
+// transcriptBatch is how many chat events a transcript page reads at a time.
+const transcriptBatch = 500
 
 // InspectRequest is one page of an issue/task artifact, task result, recent events, or audit log.
 type InspectRequest struct {
@@ -341,11 +337,12 @@ func (s *FleetService) inspectTranscript(ctx context.Context, req InspectRequest
 	if !ok || cs.ID == "" {
 		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
 	}
-	text, err := s.renderTranscript(ctx, cs.ID)
-	if err != nil {
-		return InspectResult{}, err
+	r := &transcriptReader{ctx: ctx, store: s.store, chatID: cs.ID}
+	page := protocol.PageReader(r, req.MaxLines, req.Offset)
+	if r.err != nil {
+		return InspectResult{}, r.err
 	}
-	applyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
+	applyPage(&res, page)
 	return res, nil
 }
 
@@ -380,41 +377,50 @@ func (s *FleetService) inspectChat(ctx context.Context, task store.Task, issueID
 	return store.ChatSession{}, false, nil
 }
 
-func (s *FleetService) renderTranscript(ctx context.Context, chatID string) (string, error) {
-	var b strings.Builder
-	var after int64
-	loaded := 0
-	for loaded < transcriptEventCap && b.Len() <= transcriptRenderCap {
-		batch, err := s.store.ListChatEvents(ctx, chatID, after, transcriptBatch)
+// transcriptReader renders a chat's events as transcript lines on demand, a batch at a
+// time, so a page reads only as far into the chat as it shows and every event of a
+// long chat is reachable.
+type transcriptReader struct {
+	ctx    context.Context
+	store  store.Store
+	chatID string
+	after  int64
+	buf    []byte
+	wrote  bool
+	done   bool
+	err    error
+}
+
+func (r *transcriptReader) Read(p []byte) (int, error) {
+	for len(r.buf) == 0 {
+		if r.err != nil {
+			return 0, r.err
+		}
+		if r.done {
+			return 0, io.EOF
+		}
+		batch, err := r.store.ListChatEvents(r.ctx, r.chatID, r.after, transcriptBatch)
 		if err != nil {
-			return "", err
+			r.err = err
+			continue
 		}
-		if len(batch) == 0 {
-			break
-		}
+		r.done = len(batch) < transcriptBatch
 		for _, e := range batch {
-			after = e.Seq
-			loaded++
+			r.after = e.Seq
 			line := renderTranscriptEvent(e)
 			if line == "" {
-				if loaded >= transcriptEventCap {
-					break
-				}
 				continue
 			}
-			if b.Len() > 0 {
-				b.WriteByte('\n')
+			if r.wrote {
+				r.buf = append(r.buf, '\n')
 			}
-			b.WriteString(line)
-			if loaded >= transcriptEventCap || b.Len() > transcriptRenderCap {
-				break
-			}
-		}
-		if len(batch) < transcriptBatch {
-			break
+			r.buf = append(r.buf, line...)
+			r.wrote = true
 		}
 	}
-	return b.String(), nil
+	n := copy(p, r.buf)
+	r.buf = r.buf[n:]
+	return n, nil
 }
 
 func renderTranscriptEvent(e store.ChatEvent) string {
