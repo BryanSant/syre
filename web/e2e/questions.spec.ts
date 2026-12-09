@@ -28,6 +28,29 @@ async function askQuestion(chat: Locator): Promise<string> {
   return sid!;
 }
 
+interface AccountRow {
+  id: string;
+  worker_online: boolean;
+  fork?: boolean;
+}
+
+/**
+ * Waits until the account's machine has reported that its agent can fork a session. A
+ * side conversation asked before that goes to the orchestrator instead of a fork (the hub
+ * reads the account's reported Fork flag; until the report it is unset).
+ */
+async function expectForkable(api: Api, accountId: 'mock' | 'mock2' = 'mock2'): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (await api<{ accounts: AccountRow[] }>('GET', '/api/agents/accounts')).accounts.some(
+          (a) => a.id === accountId && a.worker_online && a.fork === true,
+        ),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+}
+
 /** Opens the Decisions dialog from the mode header's count on the given question. */
 async function openQueue(page: Page, sid: string): Promise<Locator> {
   await page.getByTestId('decisions-count').click();
@@ -125,7 +148,8 @@ test.describe('Questions (mock engine)', () => {
     await expect(assistant(chat, 'Ask result: The user answered: Do the phone run on Friday, then close')).toBeVisible();
   });
 
-  test('side conversation with a fork of the agent, then answer with a summary', async ({ page, isMobile }) => {
+  test('side conversation with a fork of the agent, then answer with a summary', async ({ page, isMobile, api }) => {
+    await expectForkable(api);
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
     // "Ask about this" from the card in the chat opens the queue on that question.
@@ -179,7 +203,8 @@ test.describe('Questions on a phone (390px)', () => {
     await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
 
-  test('inbox, full-screen question, side-conversation sheet with pinned options, answer', async ({ page }) => {
+  test('inbox, full-screen question, side-conversation sheet with pinned options, answer', async ({ page, api }) => {
+    await expectForkable(api);
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
 
