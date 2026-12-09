@@ -15,6 +15,9 @@ var (
 	ErrProtectedDefault = errors.New("cannot delete built-in default resource")
 	// ErrConflict is a unique name already in use.
 	ErrConflict = errors.New("name already in use")
+	// ErrMachineHasCredential: a join code cannot take over a machine that holds an
+	// active credential (JoinMachine).
+	ErrMachineHasCredential = errors.New("this machine already has a credential")
 )
 
 const (
@@ -727,13 +730,15 @@ type Store interface {
 	RevokeMachineCredential(ctx context.Context, id, reason string, at time.Time) error
 
 	// Machine join codes. CreateMachineJoinCode stores c with the hex SHA-256 of the code
-	// and deletes codes that expired over a day before c.CreatedAt. RedeemMachineJoinCode
-	// atomically marks the unused, unexpired code with codeHash as used by workerID and
-	// returns it (ErrNotFound when there is none). CountActiveMachineJoinCodes counts the
+	// and deletes codes that expired over a day before c.CreatedAt. JoinMachine trades
+	// the unused, unexpired code with codeHash for credential c (its machine c.WorkerID,
+	// its secret secretHash) in one transaction: ErrMachineHasCredential when the machine
+	// holds an active credential, ErrNotFound when there is no such code; on any error
+	// nothing changes (the code stays usable). CountActiveMachineJoinCodes counts the
 	// unused, unexpired codes.
 	CreateMachineJoinCode(ctx context.Context, c MachineJoinCode, codeHash string) (MachineJoinCode, error)
 	GetMachineJoinCode(ctx context.Context, id string) (MachineJoinCode, error)
-	RedeemMachineJoinCode(ctx context.Context, codeHash, workerID string, at time.Time) (MachineJoinCode, error)
+	JoinMachine(ctx context.Context, codeHash string, at time.Time, c MachineCredential, secretHash string) (MachineJoinCode, MachineCredential, error)
 	CountActiveMachineJoinCodes(ctx context.Context, at time.Time) (int, error)
 	UpdateWorkerFacts(ctx context.Context, id, factsJSON string, updatedAt time.Time) error
 	// SetWorkerAgents replaces the agents a connected worker reports (one was installed).

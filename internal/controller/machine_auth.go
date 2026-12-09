@@ -152,12 +152,16 @@ func (s *Server) mintMachineCredential(ctx context.Context, workerID, source str
 	if err != nil {
 		return "", store.MachineCredential{}, err
 	}
+	s.auditCredMint(ctx, workerID, cred)
+	return auth.FormatMachineCredential(cred.ID, sec.Secret), cred, nil
+}
+
+func (s *Server) auditCredMint(ctx context.Context, workerID string, cred store.MachineCredential) {
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action: AuditMachineCredMint, WorkerID: workerID, WorkerSID: s.workerSID(ctx, workerID),
-		Message:  "Issued machine credential " + cred.SID + " (" + source + ")",
-		MetaJSON: auditMeta(map[string]any{"credential": cred.SID, "source": source}),
+		Message:  "Issued machine credential " + cred.SID + " (" + cred.Source + ")",
+		MetaJSON: auditMeta(map[string]any{"credential": cred.SID, "source": cred.Source}),
 	})
-	return auth.FormatMachineCredential(cred.ID, sec.Secret), cred, nil
 }
 
 func (s *Server) workerSID(ctx context.Context, workerID string) string {
@@ -421,49 +425,58 @@ func (s *Server) handleMachineJoin(w http.ResponseWriter, r *http.Request) {
 	name := cleanLabel(req.Name, cleanLabel(req.Hostname, "machine"))
 	hostGroup := cleanLabel(req.HostGroup, name)
 
-	// A machine that holds an active credential keeps it: a join code cannot take over
-	// an existing identity (revoke it first).
-	creds, err := s.store.ListMachineCredentials(ctx, req.WorkerID)
+	// A machine the hub installed (on itself, over SSH) has its credential from the hub,
+	// not from a join code.
+	row, err := s.store.GetWorker(ctx, req.WorkerID)
+	known := err == nil
+	switch {
+	case known && row.Launch != store.LaunchManual:
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "the hub installed this machine; it does not join with a code"})
+		return
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	// The check that the machine holds no active credential (a join code cannot take
+	// over an identity: revoke it first), the code's redemption and the mint are one
+	// transaction, so two joins cannot both pass the check and a failed mint leaves the
+	// code usable.
+	sec, err := auth.NewMachineSecret()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	for _, c := range creds {
-		if c.RevokedAt == nil {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "this machine already has a credential; revoke it in Fleet first"})
-			return
-		}
-	}
 	now := s.machines.clock()
-	jc, err := s.store.RedeemMachineJoinCode(ctx, auth.JoinCodeHash(norm), req.WorkerID, now)
-	if errors.Is(err, store.ErrNotFound) {
+	jc, cred, err := s.store.JoinMachine(ctx, auth.JoinCodeHash(norm), now,
+		store.MachineCredential{WorkerID: req.WorkerID, Source: store.MachineCredJoin, CreatedAt: now}, sec.Hash)
+	switch {
+	case errors.Is(err, store.ErrMachineHasCredential):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "this machine already has a credential; revoke it in Fleet first"})
+		return
+	case errors.Is(err, store.ErrNotFound):
 		fail(http.StatusUnauthorized, errBadJoinCode, "unknown, used or expired code")
 		return
-	} else if err != nil {
+	case err != nil:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	s.machines.joinIP.Success(ip)
 
-	row, err := s.store.GetWorker(ctx, req.WorkerID)
-	if errors.Is(err, store.ErrNotFound) {
+	if !known {
 		row, err = s.store.EnsureWorker(ctx, store.Worker{
 			ID: req.WorkerID, Name: name, HostGroup: hostGroup,
 			OS: cleanLabel(req.OS, ""), Arch: cleanLabel(req.Arch, ""), Launch: store.LaunchManual,
 		})
+		if err != nil {
+			// No machine to hold it: the credential must not stay active.
+			_ = s.store.RevokeMachineCredential(context.WithoutCancel(ctx), cred.ID, "the machine could not be recorded", now)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
 	}
-	if err == nil {
-		s.forgetRemoval(ctx, row.ID)
-	}
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	tok, cred, err := s.mintMachineCredential(ctx, row.ID, store.MachineCredJoin)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
+	s.forgetRemoval(ctx, row.ID)
+	s.auditCredMint(ctx, row.ID, cred)
+	tok := auth.FormatMachineCredential(cred.ID, sec.Secret)
 	s.markSetupCompleted(ctx)
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action: AuditMachineJoin, WorkerID: row.ID, WorkerSID: row.SID,

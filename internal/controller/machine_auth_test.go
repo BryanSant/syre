@@ -419,3 +419,24 @@ func TestWorkerSocketRefusesBrowserOrigin(t *testing.T) {
 		t.Fatalf("syred (no Origin) refused under --no-auth: %d", code)
 	}
 }
+
+// A join code cannot be redeemed for a machine the hub installed (its own, or one over
+// SSH), and the refusal leaves the code usable.
+func TestJoinCodeCannotClaimHubInstalledMachine(t *testing.T) {
+	t.Parallel()
+	srv, ts, _ := newMachineAuthServer(t)
+	if _, err := srv.store.EnsureWorker(context.Background(), store.Worker{ID: wA, Name: "hubhost", Launch: store.LaunchLocal}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := apiCall(t, ts, http.MethodPost, "/api/machines/join-codes", "", machineAdminTok)
+	jc := body["code"].(string)
+	if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/join", joinBody(jc, wA), ""); code != http.StatusConflict {
+		t.Fatalf("join for the hub's own machine: %d, want 409", code)
+	}
+	if list, _ := srv.store.ListMachineCredentials(context.Background(), wA); len(list) != 0 {
+		t.Fatalf("credentials minted: %+v", list)
+	}
+	if code, body := apiCall(t, ts, http.MethodPost, "/api/machines/join", joinBody(jc, wB), ""); code != 200 {
+		t.Fatalf("the code was used up by the refused join: %d %v", code, body)
+	}
+}

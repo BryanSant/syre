@@ -104,20 +104,43 @@ func TestMachineJoinCodes(t *testing.T) {
 	if n, _ := st.CountActiveMachineJoinCodes(ctx, at); n != 1 {
 		t.Fatalf("active = %d, want 1", n)
 	}
+	join := func(code, worker string, when time.Time) (store.MachineJoinCode, error) {
+		jc, _, err := st.JoinMachine(ctx, code, when, store.MachineCredential{WorkerID: worker, Source: "join"}, "hash-"+worker)
+		return jc, err
+	}
 	// Expired: not redeemable.
-	if _, err := st.RedeemMachineJoinCode(ctx, "code-1", "w1", at.Add(16*time.Minute)); !errors.Is(err, store.ErrNotFound) {
+	if _, err := join("code-1", "w1", at.Add(16*time.Minute)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expired redeem: %v", err)
 	}
-	if _, err := st.RedeemMachineJoinCode(ctx, "wrong", "w1", at); !errors.Is(err, store.ErrNotFound) {
+	if _, err := join("wrong", "w1", at); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("wrong code redeem: %v", err)
 	}
-	got, err := st.RedeemMachineJoinCode(ctx, "code-1", "w1", at.Add(time.Minute))
+	if list, _ := st.ListMachineCredentials(ctx, "w1"); len(list) != 0 {
+		t.Fatalf("a refused join minted a credential: %+v", list)
+	}
+	got, err := join("code-1", "w1", at.Add(time.Minute))
 	if err != nil || got.ID != c.ID || got.WorkerID != "w1" || got.UsedAt == nil {
 		t.Fatalf("redeem = %+v %v", got, err)
 	}
+	if list, _ := st.ListMachineCredentials(ctx, "w1"); len(list) != 1 || list[0].Source != "join" {
+		t.Fatalf("credentials after join = %+v", list)
+	}
 	// Single use.
-	if _, err := st.RedeemMachineJoinCode(ctx, "code-1", "w2", at.Add(2*time.Minute)); !errors.Is(err, store.ErrNotFound) {
+	if _, err := join("code-1", "w2", at.Add(2*time.Minute)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("second redeem: %v", err)
+	}
+	// A machine with an active credential cannot join, and the code stays usable.
+	if _, err := st.CreateMachineJoinCode(ctx, store.MachineJoinCode{CreatedAt: at, ExpiresAt: at.Add(15 * time.Minute)}, "code-2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := join("code-2", "w1", at.Add(time.Minute)); !errors.Is(err, store.ErrMachineHasCredential) {
+		t.Fatalf("join of a credentialed machine: %v", err)
+	}
+	if n, _ := st.CountActiveMachineJoinCodes(ctx, at); n != 1 {
+		t.Fatalf("refused join used the code: %d active", n)
+	}
+	if _, err := join("code-2", "w3", at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
 	}
 	if n, _ := st.CountActiveMachineJoinCodes(ctx, at); n != 0 {
 		t.Fatalf("active after use = %d", n)

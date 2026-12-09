@@ -170,14 +170,47 @@ func (s *SQLiteStore) GetMachineJoinCode(ctx context.Context, id string) (store.
 	return scanJoinCode(s.queryRow(ctx, `SELECT `+joinCodeCols+` FROM machine_join_codes WHERE id = ?`, id))
 }
 
-// RedeemMachineJoinCode marks the unused, unexpired code with codeHash as used by
-// workerID in one statement, so a code can be redeemed only once.
-func (s *SQLiteStore) RedeemMachineJoinCode(ctx context.Context, codeHash, workerID string, at time.Time) (store.MachineJoinCode, error) {
-	return scanJoinCode(s.queryRow(ctx, `
+// JoinMachine implements store.Store: the active-credential check, the code's
+// redemption (once only) and the credential's insert are one transaction.
+func (s *SQLiteStore) JoinMachine(ctx context.Context, codeHash string, at time.Time, c store.MachineCredential, secretHash string) (store.MachineJoinCode, store.MachineCredential, error) {
+	if c.WorkerID == "" || secretHash == "" {
+		return store.MachineJoinCode{}, c, errors.New("a machine credential needs a machine and a secret hash")
+	}
+	if err := s.assignIDs(ctx, ids.MachineCredential, &c.ID, &c.SID); err != nil {
+		return store.MachineJoinCode{}, c, err
+	}
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = at
+	}
+	c.LastUsedAt, c.RevokedAt, c.RevokedReason = nil, nil, ""
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return store.MachineJoinCode{}, c, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var active int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM machine_credentials WHERE worker_id = ? AND revoked_at IS NULL`, c.WorkerID).Scan(&active); err != nil {
+		return store.MachineJoinCode{}, c, err
+	}
+	if active > 0 {
+		return store.MachineJoinCode{}, c, store.ErrMachineHasCredential
+	}
+	jc, err := scanJoinCode(tx.QueryRowContext(ctx, `
 		UPDATE machine_join_codes SET used_at = ?, worker_id = ?
 		WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
 		RETURNING `+joinCodeCols,
-		formatTime(at), workerID, codeHash, formatTime(at)))
+		formatTime(at), c.WorkerID, codeHash, formatTime(at)))
+	if err != nil {
+		return jc, c, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO machine_credentials (id, sid, worker_id, secret_hash, source, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		c.ID, c.SID, c.WorkerID, secretHash, c.Source, formatTime(c.CreatedAt)); err != nil {
+		return jc, c, err
+	}
+	return jc, c, tx.Commit()
 }
 
 // CountActiveMachineJoinCodes counts unused codes that have not expired at at.
