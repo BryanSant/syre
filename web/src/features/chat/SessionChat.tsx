@@ -144,7 +144,7 @@ export function SessionChat(props: SessionChatProps) {
   const placeholder = createMemo(() =>
     blocked() ? 'Suspended: resume it to reply' : `Reply to ${session()?.agent || 'this agent'}…`,
   );
-  const error = createMemo(() => app.agentChat.error());
+  const error = createMemo(() => app.agentChat.errorOf(props.chatId));
   const composerAccounts = createMemo(() => app.agentAccounts.accountsFor(selection().workerId));
   const account = createMemo<AgentAccount | null>(() => {
     const s = session();
@@ -218,7 +218,8 @@ export function SessionChat(props: SessionChatProps) {
       app.workTabs.replace(s.id, created.id);
       app.ui.openInWork(created.sid || created.id);
     } catch (err) {
-      app.agentChat.error.set(
+      app.agentChat.setError(
+        s.id,
         err instanceof Error
           ? `Could not start a new session: ${err.message}`
           : 'Could not start a new session',
@@ -603,7 +604,7 @@ export function SessionChat(props: SessionChatProps) {
                           type="button"
                           class="sy-icon-btn sy-icon-btn-sm"
                           aria-label="Dismiss"
-                          onClick={() => app.agentChat.error.set('')}
+                          onClick={() => app.agentChat.setError(props.chatId, '')}
                         >
                           <Icon name="close" size={11} />
                         </button>

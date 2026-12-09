@@ -120,7 +120,7 @@ describe('ChatView: + New chat and /clear start an untitled New session', () => 
 
     screen.getByTestId('new-chat').click();
     await waitFor(() => expect(draft).toHaveBeenCalledTimes(1));
-    expect(app.agentChat.error()).toBe('Could not start a new chat: hub down');
+    expect(app.agentChat.errorOf('')).toBe('Could not start a new chat: hub down');
     unmount();
   });
 
@@ -137,7 +137,9 @@ describe('ChatView: + New chat and /clear start an untitled New session', () => 
     // The socket is not open, so the first message cannot go out.
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(app.api.createAgentChat).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(app.agentChat.error()).toContain('still in the composer'));
+    await waitFor(() => expect(app.agentChat.errorOf('')).toContain('still in the composer'));
+    flush();
+    expect(document.body.textContent).toContain('still in the composer');
     flush();
     expect(app.orchestrator.activeSessionId()).toBe('');
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('Fix the flaky test');

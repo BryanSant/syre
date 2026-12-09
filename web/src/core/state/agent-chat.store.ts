@@ -43,7 +43,7 @@ import {
   windowFromPage,
   windowTotal,
 } from './chat-window';
-import { CHAT_NOT_CONNECTED_ERROR, OrchestratorStore, isAgentChat, writableSignal } from './orchestrator.store';
+import { CHAT_NOT_CONNECTED_ERROR, OrchestratorStore, isAgentChat } from './orchestrator.store';
 
 let turnCounter = 0;
 export function newTurnId(): string {
@@ -100,7 +100,9 @@ export class AgentChatStore {
   /** Lightweight status + subtitle map per chat; only notifies when status or subtitle changes. */
   readonly chatSummaries: Accessor<Record<string, { status: ChatStatus; subtitle: string }>>;
 
-  readonly error = writableSignal('');
+  /** The error banner of each chat, by chat ID ('' for a new chat not made yet). */
+  private readonly errorsStore: Record<string, string>;
+  private readonly setErrorsStore: (fn: (draft: Record<string, string>) => void) => void;
 
   /** Orchestrator chats' machines (where work may go), by chat ID (SYR-FJA2T). */
   private readonly scopesStore: Record<string, ChatScopeView>;
@@ -139,6 +141,10 @@ export class AgentChatStore {
     this.transcriptsStore = tStore;
     this.setTranscriptsStore = setTStore;
     this.transcripts = () => this.transcriptsStore;
+
+    const [eStore, setEStore] = createStore<Record<string, string>>({});
+    this.errorsStore = eStore;
+    this.setErrorsStore = setEStore;
 
     const [sStore, setSStore] = createStore<Record<string, ChatScopeView>>({});
     this.scopesStore = sStore;
@@ -224,7 +230,7 @@ export class AgentChatStore {
       try {
         await this.fetchMissed(chatId);
       } catch (err) {
-        this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
+        this.setError(chatId, err instanceof Error ? err.message : 'Failed to load the conversation');
         // Keep an (empty) transcript so the view renders.
         this.update(chatId, (s) => s);
         // Held events stay held: they follow the gap, and the next catch-up fills it.
@@ -257,6 +263,18 @@ export class AgentChatStore {
     if (w && w.after > 0) {
       this.setWindow(chatId, { ...w, after: Math.max(1, page.history.total - w.before - w.events.length) });
     }
+  }
+
+  /** The chat's error banner ('' for none; chat ID '' is a new chat not made yet). */
+  errorOf(chatId: string): string {
+    return this.errorsStore[chatId] ?? '';
+  }
+
+  setError(chatId: string, message: string): void {
+    this.setErrorsStore((draft) => {
+      if (message) draft[chatId] = message;
+      else if (chatId in draft) delete draft[chatId];
+    });
   }
 
   /** One `agent.chat.event` frame (the payload is the event). */
@@ -364,7 +382,7 @@ export class AgentChatStore {
       try {
         await this.loadTail(chatId);
       } catch (err) {
-        this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
+        this.setError(chatId, err instanceof Error ? err.message : 'Failed to load the conversation');
       } finally {
         if ((this.gen.get(chatId) ?? 0) === gen) this.tailLoading.delete(chatId);
       }
@@ -430,7 +448,7 @@ export class AgentChatStore {
       this.setWindow(chatId, next);
       this.update(chatId, (s) => refoldItems(s, next.events, next.after === 0));
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Failed to load the conversation');
+      this.setError(chatId, err instanceof Error ? err.message : 'Failed to load the conversation');
     } finally {
       if ((this.gen.get(chatId) ?? 0) === gen) {
         this.busy.delete(chatId);
@@ -550,6 +568,7 @@ export class AgentChatStore {
   async onSessionDeleted(chatId: string): Promise<void> {
     this.windows.delete(chatId);
     this.held.delete(chatId);
+    this.setError(chatId, '');
     this.lastSeqByChat.delete(chatId);
     this.pagers.delete(chatId);
     this.focus.delete(chatId);
@@ -581,11 +600,11 @@ export class AgentChatStore {
    */
   send(chat: ChatSession, text: string, attachments: string[] = []): boolean {
     if (!this.transport.isOpen) {
-      this.error.set(CHAT_NOT_CONNECTED_ERROR);
+      this.setError(chat.id, CHAT_NOT_CONNECTED_ERROR);
       return false;
     }
     const turnId = newTurnId();
-    this.error.set('');
+    this.setError(chat.id, '');
     this.update(chat.id, (s) => addPendingUser(s, turnId, text, attachments));
     const ok = this.transport.send({
       session_id: chat.id,
@@ -595,7 +614,7 @@ export class AgentChatStore {
     });
     if (!ok) {
       this.update(chat.id, (s) => removePendingUser(s, turnId));
-      this.error.set(CHAT_NOT_CONNECTED_ERROR);
+      this.setError(chat.id, CHAT_NOT_CONNECTED_ERROR);
       return false;
     }
     const w = this.windows.get(chat.id);
@@ -622,7 +641,7 @@ export class AgentChatStore {
     });
     if (!ok) {
       this.update(chatId, (s) => unmarkAnswering(s, elicitationId));
-      this.error.set(CHAT_NOT_CONNECTED_ERROR);
+      this.setError(chatId, CHAT_NOT_CONNECTED_ERROR);
     }
     return ok;
   }
@@ -659,7 +678,7 @@ export class AgentChatStore {
       const updated = await this.api.patchAgentChat(chatId, { account_id: accountId });
       this.orch.sessions.update((list) => list.map((x) => (x.id === chatId ? { ...x, ...updated, account_id: accountId } : x)));
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Could not switch account');
+      this.setError(chatId, err instanceof Error ? err.message : 'Could not switch account');
     }
   }
 

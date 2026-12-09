@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_CHAT_ID, ev, resetSeq } from '../../testing/agent-chat.fixtures';
 import { createAppContainer, type AppContainer } from '../app-context';
 import { AGENT_EVENT, type AgentChatEvent } from '../models/agent-chat.models';
+import type { ChatSession } from '../models/syre.models';
 import type { ChatEventsPage } from './chat-window';
 import { applyEvents, emptyTranscript } from './chat-transcript';
 
@@ -185,5 +186,17 @@ describe('AgentChatStore catch-up and the streaming fast path', () => {
     expect(thought && thought.type === 'thought' && thought.endedAt).toBe(events[2].at);
     const reply = live.find((i) => i.type === 'assistant');
     expect(reply && reply.type === 'assistant' && reply.endedAt).toBe(events[4].at);
+  });
+
+  it("keeps each chat's error to that chat, so one Wall tile's failure is not shown under every tile (F8)", () => {
+    const chat = { id: 'chat-a', title: 'A', backend: 'agent' } as ChatSession;
+    // The socket is not open, so the send fails.
+    expect(app.agentChat.send(chat, 'hello')).toBe(false);
+    flush();
+    expect(app.agentChat.errorOf('chat-a')).toContain('Not connected');
+    expect(app.agentChat.errorOf('chat-b')).toBe('');
+    app.agentChat.setError('chat-a', '');
+    flush();
+    expect(app.agentChat.errorOf('chat-a')).toBe('');
   });
 });

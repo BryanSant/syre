@@ -14,7 +14,7 @@ import { causeLine } from '../../core/models/control.models';
 import type { ChatSession } from '../../core/models/syre.models';
 import { chatAlive, chatTitle } from '../../core/state/activity-logic';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
-import { isAgentChat, isOrchestratorChat } from '../../core/state/orchestrator.store';
+import { CHAT_NOT_CONNECTED_ERROR, isAgentChat, isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { Icon } from '../../shared/Icon';
 import { ALL_MACHINES, type MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
 import { SyPopover } from '../../shared/Popover';
@@ -346,7 +346,7 @@ export function ChatView(props: ChatViewProps) {
       : [];
   });
 
-  const bannerError = createMemo(() => app.agentChat.error() || app.orchestrator.error());
+  const bannerError = createMemo(() => app.agentChat.errorOf(active()?.id ?? '') || app.orchestrator.error());
 
   const seedDraft = (loaded: boolean, haveAccounts: boolean) => {
     const cur = untrack(() => selection());
@@ -423,7 +423,8 @@ export function ChatView(props: ChatViewProps) {
       try {
         await app.agentChat.create(orchestratorChatRequest(sel, account, ''));
       } catch (err) {
-        app.agentChat.error.set(
+        app.agentChat.setError(
+          '',
           err instanceof Error
             ? `Could not start a new chat: ${err.message}`
             : 'Could not start a new chat',
@@ -664,14 +665,20 @@ export function ChatView(props: ChatViewProps) {
         const v = await app.api.setChatWorkFolder(chat.id, pendingFolder());
         setChatFolders((m) => ({ ...m, [chat.id]: v.effective }));
       }
-      if (!app.agentChat.send(chat, msg.text, paths)) return;
+      if (!app.agentChat.send(chat, msg.text, paths)) {
+        // A send fails only when the socket is down; the composer stays on the draft, so
+        // the draft's banner says so.
+        app.agentChat.setError('', CHAT_NOT_CONNECTED_ERROR);
+        return;
+      }
       setPendingScope(ALL_MACHINES);
       setPendingFolder('');
       composerHandle?.clear();
       await app.orchestrator.selectSession(chat.id);
       void transcriptHandle?.jumpToLatest();
     } catch (err) {
-      app.agentChat.error.set(
+      app.agentChat.setError(
+        '',
         err instanceof Error
           ? `Could not start the chat: ${err.message}`
           : 'Could not start the chat',
@@ -700,7 +707,8 @@ export function ChatView(props: ChatViewProps) {
       const v = await app.api.setChatWorkFolder(s.id, folder);
       setChatFolders((m) => ({ ...m, [s.id]: v.effective }));
     } catch (err) {
-      app.agentChat.error.set(
+      app.agentChat.setError(
+        s.id,
         err instanceof Error
           ? `Could not change the chat's folder: ${err.message}`
           : "Could not change the chat's folder",
@@ -717,7 +725,8 @@ export function ChatView(props: ChatViewProps) {
     try {
       await app.agentChat.setScope(s.id, t);
     } catch (err) {
-      app.agentChat.error.set(
+      app.agentChat.setError(
+        s.id,
         err instanceof Error
           ? `Could not change the chat's machines: ${err.message}`
           : "Could not change the chat's machines",
@@ -785,7 +794,8 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const clearErrors = () => {
-    app.agentChat.error.set('');
+    app.agentChat.setError(untrack(() => active()?.id ?? ''), '');
+    app.agentChat.setError('', '');
     app.orchestrator.error.set('');
   };
 

@@ -104,7 +104,7 @@ describe('SessionChat /clear', () => {
     clear();
     await waitFor(() => expect(draft).toHaveBeenCalledTimes(1));
     expect(draft).toHaveBeenCalledWith('chat', null, { workerId: 'w-1', paths: ['/src/syre'] });
-    expect(app.agentChat.error()).toBe('Could not start a new session: no machine');
+    expect(app.agentChat.errorOf('c-1')).toBe('Could not start a new session: no machine');
     unmount();
   });
 });
