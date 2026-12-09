@@ -17,6 +17,7 @@ import {
 } from './devices-logic';
 import { errorText } from '../../shared/error-text';
 import { timeAgo } from '../../shared/duration';
+import { createCopied } from '../../shared/copied';
 
 export type DevicesView = 'list' | 'add' | 'mcp';
 
@@ -38,7 +39,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
   const [editingId, setEditingId] = createSignal('');
   const [editName, setEditName] = createSignal('');
   const [confirmId, setConfirmId] = createSignal('');
-  const [copied, setCopied] = createSignal('');
+  const { copied, copy } = createCopied<'fw' | 'link' | 'claude' | 'json'>();
   const [actionError, setActionError] = createSignal('');
 
   const [pc, setPc] = createSignal<PairingCode | null>(null);
@@ -54,8 +55,6 @@ export function DevicesDialog(props: DevicesDialogProps) {
   const [mcpName, setMcpName] = createSignal('Claude Code');
   const [mcpBusy, setMcpBusy] = createSignal(false);
   const [mcpError, setMcpError] = createSignal('');
-
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const loopbackBlocked = createMemo(() => {
     const net = network();
@@ -140,10 +139,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
     void app.devices.load();
     void loadNetwork();
     const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      clearInterval(timer);
-      if (copyTimer !== undefined) clearTimeout(copyTimer);
-    };
+    return () => clearInterval(timer);
   });
 
   createEffect(
@@ -239,20 +235,6 @@ export function DevicesDialog(props: DevicesDialogProps) {
       setMcpError(errorText(err, 'Could not create a credential'));
     } finally {
       setMcpBusy(false);
-    }
-  }
-
-  async function copy(text: string, which: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(which);
-      if (copyTimer !== undefined) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyTimer = undefined;
-        setCopied((cur) => (cur === which ? '' : cur));
-      }, 1500);
-    } catch {
-      // Clipboard unavailable (insecure context): the text stays selectable.
     }
   }
 
@@ -360,7 +342,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                             <button
                               type="button"
                               class="sy-btn sy-btn-sm shrink-0"
-                              onClick={() => void copy(cmd(), 'fw')}
+                              onClick={() => void copy('fw', cmd())}
                             >
                               {copied() === 'fw' ? 'Copied' : 'Copy command'}
                             </button>
@@ -714,7 +696,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm"
-                          onClick={() => void copy(activeUrl(), 'link')}
+                          onClick={() => void copy('link', activeUrl())}
                         >
                           {copied() === 'link' ? 'Copied' : 'Copy'}
                         </button>
@@ -811,7 +793,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm"
-                      onClick={() => void copy(claudeCommand(), 'claude')}
+                      onClick={() => void copy('claude', claudeCommand())}
                     >
                       {copied() === 'claude' ? 'Copied' : 'Copy'}
                     </button>
@@ -831,7 +813,7 @@ export function DevicesDialog(props: DevicesDialogProps) {
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm"
-                      onClick={() => void copy(jsonSnippet(), 'json')}
+                      onClick={() => void copy('json', jsonSnippet())}
                     >
                       {copied() === 'json' ? 'Copied' : 'Copy'}
                     </button>

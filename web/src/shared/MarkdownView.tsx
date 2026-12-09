@@ -14,6 +14,7 @@ import type { PathRoots } from './file-path/path-display';
 import { Icon } from './Icon';
 import { nextStreamLength } from './motion/stream-reveal';
 import './MarkdownView.css';
+import { createCopied } from './copied';
 
 /**
  * Agent markdown is parsed by marked's GFM lexer and mapped to this small AST,
@@ -1180,14 +1181,13 @@ export interface MarkdownViewProps {
  */
 export function MarkdownView(props: MarkdownViewProps) {
   const app = useApp();
-  const [copiedBlockId, setCopiedBlockId] = createSignal<number | null>(null);
+  const { copied: copiedBlockId, copy: copyCode } = createCopied<number>();
   const [revealedLen, setRevealedLen] = createSignal<number | null>(null);
 
   let lastTarget = '';
   let currentLen = 0;
   let isStreaming = false;
   let rafId: number | null = null;
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const cancelReveal = () => {
     if (rafId !== null) {
@@ -1237,13 +1237,7 @@ export function MarkdownView(props: MarkdownViewProps) {
     },
   );
 
-  onSettled(() => () => {
-    cancelReveal();
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-  });
+  onSettled(() => () => cancelReveal());
 
   const displayedContent = createMemo(() => {
     const full = props.content || '';
@@ -1258,20 +1252,6 @@ export function MarkdownView(props: MarkdownViewProps) {
   const blocks = createMemo<MarkdownBlock[]>((prev) =>
     shareStructure(prev, props.streaming ? parseStreaming(displayedContent()) : parseMarkdown(displayedContent())),
   );
-
-  const copyCode = async (blockId: number, raw: string) => {
-    try {
-      await navigator.clipboard.writeText(raw);
-      setCopiedBlockId(blockId);
-      if (copyTimer !== null) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyTimer = null;
-        setCopiedBlockId((cur) => (cur === blockId ? null : cur));
-      }, 1600);
-    } catch {
-      // ignore clipboard failures
-    }
-  };
 
   return (
     <div
