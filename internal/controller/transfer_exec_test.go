@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/broker"
 	"github.com/BryanSant/syre/internal/transfer/stage"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -138,36 +139,6 @@ func forcedCommand(line string) (string, bool) {
 	return "", false
 }
 
-func TestSelectPaths(t *testing.T) {
-	t.Parallel()
-	D, L := protocol.TransferPathDirect, protocol.TransferPathRelay
-	cases := []struct {
-		name string
-		in   pathInput
-		want []protocol.TransferPath
-	}{
-		{"direct then relay by default", pathInput{directTarget: "b"}, []protocol.TransferPath{D, L}},
-		{"same-host guest skips direct and uses local relay", pathInput{directTarget: "b", sameHostGuest: true}, []protocol.TransferPath{L}},
-		{"no address: relay", pathInput{}, []protocol.TransferPath{L}},
-		{"recently unreachable: relay", pathInput{directTarget: "b", directUnreachable: true}, []protocol.TransferPath{L}},
-		{"limited to relay", pathInput{directTarget: "b", allowed: []protocol.TransferPath{L}}, []protocol.TransferPath{L}},
-		{"direct only", pathInput{directTarget: "b", allowed: []protocol.TransferPath{D}}, []protocol.TransferPath{D}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, skipped := selectPaths(c.in)
-			if !slices.Equal(got, c.want) {
-				t.Fatalf("paths %v, want %v (skipped %+v)", got, c.want, skipped)
-			}
-			for _, s := range skipped {
-				if slices.Contains(got, s.Path) || !strings.HasPrefix(s.Error, "skipped: ") {
-					t.Fatalf("skipped %+v with plan %v", s, got)
-				}
-			}
-		})
-	}
-}
-
 // --- two real daemons on a test hub ----------------------------------------------------
 
 type transferRig struct {
@@ -255,12 +226,12 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 }
 
 // move moves main.txt and new.txt from A's folder.
-func (r *transferRig) move(t *testing.T, paths ...protocol.TransferPath) (MoveResult, error) {
+func (r *transferRig) move(t *testing.T, paths ...protocol.TransferPath) (broker.MoveResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	req := MoveRequest{From: r.a, To: r.b, Dir: r.repoA, Files: []string{"main.txt", "new.txt"}, Paths: paths, DirectTarget: "receiver.test"}
-	return r.th.h.MoveFiles(audit.WithActor(ctx, "tester", audit.SourceREST), req)
+	req := broker.MoveRequest{From: r.a, To: r.b, Dir: r.repoA, Files: []string{"main.txt", "new.txt"}, Paths: paths, DirectTarget: "receiver.test"}
+	return r.th.h.transfer.Move(audit.WithActor(ctx, "tester", audit.SourceREST), req)
 }
 
 func tarNames(t *testing.T, path string) []string {
@@ -287,12 +258,12 @@ func tarNames(t *testing.T, path string) []string {
 }
 
 // tried is the attempts that ran (not skipped).
-func tried(res MoveResult) []TransferAttempt {
-	return slices.DeleteFunc(slices.Clone(res.Attempts), func(a TransferAttempt) bool { return strings.HasPrefix(a.Error, "skipped: ") })
+func tried(res broker.MoveResult) []broker.MoveAttempt {
+	return slices.DeleteFunc(slices.Clone(res.Attempts), func(a broker.MoveAttempt) bool { return strings.HasPrefix(a.Error, "skipped: ") })
 }
 
 // auditFor is the audit entry of one move.
-func auditFor(t *testing.T, r *transferRig, res MoveResult, action string) map[string]any {
+func auditFor(t *testing.T, r *transferRig, res broker.MoveResult, action string) map[string]any {
 	t.Helper()
 	for _, ev := range transferAudits(t, r.th.st, action) {
 		var meta map[string]any
@@ -308,7 +279,7 @@ func auditFor(t *testing.T, r *transferRig, res MoveResult, action string) map[s
 }
 
 // checkStaged checks B staged main.txt and new.txt.
-func checkStaged(t *testing.T, r *transferRig, res MoveResult) {
+func checkStaged(t *testing.T, r *transferRig, res broker.MoveResult) {
 	t.Helper()
 	if !strings.HasPrefix(res.StagedPath, stage.Dir(r.stateB)) {
 		t.Fatalf("staged at %q, not under B's staging dir", res.StagedPath)
@@ -335,7 +306,7 @@ func TestMoveFilesDirect(t *testing.T) {
 		t.Fatalf("result JSON %s: %v (duration %d ms)", b, err, res.DurationMS)
 	}
 	checkStaged(t, r, res)
-	meta := auditFor(t, r, res, AuditTransferComplete)
+	meta := auditFor(t, r, res, broker.AuditComplete)
 	if meta["path"] != "direct" || meta["outcome"] != "ok" || meta["encoding"] != "zstd" || meta["encoded_bytes"].(float64) >= meta["decoded_bytes"].(float64) {
 		t.Fatalf("files audit %v", meta)
 	}
@@ -366,7 +337,7 @@ func TestMoveFilesRelaysWhenDirectIsBlocked(t *testing.T) {
 		t.Fatalf("attempts %+v", res.Attempts)
 	}
 	checkStaged(t, r, res)
-	meta := auditFor(t, r, res, AuditTransferComplete)
+	meta := auditFor(t, r, res, broker.AuditComplete)
 	if meta["path"] != "relay" || meta["relayed_bytes"] != meta["encoded_bytes"] {
 		t.Fatalf("audit %v", meta)
 	}
@@ -384,15 +355,15 @@ func TestMoveFilesRelaysWhenDirectIsBlocked(t *testing.T) {
 	checkStaged(t, r, res)
 
 	// A fresh probe still says no; with sshd answering again it says yes.
-	if p, err := r.th.h.ProbeTransfer(context.Background(), r.a, r.b, "receiver.test", true); err != nil || p.Reachable {
+	if p, err := r.th.h.transfer.Probe(context.Background(), r.a, r.b, "receiver.test", true); err != nil || p.Reachable {
 		t.Fatalf("probe while blocked: %+v %v", p, err)
 	}
 	t.Setenv(fakeSSHDRefuseEnv, "")
 	os.Unsetenv(fakeSSHDRefuseEnv)
-	if p, err := r.th.h.ProbeTransfer(context.Background(), r.a, r.b, "receiver.test", true); err != nil || !p.Reachable {
+	if p, err := r.th.h.transfer.Probe(context.Background(), r.a, r.b, "receiver.test", true); err != nil || !p.Reachable {
 		t.Fatalf("probe: %+v %v", p, err)
 	}
-	if p, _ := r.th.h.ProbeTransfer(context.Background(), r.a, r.b, "receiver.test", false); !p.Cached || !p.Reachable {
+	if p, _ := r.th.h.transfer.Probe(context.Background(), r.a, r.b, "receiver.test", false); !p.Cached || !p.Reachable {
 		t.Fatalf("cached probe %+v", p)
 	}
 }
@@ -416,10 +387,7 @@ func TestMoveFilesRelaysWithoutAPeerLine(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// EnsurePeerLine would put it back; refuse that one request so B keeps no line.
-	r.th.h.xfer.mu.Lock()
-	r.th.h.xfer.probes = nil
-	r.th.h.xfer.mu.Unlock()
+	// EnsurePeerLine would put it back; moveNoPeerLine skips it so B keeps no line.
 	res, err := r.moveNoPeerLine(t)
 	if err != nil {
 		t.Fatalf("%v (%+v)", err, res)
@@ -431,7 +399,7 @@ func TestMoveFilesRelaysWithoutAPeerLine(t *testing.T) {
 }
 
 // moveNoPeerLine moves the files while B's daemon refuses to add peer lines.
-func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
+func (r *transferRig) moveNoPeerLine(t *testing.T) (broker.MoveResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -442,13 +410,13 @@ func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := MoveResult{MoveID: ids.UUID(), Kind: protocol.TransferKindFiles}
+	res := broker.MoveResult{MoveID: ids.UUID(), Kind: protocol.TransferKindFiles}
 	prep, err := requestAs[protocol.TransferPrepareResult](ctx, h, r.a, protocol.MsgTransferPrepare,
 		protocol.TransferPreparePayload{TransferID: res.MoveID, Kind: res.Kind, Dir: r.repoA, Paths: []string{"main.txt", "new.txt"}}, time.Minute)
 	if err != nil || !prep.OK {
 		t.Fatalf("prepare %+v %v", prep, err)
 	}
-	sg, g, err := h.grantFor(ctx, r.a, r.b, res.Kind, prep)
+	sg, g, err := h.transfer.Authorize(ctx, broker.GrantRequest{From: r.a, To: r.b, Kind: res.Kind, MaxBytes: max(prep.Bytes, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,10 +424,7 @@ func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 		protocol.TransferExpectPayload{Grant: sg, SenderPubKey: key.PublicKey}, time.Minute); err != nil || !exp.OK {
 		t.Fatalf("expect %+v %v", exp, err)
 	}
-	route := &relayRoute{id: g.TransferID, from: r.a, to: r.b, done: make(chan protocol.TransferReceipt, 1)}
-	h.xfer.mu.Lock()
-	h.xfer.relays = map[string]*relayRoute{route.id: route}
-	h.xfer.mu.Unlock()
+	defer h.transfer.ArrangeRelay(g.TransferID, r.a, r.b)()
 	sent, err := requestAs[protocol.TransferSendResult](ctx, h, r.a, protocol.MsgTransferSend, protocol.TransferSendPayload{
 		PrepareID: res.MoveID, Grant: sg, Relay: true, Direct: &protocol.TransferDirect{Target: "receiver.test"},
 	}, time.Minute)
@@ -467,7 +432,7 @@ func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 		return res, fmt.Errorf("send %+v %w", sent, err)
 	}
 	res.Path = sent.Path
-	res.Attempts = []TransferAttempt{{Path: "direct", Error: sent.DirectError}, {Path: "relay"}}
+	res.Attempts = []broker.MoveAttempt{{Path: "direct", Error: sent.DirectError}, {Path: "relay"}}
 	c, err := requestAs[protocol.TransferCommitResult](ctx, h, r.b, protocol.MsgTransferCommit,
 		protocol.TransferCommitPayload{TransferID: g.TransferID, Dest: g.Dest, SHA256: prep.SHA256}, time.Minute)
 	if err != nil || !c.OK {
@@ -485,46 +450,15 @@ func TestMoveFilesAuditsFailures(t *testing.T) {
 		t.Fatalf("direct move before the refusal: %+v %v", res, err)
 	}
 	t.Setenv(fakeSSHDRefuseEnv, "1")
-	r.th.h.xfer.mu.Lock()
-	r.th.h.xfer.probes = nil
-	r.th.h.xfer.mu.Unlock()
 	res, err = r.move(t, protocol.TransferPathDirect)
 	if err == nil {
 		t.Fatalf("direct-only move with sshd refusing succeeded: %+v", res)
 	}
-	meta := auditFor(t, r, res, AuditTransferFailed)
+	meta := auditFor(t, r, res, broker.AuditFailed)
 	if meta["outcome"] != "failed" || !strings.Contains(fmt.Sprint(meta["refusal"]), "Connection refused") {
 		t.Fatalf("audit %v", meta)
 	}
 	if res.StagedPath != "" {
 		t.Fatalf("staged %q", res.StagedPath)
-	}
-}
-
-// Only the machine a relay was arranged from may open it or feed it chunks.
-func TestRelayOnlyForItsSender(t *testing.T) {
-	t.Parallel()
-	th := newTestHub(t)
-	pubC, _ := daemonKey(t, xferB)
-	infoC := testWorkerInfo(xferB, "c")
-	infoC.TransferPubKey = pubC
-	c := th.connectWorker(t, infoC, nil, xferB)
-	id := ids.UUID()
-	route := &relayRoute{id: id, from: xferA, to: "someone", done: make(chan protocol.TransferReceipt, 1)}
-	th.h.xfer.mu.Lock()
-	th.h.xfer.relays = map[string]*relayRoute{id: route}
-	th.h.xfer.mu.Unlock()
-	c.send(protocol.MsgTransferRelayOpen, protocol.TransferRelayPayload{TransferID: id})
-	env := c.expect(protocol.MsgTransferRelayOpened, 5*time.Second)
-	p, _ := protocol.DecodePayload[protocol.TransferRelayPayload](env)
-	if p.OK || !strings.Contains(p.Error, "no relay") {
-		t.Fatalf("opened %+v", p)
-	}
-	frame, _ := protocol.EncodeTransferChunk(id, 1, []byte("data"))
-	th.h.onTransferChunk(context.Background(), &workerConn{id: xferB}, frame)
-	route.open = true
-	th.h.onTransferChunk(context.Background(), &workerConn{id: xferB}, frame)
-	if route.bytes != 0 {
-		t.Fatalf("forwarded %d bytes from another machine", route.bytes)
 	}
 }

@@ -67,6 +67,7 @@ var wirePackages = []string{
 	"snapshot/snapshothttp",
 	"store",
 	"tracker",
+	"transfer/broker",
 }
 
 // Manifest is the checked-in description of the Go wire types.

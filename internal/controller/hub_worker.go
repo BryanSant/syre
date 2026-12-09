@@ -395,7 +395,7 @@ func (h *Hub) announceLink(ctx context.Context, ls *linkSession, readopted int) 
 	h.deliverWorkerDirectives(ctx, wc)
 
 	// The daemon's transfer key, and the fleet's keys for its peer lines (SYR-DRQAZ).
-	h.onTransferHello(ctx, wc, ls.hello.Worker.TransferPubKey)
+	h.transfer.OnHello(ctx, linkOf(wc), ls.hello.Worker.TransferPubKey)
 
 	// Drain any queued tasks that can now run on this worker.
 	h.kickScheduler()
@@ -464,7 +464,7 @@ func (h *Hub) readLoop(ctx context.Context, ls *linkSession) {
 		switch mt {
 		case websocket.MessageBinary:
 			if protocol.IsTransferChunk(data) {
-				h.onTransferChunk(ls.ctx, wc, data)
+				h.transfer.OnChunk(ls.ctx, linkOf(wc), data)
 				continue
 			}
 			if h.dispatch.frame(ls.ctx, wc, data) {

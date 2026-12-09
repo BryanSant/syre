@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/transfer/broker"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/coder/websocket"
 )
@@ -97,7 +98,7 @@ var transferKeyNeedsHubKeyFile = false
 // an in-memory store).
 func (s *Server) transferGrantKeyPath() string {
 	if s.hubKeyFile != "" {
-		return filepath.Join(filepath.Dir(s.hubKeyFile), TransferGrantKeyFileName)
+		return filepath.Join(filepath.Dir(s.hubKeyFile), broker.GrantKeyFileName)
 	}
 	if transferKeyNeedsHubKeyFile {
 		return ""
@@ -108,7 +109,7 @@ func (s *Server) transferGrantKeyPath() string {
 	if db == "" {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(db), TransferGrantKeyFileName)
+	return filepath.Join(filepath.Dir(db), broker.GrantKeyFileName)
 }
 
 // hubIDSetting is the settings key of the hub's id, the marker of its authorized_keys

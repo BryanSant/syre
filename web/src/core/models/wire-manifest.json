@@ -2105,72 +2105,6 @@
         "type": "string"
       }
     },
-    "controller.MoveRequest": {
-      "dir": {
-        "type": "string"
-      },
-      "direct_target": {
-        "type": "string",
-        "optional": true
-      },
-      "files": {
-        "type": "[]string"
-      },
-      "from": {
-        "type": "string"
-      },
-      "paths": {
-        "type": "[]protocol.TransferPath",
-        "optional": true
-      },
-      "to": {
-        "type": "string"
-      }
-    },
-    "controller.MoveResult": {
-      "attempts": {
-        "type": "[]controller.TransferAttempt"
-      },
-      "decoded_bytes": {
-        "type": "int64"
-      },
-      "duration_ms": {
-        "type": "int64"
-      },
-      "encoded_bytes": {
-        "type": "int64"
-      },
-      "encoding": {
-        "type": "protocol.TransferEncoding",
-        "optional": true
-      },
-      "kind": {
-        "type": "protocol.TransferKind"
-      },
-      "move_id": {
-        "type": "string"
-      },
-      "path": {
-        "type": "protocol.TransferPath",
-        "optional": true
-      },
-      "relayed_bytes": {
-        "type": "int64",
-        "optional": true
-      },
-      "sha256": {
-        "type": "string",
-        "optional": true
-      },
-      "staged_path": {
-        "type": "string",
-        "optional": true
-      },
-      "transfer_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "controller.MovedFile": {
       "path": {
         "type": "string"
@@ -3578,47 +3512,6 @@
       },
       "session": {
         "type": "protocol.SwitchSession"
-      },
-      "to": {
-        "type": "string"
-      }
-    },
-    "controller.TransferAttempt": {
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "path": {
-        "type": "protocol.TransferPath"
-      },
-      "transfer_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "controller.TransferProbe": {
-      "at": {
-        "type": "time.Time"
-      },
-      "cached": {
-        "type": "bool"
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "from": {
-        "type": "string"
-      },
-      "millis": {
-        "type": "int64"
-      },
-      "reachable": {
-        "type": "bool"
-      },
-      "target": {
-        "type": "string",
-        "optional": true
       },
       "to": {
         "type": "string"
@@ -22539,6 +22432,113 @@
       "version": {
         "type": "string",
         "optional": true
+      }
+    },
+    "transfer/broker.MoveAttempt": {
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "path": {
+        "type": "protocol.TransferPath"
+      },
+      "transfer_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "transfer/broker.MoveRequest": {
+      "dir": {
+        "type": "string"
+      },
+      "direct_target": {
+        "type": "string",
+        "optional": true
+      },
+      "files": {
+        "type": "[]string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "paths": {
+        "type": "[]protocol.TransferPath",
+        "optional": true
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "transfer/broker.MoveResult": {
+      "attempts": {
+        "type": "[]transfer/broker.MoveAttempt"
+      },
+      "decoded_bytes": {
+        "type": "int64"
+      },
+      "duration_ms": {
+        "type": "int64"
+      },
+      "encoded_bytes": {
+        "type": "int64"
+      },
+      "encoding": {
+        "type": "protocol.TransferEncoding",
+        "optional": true
+      },
+      "kind": {
+        "type": "protocol.TransferKind"
+      },
+      "move_id": {
+        "type": "string"
+      },
+      "path": {
+        "type": "protocol.TransferPath",
+        "optional": true
+      },
+      "relayed_bytes": {
+        "type": "int64",
+        "optional": true
+      },
+      "sha256": {
+        "type": "string",
+        "optional": true
+      },
+      "staged_path": {
+        "type": "string",
+        "optional": true
+      },
+      "transfer_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "transfer/broker.ProbeResult": {
+      "at": {
+        "type": "time.Time"
+      },
+      "cached": {
+        "type": "bool"
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "from": {
+        "type": "string"
+      },
+      "millis": {
+        "type": "int64"
+      },
+      "reachable": {
+        "type": "bool"
+      },
+      "target": {
+        "type": "string",
+        "optional": true
+      },
+      "to": {
+        "type": "string"
       }
     }
   },

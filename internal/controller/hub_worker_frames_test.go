@@ -84,32 +84,3 @@ func TestLoopbackWorkerIsLocalOnlyOnTheHubsHost(t *testing.T) {
 		t.Fatal("a syred on another machine, connected through loopback, counts as local")
 	}
 }
-
-// A relay close racing the relay's opening reads the route under its lock (run with
-// -race).
-func TestRelayCloseReadsOpenUnderLock(t *testing.T) {
-	t.Parallel()
-	th := newTestHub(t)
-	ctx := context.Background()
-	r := &relayRoute{id: "x1", from: "w-1", to: "w-2", done: make(chan protocol.TransferReceipt, 1)}
-	th.h.xfer.mu.Lock()
-	th.h.xfer.relays = map[string]*relayRoute{"x1": r}
-	th.h.xfer.mu.Unlock()
-	raw, err := protocol.NewEnvelope(protocol.MsgTransferRelayClose, "", protocol.TransferRelayClose{TransferID: "x1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := protocol.DecodeEnvelope(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		th.h.xfer.mu.Lock()
-		r.open = true
-		th.h.xfer.mu.Unlock()
-	}()
-	th.h.handleTransferRelay(ctx, &workerConn{id: "w-1"}, env)
-	<-done
-}

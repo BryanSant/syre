@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/controller"
 	"github.com/BryanSant/syre/internal/githost/githostssh"
 	"github.com/BryanSant/syre/internal/secrets"
+	"github.com/BryanSant/syre/internal/transfer/broker"
 )
 
 // The hub's backup and restore (docs/design/githost.md, "Backup"): `syre backup` writes a
@@ -41,7 +42,7 @@ func hubLayout(cfg config.ControllerConfig, configFile string) backup.Layout {
 		Files: map[backup.Role]string{
 			backup.RoleTokens:     resolveTokensFile(cfg),
 			backup.RoleSecretKey:  secretKey,
-			backup.RoleGrantKey:   filepath.Join(dir, controller.TransferGrantKeyFileName),
+			backup.RoleGrantKey:   filepath.Join(dir, broker.GrantKeyFileName),
 			backup.RoleHubSSHKey:  hubKey,
 			backup.RoleHubSSHPub:  hubKey + ".pub",
 			backup.RoleGitHostKey: gitKey,

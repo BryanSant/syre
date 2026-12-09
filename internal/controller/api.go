@@ -446,7 +446,7 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 	s.attach.stop(id)
 	// Its transfer key and grants are revoked and the other daemons drop its peer lines.
 	if getErr == nil {
-		s.hub.revokeMachineTransfer(r.Context(), id, sid)
+		s.hub.transfer.Revoke(r.Context(), id, sid)
 	}
 	// The chats on it can take no turn there any more: the user's sessions on issues
 	// end (failed), before the tasks lose their machine.
