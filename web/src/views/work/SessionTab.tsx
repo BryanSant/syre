@@ -1,4 +1,3 @@
-import { useInRouter, useNavigate } from '@solidjs/router';
 import { Loading, Match, Show, Switch, createEffect, createMemo, createSignal, lazy, onSettled } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { sidUrl } from '../../core/routing/sid-links';
@@ -21,6 +20,7 @@ import { ItemSpinner } from '../ItemSpinner';
 import { usePhoneSignal } from '../media';
 import { ObservedTranscript } from './ObservedTranscript';
 import { PlacementWhy } from './PlacementWhy';
+import { useAppNavigate } from '../use-app-navigate';
 
 const XtermPane = lazy(() => import('../../features/terminal/XtermPane'));
 
@@ -42,7 +42,7 @@ export interface SessionTabProps {
  */
 export function SessionTab(props: SessionTabProps) {
   const app = useApp();
-  const navigate = useInRouter() ? useNavigate() : null;
+  const navigate = useAppNavigate();
   const phone = usePhoneSignal();
 
   let sessionChatHandle: SessionChatHandle | null = null;
@@ -82,9 +82,7 @@ export function SessionTab(props: SessionTabProps) {
       if (done && done.state === 'adopted' && done.task_id === it.id) {
         const target = done.chat_sid || done.chat_id;
         if (target) {
-          const url = `/work/${encodeURIComponent(target)}`;
-          if (navigate) navigate(url);
-          else app.ui.openInWork(target);
+          navigate(`/work/${encodeURIComponent(target)}`);
         }
       }
     },

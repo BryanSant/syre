@@ -1,4 +1,3 @@
-import { useInRouter, useNavigate } from '@solidjs/router';
 import {
   For,
   Loading,
@@ -24,6 +23,7 @@ import { ControlLabel } from '../ControlLabel';
 import { ItemSpinner } from '../ItemSpinner';
 import { usePhoneSignal } from '../media';
 import { ObservedTranscript } from '../work/ObservedTranscript';
+import { useAppNavigate } from '../use-app-navigate';
 import {
   OBSERVE_LAYOUTS,
   OBSERVE_SOFT_CAP,
@@ -63,8 +63,7 @@ export function suggestTiles(
  */
 export function ObserveView() {
   const app = useApp();
-  const inRouter = useInRouter();
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
   const phone = usePhoneSignal();
 
   /** Suggestions are picked once when Observe opens, so tiles never rearrange on their own. */
@@ -154,9 +153,7 @@ export function ObserveView() {
   };
 
   const openInWork = (it: WorkItem) => {
-    const path = `/work/${encodeURIComponent(it.sid)}`;
-    if (routerNavigate) routerNavigate(path);
-    else app.ui.openInWork(it.sid);
+    navigateTo(`/work/${encodeURIComponent(it.sid)}`);
   };
 
   return (

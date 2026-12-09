@@ -1,4 +1,4 @@
-import { useInRouter, useNavigate, useParams, useSearchParams } from '@solidjs/router';
+import { useInRouter, useParams, useSearchParams } from '@solidjs/router';
 import {
   For,
   Loading,
@@ -39,6 +39,7 @@ import {
   sessionTabTooltip,
 } from './work-tab-labels';
 import './WorkView.css';
+import { useAppNavigate } from '../use-app-navigate';
 
 const FileViewer = lazy(() => import('../../shared/file-viewer/FileViewer'));
 const XtermPane = lazy(() => import('../../features/terminal/XtermPane'));
@@ -87,16 +88,8 @@ export function WorkView() {
   const [searchParams] = inRouter
     ? useSearchParams()
     : [{} as Record<string, string | string[] | undefined>];
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
 
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
 
   let splitRowEl: HTMLDivElement | undefined;
   let tabStripEl: HTMLDivElement | undefined;

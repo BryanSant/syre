@@ -1,4 +1,3 @@
-import { useInRouter, useNavigate } from '@solidjs/router';
 import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import { issueInternalNote, issueLabel } from '../../core/models/issue-label';
 import {
@@ -25,6 +24,7 @@ import { Contained } from '../../shared/Contained';
 import { EpicIntegrationPanel } from '../../features/epic/EpicIntegrationPanel';
 import { compareTimes } from '../../shared/time-order';
 import { IssueCheckoutPrep } from '../../features/checkout/IssueCheckoutPrep';
+import { useAppNavigate } from '../use-app-navigate';
 
 const STATUSES: readonly IssueStatus[] = [
   'backlog',
@@ -69,17 +69,8 @@ export interface IssuePanelProps {
  */
 export function IssuePanel(props: IssuePanelProps) {
   const app = useApp();
-  const inRouter = useInRouter();
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
 
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
 
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');

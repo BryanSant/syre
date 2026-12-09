@@ -1,4 +1,4 @@
-import { useInRouter, useLocation, useNavigate } from '@solidjs/router';
+import { useInRouter, useLocation } from '@solidjs/router';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../core/app-context';
 import {
@@ -12,6 +12,7 @@ import { IssueId } from '../shared/IssueId';
 import { ModalDialog } from '../shared/ModalDialog';
 import { VIEWS } from './nav-views';
 import { type EntryContext, viewContext } from './session-entry';
+import { useAppNavigate } from './use-app-navigate';
 
 interface PaletteItem {
   id: string;
@@ -35,20 +36,12 @@ export interface QuickPaletteProps {
 export function QuickPalette(props: QuickPaletteProps) {
   const app = useApp();
   const inRouter = useInRouter();
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
   const location = inRouter ? useLocation() : null;
 
   const [query, setQuery] = createSignal('');
   const [active, setActive] = createSignal(0);
 
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
 
   /** What the current view says about new work: its issue on Plan, its machine on Fleet. */
   const currentViewContext = (): EntryContext => {

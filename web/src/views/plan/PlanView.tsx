@@ -1,5 +1,5 @@
 import { Dialog } from '@kobalte/core/dialog';
-import { useInRouter, useNavigate, useParams } from '@solidjs/router';
+import { useInRouter, useParams } from '@solidjs/router';
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { routeSid } from '../../core/routing/sid-links';
 import type { WorkColumn } from '../../core/state/work-logic';
@@ -27,6 +27,7 @@ import { IssuePanel } from './IssuePanel';
 import { NewIssueDialog } from './NewIssueDialog';
 import { ReviewPanel } from './ReviewPanel';
 import './PlanView.css';
+import { useAppNavigate } from '../use-app-navigate';
 
 export const COLUMN_LABELS: Record<BoardColumn, string> = {
   backlog: 'Backlog',
@@ -83,16 +84,8 @@ export function PlanView() {
   const app = useApp();
   const inRouter = useInRouter();
   const params = inRouter ? useParams<{ sid?: string }>() : ({} as { sid?: string });
-  const routerNavigate = inRouter ? useNavigate() : null;
-
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
+  const navigateTo = useAppNavigate();
+
 
   const toggleViewShortcut = shortcutLabel('b', false, isApplePlatform());
   const reviewSpec = VIEW_PANELS['plan'].right!;

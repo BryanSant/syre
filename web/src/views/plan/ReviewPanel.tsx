@@ -1,4 +1,3 @@
-import { useInRouter, useNavigate } from '@solidjs/router';
 import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import {
   type Acceptance,
@@ -19,6 +18,7 @@ import { Icon } from '../../shared/Icon';
 import { ControlLabel } from '../ControlLabel';
 import { receiptsFor } from './review-logic';
 import { safeHttpUrl } from '../../shared/safe-url';
+import { useAppNavigate } from '../use-app-navigate';
 
 export interface ReviewPanelProps {
   item?: WorkItem | null;
@@ -35,17 +35,8 @@ export interface ReviewPanelProps {
  */
 export function ReviewPanel(props: ReviewPanelProps) {
   const app = useApp();
-  const inRouter = useInRouter();
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
 
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
 
   const [events, setEvents] = createSignal<TaskEvent[]>([]);
   const [changing, setChanging] = createSignal(false);

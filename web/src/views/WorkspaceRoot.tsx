@@ -1,4 +1,3 @@
-import { useInRouter, useNavigate } from '@solidjs/router';
 import { Loading, Show, createEffect, createMemo, createSignal, lazy, onSettled } from 'solid-js';
 import { Contained } from '../shared/Contained';
 import type { JSX } from '@solidjs/web';
@@ -11,6 +10,7 @@ import { ModalDialog } from '../shared/ModalDialog';
 import { shouldOfferAddAgent } from '../features/agents/add-agent-logic';
 import { machineContext, repoContext } from './session-entry';
 import type { WorkTab } from './work/work-tabs.store';
+import { useAppNavigate } from './use-app-navigate';
 
 // Every global modal is strictly lazy-loaded so mobile /inbox cold start downloads ZERO modal JS.
 const ReloginDialog = lazy(() => import('../features/chat/ReloginDialog'));
@@ -44,17 +44,8 @@ export interface WorkspaceRootProps {
  */
 export function WorkspaceRoot(props: WorkspaceRootProps) {
   const app = useApp();
-  const inRouter = useInRouter();
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
 
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
 
   let lastOnlineWorkerCount = -1;
   /** This load found the hub needing setup: first run's dialogs open by themselves. */

@@ -1,4 +1,4 @@
-import { useInRouter, useNavigate, useParams } from '@solidjs/router';
+import { useInRouter, useParams } from '@solidjs/router';
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import {
   type ActivityNode,
@@ -62,6 +62,7 @@ import {
   transportLabel,
 } from './fleet-logic';
 import './FleetView.css';
+import { useAppNavigate } from '../use-app-navigate';
 
 const WAKE_REASON = 'Keep Awake from the Syre dashboard';
 
@@ -127,16 +128,8 @@ export function FleetView() {
   const app = useApp();
   const inRouter = useInRouter();
   const params = inRouter ? useParams<{ sid?: string }>() : ({} as { sid?: string });
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
 
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
 
   let hostEl: HTMLDivElement | undefined;
 

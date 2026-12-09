@@ -1,4 +1,4 @@
-import { useInRouter, useLocation, useNavigate } from '@solidjs/router';
+import { useInRouter, useLocation } from '@solidjs/router';
 import { For, Show, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useApp } from '../core/app-context';
@@ -13,6 +13,7 @@ import { VIEWS } from './nav-views';
 import { type PanelSide, VIEW_PANELS } from './view-ui.store';
 import { FleetStrip } from './work/FleetStrip';
 import './ViewShell.css';
+import { useAppNavigate } from './use-app-navigate';
 
 /** Keys 1–6 switch views unless the user is typing or a dialog is open. */
 export function viewForKey(
@@ -75,7 +76,7 @@ export function ViewShell(props: ViewShellProps) {
   const app = useApp();
   const inRouter = useInRouter();
   const location = inRouter ? useLocation() : null;
-  const routerNavigate = inRouter ? useNavigate() : null;
+  const navigateTo = useAppNavigate();
   const phone = usePhoneSignal();
 
   let headerEl: HTMLElement | undefined;
@@ -138,14 +139,6 @@ export function ViewShell(props: ViewShellProps) {
     return 'FLEET: RUNNING';
   });
 
-  const navigateTo = (path: string) => {
-    if (routerNavigate) {
-      routerNavigate(path);
-    } else if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  };
 
   onSettled(() => {
     if (typeof document === 'undefined') return;
