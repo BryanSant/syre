@@ -7,8 +7,8 @@ import (
 )
 
 // Transfer execution (SYR-M32P9, docs/design/transfer-channel.md). The hub moves files
-// that are not git's business from machine A to machine B (controller
-// Hub.MoveFiles):
+// that are not git's business from machine A to machine B (broker
+// Service.Move):
 //
 //  1. transfer.prepare (hub → A): A writes the files' tarball into its own outbox and
 //     answers with its size and SHA-256.

@@ -2,7 +2,7 @@
 
 Status: agreed 2026-11-28 (SYR-5H78D, under SYR-PT1ZS). Keys, peer lines and grants are
 built (SYR-DRQAZ: `internal/transferkey`, `internal/hubkey/peer.go`,
-`internal/controller/transfer_auth.go`); the encoding is built (SYR-H41JX:
+`internal/transfer/broker`); the encoding is built (SYR-H41JX:
 `internal/transfer/encoding`); execution is built (SYR-M32P9: `syred receive`, the probe,
 path selection, the relay and audit; see Execution).
 
@@ -151,7 +151,7 @@ connect directly).
 
 As built (SYR-M32P9): every direct attempt's outcome goes into a per-pair cache (a pair
 that connected is trusted for 10 minutes, one that did not is skipped for 2), so a pair
-that just failed goes straight to the relay. `Hub.ProbeTransfer` (and
+that just failed goes straight to the relay. `broker.Service.Probe` (and
 `POST /api/transfers/probe`) runs an explicit probe for placement: A runs the same ssh
 with a probe line instead of a grant, and B's `syred receive` answers once it has checked
 that B's identity, the hub's grant key and A's peer line are there; nothing is spent or
@@ -160,12 +160,12 @@ else the hostname B's daemon reported, else one the caller names (`MoveRequest.D
 
 ## Execution (SYR-M32P9)
 
-Built in `internal/controller/transfer_exec.go` (hub), `internal/worker/transfer_exec.go`
+Built in `internal/transfer/broker` (hub), `internal/worker/transfer_exec.go`
 and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) and
 `internal/transfer/stage` (receiver staging); the message flow is documented in
 `internal/protocol/transfer_exec.go`. Choices made where the design was silent:
 
-- **The API.** `Hub.MoveFiles(MoveRequest{From, To, Dir, Files})` moves a tarball of files
+- **The API.** `broker.Service.Move(MoveRequest{From, To, Dir, Files})` moves a tarball of files
   under `Dir` on A to B and returns where it landed (B's staging dir). `POST
   /api/transfers` exposes it to operators and tooling.
 - **Prepare first.** A writes the tarball into its outbox
