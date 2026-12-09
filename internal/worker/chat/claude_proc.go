@@ -110,6 +110,36 @@ func ccProcessStderr(proc ccProcess, env map[string]string) string {
 	return strings.TrimSpace(ccRedact(t.StderrTail(0), env))
 }
 
+// ccStderrTail is a session's redacted engine stderr: the live process's, else saved
+// (the tail kept when it exited), at most max bytes from the end.
+func ccStderrTail(proc ccProcess, saved string, env map[string]string, max int) string {
+	tail := saved
+	if proc != nil {
+		if live := ccProcessStderr(proc, env); live != "" {
+			tail = live
+		}
+	}
+	if max > 0 && len(tail) > max {
+		tail = tail[len(tail)-max:]
+	}
+	return tail
+}
+
+// ccShutdown ends a session's process for good: stdin closed so it can exit on its own,
+// killed when it has not within 2 seconds. It returns the redacted stderr tail to keep.
+func ccShutdown(proc ccProcess, env map[string]string) string {
+	_ = proc.Stdin().Close()
+	done := make(chan struct{})
+	go func() { proc.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		proc.Kill()
+		<-done
+	}
+	return ccProcessStderr(proc, env)
+}
+
 func (p *ccExecProcess) Wait() (int, string) {
 	return p.p.ExitCode(), p.p.Stderr.String()
 }

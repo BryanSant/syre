@@ -684,20 +684,9 @@ func (s *codexSession) AgentSessionID() string {
 // captured when the process exited.
 func (s *codexSession) StderrTail(max int) string {
 	s.mu.Lock()
-	proc := s.proc
-	saved := s.retainedStderr
-	env := s.acct.Env
+	proc, saved, env := s.proc, s.retainedStderr, s.acct.Env
 	s.mu.Unlock()
-	tail := saved
-	if proc != nil {
-		if live := ccProcessStderr(proc, env); live != "" {
-			tail = live
-		}
-	}
-	if max > 0 && len(tail) > max {
-		tail = tail[len(tail)-max:]
-	}
-	return tail
+	return ccStderrTail(proc, saved, env, max)
 }
 
 // ensureProc starts app-server, checks the account and starts/resumes the thread.
@@ -1152,16 +1141,7 @@ func (s *codexSession) Close() error {
 	s.mu.Unlock()
 	s.stopOnce.Do(func() { close(s.stop) })
 	if proc != nil {
-		_ = proc.Stdin().Close()
-		done := make(chan struct{})
-		go func() { proc.Wait(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			proc.Kill()
-			<-done
-		}
-		if tail := ccProcessStderr(proc, env); tail != "" {
+		if tail := ccShutdown(proc, env); tail != "" {
 			s.mu.Lock()
 			s.retainedStderr = tail
 			s.mu.Unlock()
