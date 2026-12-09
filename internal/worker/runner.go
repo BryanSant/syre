@@ -485,13 +485,28 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		err              error
 	)
 
-	// undoCheckout removes the checkouts made during setup if the task never gets to run.
-	undoCheckout := func() {
+	// Everything setup creates (checkouts, the credential slot, the driver's temp files)
+	// belongs to the task once it is registered; until then this one deferred undo removes
+	// it on every failure path, before the failed status is sent (abandon) or at return.
+	var (
+		credCleanup  func()
+		cleanupFiles []string
+	)
+	abandon := func() {
 		if registered {
 			return
 		}
+		if credCleanup != nil {
+			credCleanup()
+			credCleanup = nil
+		}
+		for _, f := range cleanupFiles {
+			_ = os.Remove(f)
+		}
+		cleanupFiles = nil
 		provisioned.undo(r.logger, req.TaskID)
 	}
+	defer abandon()
 
 	if len(req.Bindings) > 0 {
 		dirName := cmp.Or(strings.TrimSpace(req.IssueSID), strings.TrimSpace(req.SID), req.TaskID)
@@ -546,7 +561,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	canceled := ps.canceled
 	r.mu.Unlock()
 	if canceled || setupCtx.Err() != nil {
-		undoCheckout()
+		abandon()
 		status := protocol.TaskStatusCanceled
 		reason := "task canceled during setup"
 		if !canceled {
@@ -563,17 +578,10 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	var (
 		acctEnv            []string
 		cliExtraArgs       []string
-		credCleanup        func()
 		credSubscriptionID string
 		credProvider       string
 		credSlotDir        string
 	)
-	cleanupCred := func() {
-		if credCleanup != nil {
-			credCleanup()
-			credCleanup = nil
-		}
-	}
 	if req.CredentialLease != nil || req.AgentSetup != nil {
 		provName := req.Agent
 		var bundle *protocol.CredentialBundle
@@ -611,7 +619,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		}
 		leaseEnv, extraArgs, cleanup, pErr := providers.BuildSlot(buildReq)
 		if pErr != nil {
-			undoCheckout()
+			abandon()
 			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("prepare slot environment: %v", pErr))
 			return pErr
 		}
@@ -653,6 +661,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		ShellIntegration: integ,
 		MCPServers:       req.MCPServers,
 	})
+	cleanupFiles = spec.CleanupFiles
 	if len(cliExtraArgs) > 0 {
 		spec.Args = append(spec.Args, cliExtraArgs...)
 	}
@@ -694,7 +703,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	if cerr != nil {
 		cancel()
 		deadline.stop()
-		undoCheckout()
+		abandon()
 		r.failTask(req.TaskID, effectiveDir, cerr.Error())
 		return cerr
 	}
@@ -715,8 +724,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	if err != nil {
 		cancel()
 		deadline.stop()
-		cleanupCred()
-		undoCheckout()
+		abandon()
 		r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("failed to launch %s: %v", spec.Binary, err))
 		return err
 	}
