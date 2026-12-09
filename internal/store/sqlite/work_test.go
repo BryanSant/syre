@@ -3,6 +3,8 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -496,5 +498,49 @@ func TestIssueRollupsComputed(t *testing.T) {
 	}
 	if rInitAfter.Total != 5 || rInitAfter.Done != 2 || rInitAfter.Running != 0 || rInitAfter.Blocked != 1 {
 		t.Fatalf("initiative rollup after completion = %+v, want total=5 done=2 running=0 blocked=1", rInitAfter)
+	}
+}
+
+// Two spellings of one remote registered at once make one repo linked to both
+// projects: the unique index is on the normalized remote, not the raw URL.
+func TestCreateRepoConcurrentSpellingsMakeOneRepo(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	spellings := []string{
+		"https://github.com/acme/api.git",
+		"git@github.com:acme/api.git",
+		"https://GitHub.com/acme/api",
+		"ssh://git@github.com/acme/api.git",
+	}
+	var pids []string
+	for i := range spellings {
+		if err := st.CreateProject(ctx, store.Project{Name: fmt.Sprintf("P%d", i)}); err != nil {
+			t.Fatal(err)
+		}
+		projs, err := st.ListProjects(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pids = append(pids, projs[len(projs)-1].ID)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(spellings))
+	for i, u := range spellings {
+		wg.Go(func() {
+			errs[i] = st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{pids[i]}, Name: "api", RemoteURL: u})
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("CreateRepo(%q): %v", spellings[i], err)
+		}
+	}
+	repos, err := st.ListRepos(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repos) != 1 || len(repos[0].ProjectIDs) != len(spellings) {
+		t.Fatalf("repos = %+v, want one repo in %d projects", repos, len(spellings))
 	}
 }

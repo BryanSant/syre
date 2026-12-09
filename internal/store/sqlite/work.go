@@ -488,31 +488,13 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 	// If a repo with the same normalized remote_url already exists, link it to the
 	// requested project(s) instead of creating a duplicate row.
 	// A hosted repo is new by definition: its identity is the row.
-	existing, err := store.Repo{}, store.ErrNotFound
 	if !r.Hosted() {
-		existing, err = s.GetRepoByRemoteURL(ctx, r.RemoteURL)
-	}
-	if err == nil {
-		now := formatTime(r.CreatedAt)
-		added := 0
-		for _, pid := range projectIDs {
-			if existing.HasProject(pid) {
-				continue
-			}
-			if _, err := s.exec(ctx, `
-				INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
-				VALUES (?, ?, ?)
-			`, pid, existing.ID, now); err != nil {
-				return err
-			}
-			added++
+		existing, err := s.GetRepoByRemoteURL(ctx, r.RemoteURL)
+		if err == nil {
+			return s.linkRepoProjects(ctx, existing, projectIDs, r.CreatedAt, r.RemoteURL)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
-		if added == 0 {
-			return fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, r.RemoteURL)
-		}
-		return nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return err
 	}
 
 	if err := s.assignIDs(ctx, ids.Repo, &r.ID, &r.SID); err != nil {
@@ -526,13 +508,19 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 
 	now := formatTime(r.CreatedAt)
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO repos (id, sid, name, identity, remote_url, default_branch, pipeline, delivery_mode, merge_style, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, r.ID, r.SID, r.Name, r.Identity, r.RemoteURL, r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, now); err != nil {
-		if isUniqueConstraint(err) {
+		INSERT INTO repos (id, sid, name, identity, remote_url, remote_key, default_branch, pipeline, delivery_mode, merge_style, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, r.ID, r.SID, r.Name, r.Identity, r.RemoteURL, gitutil.NormalizeRemoteURL(r.RemoteURL), r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, now); err != nil {
+		if !isUniqueConstraint(err) {
+			return err
+		}
+		// Another caller registered the same remote since the lookup: link to its row.
+		_ = tx.Rollback()
+		existing, gerr := s.GetRepoByRemoteURL(ctx, r.RemoteURL)
+		if gerr != nil {
 			return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
 		}
-		return err
+		return s.linkRepoProjects(ctx, existing, projectIDs, r.CreatedAt, r.RemoteURL)
 	}
 	for _, pid := range projectIDs {
 		if _, err := tx.ExecContext(ctx, `
@@ -543,6 +531,29 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// linkRepoProjects links an existing repo to projectIDs; it reports ErrDuplicate when
+// the repo is already in all of them.
+func (s *SQLiteStore) linkRepoProjects(ctx context.Context, existing store.Repo, projectIDs []string, at time.Time, remoteURL string) error {
+	now := formatTime(at)
+	added := 0
+	for _, pid := range projectIDs {
+		if existing.HasProject(pid) {
+			continue
+		}
+		if _, err := s.exec(ctx, `
+			INSERT OR IGNORE INTO project_repos (project_id, repo_id, created_at)
+			VALUES (?, ?, ?)
+		`, pid, existing.ID, now); err != nil {
+			return err
+		}
+		added++
+	}
+	if added == 0 {
+		return fmt.Errorf("%w: repo %q already registered in project", store.ErrDuplicate, remoteURL)
+	}
+	return nil
 }
 
 func (s *SQLiteStore) GetRepo(ctx context.Context, id string) (store.Repo, error) {
@@ -560,38 +571,20 @@ func (s *SQLiteStore) GetRepo(ctx context.Context, id string) (store.Repo, error
 }
 
 func (s *SQLiteStore) GetRepoByRemoteURL(ctx context.Context, remoteURL string) (store.Repo, error) {
-	want := gitutil.NormalizeRemoteURL(remoteURL)
-	if want == "" {
+	key := gitutil.NormalizeRemoteURL(remoteURL)
+	if key == "" {
 		return store.Repo{}, store.ErrNotFound
 	}
-	rows, err := s.query(ctx, `SELECT `+repoColumns+` FROM repos r ORDER BY r.created_at ASC`)
+	r, err := scanRepo(s.queryRow(ctx, `SELECT `+repoColumns+` FROM repos r WHERE r.remote_key = ?`, key))
 	if err != nil {
 		return store.Repo{}, err
 	}
-	var matched *store.Repo
-	for rows.Next() {
-		r, err := scanRepo(rows)
-		if err != nil {
-			_ = rows.Close()
-			return store.Repo{}, err
-		}
-		if gitutil.NormalizeRemoteURL(r.RemoteURL) == want {
-			matched = &r
-			break
-		}
-	}
-	if err := rows.Close(); err != nil {
-		return store.Repo{}, err
-	}
-	if matched == nil {
-		return store.Repo{}, store.ErrNotFound
-	}
-	pids, err := s.loadRepoProjects(ctx, matched.ID)
+	pids, err := s.loadRepoProjects(ctx, r.ID)
 	if err != nil {
 		return store.Repo{}, err
 	}
-	matched.ProjectIDs = pids
-	return *matched, nil
+	r.ProjectIDs = pids
+	return r, nil
 }
 
 // UpdateRepo updates a repo's fields; its identity never changes.
@@ -617,9 +610,9 @@ func (s *SQLiteStore) UpdateRepo(ctx context.Context, r store.Repo) error {
 	}
 	err = s.execOne(ctx, `
 		UPDATE repos
-		SET name = ?, remote_url = ?, default_branch = ?, pipeline = ?, delivery_mode = ?, merge_style = ?
+		SET name = ?, remote_url = ?, remote_key = ?, default_branch = ?, pipeline = ?, delivery_mode = ?, merge_style = ?
 		WHERE id = ?
-	`, r.Name, r.RemoteURL, r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, r.ID)
+	`, r.Name, r.RemoteURL, gitutil.NormalizeRemoteURL(r.RemoteURL), r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, r.ID)
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
 	}
@@ -637,7 +630,7 @@ func (s *SQLiteStore) UpdateRepoDelivery(ctx context.Context, id, deliveryMode, 
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	err := s.execOne(ctx, `UPDATE repos SET delivery_mode = ?, merge_style = ?, remote_url = ? WHERE id = ?`, deliveryMode, mergeStyle, remoteURL, id)
+	err := s.execOne(ctx, `UPDATE repos SET delivery_mode = ?, merge_style = ?, remote_url = ?, remote_key = ? WHERE id = ?`, deliveryMode, mergeStyle, remoteURL, gitutil.NormalizeRemoteURL(remoteURL), id)
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, remoteURL)
 	}

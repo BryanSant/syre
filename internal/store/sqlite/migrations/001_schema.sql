@@ -132,6 +132,9 @@ CREATE TABLE repos (
     -- (the hub hosts it, internal/githost; remote_url is then '').
     identity       TEXT NOT NULL DEFAULT 'remote' CHECK (identity IN ('remote', 'hosted')),
     remote_url     TEXT NOT NULL,
+    -- gitutil.NormalizeRemoteURL(remote_url), so two spellings of one remote are one
+    -- repo ('' for a hosted repo); the store writes it with remote_url.
+    remote_key     TEXT NOT NULL,
     default_branch TEXT NOT NULL DEFAULT '',
     -- The repo's pipeline (TOML, internal/pipeline/spec) for a repo that cannot carry
     -- .syre/pipeline.toml; '' = the repo's own file, if any (docs/design/factory.md).
@@ -142,7 +145,7 @@ CREATE TABLE repos (
     created_at     TEXT NOT NULL,
     CHECK ((identity = 'hosted') = (remote_url = ''))
 );
-CREATE UNIQUE INDEX idx_repos_remote_url ON repos(remote_url) WHERE remote_url != '';
+CREATE UNIQUE INDEX idx_repos_remote_key ON repos(remote_key) WHERE remote_key != '';
 
 -- Many-to-many link between projects and repos.
 CREATE TABLE project_repos (
