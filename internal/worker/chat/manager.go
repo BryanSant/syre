@@ -1509,48 +1509,19 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 	}()
 }
 
+// processEngineEvent applies one engine event to the chat's state and emits it:
+// a turn's end or error first runs the issue gate, then the event updates the
+// chat under c.mu, and a dead engine, a failure or a rate limit is reported after.
 func (m *Manager) processEngineEvent(c *chatState, gen int, ev protocol.AgentChatEvent) {
 	var (
 		gitByRepo map[string]*protocol.GitSummary
 		gateRes   *gateOutcome
 	)
 	if ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError {
-		c.mu.Lock()
-		valid := c.gen == gen
-		issueSID := strings.TrimSpace(c.opts.IssueSID)
-		wts := append([]protocol.TaskCheckout(nil), c.checkouts...)
-		baseSHAs := c.checkoutBaseSHAs
-		bindings := append([]protocol.TaskRepoBinding(nil), c.opts.Bindings...)
-		verifyCmd := c.opts.VerifyCmd
-		verifyDir := c.effectiveDir
-		fallbackCwd := c.opts.Cwd
-		timeoutSec := c.opts.VerifyTimeoutSeconds
-		ctrSpec := c.opts.Container
-		c.mu.Unlock()
-		if !valid {
+		var ok bool
+		gitByRepo, gateRes, ok = m.turnEndGate(c, gen, &ev)
+		if !ok {
 			return
-		}
-		m.finishTurnSnapshots(c, ev.TurnID)
-		if issueSID != "" && len(wts) > 0 {
-			gitByRepo = captureCheckoutGit(wts, baseSHAs)
-		}
-		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && issueSID != "" {
-			if verifyDir == "" {
-				verifyDir, _ = ResolveCwd(fallbackCwd)
-			}
-			timeout := m.opts.VerifyTimeout
-			if timeoutSec > 0 {
-				timeout = time.Duration(timeoutSec) * time.Second
-			}
-			out, ok := m.runIssueGate(c, gen, verifyCmd, verifyDir, gateRepos(wts, baseSHAs, bindings), timeout, ctrSpec)
-			if !ok {
-				return
-			}
-			if out.result.Canceled {
-				ev.StopReason = protocol.StopCancelled
-			} else {
-				gateRes = &out
-			}
 		}
 	}
 
@@ -1578,18 +1549,7 @@ func (m *Manager) processEngineEvent(c *chatState, gen int, ev protocol.AgentCha
 	var failure *protocol.AgentChatError
 	switch ev.Kind {
 	case protocol.EventSessionReady:
-		if ev.AgentSessionID != "" {
-			c.agentSessionID = ev.AgentSessionID
-		}
-		if ev.Model != "" {
-			c.opts.Model = ev.Model
-		}
-		if ev.Workdir == "" && c.effectiveDir != "" {
-			ev.Workdir = c.effectiveDir
-		}
-		if len(ev.Checkouts) == 0 && len(c.checkouts) > 0 {
-			ev.Checkouts = c.checkouts
-		}
+		applySessionReadyLocked(c, &ev)
 	case protocol.EventMessageDelta:
 		if ev.ParentToolCallID == "" && ev.Text != "" {
 			c.turnMessageBuf.WriteString(ev.Text)
@@ -1625,28 +1585,7 @@ func (m *Manager) processEngineEvent(c *chatState, gen int, ev protocol.AgentCha
 			ev.Digest = m.buildTurnDigestLocked(c, ev, gitByRepo, gateRes)
 		}
 	case protocol.EventError:
-		if ev.TurnID == "" && c.turnActive {
-			ev.TurnID = c.turnID
-		}
-		c.turnActive = false
-		c.pending = map[string]bool{}
-		c.errorSeen = true
-		if ev.Error != nil {
-			e := *ev.Error
-			failure = &e
-			if engineDied || (e.Kind == protocol.ErrKindMemoryPressureShed && e.Shed != nil && e.Shed.Session == protocol.ShedSessionChat) {
-				// The engine died: drop it; the next prompt resumes the agent session.
-				dead = c.sess
-				deadCreds = c.takeCredCleanupLocked()
-				c.sess = nil
-				c.gen++
-				// The agent session id is already known from session_ready / Open; the
-				// dead session's methods are not called under c.mu.
-			}
-		}
-		if ev.Digest == nil {
-			ev.Digest = m.buildTurnDigestLocked(c, ev, gitByRepo, nil)
-		}
+		dead, deadCreds, failure = m.applyErrorLocked(c, &ev, engineDied, gitByRepo)
 	case protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
 		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
@@ -1675,6 +1614,98 @@ func (m *Manager) processEngineEvent(c *chatState, gen int, ev protocol.AgentCha
 			go m.opts.OnRateLimit(acctID, rl)
 		}
 	}
+}
+
+// turnEndGate runs before a turn_end or error event is applied: it finishes the
+// turn's snapshots, captures the checkouts' git state for an issue chat and, for an
+// issue turn that ended normally, runs the issue gate (a cancelled gate marks ev
+// cancelled). ok is false when the event is stale or the gate says to drop it.
+func (m *Manager) turnEndGate(c *chatState, gen int, ev *protocol.AgentChatEvent) (gitByRepo map[string]*protocol.GitSummary, gateRes *gateOutcome, ok bool) {
+	c.mu.Lock()
+	valid := c.gen == gen
+	issueSID := strings.TrimSpace(c.opts.IssueSID)
+	wts := append([]protocol.TaskCheckout(nil), c.checkouts...)
+	baseSHAs := c.checkoutBaseSHAs
+	bindings := append([]protocol.TaskRepoBinding(nil), c.opts.Bindings...)
+	verifyCmd := c.opts.VerifyCmd
+	verifyDir := c.effectiveDir
+	fallbackCwd := c.opts.Cwd
+	timeoutSec := c.opts.VerifyTimeoutSeconds
+	ctrSpec := c.opts.Container
+	c.mu.Unlock()
+	if !valid {
+		return nil, nil, false
+	}
+	m.finishTurnSnapshots(c, ev.TurnID)
+	if issueSID != "" && len(wts) > 0 {
+		gitByRepo = captureCheckoutGit(wts, baseSHAs)
+	}
+	if ev.Kind == protocol.EventTurnEnd && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && issueSID != "" {
+		if verifyDir == "" {
+			verifyDir, _ = ResolveCwd(fallbackCwd)
+		}
+		timeout := m.opts.VerifyTimeout
+		if timeoutSec > 0 {
+			timeout = time.Duration(timeoutSec) * time.Second
+		}
+		out, gateOK := m.runIssueGate(c, gen, verifyCmd, verifyDir, gateRepos(wts, baseSHAs, bindings), timeout, ctrSpec)
+		if !gateOK {
+			return nil, nil, false
+		}
+		if out.result.Canceled {
+			ev.StopReason = protocol.StopCancelled
+		} else {
+			gateRes = &out
+		}
+	}
+	return gitByRepo, gateRes, true
+}
+
+// applySessionReadyLocked records a session_ready event's agent session id and
+// model on the chat and fills the event's workdir and checkouts from the chat's.
+// c.mu is held.
+func applySessionReadyLocked(c *chatState, ev *protocol.AgentChatEvent) {
+	if ev.AgentSessionID != "" {
+		c.agentSessionID = ev.AgentSessionID
+	}
+	if ev.Model != "" {
+		c.opts.Model = ev.Model
+	}
+	if ev.Workdir == "" && c.effectiveDir != "" {
+		ev.Workdir = c.effectiveDir
+	}
+	if len(ev.Checkouts) == 0 && len(c.checkouts) > 0 {
+		ev.Checkouts = c.checkouts
+	}
+}
+
+// applyErrorLocked applies an error event: it ends the turn, records the failure
+// and, when the engine died or was shed, detaches the session (returned as dead,
+// with its credential cleanup) so the next prompt resumes it. c.mu is held.
+func (m *Manager) applyErrorLocked(c *chatState, ev *protocol.AgentChatEvent, engineDied bool, gitByRepo map[string]*protocol.GitSummary) (dead Session, deadCreds func(), failure *protocol.AgentChatError) {
+	if ev.TurnID == "" && c.turnActive {
+		ev.TurnID = c.turnID
+	}
+	c.turnActive = false
+	c.pending = map[string]bool{}
+	c.errorSeen = true
+	if ev.Error != nil {
+		e := *ev.Error
+		failure = &e
+		if engineDied || (e.Kind == protocol.ErrKindMemoryPressureShed && e.Shed != nil && e.Shed.Session == protocol.ShedSessionChat) {
+			// The engine died: drop it; the next prompt resumes the agent session.
+			dead = c.sess
+			deadCreds = c.takeCredCleanupLocked()
+			c.sess = nil
+			c.gen++
+			// The agent session id is already known from session_ready / Open; the
+			// dead session's methods are not called under c.mu.
+		}
+	}
+	if ev.Digest == nil {
+		ev.Digest = m.buildTurnDigestLocked(c, *ev, gitByRepo, nil)
+	}
+	return dead, deadCreds, failure
 }
 
 // rateLimitOf extracts subscription window state from an event.
