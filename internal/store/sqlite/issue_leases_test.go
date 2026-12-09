@@ -408,3 +408,32 @@ func TestReleaseIssueFromTaskLeavesExternalLease(t *testing.T) {
 		t.Fatalf("late fleet release: changed=%v status=%s lease=%+v err=%v", changed, got.Status, got.Lease, err)
 	}
 }
+
+// An expiry whose history row cannot be written fails as a whole: the issue keeps its
+// lease rather than being requeued without a lease_expired record.
+func TestExpireLeasesFailsWhenHistoryInsertFails(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	proj, repo := setupIssueLeaseFixture(t, st, false)
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Expires", Status: store.IssueStatusReady})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	if _, ok, err := st.ClaimIssue(ctx, tk.ID, "w1", "task-1", t0, time.Minute); err != nil || !ok {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	if _, err := st.db.ExecContext(ctx, `ALTER TABLE issue_events RENAME TO issue_events_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ExpireLeases(ctx, t0.Add(time.Hour)); err == nil {
+		t.Fatal("ExpireLeases succeeded without writing its history")
+	}
+	got, err := st.GetIssue(ctx, tk.ID)
+	if err != nil || got.Status != store.IssueStatusRunning || got.Lease == nil {
+		t.Fatalf("issue after a failed expiry: status=%s lease=%+v err=%v", got.Status, got.Lease, err)
+	}
+}

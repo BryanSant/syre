@@ -448,10 +448,12 @@ func (s *SQLiteStore) ExpireLeases(ctx context.Context, now time.Time) ([]store.
 			wid = tk.Lease.WorkerID
 			tid = tk.Lease.TaskID
 		}
-		_, _ = tx.ExecContext(ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO issue_events (issue_id, actor, session_id, kind, payload_json, created_at)
 			VALUES (?, ?, ?, ?, ?, ?)
-		`, tk.ID, actor, sessID, store.IssueEventLeaseExpired, fmt.Sprintf(`{"prior_status":%q,"next_status":%q,"holder_type":%q}`, tk.Status, nextStatus, holderType), nowStr)
+		`, tk.ID, actor, sessID, store.IssueEventLeaseExpired, fmt.Sprintf(`{"prior_status":%q,"next_status":%q,"holder_type":%q}`, tk.Status, nextStatus, holderType), nowStr); err != nil {
+			return nil, err
+		}
 		updated, err := scanIssue(tx.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, tk.ID))
 		if err != nil {
 			return nil, err

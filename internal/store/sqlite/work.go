@@ -296,15 +296,22 @@ func (s *SQLiteStore) DeleteProject(ctx context.Context, id string) error {
 	// Record repos linked to this project before cascade delete so we can remove any
 	// that become unlinked from all projects.
 	var candidateRepoIDs []string
-	if rows, err := tx.QueryContext(ctx, `SELECT repo_id FROM project_repos WHERE project_id = ?`, id); err == nil {
-		for rows.Next() {
-			var rid string
-			if err := rows.Scan(&rid); err == nil {
-				candidateRepoIDs = append(candidateRepoIDs, rid)
-			}
+	rows, err := tx.QueryContext(ctx, `SELECT repo_id FROM project_repos WHERE project_id = ?`, id)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var rid string
+		if err := rows.Scan(&rid); err != nil {
+			_ = rows.Close()
+			return err
 		}
-		_ = rows.Close()
-	} else {
+		candidateRepoIDs = append(candidateRepoIDs, rid)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
 		return err
 	}
 
