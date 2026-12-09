@@ -3,9 +3,12 @@
 package firewall
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/BryanSant/syre/internal/executil"
 )
@@ -46,34 +49,48 @@ func Open(exePath string, port int, opts OpenOptions) error {
 		return fmt.Errorf("netsh failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 
-	// Not elevated: trigger a single UAC prompt via PowerShell Start-Process -Verb RunAs.
-	psArgList := quotePSArgList(addArgs)
-	script := fmt.Sprintf(
-		`$p = Start-Process -FilePath 'netsh.exe' -ArgumentList %s -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode`,
-		psArgList,
-	)
-	cmd := executil.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	// Not elevated, so the delete above failed too: one UAC prompt runs both, so a
+	// repeated open replaces the rule instead of adding another.
+	cmd := executil.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", elevatedReplaceScript(ruleName, addArgs))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("elevated firewall update failed (did you decline the UAC prompt?): %w %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
+// elevatedReplaceScript is the PowerShell that starts an elevated PowerShell (one UAC
+// prompt) which deletes the rule named ruleName and runs `netsh <addArgs>`. The inner
+// script travels as -EncodedCommand, so no quoting stands between it and netsh.
+func elevatedReplaceScript(ruleName string, addArgs []string) string {
+	inner := "netsh advfirewall firewall delete rule " + psQuote("name="+ruleName) + " | Out-Null\n" +
+		"netsh " + psQuoteAll(addArgs) + "\nexit $LASTEXITCODE"
+	return "$p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','" +
+		encodePS(inner) + "' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"
+}
+
+// encodePS is script as -EncodedCommand takes it: base64 of its UTF-16LE.
+func encodePS(script string) string {
+	u := utf16.Encode([]rune(script))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		binary.LittleEndian.PutUint16(b[2*i:], c)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// psQuote quotes s as a PowerShell single-quoted (verbatim) string; PowerShell passes
+// an argument with spaces (program=C:\Program Files\...) to netsh in double quotes.
+func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+func psQuoteAll(args []string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = psQuote(a)
+	}
+	return strings.Join(q, " ")
+}
+
 func isElevationError(out string) bool {
 	low := strings.ToLower(out)
 	return strings.Contains(low, "elevation") || strings.Contains(low, "administrator") || strings.Contains(low, "access is denied")
-}
-
-func quotePSArgList(args []string) string {
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		// Inside a PowerShell single-quoted string, single quotes are doubled.
-		// Wrap values containing spaces in inner double quotes for netsh.
-		v := a
-		if strings.ContainsAny(v, " \t") {
-			v = `"` + v + `"`
-		}
-		quoted[i] = "'" + strings.ReplaceAll(v, "'", "''") + "'"
-	}
-	return "@(" + strings.Join(quoted, ",") + ")"
 }

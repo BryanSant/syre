@@ -73,6 +73,15 @@ func TestParseUFWStatus(t *testing.T) {
 	if st := parseUFWStatus(activeBlocked, 8420); st.State != StateBlocked || st.OpenCommand != "sudo ufw allow 8420/tcp" {
 		t.Fatalf("blocked: got %+v", st)
 	}
+	// A rule for 8443 does not open 443; a bare port, also v6, does.
+	other := "Status: active\n\n8443/tcp                   ALLOW       Anywhere\n443/tcp                    DENY        Anywhere\n"
+	if st := parseUFWStatus(other, 443); st.State != StateBlocked {
+		t.Fatalf("8443 rule taken for 443: got %+v", st)
+	}
+	bare := "Status: active\n\n443 (v6)                   ALLOW       Anywhere (v6)\n"
+	if st := parseUFWStatus(bare, 443); st.State != StateAllowed {
+		t.Fatalf("bare port: got %+v", st)
+	}
 }
 
 func TestParseFirewalldStatus(t *testing.T) {

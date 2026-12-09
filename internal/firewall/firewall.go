@@ -141,8 +141,13 @@ func parseUFWStatus(out string, port int) Status {
 	if strings.Contains(low, "status: active") {
 		pStr := strconv.Itoa(port)
 		for _, line := range strings.Split(low, "\n") {
-			if (strings.Contains(line, pStr+"/tcp") || strings.HasPrefix(strings.TrimSpace(line), pStr+" ")) &&
-				strings.Contains(line, "allow") {
+			// "To  Action  From": the rule's port is the whole first column (443 or
+			// 443/tcp, never 8443/tcp, and "(v6)" after it for IPv6), its action the next.
+			f := strings.Fields(line)
+			if len(f) >= 3 && f[1] == "(v6)" {
+				f = append(f[:1], f[2:]...)
+			}
+			if len(f) >= 2 && (f[0] == pStr || f[0] == pStr+"/tcp") && f[1] == "allow" {
 				st.State = StateAllowed
 				st.Summary = fmt.Sprintf("ufw allows TCP %d", port)
 				return st
