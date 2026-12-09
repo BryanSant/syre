@@ -899,18 +899,25 @@ func (h *Hub) stopAllDelegationTimers() {
 	}
 }
 
-// deliverDelegation turns a decided delegation into the answer, unless overridden or held.
+// delegationDue reports whether q is a decided delegation its countdown may answer: not
+// overridden, escalated or held.
+func delegationDue(q store.Question) bool {
+	return q.Status == store.QuestionDelegated && q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Delegation.HeldAt == nil
+}
+
+// deliverDelegation turns a decided delegation into the answer, unless overridden or held
+// (also while its checkpoint was being captured, with the lock dropped).
 func (h *Hub) deliverDelegation(ctx context.Context, id string) {
 	h.questions.mu.Lock()
 	delete(h.questions.timers, id)
 	q, err := h.store.GetQuestion(ctx, id)
 	h.questions.mu.Unlock()
-	if err != nil || q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided || q.Delegation.HeldAt != nil {
+	if err != nil || !delegationDue(q) {
 		return
 	}
 	if cpRef, cpSHA, cpWorkdir := h.captureDecisionCheckpoint(ctx, q); cpRef != "" {
 		h.questions.mu.Lock()
-		if cur, gErr := h.store.GetQuestion(ctx, id); gErr == nil && cur.Status == store.QuestionDelegated && cur.Delegation != nil && cur.Delegation.State == store.DelegationDecided && cur.Delegation.HeldAt == nil {
+		if cur, gErr := h.store.GetQuestion(ctx, id); gErr == nil && delegationDue(cur) {
 			cur.CheckpointRef = cpRef
 			cur.CheckpointSHA = cpSHA
 			cur.CheckpointWorkdir = cpWorkdir
@@ -927,7 +934,11 @@ func (h *Hub) deliverDelegation(ctx context.Context, id string) {
 		cause = store.Cause{Actor: store.ActorSystem, Source: QuestionAnswerSourceAutoPermission, Confidence: store.ConfidenceCertain}
 	}
 	actx := withCause(ctx, cause)
-	if _, err := h.answerQuestion(actx, id, questionAnswerInput{OptionID: d.OptionID, Text: d.Text}); err != nil {
+	// Still due, and still the same decision (not re-decided meanwhile).
+	still := func(cur store.Question) bool {
+		return delegationDue(cur) && cur.Delegation.OptionID == d.OptionID && cur.Delegation.Text == d.Text
+	}
+	if _, err := h.answerQuestionIf(actx, id, questionAnswerInput{OptionID: d.OptionID, Text: d.Text}, still); err != nil && !errors.Is(err, errQuestionClosed) {
 		h.logger.Warn("delivering a delegated answer failed", "question", q.SID, "err", err)
 	}
 }

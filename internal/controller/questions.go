@@ -1017,6 +1017,13 @@ type questionAnswerInput struct {
 // the side-conversation summary, when there was one). Answering a question the
 // orchestrator already answered on the user's behalf is an override: a correction note.
 func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerInput) (store.Question, error) {
+	return h.answerQuestionIf(ctx, id, in, nil)
+}
+
+// answerQuestionIf is answerQuestion that answers only while still(q) holds, checked under
+// the questions lock with the answer (nil: always): a caller that read the question
+// earlier and dropped the lock (a fired countdown) re-checks it there.
+func (h *Hub) answerQuestionIf(ctx context.Context, id string, in questionAnswerInput, still func(store.Question) bool) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	cause := causeFrom(ctx)
 	h.questions.mu.Lock()
@@ -1027,6 +1034,9 @@ func (h *Hub) answerQuestion(ctx context.Context, id string, in questionAnswerIn
 	}
 	correction := false
 	switch {
+	case still != nil && !still(q):
+		h.questions.mu.Unlock()
+		return q, errQuestionClosed
 	case q.Pending():
 	case isAutoAnswered(q) && !isAutoActor(cause.Actor):
 		// Overriding an automatic or orchestrator decision: before delivery it is simply

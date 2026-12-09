@@ -343,3 +343,43 @@ func TestHoldAndResumeHubSideDelivery(t *testing.T) {
 		t.Fatalf("expected 409 when holding answered question, got %d", code)
 	}
 }
+
+// A Hold that lands while a fired countdown captures its decision checkpoint stops the
+// answer: the countdown re-checks the question before it answers.
+func TestHoldDuringDecisionCheckpointStopsTheAnswer(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	cs.h.questions.mu.Lock()
+	cs.h.questions.autoPermTimeoutOverride = 50 * time.Millisecond
+	cs.h.questions.mu.Unlock()
+	w := cs.connectAgentWorker(t, "worker-hold-cp", "hold-cp-box", claudeAccount("claude", true))
+	chat := store.ChatSession{
+		ID: "chat-hold-cp", Title: "Hold during checkpoint", Backend: store.ChatBackendAgent, WorkerID: "worker-hold-cp",
+		Agent: "claude", Cwd: t.TempDir(), ApprovalMode: protocol.ApprovalModeAuto,
+	}
+	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	qid := cs.h.questionForElicitation(ctx, chat, &protocol.AgentElicitation{
+		ID: "perm-hold-cp", Kind: protocol.ElicitPermission, Title: "Run git push",
+		Options: []protocol.AgentElicitationOption{{ID: "once", Label: "Allow once", Kind: "allow_once"}, {ID: "deny", Label: "Deny", Kind: "reject_once"}},
+	})
+	q, err := cs.st.GetQuestion(ctx, qid)
+	if err != nil || q.Status != store.QuestionDelegated {
+		t.Fatalf("the countdown %+v (err %v)", q, err)
+	}
+
+	// The countdown fires and asks for a checkpoint; the user holds before it is back.
+	req := w.expect(protocol.MsgCheckpointCreate, 3*time.Second)
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.SID+"/hold", map[string]any{}); code != http.StatusOK {
+		t.Fatalf("POST /hold: %d %s", code, raw)
+	}
+	w.sendWithID(protocol.MsgCheckpointCreateResult, req.ID, protocol.CheckpointCreateResult{OK: true, Ref: "refs/syre/decisions/" + q.SID, SHA: "abc"})
+
+	time.Sleep(300 * time.Millisecond)
+	cur, _ := cs.st.GetQuestion(ctx, qid)
+	if cur.Status != store.QuestionDelegated || cur.Answer != nil || cur.Delegation == nil || cur.Delegation.HeldAt == nil {
+		t.Fatalf("a held question was answered: status=%s answer=%+v delegation=%+v", cur.Status, cur.Answer, cur.Delegation)
+	}
+}
