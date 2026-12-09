@@ -5,9 +5,6 @@ import { AppContext, createAppContainer } from '../../core/app-context';
 import type { Issue } from '../../core/models/syre.models';
 import { PaneSash } from '../PaneSash';
 import { FleetView } from '../fleet/FleetView';
-import { AutopilotControl } from './AutopilotControl';
-import { IssuePanel } from './IssuePanel';
-import { NewIssueDialog } from './NewIssueDialog';
 import { PlanView } from './PlanView';
 import { ReviewPanel } from './ReviewPanel';
 
@@ -102,22 +99,9 @@ describe('Plan, Fleet, and PaneSash Solid 2.0 views', () => {
     app.dispose();
   });
 
-  it('AutopilotControl, NewIssueDialog, IssuePanel, ReviewPanel, and FleetView mount cleanly without untracked reads', () => {
+  // IssuePanel, NewIssueDialog and AutopilotControl have behaviour specs in plan-panels.spec.tsx.
+  it('ReviewPanel and FleetView mount cleanly without untracked reads', () => {
     const app = createAppContainer({ hostWindow: null });
-    vi.spyOn(app.api, 'getIssue').mockResolvedValue({
-      issue: makeIssue({ id: 'b', sid: 'tb', title: 'Store', body: 'Write the store' }),
-      blocked_by: [],
-      repo_bindings: [],
-    });
-    vi.spyOn(app.api, 'getIssueScope').mockResolvedValue({
-      issue_id: 'b',
-      scope: { kind: 'all' },
-      label: 'All machines',
-      machine_ids: [],
-    });
-    vi.spyOn(app.api, 'listIssueComments').mockResolvedValue({ comments: [] });
-    vi.spyOn(app.api, 'listIssueAttempts').mockResolvedValue({ attempts: [] });
-    vi.spyOn(app.api, 'getIssuePacket').mockResolvedValue({ packet: {}, text: 'packet preview', tokens: 4 });
     vi.spyOn(app.api, 'getLoadHistory').mockResolvedValue({
       range: '12h',
       start: '2026-11-25T00:00:00Z',
@@ -147,22 +131,15 @@ describe('Plan, Fleet, and PaneSash Solid 2.0 views', () => {
       active_tasks: 0,
       last_seen_at: '2026-11-25T12:00:00Z',
     });
-    const current = makeIssue({ id: 'b', sid: 'tb', title: 'Store', body: 'Write the store' });
-    app.issues.upsert(current);
     flush();
 
     const { unmount } = render(() => (
       <AppContext value={app}>
-        <AutopilotControl />
-        <IssuePanel issue={current} />
         <ReviewPanel item={null} />
-        <NewIssueDialog open={false} onClose={() => {}} />
         <FleetView />
       </AppContext>
     ));
 
-    expect(screen.getByTestId('autopilot-control')).toBeInTheDocument();
-    expect(screen.getByTestId('issue-panel')).toHaveAttribute('data-issue', 'tb');
     expect(screen.getByTestId('review-empty')).toBeInTheDocument();
     expect(screen.getByTestId('fleet-machines')).toBeInTheDocument();
     expect(screen.getByTestId('machine-transport')).toHaveAttribute('aria-label', 'transport ssh');
