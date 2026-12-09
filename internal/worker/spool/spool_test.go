@@ -777,3 +777,33 @@ func TestBindHubHeldStateFileFailsCleanly(t *testing.T) {
 		t.Fatalf("bind after release: hub=%q err=%v", s.HubID(), err)
 	}
 }
+
+// A failed fsync of a sync-now record is the spool's error and leaves the segment dirty
+// until a sync succeeds: the record is never reported durable when it may not be.
+func TestFailedSyncIsNotReportedDurable(t *testing.T) {
+	dir, c := t.TempDir(), newClock()
+	s := open(t, dir, c, nil)
+	defer s.Close()
+	fail := errors.New("disk on fire")
+	s.fsync = func(*os.File) error { return fail }
+	mustAppend(t, s, ClassFinalStatus, "", "done")
+	if err := s.Status().Err; !errors.Is(err, fail) {
+		t.Fatalf("status error after a failed fsync = %v, want %v", err, fail)
+	}
+	// A later append that needs no sync does not hide it.
+	mustAppend(t, s, ClassChat, "", "x")
+	if err := s.Status().Err; !errors.Is(err, fail) {
+		t.Fatalf("status error after a later append = %v, want %v", err, fail)
+	}
+	s.mu.Lock()
+	dirty := s.dirty
+	s.mu.Unlock()
+	if !dirty {
+		t.Fatal("segment marked synced after a failed fsync")
+	}
+	s.fsync = (*os.File).Sync
+	s.Sync()
+	if err := s.Status().Err; err != nil {
+		t.Fatalf("status error after a successful sync = %v", err)
+	}
+}

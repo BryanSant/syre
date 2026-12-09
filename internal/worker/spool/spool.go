@@ -17,6 +17,7 @@
 package spool
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
@@ -176,6 +177,10 @@ type Spool struct {
 	full      string // why the spool is full ("" when not)
 	dropped   int64
 	writeErr  error
+	// syncErr is the last failed fsync of the active segment; it stays (Status.Err) and
+	// the segment stays dirty until a sync succeeds.
+	syncErr   error
+	fsync     func(*os.File) error // (*os.File).Sync; replaced by tests
 	closed    bool
 	compactCh chan struct{}
 	// syncCh wakes the background loop when something waits to be synced: an idle
@@ -216,6 +221,7 @@ func Open(opts Options) (*Spool, error) {
 		opts:      opts,
 		log:       opts.Logger,
 		latest:    map[string]uint64{},
+		fsync:     (*os.File).Sync,
 		changed:   make(chan struct{}),
 		compactCh: make(chan struct{}, 1),
 		syncCh:    make(chan struct{}, 1),
@@ -478,8 +484,7 @@ func (s *Spool) sealLocked(g *segment) {
 		return
 	}
 	if s.dirty {
-		_ = g.f.Sync()
-		s.dirty = false
+		s.syncActiveLocked(g)
 	}
 	g.sealed = true
 }
@@ -521,16 +526,13 @@ func (s *Spool) Append(class Class, key string, data []byte) (uint64, error) {
 		s.latest[key] = r.Seq
 	}
 	s.dirty = true
+	s.writeErr = nil
 	if class.SyncNow() {
-		if err := g.f.Sync(); err != nil {
-			s.writeErr = err
-		}
-		s.dirty = false
+		s.syncActiveLocked(g)
 	}
 	if s.dirty {
 		s.kickSyncLocked()
 	}
-	s.writeErr = nil
 	s.notifyLocked()
 	if s.overBudgetLocked() != "" {
 		select {
@@ -680,16 +682,29 @@ func (s *Spool) Sync() {
 
 func (s *Spool) syncLocked() {
 	if s.dirty && len(s.segs) > 0 {
-		if err := s.segs[len(s.segs)-1].f.Sync(); err != nil {
-			s.writeErr = err
-		}
-		s.dirty = false
+		s.syncActiveLocked(s.segs[len(s.segs)-1])
 	}
 	if s.metaDirty {
 		if err := s.writeMetaLocked(); err != nil {
 			s.writeErr = err
 		}
 	}
+}
+
+// syncActiveLocked fsyncs segment g's unsynced writes. A failure keeps them dirty (the
+// background loop tries again) and is the spool's error until a sync succeeds: a record
+// is never reported durable when it may not be on disk.
+func (s *Spool) syncActiveLocked(g *segment) {
+	if err := s.fsync(g.f); err != nil {
+		if s.syncErr == nil {
+			s.log.Error("spool: fsync failed; records may not be on disk", "segment", filepath.Base(g.path), "err", err)
+		}
+		s.syncErr = fmt.Errorf("spool: fsync %s: %w", filepath.Base(g.path), err)
+		s.kickSyncLocked()
+		return
+	}
+	s.syncErr = nil
+	s.dirty = false
 }
 
 // kickSyncLocked asks the background loop for a sync within SyncEvery.
@@ -861,6 +876,7 @@ func (s *Spool) BindHub(hubID string) (BindHubResult, error) {
 	s.bytes = 0
 	s.latest = map[string]uint64{}
 	s.dirty = false
+	s.syncErr = nil
 	s.sent = 0
 	s.full = ""
 	s.dropped = 0
@@ -904,7 +920,7 @@ func (s *Spool) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := Status{Bytes: s.bytes, BudgetBytes: s.opts.MaxBytes, LastSeq: s.last, AckedSeq: s.meta.Acked,
-		Full: s.full, Dropped: s.dropped, Err: s.writeErr}
+		Full: s.full, Dropped: s.dropped, Err: cmp.Or(s.writeErr, s.syncErr)}
 	for _, g := range s.segs {
 		for _, e := range g.entries {
 			if e.seq > s.meta.Acked {
