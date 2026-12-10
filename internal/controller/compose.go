@@ -293,7 +293,7 @@ func (c *composition) buildDelivery() {
 func (c *composition) buildGitHost() error {
 	gitDeps := githost.Deps{
 		Store: githostsql.New(c.db, c.outbox), Repos: coreHostedRepos{c.h}, Events: c.bus, Fleet: c.h.dispatch, Machines: coreGitMachines{c.h},
-		Remotes: coreRemotes{c.h}, Dir: c.cc.gitDir, Config: c.cc.git, Logger: c.h.logger,
+		Remotes: coreRemotes{c.h}, Dir: c.cc.gitDir, Config: c.cc.git, Background: hubBackground{c.h}, Logger: c.h.logger,
 	}
 	if c.cc.credentials != nil {
 		gitDeps.Credentials = c.cc.credentials
@@ -328,7 +328,7 @@ func (c *composition) buildOperations() {
 func (c *composition) buildWorkHistory() {
 	snapDeps := snapshot.Deps{
 		Store: snapshotsql.New(c.db, c.outbox), Chats: coreSnapshotChats{c.h}, Repos: coreSnapshotRepos{c.h}, Fleet: c.h.dispatch, Events: c.bus,
-		Updates: browserUpdates{c.h}, Config: c.cc.snapshots, Lifetime: c.h.ctx, Logger: c.h.logger,
+		Updates: browserUpdates{c.h}, Config: c.cc.snapshots, Background: hubBackground{c.h}, Logger: c.h.logger,
 	}
 	if c.cc.gitDir != "" {
 		snapDeps.Shadows = c.git // the shadow repos live with the hosted repos
@@ -348,14 +348,14 @@ func (c *composition) buildWorkHistory() {
 	c.revs = review.New(revDeps)
 	provDeps := provenance.Deps{
 		Store: provenancesql.New(c.db), Snapshots: c.snaps, Issues: coreProvenanceIssues{c.h}, Chats: coreProvenanceChats{c.h}, Repos: coreProvenanceRepos{c.h},
-		Reviews: reviewComments{c.revs}, Fleet: c.h.dispatch, Lifetime: c.h.ctx, Logger: c.h.logger,
+		Reviews: reviewComments{c.revs}, Fleet: c.h.dispatch, Background: hubBackground{c.h}, Logger: c.h.logger,
 	}
 	if c.cc.gitDir != "" {
 		provDeps.Shadows = c.git // the delivered patches are computed in the shadow repos
 	}
 	c.prov = provenance.New(provDeps)
 	epicDeps := epic.Deps{Store: epicsql.New(c.db), Work: coreEpicWork{c.h}, Snapshots: c.snaps, Fleet: c.h.dispatch, Updates: browserUpdates{c.h},
-		Lifetime: c.h.ctx, Logger: c.h.logger}
+		Background: hubBackground{c.h}, Logger: c.h.logger}
 	if c.cc.gitDir != "" {
 		epicDeps.Shadows = c.git // the integration branches live in the shadow repos
 	}

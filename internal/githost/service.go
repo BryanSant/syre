@@ -85,7 +85,18 @@ type Deps struct {
 	// Dir is the git directory, absolute ("": the hub hosts no repos).
 	Dir    string
 	Config Config
-	Logger *slog.Logger
+	// Background runs the mirror syncs a machine that links missed (bundling a repo can
+	// take a while): the hub's shutdown cancels them and waits for them before it closes
+	// the database and the git directory. Required with mirrors.
+	Background Background
+	Logger     *slog.Logger
+}
+
+// Background runs work on the hub's lifetime.
+type Background interface {
+	// Go runs fn on a goroutine the hub waits for, with the hub's lifetime context; it
+	// reports false (and does not run fn) once the hub is shutting down.
+	Go(fn func(ctx context.Context)) bool
 }
 
 // Service is the git host's contract: the controller's repo REST and dispatch, the
@@ -101,6 +112,7 @@ type Service struct {
 	remotes  Remotes
 	dir      string
 	cfg      Config
+	bg       Background
 	logger   *slog.Logger
 
 	// locks serializes the writes to each repo (pushes, imports): the refs recorded
@@ -117,7 +129,7 @@ type Service struct {
 // Machines and Blobs it keeps hosted repos' mirrors on machines (mirror.go).
 func New(d Deps) (*Service, error) {
 	s := &Service{store: d.Store, repos: d.Repos, bus: d.Events, fleet: d.Fleet, creds: d.Credentials, machines: d.Machines,
-		blobs: d.Blobs, remotes: d.Remotes, dir: d.Dir, cfg: d.Config, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
+		blobs: d.Blobs, remotes: d.Remotes, dir: d.Dir, cfg: d.Config, bg: d.Background, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
 	if s.cfg.Timeout <= 0 {
 		s.cfg.Timeout = DefaultTimeout
 	}
@@ -133,6 +145,9 @@ func New(d Deps) (*Service, error) {
 		d.Fleet.Watch("", fleet.Watcher{Linked: s.linked})
 	}
 	if s.mirrors() {
+		if s.bg == nil {
+			return nil, errors.New("the git host keeps mirrors but has no Background to sync them on")
+		}
 		d.Fleet.Handle(protocol.MsgGitMirrorSynced, s.onMirrorSynced)
 		d.Fleet.Watch("", fleet.Watcher{Linked: s.mirrorLinked})
 	}

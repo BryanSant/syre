@@ -58,11 +58,20 @@ type Deps struct {
 	// Reviews are the work's review comments (nil: merges are recorded without them).
 	Reviews Reviews
 	// Fleet tells the domain when a machine is back (its pending merges are fetched).
-	Fleet    fleet.Dispatcher
-	Config   Config
-	Lifetime context.Context
-	Logger   *slog.Logger
-	Now      func() time.Time
+	Fleet  fleet.Dispatcher
+	Config Config
+	// Background runs the merges' computing on the hub's lifetime: the hub's shutdown
+	// cancels it and waits for it before it closes the database and the shadow repos.
+	Background Background
+	Logger     *slog.Logger
+	Now        func() time.Time
+}
+
+// Background runs work on the hub's lifetime.
+type Background interface {
+	// Go runs fn on a goroutine the hub waits for, with the hub's lifetime context; it
+	// reports false (and does not run fn) once the hub is shutting down.
+	Go(fn func(ctx context.Context)) bool
 }
 
 // Service is the provenance domain's contract.
@@ -75,7 +84,7 @@ type Service struct {
 	repos     Repos
 	reviews   Reviews
 	cfg       Config
-	lifetime  context.Context
+	bg        Background
 	logger    *slog.Logger
 	now       func() time.Time
 
@@ -89,7 +98,7 @@ type Service struct {
 // machine is current on a new link.
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, shadows: d.Shadows, snapshots: d.Snapshots, issues: d.Issues, chats: d.Chats, repos: d.Repos, reviews: d.Reviews, cfg: d.Config,
-		lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()), logger: cmp.Or(d.Logger, slog.Default()), now: d.Now,
+		bg: d.Background, logger: cmp.Or(d.Logger, slog.Default()), now: d.Now,
 		busy: map[string]bool{}, locks: map[string]*sync.Mutex{}}
 	if s.now == nil {
 		s.now = time.Now
@@ -162,7 +171,7 @@ func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.Me
 		return err
 	}
 	if created {
-		go s.processLogged(got.ID)
+		s.bg.Go(func(ctx context.Context) { s.processLogged(ctx, got.ID) })
 	}
 	return nil
 }
@@ -174,41 +183,38 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		return err
 	}
 	for _, m := range pending {
-		s.processLogged(m.ID)
+		s.processLogged(ctx, m.ID)
 	}
 	return nil
 }
 
 // current computes a machine's pending merges once it is current on a link.
 func (s *Service) current(_ context.Context, link fleet.Link) {
-	pending, err := s.store.Pending(s.lifetime, link.Machine, time.Time{})
-	if err != nil {
-		s.logger.Warn("list pending merges failed", "machine", link.Machine, "err", err)
-		return
-	}
-	if len(pending) == 0 {
-		return
-	}
-	go func() {
-		for _, m := range pending {
-			s.processLogged(m.ID)
+	s.bg.Go(func(ctx context.Context) {
+		pending, err := s.store.Pending(ctx, link.Machine, time.Time{})
+		if err != nil {
+			s.logger.Warn("list pending merges failed", "machine", link.Machine, "err", err)
+			return
 		}
-	}()
+		for _, m := range pending {
+			s.processLogged(ctx, m.ID)
+		}
+	})
 }
 
 // errWait: a merge waits (for its last turns, or its machine); it stays pending.
 var errWait = errors.New("waiting")
 
-func (s *Service) processLogged(id string) {
-	err := s.process(s.lifetime, id, false)
+func (s *Service) processLogged(ctx context.Context, id string) {
+	err := s.process(ctx, id, false)
 	switch {
 	case err == nil:
 	case errors.Is(err, errWait):
 		s.logger.Debug("a merge's provenance waits", "merge", id, "why", err)
 	default:
 		s.logger.Warn("record a merge's provenance failed", "merge", id, "err", err)
-		if ferr := s.store.Fail(s.lifetime, id, err.Error()); ferr != nil {
-			s.logger.Warn("mark a merge's provenance failed failed", "merge", id, "err", ferr)
+		if ferr := s.store.Fail(ctx, id, err.Error()); ferr != nil {
+			s.logger.Warn("could not mark a merge's provenance as failed", "merge", id, "err", ferr)
 		}
 	}
 }
@@ -281,15 +287,15 @@ func (s *Service) process(ctx context.Context, id string, settle bool) error {
 
 // retryLater computes the merge again after RetryEvery (while the hub runs).
 func (s *Service) retryLater(id string) {
-	t := time.NewTimer(s.cfg.RetryEvery)
-	go func() {
+	s.bg.Go(func(ctx context.Context) {
+		t := time.NewTimer(s.cfg.RetryEvery)
 		defer t.Stop()
 		select {
-		case <-s.lifetime.Done():
+		case <-ctx.Done():
 		case <-t.C:
-			s.processLogged(id)
+			s.processLogged(ctx, id)
 		}
-	}()
+	})
 }
 
 // turnRows are the stored turn snapshots of the merge's repo by every chat of its work,

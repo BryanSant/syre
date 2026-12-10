@@ -134,6 +134,9 @@ type world struct {
 	snaps          *fakeSnapshots
 	svc            *provenance.Service
 	store          *provenancesql.Store
+	work           provenance.Work
+	shadows        fakeShadows
+	bg             *group
 }
 
 func newWorld(t *testing.T) *world {
@@ -185,9 +188,50 @@ func newWorld(t *testing.T) *world {
 	work := provenance.Work{ProjectID: "p1", IssueID: "i1", IssueSID: "I1", IssueTitle: "Write B", TaskID: "t1", TaskSID: "T1", MachineID: "m1",
 		Chats: []string{"c1"}, Summary: "B returns 22; C added.", Decisions: []provenance.Decision{{ID: "d1", Author: "C1", Body: "Keep A trivial."}}}
 	w.reviews = &fakeReviews{}
+	w.work, w.shadows, w.bg = work, shadows, newGroup(t)
 	w.svc = provenance.New(provenance.Deps{Store: w.store, Shadows: shadows, Snapshots: w.snaps, Issues: fakeIssues{work: work}, Chats: fakeChats{},
-		Repos: fakeRepos{}, Reviews: w.reviews, Lifetime: ctx})
+		Repos: fakeRepos{}, Reviews: w.reviews, Background: w.bg})
 	return w
+}
+
+// group is the hub's background group in small: Go runs fn on a goroutine with the
+// group's context; close (the test's cleanup, before the database closes) cancels that
+// context and waits for every fn, and Go refuses from then on.
+type group struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	closed bool
+}
+
+func newGroup(t *testing.T) *group {
+	ctx, cancel := context.WithCancel(context.Background())
+	g := &group{ctx: ctx, cancel: cancel}
+	t.Cleanup(g.close)
+	return g
+}
+
+func (g *group) Go(fn func(ctx context.Context)) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return false
+	}
+	g.wg.Add(1)
+	go func() {
+		defer g.wg.Done()
+		fn(g.ctx)
+	}()
+	return true
+}
+
+func (g *group) close() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+	g.cancel()
+	g.wg.Wait()
 }
 
 // land publishes the merge of repoID at sha and waits until it is recorded.
@@ -549,5 +593,70 @@ func TestReviewCommentsOnBlamedLines(t *testing.T) {
 	}
 	if left, _ := w.store.Comments(ctx, m.ID, ""); len(left) != 0 {
 		t.Fatalf("comments after the repo's deletion %+v", left)
+	}
+}
+
+// blockingSnapshots holds a merge's computing in its first read until the hub's lifetime
+// ends, as a slow git command in the shadow repo would.
+type blockingSnapshots struct {
+	*fakeSnapshots
+	entered chan struct{}
+	mu      sync.Mutex
+	running int
+}
+
+func (b *blockingSnapshots) List(ctx context.Context, chat string) (snapshot.ChatView, error) {
+	b.mu.Lock()
+	b.running++
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		b.running--
+		b.mu.Unlock()
+	}()
+	b.entered <- struct{}{}
+	<-ctx.Done()
+	return snapshot.ChatView{}, ctx.Err()
+}
+
+// The hub's shutdown cancels a merge's computing and waits for it, so nothing of it runs
+// once the database and the shadow repos are closed; a merge landing during the shutdown
+// starts none.
+func TestShutdownWaitsForAMergesProvenance(t *testing.T) {
+	w := newWorld(t)
+	snaps := &blockingSnapshots{fakeSnapshots: w.snaps, entered: make(chan struct{}, 2)}
+	bg := newGroup(t)
+	svc := provenance.New(provenance.Deps{Store: w.store, Shadows: w.shadows, Snapshots: snaps, Issues: fakeIssues{work: w.work}, Chats: fakeChats{},
+		Repos: fakeRepos{}, Reviews: w.reviews, Background: bg})
+	ctx := context.Background()
+	land := func(id int64, sha string) error {
+		return svc.OnMergeLanded(ctx, events.Meta{ID: id, At: time.Now()},
+			events.MergeLanded{ProjectID: "p1", RepoID: "r1", TaskID: "t1", IssueID: "i1", Branch: "main", SHA: sha})
+	}
+	if err := land(1, w.merge); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-snaps.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the merge's computing never started")
+	}
+	bg.close()
+	snaps.mu.Lock()
+	running := snaps.running
+	snaps.mu.Unlock()
+	if running != 0 {
+		t.Fatalf("%d computations still run after the shutdown", running)
+	}
+	if err := land(2, w.other); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := w.store.Pending(ctx, "", time.Time{}); err != nil || len(pending) != 2 {
+		t.Fatalf("pending merges %d %v, want both", len(pending), err)
+	}
+	select {
+	case <-snaps.entered:
+		t.Fatal("a merge landing during the shutdown was computed")
+	case <-time.After(200 * time.Millisecond):
 	}
 }

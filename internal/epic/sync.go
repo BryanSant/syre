@@ -168,18 +168,23 @@ func (s *Service) fetchLater(epicID string, sy Sync) {
 	}
 	s.fetching[sy.ID] = true
 	s.mu.Unlock()
-	go func() {
+	started := s.bg.Go(func(ctx context.Context) {
 		defer func() {
 			s.mu.Lock()
 			delete(s.fetching, sy.ID)
 			s.mu.Unlock()
 		}()
-		if s.fetchHead(s.lifetime, epicID, sy) {
-			if err := s.Process(s.lifetime, epicID); err != nil {
+		if s.fetchHead(ctx, epicID, sy) {
+			if err := s.Process(ctx, epicID); err != nil {
 				s.logger.Warn("consolidate an epic failed", "epic_id", epicID, "err", err)
 			}
 		}
-	}()
+	})
+	if !started {
+		s.mu.Lock()
+		delete(s.fetching, sy.ID)
+		s.mu.Unlock()
+	}
 }
 
 // fetchHead asks the machine of the epic's latest child turn of the repo for the head (its

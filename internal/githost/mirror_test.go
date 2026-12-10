@@ -65,7 +65,7 @@ func newMirrorWorld(t *testing.T) *mirrorWorld {
 	machineKey, _ := ssh.NewPublicKey(pub)
 	ff := fleettest.New()
 	w := newWorld(t, func(d *githost.Deps) {
-		d.Fleet, d.Machines, d.Blobs = ff, fakeMachines{key: ssh.FingerprintSHA256(machineKey)}, disk
+		d.Fleet, d.Machines, d.Blobs, d.Background = ff, fakeMachines{key: ssh.FingerprintSHA256(machineKey)}, disk, newGroup(t)
 	})
 	events.On(w.bus, "githost.mirror-pushed-refs", w.svc.OnRefsUpdated)
 	return &mirrorWorld{world: w, fleet: ff, blobs: disk, root: t.TempDir(), key: machineKey}

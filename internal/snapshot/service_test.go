@@ -145,7 +145,7 @@ func newWorld(t *testing.T) *world {
 		return nil
 	})
 	w.svc = snapshot.New(snapshot.Deps{Store: w.store, Shadows: w.shadows, Chats: w.chats, Repos: fakeRepos{checkout: w.work}, Fleet: w.fleet,
-		Blobs: disk, Events: w.bus, Config: snapshot.Config{RestoreTimeout: 20 * time.Second}})
+		Blobs: disk, Events: w.bus, Config: snapshot.Config{RestoreTimeout: 20 * time.Second}, Background: newGroup(t)})
 	w.fleet.NameMachines(func(id string) string { return id })
 	w.fleet.Respond(w.machineAnswers(t))
 	gittest.Run(t, w.work, "init", "-q", "-b", "main")
@@ -587,4 +587,44 @@ func TestFetchCommits(t *testing.T) {
 	if err := w.svc.FetchCommits(ctx, gone); !errors.Is(err, snapshot.ErrNotFound) {
 		t.Fatalf("fetch with no machine: %v", err)
 	}
+}
+
+// group is the hub's background group in small: Go runs fn on a goroutine with the
+// group's context; close (the test's cleanup, before the database closes) cancels that
+// context and waits for every fn, and Go refuses from then on.
+type group struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	closed bool
+}
+
+func newGroup(t *testing.T) *group {
+	ctx, cancel := context.WithCancel(context.Background())
+	g := &group{ctx: ctx, cancel: cancel}
+	t.Cleanup(g.close)
+	return g
+}
+
+func (g *group) Go(fn func(ctx context.Context)) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return false
+	}
+	g.wg.Add(1)
+	go func() {
+		defer g.wg.Done()
+		fn(g.ctx)
+	}()
+	return true
+}
+
+func (g *group) close() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+	g.cancel()
+	g.wg.Wait()
 }

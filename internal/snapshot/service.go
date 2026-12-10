@@ -50,27 +50,36 @@ type Deps struct {
 	Events  *events.Bus
 	Updates Updates
 	Config  Config
-	// Lifetime bounds background work (pulls the hub starts on its own).
-	Lifetime context.Context
-	Logger   *slog.Logger
+	// Background runs the work the hub starts on its own (pulls, storing what a machine
+	// pushed): the hub's shutdown cancels it and waits for it before it closes the
+	// database and the shadow repos.
+	Background Background
+	Logger     *slog.Logger
 	// Now is the clock (nil: time.Now).
 	Now func() time.Time
 }
 
+// Background runs work on the hub's lifetime.
+type Background interface {
+	// Go runs fn on a goroutine the hub waits for, with the hub's lifetime context; it
+	// reports false (and does not run fn) once the hub is shutting down.
+	Go(fn func(ctx context.Context)) bool
+}
+
 // Service is the snapshot domain's contract.
 type Service struct {
-	store    Store
-	shadows  Shadows
-	chats    Chats
-	repos    Repos
-	fleet    fleet.Dispatcher
-	blobs    blob.Store
-	bus      *events.Bus
-	updates  Updates
-	cfg      Config
-	lifetime context.Context
-	logger   *slog.Logger
-	now      func() time.Time
+	store   Store
+	shadows Shadows
+	chats   Chats
+	repos   Repos
+	fleet   fleet.Dispatcher
+	blobs   blob.Store
+	bus     *events.Bus
+	updates Updates
+	cfg     Config
+	bg      Background
+	logger  *slog.Logger
+	now     func() time.Time
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -86,7 +95,7 @@ type Service struct {
 // current on a new link.
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, shadows: d.Shadows, chats: d.Chats, repos: d.Repos, fleet: d.Fleet, blobs: d.Blobs, bus: d.Events,
-		updates: d.Updates, cfg: d.Config, lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()),
+		updates: d.Updates, cfg: d.Config, bg: d.Background,
 		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, locks: map[string]*sync.Mutex{}, ops: map[string]*restoreOp{},
 		fetches: map[string]*fetchOp{}, captures: map[string]*captureOp{}}
 	if s.now == nil {
@@ -222,7 +231,7 @@ func (s *Service) onTurn(ctx context.Context, from fleet.Link, env protocol.Enve
 	}
 	for _, r := range rows {
 		if r.State == StatePending {
-			go s.pullLogged(r)
+			s.bg.Go(func(ctx context.Context) { s.pullLogged(ctx, r) })
 		}
 	}
 }
@@ -300,8 +309,8 @@ func nonEmpty(xs ...string) []string {
 
 // --- pulling a turn's objects ---------------------------------------------------------
 
-func (s *Service) pullLogged(r Snapshot) {
-	if err := s.Pull(s.lifetime, r.ID); err != nil {
+func (s *Service) pullLogged(ctx context.Context, r Snapshot) {
+	if err := s.Pull(ctx, r.ID); err != nil {
 		s.logger.Warn("pull a turn's snapshots failed", "chat_id", r.ChatID, "seq", r.Seq, "repo", r.Repo, "err", err)
 	}
 }
@@ -367,16 +376,16 @@ func (s *Service) current(_ context.Context, link fleet.Link) {
 	if !s.stores() {
 		return
 	}
-	rows, err := s.store.Pending(s.lifetime, link.Machine)
-	if err != nil {
-		s.logger.Warn("list pending turn snapshots failed", "machine", link.Machine, "err", err)
-		return
-	}
-	go func() {
-		for _, r := range rows {
-			s.pullLogged(r)
+	s.bg.Go(func(ctx context.Context) {
+		rows, err := s.store.Pending(ctx, link.Machine)
+		if err != nil {
+			s.logger.Warn("list pending turn snapshots failed", "machine", link.Machine, "err", err)
+			return
 		}
-	}()
+		for _, r := range rows {
+			s.pullLogged(ctx, r)
+		}
+	})
 }
 
 func (s *Service) onPushed(ctx context.Context, from fleet.Link, env protocol.Envelope) {
@@ -388,11 +397,11 @@ func (s *Service) onPushed(ctx context.Context, from fleet.Link, env protocol.En
 	if err != nil || row.MachineID != from.Machine || row.State != StatePending {
 		return // an answer to a pull a newer one replaced
 	}
-	go func() {
-		if err := s.receive(s.lifetime, row, p); err != nil {
+	s.bg.Go(func(ctx context.Context) {
+		if err := s.receive(ctx, row, p); err != nil {
 			s.logger.Warn("store a turn's snapshots failed", "chat_id", row.ChatID, "seq", row.Seq, "repo", row.Repo, "err", err)
 		}
-	}()
+	})
 }
 
 // receive fetches the machine's bundle into the shadow repo and stores the row.

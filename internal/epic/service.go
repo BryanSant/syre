@@ -38,10 +38,19 @@ type Deps struct {
 	Fleet     fleet.Dispatcher
 	Updates   Updates
 	Config    Config
-	// Lifetime bounds background work (the final gates).
-	Lifetime context.Context
-	Logger   *slog.Logger
-	Now      func() time.Time
+	// Background runs the work the hub starts on its own (the final gates, fetching a
+	// child's head): the hub's shutdown cancels it and waits for it before it closes the
+	// database and the shadow repos.
+	Background Background
+	Logger     *slog.Logger
+	Now        func() time.Time
+}
+
+// Background runs work on the hub's lifetime.
+type Background interface {
+	// Go runs fn on a goroutine the hub waits for, with the hub's lifetime context; it
+	// reports false (and does not run fn) once the hub is shutting down.
+	Go(fn func(ctx context.Context)) bool
 }
 
 // Service is the epic consolidator's contract.
@@ -54,7 +63,7 @@ type Service struct {
 	fleet     fleet.Dispatcher
 	updates   Updates
 	cfg       Config
-	lifetime  context.Context
+	bg        Background
 	logger    *slog.Logger
 	now       func() time.Time
 	mu        sync.Mutex
@@ -73,7 +82,7 @@ type startEntry struct {
 // New builds the Service and attaches it to d.Fleet (pipeline.gated).
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, work: d.Work, snaps: d.Snapshots, shadows: d.Shadows, blobs: d.Blobs, fleet: d.Fleet,
-		updates: d.Updates, cfg: d.Config, lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()),
+		updates: d.Updates, cfg: d.Config, bg: d.Background,
 		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, locks: map[string]*sync.Mutex{}, starts: map[string]startEntry{},
 		downloads: map[string]map[string]bool{}, gates: map[string]*gateOp{}, fetching: map[string]bool{}}
 	if s.now == nil {
@@ -348,7 +357,7 @@ func (s *Service) Process(ctx context.Context, epicID string) error {
 	ready := s.readyForFinal(ctx, epic)
 	unlock()
 	if ready {
-		go s.final(s.lifetime, epic.ID)
+		s.bg.Go(func(ctx context.Context) { s.final(ctx, epic.ID) })
 	}
 	return nil
 }
@@ -582,7 +591,7 @@ func (s *Service) RetryGate(ctx context.Context, epicRef string) (Final, error) 
 	if !s.readyForFinal(ctx, epic) {
 		return f, fmt.Errorf("%w: epic %s's children are not all merged", ErrConflict, epic.SID)
 	}
-	go s.final(s.lifetime, epic.ID)
+	s.bg.Go(func(ctx context.Context) { s.final(ctx, epic.ID) })
 	return f, nil
 }
 

@@ -289,13 +289,13 @@ func (s *Service) mirrorLinked(ctx context.Context, link fleet.Link, _ []string)
 		return
 	}
 	// Bundling can take a while: not on the link's own goroutine.
-	go func() {
+	s.bg.Go(func(ctx context.Context) {
 		for _, id := range todo {
 			if err := s.requestMirror(ctx, id, true); err != nil {
 				s.logger.Warn("resend a mirror's sync failed", "repo_id", id, "err", err)
 			}
 		}
-	}()
+	})
 }
 
 // onMirrorSynced records a mirror's answer. An answer to a sync that a newer one
