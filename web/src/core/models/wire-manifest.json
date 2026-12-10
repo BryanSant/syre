@@ -5112,6 +5112,10 @@
       }
     },
     "fleetapi.BacklogInput": {
+      "issue_status": {
+        "type": "store.IssueStatus",
+        "optional": true
+      },
       "limit": {
         "type": "int",
         "optional": true
@@ -5124,8 +5128,8 @@
         "type": "string",
         "optional": true
       },
-      "status": {
-        "type": "string",
+      "task_status": {
+        "type": "protocol.TaskStatus",
         "optional": true
       }
     },

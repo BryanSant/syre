@@ -146,6 +146,12 @@ const (
 	TaskStatusCanceled  TaskStatus = "canceled"
 )
 
+// TaskStatuses is every task status, in life order.
+var TaskStatuses = []TaskStatus{
+	TaskStatusQueued, TaskStatusAssigned, TaskStatusRunning, TaskStatusIdle, TaskStatusWaitingInput,
+	TaskStatusSuspended, TaskStatusCompleted, TaskStatusFailed, TaskStatusCanceled,
+}
+
 // Task execution modes.
 const (
 	TaskModeOneshot     = "oneshot"

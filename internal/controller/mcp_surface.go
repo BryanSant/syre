@@ -163,7 +163,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in fleetapi.FleetSta
 }
 
 func (s *FleetService) Backlog(ctx context.Context, in fleetapi.BacklogInput) (fleetapi.BacklogResult, error) {
-	b := &backlogView{s: s, status: strings.TrimSpace(in.Status), limit: in.Limit}
+	b := &backlogView{s: s, issueStatus: in.IssueStatus, taskStatus: in.TaskStatus, limit: in.Limit}
 	if b.limit <= 0 {
 		b.limit = 50
 	}
@@ -199,7 +199,8 @@ type backlogView struct {
 	s            *FleetService
 	projID       string
 	parentID     string
-	status       string
+	issueStatus  store.IssueStatus
+	taskStatus   protocol.TaskStatus
 	limit        int
 	projNames    map[string]string
 	issueSIDByID map[string]string
@@ -243,7 +244,7 @@ func (b *backlogView) addIssues(ctx context.Context, out *fleetapi.BacklogResult
 	issues, err := s.store.ListIssues(ctx, store.IssueFilter{
 		ProjectID: b.projID,
 		ParentID:  b.parentID,
-		Status:    store.IssueStatus(b.status),
+		Status:    b.issueStatus,
 		Limit:     b.limit,
 	})
 	if err != nil {
@@ -330,7 +331,7 @@ func (b *backlogView) leaseOf(ctx context.Context, tk store.Issue) string {
 // machine and latest milestone.
 func (b *backlogView) addAdHocTasks(ctx context.Context, out *fleetapi.BacklogResult) error {
 	s := b.s
-	tasks, err := s.store.ListAdHocTasks(ctx, b.projID, protocol.TaskStatus(b.status), b.limit)
+	tasks, err := s.store.ListAdHocTasks(ctx, b.projID, b.taskStatus, b.limit)
 	if err != nil {
 		return err
 	}

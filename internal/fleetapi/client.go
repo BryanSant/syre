@@ -320,8 +320,8 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 	if in.Parent != "" {
 		q.Set("parent_id", in.Parent)
 	}
-	if in.Status != "" {
-		q.Set("status", in.Status)
+	if in.IssueStatus != "" {
+		q.Set("status", string(in.IssueStatus))
 	}
 	if in.Limit > 0 {
 		q.Set("limit", strconv.Itoa(in.Limit))
@@ -344,7 +344,7 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 			Status: tk.Status, Priority: tk.Priority, Blockers: blockers[tk.ID],
 		})
 	}
-	if tasks, err := c.ListTasks(ctx, protocol.TaskStatus(in.Status), "", in.Limit); err == nil {
+	if tasks, err := c.ListTasks(ctx, in.TaskStatus, "", in.Limit); err == nil {
 		for _, t := range tasks {
 			out.Tasks = append(out.Tasks, BacklogTaskRow{
 				SID: t.TaskSID, ID: t.TaskID, Status: t.Status,

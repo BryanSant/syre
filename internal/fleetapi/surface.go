@@ -59,11 +59,14 @@ type MachineDetailRow struct {
 	Share     *policy.ShareResolution `json:"share,omitzero"`
 }
 
+// BacklogInput filters the backlog: IssueStatus the issues, TaskStatus the ad-hoc
+// tasks (each list unfiltered when its status is empty).
 type BacklogInput struct {
-	Project string `json:"project,omitempty"`
-	Parent  string `json:"parent,omitempty"`
-	Status  string `json:"status,omitempty"`
-	Limit   int    `json:"limit,omitzero"`
+	Project     string              `json:"project,omitempty"`
+	Parent      string              `json:"parent,omitempty"`
+	IssueStatus store.IssueStatus   `json:"issue_status,omitempty"`
+	TaskStatus  protocol.TaskStatus `json:"task_status,omitempty"`
+	Limit       int                 `json:"limit,omitzero"`
 }
 
 type BacklogResult struct {

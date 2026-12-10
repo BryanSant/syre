@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/BryanSant/syre/internal/policy"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -166,10 +167,11 @@ var (
 	BacklogSchema = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"project": map[string]any{"type": "string"},
-			"parent":  map[string]any{"type": "string"},
-			"status":  map[string]any{"type": "string"},
-			"limit":   map[string]any{"type": "integer"},
+			"project":      map[string]any{"type": "string"},
+			"parent":       map[string]any{"type": "string"},
+			"issue_status": map[string]any{"type": "string", "enum": anySlice(store.IssueStatuses), "description": "only issues in this status"},
+			"task_status":  map[string]any{"type": "string", "enum": anySlice(protocol.TaskStatuses), "description": "only ad-hoc tasks in this status"},
+			"limit":        map[string]any{"type": "integer"},
 		},
 	}
 

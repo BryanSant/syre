@@ -290,7 +290,7 @@ Target: about 10 tools with flat schemas (from 28 today). Old tools fold in as a
 | Tool | Replaces / covers |
 |---|---|
 | `fleet_status(detail, machine?)` | `fleet_status`, `inspect_machine_facts`; summary groups by capability by default |
-| `backlog(project?, parent?, status?, limit?)` | `list_tasks`, `get_taxonomy`; compact table |
+| `backlog(project?, parent?, issue_status?, task_status?, limit?)` | `list_tasks`, `get_taxonomy`; compact table |
 | `manage_work(action, items[])` | create/update/cancel/requeue issues and DAG edges, `dispatch_task` (ad-hoc), `manage_taxonomy` |
 | `control(scope, target?, action, grace_s?)` | pause/resume/stop/drain/suspend at issue, session, machine, project, fleet; `cancel_task`, `veto_task`, `suspend_session`, `resume_session`, `drain_machine`, `pause_everything`, `resume_everything` |
 | `set_policy(target, directive, until?, constraints?)` | new; tighten vs loosen as above |
