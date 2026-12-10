@@ -26,10 +26,10 @@ type Handler struct {
 }
 
 var routes = []hubapi.Route{
-	{Pattern: "GET /api/update"},
-	{Pattern: "POST /api/update/check"},
-	{Pattern: "POST /api/update/apply"},
-	{Pattern: "PUT /api/update/settings"},
+	{Pattern: "GET /api/update", Access: hubapi.Person},
+	{Pattern: "POST /api/update/check", Access: hubapi.Person},
+	{Pattern: "POST /api/update/apply", Access: hubapi.Person},
+	{Pattern: "PUT /api/update/settings", Access: hubapi.Person},
 }
 
 // New returns the handler of svc's update.

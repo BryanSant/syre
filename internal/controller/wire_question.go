@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -34,12 +33,9 @@ func newQuestionService(h *Hub) *question.Service {
 	})
 }
 
-// registerQuestionRoutes mounts questionhttp behind a person's authentication.
+// registerQuestionRoutes mounts questionhttp (every route a person's).
 func (s *Server) registerQuestionRoutes() {
-	m := questionhttp.New(s.hub.questions, s.store, questionAudit{s.hub})
-	for _, r := range m.Routes() {
-		s.mux.Handle(r.Pattern, s.requireBrowserAuth(http.HandlerFunc(m.ServeHTTP)))
-	}
+	s.mountModule(questionhttp.New(s.hub.questions, s.store, questionAudit{s.hub}))
 }
 
 // questionChats is the agent chat runtime as the question queue uses it.

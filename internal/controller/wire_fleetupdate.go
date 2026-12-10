@@ -93,12 +93,9 @@ func (b updateBrowsers) BroadcastJSON(msgType string, payload any) {
 }
 
 // registerUpdateRoutes mounts the self-update REST API (fleetupdatehttp, every route a
-// person's) behind a person's authentication.
+// person's).
 func (s *Server) registerUpdateRoutes() {
-	m := fleetupdatehttp.New(s.hub.updates)
-	for _, r := range m.Routes() {
-		s.mux.Handle(r.Pattern, s.requireBrowserAuth(m.ServeHTTP))
-	}
+	s.mountModule(fleetupdatehttp.New(s.hub.updates))
 }
 
 // ConfigureUpdates tells the hub how it runs, so it can update itself (the serve command

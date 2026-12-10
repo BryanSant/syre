@@ -49,21 +49,21 @@ type Handler struct {
 }
 
 var routes = []hubapi.Route{
-	{Pattern: "GET /api/questions"},
-	{Pattern: "GET /api/questions/decisions"},
-	{Pattern: "GET /api/questions/metrics"},
-	{Pattern: "GET /api/questions/settings"},
-	{Pattern: "PUT /api/questions/settings"},
-	{Pattern: "GET /api/questions/{id}"},
-	{Pattern: "POST /api/questions/{id}/answer"},
-	{Pattern: "POST /api/questions/{id}/revert"},
-	{Pattern: "POST /api/questions/{id}/ask"},
-	{Pattern: "POST /api/questions/{id}/delegate"},
-	{Pattern: "POST /api/questions/{id}/accept"},
-	{Pattern: "POST /api/questions/{id}/hold"},
-	{Pattern: "POST /api/questions/{id}/resume"},
-	{Pattern: "POST /api/questions/{id}/snooze"},
-	{Pattern: "POST /api/questions/{id}/dismiss"},
+	{Pattern: "GET /api/questions", Access: hubapi.Person},
+	{Pattern: "GET /api/questions/decisions", Access: hubapi.Person},
+	{Pattern: "GET /api/questions/metrics", Access: hubapi.Person},
+	{Pattern: "GET /api/questions/settings", Access: hubapi.Person},
+	{Pattern: "PUT /api/questions/settings", Access: hubapi.Person},
+	{Pattern: "GET /api/questions/{id}", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/answer", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/revert", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/ask", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/delegate", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/accept", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/hold", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/resume", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/snooze", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/dismiss", Access: hubapi.Person},
 }
 
 // New returns the handler of svc's questions; refs resolves a sid in a path or query to
