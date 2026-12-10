@@ -187,7 +187,7 @@ export function SessionChat(props: SessionChatProps) {
   };
 
   /**
-   * /clear: detaches this chat (it leaves the Work Queue, and its next message revives
+   * /clear: detaches this chat (it leaves the Work Pipeline, and its next message revives
    * it) and puts a new one with the same settings in its tab, made on the hub now so its
    * italic "New session" row shows at once. If the hub refuses, a new-session draft
    * takes its place.

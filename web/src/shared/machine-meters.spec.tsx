@@ -13,7 +13,6 @@ import {
   meterBrief,
   meterCard,
   meterCells,
-  metersSummary,
   roomText,
   sumMeters,
   usedPercent,
@@ -134,7 +133,6 @@ describe('machine meter logic', () => {
     expect(fleet!.memory.limit).toBe(24576 + 9626 + 7270 + 7680);
     expect(fleet!.disk.state).toBe('unsplit');
     expect(sumMeters([undefined])).toBeNull();
-    expect(metersSummary(meters)).toBe('CPU 50% · Mem 52% · Disk 39%');
   });
 
   it('formats sizes in G and T', () => {

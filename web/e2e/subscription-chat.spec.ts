@@ -325,7 +325,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       expect(box?.width ?? 999).toBeLessThanOrEqual(page.viewportSize()!.width);
       return;
     }
-    const strip = page.getByTestId('fleet-strip');
+    const strip = page.getByTestId('status-bar');
     await expect(strip.getByTestId('footer-usage')).toContainText('Mock');
     await strip.getByTestId('footer-usage').click();
     const popover = page.getByRole('dialog', { name: 'Usage', exact: true });
@@ -380,7 +380,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       .toEqual({ exhausted: true, status: 'cooling_down' });
 
     // The hub pushes the account change live (fleet.update agent_accounts carries the whole list).
-    const strip = page.getByTestId('fleet-strip');
+    const strip = page.getByTestId('status-bar');
     await expect(strip.locator('[data-usage-account="mock"] [data-exhausted="true"]')).toBeVisible();
     await strip.getByTestId('footer-usage').click();
     const usage = page.getByRole('dialog', { name: 'Usage', exact: true });

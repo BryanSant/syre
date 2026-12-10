@@ -632,7 +632,7 @@ export interface MachineLoadLabel {
 
 /**
  * "desk", "desk · 3 active", "mac · 4 active, holding", "wsl · draining", "gpu-box offline 4m"
- * for the fleet strip. Never shows slot fractions.
+ * for the phone's fleet list. Never shows slot fractions.
  */
 export function machineLoadLabel(w: Worker, running: number, now = Date.now()): MachineLoadLabel {
   if (w.status !== 'online') {
@@ -651,7 +651,7 @@ export function machineLoadLabel(w: Worker, running: number, now = Date.now()): 
 /**
  * Whether a person can rename the session: a chat Syre runs, other than the Orchestrator's
  * own. A task is titled by its issue and an observed session by its agent. The tab's menu
- * and the Work Queue row's menu both ask here.
+ * and the Work Pipeline row's menu both ask here.
  */
 export function canRenameSession(it: Pick<WorkItem, 'kind' | 'observed' | 'chat'> | undefined): boolean {
   return !!it && it.kind === 'chat' && !it.observed && !it.chat?.fleet_tools;

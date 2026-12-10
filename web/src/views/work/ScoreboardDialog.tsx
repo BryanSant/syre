@@ -10,12 +10,12 @@ import {
   SCOREBOARD_CATEGORIES,
   type ScoreboardCategory,
   type ScoreboardItem,
-  type StoryGroup,
-} from './queue-logic';
+  type StoryTotals,
+} from './pipeline-logic';
 import './ScoreboardDialog.css';
 
 export interface ScoreboardDialogProps {
-  group: StoryGroup;
+  group: StoryTotals;
   initialCategory?: ScoreboardCategory;
   now: number;
   onClose: () => void;

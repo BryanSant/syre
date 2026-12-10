@@ -415,7 +415,7 @@ export function ChatView(props: ChatViewProps) {
     composerHandle?.clear();
     composerHandle?.showNotice('');
     // The new session is made on the hub now, with the composer's choices (the old chat's
-    // settings, or a draft's), so its italic "New session" row is in the Work Queue at
+    // settings, or a draft's), so its italic "New session" row is in the Work Pipeline at
     // once, as for /clear in a session tab and in an agent CLI. Without an account to
     // run it, or if the hub refuses, a draft makes it with its first message instead.
     const sel = untrack(() => selection());

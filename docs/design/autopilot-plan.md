@@ -241,7 +241,7 @@ Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured int
 
 ## 6. Locked Design Decisions
 
-1. **Panel & log names:** **`Work Queue`** (left rail), **`Decisions`** (right rail), **`Actions`** (action history).
+1. **Panel & log names:** **`Work Pipeline`** (left rail), **`Decisions`** (right rail), **`Actions`** (action history).
 2. **Status enum:** Rename `needs_you` → **`awaiting_decision`** across the entire stack (pre-1.0.0 clean break; existing local DBs/state wiped rather than migrated).
 3. **`Auto` permission timer:** Configurable via Settings range picker: **`Off` (disabled, waits forever), `10s`, `30s`, `60s`, `90s` (default), `2m`, `5m`**.
 4. **Per-machine workspace-root sandbox boundary:** Relax safe auto-approve boundaries from the single checkout to **each machine's locally resolved workspace/projects root** (`allowed_roots` / `checkout_roots` / locally probed `WorkspaceRoots` such as `~/src` on Linux/Windows or `~/Projects` on macOS, plus `<workdirRoot>` for managed runs — never forcing one directory name across the fleet, and never promoting `$HOME`/`/`/drive roots). Expose per-machine overrides in Machine Settings. Keep outside-workspace-root paths, root deletions, `sudo`, and protected-branch force-pushes as manual hard-stops in `Auto` (bypassed only in `Full Access`).

@@ -191,12 +191,3 @@ export function sumMeters(list: (MachineMeters | undefined)[]): MachineMeters | 
     disk: sumResource(ms.map((m) => m.disk)) ?? noData,
   };
 }
-
-/** One line per resource: "CPU 50% · Mem 52% · Disk 39%" (glance text for tight links). */
-export function metersSummary(mm: MachineMeters | null | undefined): string {
-  if (!mm) return '';
-  return METER_RESOURCES.map((r) => {
-    const pct = usedPercent(mm[r]);
-    return `${METER_SHORT[r]} ${pct === null ? '–' : `${pct}%`}`;
-  }).join(' · ');
-}

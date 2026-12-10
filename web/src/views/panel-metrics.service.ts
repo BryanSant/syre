@@ -29,8 +29,8 @@ export const QUEUE_MAX_TITLE_SAMPLE = 'Our issue tracker is backed by sqlite rat
 export const DECISIONS_MIN_CARD_SAMPLE = 'Review the proposed schema diff…';
 
 /** Non-text horizontal chrome of a Queue row (px):
- *  nav px-2 (16) + scrollbar gutter (6) + .sy-queue-open padding (18) +
- *  .sy-queue-os (16) + sy-spinner (30) + 2×10px gaps (20) + aside border-r (1) = 107px.
+ *  nav px-2 (16) + scrollbar gutter (6) + .sy-pipeline-open padding (18) +
+ *  .sy-pipeline-os (16) + sy-spinner (30) + 2×10px gaps (20) + aside border-r (1) = 107px.
  */
 export const QUEUE_CHROME_PX = 16 + 6 + 18 + 16 + 30 + 20 + 1;
 

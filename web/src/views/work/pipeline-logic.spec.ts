@@ -23,17 +23,16 @@ import {
   DONE_FADE_OUT_MS,
   DONE_HOLD_MS,
   SCOREBOARD_WINDOW_MS,
-  UNASSIGNED_KEY,
   type StoryLine,
-  buildMachineStory,
   buildStory,
   childSections,
-  formatMachineOsTooltip,
+  formatMachineTooltip,
+  storyTotals,
   lineSubtitle,
   nextStoryTransitionAt,
   queuedLabel,
   shownLineKeys,
-} from './queue-logic';
+} from './pipeline-logic';
 import {
   askAvailability,
   clockSkewNote,
@@ -90,12 +89,6 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
   });
 }
 
-function machineStoryFor(tasks: Task[], acts: SessionActivity[], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')]) {
-  const projects = storyFor(tasks, acts, [], workers);
-  const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
-  const load = { w1: { score: 0.58, raw: 0.6, level: 'medium' as const, cause: 'cpu' as const, updated_at: iso(NOW) } };
-  return { projects, machines: buildMachineStory(projects, { workers: wById, load }) };
-}
 
 describe('spinner logic', () => {
   it('maps activity and control to ring states', () => {
@@ -174,28 +167,28 @@ describe('spinner logic', () => {
 
 
 
-  it('formats the multi-line OS machine tooltip with normalized free CPU and memory', () => {
+  it('formats a machine header\'s tooltip with normalized free CPU and memory', () => {
     const w: Worker = {
       ...worker('w1', 'Daybreak'),
       metrics: { cpu_percent: 18, mem_used_mb: 20480, mem_total_mb: 32768, loadavg: 1.2 },
     };
-    const tip = formatMachineOsTooltip(w, { score: 0.29, raw: 0.29, level: 'light', cause: 'cpu', updated_at: '' }, 'agy', 1);
-    expect(tip.title).toBe('Daybreak · Antigravity');
+    const tip = formatMachineTooltip(w, { score: 0.29, raw: 0.29, level: 'light', cause: 'cpu', updated_at: '' }, 1);
+    expect(tip.title).toBe('Daybreak');
     expect(tip.body).toBe('Load: light · Active: 1\nMem: 12 GiB free · CPU: 82% free');
 
     // All cores maxed out (100% CPU used) -> 0% CPU free.
     const maxed: Worker = { ...w, metrics: { cpu_percent: 100, mem_used_mb: 32256, mem_total_mb: 32768, loadavg: 16 } };
-    const maxedTip = formatMachineOsTooltip(maxed, { score: 0.95, raw: 1, level: 'heavy', cause: 'cpu', updated_at: '' }, 'claude', 4);
-    expect(maxedTip.title).toBe('Daybreak · Claude');
+    const maxedTip = formatMachineTooltip(maxed, { score: 0.95, raw: 1, level: 'heavy', cause: 'cpu', updated_at: '' }, 4);
+    expect(maxedTip.title).toBe('Daybreak');
     expect(maxedTip.body).toBe('Load: heavy · Active: 4\nMem: 512 MiB free · CPU: 0% free');
 
     // Offline and unplaced fallbacks.
-    expect(formatMachineOsTooltip({ ...w, status: 'offline' }, undefined, 'agy', 0)).toEqual({
-      title: 'Daybreak · Antigravity',
+    expect(formatMachineTooltip({ ...w, status: 'offline' }, undefined, 0)).toEqual({
+      title: 'Daybreak',
       body: 'Offline',
     });
-    expect(formatMachineOsTooltip(undefined, undefined, 'agy', 0)).toEqual({
-      title: 'Antigravity',
+    expect(formatMachineTooltip(undefined, undefined, 0)).toEqual({
+      title: 'No machine yet',
       body: 'Not placed on a machine yet',
     });
   });
@@ -475,7 +468,7 @@ describe('queue story', () => {
     const story = storyFor([extFresh], acts, [readyStandalone, readyOrch, dormantOld], workers, NOW);
     const allLines = story.flatMap((g) => g.inFlight);
 
-    // Detached dormant chat is removed from Work Queue immediately even if open_chats hasn't refreshed yet.
+    // Detached dormant chat is removed from Work Pipeline immediately even if open_chats hasn't refreshed yet.
     expect(allLines.find((l) => l.id === 'c-old')).toBeUndefined();
 
     // Fresh external CLI session and fresh Syre chats behave identically and number in creation order.
@@ -512,71 +505,73 @@ describe('queue story', () => {
   });
 });
 
-describe('queue machine view (SYR-HQ2YG)', () => {
-  const ids = (ls: { key: string }[]) => ls.map((l) => l.key).sort();
-
-  it('regroups the project story by machine and lists the same items', () => {
+describe('machines under their project (SYR-HQ2YG)', () => {
+  it('lists each project once, its rows under the machine each runs on', () => {
     const tasks = [
       task('a', 'running'),
       task('b', 'running', { worker_id: 'w2' }),
       task('c', 'waiting_input'),
       task('q1', 'queued', { worker_id: '' }),
       task('d', 'completed', { completed_at: iso(NOW - 60_000) }),
-      task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch' }),
-      task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '', worker_id: 'w2' }),
-    ];
-    const { projects, machines } = machineStoryFor(tasks, [act('a', 'working'), act('b', 'speaking'), act('o', 'working', { coarse: true, source: 'hook' })]);
-    const all = (gs: { inFlight: { key: string }[]; queued: { key: string }[]; done: { key: string }[] }[]) => gs.flatMap((g) => [...g.inFlight, ...g.queued, ...g.done]);
-    expect(ids(all(machines))).toEqual(ids(all(projects)));
-    expect(machines.map((m) => m.name)).toEqual(['desk', 'mini-pc', 'No machine yet']);
-    const desk = machines[0];
-    expect(desk.status).toBe('online');
-    expect(desk.machine?.load).toBe(0.58);
-    // a, c and the observed session o (a worker-less task defaults to w1) sit under desk; done 'd' too.
-    expect(desk.inFlight.map((l) => l.id).sort()).toEqual(['a', 'c', 'o']);
-    expect(desk.done.map((l) => l.id)).toEqual(['d']);
-    expect(desk.summary).toBe('3 in flight · 1 needs you · 1 done today');
-  });
-
-  it('puts unplaced work in a last "No machine yet" group', () => {
-    const { machines } = machineStoryFor([task('a', 'running'), task('q1', 'queued', { worker_id: '' }), task('q2', 'queued', { worker_id: '' })], [act('a', 'working')]);
-    const last = machines[machines.length - 1];
-    expect(last.key).toBe(UNASSIGNED_KEY);
-    expect(last.name).toBe('No machine yet');
-    expect(last.status).toBe('none');
-    expect(last.machine).toBeNull();
-    expect(last.queued.map((l) => l.id)).toEqual(['q1', 'q2']);
-    expect(last.summary).toBe('2 queued');
-    expect(queuedLabel(last)).toBe('2 queued · next: Task q1');
-  });
-
-  it('puts observed sessions under their machine and excludes manual terminals', () => {
-    const tasks = [
       task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch', worker_id: 'w2' }),
       task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '', worker_id: 'w2' }),
-      task('a', 'running'),
     ];
-    const { machines } = machineStoryFor(tasks, [act('o', 'working', { coarse: true }), act('a', 'working')]);
-    expect(machines.map((m) => m.name)).toEqual(['desk', 'mini-pc']);
-    const mini = machines[1];
-    expect(mini.inFlight.map((l) => l.id)).toEqual(['o']);
-    expect(mini.inFlight.every((l) => l.project === 'External Agents')).toBe(true);
-    expect(machines[0].inFlight[0].project).toBe('JumpKick');
-    expect(mini.bar.running).toBe(1);
+    const projects = storyFor(tasks, [act('a', 'working'), act('b', 'speaking'), act('o', 'working', { coarse: true, source: 'hook' })]);
+    expect(projects.map((p) => p.name)).toEqual(['JumpKick', 'External Agents']);
+    const [jk, ext] = projects;
+    // Every running and just-finished row of the project is under exactly one machine; queued rows stay the project's.
+    expect(jk.machines.flatMap((m) => [...m.inFlight, ...m.done]).map((l) => l.id).sort()).toEqual(
+      [...jk.inFlight, ...jk.done].map((l) => l.id).sort(),
+    );
+    expect(jk.machines.map((m) => m.name)).toEqual(['desk', 'mini-pc']);
+    const desk = jk.machines[0];
+    expect(desk.status).toBe('online');
+    expect(desk.machine?.load).toBe(0.58);
+    expect(desk.inFlight.map((l) => l.id).sort()).toEqual(['a', 'c']);
+    expect(desk.done.map((l) => l.id)).toEqual(['d']);
+    expect(jk.queued.map((l) => l.id)).toEqual(['q1']);
+    // The same machine is listed again under another project it has work of; a terminal is no row.
+    expect(ext.machines.map((m) => m.name)).toEqual(['mini-pc']);
+    expect(ext.machines[0].inFlight.map((l) => l.id)).toEqual(['o']);
+    expect(ext.machines[0].key).not.toBe(jk.machines[1].key);
+  });
+
+  it('puts rows no machine has yet in a last "No machine yet" group', () => {
+    const [p] = storyFor([task('a', 'running'), task('u', 'running', { worker_id: '' })], [act('a', 'working'), act('u', 'working')]);
+    expect(p.machines.map((m) => m.name)).toEqual(['desk', 'No machine yet']);
+    const last = p.machines[1];
+    expect(last.workerId).toBe('');
+    expect(last.status).toBe('none');
+    expect(last.machine).toBeNull();
+    expect(last.inFlight.map((l) => l.id)).toEqual(['u']);
   });
 
   it('shows an offline machine as offline with no load', () => {
-    const { machines } = machineStoryFor([task('b', 'running', { worker_id: 'w2' })], [], [worker('w1', 'desk'), worker('w2', 'mini-pc', { status: 'offline' })]);
-    expect(machines[0].status).toBe('offline');
-    expect(machines[0].machine?.load).toBeNull();
+    const [p] = storyFor([task('b', 'running', { worker_id: 'w2' })], [], [], [worker('w1', 'desk'), worker('w2', 'mini-pc', { status: 'offline' })]);
+    expect(p.machines[0].status).toBe('offline');
+    expect(p.machines[0].machine?.load).toBeNull();
   });
 
   it('marks a machine the hub no longer reports', () => {
-    const projects = storyFor([task('a', 'running')], [act('a', 'working')]);
-    const [m] = buildMachineStory(projects, { workers: {}, load: {} });
+    const [p] = storyFor([task('a', 'running')], [act('a', 'working')], [], []);
+    const [m] = p.machines;
     expect(m.status).toBe('unreported');
     expect(m.name).toBe('Unknown machine');
     expect(m.inFlight.map((l) => l.id)).toEqual(['a']);
+  });
+
+  it('counts every project together for the one status strip', () => {
+    const tasks = [
+      task('a', 'running'),
+      task('c', 'waiting_input'),
+      task('q1', 'queued', { worker_id: '' }),
+      task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch' }),
+    ];
+    const projects = storyFor(tasks, [act('a', 'working'), act('o', 'working', { coarse: true, source: 'hook' })]);
+    expect(projects.length).toBe(2);
+    const t = storyTotals(projects);
+    expect(t.counts).toEqual({ needsYou: 1, active: 2, queued: 1, idle: 0, done: 0 });
+    expect(t.scoreboard.active.map((i) => i.id).sort()).toEqual(['a', 'o']);
   });
 });
 
@@ -875,16 +870,13 @@ describe('nested child sessions (SYR-J8JNK)', () => {
       { id: 'child-grok', agent: 'grok', state: 'thinking' },
     ]);
 
-    const machStory = buildMachineStory(projStory, {
-      workers: { w1: { id: 'w1', name: 'bocabox', status: 'online', os: 'linux' } as never },
-      load: {},
-    });
-    expect(machStory.length).toBe(1);
-    expect(new Set(machStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent']));
-    expect(machStory[0].inFlight.find((l) => l.id === 'parent')!.children?.map((c) => c.id)).toEqual(['child-grok']);
+    const machines = projStory[0].machines;
+    expect(machines.length).toBe(1);
+    expect(new Set(machines[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent']));
+    expect(machines[0].inFlight.find((l) => l.id === 'parent')!.children?.map((c) => c.id)).toEqual(['child-grok']);
   });
 
-  it('nests cross-project parent and child under the same machine in Machine view', () => {
+  it('nests a cross-project child under its parent, in the parent\'s project and machine', () => {
     const tasks = [
       task('p-proj', 'running', { origin: 'external', project_id: 'p1', agent: 'claude', title: 'Main work' }),
       task('c-other', 'running', {
@@ -897,12 +889,9 @@ describe('nested child sessions (SYR-J8JNK)', () => {
       }),
     ];
     const projStory = storyFor(tasks, [act('p-proj', 'working'), act('c-other', 'working')]);
-    const machStory = buildMachineStory(projStory, {
-      workers: { w1: { id: 'w1', name: 'bocabox', status: 'online', os: 'linux' } as never },
-      load: {},
-    });
-    expect(machStory[0].inFlight.map((l) => l.id)).toEqual(['p-proj']);
-    expect(machStory[0].inFlight[0].children?.map((c) => c.id)).toEqual(['c-other']);
+    const rows = projStory.flatMap((p) => p.machines.flatMap((m) => m.inFlight));
+    expect(rows.map((l) => l.id)).toEqual(['p-proj']);
+    expect(rows[0].children?.map((c) => c.id)).toEqual(['c-other']);
   });
 });
 
@@ -975,9 +964,9 @@ describe('queue scoreboard (24h sliding window)', () => {
     expect(p.scoreboard.idle.map((i) => i.id)).toEqual(['c-idle']);
     expect(p.scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
 
-    const machines = buildMachineStory(story, { workers: wById, load: {} });
-    expect(machines[0].counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });
-    expect(machines[0].scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
+    const totals = storyTotals(story);
+    expect(totals.counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });
+    expect(totals.scoreboard.done.map((i) => i.id)).toEqual(['c-closed-recent', 't-done-20h']);
   });
 });
 
@@ -993,7 +982,7 @@ describe('stall line in the Work view', () => {
   });
 });
 
-describe('the ownership tree in the Work Queue', () => {
+describe('the ownership tree in the Work Pipeline', () => {
   it('lists every node under its parent in the order syred sent, with recursive counts and the elapsed time apart from the line', () => {
     const t = task('w', 'running', { origin: 'external', title: 'Ownership tree' });
     const a = act('w', 'working', {
@@ -1130,7 +1119,7 @@ describe('the ownership tree in the Work Queue', () => {
   });
 });
 
-describe('sub-agent child rows in the Work Queue', () => {
+describe('sub-agent child rows in the Work Pipeline', () => {
   it('renders running sub-agents as indented child rows and keeps the parent active when its turn ended', () => {
     const extTask = task('ext1', 'idle', { origin: 'external', title: 'Syre impl plan' });
     const extAct = act('ext1', 'done', {

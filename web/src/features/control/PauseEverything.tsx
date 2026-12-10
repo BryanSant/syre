@@ -20,10 +20,11 @@ export interface PauseEverythingProps {
 }
 
 /**
- * Fleet-wide Pause everything: an emergency control that stays visible in the top bar but
- * is deliberately quiet, and asks for confirmation (Cancel is the default) because it is
- * almost never what the user wants. It stops dispatching and suspends running managed work.
- * While paused it turns into Resume, which needs no confirmation.
+ * Fleet-wide Pause everything and Stop everything: two quiet icon buttons at the head of
+ * the Work Pipeline. Each asks for confirmation (Cancel is the default), so a stray click
+ * costs nothing. Pause stops dispatching and suspends running managed work; while paused
+ * the button is Resume, which needs no confirmation. Stop ends running sessions after a
+ * grace period.
  */
 export function PauseEverything(props: PauseEverythingProps) {
   const app = useApp();
@@ -57,47 +58,44 @@ export function PauseEverything(props: PauseEverythingProps) {
       <Show
         when={app.control.paused()}
         fallback={
-          <Tooltip text="Emergency pause: suspend all agent work and stop dispatching (asks first)">
+          <Tooltip text="Pause all agent work: running sessions are suspended and nothing new starts (asks first)">
             <button
               type="button"
-              class="sy-btn sy-btn-sm text-[var(--sy-text-muted)]"
+              class="sy-icon-btn text-[var(--sy-text-muted)]"
               data-testid="pause-everything"
               disabled={app.control.busy.has('fleet')}
               onClick={() => setConfirming(true)}
               aria-label="Pause everything"
             >
-              <Icon name="pause" size={11} />
-              <span class="hidden lg:inline">Pause all</span>
+              <Icon name="pause" size={13} />
             </button>
           </Tooltip>
         }
       >
-        <Tooltip text="Resume what Pause everything suspended and start dispatching again">
+        <Tooltip text="Resume all agent work: what the pause suspended runs again and new work starts">
           <button
             type="button"
-            class="sy-btn sy-btn-sm text-[var(--sy-violet)] bg-[var(--sy-violet-soft)]"
+            class="sy-icon-btn text-[var(--sy-violet)] bg-[var(--sy-violet-soft)]"
             data-testid="resume-everything"
             disabled={app.control.busy.has('fleet')}
             onClick={() => void app.control.resumeEverything()}
             aria-label="Resume everything"
           >
-            <Icon name="play" size={11} />
-            <span class="hidden sm:inline">Resume</span>
+            <Icon name="play" size={13} />
           </button>
         </Tooltip>
       </Show>
 
-      <Tooltip text="Gracefully stop all running sessions with a grace period and stop dispatching (asks first)">
+      <Tooltip text="Stop all agent work: running sessions are asked to finish and then ended, and nothing new starts (asks first)">
         <button
           type="button"
-          class="sy-btn sy-btn-sm text-[var(--sy-text-muted)]"
+          class="sy-icon-btn text-[var(--sy-text-muted)]"
           data-testid="stop-everything"
           disabled={app.control.busy.has('fleet')}
           onClick={openStopConfirm}
           aria-label="Stop everything"
         >
-          <Icon name="stop" size={10} />
-          <span class="hidden lg:inline">Stop…</span>
+          <Icon name="stop" size={12} />
         </button>
       </Tooltip>
 

@@ -282,7 +282,7 @@ const (
 	ChatStatusWorking          ChatStatus = "working"           // a turn is in flight
 	ChatStatusAwaitingDecision ChatStatus = "awaiting_decision" // blocked on an elicitation or decision
 	ChatStatusDone             ChatStatus = "done"              // last turn ended normally
-	ChatStatusDormant          ChatStatus = "dormant"           // detached (/clear, New chat): out of the Work Queue, in history, revives on the next message
+	ChatStatusDormant          ChatStatus = "dormant"           // detached (/clear, New chat): out of the Work Pipeline, in history, revives on the next message
 	ChatStatusFailed           ChatStatus = "failed"            // last turn failed (see Error)
 	ChatStatusCanceled         ChatStatus = "canceled"          // last turn was canceled by the user
 	ChatStatusSuspended        ChatStatus = "suspended"         // its engine's process tree is frozen (control.go)

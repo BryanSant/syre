@@ -62,14 +62,14 @@ PWA ◀──ws agent.chat.event (fan-out)── hub ◀────────
 | `done` | turn_end with end_turn (and `idle` once the UI has shown it) |
 | `failed` | EventError ended the turn |
 | `canceled` | the user interrupted |
-| `dormant` | the user started a new session from it (`/clear`, New chat): its engine is closed and it left the Work Queue; the user's next message there revives it, nothing Syre delivers does |
+| `dormant` | the user started a new session from it (`/clear`, New chat): its engine is closed and it left the Work Pipeline; the user's next message there revives it, nothing Syre delivers does |
 | `suspended` | its engine's process tree is frozen |
 | `released` | Syre closed its engine so another client can resume the session |
 
 ### New sessions: `/clear` and New chat
 
 Both make the new chat on the hub at once (`ready`, title "New session", shown italic and
-numbered "New session 2", ... when several are open), so its row is in the Work Queue before
+numbered "New session 2", ... when several are open), so its row is in the Work Pipeline before
 its first message, and send `chat.close` for the old one. The hub deletes an old chat that
 never took a message (repeated clicks leave no empty chats in history) and makes any other
 `dormant`; the engine it closes still reports its last `idle` (and a cancelled turn's end),

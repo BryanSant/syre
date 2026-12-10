@@ -1195,7 +1195,7 @@ func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
 		return err != nil
 	})
 
-	// 2. A chat with history detaches to dormant (out of Work Queue, stays in history and revives on next send).
+	// 2. A chat with history detaches to dormant (out of Work Pipeline, stays in history and revives on next send).
 	used := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude", "fleet_tools": true})
 	if used.Title != "New session" || used.TitleSource != store.ChatTitleSourceDefault {
 		t.Fatalf("blank orchestrator chat = %q (%q), want New session (default)", used.Title, used.TitleSource)
@@ -1220,7 +1220,7 @@ func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
 		t.Fatal("dormant chat must not be treated as auto-deliverable idle")
 	}
 	// The closed engine's last words (Manager.closeSession: a cancelled turn's end, then
-	// idle) arrive after the detach and must not bring the chat back to the Work Queue.
+	// idle) arrive after the detach and must not bring the chat back to the Work Pipeline.
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: used.ID, Kind: protocol.EventTurnEnd, StopReason: protocol.StopCanceled,
 	})

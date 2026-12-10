@@ -6,10 +6,10 @@ import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import { Tooltip } from '../../shared/Tooltip';
 
 /**
- * The fleet's meters, pinned as the Work Queue panel's last section (outside its scroll):
+ * The fleet's meters, pinned as the Work Pipeline panel's last section (outside its scroll):
  * the whole fleet added up, as in the Fleet header, with a card per resource on hover or tap.
  */
-export function QueueFleetMeters() {
+export function PipelineFleetMeters() {
   const app = useApp();
   const fleetCap = createMemo(() => app.fleet.fleetCapacity());
   const fleetLoad = createMemo(() => fleetCap().load);
@@ -33,24 +33,24 @@ export function QueueFleetMeters() {
         <section
           class="shrink-0 border-t border-[var(--sy-hairline)] px-3 pt-1.5 pb-2.5"
           aria-label="Fleet capacity"
-          data-testid="queue-fleet-meters"
+          data-testid="pipeline-fleet-meters"
         >
-          <div class="sy-queue-band-hdr px-0 justify-between">
+          <div class="sy-pipeline-band-hdr px-0 justify-between">
             <Tooltip text={bottleneckTip()}>
               <a
                 href="/fleet"
                 class="inline-flex items-center gap-1.5 no-underline hover:underline"
-                data-testid="queue-fleet-link"
+                data-testid="pipeline-fleet-link"
               >
                 <span aria-hidden="true" class="inline-flex">
                   <LoadAvatar machine={fleetMachine()} size={12} />
                 </span>
-                <span class="sy-queue-band-title">Fleet</span>
+                <span class="sy-pipeline-band-title">Fleet</span>
                 <Show when={fleetLoadPct() !== null}>
                   <span
                     class="font-mono-ide fs-11"
                     style={{ color: fleetLoadColor() }}
-                    data-testid="queue-fleet-load"
+                    data-testid="pipeline-fleet-load"
                   >
                     {fleetLoadPct()}%<span class="sy-sr-only"> load</span>
                   </span>
@@ -60,7 +60,7 @@ export function QueueFleetMeters() {
             <Show when={activeTasks() > 0}>
               <span
                 class="ml-auto fs-11 text-[var(--sy-text-muted)] font-mono-ide shrink-0"
-                data-testid="queue-fleet-tasks"
+                data-testid="pipeline-fleet-tasks"
               >
                 {activeTasks()} {activeTasks() === 1 ? 'Task' : 'Tasks'}
               </span>

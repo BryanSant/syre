@@ -166,7 +166,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 		// claude writes a session's transcript with its first prompt, but publishes the
 		// session in sessions/<pid>.json as soon as it starts (and again after /clear, with
 		// the new session's id). One with no transcript yet is reported live without a
-		// Path (nothing to read), so the Work Queue shows its "New session" row at once;
+		// Path (nothing to read), so the Work Pipeline shows its "New session" row at once;
 		// nowLive keeps it with "" for a path.
 		for id, pf := range live {
 			key := prefix + id

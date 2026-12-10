@@ -29,8 +29,8 @@ import { PaneSash } from '../PaneSash';
 import { MIN_MAIN_WIDTH, VIEW_PANELS, fitSidePanels } from '../view-ui.store';
 import { DecisionsRail } from './DecisionsRail';
 import { FirstRun } from './FirstRun';
-import { QueueFleetMeters } from './QueueFleetMeters';
-import { QueueRail } from './QueueRail';
+import { PipelineFleetMeters } from './PipelineFleetMeters';
+import { PipelineRail } from './PipelineRail';
 import { SessionTab, type SessionTabHandle } from './SessionTab';
 import { TerminalTab } from './TerminalTab';
 import {
@@ -681,17 +681,17 @@ export function WorkView() {
           <aside
             class="relative hidden lg:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]"
             style={{ width: `${leftWidth()}px` }}
-            aria-label="Work Queue"
+            aria-label="Work Pipeline"
           >
-            <Contained name="The work queue">
-              <QueueRail
+            <Contained name="The work pipeline">
+              <PipelineRail
                 class="flex-1"
                 activeId={activeId() === ORCHESTRATOR ? app.orchestrator.activeSessionId() : activeId()}
                 onOpen={(it) => select(it.id)}
               />
             </Contained>
             <Contained name="The fleet meters" inline>
-              <QueueFleetMeters />
+              <PipelineFleetMeters />
             </Contained>
           </aside>
         </Show>

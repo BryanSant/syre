@@ -59,20 +59,20 @@ async function expectMeters(root: Locator): Promise<void> {
 
 /** The agents' share of CPU and memory has arrived (the first process sample). */
 /**
- * Work shows the fleet's meters once, as the Work Queue panel's last section: pinned to
+ * Work shows the fleet's meters once, as the Work Pipeline panel's last section: pinned to
  * its foot (outside the list's scroll), with a card that opens upward; its Fleet header
- * carries the fleet's load circle. The tab bar has no meters, and the footer lists only
- * its machines (each one's meters are in its hover card), without the fleet's.
+ * carries the fleet's load circle. The tab bar has no meters, and the footer lists no
+ * machines: only the connection and the agents' usage.
  */
 async function expectQueueMeters(page: Page): Promise<void> {
-  const section = page.getByTestId('queue-fleet-meters');
+  const section = page.getByTestId('pipeline-fleet-meters');
   await expectMeters(section);
   await expect(page.getByTestId('work-tabs').locator('.sy-meters')).toHaveCount(0);
-  await expect(section.getByTestId('queue-fleet-link')).toContainText('Fleet');
+  await expect(section.getByTestId('pipeline-fleet-link')).toContainText('Fleet');
   await expect(page.getByTestId('footer-fleet-capacity')).toHaveCount(0);
-  await expect(page.getByTestId('footer-machine').first()).toBeVisible();
-  await expect(page.getByTestId('queue').getByTestId('queue-fleet-meters')).toHaveCount(0);
-  const panel = page.getByRole('complementary', { name: 'Work Queue' });
+  await expect(page.getByTestId('footer-machine')).toHaveCount(0);
+  await expect(page.getByTestId('pipeline').getByTestId('pipeline-fleet-meters')).toHaveCount(0);
+  const panel = page.getByRole('complementary', { name: 'Work Pipeline' });
   const [s, p] = await Promise.all([section.boundingBox(), panel.boundingBox()]);
   expect(s && p && Math.abs(s.y + s.height - (p.y + p.height))).toBeLessThanOrEqual(1);
   const trigger = section.getByTestId('queue-meters');
@@ -89,7 +89,7 @@ async function expectQueueMeters(page: Page): Promise<void> {
   await page.mouse.move(700, 300);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await expect(page.getByText(/Room for new work/).and(page.locator(':not(.sy-sr-only)'))).toHaveCount(0); // faded out, not fading
-  await expect(section.getByTestId('queue-fleet-link')).toBeVisible();
+  await expect(section.getByTestId('pipeline-fleet-link')).toBeVisible();
 }
 
 async function waitForSplit(root: Locator): Promise<void> {
@@ -169,11 +169,11 @@ test('the Fleet header and machine rows show cell meters with a legend and a car
     await shot(page.getByTestId('fleet-capacity'), `${prefix}-${theme}-fleet-header`);
     await shot(page.locator(`[data-machine="${env.workerSid}"]`), `${prefix}-${theme}-machine-row`);
     if (!isMobile) {
-      await shot(page.getByTestId('fleet-strip'), `${prefix}-${theme}-footer`);
+      await shot(page.getByTestId('status-bar'), `${prefix}-${theme}-footer`);
       await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="work"]').click();
       await expectQueueMeters(page);
-      await shot(page.getByTestId('queue-fleet-meters'), `${prefix}-${theme}-work-queue`);
-      await shot(page.getByRole('complementary', { name: 'Work Queue' }), `${prefix}-${theme}-work-queue-panel`);
+      await shot(page.getByTestId('pipeline-fleet-meters'), `${prefix}-${theme}-work-queue`);
+      await shot(page.getByRole('complementary', { name: 'Work Pipeline' }), `${prefix}-${theme}-work-queue-panel`);
       await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="fleet"]').click();
     }
   }

@@ -2048,7 +2048,7 @@ func chatUnused(cs store.ChatSession) bool {
 }
 
 // detachChat is chat.close, sent when the user starts a new session from this one (/clear,
-// New chat): the chat leaves the Work Queue at once. One that never took a message is
+// New chat): the chat leaves the Work Pipeline at once. One that never took a message is
 // deleted, so repeated New chat clicks leave no empty chats in history. Any other closes
 // its engine and turns dormant: it stays in history and the user's next message there
 // revives it (sendAgentChat), but nothing Syre delivers on its own does (chatIdle).
@@ -2065,7 +2065,7 @@ func (h *Hub) detachChat(ctx context.Context, chatID string) error {
 	}
 	h.closeChat(ctx, chatID)
 	if cs.Status == protocol.ChatStatusDormant || cs.Status == protocol.ChatStatusReleased {
-		return nil // already out of the Work Queue
+		return nil // already out of the Work Pipeline
 	}
 	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{
 		Kind:   protocol.EventStatus,

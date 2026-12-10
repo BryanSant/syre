@@ -17,7 +17,7 @@ import type { OrchestratorStore } from './orchestrator.store';
 import type { QuestionsStore } from './questions.store';
 import type { TakenControlStore } from './taken-control.store';
 import type { AgentChatStore } from './agent-chat.store';
-import { terminalState } from '../../views/work/queue-logic';
+import { terminalState } from '../../views/work/pipeline-logic';
 import {
   SPINNER_WORDS,
   type SpinnerDetail,

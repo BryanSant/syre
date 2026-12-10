@@ -136,13 +136,15 @@ test.describe('Mode UI (desktop)', () => {
     // Settings sits at the Nav Bar's foot; the status bar spans the window below it.
     await expect(nav.getByRole('button', { name: 'Settings' })).toBeVisible();
     const navBox = (await nav.boundingBox())!;
-    const stripBox = (await page.getByTestId('fleet-strip').boundingBox())!;
+    const stripBox = (await page.getByTestId('status-bar').boundingBox())!;
     expect(stripBox.x).toBeLessThanOrEqual(navBox.x);
     expect(Math.abs(stripBox.y - (navBox.y + navBox.height))).toBeLessThanOrEqual(1);
     await expect(page.getByTestId('connection-mark')).toBeVisible();
     await expect(nav.locator('[data-view="work"]')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
-    await expect(page.getByTestId('pause-everything')).toBeVisible();
+    // The title bar carries no fleet state; Pause and Stop head the Work Pipeline.
+    await expect(page.getByTestId('fleet-state')).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Work Pipeline' }).getByTestId('pause-everything')).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Work Pipeline' }).getByTestId('stop-everything')).toBeVisible();
 
     // The orchestrator tab is pinned: no close button.
     const tabs = page.getByTestId('work-tabs');
@@ -181,9 +183,9 @@ test.describe('Mode UI (desktop)', () => {
   test('the header\'s layout buttons hide and show the side panels, like VS Code\'s', async ({ page }) => {
     await page.goto('/work');
     const layout = page.getByRole('group', { name: 'Layout' });
-    const left = layout.getByRole('button', { name: 'Work Queue panel' });
+    const left = layout.getByRole('button', { name: 'Work Pipeline panel' });
     const right = layout.getByRole('button', { name: 'Decisions panel' });
-    const queue = page.getByRole('complementary', { name: 'Work Queue' });
+    const queue = page.getByRole('complementary', { name: 'Work Pipeline' });
     await expect(left).toHaveAttribute('aria-pressed', 'true');
     await expect(right).toHaveAttribute('aria-pressed', 'true');
     await expect(queue).toBeVisible();
@@ -223,13 +225,13 @@ test.describe('Mode UI (desktop)', () => {
     try {
       // Queue is the project story: the line sits in its project's section with the
       // spinner; a task waiting for input is asking and offers "→ Decisions".
-      const queue = page.locator('aside[aria-label="Work Queue"]');
+      const queue = page.locator('aside[aria-label="Work Pipeline"]');
       const row = queue.locator(`[data-project] [data-work-item="${task.sid}"]`);
       await expect(row).toContainText('Tidy the release notes');
       await expect(row).toHaveAttribute('data-state', 'asking');
       await expect(row.locator('[data-spinner="asking"]')).toBeVisible();
       await expect(row.getByTestId('line-decisions')).toBeVisible();
-      await row.locator('button.sy-queue-open').click();
+      await row.locator('button.sy-pipeline-open').click();
       await expect(page).toHaveURL(new RegExp(`/work/${task.sid}$`));
 
       const tab = page.getByTestId('work-tabs').locator(`[data-tab="${task.sid}"]`);
@@ -338,7 +340,7 @@ test.describe('Mode UI (desktop)', () => {
     // The rail lists it as the shared compact item; the left pane carries none.
     const item = rail(page).locator(`[data-testid="decision-item"][data-question="${sid}"]`);
     await expect(item).toContainText(QUESTION);
-    await expect(page.locator('aside[aria-label="Work Queue"] [data-decision]')).toHaveCount(0);
+    await expect(page.locator('aside[aria-label="Work Pipeline"] [data-decision]')).toHaveCount(0);
 
     // The rail item opens the dialog on that question, with its position in the queue.
     await item.click();
@@ -774,20 +776,30 @@ test.describe('Mode UI (desktop)', () => {
     }
   });
 
-  test('Pause all is quiet and asks first (Cancel is the default); Resume needs no confirmation', async ({ page }) => {
-    await page.goto('/plan');
+  test('Pause and Stop ask first (Cancel is the default); Resume needs no confirmation', async ({ page }) => {
+    await page.goto('/work');
+    const banner = page.getByTestId('paused-banner');
     await page.getByTestId('pause-everything').click();
     const dialog = page.getByRole('dialog', { name: 'Pause everything?' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('pause-cancel')).toBeFocused();
     await dialog.getByTestId('pause-cancel').click();
-    await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
+    await expect(banner).toHaveCount(0);
+
+    // Stop asks too, and Cancel leaves everything running.
+    await page.getByTestId('stop-everything').click();
+    const stop = page.getByRole('dialog', { name: 'Stop everything?' });
+    await expect(stop).toBeVisible();
+    await stop.getByTestId('stop-fleet-cancel').click();
+    await expect(stop).toBeHidden();
+    await expect(banner).toHaveCount(0);
 
     await page.getByTestId('pause-everything').click();
     await page.getByTestId('pause-confirm').click();
-    await expect(page.getByTestId('fleet-state')).toHaveText(/FLEET: PAUSED/);
+    await expect(banner).toContainText('Everything is paused');
     await page.getByTestId('resume-everything').click();
-    await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByTestId('pause-everything')).toBeVisible();
   });
 
   test('desktop keeps its compact sizes: the touch tokens stay off (SYR-9JXAV)', async ({ page }) => {

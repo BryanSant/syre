@@ -3,7 +3,7 @@ import { For, Show, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useApp } from '../core/app-context';
 import { fromTextField } from '../core/state/questions-logic';
-import { PauseEverything, PausedBanner, shortWhen } from '../features/control/PauseEverything';
+import { PausedBanner } from '../features/control/PauseEverything';
 import { UpdateBanner } from '../features/update/UpdateBanner';
 import { ariaShortcut, isApplePlatform, shortcutLabel } from '../layout/hotkey.service';
 import { Contained } from '../shared/Contained';
@@ -12,7 +12,7 @@ import { Tooltip } from '../shared/Tooltip';
 import { usePhoneSignal } from './media';
 import { VIEWS } from './nav-views';
 import { type PanelSide, VIEW_PANELS } from './view-ui.store';
-import { FleetStrip } from './work/FleetStrip';
+import { StatusBar } from './StatusBar';
 import './ViewShell.css';
 import { useAppNavigate } from './use-app-navigate';
 
@@ -69,9 +69,9 @@ export interface ViewShellProps {
 
 /**
  * The frame around every desktop view, laid out like VS Code: the top bar (Syre mark,
- * search, decisions count, fleet state, Pause all; the desktop app's title bar), the
+ * search, decisions count; the desktop app's title bar), the
  * left-most Nav Bar for views 1 Work / 2 Plan / 3 Ship / 4 Fleet / 5 Observe (keys 1–5) with
- * Settings at its foot, and the full-width status bar (connection, machines, usage).
+ * Settings at its foot, and the full-width status bar (connection, usage).
  */
 export function ViewShell(props: ViewShellProps) {
   const app = useApp();
@@ -125,21 +125,6 @@ export function ViewShell(props: ViewShellProps) {
   const counts = () => app.work.counts();
   const total = createMemo(() => app.fleet.workers().length);
   const linked = createMemo(() => app.socket.state() === 'connected');
-
-  const fleetState = createMemo(() => {
-    const p = app.control.pause();
-    if (p.paused) {
-      const by = p.paused_by
-        ? ` by ${p.paused_by === app.auth.user() ? 'you' : app.people.nameOf(p.paused_by)}`
-        : '';
-      const at = shortWhen(p.paused_at);
-      return `FLEET: PAUSED${by}${at ? ` ${at}` : ''}`;
-    }
-    const n = app.fleet.workers().length;
-    if (app.ui.fleetLoaded() && n === 0) return 'FLEET: no machines yet';
-    return 'FLEET: RUNNING';
-  });
-
 
   onSettled(() => {
     if (typeof document === 'undefined') return;
@@ -272,23 +257,6 @@ export function ViewShell(props: ViewShellProps) {
               <span class="hidden lg:inline">decisions</span>
             </button>
           </Tooltip>
-        </Show>
-
-        <span
-          class={[
-            'hidden sm:inline font-mono-ide fs-11.5',
-            {
-              'text-[var(--sy-violet)]': app.control.paused(),
-              'text-[var(--sy-text-muted)]': !app.control.paused(),
-            },
-          ]}
-          data-testid="fleet-state"
-        >
-          {fleetState()}
-        </span>
-
-        <Show when={!app.ui.firstRun()}>
-          <PauseEverything />
         </Show>
 
         <Show when={layoutButtons().length > 0}>
@@ -470,8 +438,8 @@ export function ViewShell(props: ViewShellProps) {
         </div>
       </div>
 
-      <Contained name="The fleet strip" inline>
-        <FleetStrip />
+      <Contained name="The status bar" inline>
+        <StatusBar />
       </Contained>
     </div>
   );

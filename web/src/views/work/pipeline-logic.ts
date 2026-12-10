@@ -121,7 +121,7 @@ export interface StoryLine {
   agent: string;
   /** The worker it runs on; '' when not placed yet or run by the orchestrator. */
   workerId: string;
-  /** The project it belongs to (or "External Agents"), for the Machine view's muted label. */
+  /** The project it belongs to (or "External Agents"). */
   project: string;
   machines: SpinnerMachine[];
   /** Shells and sub-agents (compact badges on the spinner). */
@@ -164,38 +164,39 @@ export interface StoryProject {
   inFlight: StoryLine[];
   queued: StoryLine[];
   done: StoryLine[];
-  /** Done-today counts per worker id ('' = none), so the Machine view's bars agree. */
-  doneByWorker: Record<string, number>;
+  /**
+   * The project's running and just-finished rows under the machine each runs on: named
+   * machines by name, then the rows no machine has yet. A machine with work in several
+   * projects is listed under each.
+   */
+  machines: StoryMachine[];
 }
 
-/** A machine's state in the Machine view's header. */
+/** A machine's state in its header in the pipeline. */
 export type MachineStatus = 'online' | 'offline' | 'unreported' | 'none';
 
-/** The Machine view's group: the same lines as the project story, keyed by worker. */
+/** One machine under a project: the project's rows that run on it. */
 export interface StoryMachine {
+  /** Unique in the pipeline: the project's key and the machine's. */
   key: string;
+  /** '' for the rows no machine has yet. */
+  workerId: string;
   name: string;
   status: MachineStatus;
   /** The machine as the load avatar shows it; null for the unassigned group. */
   machine: SpinnerMachine | null;
-  headline: string;
-  headlineByOrchestrator: boolean;
-  bar: { done: number; running: number; needsYou: number; queued: number };
-  counts: ScoreboardCounts;
-  scoreboard: ScoreboardBuckets;
-  total: number;
-  summary: string;
   inFlight: StoryLine[];
-  queued: StoryLine[];
   done: StoryLine[];
 }
 
-export type StoryGroup = StoryProject | StoryMachine;
-
-export type QueueView = 'project' | 'machine';
-
-export const UNASSIGNED_KEY = 'machine:none';
 export const UNASSIGNED_NAME = 'No machine yet';
+
+/** The pipeline's one status strip: every project's 24-hour counts and items together. */
+export interface StoryTotals {
+  name: string;
+  counts: ScoreboardCounts;
+  scoreboard: ScoreboardBuckets;
+}
 
 export interface StoryInputs {
   groups: readonly ProjectGroup[];
@@ -589,7 +590,7 @@ export function childSections(children: readonly StoryLine[]): ChildSection[] {
 
 /**
  * The keys of the rows on show, in display order: each line, then, when its children are
- * open, theirs by section, recursively (what the Work Queue's motion follows).
+ * open, theirs by section, recursively (what the Work Pipeline's motion follows).
  */
 export function shownLineKeys(lines: readonly StoryLine[], collapsed: (l: StoryLine) => boolean): string[] {
   const out: string[] = [];
@@ -751,7 +752,6 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     const done: StoryLine[] = [];
     const scoreboard = emptyScoreboard();
     let doneToday = 0;
-    const doneByWorker: Record<string, number> = {};
     for (const it of g.items) {
       if (inp.items[it.id]?.sessionKind === 'terminal') continue;
       const mi = inp.items[it.id];
@@ -782,10 +782,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
           continue;
         }
         // Only work Syre ran counts toward the bar (an idle observed session isn't "done").
-        if (at >= inp.today && !it.observed) {
-          doneToday++;
-          doneByWorker[it.workerId || ''] = (doneByWorker[it.workerId || ''] ?? 0) + 1;
-        }
+        if (at >= inp.today && !it.observed) doneToday++;
         if ((inp.now - at < DONE_FADE_MS || running) && !it.observed) done.push(lineFor(it, g.name, inp));
         continue;
       }
@@ -811,7 +808,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       inFlight,
       queued,
       done,
-      doneByWorker,
+      machines: [],
     };
     if (g.key === OTHER_WORK_KEY) other = p;
     else out.push(p);
@@ -855,14 +852,15 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     if (b.needsYou) parts.push(`${b.needsYou} need${b.needsYou === 1 ? 's' : ''} you`);
     if (b.done) parts.push(`${b.done} done today`);
     p.summary = parts.join(' · ') || 'nothing running';
+    p.machines = machinesOf(p, inp);
   }
   return out;
 }
 
 /**
- * Numbers visible untitled sessions across the Work Queue in creation order:
+ * Numbers visible untitled sessions across the Work Pipeline in creation order:
  * "New session", "New session 2", "New session 3", etc., and keeps scoreboard entries
- * in sync so Machine view and the Scoreboard dialog show the exact same labels.
+ * in sync so the Scoreboard dialog shows the exact same labels.
  */
 export function assignNewSessionLabels(projects: readonly StoryProject[]): void {
   const untitled: StoryLine[] = [];
@@ -899,83 +897,49 @@ export function assignNewSessionLabels(projects: readonly StoryProject[]): void 
   }
 }
 
-function barOf(inFlight: StoryLine[], queued: number, done: number): StoryProject['bar'] {
-  const needsYou = inFlight.filter((l) => l.state === 'asking').length;
-  const idle = inFlight.filter((l) => l.settled || l.state === 'idle').length;
-  return { done, running: inFlight.length - needsYou - idle, needsYou, queued };
-}
-
-/** "3 in flight · 2 queued · 1 needs you · 2 done today" */
-function machineSummary(m: StoryMachine): string {
-  const active = m.inFlight.filter((l) => !l.settled && l.state !== 'idle').length;
-  const idle = m.inFlight.length - active;
-  const b = m.bar;
-  const parts: string[] = [];
-  if (active) parts.push(`${active} in flight`);
-  if (idle) parts.push(`${idle} idle`);
-  if (b.queued) parts.push(`${b.queued} queued`);
-  if (b.needsYou) parts.push(`${b.needsYou} need${b.needsYou === 1 ? 's' : ''} you`);
-  if (b.done) parts.push(`${b.done} done today`);
-  return parts.join(' · ') || 'nothing running';
-}
-
 /**
- * The Machine view: the project story's own rows regrouped by worker (each with everything
- * under it: a child is never a row of its own here either), so both views list
- * the same items. Unplaced work (queued, orchestrator-run) goes in a last "No machine yet"
- * group; observed sessions and terminals sit under the machine they run on.
+ * A project's running and just-finished rows grouped by the machine each runs on (a row
+ * with everything under it: a child is never a row of its own). Named machines come by
+ * name; rows no machine has yet (orchestrator-run work, a session not placed) come last.
  */
-export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<StoryInputs, 'workers' | 'load'>): StoryMachine[] {
+function machinesOf(p: StoryProject, inp: Pick<StoryInputs, 'workers' | 'load'>): StoryMachine[] {
   const by = new Map<string, StoryMachine>();
-  const doneBy = new Map<string, number>();
   const group = (workerId: string): StoryMachine => {
     let m = by.get(workerId);
     if (m) return m;
     const w = workerId ? inp.workers[workerId] : undefined;
     const status: MachineStatus = !workerId ? 'none' : !w ? 'unreported' : w.status === 'online' ? 'online' : 'offline';
     m = {
-      key: workerId ? `machine:${workerId}` : UNASSIGNED_KEY,
+      key: `${p.key}|machine:${workerId || 'none'}`,
+      workerId,
       name: w?.name || (workerId ? 'Unknown machine' : UNASSIGNED_NAME),
       status,
       machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.load[w.id] : null, w.os) : null,
-      headline: '',
-      headlineByOrchestrator: false,
-      bar: { done: 0, running: 0, needsYou: 0, queued: 0 },
-      counts: { needsYou: 0, active: 0, queued: 0, idle: 0, done: 0 },
-      scoreboard: emptyScoreboard(),
-      total: 0,
-      summary: '',
       inFlight: [],
-      queued: [],
       done: [],
     };
     by.set(workerId, m);
     return m;
   };
+  for (const l of p.inFlight) group(l.workerId).inFlight.push(l);
+  for (const l of p.done) group(l.workerId).done.push(l);
+  return [...by.values()].sort((a, b) => (a.workerId ? 0 : 1) - (b.workerId ? 0 : 1) || a.name.localeCompare(b.name));
+}
+
+/** Every project's 24-hour counts and items together, newest first: the pipeline's one status strip. */
+export function storyTotals(projects: readonly StoryProject[]): StoryTotals {
+  const scoreboard = emptyScoreboard();
   for (const p of projects) {
-    for (const l of p.inFlight) group(l.workerId).inFlight.push(l); // a row with its children: they go where it goes
-    for (const l of p.queued) group(l.workerId).queued.push(l);
-    for (const l of p.done) group(l.workerId).done.push(l);
-    for (const cat of SCOREBOARD_CATEGORIES) {
-      for (const s of p.scoreboard[cat.id]) group(s.workerId).scoreboard[cat.id].push(s);
-    }
-    for (const [w, n] of Object.entries(p.doneByWorker)) doneBy.set(w, (doneBy.get(w) ?? 0) + n);
+    for (const cat of SCOREBOARD_CATEGORIES) scoreboard[cat.id].push(...p.scoreboard[cat.id]);
   }
-  return [...by.entries()].sort(([ak, a], [bk, b]) => (ak ? 0 : 1) - (bk ? 0 : 1) || a.name.localeCompare(b.name)).map(([k, m]) => {
-    for (const cat of SCOREBOARD_CATEGORIES) {
-      m.scoreboard[cat.id].sort((a, b) => b.atMs - a.atMs || a.id.localeCompare(b.id));
-    }
-    m.counts = countsFromScoreboard(m.scoreboard);
-    m.bar = barOf(m.inFlight, m.queued.length, doneBy.get(k) ?? 0);
-    const b = m.bar;
-    m.total = b.done + b.running + b.needsYou + b.queued;
-    m.summary = machineSummary(m);
-    return m;
-  });
+  for (const cat of SCOREBOARD_CATEGORIES) {
+    scoreboard[cat.id].sort((a, b) => b.atMs - a.atMs || a.id.localeCompare(b.id));
+  }
+  return { name: 'All work', counts: countsFromScoreboard(scoreboard), scoreboard };
 }
 
 /** Earliest epoch ms when any visible row crosses its done-hold or fade-out deadline; null if none. */
-export function nextStoryTransitionAt(groups: readonly StoryGroup[]): number | null {
+export function nextStoryTransitionAt(groups: readonly StoryProject[]): number | null {
   let next: number | null = null;
   const check = (list: readonly StoryLine[]) => {
     for (const l of list) {
@@ -991,12 +955,12 @@ export function nextStoryTransitionAt(groups: readonly StoryGroup[]): number | n
 }
 
 /** "7 queued · next: Eviction policy", after the queued toggle's chevron. */
-export function queuedLabel(p: Pick<StoryGroup, 'queued'>): string {
+export function queuedLabel(p: Pick<StoryProject, 'queued'>): string {
   const next = p.queued[0];
   return `${p.queued.length} queued${next ? ` · next: ${next.title}` : ''}`;
 }
 
-export interface MachineOsTooltip {
+export interface MachineTooltip {
   title: string;
   body: string;
 }
@@ -1019,17 +983,15 @@ export function formatFreeMem(totalMB: number, usedMB: number): string {
  * WorkerMetrics.cpu_percent is already normalized 0..100 across all cores, so
  * 0% free means all cores are maxed out.
  */
-export function formatMachineOsTooltip(
+export function formatMachineTooltip(
   worker: Worker | undefined,
   load: WorkerLoad | undefined,
-  agent: string,
   activeSlots: number,
-): MachineOsTooltip {
-  const agentLabel = agentDisplayName(agent) || 'Agent';
+): MachineTooltip {
   if (!worker) {
-    return { title: agentLabel, body: 'Not placed on a machine yet' };
+    return { title: UNASSIGNED_NAME, body: 'Not placed on a machine yet' };
   }
-  const title = `${worker.name} · ${agentLabel}`;
+  const title = worker.name;
   if (worker.status !== 'online') {
     return { title, body: 'Offline' };
   }

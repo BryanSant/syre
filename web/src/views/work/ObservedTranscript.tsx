@@ -19,7 +19,7 @@ export interface ObservedTranscriptProps {
 /**
  * An observed session's live transcript, read-only (SYR-XHAHC): prompts, replies and tool
  * calls as the agent writes them to its own session file, relayed within a couple of
- * seconds. When a sub-agent is focused (from the Work Queue or the background-jobs dock),
+ * seconds. When a sub-agent is focused (from the Work Pipeline or the background-jobs dock),
  * opens it in a secondary sub-tab strip inside this session tab.
  */
 export function ObservedTranscript(props: ObservedTranscriptProps) {

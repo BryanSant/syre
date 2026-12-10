@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { QueueItem } from '../../core/models/syre.models';
-import { QueueRail } from './QueueRail';
+import { PipelineRail } from './PipelineRail';
 
 const item: QueueItem = {
   issue_id: 'i1',
@@ -17,7 +17,7 @@ const item: QueueItem = {
   priority: 'P2',
 };
 
-describe('QueueRail Up next', () => {
+describe('PipelineRail Up next', () => {
   let app: AppContainer;
 
   beforeEach(() => {
@@ -35,7 +35,7 @@ describe('QueueRail Up next', () => {
     const toast = vi.spyOn(app.toast, 'error').mockImplementation(() => {});
     const { unmount } = render(() => (
       <AppContext value={app}>
-        <QueueRail onOpen={() => {}} />
+        <PipelineRail onOpen={() => {}} />
       </AppContext>
     ));
     fireEvent.click(await screen.findByTestId('up-next-hold'));
@@ -66,7 +66,7 @@ describe('QueueRail Up next', () => {
     app.fleet.upsertWorker(worker);
     const { unmount } = render(() => (
       <AppContext value={app}>
-        <QueueRail onOpen={() => {}} />
+        <PipelineRail onOpen={() => {}} />
       </AppContext>
     ));
     await screen.findByTestId('up-next-hold');

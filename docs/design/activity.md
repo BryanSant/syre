@@ -211,7 +211,7 @@ whatever sent it. Then a shell's or server's `summary` is set: the agent's descr
 (`title`), else, for a shell, `internal/nowline`'s summary when nowline recognises the
 command (`nowline.CommandSummary`: tests, builds, installs, git … but not the `running
 <word>` fallback); never equal to `command`, and absent when there is nothing to add. The
-Work Queue and the background-jobs panel show `summary` with the command beneath it in
+Work Pipeline and the background-jobs panel show `summary` with the command beneath it in
 monospace, or, without a `summary`, the command alone as the row's title in monospace;
 long commands are cut by CSS, the whole command in the hover (Work) or the job's details.
 
@@ -289,7 +289,7 @@ result, then leave.
   sub-agents per chat). Each step's `seq` is its place in the whole run, so a cut tail
   keeps its numbers as it moves. syred answers within 15 s or not at all. The dock
   re-reads it every 3 s while the job runs.
-- **Sub-agent tabs:** a sub-agent focused from the dock or the Work Queue opens as a tab
+- **Sub-agent tabs:** a sub-agent focused from the dock or the Work Pipeline opens as a tab
   in a strip under its session (Main, then one tab per sub-agent opened, each closable;
   `SubagentTabStrip`, state in `subagent-tabs.ts`), its live transcript the tab's panel,
   re-read every 2 s while it runs (a poll that changed no step repaints nothing). Each
@@ -630,9 +630,9 @@ confirmation) and per sub-agent (state dot, title · label, age), and **Clean up
 running keeps its card (and its Work line) until they exit. Work's Queue lines
 use the compact badges and mention the counts ("2 agents · 3 shells", "done 3m ago · 1
 shell left running"). Under a row, everything the session owns renders with the one
-recursive row (`views/work/QueueRail.tsx`, `QueueChildLine`), slightly smaller and
+recursive row (`views/work/PipelineRail.tsx`, `PipelineChildLine`), slightly smaller and
 indented, behind a chevron before the row: sub-agents, nested agents, shells and servers
-by the tree, and hub tasks dispatched under it (`queue-logic.ts`: `nodeLines`,
+by the tree, and hub tasks dispatched under it (`pipeline-logic.ts`: `nodeLines`,
 `nestTasks`), grouped under Sub-agents, Tasks, Shells and Servers headings
 (`childSections`). Every row with children starts collapsed; while it is, its second line
 is the recursive count of what hangs under it ("1 agent · 2 shells · 2 servers",
@@ -641,7 +641,7 @@ shows a shell mark that breathes while it runs a command, a server a bolt; a sub
 ring orbits its own sub-agents and carries its shells' badge. How long a line has run
 sits right-aligned at the end of the row, apart from its narration. Children fade in and
 out as a row opens and closes, the rows below gliding (`createFlip` over `shownLineKeys`).
-The Machine view moves rows with their children. No age is shown from an unknown start
+A row sits under its machine, under its project, with its children. No age is shown from an unknown start
 (`epochMs`: Go's zero time is unknown).
 
 Observed sessions (`coarse` and started outside Syre) draw the ring at half strength. A
@@ -651,9 +651,13 @@ machine(s), load % and cause; every caller also shows a text label, never colour
 `prefers-reduced-motion` stops all animation (static rings and fills; no orbit, no pulse, no blink). Fleet rows put the
 agent's mark in the centre instead of initials, since the row is the machine.
 
-Used in Work's Queue (the project story, `views/work/queue-logic.ts`: project
-name, orchestrator headline marked ✦, progress bar done today / running / needs you /
-queued, "N in flight on M machines · K queued", in-flight lines, the queue collapsed, done
-lines fading out over 5 minutes; Other work holds observed sessions and your terminals),
+Used in Work's Work Pipeline (`views/work/pipeline-logic.ts`). The pane has Pause and Stop
+(icons, each asks first) beside its title, then one strip of 24-hour counts for all the work
+(Needs you, Active, Queued, Idle, Done), then one hierarchy: project > machine > agent row.
+A project is listed once, with its name and the orchestrator headline marked ✦; under it,
+each machine with work of the project (load avatar, name, state) and that machine's
+in-flight lines and done lines fading out over 5 minutes; then the project's queue,
+collapsed. A machine with work in several projects is under each; External Agents holds
+observed sessions. The Fleet view is the one arranged by machine. Also used in
 Fleet's machine rows and session cards, Observe tile headers, Plan cards, the session strip,
-Work's footer machine list (load avatar only) and the phone inbox and fleet.
+the Work Pipeline's machine headers (load avatar) and the phone inbox and fleet.

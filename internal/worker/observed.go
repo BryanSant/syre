@@ -460,7 +460,7 @@ func (st *observedState) settleStatus(s observe.Session) {
 		p.Tool = ""
 	}
 	if p.Status == protocol.ChatStatusIdle && !st.hadWork {
-		// Just started, or a new conversation after /clear: the Work Queue shows a ready
+		// Just started, or a new conversation after /clear: the Work Pipeline shows a ready
 		// "New session" row, not a finished one.
 		p.Status = protocol.ChatStatusReady
 	}

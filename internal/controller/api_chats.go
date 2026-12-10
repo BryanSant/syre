@@ -269,7 +269,7 @@ func (c *chatCreate) announce() {
 	h, cs := c.s.hub, c.cs
 	// A new chat's engine opens with its first message: until then nothing reports its
 	// activity, so the hub says it is ready (as syred does for an observed CLI session that
-	// has not taken a prompt), and the Work Queue shows its row at once.
+	// has not taken a prompt), and the Work Pipeline shows its row at once.
 	if cs.Backend == store.ChatBackendAgent && cs.Status == protocol.ChatStatusReady {
 		h.setActivity(protocol.SessionActivity{
 			ChatID:   cs.ID,

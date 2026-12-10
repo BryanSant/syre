@@ -71,7 +71,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
         await expect(page).toHaveURL(new RegExp(`/inbox/${taskSid}$`));
         await page.getByRole('link', { name: 'Open full view' }).click();
       } else {
-        await page.locator(`aside[aria-label="Work Queue"] [data-work-item="${taskSid}"] button.sy-queue-open`).click();
+        await page.locator(`aside[aria-label="Work Pipeline"] [data-work-item="${taskSid}"] button.sy-pipeline-open`).click();
       }
       await expect(page).toHaveURL(new RegExp(`/work/${taskSid}$`));
       await expect(page.getByTestId('work-tabs').locator(`[data-tab="${taskSid}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true');
@@ -111,7 +111,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       }
 
       // 4. ⌘K searches machines (blur the terminal first so the key is not eaten by the PTY).
-      await page.getByTestId('fleet-state').click();
+      await page.getByTestId('connection-mark').click();
       await page.keyboard.press('ControlOrMeta+k');
       const palette = page.getByRole('dialog', { name: 'Search and commands' });
       const search = palette.getByRole('combobox');
@@ -121,8 +121,8 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       await page.keyboard.press('Escape');
       await expect(palette).toBeHidden();
 
-      // 5. Usage in Command's fleet strip.
-      const strip = page.getByTestId('fleet-strip');
+      // 5. Usage in the status bar.
+      const strip = page.getByTestId('status-bar');
       await strip.getByTestId('footer-usage').click();
       await expect(page.getByRole('dialog', { name: 'Usage', exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
@@ -145,7 +145,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
   test('the audit log lists control actions, live-appends and filters', async ({ page, isMobile, env, api }) => {
     test.skip(isMobile, 'desktop: the audit log opens from ⌘K or the Decisions rail');
     await page.goto('/work');
-    await expect(page.getByTestId('fleet-state')).toBeVisible();
+    await expect(page.getByTestId('connection-mark')).toBeVisible();
 
     // The API takes ids or short sids: dispatch to the worker by its m- sid and drive the
     // task by its t- sid. The UI shows the sid.

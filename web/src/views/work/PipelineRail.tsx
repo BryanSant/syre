@@ -29,51 +29,35 @@ import {
   SPINNER_LABEL_COLORS,
   SPINNER_WORDS,
   type SpinnerDetail,
-  osMarkIcon,
 } from '../../shared/spinner-logic';
 import { Tooltip } from '../../shared/Tooltip';
 import {
-  type MachineOsTooltip,
-  type QueueView,
   SCOREBOARD_CATEGORIES,
   type ScoreboardCategory,
   type ScoreboardItem,
-  type StoryGroup,
   type StoryLine,
   type StoryMachine,
   type StoryProject,
-  buildMachineStory,
   buildStory,
   childSections,
   lineSubtitle,
-  formatMachineOsTooltip,
+  formatMachineTooltip,
   formatPredictedPlacement,
   formatWaitBadge,
   nextStoryTransitionAt,
   queuedLabel,
   shownLineKeys,
-} from './queue-logic';
+  storyTotals,
+} from './pipeline-logic';
 import { Contained } from '../../shared/Contained';
-import './QueueRail.css';
+import { PauseEverything } from '../../features/control/PauseEverything';
+import './PipelineRail.css';
 
 const ScoreboardDialog = lazy(() => import('./ScoreboardDialog'));
 
-const VIEW_KEY = 'syre.queue.view';
-const EXPANDED_ROWS_KEY = 'syre.queue.expandedRows';
+const EXPANDED_ROWS_KEY = 'syre.pipeline.expandedRows';
 const MAX_PERSISTED_EXPANDED_ROWS = 200;
-const VIEWS: ReadonlyArray<{ id: QueueView; label: string }> = [
-  { id: 'project', label: 'Project' },
-  { id: 'machine', label: 'Machine' },
-];
 const STEER_AGENT_OPTIONS = ['claude', 'codex', 'agy', 'grok', 'copilot', 'muse', 'opencode', 'kiro', 'pi'] as const;
-
-function loadView(): QueueView {
-  try {
-    return localStorage.getItem(VIEW_KEY) === 'machine' ? 'machine' : 'project';
-  } catch {
-    return 'project';
-  }
-}
 
 function loadExpandedChildren(): Record<string, boolean> {
   try {
@@ -99,10 +83,6 @@ function saveExpandedChildren(map: Record<string, boolean>): void {
   } catch {
     // storage unavailable: the choice holds for this visit
   }
-}
-
-function machineOf(g: StoryGroup): StoryMachine | null {
-  return 'status' in g ? g : null;
 }
 
 function statusText(m: StoryMachine): string {
@@ -154,10 +134,10 @@ function LineRename(props: { line: StoryLine; ctx: LineContext }) {
     props.ctx.onRenameDone(props.line, title);
   };
   return (
-    <span class="sy-queue-rename">
+    <span class="sy-pipeline-rename">
       <input
         type="text"
-        class="sy-queue-rename-input"
+        class="sy-pipeline-rename-input"
         data-testid="line-rename-input"
         aria-label="Rename session"
         value={draft()}
@@ -186,13 +166,10 @@ function LineRename(props: { line: StoryLine; ctx: LineContext }) {
   );
 }
 
-/** A top-level line also reads the view, the open tab and its machine. */
+/** A top-level line also reads the open tab. */
 interface TopLineContext extends LineContext {
-  view: () => QueueView;
   activeId: () => string;
   focusedSub: (sessionId: string) => string | null;
-  osIcon: (l: StoryLine) => string;
-  osTip: (l: StoryLine) => MachineOsTooltip;
   /** Opens the session the line's conversation went on in (StoryLine.continuedIn). */
   onOpenContinued: (l: StoryLine) => void;
 }
@@ -202,7 +179,7 @@ function LineElapsed(props: { line: StoryLine }) {
   return (
     <Show when={props.line.elapsed}>
       {(el) => (
-        <span class="sy-queue-elapsed font-mono-ide" data-testid="line-elapsed">
+        <span class="sy-pipeline-elapsed font-mono-ide" data-testid="line-elapsed">
           {el()}
         </span>
       )}
@@ -216,7 +193,7 @@ function LineAsk(props: { line: StoryLine; ctx: LineContext }) {
     <Show when={props.line.state === 'asking'}>
       <button
         type="button"
-        class="sy-focusable sy-queue-ask"
+        class="sy-focusable sy-pipeline-ask"
         data-testid="line-decisions"
         aria-label={`Decisions: ${props.line.title}`}
         onClick={() => props.ctx.onOpenDecision(props.line)}
@@ -235,21 +212,21 @@ function LineChildren(props: { line: StoryLine; collapsed: boolean; ctx: LineCon
   const children = () => props.line.children ?? [];
   return (
     <Collapse when={!props.collapsed && children().length > 0 && children()}>
-      {(shown) => <QueueChildrenTree lines={shown()} ctx={props.ctx} />}
+      {(shown) => <PipelineChildrenTree lines={shown()} ctx={props.ctx} />}
     </Collapse>
   );
 }
 
-function QueueChildrenTree(props: { lines: readonly StoryLine[]; ctx: LineContext }) {
+function PipelineChildrenTree(props: { lines: readonly StoryLine[]; ctx: LineContext }) {
   const sections = createMemo(() => childSections(props.lines));
-  const hdrId = `sy-queue-sec-${createUniqueId()}`;
+  const hdrId = `sy-pipeline-sec-${createUniqueId()}`;
 
   return (
-    <div class="sy-queue-children" data-testid="child-lines">
+    <div class="sy-pipeline-children" data-testid="child-lines">
       <For each={sections()} keyed={(s) => s.id}>
         {(sec) => (
-          <div class="sy-queue-child-section" data-section={sec().id}>
-            <div class="sy-queue-child-section-hdr" id={`${hdrId}-${sec().id}`}>
+          <div class="sy-pipeline-child-section" data-section={sec().id}>
+            <div class="sy-pipeline-child-section-hdr" id={`${hdrId}-${sec().id}`}>
               {sec().label}
             </div>
             <ul
@@ -258,7 +235,7 @@ function QueueChildrenTree(props: { lines: readonly StoryLine[]; ctx: LineContex
             >
               <PresenceList each={sec().lines} keyOf={(c) => c.key} flipId={(c) => c.key} gap={0.25}>
                 {(c) => (
-                  <QueueChildLine line={c()} ctx={props.ctx} />
+                  <PipelineChildLine line={c()} ctx={props.ctx} />
                 )}
               </PresenceList>
             </ul>
@@ -269,7 +246,7 @@ function QueueChildrenTree(props: { lines: readonly StoryLine[]; ctx: LineContex
   );
 }
 
-function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
+function PipelineChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
   const children = () => props.line.children ?? [];
   const collapsed = () => props.ctx.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
@@ -284,8 +261,8 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
     <>
       <div
         class={[
-          'sy-queue-line sy-queue-child-line',
-          { 'sy-queue-active': props.ctx.isChildActive(props.line) },
+          'sy-pipeline-line sy-pipeline-child-line',
+          { 'sy-pipeline-active': props.ctx.isChildActive(props.line) },
         ]}
         data-work-item={props.line.sid}
         data-state={props.line.state}
@@ -299,10 +276,10 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
         </Show>
         <Show
           when={children().length > 0}
-          fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
+          fallback={<span class="sy-pipeline-chevron-spacer" aria-hidden="true" />}
         >
           <DisclosureButton
-            class="sy-queue-chevron"
+            class="sy-pipeline-chevron"
             expanded={!collapsed()}
             aria-label={childCount()}
             data-testid="children-toggle"
@@ -311,7 +288,7 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
         </Show>
         <button
           type="button"
-          class="sy-focusable sy-queue-open sy-queue-child-open"
+          class="sy-focusable sy-pipeline-open sy-pipeline-child-open"
           aria-current={props.ctx.isChildActive(props.line) ? 'true' : undefined}
           disabled={!props.line.item}
           onClick={() => props.ctx.onOpenLine(props.line)}
@@ -323,7 +300,7 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
                 when={props.line.nodeKind === 'shell'}
                 fallback={
                   <span
-                    class="sy-queue-node-icon sy-queue-node-server"
+                    class="sy-pipeline-node-icon sy-pipeline-node-server"
                     aria-hidden="true"
                     data-testid="server-node-icon"
                   >
@@ -333,8 +310,8 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
               >
                 <span
                   class={[
-                    'sy-queue-node-icon sy-queue-node-shell',
-                    { 'sy-queue-node-busy': props.line.state === 'working' },
+                    'sy-pipeline-node-icon sy-pipeline-node-shell',
+                    { 'sy-pipeline-node-busy': props.line.state === 'working' },
                   ]}
                   aria-hidden="true"
                   data-testid="shell-node-icon"
@@ -380,9 +357,9 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
               >
                 <span
                   class={[
-                    'sy-queue-now block truncate fs-11',
+                    'sy-pipeline-now block truncate fs-11',
                     {
-                      'sy-queue-now-fading': !!props.line.doneFading,
+                      'sy-pipeline-now-fading': !!props.line.doneFading,
                       'font-mono-ide': !!props.line.nowMono,
                     },
                   ]}
@@ -404,14 +381,9 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
   );
 }
 
-function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
+function PipelineLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
   const isActive = () =>
     props.ctx.activeId() === props.line.id && !props.ctx.focusedSub(props.line.id);
-  // The machine's load ticks every few seconds; the tooltip changes only when its words do.
-  const tip = createMemo(() => props.ctx.osTip(props.line), {
-    equals: (a, b) => a.title === b.title && a.body === b.body,
-  });
-  const icon = createMemo(() => props.ctx.osIcon(props.line));
   const children = () => props.line.children ?? [];
   const collapsed = () => props.ctx.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
@@ -420,7 +392,7 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
   return (
     <>
       <div
-        class={['sy-queue-line', { 'sy-queue-active': isActive() }]}
+        class={['sy-pipeline-line', { 'sy-pipeline-active': isActive() }]}
         data-work-item={props.line.sid}
         data-state={props.line.state}
         onContextMenu={(ev) => props.ctx.onLineContextMenu(props.line, ev)}
@@ -430,11 +402,11 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
         </Show>
         <Show
           when={children().length > 0}
-          fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
+          fallback={<span class="sy-pipeline-chevron-spacer" aria-hidden="true" />}
         >
           <Tooltip text={`${collapsed() ? 'Show ' : 'Hide '}${childCount()}`}>
             <DisclosureButton
-              class="sy-queue-chevron"
+              class="sy-pipeline-chevron"
               expanded={!collapsed()}
               aria-label={childCount()}
               data-testid="children-toggle"
@@ -444,22 +416,11 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
         </Show>
         <button
           type="button"
-          class="sy-focusable sy-queue-open"
+          class="sy-focusable sy-pipeline-open"
           aria-current={isActive() ? 'true' : undefined}
           disabled={!props.line.item}
           onClick={() => props.ctx.onOpenLine(props.line)}
         >
-          <Tooltip title={tip().title} text={tip().body}>
-            <span class="sy-queue-os" data-testid="live-os">
-              <Show
-                when={icon()}
-                fallback={<Icon name="monitor" size={14} class="opacity-45" />}
-              >
-                {(ic) => <Icon name={ic()} size={15} />}
-              </Show>
-              <span class="sy-sr-only">{tip().title}:</span>
-            </span>
-          </Tooltip>
           <ActivitySpinner
             state={props.line.state}
             machines={props.line.machines}
@@ -476,11 +437,6 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
                 {props.line.title}
               </span>
             </Tooltip>
-            <Show when={props.ctx.view() === 'machine' && props.line.project}>
-              <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">
-                {props.line.project}
-              </span>
-            </Show>
             <Tooltip
               title={props.line.nowTooltipTitle}
               text={props.line.nowTitle}
@@ -488,7 +444,7 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
               triggerClass="block min-w-0"
             >
               <span
-                class={['sy-queue-now block truncate fs-11.5', { 'sy-queue-now-fading': !!props.line.doneFading }]}
+                class={['sy-pipeline-now block truncate fs-11.5', { 'sy-pipeline-now-fading': !!props.line.doneFading }]}
                 data-done-fading={props.line.doneFading ? 'true' : undefined}
                 style={{ color: SPINNER_LABEL_COLORS[props.line.state] }}
                 data-testid="live-now"
@@ -510,7 +466,7 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
         <Show when={props.line.continuedIn && (props.line.state === 'idle' || props.line.state === 'done')}>
           <button
             type="button"
-            class="sy-focusable sy-queue-ask"
+            class="sy-focusable sy-pipeline-ask"
             data-testid="line-continued"
             aria-label={`Open the session it continued in: ${props.line.continuedIn?.title ?? ''}`}
             onClick={() => props.ctx.onOpenContinued(props.line)}
@@ -525,35 +481,38 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
 }
 
 /** A queue line in its own boundary: one that cannot be drawn does not take the queue with it. */
-function QueueLine(props: { line: StoryLine; ctx: TopLineContext }) {
+function PipelineLine(props: { line: StoryLine; ctx: TopLineContext }) {
   return (
     <Contained name="This item" inline as="li">
-      <QueueLineBody {...props} />
+      <PipelineLineBody {...props} />
     </Contained>
   );
 }
 
-function QueueChildLine(props: { line: StoryLine; ctx: LineContext }) {
+function PipelineChildLine(props: { line: StoryLine; ctx: LineContext }) {
   return (
     <Contained name="This item" inline as="li">
-      <QueueChildLineBody {...props} />
+      <PipelineChildLineBody {...props} />
     </Contained>
   );
 }
 
-export interface QueueRailProps {
+export interface PipelineRailProps {
   activeId?: string;
   onOpen: (item: WorkItem) => void;
   class?: string;
 }
 
 /**
- * Work's left pane, "Queue": the project story. Per project its name, the
- * orchestrator's headline (✦ marks orchestrator-written text), 24h status badges,
- * the in-flight lines (spinner, title, the 'now' line coloured by state, the agent),
- * the queue collapsed, and done lines fading out.
+ * Work's left pane, the Work Pipeline: one strip of 24h status counts for all the work,
+ * then one hierarchy, project > machine > agent row. Per project its name and the
+ * orchestrator's headline (✦ marks orchestrator-written text); under it each machine
+ * with work of the project (its load orb, name and state) and that machine's lines
+ * (spinner, title, the 'now' line coloured by state, the agent), done lines fading
+ * out; then the project's queue, collapsed. A machine with work in several projects is
+ * under each; the Fleet view is the one arranged by machine.
  */
-export function QueueRail(props: QueueRailProps) {
+export function PipelineRail(props: PipelineRailProps) {
   const app = useApp();
 
   const [upNext, setUpNext] = createSignal<QueueItem[]>([]);
@@ -572,9 +531,8 @@ export function QueueRail(props: QueueRailProps) {
   const [expandedChildren, setExpandedChildren] = createSignal<Record<string, boolean>>(
     loadExpandedChildren(),
   );
-  const [scoreboardGroupKey, setScoreboardGroupKey] = createSignal<string | null>(null);
+  const [scoreboardOpen, setScoreboardOpen] = createSignal(false);
   const [scoreboardCategory, setScoreboardCategory] = createSignal<ScoreboardCategory>('done');
-  const [view, setViewState] = createSignal<QueueView>(loadView());
 
   const story = createMemo<StoryProject[]>(() => {
     const t = now();
@@ -591,20 +549,8 @@ export function QueueRail(props: QueueRailProps) {
     });
   });
 
-  const groups = createMemo<StoryGroup[]>(() =>
-    view() === 'machine'
-      ? buildMachineStory(story(), {
-          workers: app.fleet.workersById(),
-          load: app.fleet.loadByWorker(),
-        })
-      : story(),
-  );
-
-  const activeScoreboardGroup = createMemo<StoryGroup | null>(() => {
-    const key = scoreboardGroupKey();
-    if (!key) return null;
-    return groups().find((g) => g.key === key) ?? null;
-  });
+  /** Every project's counts and items together: the one status strip at the top. */
+  const totals = createMemo(() => storyTotals(story()));
 
   const slotsByWorker = createMemo(() =>
     countWorkerSlots(app.fleet.tasks(), app.work.items()),
@@ -654,15 +600,6 @@ export function QueueRail(props: QueueRailProps) {
     },
   );
 
-  const setView = (v: QueueView) => {
-    setViewState(v);
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {
-      // storage unavailable: the choice holds for this visit
-    }
-  };
-
   const isExpanded = (key: string) => !!expanded()[key];
 
   const toggleExpanded = (key: string) =>
@@ -687,19 +624,19 @@ export function QueueRail(props: QueueRailProps) {
 
   // Lines glide when they change place (a task starting moves it from queued to running,
   // a project with news moves up); PresenceList handles smooth height+fade enter and exit.
-  let queueEl: HTMLElement | undefined;
+  let pipelineEl: HTMLElement | undefined;
   createFlip({
-    host: () => queueEl,
+    host: () => pipelineEl,
     keys: () => [
-      ...groups().flatMap((g) => [
+      ...story().flatMap((g) => [
         `group:${g.key}`,
+        ...g.machines.map((m) => `machine:${m.key}`),
         ...shownLineKeys(g.inFlight, isChildrenCollapsed),
         ...(isExpanded(g.key) ? shownLineKeys(g.queued, isChildrenCollapsed) : []),
         ...shownLineKeys(g.done, isChildrenCollapsed),
       ]),
       ...(upNextOpen() ? upNext().map((it) => `upnext:${it.issue_id}`) : []),
     ],
-    reset: () => view(),
     enter: false,
     leave: false,
   });
@@ -765,7 +702,7 @@ export function QueueRail(props: QueueRailProps) {
   /** Saves a row's new title (the hub tells every page, so its tab follows) and gives the row back the focus. */
   const onRenameDone = (l: StoryLine, title: string | null) => {
     setRenamingId('');
-    const row = document.querySelector<HTMLElement>(`.sy-queue-line[data-work-item="${l.sid}"] .sy-queue-open`);
+    const row = document.querySelector<HTMLElement>(`.sy-pipeline-line[data-work-item="${l.sid}"] .sy-pipeline-open`);
     queueMicrotask(() => row?.focus());
     const next = (title ?? '').trim();
     if (!next || next === (l.item?.chat?.title ?? '').trim()) return;
@@ -828,21 +765,17 @@ export function QueueRail(props: QueueRailProps) {
     app.contextMenu.open(ev.clientX, ev.clientY, items, 'Session');
   };
 
-  const osIcon = (l: StoryLine) => osMarkIcon(l.machines[0]?.os);
-
-  const osTip = (l: StoryLine): MachineOsTooltip => {
-    const w = l.workerId ? app.fleet.workersById()[l.workerId] : undefined;
+  /** A machine header's hover: its load, what runs on it and what it has free. */
+  const machineTip = (m: StoryMachine) => {
+    const w = m.workerId ? app.fleet.workersById()[m.workerId] : undefined;
     const h = w && w.status === 'online' ? app.fleet.loadByWorker()[w.id] : undefined;
     const active = w ? (slotsByWorker().get(w.id) ?? w.active_tasks ?? 0) : 0;
-    return formatMachineOsTooltip(w, h, l.agent, active);
+    return formatMachineTooltip(w, h, active);
   };
 
   const lineCtx: TopLineContext = {
-    view: () => view(),
     activeId: () => props.activeId ?? '',
     focusedSub,
-    osIcon,
-    osTip,
     isChildrenCollapsed,
     toggleChildren,
     spinnerDetailFor,
@@ -857,13 +790,13 @@ export function QueueRail(props: QueueRailProps) {
 
   const formatBadgeCount = (n: number) => n.toLocaleString('en-US');
 
-  const openScoreboard = (g: StoryGroup, category: ScoreboardCategory) => {
-    setScoreboardGroupKey(g.key);
+  const openScoreboard = (category: ScoreboardCategory) => {
     setScoreboardCategory(category);
+    setScoreboardOpen(true);
   };
 
   const closeScoreboard = () => {
-    setScoreboardGroupKey(null);
+    setScoreboardOpen(false);
   };
 
   const onScoreboardSelect = (it: ScoreboardItem) => {
@@ -952,35 +885,60 @@ export function QueueRail(props: QueueRailProps) {
       <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
         <h2
           class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]"
-          id="sy-queue-heading"
+          id="sy-pipeline-heading"
         >
-          Work Queue
+          Work Pipeline
         </h2>
         <Show when={!app.ui.firstRun()}>
-          <div class="sy-queue-seg" role="group" aria-label="Group queue by" data-testid="queue-view">
-            <For each={VIEWS}>
-              {(v) => (
-                <button
-                  type="button"
-                  class="sy-focusable sy-queue-seg-btn"
-                  aria-pressed={view() === v.id ? 'true' : 'false'}
-                  data-view={v.id}
-                  onClick={() => setView(v.id)}
-                >
-                  {v.label}
-                </button>
-              )}
-            </For>
-          </div>
+          <PauseEverything />
         </Show>
       </div>
+
+      <Show when={!app.ui.firstRun()}>
+        <div
+          class="sy-pipeline-cats shrink-0"
+          role="group"
+          aria-label="Status counts across every project (last 24 hours)"
+          data-testid="pipeline-scoreboard-strip"
+        >
+          <For each={SCOREBOARD_CATEGORIES}>
+            {(cat) => {
+              const count = () => totals().counts[cat.id];
+              return (
+                <button
+                  type="button"
+                  class={[
+                    'sy-focusable sy-pipeline-cat',
+                    `sy-pipeline-cat-${cat.id}`,
+                    count() > 0 ? 'sy-pipeline-cat-nonzero' : 'sy-pipeline-cat-zero',
+                  ]}
+                  data-category={cat.id}
+                  aria-label={`${cat.label}: ${count()} in the last 24 hours`}
+                  onClick={() => openScoreboard(cat.id)}
+                >
+                  <span class="sy-pipeline-cat-label">{cat.label}</span>
+                  <Show when={count() > 0}>
+                    <span
+                      class="sy-pipeline-cat-badge font-mono-ide"
+                      data-testid={`cat-count-${cat.id}`}
+                      aria-hidden="true"
+                    >
+                      {formatBadgeCount(count())}
+                    </span>
+                  </Show>
+                </button>
+              );
+            }}
+          </For>
+        </div>
+      </Show>
 
       <Show
         when={!app.ui.firstRun()}
         fallback={
-          <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="queue-empty">
+          <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="pipeline-empty">
             Every agent session on your machines shows up here, whether the orchestrator started it
-            or you did, grouped by project or machine.
+            or you did, by project and then by machine.
           </p>
         }
       >
@@ -988,7 +946,7 @@ export function QueueRail(props: QueueRailProps) {
           when={story().length > 0 || upNext().length > 0}
           fallback={
             <>
-              <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="queue-empty">
+              <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="pipeline-empty">
                 Nothing is running. Ask the orchestrator for something, or start a session.
               </p>
               <div class="px-3 pt-2 flex flex-wrap gap-1.5">
@@ -1006,50 +964,35 @@ export function QueueRail(props: QueueRailProps) {
         >
           <nav
             ref={(el) => {
-              queueEl = el;
+              pipelineEl = el;
             }}
-            class="sy-queue-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3"
-            aria-labelledby="sy-queue-heading"
-            data-testid="queue"
+            class="sy-pipeline-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3"
+            aria-labelledby="sy-pipeline-heading"
+            data-testid="pipeline"
           >
-            <Show when={groups().length > 0}>
-              <div class="sy-queue-band-hdr" data-testid="queue-running-section">
-                <span class="sy-queue-band-title">Running</span>
+            <Show when={story().length > 0}>
+              <div class="sy-pipeline-band-hdr" data-testid="pipeline-running-section">
+                <span class="sy-pipeline-band-title">Running</span>
               </div>
             </Show>
 
-            <For each={groups()} keyed={(g) => g.key}>
+            <For each={story()} keyed={(g) => g.key}>
               {(p) => {
-                const m = () => machineOf(p());
                 return (
                   <section
-                    class="sy-queue-project"
+                    class="sy-pipeline-project"
                     data-flip-id={`group:${p().key}`}
-                    aria-labelledby={`sy-queue-${p().key}`}
-                    data-project={view() === 'project' ? p().name : undefined}
-                    data-machine={view() === 'machine' ? p().name : undefined}
+                    aria-labelledby={`sy-pipeline-${p().key}`}
+                    data-project={p().name}
                   >
                     <div class="px-2 flex flex-col gap-[3px]">
                       <div class="flex items-center gap-2">
-                        <Show when={m()?.machine}>
-                          {(mach) => <LoadAvatar machine={mach()} size={16} shape="round" />}
-                        </Show>
                         <h3
                           class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate"
-                          id={`sy-queue-${p().key}`}
+                          id={`sy-pipeline-${p().key}`}
                         >
                           {p().name}
                         </h3>
-                        <Show when={m() ? statusText(m()!) : ''}>
-                          {(st) => (
-                            <span
-                              class="fs-11 text-[var(--sy-text-muted)] shrink-0"
-                              data-testid="machine-status"
-                            >
-                              {st()}
-                            </span>
-                          )}
-                        </Show>
                         <Show when={p().total}>
                           <span class="ml-auto font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">
                             {p().total} {p().total === 1 ? 'task' : 'tasks'}
@@ -1074,64 +1017,79 @@ export function QueueRail(props: QueueRailProps) {
                           </Show>
                         </p>
                       </Show>
-
-                      <div
-                        class="sy-queue-cats"
-                        role="group"
-                        aria-label={`${p().name} status counts (last 24 hours)`}
-                        data-testid="project-scoreboard-strip"
-                      >
-                        <For each={SCOREBOARD_CATEGORIES}>
-                          {(cat) => {
-                            const count = () => p().counts[cat.id];
-                            return (
-                              <button
-                                type="button"
-                                class={[
-                                  'sy-focusable sy-queue-cat',
-                                  `sy-queue-cat-${cat.id}`,
-                                  count() > 0 ? 'sy-queue-cat-nonzero' : 'sy-queue-cat-zero',
-                                ]}
-                                data-category={cat.id}
-                                aria-label={`${cat.label}: ${count()} in the last 24 hours`}
-                                onClick={() => openScoreboard(p(), cat.id)}
-                              >
-                                <span class="sy-queue-cat-label">{cat.label}</span>
-                                <Show when={count() > 0}>
-                                  <span
-                                    class="sy-queue-cat-badge font-mono-ide"
-                                    data-testid={`cat-count-${cat.id}`}
-                                    aria-hidden="true"
-                                  >
-                                    {formatBadgeCount(count())}
-                                  </span>
-                                </Show>
-                              </button>
-                            );
-                          }}
-                        </For>
-                      </div>
                     </div>
 
-                    <ul class="m-0 mt-1 p-0 list-none">
-                      <PresenceList
-                        each={p().inFlight}
-                        gap={0.25}
-                        keyOf={(l) => l.key}
-                        flipId={(l) => l.key}
-                        reset={() => view()}
-                      >
-                        {(l) => (
-                          <QueueLine line={l()} ctx={lineCtx} />
-                        )}
-                      </PresenceList>
+                    <For each={p().machines} keyed={(m) => m.key}>
+                      {(m) => {
+                        // The machine's load ticks every few seconds; the tooltip changes only when its words do.
+                        const tip = createMemo(() => machineTip(m()), {
+                          equals: (a, b) => a.title === b.title && a.body === b.body,
+                        });
+                        return (
+                          <div
+                            class="sy-pipeline-machine"
+                            data-flip-id={`machine:${m().key}`}
+                            data-machine={m().name}
+                            data-testid="pipeline-machine"
+                          >
+                            <Tooltip title={tip().title} text={tip().body} triggerClass="block min-w-0">
+                              <div class="sy-pipeline-machine-hdr">
+                                <Show
+                                  when={m().machine}
+                                  fallback={<Icon name="monitor" size={14} class="opacity-45" />}
+                                >
+                                  {(mach) => <LoadAvatar machine={mach()} size={14} shape="round" />}
+                                </Show>
+                                <h4 class="m-0 fs-12 font-medium text-[var(--sy-text-secondary)] truncate">
+                                  {m().name}
+                                </h4>
+                                <Show when={statusText(m())}>
+                                  {(st) => (
+                                    <span
+                                      class="fs-11 text-[var(--sy-text-muted)] shrink-0"
+                                      data-testid="machine-status"
+                                    >
+                                      {st()}
+                                    </span>
+                                  )}
+                                </Show>
+                              </div>
+                            </Tooltip>
+                            <ul class="m-0 p-0 list-none">
+                              <PresenceList
+                                each={m().inFlight}
+                                gap={0.25}
+                                keyOf={(l) => l.key}
+                                flipId={(l) => l.key}
+                              >
+                                {(l) => <PipelineLine line={l()} ctx={lineCtx} />}
+                              </PresenceList>
+                              <PresenceList
+                                each={m().done}
+                                gap={0.25}
+                                keyOf={(l) => l.key}
+                                flipId={(l) => l.key}
+                                itemTestId="done-line"
+                              >
+                                {(l) => (
+                                  <div style={{ opacity: l().opacity }}>
+                                    <PipelineLine line={l()} ctx={lineCtx} />
+                                  </div>
+                                )}
+                              </PresenceList>
+                            </ul>
+                          </div>
+                        );
+                      }}
+                    </For>
 
+                    <ul class="m-0 mt-1 p-0 list-none">
                       <Show when={p().queued.length > 0}>
                         <li>
                           <DisclosureButton
-                            class="sy-queue-more"
+                            class="sy-pipeline-more"
                             expanded={isExpanded(p().key)}
-                            aria-controls={`sy-queue-q-${p().key}`}
+                            aria-controls={`sy-pipeline-q-${p().key}`}
                             data-testid="queued-toggle"
                             onClick={() => toggleExpanded(p().key)}
                           >
@@ -1140,7 +1098,7 @@ export function QueueRail(props: QueueRailProps) {
                             </span>
                           </DisclosureButton>
                         </li>
-                        <li id={`sy-queue-q-${p().key}`}>
+                        <li id={`sy-pipeline-q-${p().key}`}>
                           <Collapse when={isExpanded(p().key)}>
                             <ul class="m-0 p-0 list-none">
                               <PresenceList
@@ -1148,10 +1106,9 @@ export function QueueRail(props: QueueRailProps) {
                                 gap={0.25}
                                 keyOf={(l) => l.key}
                                 flipId={(l) => l.key}
-                                reset={() => view()}
                               >
                                 {(l) => (
-                                  <QueueLine line={l()} ctx={lineCtx} />
+                                  <PipelineLine line={l()} ctx={lineCtx} />
                                 )}
                               </PresenceList>
                             </ul>
@@ -1159,20 +1116,6 @@ export function QueueRail(props: QueueRailProps) {
                         </li>
                       </Show>
 
-                      <PresenceList
-                        each={p().done}
-                        gap={0.25}
-                        keyOf={(l) => l.key}
-                        flipId={(l) => l.key}
-                        itemTestId="done-line"
-                        reset={() => view()}
-                      >
-                        {(l) => (
-                          <div style={{ opacity: l().opacity }}>
-                            <QueueLine line={l()} ctx={lineCtx} />
-                          </div>
-                        )}
-                      </PresenceList>
                     </ul>
                   </section>
                 );
@@ -1181,28 +1124,28 @@ export function QueueRail(props: QueueRailProps) {
 
             <Show when={upNext().length > 0}>
               <section
-                class="sy-queue-upnext"
-                aria-labelledby="sy-queue-upnext-heading"
+                class="sy-pipeline-upnext"
+                aria-labelledby="sy-pipeline-upnext-heading"
                 data-testid="queue-up-next-section"
               >
                 <DisclosureButton
-                  class="sy-queue-upnext-toggle"
+                  class="sy-pipeline-upnext-toggle"
                   expanded={upNextOpen()}
-                  aria-controls="sy-queue-upnext-list"
+                  aria-controls="sy-pipeline-upnext-list"
                   data-testid="up-next-toggle"
                   onClick={() => setUpNextOpen((v) => !v)}
                 >
-                  <span id="sy-queue-upnext-heading" class="sy-queue-band-title">
+                  <span id="sy-pipeline-upnext-heading" class="sy-pipeline-band-title">
                     Up next
                   </span>
-                  <span class="sy-queue-upnext-count font-mono-ide" data-testid="up-next-count">
+                  <span class="sy-pipeline-upnext-count font-mono-ide" data-testid="up-next-count">
                     {upNext().length}
                   </span>
                 </DisclosureButton>
 
                 <Collapse when={upNextOpen()}>
                   <ul
-                    id="sy-queue-upnext-list"
+                    id="sy-pipeline-upnext-list"
                     class="m-0 mt-1 p-0 list-none"
                     data-testid="up-next-list"
                   >
@@ -1217,19 +1160,19 @@ export function QueueRail(props: QueueRailProps) {
                         const wait = () => formatWaitBadge(item());
                         return (
                           <div
-                            class={['sy-queue-un-item', { 'sy-queue-un-held': !!item().held }]}
+                            class={['sy-pipeline-un-item', { 'sy-pipeline-un-held': !!item().held }]}
                             data-issue-sid={item().sid}
                             data-testid="up-next-item"
                           >
-                            <div class="sy-queue-un-top">
+                            <div class="sy-pipeline-un-top">
                               <IssueId
-                                class="sy-queue-un-sid"
+                                class="sy-pipeline-un-sid"
                                 issue={labeledIssue(item())}
                               />
-                              <span class="sy-queue-un-prio font-mono-ide">{item().priority}</span>
+                              <span class="sy-pipeline-un-prio font-mono-ide">{item().priority}</span>
                               <Show when={item().requeued}>
                                 <span
-                                  class="sy-queue-un-pill sy-queue-un-pill-muted"
+                                  class="sy-pipeline-un-pill sy-pipeline-un-pill-muted"
                                   data-testid="up-next-requeued"
                                 >
                                   re-queued
@@ -1237,7 +1180,7 @@ export function QueueRail(props: QueueRailProps) {
                               </Show>
                               <Show when={item().queue_rank && item().queue_rank! > 0}>
                                 <span
-                                  class="sy-queue-un-pill sy-queue-un-pill-blue"
+                                  class="sy-pipeline-un-pill sy-pipeline-un-pill-blue"
                                   data-testid="up-next-pinned"
                                 >
                                   #{item().queue_rank}
@@ -1245,7 +1188,7 @@ export function QueueRail(props: QueueRailProps) {
                               </Show>
                               <Tooltip text={item().title} triggerClass="flex-1 min-w-0">
                                 <span
-                                  class="sy-queue-un-title truncate block w-full"
+                                  class="sy-pipeline-un-title truncate block w-full"
                                   data-testid="up-next-title"
                                 >
                                   {item().title}
@@ -1253,12 +1196,12 @@ export function QueueRail(props: QueueRailProps) {
                               </Tooltip>
                             </div>
 
-                            <div class="sy-queue-un-meta">
+                            <div class="sy-pipeline-un-meta">
                               <Show when={placement()}>
                                 {(pl) => (
                                   <Tooltip text={`Predicted placement: ${pl()}`}>
                                     <span
-                                      class="sy-queue-un-placement truncate"
+                                      class="sy-pipeline-un-placement truncate"
                                       data-testid="up-next-placement"
                                     >
                                       {pl()}
@@ -1271,10 +1214,10 @@ export function QueueRail(props: QueueRailProps) {
                                   <Tooltip text={w().title}>
                                     <span
                                       class={[
-                                        'sy-queue-un-pill',
+                                        'sy-pipeline-un-pill',
                                         {
-                                          'sy-queue-un-pill-amber': w().tone === 'amber',
-                                          'sy-queue-un-pill-muted': w().tone === 'muted',
+                                          'sy-pipeline-un-pill-amber': w().tone === 'amber',
+                                          'sy-pipeline-un-pill-muted': w().tone === 'muted',
                                         },
                                       ]}
                                       data-testid="up-next-wait"
@@ -1289,7 +1232,7 @@ export function QueueRail(props: QueueRailProps) {
                             <Show when={item().steering_note}>
                               <Tooltip text={item().steering_note}>
                                 <div
-                                  class="sy-queue-un-note truncate"
+                                  class="sy-pipeline-un-note truncate"
                                   data-testid="up-next-steering-note"
                                 >
                                   Steer: {item().steering_note}
@@ -1297,10 +1240,10 @@ export function QueueRail(props: QueueRailProps) {
                               </Tooltip>
                             </Show>
 
-                            <div class="sy-queue-un-actions">
+                            <div class="sy-pipeline-un-actions">
                               <button
                                 type="button"
-                                class="sy-focusable sy-queue-un-btn"
+                                class="sy-focusable sy-pipeline-un-btn"
                                 disabled={queueBusy() || (idx() === 0 && !!item().queue_rank)}
                                 data-testid="up-next-bump"
                                 onClick={() => void bumpToTop(item())}
@@ -1312,7 +1255,7 @@ export function QueueRail(props: QueueRailProps) {
                                 fallback={
                                   <button
                                     type="button"
-                                    class="sy-focusable sy-queue-un-btn"
+                                    class="sy-focusable sy-pipeline-un-btn"
                                     disabled={queueBusy()}
                                     data-testid="up-next-hold"
                                     onClick={() => void holdIssue(item())}
@@ -1323,7 +1266,7 @@ export function QueueRail(props: QueueRailProps) {
                               >
                                 <button
                                   type="button"
-                                  class="sy-focusable sy-queue-un-btn sy-queue-un-btn-amber"
+                                  class="sy-focusable sy-pipeline-un-btn sy-pipeline-un-btn-amber"
                                   disabled={queueBusy()}
                                   data-testid="up-next-resume"
                                   onClick={() => void resumeIssue(item())}
@@ -1334,8 +1277,8 @@ export function QueueRail(props: QueueRailProps) {
                               <button
                                 type="button"
                                 class={[
-                                  'sy-focusable sy-queue-un-btn',
-                                  { 'sy-queue-un-btn-active': steeringIssueId() === item().issue_id },
+                                  'sy-focusable sy-pipeline-un-btn',
+                                  { 'sy-pipeline-un-btn-active': steeringIssueId() === item().issue_id },
                                 ]}
                                 data-testid="up-next-steer"
                                 onClick={() => toggleSteerForm(item())}
@@ -1346,12 +1289,12 @@ export function QueueRail(props: QueueRailProps) {
 
                             <Show when={steeringIssueId() === item().issue_id}>
                               <form
-                                class="sy-queue-un-form"
+                                class="sy-pipeline-un-form"
                                 data-testid="up-next-steer-form"
                                 onSubmit={(ev) => void saveSteer(item(), ev)}
                               >
-                                <div class="sy-queue-un-grid">
-                                  <label class="sy-queue-un-field">
+                                <div class="sy-pipeline-un-grid">
+                                  <label class="sy-pipeline-un-field">
                                     <span>Agent</span>
                                     <select
                                       value={steerAgent()}
@@ -1364,7 +1307,7 @@ export function QueueRail(props: QueueRailProps) {
                                       </For>
                                     </select>
                                   </label>
-                                  <label class="sy-queue-un-field">
+                                  <label class="sy-pipeline-un-field">
                                     <span>Model</span>
                                     <input
                                       type="text"
@@ -1374,7 +1317,7 @@ export function QueueRail(props: QueueRailProps) {
                                       onInput={(ev) => setSteerModel(ev.currentTarget.value)}
                                     />
                                   </label>
-                                  <label class="sy-queue-un-field">
+                                  <label class="sy-pipeline-un-field">
                                     <span>Effort</span>
                                     <select
                                       value={steerEffort()}
@@ -1387,7 +1330,7 @@ export function QueueRail(props: QueueRailProps) {
                                       <option value="high">high</option>
                                     </select>
                                   </label>
-                                  <label class="sy-queue-un-field">
+                                  <label class="sy-pipeline-un-field">
                                     <span>OS</span>
                                     <select
                                       value={steerOS()}
@@ -1401,7 +1344,7 @@ export function QueueRail(props: QueueRailProps) {
                                     </select>
                                   </label>
                                 </div>
-                                <label class="sy-queue-un-field">
+                                <label class="sy-pipeline-un-field">
                                   <span>Machine</span>
                                   <select
                                     value={steerMachine()}
@@ -1418,7 +1361,7 @@ export function QueueRail(props: QueueRailProps) {
                                     </For>
                                   </select>
                                 </label>
-                                <label class="sy-queue-un-field">
+                                <label class="sy-pipeline-un-field">
                                   <span>Steering note</span>
                                   <input
                                     type="text"
@@ -1428,10 +1371,10 @@ export function QueueRail(props: QueueRailProps) {
                                     onInput={(ev) => setSteerNote(ev.currentTarget.value)}
                                   />
                                 </label>
-                                <div class="sy-queue-un-form-actions">
+                                <div class="sy-pipeline-un-form-actions">
                                   <button
                                     type="submit"
-                                    class="sy-focusable sy-queue-un-btn sy-queue-un-btn-primary"
+                                    class="sy-focusable sy-pipeline-un-btn sy-pipeline-un-btn-primary"
                                     disabled={queueBusy()}
                                     data-testid="steer-save"
                                   >
@@ -1439,7 +1382,7 @@ export function QueueRail(props: QueueRailProps) {
                                   </button>
                                   <button
                                     type="button"
-                                    class="sy-focusable sy-queue-un-btn"
+                                    class="sy-focusable sy-pipeline-un-btn"
                                     onClick={closeSteerForm}
                                     data-testid="steer-cancel"
                                   >
@@ -1460,21 +1403,19 @@ export function QueueRail(props: QueueRailProps) {
         </Show>
       </Show>
 
-      <Show when={activeScoreboardGroup()}>
-        {(sbGroup) => (
-          <Loading fallback={null}>
-            <ScoreboardDialog
-              group={sbGroup()}
-              initialCategory={scoreboardCategory()}
-              now={now()}
-              onClose={closeScoreboard}
-              onSelectItem={onScoreboardSelect}
-            />
-          </Loading>
-        )}
+      <Show when={scoreboardOpen()}>
+        <Loading fallback={null}>
+          <ScoreboardDialog
+            group={totals()}
+            initialCategory={scoreboardCategory()}
+            now={now()}
+            onClose={closeScoreboard}
+            onSelectItem={onScoreboardSelect}
+          />
+        </Loading>
       </Show>
     </div>
   );
 }
 
-export default QueueRail;
+export default PipelineRail;

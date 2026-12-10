@@ -9,7 +9,7 @@ export interface SubagentTabEntry {
 
 /**
  * The tabs shown: the ones opened, and the focused sub-agent even when it was never
- * opened here (focused from the Work Queue before this view mounted), so a sub-agent's
+ * opened here (focused from the Work Pipeline before this view mounted), so a sub-agent's
  * transcript never shows without its tab and the way back to Main.
  */
 export function visibleTabIds(open: readonly string[], focused: string | null): readonly string[] {
@@ -47,7 +47,7 @@ const seenKey = (parent: string, id: string) => `${parent}\u0000${id}`;
 
 /**
  * The sub-agent tab strip's state under one session view: a sub-agent opens a tab when it
- * is focused (from the dock or the Work Queue) and keeps it until closed. A tab keeps the
+ * is focused (from the dock or the Work Pipeline) and keeps it until closed. A tab keeps the
  * last node seen for it, so a finished sub-agent that left the tree keeps its title.
  */
 export function createSubagentTabs(opts: SubagentTabsOptions): SubagentTabs {

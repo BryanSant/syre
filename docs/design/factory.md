@@ -194,7 +194,7 @@ checklist for a new domain: [modules.md](modules.md).
   `serving` machines. A staging environment may target a `dedicated` machine.
 - **`pipeline` means build and test steps on a commit.** The dispatch queue, which used to
   be called the pipeline (the Work view's left rail, `/api/pipeline/queue`), is the
-  **queue**: the Work Queue panel, `/api/queue`, `QueueItem`.
+  **queue**: the Work Pipeline panel, `/api/queue`, `QueueItem`.
 - **Kubernetes stays a handoff.** A `gitops` deployer commits an image digest to a
   manifests repo for ArgoCD or Flux; Syre has no cluster client.
 - **Linux targets first.** Deploy targets are Linux (systemd user units), compose services

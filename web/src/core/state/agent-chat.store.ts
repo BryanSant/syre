@@ -654,7 +654,7 @@ export class AgentChatStore {
     return this.transport.control({ session_id: chatId, cancel: true });
   }
 
-  /** Closes the chat's engine process on the worker and detaches it from Work Queue (history stays resumable). */
+  /** Closes the chat's engine process on the worker and detaches it from Work Pipeline (history stays resumable). */
   close(chatId: string): boolean {
     if (!chatId) return false;
     const ok = this.transport.close(chatId);
