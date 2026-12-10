@@ -200,7 +200,11 @@ CREATE TABLE issues (
     assignee           TEXT NOT NULL DEFAULT '',
     lease_holder_type  TEXT NOT NULL DEFAULT '',
     lease_actor        TEXT NOT NULL DEFAULT '',
-    lease_session_id   TEXT NOT NULL DEFAULT ''
+    lease_session_id   TEXT NOT NULL DEFAULT '',
+    -- version counts writes of the row: every UPDATE of issues adds one, and
+    -- UpdateIssue writes only over the version it read (a timestamp is no version: two
+    -- writes in one clock tick carry the same one).
+    version            INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_issues_project ON issues(project_id, status, priority, created_at);
 CREATE INDEX idx_issues_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
@@ -1312,8 +1316,9 @@ CREATE TABLE subscriptions (
     active_slots INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    -- version counts whole-row writes (UpdateSubscription writes only over the
-    -- version it read); encrypted_payload is sealed for id, so id never changes.
+    -- version counts writes of the row: every UPDATE of subscriptions adds one, and
+    -- UpdateSubscription writes only over the version it read; encrypted_payload is
+    -- sealed for id, so id never changes.
     version INTEGER NOT NULL DEFAULT 0
 );
 

@@ -176,7 +176,7 @@ func raiseIssueAttempt(ctx context.Context, tx *sql.Tx, issueID string, n int) e
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `
-		UPDATE issues SET attempt = ?, updated_at = ? WHERE id = ? AND attempt < ?
+		UPDATE issues SET attempt = ?, updated_at = ?, version = version + 1 WHERE id = ? AND attempt < ?
 	`, n, FormatTime(time.Now().UTC()), issueID, n)
 	return err
 }

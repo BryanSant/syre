@@ -185,3 +185,48 @@ func TestMutateSubscriptionKeepsConcurrentWrites(t *testing.T) {
 		t.Fatalf("mutate of a missing subscription = %v, want ErrNotFound", err)
 	}
 }
+
+// Two writes from one read in one clock tick: the second is refused, because the row's
+// version (not its updated_at, which both carry) moved under it. A slot taken in between
+// moves the version too.
+func TestUpdateSubscriptionInOneClockTickIsRefused(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	p, err := st.CreateSubscription(ctx, store.Subscription{
+		ID: store.NewSubscriptionID(), Name: "tick", Provider: "claude",
+		AuthType: protocol.SubscriptionAuthAPIKey, EncryptedPayload: "enc:v2:x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := st.GetSubscription(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := read.UpdatedAt
+	first, second := read, read
+	first.Name = "first"
+	if err := st.updateSubscriptionAt(ctx, first, tick); err != nil {
+		t.Fatal(err)
+	}
+	second.CooldownReason = "second"
+	if err := st.updateSubscriptionAt(ctx, second, tick); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a second write from the same read in the same tick = %v, want ErrStale", err)
+	}
+
+	read, err = st.GetSubscription(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.AcquireSubscriptionSlot(ctx, p.ID); err != nil || !ok {
+		t.Fatalf("AcquireSubscriptionSlot = (%v, %v)", ok, err)
+	}
+	read.Name = "over-a-slot"
+	if err := st.updateSubscriptionAt(ctx, read, read.UpdatedAt); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a write from a read before a slot was taken = %v, want ErrStale", err)
+	}
+	stored, _ := st.GetSubscription(ctx, p.ID)
+	if stored.Name != "first" || stored.CooldownReason != "" || stored.ActiveSlots != 1 {
+		t.Fatalf("stored = %q %q slots=%d; want the first write and the slot only", stored.Name, stored.CooldownReason, stored.ActiveSlots)
+	}
+}

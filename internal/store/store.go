@@ -781,7 +781,7 @@ type Store interface {
 	CreateIssue(ctx context.Context, t Issue) (Issue, error)
 	GetIssue(ctx context.Context, id string) (Issue, error)
 	// UpdateIssue writes t's fields only over the row t was read from: when the row's
-	// updated_at no longer equals t.UpdatedAt (a claim, release or other write came in
+	// version no longer equals t.Version (a claim, release or other write came in
 	// between), it writes nothing and returns ErrStale. Use MutateIssue to retry.
 	UpdateIssue(ctx context.Context, t Issue) (Issue, error)
 	ListIssues(ctx context.Context, f IssueFilter) ([]Issue, error)

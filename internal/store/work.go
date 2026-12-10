@@ -320,6 +320,9 @@ type Issue struct {
 	Lease       *IssueLease    `json:"lease,omitzero"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
+	// Version counts the row's writes: every write adds one, and UpdateIssue writes only
+	// over the version its issue was read at. Never derived from a clock.
+	Version int64 `json:"version"`
 	// DisplayID is the ID part of the issue's reference (IssueDisplayID): ExternalID, else
 	// its primary external ref's ID (KanArtist SYR-A1B23, Jira PLAT-1043), else the upper-case
 	// SID (I7QK3M). Computed when the issue is read; never stored. URLs and APIs keep ID/SID.

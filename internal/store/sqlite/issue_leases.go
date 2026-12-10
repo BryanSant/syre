@@ -20,7 +20,8 @@ const clearLeaseSQL = `
 	    lease_task_id = '',
 	    lease_expires_at = NULL,
 	    lease_heartbeat_at = NULL,
-	    updated_at = ?
+	    updated_at = ?,
+	    version = version + 1
 	WHERE id = ?`
 
 // unblockedCond is true for the issue row alias when every blocker is done, or in
@@ -120,7 +121,8 @@ func (s *SQLiteStore) ClaimIssue(ctx context.Context, issueID, workerID, taskID 
 		    lease_task_id = ?,
 		    lease_expires_at = ?,
 		    lease_heartbeat_at = ?,
-		    updated_at = ?
+		    updated_at = ?,
+		    version = version + 1
 		WHERE id = ?
 		  AND `+dispatchableCond("issues", true)+`
 	`, workerID, taskID, expiresStr, nowStr, nowStr, issueID, workerID, nowStr)
@@ -183,7 +185,8 @@ func (s *SQLiteStore) ClaimIssueExternal(ctx context.Context, issueID, actor, se
 		    lease_task_id = '',
 		    lease_expires_at = ?,
 		    lease_heartbeat_at = ?,
-		    updated_at = ?
+		    updated_at = ?,
+		    version = version + 1
 		WHERE id = ?
 		  AND `+statusCond+`
 		  AND kind NOT IN ('initiative', 'epic')
@@ -228,7 +231,8 @@ func (s *SQLiteStore) RenewExternalLease(ctx context.Context, sessionID string, 
 	res, err := s.exec(ctx, `
 		UPDATE issues
 		SET lease_expires_at = ?,
-		    lease_heartbeat_at = ?
+		    lease_heartbeat_at = ?,
+		    version = version + 1
 		WHERE lease_holder_type = 'external'
 		  AND lease_session_id = ?
 		  AND status IN ('running', 'awaiting_decision')
@@ -322,7 +326,8 @@ func (s *SQLiteStore) MoveIssueLease(ctx context.Context, issueID, fromTaskID, w
 		    lease_task_id = ?,
 		    lease_expires_at = ?,
 		    lease_heartbeat_at = ?,
-		    updated_at = ?
+		    updated_at = ?,
+		    version = version + 1
 		WHERE id = ?
 		  AND status != 'done'
 		  AND ((lease_worker_id = '' AND lease_actor = '') OR lease_task_id = ?)
@@ -370,7 +375,8 @@ func (s *SQLiteStore) RenewLeases(ctx context.Context, workerID string, issueIDs
 	res, err := s.exec(ctx, `
 		UPDATE issues
 		SET lease_expires_at = ?,
-		    lease_heartbeat_at = ?
+		    lease_heartbeat_at = ?,
+		    version = version + 1
 		WHERE lease_worker_id = ?
 		  AND status IN ('running', 'awaiting_decision')
 		  AND id IN (`+strings.Join(placeholders, ",")+`)

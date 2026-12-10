@@ -143,13 +143,17 @@ func (s *SQLiteStore) ListSubscriptions(ctx context.Context, f store.Subscriptio
 }
 
 // UpdateSubscription writes p over the row it was read from: when another writer
-// changed the row since (its version moved on), nothing is written and the error is
-// store.ErrStale (store.MutateSubscription re-reads and retries). Slot counts are
-// not written here; AcquireSubscriptionSlot and ReleaseSubscriptionSlot own them.
+// changed the row since (its version moved on: every UPDATE of subscriptions moves it),
+// nothing is written and the error is store.ErrStale (store.MutateSubscription re-reads
+// and retries). Slot counts are not written here; AcquireSubscriptionSlot and
+// ReleaseSubscriptionSlot own them.
 func (s *SQLiteStore) UpdateSubscription(ctx context.Context, p store.Subscription) error {
-	if p.UpdatedAt.IsZero() {
-		p.UpdatedAt = time.Now().UTC()
-	}
+	return s.updateSubscriptionAt(ctx, p, time.Now().UTC())
+}
+
+// updateSubscriptionAt is UpdateSubscription stamping the row's updated_at with now.
+func (s *SQLiteStore) updateSubscriptionAt(ctx context.Context, p store.Subscription, now time.Time) error {
+	p.UpdatedAt = now
 	var expAt, coolAt any
 	if p.ExpiresAt != nil && !p.ExpiresAt.IsZero() {
 		expAt = FormatTime(*p.ExpiresAt)
@@ -210,7 +214,7 @@ func (s *SQLiteStore) DeleteSubscription(ctx context.Context, id string) error {
 func (s *SQLiteStore) AcquireSubscriptionSlot(ctx context.Context, id string) (bool, error) {
 	res, err := s.exec(ctx, `
 		UPDATE subscriptions
-		SET active_slots = active_slots + 1, updated_at = ?
+		SET active_slots = active_slots + 1, updated_at = ?, version = version + 1
 		WHERE id = ? AND status IN (?, ?) AND active_slots < max_concurrent_slots`,
 		FormatTime(time.Now().UTC()), id, protocol.SubscriptionStatusActive, protocol.SubscriptionStatusCoolingDown,
 	)
@@ -225,7 +229,7 @@ func (s *SQLiteStore) ReleaseSubscriptionSlot(ctx context.Context, id string) er
 	_, err := s.exec(ctx, `
 		UPDATE subscriptions
 		SET active_slots = CASE WHEN active_slots > 0 THEN active_slots - 1 ELSE 0 END,
-		    updated_at = ?
+		    updated_at = ?, version = version + 1
 		WHERE id = ?`,
 		FormatTime(time.Now().UTC()), id,
 	)
@@ -236,7 +240,7 @@ func (s *SQLiteStore) ReleaseSubscriptionSlot(ctx context.Context, id string) er
 }
 
 func (s *SQLiteStore) ResetAllSubscriptionActiveSlots(ctx context.Context) error {
-	_, err := s.exec(ctx, `UPDATE subscriptions SET active_slots = 0 WHERE active_slots != 0`)
+	_, err := s.exec(ctx, `UPDATE subscriptions SET active_slots = 0, version = version + 1 WHERE active_slots != 0`)
 	if err != nil {
 		return fmt.Errorf("reset credential active slots: %w", err)
 	}

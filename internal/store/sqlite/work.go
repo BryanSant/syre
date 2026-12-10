@@ -734,9 +734,9 @@ func primaryRefColumn(tbl string) string {
 		WHERE r.issue_id = ` + tbl + `.id ORDER BY r.synced_at DESC, r.tracker ASC, r.external_id ASC LIMIT 1), '')`
 }
 
-var issueColumns = `id, sid, slug, external_id, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, steering_note, queue_rank, verify_cmd, syre_changed, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("issues")
+var issueColumns = `id, sid, slug, external_id, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, steering_note, queue_rank, verify_cmd, syre_changed, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, version, ` + primaryRefColumn("issues")
 
-var issueColumnsAliased = `t.id, t.sid, t.slug, t.external_id, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.steering_note, t.queue_rank, t.verify_cmd, t.syre_changed, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
+var issueColumnsAliased = `t.id, t.sid, t.slug, t.external_id, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.steering_note, t.queue_rank, t.verify_cmd, t.syre_changed, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, t.version, ` + primaryRefColumn("t")
 
 func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 	var (
@@ -763,7 +763,7 @@ func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 		&acceptanceJSON, &labelsJSON, &t.Priority, &t.Status, &t.Assignee, &t.OrphanPolicy,
 		&hintsJSON, &t.SteeringNote, &t.QueueRank, &t.VerifyCmd, &syreChanged, &autonomyJSON, &t.Attempt,
 		&leaseHolderType, &leaseActor, &leaseSessionID, &leaseWorkerID, &leaseTaskID, &leaseExpiresAt, &leaseHeartbeatAt,
-		&createdAt, &updatedAt, &primaryRef,
+		&createdAt, &updatedAt, &t.Version, &primaryRef,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Issue{}, store.ErrNotFound
@@ -867,6 +867,7 @@ func (s *SQLiteStore) CreateIssue(ctx context.Context, t store.Issue) (store.Iss
 	if t.UpdatedAt.IsZero() {
 		t.UpdatedAt = t.CreatedAt
 	}
+	t.Version = 0
 	if err := s.assignIDs(ctx, ids.Issue, &t.ID, &t.SID); err != nil {
 		return store.Issue{}, err
 	}
@@ -987,7 +988,6 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 
 	now := time.Now().UTC()
 	nowStr := FormatTime(now)
-	readAt := t.UpdatedAt
 	t.SID = curSID
 	t.CreatedAt = ParseTime(curCreated)
 	t.UpdatedAt = now
@@ -1000,11 +1000,12 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 		UPDATE issues
 		SET slug = ?, external_id = ?, project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
 		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, assignee = ?, orphan_policy = ?,
-		    hints_json = ?, steering_note = ?, queue_rank = ?, verify_cmd = ?, syre_changed = ?, autonomy_json = ?, attempt = ?, updated_at = ?
-		WHERE id = ? AND updated_at = ?
+		    hints_json = ?, steering_note = ?, queue_rank = ?, verify_cmd = ?, syre_changed = ?, autonomy_json = ?, attempt = ?, updated_at = ?,
+		    version = version + 1
+		WHERE id = ? AND version = ?
 	`, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, BoolInt(t.SyreChanged), autonomyJSON, t.Attempt, nowStr, t.ID, FormatTime(readAt))
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, BoolInt(t.SyreChanged), autonomyJSON, t.Attempt, nowStr, t.ID, t.Version)
 	if err != nil {
 		if isExternalIDConflict(err) {
 			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
@@ -1096,7 +1097,7 @@ func moveIssueSubtreeInTx(ctx context.Context, tx *sql.Tx, id, projectID, nowStr
 				SELECT c.id FROM issues c JOIN subtree s ON c.parent_id = s.id
 			)
 			UPDATE issues
-			SET project_id = ?, updated_at = ?
+			SET project_id = ?, updated_at = ?, version = version + 1
 			WHERE id IN (SELECT id FROM subtree WHERE id != ?)
 		`, id, projectID, nowStr, id); err != nil {
 		if isExternalIDConflict(err) {
@@ -1163,7 +1164,7 @@ func (s *SQLiteStore) SetIssueQueueRanks(ctx context.Context, ranks map[string]i
 	nowStr := FormatTime(time.Now().UTC())
 	out := make([]store.Issue, 0, len(ranks))
 	for id, rank := range ranks {
-		res, err := tx.ExecContext(ctx, `UPDATE issues SET queue_rank = ?, updated_at = ? WHERE id = ?`, rank, nowStr, id)
+		res, err := tx.ExecContext(ctx, `UPDATE issues SET queue_rank = ?, updated_at = ?, version = version + 1 WHERE id = ?`, rank, nowStr, id)
 		if err != nil {
 			return nil, err
 		}
