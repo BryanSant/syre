@@ -656,8 +656,11 @@ Used in Work's Work Pipeline (`views/work/pipeline-logic.ts`). The pane has Paus
 (Needs you, Active, Queued, Idle, Done), then one hierarchy: project > machine > agent row.
 A project is listed once, with its name and the orchestrator headline marked ✦; under it,
 each machine with work of the project (OS mark, load avatar, name, state) and that machine's
-in-flight lines and done lines fading out over 5 minutes; then the project's queue,
-collapsed. A machine with work in several projects is under each; External Agents holds
+in-flight lines and done lines fading out over 5 minutes, then "N dormant", collapsed:
+its open sessions idle for 24 hours or longer with nothing running under them (out of the
+Idle count; one opens the line while it is the open session, and leaves it the moment it
+does anything; the rule reads only the time of its last activity, so a restart changes
+nothing); then the project's queue, collapsed. A machine with work in several projects is under each; External Agents holds
 observed sessions. The Fleet view is the one arranged by machine. Also used in
 Fleet's machine rows and session cards, Observe tile headers, Plan cards, the session strip,
 the Work Pipeline's machine headers (load avatar) and the phone inbox and fleet.

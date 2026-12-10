@@ -46,6 +46,7 @@ import {
   formatPredictedPlacement,
   formatWaitBadge,
   nextStoryTransitionAt,
+  dormantLabel,
   queuedLabel,
   shownLineKeys,
   storyTotals,
@@ -606,6 +607,11 @@ export function PipelineRail(props: PipelineRailProps) {
   const toggleExpanded = (key: string) =>
     setExpanded((m) => ({ ...m, [key]: !m[key] }));
 
+  /** A machine's dormant sessions show when opened, and while the open session is one of them. */
+  const dormantKey = (m: StoryMachine) => `dormant:${m.key}`;
+  const dormantOpen = (m: StoryMachine) =>
+    isExpanded(dormantKey(m)) || (!!props.activeId && m.dormant.some((l) => l.id === props.activeId));
+
   /**
    * Every row with children starts collapsed by default; clicking its chevron toggles
    * expansion and persists the state so new sub-items stay visible even after all prior
@@ -635,6 +641,7 @@ export function PipelineRail(props: PipelineRailProps) {
         ...shownLineKeys(g.inFlight, isChildrenCollapsed),
         ...(isExpanded(g.key) ? shownLineKeys(g.queued, isChildrenCollapsed) : []),
         ...shownLineKeys(g.done, isChildrenCollapsed),
+        ...g.machines.flatMap((m) => (dormantOpen(m) ? shownLineKeys(m.dormant, isChildrenCollapsed) : [])),
       ]),
       ...(upNextOpen() ? upNext().map((it) => `upnext:${it.issue_id}`) : []),
     ],
@@ -1083,6 +1090,36 @@ export function PipelineRail(props: PipelineRailProps) {
                                   </div>
                                 )}
                               </PresenceList>
+                              <Show when={m().dormant.length > 0}>
+                                <li>
+                                  <DisclosureButton
+                                    class="sy-pipeline-more"
+                                    expanded={dormantOpen(m())}
+                                    aria-controls={`sy-pipeline-d-${m().key}`}
+                                    data-testid="dormant-toggle"
+                                    onClick={() => toggleExpanded(dormantKey(m()))}
+                                  >
+                                    <span class="truncate">
+                                      {dormantOpen(m()) ? 'hide dormant' : dormantLabel(m())}
+                                    </span>
+                                  </DisclosureButton>
+                                </li>
+                                <li id={`sy-pipeline-d-${m().key}`}>
+                                  <Collapse when={dormantOpen(m())}>
+                                    <ul class="m-0 p-0 list-none">
+                                      <PresenceList
+                                        each={m().dormant}
+                                        gap={0.25}
+                                        keyOf={(l) => l.key}
+                                        flipId={(l) => l.key}
+                                        itemTestId="dormant-line"
+                                      >
+                                        {(l) => <PipelineLine line={l()} ctx={lineCtx} />}
+                                      </PresenceList>
+                                    </ul>
+                                  </Collapse>
+                                </li>
+                              </Show>
                             </ul>
                           </div>
                         );

@@ -25,6 +25,13 @@ export const DONE_FADE_MS = 5 * 60_000;
 /** Sliding window for Queue scoreboard counts and the Scoreboard dialog (ms). */
 export const SCOREBOARD_WINDOW_MS = 24 * 60 * 60_000;
 
+/**
+ * A session idle this long is dormant: still open (its process runs), folded under its
+ * machine's "N dormant" line and out of the Idle count. The same window as the strip's
+ * counts, so Idle means idle within it.
+ */
+export const DORMANT_AFTER_MS = SCOREBOARD_WINDOW_MS;
+
 export type ScoreboardCategory = 'needsYou' | 'active' | 'queued' | 'idle' | 'done';
 
 export const SCOREBOARD_CATEGORIES: ReadonlyArray<{ id: ScoreboardCategory; label: string }> = [
@@ -164,6 +171,8 @@ export interface StoryProject {
   inFlight: StoryLine[];
   queued: StoryLine[];
   done: StoryLine[];
+  /** Open sessions idle for DORMANT_AFTER_MS or longer, with nothing running under them. */
+  dormant: StoryLine[];
   /**
    * The project's running and just-finished rows under the machine each runs on: named
    * machines by name, then the rows no machine has yet. A machine with work in several
@@ -187,6 +196,8 @@ export interface StoryMachine {
   machine: SpinnerMachine | null;
   inFlight: StoryLine[];
   done: StoryLine[];
+  /** The machine's dormant sessions of the project, longest idle last. */
+  dormant: StoryLine[];
 }
 
 export const UNASSIGNED_NAME = 'No machine yet';
@@ -750,6 +761,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     const inFlight: StoryLine[] = [];
     const queued: StoryLine[] = [];
     const done: StoryLine[] = [];
+    const dormant: StoryLine[] = [];
     const scoreboard = emptyScoreboard();
     let doneToday = 0;
     for (const it of g.items) {
@@ -759,7 +771,10 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       atByKey.set(`${it.kind}:${it.id}`, ts);
       if (isIdle(it)) {
         // Still open, between turns (or running background sub-agents): listed for as long as the session exists.
-        inFlight.push(lineFor(it, g.name, inp));
+        const quiet = activeAgentNodes(it.activity).length === 0 && shellCounts(it.activity).shells === 0;
+        const idleSince = doneAt(it, mi, inp);
+        if (quiet && idleSince > 0 && inp.now - idleSince >= DORMANT_AFTER_MS) dormant.push(lineFor(it, g.name, inp));
+        else inFlight.push(lineFor(it, g.name, inp));
         continue;
       }
       if (it.bucket === 'done') {
@@ -794,7 +809,8 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
         inFlight.push(lineFor(it, g.name, inp));
       }
     }
-    if (!inFlight.length && !queued.length && !done.length) continue;
+    if (!inFlight.length && !queued.length && !done.length && !dormant.length) continue;
+    dormant.sort((a, b) => (atByKey.get(b.key) ?? 0) - (atByKey.get(a.key) ?? 0) || a.id.localeCompare(b.id));
     const p: StoryProject = {
       key: g.key,
       name: g.name,
@@ -808,6 +824,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       inFlight,
       queued,
       done,
+      dormant,
       machines: [],
     };
     if (g.key === OTHER_WORK_KEY) other = p;
@@ -821,7 +838,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
 
   // Tasks dispatched under another hang under its row, across projects: never at the top.
   nestTasks(
-    out.flatMap((p) => [p.inFlight, p.queued, p.done]),
+    out.flatMap((p) => [p.inFlight, p.queued, p.done, p.dormant]),
     inp,
   );
   for (const p of out) {
@@ -874,6 +891,7 @@ export function assignNewSessionLabels(projects: readonly StoryProject[]): void 
   for (const p of projects) {
     visit(p.inFlight);
     visit(p.queued);
+    visit(p.dormant);
   }
   if (untitled.length === 0) return;
   untitled.sort((a, b) => {
@@ -917,12 +935,14 @@ function machinesOf(p: StoryProject, inp: Pick<StoryInputs, 'workers' | 'load'>)
       machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.load[w.id] : null, w.os) : null,
       inFlight: [],
       done: [],
+      dormant: [],
     };
     by.set(workerId, m);
     return m;
   };
   for (const l of p.inFlight) group(l.workerId).inFlight.push(l);
   for (const l of p.done) group(l.workerId).done.push(l);
+  for (const l of p.dormant) group(l.workerId).dormant.push(l);
   return [...by.values()].sort((a, b) => (a.workerId ? 0 : 1) - (b.workerId ? 0 : 1) || a.name.localeCompare(b.name));
 }
 
@@ -952,6 +972,11 @@ export function nextStoryTransitionAt(groups: readonly StoryProject[]): number |
     check(g.done);
   }
   return next;
+}
+
+/** "2 dormant · idle over a day", after a machine's dormant toggle's chevron. */
+export function dormantLabel(m: Pick<StoryMachine, 'dormant'>): string {
+  return `${m.dormant.length} dormant · idle over a day`;
 }
 
 /** "7 queued · next: Eviction policy", after the queued toggle's chevron. */

@@ -30,6 +30,7 @@ import {
   storyTotals,
   lineSubtitle,
   nextStoryTransitionAt,
+  dormantLabel,
   queuedLabel,
   shownLineKeys,
 } from './pipeline-logic';
@@ -270,6 +271,36 @@ describe('queue story', () => {
     const other = story.find((p) => p.name === 'External Agents')!;
     expect(other.inFlight.find((l) => l.id === 'o')?.state).toBe('idle');
     expect([...other.inFlight, ...other.done].some((l) => l.id === 'gone')).toBe(false);
+  });
+
+  it('folds a session idle over a day under its machine as dormant, out of the Idle count', () => {
+    const at = (ms: number) => ({ since: iso(NOW - ms), at: iso(NOW - ms) });
+    const ext = { origin: 'external' as const, project_id: '', workdir: '/tmp/x' };
+    const tasks = [
+      task('fresh', 'idle', ext),
+      task('old', 'idle', ext),
+      task('older', 'idle', ext),
+      // Idle as long, but a sub-agent of it still runs: it stays in the list.
+      task('oldbusy', 'idle', ext),
+    ];
+    const sub: ActivityNode = { id: 'n1', kind: 'subagent', state: 'working', title: 'Survey' } as ActivityNode;
+    const story = storyFor(tasks, [
+      act('fresh', 'done', { coarse: true, ...at(23 * 3600_000) }),
+      act('old', 'done', { coarse: true, ...at(25 * 3600_000) }),
+      act('older', 'done', { coarse: true, ...at(17 * 24 * 3600_000) }),
+      act('oldbusy', 'done', { coarse: true, ...at(30 * 3600_000), nodes: [sub] }),
+    ]);
+    const other = story.find((p) => p.name === 'External Agents')!;
+    expect(other.inFlight.map((l) => l.id).sort()).toEqual(['fresh', 'oldbusy']);
+    expect(other.dormant.map((l) => l.id)).toEqual(['old', 'older']);
+    expect(other.dormant[1].now).toBe('idle · last turn 17d ago');
+    expect(other.counts.idle).toBe(1);
+    const m = other.machines.find((x) => x.dormant.length)!;
+    expect(m.dormant.map((l) => l.id)).toEqual(['old', 'older']);
+    expect(dormantLabel(m)).toBe('2 dormant · idle over a day');
+    // Only dormant sessions: the project and the machine are still listed.
+    const only = storyFor([task('older', 'idle', ext)], [act('older', 'done', { coarse: true, ...at(48 * 3600_000) })]);
+    expect(only.find((p) => p.name === 'External Agents')!.machines[0].dormant.map((l) => l.id)).toEqual(['older']);
   });
 
   it('says where an idle observed session went on, and links to it', () => {
