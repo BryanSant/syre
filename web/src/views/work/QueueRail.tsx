@@ -8,13 +8,14 @@ import {
   createUniqueId,
   lazy,
   onSettled,
+  untrack,
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { SubagentState } from '../../core/models/activity.models';
 import type { LabeledIssue } from '../../core/models/issue-label';
 import type { QueueItem } from '../../core/models/syre.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { type WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
+import { type WorkItem, canRenameSession, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
@@ -134,6 +135,55 @@ interface LineContext {
   onOpenLine: (l: StoryLine) => void;
   onOpenDecision: (l: StoryLine) => void;
   onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
+  /** The session whose title is being edited in its row; '' for none. */
+  renamingId: () => string;
+  /** Ends the edit: with a title to save it, with null to leave the title as it was. */
+  onRenameDone: (l: StoryLine, title: string | null) => void;
+}
+
+/**
+ * The title of a line being renamed: a text field over the line's title. Enter or leaving
+ * the field saves, Escape leaves the title as it was.
+ */
+function LineRename(props: { line: StoryLine; ctx: LineContext }) {
+  const [draft, setDraft] = createSignal(untrack(() => (props.line.untitled ? '' : props.line.title)));
+  let done = false;
+  const finish = (title: string | null) => {
+    if (done) return;
+    done = true;
+    props.ctx.onRenameDone(props.line, title);
+  };
+  return (
+    <span class="sy-queue-rename">
+      <input
+        type="text"
+        class="sy-queue-rename-input"
+        data-testid="line-rename-input"
+        aria-label="Rename session"
+        value={draft()}
+        ref={(el) =>
+          queueMicrotask(() => {
+            el.focus();
+            el.select();
+          })
+        }
+        onInput={(ev) => setDraft(ev.currentTarget.value)}
+        onKeyDown={(ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter' && !ev.isComposing) {
+            ev.preventDefault();
+            finish(draft());
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            finish(null);
+          }
+        }}
+        onBlur={() => finish(draft())}
+        onClick={(ev) => ev.stopPropagation()}
+        onContextMenu={(ev) => ev.stopPropagation()}
+      />
+    </span>
+  );
 }
 
 /** A top-level line also reads the view, the open tab and its machine. */
@@ -244,6 +294,9 @@ function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
         data-testid="child-line"
         onContextMenu={(ev) => props.ctx.onLineContextMenu(props.line, ev)}
       >
+        <Show when={props.ctx.renamingId() === props.line.id}>
+          <LineRename line={props.line} ctx={props.ctx} />
+        </Show>
         <Show
           when={children().length > 0}
           fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
@@ -372,6 +425,9 @@ function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
         data-state={props.line.state}
         onContextMenu={(ev) => props.ctx.onLineContextMenu(props.line, ev)}
       >
+        <Show when={props.ctx.renamingId() === props.line.id}>
+          <LineRename line={props.line} ctx={props.ctx} />
+        </Show>
         <Show
           when={children().length > 0}
           fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
@@ -704,6 +760,20 @@ export function QueueRail(props: QueueRailProps) {
     else openLine(l);
   };
 
+  const [renamingId, setRenamingId] = createSignal('');
+
+  /** Saves a row's new title (the hub tells every page, so its tab follows) and gives the row back the focus. */
+  const onRenameDone = (l: StoryLine, title: string | null) => {
+    setRenamingId('');
+    const row = document.querySelector<HTMLElement>(`.sy-queue-line[data-work-item="${l.sid}"] .sy-queue-open`);
+    queueMicrotask(() => row?.focus());
+    const next = (title ?? '').trim();
+    if (!next || next === (l.item?.chat?.title ?? '').trim()) return;
+    void app.orchestrator.renameSession(l.id, next).catch(() => {
+      // The title stays as it was.
+    });
+  };
+
   const onLineContextMenu = (l: StoryLine, ev: MouseEvent) => {
     if (ev.defaultPrevented) return;
     if (app.host.isDesktopApp && app.host.info?.platform === 'macos' && ev.altKey) {
@@ -718,6 +788,16 @@ export function QueueRail(props: QueueRailProps) {
         action: () => openLine(l),
       },
     ];
+    if (canRenameSession(l.item)) {
+      items.push({
+        id: 'pl-rename',
+        label: 'Rename',
+        icon: 'edit',
+        action: () => {
+          setRenamingId(l.id);
+        },
+      });
+    }
     if (l.state === 'asking') {
       items.push({
         id: 'pl-decisions',
@@ -771,6 +851,8 @@ export function QueueRail(props: QueueRailProps) {
     onOpenDecision: openDecision,
     onOpenContinued: openContinued,
     onLineContextMenu,
+    renamingId,
+    onRenameDone,
   };
 
   const formatBadgeCount = (n: number) => n.toLocaleString('en-US');

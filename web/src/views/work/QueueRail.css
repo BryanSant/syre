@@ -169,6 +169,33 @@
 .sy-queue-line.sy-queue-active {
   background: var(--sy-blue-soft);
 }
+/* The field a row's title is renamed in: over the title, right of the chevron and the spinner. */
+.sy-queue-line:has(> .sy-queue-rename) {
+  position: relative;
+}
+.sy-queue-rename {
+  --sy-chevron-w: max(var(--sy-target-min), calc(var(--sy-hit) * 0.6));
+  position: absolute;
+  z-index: 1;
+  inset: 2px 6px 2px calc(var(--sy-chevron-w) + 54px);
+  display: flex;
+}
+/* A child line has no machine mark before its spinner. */
+.sy-queue-child-line > .sy-queue-rename {
+  left: calc(var(--sy-chevron-w) + 34px);
+}
+.sy-queue-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--sy-accent-tab);
+  border-radius: var(--sy-radius-sm);
+  background: var(--sy-surface-0);
+  color: var(--sy-text);
+  font: inherit;
+  font-size: calc(var(--sy-fs) * 12.5);
+  outline: none;
+}
 .sy-queue-open {
   flex: 1;
   min-width: 0;

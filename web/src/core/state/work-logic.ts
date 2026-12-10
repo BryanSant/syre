@@ -647,3 +647,12 @@ export function machineLoadLabel(w: Worker, running: number, now = Date.now()): 
   const reason = !w.drained && state ? w.admission?.reason : undefined;
   return { text: note ? `${w.name} · ${note}` : w.name, note, tone, ...(reason ? { reason } : {}) };
 }
+
+/**
+ * Whether a person can rename the session: a chat Syre runs, other than the Orchestrator's
+ * own. A task is titled by its issue and an observed session by its agent. The tab's menu
+ * and the Work Queue row's menu both ask here.
+ */
+export function canRenameSession(it: Pick<WorkItem, 'kind' | 'observed' | 'chat'> | undefined): boolean {
+  return !!it && it.kind === 'chat' && !it.observed && !it.chat?.fleet_tools;
+}

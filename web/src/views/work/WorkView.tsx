@@ -14,7 +14,7 @@ import {
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { routeSid } from '../../core/routing/sid-links';
-import type { WorkItem } from '../../core/state/work-logic';
+import { type WorkItem, canRenameSession } from '../../core/state/work-logic';
 import { ChatView, type ChatViewHandle } from '../../features/chat/ChatView';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
 import { Contained } from '../../shared/Contained';
@@ -212,7 +212,7 @@ export function WorkView() {
         tooltip: sessionTabTooltip(it),
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
         attention: it.control === 'ASKING',
-        canRename: it.kind === 'chat' && !it.observed && !it.chat?.fleet_tools,
+        canRename: canRenameSession(it),
       });
     }
     for (const h of app.relogin.handovers()) {
