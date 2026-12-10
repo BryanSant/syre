@@ -25,6 +25,7 @@ describe('AddAgentWizard', () => {
       name: 'Pi · box',
       provider: 'pi',
       auth_type: 'api_key',
+      billing: 'metered',
       status: 'active',
     } as SubscriptionMeta);
     flush();
@@ -46,14 +47,16 @@ describe('AddAgentWizard', () => {
     await screen.findByTestId('add-agent-sign-in');
     expect(screen.getByTestId('add-agent-sign-in')).toHaveTextContent('Installed Pi 1.5.2');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use an API key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Paste a token or an API key' }));
     flush();
     fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Pi · box' } });
-    const key = document.querySelector('input[name="add_agent_api_key"]') as HTMLInputElement;
+    const key = document.querySelector('input[name="add_agent_secret"]') as HTMLInputElement;
     fireEvent.input(key, { target: { value: 'sk-test-0123456789' } });
     flush();
-    fireEvent.click(screen.getByTestId('add-agent-save-key'));
+    fireEvent.click(screen.getByTestId('add-agent-save-secret'));
     await screen.findByTestId('add-agent-check');
+    // The page sends what was pasted; the hub tells whether it is a token or a key.
+    expect(app.api.createSubscription).toHaveBeenCalledWith({ name: 'Pi · box', provider: 'pi', secret: 'sk-test-0123456789', expires_at: undefined });
 
     app.agentAccounts.apply([
       { id: 'sub_pi', agent: 'pi', label: 'Pi · box', auth: { state: 'ok' }, chat_supported: true, worker_id: 'w1' } as FleetAccount,

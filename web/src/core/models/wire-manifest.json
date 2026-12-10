@@ -15058,6 +15058,9 @@
       "auth_type": {
         "type": "protocol.SubscriptionAuthType"
       },
+      "billing": {
+        "type": "protocol.SubscriptionBilling"
+      },
       "cooldown_reason": {
         "type": "string",
         "optional": true
@@ -15071,6 +15074,10 @@
       },
       "expires_at": {
         "type": "*time.Time",
+        "optional": true
+      },
+      "expires_soon": {
+        "type": "bool",
         "optional": true
       },
       "id": {
@@ -22358,13 +22365,6 @@
       }
     },
     "subscription.CreateSubscriptionRequest": {
-      "api_key": {
-        "type": "string",
-        "optional": true
-      },
-      "auth_type": {
-        "type": "protocol.SubscriptionAuthType"
-      },
       "bundle": {
         "type": "*protocol.CredentialBundle",
         "optional": true
@@ -22385,6 +22385,10 @@
       },
       "refresh_supported": {
         "type": "bool",
+        "optional": true
+      },
+      "secret": {
+        "type": "string",
         "optional": true
       }
     },
@@ -22430,10 +22434,6 @@
       }
     },
     "subscription.UpdateSubscriptionRequest": {
-      "api_key": {
-        "type": "*string",
-        "optional": true
-      },
       "bundle": {
         "type": "*protocol.CredentialBundle",
         "optional": true
@@ -22459,6 +22459,10 @@
         "optional": true
       },
       "name": {
+        "type": "*string",
+        "optional": true
+      },
+      "secret": {
         "type": "*string",
         "optional": true
       },
@@ -23124,8 +23128,8 @@
     ],
     "protocol.AuthMethod": [
       "api_key",
-      "oauth",
-      "setup_token"
+      "long_lived_token",
+      "oauth"
     ],
     "protocol.AuthState": [
       "expiring",
@@ -23517,8 +23521,12 @@
     ],
     "protocol.SubscriptionAuthType": [
       "api_key",
-      "device_flow",
+      "long_lived_token",
       "oauth_bundle"
+    ],
+    "protocol.SubscriptionBilling": [
+      "metered",
+      "plan"
     ],
     "protocol.SubscriptionStatus": [
       "active",

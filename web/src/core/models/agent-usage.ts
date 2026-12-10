@@ -172,7 +172,7 @@ export function usageAsOf(a: Pick<AgentAccount, 'checked_at' | 'usage'>, now = n
 export function billingLabel(a: Pick<AgentAccount, 'plan' | 'auth'>): string {
   if (a.plan) return a.plan[0].toUpperCase() + a.plan.slice(1);
   switch (a.auth?.method) {
-    case 'setup_token':
+    case 'long_lived_token':
       return 'Subscription (long-lived token)';
     case 'api_key':
       return 'API billing';

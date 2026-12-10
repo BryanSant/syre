@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -63,54 +64,58 @@ func (s *Service) Subscription(ctx context.Context, id string) (protocol.Subscri
 	return toMeta(p), nil
 }
 
-// CreateSubscriptionRequest is a new subscription: an API key or a bundle.
+// CreateSubscriptionRequest is a new subscription: a secret (a long-lived token or an
+// API key, which the hub tells apart), or a sign-in's bundle.
 type CreateSubscriptionRequest struct {
-	Name               string                        `json:"name"`
-	Provider           string                        `json:"provider"`
-	AuthType           protocol.SubscriptionAuthType `json:"auth_type"`
-	APIKey             string                        `json:"api_key,omitempty"`
-	Bundle             *protocol.CredentialBundle    `json:"bundle,omitempty"`
-	ExpiresAt          *time.Time                    `json:"expires_at,omitempty"`
-	RefreshSupported   bool                          `json:"refresh_supported,omitempty"`
-	MaxConcurrentSlots int                           `json:"max_concurrent_slots,omitempty"`
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+	// Secret is a long-lived token or an API key, pasted as the provider gave it.
+	Secret string                     `json:"secret,omitempty"`
+	Bundle *protocol.CredentialBundle `json:"bundle,omitempty"`
+	// ExpiresAt is when the sign-in ends. Unset for a secret whose kind has a fixed
+	// lifetime: it is taken to be made now.
+	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
+	RefreshSupported   bool       `json:"refresh_supported,omitempty"`
+	MaxConcurrentSlots int        `json:"max_concurrent_slots,omitempty"`
 }
 
-// CreateSubscription stores req, its API key or bundle sealed for the new
+// secretSignIn is the bundle, kind and end of secret for provider: expires when given,
+// else the kind's lifetime from now.
+func secretSignIn(provider, secret string, expires *time.Time) (*protocol.CredentialBundle, protocol.SubscriptionAuthType, *time.Time, error) {
+	bundle, kind, err := providers.SecretBundle(provider, secret)
+	if err != nil {
+		return nil, "", nil, invalid(err.Error())
+	}
+	if expires == nil && kind.Lifetime > 0 {
+		t := time.Now().UTC().Add(kind.Lifetime)
+		expires = &t
+	}
+	return bundle, kind.AuthType, expires, nil
+}
+
+// CreateSubscription stores req, its secret or bundle sealed for the new
 // subscription's id, and tells the browsers.
 func (s *Service) CreateSubscription(ctx context.Context, req CreateSubscriptionRequest) (protocol.SubscriptionMeta, error) {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Provider = strings.ToLower(strings.TrimSpace(req.Provider))
-	req.AuthType = protocol.SubscriptionAuthType(strings.TrimSpace(string(req.AuthType)))
 	if req.Name == "" {
 		return protocol.SubscriptionMeta{}, invalid("name is required")
 	}
 	if !isValidProvider(req.Provider) {
 		return protocol.SubscriptionMeta{}, invalid("unsupported provider: " + req.Provider)
 	}
-	if req.AuthType == "" {
-		if strings.TrimSpace(req.APIKey) != "" {
-			req.AuthType = protocol.SubscriptionAuthAPIKey
-		} else {
-			req.AuthType = protocol.SubscriptionAuthOAuthBundle
+	bundle, authType, expires, refresh := req.Bundle, protocol.SubscriptionAuthOAuthBundle, req.ExpiresAt, req.RefreshSupported
+	switch {
+	case strings.TrimSpace(req.Secret) != "" && bundle != nil:
+		return protocol.SubscriptionMeta{}, invalid("give a secret or a bundle, not both")
+	case strings.TrimSpace(req.Secret) != "":
+		var err error
+		if bundle, authType, expires, err = secretSignIn(req.Provider, req.Secret, req.ExpiresAt); err != nil {
+			return protocol.SubscriptionMeta{}, err
 		}
-	}
-	if !isValidAuthType(req.AuthType) {
-		return protocol.SubscriptionMeta{}, invalid("unsupported auth_type: " + string(req.AuthType))
-	}
-
-	bundle := req.Bundle
-	if bundle == nil {
-		bundle = &protocol.CredentialBundle{}
-	}
-	if apiKey := strings.TrimSpace(req.APIKey); apiKey != "" {
-		if bundle.EnvVars == nil {
-			bundle.EnvVars = map[string]string{}
-		}
-		envKey := knownProviders[req.Provider]
-		bundle.EnvVars[envKey] = apiKey
-	}
-	if len(bundle.Files) == 0 && len(bundle.EnvVars) == 0 {
-		return protocol.SubscriptionMeta{}, invalid("api_key or bundle with files/env_vars is required")
+		refresh = false
+	case bundle == nil || len(bundle.Files) == 0 && len(bundle.EnvVars) == 0:
+		return protocol.SubscriptionMeta{}, invalid("a secret or a bundle with files or env_vars is required")
 	}
 
 	id := store.NewSubscriptionID()
@@ -127,10 +132,10 @@ func (s *Service) CreateSubscription(ctx context.Context, req CreateSubscription
 		ID:                 id,
 		Name:               req.Name,
 		Provider:           req.Provider,
-		AuthType:           req.AuthType,
+		AuthType:           authType,
 		EncryptedPayload:   sealed,
-		ExpiresAt:          req.ExpiresAt,
-		RefreshSupported:   req.RefreshSupported,
+		ExpiresAt:          expires,
+		RefreshSupported:   refresh,
 		Status:             protocol.SubscriptionStatusActive,
 		MaxConcurrentSlots: maxSlots,
 	})
@@ -150,9 +155,10 @@ type UpdateSubscriptionRequest struct {
 	ClearCooldown      bool                         `json:"clear_cooldown,omitempty"`
 	CooldownReason     *string                      `json:"cooldown_reason,omitempty"`
 	MaxConcurrentSlots *int                         `json:"max_concurrent_slots,omitempty"`
-	APIKey             *string                      `json:"api_key,omitempty"`
-	Bundle             *protocol.CredentialBundle   `json:"bundle,omitempty"`
-	ExpiresAt          *time.Time                   `json:"expires_at,omitempty"`
+	// Secret replaces the subscription's sign-in with a long-lived token or an API key.
+	Secret    *string                    `json:"secret,omitempty"`
+	Bundle    *protocol.CredentialBundle `json:"bundle,omitempty"`
+	ExpiresAt *time.Time                 `json:"expires_at,omitempty"`
 }
 
 // UpdateSubscription applies req to subscription id and tells the browsers.
@@ -176,19 +182,20 @@ func (s *Service) UpdateSubscription(ctx context.Context, id string, req UpdateS
 	if req.MaxConcurrentSlots != nil && *req.MaxConcurrentSlots < 1 {
 		return protocol.SubscriptionMeta{}, invalid("max_concurrent_slots must be >= 1")
 	}
-	// A new bundle is sealed for this subscription's id, which no update changes.
+	// A new bundle is sealed for this subscription's id, which no update changes. A new
+	// secret also sets how the subscription signs in and, unless given, when it ends.
 	var sealed string
-	if req.Bundle != nil || (req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "") {
-		bundle := req.Bundle
-		if bundle == nil {
-			bundle = &protocol.CredentialBundle{}
+	var authType protocol.SubscriptionAuthType
+	bundle := req.Bundle
+	if req.Secret != nil && strings.TrimSpace(*req.Secret) != "" {
+		if bundle != nil {
+			return protocol.SubscriptionMeta{}, invalid("give a secret or a bundle, not both")
 		}
-		if req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "" {
-			if bundle.EnvVars == nil {
-				bundle.EnvVars = map[string]string{}
-			}
-			bundle.EnvVars[knownProviders[existing.Provider]] = strings.TrimSpace(*req.APIKey)
+		if bundle, authType, req.ExpiresAt, err = secretSignIn(existing.Provider, *req.Secret, req.ExpiresAt); err != nil {
+			return protocol.SubscriptionMeta{}, err
 		}
+	}
+	if bundle != nil {
 		if sealed, err = s.SealCredentialBundle(existing.ID, bundle); err != nil {
 			return protocol.SubscriptionMeta{}, err
 		}
@@ -198,6 +205,12 @@ func (s *Service) UpdateSubscription(ctx context.Context, id string, req UpdateS
 	// refresh, a run failure or a policy change landing meanwhile is kept.
 	updated, err := store.MutateSubscription(ctx, s.st, existing.ID, func(p *store.Subscription) (bool, error) {
 		req.apply(p, name, status, sealed)
+		if authType != "" {
+			p.AuthType, p.RefreshSupported = authType, false
+			if req.ExpiresAt == nil {
+				p.ExpiresAt = nil
+			}
+		}
 		return true, nil
 	})
 	if err != nil {

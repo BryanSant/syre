@@ -5,8 +5,16 @@ import type { Worker } from '../../core/models/syre.models';
 /** The Add Agent wizard's steps, in order. */
 export type AddAgentStep = 'pick' | 'install' | 'sign_in' | 'check';
 
-/** How the new subscription signs in: the agent's own sign-in, or an API key. */
-export type SignInWay = 'sign_in' | 'api_key';
+/** How the new subscription signs in: the agent's own sign-in, or a pasted token or API key. */
+export type SignInWay = 'sign_in' | 'secret';
+
+/** A day (YYYY-MM-DD, as a date field gives it) as the end of that day, ISO ('' when it is none). */
+export function endOfDayISO(day: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim());
+  if (!m) return '';
+  const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59);
+  return isNaN(at.getTime()) ? '' : at.toISOString();
+}
 
 /** The health check of a new subscription, as its keeper reports it. */
 export type AgentHealth = 'waiting' | 'ready' | 'signed_out';

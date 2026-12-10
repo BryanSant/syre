@@ -246,7 +246,7 @@ const TOKEN_NOTE = '5-hour and weekly only (long-lived token)';
 function isTokenAccount(r: FooterAccountRow): boolean {
   return (
     r.account.agent === 'claude' &&
-    r.account.auth?.method === 'setup_token' &&
+    r.account.auth?.method === 'long_lived_token' &&
     r.health !== 'logged_out'
   );
 }

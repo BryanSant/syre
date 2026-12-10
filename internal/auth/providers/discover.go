@@ -19,70 +19,55 @@ type providerDiscoverySpec struct {
 	homeDotPrefix string
 	// configSubPrefix is the directory prefix under userHome/.config (e.g. "agy").
 	configSubPrefix string
-	// envVars are the host environment variables that hold an API key or token for this
-	// provider, checked in order.
-	envVars []envCredSpec
+	// envVars are the host environment variables that can hold a token or an API key of
+	// this provider, checked in order. What a value is (ClassifySecret) decides how it
+	// signs in, not the variable it was found in.
+	envVars []string
+	// tokenFile names a file in a config directory (the default one and its siblings)
+	// that holds one token or key and nothing else ("" = none): how a second account
+	// signed in with a long-lived token is kept beside its config directory's settings.
+	tokenFile string
 }
 
-type envCredSpec struct {
-	name     string
-	authType protocol.SubscriptionAuthType
-}
+// TokenFileName is the token file of a Claude config directory (~/.claude2/oauth-token).
+const TokenFileName = "oauth-token"
 
 var discoverySpecs = map[string]providerDiscoverySpec{
 	"claude": {
 		homeDotPrefix: ".claude",
-		envVars: []envCredSpec{
-			{name: "ANTHROPIC_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-			{name: "CLAUDE_CODE_OAUTH_TOKEN", authType: protocol.SubscriptionAuthOAuthBundle},
-		},
+		tokenFile:     TokenFileName,
+		envVars:       []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"},
 	},
 	"codex": {
 		homeDotPrefix: ".codex",
-		envVars: []envCredSpec{
-			{name: "OPENAI_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars:       []string{"OPENAI_API_KEY"},
 	},
 	"copilot": {
 		homeDotPrefix: ".copilot",
-		envVars: []envCredSpec{
-			{name: "COPILOT_GITHUB_TOKEN", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars:       []string{"COPILOT_GITHUB_TOKEN"},
 	},
 	"grok": {
 		homeDotPrefix: ".grok",
-		envVars: []envCredSpec{
-			{name: "XAI_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars:       []string{"XAI_API_KEY"},
 	},
 	"agy": {
 		configSubPrefix: "agy",
-		envVars: []envCredSpec{
-			{name: "GEMINI_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars:         []string{"GEMINI_API_KEY"},
 	},
 	"muse": {
 		configSubPrefix: "muse",
-		envVars: []envCredSpec{
-			{name: "META_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars:         []string{"META_API_KEY"},
 	},
 	"opencode": {
 		configSubPrefix: "opencode",
-		envVars: []envCredSpec{
-			{name: "OPENROUTER_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars:         []string{"OPENROUTER_API_KEY"},
 	},
 	"kiro": {
-		envVars: []envCredSpec{
-			{name: "KIRO_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars: []string{"KIRO_API_KEY"},
 	},
 	"pi": {
 		homeDotPrefix: ".pi",
-		envVars: []envCredSpec{
-			{name: "OPENAI_API_KEY", authType: protocol.SubscriptionAuthAPIKey},
-		},
+		envVars:       []string{"OPENAI_API_KEY"},
 	},
 }
 
@@ -91,7 +76,8 @@ var discoverySpecs = map[string]providerDiscoverySpec{
 //  1. The provider's standard host location (including OS keychain where supported).
 //  2. Sibling config directories under userHome (e.g. ~/.claude2, ~/.claude-work) or
 //     userHome/.config (e.g. ~/.config/agy-work) that contain a valid signed-in bundle.
-//  3. Environment-variable API keys / tokens from env (typically the login shell's env).
+//  3. A token file in the default config directory or a sibling (~/.claude2/oauth-token).
+//  4. Environment-variable API keys / tokens from env (typically the login shell's env).
 //
 // Results are deduplicated by (authType, account) so the same account found twice on one
 // host is returned once.
@@ -155,18 +141,35 @@ func Discover(prov CredentialProvider, userHome string, env []string) []protocol
 		}
 	}
 
-	// 4. Environment-variable API keys / tokens.
-	if len(spec.envVars) > 0 && len(env) > 0 {
-		envMap := parseEnvMap(env)
-		for _, ev := range spec.envVars {
-			val := strings.TrimSpace(envMap[ev.name])
-			if len(val) < minKeyLen {
+	// 4. A token file in the default config directory and each sibling.
+	if userHome != "" && spec.tokenFile != "" && spec.homeDotPrefix != "" {
+		for _, name := range append([]string{spec.homeDotPrefix}, siblingDirs(userHome, spec.homeDotPrefix)...) {
+			data, ok, err := readFileIfExists(filepath.Join(userHome, name, spec.tokenFile))
+			if err != nil || !ok {
 				continue
 			}
-			bundle := &protocol.CredentialBundle{
-				EnvVars: map[string]string{ev.name: val},
+			bundle, kind, err := SecretBundle(id, string(data))
+			if err != nil {
+				continue
 			}
-			add(ev.authType, bundle, nil, false, "env:"+ev.name)
+			var exp *time.Time
+			if st, err := os.Stat(filepath.Join(userHome, name, spec.tokenFile)); err == nil && kind.Lifetime > 0 {
+				t := st.ModTime().UTC().Add(kind.Lifetime)
+				exp = &t
+			}
+			add(kind.AuthType, bundle, exp, false, name+"/"+spec.tokenFile)
+		}
+	}
+
+	// 5. Environment-variable tokens and API keys.
+	if len(spec.envVars) > 0 && len(env) > 0 {
+		envMap := parseEnvMap(env)
+		for _, name := range spec.envVars {
+			bundle, kind, err := SecretBundle(id, envMap[name])
+			if err != nil {
+				continue
+			}
+			add(kind.AuthType, bundle, nil, false, "env:"+name)
 		}
 	}
 

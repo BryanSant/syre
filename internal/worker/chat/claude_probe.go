@@ -110,7 +110,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 
 	// A long-lived token cannot read /api/oauth/usage or get_usage (SYR-SC0PQ): its windows
 	// come from chats and from RefreshUsage.
-	tokenMode := auth.Method == protocol.AuthSetupToken
+	tokenMode := auth.Method == protocol.AuthLongLivedToken
 	init, usage, initErr := e.probeInit(ctx, acct, auth.State == protocol.AuthOK && !tokenMode && UsageWanted(ctx) && e.usageDue(acct.ID))
 	if initErr == nil && len(init.Models) > 0 {
 		out.Models, out.DefaultModel = claudeModels(init.Models)
@@ -673,7 +673,7 @@ func claudeRetryAfter(v string, now time.Time) time.Duration {
 }
 
 // claudeAuthMode tells the three ways a Claude account authenticates (SYR-BA6HV):
-// "oauth" (an interactive subscription login), "setup_token" (a long-lived subscription
+// "oauth" (an interactive subscription login), "long_lived_token" (a long-lived subscription
 // token, CLAUDE_CODE_OAUTH_TOKEN) and "api_key" (pay per token). The token prefix is
 // only checked locally, never logged or sent.
 func claudeAuthMode(reported protocol.AuthMethod, acct Account) protocol.AuthMethod {
@@ -681,9 +681,9 @@ func claudeAuthMode(reported protocol.AuthMethod, acct Account) protocol.AuthMet
 		if strings.HasPrefix(t, "sk-ant-api") {
 			return protocol.AuthAPIKey // an API key put in the token variable
 		}
-		return protocol.AuthSetupToken
+		return protocol.AuthLongLivedToken
 	}
-	if reported == protocol.AuthOAuth || reported == protocol.AuthSetupToken {
+	if reported == protocol.AuthOAuth || reported == protocol.AuthLongLivedToken {
 		return reported
 	}
 	if ccEnvValue(acct.Env, "ANTHROPIC_API_KEY") != "" || reported == protocol.AuthAPIKey {
@@ -699,7 +699,7 @@ func claudeAuthMethod(reported string) protocol.AuthMethod {
 	case "claude.ai", "oauth":
 		return protocol.AuthOAuth
 	case "oauth_token":
-		return protocol.AuthSetupToken
+		return protocol.AuthLongLivedToken
 	case "api_key", "console", "apiKey":
 		return protocol.AuthAPIKey
 	}
@@ -731,7 +731,7 @@ func claudeUsageProbeArgs() []string {
 // automatic probe) it does nothing when the account reported within 30 minutes or usage
 // polling is disabled. It reports whether a probe ran; other accounts are left alone.
 func (e *claudeEngine) RefreshUsage(ctx context.Context, acct Account, onlyIfStale bool) (bool, error) {
-	if claudeAuthMode("", acct) != "setup_token" {
+	if claudeAuthMode("", acct) != protocol.AuthLongLivedToken {
 		return false, nil
 	}
 	if onlyIfStale {

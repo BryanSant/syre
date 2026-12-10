@@ -6,36 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// knownProviders maps each agent CLI a person can add a subscription for to its
-// primary API-key env var. (The mock engine's subscriptions are seeded by the hub.)
-var knownProviders = map[string]string{
-	"claude":   "ANTHROPIC_API_KEY",
-	"codex":    "OPENAI_API_KEY",
-	"copilot":  "COPILOT_GITHUB_TOKEN",
-	"grok":     "XAI_API_KEY",
-	"agy":      "GEMINI_API_KEY",
-	"muse":     "META_API_KEY",
-	"opencode": "OPENROUTER_API_KEY",
-	"kiro":     "KIRO_API_KEY",
-	"pi":       "OPENAI_API_KEY",
-}
-
 // isValidProvider reports whether a person can add a subscription for agent CLI p.
 func isValidProvider(p string) bool {
-	_, ok := knownProviders[p]
-	return ok
+	return providers.TakesSecret(p)
 }
 
 // isValidAuthType reports whether t is a subscription auth type.
 func isValidAuthType(t protocol.SubscriptionAuthType) bool {
 	switch t {
-	case protocol.SubscriptionAuthOAuthBundle, protocol.SubscriptionAuthDeviceFlow, protocol.SubscriptionAuthAPIKey:
+	case protocol.SubscriptionAuthOAuthBundle, protocol.SubscriptionAuthLongLivedToken, protocol.SubscriptionAuthAPIKey:
 		return true
 	default:
 		return false
@@ -52,9 +39,21 @@ func isValidStatus(st protocol.SubscriptionStatus) bool {
 	}
 }
 
+// ExpiryWarning is how long before a sign-in that cannot be refreshed ends that the
+// subscription says so (SubscriptionMeta.ExpiresSoon).
+const ExpiryWarning = 30 * 24 * time.Hour
+
+// expiresSoon reports whether p's sign-in, which nothing refreshes, ends within
+// ExpiryWarning of now (or already has).
+func expiresSoon(p store.Subscription, now time.Time) bool {
+	return !p.RefreshSupported && p.ExpiresAt != nil && p.ExpiresAt.Sub(now) < ExpiryWarning
+}
+
 // toMeta is a subscription as browsers see it: everything but its sealed bundle.
 func toMeta(p store.Subscription) protocol.SubscriptionMeta {
 	return protocol.SubscriptionMeta{
+		Billing:            p.AuthType.Billing(),
+		ExpiresSoon:        expiresSoon(p, time.Now()),
 		ID:                 p.ID,
 		Name:               p.Name,
 		Provider:           p.Provider,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FleetAccount } from '../../core/models/agent-chat.models';
 import type { SubscriptionMeta } from '../../core/models/subscription.models';
-import { freshSubscriptionName, installedOn, shouldOfferAddAgent, subscriptionHealth } from './add-agent-logic';
+import { endOfDayISO, freshSubscriptionName, installedOn, shouldOfferAddAgent, subscriptionHealth } from './add-agent-logic';
 
 const sub = (name: string) => ({ name }) as SubscriptionMeta;
 const account = (state: FleetAccount['auth']['state'], chat = true) =>
@@ -34,5 +34,12 @@ describe('add agent logic', () => {
     expect(shouldOfferAddAgent({ loaded: false, onlineMachines: 2, subscriptions: 0 })).toBe(false);
     expect(shouldOfferAddAgent({ loaded: true, onlineMachines: 0, subscriptions: 0 })).toBe(false);
     expect(shouldOfferAddAgent({ loaded: true, onlineMachines: 1, subscriptions: 1 })).toBe(false);
+  });
+
+  it('reads a date field as the end of that day, and nothing else as no date', () => {
+    const at = new Date(endOfDayISO('2027-12-09'));
+    expect([at.getFullYear(), at.getMonth(), at.getDate(), at.getHours()]).toEqual([2027, 11, 9, 23]);
+    expect(endOfDayISO('')).toBe('');
+    expect(endOfDayISO('next year')).toBe('');
   });
 });

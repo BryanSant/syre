@@ -29,7 +29,7 @@ func TestAPIKeyAccountShowsSpend(t *testing.T) {
 		}
 	}
 	put("api", "api_key")
-	put("token", "setup_token")
+	put("token", "long_lived_token")
 	now := time.Now().UTC()
 	for chatID, c := range map[string]struct {
 		worker string

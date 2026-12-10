@@ -726,7 +726,7 @@ func TestClaudeProbeLoggedOut(t *testing.T) {
 func TestClaudeParseAuth(t *testing.T) {
 	now := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	a := claudeParseAuth([]byte(`{"loggedIn":true,"authMethod":"oauth_token","loginExpiresAt":null}`), 0, Account{Env: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "x"}}, now)
-	if a.State != protocol.AuthOK || a.Method != "setup_token" || a.ExpiresAt != nil {
+	if a.State != protocol.AuthOK || a.Method != "long_lived_token" || a.ExpiresAt != nil {
 		t.Fatalf("setup token = %+v", a)
 	}
 	a = claudeParseAuth([]byte(`{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"2026-11-23T05:00:00.000Z"}`), 0, Account{}, now)

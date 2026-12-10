@@ -343,7 +343,7 @@ export type AuthState = 'ok' | 'logged_out' | 'expiring' | 'unknown';
 /** Where an account's model list came from (ModelsSource in Go). */
 export type ModelsSource = 'discovered' | 'fallback';
 /** How an account signs in (AuthMethod in Go). */
-export type AuthMethod = 'oauth' | 'setup_token' | 'api_key';
+export type AuthMethod = 'oauth' | 'long_lived_token' | 'api_key';
 
 export interface AgentAccount {
   id: string;

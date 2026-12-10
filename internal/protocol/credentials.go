@@ -24,10 +24,35 @@ type CredentialLease struct {
 type SubscriptionAuthType string
 
 const (
-	SubscriptionAuthOAuthBundle SubscriptionAuthType = "oauth_bundle" // a CLI's browser sign-in files
-	SubscriptionAuthDeviceFlow  SubscriptionAuthType = "device_flow"  // a device-code sign-in
-	SubscriptionAuthAPIKey      SubscriptionAuthType = "api_key"      // a provider API key
+	// SubscriptionAuthOAuthBundle is a CLI's own sign-in: its files, refreshed as they
+	// expire, billed to the account's plan.
+	SubscriptionAuthOAuthBundle SubscriptionAuthType = "oauth_bundle"
+	// SubscriptionAuthLongLivedToken is one token billed to the account's plan that
+	// cannot be refreshed: it works until its fixed end or until it is revoked
+	// (`claude setup-token`, a GitHub token for Copilot).
+	SubscriptionAuthLongLivedToken SubscriptionAuthType = "long_lived_token"
+	// SubscriptionAuthAPIKey is a provider API key, billed per token.
+	SubscriptionAuthAPIKey SubscriptionAuthType = "api_key"
 )
+
+// SubscriptionBilling is what a subscription's use is charged to.
+type SubscriptionBilling string
+
+const (
+	SubscriptionBillingPlan    SubscriptionBilling = "plan"    // the account's subscription plan and its usage windows
+	SubscriptionBillingMetered SubscriptionBilling = "metered" // per token
+)
+
+// Billing is what use of a subscription that signs in as t is charged to.
+func (t SubscriptionAuthType) Billing() SubscriptionBilling {
+	switch t {
+	case SubscriptionAuthAPIKey:
+		return SubscriptionBillingMetered
+	case SubscriptionAuthOAuthBundle, SubscriptionAuthLongLivedToken:
+		return SubscriptionBillingPlan
+	}
+	return SubscriptionBillingPlan
+}
 
 // SubscriptionStatus is whether a subscription can be leased.
 type SubscriptionStatus string
@@ -42,19 +67,23 @@ const (
 // SubscriptionMeta is the browser/API-safe view of a subscription.
 // It intentionally excludes all secret material.
 type SubscriptionMeta struct {
-	ID                 string               `json:"id"`
-	Name               string               `json:"name"`
-	Provider           string               `json:"provider"`
-	AuthType           SubscriptionAuthType `json:"auth_type"`
-	ExpiresAt          *time.Time           `json:"expires_at,omitempty"`
-	RefreshSupported   bool                 `json:"refresh_supported"`
-	Status             SubscriptionStatus   `json:"status"`
-	CooldownUntil      *time.Time           `json:"cooldown_until,omitempty"`
-	CooldownReason     string               `json:"cooldown_reason,omitempty"`
-	MaxConcurrentSlots int                  `json:"max_concurrent_slots"`
-	ActiveSlots        int                  `json:"active_slots"`
-	CreatedAt          time.Time            `json:"created_at"`
-	UpdatedAt          time.Time            `json:"updated_at"`
+	ID               string               `json:"id"`
+	Name             string               `json:"name"`
+	Provider         string               `json:"provider"`
+	AuthType         SubscriptionAuthType `json:"auth_type"`
+	Billing          SubscriptionBilling  `json:"billing"`
+	ExpiresAt        *time.Time           `json:"expires_at,omitempty"`
+	RefreshSupported bool                 `json:"refresh_supported"`
+	// ExpiresSoon: the sign-in cannot be refreshed and ends within the warning time (or
+	// has ended), so a person has to replace it.
+	ExpiresSoon        bool               `json:"expires_soon,omitzero"`
+	Status             SubscriptionStatus `json:"status"`
+	CooldownUntil      *time.Time         `json:"cooldown_until,omitempty"`
+	CooldownReason     string             `json:"cooldown_reason,omitempty"`
+	MaxConcurrentSlots int                `json:"max_concurrent_slots"`
+	ActiveSlots        int                `json:"active_slots"`
+	CreatedAt          time.Time          `json:"created_at"`
+	UpdatedAt          time.Time          `json:"updated_at"`
 }
 
 // Subscription harvest & onboarding callback messages (worker <-> hub).

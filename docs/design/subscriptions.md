@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     id TEXT PRIMARY KEY,                  -- "sub_<uuid>", assigned before the bundle is sealed; never changes
     name TEXT NOT NULL UNIQUE,            -- Human-readable label, e.g., "claude-personal"
     provider TEXT NOT NULL,               -- "claude" | "codex" | "copilot" | "grok" | "agy" | "muse" | "opencode" | "kiro" | "pi"
-    auth_type TEXT NOT NULL,              -- "oauth_bundle" | "device_flow" | "api_key"
+    auth_type TEXT NOT NULL,              -- "oauth_bundle" | "long_lived_token" | "api_key"
     encrypted_payload TEXT NOT NULL,      -- secrets.Box value sealed for this row's id (see below) of JSON CredentialBundle
     expires_at TEXT,                      -- RFC3339 access token expiration (NULL for static API keys)
     refresh_supported INTEGER NOT NULL DEFAULT 0,

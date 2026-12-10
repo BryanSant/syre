@@ -7,6 +7,8 @@ import {
   type SubscriptionProviderId,
   type SubscriptionStatus,
   SUBSCRIPTION_PROVIDERS,
+  authTypeLabel,
+  expiryText,
 } from '../../core/models/subscription.models';
 import { Icon } from '../../shared/Icon';
 import { UsageRing } from '../../shared/UsageRing';
@@ -59,7 +61,7 @@ export function SubscriptionsView() {
   const [editing, setEditing] = createSignal<string | null>(null);
   const [editName, setEditName] = createSignal('');
   const [editSlots, setEditSlots] = createSignal(2);
-  const [editApiKey, setEditApiKey] = createSignal('');
+  const [editSecret, setEditSecret] = createSignal('');
   /** The subscription whose Remove asks to be confirmed. */
   const [confirmRemove, setConfirmRemove] = createSignal<string | null>(null);
 
@@ -106,7 +108,7 @@ export function SubscriptionsView() {
     setEditing(p.id);
     setEditName(p.name);
     setEditSlots(p.max_concurrent_slots);
-    setEditApiKey('');
+    setEditSecret('');
   }
 
   function toggleEdit(p: SubscriptionMeta): void {
@@ -124,7 +126,7 @@ export function SubscriptionsView() {
     const req = {
       name: name !== p.name ? name : undefined,
       max_concurrent_slots: slots !== p.max_concurrent_slots ? slots : undefined,
-      api_key: editApiKey().trim() || undefined,
+      secret: editSecret().trim() || undefined,
     };
     await act(async () => {
       await app.subscriptions.update(p.id, req);
@@ -219,8 +221,22 @@ export function SubscriptionsView() {
                           <div class="truncate fs-13 font-medium text-[var(--sy-text)]">{p().name}</div>
                           <div class="fs-11.5 text-[var(--sy-text-muted)]">
                             {agentLabel(p().provider)}
-                            {p().auth_type === 'api_key' ? ' · API key' : ''}
+                            {authTypeLabel(p().auth_type) ? ` · ${authTypeLabel(p().auth_type)}` : ''}
                           </div>
+                          <Show when={expiryText(p(), new Date())}>
+                            {(text) => (
+                              <div
+                                class={[
+                                  'fs-11.5',
+                                  p().expires_soon ? 'text-[var(--sy-amber)] font-medium' : 'text-[var(--sy-text-muted)]',
+                                ]}
+                                data-testid="subscription-expiry"
+                              >
+                                {text()}
+                                {p().expires_soon ? ': replace the token (Edit)' : ''}
+                              </div>
+                            )}
+                          </Show>
                         </div>
                       </div>
                       <span
@@ -245,6 +261,11 @@ export function SubscriptionsView() {
                                   <UsageRing percent={usedPercent(account()!) ?? 0} tone={health()} size={12} />
                                 </Show>
                                 <span class="truncate">{text()}</span>
+                                <Show when={p().auth_type === 'long_lived_token'}>
+                                  <span class="shrink-0 text-[var(--sy-text-muted)]" data-testid="subscription-usage-source">
+                                    from recent chats
+                                  </span>
+                                </Show>
                               </>
                             )}
                           </Show>
@@ -254,7 +275,7 @@ export function SubscriptionsView() {
                         {p().active_slots}/{p().max_concurrent_slots} running
                       </div>
                       <div class="flex items-center gap-1.5 ml-auto">
-                        <Show when={p().auth_type !== 'api_key'}>
+                        <Show when={p().auth_type === 'oauth_bundle'}>
                           <button
                             type="button"
                             class={[
@@ -337,16 +358,16 @@ export function SubscriptionsView() {
                             onInput={(e) => setEditSlots(Number(e.currentTarget.value) || 1)}
                           />
                         </label>
-                        <Show when={p().auth_type === 'api_key'}>
+                        <Show when={p().auth_type !== 'oauth_bundle'}>
                           <label class="space-y-1">
-                            <span class="fs-11 text-[var(--sy-text-muted)]">New API key (optional)</span>
+                            <span class="fs-11 text-[var(--sy-text-muted)]">New token or API key (optional)</span>
                             <input
                               class="sy-field w-full font-mono-ide"
                               type="password"
                               autocomplete="off"
-                              name="sub_edit_api_key"
-                              value={editApiKey()}
-                              onInput={(e) => setEditApiKey(e.currentTarget.value)}
+                              name="sub_edit_secret"
+                              value={editSecret()}
+                              onInput={(e) => setEditSecret(e.currentTarget.value)}
                             />
                           </label>
                         </Show>

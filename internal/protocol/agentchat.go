@@ -863,9 +863,9 @@ const (
 type AuthMethod string
 
 const (
-	AuthOAuth      AuthMethod = "oauth"       // a subscription login in the browser
-	AuthSetupToken AuthMethod = "setup_token" // a long-lived token (claude setup-token)
-	AuthAPIKey     AuthMethod = "api_key"     // an API key: pay per token
+	AuthOAuth          AuthMethod = "oauth"            // a subscription login in the browser
+	AuthLongLivedToken AuthMethod = "long_lived_token" // a long-lived token (claude setup-token)
+	AuthAPIKey         AuthMethod = "api_key"          // an API key: pay per token
 )
 
 // ModelsSource is where an account's model list came from (AgentAccount.ModelsSource).

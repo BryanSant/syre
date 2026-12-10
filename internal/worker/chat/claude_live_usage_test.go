@@ -66,7 +66,7 @@ func TestClaudeLiveTokenUsage(t *testing.T) {
 		names = append(names, fmt.Sprintf("%s=%.0f%% seen %s", w.Window, w.UsedPercent, seen))
 	}
 	t.Logf("after: method=%s windows=%v note=%q", after.Auth.Method, names, after.UsageNote)
-	if before.Auth.Method == "setup_token" {
+	if before.Auth.Method == "long_lived_token" {
 		if len(after.Usage) < 2 {
 			t.Fatalf("token account shows %d windows after a turn", len(after.Usage))
 		}

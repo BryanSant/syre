@@ -36,12 +36,12 @@ func TestClaudeAuthModes(t *testing.T) {
 		plan    string
 	}{
 		{"auth_status_oauth.json", nil, "oauth", "max"},
-		{"auth_status_token.json", map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-fake"}, "setup_token", ""},
+		{"auth_status_token.json", map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-fake"}, "long_lived_token", ""},
 		{"auth_status_apikey.json", map[string]string{"ANTHROPIC_API_KEY": "sk-ant-api03-fake"}, "api_key", ""},
 		// An API key put in the token variable is billed per token.
 		{"auth_status_token.json", map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-api03-fake"}, "api_key", ""},
 		// A token account whose CLI reports something odd is still a subscription.
-		{"auth_status_apikey.json", map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-fake"}, "setup_token", ""},
+		{"auth_status_apikey.json", map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-fake"}, "long_lived_token", ""},
 	} {
 		acct := Account{ID: "a", Env: c.env}
 		a := claudeParseAuth(readModeFixture(t, c.fixture), 0, acct, now)

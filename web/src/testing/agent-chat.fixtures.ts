@@ -88,7 +88,7 @@ export function claude2Account(over: Partial<AgentAccount> = {}): AgentAccount {
     id: 'claude2',
     label: 'Claude 2',
     is_default: false,
-    auth: { state: 'ok', method: 'setup_token' },
+    auth: { state: 'ok', method: 'long_lived_token' },
     // The user's real situation: weekly window exhausted.
     usage: [
       { window: 'five_hour', used_percent: 12, resets_at: '2026-11-23T23:40:00Z', state: 'ok' },

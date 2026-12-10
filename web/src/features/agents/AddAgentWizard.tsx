@@ -5,6 +5,8 @@ import {
   SIGN_IN_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
   type SubscriptionProviderId,
+  authTypeLabel,
+  expiryText,
 } from '../../core/models/subscription.models';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
@@ -13,6 +15,7 @@ import {
   type SignInWay,
   freshSubscriptionName,
   installedOn,
+  endOfDayISO,
   subscriptionHealth,
 } from './add-agent-logic';
 import { errorText } from '../../shared/error-text';
@@ -34,7 +37,7 @@ function agentLabel(id: SubscriptionProviderId): string {
 /**
  * The Add Agent wizard: pick an agent and a machine; Syre installs the agent's CLI there
  * with its official installer when it's missing; sign in with a subscription (the agent's
- * own sign-in, run by syred) or paste an API key; then wait until a machine reports the
+ * own sign-in, run by syred) or paste a long-lived token or an API key; then wait until a machine reports the
  * new subscription signed in, when it is in every agent picker.
  */
 export default function AddAgentWizard(props: { onClose: () => void }) {
@@ -48,7 +51,8 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
   const [install, setInstall] = createSignal<AgentInstallStatus | null>(null);
   const [way, setWay] = createSignal<SignInWay>('sign_in');
   const [name, setName] = createSignal('');
-  const [apiKey, setApiKey] = createSignal('');
+  const [secret, setSecret] = createSignal('');
+  const [expires, setExpires] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
   /** The subscription the wizard added (or found), checked in the last step. */
@@ -60,6 +64,7 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
   const canSignIn = createMemo(() => SIGN_IN_SUBSCRIPTION_PROVIDERS.some((p) => p.id === agent()));
   const existing = createMemo(() => app.subscriptions.list().filter((s) => s.provider === agent()));
   const account = createMemo(() => app.agentAccounts.accounts().find((a) => a.id === subId()));
+  const added = createMemo(() => app.subscriptions.list().find((x) => x.id === subId()));
   const health = createMemo(() => subscriptionHealth(account()));
   // The sign-in dialog opens over the wizard's place, not on top of it.
   const signingIn = createMemo(() => app.relogin.request() !== null);
@@ -96,7 +101,7 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
 
   function toSignIn(): void {
     setError('');
-    setWay(canSignIn() ? 'sign_in' : 'api_key');
+    setWay(canSignIn() ? 'sign_in' : 'secret');
     setName(freshSubscriptionName(agentLabel(agent()), machine()?.name ?? '', app.subscriptions.list()));
     setStep('sign_in');
   }
@@ -147,18 +152,24 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
     });
   }
 
-  async function saveKey(): Promise<void> {
+  async function saveSecret(): Promise<void> {
     setError('');
     const n = name().trim();
-    const key = apiKey().trim();
-    if (!n || !key) {
-      setError('A name and an API key are both needed.');
+    const value = secret().trim();
+    if (!n || !value) {
+      setError('A name and a token or an API key are both needed.');
       return;
     }
     setBusy(true);
     try {
-      const created = await app.subscriptions.create({ name: n, provider: agent(), auth_type: 'api_key', api_key: key });
-      setApiKey('');
+      const created = await app.subscriptions.create({
+        name: n,
+        provider: agent(),
+        secret: value,
+        expires_at: endOfDayISO(expires()) || undefined,
+      });
+      setSecret('');
+      setExpires('');
       setSubId(created.id);
       setStep('check');
     } catch (err) {
@@ -340,11 +351,11 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
               </Show>
               <button
                 type="button"
-                class={['sy-btn sy-btn-sm sy-btn-soft', { '!bg-[var(--sy-blue-soft)] !text-[var(--sy-blue)]': way() === 'api_key' }]}
-                aria-pressed={way() === 'api_key' ? 'true' : 'false'}
-                onClick={() => setWay('api_key')}
+                class={['sy-btn sy-btn-sm sy-btn-soft', { '!bg-[var(--sy-blue-soft)] !text-[var(--sy-blue)]': way() === 'secret' }]}
+                aria-pressed={way() === 'secret' ? 'true' : 'false'}
+                onClick={() => setWay('secret')}
               >
-                Use an API key
+                Paste a token or an API key
               </button>
             </div>
             <label class="block space-y-1">
@@ -358,7 +369,7 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
               />
             </label>
             <Show
-              when={way() === 'api_key'}
+              when={way() === 'secret'}
               fallback={
                 <div class="flex items-center justify-between gap-2">
                   <span class="fs-11.5 text-[var(--sy-text-secondary)]">
@@ -372,23 +383,45 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
               }
             >
               <label class="block space-y-1">
-                <span class="fs-11 text-[var(--sy-text-muted)]">API key (encrypted at rest; never shown again)</span>
+                <span class="fs-11 text-[var(--sy-text-muted)]">
+                  Long-lived token or API key (encrypted at rest; never shown again)
+                </span>
                 <input
                   class="sy-field w-full font-mono-ide"
                   type="password"
                   autocomplete="off"
-                  name="add_agent_api_key"
-                  value={apiKey()}
-                  onInput={(e) => setApiKey(e.currentTarget.value)}
+                  name="add_agent_secret"
+                  value={secret()}
+                  onInput={(e) => setSecret(e.currentTarget.value)}
+                />
+              </label>
+              <p class="m-0 fs-11.5 text-[var(--sy-text-secondary)]">
+                Syre tells which it is. A long-lived token runs on the account&apos;s plan; an API key is billed per
+                token. Every machine can use it after.
+              </p>
+              <label class="block space-y-1">
+                <span class="fs-11 text-[var(--sy-text-muted)]">
+                  Expires on (optional)
+                  <Show when={agent() === 'claude'}>
+                    {' '}
+                    A <code>claude setup-token</code> token lasts a year: leave this empty for one made today.
+                  </Show>
+                </span>
+                <input
+                  class="sy-field"
+                  type="date"
+                  name="add_agent_expires"
+                  value={expires()}
+                  onInput={(e) => setExpires(e.currentTarget.value)}
                 />
               </label>
               <div class="flex justify-end">
                 <button
                   type="button"
                   class="sy-btn sy-btn-primary fs-12"
-                  data-testid="add-agent-save-key"
+                  data-testid="add-agent-save-secret"
                   disabled={busy()}
-                  onClick={() => void saveKey()}
+                  onClick={() => void saveSecret()}
                 >
                   {busy() ? 'Saving…' : 'Save'}
                 </button>
@@ -406,6 +439,13 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
                   {account()?.label ?? agentLabel(agent())} works
                   {account()?.auth?.email ? ` (${account()?.auth?.email})` : ''}. It&apos;s in the agent picker.
                 </p>
+                <Show when={added() && authTypeLabel(added()!.auth_type)}>
+                  <p class="m-0 fs-12 text-[var(--sy-text-secondary)]" data-testid="add-agent-kind">
+                    {authTypeLabel(added()!.auth_type)}
+                    {added()!.billing === 'metered' ? ', billed per token' : ", on the account's plan"}
+                    {expiryText(added()!, new Date()) ? `. ${expiryText(added()!, new Date())}.` : '.'}
+                  </p>
+                </Show>
               </Match>
               <Match when={health() === 'signed_out'}>
                 <div role="alert" class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] text-[var(--sy-red)] px-3 py-2 fs-12">

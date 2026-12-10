@@ -84,7 +84,7 @@ describe('agent usage helpers', () => {
 describe('billing (SYR-BA6HV)', () => {
   it('labels the three Claude modes; a token account is never API billing', () => {
     expect(billingLabel({ plan: 'max', auth: { state: 'ok', method: 'oauth' } })).toBe('Max');
-    expect(billingLabel({ plan: '', auth: { state: 'ok', method: 'setup_token' } })).toBe('Subscription (long-lived token)');
+    expect(billingLabel({ plan: '', auth: { state: 'ok', method: 'long_lived_token' } })).toBe('Subscription (long-lived token)');
     expect(billingLabel({ auth: { state: 'ok', method: 'api_key' } })).toBe('API billing');
     expect(billingLabel({ auth: { state: 'ok', method: 'oauth' } })).toBe('');
   });

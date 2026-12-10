@@ -1,5 +1,12 @@
 export type SubscriptionProviderId = 'claude' | 'codex' | 'copilot' | 'grok' | 'agy' | 'muse' | 'opencode' | 'kiro' | 'pi';
-export type SubscriptionAuthType = 'oauth_bundle' | 'device_flow' | 'api_key';
+/**
+ * How a subscription signs in: the agent's own sign-in (refreshed as it expires), a
+ * long-lived token on the account's plan (`claude setup-token`; never refreshed, it ends
+ * on a fixed day), or an API key (billed per token).
+ */
+export type SubscriptionAuthType = 'oauth_bundle' | 'long_lived_token' | 'api_key';
+/** What a subscription's use is charged to: the account's plan, or per token. */
+export type SubscriptionBilling = 'plan' | 'metered';
 export type SubscriptionStatus = 'active' | 'cooling_down' | 'expired' | 'disabled';
 
 export interface SubscriptionProviderInfo {
@@ -43,8 +50,11 @@ export interface SubscriptionMeta {
   name: string;
   provider: SubscriptionProviderId;
   auth_type: SubscriptionAuthType;
+  billing: SubscriptionBilling;
   expires_at?: string;
   refresh_supported: boolean;
+  /** The sign-in cannot be refreshed and ends within 30 days (or has ended). */
+  expires_soon?: boolean;
   status: SubscriptionStatus;
   cooldown_until?: string;
   cooldown_reason?: string;
@@ -57,8 +67,10 @@ export interface SubscriptionMeta {
 export interface CreateSubscriptionRequest {
   name: string;
   provider: SubscriptionProviderId;
-  auth_type?: SubscriptionAuthType;
-  api_key?: string;
+  /** A long-lived token or an API key, as the provider gave it: the hub tells which. */
+  secret: string;
+  /** When the secret ends (a token made before today); unset: the hub's own answer. */
+  expires_at?: string;
   max_concurrent_slots?: number;
 }
 
@@ -67,7 +79,9 @@ export interface UpdateSubscriptionRequest {
   status?: SubscriptionStatus;
   clear_cooldown?: boolean;
   max_concurrent_slots?: number;
-  api_key?: string;
+  /** Replaces the sign-in with a long-lived token or an API key. */
+  secret?: string;
+  expires_at?: string;
 }
 
 export interface ImportSubscriptionRequest {
@@ -75,4 +89,30 @@ export interface ImportSubscriptionRequest {
   provider: SubscriptionProviderId;
   name: string;
   max_concurrent_slots?: number;
+}
+
+/** How the subscription signs in, in a few words ('' for the agent's own sign-in). */
+export function authTypeLabel(t: SubscriptionAuthType): string {
+  switch (t) {
+    case 'oauth_bundle':
+      return '';
+    case 'long_lived_token':
+      return 'Long-lived token';
+    case 'api_key':
+      return 'API key';
+  }
+}
+
+/**
+ * When a sign-in that nothing refreshes ends: "Expires Dec 9, 2027", "Expires in 12 days"
+ * once the hub says it is soon, "Expired" after ('' for one that is refreshed or has no end).
+ */
+export function expiryText(s: Pick<SubscriptionMeta, 'expires_at' | 'refresh_supported' | 'expires_soon'>, now: Date): string {
+  if (s.refresh_supported || !s.expires_at) return '';
+  const at = new Date(s.expires_at);
+  if (isNaN(at.getTime())) return '';
+  const days = Math.ceil((at.getTime() - now.getTime()) / 86_400_000);
+  if (days <= 0) return 'Expired';
+  if (s.expires_soon) return days === 1 ? 'Expires tomorrow' : `Expires in ${days} days`;
+  return `Expires ${at.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
 }
