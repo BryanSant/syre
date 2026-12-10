@@ -280,7 +280,7 @@ func (c *composition) buildDelivery() {
 	c.deploys = deploy.New(deploy.Deps{
 		Store: deploysql.New(c.db, c.outbox), Projects: coreProjects{c.h}, Machines: coreMachines{c.h}, Artifacts: c.pipes, Checks: forgeChecks{c.h},
 		Registries: c.pulls, Fleet: c.h.dispatch, Manifests: c.manifests, WorkDir: gitOpsWorkDir(c.cc.hubDir), Secrets: boxSealer{c.h, secrets.SecretSet}, Audit: hubAudit{c.h},
-		Updates: browserUpdates{c.h}, Events: c.bus, Logger: c.h.logger,
+		Updates: browserUpdates{c.h}, Events: c.bus, Background: hubBackground{c.h}, Logger: c.h.logger,
 	})
 	c.pins.Add("releases", c.deploys)
 	c.incs = incident.New(incident.Deps{

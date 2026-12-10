@@ -119,7 +119,17 @@ type Deps struct {
 	Updates Updates
 	// Events is kicked after a change put an event in the outbox.
 	Events *events.Bus
-	Logger *slog.Logger
+	// Background runs the answers to targets' credential requests (minting asks other
+	// services) on the hub's lifetime: the hub's shutdown cancels them and waits for them.
+	Background Background
+	Logger     *slog.Logger
+}
+
+// Background runs work on the hub's lifetime.
+type Background interface {
+	// Go runs fn on a goroutine the hub waits for, with the hub's lifetime context; it
+	// reports false (and does not run fn) once the hub is shutting down.
+	Go(fn func(ctx context.Context)) bool
 }
 
 // Service is the deploy domain's contract: the REST handler (deployhttp), the
@@ -139,6 +149,7 @@ type Service struct {
 	audit      Audit
 	updates    Updates
 	bus        *events.Bus
+	bg         Background
 	logger     *slog.Logger
 
 	// mu serializes changes to a deploy's state (two targets' results arriving at once).
@@ -157,7 +168,7 @@ type Service struct {
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, checks: d.Checks, registries: d.Registries, fleet: d.Fleet,
 		manifests: d.Manifests, workDir: d.WorkDir, http: d.HTTP,
-		secrets: d.Secrets, audit: d.Audit, updates: d.Updates, bus: d.Events, logger: cmp.Or(d.Logger, slog.Default()),
+		secrets: d.Secrets, audit: d.Audit, updates: d.Updates, bus: d.Events, bg: d.Background, logger: cmp.Or(d.Logger, slog.Default()),
 		active: map[string]map[string]bool{}, gitopsKick: make(chan struct{}, 1)}
 	d.Fleet.AddQueue(s)
 	d.Fleet.Handle(protocol.MsgDeployStatus, s.onStatus)

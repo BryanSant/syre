@@ -36,10 +36,7 @@ func (s *Service) onCredential(ctx context.Context, from fleet.Link, env protoco
 		s.logger.Warn("decode deploy.credential failed", "machine", from.Machine, "err", err)
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), credentialTimeout)
-		defer cancel()
-		out := s.pullCredential(ctx, from.Machine, req)
+	answer := func(ctx context.Context, out protocol.DeployCredential) {
 		out.ID = req.ID
 		if out.Error != "" {
 			s.logger.Warn("refused a target's registry credential", "machine", from.Machine, "deploy", req.DeployID, "image", req.Reference, "err", out.Error)
@@ -47,7 +44,15 @@ func (s *Service) onCredential(ctx context.Context, from fleet.Link, env protoco
 		if err := s.fleet.Reply(ctx, from, protocol.MsgDeployCredentialResult, out); err != nil {
 			s.logger.Warn("answer deploy.credential failed", "machine", from.Machine, "err", err)
 		}
-	}()
+	}
+	started := s.bg.Go(func(hub context.Context) {
+		ctx, cancel := context.WithTimeout(hub, credentialTimeout)
+		defer cancel()
+		answer(ctx, s.pullCredential(ctx, from.Machine, req))
+	})
+	if !started {
+		answer(ctx, protocol.DeployCredential{Error: "the hub is shutting down"})
+	}
 }
 
 // pullCredential is the answer to req from machine.

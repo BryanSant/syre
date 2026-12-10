@@ -30,16 +30,33 @@ import (
 
 type fakeProjects struct{ repos []deploy.Repo }
 
-// fakeRegistries mints a pull token per reference asked.
+// fakeRegistries mints a pull token per reference asked. With entered set, a mint says
+// it began on entered and then waits for its ctx to end (minting that hangs).
 type fakeRegistries struct {
-	mu    sync.Mutex
-	asked []string
+	mu      sync.Mutex
+	asked   []string
+	entered chan struct{}
+	running int
 }
 
-func (r *fakeRegistries) PullCredential(_ context.Context, reference string) (oci.Credential, time.Time, bool, error) {
+func (r *fakeRegistries) PullCredential(ctx context.Context, reference string) (oci.Credential, time.Time, bool, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.asked = append(r.asked, reference)
+	entered := r.entered
+	if entered != nil {
+		r.running++
+	}
+	r.mu.Unlock()
+	if entered != nil {
+		defer func() {
+			r.mu.Lock()
+			r.running--
+			r.mu.Unlock()
+		}()
+		entered <- struct{}{}
+		<-ctx.Done()
+		return oci.Credential{}, time.Time{}, false, ctx.Err()
+	}
 	if strings.HasPrefix(reference, "docker.io/") {
 		return oci.Credential{}, time.Time{}, false, nil
 	}
@@ -165,6 +182,7 @@ func (c *fakeChecks) set(sha string, st deploy.ExternalCheck) {
 
 type world struct {
 	svc    *deploy.Service
+	bg     *group
 	checks *fakeChecks
 	regs   *fakeRegistries
 	fleet  *fleettest.Fleet
@@ -195,7 +213,8 @@ func newWorldWith(t *testing.T, more func(*deploy.Deps)) *world {
 	w := &world{fleet: ff, bus: bus, db: db, arts: fakeArtifacts{}, got: map[string][]any{},
 		checks: &fakeChecks{state: map[string]deploy.ExternalCheck{}, errs: map[string]error{}}}
 	w.regs = &fakeRegistries{}
-	deps := deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus, Checks: w.checks, Registries: w.regs,
+	w.bg = newGroup(t)
+	deps := deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus, Checks: w.checks, Registries: w.regs, Background: w.bg,
 		Projects: fakeProjects{repos: []deploy.Repo{{ID: "repo-api", Name: "api"}, {ID: "repo-web", Name: "web"}, {ID: "repo-k8s", Name: "manifests"}}},
 		Machines: fakeMachines{}, Artifacts: w.arts, Secrets: fakeSealer{}}
 	if more != nil {
@@ -1053,6 +1072,79 @@ func TestReleaseGateOnExternalChecks(t *testing.T) {
 // applying that release (only it) gets a pull credential for it on asking.
 func TestExternalImageInAComposeService(t *testing.T) {
 	w := newWorld(t)
+	deployID, dbRef, dbDigest := applyExternalImage(t, w)
+	ask := func(machine, deployID, ref string) protocol.DeployCredential {
+		t.Helper()
+		w.fleet.Deliver(t, machine, protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: "q1", DeployID: deployID, Reference: ref})
+		return w.credentialAnswer(t, machine)
+	}
+	if c := ask("m-dev", deployID, dbRef); c.ID != "q1" || c.Token != "pull-token" || c.Error != "" || c.ExpiresAt.IsZero() {
+		t.Fatalf("credential %v", c)
+	}
+	if c := ask("m-serve", deployID, dbRef); c.Error == "" || c.Token != "" {
+		t.Fatalf("another machine got %v", c)
+	}
+	if c := ask("m-dev", deployID, "ghcr.io/acme/other@"+dbDigest); !strings.Contains(c.Error, "pins no external image") {
+		t.Fatalf("an image the release does not pin: %v", c)
+	}
+	if got := fmt.Sprintf("%v %+v %#v", protocol.DeployCredential{Token: "pull-token"}, protocol.DeployCredential{Password: "pw"}, protocol.DeployCredential{Token: "pull-token"}); strings.Contains(got, "pull-token") || strings.Contains(got, "pw") {
+		t.Fatalf("a printed credential shows its secret: %s", got)
+	}
+}
+
+// credentialAnswer waits for the one deploy.credential answer sent, to machine.
+func (w *world) credentialAnswer(t *testing.T, machine string) protocol.DeployCredential {
+	t.Helper()
+	var got []fleettest.Sent
+	deadline := time.Now().Add(5 * time.Second)
+	for len(got) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		got = w.fleet.TakeType(protocol.MsgDeployCredentialResult)
+	}
+	if len(got) != 1 || got[0].Machine != machine {
+		t.Fatalf("answers %+v", got)
+	}
+	return got[0].Payload.(protocol.DeployCredential)
+}
+
+// The hub's shutdown cancels a credential still being minted for a target and waits for
+// it, before the hub closes the database; a target asking during the shutdown is told so.
+func TestShutdownWaitsForACredentialsMinting(t *testing.T) {
+	w := newWorld(t)
+	deployID, dbRef, _ := applyExternalImage(t, w)
+	w.regs.mu.Lock()
+	w.regs.entered = make(chan struct{}, 2)
+	w.regs.mu.Unlock()
+	w.fleet.Deliver(t, "m-dev", protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: "q1", DeployID: deployID, Reference: dbRef})
+	select {
+	case <-w.regs.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the minting never started")
+	}
+	w.bg.close()
+	w.regs.mu.Lock()
+	running := w.regs.running
+	w.regs.mu.Unlock()
+	if running != 0 {
+		t.Fatalf("%d mintings still run after the shutdown", running)
+	}
+	w.fleet.TakeType(protocol.MsgDeployCredentialResult) // the canceled minting's answer, if the link took it
+
+	w.fleet.Deliver(t, "m-dev", protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: "q2", DeployID: deployID, Reference: dbRef})
+	if c := w.credentialAnswer(t, "m-dev"); c.ID != "q2" || !strings.Contains(c.Error, "shutting down") {
+		t.Fatalf("a request during the shutdown was answered %v", c)
+	}
+	select {
+	case <-w.regs.entered:
+		t.Fatal("a request during the shutdown was minted")
+	default:
+	}
+}
+
+// applyExternalImage makes a release whose compose service pins an external image and
+// sends it to m-dev: the deploy's id, the image's reference and its digest.
+func applyExternalImage(t *testing.T, w *world) (deployID, ref, digest string) {
+	t.Helper()
 	ctx := context.Background()
 	setUp(t, w)
 	t0 := time.Now().UTC()
@@ -1092,30 +1184,45 @@ func TestExternalImageInAComposeService(t *testing.T) {
 	if !ok {
 		t.Fatal("no deploy.apply")
 	}
-	ask := func(machine, deployID, ref string) protocol.DeployCredential {
-		t.Helper()
-		w.fleet.Deliver(t, machine, protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: "q1", DeployID: deployID, Reference: ref})
-		var got []fleettest.Sent
-		deadline := time.Now().Add(5 * time.Second)
-		for len(got) == 0 && time.Now().Before(deadline) {
-			time.Sleep(5 * time.Millisecond)
-			got = w.fleet.TakeType(protocol.MsgDeployCredentialResult)
-		}
-		if len(got) != 1 || got[0].Machine != machine {
-			t.Fatalf("answers %+v", got)
-		}
-		return got[0].Payload.(protocol.DeployCredential)
+	return a.DeployID, dbRef, dbDigest
+}
+
+// group is the hub's background group in small: Go runs fn on a goroutine with the
+// group's context; close (the test's cleanup, before the database closes) cancels that
+// context and waits for every fn, and Go refuses from then on.
+type group struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	closed bool
+}
+
+func newGroup(t *testing.T) *group {
+	ctx, cancel := context.WithCancel(context.Background())
+	g := &group{ctx: ctx, cancel: cancel}
+	t.Cleanup(g.close)
+	return g
+}
+
+func (g *group) Go(fn func(ctx context.Context)) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return false
 	}
-	if c := ask("m-dev", a.DeployID, dbRef); c.ID != "q1" || c.Token != "pull-token" || c.Error != "" || c.ExpiresAt.IsZero() {
-		t.Fatalf("credential %v", c)
-	}
-	if c := ask("m-serve", a.DeployID, dbRef); c.Error == "" || c.Token != "" {
-		t.Fatalf("another machine got %v", c)
-	}
-	if c := ask("m-dev", a.DeployID, "ghcr.io/acme/other@"+dbDigest); !strings.Contains(c.Error, "pins no external image") {
-		t.Fatalf("an image the release does not pin: %v", c)
-	}
-	if got := fmt.Sprintf("%v %+v %#v", protocol.DeployCredential{Token: "pull-token"}, protocol.DeployCredential{Password: "pw"}, protocol.DeployCredential{Token: "pull-token"}); strings.Contains(got, "pull-token") || strings.Contains(got, "pw") {
-		t.Fatalf("a printed credential shows its secret: %s", got)
-	}
+	g.wg.Add(1)
+	go func() {
+		defer g.wg.Done()
+		fn(g.ctx)
+	}()
+	return true
+}
+
+func (g *group) close() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+	g.cancel()
+	g.wg.Wait()
 }
