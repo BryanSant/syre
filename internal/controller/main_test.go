@@ -99,6 +99,11 @@ func TestMain(m *testing.M) {
 	os.Setenv("HOME", dir+"/home")
 	os.Setenv("USERPROFILE", dir+"/home")
 	os.Unsetenv("XDG_CONFIG_HOME")
+	// The throwaway home hides the developer's global git config; the machine's system
+	// config goes too (Git for Windows ships core.autocrlf=true there), so the git the
+	// hub and syreds run reads only what a test sets.
+	os.Unsetenv("GIT_CONFIG_GLOBAL")
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	// Servers built from the default config (relative "syre.db") would otherwise
 	// create syre-secret.key in the package directory.
 	key := make([]byte, 32)
