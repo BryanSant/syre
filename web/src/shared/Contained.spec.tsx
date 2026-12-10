@@ -33,4 +33,47 @@ describe('Contained', () => {
     expect(screen.queryByTestId('contained-error')).toBeNull();
     unmount();
   });
+
+  it('says what failed in plain words and keeps the error text behind Details', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = createAppContainer({ hostWindow: null });
+    function Fragile(): never {
+      throw new RangeError('Invalid array length');
+    }
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <Contained name="The Work view">
+          <Fragile />
+        </Contained>
+      </AppContext>
+    ));
+    const details = screen.getByTestId('contained-error-details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details).toHaveTextContent('Invalid array length');
+    expect(details.querySelector('summary')).toHaveTextContent('Details');
+    unmount();
+  });
+
+  it('gives no error text in a one-line notice, and is a list item where its parent is a list', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = createAppContainer({ hostWindow: null });
+    function Fragile(): never {
+      throw new Error('bad row');
+    }
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <ul>
+          <Contained name="This item" inline as="li">
+            <Fragile />
+          </Contained>
+          <li>next row</li>
+        </ul>
+      </AppContext>
+    ));
+    const notice = screen.getByTestId('contained-error');
+    expect(notice.parentElement?.tagName).toBe('LI');
+    expect(notice).not.toHaveTextContent('bad row');
+    expect(screen.getByText('next row')).toBeInTheDocument();
+    unmount();
+  });
 });

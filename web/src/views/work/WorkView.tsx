@@ -17,6 +17,7 @@ import { routeSid } from '../../core/routing/sid-links';
 import type { WorkItem } from '../../core/state/work-logic';
 import { ChatView, type ChatViewHandle } from '../../features/chat/ChatView';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
+import { Contained } from '../../shared/Contained';
 import { displayId } from '../../shared/DisplayId';
 import { pathParts } from '../../shared/file-path/path-display';
 import type { FileViewRequest } from '../../shared/file-viewer/file-view-model';
@@ -682,12 +683,16 @@ export function WorkView() {
             style={{ width: `${leftWidth()}px` }}
             aria-label="Work Queue"
           >
-            <QueueRail
-              class="flex-1"
-              activeId={activeId() === ORCHESTRATOR ? app.orchestrator.activeSessionId() : activeId()}
-              onOpen={(it) => select(it.id)}
-            />
-            <QueueFleetMeters />
+            <Contained name="The work queue">
+              <QueueRail
+                class="flex-1"
+                activeId={activeId() === ORCHESTRATOR ? app.orchestrator.activeSessionId() : activeId()}
+                onOpen={(it) => select(it.id)}
+              />
+            </Contained>
+            <Contained name="The fleet meters" inline>
+              <QueueFleetMeters />
+            </Contained>
           </aside>
         </Show>
 
@@ -1101,7 +1106,9 @@ export function WorkView() {
               onResizeEnd={() => app.ui.persistPanelWidths()}
               onReset={() => app.ui.resetPanelWidth('work', 'right')}
             />
-            <DecisionsRail class="flex-1" />
+            <Contained name="The decisions">
+              <DecisionsRail class="flex-1" />
+            </Contained>
           </aside>
         </Show>
       </div>

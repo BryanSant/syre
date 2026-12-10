@@ -3,6 +3,8 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"math"
+	"math/rand/v2"
 	"net/http"
 	"testing"
 	"time"
@@ -285,4 +287,72 @@ func TestMetersAgentsAboveTheMachinesUsage(t *testing.T) {
 	if cpu.Agents != 4 || cpu.Other != 0 || cpu.Agents+cpu.Other > cpu.Total {
 		t.Fatalf("cpu meter: %+v, want agents 4 (all of the 25%% of 16 threads in use), other 0", cpu)
 	}
+}
+
+// Whatever a machine reports, each meter the hub publishes is drawable: every amount is a
+// number that is not negative, the usage and what is held back each fit in the total, and
+// the limit lies on the meter. The samples are deliberately inconsistent (agents above
+// the machine's usage, more used than there is, more free disk than disk).
+func TestMetersAreDrawableForAnyReport(t *testing.T) {
+	t.Parallel()
+	policies := []protocol.MachinePolicy{
+		{},
+		{Admission: protocol.AdmissionLimits, ReserveCPU: 4, MaxLoadAvg: 14, MinFreeRAMMB: 2000, ReserveRAMMB: 6000},
+		{Admission: protocol.AdmissionLimits, ReserveCPU: 64, MinFreeRAMMB: 1 << 20, ReserveRAMMB: 1 << 20},
+	}
+	for pi, pol := range policies {
+		for _, os := range []string{"linux", "windows", "darwin"} {
+			cs := newChatServer(t)
+			w := meterBox(t, cs, os, pol)
+			rng := rand.New(rand.NewPCG(uint64(pi), uint64(len(os))))
+			for i := range 400 {
+				m := &protocol.WorkerMetrics{
+					CPUPercent: rng.Float64()*260 - 30, LoadAvg: rng.Float64()*80 - 5,
+					MemTotalMB: 32768, MemUsedMB: rng.Uint64N(70000),
+					DiskTotalGB: rng.Uint64N(600), DiskFreeGB: rng.Uint64N(900),
+				}
+				if i%7 == 0 {
+					m.CPUPercent = math.NaN()
+				}
+				if i%3 != 0 {
+					m.Load = &protocol.MachineLoad{AgentCPUPercent: rng.Float64()*4000 - 200, AgentRSSMB: rng.Uint64N(90000)}
+				}
+				if i%2 == 0 {
+					syre := rng.Uint64N(900 * 1024)
+					m.SyreDiskMB = &syre
+				}
+				setMetrics(cs, m)
+				mm := cs.h.machineMeters(context.Background(), w)
+				for name, rm := range map[string]fleetapi.ResourceMeter{"cpu": mm.CPU, "memory": mm.Memory, "disk": mm.Disk} {
+					if why := undrawable(rm); why != "" {
+						t.Fatalf("%s, policy %d, %s meter: %s\nmeter %+v\nreport %+v load %+v", os, pi, name, why, rm, *m, m.Load)
+					}
+				}
+			}
+		}
+	}
+}
+
+// undrawable says what is wrong with rm's amounts ("" when it can be drawn).
+func undrawable(rm fleetapi.ResourceMeter) string {
+	amounts := map[string]float64{"total": rm.Total, "agents": rm.Agents, "other": rm.Other, "held_back": rm.HeldBack, "room": rm.Room}
+	if rm.Limit != nil {
+		amounts["limit"] = *rm.Limit
+	}
+	for k, v := range amounts {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return k + " is negative or not a number"
+		}
+	}
+	// One rounding step of slack: each amount is rounded on its own.
+	const slack = 0.2
+	switch {
+	case rm.Agents+rm.Other > rm.Total+slack:
+		return "the usage is more than the total"
+	case rm.HeldBack > rm.Total+slack:
+		return "what is held back is more than the total"
+	case rm.Limit != nil && *rm.Limit > rm.Total+slack:
+		return "the limit is past the total"
+	}
+	return ""
 }

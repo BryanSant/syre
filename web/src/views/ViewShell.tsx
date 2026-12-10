@@ -6,6 +6,7 @@ import { fromTextField } from '../core/state/questions-logic';
 import { PauseEverything, PausedBanner, shortWhen } from '../features/control/PauseEverything';
 import { UpdateBanner } from '../features/update/UpdateBanner';
 import { ariaShortcut, isApplePlatform, shortcutLabel } from '../layout/hotkey.service';
+import { Contained } from '../shared/Contained';
 import { Icon } from '../shared/Icon';
 import { Tooltip } from '../shared/Tooltip';
 import { usePhoneSignal } from './media';
@@ -466,7 +467,9 @@ export function ViewShell(props: ViewShellProps) {
         </div>
       </div>
 
-      <FleetStrip />
+      <Contained name="The fleet strip" inline>
+        <FleetStrip />
+      </Contained>
     </div>
   );
 }

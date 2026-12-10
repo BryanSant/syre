@@ -13,6 +13,7 @@ import {
   roomText,
   usedPercent,
 } from './machine-meters';
+import { Contained } from './Contained';
 import { type PopoverPlacement, SyPopover } from './Popover';
 import { Tooltip } from './Tooltip';
 import './MachineMeters.css';
@@ -182,7 +183,7 @@ function CompactRows(props: { meters: Meters | null | undefined; brief?: boolean
  * admission limit: new work starts only while usage stays left of it. Every number comes
  * from the hub (Go machine_meters.go), computed from the admission gate's own inputs.
  */
-export function MachineMeters(props: MachineMetersProps) {
+function Meters(props: MachineMetersProps) {
   const interactive = () => props.interactive ?? true;
   // The hover card would sit on top of the tap card: it stays shut while that is open.
   const [cardOpen, setCardOpen] = createSignal(false);
@@ -237,5 +238,17 @@ export function MachineMeters(props: MachineMetersProps) {
         </Show>
       </div>
     </Show>
+  );
+}
+
+/**
+ * A machine's meters, in their own boundary: a meter that cannot be drawn says so in its
+ * place, and the row, card or view it sits in keeps working.
+ */
+export function MachineMeters(props: MachineMetersProps) {
+  return (
+    <Contained name="These meters" inline>
+      <Meters {...props} />
+    </Contained>
   );
 }

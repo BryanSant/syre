@@ -52,6 +52,7 @@ import {
   queuedLabel,
   shownLineKeys,
 } from './queue-logic';
+import { Contained } from '../../shared/Contained';
 import './QueueRail.css';
 
 const ScoreboardDialog = lazy(() => import('./ScoreboardDialog'));
@@ -218,7 +219,7 @@ function QueueChildrenTree(props: { lines: readonly StoryLine[]; ctx: LineContex
   );
 }
 
-function QueueChildLine(props: { line: StoryLine; ctx: LineContext }) {
+function QueueChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
   const children = () => props.line.children ?? [];
   const collapsed = () => props.ctx.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
@@ -350,7 +351,7 @@ function QueueChildLine(props: { line: StoryLine; ctx: LineContext }) {
   );
 }
 
-function QueueLine(props: { line: StoryLine; ctx: TopLineContext }) {
+function QueueLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
   const isActive = () =>
     props.ctx.activeId() === props.line.id && !props.ctx.focusedSub(props.line.id);
   // The machine's load ticks every few seconds; the tooltip changes only when its words do.
@@ -464,6 +465,23 @@ function QueueLine(props: { line: StoryLine; ctx: TopLineContext }) {
       </div>
       <LineChildren line={props.line} collapsed={collapsed()} ctx={props.ctx} />
     </>
+  );
+}
+
+/** A queue line in its own boundary: one that cannot be drawn does not take the queue with it. */
+function QueueLine(props: { line: StoryLine; ctx: TopLineContext }) {
+  return (
+    <Contained name="This item" inline as="li">
+      <QueueLineBody {...props} />
+    </Contained>
+  );
+}
+
+function QueueChildLine(props: { line: StoryLine; ctx: LineContext }) {
+  return (
+    <Contained name="This item" inline as="li">
+      <QueueChildLineBody {...props} />
+    </Contained>
   );
 }
 

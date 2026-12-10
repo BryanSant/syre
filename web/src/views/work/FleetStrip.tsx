@@ -3,6 +3,7 @@ import { useApp } from '../../core/app-context';
 import { type WorkItem, countWorkerSlots, machineLoadLabel } from '../../core/state/work-logic';
 import { FooterUsage } from '../../layout/FooterUsage';
 import { LoadAvatar } from '../../shared/ActivitySpinner';
+import { Contained } from '../../shared/Contained';
 import { Icon } from '../../shared/Icon';
 import { metersSummary } from '../../shared/machine-meters';
 import { MachineMeters } from '../../shared/MachineMeters';
@@ -219,7 +220,9 @@ export function FleetStrip() {
         </Show>
 
         <span class="flex-1" />
-        <FooterUsage />
+        <Contained name="Usage" inline>
+          <FooterUsage />
+        </Contained>
       </footer>
     </div>
   );

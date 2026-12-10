@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
-import { describe, expect, it } from 'vitest';
+import type { JSX } from '@solidjs/web';
+import { describe, expect, it, vi } from 'vitest';
+import { AppContext, createAppContainer } from '../core/app-context';
 import type { MachineMeters as Meters, ResourceMeter } from '../core/models/syre.models';
 import { MachineMeters } from './MachineMeters';
 import {
@@ -51,6 +53,12 @@ const disk: ResourceMeter = {
   room: 1119232,
 };
 const meters: Meters = { cpu, memory, disk };
+
+/** Renders ui inside an app, which the meters' error boundary reads. */
+function inApp(ui: () => JSX.Element) {
+  const app = createAppContainer({ hostWindow: null });
+  return render(() => <AppContext value={app}>{ui()}</AppContext>);
+}
 
 describe('machine meter logic', () => {
   it('splits 20 cells in order: agents, other, free, held back', () => {
@@ -137,7 +145,7 @@ describe('machine meter logic', () => {
 
 describe('MachineMeters', () => {
   it('draws full meters with labels, room, the limit tick and a visible legend', () => {
-    const { unmount } = render(() => <MachineMeters variant="full" meters={meters} />);
+    const { unmount } = inApp(() => <MachineMeters variant="full" meters={meters} />);
     const mem = screen.getByTestId('meter-memory');
     expect(mem).toHaveAttribute('role', 'img');
     expect(mem).toHaveAttribute('aria-label', meterCard('memory', memory));
@@ -153,10 +161,10 @@ describe('MachineMeters', () => {
   });
 
   it('names unsplit usage in the legend only while a meter shows it', () => {
-    const first = render(() => <MachineMeters variant="full" meters={meters} />);
+    const first = inApp(() => <MachineMeters variant="full" meters={meters} />);
     expect(screen.getByTestId('meter-legend-unsplit')).toHaveTextContent("Syre's share not measured yet");
     first.unmount();
-    const split = render(() => (
+    const split = inApp(() => (
       <MachineMeters variant="full" meters={{ ...meters, disk: { ...disk, state: 'ok', agents: 1024 } }} />
     ));
     expect(screen.queryByTestId('meter-legend-unsplit')).toBeNull();
@@ -164,7 +172,7 @@ describe('MachineMeters', () => {
   });
 
   it('opens the card on tap', () => {
-    const { unmount } = render(() => <MachineMeters variant="full" meters={meters} />);
+    const { unmount } = inApp(() => <MachineMeters variant="full" meters={meters} />);
     fireEvent.click(screen.getByTestId('meter-cpu-trigger'));
     flush();
     expect(screen.getByTestId('meter-cpu-card')).toHaveTextContent('Room for new work: 4.8 threads.');
@@ -172,7 +180,7 @@ describe('MachineMeters', () => {
   });
 
   it('draws compact meters with short labels, and no-data meters', () => {
-    const { unmount } = render(() => (
+    const { unmount } = inApp(() => (
       <MachineMeters variant="compact" interactive={false} meters={{ ...meters, cpu: { ...cpu, state: 'no_data' } }} />
     ));
     const root = screen.getByTestId('machine-meters');
@@ -181,5 +189,27 @@ describe('MachineMeters', () => {
     expect(screen.getByTestId('meter-cpu').querySelectorAll('[data-cell="none"]')).toHaveLength(20);
     expect(screen.queryByTestId('meter-cpu-limit')).toBeNull();
     unmount();
+  });
+
+  it('a meter that cannot be drawn says so in its place and leaves the rest of the page', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = createAppContainer({ hostWindow: null });
+    // A resource that is not an object at all: reading it throws inside the meter.
+    const broken = { cpu, memory, disk: { ...disk, state: { toString: null } } } as unknown as Meters;
+    Object.defineProperty(broken, 'memory', {
+      get: () => {
+        throw new Error('bad meter');
+      },
+    });
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <MachineMeters meters={broken} variant="full" />
+        <p>the rest of the row</p>
+      </AppContext>
+    ));
+    expect(screen.getByTestId('contained-error')).toHaveTextContent("These meters hit an error and can't be shown.");
+    expect(screen.getByText('the rest of the row')).toBeInTheDocument();
+    unmount();
+    vi.restoreAllMocks();
   });
 });

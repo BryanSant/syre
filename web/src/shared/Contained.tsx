@@ -7,15 +7,19 @@ import { errorText } from './error-text';
 interface ContainedProps {
   /** What failed, for the message ("The Plan view", "This dialog", "This message"). */
   name: string;
-  /** A one-line notice (transcript rows) instead of a block. */
+  /** A one-line notice (transcript rows, list rows, a footer's part) instead of a block. */
   inline?: boolean;
+  /** The notice's element when its parent takes only list items. */
+  as?: 'li';
   children: JSX.Element;
 }
 
 /**
  * An error boundary around one part of the app (a view, a dialog, a transcript row), so a
  * render error there blanks only that part: the rest keeps working, and Retry renders it
- * again. A lazy chunk of an older build (the hub was upgraded) reloads into the new one.
+ * again. The notice says what failed in plain words; the error's own text, which is for
+ * whoever fixes it, sits behind Details (and in the console). A lazy chunk of an older
+ * build (the hub was upgraded) reloads into the new one.
  */
 export function Contained(props: ContainedProps) {
   const app = useApp();
@@ -26,7 +30,7 @@ export function Contained(props: ContainedProps) {
         if (isChunkLoadError(e)) queueMicrotask(() => app.appUpdate.chunkFailed());
         console.error(`${props.name} failed to render`, e);
         const message = errorText(e, String(e));
-        return (
+        const notice = (
           <div
             role="alert"
             data-testid="contained-error"
@@ -38,14 +42,18 @@ export function Contained(props: ContainedProps) {
             ]}
           >
             <span>{props.name} hit an error and can't be shown.</span>
-            <Show when={!props.inline && message}>
-              <span class="fs-11.5 text-[var(--sy-text-muted)] break-words">{message}</span>
-            </Show>
             <button type="button" class="sy-btn sy-btn-sm" onClick={reset}>
               Retry
             </button>
+            <Show when={!props.inline && message}>
+              <details class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="contained-error-details">
+                <summary class="cursor-pointer select-none">Details</summary>
+                <span class="break-words">{message}</span>
+              </details>
+            </Show>
           </div>
         );
+        return props.as === 'li' ? <li class="list-none">{notice}</li> : notice;
       }}
     >
       {props.children}
