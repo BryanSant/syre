@@ -72,8 +72,8 @@ func New(svc *question.Service, refs ids.Resolver, a Audit) *Handler {
 	h := &Handler{svc: svc, refs: refs, audit: a, mux: http.NewServeMux()}
 	for i, fn := range []http.HandlerFunc{
 		h.list, h.decisions, h.metrics, h.getSettings, h.putSettings,
-		h.byRef(h.get), h.byRef(h.answer), h.byRef(h.revert), h.byRef(h.askAbout), h.byRef(h.delegate),
-		h.byRef(h.accept), h.byRef(h.hold), h.byRef(h.resume), h.byRef(h.snooze), h.byRef(h.dismiss),
+		hubapi.ByRef(h.refs, ids.Question, h.get), hubapi.ByRef(h.refs, ids.Question, h.answer), hubapi.ByRef(h.refs, ids.Question, h.revert), hubapi.ByRef(h.refs, ids.Question, h.askAbout), hubapi.ByRef(h.refs, ids.Question, h.delegate),
+		hubapi.ByRef(h.refs, ids.Question, h.accept), hubapi.ByRef(h.refs, ids.Question, h.hold), hubapi.ByRef(h.refs, ids.Question, h.resume), hubapi.ByRef(h.refs, ids.Question, h.snooze), hubapi.ByRef(h.refs, ids.Question, h.dismiss),
 	} {
 		h.mux.HandleFunc(routes[i].Pattern, fn)
 	}
@@ -84,26 +84,6 @@ func New(svc *question.Service, refs ids.Resolver, a Audit) *Handler {
 func (h *Handler) Routes() []hubapi.Route { return routes }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
-
-// byRef replaces the {id} path value with the id of the question it names (an id or a
-// sid); a ref that names nothing is left for the handler's own lookup to report.
-func (h *Handler) byRef(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if ref := strings.TrimSpace(r.PathValue("id")); ref != "" {
-			id, err := h.refs.ResolveID(r.Context(), ids.Question, ref)
-			switch {
-			case err == nil:
-				r.SetPathValue("id", id)
-			case errors.Is(err, store.ErrAmbiguousRef):
-				hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-				return
-			default:
-				r.SetPathValue("id", ref) // the handler's own lookup reports it
-			}
-		}
-		next(w, r)
-	}
-}
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

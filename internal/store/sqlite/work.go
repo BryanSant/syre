@@ -1815,5 +1815,5 @@ func (s *SQLiteStore) oneIssueByRef(ctx context.Context, ref, query string, args
 	case 1:
 		return found[0], nil
 	}
-	return store.Issue{}, fmt.Errorf("%w: %q names more than one issue (external IDs are unique per project only); use the issue's Syre ID", store.ErrAmbiguousRef, ref)
+	return store.Issue{}, fmt.Errorf("%w: %q names more than one issue (external IDs are unique per project only); use the issue's Syre ID", ids.ErrAmbiguousRef, ref)
 }

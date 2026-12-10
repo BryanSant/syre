@@ -29,7 +29,7 @@ func (refs) ResolveID(_ context.Context, _ ids.Kind, ref string) (string, error)
 	case "m-1":
 		return machineID, nil
 	case "amb":
-		return "", fmt.Errorf("%q: %w", ref, store.ErrAmbiguousRef)
+		return "", fmt.Errorf("%q: %w", ref, ids.ErrAmbiguousRef)
 	}
 	return "", store.ErrNotFound
 }

@@ -22,7 +22,7 @@ func (refs) ResolveID(_ context.Context, _ ids.Kind, ref string) (string, error)
 	case "t-1":
 		return "task-1", nil
 	case "amb":
-		return "", fmt.Errorf("%q: %w", ref, store.ErrAmbiguousRef)
+		return "", fmt.Errorf("%q: %w", ref, ids.ErrAmbiguousRef)
 	}
 	return "", store.ErrNotFound
 }

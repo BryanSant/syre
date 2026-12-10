@@ -21,9 +21,6 @@ var (
 	ErrCycle = errors.New("dependency cycle detected")
 	// ErrDuplicate is returned when a unique constraint (e.g. repo remote_url per project) is violated.
 	ErrDuplicate = errors.New("duplicate record")
-	// ErrAmbiguousRef is returned when a reference names more than one record (an issue's
-	// external ID is unique per project only).
-	ErrAmbiguousRef = errors.New("ambiguous reference")
 )
 
 // IssueKind is an issue's kind (ka vocabulary: containers initiative/epic + work issue

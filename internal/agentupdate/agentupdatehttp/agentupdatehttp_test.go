@@ -18,7 +18,7 @@ type refs struct{}
 
 func (refs) ResolveID(_ context.Context, _ ids.Kind, ref string) (string, error) {
 	if ref == "amb" {
-		return "", fmt.Errorf("%q: %w", ref, store.ErrAmbiguousRef)
+		return "", fmt.Errorf("%q: %w", ref, ids.ErrAmbiguousRef)
 	}
 	return "", store.ErrNotFound
 }

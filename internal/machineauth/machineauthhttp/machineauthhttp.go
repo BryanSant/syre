@@ -25,7 +25,6 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/machineauth"
-	"github.com/BryanSant/syre/internal/store"
 )
 
 // Hub is the hub's addresses a join code names.
@@ -64,7 +63,7 @@ func New(svc *machineauth.Service, refs ids.Resolver, hub Hub) *Handler {
 	} {
 		fn := rt.fn
 		if rt.kind != "" {
-			fn = h.byRef(rt.kind, fn)
+			fn = hubapi.ByRef(h.refs, rt.kind, fn)
 		}
 		h.mux.HandleFunc(rt.pattern, fn)
 		h.routes = append(h.routes, hubapi.Route{Pattern: rt.pattern, Access: rt.access})
@@ -77,27 +76,6 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 // ServeHTTP serves one of the routes.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
-
-// byRef resolves the {id} path value (an id or sid) of kind to its id before next: an
-// ambiguous ref is a 409, and a ref that matches nothing is left for next's own lookup
-// to report.
-func (h *Handler) byRef(kind ids.Kind, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if ref := strings.TrimSpace(r.PathValue("id")); ref != "" {
-			id, err := h.refs.ResolveID(r.Context(), kind, ref)
-			switch {
-			case err == nil:
-				r.SetPathValue("id", id)
-			case errors.Is(err, store.ErrAmbiguousRef):
-				hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-				return
-			default:
-				r.SetPathValue("id", ref) // the handler's own lookup reports it
-			}
-		}
-		next(w, r)
-	}
-}
 
 // join serves POST /api/machines/join: a throttled client is told when to try again
 // before its body is read.

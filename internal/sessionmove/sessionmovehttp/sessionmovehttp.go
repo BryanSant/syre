@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -47,7 +46,7 @@ func New(svc *sessionmove.Service, tasks Tasks, refs ids.Resolver) *Handler {
 		{"POST /api/tasks/{id}/migrate", ids.Task, h.migrate},
 		{"POST /api/chats/{id}/switch-machine", ids.Chat, h.switchMachine},
 	} {
-		h.mux.HandleFunc(rt.pattern, h.byRef(rt.kind, rt.fn))
+		h.mux.HandleFunc(rt.pattern, hubapi.ByRef(h.refs, rt.kind, rt.fn))
 		h.routes = append(h.routes, hubapi.Route{Pattern: rt.pattern, Access: hubapi.Person})
 	}
 	return h
@@ -58,27 +57,6 @@ func (h *Handler) Routes() []hubapi.Route { return h.routes }
 
 // ServeHTTP serves one of the routes.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
-
-// byRef resolves the {id} path value (an id or sid) of kind to its id before next: an
-// ambiguous ref is a 409, and a ref that matches nothing is left for next's own lookup
-// to report.
-func (h *Handler) byRef(kind ids.Kind, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if ref := strings.TrimSpace(r.PathValue("id")); ref != "" {
-			id, err := h.refs.ResolveID(r.Context(), kind, ref)
-			switch {
-			case err == nil:
-				r.SetPathValue("id", id)
-			case errors.Is(err, store.ErrAmbiguousRef):
-				hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-				return
-			default:
-				r.SetPathValue("id", ref) // the handler's own lookup reports it
-			}
-		}
-		next(w, r)
-	}
-}
 
 // migrate serves POST /api/tasks/{id}/migrate.
 func (h *Handler) migrate(w http.ResponseWriter, r *http.Request) {

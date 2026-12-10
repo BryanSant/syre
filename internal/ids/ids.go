@@ -23,6 +23,7 @@ package ids
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -233,6 +234,10 @@ func lowEntropy(s string) bool {
 	}
 	return up || down
 }
+
+// ErrAmbiguousRef is a Resolver's error when ref names more than one record (an
+// issue's external ID is unique per project only).
+var ErrAmbiguousRef = errors.New("ambiguous reference")
 
 // Resolver finds the id of a kind's record named by ref (its id or its sid);
 // store.Store is one.

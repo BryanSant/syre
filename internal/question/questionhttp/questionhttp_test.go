@@ -10,14 +10,13 @@ import (
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/question"
-	"github.com/BryanSant/syre/internal/store"
 )
 
 // refs finds every ref ambiguous.
 type refs struct{}
 
 func (refs) ResolveID(_ context.Context, _ ids.Kind, ref string) (string, error) {
-	return "", fmt.Errorf("%q: %w", ref, store.ErrAmbiguousRef)
+	return "", fmt.Errorf("%q: %w", ref, ids.ErrAmbiguousRef)
 }
 
 // Every route is a person's, and an ambiguous {id} is a 409 before the queue is asked.

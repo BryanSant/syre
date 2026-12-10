@@ -110,7 +110,7 @@ func writeWorkError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, store.ErrCycle), errors.Is(err, store.ErrDuplicate), errors.Is(err, store.ErrAmbiguousRef):
+	case errors.Is(err, store.ErrCycle), errors.Is(err, store.ErrDuplicate), errors.Is(err, ids.ErrAmbiguousRef):
 		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, store.ErrInvalidWork), errors.Is(err, store.ErrProtectedDefault):
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

@@ -12,7 +12,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -108,6 +110,28 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // WriteError writes {"error": msg} with status.
 func WriteError(w http.ResponseWriter, status int, msg string) {
 	WriteJSON(w, status, map[string]string{"error": msg})
+}
+
+// ByRef resolves the {id} path value of a route naming kind (an id, a sid or, for an
+// issue, a slug) to its id before calling next. A ref that names more than one record
+// (an external ID used in two projects) is a 409 that says so, never a guess; a ref that
+// names nothing is left as given for next's own lookup to report as not found.
+func ByRef(refs ids.Resolver, kind ids.Kind, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ref := strings.TrimSpace(r.PathValue("id")); ref != "" {
+			id, err := refs.ResolveID(r.Context(), kind, ref)
+			switch {
+			case err == nil:
+				r.SetPathValue("id", id)
+			case errors.Is(err, ids.ErrAmbiguousRef):
+				WriteError(w, http.StatusConflict, err.Error())
+				return
+			default:
+				r.SetPathValue("id", ref)
+			}
+		}
+		next(w, r)
+	}
 }
 
 // DecodeJSON reads the request body as one JSON value into v; false (answered) when it
