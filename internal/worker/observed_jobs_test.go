@@ -711,3 +711,26 @@ func TestObservedHydrateRecoversTitleAfterRestart(t *testing.T) {
 		})
 	}
 }
+
+// A session with no title and no prompt (nobody typed into it; another session wrote
+// to it) is titled by the agent's own name for it, until a prompt or a title comes.
+func TestObservedSessionNameTitlesUntilAPromptOrTitle(t *testing.T) {
+	now := time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC)
+	st := &observedState{}
+	st.applySession(observe.Session{Agent: "claude", ID: "s1", Name: "ka-7e"})
+	if st.p.Title != "ka-7e" || !st.named || st.titled {
+		t.Fatalf("after the name: title %q named %v titled %v", st.p.Title, st.named, st.titled)
+	}
+	st.applyEvent(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: "fix the upload test"}, now)
+	if st.p.Title != "fix the upload test" || st.named {
+		t.Fatalf("after a prompt: title %q named %v", st.p.Title, st.named)
+	}
+	st.applySession(observe.Session{Agent: "claude", ID: "s1", Name: "ka-7e"})
+	if st.p.Title != "fix the upload test" {
+		t.Fatalf("the name replaced the prompt: %q", st.p.Title)
+	}
+	st.applyEvent(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: "Upload test fix"}, now)
+	if st.p.Title != "Upload test fix" || !st.titled {
+		t.Fatalf("after a title: %q titled %v", st.p.Title, st.titled)
+	}
+}

@@ -38,6 +38,10 @@ type Session struct {
 	// workspace.yaml); "" when unknown. A change is reported even when the transcript
 	// did not grow.
 	Title string
+	// Name is the agent's own short name for the session when it gives one (claude's
+	// "ka-7e"); "" when it gives none. It titles a session that has no title and no
+	// prompt yet: one nobody typed into, or one only another session wrote to.
+	Name string
 	// Size and ModTime are the transcript's, from discovery: the registry reads a
 	// session again only when either changed.
 	Size    int64

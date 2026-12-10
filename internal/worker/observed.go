@@ -75,6 +75,7 @@ type observedState struct {
 	p         protocol.ExternalSessionPayload
 	recStatus protocol.ChatStatus // status from the records
 	titled    bool                // Title is the agent's title, not a prompt
+	named     bool                // Title is the agent's name for the session: a prompt or a title replaces it
 	live      bool                // a live process publishes the status
 	pid       int                 // its process, when known
 	ancestors []int               // parent PID chain, nearest first
@@ -322,8 +323,8 @@ func (o *observedSessions) handle(u observe.Update) {
 	if replay.continuedIn != "" && st.continuedIn == "" {
 		st.continuedIn = replay.continuedIn
 	}
-	if replay.title != "" && st.p.Title == "" {
-		st.p.Title, st.titled = replay.title, replay.titled
+	if replay.title != "" && (st.p.Title == "" || st.named) {
+		st.p.Title, st.titled, st.named = replay.title, replay.titled, false
 	}
 	st.idle.heard(u, now)
 	st.applySession(s)
@@ -366,7 +367,10 @@ func (st *observedState) applySession(s observe.Session) {
 		p.Client = s.Client
 	}
 	if title := textutil.EllipsizeBytes(textutil.FirstLine(s.Title), 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
-		p.Title, st.titled, st.hadWork = title, true, true
+		p.Title, st.titled, st.named, st.hadWork = title, true, false, true
+	}
+	if name := textutil.EllipsizeBytes(textutil.FirstLine(s.Name), 160); name != "" && (p.Title == "" || st.named) {
+		p.Title, st.named = name, true
 	}
 }
 
@@ -385,12 +389,12 @@ func (st *observedState) applyEvent(ev protocol.AgentChatEvent, now time.Time) {
 		}
 	case protocol.EventTitle:
 		if title := textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160); title != "" && !protocol.IsPlaceholderChatTitle(title) {
-			p.Title, st.titled, st.hadWork = title, true, true
+			p.Title, st.titled, st.named, st.hadWork = title, true, false, true
 		}
 	case protocol.EventUserMessage:
 		st.lastMessage, st.hadWork, st.continuedIn = "", true, ""
-		if !st.titled && (p.Title == "" || protocol.IsPlaceholderChatTitle(p.Title)) {
-			p.Title = textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160)
+		if !st.titled && (st.named || p.Title == "" || protocol.IsPlaceholderChatTitle(p.Title)) {
+			p.Title, st.named = textutil.EllipsizeBytes(textutil.FirstLine(ev.Text), 160), false
 		}
 	case protocol.EventMessage:
 		st.hadWork = true

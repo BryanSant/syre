@@ -86,6 +86,9 @@ type claudePidFile struct {
 	WaitingFor  string `json:"waitingFor"`
 	JobID       string `json:"jobId"`
 	ParkedJobID string `json:"parkedJobId"`
+	// Name is claude's own name for the session ("ka-7e"): what it shows and what
+	// other claude sessions address it by.
+	Name string `json:"name"`
 
 	ancestors []int
 }
@@ -151,7 +154,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 			switch {
 			case isLive:
 				nowLive[key] = path
-				s.PID, s.Cwd = pf.PID, pf.Cwd
+				s.PID, s.Cwd, s.Name = pf.PID, pf.Cwd, pf.Name
 				s.Status, s.Waiting = claudeLiveStatus(pf.Status), pf.WaitingFor
 				s.Ancestors = pf.ancestors
 				s.ContinuedIn = continuedTarget(id, pf)
@@ -186,6 +189,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				ID:          id,
 				PID:         pf.PID,
 				Cwd:         pf.Cwd,
+				Name:        pf.Name,
 				Status:      claudeLiveStatus(pf.Status),
 				Waiting:     pf.WaitingFor,
 				Ancestors:   pf.ancestors,

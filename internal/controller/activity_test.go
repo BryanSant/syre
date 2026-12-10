@@ -282,6 +282,8 @@ func TestExternalActivityRestsSinceLastWrite(t *testing.T) {
 	}
 	h := &Hub{}
 	a, _ := externalActivity("t1", "w1", protocol.ExternalSessionPayload{Status: protocol.ChatStatusIdle, LastWrite: wrote})
+	// Reported first by a syred that sent no last write: the date still corrects.
+	h.setActivity(protocol.SessionActivity{TaskID: "t1", WorkerID: "w1", Coarse: true, Source: protocol.ActivitySourcePassive, State: protocol.ActivityDone})
 	h.setActivity(a)
 	list := h.activityList()
 	if len(list) != 1 || !list[0].Since.Equal(wrote) {

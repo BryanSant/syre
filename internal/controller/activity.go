@@ -105,7 +105,8 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 			a.Settlement = prev.Settlement
 		}
 		if prev.State == a.State && prev.Tool == a.Tool && prev.Label == a.Label &&
-			prev.Settlement == a.Settlement && prev.TokensPerSec == a.TokensPerSec && prev.Coarse == a.Coarse && prev.SameDetail(a) {
+			prev.Settlement == a.Settlement && prev.TokensPerSec == a.TokensPerSec && prev.Coarse == a.Coarse && prev.SameDetail(a) &&
+			(a.Since.IsZero() || a.Since.Equal(prev.Since)) {
 			h.activity.mu.Unlock()
 			return
 		}
