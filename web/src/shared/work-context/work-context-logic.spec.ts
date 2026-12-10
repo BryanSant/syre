@@ -41,6 +41,7 @@ const issue = (over: Partial<Issue> = {}): Issue => ({
   status: 'ready',
   created_at: '',
   updated_at: '',
+  version: 1,
   ...over,
 });
 const worker = (id: string, name: string, checkouts: { path: string; remote_url: string }[] = [], status: WorkerStatus = 'online'): Worker => ({

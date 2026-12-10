@@ -20,6 +20,7 @@ function issue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'>): Issue {
     status: 'ready',
     created_at: '2026-11-25T00:00:00Z',
     updated_at: '2026-11-25T00:00:00Z',
+    version: 1,
     ...partial,
   };
 }

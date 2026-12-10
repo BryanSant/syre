@@ -1061,6 +1061,8 @@ export interface Issue {
   orphan_policy: string;
   created_at: string;
   updated_at: string;
+  /** Counts the row's writes; the hub writes an update only over the version it was read at. */
+  version: number;
   /** The ID part of its reference: external_id, else the primary external ref's ID, else the upper-case sid (PLAT-1043, I7QK3M; see issueLabel). */
   display_id?: string;
   /** The primary external ref (most recently synced). */
