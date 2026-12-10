@@ -301,7 +301,7 @@ func TestObservedJobsGrokSubagent(t *testing.T) {
 
 // Reproduces syred restarting mid-run while a Claude background sub-agent is still active:
 // observe.Registry resumes from its persisted byte offset (u.Carried == true) with no new
-// events, and hydrateJobs replays the session from offset 0 to recover the running
+// events, and hydrate replays the session from offset 0 to recover the running
 // sub-agent while dropping historical sub-agents that finished long ago.
 func TestObservedJobsHydrateAfterRestart(t *testing.T) {
 	dir := t.TempDir()
@@ -546,7 +546,7 @@ func TestObservedJobsHandOffToContinuedSession(t *testing.T) {
 
 // Reproduces syred restarting after Claude already continued a conversation in a
 // background session: observe.Registry has the old transcript's offset at EOF
-// (u.Carried == true, no new events), and hydrateJobs replays the file from byte 0.
+// (u.Carried == true, no new events), and hydrate replays the file from byte 0.
 // The continued-in record at the end must still hand off the old sub-agents AND
 // restore st.continuedIn so the old row doesn't resurrect zombie sub-agents.
 func TestObservedJobsHydrateContinuedSessionAfterRestart(t *testing.T) {
@@ -635,7 +635,7 @@ func (c *chunkedSource) Read(_ context.Context, _ observe.Session, offset int64)
 	return c.chunks[i], offset + 1, nil
 }
 
-// hydrateJobs must scan to EOF past 8 chunks so large transcripts (>32 MiB) never miss
+// hydrate must scan to EOF past 8 chunks so large transcripts (>32 MiB) never miss
 // job completions or continued-in records near the end of the file.
 func TestObservedJobsHydrateScansPastEightChunks(t *testing.T) {
 	now := time.Date(2026, 12, 8, 22, 0, 0, 0, time.UTC)
@@ -660,11 +660,54 @@ func TestObservedJobsHydrateScansPastEightChunks(t *testing.T) {
 		rowJobs: map[string]*rowJobs{},
 	}
 	sess := observe.Session{Agent: "claude", ID: "sess1", Path: "/fake/sess1.jsonl", Size: int64(len(chunks)), Status: protocol.ChatStatusIdle}
-	gotContinued := o.hydrateJobs(context.Background(), sess)
+	gotContinued := o.hydrate(context.Background(), sess).continuedIn
 	if gotContinued != "sess2" {
-		t.Fatalf("hydrateJobs continuedIn = %q, want sess2", gotContinued)
+		t.Fatalf("hydrate continuedIn = %q, want sess2", gotContinued)
 	}
 	if sj := o.jobs["sess1"]; sj != nil && len(sj.order) != 0 {
 		t.Fatalf("expected 0 active jobs after scanning chunk 11, got %d", len(sj.order))
+	}
+}
+
+// A session idle since before syred restarted writes nothing more: its title comes from
+// the replay of its transcript, the agent's own title before its first prompt. Without
+// it the hub lists the session as "New session N".
+func TestObservedHydrateRecoversTitleAfterRestart(t *testing.T) {
+	for _, tc := range []struct{ name, extra, want string }{
+		{"first prompt", "", "sort out the release notes"},
+		{"agent's title", `{"type":"ai-title","sessionId":"sess1","aiTitle":"Release notes tidy-up"}` + "\n", "Release notes tidy-up"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			now := time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC)
+			sessPath := filepath.Join(dir, "sess1.jsonl")
+			raw := `{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"sort out the release notes"},"uuid":"u1","timestamp":"2026-11-23T16:50:00Z","cwd":"/work/demo","sessionId":"sess1"}` + "\n" + tc.extra
+			if err := os.WriteFile(sessPath, []byte(raw), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			o := newObservedSessions(observedConfig{
+				ClaudeDirs: func() []observe.ClaudeDir { return []observe.ClaudeDir{{Dir: dir}} },
+				Now:        func() time.Time { return now },
+			}, func(protocol.ExternalSessionPayload) {})
+			info, err := os.Stat(sessPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sess := observe.Session{Agent: "claude", ID: "sess1", Path: sessPath, Size: info.Size(), ModTime: info.ModTime(), Status: protocol.ChatStatusIdle}
+			// Carried with no events: the earlier syred had read the file to its end.
+			o.handle(observe.Update{Kind: observe.UpdateEvents, Session: sess, Carried: true})
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			st := o.st[sess.Key()]
+			if st == nil {
+				t.Fatal("no state for the carried session")
+			}
+			if st.p.Title != tc.want {
+				t.Fatalf("title = %q, want %q", st.p.Title, tc.want)
+			}
+			if !st.lastWrite.Equal(info.ModTime()) {
+				t.Fatalf("lastWrite = %v, want the file's %v", st.lastWrite, info.ModTime())
+			}
+		})
 	}
 }

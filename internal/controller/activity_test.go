@@ -266,3 +266,25 @@ func TestActivitySettlementFlowsPreservesAcrossDetailAndClearsOnResume(t *testin
 		t.Fatalf("externalActivity = (%+v, %v)", ext, ok)
 	}
 }
+
+// An observed session between turns is dated from its transcript's last write, not from
+// when it was reported: one idle for weeks is not "done just now" after a restart.
+func TestExternalActivityRestsSinceLastWrite(t *testing.T) {
+	wrote := time.Now().Add(-17 * 24 * time.Hour)
+	for _, status := range []protocol.ChatStatus{protocol.ChatStatusIdle, protocol.ChatStatusReady} {
+		a, ok := externalActivity("t1", "w1", protocol.ExternalSessionPayload{Status: status, LastWrite: wrote})
+		if !ok || !a.Since.Equal(wrote) {
+			t.Fatalf("%s: since = %v (ok %v), want %v", status, a.Since, ok, wrote)
+		}
+	}
+	if a, _ := externalActivity("t1", "w1", protocol.ExternalSessionPayload{Status: protocol.ChatStatusWorking, LastWrite: wrote}); !a.Since.IsZero() {
+		t.Fatalf("working: since = %v, want unset (it began when reported)", a.Since)
+	}
+	h := &Hub{}
+	a, _ := externalActivity("t1", "w1", protocol.ExternalSessionPayload{Status: protocol.ChatStatusIdle, LastWrite: wrote})
+	h.setActivity(a)
+	list := h.activityList()
+	if len(list) != 1 || !list[0].Since.Equal(wrote) {
+		t.Fatalf("stored = %+v, want one entry since %v", list, wrote)
+	}
+}

@@ -109,7 +109,7 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 			h.activity.mu.Unlock()
 			return
 		}
-		if prev.State == a.State && prev.Tool == a.Tool && !prev.Since.IsZero() {
+		if a.Since.IsZero() && prev.State == a.State && prev.Tool == a.Tool && !prev.Since.IsZero() {
 			a.Since = prev.Since
 		}
 	}
@@ -249,6 +249,16 @@ func (h *Hub) taskStatusActivity(t store.Task) {
 
 // externalActivity is the coarse activity of an observed (user-started) session from a
 // hook or process report.
+// restingSince is since when an observed session between turns has rested: its
+// transcript's last write, so a session idle for weeks is not "done just now" each time
+// syred or the hub starts and reports it again. Zero when the report carries none.
+func restingSince(p protocol.ExternalSessionPayload, now time.Time) time.Time {
+	if p.LastWrite.IsZero() || p.LastWrite.After(now) {
+		return time.Time{}
+	}
+	return p.LastWrite.UTC()
+}
+
 func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload) (protocol.SessionActivity, bool) {
 	a := protocol.SessionActivity{TaskID: taskID, WorkerID: workerID, Coarse: true, At: time.Now().UTC()}
 	a.Source = protocol.ActivitySourcePassive
@@ -274,8 +284,10 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		}
 	case protocol.ChatStatusReady:
 		a.State, a.Label = protocol.ActivityDone, protocol.ActivityReadyLabel
+		a.Since = restingSince(p, a.At)
 	case protocol.ChatStatusIdle, protocol.ChatStatusDone:
 		a.State = protocol.ActivityDone
+		a.Since = restingSince(p, a.At)
 		a.Settlement = protocol.ExtractLastParagraph(textutil.FirstNonBlank(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
 	case protocol.ChatStatusFailed:
 		a.State, a.Label = protocol.ActivityError, p.Summary

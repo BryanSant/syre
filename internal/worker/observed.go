@@ -294,9 +294,9 @@ func (o *observedSessions) handle(u observe.Update) {
 	st := o.st[key]
 	needsHydrate := u.Kind == observe.UpdateEvents && st == nil && u.Carried && s.Live() && o.jobs[s.ID] == nil
 	o.mu.Unlock()
-	var hydratedContinuedIn string
+	var replay hydrated
 	if needsHydrate {
-		hydratedContinuedIn = o.hydrateJobs(context.Background(), s)
+		replay = o.hydrate(context.Background(), s)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -319,8 +319,11 @@ func (o *observedSessions) handle(u observe.Update) {
 		st = &observedState{conv: s.ID, hadWork: u.Carried, p: protocol.ExternalSessionPayload{Agent: s.Agent, Account: account, Source: protocol.ObservedSourceTranscript}}
 		o.st[key] = st
 	}
-	if hydratedContinuedIn != "" && st.continuedIn == "" {
-		st.continuedIn = hydratedContinuedIn
+	if replay.continuedIn != "" && st.continuedIn == "" {
+		st.continuedIn = replay.continuedIn
+	}
+	if replay.title != "" && st.p.Title == "" {
+		st.p.Title, st.titled = replay.title, replay.titled
 	}
 	st.idle.heard(u, now)
 	st.applySession(s)

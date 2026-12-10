@@ -703,6 +703,10 @@ type ExternalSessionPayload struct {
 	// by its own report is reopened on the hub only by ActivityNew. Hook and process-scan
 	// reports leave it "": it does not apply to them.
 	Activity ObservedActivity `json:"activity,omitempty"`
+	// LastWrite is when a transcript-observed session's transcript was last written: for
+	// one between turns, when its last turn ended. The hub dates an idle row from it, so
+	// the row's age is the session's and not the time syred or the hub last started.
+	LastWrite time.Time `json:"last_write,omitzero"`
 }
 
 // ObservedSource is how syred learned of an observed session (ExternalSessionPayload.Source).

@@ -215,6 +215,7 @@ func (o *observedSessions) rowReport(r ownership.Row, st *observedState, reporte
 		out.ContinuedIn = key
 	}
 	out.ChangedFiles = st.changed
+	out.LastWrite = st.lastWrite
 	out.Activity = protocol.ActivityNone
 	if switched && !fresh {
 		out.Reset = true

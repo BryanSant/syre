@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/activity"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/observe"
@@ -409,14 +410,26 @@ func readTail(path string, size, limit int64) ([]byte, error) {
 // ansiEscape matches terminal escape sequences in a shell's output.
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)`)
 
-// hydrateJobs replays s from offset 0 to EOF to rebuild any background shells and
-// sub-agents that were already running before syred restarted, and returns the
-// conversation id it continued in ("" if none or resumed since).
+// hydrated is what a replay of a session's transcript gives back to a syred that
+// started after the session did.
+type hydrated struct {
+	// continuedIn is the conversation id it continued in ("" if none or resumed since).
+	continuedIn string
+	// title is the session's title: the agent's own (titled) or else its first prompt.
+	title  string
+	titled bool
+}
+
+// hydrate replays s from offset 0 to EOF for what an earlier syred read and this one
+// did not: the background shells and sub-agents that were already running before syred
+// restarted, the conversation it continued in, and its title (a session idle since
+// before the restart writes nothing more to learn it from).
 // Must be called without o.mu held.
-func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) string {
+func (o *observedSessions) hydrate(ctx context.Context, s observe.Session) hydrated {
+	var h hydrated
 	src := o.source(s.Agent)
 	if src == nil || s.Path == "" {
-		return ""
+		return h
 	}
 	var collected []protocol.AgentChatEvent
 	var continuedIn string
@@ -438,6 +451,13 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) s
 			case protocol.EventUserMessage:
 				continuedIn = ""
 				collected = append(collected, ev)
+				if !h.titled && h.title == "" {
+					h.title = ev.Text
+				}
+			case protocol.EventTitle:
+				if strings.TrimSpace(ev.Text) != "" && !protocol.IsPlaceholderChatTitle(ev.Text) {
+					h.title, h.titled = ev.Text, true
+				}
 			case protocol.EventJob:
 				if ev.Job != nil && ev.Job.ToolCallID != "" {
 					seenIDs[ev.Job.ToolCallID] = true
@@ -460,7 +480,7 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) s
 			case protocol.EventSessionReady, protocol.EventMessage, protocol.EventMessageDelta, protocol.EventThoughtDelta,
 				protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 				protocol.EventRateLimit, protocol.EventSubagent, protocol.EventStatus, protocol.EventTurnEnd,
-				protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+				protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard,
 				protocol.EventSyreNote, protocol.EventMachineSwitched:
 			}
 		}
@@ -469,8 +489,10 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) s
 			break
 		}
 	}
+	h.continuedIn = continuedIn
+	h.title = textutil.EllipsizeBytes(textutil.FirstLine(h.title), 160)
 	if len(collected) == 0 {
-		return continuedIn
+		return h
 	}
 	now := o.now()
 	o.mu.Lock()
@@ -498,7 +520,7 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) s
 			sj.dirty = true
 		}
 	}
-	return continuedIn
+	return h
 }
 
 // NodeDetail reads one node's detail for MsgNodeDetail.

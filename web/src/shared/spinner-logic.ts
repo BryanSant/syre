@@ -269,6 +269,13 @@ export function formatElapsed(ms: number): string {
   return Number.isFinite(ms) && ms >= 30_000 ? formatDuration(ms, { coarse: true }) : '';
 }
 
+/** How long ago, for a line: '' under a minute, then "12m", "3h 5m", "17d 4h". */
+function agoText(agoMs: number): string {
+  const m = Math.max(0, Math.round(agoMs / 60_000));
+  if (!m) return '';
+  return m < 60 ? `${m}m` : formatDuration(m * 60_000, { coarse: true });
+}
+
 /**
  * What a line says when nothing more specific is known (no narration, no tool label): the
  * activity itself, instead of repeating the title. '' keeps the caller's text.
@@ -285,12 +292,12 @@ export function activityPhrase(state: SpinnerState, tps: number | undefined, lab
       return label || 'working';
     case 'idle': {
       if (label === ACTIVITY_READY_LABEL) return 'ready';
-      const m = Math.max(0, Math.round(agoMs / 60_000));
-      return m ? `idle · last turn ${m}m ago` : 'idle';
+      const ago = agoText(agoMs);
+      return ago ? `idle · last turn ${ago} ago` : 'idle';
     }
     case 'done': {
-      const m = Math.max(0, Math.round(agoMs / 60_000));
-      return `${label && label !== ACTIVITY_READY_LABEL ? `${label} · ` : ''}done ${m ? `${m}m ago` : 'just now'}`;
+      const ago = agoText(agoMs);
+      return `${label && label !== ACTIVITY_READY_LABEL ? `${label} · ` : ''}done ${ago ? `${ago} ago` : 'just now'}`;
     }
     case 'held':
       return label || 'held';
