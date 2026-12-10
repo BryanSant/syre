@@ -72,16 +72,17 @@ export function usedPercent(a: AgentAccount): number | null {
   return Math.max(0, Math.min(100, Math.round(w.used_percent ?? 0)));
 }
 
-/** Other logged-in, not-exhausted accounts of the same agent (switch suggestions). */
-export function alternativeAccounts(current: AgentAccount | null | undefined, all: AgentAccount[]): AgentAccount[] {
-  if (!current) return [];
-  return all
-    .filter((a) => a.id !== current.id && a.agent === current.agent && a.chat_supported !== false)
-    .filter((a) => {
-      const h = accountHealth(a);
-      return h !== 'logged_out' && h !== 'exhausted';
-    })
-    .sort((a, b) => (usedPercent(a) ?? 0) - (usedPercent(b) ?? 0));
+/**
+ * The account to switch to while current cannot take work, as a list (none or one): the
+ * hub names it (FleetAccount.substitute), so a page offers what a send would do.
+ */
+export function substituteAccounts(
+  current: (AgentAccount & { substitute?: string }) | null | undefined,
+  all: readonly AgentAccount[],
+): AgentAccount[] {
+  const id = current?.substitute;
+  if (!id) return [];
+  return all.filter((a) => a.id === id && a.chat_supported !== false);
 }
 
 /** "3:40 PM" today, "Tue 3:40 PM" within a week, else "Nov 30, 3:40 PM" (local time). */

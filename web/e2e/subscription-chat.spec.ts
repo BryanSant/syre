@@ -60,7 +60,8 @@ async function send(chat: Locator, text: string): Promise<void> {
   const input = chat.getByTestId('composer-input');
   await input.fill(text);
   await chat.getByTestId('send-button').click();
-  await expect(chat.getByTestId('user-bubble').filter({ hasText: text })).toBeVisible();
+  // The last one: the hub sends a message again itself when it moves the chat to another account.
+  await expect(chat.getByTestId('user-bubble').filter({ hasText: text }).last()).toBeVisible();
 }
 
 const MOCK_ACCOUNTS = ['mock', 'mock2'] as const;
@@ -73,6 +74,10 @@ const MOCK_ACCOUNTS = ['mock', 'mock2'] as const;
  * sibling to move to, the chat keeps the account it names.
  */
 async function resetMockLimits(page: Page, api: Api): Promise<void> {
+  // A turn that hit the limit left its subscription cooling down until the window resets.
+  for (const accountId of MOCK_ACCOUNTS) {
+    await api('PATCH', `/api/subscriptions/${accountId}`, { clear_cooldown: true });
+  }
   await page.goto('/work');
   for (const accountId of MOCK_ACCOUNTS) {
     const sibling = MOCK_ACCOUNTS.find((id) => id !== accountId)!;
@@ -335,73 +340,55 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     expect(box?.width ?? 999).toBeLessThanOrEqual(page.viewportSize()!.width);
   });
 
-  // Runs late on purpose: it exhausts "mock" (reset after it).
-  test('usage limit: limit card, exhausted account, switch to mock2 and continue', async ({
+  // Runs late on purpose: it exhausts both mock accounts (reset after it).
+  test('usage limit: the chat moves to the next account by itself and sends the message again', async ({
     page,
     api,
   }, testInfo) => {
-    test.skip(
-      testInfo.project.name !== 'desktop',
-      'desktop only',
-    );
+    test.skip(testInfo.project.name !== 'desktop', 'desktop only');
     const chat = await newChat(page, 'mock');
     await send(chat, 'HIT_LIMIT');
 
     // The limit card: window name plus reset time and countdown.
-    const card = chat.locator('[data-error-kind="usage_limit"]');
+    const card = chat.locator('[data-error-kind="usage_limit"]').first();
     await expect(card.getByTestId('error-title')).toContainText(/Out of 5-hour usage until \S/);
     await expect(card.getByTestId('error-reset')).toContainText(/Resets in .+ · \S/);
-    await expect(statusPill(chat)).toHaveAttribute('data-status', 'failed');
 
-    // syred folds the rate-limit event into the account's capabilities and the hub
-    // reports the account exhausted.
+    // The hub moves the chat to the next account in the order, says so, and sends the
+    // message again there: no click. (This prompt hits the limit on that account too.)
+    await expect(chat.getByText('Mock is used up. Syre moved this chat to Mock 2 and sent your message again.')).toBeVisible();
+    await expect(chat.getByTestId('user-bubble').filter({ hasText: 'HIT_LIMIT' })).toHaveCount(2);
+    await expect(chat.getByTestId('account-chip')).toContainText('Mock 2');
+    await expect(chat.locator('[data-error-kind="usage_limit"]')).toHaveCount(2);
+    await expect(statusPill(chat)).toHaveAttribute('data-status', 'failed');
+    const { sessions } = await api<{ sessions: Array<{ title: string; account_id?: string }> }>('GET', '/api/chats');
+    expect(sessions.filter((s) => s.title === 'HIT_LIMIT').map((s) => s.account_id)).toContain('mock2');
+
+    // The used-up subscription cools down until its window resets, and the hub reports
+    // the account exhausted and names where its work goes.
     await expect
       .poll(async () => {
-        const { accounts } = await api<{
-          accounts: Array<{ id: string; exhausted?: boolean }>;
-        }>('GET', '/api/agents/accounts');
-        return accounts.find((a) => a.id === 'mock')?.exhausted;
+        const [{ accounts }, { subscriptions }] = await Promise.all([
+          api<{ accounts: Array<{ id: string; exhausted?: boolean }> }>('GET', '/api/agents/accounts'),
+          api<{ subscriptions: Array<{ id: string; status: string }> }>('GET', '/api/subscriptions'),
+        ]);
+        return {
+          exhausted: accounts.find((a) => a.id === 'mock')?.exhausted,
+          status: subscriptions.find((p) => p.id === 'mock')?.status,
+        };
       })
-      .toBe(true);
+      .toEqual({ exhausted: true, status: 'cooling_down' });
 
     // The hub pushes the account change live (fleet.update agent_accounts carries the whole list).
-    const chip = chat.getByTestId('account-chip');
-    await expect(chip).toContainText('Out');
     const strip = page.getByTestId('fleet-strip');
     await expect(strip.locator('[data-usage-account="mock"] [data-exhausted="true"]')).toBeVisible();
-    await expect(strip.locator('[data-usage-account="mock"]')).toContainText('usage exhausted');
     await strip.getByTestId('footer-usage').click();
     const usage = page.getByRole('dialog', { name: 'Usage', exact: true });
     const mockRow = usage.locator('[data-account-row="mock"]');
     await expect(mockRow).toHaveAttribute('data-health', 'exhausted');
-    await expect(mockRow.getByTestId('usage-state')).toContainText(
-      /Exhausted until .+ \((5-hour|weekly)\)/,
-    );
+    await expect(mockRow.getByTestId('usage-state')).toContainText(/Exhausted until .+ \((5-hour|weekly)\)/);
     await usage.press('Escape');
     await expect(usage).toBeHidden();
-
-    // The pre-send warning says the next message moves to another account (the hub picks
-    // it) and offers one to choose now; switching works and the next turn succeeds.
-    const warning = chat.getByTestId('composer-warning');
-    await expect(warning).toContainText(/Mock is out of (5-hour|weekly) usage until/);
-    await expect(warning).toContainText('Your next message runs on another account that has usage left.');
-    await warning.getByTestId('switch-account').click();
-    await expect(chip).toContainText('Mock 2');
-    await expect(warning).toBeHidden();
-
-    await send(chat, 'continue on the second account');
-    // Any mock model streams the same reply: the chat keeps the model of the chat open
-    // before it, which an earlier test may have changed (switching accounts keeps it too).
-    await expect(
-      chat
-        .getByTestId('assistant-message')
-        .filter({ hasText: /Mock reply from mock-(smart|fast|mini): continue on the second account/ }),
-    ).toBeVisible();
-    await expect(statusPill(chat)).toHaveAttribute('data-status', 'done');
-    // The hub moved the chat itself to mock2 (not just the composer).
-    const { sessions } = await api<{ sessions: Array<{ title: string; account_id?: string }> }>('GET', '/api/chats',
-    );
-    expect(sessions.filter((s) => s.title === 'HIT_LIMIT').map((s) => s.account_id)).toContain('mock2');
   });
 
   // SYR-PYG35 regression: the chip must turn exhausted from the live push alone (no reload,
@@ -412,7 +399,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     test.skip(testInfo.project.name !== 'desktop', 'desktop only');
     const chat = await newChat(page, 'mock2');
     await send(chat, 'HIT_LIMIT');
-    await expect(chat.locator('[data-error-kind="usage_limit"]')).toBeVisible();
+    await expect(chat.locator('[data-error-kind="usage_limit"]').first()).toBeVisible();
     await expect(chat.getByTestId('account-chip')).toContainText('Out', { timeout: 5_000 });
   });
 });

@@ -514,6 +514,10 @@
         "type": "*subscription.AccountSpend",
         "optional": true
       },
+      "substitute": {
+        "type": "string",
+        "optional": true
+      },
       "updated_at": {
         "type": "time.Time"
       },

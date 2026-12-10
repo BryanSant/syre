@@ -9,7 +9,7 @@ import {
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { AgentAccount, AgentChatCreateRequest, ChatStatus } from '../../core/models/agent-chat.models';
-import { alternativeAccounts } from '../../core/models/agent-usage';
+import { substituteAccounts } from '../../core/models/agent-usage';
 import { causeLine } from '../../core/models/control.models';
 import type { ChatSession } from '../../core/models/syre.models';
 import { chatAlive, chatTitle } from '../../core/state/activity-logic';
@@ -342,7 +342,7 @@ export function ChatView(props: ChatViewProps) {
     const s = active();
     const acct = activeAccount();
     return s?.worker_id && acct
-      ? alternativeAccounts(acct, app.agentAccounts.accountsFor(s.worker_id))
+      ? substituteAccounts(acct, app.agentAccounts.accountsFor(s.worker_id))
       : [];
   });
 
@@ -491,6 +491,27 @@ export function ChatView(props: ChatViewProps) {
       const stop = app.socket.watchChat(s.id);
       void app.agentChat.open(s.id);
       return () => stop();
+    },
+  );
+
+  // The hub moved the chat to another account (its own was used up): the composer follows.
+  createEffect(
+    () => {
+      const s = active();
+      return s && isAgentChat(s) ? `${s.id}\n${s.account_id ?? ''}` : '';
+    },
+    (key, before) => {
+      const [id] = key.split('\n');
+      if (!before || before.split('\n')[0] !== id) return;
+      const s = untrack(() => active());
+      if (!s || s.account_id === untrack(() => selection().accountId)) return;
+      setSelection((sel) => ({
+        ...sel,
+        workerId: s.worker_id || sel.workerId,
+        accountId: s.account_id || '',
+        model: s.model || '',
+        effort: s.effort || '',
+      }));
     },
   );
 

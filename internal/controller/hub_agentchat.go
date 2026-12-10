@@ -154,6 +154,10 @@ type AgentAccountView struct {
 	Exhausted       bool       `json:"exhausted"`
 	ExhaustedWindow string     `json:"exhausted_window,omitempty"`
 	ExhaustedUntil  *time.Time `json:"exhausted_until,omitzero"`
+	// Substitute is the account work moves to while this one cannot take it (used up,
+	// signed out, off): the next usable one in the person's order. Empty when this one
+	// can take work, or nothing else can.
+	Substitute string `json:"substitute,omitempty"`
 	// Spend is what an API-key account's chats cost (no subscription windows; SYR-BA6HV).
 	Spend *subscription.AccountSpend `json:"spend,omitzero"`
 	// XAIManagementKey says a management key is stored for this Grok account (never the key
@@ -583,6 +587,11 @@ func (e *chatEmit) finishTurn(ctx context.Context) {
 	if ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError {
 		h.takeFollowUpsLocked(rt, chatID)
 	}
+	if e.o.FromMachine() && ev.Kind == protocol.EventError && ev.TurnID != "" && ev.Error != nil && ev.Error.Kind == protocol.ErrKindUsageLimit {
+		failed := *ev.Error
+		turnID := ev.TurnID
+		h.goBackground(func(bctx context.Context) { h.moveChatOffUsedUpAccount(bctx, chatID, turnID, failed) })
+	}
 }
 
 // applyEventToSession derives the session's status, CLI session id and last error from ev.
@@ -810,6 +819,7 @@ func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error)
 		}
 	}
 	accts := h.subscriptions.FleetAccounts(ctx)
+	idx, idxErr := h.loadProviderIndex(ctx)
 	out := make([]AgentAccountView, 0, len(accts))
 	for _, a := range accts {
 		keeper := h.subscriptions.KeeperOf(a.ID)
@@ -823,6 +833,13 @@ func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error)
 		if a.Auth.Method == protocol.AuthAPIKey {
 			sp := h.subscriptions.Spend(ctx, a.ID)
 			v.Spend = &sp
+		}
+		// The account work moves to while this one cannot take it: the hub's own rule
+		// (routing.NextAccount), so what a page offers is what a send would do.
+		if idxErr == nil && (idx.AccountDisabled(a.ID) || !a.LoggedIn()) {
+			if next, ok := idx.NextAccount(a.Agent, a.ID, true); ok {
+				v.Substitute = next.ID
+			}
 		}
 		h.applyXAIBalance(ctx, &v)
 		out = append(out, v)

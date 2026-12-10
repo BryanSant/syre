@@ -139,41 +139,44 @@ func (idx ProviderIndex) BlockInfo(agent string) (store.Directive, bool) {
 	return d, found
 }
 
-// OtherAccount picks another usable, enabled account of agent than skipID: the logged-in
-// default first, then any logged-in one, then any chat-usable one.
-func (idx ProviderIndex) OtherAccount(agent, skipID string) (protocol.AgentAccount, bool) {
-	var loggedIn, anyUsable *protocol.AgentAccount
+// NextAccount picks the account work moves to when account skipID cannot take it. The
+// accounts are in the person's order (Agents), and the first that fits wins: another
+// usable, enabled account of the same agent (a signed-in one before one whose sign-in
+// is unknown), so a conversation keeps its agent; then, when anyAgent, the first
+// signed-in account of any other agent that is not blocked.
+func (idx ProviderIndex) NextAccount(agent, skipID string, anyAgent bool) (protocol.AgentAccount, bool) {
+	var sameUnknown, other *protocol.AgentAccount
 	for i := range idx.Reported {
 		a := idx.Reported[i]
-		if !strings.EqualFold(a.Agent, agent) || a.ID == skipID {
+		if a.ID == skipID || idx.AccountDisabled(a.ID) || !a.ChatUsable() {
 			continue
 		}
-		if idx.AccountDisabled(a.ID) || !a.ChatUsable() {
+		if !strings.EqualFold(a.Agent, agent) {
+			if anyAgent && other == nil && a.LoggedIn() && !idx.AgentBlocked(a.Agent) {
+				other = &idx.Reported[i]
+			}
 			continue
 		}
-		if a.IsDefault && a.LoggedIn() {
+		if a.LoggedIn() {
 			return a, true
 		}
-		if a.LoggedIn() && loggedIn == nil {
-			loggedIn = &idx.Reported[i]
-		}
-		if anyUsable == nil {
-			anyUsable = &idx.Reported[i]
+		if sameUnknown == nil {
+			sameUnknown = &idx.Reported[i]
 		}
 	}
-	if loggedIn != nil {
-		return *loggedIn, true
+	if sameUnknown != nil {
+		return *sameUnknown, true
 	}
-	if anyUsable != nil {
-		return *anyUsable, true
+	if other != nil {
+		return *other, true
 	}
 	return protocol.AgentAccount{}, false
 }
 
 // HeldBySystem reports an account disabled only by Syre itself (a used-up usage window,
 // a subscription cooldown, an expired subscription), not by the operator. A chat aimed at
-// such an account moves to another usable account of the same agent when there is one
-// (DecideProvider); with none it keeps the account, and sending warns of the window or
+// such an account moves to the next usable account in the person's order
+// (DecideProvider, NextAccount); with none it keeps the account, and sending warns of the window or
 // reports the subscription's reason.
 func (idx ProviderIndex) HeldBySystem(a protocol.AgentAccount) bool {
 	d, ok := idx.Accounts[a.ID]
@@ -242,7 +245,9 @@ func DecideProvider(idx ProviderIndex, agent, accountID string, pinned bool, wor
 					Agent: fb, Substitution: SubstitutionNote(accountID, fb, d.Until), Until: d.Until,
 				}
 			}
-			if alt, ok := idx.OtherAccount(agent, accountID); ok {
+			// Work that is not pinned to its agent moves down the person's order, to
+			// another agent when its own has no other account.
+			if alt, ok := idx.NextAccount(agent, accountID, !pinned); ok {
 				return ProviderDecision{
 					Agent: alt.Agent, AccountID: alt.ID,
 					Substitution: SubstitutionNote(accountID, alt.ID, d.Until), Until: d.Until,

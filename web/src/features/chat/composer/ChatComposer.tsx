@@ -13,10 +13,10 @@ import { useApp } from '../../../core/app-context';
 import type { AgentAccount, AgentApprovalMode } from '../../../core/models/agent-chat.models';
 import {
   accountHealth,
-  alternativeAccounts,
   bindingWindow,
   formatCountdown,
   formatResetTime,
+  substituteAccounts,
   windowName,
 } from '../../../core/models/agent-usage';
 import type { FSEntry } from '../../../core/models/syre.models';
@@ -297,7 +297,7 @@ export function ChatComposer(props: ChatComposerProps) {
     const a = selectedAccount();
     if (!a || mode() !== 'agent') return null;
     const health = accountHealth(a);
-    const alt = alternativeAccounts(a, [...accounts()])[0] ?? null;
+    const alt = substituteAccounts(a, accounts())[0] ?? null;
     if (health === 'logged_out') {
       return {
         kind: 'logged_out',

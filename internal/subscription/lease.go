@@ -286,6 +286,40 @@ func (s *Service) HandleRunFailure(ctx context.Context, ownerKey string, failure
 	return false
 }
 
+// MarkUsedUp records that subscription id's usage window is used up, as a chat's turn
+// on it found: it cools down until resetsAt (30 minutes when the agent gave no time), so
+// new work moves to the next subscription at once instead of waiting for a keeper's next
+// reading. False when there is no such subscription or it is not in use (off, signed out).
+func (s *Service) MarkUsedUp(ctx context.Context, id, reason string, resetsAt *time.Time) bool {
+	if s == nil || s.st == nil || id == "" {
+		return false
+	}
+	now := time.Now().UTC()
+	marked := false
+	_, err := store.MutateSubscription(ctx, s.st, id, func(p *store.Subscription) (bool, error) {
+		switch p.Status {
+		case protocol.SubscriptionStatusActive, protocol.SubscriptionStatusCoolingDown:
+		case protocol.SubscriptionStatusExpired, protocol.SubscriptionStatusDisabled:
+			return false, nil
+		}
+		until := now.Add(defaultCredentialCooldown)
+		if resetsAt != nil && resetsAt.After(now) {
+			until = resetsAt.UTC()
+		}
+		p.Status = protocol.SubscriptionStatusCoolingDown
+		p.CooldownUntil = &until
+		p.CooldownReason = cmp.Or(strings.TrimSpace(reason), string(protocol.ErrKindUsageLimit))
+		p.UpdatedAt = now
+		marked = true
+		return true, nil
+	})
+	if err != nil || !marked {
+		return false
+	}
+	s.BroadcastChanged(ctx)
+	return true
+}
+
 // PushRefreshed sends subscriptionID's freshly stripped lease to the machines running a
 // task or an open chat on it, so those sessions rewrite their materialized auth files in
 // place (credential.refresh). No other machine gets it: a machine that isn't running on

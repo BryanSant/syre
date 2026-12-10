@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { claude2Account, claudeAccount, codexLoggedOut, grokAccount, agyAccount, copilotAccount } from '../../testing/agent-chat.fixtures';
-import { accountHealth, alternativeAccounts, billingLabel, bindingWindow, formatCountdown, formatResetTime, isCycleWindow, outOfUsageText, spendText, usageAsOf, usedPercent, windowDisplayName, windowName, windowResetText } from './agent-usage';
+import { accountHealth, substituteAccounts, billingLabel, bindingWindow, formatCountdown, formatResetTime, isCycleWindow, outOfUsageText, spendText, usageAsOf, usedPercent, windowDisplayName, windowName, windowResetText } from './agent-usage';
 
 describe('agent usage helpers', () => {
   it('names windows', () => {
@@ -30,11 +30,13 @@ describe('agent usage helpers', () => {
     expect(usedPercent(grokAccount())).toBe(82); // its fullest pool
   });
 
-  it('suggests other usable accounts of the same agent only', () => {
+  it('offers the account the hub names as the substitute, and nothing by its own rule', () => {
     const all = [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()];
-    expect(alternativeAccounts(claude2Account(), all).map((a) => a.id)).toEqual(['claude']);
-    expect(alternativeAccounts(claudeAccount(), all)).toEqual([]); // claude2 is exhausted
-    expect(alternativeAccounts(codexLoggedOut(), all)).toEqual([]);
+    expect(substituteAccounts({ ...claude2Account(), substitute: 'claude' }, all).map((a) => a.id)).toEqual(['claude']);
+    // Another agent's account, when that is what the hub would move the work to.
+    expect(substituteAccounts({ ...codexLoggedOut(), substitute: 'grok' }, all).map((a) => a.id)).toEqual(['grok']);
+    expect(substituteAccounts(claude2Account(), all)).toEqual([]); // the hub named none
+    expect(substituteAccounts({ ...claudeAccount(), substitute: 'gone' }, all)).toEqual([]); // not on this machine
   });
 
   it('formats reset times relative to now', () => {

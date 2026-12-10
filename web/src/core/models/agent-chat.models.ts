@@ -427,6 +427,11 @@ export interface FleetAccount extends AgentAccount {
   exhausted: boolean;
   exhausted_window?: string;
   exhausted_until?: string;
+  /**
+   * The account work moves to while this one cannot take it (used up, signed out, off):
+   * the hub's choice, the next usable one in the person's order. Absent when none.
+   */
+  substitute?: string;
   /** A management key is stored on the hub for this Grok account (never the key; SYR-WKC7A). */
   xai_management_key?: boolean;
   /** Why the xAI prepaid balance is missing, when a management key is set. */

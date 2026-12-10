@@ -11,7 +11,7 @@ import {
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { AgentAccount } from '../../core/models/agent-chat.models';
-import { alternativeAccounts } from '../../core/models/agent-usage';
+import { substituteAccounts } from '../../core/models/agent-usage';
 import type { ChatSession } from '../../core/models/syre.models';
 import { chatAlive } from '../../core/state/activity-logic';
 import { isOrchestratorChat } from '../../core/state/orchestrator.store';
@@ -152,7 +152,7 @@ export function SessionChat(props: SessionChatProps) {
     const s = session();
     const a = account();
     return s?.worker_id && a
-      ? alternativeAccounts(a, app.agentAccounts.accountsFor(s.worker_id))
+      ? substituteAccounts(a, app.agentAccounts.accountsFor(s.worker_id))
       : [];
   });
 

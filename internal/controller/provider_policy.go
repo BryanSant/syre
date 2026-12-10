@@ -160,15 +160,6 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (routing.ProviderIndex, err
 	return idx, nil
 }
 
-func (h *Hub) decideProvider(ctx context.Context, agent, accountID string, pinned bool, workers []store.Worker) routing.ProviderDecision {
-	idx, err := h.loadProviderIndex(ctx)
-	if err != nil {
-		h.logger.Warn("list provider directives failed", "err", err)
-		return routing.ProviderDecision{Agent: strings.TrimSpace(agent), AccountID: strings.TrimSpace(accountID)}
-	}
-	return routing.DecideProvider(idx, agent, accountID, pinned, workers)
-}
-
 // filterProviderWorkers keeps machines that can run agent. An empty agent keeps
 // machines that still have some agent placement has not disabled.
 func filterProviderWorkers(workers []store.Worker, agent string, idx routing.ProviderIndex) []store.Worker {
@@ -364,12 +355,18 @@ func (h *Hub) retargetChat(ctx context.Context, cs *store.ChatSession) (note, bl
 		return "", ""
 	}
 	workers := h.schedulingWorkers(ctx)
-	dec := h.decideProvider(ctx, agent, accountID, false, workers)
+	dec, idx := h.applyProviderPlacement(ctx, agent, accountID, false, workers)
 	if dec.Wait {
 		return "", h.disabledChatMessage(dec)
 	}
 	if dec.Substitution != "" {
 		agentChanged := !strings.EqualFold(dec.Agent, agent)
+		if agentChanged && cs.AgentSessionID != "" && idx.HeldBySystem(protocol.AgentAccount{ID: accountID, Agent: agent}) {
+			// A conversation under way lives in its agent's session: another agent
+			// would start without it. It stays, and sending warns of the window; a
+			// person can still switch it by hand.
+			return "", ""
+		}
 		cs.Agent = dec.Agent
 		cs.AccountID = dec.AccountID
 		if agentChanged {

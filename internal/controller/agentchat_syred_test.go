@@ -123,7 +123,12 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		}
 	}
 
-	for kw, kind := range map[string]protocol.ErrorKind{"FAIL_AUTH": protocol.ErrKindAuth, "HIT_LIMIT": protocol.ErrKindUsageLimit, "CRASH_AGENT": protocol.ErrKindExit} {
+	// The usage limit is last: it moves the chat to the other account.
+	for _, c := range []struct {
+		kw   string
+		kind protocol.ErrorKind
+	}{{"FAIL_AUTH", protocol.ErrKindAuth}, {"CRASH_AGENT", protocol.ErrKindExit}, {"HIT_LIMIT", protocol.ErrKindUsageLimit}} {
+		kw, kind := c.kw, c.kind
 		send(kw)
 		ev := last(waitTurn(nil))
 		if ev.Kind != protocol.EventError || ev.Error == nil || ev.Error.Kind != kind {
@@ -132,6 +137,15 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusFailed || !strings.Contains(s.LastErrorJSON, `"`+string(kind)+`"`) {
 			t.Fatalf("%q: session %+v", kw, s)
 		}
+	}
+	// A turn that hit the limit before the agent did anything is sent again by the hub on
+	// the next account, where this prompt hits the limit too; with every account used up
+	// the chat stays there.
+	if ev := last(waitTurn(nil)); ev.Kind != protocol.EventError || ev.Error == nil || ev.Error.Kind != protocol.ErrKindUsageLimit {
+		t.Fatalf("the turn sent again: %+v", ev)
+	}
+	if s := mustSession(t, cs.st, chat.ID); s.AccountID == "" || s.AccountID == chat.AccountID {
+		t.Fatalf("the chat did not move off %q: %+v", chat.AccountID, s)
 	}
 
 	// SLOW_TURN can be cancelled.
