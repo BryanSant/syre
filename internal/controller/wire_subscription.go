@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/subscription"
+	"github.com/BryanSant/syre/internal/subscription/subscriptionhttp"
 )
 
 // The fleet's subscriptions, sign-ins, keepers, balances and agent profiles
@@ -100,32 +101,14 @@ func (h *Hub) startCredentialRefresher() {
 	})
 }
 
-// registerSubscriptionRoutes registers the subscriptions' and the fleet accounts' routes.
+// registerSubscriptionRoutes mounts subscriptionhttp (the subscriptions, agent
+// profiles, setup bindings and the Grok accounts' xAI management keys; every route a
+// person's) and registers the fleet accounts' routes, whose views are the hub's own
+// (AgentAccountView).
 func (s *Server) registerSubscriptionRoutes() {
-	m := s.hub.subscriptions
-	s.mux.Handle("GET /api/subscriptions", s.requireBrowserAuth(m.HandleList))
-	s.mux.Handle("POST /api/subscriptions", s.requireBrowserAuth(m.HandleCreate))
-	s.mux.Handle("POST /api/subscriptions/import-from-machine", s.requireBrowserAuth(m.HandleImportFromMachine))
-	s.mux.Handle("GET /api/subscriptions/{id}", s.requireBrowserAuth(m.HandleGet))
-	s.mux.Handle("PATCH /api/subscriptions/{id}", s.requireBrowserAuth(m.HandleUpdate))
-	s.mux.Handle("DELETE /api/subscriptions/{id}", s.requireBrowserAuth(m.HandleDelete))
+	s.mountModule(subscriptionhttp.New(s.hub.subscriptions))
 	s.mux.Handle("GET /api/agents/accounts", s.requireBrowserAuth(s.handleListAgentAccounts))
 	s.mux.Handle("POST /api/agents/accounts/refresh", s.requireBrowserAuth(s.handleRefreshAgentAccounts))
-	s.mux.Handle("PUT /api/agents/accounts/xai-management-key", s.requireBrowserAuth(m.HandlePutXAIManagementKey))
-	s.mux.Handle("DELETE /api/agents/accounts/xai-management-key", s.requireBrowserAuth(m.HandleDeleteXAIManagementKey))
-}
-
-// registerAgentProfileRoutes registers the agent profiles' and setup bindings' routes.
-func (s *Server) registerAgentProfileRoutes() {
-	m := s.hub.subscriptions
-	s.mux.Handle("GET /api/agent-profiles", s.requireBrowserAuth(m.HandleListProfiles))
-	s.mux.Handle("POST /api/agent-profiles", s.requireBrowserAuth(m.HandleCreateProfile))
-	s.mux.Handle("GET /api/agent-profiles/{id}", s.requireBrowserAuth(m.HandleGetProfile))
-	s.mux.Handle("PATCH /api/agent-profiles/{id}", s.requireBrowserAuth(m.HandleUpdateProfile))
-	s.mux.Handle("DELETE /api/agent-profiles/{id}", s.requireBrowserAuth(m.HandleDeleteProfile))
-	s.mux.Handle("GET /api/agent-setup", s.requireBrowserAuth(m.HandleListSetupBindings))
-	s.mux.Handle("PUT /api/agent-setup", s.requireBrowserAuth(m.HandleUpsertSetupBinding))
-	s.mux.Handle("DELETE /api/agent-setup/{scope}/{id}", s.requireBrowserAuth(m.HandleDeleteSetupBinding))
 }
 
 // broadcastAccounts pushes the fleet's whole account list to browsers.

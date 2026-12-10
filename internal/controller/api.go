@@ -236,7 +236,6 @@ func (s *Server) registerRoutes() {
 	s.registerWorkspaceFolderRoutes()
 	s.registerPeopleRoutes()
 	s.registerSubscriptionRoutes()
-	s.registerAgentProfileRoutes()
 	s.registerPlacementRoutes()
 	s.registerInterventionRoutes()
 	s.registerProjectRoutes()

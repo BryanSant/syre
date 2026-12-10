@@ -273,63 +273,52 @@ func (s *Service) isGrokAccount(ctx context.Context, accountID string) bool {
 	return err == nil && p.ID == accountID && p.Provider == "grok"
 }
 
-// HandlePutXAIManagementKey serves PUT /api/agents/accounts/xai-management-key
-// {account_id, team_id, management_key}. The key is write-only.
-func (s *Service) HandlePutXAIManagementKey(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		AccountID     string `json:"account_id"`
-		TeamID        string `json:"team_id"`
-		ManagementKey string `json:"management_key"`
-	}
-	if !hubapi.DecodeJSON(w, r, &body) {
-		return
-	}
-	accountID := strings.TrimSpace(body.AccountID)
-	teamID, key := strings.TrimSpace(body.TeamID), strings.TrimSpace(body.ManagementKey)
-	if !s.isGrokAccount(r.Context(), accountID) {
-		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no such Grok account"})
-		return
+// ErrNoGrokAccount: the account named is not a Grok subscription.
+var ErrNoGrokAccount = hubapi.NewError(hubapi.NotFound, "no such Grok account")
+
+// PutXAIManagementKey stores the xAI management key and team of Grok account
+// accountID (write-only), audits it and refreshes the account's balance.
+func (s *Service) PutXAIManagementKey(ctx context.Context, accountID, teamID, key string) error {
+	accountID = strings.TrimSpace(accountID)
+	teamID, key = strings.TrimSpace(teamID), strings.TrimSpace(key)
+	if !s.isGrokAccount(ctx, accountID) {
+		return ErrNoGrokAccount
 	}
 	if key == "" {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "management_key is required"})
-		return
+		return invalid("management_key is required")
 	}
 	if !xaiTeamIDPattern.MatchString(teamID) {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "team_id is required (letters, digits, - and _)"})
-		return
+		return invalid("team_id is required (letters, digits, - and _)")
 	}
-	if err := s.putXAICreds(r.Context(), accountID, xaiCreds{TeamID: teamID, Key: key}); err != nil {
-		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store management key"})
-		return
+	if err := s.putXAICreds(ctx, accountID, xaiCreds{TeamID: teamID, Key: key}); err != nil {
+		return errors.New("failed to store management key")
 	}
 	s.forgetXAIBalance(accountID)
-	s.audit.Record(r.Context(), store.AuditEvent{
+	s.audit.Record(ctx, store.AuditEvent{
 		Action:   audit.XAIKeySet,
 		Message:  "Stored xAI management key for Grok account " + accountID,
 		MetaJSON: audit.Meta(map[string]any{"account_id": accountID}),
 	})
-	s.refreshXAIBalance(r.Context(), accountID, true)
-	s.onAccounts(r.Context())
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": true})
+	s.refreshXAIBalance(ctx, accountID, true)
+	s.onAccounts(ctx)
+	return nil
 }
 
-// HandleDeleteXAIManagementKey serves DELETE /api/agents/accounts/xai-management-key
-// ?account_id=.
-func (s *Service) HandleDeleteXAIManagementKey(w http.ResponseWriter, r *http.Request) {
-	accountID := strings.TrimSpace(r.URL.Query().Get("account_id"))
+// DeleteXAIManagementKey removes Grok account accountID's xAI management key and
+// audits it.
+func (s *Service) DeleteXAIManagementKey(ctx context.Context, accountID string) error {
+	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "account_id is required"})
-		return
+		return invalid("account_id is required")
 	}
-	if err := s.deleteXAICreds(r.Context(), accountID); err != nil {
-		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to remove management key"})
-		return
+	if err := s.deleteXAICreds(ctx, accountID); err != nil {
+		return errors.New("failed to remove management key")
 	}
-	s.audit.Record(r.Context(), store.AuditEvent{
+	s.audit.Record(ctx, store.AuditEvent{
 		Action:   audit.XAIKeyDelete,
 		Message:  "Removed xAI management key for Grok account " + accountID,
 		MetaJSON: audit.Meta(map[string]any{"account_id": accountID}),
 	})
-	s.onAccounts(r.Context())
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": false})
+	s.onAccounts(ctx)
+	return nil
 }

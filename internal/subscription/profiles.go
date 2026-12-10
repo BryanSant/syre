@@ -310,7 +310,7 @@ func (s *Service) agentSetupScope(ctx context.Context, target string) (store.Set
 // normalizeAgentProfileInputs fills a profile request's empty collections, lists each
 // MCP server's secret env keys from the secrets given ("<server>:<key>"), and returns
 // the profile with its content hash and its skills, MCP servers and plugins as JSON.
-func normalizeAgentProfileInputs(req upsertAgentProfileRequest) (protocol.AgentProfile, string, string, string) {
+func normalizeAgentProfileInputs(req UpsertAgentProfileRequest) (protocol.AgentProfile, string, string, string) {
 	if req.Skills == nil {
 		req.Skills = []protocol.AgentProfileSkill{}
 	}

@@ -22354,7 +22354,7 @@
         "type": "float64"
       }
     },
-    "subscription.createSubscriptionRequest": {
+    "subscription.CreateSubscriptionRequest": {
       "api_key": {
         "type": "string",
         "optional": true
@@ -22385,7 +22385,7 @@
         "optional": true
       }
     },
-    "subscription.importSubscriptionFromMachineRequest": {
+    "subscription.ImportSubscriptionRequest": {
       "max_concurrent_slots": {
         "type": "int",
         "optional": true
@@ -22400,7 +22400,7 @@
         "type": "string"
       }
     },
-    "subscription.patchAgentProfileRequest": {
+    "subscription.PatchAgentProfileRequest": {
       "directives_md": {
         "type": "*string",
         "optional": true
@@ -22426,7 +22426,7 @@
         "optional": true
       }
     },
-    "subscription.updateSubscriptionRequest": {
+    "subscription.UpdateSubscriptionRequest": {
       "api_key": {
         "type": "*string",
         "optional": true
@@ -22464,7 +22464,7 @@
         "optional": true
       }
     },
-    "subscription.upsertAgentProfileRequest": {
+    "subscription.UpsertAgentProfileRequest": {
       "directives_md": {
         "type": "string"
       },
@@ -22488,7 +22488,7 @@
         "optional": true
       }
     },
-    "subscription.upsertAgentSetupRequest": {
+    "subscription.UpsertAgentSetupRequest": {
       "profile_id": {
         "type": "string",
         "optional": true
