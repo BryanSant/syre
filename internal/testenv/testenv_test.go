@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -34,7 +35,7 @@ func TestRemoveAllRemovesReadOnlyEntries(t *testing.T) {
 }
 
 // After StateDir, a go command run with HOME faked inside the state directory still
-// uses the developer's module and build caches.
+// uses the developer's module and build caches, and writes no telemetry there.
 func TestStateDirPinsGoCaches(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command")
@@ -46,7 +47,10 @@ func TestStateDirPinsGoCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer RemoveAll(dir)
-	home := filepath.Join(dir, "home")
+	home, err := FakeHome(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command("go", "env", "GOMODCACHE", "GOCACHE")
 	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "LocalAppData="+home, "XDG_CACHE_HOME=")
 	out, err := cmd.Output()
@@ -57,5 +61,17 @@ func TestStateDirPinsGoCaches(t *testing.T) {
 		if strings.HasPrefix(p, dir) {
 			t.Errorf("go cache %s is inside the state dir", p)
 		}
+	}
+	if runtime.GOOS == "windows" {
+		return // the telemetry mode lives in %AppData%, which a fake HOME does not move
+	}
+	cmd = exec.Command("go", "telemetry")
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME=")
+	out, err = cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := strings.TrimSpace(string(out)); mode != "off" {
+		t.Errorf("go telemetry under the fake home is %q, want off", mode)
 	}
 }

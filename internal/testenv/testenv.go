@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/secrets"
@@ -66,6 +67,35 @@ func StateDir() (string, error) {
 		return "", fmt.Errorf("create test state dir: %w", err)
 	}
 	return dir, nil
+}
+
+// FakeHome creates dir/home for tests that point HOME there. A go command run under it
+// finds Go telemetry off: otherwise it writes counters into the fake home, and its
+// detached telemetry child keeps writing there after the test binary removed dir.
+func FakeHome(dir string) (string, error) {
+	home := filepath.Join(dir, "home")
+	cfg := filepath.Join(home, ".config") // os.UserConfigDir with XDG_CONFIG_HOME unset
+	switch runtime.GOOS {
+	case "darwin", "ios":
+		cfg = filepath.Join(home, "Library", "Application Support")
+	case "windows":
+		// os.UserConfigDir is %AppData%, which a fake HOME does not move.
+		cfg = ""
+	}
+	if cfg == "" {
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			return "", fmt.Errorf("create test home: %w", err)
+		}
+		return home, nil
+	}
+	telemetry := filepath.Join(cfg, "go", "telemetry")
+	if err := os.MkdirAll(telemetry, 0o755); err != nil {
+		return "", fmt.Errorf("create test home: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(telemetry, "mode"), []byte("off"), 0o644); err != nil {
+		return "", fmt.Errorf("create test home: %w", err)
+	}
+	return home, nil
 }
 
 // pinGoCaches sets GOMODCACHE and GOCACHE to where the go command finds them for the

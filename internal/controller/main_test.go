@@ -93,12 +93,13 @@ func TestMain(m *testing.M) {
 	// In-process daemons the tests remove uninstall themselves for real: give them a
 	// throwaway home (config dir, LaunchAgents, authorized_keys, ~/.claude) so nothing
 	// of the developer's is touched.
-	if err := os.MkdirAll(dir+"/home", 0o755); err != nil {
-		fmt.Fprintln(os.Stderr, "create test home:", err)
+	home, err := testenv.FakeHome(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	os.Setenv("HOME", dir+"/home")
-	os.Setenv("USERPROFILE", dir+"/home")
+	os.Setenv("HOME", home)
+	os.Setenv("USERPROFILE", home)
 	os.Unsetenv("XDG_CONFIG_HOME")
 	// The throwaway home hides the developer's global git config; the machine's system
 	// config goes too (Git for Windows ships core.autocrlf=true there), so the git the
