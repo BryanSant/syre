@@ -299,7 +299,7 @@ func nodeStateOf(status protocol.ChatStatus) protocol.NodeState {
 		return protocol.NodeDone
 	case protocol.ChatStatusFailed:
 		return protocol.NodeFailed
-	case protocol.ChatStatusCancelled:
+	case protocol.ChatStatusCanceled:
 		return protocol.NodeKilled
 	case protocol.ChatStatusStarting:
 		return protocol.NodeThinking

@@ -30,7 +30,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		status = protocol.TaskStatusCompleted
 	case protocol.ChatStatusFailed:
 		status = protocol.TaskStatusFailed
-	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusStarting, protocol.ChatStatusCancelled,
+	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusStarting, protocol.ChatStatusCanceled,
 		protocol.ChatStatusSuspended, protocol.ChatStatusReleased, protocol.ChatStatusDormant, "":
 		// Ready and idle are idle; the others are not reported for an observed session.
 	}

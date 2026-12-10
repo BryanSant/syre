@@ -75,7 +75,7 @@ test.describe('Human control (mock engine)', () => {
     await expect.poll(() => transcriptText(chat), { timeout: 10_000 }).not.toBe(frozen);
 
     await chat.getByTestId('header-stop').click();
-    await expect(statusPill(chat)).toHaveAttribute('data-status', 'cancelled');
+    await expect(statusPill(chat)).toHaveAttribute('data-status', 'canceled');
   });
 
   test('vetoes a running chat with a reason the orchestrator can see', async ({ page, api }) => {
@@ -91,7 +91,7 @@ test.describe('Human control (mock engine)', () => {
     await dialog.getByTestId('veto-note').fill('do not rewrite the parser');
     await dialog.getByTestId('veto-submit').click();
     await expect(dialog).toBeHidden();
-    await expect(statusPill(chat)).toHaveAttribute('data-status', 'cancelled');
+    await expect(statusPill(chat)).toHaveAttribute('data-status', 'canceled');
 
     await expect
       .poll(async () => {

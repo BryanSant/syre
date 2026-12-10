@@ -1505,7 +1505,7 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	// Permission requests can't outlive their turn.
 	stale := s.takePermsLocked()
 	for _, id := range stale.ids {
-		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: id, Kind: protocol.ElicitPermission}, Text: "cancelled"})
+		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: id, Kind: protocol.ElicitPermission}, Text: "canceled"})
 	}
 	closed := s.closed
 	ec := s.ecFor(conn, "prompt")
@@ -1540,12 +1540,12 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: usage})
 	}
 	stop := StopReasonOf(res.StopReason)
-	if cancelled && stop != protocol.StopCancelled && stop != protocol.StopEndTurn {
-		stop = protocol.StopCancelled
+	if cancelled && stop != protocol.StopCanceled && stop != protocol.StopEndTurn {
+		stop = protocol.StopCanceled
 	}
 	status := protocol.ChatStatusDone
-	if stop == protocol.StopCancelled || cancelled {
-		status = protocol.ChatStatusCancelled
+	if stop == protocol.StopCanceled || cancelled {
+		status = protocol.ChatStatusCanceled
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: stop})
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: status})
@@ -1660,7 +1660,7 @@ func (s *acpSession) Respond(ctx context.Context, r protocol.AgentChatRespond) e
 	// end the turn at once, and neither event may follow turn_end.
 	text := chosen
 	if text == "" {
-		text = "cancelled"
+		text = "canceled"
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: turnID, Text: text,
 		Elicitation: &protocol.AgentElicitation{ID: r.ElicitationID, Kind: protocol.ElicitPermission}})
@@ -1787,7 +1787,7 @@ func (s *acpSession) cancelTurn() {
 	stale.cancel(conn)
 	_ = conn.rpc.Notify("session/cancel", map[string]any{"sessionId": sid})
 	for _, id := range stale.ids {
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: t.id, Text: "cancelled",
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: t.id, Text: "canceled",
 			Elicitation: &protocol.AgentElicitation{ID: id, Kind: protocol.ElicitPermission}})
 	}
 }

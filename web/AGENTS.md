@@ -37,7 +37,7 @@ Before writing or refactoring Solid code, consult Solid 2.0's built-in skills in
    - Never pass `start: true` to `@solidjs/vite-plugin`.
    - Service worker registration is gated on `!import.meta.env.DEV && !hostInfo()` so desktop WebViews (WKWebView / WebView2 / WebKitGTK) never register a service worker.
 9. **Finite state types:**
-   - Every Go typed enum maps to a TypeScript string-literal union with exactly the Go values, next to the model that carries it: `src/core/models/*.models.ts` for the core protocol, `src/features/<feature>/<feature>.models.ts` for a feature's own (deploy, incident, pipeline, ship, githost, registry). A state the browser adds itself (e.g. the transcript's `cancelled` tool call) is a separate type, never mixed into the wire union.
+   - Every Go typed enum maps to a TypeScript string-literal union with exactly the Go values, next to the model that carries it: `src/core/models/*.models.ts` for the core protocol, `src/features/<feature>/<feature>.models.ts` for a feature's own (deploy, incident, pipeline, ship, githost, registry). A state the browser adds itself (e.g. the transcript's `canceled` tool call) is a separate type, never mixed into the wire union.
 
 ## Verification
 

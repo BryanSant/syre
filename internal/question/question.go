@@ -634,7 +634,7 @@ func (s *Service) askOutcome(ctx context.Context, q store.Question, ans AskAnswe
 	switch ans.Reason {
 	case AskSuperseded:
 		return "This call was replaced by a newer identical question; the answer goes there.", "", nil
-	case AskCancelled:
+	case AskCanceled:
 		return "no answer: " + textutil.FirstNonBlank(ans.Text, "the question was cancelled"), "", nil
 	case AskAnswered, AskTimeout, AskAbandoned, AskShutdown:
 	}
@@ -1179,7 +1179,7 @@ func (s *Service) DeliverAnswer(ctx context.Context, q store.Question) {
 		if cur, ok := s.claimDelivery(ctx, q.ID, store.DeliveryTool); ok {
 			ask.Answer <- AskAnswer{Final: true, Text: answerResultText(cur)}
 		} else {
-			ask.Answer <- AskAnswer{Reason: AskCancelled, Text: "the question was answered elsewhere"}
+			ask.Answer <- AskAnswer{Reason: AskCanceled, Text: "the question was answered elsewhere"}
 		}
 		s.resolveQuestionCard(ctx, q)
 		return

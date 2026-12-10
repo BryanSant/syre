@@ -258,9 +258,9 @@ const (
 	AskAbandoned AskEnd = "abandoned"
 	// AskShutdown: the hub is shutting down.
 	AskShutdown AskEnd = "shutdown"
-	// AskCancelled: the user stopped the turn, the chat was deleted, or the question was
+	// AskCanceled: the user stopped the turn, the chat was deleted, or the question was
 	// answered elsewhere.
-	AskCancelled AskEnd = "cancelled"
+	AskCanceled AskEnd = "canceled"
 )
 
 // AskAnswer ends a pending ask_user or request_user_action call.

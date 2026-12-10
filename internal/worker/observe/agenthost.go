@@ -329,7 +329,7 @@ func (c *cursorConv) user(i int, m cursorMessage, parts []cursorPart) {
 		return
 	}
 	if c.cut != nil {
-		c.end(protocol.StopCancelled) // the interrupted step's calls got no result
+		c.end(protocol.StopCanceled) // the interrupted step's calls got no result
 	}
 	c.at = c.mod
 	if i != c.last {
@@ -382,7 +382,7 @@ func (c *cursorConv) assistant(m cursorMessage, parts []cursorPart) {
 	switch {
 	case calls == 0 && c.status != protocol.ChatStatusIdle:
 		if interrupted {
-			c.end(protocol.StopCancelled)
+			c.end(protocol.StopCanceled)
 		} else {
 			c.end(protocol.StopEndTurn)
 		}
@@ -453,7 +453,7 @@ func (c *cursorConv) toolResult(p cursorPart, opts jsontext.Value) {
 	if c.cut != nil {
 		delete(c.cut, p.ToolCallID)
 		if len(c.cut) == 0 {
-			c.end(protocol.StopCancelled)
+			c.end(protocol.StopCanceled)
 		}
 	}
 }

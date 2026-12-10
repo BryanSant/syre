@@ -139,7 +139,7 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 	if f.Notable {
 		// Routine transitions (turns starting and ending, placement) are not notable unless
 		// a user caused them or the work failed.
-		add("(kind != ? OR actor_kind = ? OR to_status IN ('failed', 'canceled', 'cancelled', 'suspended'))",
+		add("(kind != ? OR actor_kind = ? OR to_status IN ('failed', 'canceled', 'suspended'))",
 			store.EventKindStatus, store.ActorUser)
 	}
 	if !f.Since.IsZero() {

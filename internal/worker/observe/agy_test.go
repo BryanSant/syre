@@ -207,7 +207,7 @@ func TestAgyEventsFailuresAndCancel(t *testing.T) {
 		t.Fatalf("events %q", k)
 	}
 	tc := evs[2].ToolCall
-	if tc.Kind != "edit" || tc.Title != "Edit: /w/a.go" || !strings.Contains(tc.Output, "target content not found") || evs[4].StopReason != "cancelled" {
+	if tc.Kind != "edit" || tc.Title != "Edit: /w/a.go" || !strings.Contains(tc.Output, "target content not found") || evs[4].StopReason != "canceled" {
 		t.Fatalf("content: %+v / %+v", tc, evs[4])
 	}
 }

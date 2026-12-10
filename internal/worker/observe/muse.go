@@ -483,7 +483,7 @@ func (c *museConv) run(r *museRecord, p *museRunPayload, at time.Time) {
 		c.modelCompleted(r.RecordedAt, p, at)
 	case "terminal":
 		reason := chat.StopReasonOf(ev.Terminal) // completed: end_turn
-		c.finishTools(reason == protocol.StopCancelled || reason == protocol.StopError, at)
+		c.finishTools(reason == protocol.StopCanceled || reason == protocol.StopError, at)
 		if c.st.status != protocol.ChatStatusIdle {
 			c.add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
 		}

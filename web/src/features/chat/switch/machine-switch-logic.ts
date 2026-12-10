@@ -12,7 +12,7 @@ export function switchable(status: ChatStatus | undefined): boolean {
     case 'idle':
     case 'done':
     case 'failed':
-    case 'cancelled':
+    case 'canceled':
     case 'dormant':
       return true;
     case 'starting':

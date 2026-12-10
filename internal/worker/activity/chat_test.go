@@ -91,7 +91,7 @@ func TestChatAskingBlockedAndErrors(t *testing.T) {
 		{ev: protocol.AgentChatEvent{Kind: protocol.EventError, Error: &protocol.AgentChatError{Kind: protocol.ErrKindUsageLimit, Message: "5-hour limit reached"}},
 			state: protocol.ActivityError, label: "5-hour limit reached"},
 		{ev: status(protocol.ChatStatusWorking), state: protocol.ActivityThinking},
-		{ev: protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "cancelled"}, state: protocol.ActivityDone, label: "Cancelled"},
+		{ev: protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "canceled"}, state: protocol.ActivityDone, label: "Cancelled"},
 	})
 }
 

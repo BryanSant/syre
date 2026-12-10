@@ -84,7 +84,7 @@ describe('groupTurns', () => {
         ev('message', { turn_id: 'x', message_id: 'm1', text: 'tail of x' }),
         ev('user_message', { turn_id: 'y', text: 'next' }),
         ev('tool_call', { turn_id: 'y', tool_call: { id: 'c', name: 'Bash', status: 'completed' } }),
-        ev('turn_end', { turn_id: 'y', stop_reason: 'cancelled' }),
+        ev('turn_end', { turn_id: 'y', stop_reason: 'canceled' }),
       ]),
     );
     expect(turns.map((t) => t.turnId)).toEqual(['x', 'y']);

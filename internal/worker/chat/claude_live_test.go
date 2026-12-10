@@ -301,7 +301,7 @@ func TestLiveClaudeDefault(t *testing.T) {
 	}
 	end, seen = rec.until(t, time.Minute, turnDone)
 	t.Logf("turn4 after cancel: %s", liveSummary(seen))
-	if end.Kind != protocol.EventTurnEnd || end.StopReason != "cancelled" {
+	if end.Kind != protocol.EventTurnEnd || end.StopReason != "canceled" {
 		t.Fatalf("cancel ended with %+v", end)
 	}
 }

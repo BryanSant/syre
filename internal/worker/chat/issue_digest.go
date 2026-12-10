@@ -99,7 +99,7 @@ func (m *Manager) buildTurnDigestLocked(c *chatState, ev protocol.AgentChatEvent
 func annotateTermination(d *protocol.RunDigest, chatID string, ev protocol.AgentChatEvent) {
 	d.PeakRSSMB = guard.Default().OwnerPeak(chatID) / mib
 	switch {
-	case ev.Kind == protocol.EventTurnEnd && ev.StopReason == protocol.StopCancelled:
+	case ev.Kind == protocol.EventTurnEnd && ev.StopReason == protocol.StopCanceled:
 		d.TerminationReason = protocol.TerminationUserStop
 	case ev.Kind == protocol.EventError && ev.Error != nil:
 		switch ev.Error.Kind {
@@ -176,7 +176,7 @@ func (b *turnDigestBuild) turnEnd(stop protocol.StopReason, gitByRepo map[string
 	canceled := false
 	var failureCat protocol.ErrorKind
 	switch stop {
-	case protocol.StopCancelled:
+	case protocol.StopCanceled:
 		taskStatus = protocol.TaskStatusCanceled
 		canceled = true
 	case protocol.StopError:

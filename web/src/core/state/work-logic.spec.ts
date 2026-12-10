@@ -250,7 +250,7 @@ describe('work items (work-logic)', () => {
     for (const s of ['starting', 'working', 'awaiting_decision']) {
       expect(chatOccupiesSlot(s)).toBe(true);
     }
-    for (const s of ['idle', 'done', 'failed', 'cancelled', 'suspended', 'released']) {
+    for (const s of ['idle', 'done', 'failed', 'canceled', 'suspended', 'released']) {
       expect(chatOccupiesSlot(s)).toBe(false);
     }
 
@@ -258,7 +258,7 @@ describe('work items (work-logic)', () => {
       chat('g1', 'idle'),
       chat('g2', 'done'),
       chat('g3', 'failed'),
-      chat('g4', 'cancelled'),
+      chat('g4', 'canceled'),
       chat('g5', 'suspended'),
       chat('g6', 'idle'),
     ];

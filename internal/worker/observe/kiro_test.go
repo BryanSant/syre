@@ -46,14 +46,14 @@ func TestKiroEventsFromRecording(t *testing.T) {
 	got := strings.Join(grokSummary(evs), "\n")
 	for _, want := range []string{
 		"user_message:Reply with just the word pong.\nstatus:working\nmessage:pong\nturn_end:end_turn\nstatus:idle",
-		"user_message:Think very carefully about whether 2^89-1\nstatus:working\nturn_end:cancelled\nstatus:idle",
-		"user_message:Run this shell command again: sleep\nstatus:working\ntool_call:running:execute:Run: sleep 30\ntool_call:failed:execute:Run: sleep 30\nturn_end:cancelled\nstatus:idle",
+		"user_message:Think very carefully about whether 2^89-1\nstatus:working\nturn_end:canceled\nstatus:idle",
+		"user_message:Run this shell command again: sleep\nstatus:working\ntool_call:running:execute:Run: sleep 30\ntool_call:failed:execute:Run: sleep 30\nturn_end:canceled\nstatus:idle",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("events:\n%s\nlack:\n%s", got, want)
 		}
 	}
-	if n := strings.Count(got, "turn_end:cancelled"); n != 5 {
+	if n := strings.Count(got, "turn_end:canceled"); n != 5 {
 		t.Fatalf("cancelled turns = %d, want 5", n)
 	}
 	if evs[0].At.IsZero() || evs[0].At.UTC().Format("15:04:05") != "17:02:19" {

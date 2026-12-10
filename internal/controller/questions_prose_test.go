@@ -153,7 +153,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	// 6. Cancelled turns and hidden side-conversation chats never create prose questions.
 	chat2 := cs.createChat(t, map[string]any{"title": "cancel test"})
 	cs.h.emitChatEvent(ctx, chat2.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "tc", Text: "Want me to go ahead?"}, hubchat.EmitOpts{})
-	cs.h.emitChatEvent(ctx, chat2.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "tc", StopReason: "cancelled"}, hubchat.EmitOpts{})
+	cs.h.emitChatEvent(ctx, chat2.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "tc", StopReason: "canceled"}, hubchat.EmitOpts{})
 	if open2, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat2.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}}); len(open2) != 0 {
 		t.Fatalf("cancelled turn should not create prose question, got %+v", open2)
 	}

@@ -410,7 +410,7 @@ func piEvents(sessionID string, lines []byte, st *piReplay) []protocol.AgentChat
 				continue
 			}
 			reason := piStopReason(m.StopReason)
-			failed := reason == protocol.StopCancelled || reason == protocol.StopError
+			failed := reason == protocol.StopCanceled || reason == protocol.StopError
 			for _, id := range slices.Sorted(maps.Keys(st.tools)) {
 				tc := st.tools[id]
 				delete(st.tools, id)
@@ -447,7 +447,7 @@ func piStopReason(r string) protocol.StopReason {
 	case "length":
 		return protocol.StopMaxTokens
 	case "aborted":
-		return protocol.StopCancelled
+		return protocol.StopCanceled
 	case "error":
 		return protocol.StopError
 	}

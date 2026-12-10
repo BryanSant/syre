@@ -279,7 +279,7 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		a.Settlement = protocol.ExtractLastParagraph(textutil.FirstNonBlank(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
 	case protocol.ChatStatusFailed:
 		a.State, a.Label = protocol.ActivityError, p.Summary
-	case protocol.ChatStatusStarting, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+	case protocol.ChatStatusStarting, protocol.ChatStatusCanceled, protocol.ChatStatusSuspended,
 		protocol.ChatStatusReleased, protocol.ChatStatusDormant, "":
 		// Not reported for an observed session.
 		return a, false
@@ -305,7 +305,7 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 			return // parked waiting on an open question; keep ActivityAsking
 		}
 		a.State = protocol.ActivityDone
-		if ev.StopReason == protocol.StopCancelled {
+		if ev.StopReason == protocol.StopCanceled {
 			a.Label = "Cancelled"
 		}
 		if ev.Text != "" {

@@ -205,7 +205,7 @@ func LiveOrchestratorChat(cs store.ChatSession) bool {
 		return false
 	case "", protocol.ChatStatusStarting, protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusWorking,
 		protocol.ChatStatusAwaitingDecision, protocol.ChatStatusDone, protocol.ChatStatusFailed,
-		protocol.ChatStatusCancelled, protocol.ChatStatusSuspended:
+		protocol.ChatStatusCanceled, protocol.ChatStatusSuspended:
 	}
 	return true
 }

@@ -521,7 +521,7 @@ func TestClaudeCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	end, _ := rec.wait(t, isKind(protocol.EventTurnEnd))
-	if end.StopReason != "cancelled" {
+	if end.StopReason != "canceled" {
 		t.Fatalf("end = %+v", end)
 	}
 	var sawInterrupt bool

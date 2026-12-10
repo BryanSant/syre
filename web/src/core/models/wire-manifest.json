@@ -23140,7 +23140,7 @@
     ],
     "protocol.ChatStatus": [
       "awaiting_decision",
-      "cancelled",
+      "canceled",
       "done",
       "dormant",
       "failed",
@@ -23503,7 +23503,7 @@
       "user_session"
     ],
     "protocol.StopReason": [
-      "cancelled",
+      "canceled",
       "end_turn",
       "error",
       "inferred_idle",
@@ -23640,7 +23640,7 @@
     "question.AskEnd": [
       "",
       "abandoned",
-      "cancelled",
+      "canceled",
       "shutdown",
       "superseded",
       "timeout"

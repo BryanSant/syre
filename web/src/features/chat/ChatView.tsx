@@ -319,7 +319,7 @@ export function ChatView(props: ChatViewProps) {
     const s = active();
     const st = status();
     if (!s?.cause || s.cause.actor !== 'user') return '';
-    if (st !== 'suspended' && st !== 'cancelled' && st !== 'failed') return '';
+    if (st !== 'suspended' && st !== 'canceled' && st !== 'failed') return '';
     return causeLine(st, s.cause);
   });
 

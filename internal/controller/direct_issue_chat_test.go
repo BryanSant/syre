@@ -289,7 +289,7 @@ func TestDirectChatEndSessionDuringATurn(t *testing.T) {
 	if err != nil || !cl.CancelTurn || cl.GraceS != 1 {
 		t.Fatalf("close sent to the machine = %+v (%v), want the turn canceled with the grace", cl, err)
 	}
-	d.endTurn(t, chat, first, "cancelled", nil) // the machine reports the stopped turn
+	d.endTurn(t, chat, first, protocol.StopCanceled, nil) // the machine reports the stopped turn
 	d.waitTask(t, chat.TaskID, protocol.TaskStatusCanceled)
 	d.waitIssue(t, ready.ID, store.IssueStatusReady)
 	if c := d.lastComment(t, ready.ID); !strings.Contains(c, "was stopped without changes") {

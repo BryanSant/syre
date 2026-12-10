@@ -886,7 +886,7 @@ func (s *claudeSession) cancel(ctx context.Context) error {
 				"response": map[string]any{"behavior": "deny", "message": "The user cancelled the turn.", "interrupt": true},
 			},
 		})
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: t.id, Text: "cancelled", Elicitation: &protocol.AgentElicitation{ID: p.id, Kind: p.kind}})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: t.id, Text: "canceled", Elicitation: &protocol.AgentElicitation{ID: p.id, Kind: p.kind}})
 	}
 	cctx, cancel := context.WithTimeout(ctx, claudeCtlTimeout)
 	_, err := s.control(cctx, map[string]any{"subtype": "interrupt"})
@@ -913,7 +913,7 @@ func (s *claudeSession) cancel(ctx context.Context) error {
 		if stuck {
 			proc.Kill()
 			s.endOrphans(orphans)
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCanceled})
 		}
 	}()
 	if err != nil {
@@ -1116,7 +1116,7 @@ func (s *claudeSession) handle(l *claudeLine) {
 		}
 		s.mu.Unlock()
 		if p != nil {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: tid, Text: "cancelled", Elicitation: &protocol.AgentElicitation{ID: p.id, Kind: p.kind}})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, TurnID: tid, Text: "canceled", Elicitation: &protocol.AgentElicitation{ID: p.id, Kind: p.kind}})
 		}
 	case "system":
 		s.handleSystem(l)
@@ -1670,7 +1670,7 @@ func (s *claudeSession) handleResult(l *claudeLine) {
 		return
 	}
 	if cancelled || l.TerminalReason == "aborted_streaming" || l.TerminalReason == "aborted_tools" {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCancelled})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCanceled})
 		return
 	}
 	failed := l.IsError || (l.Subtype != "" && l.Subtype != "success") || claudeFailingTerminal[l.TerminalReason]
@@ -2041,7 +2041,7 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 		return // idle exit: the next Prompt restarts with --resume
 	}
 	if t.cancelled {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCanceled})
 		return
 	}
 	if t.errored {

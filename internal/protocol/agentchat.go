@@ -284,7 +284,7 @@ const (
 	ChatStatusDone             ChatStatus = "done"              // last turn ended normally
 	ChatStatusDormant          ChatStatus = "dormant"           // detached (/clear, New chat): out of the Work Queue, in history, revives on the next message
 	ChatStatusFailed           ChatStatus = "failed"            // last turn failed (see Error)
-	ChatStatusCancelled        ChatStatus = "cancelled"         // last turn was cancelled by the user
+	ChatStatusCanceled         ChatStatus = "canceled"          // last turn was canceled by the user
 	ChatStatusSuspended        ChatStatus = "suspended"         // its engine's process tree is frozen (control.go)
 	ChatStatusReleased         ChatStatus = "released"          // Syre closed its engine so another client can open it
 )
@@ -296,7 +296,7 @@ func (s ChatStatus) Busy() bool {
 	case ChatStatusWorking, ChatStatusAwaitingDecision, ChatStatusStarting:
 		return true
 	case ChatStatusReady, ChatStatusIdle, ChatStatusDone, ChatStatusDormant,
-		ChatStatusFailed, ChatStatusCancelled, ChatStatusSuspended, ChatStatusReleased, "":
+		ChatStatusFailed, ChatStatusCanceled, ChatStatusSuspended, ChatStatusReleased, "":
 	}
 	return false
 }
@@ -306,7 +306,7 @@ func (s ChatStatus) Busy() bool {
 // or answer note.
 func (s ChatStatus) Idle() bool {
 	switch s {
-	case "", ChatStatusReady, ChatStatusIdle, ChatStatusDone, ChatStatusFailed, ChatStatusCancelled:
+	case "", ChatStatusReady, ChatStatusIdle, ChatStatusDone, ChatStatusFailed, ChatStatusCanceled:
 		return true
 	case ChatStatusStarting, ChatStatusWorking, ChatStatusAwaitingDecision,
 		ChatStatusDormant, ChatStatusSuspended, ChatStatusReleased:
@@ -403,7 +403,7 @@ const (
 	StopMaxTokens StopReason = "max_tokens" // the reply hit the output limit
 	StopMaxTurns  StopReason = "max_turns"  // the agent hit its limit of model requests for one turn
 	StopRefusal   StopReason = "refusal"    // the model declined
-	StopCancelled StopReason = "cancelled"  // the user (or Syre) cancelled the turn
+	StopCanceled  StopReason = "canceled"   // the user (or Syre) canceled the turn
 	StopError     StopReason = "error"      // the turn failed (an EventError says why)
 	// StopInferredIdle: syred ended an observed session's turn itself, because its agent
 	// clearly stopped working without recording an end (docs/design/activity.md,

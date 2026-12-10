@@ -327,7 +327,6 @@ export function sourceLabel(c: Cause | undefined | null): string {
 function statusVerb(status: string): string {
   switch (status) {
     case 'canceled':
-    case 'cancelled':
       return 'Canceled';
     case 'suspended':
       return 'Suspended';

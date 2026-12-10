@@ -216,13 +216,13 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if protocol.IsTerminalTaskStatus(t.Status) {
 			return
 		}
-		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && cs.Status == protocol.ChatStatusAwaitingDecision {
+		if ev.StopReason != protocol.StopCanceled && ev.StopReason != protocol.StopError && cs.Status == protocol.ChatStatusAwaitingDecision {
 			return
 		}
-		if ev.StopReason == protocol.StopCancelled && h.stalls.Interrupted(cs.ID, ev.TurnID) {
+		if ev.StopReason == protocol.StopCanceled && h.stalls.Interrupted(cs.ID, ev.TurnID) {
 			return // Syre interrupted the turn (stall handling): the task goes on with its note
 		}
-		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && h.stalls.HoldsRun(cs.ID) {
+		if ev.StopReason != protocol.StopCanceled && ev.StopReason != protocol.StopError && h.stalls.HoldsRun(cs.ID) {
 			return // a declared wait_for: Syre wakes the session, the task stays open
 		}
 		status := protocol.TaskStatusCompleted
@@ -232,7 +232,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			summary = strings.TrimSpace(h.questions.TurnAssistantText(ctx, cs.ID, ev))
 		}
 		switch ev.StopReason {
-		case protocol.StopCancelled:
+		case protocol.StopCanceled:
 			status = protocol.TaskStatusCanceled
 		case protocol.StopError:
 			status = protocol.TaskStatusFailed
@@ -464,7 +464,7 @@ func (e *chatEmit) keepAskingStatus(ctx context.Context, cs *store.ChatSession) 
 	h, ev, rt := e.h, e.ev, e.rt
 	switch ev.Kind {
 	case protocol.EventTurnEnd:
-		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
+		if ev.StopReason != protocol.StopCanceled && ev.StopReason != protocol.StopError {
 			if pq, ok := h.questions.PendingChatQuestion(ctx, e.chatID); ok {
 				cs.Status = protocol.ChatStatusAwaitingDecision
 				e.keepAsking = &pq
@@ -575,7 +575,7 @@ func (e *chatEmit) finishTurn(ctx context.Context) {
 			rt.turnID = ""
 		}
 	}
-	if ev.Kind == protocol.EventTurnEnd && ev.TurnID != "" && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
+	if ev.Kind == protocol.EventTurnEnd && ev.TurnID != "" && ev.StopReason != protocol.StopCanceled && ev.StopReason != protocol.StopError {
 		// The turn that carried a veto ended normally: the agent acknowledged it.
 		h.ackVetoes(ctx, chatID, ev.TurnID)
 	}
@@ -606,8 +606,8 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 		}
 	case protocol.EventTurnEnd:
 		switch ev.StopReason {
-		case protocol.StopCancelled:
-			cs.Status = protocol.ChatStatusCancelled
+		case protocol.StopCanceled:
+			cs.Status = protocol.ChatStatusCanceled
 		case protocol.StopError:
 			cs.Status = protocol.ChatStatusFailed
 		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle, "":
@@ -740,7 +740,7 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 		switch cs.Status {
 		case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
 		case protocol.ChatStatusStarting, protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone,
-			protocol.ChatStatusDormant, protocol.ChatStatusFailed, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+			protocol.ChatStatusDormant, protocol.ChatStatusFailed, protocol.ChatStatusCanceled, protocol.ChatStatusSuspended,
 			protocol.ChatStatusReleased, "":
 			continue
 		}
@@ -1659,7 +1659,7 @@ func (h *Hub) resolveAsks(chatID, reason string, cancel bool) {
 				a.Answer <- question.AskAnswer{Reason: question.AskAbandoned}
 				continue
 			}
-			a.Answer <- question.AskAnswer{Reason: question.AskCancelled, Text: reason}
+			a.Answer <- question.AskAnswer{Reason: question.AskCanceled, Text: reason}
 		}
 	}
 	h.questions.EndChatQuestions(context.WithoutCancel(h.ctx), chatID, cancel, reason)
@@ -1938,7 +1938,7 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 				return err
 			}
 		}
-		h.setChatPendingCause(cs.ID, protocol.ChatStatusCancelled, causedBy)
+		h.setChatPendingCause(cs.ID, protocol.ChatStatusCanceled, causedBy)
 		h.resolveAsks(cs.ID, "the user cancelled the turn", true)
 		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, protocol.AgentChatControl{ChatID: cs.ID, Cancel: true})

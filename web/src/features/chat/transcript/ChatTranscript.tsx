@@ -1825,7 +1825,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                                 </Show>
 
                                 <Switch>
-                                  <Match when={e().stopReason === 'cancelled'}>
+                                  <Match when={e().stopReason === 'canceled'}>
                                     <span>Stopped</span>
                                   </Match>
                                   <Match when={e().stopReason === 'max_tokens'}>

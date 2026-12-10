@@ -448,7 +448,7 @@ func TestPiApprovalChangeMidTurnEndsTheTurn(t *testing.T) {
 		t.Fatalf("Control: %v", err)
 	}
 	end := evs.waitFor(t, ctx, "turn end", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventTurnEnd })
-	if end.TurnID != "t1" || end.StopReason != protocol.StopCancelled {
+	if end.TurnID != "t1" || end.StopReason != protocol.StopCanceled {
 		t.Fatalf("turn end = %+v; want t1 cancelled", end)
 	}
 	if err := sess.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t2", Text: "hi"}); err != nil {

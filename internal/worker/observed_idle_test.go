@@ -106,7 +106,7 @@ func TestRecordedStoreNeverInfersIdle(t *testing.T) {
 			if r.status() != protocol.ChatStatusWorking || len(r.sent) != 0 {
 				t.Fatalf("a long model request went %q (%+v)", r.status(), r.sent)
 			}
-			r.handle(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopCancelled},
+			r.handle(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopCanceled},
 				evAt(protocol.EventStatus, protocol.ChatStatusIdle, ""))
 			if r.status() != protocol.ChatStatusIdle {
 				t.Fatalf("the recorded interrupt: %q, want idle", r.status())

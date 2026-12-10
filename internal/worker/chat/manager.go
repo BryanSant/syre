@@ -61,7 +61,7 @@ type ManagerOptions struct {
 	// (its process tree still runs commands: closing the engine would end them).
 	KeepOpen func(chatID string) bool
 	// CancelGrace is how long a cancelled turn may take to end before the manager ends it
-	// itself with StopReason "cancelled". Default 15 s.
+	// itself with StopReason "canceled". Default 15 s.
 	CancelGrace time.Duration
 	// SweepInterval is how often idle sessions and cancel grace are checked. Default 30 s.
 	SweepInterval time.Duration
@@ -1349,7 +1349,7 @@ func (m *Manager) closeSession(c *chatState, why string) {
 	c.turnActive = false
 	c.pending = map[string]bool{}
 	if wasTurn {
-		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
+		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCanceled})
 	}
 	if s != nil {
 		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, Text: why})
@@ -1640,7 +1640,7 @@ func (m *Manager) turnEndGate(c *chatState, gen int, ev *protocol.AgentChatEvent
 	if issueSID != "" && len(wts) > 0 {
 		gitByRepo = captureCheckoutGit(wts, baseSHAs)
 	}
-	if ev.Kind == protocol.EventTurnEnd && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && issueSID != "" {
+	if ev.Kind == protocol.EventTurnEnd && ev.StopReason != protocol.StopCanceled && ev.StopReason != protocol.StopError && issueSID != "" {
 		if verifyDir == "" {
 			verifyDir, _ = ResolveCwd(fallbackCwd)
 		}
@@ -1653,7 +1653,7 @@ func (m *Manager) turnEndGate(c *chatState, gen int, ev *protocol.AgentChatEvent
 			return nil, nil, false
 		}
 		if out.result.Canceled {
-			ev.StopReason = protocol.StopCancelled
+			ev.StopReason = protocol.StopCanceled
 		} else {
 			gateRes = &out
 		}
@@ -1989,7 +1989,7 @@ func (m *Manager) Sweep() {
 			turn, sess, gen := c.turnID, c.sess, c.gen
 			c.turnActive = false
 			c.pending = map[string]bool{}
-			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
+			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCanceled})
 			m.enqueue(c, func() {
 				m.finishTurnSnapshots(c, turn)
 				c.mu.Lock()

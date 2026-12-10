@@ -378,7 +378,7 @@ function chatNowText(status: string, running: string): string {
       return 'Dormant';
     case 'failed':
       return 'The last turn failed';
-    case 'cancelled':
+    case 'canceled':
       return 'The last turn was stopped';
   }
   return 'Waiting for your next message';

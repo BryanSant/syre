@@ -96,7 +96,7 @@ export function activityFromChatStatus(c: ChatSession): ShownActivity {
       state = 'error';
       label = 'Failed';
       break;
-    case 'cancelled':
+    case 'canceled':
       state = 'done';
       label = 'Cancelled';
       break;

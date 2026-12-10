@@ -259,7 +259,7 @@ func TestManagerOneTurnAtATime(t *testing.T) {
 
 	tm.Control(protocol.AgentChatControl{ChatID: "c1", Cancel: true})
 	end, k := tm.col.waitFor(t, j, "cancelled turn_end", kind(protocol.EventTurnEnd))
-	if end.StopReason != "cancelled" || end.TurnID != "t1" {
+	if end.StopReason != "canceled" || end.TurnID != "t1" {
 		t.Fatalf("turn_end = %+v", end)
 	}
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t3", Text: "hello"})
@@ -391,7 +391,7 @@ func TestManagerQuietTurnAndCancelGrace(t *testing.T) {
 	tm.clock.Advance(DefaultCancelGrace + time.Second)
 	tm.Sweep()
 	end, _ := tm.col.waitFor(t, j, "forced turn_end", kind(protocol.EventTurnEnd))
-	if end.StopReason != "cancelled" || end.TurnID != "t1" {
+	if end.StopReason != "canceled" || end.TurnID != "t1" {
 		t.Fatalf("turn_end = %+v", end)
 	}
 	// The engine still holds the turn it ignored the cancel of: it is closed, so the next

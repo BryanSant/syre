@@ -80,7 +80,7 @@ func TestCopilotPermissionDenied(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "syre-perm-d"),
 		"working",
 		"awaiting_decision: approve shell: touch syre-perm-d.txt && echo made-d",
-		"working", "tool:failed", "turn_end:cancelled", "idle")
+		"working", "tool:failed", "turn_end:canceled", "idle")
 }
 
 // Esc at the prompt aborts first; the cancelled completion after it must not bring the
@@ -90,7 +90,7 @@ func TestCopilotPermissionCancelled(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "syre-perm-c"),
 		"working",
 		"awaiting_decision: approve shell: touch syre-perm-c.txt && echo made-c",
-		"tool:failed", "turn_end:cancelled", "idle")
+		"tool:failed", "turn_end:canceled", "idle")
 }
 
 // ask_user waits on the user from its start to the answer.

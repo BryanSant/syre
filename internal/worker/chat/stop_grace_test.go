@@ -55,7 +55,7 @@ func (s *stubGraceSession) Control(_ context.Context, ctl protocol.AgentChatCont
 		tid := s.turnID
 		s.mu.Unlock()
 		if fin {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: "cancelled"})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: "canceled"})
 		}
 	}
 	return nil

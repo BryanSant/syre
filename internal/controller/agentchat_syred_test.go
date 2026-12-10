@@ -144,7 +144,7 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 			b.send(msgChatControl, chatControlRequest{SessionID: chat.ID, Cancel: true})
 		}
 	}))
-	if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" {
+	if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "canceled" {
 		t.Fatalf("slow turn after cancel: %+v", ev)
 	}
 

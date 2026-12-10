@@ -178,7 +178,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	case <-timer.C:
 		ans = question.AskAnswer{Reason: question.AskTimeout}
 	case <-ctx.Done():
-		ans = question.AskAnswer{Reason: question.AskCancelled}
+		ans = question.AskAnswer{Reason: question.AskCanceled}
 	case <-h.ctx.Done():
 		ans = question.AskAnswer{Reason: question.AskShutdown}
 	}

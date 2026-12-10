@@ -164,7 +164,7 @@ const CHAT_STATUSES = {
   done: true,
   dormant: true,
   failed: true,
-  cancelled: true,
+  canceled: true,
   suspended: true,
   released: true,
 } as const satisfies Record<ChatStatus, true>;
@@ -423,7 +423,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         waitDurationMs: ev.wait_duration_ms,
       });
       let status: ChatStatus = 'done';
-      if (stop === 'cancelled') status = 'cancelled';
+      if (stop === 'canceled') status = 'canceled';
       else if (stop === 'error' || s.status === 'failed') status = 'failed';
       return { ...s, items, status, subtitle: '', pendingUsage: restUsage };
     }
@@ -720,7 +720,7 @@ function finishToolItem(item: ToolItem, turnId: string, at?: string): ToolItem {
   if (!cancelSelf && !childrenChanged) return item;
   return {
     ...item,
-    ...(cancelSelf ? { call: { ...item.call, status: 'cancelled' }, endedAt: item.endedAt || at } : {}),
+    ...(cancelSelf ? { call: { ...item.call, status: 'canceled' }, endedAt: item.endedAt || at } : {}),
     ...(childrenChanged ? { children: nextChildren } : {}),
   };
 }

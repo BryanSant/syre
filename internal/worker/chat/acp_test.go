@@ -261,10 +261,10 @@ func TestACPCancel(t *testing.T) {
 	if err := s.Control(context.Background(), protocol.AgentChatControl{Cancel: true}); err != nil {
 		t.Fatal(err)
 	}
-	if end := turnEnd(t, rec); end.StopReason != "cancelled" {
+	if end := turnEnd(t, rec); end.StopReason != "canceled" {
 		t.Fatalf("stop = %q", end.StopReason)
 	}
-	rec.wait(t, "status cancelled", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusCancelled })
+	rec.wait(t, "status cancelled", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusCanceled })
 	if !strings.Contains(readLog(t, logPath), "session/cancel") {
 		t.Error("session/cancel not sent")
 	}
@@ -276,10 +276,10 @@ func TestACPCancelResolvesPendingPermission(t *testing.T) {
 	rec.waitKind(t, protocol.EventElicitation)
 	_ = s.Control(context.Background(), protocol.AgentChatControl{Cancel: true})
 	ok := rec.waitKind(t, protocol.EventElicitationOK)
-	if ok.Text != "cancelled" {
+	if ok.Text != "canceled" {
 		t.Errorf("resolved = %+v", ok)
 	}
-	if end := turnEnd(t, rec); end.StopReason != "cancelled" {
+	if end := turnEnd(t, rec); end.StopReason != "canceled" {
 		t.Errorf("stop = %q", end.StopReason)
 	}
 	msg := rec.waitKind(t, protocol.EventMessage)

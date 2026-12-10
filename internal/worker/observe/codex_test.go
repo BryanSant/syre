@@ -70,7 +70,7 @@ func TestCodexEventsFromRollout(t *testing.T) {
 		"tool_call:completed:edit:Edit: README.md",
 		"tool_call:running:execute:Run: make build",
 		"tool_call:failed:execute:Run: make build",
-		"turn_end:cancelled",
+		"turn_end:canceled",
 		"status:idle",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

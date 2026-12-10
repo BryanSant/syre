@@ -279,7 +279,7 @@ func TestIssueHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 		ChatID:     open3.ChatID,
 		Seq:        1,
 		Kind:       protocol.EventTurnEnd,
-		StopReason: "cancelled",
+		StopReason: "canceled",
 	})
 	waitFor(t, 2*time.Second, "issue canceled", func() bool {
 		cur, err := th.st.GetIssue(ctx, tkCancel.ID)

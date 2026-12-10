@@ -143,7 +143,7 @@ func TestCoalesceKeepsAnInterruptedMessage(t *testing.T) {
 	appendEv(t, st, 3, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessage, MessageID: "m1", Text: "First", At: at})
 	appendEv(t, st, 4, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m2", Text: "Sec", At: at})
 	appendEv(t, st, 5, "t1", protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, MessageID: "m2", Text: "ond", At: at})
-	appendEv(t, st, 6, "t1", protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopCancelled, At: at})
+	appendEv(t, st, 6, "t1", protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopCanceled, At: at})
 	if err := st.CoalesceChatTurn(ctx, "c1", "t1"); err != nil {
 		t.Fatal(err)
 	}

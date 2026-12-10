@@ -201,9 +201,9 @@ describe('transcript reducer', () => {
 
     it('expires a still-pending elicitation when its turn ends', () => {
       let s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [permission()]);
-      s = applyEvent(s, ev('turn_end', { stop_reason: 'cancelled' }));
+      s = applyEvent(s, ev('turn_end', { stop_reason: 'canceled' }));
       expect(ofType<ElicitationItem>(s, 'elicitation')[0].state).toBe('expired');
-      expect(s.status).toBe('cancelled');
+      expect(s.status).toBe('canceled');
     });
   });
 
@@ -454,11 +454,11 @@ describe('refolding a moved window (SYR-HXACJ)', () => {
     const cancelled = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
       ev('tool_call', { turn_id: 't1', tool_call: { id: 'p1', name: 'Agent', kind: 'think', status: 'running' } }),
       ev('tool_call', { turn_id: 't1', parent_tool_call_id: 'p1', tool_call: { id: 'c1', name: 'Bash', kind: 'execute', status: 'running' } }),
-      ev('turn_end', { turn_id: 't1', stop_reason: 'cancelled' }),
+      ev('turn_end', { turn_id: 't1', stop_reason: 'canceled' }),
     ]);
     const parent = cancelled.items.find((i) => i.type === 'tool');
-    expect(parent?.call.status).toBe('cancelled');
-    expect(parent?.children?.[0].call.status).toBe('cancelled');
+    expect(parent?.call.status).toBe('canceled');
+    expect(parent?.children?.[0].call.status).toBe('canceled');
   });
 
   it('merges image references on tool calls and assistant messages without duplicating (SYR-5FQ0H)', () => {

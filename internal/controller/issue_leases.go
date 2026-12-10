@@ -1119,13 +1119,13 @@ func (r *issueRunEvent) onTurnEnd(ctx context.Context) {
 	if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 		return
 	}
-	if ev.StopReason == protocol.StopCancelled && r.h.stalls.Interrupted(r.cs.ID, ev.TurnID) {
+	if ev.StopReason == protocol.StopCanceled && r.h.stalls.Interrupted(r.cs.ID, ev.TurnID) {
 		// Syre interrupted the turn (stall handling): the run goes on with its note.
 		return
 	}
 	switch ev.StopReason {
-	case protocol.StopCancelled:
-		r.turnCancelled(ctx)
+	case protocol.StopCanceled:
+		r.turnCanceled(ctx)
 	case "error":
 		r.turnErrored(ctx)
 	case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle, "":
@@ -1133,9 +1133,9 @@ func (r *issueRunEvent) onTurnEnd(ctx context.Context) {
 	}
 }
 
-// turnCancelled records the attempt canceled, releases the issue as canceled and
+// turnCanceled records the attempt canceled, releases the issue as canceled and
 // closes the chat.
-func (r *issueRunEvent) turnCancelled(ctx context.Context) {
+func (r *issueRunEvent) turnCanceled(ctx context.Context) {
 	h, tk, cs := r.h, r.tk, r.cs
 	h.finishIssueAttempt(ctx, tk, cs, r.task, r.merged, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
 	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusCanceled); err == nil && changed {

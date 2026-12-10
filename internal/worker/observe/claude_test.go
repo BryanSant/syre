@@ -120,7 +120,7 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 		}
 		got = append(got, s)
 	}
-	want := "user_message,status:working,tool_call:Bash:running,tool_call:Bash:failed,usage,turn_end:cancelled,status:idle"
+	want := "user_message,status:working,tool_call:Bash:running,tool_call:Bash:failed,usage,turn_end:canceled,status:idle"
 	// No usage in these records: the m1/m2 usage lines are absent.
 	want = strings.Replace(want, "usage,", "", 1)
 	if strings.Join(got, ",") != want {

@@ -712,7 +712,7 @@ func (r *copilotReader) resolve(id, outcome string, at time.Time) {
 func (r *copilotReader) resolveOpen(at time.Time) {
 	for _, p := range r.prompts {
 		if p.perm {
-			r.resolve(p.id, "cancelled", at)
+			r.resolve(p.id, "cancelled", at) // copilot's own result kind for an aborted prompt
 		}
 	}
 }
@@ -846,5 +846,5 @@ func (r *copilotReader) abort(at time.Time) {
 		r.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: rt.parent, ToolCall: &tc}, at)
 	}
 	r.running = nil
-	r.turnEnd("cancelled", at)
+	r.turnEnd(protocol.StopCanceled, at)
 }

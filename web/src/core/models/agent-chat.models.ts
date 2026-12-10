@@ -46,12 +46,12 @@ export type ChatStatus =
   | 'done'
   | 'dormant'
   | 'failed'
-  | 'cancelled'
+  | 'canceled'
   | 'suspended'
   | 'released';
 
 /** Why a turn ended (StopReason in Go). */
-export type StopReason = 'end_turn' | 'max_tokens' | 'max_turns' | 'refusal' | 'cancelled' | 'error' | 'inferred_idle';
+export type StopReason = 'end_turn' | 'max_tokens' | 'max_turns' | 'refusal' | 'canceled' | 'error' | 'inferred_idle';
 
 export interface AgentChatEvent {
   chat_id: string;
@@ -157,9 +157,9 @@ export interface AgentToolCall {
 
 /**
  * A tool call as the transcript shows it: a call still pending or running when its turn
- * ended reads as cancelled. 'cancelled' is the transcript's own; the wire never carries it.
+ * ended reads as canceled. 'canceled' is the transcript's own; the wire never carries it.
  */
-export type ShownToolCall = Omit<AgentToolCall, 'status'> & { status?: ToolCallStatus | 'cancelled' };
+export type ShownToolCall = Omit<AgentToolCall, 'status'> & { status?: ToolCallStatus | 'canceled' };
 
 /** A reference to an image an agent read or returned (fetched through GET .../image). */
 export interface AgentImage {

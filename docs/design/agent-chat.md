@@ -61,7 +61,7 @@ PWA ◀──ws agent.chat.event (fan-out)── hub ◀────────
 | `awaiting_decision` | an elicitation is pending (permission, question, auth) |
 | `done` | turn_end with end_turn (and `idle` once the UI has shown it) |
 | `failed` | EventError ended the turn |
-| `cancelled` | the user interrupted |
+| `canceled` | the user interrupted |
 | `dormant` | the user started a new session from it (`/clear`, New chat): its engine is closed and it left the Work Queue; the user's next message there revives it, nothing Syre delivers does |
 | `suspended` | its engine's process tree is frozen |
 | `released` | Syre closed its engine so another client can resume the session |
@@ -326,7 +326,7 @@ Each chat's agent config folder (its slot, where the CLI keeps its conversations
 `<syred state>/sessions/<chat id>/<agent>` under syred's own state folder.
 
 **In the web app** (`web/src/features/chat/switch/`): the chat's machine is a pill in the
-session tab's header. While the chat is idle (ready, idle, done, failed, cancelled,
+session tab's header. While the chat is idle (ready, idle, done, failed, canceled,
 dormant) it opens the online machines that have the chat's agent installed while the fleet
 has a chat-capable subscription of it, each with whether it has a checkout of the chat's
 repos (its reported checkouts against the repos' remotes; else "clones from the remote")

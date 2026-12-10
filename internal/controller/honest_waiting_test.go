@@ -179,10 +179,10 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	}
 	// Cancelled turn still transitions out of awaiting_decision to cancelled.
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
-		ChatID: chatPerm.ID, Seq: 4, TurnID: pPerm.TurnID, Kind: protocol.EventTurnEnd, StopReason: "cancelled",
+		ChatID: chatPerm.ID, Seq: 4, TurnID: pPerm.TurnID, Kind: protocol.EventTurnEnd, StopReason: "canceled",
 	})
 	waitFor(t, 5*time.Second, "perm chat cancelled", func() bool {
-		return mustSession(t, cs.st, chatPerm.ID).Status == protocol.ChatStatusCancelled
+		return mustSession(t, cs.st, chatPerm.ID).Status == protocol.ChatStatusCanceled
 	})
 
 	// B. Prose question created on EventTurnEnd transitions session to awaiting_decision + ActivityAsking,

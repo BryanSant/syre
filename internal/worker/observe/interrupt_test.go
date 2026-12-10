@@ -67,7 +67,7 @@ func TestRecordedInterruptsEndTheTurn(t *testing.T) {
 				switch ev.Kind {
 				case protocol.EventTurnEnd:
 					end = ev.StopReason
-					if ev.StopReason == protocol.StopCancelled {
+					if ev.StopReason == protocol.StopCanceled {
 						cancels++
 					}
 				case protocol.EventStatus:
@@ -85,7 +85,7 @@ func TestRecordedInterruptsEndTheTurn(t *testing.T) {
 			if cancels != rec.Cancels {
 				t.Errorf("cancelled turn ends = %d, want %d (%s)", cancels, rec.Cancels, rec.Cases)
 			}
-			if rec.Cancels > 0 && end != protocol.StopCancelled && published == "" {
+			if rec.Cancels > 0 && end != protocol.StopCanceled && published == "" {
 				t.Errorf("the records' last turn end is %q, want cancelled", end)
 			}
 			for id, st := range open {

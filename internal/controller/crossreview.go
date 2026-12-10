@@ -233,7 +233,7 @@ func (c coreReviewers) State(ctx context.Context, chatID string) (review.Reviewe
 		wc := h.workerConnFor(cs.WorkerID)
 		st.Working = wc != nil && wc.isChatActive(cs.ID)
 	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusDormant, protocol.ChatStatusFailed,
-		protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased:
+		protocol.ChatStatusCanceled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased:
 	}
 	if !st.Failed {
 		st.Reply = h.lastAssistantText(ctx, chatID)

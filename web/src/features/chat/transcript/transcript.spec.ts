@@ -44,7 +44,7 @@ describe('status pill', () => {
     expect(statusLook('done').label).toBe('Done');
     expect(statusLook('failed').label).toBe('Failed');
     expect(statusLook('failed').cls).toContain('red');
-    expect(statusLook('cancelled').label).toBe('Cancelled');
+    expect(statusLook('canceled').label).toBe('Cancelled');
     expect(statusLook('idle').label).toBe('Ready');
   });
 

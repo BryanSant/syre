@@ -77,7 +77,7 @@ func (h *Hub) pushChatTransition(cs store.ChatSession, from protocol.ChatStatus)
 	case protocol.ChatStatusFailed:
 		m.Category, m.Title, m.Body = PushFailed, name+" failed", cs.Agent+" stopped with an error"
 	case protocol.ChatStatusStarting, protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusWorking,
-		protocol.ChatStatusDone, protocol.ChatStatusDormant, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+		protocol.ChatStatusDone, protocol.ChatStatusDormant, protocol.ChatStatusCanceled, protocol.ChatStatusSuspended,
 		protocol.ChatStatusReleased, "":
 		return
 	}

@@ -471,7 +471,7 @@ func opencodeEvents(sessionID string, msgs []opencodeMessage, offset int64, st *
 			reason := protocol.StopEndTurn
 			switch {
 			case m.Data.Error != nil && m.Data.Error.Name == "MessageAbortedError":
-				reason = protocol.StopCancelled
+				reason = protocol.StopCanceled
 			case m.Data.Error != nil:
 				reason = protocol.StopError
 			case m.Data.Finish == "length":

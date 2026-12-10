@@ -115,8 +115,8 @@ func TestCursorEventsEndInterruptedStepsCancelled(t *testing.T) {
 			shell = ev.ToolCall
 		}
 	}
-	want := []protocol.StopReason{protocol.StopEndTurn, protocol.StopCancelled, protocol.StopEndTurn, protocol.StopCancelled,
-		protocol.StopCancelled, protocol.StopEndTurn, protocol.StopEndTurn, protocol.StopCancelled, protocol.StopEndTurn}
+	want := []protocol.StopReason{protocol.StopEndTurn, protocol.StopCanceled, protocol.StopEndTurn, protocol.StopCanceled,
+		protocol.StopCanceled, protocol.StopEndTurn, protocol.StopEndTurn, protocol.StopCanceled, protocol.StopEndTurn}
 	if !slices.Equal(ends, want) {
 		t.Errorf("turn ends = %v, want %v", ends, want)
 	}
@@ -143,7 +143,7 @@ func TestCursorEventsInterruptedCallWithoutResultEndsAtTheNextPrompt(t *testing.
 			last = j
 		}
 	}
-	if last < 2 || evs[last-2].Kind != protocol.EventTurnEnd || evs[last-2].StopReason != protocol.StopCancelled ||
+	if last < 2 || evs[last-2].Kind != protocol.EventTurnEnd || evs[last-2].StopReason != protocol.StopCanceled ||
 		evs[last-1].Kind != protocol.EventStatus || evs[last-1].Status != protocol.ChatStatusIdle {
 		t.Fatalf("events before the last prompt: %+v", evs[max(0, last-3):last+1])
 	}

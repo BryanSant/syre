@@ -565,7 +565,7 @@ func (c *codexConv) turnEnd(reason protocol.StopReason, at time.Time) {
 		tc := c.tools[id]
 		delete(c.tools, id)
 		tc.Status = protocol.ToolCompleted
-		if reason == "cancelled" {
+		if reason == protocol.StopCanceled {
 			tc.Status = protocol.ToolFailed
 		}
 		c.add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
@@ -586,7 +586,7 @@ func (c *codexConv) eventMsg(p *codexPayload, at time.Time) {
 	case "task_complete":
 		c.turnEnd("end_turn", at)
 	case "turn_aborted":
-		c.turnEnd("cancelled", at)
+		c.turnEnd(protocol.StopCanceled, at)
 	case "token_count":
 		// The account's subscription windows as of this response: the same
 		// numbers a managed chat's rateLimits notification carries.

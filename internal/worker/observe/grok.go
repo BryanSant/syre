@@ -424,7 +424,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 			}
 			add(at, status(protocol.ChatStatusIdle))
 		case kind == "hook_execution" && u.EventName == "session_end":
-			add(at, st.r.Flush("cancelled")...)
+			add(at, st.r.Flush(protocol.StopCanceled)...)
 			add(at, status(protocol.ChatStatusDone))
 		}
 	}

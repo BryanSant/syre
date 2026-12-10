@@ -253,7 +253,7 @@ func (e *Engine) Cancel(req protocol.AgentLoginCancel) bool {
 		return false
 	}
 	e.removeSession(s)
-	s.stop("cancelled")
+	s.stop("canceled")
 	return true
 }
 
@@ -653,7 +653,7 @@ func (s *session) drive(candidates []*CompiledFlow) {
 	flow, reason := s.selectFlow(candidates)
 	if flow == nil {
 		if s.ctx.Err() != nil {
-			s.emitCancelledOrTimedOut()
+			s.emitCanceledOrTimedOut()
 			return
 		}
 		if s.isPtyDone() {
@@ -676,7 +676,7 @@ func (s *session) drive(candidates []*CompiledFlow) {
 		}
 		s.runHandover(handoverReason)
 	case outcomeStopped:
-		s.emitCancelledOrTimedOut()
+		s.emitCanceledOrTimedOut()
 	}
 }
 
@@ -1016,7 +1016,7 @@ func (s *session) runHandover(reason string) {
 	for {
 		select {
 		case <-s.ctx.Done():
-			s.emitCancelledOrTimedOut()
+			s.emitCanceledOrTimedOut()
 			return
 		case <-s.ptyDone:
 			s.finishWithProbe()
@@ -1052,14 +1052,14 @@ func (s *session) finishWithProbe() {
 	})
 }
 
-func (s *session) emitCancelledOrTimedOut() {
+func (s *session) emitCanceledOrTimedOut() {
 	reason := s.getStopReason()
 	switch reason {
 	case "superseded":
 		s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
 			ev.Message = "sign-in superseded by a newer request"
 		})
-	case "cancelled":
+	case "canceled":
 		s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
 			ev.Message = "sign-in cancelled"
 		})

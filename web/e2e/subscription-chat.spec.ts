@@ -264,7 +264,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(chat.getByTestId('assistant-message').filter({ hasText: 'tick 1' })).toBeVisible();
 
     await chat.getByTestId('stop-button').click();
-    await expect(statusPill(chat)).toHaveAttribute('data-status', 'cancelled');
+    await expect(statusPill(chat)).toHaveAttribute('data-status', 'canceled');
     await expect(chat.getByTestId('send-button')).toBeVisible();
   });
 

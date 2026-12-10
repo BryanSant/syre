@@ -84,7 +84,7 @@ func TestMuseCancelledRunFailsItsOpenTools(t *testing.T) {
 {"recorded_at":1796024727200000,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"terminal","terminal":"cancelled"}}}
 `
 	got := strings.Join(grokSummary(MuseEvents("s", []byte(lines))), " ")
-	want := "user_message:go status:working tool_call:running:execute:Run: sleep 99 tool_call:failed:execute:Run: sleep 99 turn_end:cancelled status:idle"
+	want := "user_message:go status:working tool_call:running:execute:Run: sleep 99 tool_call:failed:execute:Run: sleep 99 turn_end:canceled status:idle"
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}

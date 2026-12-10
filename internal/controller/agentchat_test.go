@@ -1210,7 +1210,7 @@ func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
 	// The closed engine's last words (Manager.closeSession: a cancelled turn's end, then
 	// idle) arrive after the detach and must not bring the chat back to the Work Queue.
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
-		ChatID: used.ID, Kind: protocol.EventTurnEnd, StopReason: protocol.StopCancelled,
+		ChatID: used.ID, Kind: protocol.EventTurnEnd, StopReason: protocol.StopCanceled,
 	})
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: used.ID, Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, Text: "closed by hub",

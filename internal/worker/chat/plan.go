@@ -30,7 +30,7 @@ func StopReasonOf(reason string) protocol.StopReason {
 	case "refusal":
 		return protocol.StopRefusal
 	case "cancelled", "canceled", "interrupted", "aborted":
-		return protocol.StopCancelled
+		return protocol.StopCanceled
 	case "error", "failed":
 		return protocol.StopError
 	}

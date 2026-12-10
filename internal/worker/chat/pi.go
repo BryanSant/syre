@@ -630,7 +630,7 @@ func (s *piSession) Control(ctx context.Context, c protocol.AgentChatControl) er
 				oldProc.Kill(piKillGrace)
 			}
 			if tid != "" {
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCancelled})
+				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCanceled})
 			}
 			if err := s.startProcess(ctx); err != nil {
 				return err
@@ -858,7 +858,7 @@ func (s *piSession) onSettled(raw []byte, tid string) {
 	}
 	stop := protocol.StopEndTurn
 	if ev.Aborted {
-		stop = protocol.StopCancelled
+		stop = protocol.StopCanceled
 	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: stop})
 }

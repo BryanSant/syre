@@ -480,7 +480,7 @@ func (s *mockSession) sleep(ctx context.Context, d time.Duration) bool {
 }
 
 func (s *mockSession) cancelled(turn string) {
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCanceled})
 }
 
 func (s *mockSession) deltas(ctx context.Context, turn, msgID, text string) bool {

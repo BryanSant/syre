@@ -373,7 +373,7 @@ func TestCodexCancelAndControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	end, _ := rec.wait(t, isKind(protocol.EventTurnEnd))
-	if end.StopReason != "cancelled" {
+	if end.StopReason != "canceled" {
 		t.Fatalf("end = %+v", end)
 	}
 	if ip := f.lastCall("turn/interrupt"); ip == nil || ip["params"].(map[string]any)["turnId"] != "turn_1" {

@@ -205,7 +205,7 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		switch ev.StopReason {
 		case protocol.StopError:
 			c.set(protocol.ActivityError, "", "The turn failed")
-		case protocol.StopCancelled:
+		case protocol.StopCanceled:
 			c.set(protocol.ActivityDone, "", "Cancelled")
 			c.settlement = settlement
 		case protocol.StopMaxTokens:
@@ -522,7 +522,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 		c.clearTurnText()
 		c.endTurn()
 		c.set(protocol.ActivityError, "", textutil.FirstNonBlank(ev.Text, "Failed"))
-	case protocol.ChatStatusCancelled:
+	case protocol.ChatStatusCanceled:
 		settlement := c.consumeSettlement()
 		c.endTurn()
 		c.set(protocol.ActivityDone, "", "Cancelled")

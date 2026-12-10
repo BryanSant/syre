@@ -32,7 +32,7 @@ func TestPiEventsFromSession(t *testing.T) {
 		// Esc while thinking: an empty assistant message stopped aborted.
 		"user_message:Write the numbers one through two",
 		"status:working",
-		"turn_end:cancelled",
+		"turn_end:canceled",
 		"status:idle",
 		// Ctrl-C mid-reply changed nothing: the turn ran its command and ended.
 		"user_message:Write the numbers one through two",
@@ -50,7 +50,7 @@ func TestPiEventsFromSession(t *testing.T) {
 		"tool_call:running:execute:Run: sleep 30 &&",
 		"usage",
 		"tool_call:failed:execute:Run: sleep 30 &&",
-		"turn_end:cancelled",
+		"turn_end:canceled",
 		"status:idle",
 	}
 	if got := grokSummary(evs); strings.Join(got, "\n") != strings.Join(want, "\n") {

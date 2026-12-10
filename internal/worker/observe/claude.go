@@ -1020,7 +1020,7 @@ func (p *claudeReader) userText(r claudeRecord, text string) {
 	switch {
 	case text == "":
 	case strings.HasPrefix(text, claudeInterrupted):
-		p.turnEnd("cancelled", r.Timestamp)
+		p.turnEnd(protocol.StopCanceled, r.Timestamp)
 	case strings.HasPrefix(text, "<command-name>"), strings.HasPrefix(text, "<local-command"):
 		// A slash command handled by the CLI itself, not a prompt.
 	case r.Origin.Kind == "task-notification" || isClaudeTaskNotification(text):
