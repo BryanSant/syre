@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
@@ -50,7 +51,7 @@ func liveAccount(t *testing.T, agent string) Account {
 
 func acpLiveScratch(t *testing.T, agent string) string {
 	t.Helper()
-	dir, err := ScratchDir(acpProbePrefix + "live-" + agent + "-")
+	dir, err := scratch.MkdirTemp(acpProbePrefix + "live-" + agent + "-")
 	if err != nil {
 		t.Fatal(err)
 	}

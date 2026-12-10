@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/pathutil"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // Checkout snapshots (docs/design/snapshots.md): the state of a working tree recorded as
@@ -215,7 +216,7 @@ func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 		}
 	}
 
-	idx, err := os.CreateTemp(TempDir(), "syre-snapshot-idx-*")
+	idx, err := scratch.CreateTemp("syre-snapshot-idx-*")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create a temporary index: %w", err)
 	}

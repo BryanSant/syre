@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
@@ -91,7 +92,7 @@ func (d *Daemon) importAgentSession(ctx context.Context, p protocol.AgentSession
 	if err != nil {
 		return fail(err)
 	}
-	tmp, err := os.MkdirTemp(d.stateDir(), ".session-import-")
+	tmp, err := scratch.MkdirTemp("syre-session-import-")
 	if err != nil {
 		return fail(err)
 	}

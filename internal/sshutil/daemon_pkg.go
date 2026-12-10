@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/atomicfile"
 	"github.com/BryanSant/syre/internal/release"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // SyredSourceEnv controls where the hub looks for cross-platform syred binaries during
@@ -110,7 +111,7 @@ func acquireDaemonBinary(
 	cacheBase := strings.TrimSpace(opts.CacheDir)
 	ephemeralCache := ""
 	if cacheBase == "" {
-		dir, terr := os.MkdirTemp("", "syre-release-cache-*")
+		dir, terr := scratch.MkdirTemp("syre-release-cache-*")
 		if terr != nil {
 			debug("create temp release cache dir failed", "err", terr)
 			return "", noop, downloadFailedErr(target, rOS, rArch)
@@ -131,7 +132,7 @@ func acquireDaemonBinary(
 		return "", noop, aerr
 	}
 
-	tmpDir, terr := os.MkdirTemp("", "syre-daemon-*")
+	tmpDir, terr := scratch.MkdirTemp("syre-daemon-*")
 	if terr != nil {
 		cleanupCache()
 		debug("create temp extract dir failed", "err", terr)

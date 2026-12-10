@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -21,7 +22,7 @@ const agyUsageTimeout = 60 * time.Second
 
 // agyUsage runs agy's /usage for the account, in a scratch dir, with auto-update off.
 func agyUsage(ctx context.Context, acct Account) acpUsage {
-	dir, err := ScratchDir("syre-agy-usage-")
+	dir, err := scratch.MkdirTemp("syre-agy-usage-")
 	if err != nil {
 		return acpUsage{Err: err}
 	}

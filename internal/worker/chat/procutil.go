@@ -174,6 +174,20 @@ func (p *Proc) Kill(grace time.Duration) {
 	<-p.done
 }
 
+// treeExitWait bounds KillTree's wait for a killed process tree to exit.
+const treeExitWait = 10 * time.Second
+
+// KillTree is Kill, then kills what is left of the process tree and waits (at most
+// treeExitWait) until every process of it has exited, so none still holds files in the
+// process's directory when the caller removes it (Windows refuses to delete an open
+// file); false when one still runs.
+func (p *Proc) KillTree(grace time.Duration) bool {
+	tree := launch.TreeOf(p.Cmd)
+	p.Kill(grace)
+	tree.Kill()
+	return tree.Wait(treeExitWait)
+}
+
 // NotInstalledError reports a missing agent binary.
 type NotInstalledError struct {
 	Binary string
@@ -241,16 +255,6 @@ func MergeEnv(base []string, overrides map[string]string) []string {
 	return out
 }
 
-// ScratchDir creates a private temporary directory for probes, preferring /var/tmp on
-// Unix (disk-backed) over the RAM-backed /tmp.
-func ScratchDir(prefix string) (string, error) {
-	base := os.TempDir()
-	if st, err := os.Stat("/var/tmp"); err == nil && st.IsDir() && !envCaseInsensitive {
-		base = "/var/tmp"
-	}
-	return os.MkdirTemp(base, prefix)
-}
-
 // IsProbeDir reports whether dir is (inside) a scratch dir syred's own probes run
 // agents in (ACP capability probes, agy usage checks): sessions there are Syre's.
 func IsProbeDir(dir string) bool {
@@ -300,10 +304,10 @@ func RunQuickBoth(ctx context.Context, dir, binary string, args []string, env ma
 		case <-p.Done():
 		case <-ctx.Done():
 		}
-		p.Kill(0)
+		p.KillTree(0)
 		return string(r.b), p.StderrTail(4 << 10), p.ExitCode(), r.err
 	case <-ctx.Done():
-		p.Kill(0)
+		p.KillTree(0)
 		return "", "", -1, ctx.Err()
 	}
 }

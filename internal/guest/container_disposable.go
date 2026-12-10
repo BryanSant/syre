@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // containerProvisioner makes disposable guests as containers of Podman or Docker. The
@@ -99,12 +101,12 @@ func (p *containerProvisioner) prepare(ctx context.Context, bin string, img Imag
 	defer p.mu.Unlock()
 	tag := preparedTag(img)
 	if r := runCmd(ctx, bin, []string{"image", "inspect", tag}, nil, nil); r.Err != nil || r.Exit != 0 {
-		dir, err := os.MkdirTemp("", "syre-proof-build-")
+		dir, err := scratch.MkdirTemp("syre-proof-build-")
 		if err != nil {
 			return "", false, err
 		}
 		defer func() {
-			_ = os.RemoveAll(dir) // a leftover build context in the temp dir is harmless
+			_ = os.RemoveAll(dir) // one left behind, the next syred's scratch.Own removes
 		}()
 		file := filepath.Join(dir, "Containerfile")
 		if err := os.WriteFile(file, []byte(containerfile(img.Ref)), 0o600); err != nil {

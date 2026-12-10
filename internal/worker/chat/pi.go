@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/redact"
@@ -256,7 +257,7 @@ func (s *piSession) writeMCPExtension() (string, error) {
 	dir := s.mcpFile
 	s.mu.Unlock()
 	if dir == "" {
-		d, err := os.MkdirTemp("", "syre-pi-mcp-*")
+		d, err := scratch.MkdirTemp("syre-pi-mcp-*")
 		if err != nil {
 			return "", err
 		}

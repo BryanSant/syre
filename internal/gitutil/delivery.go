@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // beforeDirectPushHook is an optional test hook invoked immediately before each
@@ -589,7 +589,7 @@ func runMergeInTempWorktree(
 	root, source, sourceSHA, target, baseSHA, style, msg, stackBaseSHA string,
 	afterMerge func(tmpWT string) error,
 ) (newSHA string, earlyRes *protocol.GitMergeResult, afterErr error) {
-	tmpParent, err := os.MkdirTemp(TempDir(), "syre-merge-*")
+	tmpParent, err := scratch.MkdirTemp("syre-merge-*")
 	if err != nil {
 		r := protocol.GitMergeResult{TargetBranch: target, Error: fmt.Sprintf("create temp merge dir: %v", err)}
 		return "", &r, nil
@@ -599,7 +599,7 @@ func runMergeInTempWorktree(
 		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		// Best effort: a temp worktree git could not remove is pruned by the next
-		// delivery's "worktree prune", and its files live under the OS temp dir.
+		// delivery's "worktree prune", and its files by the next syred's scratch.Own.
 		_, _ = runGit(cleanCtx, root, "worktree", "remove", "--force", tmpWT)
 		_, _ = runGit(cleanCtx, root, "worktree", "prune")
 		_ = os.RemoveAll(tmpParent)
@@ -828,20 +828,6 @@ func resolveMergeSID(taskSID, dir, source string) string {
 	sid = strings.ReplaceAll(sid, "\\", "-")
 	sid = strings.ReplaceAll(sid, " ", "-")
 	return sid
-}
-
-// TempDir is where Syre puts scratch repositories, worktrees and bundles: /var/tmp on
-// Unix (on disk; /tmp is often RAM-backed), else the OS's temp dir.
-func TempDir() string {
-	// /var/tmp only on Unix: on Windows "/var/tmp" resolves to a drive-relative path
-	// (C:\var\tmp may even exist) that git cannot use.
-	if runtime.GOOS == "windows" {
-		return os.TempDir()
-	}
-	if fi, err := os.Stat("/var/tmp"); err == nil && fi.IsDir() {
-		return "/var/tmp"
-	}
-	return os.TempDir()
 }
 
 func commitStaged(ctx context.Context, dir, msg string) error {

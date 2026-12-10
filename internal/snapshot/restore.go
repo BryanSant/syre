@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // Restores: checkouts of snapshots the hub's shadow repo holds on a machine (a fork's, a
@@ -384,7 +385,7 @@ func (s *Service) bundle(ctx context.Context, opID string, r PlaceRepo, have []s
 			s.logger.Debug("drop a restore's ref in the shadow repo failed", "repo_id", r.RepoID, "err", err)
 		}
 	}()
-	f, err := os.CreateTemp(gitutil.TempDir(), "syre-restore-*.bundle")
+	f, err := scratch.CreateTemp("syre-restore-*.bundle")
 	if err != nil {
 		return nil, err
 	}

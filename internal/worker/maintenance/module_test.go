@@ -70,7 +70,7 @@ func newModule(t *testing.T, h *host) (*Module, *sender, *hublink.Registry) {
 	t.Helper()
 	var r hublink.Registry
 	snd := &sender{}
-	m := NewModule(&r, snd, Config{Root: t.TempDir(), Runner: func(string) wrunbook.Runner { return h },
+	m := NewModule(&r, snd, Config{Runner: func(string) wrunbook.Runner { return h },
 		Disk: func(path string) (protocol.DiskMeasure, error) {
 			if path == "/missing" {
 				return protocol.DiskMeasure{}, errors.New("statfs /missing: no such file or directory")

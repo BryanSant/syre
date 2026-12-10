@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 type acpProbeEntry struct {
@@ -206,9 +207,11 @@ func (e *acpEngine) fillFromSession(out *protocol.AgentAccount, res *acpSessionR
 	}
 }
 
-// probeACP runs initialize + session/new in a scratch dir and tears everything down.
+// probeACP runs initialize + session/new in a scratch dir and tears everything down: the
+// agent's process tree, then its session files, then the dir, on every return path. What
+// a syred stopped mid-probe leaves, the next syred's scratch.Own removes.
 func (e *acpEngine) probeACP(ctx context.Context, acct Account) (*acpSessionResult, *acpInitResult, error) {
-	dir, err := ScratchDir(acpProbePrefix + e.ad.Agent + "-")
+	dir, err := scratch.MkdirTemp(acpProbePrefix + e.ad.Agent + "-")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -236,7 +239,9 @@ func (e *acpEngine) probeACP(ctx context.Context, acct Account) (*acpSessionResu
 		return nil, nil, err
 	}
 	self.Store(conn)
-	defer conn.kill()
+	// Before the directory goes (deferred above): a process of the agent's tree that
+	// still runs may hold files in it.
+	defer conn.killTree()
 	if err != nil {
 		return nil, &conn.init, &probeErr{err: err, conn: conn}
 	}
@@ -252,7 +257,7 @@ func (e *acpEngine) probeACP(ctx context.Context, acct Account) (*acpSessionResu
 			_ = conn.rpc.Call(cctx, "session/close", map[string]any{"sessionId": res.SessionID}, nil)
 			ccancel()
 		}
-		conn.kill()
+		conn.killTree()
 		e.ad.removeSessionFiles(acct, res.SessionID, dir)
 		_ = e.ad.deleteSession(ctx, acct, res.SessionID, dir) // best effort, as removeSessionFiles is
 	}

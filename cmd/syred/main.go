@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/transferkey"
@@ -433,6 +435,18 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 	// Clones of the hub's hosted repos ask this syred for its credential.
 	if exe, err := os.Executable(); err == nil {
 		cfg.GitCredentialHelper = gitCredentialHelper(exe, home, worker.WorkerIDFor(cfg))
+	}
+	// Temporary files go in a directory of this run's own, under one only this identity
+	// uses; what earlier runs left there (killed, crashed, stopped mid-probe) goes first.
+	if state := cmp.Or(strings.TrimSpace(cfg.StateDir), home); state != "" {
+		n, serr := scratch.Own(filepath.Join(state, "tmp", worker.WorkerIDFor(cfg)))
+		if serr != nil {
+			logger.Warn("temporary files: "+serr.Error(), "dir", scratch.Dir())
+		}
+		if n > 0 {
+			logger.Info("removed the temporary files of earlier runs", "runs", n)
+		}
+		defer func() { _ = scratch.Release() }()
 	}
 	daemon := worker.NewDaemon(cfg, drivers.DefaultRegistry, logger)
 	gcfg, err := worker.MachineGuardConfig(cmd.Context(), cfg.Guardrails, logger)

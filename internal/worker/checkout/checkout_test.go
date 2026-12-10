@@ -114,7 +114,7 @@ func (f fixture) checkout(t *testing.T, sid string) Options {
 		t.Fatal(err)
 	}
 	return Options{Checkout: co.Path, Base: co.BaseSHA, Repo: "app", Source: f.user, UserCheckout: f.user,
-		LinkedDir: gitutil.LinkedSourceDir(f.root, "app"), Branch: co.Branch, Issue: sid, ScriptDir: t.TempDir()}
+		LinkedDir: gitutil.LinkedSourceDir(f.root, "app"), Branch: co.Branch, Issue: sid}
 }
 
 const prepareScript = `#!/bin/sh

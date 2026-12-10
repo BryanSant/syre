@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // HostKey is a remote SSH host key offered for operator confirmation.
@@ -227,7 +228,7 @@ func describeHostKeys(keys []HostKey) string {
 
 // writeTempKnownHosts writes line to a private temporary known_hosts file.
 func writeTempKnownHosts(line string) (path string, cleanup func(), err error) {
-	dir, err := os.MkdirTemp("", "syre-known-hosts-")
+	dir, err := scratch.MkdirTemp("syre-known-hosts-")
 	if err != nil {
 		return "", nil, err
 	}

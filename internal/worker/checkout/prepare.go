@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/redact"
@@ -55,8 +56,6 @@ type Options struct {
 	// Branch and Issue are the checkout's branch and issue sid ("" for a task without
 	// an issue), for the script (SYRE_BRANCH, SYRE_ISSUE).
 	Branch, Issue string
-	// ScriptDir is where the script is written while it runs (default: the OS temp dir).
-	ScriptDir string
 }
 
 // Error is a failed prep: what was done before it failed, and why.
@@ -135,7 +134,7 @@ func runPrepare(ctx context.Context, o Options, script string) (*protocol.Prepar
 	case len(body) > MaxSize:
 		return run, fmt.Errorf("prepare script %s is %d bytes; at most %d", script, len(body), MaxSize)
 	}
-	dir, err := os.MkdirTemp(o.ScriptDir, "syre-prepare-*")
+	dir, err := scratch.MkdirTemp("syre-prepare-*")
 	if err != nil {
 		return run, err
 	}

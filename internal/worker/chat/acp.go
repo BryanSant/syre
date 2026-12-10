@@ -139,6 +139,14 @@ func (c *acpConn) kill() {
 	}
 }
 
+// killTree is kill, then waits for the agent's whole process tree to exit (a probe
+// removes the directory it ran in next).
+func (c *acpConn) killTree() {
+	if c != nil && c.proc != nil {
+		c.proc.KillTree(acpKillGrace)
+	}
+}
+
 // bridgeCommand is the executable used to bridge HTTP MCP servers to stdio for agents
 // that don't accept HTTP MCP (syred itself: `syred mcp-bridge`). Tests override it.
 var bridgeCommand = func() string {

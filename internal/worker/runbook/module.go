@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	"github.com/BryanSant/syre/internal/worker/spool"
 )
@@ -32,8 +33,8 @@ type Host interface {
 
 // Config is where the module keeps its files and what it runs with.
 type Config struct {
-	// Root holds each application's scripts while it runs, and the tofu plans a plan pass
-	// keeps for its apply (<state>/runbooks).
+	// Root holds the tofu plans a plan pass keeps for its apply (<state>/runbooks); an
+	// application's scripts go in a scratch directory while it runs.
 	Root string
 	// Runner returns the runner of an application whose scripts go in dir (nil: Local
 	// with sudo -n).
@@ -128,10 +129,7 @@ func (m *Module) apply(ctx context.Context, p protocol.RunbookApply) protocol.Ru
 		now := time.Now().UTC()
 		return protocol.RunbookResult{ApplicationID: p.ApplicationID, Outcome: protocol.RunbookFailed, Error: msg, StartedAt: now, FinishedAt: now}
 	}
-	if err := os.MkdirAll(m.cfg.Root, 0o700); err != nil {
-		return fail("could not make the script directory: " + err.Error())
-	}
-	dir, err := os.MkdirTemp(m.cfg.Root, filepath.Base(p.ApplicationSID)+"-")
+	dir, err := scratch.MkdirTemp("syre-runbook-" + filepath.Base(p.ApplicationSID) + "-")
 	if err != nil {
 		return fail("could not make the script directory: " + err.Error())
 	}

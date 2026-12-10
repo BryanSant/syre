@@ -16,6 +16,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -170,7 +171,7 @@ func NewAccountRegistry(opts AccountOptions) *AccountRegistry {
 	}
 	if opts.SlotRoot != "" {
 		_ = os.RemoveAll(opts.SlotRoot)
-	} else if dir, err := os.MkdirTemp("", "syre-keep-"); err == nil {
+	} else if dir, err := scratch.MkdirTemp("syre-keep-"); err == nil {
 		opts.SlotRoot = dir
 	}
 	return &AccountRegistry{opts: opts, log: opts.Logger}

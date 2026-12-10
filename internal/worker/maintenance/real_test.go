@@ -14,7 +14,7 @@ import (
 // applier's real runner: /bin/sh in a private directory that is removed after.
 func TestDriftWithTheRealRunner(t *testing.T) {
 	root := t.TempDir()
-	m := NewModule(new(hublink.Registry), &sender{}, Config{Root: root}, nil)
+	m := NewModule(new(hublink.Registry), &sender{}, Config{}, nil)
 	res := m.Measure(context.Background(), protocol.MaintenanceCheck{RunID: "r1", Kind: protocol.MaintenanceDrift, Drift: &protocol.DriftProbe{
 		Steps: []protocol.RunbookStep{{Kind: protocol.RunbookStepScript, Name: "holds", Check: "test -d \"$SYRE_RUNBOOK_DIR\""}, {Kind: protocol.RunbookStepScript, Name: "drifted", Check: "echo gone; exit 3"}}}})
 	if res.Error != "" || res.Measure.Drift == nil {

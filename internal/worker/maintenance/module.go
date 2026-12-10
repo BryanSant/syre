@@ -21,6 +21,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/maintenance/probe"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	wrunbook "github.com/BryanSant/syre/internal/worker/runbook"
 	"github.com/BryanSant/syre/internal/worker/spool"
@@ -28,8 +29,6 @@ import (
 
 // Config is where the module keeps its files and what it measures with.
 type Config struct {
-	// Root holds a drift check's working directory while it runs (<state>/maintenance).
-	Root string
 	// Runner returns the runner of a drift check working in dir (nil: wrunbook.Local, sudo
 	// -n for privileged checks).
 	Runner func(dir string) wrunbook.Runner
@@ -147,10 +146,7 @@ func (m *Module) Measure(ctx context.Context, p protocol.MaintenanceCheck) proto
 // drift runs a runbook's checks again in a private working directory, removed after.
 func (m *Module) drift(ctx context.Context, p protocol.DriftProbe) (protocol.DriftMeasure, error) {
 	out := protocol.DriftMeasure{Repo: p.Repo, SHA: p.SHA, Digest: p.Digest, Environment: p.Environment}
-	if err := os.MkdirAll(m.cfg.Root, 0o700); err != nil {
-		return out, err
-	}
-	dir, err := os.MkdirTemp(m.cfg.Root, "drift-")
+	dir, err := scratch.MkdirTemp("syre-drift-")
 	if err != nil {
 		return out, err
 	}

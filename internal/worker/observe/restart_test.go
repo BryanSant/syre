@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
@@ -194,7 +195,7 @@ func TestProbeSessionsAreNeverReported(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range storeCases {
 		t.Run(c.agent, func(t *testing.T) {
-			scratch, err := chat.ScratchDir("syre-acp-probe-" + c.agent + "-")
+			scratch, err := scratch.MkdirTemp("syre-acp-probe-" + c.agent + "-")
 			if err != nil {
 				t.Fatal(err)
 			}

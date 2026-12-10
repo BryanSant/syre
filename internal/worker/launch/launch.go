@@ -9,6 +9,7 @@ import (
 	"context"
 	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -86,4 +87,18 @@ func (t *TailBuffer) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.buf)
+}
+
+// Wait waits until every process of the tree has exited (and so closed the files it
+// held, which Windows will not delete while open), at most timeout; false when one still
+// runs.
+func (t Tree) Wait(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for t.running() {
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return true
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 const (
@@ -258,7 +259,7 @@ func (d *Daemon) handleGuestBootstrap(daemonCtx context.Context, reqID string, r
 }
 
 func (d *Daemon) pullGuestBinaryFromHub(ctx context.Context, bootstrapID, goos, goarch string) (io.ReadCloser, error) {
-	tmp, err := os.CreateTemp("", "syre-guest-bin-*")
+	tmp, err := scratch.CreateTemp("syre-guest-bin-*")
 	if err != nil {
 		return nil, err
 	}
@@ -341,6 +342,6 @@ type tempFileReadCloser struct {
 func (t *tempFileReadCloser) Read(p []byte) (int, error) { return t.f.Read(p) }
 func (t *tempFileReadCloser) Close() error {
 	err := t.f.Close()
-	_ = os.Remove(t.path) // a temp file left behind is the OS temp dir's to clear
+	_ = os.Remove(t.path) // one left behind, the next syred's scratch.Own removes
 	return err
 }

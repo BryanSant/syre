@@ -9,11 +9,12 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 func initTestRepo(t *testing.T, withBareRemote bool) (repoDir, bareDir string) {
 	t.Helper()
-	base, err := os.MkdirTemp(TempDir(), "syre-gitutil-*")
+	base, err := scratch.MkdirTemp("syre-gitutil-*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +398,7 @@ func TestMergeBranchNonFastForwardPushRaceRetry(t *testing.T) {
 
 	pushConcurrentCommit := func(t *testing.T, bareDir, filename, content string) {
 		t.Helper()
-		cloneDir, err := os.MkdirTemp(TempDir(), "syre-race-clone-*")
+		cloneDir, err := scratch.MkdirTemp("syre-race-clone-*")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -616,7 +617,7 @@ func TestRefuseAutoCommitOutsideManagedCheckout(t *testing.T) {
 
 func TestMissingGitIdentityFailsClearly(t *testing.T) {
 	ctx := context.Background()
-	base, err := os.MkdirTemp(TempDir(), "syre-noident-*")
+	base, err := scratch.MkdirTemp("syre-noident-*")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/transfer/encoding"
@@ -384,7 +385,7 @@ func (d *Daemon) openDirect(ctx context.Context, direct protocol.TransferDirect,
 	cleanup := func() {}
 	kh := ""
 	if len(direct.KnownHosts) > 0 {
-		f, err := os.CreateTemp(d.stateDir(), "transfer-known-hosts-")
+		f, err := scratch.CreateTemp("transfer-known-hosts-")
 		if err != nil {
 			return nil, cleanup, err
 		}

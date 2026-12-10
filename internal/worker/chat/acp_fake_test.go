@@ -11,13 +11,18 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 func init() {
+	if os.Getenv("SYRE_FAKE_STRAGGLER") == "1" {
+		runStraggler()
+	}
 	if os.Getenv("SYRE_FAKE_ACP") == "1" {
 		runFakeACP()
 		os.Exit(0)
@@ -172,6 +177,9 @@ func (f *fakeAgent) dispatch(line []byte) {
 			"mcpCapabilities": map[string]any{"http": true}, "sessionCapabilities": map[string]any{"close": map[string]any{}},
 		}})
 	case "session/new":
+		if f.scenario == "straggler" {
+			f.startStraggler()
+		}
 		res, errObj := f.fixtureResult("session_new")
 		if errObj != nil {
 			f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": errObj})
@@ -360,5 +368,33 @@ func (f *fakeAgent) prompt(id jsontext.Value, params jsontext.Value) {
 		f.result(id, map[string]any{"stopReason": "end_turn"})
 	default:
 		f.result(id, map[string]any{"stopReason": f.scenario})
+	}
+}
+
+// startStraggler starts a helper of the agent (in its process tree) that keeps writing in
+// the agent's working directory until it is killed, and records its pid and that
+// directory in FAKE_ACP_STRAGGLER (a probe must kill and wait for it before removing the
+// directory).
+func (f *fakeAgent) startStraggler() {
+	exe, _ := os.Executable()
+	cwd, _ := os.Getwd()
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "SYRE_FAKE_ACP=0", "SYRE_FAKE_STRAGGLER=1")
+	if err := cmd.Start(); err != nil {
+		f.logf("straggler: %v", err)
+		return
+	}
+	_ = os.WriteFile(os.Getenv("FAKE_ACP_STRAGGLER"), []byte(strconv.Itoa(cmd.Process.Pid)+"\n"+cwd), 0o600)
+}
+
+// runStraggler writes in its working directory, recreating it when it is removed, until
+// it is killed.
+func runStraggler() {
+	cwd, _ := os.Getwd()
+	for {
+		if os.MkdirAll(filepath.Join(cwd, "held"), 0o700) == nil {
+			_ = os.WriteFile(filepath.Join(cwd, "held", "file"), []byte("x"), 0o600)
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
 }

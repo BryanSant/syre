@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/pathutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
 
@@ -203,7 +204,7 @@ func (s *Service) startBundle(ctx context.Context, br Branch, merge string) (*pr
 			s.logger.Debug("drop a fan-out's refs failed", "repo_id", br.RepoID, "err", err)
 		}
 	}()
-	f, err := os.CreateTemp(gitutil.TempDir(), "syre-fanout-*.bundle")
+	f, err := scratch.CreateTemp("syre-fanout-*.bundle")
 	if err != nil {
 		return nil, err
 	}

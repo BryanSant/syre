@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // browserShim is a temporary executable placed in BROWSER so agent CLIs that try to
@@ -23,7 +25,7 @@ type browserShim struct {
 }
 
 func newBrowserShim() (*browserShim, error) {
-	dir, err := os.MkdirTemp("", "syre-login-*")
+	dir, err := scratch.MkdirTemp("syre-login-*")
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // Env vars propagated to every managed agent session (and any child agent spawned
@@ -87,7 +88,7 @@ func WritePrivateMCPConfig(servers []protocol.AgentMCPServer, includeTimeoutMS b
 	if err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp("", "syre-pty-mcp-*.json")
+	f, err := scratch.CreateTemp("syre-pty-mcp-*.json")
 	if err != nil {
 		return "", err
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/checkout"
 )
 
@@ -124,7 +125,7 @@ func (c repoCloner) fetchStart(ctx context.Context, repoRoot string, s protocol.
 	if c.download == nil {
 		return errors.New("no link to download the checkout's start from the hub")
 	}
-	tmp, err := os.MkdirTemp("", "syre-start-")
+	tmp, err := scratch.MkdirTemp("syre-start-")
 	if err != nil {
 		return err
 	}

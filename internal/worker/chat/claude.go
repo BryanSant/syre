@@ -33,6 +33,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/proctree"
@@ -392,7 +393,7 @@ func claudeWriteMCPConfig(servers []protocol.AgentMCPServer) (string, error) {
 // writePrivateMCPConfig writes an MCP config to a temp file only the user can read and
 // returns its path.
 func writePrivateMCPConfig(data []byte) (string, error) {
-	f, err := os.CreateTemp("", "syre-mcp-*.json")
+	f, err := scratch.CreateTemp("syre-mcp-*.json")
 	if err != nil {
 		return "", err
 	}

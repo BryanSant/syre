@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // Hub-side git for integration branches (docs/design/epic-consolidator.md): merges made
@@ -42,7 +44,7 @@ func MergeIntoTip(ctx context.Context, repo, tip, commit, message string) (Merge
 	if _, err := runGit(ctx, repo, "merge-base", "--is-ancestor", tip, commit); err == nil {
 		return MergeResult{Commit: commit, FastForward: true}, nil
 	}
-	tmp, err := os.MkdirTemp(TempDir(), "syre-integrate-")
+	tmp, err := scratch.MkdirTemp("syre-integrate-")
 	if err != nil {
 		return MergeResult{}, err
 	}

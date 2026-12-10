@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 )
 
 // Config tunes the domain.
@@ -436,7 +437,7 @@ func (s *Service) fetchBlob(ctx context.Context, dir, digest string) error {
 		return err
 	}
 	defer func() { _ = rc.Close() }() // read-only
-	f, err := os.CreateTemp(gitutil.TempDir(), "syre-snapshot-*.bundle")
+	f, err := scratch.CreateTemp("syre-snapshot-*.bundle")
 	if err != nil {
 		return err
 	}

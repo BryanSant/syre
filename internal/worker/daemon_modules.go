@@ -43,7 +43,7 @@ func (d *Daemon) attachModules() {
 	d.checks = wcheck.NewModule(&d.handlers, checkHost{d}, wcheck.Config{Deployed: d.deploys.Deployed}, d.logger)
 	wrunbook.NewModule(&d.handlers, runbookHost{d}, wrunbook.Config{Root: filepath.Join(d.stateDir(), "runbooks"),
 		GuestCache: filepath.Join(d.stateDir(), "guests")}, d.logger)
-	wmaintenance.NewModule(&d.handlers, maintenanceHost{d}, wmaintenance.Config{Root: filepath.Join(d.stateDir(), "maintenance")}, d.logger)
+	wmaintenance.NewModule(&d.handlers, maintenanceHost{d}, wmaintenance.Config{}, d.logger)
 	d.snapshots = wsnapshot.NewModule(&d.handlers, snapshotHost{d}, d.logger)
 	d.attachSessionMoves()
 }
