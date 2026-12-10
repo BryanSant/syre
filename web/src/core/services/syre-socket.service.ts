@@ -102,9 +102,6 @@ type AgentLoginListener = (ev: AgentLoginEvent) => void;
 export type FleetUpdateFrame = { kind: FleetKind } & Record<string, unknown>;
 type FleetUpdateListener = (p: FleetUpdateFrame) => void;
 
-/** After this many consecutive failed handshakes, re-check the session via /api/auth/me. */
-export const HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK = 3;
-
 /** Close code the hub uses when it signs a device out (revoked): 1008 policy violation. */
 const SIGNED_OUT_CLOSE_CODE = 1008;
 
@@ -149,7 +146,6 @@ export class SyreSocketService {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private hasConnected = false;
-  private failedHandshakes = 0;
 
   private desiredChatSession = '';
   private readonly chatWatchers = new Map<string, number>();
@@ -254,7 +250,6 @@ export class SyreSocketService {
     }
     this.shouldReconnect = true;
     this.hasConnected = false;
-    this.failedHandshakes = 0;
     this.openSocket();
   }
 
@@ -285,7 +280,6 @@ export class SyreSocketService {
 
     ws.onopen = () => {
       opened = true;
-      this.failedHandshakes = 0;
       const isReconnect = this.hasConnected;
       this.hasConnected = true;
       this.reconnectAttempt = 0;
@@ -298,6 +292,7 @@ export class SyreSocketService {
         void this.deps.fleetStore.refresh();
         void this.deps.agentAccounts.load();
         void this.deps.deploys.loadAwaiting();
+        void this.deps.devices.load();
         void this.deps.orchestratorStore.onReconnected();
         void this.deps.agentChat.onReconnected();
         for (const id of this.chatWatchers.keys()) void this.deps.agentChat.catchUp(id);
@@ -332,12 +327,12 @@ export class SyreSocketService {
           if (!valid) this.disconnect();
         });
       } else if (!opened) {
-        this.failedHandshakes++;
-        if (this.failedHandshakes % HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK === 0) {
-          void this.deps.auth.verifySession().then((valid) => {
-            if (!valid) this.disconnect();
-          });
-        }
+        // The hub refused the handshake (the browser cannot see why): a revoked or expired
+        // session signs out at once, not after more reconnects. The backoff paces these
+        // checks, and one the hub cannot answer keeps the session (verifySession).
+        void this.deps.auth.verifySession().then((valid) => {
+          if (!valid) this.disconnect();
+        });
       }
       if (this.shouldReconnect) {
         const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempt), 15000);

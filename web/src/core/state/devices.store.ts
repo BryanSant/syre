@@ -1,4 +1,4 @@
-import { createMemo, createSignal, type Accessor, type Setter } from 'solid-js';
+import { createMemo, createSignal, untrack, type Accessor, type Setter } from 'solid-js';
 import type { Device } from '../models/device.models';
 import type { ApiClientService } from '../services/api-client.service';
 import { compareTimes } from '../../shared/time-order';
@@ -61,12 +61,24 @@ export class DevicesStore {
     );
   }
 
+  /**
+   * Loads the list. A reload (the socket reconnected) reports the newest device that
+   * appeared meanwhile as lastAdded, as its live frame would have.
+   */
   async load(): Promise<void> {
+    const before = untrack(() => (this.loaded() ? this.byId() : null));
     try {
       const res = await this.api.listDevices();
       const map: Record<string, Device> = {};
       for (const d of res.devices) map[d.id] = d;
       this.setById(map);
+      if (before) {
+        const added = res.devices
+          .filter((d) => !before[d.id])
+          .sort((a, b) => compareTimes(a.created_at, b.created_at));
+        const newest = added.at(-1);
+        if (newest) this.setLastAdded(newest);
+      }
       this.setCurrentId(res.current_device_id || '');
       this.setIdleDays(res.idle_days || 90);
       this.setAuthRequired(res.auth_required !== false);

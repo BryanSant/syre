@@ -10,7 +10,6 @@ import {
 } from '../models/syre.models';
 import { AuthService } from './auth.service';
 import {
-  HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK,
   SyreSocketService,
 } from './syre-socket.service';
 
@@ -197,6 +196,20 @@ describe('SyreSocketService', () => {
       expect(app.orchestrator.sessions().find((x) => x.id === 'c1')?.status).toBe('done');
     });
 
+    it('re-reads the devices after a reconnect, so a device paired or revoked while it was down shows', async () => {
+      const listDevices = vi
+        .spyOn(app.api, 'listDevices')
+        .mockResolvedValue({ devices: [], current_device_id: '', idle_days: 90, auth_required: true } as never);
+      socket.connect();
+      FakeWebSocket.last.open();
+      expect(listDevices).not.toHaveBeenCalled();
+      FakeWebSocket.last.serverClose();
+      await vi.advanceTimersByTimeAsync(1000);
+      FakeWebSocket.last.open();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listDevices).toHaveBeenCalledTimes(1);
+    });
+
     it('stops reconnecting after disconnect()', async () => {
       socket.connect();
       FakeWebSocket.last.open();
@@ -375,11 +388,8 @@ describe('SyreSocketService', () => {
       }
     }
 
-    it('re-checks /api/auth/me after repeated failed handshakes and stops when the session is gone', async () => {
+    it('re-checks /api/auth/me after a failed handshake and stops when the session is gone', async () => {
       socket.connect();
-      await failHandshakes(HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK - 1);
-      expect(api['getMe']).not.toHaveBeenCalled();
-
       api['getMe'].mockResolvedValueOnce({ authenticated: false, auth_required: true, user: '' });
       FakeWebSocket.last.serverClose();
       await vi.waitFor(() => expect(api['getMe']).toHaveBeenCalledTimes(1));
@@ -393,8 +403,8 @@ describe('SyreSocketService', () => {
 
     it('keeps retrying when the session is still valid', async () => {
       socket.connect();
-      await failHandshakes(HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK);
-      expect(api['getMe']).toHaveBeenCalledTimes(1);
+      await failHandshakes(2);
+      expect(api['getMe']).toHaveBeenCalledTimes(2);
       expect(auth.authenticated()).toBe(true);
       const ws = FakeWebSocket.last;
       ws.open();
@@ -402,9 +412,9 @@ describe('SyreSocketService', () => {
       expect(socket.state()).toBe('connected');
     });
 
-    it('does not count sockets that opened as handshake failures', async () => {
+    it('does not check the session when a socket that opened closes', async () => {
       socket.connect();
-      for (let i = 0; i < HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK + 1; i++) {
+      for (let i = 0; i < 3; i++) {
         FakeWebSocket.last.open();
         FakeWebSocket.last.serverClose();
         await vi.advanceTimersByTimeAsync(16000);
