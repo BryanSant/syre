@@ -467,7 +467,13 @@ so an extraction edits only its own files:
 - its machine messages and link hooks are registered with the dispatcher in its part's
   `init` (`dispatch_order_test.go` pins the order the parts' hooks run in);
 - its routes are registered by its own `registerXRoutes`; an extraction replaces the body
-  with a `hubapi.Module` mounted through `mountModules`;
+  with a `hubapi.Module` (`internal/<name>/<name>http`) mounted through `mountModule`,
+  as `agentupdatehttp`, `directivehttp`, `fleetupdatehttp`, `machineauthhttp`,
+  `observedhttp`, `questionhttp`, `sessionmovehttp`, `subscriptionhttp` and the
+  transfer broker's `brokerhttp` are. The module resolves its own path refs (an
+  `ids.Resolver`), and reaches what the hub owns through an interface it declares
+  (`sessionmovehttp.Tasks`, `agentupdatehttp.Pins`). Its test checks its `Routes`;
+  `TestCorePackageRoutesAndAuth` pins the mounted paths and their authentication;
 - its per-chat MCP tools are a provider its part registers with `addChatTools`.
 
 `TestHubImportBoundaries` (`internal/controller/import_guard_test.go`) derives its
