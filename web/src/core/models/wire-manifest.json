@@ -20105,6 +20105,9 @@
       "verify_cmd": {
         "type": "string",
         "optional": true
+      },
+      "version": {
+        "type": "int64"
       }
     },
     "store.IssueComment": {
