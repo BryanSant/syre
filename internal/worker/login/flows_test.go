@@ -45,6 +45,7 @@ func TestBuiltinFlowClaudePasteCodeAndIgnoresLocalhostShimURL(t *testing.T) {
 	events := make(chan protocol.AgentLoginEvent, 16)
 
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{ID: id, Agent: "claude", Binary: "/usr/local/bin/claude"}, nil
 		},
@@ -123,6 +124,7 @@ func TestBuiltinDeviceCodeFlows(t *testing.T) {
 			var gotSpec LaunchSpec
 			events := make(chan protocol.AgentLoginEvent, 16)
 			eng := NewEngine(Options{
+				ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 				ResolveAccount: func(id string) (chat.Account, error) {
 					return chat.Account{ID: id, Agent: tc.agent, Binary: "/usr/local/bin/" + tc.agent}, nil
 				},
@@ -167,6 +169,7 @@ func TestBuiltinFlowAgyPasteCode(t *testing.T) {
 	events := make(chan protocol.AgentLoginEvent, 16)
 
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{ID: id, Agent: "agy", Binary: "/usr/local/bin/agy"}, nil
 		},
@@ -226,6 +229,7 @@ func TestBuiltinFlowAgyUnrecognizedScreenHandsOverPty(t *testing.T) {
 	}, 16)
 
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{ID: id, Agent: "agy", Binary: "/usr/local/bin/agy"}, nil
 		},
@@ -341,6 +345,7 @@ func TestBuiltinFlowGrokUnifiedPickerAndURL(t *testing.T) {
 	fp := newFakePty()
 	events := make(chan protocol.AgentLoginEvent, 16)
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{ID: id, Agent: "grok", Binary: "/usr/local/bin/grok"}, nil
 		},

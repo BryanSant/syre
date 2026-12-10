@@ -67,6 +67,15 @@ type Options struct {
 	SessionTimeout time.Duration
 	// SelectTimeout bounds screen_pattern matching when selecting among flows (default 5 s).
 	SelectTimeout time.Duration
+	// ExitGrace is how long a CLI whose screen says it signed in gets to end by itself
+	// before it is stopped (default 10 s): it prints that before it has finished saving
+	// the sign-in, and a CLI stopped in between leaves files its own status command
+	// cannot read.
+	ExitGrace time.Duration
+	// ProbeRetries and ProbeGap: a status probe that cannot tell (unknown) is asked
+	// again this many times, this far apart (default 3 times, 2 s).
+	ProbeRetries int
+	ProbeGap     time.Duration
 	// Cols and Rows set the initial PTY and VT size (default 1000x40).
 	Cols uint16
 	Rows uint16
@@ -101,6 +110,15 @@ func NewEngine(opts Options) *Engine {
 	}
 	if opts.SelectTimeout <= 0 {
 		opts.SelectTimeout = 5 * time.Second
+	}
+	if opts.ExitGrace <= 0 {
+		opts.ExitGrace = 10 * time.Second
+	}
+	if opts.ProbeRetries <= 0 {
+		opts.ProbeRetries = 3
+	}
+	if opts.ProbeGap <= 0 {
+		opts.ProbeGap = 2 * time.Second
 	}
 	if opts.Cols == 0 {
 		opts.Cols = DefaultCols
@@ -1032,14 +1050,16 @@ func (s *session) runHandover(reason string) {
 
 // finishWithProbe decides sign-in success solely via the authoritative login status probe.
 func (s *session) finishWithProbe() {
-	// Stop the login PTY before probing so the CLI releases any lock/keychain state.
+	// The CLI ends by itself once it has saved the sign-in; one still running after
+	// ExitGrace is stopped, so it releases any lock or keychain state before the probe.
+	select {
+	case <-s.ptyDone:
+	case <-s.ctx.Done():
+	case <-time.After(s.engine.opts.ExitGrace):
+	}
 	s.killPty()
 
-	probeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	res := s.engine.opts.StatusProbe(probeCtx, s.acct)
-
+	res := s.probeStatus()
 	if res.Auth.State == protocol.AuthOK || res.Auth.State == protocol.AuthExpiring {
 		s.engine.opts.Logger.Info("agent login succeeded", "login_id", s.loginID, "account_id", s.accountID)
 		s.emitEvent(protocol.LoginEventDone, nil)
@@ -1048,8 +1068,43 @@ func (s *session) finishWithProbe() {
 
 	s.engine.opts.Logger.Info("agent login did not verify via status probe", "login_id", s.loginID, "account_id", s.accountID, "auth_state", res.Auth.State)
 	s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
-		ev.Message = "sign-in did not complete: login status probe reports " + string(res.Auth.State)
+		ev.Message = signInUnverified(s.acct.Label, res.Auth.State)
 	})
+}
+
+// probeStatus runs the status probe, again while it cannot tell: a CLI's status command
+// right after a sign-in can still be reading files the sign-in is finishing.
+func (s *session) probeStatus() protocol.AgentAccount {
+	var res protocol.AgentAccount
+	for try := 0; ; try++ {
+		probeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		res = s.engine.opts.StatusProbe(probeCtx, s.acct)
+		cancel()
+		if res.Auth.State != protocol.AuthUnknown || try >= s.engine.opts.ProbeRetries {
+			return res
+		}
+		select {
+		case <-s.ctx.Done():
+			return res
+		case <-time.After(s.engine.opts.ProbeGap):
+		}
+	}
+}
+
+// signInUnverified says, for a person, that the CLI's own status check does not show
+// the sign-in.
+func signInUnverified(label string, state protocol.AuthState) string {
+	if label == "" {
+		label = "the agent"
+	}
+	switch state {
+	case protocol.AuthLoggedOut:
+		return "The sign-in did not complete: " + label + " still reports it is signed out."
+	case protocol.AuthUnknown:
+		return "The sign-in could not be checked: " + label + "'s status command gave no answer. Try again."
+	case protocol.AuthOK, protocol.AuthExpiring:
+	}
+	return "The sign-in did not complete."
 }
 
 func (s *session) emitCanceledOrTimedOut() {

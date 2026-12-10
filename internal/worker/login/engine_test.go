@@ -178,6 +178,7 @@ func TestEngineFixtureFlowEmitsEventsProbesSuccessAndNeverLogsSecrets(t *testing
 
 	events := make(chan protocol.AgentLoginEvent, 16)
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{
 				ID:     id,
@@ -289,6 +290,7 @@ func TestEngineSuccessIsDecidedByProbeNeverByScreen(t *testing.T) {
 	events := make(chan protocol.AgentLoginEvent, 16)
 
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{ID: id, Agent: "claude", Binary: "/bin/claude"}, nil
 		},
@@ -327,7 +329,7 @@ func TestEngineSuccessIsDecidedByProbeNeverByScreen(t *testing.T) {
 	fp.EmitFixture(t, "screen_done.ansi")
 
 	evErr := expectEvent(t, events, protocol.LoginEventError, 2*time.Second)
-	if !strings.Contains(evErr.Message, string(protocol.AuthLoggedOut)) {
+	if !strings.Contains(evErr.Message, "still reports it is signed out") {
 		t.Fatalf("expected probe failure message, got %q", evErr.Message)
 	}
 }
@@ -343,6 +345,7 @@ func TestEngineUnmatchedScreenYieldsAttachableHandoverPty(t *testing.T) {
 	}, 16)
 
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{ID: id, Agent: "claude", Binary: "/bin/claude"}, nil
 		},
@@ -436,6 +439,7 @@ func TestEngineStepTimeoutYieldsHandover(t *testing.T) {
 	fp := newFakePty()
 	events := make(chan protocol.AgentLoginEvent, 8)
 	eng := NewEngine(Options{
+		ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 		ResolveAccount: func(id string) (chat.Account, error) {
 			return chat.Account{ID: id, Agent: "codex", Binary: "/bin/codex"}, nil
 		},
@@ -464,6 +468,7 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		fp := newFakePty()
 		events := make(chan protocol.AgentLoginEvent, 8)
 		eng := NewEngine(Options{
+			ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 			ResolveAccount: func(id string) (chat.Account, error) {
 				return chat.Account{ID: id, Agent: "codex", Binary: "/bin/codex"}, nil
 			},
@@ -493,6 +498,7 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		fp := newFakePty()
 		events := make(chan protocol.AgentLoginEvent, 8)
 		eng := NewEngine(Options{
+			ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 			ResolveAccount: func(id string) (chat.Account, error) {
 				return chat.Account{ID: id, Agent: "codex", Binary: "/bin/codex"}, nil
 			},
@@ -522,6 +528,7 @@ func TestEngineCancelTimeoutAndSupersedeKillPty(t *testing.T) {
 		var n atomic.Int32
 		events := make(chan protocol.AgentLoginEvent, 16)
 		eng := NewEngine(Options{
+			ExitGrace: time.Millisecond, ProbeGap: time.Millisecond,
 			ResolveAccount: func(id string) (chat.Account, error) {
 				return chat.Account{ID: id, Agent: "codex", Binary: "/bin/codex"}, nil
 			},
@@ -583,5 +590,99 @@ func TestValidUserCodeRefusesControlCharacters(t *testing.T) {
 		if err := validUserCode(bad); err == nil {
 			t.Errorf("validUserCode(%q) = nil, want an error", bad)
 		}
+	}
+}
+
+// grokSignIn starts a Grok device-code sign-in on fp with probe as its status check, and
+// takes it to the screen where the CLI says it is signed in.
+func grokSignIn(t *testing.T, fp *fakePty, grace time.Duration, probe func() protocol.AuthState) chan protocol.AgentLoginEvent {
+	t.Helper()
+	events := make(chan protocol.AgentLoginEvent, 16)
+	eng := NewEngine(Options{
+		ExitGrace: grace, ProbeGap: time.Millisecond,
+		ResolveAccount: func(id string) (chat.Account, error) {
+			return chat.Account{ID: id, Agent: "grok", Label: "Grok", Binary: "/bin/grok"}, nil
+		},
+		StartPty: func(context.Context, LaunchSpec) (Pty, error) { return fp, nil },
+		StatusProbe: func(_ context.Context, acct chat.Account) protocol.AgentAccount {
+			return protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Auth: protocol.AgentAuthStatus{State: probe()}}
+		},
+		Version:     func(context.Context, chat.Account) string { return "1.0.106" },
+		OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
+		Flows:       BuiltinFlows(),
+		DisableShim: true,
+	})
+	t.Cleanup(eng.Shutdown)
+	if _, err := eng.Start(protocol.AgentLoginStart{AccountID: "grok"}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	fp.Emit([]byte("Confirm this code in your browser: ABCD-EFGH\r\nhttps://accounts.x.ai/oauth2/device?user_code=ABCD-EFGH\r\n"))
+	expectEvent(t, events, protocol.LoginEventUserCode, 2*time.Second)
+	fp.Emit([]byte("Signed in as someone\r\n"))
+	return events
+}
+
+// The CLI prints that it signed in before it has saved the sign-in. It is left to end by
+// itself, and its status is asked only then: stopped in between, it left files its own
+// status command could not read, and the sign-in failed as "unknown".
+func TestEngineLetsASignedInCLIFinishBeforeItChecks(t *testing.T) {
+	t.Parallel()
+	fp := newFakePty()
+	var probed atomic.Bool
+	events := grokSignIn(t, fp, time.Minute, func() protocol.AuthState {
+		probed.Store(true)
+		return protocol.AuthOK
+	})
+	time.Sleep(150 * time.Millisecond)
+	if fp.terminated.Load() || probed.Load() {
+		t.Fatalf("the CLI was stopped (%v) or its status asked (%v) while it was still saving the sign-in", fp.terminated.Load(), probed.Load())
+	}
+	fp.Exit()
+	expectEvent(t, events, protocol.LoginEventDone, 2*time.Second)
+}
+
+// A CLI that never ends by itself is stopped after the grace, and the sign-in is checked.
+func TestEngineStopsASignedInCLIThatStays(t *testing.T) {
+	t.Parallel()
+	fp := newFakePty()
+	events := grokSignIn(t, fp, 20*time.Millisecond, func() protocol.AuthState { return protocol.AuthOK })
+	expectEvent(t, events, protocol.LoginEventDone, 2*time.Second)
+	if !fp.terminated.Load() {
+		t.Fatal("the CLI was not stopped")
+	}
+}
+
+// A status check that cannot tell is asked again, and the sign-in succeeds once it can.
+func TestEngineAsksAnUndecidedStatusAgain(t *testing.T) {
+	t.Parallel()
+	fp := newFakePty()
+	var asked atomic.Int32
+	events := grokSignIn(t, fp, time.Millisecond, func() protocol.AuthState {
+		if asked.Add(1) < 3 {
+			return protocol.AuthUnknown
+		}
+		return protocol.AuthOK
+	})
+	expectEvent(t, events, protocol.LoginEventDone, 2*time.Second)
+	if n := asked.Load(); n != 3 {
+		t.Fatalf("status asked %d times, want 3", n)
+	}
+}
+
+// One that never can tell fails in words a person can act on, after the retries.
+func TestEngineUndecidedStatusFailsInPlainWords(t *testing.T) {
+	t.Parallel()
+	fp := newFakePty()
+	var asked atomic.Int32
+	events := grokSignIn(t, fp, time.Millisecond, func() protocol.AuthState {
+		asked.Add(1)
+		return protocol.AuthUnknown
+	})
+	ev := expectEvent(t, events, protocol.LoginEventError, 2*time.Second)
+	if want := "The sign-in could not be checked: Grok's status command gave no answer. Try again."; ev.Message != want {
+		t.Fatalf("message %q, want %q", ev.Message, want)
+	}
+	if n := asked.Load(); n != 4 {
+		t.Fatalf("status asked %d times, want 4 (once and three retries)", n)
 	}
 }
