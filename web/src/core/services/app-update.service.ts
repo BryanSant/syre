@@ -22,6 +22,12 @@ export class AppUpdateService {
   /** The hub this page loaded from (desktop app only). */
   private loaded: HubIdentity | null = null;
   private registration: ServiceWorkerRegistration | null = null;
+
+  /** The hub version this page loaded from ('' when it is not known). */
+  loadedVersion(): string {
+    return this.loaded?.version ?? '';
+  }
+
   private updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
 
   /** True once a new version has been downloaded and is ready to activate. */

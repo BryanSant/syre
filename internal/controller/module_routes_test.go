@@ -55,6 +55,8 @@ func TestCorePackageRoutesAndAuth(t *testing.T) {
 		"POST /api/update/check",
 		"POST /api/update/apply",
 		"PUT /api/update/settings",
+		// clienterror
+		"POST /api/client-errors",
 		// question
 		"GET /api/questions",
 		"GET /api/questions/decisions",

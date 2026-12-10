@@ -4,6 +4,7 @@ import type { JSX } from '@solidjs/web';
 import { describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer } from '../core/app-context';
 import type { MachineMeters as Meters, ResourceMeter } from '../core/models/syre.models';
+import { RETRY_DELAYS_MS } from './Contained';
 import { MachineMeters } from './MachineMeters';
 import {
   METER_CELLS,
@@ -193,7 +194,9 @@ describe('MachineMeters', () => {
 
   it('a meter that cannot be drawn says so in its place and leaves the rest of the page', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.useFakeTimers();
     const app = createAppContainer({ hostWindow: null });
+    app.clientErrors.report = vi.fn();
     // A resource that is not an object at all: reading it throws inside the meter.
     const broken = { cpu, memory, disk: { ...disk, state: { toString: null } } } as unknown as Meters;
     Object.defineProperty(broken, 'memory', {
@@ -207,9 +210,12 @@ describe('MachineMeters', () => {
         <p>the rest of the row</p>
       </AppContext>
     ));
+    vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
+    flush();
     expect(screen.getByTestId('contained-error')).toHaveTextContent("These meters hit an error and can't be shown.");
     expect(screen.getByText('the rest of the row')).toBeInTheDocument();
     unmount();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 });

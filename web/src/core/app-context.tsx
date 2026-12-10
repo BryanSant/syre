@@ -2,6 +2,7 @@ import { createContext, createRoot, useContext } from 'solid-js';
 import { ApiClientService } from './services/api-client.service';
 import { AppUpdateService } from './services/app-update.service';
 import { AuthService } from './services/auth.service';
+import { ClientErrorService } from './services/client-error.service';
 import { ChatActivityPreferenceService } from './services/chat-activity-preference.service';
 import { ChatTransportService } from './services/chat-transport.service';
 import { HostService, type HostWindow } from './services/host.service';
@@ -76,6 +77,8 @@ export interface AppContainer {
   readonly auth: AuthService;
   readonly host: HostService;
   readonly appUpdate: AppUpdateService;
+  /** Reports parts that failed to render to the hub's log. */
+  readonly clientErrors: ClientErrorService;
   readonly push: PushService;
   readonly notifications: NotificationService;
   readonly theme: ThemeService;
@@ -188,6 +191,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
     const auth = new AuthService(api);
     const host = new HostService(navigate, opts.hostWindow);
     const appUpdate = new AppUpdateService(host);
+    const clientErrors = new ClientErrorService(api, () => appUpdate.loadedVersion());
     const push = new PushService(api, host);
     const theme = new ThemeService();
     const chatActivityPref = new ChatActivityPreferenceService();
@@ -310,6 +314,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       auth,
       host,
       appUpdate,
+      clientErrors,
       push,
       notifications,
       theme,

@@ -23,6 +23,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/clienterror"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/firewall"
 	"github.com/BryanSant/syre/internal/fleetapi"
@@ -255,6 +256,7 @@ func (s *Server) registerRoutes() {
 	s.registerTrackerRoutes()
 	s.registerQueueRoutes()
 	s.registerUpdateRoutes()
+	s.mountModule(clienterror.New(s.hub.logger, s.hub.version))
 	s.registerAgentUpdateRoutes()
 	s.registerForgeRoutes()
 	s.registerTaskRoutes()
