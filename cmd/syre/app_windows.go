@@ -138,15 +138,23 @@ func quitRunningApp(home string) {
 	}
 	// Wait for the process itself to end (its handle is signalled), not just its window:
 	// setup replaces the binaries it runs next.
+	const wait = 3 * time.Second
 	var pid uint32
 	procGetWindowThreadProcessId.Call(uintptr(h), uintptr(unsafe.Pointer(&pid)))
 	proc, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
 	postMessage(h, winapp.MsgQuit, 0, 0)
 	if err != nil {
+		// An elevated app's process (and its threads) refuse a handle to a plain setup,
+		// and Windows has no handle to wait on for another process's window: watch the
+		// window go instead, for as long as the process wait would have taken.
+		deadline := time.Now().Add(wait)
+		for findWindow(inst.Class) != 0 && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
 		return
 	}
 	defer windows.CloseHandle(proc)
-	_, _ = windows.WaitForSingleObject(proc, uint32((3 * time.Second).Milliseconds()))
+	_, _ = windows.WaitForSingleObject(proc, uint32(wait.Milliseconds()))
 }
 
 // app is one running desktop app.
