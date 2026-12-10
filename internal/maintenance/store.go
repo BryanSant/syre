@@ -24,13 +24,14 @@ type Store interface {
 	// DeleteSchedule deletes a schedule and its results.
 	DeleteSchedule(ctx context.Context, id string) error
 
-	// StartRun moves a schedule that is due at due to next and inserts r (pending), in
-	// one transaction; false (nothing changed) when the schedule is no longer due at due:
-	// another tick, or a restart, ran it already.
-	StartRun(ctx context.Context, r Result, scheduleID string, due, next time.Time) (Result, bool, error)
-	// Defer moves a schedule that is due at due to next without a run (one is still
-	// pending); false when it was no longer due at due.
-	Defer(ctx context.Context, scheduleID string, due, next time.Time) (bool, error)
+	// StartRun moves a schedule still at version (Schedule.Version as the tick read it) to
+	// next and inserts r (pending), in one transaction; false (nothing changed) when the
+	// schedule was written since: another tick, or a restart, ran it already, or it was
+	// edited.
+	StartRun(ctx context.Context, r Result, scheduleID string, version int64, next time.Time) (Result, bool, error)
+	// Defer moves a schedule still at version to next without a run (one is still
+	// pending); false when it was written since.
+	Defer(ctx context.Context, scheduleID string, version int64, next time.Time) (bool, error)
 	// GetResult returns a result.
 	GetResult(ctx context.Context, id string) (Result, error)
 	// Pending returns the pending results of a schedule ("" any) on a machine ("" any),

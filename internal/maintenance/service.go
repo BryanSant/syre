@@ -476,7 +476,6 @@ func (s *Service) Tick(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		next := NextDue(sch.NextDue, sch.Interval(), now)
 		pending, err := s.store.Pending(ctx, sch.ID, "")
 		if err != nil {
 			continue
@@ -487,9 +486,14 @@ func (s *Service) Tick(ctx context.Context, now time.Time) {
 			s.finish(ctx, pending[0], protocol.MaintenanceMeasure{}, "the check moved to "+s.machineName(ctx, sch.MachineID)+
 				" before "+s.machineName(ctx, pending[0].MachineID)+" answered", now)
 			pending = nil
+			// finish wrote the schedule: the run starts over the version it wrote.
+			if sch, err = s.store.GetSchedule(ctx, sch.ID); err != nil {
+				continue
+			}
 		}
+		next := NextDue(sch.NextDue, sch.Interval(), now)
 		if len(pending) > 0 {
-			ok, err := s.store.Defer(ctx, sch.ID, sch.NextDue, next)
+			ok, err := s.store.Defer(ctx, sch.ID, sch.Version, next)
 			if err != nil || !ok {
 				continue
 			}
@@ -501,7 +505,7 @@ func (s *Service) Tick(ctx context.Context, now time.Time) {
 			continue
 		}
 		r, ok, err := s.store.StartRun(ctx, Result{ScheduleID: sch.ID, ProjectID: sch.ProjectID, Kind: sch.Kind, MachineID: sch.MachineID,
-			State: RunPending, CreatedAt: now}, sch.ID, sch.NextDue, next)
+			State: RunPending, CreatedAt: now}, sch.ID, sch.Version, next)
 		if err != nil {
 			s.logger.Warn("start a maintenance run failed", "schedule", sch.SID, "err", err)
 			continue

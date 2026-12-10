@@ -11,7 +11,9 @@
 -- verdict (ok | warn | fail | error, '' before the first result) and summary of the
 -- latest result; tripped_at (NULL while not tripped), level (the worst verdict since),
 -- count (results since), trips (in all), responded (the latest trip whose issue was dealt
--- with); issue_id/issue_ref its issue; decision ('' | capped).
+-- with); issue_id/issue_ref its issue; decision ('' | capped). version counts writes of
+-- the row: every UPDATE adds one, and a tick starts or defers a run only over the version
+-- it read (next_due_at is no version: an edit can set it back to what a tick read).
 CREATE TABLE maintenance_schedules (
     id          TEXT PRIMARY KEY,
     sid         TEXT NOT NULL UNIQUE, -- sc…
@@ -37,6 +39,7 @@ CREATE TABLE maintenance_schedules (
     created_by  TEXT NOT NULL,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
+    version     INTEGER NOT NULL DEFAULT 0,
     UNIQUE (project_id, kind, machine_id, subject)
 );
 CREATE INDEX idx_maintenance_schedules_due ON maintenance_schedules(enabled, next_due_at);

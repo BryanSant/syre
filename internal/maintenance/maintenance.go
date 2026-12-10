@@ -141,6 +141,9 @@ type Schedule struct {
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Version counts the row's writes: every write adds one, and a tick starts or defers
+	// a run only over the version it read the schedule at. Never derived from a clock.
+	Version int64 `json:"-"`
 }
 
 // Interval is how often it runs.
