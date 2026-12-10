@@ -893,7 +893,7 @@ func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, worke
 		  AND NOT EXISTS (
 		    SELECT 1 FROM issues i WHERE i.id = tasks.issue_id
 		      AND i.status != ? AND NOT (i.status IN (?, ?) AND i.updated_at < ?))
-		ORDER BY created_at ASC
+		ORDER BY created_at ASC, rowid ASC
 		LIMIT ?
 	`, args...)
 	if err != nil {
