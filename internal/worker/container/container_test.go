@@ -33,6 +33,21 @@ func TestLoginMountsMuse(t *testing.T) {
 	}
 }
 
+// A task's credential slot is in its syred's scratch directory under the state directory,
+// which may be outside home: its config dir in the env is mounted read-write by its
+// .syre-auth- name.
+func TestLoginMountsTheSlotInScratch(t *testing.T) {
+	home := t.TempDir()
+	slot := filepath.Join(t.TempDir(), "state", "tmp", "m-1", "run-42", ".syre-auth-t1-123", "claude")
+	if err := os.MkdirAll(slot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got := loginMounts(home, "claude", []string{"CLAUDE_CONFIG_DIR=" + slot})
+	if want := []Mount{{Source: slot}}; !slices.Equal(got, want) {
+		t.Fatalf("login mounts = %+v, want the slot read-write %+v", got, want)
+	}
+}
+
 // pair reports whether flag is immediately followed by value in args.
 func pair(args []string, flag, value string) bool {
 	for i := 0; i+1 < len(args); i++ {

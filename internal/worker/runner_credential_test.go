@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -33,6 +34,7 @@ func (d *envCaptureDriver) BuildCommand(opts drivers.LaunchOptions) drivers.Laun
 }
 
 func TestRunnerMaterializesAndCleansCredentialLease(t *testing.T) {
+	scratchDir := ownScratch(t)
 	reg := drivers.NewRegistry()
 	drv := &envCaptureDriver{name: "claude", got: make(chan []string, 1)}
 	reg.Register(drv)
@@ -77,15 +79,16 @@ func TestRunnerMaterializesAndCleansCredentialLease(t *testing.T) {
 		t.Fatal("timed out waiting for BuildCommand")
 	}
 
-	wantDir := filepath.Join(parent, ".syre-auth-t-lease-1", "claude")
-	found := false
+	// The slot is in this syred's scratch directory, which no other syred sharing the
+	// state directory sweeps.
+	slotDir := ""
 	for _, kv := range env {
-		if kv == "CLAUDE_CONFIG_DIR="+wantDir {
-			found = true
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok && filepath.Base(v) == "claude" {
+			slotDir = filepath.Dir(v)
 		}
 	}
-	if !found {
-		t.Fatalf("expected CLAUDE_CONFIG_DIR=%s in env %v", wantDir, env)
+	if filepath.Dir(slotDir) != scratchDir || !strings.HasPrefix(filepath.Base(slotDir), ".syre-auth-t-lease-1-") {
+		t.Fatalf("CLAUDE_CONFIG_DIR's slot = %q, want a .syre-auth-t-lease-1-* directory in %s (env %v)", slotDir, scratchDir, env)
 	}
 
 	select {
@@ -99,7 +102,6 @@ func TestRunnerMaterializesAndCleansCredentialLease(t *testing.T) {
 
 	// Wait briefly for superviseTask's defer cleanup to finish.
 	deadline := time.Now().Add(2 * time.Second)
-	slotDir := filepath.Join(parent, ".syre-auth-t-lease-1")
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(slotDir); os.IsNotExist(err) {
 			return
@@ -107,6 +109,17 @@ func TestRunnerMaterializesAndCleansCredentialLease(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if _, err := os.Stat(slotDir); !os.IsNotExist(err) {
-		t.Fatalf("expected ephemeral slot dir %s to be cleaned up after task exit (still exists: %v)", slotDir, strings.TrimSpace(slotDir))
+		t.Fatalf("expected ephemeral slot dir %s to be cleaned up after task exit", slotDir)
 	}
+}
+
+// ownScratch makes a directory of the test's own syred's scratch directory, as syred's
+// start does, until the test ends.
+func ownScratch(t *testing.T) string {
+	t.Helper()
+	if _, err := scratch.Own(filepath.Join(t.TempDir(), "tmp", "m-test")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = scratch.Release() })
+	return scratch.Dir()
 }

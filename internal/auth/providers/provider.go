@@ -267,29 +267,6 @@ func RefreshSlotFiles(provider, slotDir string, files map[string][]byte) (int, e
 	return written, nil
 }
 
-// SweepOrphanedSlotDirs removes any leftover .syre-auth-* directories under roots
-// (e.g. after a previous syred SIGKILL or power loss).
-func SweepOrphanedSlotDirs(roots ...string) int {
-	removed := 0
-	for _, root := range roots {
-		if strings.TrimSpace(root) == "" {
-			continue
-		}
-		entries, err := os.ReadDir(root)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if e.IsDir() && strings.HasPrefix(e.Name(), ".syre-auth-") {
-				if err := os.RemoveAll(filepath.Join(root, e.Name())); err == nil {
-					removed++
-				}
-			}
-		}
-	}
-	return removed
-}
-
 func cloneBundle(b *protocol.CredentialBundle) *protocol.CredentialBundle {
 	if b == nil {
 		return &protocol.CredentialBundle{}

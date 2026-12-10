@@ -6,13 +6,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/login"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
@@ -133,11 +133,9 @@ func (d *Daemon) prepareSubscriptionOnboarding(p *protocol.AgentLoginStart) erro
 	if !ok {
 		return fmt.Errorf("unsupported credential provider %q", p.Provider)
 	}
-	baseDir := d.cfg.StateDir
-	if strings.TrimSpace(baseDir) == "" {
-		baseDir = os.TempDir()
-	}
-	stageDir, err := os.MkdirTemp(baseDir, loginStagePattern)
+	// The stage goes in this run's scratch directory, which only this syred's identity
+	// sweeps: a killed run's at its next start, never another syred's live sign-in.
+	stageDir, err := scratch.MkdirTemp(loginStagePattern)
 	if err != nil {
 		return fmt.Errorf("create onboarding staging dir: %w", err)
 	}
@@ -384,7 +382,7 @@ func (s *subscriptionStageState) takeAll() []subscriptionStage {
 	return out
 }
 
-// loginStagePattern names a sign-in's staging directory (os.MkdirTemp pattern).
+// loginStagePattern names a sign-in's staging directory (scratch.MkdirTemp pattern).
 const loginStagePattern = ".syre-auth-login-*"
 
 // shutdownLogin stops the sign-ins and removes their staging directories: a sign-in
@@ -395,22 +393,6 @@ func (d *Daemon) shutdownLogin() {
 	}
 	for _, st := range d.subscriptionStages.takeAll() {
 		d.removeLoginStage(st.stageDir)
-	}
-}
-
-// sweepLoginStages removes the staging directories a syred that did not shut down
-// cleanly left in the state directory. Run calls it before any sign-in can start.
-func (d *Daemon) sweepLoginStages() {
-	dir := strings.TrimSpace(d.cfg.StateDir)
-	if dir == "" {
-		return // stages went to the shared temp directory, where another syred may own them
-	}
-	stale, err := filepath.Glob(filepath.Join(dir, loginStagePattern))
-	if err != nil {
-		return // the pattern is constant and valid
-	}
-	for _, stage := range stale {
-		d.removeLoginStage(stage)
 	}
 }
 

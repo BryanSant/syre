@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/agentpin"
 	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -299,11 +300,15 @@ func (s *startSetup) materializeCredentials() error {
 			EnvVars: req.CredentialLease.EnvVars,
 		}
 	}
-	slotParent := filepath.Dir(s.effectiveDir)
-	if slotParent == "" || slotParent == "." {
-		slotParent = os.TempDir()
+	// The slot goes in this run's scratch directory: only this syred's identity sweeps
+	// it (a killed run's at its next start), never another syred sharing the state
+	// directory. The container runner mounts it read-write by its .syre-auth- name.
+	slotDir, err := scratch.MkdirTemp(".syre-auth-" + req.TaskID + "-*")
+	if err != nil {
+		s.undo()
+		r.failTask(req.TaskID, s.effectiveDir, fmt.Sprintf("prepare slot environment: %v", err))
+		return err
 	}
-	slotDir := filepath.Join(slotParent, ".syre-auth-"+req.TaskID)
 	buildReq := providers.SlotBuildRequest{
 		Provider:      provName,
 		SlotDir:       slotDir,
@@ -324,11 +329,15 @@ func (s *startSetup) materializeCredentials() error {
 	}
 	leaseEnv, extraArgs, cleanup, pErr := providers.BuildSlot(buildReq)
 	if pErr != nil {
+		_ = os.RemoveAll(slotDir) // one left behind, the next syred's scratch.Own removes
 		s.undo()
 		r.failTask(req.TaskID, s.effectiveDir, fmt.Sprintf("prepare slot environment: %v", pErr))
 		return pErr
 	}
-	s.credCleanup = cleanup
+	s.credCleanup = func() {
+		cleanup()
+		_ = os.RemoveAll(slotDir) // a host_specific slot's cleanup does not: it made nothing there
+	}
 	s.acctEnv = leaseEnv
 	s.cliExtraArgs = extraArgs
 	if req.CredentialLease != nil {

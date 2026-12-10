@@ -116,10 +116,10 @@ type CredentialLease struct {
 }
 ```
 
-- **Issue tasks (`internal/worker/runner.go`):** Create `<checkout_parent>/.syre-auth-<task_id>/` (`0700`), call `PrepareSlot(..., PersistentDir: false)`, launch the CLI (host or container), and `defer cleanup()` (`os.RemoveAll`).
+- **Issue tasks (`internal/worker/runner.go`):** Create `.syre-auth-<task_id>-*/` (`0700`) in syred's run scratch directory (`<state>/tmp/<machine_id>/run-<pid>/`, `internal/scratch`), call `PrepareSlot(..., PersistentDir: false)`, launch the CLI (host or container), and `defer cleanup()` (`os.RemoveAll`).
 - **Interactive Syre chats (`internal/worker/chat/manager.go`):** Use `~/.syre/sessions/<chat_id>/` (`0700`) so transcripts survive across turns, call `PrepareSlot(..., PersistentDir: true)` so credentials are materialized JIT on process start and **only credential files are wiped** on process exit.
 - **Containers (`internal/worker/container/container.go`):** Bind-mount the slot directory **read-write** (CLIs write lockfiles, caches, and session logs into their config dir at runtime) and pass the exact `envOverrides`.
-- **Crash recovery:** `syred` sweeps any orphaned `.syre-auth-*` directories on startup.
+- **Crash recovery:** a slot or sign-in stage a killed `syred` left is removed with its run's scratch directory at that machine identity's next start (`scratch.Own`); another `syred` sharing the state directory never touches it.
 - **Host observation & external resume:** `internal/worker/observe` watches the host's default CLI directories independently of the subscriptions. Resuming an observed external session runs in **host-native mode** against its original host directory so `--resume` finds the existing transcript.
 
 ### 4. Relayed Onboarding & Credential Harvest

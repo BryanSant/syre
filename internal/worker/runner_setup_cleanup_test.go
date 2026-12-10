@@ -41,6 +41,7 @@ func TestRunnerSetupFailureRemovesSlotAndTempFiles(t *testing.T) {
 		{name: "launch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			scratchDir := ownScratch(t)
 			parent, _ := filepath.EvalSymlinks(t.TempDir())
 			workdir := filepath.Join(parent, "repo")
 			if err := os.MkdirAll(workdir, 0o755); err != nil {
@@ -69,8 +70,8 @@ func TestRunnerSetupFailureRemovesSlotAndTempFiles(t *testing.T) {
 			if got := rec.snapshot(); len(got) != 1 || got[0].Status != protocol.TaskStatusFailed {
 				t.Fatalf("statuses = %+v, want one failed", got)
 			}
-			if _, err := os.Stat(filepath.Join(parent, ".syre-auth-t-fail")); !os.IsNotExist(err) {
-				t.Errorf("credential slot dir left behind (stat err %v)", err)
+			if slots, _ := filepath.Glob(filepath.Join(scratchDir, ".syre-auth-t-fail-*")); len(slots) > 0 {
+				t.Errorf("credential slot dir left behind: %v", slots)
 			}
 			if _, err := os.Stat(tmp); !os.IsNotExist(err) {
 				t.Errorf("driver temp file left behind (stat err %v)", err)

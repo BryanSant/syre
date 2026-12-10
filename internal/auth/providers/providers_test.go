@@ -144,17 +144,6 @@ func TestCodexStripAndRefreshAndOrphanSweep(t *testing.T) {
 	if err != nil || exp == nil || !strings.Contains(string(refreshed.Files["auth.json"]), "codex-acc-2") {
 		t.Fatalf("Codex Refresh failed: err=%v exp=%v", err, exp)
 	}
-
-	// Orphan sweep removes .syre-auth-* dirs only.
-	root := t.TempDir()
-	_ = os.MkdirAll(filepath.Join(root, ".syre-auth-orphan1"), 0o700)
-	_ = os.MkdirAll(filepath.Join(root, "keep-me"), 0o700)
-	if n := SweepOrphanedSlotDirs(root); n != 1 {
-		t.Fatalf("SweepOrphanedSlotDirs = %d, want 1", n)
-	}
-	if _, err := os.Stat(filepath.Join(root, "keep-me")); err != nil {
-		t.Fatalf("keep-me should not be swept")
-	}
 }
 
 func hasEnv(env []string, want string) bool {

@@ -17,17 +17,16 @@ const besideTheTarget = "written beside the file it replaces, for an atomic rena
 // direct are the os.MkdirTemp and os.CreateTemp calls in syred's code that make their
 // file somewhere other than scratch.Dir, and why: "file:function".
 var direct = map[string]string{
-	"internal/atomicfile/atomicfile.go:Write":                       besideTheTarget,
-	"internal/atomicfile/exe.go:ReplaceExecutable":                  besideTheTarget,
-	"internal/install/secret.go:writeRestricted":                    besideTheTarget,
-	"internal/blob/disk.go:Put":                                     besideTheTarget,
-	"internal/oci/layout.go:Write":                                  besideTheTarget,
-	"internal/release/fetch.go:WriteVerified":                       besideTheTarget,
-	"internal/worker/blob/downloads.go:get":                         besideTheTarget,
-	"internal/worker/chat/session_files.go:PlaceSessionFile":        besideTheTarget,
-	"internal/worker/daemon_update.go:isDirWritable":                "checks that directory itself is writable",
-	"internal/worker/daemon_login.go:prepareSubscriptionOnboarding": "a sign-in's stage, under the state directory, which sweepLoginStages sweeps at start",
-	"internal/gitutil/snapshots.go:setAside":                        "holds a person's files a revert set aside, inside the repository; never swept",
+	"internal/atomicfile/atomicfile.go:Write":                besideTheTarget,
+	"internal/atomicfile/exe.go:ReplaceExecutable":           besideTheTarget,
+	"internal/install/secret.go:writeRestricted":             besideTheTarget,
+	"internal/blob/disk.go:Put":                              besideTheTarget,
+	"internal/oci/layout.go:Write":                           besideTheTarget,
+	"internal/release/fetch.go:WriteVerified":                besideTheTarget,
+	"internal/worker/blob/downloads.go:get":                  besideTheTarget,
+	"internal/worker/chat/session_files.go:PlaceSessionFile": besideTheTarget,
+	"internal/worker/daemon_update.go:isDirWritable":         "checks that directory itself is writable",
+	"internal/gitutil/snapshots.go:setAside":                 "holds a person's files a revert set aside, inside the repository; never swept",
 }
 
 // Every temporary file or directory syred makes goes in scratch.Dir (its run's own,
