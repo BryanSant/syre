@@ -145,7 +145,8 @@ kinds.
 
 `Dhttp.New(svc)` returns an `http.Handler` that also lists its routes and who may call
 each (`hubapi.Module`, `hubapi.Route{Pattern, Access}`; `Access` is a person, a machine
-credential, or either). The hub mounts every route behind the authentication it names
+credential, either, or public: a request that authenticates itself, as a machine's join
+code does in `machineauthhttp`). The hub mounts every route behind the authentication it names
 (`(*Server).mountModules`), so the domain never sees sessions, devices or machine
 credentials. JSON in and out goes through `hubapi.WriteJSON`, `WriteError`, `DecodeJSON`;
 the handler maps the domain's errors to status codes. Path ids are resolved by the

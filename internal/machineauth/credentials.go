@@ -143,9 +143,9 @@ func (s *Service) rotateMachine(ctx context.Context, w store.Worker) (fleetapi.C
 	return res, true
 }
 
-// rotateMachines rotates the credentials of every manually joined machine (or only of
+// Rotate rotates the credentials of every manually joined machine (or only of
 // workerID).
-func (s *Service) rotateMachines(ctx context.Context, workerID string) (fleetapi.RotationResponse, error) {
+func (s *Service) Rotate(ctx context.Context, workerID string) (fleetapi.RotationResponse, error) {
 	var workers []store.Worker
 	if workerID != "" {
 		w, err := s.store.GetWorker(ctx, workerID)

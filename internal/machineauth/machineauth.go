@@ -8,7 +8,7 @@
 // without anyone copying them:
 //
 //   - a manual machine trades a short-lived, single-use join code for one
-//     (`syred join <hub> <code>`, POST /api/machines/join);
+//     (`syred join <hub> <code>`, POST /api/machines/join, machineauthhttp);
 //   - machines the hub installs itself (its own machine, or over SSH) need none: the
 //     hub attaches to them over their local socket, directly or over SSH, and SSH is
 //     the auth (SYR-K1B60; see the controller's transport.go).
@@ -20,7 +20,8 @@
 // Only SHA-256 hashes of credential secrets and join codes are stored.
 //
 // It is a core package (docs/design/modules.md, "Core packages"): the controller
-// builds it with New and bridges it to the hub in wire_machineauth.go.
+// builds it with New and bridges it to the hub in wire_machineauth.go; its REST routes
+// are machineauthhttp.
 package machineauth
 
 import (
@@ -91,10 +92,6 @@ type Audit interface {
 type Hub interface {
 	// NoAuth reports whether the hub runs with --no-auth.
 	NoAuth() bool
-	// PublicURL is the configured public URL ("" when unset).
-	PublicURL() string
-	// ListenAddr is the address the hub listens on.
-	ListenAddr() string
 	// MachineSID is the m- sid of machine id ("" when unknown).
 	MachineSID(ctx context.Context, id string) string
 	// BroadcastMachine sends the browsers machine id's current view.

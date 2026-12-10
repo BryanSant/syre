@@ -541,7 +541,8 @@ func (s *Server) mountModules() {
 }
 
 // mountModule mounts one REST module's routes, each behind the authentication it names
-// (a split-out core package's registerXRoutes mounts its own this way).
+// (a split-out core package's registerXRoutes mounts its own this way; its tests check
+// its Routes, TestCorePackageRoutesAndAuth the mounted paths and authentication).
 func (s *Server) mountModule(m hubapi.Module) {
 	// A person's routes see who they are (the identity requireBrowserAuth attached).
 	withPerson := func(w http.ResponseWriter, r *http.Request) {
@@ -559,6 +560,8 @@ func (s *Server) mountModule(m hubapi.Module) {
 			next = s.requireMachineOrBrowser(withPerson)
 		case hubapi.Person:
 			next = s.requireBrowserAuth(withPerson)
+		case hubapi.Public:
+			next = m
 		}
 		s.mux.Handle(r.Pattern, next)
 	}

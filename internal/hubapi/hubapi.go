@@ -27,6 +27,9 @@ const (
 	Machine
 	// MachineOrPerson: a machine credential, or what Person admits.
 	MachineOrPerson
+	// Public: anyone; the request authenticates itself (a machine's join code), and the
+	// domain rate-limits what it must.
+	Public
 )
 
 // Route is one REST route (a net/http ServeMux pattern) and who may call it.

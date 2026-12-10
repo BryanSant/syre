@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -67,14 +65,10 @@ type fakeLinks struct{}
 func (fakeLinks) Linked(string) bool                 { return false }
 func (fakeLinks) DisconnectWith(string, int, string) {}
 
-// fakeHub is a hub with a settable public URL and listen address.
-type fakeHub struct {
-	public, listen string
-}
+// fakeHub is a hub that records nothing.
+type fakeHub struct{}
 
 func (h *fakeHub) NoAuth() bool                              { return false }
-func (h *fakeHub) PublicURL() string                         { return h.public }
-func (h *fakeHub) ListenAddr() string                        { return h.listen }
 func (h *fakeHub) MachineSID(context.Context, string) string { return "" }
 func (h *fakeHub) BroadcastMachine(context.Context, string)  {}
 func (h *fakeHub) MarkSetupCompleted(context.Context)        {}
@@ -280,29 +274,5 @@ func TestCleanLabelCutsOnRunes(t *testing.T) {
 	t.Parallel()
 	if got := cleanLabel(strings.Repeat("a", 63)+"日本", "def"); !utf8.ValidString(got) || got != strings.Repeat("a", 63)+"日" {
 		t.Fatalf("cleanLabel = %q", got)
-	}
-}
-
-func TestJoinHubURL(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.hub.listen = "0.0.0.0:8420"
-	req := httptest.NewRequest(http.MethodPost, "/api/machines/join-codes", nil)
-	req.Host = "desk.lan:8420"
-	if got := r.svc.joinHubURL(req); got != "http://desk.lan:8420" {
-		t.Fatalf("browser host: %q", got)
-	}
-	req.Host = "127.0.0.1:8420"
-	if got := r.svc.joinHubURL(req); strings.Contains(got, "127.0.0.1") || !strings.HasSuffix(got, ":8420") {
-		t.Fatalf("loopback must become this host's name: %q", got)
-	}
-	req.Header.Set("X-Forwarded-Proto", "https")
-	req.Host = "desk.example.ts.net"
-	if got := r.svc.joinHubURL(req); got != "https://desk.example.ts.net" {
-		t.Fatalf("https proxy: %q", got)
-	}
-	r.hub.public = "https://syre.example.ts.net/"
-	if got := r.svc.joinHubURL(req); got != "https://syre.example.ts.net" {
-		t.Fatalf("public url: %q", got)
 	}
 }

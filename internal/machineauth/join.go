@@ -3,8 +3,6 @@ package machineauth
 import (
 	"context"
 	"errors"
-	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/BryanSant/syre/internal/audit"
@@ -14,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// JoinRequest is POST /api/machines/join, sent by `syred join`.
+// JoinRequest is what `syred join` sends to trade a join code for a credential.
 type JoinRequest struct {
 	Code      string `json:"code"`
 	WorkerID  string `json:"worker_id"`
@@ -33,60 +31,41 @@ type JoinResponse struct {
 	Name       string `json:"name"`
 }
 
-const errBadJoinCode = "invalid or expired join code"
+var (
+	// ErrBadJoinCode: the code is malformed, unknown, used or expired. It counts as a
+	// failed attempt.
+	ErrBadJoinCode = errors.New("invalid or expired join code")
+	// ErrBadWorkerID: the joining machine's id is not syred's UUID identity.
+	ErrBadWorkerID = hubapi.NewError(hubapi.Invalid, "worker_id must be syred's UUID identity")
+	// ErrInstalledMachine: the hub installed the machine (on itself, over SSH); it has
+	// its credential from the hub, not from a join code.
+	ErrInstalledMachine = hubapi.NewError(hubapi.Conflict, "the hub installed this machine; it does not join with a code")
+	// ErrHasCredential: the machine holds an active credential; a join code cannot take
+	// over an identity.
+	ErrHasCredential = hubapi.NewError(hubapi.Conflict, "this machine already has a credential; revoke it in Fleet first")
+)
 
-// joinAttempt is one POST /api/machines/join: who sent it, the rate-limiter slots it
-// holds, and what it asked for.
-type joinAttempt struct {
+// JoinThrottledError: too many joins failed, from the client or fleet-wide; the next
+// may be tried after Wait.
+type JoinThrottledError struct{ Wait time.Duration }
+
+func (*JoinThrottledError) Error() string {
+	return "too many failed join attempts; try again later"
+}
+
+// JoinAttempt is one join from a client: the rate-limiter slots it holds until End.
+type JoinAttempt struct {
 	s    *Service
-	w    http.ResponseWriter
-	ctx  context.Context
 	ip   string
 	peer *auth.LoginAttempt
 	all  *auth.LoginAttempt
-	req  JoinRequest
-	// now is when the code was redeemed.
-	now time.Time
 }
 
-// HandleJoin trades a join code for a credential. It is unauthenticated (the code is
-// the credential), so failures are rate-limited per client and fleet-wide.
-func (s *Service) HandleJoin(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.beginJoin(w, r)
-	if !ok {
-		return
-	}
-	defer a.peer.End()
-	defer a.all.End()
-	if !hubapi.DecodeJSON(w, r, &a.req) {
-		return
-	}
-	norm, ok := auth.NormalizeJoinCode(a.req.Code)
-	if !ok {
-		a.fail(http.StatusUnauthorized, errBadJoinCode, "malformed code")
-		return
-	}
-	if u, err := uuid.Parse(a.req.WorkerID); err != nil || u.String() != a.req.WorkerID {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id must be syred's UUID identity"})
-		return
-	}
-	row, known, ok := a.existing()
-	if !ok {
-		return
-	}
-	sec, jc, cred, ok := a.redeem(norm)
-	if !ok {
-		return
-	}
-	a.peer.Succeed()
-	a.finish(row, known, sec, jc, cred)
-}
-
-// beginJoin takes a join's slots in the per-client and fleet-wide limiters, or
-// answers 429 when either is locked out.
-func (s *Service) beginJoin(w http.ResponseWriter, r *http.Request) (*joinAttempt, bool) {
-	ctx := audit.WithActor(r.Context(), "syred join", audit.SourceREST)
-	ip := auth.ClientIP(r)
+// BeginJoin takes a join's slots in the per-client and fleet-wide limiters for the
+// client at ip, or returns a *JoinThrottledError when either is locked out. A join is
+// unauthenticated (the code is the credential), so failures are rate-limited per client
+// and fleet-wide.
+func (s *Service) BeginJoin(ip string) (*JoinAttempt, error) {
 	peer, wait := s.joinIP.Begin(ip)
 	var all *auth.LoginAttempt
 	if peer != nil {
@@ -95,87 +74,106 @@ func (s *Service) beginJoin(w http.ResponseWriter, r *http.Request) (*joinAttemp
 		}
 	}
 	if peer == nil || all == nil {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		hubapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed join attempts; try again later"})
-		return nil, false
+		return nil, &JoinThrottledError{Wait: wait}
 	}
-	return &joinAttempt{s: s, w: w, ctx: ctx, ip: ip, peer: peer, all: all}, true
+	return &JoinAttempt{s: s, ip: ip, peer: peer, all: all}, nil
 }
 
-// fail refuses the join as a failed attempt: it counts against both limiters, is
-// logged and audited, and answers status with msg.
-func (a *joinAttempt) fail(status int, msg, why string) {
+// End releases the attempt's slots.
+func (a *JoinAttempt) End() {
+	a.peer.End()
+	a.all.End()
+}
+
+// Join trades req's code for a credential for req's machine, recording a machine the
+// hub did not know.
+func (a *JoinAttempt) Join(ctx context.Context, req JoinRequest) (JoinResponse, error) {
+	ctx = audit.WithActor(ctx, "syred join", audit.SourceREST)
+	norm, ok := auth.NormalizeJoinCode(req.Code)
+	if !ok {
+		return JoinResponse{}, a.fail(ctx, req, "malformed code")
+	}
+	if u, err := uuid.Parse(req.WorkerID); err != nil || u.String() != req.WorkerID {
+		return JoinResponse{}, ErrBadWorkerID
+	}
+	row, known, err := a.existing(ctx, req)
+	if err != nil {
+		return JoinResponse{}, err
+	}
+	sec, jc, cred, now, err := a.redeem(ctx, req, norm)
+	if err != nil {
+		return JoinResponse{}, err
+	}
+	a.peer.Succeed()
+	return a.finish(ctx, req, row, known, sec, jc, cred, now)
+}
+
+// fail records a refused join as a failed attempt: it counts against both limiters, is
+// logged and audited; it returns ErrBadJoinCode.
+func (a *JoinAttempt) fail(ctx context.Context, req JoinRequest, why string) error {
 	a.peer.Fail()
 	a.all.Fail()
 	a.s.logger.Warn("machine join refused", "ip", a.ip, "why", why)
-	a.s.audit.Record(a.ctx, store.AuditEvent{
-		Action: AuditJoinFailed, WorkerID: a.req.WorkerID,
+	a.s.audit.Record(ctx, store.AuditEvent{
+		Action: AuditJoinFailed, WorkerID: req.WorkerID,
 		Message:  "Refused a machine join: " + why,
-		MetaJSON: audit.Meta(map[string]any{"ip": a.ip, "name": a.req.Name}),
+		MetaJSON: audit.Meta(map[string]any{"ip": a.ip, "name": req.Name}),
 	})
-	hubapi.WriteJSON(a.w, status, map[string]string{"error": msg})
+	return ErrBadJoinCode
 }
 
 // existing loads the joining machine's record, if the hub knows it, and refuses a
-// machine the hub installed (on itself, over SSH): it has its credential from the hub,
-// not from a join code.
-func (a *joinAttempt) existing() (row store.Worker, known, ok bool) {
-	row, err := a.s.store.GetWorker(a.ctx, a.req.WorkerID)
+// machine the hub installed.
+func (a *JoinAttempt) existing(ctx context.Context, req JoinRequest) (row store.Worker, known bool, err error) {
+	row, err = a.s.store.GetWorker(ctx, req.WorkerID)
 	known = err == nil
 	switch {
 	case known && row.Launch != store.LaunchManual:
-		hubapi.WriteJSON(a.w, http.StatusConflict, map[string]string{"error": "the hub installed this machine; it does not join with a code"})
-		return row, known, false
+		return row, known, ErrInstalledMachine
 	case err != nil && !errors.Is(err, store.ErrNotFound):
-		hubapi.WriteJSON(a.w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return row, known, false
+		return row, known, err
 	}
-	return row, known, true
+	return row, known, nil
 }
 
 // redeem redeems the code and mints the machine's credential. The check that the
 // machine holds no active credential (a join code cannot take over an identity: revoke
 // it first), the code's redemption and the mint are one transaction, so two joins
 // cannot both pass the check and a failed mint leaves the code usable.
-func (a *joinAttempt) redeem(norm string) (auth.MachineSecret, store.MachineJoinCode, store.MachineCredential, bool) {
+func (a *JoinAttempt) redeem(ctx context.Context, req JoinRequest, norm string) (auth.MachineSecret, store.MachineJoinCode, store.MachineCredential, time.Time, error) {
 	sec, err := auth.NewMachineSecret()
 	if err != nil {
-		hubapi.WriteJSON(a.w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return sec, store.MachineJoinCode{}, store.MachineCredential{}, false
+		return sec, store.MachineJoinCode{}, store.MachineCredential{}, time.Time{}, err
 	}
-	a.now = a.s.clock()
-	jc, cred, err := a.s.store.JoinMachine(a.ctx, auth.JoinCodeHash(norm), a.now,
-		store.MachineCredential{WorkerID: a.req.WorkerID, Source: store.MachineCredJoin, CreatedAt: a.now}, sec.Hash)
+	now := a.s.clock()
+	jc, cred, err := a.s.store.JoinMachine(ctx, auth.JoinCodeHash(norm), now,
+		store.MachineCredential{WorkerID: req.WorkerID, Source: store.MachineCredJoin, CreatedAt: now}, sec.Hash)
 	switch {
 	case errors.Is(err, store.ErrMachineHasCredential):
-		hubapi.WriteJSON(a.w, http.StatusConflict, map[string]string{"error": "this machine already has a credential; revoke it in Fleet first"})
-		return sec, jc, cred, false
+		return sec, jc, cred, now, ErrHasCredential
 	case errors.Is(err, store.ErrNotFound):
-		a.fail(http.StatusUnauthorized, errBadJoinCode, "unknown, used or expired code")
-		return sec, jc, cred, false
+		return sec, jc, cred, now, a.fail(ctx, req, "unknown, used or expired code")
 	case err != nil:
-		hubapi.WriteJSON(a.w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return sec, jc, cred, false
+		return sec, jc, cred, now, err
 	}
-	return sec, jc, cred, true
+	return sec, jc, cred, now, nil
 }
 
-// finish records a machine the hub did not know, audits the join and answers with
-// the credential.
-func (a *joinAttempt) finish(row store.Worker, known bool, sec auth.MachineSecret, jc store.MachineJoinCode, cred store.MachineCredential) {
-	s, ctx := a.s, a.ctx
+// finish records a machine the hub did not know, audits the join and returns the
+// credential.
+func (a *JoinAttempt) finish(ctx context.Context, req JoinRequest, row store.Worker, known bool, sec auth.MachineSecret, jc store.MachineJoinCode, cred store.MachineCredential, now time.Time) (JoinResponse, error) {
+	s := a.s
 	if !known {
-		name := cleanLabel(a.req.Name, cleanLabel(a.req.Hostname, "machine"))
+		name := cleanLabel(req.Name, cleanLabel(req.Hostname, "machine"))
 		var err error
 		row, err = s.store.EnsureWorker(ctx, store.Worker{
-			ID: a.req.WorkerID, Name: name, HostGroup: cleanLabel(a.req.HostGroup, name),
-			OS: cleanLabel(a.req.OS, ""), Arch: cleanLabel(a.req.Arch, ""), Launch: store.LaunchManual,
+			ID: req.WorkerID, Name: name, HostGroup: cleanLabel(req.HostGroup, name),
+			OS: cleanLabel(req.OS, ""), Arch: cleanLabel(req.Arch, ""), Launch: store.LaunchManual,
 		})
 		if err != nil {
 			// No machine to hold it: the credential must not stay active.
-			_ = s.store.RevokeMachineCredential(context.WithoutCancel(ctx), cred.ID, "the machine could not be recorded", a.now)
-			hubapi.WriteJSON(a.w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
+			_ = s.store.RevokeMachineCredential(context.WithoutCancel(ctx), cred.ID, "the machine could not be recorded", now)
+			return JoinResponse{}, err
 		}
 	}
 	s.Forget(ctx, row.ID)
@@ -189,5 +187,5 @@ func (a *joinAttempt) finish(row store.Worker, known bool, sec auth.MachineSecre
 	})
 	s.logger.Info("machine joined", "worker", row.SID, "name", row.Name)
 	s.hub.BroadcastMachine(ctx, row.ID)
-	hubapi.WriteJSON(a.w, http.StatusOK, JoinResponse{Credential: tok, WorkerID: row.ID, WorkerSID: row.SID, Name: row.Name})
+	return JoinResponse{Credential: tok, WorkerID: row.ID, WorkerSID: row.SID, Name: row.Name}, nil
 }

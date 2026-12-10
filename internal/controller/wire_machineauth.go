@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/machineauth"
+	"github.com/BryanSant/syre/internal/machineauth/machineauthhttp"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -39,16 +39,10 @@ func (p *machineAuthPart) init(s *Server) {
 	})
 }
 
-// registerMachineAuthRoutes registers the machine credential and join code routes.
-// /api/machines/join is authenticated by the join code itself and rate-limited.
+// registerMachineAuthRoutes mounts machineauthhttp: the join is authenticated by its
+// code, the rest by a person.
 func (s *Server) registerMachineAuthRoutes() {
-	m := s.machineAuth
-	s.mux.HandleFunc("POST /api/machines/join", m.HandleJoin)
-	s.mux.Handle("POST /api/machines/join-codes", s.requireBrowserAuth(m.HandleCreateJoinCode))
-	s.mux.Handle("GET /api/machines/join-codes/{id}", s.requireBrowserAuth(m.HandleGetJoinCode))
-	s.mux.Handle("POST /api/machines/credentials/rotate", s.requireBrowserAuth(m.HandleRotate))
-	s.mux.Handle("GET /api/workers/{id}/credential", s.requireBrowserAuth(s.byRef(ids.Machine, m.HandleGetCredential)))
-	s.mux.Handle("POST /api/workers/{id}/credential/revoke", s.requireBrowserAuth(s.byRef(ids.Machine, m.HandleRevokeCredential)))
+	s.mountModule(machineauthhttp.New(s.machineAuth, s.store, machineAuthHub{s}))
 }
 
 // machineAuthLinks is the machines' links as machineauth asks for them.
@@ -68,8 +62,9 @@ type machineAuthAudit struct{ h *Hub }
 // Record appends e, attributed to the actor in ctx.
 func (a machineAuthAudit) Record(ctx context.Context, e store.AuditEvent) { a.h.recordAudit(ctx, e) }
 
-// machineAuthHub is the hub configuration and views machineauth reads and updates. It
-// reads the Server when called: the launcher is built after this part.
+// machineAuthHub is the hub configuration and views machineauth and machineauthhttp
+// read and update. It reads the Server when called: the launcher is built after this
+// part.
 type machineAuthHub struct{ s *Server }
 
 // NoAuth reports whether the hub runs with --no-auth.
