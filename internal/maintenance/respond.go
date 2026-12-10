@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -43,16 +44,28 @@ func (s *Service) OnTripped(ctx context.Context, _ events.Meta, ev CheckTripped)
 		return err
 	}
 	now := s.now().UTC()
-	sch.Responded, sch.UpdatedAt = ev.Trip, now
 	out := CheckResponded{ScheduleID: sch.ID, ScheduleSID: sch.SID, ProjectID: sch.ProjectID, Kind: sch.Kind, What: ev.What,
 		Verdict: ev.Verdict, Summary: ev.Summary, Escalated: ev.Escalated, IssueRef: sch.IssueRef, Issue: outcome, At: now}
-	if err := s.store.UpdateSchedule(ctx, sch, out); err != nil {
+	if sch, err = s.recordResponse(ctx, sch, ev.Trip, now, out); err != nil {
 		return err
 	}
 	s.kick()
 	s.logger.Info("maintenance trip responded", "schedule", sch.SID, "verdict", ev.Verdict, "escalated", ev.Escalated, "issue", sch.IssueRef, "outcome", outcome)
 	s.broadcast(ctx, sch)
 	return nil
+}
+
+// recordResponse writes what responding to trip decided (resp: its issue, or its
+// decision to wait for a person) to the schedule's current row, with evs; the rest of
+// the row is the row's, not resp's (a tick may have moved its next run since resp was
+// read). Callers hold s.mu.
+func (s *Service) recordResponse(ctx context.Context, resp Schedule, trip int, now time.Time, evs ...Event) (Schedule, error) {
+	sch, _, err := MutateSchedule(ctx, s.store, resp.ID, func(sch *Schedule) (bool, error) {
+		sch.IssueID, sch.IssueRef, sch.Decision = resp.IssueID, resp.IssueRef, resp.Decision
+		sch.Responded, sch.UpdatedAt = trip, now
+		return true, nil
+	}, s.updateSchedule(ctx, evs...))
+	return sch, err
 }
 
 // respond files the trip's issue or notes it on the open one. Callers hold s.mu.
@@ -202,8 +215,7 @@ func (s *Service) FileIssue(ctx context.Context, ref string) (ScheduleView, erro
 		if _, err := s.fileIssue(ctx, &sch, sch.Trips, true); err != nil {
 			return ScheduleView{}, err
 		}
-		sch.Responded, sch.UpdatedAt = sch.Trips, s.now().UTC()
-		if err := s.store.UpdateSchedule(ctx, sch); err != nil {
+		if sch, err = s.recordResponse(ctx, sch, sch.Trips, s.now().UTC()); err != nil {
 			return ScheduleView{}, err
 		}
 	}

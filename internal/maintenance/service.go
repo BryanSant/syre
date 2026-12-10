@@ -317,32 +317,37 @@ func (s *Service) Update(ctx context.Context, ref string, c Change) (ScheduleVie
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if sch, err = s.store.GetSchedule(ctx, sch.ID); err != nil {
-		return ScheduleView{}, err
-	}
-	machine := sch.MachineID
-	if c.Machine != nil {
-		machine = *c.Machine
-	}
-	interval := FormatInterval(sch.Interval())
-	if c.Interval != nil {
-		interval = *c.Interval
-	}
-	p := sch.Params
-	if c.Params != nil {
-		p = *c.Params
-	}
-	if err := s.define(ctx, &sch, machine, interval, p); err != nil {
-		return ScheduleView{}, err
-	}
-	if c.Enabled != nil {
-		sch.Enabled = *c.Enabled
-	}
-	sch.UpdatedAt = s.now().UTC()
-	if err := s.store.UpdateSchedule(ctx, sch); err != nil {
+	sch, _, err = MutateSchedule(ctx, s.store, sch.ID, func(sch *Schedule) (bool, error) {
+		machine := sch.MachineID
+		if c.Machine != nil {
+			machine = *c.Machine
+		}
+		interval := FormatInterval(sch.Interval())
+		if c.Interval != nil {
+			interval = *c.Interval
+		}
+		p := sch.Params
+		if c.Params != nil {
+			p = *c.Params
+		}
+		if err := s.define(ctx, sch, machine, interval, p); err != nil {
+			return false, err
+		}
+		if c.Enabled != nil {
+			sch.Enabled = *c.Enabled
+		}
+		sch.UpdatedAt = s.now().UTC()
+		return true, nil
+	}, s.updateSchedule(ctx))
+	if err != nil {
 		return ScheduleView{}, err
 	}
 	return s.broadcast(ctx, sch), nil
+}
+
+// updateSchedule is MutateSchedule's write of a schedule's row (with evs).
+func (s *Service) updateSchedule(ctx context.Context, evs ...Event) func(Schedule) error {
+	return func(sch Schedule) error { return s.store.UpdateSchedule(ctx, sch, evs...) }
 }
 
 // Delete deletes a schedule and its results; its issue stays.
@@ -371,10 +376,10 @@ func (s *Service) RunNow(ctx context.Context, ref string) (ScheduleView, error) 
 		return ScheduleView{}, err
 	}
 	s.mu.Lock()
-	if sch, err = s.store.GetSchedule(ctx, sch.ID); err == nil {
+	sch, _, err = MutateSchedule(ctx, s.store, sch.ID, func(sch *Schedule) (bool, error) {
 		sch.NextDue, sch.UpdatedAt = s.now().UTC(), s.now().UTC()
-		err = s.store.UpdateSchedule(ctx, sch)
-	}
+		return true, nil
+	}, s.updateSchedule(ctx))
 	s.mu.Unlock()
 	if err != nil {
 		return ScheduleView{}, err
@@ -681,53 +686,63 @@ func (s *Service) Report(ctx context.Context, machine string, p protocol.Mainten
 func (s *Service) finish(ctx context.Context, r Result, m protocol.MaintenanceMeasure, errMsg string, at time.Time) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sch, err := s.store.GetSchedule(ctx, r.ScheduleID)
-	if err != nil {
-		return r // deleted since: its results went with it
-	}
 	now := s.now().UTC()
-	v, sum := judge(sch, m, errMsg, at)
-	r.State, r.Verdict, r.Summary, r.Measure, r.Error, r.ObservedAt, r.FinishedAt = RunDone, v, sum, m, textutil.EllipsizeBytes(errMsg, 1000), &at, &now
-	sch.Verdict, sch.Summary, sch.LastRunAt, sch.UpdatedAt = v, sum, &at, now
-	what := s.What(ctx, sch)
-	var evs []Event
-	switch v {
-	case VerdictWarn, VerdictFail:
-		switch {
-		case sch.TrippedAt == nil:
-			sch.TrippedAt, sch.Level, sch.Count, sch.Trips = &at, v, 1, sch.Trips+1
-			evs = append(evs, CheckTripped{ScheduleID: sch.ID, ScheduleSID: sch.SID, ProjectID: sch.ProjectID, Kind: sch.Kind, What: what,
-				Verdict: v, Summary: sum, Trip: sch.Trips, At: at})
-		case v == VerdictFail && sch.Level == VerdictWarn:
-			sch.Level = VerdictFail
-			sch.Count++
-			evs = append(evs, CheckTripped{ScheduleID: sch.ID, ScheduleSID: sch.SID, ProjectID: sch.ProjectID, Kind: sch.Kind, What: what,
-				Verdict: v, Summary: sum, Trip: sch.Trips, Escalated: true, At: at})
-		default:
-			sch.Count++ // a repeat: counted, and nothing else
+	var (
+		judged   Result
+		what     string
+		evs      []Event
+		finished bool // another finish recorded the result first
+	)
+	sch, _, err := MutateSchedule(ctx, s.store, r.ScheduleID, func(sch *Schedule) (bool, error) {
+		judged, what, evs = r, s.What(ctx, *sch), nil
+		v, sum := judge(*sch, m, errMsg, at)
+		judged.State, judged.Verdict, judged.Summary, judged.Measure, judged.Error, judged.ObservedAt, judged.FinishedAt =
+			RunDone, v, sum, m, textutil.EllipsizeBytes(errMsg, 1000), &at, &now
+		sch.Verdict, sch.Summary, sch.LastRunAt, sch.UpdatedAt = v, sum, &at, now
+		switch v {
+		case VerdictWarn, VerdictFail:
+			switch {
+			case sch.TrippedAt == nil:
+				sch.TrippedAt, sch.Level, sch.Count, sch.Trips = &at, v, 1, sch.Trips+1
+				evs = append(evs, CheckTripped{ScheduleID: sch.ID, ScheduleSID: sch.SID, ProjectID: sch.ProjectID, Kind: sch.Kind, What: what,
+					Verdict: v, Summary: sum, Trip: sch.Trips, At: at})
+			case v == VerdictFail && sch.Level == VerdictWarn:
+				sch.Level = VerdictFail
+				sch.Count++
+				evs = append(evs, CheckTripped{ScheduleID: sch.ID, ScheduleSID: sch.SID, ProjectID: sch.ProjectID, Kind: sch.Kind, What: what,
+					Verdict: v, Summary: sum, Trip: sch.Trips, Escalated: true, At: at})
+			default:
+				sch.Count++ // a repeat: counted, and nothing else
+			}
+		case VerdictOK:
+			if sch.TrippedAt != nil {
+				evs = append(evs, CheckRecovered{ScheduleID: sch.ID, ScheduleSID: sch.SID, ProjectID: sch.ProjectID, Kind: sch.Kind, What: what,
+					Summary: sum, IssueID: sch.IssueID, IssueRef: sch.IssueRef, TrippedAt: *sch.TrippedAt, At: at})
+				sch.TrippedAt, sch.Level, sch.Count, sch.Decision = nil, "", 0, DecisionNone
+			}
+		case VerdictError:
 		}
-	case VerdictOK:
-		if sch.TrippedAt != nil {
-			evs = append(evs, CheckRecovered{ScheduleID: sch.ID, ScheduleSID: sch.SID, ProjectID: sch.ProjectID, Kind: sch.Kind, What: what,
-				Summary: sum, IssueID: sch.IssueID, IssueRef: sch.IssueRef, TrippedAt: *sch.TrippedAt, At: at})
-			sch.TrippedAt, sch.Level, sch.Count, sch.Decision = nil, "", 0, DecisionNone
-		}
-	case VerdictError:
-	}
-	ok, err := s.store.FinishRun(ctx, r, sch, evs...)
-	if err != nil {
-		s.logger.Warn("record a maintenance result failed", "schedule", sch.SID, "err", err)
-		return r
-	}
-	if !ok {
-		return r
+		return true, nil
+	}, func(sch Schedule) error {
+		ok, err := s.store.FinishRun(ctx, judged, sch, evs...)
+		finished = err == nil && !ok
+		return err
+	})
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return r // deleted since: its results went with it
+	case err != nil:
+		s.logger.Warn("record a maintenance result failed", "run", r.ID, "err", err)
+		return judged
+	case finished:
+		return judged
 	}
 	if len(evs) > 0 {
 		s.kick()
 	}
-	s.logger.Info("maintenance check judged", "schedule", sch.SID, "what", what, "verdict", v, "summary", sum)
+	s.logger.Info("maintenance check judged", "schedule", sch.SID, "what", what, "verdict", judged.Verdict, "summary", judged.Summary)
 	s.broadcast(ctx, sch)
-	return r
+	return judged
 }
 
 // broadcast tells browsers about a schedule and returns its view.

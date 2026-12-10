@@ -200,32 +200,47 @@ func (s *Store) ListSchedules(ctx context.Context, f maintenance.Filter) ([]main
 	return out, rows.Err()
 }
 
+// updateSchedule writes a schedule's row over the version it was read at (the last arg).
 const updateSchedule = `UPDATE maintenance_schedules SET machine_id = ?, subject = ?, params_json = ?, interval_ms = ?, enabled = ?,
 	next_due_at = ?, verdict = ?, summary = ?, last_run_at = ?, tripped_at = ?, level = ?, count = ?, trips = ?, responded = ?,
-	issue_id = ?, issue_ref = ?, decision = ?, updated_at = ?, version = version + 1 WHERE id = ?`
+	issue_id = ?, issue_ref = ?, decision = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`
 
 func updateArgs(m maintenance.Schedule) []any {
 	return []any{m.MachineID, m.Subject, toJSON(m.Params), m.IntervalMS, sqlite.BoolInt(m.Enabled), sqlite.FormatTime(m.NextDue), string(m.Verdict),
 		m.Summary, sqlite.FormatNullTime(m.LastRunAt), sqlite.FormatNullTime(m.TrippedAt), string(m.Level), m.Count, m.Trips, m.Responded, m.IssueID,
-		m.IssueRef, string(m.Decision), sqlite.FormatTime(m.UpdatedAt), m.ID}
+		m.IssueRef, string(m.Decision), sqlite.FormatTime(m.UpdatedAt), m.ID, m.Version}
 }
 
-// UpdateSchedule replaces a schedule's row and records evs, in one transaction.
+// writeSchedule writes m's row over m.Version in tx: ErrStale when it was written since,
+// ErrNotFound when it is gone, ErrConflict when it would duplicate another.
+func writeSchedule(ctx context.Context, tx *sql.Tx, m maintenance.Schedule) error {
+	ok, err := sqlite.Affected(tx.ExecContext(ctx, updateSchedule, updateArgs(m)...))
+	if sqlite.IsUnique(err) {
+		return duplicate(m)
+	}
+	if err != nil || ok {
+		return err
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM maintenance_schedules WHERE id = ?`, m.ID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: maintenance schedule %s", maintenance.ErrNotFound, m.SID)
+	}
+	return fmt.Errorf("%w: maintenance schedule %s", maintenance.ErrStale, m.SID)
+}
+
+// UpdateSchedule writes a schedule's row over the version it was read at and records
+// evs, in one transaction.
 func (s *Store) UpdateSchedule(ctx context.Context, m maintenance.Schedule, evs ...maintenance.Event) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer sqlite.Rollback(tx)
-	ok, err := sqlite.Affected(tx.ExecContext(ctx, updateSchedule, updateArgs(m)...))
-	if sqlite.IsUnique(err) {
-		return duplicate(m)
-	}
-	if err != nil {
+	if err := writeSchedule(ctx, tx, m); err != nil {
 		return err
-	}
-	if !ok {
-		return fmt.Errorf("%w: maintenance schedule %s", maintenance.ErrNotFound, m.SID)
 	}
 	if err := s.appendEvents(ctx, tx, evs); err != nil {
 		return err
@@ -324,7 +339,8 @@ func (s *Store) results(ctx context.Context, q string, args ...any) ([]maintenan
 	return out, rows.Err()
 }
 
-// FinishRun records a pending result's end and its schedule's new state, once.
+// FinishRun records a pending result's end and its schedule's new state (over the version
+// it was read at), once.
 func (s *Store) FinishRun(ctx context.Context, r maintenance.Result, m maintenance.Schedule, evs ...maintenance.Event) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -337,7 +353,7 @@ func (s *Store) FinishRun(ctx context.Context, r maintenance.Result, m maintenan
 	if err != nil || !ok {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, updateSchedule, updateArgs(m)...); err != nil {
+	if err := writeSchedule(ctx, tx, m); err != nil {
 		return false, err
 	}
 	if err := s.appendEvents(ctx, tx, evs); err != nil {

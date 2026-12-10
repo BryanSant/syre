@@ -180,7 +180,12 @@ func newWorld(t *testing.T, cfg maintenance.Config) *world {
 // service builds a Service over the world's database: a second one is the hub after a
 // restart.
 func (w *world) service() *maintenance.Service {
-	return maintenance.New(maintenance.Deps{Store: maintenancesql.New(w.db.DB(), w.ob), Projects: fakeProjects{}, Machines: fakeMachines{},
+	return w.serviceOver(maintenancesql.New(w.db.DB(), w.ob))
+}
+
+// serviceOver builds a Service over st.
+func (w *world) serviceOver(st maintenance.Store) *maintenance.Service {
+	return maintenance.New(maintenance.Deps{Store: st, Projects: fakeProjects{}, Machines: fakeMachines{},
 		Issues: w.issues, Runbooks: fakeRunbooks{"production/infra": {Repo: "infra", SHA: "abc123", Digest: "sha256:d", Environment: "production",
 			Steps: []protocol.RunbookStep{{Kind: protocol.RunbookStepScript, Name: "caddy", Check: "true"}, {Kind: protocol.RunbookStepScript, Name: "ufw", Check: "ufw status", Privileged: true}}}},
 		Fleet: w.fleet, Events: w.bus, Config: w.cfg, Now: w.clock.now})

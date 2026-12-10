@@ -41,6 +41,9 @@ var (
 	ErrNotFound = hubapi.NewError(hubapi.NotFound, "not found")
 	ErrInvalid  = hubapi.NewError(hubapi.Invalid, "invalid maintenance request")
 	ErrConflict = hubapi.NewError(hubapi.Conflict, "conflict")
+	// ErrStale: a schedule's row was written between the read a write was based on and
+	// the write (MutateSchedule retries it).
+	ErrStale = hubapi.NewError(hubapi.Conflict, "maintenance schedule changed since it was read")
 )
 
 // Label is the label of the issues maintenance files.
