@@ -3,9 +3,12 @@
 package shells
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/BryanSant/syre/internal/procstat"
@@ -15,9 +18,53 @@ import (
 type procSource struct {
 	root string
 	boot time.Time
+	// netNS is this process's network namespace (MachineNS), read once.
+	netNS     string
+	netNSRead bool
 }
 
-// OSSource returns the process table of this machine.
+// MachineNS names the machine this process runs on among those that share one process
+// table: its network namespace ("net:[4026531833]"). A container given its host's
+// process table and home folder (a fleet box) lists the host's processes and reads the
+// host's agent session files, and the host lists the container's; each is a machine of
+// its own, with its own network, and an agent process belongs to the one whose network
+// it is in. "" where it cannot be read.
+func MachineNS() string {
+	ns, _ := os.Readlink("/proc/self/ns/net")
+	return ns
+}
+
+// foreign reports a process of another machine sharing this process table (MachineNS):
+// one in another network namespace, or one of this user's that cannot be inspected,
+// which is what a process across a container's user namespace is. Another user's
+// process cannot be inspected on any machine and is this machine's.
+func (s *procSource) foreign(pid int) bool {
+	if !s.netNSRead {
+		s.netNS, _ = os.Readlink(s.root + "/self/ns/net")
+		s.netNSRead = true
+	}
+	if s.netNS == "" {
+		return false
+	}
+	dir := s.root + "/" + strconv.Itoa(pid)
+	ns, err := os.Readlink(dir + "/ns/net")
+	if err == nil {
+		return ns != s.netNS
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		return false // exited meanwhile
+	}
+	return ownedByUs(dir)
+}
+
+// ownedByUs reports whether the /proc entry at dir belongs to this process's user.
+func ownedByUs(dir string) bool {
+	var st syscall.Stat_t
+	return syscall.Stat(dir, &st) == nil && int(st.Uid) == os.Geteuid()
+}
+
+// OSSource returns the process table of this machine: the processes of a machine that
+// shares the table (a container's host, a host's containers) are left out.
 func OSSource() Source { return &procSource{root: "/proc"} }
 
 // ProcSourceAt reads the process table from a /proc laid out at root (tests).
@@ -45,6 +92,9 @@ func (s *procSource) Snapshot() ([]Proc, error) {
 		st, err := procstat.Read(s.root, pid)
 		if err != nil {
 			continue // exited meanwhile
+		}
+		if s.foreign(pid) {
+			continue // another machine's, in a process table it shares with this one
 		}
 		out = append(out, procOf(pid, st, boot))
 	}

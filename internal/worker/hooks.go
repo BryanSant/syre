@@ -45,7 +45,12 @@ type HookEvent struct {
 	PID       int   `json:"pid,omitempty"`
 	Ancestors []int `json:"ancestors,omitempty"`
 	// TaskID is set when the hook fired inside a syred-managed task (SYRE_TASK_ID).
-	TaskID    string    `json:"task_id,omitempty"`
+	TaskID string `json:"task_id,omitempty"`
+	// Machine is the machine the hook fired on (shells.MachineNS), "" where machines do
+	// not share a home folder's inbox. A container and its host can share
+	// ~/.syre/hook-events.jsonl, each with a syred of its own reading it: only the syred
+	// of the agent's machine reports the event.
+	Machine   string    `json:"machine,omitempty"`
 	Timestamp time.Time `json:"ts"`
 }
 
@@ -124,6 +129,9 @@ func RecordHookEvent(homeDir string, ev HookEvent) error {
 	}
 	if chat.IsProbeDir(ev.Cwd) {
 		return nil
+	}
+	if ev.Machine == "" {
+		ev.Machine = shells.MachineNS()
 	}
 	if ev.PID == 0 {
 		ppid := os.Getppid()

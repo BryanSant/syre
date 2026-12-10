@@ -222,6 +222,12 @@ func (s *SessionDiscovery) InferObservedIdle(use func(row string) (shells.AgentU
 // maxHookRead bounds how much of the hook inbox is read per poll.
 const maxHookRead = 512 * 1024
 
+// hookOfAnotherMachine reports an event fired on another machine that shares this one's
+// inbox (HookEvent.Machine); here is this machine (shells.MachineNS).
+func hookOfAnotherMachine(ev HookEvent, here string) bool {
+	return ev.Machine != "" && here != "" && ev.Machine != here
+}
+
 // PollHookEvents reads any newly appended lines in ~/.syre/hook-events.jsonl and emits external session updates.
 func (s *SessionDiscovery) PollHookEvents(ctx context.Context) {
 	if agentDiscoveryDisabled() {
@@ -281,7 +287,7 @@ func (s *SessionDiscovery) PollHookEvents(ctx context.Context) {
 			}
 		}
 		ev, payload, ok := parseHookEvent(sc.Text())
-		if !ok {
+		if !ok || hookOfAnotherMachine(ev, shells.MachineNS()) {
 			continue
 		}
 		s.recordHookMeta(payload.ExternalID, ev, payload.Status == protocol.ChatStatusDone)
