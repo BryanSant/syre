@@ -134,7 +134,7 @@ type WorkItemInput struct {
 	ID            string             `json:"id,omitempty"`
 	Project       string             `json:"project,omitempty"`
 	Parent        string             `json:"parent,omitempty"`
-	Kind          string             `json:"kind,omitempty"`
+	Kind          store.IssueKind    `json:"kind,omitempty"`
 	Title         string             `json:"title,omitempty"`
 	Body          string             `json:"body,omitempty"`
 	Status        store.IssueStatus  `json:"status,omitempty"`
@@ -156,7 +156,9 @@ type WorkItemInput struct {
 	RemoteURL     string             `json:"remote_url,omitempty"`
 	DefaultBranch string             `json:"default_branch,omitempty"`
 	DeliveryMode  store.DeliveryMode `json:"delivery_mode,omitempty"`
-	// WorkKey and Requirements apply to dispatch (Kind is then the kind of work).
+	// WorkKind, WorkKey and Requirements apply to dispatch: the kind of work (build,
+	// test, ml-train, review, …), appended to the derived work key (DispatchRequest.Kind).
+	WorkKind     string            `json:"work_kind,omitempty"`
 	WorkKey      string            `json:"work_key,omitempty"`
 	Requirements *WorkRequirements `json:"requirements,omitempty"`
 }

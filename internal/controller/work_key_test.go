@@ -84,3 +84,13 @@ func TestWorkKeyAndRuleScopeNameTheRepoAlike(t *testing.T) {
 		}
 	}
 }
+
+// A manage_work dispatch item's work kind, not its issue kind, is the dispatched work's kind.
+func TestManageWorkDispatchTakesTheWorkKind(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	req := cs.svc.dispatchRequestFor(userCtx(), "", fleetapi.WorkItemInput{Kind: store.IssueKindBug, WorkKind: "test", Prompt: "x"})
+	if req.Kind != "test" {
+		t.Fatalf("dispatch kind %q, want test", req.Kind)
+	}
+}

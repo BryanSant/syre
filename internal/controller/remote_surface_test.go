@@ -26,7 +26,7 @@ func TestRemoteFleetClientManageWorkKeepsEveryInput(t *testing.T) {
 	}
 	cli := fleetapi.NewRemoteFleetClient(e.api.URL, auditAdminTok)
 	res, err := cli.ManageWork(ctx, fleetapi.ManageWorkInput{Action: "create", Items: []fleetapi.WorkItemInput{{
-		Title: "Remote", Kind: string(store.IssueKindFeature), Status: store.IssueStatusBacklog,
+		Title: "Remote", Kind: store.IssueKindFeature, Status: store.IssueStatusBacklog,
 		Acceptance: []string{"it works"}, BlockedBy: []string{blocker.ID}, Repos: []string{"remote"}, Agent: "claude",
 	}}})
 	if err != nil {

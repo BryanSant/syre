@@ -6592,7 +6592,7 @@
         "optional": true
       },
       "kind": {
-        "type": "string",
+        "type": "store.IssueKind",
         "optional": true
       },
       "labels": {
@@ -6664,6 +6664,10 @@
         "optional": true
       },
       "work_key": {
+        "type": "string",
+        "optional": true
+      },
+      "work_kind": {
         "type": "string",
         "optional": true
       }

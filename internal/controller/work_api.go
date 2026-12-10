@@ -1674,7 +1674,7 @@ func (b *workBatch) create(ctx context.Context, item fleetapi.WorkItemInput) (an
 	tk, err := s.store.CreateIssue(ctx, store.Issue{
 		ProjectID:  projID,
 		ParentID:   parentID,
-		Kind:       store.IssueKind(item.Kind),
+		Kind:       item.Kind,
 		Title:      item.Title,
 		Body:       item.Body,
 		Acceptance: acc,
@@ -1772,7 +1772,7 @@ func (b *workBatch) update(ctx context.Context, item fleetapi.WorkItemInput) (an
 // (kind, title, body, priority, verify command, hints, labels, acceptance) onto tk.
 func applyWorkItemFields(tk *store.Issue, item fleetapi.WorkItemInput, acc []store.AcceptanceItem) {
 	if item.Kind != "" {
-		tk.Kind = store.IssueKind(item.Kind)
+		tk.Kind = item.Kind
 	}
 	if item.Title != "" {
 		tk.Title = item.Title

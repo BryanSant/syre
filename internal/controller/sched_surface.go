@@ -52,7 +52,7 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 		Model:        item.Model,
 		Prompt:       item.Prompt,
 		Mode:         item.Mode,
-		Kind:         item.Kind,
+		Kind:         item.WorkKind,
 		WorkKey:      item.WorkKey,
 		Requirements: item.Requirements,
 	}
