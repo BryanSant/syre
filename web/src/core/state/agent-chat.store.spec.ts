@@ -239,3 +239,34 @@ describe('AgentChatStore.createForDraft', () => {
     expect(other.id).not.toBe(next.id);
   });
 });
+
+describe('AgentChatStore.applyControls', () => {
+  function setup() {
+    const api = {
+      patchAgentChat: vi.fn(async (id: string, patch: Record<string, unknown>) => ({ id, ...patch }) as unknown as ChatSession),
+    } as unknown as ApiClientService;
+    const transport = { control: vi.fn(() => true) } as unknown as ChatTransportService;
+    return { api, transport, store: new AgentChatStore(api, transport, new OrchestratorStore(api)) };
+  }
+
+  it("sends another account and the composer's model in one request, never a separate control the hub could undo", async () => {
+    const { api, transport, store } = setup();
+    await store.applyControls(
+      { id: 'c1', account_id: 'mock2' },
+      { account_id: 'mock', model: 'mock-mini', effort: '', approval_mode: 'auto' },
+    );
+    expect(api.patchAgentChat).toHaveBeenCalledExactlyOnceWith('c1', {
+      account_id: 'mock',
+      model: 'mock-mini',
+      approval_mode: 'auto',
+    });
+    expect(transport.control).not.toHaveBeenCalled();
+  });
+
+  it('sends the same account as a control only', async () => {
+    const { api, transport, store } = setup();
+    await store.applyControls({ id: 'c1', account_id: 'mock' }, { account_id: 'mock', model: 'mock-fast' });
+    expect(api.patchAgentChat).not.toHaveBeenCalled();
+    expect(transport.control).toHaveBeenCalledExactlyOnceWith({ session_id: 'c1', model: 'mock-fast' });
+  });
+});

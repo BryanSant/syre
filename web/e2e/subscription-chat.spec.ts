@@ -129,9 +129,10 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
 
     const chat = await newChat(page, 'mock');
 
-    // (a) model popover: mock models with descriptions; effort row follows the model.
+    // (a) model popover: mock models with descriptions; effort row follows the model. A new
+    // chat keeps the model of the chat open before it, which an earlier test (or the other
+    // project's run on this hub) may have changed: start from Mock Smart.
     const trigger = chat.getByTestId('model-trigger');
-    await expect(trigger).toHaveText('Mock Smart High');
     await trigger.click();
     const picker = page.getByRole('dialog', { name: 'Model and effort' });
     const models = picker.getByRole('listbox', { name: 'Models' });
@@ -143,8 +144,11 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       'Same script, fewer efforts',
     );
     await expect(models.locator('[data-model="mock-mini"]')).toContainText('No effort levels');
+    await models.locator('[data-model="mock-smart"]').click();
     const efforts = picker.getByTestId('effort-row').getByRole('radio');
     await expect(efforts).toHaveText(['Low', 'Med', 'High', 'Max']);
+    await picker.getByRole('radio', { name: 'High' }).click();
+    await expect(trigger).toHaveText('Mock Smart High');
     await expect(picker.locator('[data-effort="high"]')).toHaveAttribute('aria-checked', 'true');
 
     await picker.getByRole('radio', { name: 'Max' }).click();
@@ -166,11 +170,15 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(picker).toBeHidden();
 
     // (b) approval popover: the account's own modes; choosing one updates the chip.
-    // The four session permission modes; the mock's default is Auto.
+    // The four session permission modes. The chat keeps the approval mode of the chat open
+    // before it too (see the model above): start from Auto.
     const approval = chat.getByTestId('approval-chip');
+    const modes = page.getByRole('menu', { name: 'Approval mode' });
+    await approval.click();
+    await modes.locator('[data-mode="auto"]').click();
+    await expect(modes).toBeHidden();
     await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Auto');
     await approval.click();
-    const modes = page.getByRole('menu', { name: 'Approval mode' });
     await expect(modes.getByRole('menuitemradio')).toHaveCount(4);
     for (const [id, label] of [
       ['plan', 'Plan'],
@@ -382,10 +390,12 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(warning).toBeHidden();
 
     await send(chat, 'continue on the second account');
+    // Any mock model streams the same reply: the chat keeps the model of the chat open
+    // before it, which an earlier test may have changed (switching accounts keeps it too).
     await expect(
       chat
         .getByTestId('assistant-message')
-        .filter({ hasText: 'Mock reply from mock-smart: continue on the second account' }),
+        .filter({ hasText: /Mock reply from mock-(smart|fast|mini): continue on the second account/ }),
     ).toBeVisible();
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'done');
     // The hub moved the chat itself to mock2 (not just the composer).

@@ -359,10 +359,8 @@ export function SessionChat(props: SessionChatProps) {
   const onControlChange = (change: Partial<ComposerSelection>) => {
     const s = session();
     if (!s) return;
-    if (change.accountId && change.accountId !== s.account_id) {
-      void app.agentChat.switchAccount(s.id, change.accountId);
-    }
-    app.agentChat.control(s.id, {
+    void app.agentChat.applyControls(s, {
+      account_id: change.accountId,
       model: change.model,
       effort: change.effort,
       approval_mode: change.approvalMode || undefined,

@@ -676,13 +676,27 @@ export class AgentChatStore {
     return this.transport.control({ session_id: chatId, ...clean });
   }
 
-  /** Switches the chat to another account (persisted; applies from the next turn). */
-  async switchAccount(chatId: string, accountId: string): Promise<void> {
+  /**
+   * Applies the composer's choices to a chat. Another account is one request naming the
+   * model, effort and approval mode too (persisted; applies from the next turn): the hub
+   * gives a chat that changes account that account's defaults for whatever the request
+   * leaves out, so a separate control could land before it and be undone.
+   */
+  async applyControls(
+    chat: Pick<ChatSession, 'id' | 'account_id'>,
+    changes: Omit<ChatControlFrame, 'session_id' | 'cancel'> & { account_id?: string },
+  ): Promise<void> {
+    const { account_id: accountId, ...controls } = changes;
+    if (!accountId || accountId === chat.account_id) {
+      this.control(chat.id, controls);
+      return;
+    }
+    const clean = Object.fromEntries(Object.entries(controls).filter(([, v]) => v)) as typeof controls;
     try {
-      const updated = await this.api.patchAgentChat(chatId, { account_id: accountId });
-      this.orch.sessions.update((list) => list.map((x) => (x.id === chatId ? { ...x, ...updated, account_id: accountId } : x)));
+      const updated = await this.api.patchAgentChat(chat.id, { account_id: accountId, ...clean });
+      this.orch.sessions.update((list) => list.map((x) => (x.id === chat.id ? { ...x, ...updated, account_id: accountId } : x)));
     } catch (err) {
-      this.setError(chatId, err instanceof Error ? err.message : 'Could not switch account');
+      this.setError(chat.id, err instanceof Error ? err.message : 'Could not switch account');
     }
   }
 

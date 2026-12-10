@@ -743,10 +743,8 @@ export function ChatView(props: ChatViewProps) {
     }
     if (!isAgentChat(s)) return;
     saveLastSelection(merged);
-    if (change.accountId && change.accountId !== s.account_id) {
-      void app.agentChat.switchAccount(s.id, change.accountId);
-    }
-    app.agentChat.control(s.id, {
+    void app.agentChat.applyControls(s, {
+      account_id: change.accountId,
       model: change.model,
       effort: change.effort,
       approval_mode: change.approvalMode || undefined,
