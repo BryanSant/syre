@@ -2,12 +2,10 @@ package controller
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/BryanSant/syre/internal/agentupdate"
+	"github.com/BryanSant/syre/internal/agentupdate/agentupdatehttp"
 	"github.com/BryanSant/syre/internal/fleet"
-	"github.com/BryanSant/syre/internal/hubapi"
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -70,45 +68,19 @@ func (h *Hub) onWorkerAgentsChanged(ctx context.Context, from fleet.Link, w stor
 	h.subscriptions.AssignKeepersSoon()
 }
 
-// REST API routes for fleet coding-agent CLI updates.
+// registerAgentUpdateRoutes mounts agentupdatehttp (every route a person's).
 func (s *Server) registerAgentUpdateRoutes() {
-	s.mux.Handle("GET /api/agent-updates", s.requireBrowserAuth(s.handleGetAgentUpdates))
-	s.mux.Handle("PUT /api/agent-updates/settings", s.requireBrowserAuth(s.handlePutAgentUpdateSettings))
-	s.mux.Handle("POST /api/workers/{id}/agents/{agent}/install", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleInstallAgent)))
+	s.mountModule(agentupdatehttp.New(s.hub.agentUpdates, s.store, agentUpdatePins{s.hub}))
 }
 
-func (s *Server) handleGetAgentUpdates(w http.ResponseWriter, r *http.Request) {
-	hubapi.WriteJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
-}
+// agentUpdatePins pushes the machines their policies as agentupdatehttp.Pins.
+type agentUpdatePins struct{ h *Hub }
 
-func (s *Server) handlePutAgentUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	var body agentupdate.AgentUpdateSettings
-	if !hubapi.DecodeJSON(w, r, &body) {
-		return
-	}
-	if err := s.hub.agentUpdates.SetSettings(r.Context(), body); err != nil {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	// Every machine learns the pins now in force there (its sessions' self-updaters).
-	if workers, err := s.store.ListWorkers(r.Context()); err == nil {
+// PushAll sends every machine its directives, with the pins now in force there.
+func (p agentUpdatePins) PushAll(ctx context.Context) {
+	if workers, err := p.h.store.ListWorkers(ctx); err == nil {
 		for _, wk := range workers {
-			s.hub.directives.PushMachine(r.Context(), wk.ID)
+			p.h.directives.PushMachine(ctx, wk.ID)
 		}
 	}
-	s.hub.agentUpdates.PinsChanged(r.Context())
-	hubapi.WriteJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
-}
-
-func (s *Server) handleInstallAgent(w http.ResponseWriter, r *http.Request) {
-	agent, ok := protocol.ParseAgentCLI(r.PathValue("agent"))
-	if !ok {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Syre does not install " + r.PathValue("agent")})
-		return
-	}
-	if err := s.hub.agentUpdates.InstallAgent(r.Context(), r.PathValue("id"), agent); err != nil {
-		writeControlError(w, err)
-		return
-	}
-	hubapi.WriteJSON(w, http.StatusAccepted, map[string]string{"state": string(protocol.AgentInstallInstalling)})
 }
