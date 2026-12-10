@@ -149,7 +149,7 @@ export function stallClock(iso: string | undefined): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** A wait condition in a few words (mirrors protocol.WaitCondition.Text). */
+/** A wait condition in a few words (mirrors stall.WaitCondition.Text). */
 export function waitConditionText(c: WaitCondition): string {
   switch (c.kind) {
     case 'time':

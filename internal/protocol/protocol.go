@@ -1157,7 +1157,7 @@ type FleetUpdatePayload struct {
 	RegistryPush any `json:"registry_push,omitzero"`
 	// Person carries a login's display name when Kind is "person" (SYR-98VFV).
 	Person any `json:"person,omitzero"`
-	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";
+	// Stall carries a session's stall state (stall.SessionStall) when Kind is "stall";
 	// "stall_deleted" uses DeletedID (the chat id).
 	Stall any `json:"stall,omitzero"`
 	// TurnSnapshot carries one turn's snapshots of one repo (snapshot.RepoView) when Kind

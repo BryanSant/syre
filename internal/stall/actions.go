@@ -34,7 +34,7 @@ const (
 var ladderCause = store.Cause{Actor: store.ActorSystem, Source: "stall", Confidence: store.ConfidenceCertain}
 
 // act carries out one decided action.
-func (s *Service) act(ctx context.Context, cs store.ChatSession, v protocol.SessionStall, a action) {
+func (s *Service) act(ctx context.Context, cs store.ChatSession, v SessionStall, a action) {
 	ctx = cause.With(context.WithoutCancel(ctx), ladderCause)
 	switch a.kind {
 	case actNote:
@@ -54,7 +54,7 @@ func (s *Service) act(ctx context.Context, cs store.ChatSession, v protocol.Sess
 
 // actNote sends a note the way its mode says, shows it in the transcript when it did not
 // go out as a turn of its own, and audits it.
-func (s *Service) actNote(ctx context.Context, cs store.ChatSession, v protocol.SessionStall, a action) {
+func (s *Service) actNote(ctx context.Context, cs store.ChatSession, v SessionStall, a action) {
 	notice := "Syre noted no progress: " + v.Facts
 	switch a.mode {
 	case noteNewTurn:
@@ -78,7 +78,7 @@ func (s *Service) actNote(ctx context.Context, cs store.ChatSession, v protocol.
 
 // actResolved wakes (wait_for) or tells (waiting_on) the session that its declared wait
 // resolved; one not delivered is untold, so the next sweep tries again.
-func (s *Service) actResolved(ctx context.Context, cs store.ChatSession, v protocol.SessionStall, a action) {
+func (s *Service) actResolved(ctx context.Context, cs store.ChatSession, v SessionStall, a action) {
 	if err := s.deliver(ctx, cs, a.text); err != nil {
 		// Not told: the next sweep tries again.
 		s.logger.Info("stall wake not delivered", "chat_id", cs.ID, "err", err)
@@ -150,7 +150,7 @@ func (s *Service) steer(ctx context.Context, cs store.ChatSession, text, steerID
 
 // untell marks wait (the one a wake was decided for) as not told yet, so the next sweep
 // delivers it again; a wait declared since is left alone.
-func (s *Service) untell(chatID string, wait *protocol.DeclaredWait) {
+func (s *Service) untell(chatID string, wait *DeclaredWait) {
 	if wait == nil {
 		return
 	}
@@ -189,7 +189,7 @@ func (s *Service) notice(ctx context.Context, chatID, text string) {
 }
 
 // audit records a stall action in the audit log, with the facts.
-func (s *Service) audit(ctx context.Context, cs store.ChatSession, action, msg string, v protocol.SessionStall, extra map[string]any) {
+func (s *Service) audit(ctx context.Context, cs store.ChatSession, action, msg string, v SessionStall, extra map[string]any) {
 	meta := map[string]any{
 		"chat_id": cs.ID, "issue_id": cs.IssueID, "state": v.State, "shape": v.Shape,
 		"quiet_s": int(v.Quiet / time.Second), "subject": v.Subject, "command_state": v.CommandState,
@@ -211,7 +211,7 @@ func (s *Service) audit(ctx context.Context, cs store.ChatSession, action, msg s
 
 // wakeOrchestrator raises the stalled_session pulse trigger once, with a compact fact
 // sheet: elapsed, last progress, what it waits on, notes sent, tokens, diff so far.
-func (s *Service) wakeOrchestrator(ctx context.Context, cs store.ChatSession, v protocol.SessionStall, why string) {
+func (s *Service) wakeOrchestrator(ctx context.Context, cs store.ChatSession, v SessionStall, why string) {
 	label := cs.SID
 	var tk store.Issue
 	if cs.IssueID != "" {
@@ -250,7 +250,7 @@ func (s *Service) wakeOrchestrator(ctx context.Context, cs store.ChatSession, v 
 }
 
 // factSheet is the Orchestrator wake's facts about the session, one phrase each.
-func (s *Service) factSheet(ctx context.Context, cs store.ChatSession, v protocol.SessionStall) []string {
+func (s *Service) factSheet(ctx context.Context, cs store.ChatSession, v SessionStall) []string {
 	var parts []string
 	parts = append(parts, fmt.Sprintf("quiet %s (last progress %s)", fmtDur(v.Quiet), clockHHMM(v.QuietSince)))
 	if v.Subject != "" {
@@ -307,7 +307,7 @@ func (s *Service) diffStat(ctx context.Context, cs store.ChatSession) string {
 // stalled on the chat, which finishes the attempt, applies the retry policy, releases the
 // lease (and so the machine slot) and ends the task (and so the subscription run slot),
 // then closes the engine.
-func (s *Service) end(ctx context.Context, cs store.ChatSession, v protocol.SessionStall, reason string) {
+func (s *Service) end(ctx context.Context, cs store.ChatSession, v SessionStall, reason string) {
 	s.audit(ctx, cs, AuditEnd, fmt.Sprintf("Ended chat %s as stalled: %s", cs.SID, reason), v, nil)
 	s.chats.Error(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindStalled, Message: reason})
 	// An issue run's chat is closed by its end; any other automatic chat is closed here

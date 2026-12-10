@@ -54,7 +54,7 @@ func (s *Service) load(ctx context.Context) {
 func (s *Service) recLocked(chatID string) *record {
 	r := s.recs[chatID]
 	if r == nil {
-		r = &record{doc: doc{View: protocol.SessionStall{ChatID: chatID}}}
+		r = &record{doc: doc{View: SessionStall{ChatID: chatID}}}
 		s.recs[chatID] = r
 	}
 	return r
@@ -97,7 +97,7 @@ func (s *Service) onProgress(ctx context.Context, list []protocol.SessionProgres
 		}
 		r := s.recLocked(p.ChatID)
 		r.progress, r.progressAt = p, reported
-		if c := r.doc.View.Wait; c != nil && c.Condition != nil && c.Condition.Kind == protocol.ConditionJob {
+		if c := r.doc.View.Wait; c != nil && c.Condition != nil && c.Condition.Kind == ConditionJob {
 			for _, j := range p.Jobs {
 				if j.ID == c.Condition.JobID {
 					r.doc.JobSeen = true
@@ -309,7 +309,7 @@ func (s *Service) save(ctx context.Context, chatID string) {
 	r.doc.View.At = now
 	view := r.doc.snapshot()
 	if view.State == "" || view.Wait.Holds(now) {
-		view.State = protocol.StallDeclared
+		view.State = StallDeclared
 		r.doc.View.State = view.State
 	}
 	changed := viewChanged(r.sent, view)
@@ -337,7 +337,7 @@ func (s *Service) save(ctx context.Context, chatID string) {
 
 // viewChanged reports a change browsers must see (the quiet duration itself is computed
 // in the browser from QuietSince).
-func viewChanged(a, b protocol.SessionStall) bool {
+func viewChanged(a, b SessionStall) bool {
 	a.Quiet, b.Quiet, a.At, b.At = 0, 0, time.Time{}, time.Time{}
 	ja, _ := json.Marshal(a, protocol.JSONOptions)
 	jb, _ := json.Marshal(b, protocol.JSONOptions)
@@ -357,11 +357,11 @@ func (s *Service) forget(ctx context.Context, chatID string) {
 }
 
 // List returns every record's view (the fleet snapshot).
-func (s *Service) List(ctx context.Context) []protocol.SessionStall {
+func (s *Service) List(ctx context.Context) []SessionStall {
 	s.load(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]protocol.SessionStall, 0, len(s.recs))
+	out := make([]SessionStall, 0, len(s.recs))
 	for _, r := range s.recs {
 		if r.sent.State != "" {
 			out = append(out, r.sent)
@@ -372,12 +372,12 @@ func (s *Service) List(ctx context.Context) []protocol.SessionStall {
 
 // View returns chatID's record as it stands (not only as last broadcast), and whether
 // there is one.
-func (s *Service) View(chatID string) (protocol.SessionStall, bool) {
+func (s *Service) View(chatID string) (SessionStall, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.recs[chatID]
 	if r == nil {
-		return protocol.SessionStall{}, false
+		return SessionStall{}, false
 	}
 	return r.doc.snapshot(), true
 }
@@ -527,5 +527,5 @@ func (s *Service) HoldsRun(chatID string) bool {
 		return false
 	}
 	w := r.doc.View.Wait
-	return w.Kind == protocol.WaitFor && (w.Holds(now) || (!w.ResolvedAt.IsZero() && !w.Told))
+	return w.Kind == WaitFor && (w.Holds(now) || (!w.ResolvedAt.IsZero() && !w.Told))
 }

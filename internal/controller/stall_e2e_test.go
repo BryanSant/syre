@@ -110,7 +110,7 @@ func runStallLadder(t *testing.T, cs *chatServer, tm stall.Timings) *stallClock 
 	return clock
 }
 
-func (cs *chatServer) stallView(chatID string) protocol.SessionStall {
+func (cs *chatServer) stallView(chatID string) stall.SessionStall {
 	v, _ := cs.h.stalls.View(chatID)
 	return v
 }
@@ -205,7 +205,7 @@ func TestStallE2EBackgroundJobAfterTurnEnd(t *testing.T) {
 
 	waitFor(t, 20*time.Second, "between turns with an unfinished job", func() bool {
 		v := cs.stallView(chat.ID)
-		return v.Shape == protocol.StallBetweenTurns && v.Subject != ""
+		return v.Shape == stall.StallBetweenTurns && v.Subject != ""
 	})
 	waitFor(t, 30*time.Second, "the note as a new message", func() bool {
 		return hasText(cs.chatTexts(t, chat.ID, protocol.EventUserMessage), "[Syre] No progress for")
@@ -217,7 +217,7 @@ func TestStallE2EBackgroundJobAfterTurnEnd(t *testing.T) {
 		return hasText(cs.chatTexts(t, chat.ID, protocol.EventMessage), "Stopped the stuck job.")
 	})
 	waitFor(t, 20*time.Second, "nothing left running: it waits for the user", func() bool {
-		return cs.stallView(chat.ID).State == protocol.StallWaitingUser
+		return cs.stallView(chat.ID).State == stall.StallWaitingUser
 	})
 	if v := cs.stallView(chat.ID); v.Notes != 0 || !v.InterruptedAt.IsZero() || !v.StalledAt.IsZero() {
 		t.Fatalf("after the session acted: %+v", v)
@@ -285,7 +285,7 @@ func TestStallE2EInertCommandIsInterrupted(t *testing.T) {
 		return ok
 	})
 	waitFor(t, 30*time.Second, "the foreground command classified inert", func() bool {
-		return cs.stallView(chat.ID).CommandState == protocol.CommandInert
+		return cs.stallView(chat.ID).CommandState == stall.CommandInert
 	})
 	waitFor(t, 30*time.Second, "the interrupt", func() bool { return len(cs.audits(t, stall.AuditInterrupt)) == 1 })
 	waitFor(t, 20*time.Second, "the note as a new turn", func() bool {
@@ -332,7 +332,7 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	})
 	waitForState(t, 60*time.Second, "the declared wait", func() bool {
 		v := cs.stallView(chat.ID)
-		return v.Wait != nil && v.Wait.Kind == protocol.WaitFor && v.State == protocol.StallDeclared
+		return v.Wait != nil && v.Wait.Kind == stall.WaitFor && v.State == stall.StallDeclared
 	}, func() string { return cs.stallState(t, chat.ID) })
 	if v := cs.stallView(chat.ID); v.Wait.Label() != "CI checks of PR 12" || v.Wait.Until.Sub(v.Wait.DeclaredAt) != 2*time.Hour {
 		t.Fatalf("wait = %+v", v.Wait)
@@ -391,7 +391,7 @@ func TestStallE2EAutomaticRunStalledAndRetriedWithLesson(t *testing.T) {
 	})
 	firstTask := chat.TaskID
 	waitFor(t, 30*time.Second, "the polling command", func() bool {
-		return cs.stallView(chat.ID).CommandState == protocol.CommandPolling
+		return cs.stallView(chat.ID).CommandState == stall.CommandPolling
 	})
 	waitFor(t, 60*time.Second, "the attempt ended as stalled", func() bool {
 		rows, _ := cs.st.ListAttempts(ctx, tk.ID, "")
@@ -476,12 +476,12 @@ func TestStallE2ESessionDeclaresAfterNote(t *testing.T) {
 	cs.send(t, chat, "deploy and watch it LEAVE_SILENT_JOB DECLARE_ON_PROD")
 	waitFor(t, 30*time.Second, "the silent job reported", func() bool {
 		v := cs.stallView(chat.ID)
-		return v.Shape == protocol.StallBetweenTurns && v.Subject != ""
+		return v.Shape == stall.StallBetweenTurns && v.Subject != ""
 	})
 	cs.h.stalls.SetTimings(stall.Timings{Quiet: 2 * time.Second, SecondNote: time.Hour, ThirdNote: time.Hour})
 	waitForState(t, 60*time.Second, "the declared wait", func() bool {
 		v := cs.stallView(chat.ID)
-		return v.State == protocol.StallDeclared && v.Wait != nil && v.Wait.Kind == protocol.WaitingOn
+		return v.State == stall.StallDeclared && v.Wait != nil && v.Wait.Kind == stall.WaitingOn
 	}, func() string { return cs.stallState(t, chat.ID) })
 	if w := cs.stallView(chat.ID).Wait; w.Label() != "the release build" || w.Until.Sub(w.DeclaredAt) != time.Hour {
 		t.Fatalf("wait = %+v", w)

@@ -72,7 +72,7 @@ later progress.
 
 ## Session states
 
-At any moment a live session is exactly one of (`protocol.SessionStall.State`):
+At any moment a live session is exactly one of (`stall.SessionStall.State`):
 
 - **active**: a progress signal within the quiet window;
 - **waiting_user**: a question or permission prompt is pending, or the session is between
@@ -114,7 +114,7 @@ Two MCP tools on every agent chat Syre runs except the Orchestrator's (which wai
   it. When Syre sees that condition resolve while the session still waits, it tells the
   session at once (steered into the turn where the engine takes it, else as the next prompt).
 
-Conditions Syre checks itself, at zero tokens (`protocol.WaitCondition`):
+Conditions Syre checks itself, at zero tokens (`stall.WaitCondition`):
 
 | Kind | Checked by | Met when |
 |---|---|---|
@@ -179,7 +179,7 @@ with the facts in the metadata) and shown in the session's transcript as a notic
 
 ## Display
 
-The hub broadcasts the record's view (`protocol.SessionStall`) as fleet update kind `stall`
+The hub broadcasts the record's view (`stall.SessionStall`) as fleet update kind `stall`
 (`stall_deleted` when it goes) whenever it changes, and the fleet snapshot carries `stalls`.
 The browser computes the quiet minutes from `quiet_since`. One function in
 `web/src/core/state/work-logic.ts` turns it into the line the Plan board card and the

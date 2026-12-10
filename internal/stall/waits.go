@@ -36,13 +36,13 @@ const (
 
 // waitConditionInput is a condition as a session names it.
 type waitConditionInput struct {
-	Kind   string `json:"kind" jsonschema:"time, job, issue or ci_checks"`
-	At     string `json:"at,omitempty" jsonschema:"time: the moment, RFC 3339 (e.g. 2026-12-05T15:40:00Z)"`
-	Job    string `json:"job,omitempty" jsonschema:"job: one of your running jobs or processes: its pid, its job id or its command"`
-	Issue  string `json:"issue,omitempty" jsonschema:"issue: the issue's id or short id"`
-	Status string `json:"status,omitempty" jsonschema:"issue: the status to reach (review, done, failed, canceled, ...); empty = any finished status"`
-	Repo   string `json:"repo,omitempty" jsonschema:"ci_checks: the repo's name in Syre or its git remote URL"`
-	PR     int    `json:"pr,omitempty" jsonschema:"ci_checks: the pull request (merge request) number"`
+	Kind   string            `json:"kind" jsonschema:"time, job, issue or ci_checks"`
+	At     string            `json:"at,omitempty" jsonschema:"time: the moment, RFC 3339 (e.g. 2026-12-05T15:40:00Z)"`
+	Job    string            `json:"job,omitempty" jsonschema:"job: one of your running jobs or processes: its pid, its job id or its command"`
+	Issue  string            `json:"issue,omitempty" jsonschema:"issue: the issue's id or short id"`
+	Status store.IssueStatus `json:"status,omitempty" jsonschema:"issue: the status to reach (review, done, failed, canceled, ...); empty = any finished status"`
+	Repo   string            `json:"repo,omitempty" jsonschema:"ci_checks: the repo's name in Syre or its git remote URL"`
+	PR     int               `json:"pr,omitempty" jsonschema:"ci_checks: the pull request (merge request) number"`
 }
 
 type waitForInput struct {
@@ -62,7 +62,7 @@ func (s *Service) AddTools(srv *mcp.Server, chatID string) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "wait_for", Description: waitForDescription},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in waitForInput) (*mcp.CallToolResult, any, error) {
 			c := in.Condition
-			res, err := s.declareWait(ctx, chatID, protocol.WaitFor, in.Reason, in.TimeoutMinutes, &c)
+			res, err := s.declareWait(ctx, chatID, WaitFor, in.Reason, in.TimeoutMinutes, &c)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -70,7 +70,7 @@ func (s *Service) AddTools(srv *mcp.Server, chatID string) {
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "waiting_on", Description: waitingOnDescription},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in waitingOnInput) (*mcp.CallToolResult, any, error) {
-			res, err := s.declareWait(ctx, chatID, protocol.WaitingOn, in.What, in.Minutes, in.Condition)
+			res, err := s.declareWait(ctx, chatID, WaitingOn, in.What, in.Minutes, in.Condition)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -80,29 +80,29 @@ func (s *Service) AddTools(srv *mcp.Server, chatID string) {
 
 // declaration is one wait being recorded: what was asked, and what recording it did.
 type declaration struct {
-	kind protocol.WaitKind
+	kind WaitKind
 	what string
-	cond *protocol.WaitCondition
+	cond *WaitCondition
 	now  time.Time
 
-	wait     *protocol.DeclaredWait
+	wait     *DeclaredWait
 	extend   bool   // the wait that holds was extended
 	capNote  string // what the session is told of the per-attempt cap, if it applied
 	tellCap  bool   // the Orchestrator is told of the cap now
-	recorded protocol.SessionStall
+	recorded SessionStall
 }
 
 // declareWait records a declared wait (or extends the one that holds) and returns what
 // the session is told.
-func (s *Service) declareWait(ctx context.Context, chatID string, kind protocol.WaitKind, what string, minutes int, cin *waitConditionInput) (string, error) {
+func (s *Service) declareWait(ctx context.Context, chatID string, kind WaitKind, what string, minutes int, cin *waitConditionInput) (string, error) {
 	if minutes <= 0 || minutes > maxWaitMinutes {
 		return "", fmt.Errorf("give how long to wait in minutes (1 to %d)", maxWaitMinutes)
 	}
 	what = textutil.Clip(strings.TrimSpace(what), 120)
-	if kind == protocol.WaitingOn && what == "" {
+	if kind == WaitingOn && what == "" {
 		return "", errors.New("say what you are waiting on (what)")
 	}
-	if kind == protocol.WaitFor && cin == nil {
+	if kind == WaitFor && cin == nil {
 		return "", errors.New("wait_for needs a condition Syre can check")
 	}
 	cs, err := s.store.GetChatSession(ctx, chatID)
@@ -141,7 +141,7 @@ func (dc *declaration) record(d *doc, until time.Time, automatic bool, cfg confi
 	now := dc.now
 	prev := d.View.Wait
 	dc.extend = prev.Holds(now) && prev.Kind == dc.kind
-	w := &protocol.DeclaredWait{Kind: dc.kind, What: dc.what, Condition: dc.cond, DeclaredAt: now, Until: until}
+	w := &DeclaredWait{Kind: dc.kind, What: dc.what, Condition: dc.cond, DeclaredAt: now, Until: until}
 	counted := until.Sub(now)
 	if dc.extend {
 		w = prev
@@ -152,7 +152,7 @@ func (dc *declaration) record(d *doc, until time.Time, automatic bool, cfg confi
 			w.Condition = dc.cond
 		}
 		counted = max(0, until.Sub(w.Until))
-		w.Extensions = append(w.Extensions, protocol.WaitExtension{At: now, Until: until})
+		w.Extensions = append(w.Extensions, WaitExtension{At: now, Until: until})
 		w.Until = until
 	} else if prev.Holds(now) {
 		// The other kind replaces it: what Syre counted stops at now.
@@ -202,7 +202,7 @@ func (s *Service) declared(ctx context.Context, cs store.ChatSession, dc declara
 	if dc.tellCap {
 		s.wakeOrchestrator(ctx, cs, dc.recorded, "declared waiting reached the per-attempt cap")
 	}
-	if kind == protocol.WaitFor {
+	if kind == WaitFor {
 		return fmt.Sprintf("Syre waits for %s until %s and wakes you with a message when it is met, fails or times out. End your turn now.%s", w.Label(), clockHHMM(w.Until), dc.capNote)
 	}
 	tail := ""
@@ -214,10 +214,10 @@ func (s *Service) declared(ctx context.Context, cs store.ChatSession, dc declara
 
 // resolveCondition validates a condition. already is set when it is resolved now (no
 // wait is needed).
-func (s *Service) resolveCondition(ctx context.Context, chatID string, in waitConditionInput, now time.Time) (protocol.WaitCondition, string, error) {
-	c := protocol.WaitCondition{Kind: protocol.ConditionKind(strings.ToLower(strings.TrimSpace(in.Kind)))}
+func (s *Service) resolveCondition(ctx context.Context, chatID string, in waitConditionInput, now time.Time) (WaitCondition, string, error) {
+	c := WaitCondition{Kind: ConditionKind(strings.ToLower(strings.TrimSpace(in.Kind)))}
 	switch c.Kind {
-	case protocol.ConditionTime:
+	case ConditionTime:
 		at, err := time.Parse(time.RFC3339, strings.TrimSpace(in.At))
 		if err != nil {
 			return c, "", errors.New("a time condition needs at as an RFC 3339 moment")
@@ -226,7 +226,7 @@ func (s *Service) resolveCondition(ctx context.Context, chatID string, in waitCo
 			return c, "it is already " + clockHHMM(now), nil
 		}
 		c.At = at.UTC()
-	case protocol.ConditionJob:
+	case ConditionJob:
 		c.Job = strings.TrimSpace(in.Job)
 		if c.Job == "" {
 			return c, "", errors.New("a job condition needs job (a pid, job id or command)")
@@ -242,9 +242,9 @@ func (s *Service) resolveCondition(ctx context.Context, chatID string, in waitCo
 			return c, "", fmt.Errorf("no running job of this session matches %q", c.Job)
 		}
 		c.JobID = j.ID
-	case protocol.ConditionIssue:
+	case ConditionIssue:
 		return s.issueCondition(ctx, c, in)
-	case protocol.ConditionCIChecks:
+	case ConditionCIChecks:
 		c.Repo, c.PR = strings.TrimSpace(in.Repo), in.PR
 		if c.Repo == "" || c.PR <= 0 {
 			return c, "", errors.New("a ci_checks condition needs repo and pr")
@@ -264,7 +264,7 @@ func (s *Service) resolveCondition(ctx context.Context, chatID string, in waitCo
 
 // issueCondition validates an issue condition (resolveCondition): the issue and the
 // status it is to reach.
-func (s *Service) issueCondition(ctx context.Context, c protocol.WaitCondition, in waitConditionInput) (protocol.WaitCondition, string, error) {
+func (s *Service) issueCondition(ctx context.Context, c WaitCondition, in waitConditionInput) (WaitCondition, string, error) {
 	ref := strings.TrimSpace(in.Issue)
 	id, err := s.store.ResolveID(ctx, ids.Issue, ref)
 	if err != nil {
@@ -274,11 +274,11 @@ func (s *Service) issueCondition(ctx context.Context, c protocol.WaitCondition, 
 	if err != nil {
 		return c, "", err
 	}
-	c.Issue, c.Status = tk.SID, strings.TrimSpace(in.Status)
-	if c.Status != "" && !store.ValidIssueStatus(store.IssueStatus(c.Status)) {
+	c.Issue, c.Status = tk.SID, store.IssueStatus(strings.TrimSpace(string(in.Status)))
+	if c.Status != "" && !store.ValidIssueStatus(c.Status) {
 		return c, "", fmt.Errorf("unknown issue status %q", c.Status)
 	}
-	if issueReached(tk.Status, store.IssueStatus(c.Status)) {
+	if issueReached(tk.Status, c.Status) {
 		return c, "issue " + tk.SID + " is " + string(tk.Status), nil
 	}
 	return c, "", nil
@@ -316,7 +316,7 @@ func issueReached(status, want store.IssueStatus) bool {
 }
 
 // ciChecks reads the checks state of a pull request through the forge clients.
-func (s *Service) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge.ChecksState, error) {
+func (s *Service) ciChecks(ctx context.Context, c WaitCondition) (forge.ChecksState, error) {
 	remote := c.Repo
 	if !strings.Contains(remote, "/") && !strings.Contains(remote, ":") {
 		repos, err := s.store.ListRepos(ctx, "")
@@ -352,7 +352,7 @@ func (s *Service) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge
 // pendingWait is a chat's unresolved declared wait as a check reads it, copied out of its
 // record.
 type pendingWait struct {
-	wait       protocol.DeclaredWait
+	wait       DeclaredWait
 	jobs       []protocol.JobProgress
 	progressAt time.Time
 	jobSeen    bool
@@ -368,7 +368,7 @@ func (s *Service) checkWait(ctx context.Context, cs store.ChatSession, now time.
 	}
 	outcome, detail := s.waitOutcome(ctx, cs, pw, now)
 	if outcome == "" && !now.Before(pw.wait.Until) {
-		outcome, detail = protocol.WaitTimedOut, "the deadline "+clockHHMM(pw.wait.Until)+" passed"
+		outcome, detail = WaitTimedOut, "the deadline "+clockHHMM(pw.wait.Until)+" passed"
 	}
 	if outcome == "" {
 		return
@@ -395,24 +395,24 @@ func (s *Service) pendingWait(chatID string, now time.Time) (pendingWait, bool) 
 		every = s.ciPoll()
 	}
 	pw.pollCI = now.Sub(r.doc.LastCIPoll) >= every
-	if c := pw.wait.Condition; c != nil && c.Kind == protocol.ConditionCIChecks && pw.pollCI {
+	if c := pw.wait.Condition; c != nil && c.Kind == ConditionCIChecks && pw.pollCI {
 		r.doc.LastCIPoll = now
 	}
 	return pw, true
 }
 
 // waitOutcome checks pw's condition: its outcome and detail, or "" while it holds.
-func (s *Service) waitOutcome(ctx context.Context, cs store.ChatSession, pw pendingWait, now time.Time) (protocol.WaitOutcome, string) {
+func (s *Service) waitOutcome(ctx context.Context, cs store.ChatSession, pw pendingWait, now time.Time) (WaitOutcome, string) {
 	c := pw.wait.Condition
 	if c == nil {
 		return "", ""
 	}
 	switch c.Kind {
-	case protocol.ConditionTime:
+	case ConditionTime:
 		if !now.Before(c.At) {
-			return protocol.WaitMet, "it is " + clockHHMM(c.At)
+			return WaitMet, "it is " + clockHHMM(c.At)
 		}
-	case protocol.ConditionJob:
+	case ConditionJob:
 		present := false
 		for _, j := range pw.jobs {
 			if j.ID == c.JobID {
@@ -420,15 +420,15 @@ func (s *Service) waitOutcome(ctx context.Context, cs store.ChatSession, pw pend
 			}
 		}
 		if !present && (pw.jobSeen || pw.progressAt.After(pw.wait.DeclaredAt)) {
-			return protocol.WaitMet, "job " + protocol.QuoteCommand(c.Job) + " exited"
+			return WaitMet, "job " + protocol.QuoteCommand(c.Job) + " exited"
 		}
-	case protocol.ConditionIssue:
+	case ConditionIssue:
 		if id, err := s.store.ResolveID(ctx, ids.Issue, c.Issue); err == nil {
-			if tk, err := s.store.GetIssue(ctx, id); err == nil && issueReached(tk.Status, store.IssueStatus(c.Status)) {
-				return protocol.WaitMet, "issue " + tk.SID + " is " + string(tk.Status)
+			if tk, err := s.store.GetIssue(ctx, id); err == nil && issueReached(tk.Status, c.Status) {
+				return WaitMet, "issue " + tk.SID + " is " + string(tk.Status)
 			}
 		}
-	case protocol.ConditionCIChecks:
+	case ConditionCIChecks:
 		if !pw.pollCI {
 			return "", ""
 		}
@@ -436,9 +436,9 @@ func (s *Service) waitOutcome(ctx context.Context, cs store.ChatSession, pw pend
 		case err != nil:
 			s.logger.Debug("ci checks read failed", "chat_id", cs.ID, "err", err)
 		case st == forge.ChecksFailed:
-			return protocol.WaitFailed, fmt.Sprintf("the CI checks of PR %d failed", c.PR)
+			return WaitFailed, fmt.Sprintf("the CI checks of PR %d failed", c.PR)
 		case st != forge.ChecksPending:
-			return protocol.WaitMet, fmt.Sprintf("the CI checks of PR %d are %s", c.PR, st)
+			return WaitMet, fmt.Sprintf("the CI checks of PR %d are %s", c.PR, st)
 		}
 	}
 	return "", ""
@@ -470,16 +470,16 @@ func (s *Service) AllowWait(ctx context.Context, chatID string, minutes int, rea
 		if !d.RequestedUntil.IsZero() && !w.Until.Before(d.RequestedUntil) {
 			w.Until, w.Capped = d.RequestedUntil, false
 		}
-		w.Extensions = append(w.Extensions, protocol.WaitExtension{At: now, Until: w.Until})
+		w.Extensions = append(w.Extensions, WaitExtension{At: now, Until: w.Until})
 	case w.Holds(now):
 		w.Until = w.Until.Add(grant)
-		w.Extensions = append(w.Extensions, protocol.WaitExtension{At: now, Until: w.Until})
+		w.Extensions = append(w.Extensions, WaitExtension{At: now, Until: w.Until})
 	default:
 		what := "a longer wait the Orchestrator allowed"
 		if r := strings.TrimSpace(reason); r != "" {
 			what = textutil.Clip(r, 120)
 		}
-		w = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: what, DeclaredAt: now, Until: now.Add(grant)}
+		w = &DeclaredWait{Kind: WaitingOn, What: what, DeclaredAt: now, Until: now.Add(grant)}
 		d.View.Wait = w
 	}
 	d.WaitedFor += grant

@@ -5,6 +5,7 @@
  */
 
 import { AgentChatEvent } from './agent-chat.models';
+import type { IssueStatus } from './syre.models';
 
 /** What a session is doing right now. */
 export type ActivityState =
@@ -362,7 +363,7 @@ export const OTHER_WORK_NAME = 'External Agents';
 /**
  * Stall handling (docs/design/stall-handling.md): the hub's record of one agent session
  * (fleet.update kind "stall", "stall_deleted"; GET /api/fleet `stalls`). Mirrors
- * protocol.SessionStall.
+ * stall.SessionStall.
  */
 export type StallState = 'active' | 'waiting_user' | 'declared' | 'quiet' | 'paused' | 'interrupted' | 'stalled';
 /** What a quiet session waits on (StallShape in Go). */
@@ -382,7 +383,7 @@ export interface WaitCondition {
   job?: string;
   job_id?: string;
   issue?: string;
-  status?: string;
+  status?: IssueStatus;
   repo?: string;
   pr?: number;
 }

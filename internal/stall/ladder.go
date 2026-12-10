@@ -22,7 +22,7 @@ type record struct {
 	progress   protocol.SessionProgress
 	progressAt time.Time
 	// sent is the view last broadcast; saved the document last stored.
-	sent  protocol.SessionStall
+	sent  SessionStall
 	saved string
 	// interruptTurn is the turn Syre interrupted: its cancelled end is not the run's end,
 	// and pendingNote goes out as a new turn when it comes.
@@ -38,7 +38,7 @@ type record struct {
 
 // doc is the persisted part of a record (session_stalls.stall_json).
 type doc struct {
-	View protocol.SessionStall `json:"view"`
+	View SessionStall `json:"view"`
 	// AgentAt is the agent's last stream or tool progress outside Syre's own turns (its
 	// answer to a note is not progress); Floor restarts the clock (a turn someone else
 	// started, a declared wait ending, a wake).
@@ -79,7 +79,7 @@ type doc struct {
 // snapshot is a copy of the record's view that shares nothing with it: views are
 // broadcast, listed and marshalled after the monitor's lock is released, while the
 // record's declared wait is changed under it.
-func (d *doc) snapshot() protocol.SessionStall {
+func (d *doc) snapshot() SessionStall {
 	v := d.View
 	if w := v.Wait; w != nil {
 		c := *w
@@ -156,24 +156,24 @@ func unfinishedJob(j protocol.JobProgress) bool {
 // commandState classifies the foreground command over the last window: working (CPU),
 // polling (I/O without CPU), inert (neither, or its process already exited), unknown
 // (the OS does not report it).
-func commandState(c *protocol.CommandProgress, now time.Time, window time.Duration) protocol.CommandState {
+func commandState(c *protocol.CommandProgress, now time.Time, window time.Duration) CommandState {
 	if c == nil {
 		return ""
 	}
 	if !c.ExitedAt.IsZero() {
-		return protocol.CommandInert
+		return CommandInert
 	}
 	if !c.CPUKnown || !c.IOKnown || c.PID == 0 {
-		return protocol.CommandUnknown
+		return CommandUnknown
 	}
 	since := now.Add(-window)
 	switch {
 	case c.CPUAt.After(since):
-		return protocol.CommandWorking
+		return CommandWorking
 	case c.IOAt.After(since):
-		return protocol.CommandPolling
+		return CommandPolling
 	}
-	return protocol.CommandInert
+	return CommandInert
 }
 
 // durs are a record's durations as integer nanoseconds.
@@ -244,7 +244,7 @@ func decide(d *doc, in input) []action {
 	v.At = now
 	v.Automatic = in.automatic
 	if !v.StalledAt.IsZero() {
-		v.State = protocol.StallStalled
+		v.State = StallStalled
 		return nil
 	}
 	d.foldProgress(in)
@@ -261,12 +261,12 @@ func decide(d *doc, in input) []action {
 			jobs = append(jobs, j)
 		}
 	}
-	v.Shape = protocol.StallMidTurn
+	v.Shape = StallMidTurn
 	if !in.turnActive {
-		v.Shape = protocol.StallBetweenTurns
+		v.Shape = StallBetweenTurns
 	}
 	if v.Wait.Holds(now) {
-		v.State, v.Subject, v.CommandState, v.Facts = protocol.StallDeclared, "", "", ""
+		v.State, v.Subject, v.CommandState, v.Facts = StallDeclared, "", "", ""
 		return acts
 	}
 	if !in.turnActive && len(jobs) == 0 {
@@ -276,18 +276,18 @@ func decide(d *doc, in input) []action {
 			return acts
 		}
 		// Between turns with nothing left running: the session waits for its next message.
-		v.State, v.Subject, v.CommandState, v.Facts = protocol.StallWaitingUser, "", "", ""
+		v.State, v.Subject, v.CommandState, v.Facts = StallWaitingUser, "", "", ""
 		d.resetLadder()
 		return acts
 	}
 	v.Subject, v.CommandState, v.Facts = sessionFacts(in, jobs, q, now)
 	if q < in.cfg.quiet {
-		v.State = protocol.StallActive
+		v.State = StallActive
 		return acts
 	}
-	v.State = protocol.StallQuiet
+	v.State = StallQuiet
 	if !v.InterruptedAt.IsZero() {
-		v.State = protocol.StallInterrupted
+		v.State = StallInterrupted
 	}
 	l := ladder{d: d, in: in, q: q, acts: acts}
 	l.climb()
@@ -326,13 +326,13 @@ func (d *doc) resolvedWait(in input) []action {
 	}
 	w.Told = true
 	switch w.Kind {
-	case protocol.WaitFor:
+	case WaitFor:
 		d.Floor, v.QuietSince = now, now
 		d.PausedFor = 0
 		d.resetLadder()
 		return []action{{kind: actWake, text: wakeText(*w, now), reason: string(w.Outcome)}}
-	case protocol.WaitingOn:
-		if w.Outcome != protocol.WaitTimedOut {
+	case WaitingOn:
+		if w.Outcome != WaitTimedOut {
 			return []action{{kind: actTell, text: tellText(*w), reason: string(w.Outcome)}}
 		}
 		if in.automatic && !v.QuietSince.After(w.DeclaredAt) && v.OrchestratorAt.IsZero() {
@@ -368,9 +368,9 @@ func (d *doc) pause(in input) bool {
 			d.PauseStart = in.now
 		}
 		v.Paused = paused
-		v.State = protocol.StallPaused
+		v.State = StallPaused
 		if paused == "question" {
-			v.State = protocol.StallWaitingUser
+			v.State = StallWaitingUser
 		}
 		return true
 	}
@@ -400,11 +400,11 @@ func (l *ladder) climb() {
 	// waiting on something external, which survives the interrupt, so a wrong interrupt
 	// costs only the watcher; local computation shows CPU and is never interrupted by
 	// this rule.
-	inert := v.CommandState == protocol.CommandInert || (in.progress.Foreground == nil && in.turnActive)
+	inert := v.CommandState == CommandInert || (in.progress.Foreground == nil && in.turnActive)
 	if in.automatic && in.turnActive && in.canInterrupt && v.InterruptedAt.IsZero() && v.OrchestratorAt.IsZero() && !v.NoteHeard &&
 		v.Notes >= 1 && inert && q >= cfg.interrupt {
 		v.InterruptedAt = in.now
-		v.State = protocol.StallInterrupted
+		v.State = StallInterrupted
 		l.note(true)
 		return
 	}
@@ -430,7 +430,7 @@ func (l *ladder) climb() {
 	}
 	if !v.OrchestratorAt.IsZero() && q-d.OrchQ >= cfg.end {
 		v.StalledAt = in.now
-		v.State = protocol.StallStalled
+		v.State = StallStalled
 		l.acts = append(l.acts, action{kind: actEnd, reason: "no progress after the Orchestrator was woken",
 			text: stalledText(*v, q)})
 	}
@@ -485,7 +485,7 @@ func clockHHMM(t time.Time) string { return t.Local().Format("15:04") }
 
 // sessionFacts says what the session waits on, its foreground command's state and the
 // sentence Syre tells the session and shows the user.
-func sessionFacts(in input, jobs []protocol.JobProgress, q time.Duration, now time.Time) (subject string, cmdState protocol.CommandState, facts string) {
+func sessionFacts(in input, jobs []protocol.JobProgress, q time.Duration, now time.Time) (subject string, cmdState CommandState, facts string) {
 	if in.turnActive {
 		return commandFacts(in, q, now)
 	}
@@ -525,7 +525,7 @@ func sessionFacts(in input, jobs []protocol.JobProgress, q time.Duration, now ti
 }
 
 // commandFacts is sessionFacts mid-turn: the foreground command, if any, and its state.
-func commandFacts(in input, q time.Duration, now time.Time) (subject string, cmdState protocol.CommandState, facts string) {
+func commandFacts(in input, q time.Duration, now time.Time) (subject string, cmdState CommandState, facts string) {
 	c := in.progress.Foreground
 	if c == nil {
 		return "the agent", "", fmt.Sprintf("The agent has reported nothing for %s and runs no command.", fmtDur(q))
@@ -538,18 +538,18 @@ func commandFacts(in input, q time.Duration, now time.Time) (subject string, cmd
 	silent := now.Sub(protocol.Latest(c.StartedAt, c.CPUAt, c.IOAt, c.OutputAt))
 	started := clockHHMM(c.StartedAt)
 	switch cmdState {
-	case protocol.CommandInert:
+	case CommandInert:
 		if !c.ExitedAt.IsZero() {
 			facts = fmt.Sprintf("%s (started %s) is still a running tool call, but its process exited at %s.", subject, started, clockHHMM(c.ExitedAt))
 		} else {
 			facts = fmt.Sprintf("%s (started %s) has shown no CPU, no I/O and no output for %s.", subject, started, fmtDur(silent))
 		}
-	case protocol.CommandPolling:
+	case CommandPolling:
 		silent = now.Sub(protocol.Latest(c.StartedAt, c.CPUAt, c.OutputAt))
 		facts = fmt.Sprintf("%s (started %s) shows I/O but no sustained CPU and no output for %s: it is still talking to something.", subject, started, fmtDur(silent))
-	case protocol.CommandWorking:
+	case CommandWorking:
 		facts = fmt.Sprintf("%s (started %s) uses CPU but has shown no output for %s.", subject, started, fmtDur(now.Sub(protocol.Latest(c.StartedAt, c.OutputAt))))
-	case protocol.CommandUnknown, "":
+	case CommandUnknown, "":
 		facts = fmt.Sprintf("%s (started %s) has shown no CPU and no output for %s (this machine does not report its I/O).", subject, started, fmtDur(silent))
 	}
 	return subject, cmdState, facts
@@ -565,23 +565,23 @@ func interruptText(q time.Duration, now time.Time, facts string) string {
 		hubchat.NotePrefix, fmtDur(q), clockHHMM(now), facts)
 }
 
-func wakeText(w protocol.DeclaredWait, now time.Time) string {
+func wakeText(w DeclaredWait, now time.Time) string {
 	what := w.Label()
 	switch w.Outcome {
-	case protocol.WaitTimedOut:
+	case WaitTimedOut:
 		return fmt.Sprintf("%s wait_for: %s timed out after %s (now %s).", hubchat.NotePrefix, what, fmtDur(w.Until.Sub(w.DeclaredAt)), clockHHMM(now))
-	case protocol.WaitFailed:
+	case WaitFailed:
 		return fmt.Sprintf("%s wait_for: %s failed at %s: %s", hubchat.NotePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
-	case protocol.WaitMet, protocol.WaitEnded, "":
+	case WaitMet, WaitEnded, "":
 	}
 	return fmt.Sprintf("%s wait_for: %s met at %s: %s", hubchat.NotePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
 }
 
-func tellText(w protocol.DeclaredWait) string {
+func tellText(w DeclaredWait) string {
 	return fmt.Sprintf("%s The %s you declared with waiting_on resolved at %s: %s", hubchat.NotePrefix, w.Label(), clockHHMM(w.ResolvedAt), w.Detail)
 }
 
-func stalledText(v protocol.SessionStall, q time.Duration) string {
+func stalledText(v SessionStall, q time.Duration) string {
 	s := fmt.Sprintf("Stalled: no progress for %s. %s Syre sent %d notes", fmtDur(q), v.Facts, v.Notes)
 	if !v.OrchestratorAt.IsZero() {
 		s += " and woke the Orchestrator at " + clockHHMM(v.OrchestratorAt)

@@ -134,7 +134,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 		return true
 	case tok[MockDeclareWaitCI]:
 		out, ok := s.callSyre(ctx, turn, "wait_for", map[string]any{
-			"condition":       map[string]any{"kind": protocol.ConditionCIChecks, "repo": "stallrepo", "pr": 12},
+			"condition":       map[string]any{"kind": "ci_checks", "repo": "stallrepo", "pr": 12},
 			"timeout_minutes": 120,
 			"reason":          "CI checks of PR 12",
 		})

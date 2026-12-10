@@ -11285,49 +11285,6 @@
         "type": "protocol.CredentialLease"
       }
     },
-    "protocol.DeclaredWait": {
-      "capped": {
-        "type": "bool",
-        "optional": true
-      },
-      "condition": {
-        "type": "*protocol.WaitCondition",
-        "optional": true
-      },
-      "declared_at": {
-        "type": "time.Time"
-      },
-      "detail": {
-        "type": "string",
-        "optional": true
-      },
-      "extensions": {
-        "type": "[]protocol.WaitExtension",
-        "optional": true
-      },
-      "kind": {
-        "type": "protocol.WaitKind"
-      },
-      "outcome": {
-        "type": "protocol.WaitOutcome",
-        "optional": true
-      },
-      "resolved_at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "told": {
-        "type": "bool",
-        "optional": true
-      },
-      "until": {
-        "type": "time.Time"
-      },
-      "what": {
-        "type": "string",
-        "optional": true
-      }
-    },
     "protocol.DeployApply": {
       "deploy_id": {
         "type": "string"
@@ -14731,86 +14688,6 @@
         "optional": true
       }
     },
-    "protocol.SessionStall": {
-      "at": {
-        "type": "time.Time"
-      },
-      "automatic": {
-        "type": "bool",
-        "optional": true
-      },
-      "chat_id": {
-        "type": "string",
-        "optional": true
-      },
-      "command_state": {
-        "type": "protocol.CommandState",
-        "optional": true
-      },
-      "facts": {
-        "type": "string",
-        "optional": true
-      },
-      "interrupted_at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "issue_id": {
-        "type": "string",
-        "optional": true
-      },
-      "last_note_at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "note_delivered": {
-        "type": "bool",
-        "optional": true
-      },
-      "note_heard": {
-        "type": "bool",
-        "optional": true
-      },
-      "notes": {
-        "type": "int",
-        "optional": true
-      },
-      "orchestrator_at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "paused": {
-        "type": "string",
-        "optional": true
-      },
-      "quiet_since": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "shape": {
-        "type": "protocol.StallShape",
-        "optional": true
-      },
-      "stalled_at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "state": {
-        "type": "protocol.StallState"
-      },
-      "subject": {
-        "type": "string",
-        "optional": true
-      },
-      "task_id": {
-        "type": "string",
-        "optional": true
-      },
-      "wait": {
-        "type": "*protocol.DeclaredWait",
-        "optional": true
-      }
-    },
     "protocol.ShedEvidence": {
       "active_sessions": {
         "type": "int",
@@ -15847,47 +15724,6 @@
       },
       "total": {
         "type": "int"
-      }
-    },
-    "protocol.WaitCondition": {
-      "at": {
-        "type": "time.Time",
-        "optional": true
-      },
-      "issue": {
-        "type": "string",
-        "optional": true
-      },
-      "job": {
-        "type": "string",
-        "optional": true
-      },
-      "job_id": {
-        "type": "string",
-        "optional": true
-      },
-      "kind": {
-        "type": "protocol.ConditionKind"
-      },
-      "pr": {
-        "type": "int",
-        "optional": true
-      },
-      "repo": {
-        "type": "string",
-        "optional": true
-      },
-      "status": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "protocol.WaitExtension": {
-      "at": {
-        "type": "time.Time"
-      },
-      "until": {
-        "type": "time.Time"
       }
     },
     "protocol.WorkerAgentInstall": {
@@ -19033,6 +18869,129 @@
         "type": "string"
       }
     },
+    "stall.DeclaredWait": {
+      "capped": {
+        "type": "bool",
+        "optional": true
+      },
+      "condition": {
+        "type": "*stall.WaitCondition",
+        "optional": true
+      },
+      "declared_at": {
+        "type": "time.Time"
+      },
+      "detail": {
+        "type": "string",
+        "optional": true
+      },
+      "extensions": {
+        "type": "[]stall.WaitExtension",
+        "optional": true
+      },
+      "kind": {
+        "type": "stall.WaitKind"
+      },
+      "outcome": {
+        "type": "stall.WaitOutcome",
+        "optional": true
+      },
+      "resolved_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "told": {
+        "type": "bool",
+        "optional": true
+      },
+      "until": {
+        "type": "time.Time"
+      },
+      "what": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "stall.SessionStall": {
+      "at": {
+        "type": "time.Time"
+      },
+      "automatic": {
+        "type": "bool",
+        "optional": true
+      },
+      "chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "command_state": {
+        "type": "stall.CommandState",
+        "optional": true
+      },
+      "facts": {
+        "type": "string",
+        "optional": true
+      },
+      "interrupted_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "issue_id": {
+        "type": "string",
+        "optional": true
+      },
+      "last_note_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "note_delivered": {
+        "type": "bool",
+        "optional": true
+      },
+      "note_heard": {
+        "type": "bool",
+        "optional": true
+      },
+      "notes": {
+        "type": "int",
+        "optional": true
+      },
+      "orchestrator_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "paused": {
+        "type": "string",
+        "optional": true
+      },
+      "quiet_since": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "shape": {
+        "type": "stall.StallShape",
+        "optional": true
+      },
+      "stalled_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "state": {
+        "type": "stall.StallState"
+      },
+      "subject": {
+        "type": "string",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      },
+      "wait": {
+        "type": "*stall.DeclaredWait",
+        "optional": true
+      }
+    },
     "stall.Settings": {
       "end_minutes": {
         "type": "int"
@@ -19057,6 +19016,47 @@
       },
       "third_note_minutes": {
         "type": "int"
+      }
+    },
+    "stall.WaitCondition": {
+      "at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "issue": {
+        "type": "string",
+        "optional": true
+      },
+      "job": {
+        "type": "string",
+        "optional": true
+      },
+      "job_id": {
+        "type": "string",
+        "optional": true
+      },
+      "kind": {
+        "type": "stall.ConditionKind"
+      },
+      "pr": {
+        "type": "int",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "store.IssueStatus",
+        "optional": true
+      }
+    },
+    "stall.WaitExtension": {
+      "at": {
+        "type": "time.Time"
+      },
+      "until": {
+        "type": "time.Time"
       }
     },
     "stall.doc": {
@@ -19112,7 +19112,7 @@
         "optional": true
       },
       "view": {
-        "type": "protocol.SessionStall"
+        "type": "stall.SessionStall"
       }
     },
     "stall.durs": {
@@ -19166,7 +19166,7 @@
         "optional": true
       },
       "status": {
-        "type": "string",
+        "type": "store.IssueStatus",
         "optional": true
       }
     },
@@ -23169,18 +23169,6 @@
       "failing",
       "ok"
     ],
-    "protocol.CommandState": [
-      "inert",
-      "polling",
-      "unknown",
-      "working"
-    ],
-    "protocol.ConditionKind": [
-      "ci_checks",
-      "issue",
-      "job",
-      "time"
-    ],
     "protocol.DeployState": [
       "applying",
       "awaiting_approval",
@@ -23492,19 +23480,6 @@
       "running",
       "skipped"
     ],
-    "protocol.StallShape": [
-      "between_turns",
-      "mid_turn"
-    ],
-    "protocol.StallState": [
-      "active",
-      "declared",
-      "interrupted",
-      "paused",
-      "quiet",
-      "stalled",
-      "waiting_user"
-    ],
     "protocol.StartMode": [
       "background_task",
       "service",
@@ -23603,16 +23578,6 @@
       "mac_container",
       "vm",
       "wsl"
-    ],
-    "protocol.WaitKind": [
-      "wait_for",
-      "waiting_on"
-    ],
-    "protocol.WaitOutcome": [
-      "ended",
-      "failed",
-      "met",
-      "timed_out"
     ],
     "provenance.CommentAnchor": [
       "file",
@@ -23804,6 +23769,41 @@
       "note",
       "tool",
       "user"
+    ],
+    "stall.CommandState": [
+      "inert",
+      "polling",
+      "unknown",
+      "working"
+    ],
+    "stall.ConditionKind": [
+      "ci_checks",
+      "issue",
+      "job",
+      "time"
+    ],
+    "stall.StallShape": [
+      "between_turns",
+      "mid_turn"
+    ],
+    "stall.StallState": [
+      "active",
+      "declared",
+      "interrupted",
+      "paused",
+      "quiet",
+      "stalled",
+      "waiting_user"
+    ],
+    "stall.WaitKind": [
+      "wait_for",
+      "waiting_on"
+    ],
+    "stall.WaitOutcome": [
+      "ended",
+      "failed",
+      "met",
+      "timed_out"
     ],
     "store.AttemptCause": [
       "",

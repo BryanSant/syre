@@ -92,7 +92,7 @@ func TestStallLadderAutomaticInertCommand(t *testing.T) {
 	r := newStallRun(t, input{automatic: true, turnActive: true,
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.at(0)
-	if r.doc.View.State != protocol.StallActive {
+	if r.doc.View.State != StallActive {
 		t.Fatalf("state at 0 = %q, want active", r.doc.View.State)
 	}
 	r.through(1, 300)
@@ -102,7 +102,7 @@ func TestStallLadderAutomaticInertCommand(t *testing.T) {
 		"10m0s:note/held", "30m0s:interrupt", "2h0m0s:note/held", "2h30m0s:orchestrator", "3h0m0s:end",
 	})
 	v := r.doc.View
-	if v.State != protocol.StallStalled || v.CommandState != protocol.CommandInert || v.Subject != "`npm test`" {
+	if v.State != StallStalled || v.CommandState != CommandInert || v.Subject != "`npm test`" {
 		t.Fatalf("final view = %+v", v)
 	}
 	if !strings.Contains(v.Facts, "`npm test` (started") || !strings.Contains(v.Facts, "no CPU, no I/O and no output") {
@@ -150,7 +150,7 @@ func TestStallPollingCommandIsNeverInterrupted(t *testing.T) {
 		fg.IOAt = stallT0.Add(time.Duration(m) * time.Minute) // I/O every minute
 		r.in.progress = protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}
 		r.at(m)
-		if m == 15 && r.doc.View.CommandState != protocol.CommandPolling {
+		if m == 15 && r.doc.View.CommandState != CommandPolling {
 			t.Fatalf("command state = %q, want polling", r.doc.View.CommandState)
 		}
 	}
@@ -172,7 +172,7 @@ func TestStallPollingJudgedAsOfItsReport(t *testing.T) {
 		progress:   protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg},
 		reportedAt: stallT0.Add(29*time.Minute + 30*time.Second)})
 	r.through(0, 45)
-	if r.doc.View.CommandState != protocol.CommandPolling || !r.doc.View.InterruptedAt.IsZero() {
+	if r.doc.View.CommandState != CommandPolling || !r.doc.View.InterruptedAt.IsZero() {
 		t.Fatalf("view = %+v", r.doc.View)
 	}
 }
@@ -207,7 +207,7 @@ func TestStallUserSessionOnlyNotes(t *testing.T) {
 			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "npm run e2e", StartedAt: stallT0}}}})
 	r.through(0, 24*60)
 	sameKinds(t, r.kinds(), []string{"10m0s:note/new_turn", "40m0s:note/new_turn", "2h10m0s:note/new_turn"})
-	if v := r.doc.View; v.Shape != protocol.StallBetweenTurns || v.Subject != "`npm run e2e`" {
+	if v := r.doc.View; v.Shape != StallBetweenTurns || v.Subject != "`npm run e2e`" {
 		t.Fatalf("view = %+v", v)
 	}
 
@@ -226,7 +226,7 @@ func TestStallBetweenTurnsWithoutJobsWaitsForUser(t *testing.T) {
 	r := newStallRun(t, input{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
 		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeIdle}}}})
 	r.through(0, 300)
-	if len(r.kinds()) != 0 || r.doc.View.State != protocol.StallWaitingUser {
+	if len(r.kinds()) != 0 || r.doc.View.State != StallWaitingUser {
 		t.Fatalf("state %q, decided %v", r.doc.View.State, r.kinds())
 	}
 }
@@ -243,7 +243,7 @@ func TestStallProgressResetsTheLadder(t *testing.T) {
 	}
 	r.in.progress.CPUAt = stallT0.Add(12 * time.Minute)
 	r.at(13)
-	if v := r.doc.View; v.Notes != 0 || v.State != protocol.StallActive {
+	if v := r.doc.View; v.Notes != 0 || v.State != StallActive {
 		t.Fatalf("after CPU: %+v", v)
 	}
 	r.in.progress.IOAt = stallT0.Add(20 * time.Minute) // I/O alone
@@ -306,15 +306,15 @@ func TestStallDeclaredWaitSuppressesTheLadder(t *testing.T) {
 		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 	r.at(0)
 	until := stallT0.Add(90 * time.Minute)
-	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: "the release build", DeclaredAt: stallT0, Until: until}
+	r.doc.View.Wait = &DeclaredWait{Kind: WaitingOn, What: "the release build", DeclaredAt: stallT0, Until: until}
 	r.doc.Floor = stallT0
 	r.through(1, 89)
-	if len(r.kinds()) != 0 || r.doc.View.State != protocol.StallDeclared {
+	if len(r.kinds()) != 0 || r.doc.View.State != StallDeclared {
 		t.Fatalf("decided %v in a declared wait (state %q)", r.kinds(), r.doc.View.State)
 	}
 	// The deadline: the wait checker marks it timed out.
 	w := r.doc.View.Wait
-	w.ResolvedAt, w.Outcome = until, protocol.WaitTimedOut
+	w.ResolvedAt, w.Outcome = until, WaitTimedOut
 	r.through(90, 91)
 	sameKinds(t, r.kinds(), []string{"1h30m0s:orchestrator", "1h30m0s:note/held"})
 	r.through(92, 200)
@@ -330,11 +330,11 @@ func TestStallWaitResolutionWakesOrTells(t *testing.T) {
 	t.Parallel()
 	r := newStallRun(t, input{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
 	r.at(0)
-	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
-		Condition: &protocol.WaitCondition{Kind: protocol.ConditionCIChecks, Repo: "r", PR: 12}}
+	r.doc.View.Wait = &DeclaredWait{Kind: WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
+		Condition: &WaitCondition{Kind: ConditionCIChecks, Repo: "r", PR: 12}}
 	r.through(1, 40)
 	w := r.doc.View.Wait
-	w.ResolvedAt, w.Outcome, w.Detail = stallT0.Add(41*time.Minute), protocol.WaitMet, "the CI checks of PR 12 are passed"
+	w.ResolvedAt, w.Outcome, w.Detail = stallT0.Add(41*time.Minute), WaitMet, "the CI checks of PR 12 are passed"
 	acts := r.at(41)
 	if len(acts) != 1 || acts[0].kind != actWake || !strings.Contains(acts[0].text, "wait_for: CI checks of PR 12 met") {
 		t.Fatalf("wake = %+v", acts)
@@ -345,9 +345,9 @@ func TestStallWaitResolutionWakesOrTells(t *testing.T) {
 
 	r = newStallRun(t, input{automatic: false, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
 	r.at(0)
-	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: "CI", DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
-		Condition: &protocol.WaitCondition{Kind: protocol.ConditionIssue, Issue: "i7", Status: "done"}}
-	r.doc.View.Wait.ResolvedAt, r.doc.View.Wait.Outcome, r.doc.View.Wait.Detail = stallT0.Add(5*time.Minute), protocol.WaitMet, "issue i7 is done"
+	r.doc.View.Wait = &DeclaredWait{Kind: WaitingOn, What: "CI", DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
+		Condition: &WaitCondition{Kind: ConditionIssue, Issue: "i7", Status: "done"}}
+	r.doc.View.Wait.ResolvedAt, r.doc.View.Wait.Outcome, r.doc.View.Wait.Detail = stallT0.Add(5*time.Minute), WaitMet, "issue i7 is done"
 	acts = r.at(5)
 	if len(acts) != 1 || acts[0].kind != actTell || !strings.Contains(acts[0].text, "issue i7 to reach done") || !strings.Contains(acts[0].text, "issue i7 is done") {
 		t.Fatalf("tell = %+v", acts)
@@ -379,7 +379,7 @@ func TestStallExitedCommandFacts(t *testing.T) {
 	fg.ExitedAt = stallT0.Add(2 * time.Minute)
 	r := newStallRun(t, input{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}})
 	r.through(0, 10)
-	if v := r.doc.View; v.CommandState != protocol.CommandInert || !strings.Contains(v.Facts, "its process exited at") {
+	if v := r.doc.View; v.CommandState != CommandInert || !strings.Contains(v.Facts, "its process exited at") {
 		t.Fatalf("view = %+v", v)
 	}
 }
@@ -387,8 +387,8 @@ func TestStallExitedCommandFacts(t *testing.T) {
 // The record and its view round-trip through JSON (the store and the browsers).
 func TestStallDocJSON(t *testing.T) {
 	t.Parallel()
-	d := doc{View: protocol.SessionStall{ChatID: "c1", State: protocol.StallQuiet, Quiet: 3 * time.Second,
-		Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0}}, PausedFor: time.Second, NoteQ: time.Minute,
+	d := doc{View: SessionStall{ChatID: "c1", State: StallQuiet, Quiet: 3 * time.Second,
+		Wait: &DeclaredWait{Kind: WaitFor, Until: stallT0}}, PausedFor: time.Second, NoteQ: time.Minute,
 		OrchQ: time.Minute, WaitedFor: time.Hour, WaitGrant: time.Hour}
 	raw, err := d.encode()
 	if err != nil {
@@ -503,9 +503,9 @@ func TestStallWakeWaitsForAReachableSession(t *testing.T) {
 	for _, cut := range []string{"offline", "suspended"} {
 		r := newStallRun(t, input{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
 		r.at(0)
-		r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
-			ResolvedAt: stallT0.Add(5 * time.Minute), Outcome: protocol.WaitMet, Detail: "it is 12:05",
-			Condition: &protocol.WaitCondition{Kind: protocol.ConditionTime, At: stallT0.Add(5 * time.Minute)}}
+		r.doc.View.Wait = &DeclaredWait{Kind: WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
+			ResolvedAt: stallT0.Add(5 * time.Minute), Outcome: WaitMet, Detail: "it is 12:05",
+			Condition: &WaitCondition{Kind: ConditionTime, At: stallT0.Add(5 * time.Minute)}}
 		r.in.offline, r.in.suspended = cut == "offline", cut == "suspended"
 		r.through(5, 30)
 		if len(r.acts) != 0 || r.doc.View.Wait.Told {
@@ -523,15 +523,15 @@ func TestStallWakeWaitsForAReachableSession(t *testing.T) {
 func TestStallUntellRetriesOnlyTheSameWait(t *testing.T) {
 	t.Parallel()
 	s := New(Deps{})
-	w := &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Told: true}
+	w := &DeclaredWait{Kind: WaitFor, DeclaredAt: stallT0, Told: true}
 	s.mu.Lock()
 	s.recLocked("c1").doc.View.Wait = w
 	s.mu.Unlock()
-	s.untell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0.Add(-time.Minute)})
+	s.untell("c1", &DeclaredWait{Kind: WaitFor, DeclaredAt: stallT0.Add(-time.Minute)})
 	if !w.Told {
 		t.Fatal("untold a newer wait")
 	}
-	s.untell("c1", &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0})
+	s.untell("c1", &DeclaredWait{Kind: WaitFor, DeclaredAt: stallT0})
 	if w.Told {
 		t.Fatal("the undelivered wake stays told")
 	}
@@ -541,9 +541,9 @@ func TestStallUntellRetriesOnlyTheSameWait(t *testing.T) {
 // lock) does not change a view being marshalled outside it.
 func TestStallSnapshotSharesNoWait(t *testing.T) {
 	t.Parallel()
-	d := doc{View: protocol.SessionStall{ChatID: "c1", Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0,
-		Condition:  &protocol.WaitCondition{Kind: protocol.ConditionJob, Job: "make"},
-		Extensions: []protocol.WaitExtension{{At: stallT0, Until: stallT0}}}}}
+	d := doc{View: SessionStall{ChatID: "c1", Wait: &DeclaredWait{Kind: WaitFor, Until: stallT0,
+		Condition:  &WaitCondition{Kind: ConditionJob, Job: "make"},
+		Extensions: []WaitExtension{{At: stallT0, Until: stallT0}}}}}
 	v := d.snapshot()
 	d.View.Wait.Until, d.View.Wait.Told, d.View.Wait.Condition.Job = stallT0.Add(time.Hour), true, "npm"
 	d.View.Wait.Extensions[0].Until = stallT0.Add(time.Hour)
@@ -565,7 +565,7 @@ func TestStallStepKeepsTheRecordOnAReadError(t *testing.T) {
 	t.Parallel()
 	s := New(Deps{Store: chatReadFails{}, Logger: slog.New(slog.DiscardHandler)})
 	s.mu.Lock()
-	s.recLocked("c1").doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(time.Hour)}
+	s.recLocked("c1").doc.View.Wait = &DeclaredWait{Kind: WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(time.Hour)}
 	s.mu.Unlock()
 	s.step(context.Background(), "c1", testStallConfig())
 	s.mu.Lock()
