@@ -5,7 +5,7 @@
 //
 // It is a hub core package (docs/design/modules.md, "Core packages"): it reaches the
 // machines through Links, the store through Store and the audit log through Audit, which
-// the controller's wire_transfer.go provides.
+// the controller's wire_transfer.go provides. Its REST routes are brokerhttp.
 package broker
 
 import (

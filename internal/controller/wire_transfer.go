@@ -3,15 +3,14 @@ package controller
 import (
 	"context"
 	"crypto/ed25519"
-	"net/http"
 
 	"github.com/coder/websocket"
 
 	"github.com/BryanSant/syre/internal/fleet"
-	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/transfer/broker"
+	"github.com/BryanSant/syre/internal/transfer/broker/brokerhttp"
 )
 
 // transferPart is the Hub state of the fleet transfer channel: its broker, and how the
@@ -121,43 +120,8 @@ type transferAudit struct{ h *Hub }
 // Record appends e, attributed to the actor in ctx.
 func (a transferAudit) Record(ctx context.Context, e store.AuditEvent) { a.h.recordAudit(ctx, e) }
 
-// handleMoveFiles is POST /api/transfers: one move for an operator or tooling. The
-// audit log records it.
-func (s *Server) handleMoveFiles(w http.ResponseWriter, r *http.Request) {
-	var req broker.MoveRequest
-	if !hubapi.DecodeJSON(w, r, &req) {
-		return
-	}
-	res, err := s.hub.transfer.Move(r.Context(), req)
-	if err != nil {
-		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "result": res})
-		return
-	}
-	hubapi.WriteJSON(w, http.StatusOK, res)
-}
-
-// handleProbeTransfer is POST /api/transfers/probe.
-func (s *Server) handleProbeTransfer(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		From         string `json:"from"`
-		To           string `json:"to"`
-		DirectTarget string `json:"direct_target,omitempty"`
-		Fresh        bool   `json:"fresh,omitzero"`
-	}
-	if !hubapi.DecodeJSON(w, r, &req) {
-		return
-	}
-	p, err := s.hub.transfer.Probe(r.Context(), req.From, req.To, req.DirectTarget, req.Fresh)
-	if err != nil {
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	hubapi.WriteJSON(w, http.StatusOK, p)
-}
-
-// registerTransferRoutes registers the transfer execution routes (SYR-M32P9): move repo state between machines, probe a pair.
+// registerTransferRoutes mounts brokerhttp: move repo state between machines, probe a
+// pair (SYR-M32P9).
 func (s *Server) registerTransferRoutes() {
-	// Transfer execution (SYR-M32P9): move repo state between machines, probe a pair.
-	s.mux.Handle("POST /api/transfers", s.requireBrowserAuth(s.handleMoveFiles))
-	s.mux.Handle("POST /api/transfers/probe", s.requireBrowserAuth(s.handleProbeTransfer))
+	s.mountModule(brokerhttp.New(s.hub.transfer))
 }
