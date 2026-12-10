@@ -56,14 +56,16 @@ export async function signIn(page: Page, at = '/', key = loadEnv().adminToken): 
  */
 export async function newChat(page: Page, accountId: 'mock' | 'mock2' = 'mock2'): Promise<Locator> {
   const chat = page.locator('[data-testid="chat-view"]');
+  const chip = chat.getByTestId('account-chip');
+  // New chat makes the session on the hub with the composer's account; clicked before the
+  // page knows the accounts (just after a page.goto), it opens a draft instead, which has
+  // no session and so no status. The chip names an account once they are known.
+  await expect(chip).toContainText('Mock');
   await chat.getByTestId('new-chat').click();
   // The page opens on the last chat, whose turn (the previous test's) may still be running:
   // the new chat is then queued until it ends, and starting it clears the composer.
   await expect(chat.getByTestId('new-chat')).toHaveAttribute('aria-label', 'New chat', { timeout: 15_000 });
   await expect(chat.locator('[data-testid="status-pill"]:visible [data-status]').first()).toHaveAttribute('data-status', 'ready');
-  const chip = chat.getByTestId('account-chip');
-  // Capabilities arrive over the socket: wait until the mock accounts are known.
-  await expect(chip).toContainText('Mock');
   await chip.click();
   const menu = page.getByRole('menu', { name: 'Agent account' });
   await menu.locator(`[data-account="${accountId}"]`).click();
