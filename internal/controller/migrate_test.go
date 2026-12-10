@@ -351,6 +351,31 @@ func TestMigrateTaskThroughTheShadowRepo(t *testing.T) {
 
 // A move that fails on B leaves A's checkout as it was, leaves what was in the way on B
 // alone, records the attempt as failed with the reason, and a later migration works.
+// A migration moves the working tree's bytes, whatever line endings the machines' git
+// config converts to: here core.autocrlf=true (Git for Windows' installer default,
+// converting on checkout on every OS) reaches every git the syreds run. Not parallel:
+// the setting is the process's environment.
+func TestMigrateTaskKeepsTheBytesUnderAutocrlf(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.autocrlf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "true")
+	r := newMigrateRig(t, false)
+	if err := os.WriteFile(filepath.Join(r.wtA, "dos.txt"), []byte("one\r\ntwo\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.migrate(t, sessionmove.MigrateRequest{Reason: "line endings"})
+	if err != nil || !res.OK {
+		t.Fatalf("migrate: %v (%+v)", err, res)
+	}
+	r.checkMovedWork(t, res)
+	if got := readFile(t, filepath.Join(res.Checkout, "feature.go")); got != "package feature\n\n// wip\n" {
+		t.Fatalf("feature.go on B: %q", got)
+	}
+	if got := readFile(t, filepath.Join(res.Checkout, "dos.txt")); got != "one\r\ntwo\r\n" {
+		t.Fatalf("dos.txt on B: %q", got)
+	}
+}
+
 func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, false)

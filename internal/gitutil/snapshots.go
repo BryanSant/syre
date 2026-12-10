@@ -145,10 +145,13 @@ func (s Snapshot) Dirty() bool { return s.Commit != s.Head }
 
 // CreateCheckoutSnapshot records dir's working tree under ref and returns the snapshot.
 // A clean tree points ref at HEAD; anything else is staged into a temporary index (git
-// read-tree HEAD; git add -A, without the files over the limits), written as a tree and
-// committed on top of HEAD with Syre's identity, the skipped files named in its message
-// (a revert leaves them as they are, having no copy of them). Nothing of the user's
-// (index, working tree, HEAD, other refs) changes.
+// read-tree HEAD; git add -A of the paths git status names, without the files over the
+// limits), written as a tree and committed on top of HEAD with Syre's identity, the
+// skipped files named in its message (a revert leaves them as they are, having no copy
+// of them). Which files changed is git's answer under the machine's config (a tree git
+// calls clean is HEAD); the files that did are taken byte for byte (exactBytes), whatever
+// line endings that config converts to. Nothing of the user's (index, working tree,
+// HEAD, other refs) changes.
 func CreateCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOptions) (Snapshot, error) {
 	if o.Budget > 0 {
 		var cancel context.CancelFunc
@@ -174,10 +177,13 @@ func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 		return Snapshot{}, fmt.Errorf("cannot snapshot %s: the repository has no HEAD commit", dir)
 	}
 	snap := Snapshot{Ref: ref, Kind: o.Kind, Head: head, Commit: head}
+	// Status under the machine's config: a checkout it converted on the way out (CRLF
+	// under core.autocrlf=true) is clean, not every file changed.
 	status, err := runGitRaw(ctx, dir, "status", "--porcelain=v1", "-z", "-uall", "--no-renames")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("read the checkout's status: %w", err)
 	}
+	ctx = exactBytes(ctx)
 	if status == "" {
 		if snap.Tree, err = runGit(ctx, dir, "rev-parse", head+"^{tree}"); err != nil {
 			return Snapshot{}, err
@@ -188,11 +194,14 @@ func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 	if err != nil {
 		return Snapshot{}, err
 	}
-	var exclude []string
+	// Only the paths status names are staged: every other path is HEAD's in the
+	// temporary index already, and staging the whole tree would hash every file again.
+	var take []string
 	for _, path := range statusPaths(status) {
 		st, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
 		if err != nil || !st.Mode().IsRegular() {
-			continue // deleted, a symlink, a submodule: no size to bound
+			take = append(take, path) // deleted, a symlink, a submodule: no size to bound
+			continue
 		}
 		size := st.Size()
 		switch {
@@ -202,9 +211,8 @@ func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 			snap.Skipped = append(snap.Skipped, SkippedFile{Path: path, Size: size, Reason: SkipTurnTooLarge})
 		default:
 			snap.Bytes += size
-			continue
+			take = append(take, path)
 		}
-		exclude = append(exclude, path)
 	}
 
 	idx, err := os.CreateTemp(TempDir(), "syre-snapshot-idx-*")
@@ -219,18 +227,14 @@ func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 	if _, err := gitIn(ctx, dir, env, nil, "read-tree", "HEAD"); err != nil {
 		return Snapshot{}, fmt.Errorf("fill the temporary index: %w", err)
 	}
-	if len(exclude) == 0 {
-		_, err = gitIn(ctx, dir, env, nil, "add", "-A")
-	} else {
+	if len(take) > 0 {
 		var specs bytes.Buffer
-		specs.WriteString(":/\x00")
-		for _, p := range exclude {
-			specs.WriteString(":(top,exclude,literal)" + p + "\x00")
+		for _, p := range take {
+			specs.WriteString(":(top,literal)" + p + "\x00")
 		}
-		_, err = gitIn(ctx, dir, env, &specs, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul")
-	}
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("stage the snapshot: %w", err)
+		if _, err := gitIn(ctx, dir, env, &specs, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return Snapshot{}, fmt.Errorf("stage the snapshot: %w", err)
+		}
 	}
 	if snap.Tree, err = gitIn(ctx, dir, env, nil, "write-tree"); err != nil {
 		return Snapshot{}, fmt.Errorf("write the snapshot's tree: %w", err)
@@ -633,8 +637,10 @@ func ReadFileAtCommit(ctx context.Context, dir, commit, path string, maxBytes in
 // changes are uncommitted again, as they were); for a clean snapshot HEAD and the tree go
 // back to that commit. Untracked files that are not ignored are removed first. It
 // refuses when the current branch is already merged into the default branch
-// (checkCheckpointNotMerged): a merged branch is not rewritten.
+// (checkCheckpointNotMerged): a merged branch is not rewritten. The files are written
+// back byte for byte (exactBytes).
 func RevertToSnapshot(ctx context.Context, dir, target string) error {
+	ctx = exactBytes(ctx)
 	target = strings.TrimSpace(target)
 	if !ValidObjectName(target) && !(strings.HasPrefix(target, "refs/syre/") && ValidRef(strings.TrimPrefix(target, "refs/"))) {
 		return fmt.Errorf("invalid snapshot %q", target)
@@ -791,8 +797,11 @@ func isSnapshotMessage(msg string) bool {
 // CheckoutSnapshot makes a new checkout of the repository repoRoot at path
 // (CreateCheckout), on a new branch at the snapshot's HEAD, with the snapshot's working
 // tree: a snapshot commit's changes are uncommitted in it, as they were where it was
-// taken. The snapshot's objects must be in repoRoot already.
+// taken. The snapshot's objects must be in repoRoot already. The checkout's files are
+// the snapshot's bytes (exactBytes), whatever line endings this machine's git config
+// converts to; the clone's own config (copied from repoRoot) applies from then on.
 func CheckoutSnapshot(ctx context.Context, repoRoot, path, branch, target string) error {
+	ctx = exactBytes(ctx)
 	if !ValidObjectName(target) {
 		return fmt.Errorf("invalid snapshot %q", target)
 	}
@@ -841,8 +850,10 @@ var ErrCheckoutInTheWay = errors.New("the checkout's place is taken")
 // CheckoutSnapshot would have made it: what the checkout had uncommitted is stashed first
 // with stashMsg (returned when there was any), the snapshot's commits are fetched from
 // repoRoot through syre-local, the branch is moved to the snapshot's HEAD (never over
-// commits it lacks) and the snapshot's uncommitted work is restored.
+// commits it lacks) and the snapshot's uncommitted work is restored, byte for byte
+// (exactBytes), as is what it stashes.
 func ReuseCheckoutForSnapshot(ctx context.Context, repoRoot, path, branch, target, stashMsg string) (string, error) {
+	ctx, statusCtx := exactBytes(ctx), ctx
 	if !ValidObjectName(target) {
 		return "", fmt.Errorf("invalid snapshot %q", target)
 	}
@@ -870,7 +881,9 @@ func ReuseCheckoutForSnapshot(ctx context.Context, repoRoot, path, branch, targe
 		}
 	}
 	stashed := ""
-	status, err := runGit(ctx, path, "status", "--porcelain=v1", "--untracked-files=all")
+	// Status under the machine's config, as CreateCheckoutSnapshot's: a checkout it
+	// converted on the way out has nothing to stash.
+	status, err := runGit(statusCtx, path, "status", "--porcelain=v1", "--untracked-files=all")
 	if err != nil {
 		return "", err
 	}

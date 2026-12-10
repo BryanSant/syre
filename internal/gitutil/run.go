@@ -19,6 +19,34 @@ import (
 // them on its own.
 var quietGit = []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}
 
+// exactGit turns off the line-ending conversion a machine's git config can ask for
+// (core.autocrlf, and core.safecrlf refusing or warning about it), for git that copies
+// a working tree's bytes into objects or objects' bytes back into a working tree on
+// Syre's behalf. Without attributes core.eol converts nothing once core.autocrlf is
+// off. A repository's own .gitattributes (text, eol, filters) still apply: they are
+// the repository's declaration of what its files are, not the machine's preference.
+var exactGit = []string{"-c", "core.autocrlf=false", "-c", "core.safecrlf=false"}
+
+// exactBytesKey marks a context whose git commands run with exactGit.
+type exactBytesKey struct{}
+
+// exactBytes is ctx with every git command run under it byte-exact (exactGit): what a
+// checkpoint, a turn snapshot or a capture records, and what a revert, a restore or a
+// snapshot's checkout on another machine writes back, are the working tree's bytes,
+// whatever line endings the machine's git config would convert to. The functions that
+// capture or restore working-tree bytes wrap their context with it on entry, so every
+// git they run, and every helper they call, is exact. A checkout the user and their
+// agents work in (CreateCheckout for new work, CloneRepo) and a commit made for the
+// user (CommitChanges) keep honouring the machine's config.
+func exactBytes(ctx context.Context) context.Context {
+	return context.WithValue(ctx, exactBytesKey{}, true)
+}
+
+func isExactBytes(ctx context.Context) bool {
+	exact, _ := ctx.Value(exactBytesKey{}).(bool)
+	return exact
+}
+
 // Env is the environment Syre runs git with: the process's, without the variables that
 // would point git at another repository, never prompting for credentials, and in the C
 // locale so the messages Syre reads (conflicts, rejections) are git's English ones;
@@ -38,9 +66,13 @@ func Env(extra ...string) []string {
 }
 
 // Command is git with args in dir ("" none), with Syre's settings: no background
-// maintenance, and Env. Callers that stream its output use it; the rest use Run.
+// maintenance, no line-ending conversion under exactBytes, and Env. Callers that stream
+// its output use it; the rest use Run.
 func Command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	full := slices.Clone(quietGit)
+	if isExactBytes(ctx) {
+		full = append(full, exactGit...)
+	}
 	if dir != "" {
 		full = append(full, "-C", dir)
 	}
