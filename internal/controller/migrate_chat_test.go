@@ -68,7 +68,7 @@ func newChatMigrateRigWith(t *testing.T, mut func(*config.ControllerConfig), rep
 		cfg.AllowedRoots = []string{root}
 		cfg.EnableMockDriver = true
 		d := newTestDaemon(t, cfg, drivers.DefaultRegistry, nil)
-		d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: ramMB})
+		d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: testCPUCores, RAMTotalMB: ramMB})
 		d.HeartbeatInterval, d.FactsInterval = time.Hour, time.Hour
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})

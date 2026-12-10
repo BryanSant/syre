@@ -197,7 +197,7 @@ start_grace = "2s"
 	daemon := newTestDaemon(t, wCfg, drivers.DefaultRegistry, nil)
 	// The machine's real runtime in its facts (the test daemon's are fixed): the hub
 	// places a pipeline that builds images only on a machine that has one.
-	daemon.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: 16384,
+	daemon.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: testCPUCores, RAMTotalMB: 16384,
 		ContainerRuntimes: []protocol.ContainerRuntime{c.Runtime}})
 	done := make(chan struct{})
 	go func() {

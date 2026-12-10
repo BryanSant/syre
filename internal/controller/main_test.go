@@ -36,13 +36,21 @@ func newTestDaemon(t *testing.T, cfg config.WorkerConfig, reg *drivers.Registry,
 	}
 	d := worker.NewDaemon(cfg, reg, logger)
 	// Fixed facts: a test run never probes (or waits on) the host's tools.
-	d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: 16384})
-	// Fixed vitals to match: an idle 16 GiB machine, whatever the host is doing, so the
-	// hub's admission (RAM and load hold bands) never depends on the machine running it.
-	d.Vitals = func(m *protocol.WorkerMetrics) {
-		m.CPUPercent, m.LoadAvg, m.MemTotalMB, m.MemUsedMB, m.SwapUsedMB = 5, 0.1, 16384, 2048, 0
-	}
+	d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: testCPUCores, RAMTotalMB: 16384})
+	d.Vitals = testVitals
 	return d
+}
+
+// testCPUCores is every test daemon's core count, whatever the host has.
+const testCPUCores = 8
+
+// testVitals are the fixed vitals of every daemon the tests start: an idle 16 GiB
+// machine with a mostly empty 512 GB disk, whatever the host is doing, so the hub's
+// admission (RAM, load and disk hold bands) never depends on the machine running it.
+func testVitals(m *protocol.WorkerMetrics) {
+	m.CPUPercent, m.LoadAvg = 5, 0.1
+	m.MemTotalMB, m.MemUsedMB, m.SwapTotalMB, m.SwapUsedMB = 16384, 2048, 0, 0
+	m.DiskTotalGB, m.DiskFreeGB = 512, 400
 }
 
 // fakeSSHSocketEnv makes the test binary stand in for `ssh host syred attach`: on the

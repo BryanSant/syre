@@ -79,9 +79,9 @@ type Daemon struct {
 	CheckoutCacheTTL time.Duration
 	// Prober gathers machine facts (nil: this host). Tests set StaticProber.
 	Prober Prober
-	// Vitals, when set, replaces the host's CPU, load and memory readings in heartbeats:
-	// tests run syred with fixed vitals, as they do with fixed facts, so the hub's
-	// admission never depends on the machine running them.
+	// Vitals, when set, fills heartbeats' vitals instead of reading the host (CPU, load,
+	// memory, swap, disk, GPU): tests run syred with fixed vitals, as they do with fixed
+	// facts, so the hub's admission never depends on the machine running them.
 	Vitals func(*protocol.WorkerMetrics)
 
 	// version is syred's build version, reported as WorkerInfo.Version.
@@ -808,9 +808,12 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 	var lastActive bool
 	send := func(ids, chatIDs []string, active bool) {
 		now := time.Now()
-		m := d.metrics.collect(ctx, active, now)
+		var m *protocol.WorkerMetrics
 		if d.Vitals != nil {
+			m = &protocol.WorkerMetrics{}
 			d.Vitals(m)
+		} else {
+			m = d.metrics.collect(ctx, active, now)
 		}
 		if ctx.Err() != nil {
 			return
