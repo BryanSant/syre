@@ -102,7 +102,11 @@ func (r UninstallReport) Lines() []string {
 	for _, s := range r.Kept {
 		out = append(out, "Kept "+s)
 	}
-	if !r.Found {
+	switch {
+	case r.Found:
+	case r.WorkerID == "":
+		out = append(out, "Nothing of syred is installed on this account (already removed)")
+	default:
 		out = append(out, "Nothing installed for syred identity "+r.WorkerID+" (already removed)")
 	}
 	return out
@@ -193,8 +197,8 @@ func readWorkerConfig(path string) (config.WorkerConfig, error) {
 // account remains.
 func (u *Uninstaller) RemoveIdentity(ctx context.Context, workerID, hubID string) (UninstallReport, error) {
 	rep := UninstallReport{WorkerID: workerID}
-	if !hubkey.ValidWorkerID(workerID) {
-		return rep, fmt.Errorf("invalid worker id %q", workerID)
+	if err := CheckWorkerID(u.StateDir, workerID); err != nil {
+		return rep, err
 	}
 	unlock, err := u.lock(ctx)
 	if err != nil {
@@ -235,36 +239,7 @@ func (u *Uninstaller) RemoveIdentity(ctx context.Context, workerID, hubID string
 			continue
 		}
 		rep.Found, daemonFound = true, true
-		if it.nohup {
-			removedLogs, err := u.removeNohup(it)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
-			rep.Removed = append(rep.Removed, "the nohup daemon "+it.label()+" ("+it.config+")")
-			rep.Removed = append(rep.Removed, removedLogs...)
-			continue
-		}
-		var err error
-		kind := serviceKind()
-		switch {
-		case it.service:
-			kind = "Windows service"
-			err = u.removeService(ctx, it.instance)
-		case u.Self:
-			err = u.Installer.UninstallSelf(ctx, it.instance)
-		default:
-			err = u.Installer.Uninstall(ctx, it.instance)
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("uninstall %s: %w", it.label(), err))
-			continue
-		}
-		rep.Services++
-		rep.Removed = append(rep.Removed, "the "+kind+" for "+it.label())
-		if !it.service {
-			u.removeInstanceLogs(&rep, it.instance, &errs)
-		}
+		u.removeInstalled(ctx, it, &rep, &errs)
 	}
 
 	// Per-identity state files (credential, link status, local socket, spool, scrollback).
@@ -309,6 +284,41 @@ func (u *Uninstaller) RemoveIdentity(ctx context.Context, workerID, hubID string
 		u.removeSharedIfLast(ctx, &rep, workerID, releaseLock, &errs)
 	}
 	return rep, errors.Join(errs...)
+}
+
+// removeInstalled stops and removes one installed daemon: its nohup process and files,
+// or its service registration and logs.
+func (u *Uninstaller) removeInstalled(ctx context.Context, it installedIdentity, rep *UninstallReport, errs *[]error) {
+	if it.nohup {
+		removedLogs, err := u.removeNohup(it)
+		if err != nil {
+			*errs = append(*errs, err)
+			return
+		}
+		rep.Removed = append(rep.Removed, "the nohup daemon "+it.label()+" ("+it.config+")")
+		rep.Removed = append(rep.Removed, removedLogs...)
+		return
+	}
+	var err error
+	kind := serviceKind()
+	switch {
+	case it.service:
+		kind = "Windows service"
+		err = u.removeService(ctx, it.instance)
+	case u.Self:
+		err = u.Installer.UninstallSelf(ctx, it.instance)
+	default:
+		err = u.Installer.Uninstall(ctx, it.instance)
+	}
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("uninstall %s: %w", it.label(), err))
+		return
+	}
+	rep.Services++
+	rep.Removed = append(rep.Removed, "the "+kind+" for "+it.label())
+	if !it.service {
+		u.removeInstanceLogs(rep, it.instance, errs)
+	}
 }
 
 func (u *Uninstaller) removePerIdentityPath(rep *UninstallReport, p string, errs *[]error) {
@@ -493,21 +503,7 @@ func (u *Uninstaller) removeSharedHooks(rep *UninstallReport, errs *[]error) {
 // events), the per-identity state left by identities that are gone, and the agent chat
 // skills syred installed.
 func (u *Uninstaller) removeSharedState(rep *UninstallReport, dir string, errs *[]error) {
-	sharedFiles := []string{}
-	if dir != "" {
-		sharedFiles = append(sharedFiles,
-			filepath.Join(dir, "hook-events.jsonl"),
-			filepath.Join(dir, "usage-cache.json"),
-			filepath.Join(dir, "shell-integration"),
-		)
-	}
-	if u.Installer != nil && u.Installer.Env.Home != "" {
-		homeEvents := HookEventsPath(u.Installer.Env.Home)
-		if dir == "" || !pathutil.Equal(homeEvents, filepath.Join(dir, "hook-events.jsonl")) {
-			sharedFiles = append(sharedFiles, homeEvents)
-		}
-	}
-	for _, p := range sharedFiles {
+	for _, p := range u.sharedStateFiles(dir) {
 		if removed, err := removeIfExists(p); err != nil {
 			*errs = append(*errs, err)
 		} else if removed {
@@ -528,6 +524,25 @@ func (u *Uninstaller) removeSharedState(rep *UninstallReport, dir string, errs *
 		}
 		rep.Removed = append(rep.Removed, removed...)
 	}
+}
+
+// sharedStateFiles are the shared syred state files in dir and the home's hook events.
+func (u *Uninstaller) sharedStateFiles(dir string) []string {
+	var out []string
+	if dir != "" {
+		out = append(out,
+			filepath.Join(dir, "hook-events.jsonl"),
+			filepath.Join(dir, "usage-cache.json"),
+			filepath.Join(dir, "shell-integration"),
+		)
+	}
+	if u.Installer != nil && u.Installer.Env.Home != "" {
+		homeEvents := HookEventsPath(u.Installer.Env.Home)
+		if dir == "" || !pathutil.Equal(homeEvents, filepath.Join(dir, "hook-events.jsonl")) {
+			out = append(out, homeEvents)
+		}
+	}
+	return out
 }
 
 // removeEmptySyreDirs removes syred's directories that are now empty (state subdirs,

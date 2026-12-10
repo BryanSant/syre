@@ -133,7 +133,8 @@ type Syred interface {
 	Install(ctx context.Context) error
 	// Unregister removes the service and its config, keeping its identity and state.
 	Unregister(ctx context.Context) error
-	// Purge runs `syred uninstall`: also its identity, credential and state.
+	// Purge runs `syred uninstall --all`: every syred identity on this account, with its
+	// credential and state, and then the shared files.
 	Purge(ctx context.Context) error
 	// Failure is why its daemon is not running, as the daemon recorded it at or after
 	// since (running.LastFailure): the hub's wait for a syred it started reads the same.
@@ -1281,10 +1282,11 @@ func uninstallSteps(steps []*step, part string) []*step {
 	return out
 }
 
-// purgeMachine runs `syred uninstall`, which also removes syred's identity,
-// credential and state; it needs the binary, so it runs before the binaries go.
+// purgeMachine runs `syred uninstall --all`, which removes every syred identity on
+// this account with its credential and state, then the shared files; it needs the
+// binary, so it runs before the binaries go.
 func (s *Setup) purgeMachine(ctx context.Context, part string) error {
-	s.printf("  %-8s %-9s %-8s %s\n", "purge", part, "service", "syred uninstall")
+	s.printf("  %-8s %-9s %-8s %s\n", "purge", part, "service", "syred uninstall --all")
 	if s.Opts.DryRun {
 		return nil
 	}

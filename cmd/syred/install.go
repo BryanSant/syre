@@ -231,7 +231,17 @@ func newUninstallCmd() *cobra.Command {
 credential and per-identity state. Pass the same --name used at install time to remove a
 named instance, or --worker to remove whatever is installed for that syred identity
 (the hub does this when you remove a machine; with --hub it also drops that hub's key
-grant).
+grant). A worker id is a UUID: each identity keeps its own in the "id" field of
+~/.syre/worker-id-<name>-<isolation> (pass the value, not the file).
+
+--all removes every syred identity installed on this account, whatever its name: each
+service registration and Windows service, and the nohup daemons that hosts sharing this
+home (a container and its host) started, each stopped first (a nohup daemon whose
+process this host cannot see, one running in another container, loses its config and
+files but keeps running until that host stops it); then every identity's
+credential, state and identity file; then the shared files below. --all --dry-run
+prints what it would remove and changes nothing. ` + "`syre uninstall --purge`" + ` runs it
+for this machine.
 
 Shared files (the agent hooks ` + "`syred install-hooks`" + ` added,
 ~/.syre/hook-events.jsonl, the syred binary if syred
@@ -250,7 +260,7 @@ unmanaged).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			err := runUninstall(cmd.Context(), cmd.OutOrStdout(), o)
-			if o.service && errors.Is(err, install.ErrServiceAccessDenied) {
+			if (o.service || o.all) && errors.Is(err, install.ErrServiceAccessDenied) {
 				// Installed without granting this account the right to remove it
 				// (another account's service): elevate the way install does.
 				if handled, eerr := maybeElevate(cmd, elevate.OpUninstall, o.noElevate, o.args(), nil); handled {
@@ -261,8 +271,10 @@ unmanaged).`,
 		},
 	}
 	cmd.Flags().StringVar(&o.name, "name", "", "Instance to remove: the --name given to install")
-	cmd.Flags().StringVar(&o.workerID, "worker", "", "Remove everything installed for this syred identity (worker id)")
+	cmd.Flags().StringVar(&o.workerID, "worker", "", "Remove everything installed for this syred identity: its worker id, the \"id\" in ~/.syre/worker-id-<name>-<isolation>")
 	cmd.Flags().StringVar(&o.hubID, "hub", "", "With --worker: also remove this hub's key grant for the identity")
+	cmd.Flags().BoolVar(&o.all, "all", false, "Remove every syred identity installed on this account (every name, and the nohup daemons of hosts sharing this home), then the shared files")
+	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "With --all: print what would be removed and change nothing")
 	cmd.Flags().BoolVar(&o.keepHooks, "keep-hooks", false, "Keep the agent hooks install-hooks added")
 	cmd.Flags().BoolVar(&o.keepDeploys, "keep-deploys", false, "Leave the services syred deployed here running (unmanaged) instead of stopping and removing them")
 	cmd.Flags().BoolVar(&o.service, "service", false, "Windows: remove the native service instead of the logon task (no elevation needed: install granted the account the right)")
@@ -271,8 +283,8 @@ unmanaged).`,
 }
 
 type uninstallOptions struct {
-	name, workerID, hubID                      string
-	keepHooks, keepDeploys, service, noElevate bool
+	name, workerID, hubID                                   string
+	all, dryRun, keepHooks, keepDeploys, service, noElevate bool
 }
 
 // args is the uninstall command line for the elevated child.
@@ -283,6 +295,9 @@ func (o uninstallOptions) args() []string {
 	}
 	if o.workerID != "" {
 		args = append(args, "--worker="+o.workerID)
+	}
+	if o.all {
+		args = append(args, "--all")
 	}
 	if o.hubID != "" {
 		args = append(args, "--hub="+o.hubID)
@@ -299,22 +314,46 @@ func (o uninstallOptions) args() []string {
 	return args
 }
 
+// check rejects a command line that cannot run, before anything is printed or done: a
+// --worker that is not a worker id, and --all or --dry-run with the flags they exclude.
+func (o uninstallOptions) check() error {
+	if o.all {
+		if o.name != "" || o.workerID != "" || o.hubID != "" || o.service {
+			return errors.New("--all removes every syred identity on this account: it takes no --name, --worker, --hub or --service")
+		}
+		return nil
+	}
+	if o.dryRun {
+		return errors.New("--dry-run works with --all only")
+	}
+	if o.workerID != "" {
+		return worker.CheckWorkerID("", strings.TrimSpace(o.workerID))
+	}
+	return nil
+}
+
 // runUninstall is `syred uninstall`.
 func runUninstall(ctx context.Context, out io.Writer, o uninstallOptions) error {
-	host, _ := os.Hostname()
-	instance := install.InstanceFor(o.name, host)
+	if err := o.check(); err != nil {
+		return err
+	}
 	env, err := install.DefaultEnv()
 	if err != nil {
 		return err
 	}
 	in := &install.Installer{Runner: install.ExecRunner{}, Env: env, Out: out}
+	u := &worker.Uninstaller{Installer: in, KeepHooks: o.keepHooks, KeepDeploys: o.keepDeploys}
+	if o.all {
+		return runUninstallAll(ctx, out, u, o.dryRun)
+	}
+	host, _ := os.Hostname()
+	instance := install.InstanceFor(o.name, host)
 	if o.service {
 		if err := in.UninstallService(ctx, instance); err != nil {
 			return err
 		}
 		o.workerID = ""
 	}
-	u := &worker.Uninstaller{Installer: in, KeepHooks: o.keepHooks, KeepDeploys: o.keepDeploys}
 	workerID := strings.TrimSpace(o.workerID)
 	if workerID == "" && !o.service {
 		workerID, _ = worker.LookupWorkerID(config.WorkerConfig{Name: o.name})
@@ -345,6 +384,24 @@ func runUninstall(ctx context.Context, out io.Writer, o uninstallOptions) error 
 		err = u.RemoveSharedIfLast(ctx, &rep)
 	}
 	for _, l := range rep.Lines() {
+		fmt.Fprintln(out, l)
+	}
+	return err
+}
+
+// runUninstallAll is `syred uninstall --all [--dry-run]`.
+func runUninstallAll(ctx context.Context, out io.Writer, u *worker.Uninstaller, dryRun bool) error {
+	var lines []string
+	var err error
+	if dryRun {
+		fmt.Fprintln(out, "Dry run: nothing is changed.")
+		lines, err = u.PlanAll()
+	} else {
+		var rep worker.UninstallReport
+		rep, err = u.RemoveAll(ctx)
+		lines = rep.Lines()
+	}
+	for _, l := range lines {
 		fmt.Fprintln(out, l)
 	}
 	return err

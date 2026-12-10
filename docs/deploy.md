@@ -480,7 +480,26 @@ syred install --controller wss://syre-hub.example-tailnet.ts.net/ws/worker   # r
 syred status        # installed? running? linked to the hub? where are the config and logs?
 syred stop          # stop it for now; the service stays installed (see "Stopping the hub and syred")
 syred uninstall     # stop it and remove the unit/agent/task and its config
+syred uninstall --all --dry-run   # what removing every syred identity on this account would remove
+syred uninstall --all             # remove them all, then syred's shared files
 ```
+
+`syred uninstall --worker <id>` removes one identity by its worker id: a UUID such as
+`0193a5b2-7c4e-7d1f-9a2b-3c4d5e6f7a8b`, the `"id"` field of the identity file
+`~/.syre/worker-id-<name>-<isolation>` (pass the value, not the file's content; the
+hub's short `m…` id is not a worker id). A wrong value fails before anything is
+printed or removed, saying so.
+
+`syred uninstall --all` removes every syred identity installed on the account, whatever
+its name: each systemd unit, LaunchAgent, scheduled task or Windows service, and the
+nohup daemons that hosts sharing the home directory (a container and its host) started,
+each stopped first; then every identity's credential, spool, keys and identity file;
+then the shared files (the agent hooks, `hook-events.jsonl`, the deployed services
+unless `--keep-deploys`, the syred binary syred installed, empty syre directories).
+`~/.syre/machine-id` and files syred did not create stay. A nohup daemon whose process
+this host cannot see (one running in another container) loses its files but keeps
+running until that host stops it. `syre uninstall --purge` runs `syred uninstall --all`
+for its machine.
 
 **Removing a machine** in the hub uninstalls syred from it, so the OS service cannot
 start it again. A connected syred gets close code 4001 and uninstalls itself (its

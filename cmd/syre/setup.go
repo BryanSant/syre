@@ -106,7 +106,9 @@ func newUninstallCmd() *cobra.Command {
 		Long: "Remove the launcher, the hub and syred logon services and the binaries `syre setup`\n" +
 			"installed. The hub's data (machines, sessions, tokens), the config and the logs are\n" +
 			"kept, so a later `syre setup` picks up where you left off; --purge removes them too,\n" +
-			"and runs `syred uninstall` for this machine's syred identity.\n\n" +
+			"and runs `syred uninstall --all`: every syred identity on this account (every name,\n" +
+			"and those of containers sharing this home), with its credential and state, then\n" +
+			"syred's shared files.\n\n" +
 			"Before the binaries go, it closes this home's Syre app window and stops its tray icon\n" +
 			"and any hub or syred of the home started by hand: each is asked to quit, and ended\n" +
 			"when it has not after 10 seconds (the output says which were ended). If one keeps\n" +

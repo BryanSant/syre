@@ -474,7 +474,7 @@ func TestUninstallDryRunShowsProcessSteps(t *testing.T) {
 	}
 	out := f.out.String()
 	order := []string{
-		"purge    machine   service  syred uninstall",
+		"purge    machine   service  syred uninstall --all",
 		fmt.Sprintf("close    app       process  the Syre app window (syre.exe app) (pid %d)", app.PID),
 		fmt.Sprintf("stop     tray      process  the tray icon (pid %d)", tr.pid),
 		"remove   binaries",

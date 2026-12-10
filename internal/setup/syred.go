@@ -71,7 +71,7 @@ func (s SystemSyred) Purge(ctx context.Context) error {
 	if _, err := os.Stat(s.Exe); err != nil {
 		return s.Installer.Uninstall(ctx, "")
 	}
-	out, err := s.Runner.Run(ctx, "", s.Exe, "uninstall", "--name", s.Hostname)
+	out, err := s.Runner.Run(ctx, "", s.Exe, "uninstall", "--all")
 	s.echo(out)
 	return err
 }
