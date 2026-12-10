@@ -203,8 +203,10 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	main1 := pushMain("main.txt", "from main\n")
 	waitForState(t, 90*time.Second, "main's new head merged into the integration branch", func() bool {
 		v = view()
-		return syncOf(v, main1).State == epic.SyncMerged
-	}, func() string { return fmt.Sprintf("%+v", v.Syncs) })
+		// The view reads the branch and then the syncs: a merge landing between the two
+		// reads shows the merged sync beside the branch as it was, so wait for both.
+		return syncOf(v, main1).State == epic.SyncMerged && v.Repos[0].Base == main1
+	}, func() string { return fmt.Sprintf("%+v, branch %+v", v.Syncs, v.Repos) })
 	// The first conflict's resolution issue runs meanwhile, and may land on the branch
 	// right after the sync: the sync's merge is on the branch, not necessarily its tip.
 	if s1 := syncOf(v, main1); s1.Branch != "main" || s1.Commit == "" || !gitutil.IsAncestor(ctx, shadow, s1.Commit, v.Repos[0].Tip) ||
