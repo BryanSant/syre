@@ -29,6 +29,7 @@ import {
   SPINNER_LABEL_COLORS,
   SPINNER_WORDS,
   type SpinnerDetail,
+  osMarkIcon,
 } from '../../shared/spinner-logic';
 import { Tooltip } from '../../shared/Tooltip';
 import {
@@ -1034,10 +1035,15 @@ export function PipelineRail(props: PipelineRailProps) {
                           >
                             <Tooltip title={tip().title} text={tip().body} triggerClass="block min-w-0">
                               <div class="sy-pipeline-machine-hdr">
-                                <Show
-                                  when={m().machine}
-                                  fallback={<Icon name="monitor" size={14} class="opacity-45" />}
-                                >
+                                <span class="sy-pipeline-os" data-testid="machine-os" aria-hidden="true">
+                                  <Show
+                                    when={osMarkIcon(m().machine?.os)}
+                                    fallback={<Icon name="monitor" size={13} class="opacity-45" />}
+                                  >
+                                    {(ic) => <Icon name={ic()} size={14} />}
+                                  </Show>
+                                </span>
+                                <Show when={m().machine}>
                                   {(mach) => <LoadAvatar machine={mach()} size={14} shape="round" />}
                                 </Show>
                                 <h4 class="m-0 fs-12 font-medium text-[var(--sy-text-secondary)] truncate">

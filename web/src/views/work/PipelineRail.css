@@ -21,6 +21,14 @@
 .sy-pipeline-machine {
   margin-top: 6px;
 }
+.sy-pipeline-os {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--sy-text-secondary);
+}
 .sy-pipeline-machine-hdr {
   display: flex;
   align-items: center;
