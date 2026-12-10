@@ -1,6 +1,10 @@
 package store
 
-import "time"
+import (
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
 
 // Human control and attribution (PRD §3 "The user is always in charge", §5.8a).
 
@@ -68,16 +72,20 @@ const (
 // every intervention, hold and request. It feeds the Actions timeline, the
 // recent_events MCP tool and the notes delivered to affected agents.
 type FleetEvent struct {
-	ID         int64     `json:"id"`
-	CreatedAt  time.Time `json:"created_at"`
-	Kind       string    `json:"kind"`
-	Action     string    `json:"action,omitempty"`
-	Cause      Cause     `json:"cause"`
-	WorkerID   string    `json:"worker_id,omitempty"`
-	TaskID     string    `json:"task_id,omitempty"`
-	ChatID     string    `json:"chat_id,omitempty"`
-	FromStatus string    `json:"from_status,omitempty"`
-	ToStatus   string    `json:"to_status,omitempty"`
+	ID        int64     `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	Kind      string    `json:"kind"`
+	Action    string    `json:"action,omitempty"`
+	Cause     Cause     `json:"cause"`
+	WorkerID  string    `json:"worker_id,omitempty"`
+	TaskID    string    `json:"task_id,omitempty"`
+	ChatID    string    `json:"chat_id,omitempty"`
+	// A status event (Kind status) of a task carries its transition in TaskFrom and
+	// TaskTo, one of a chat in ChatFrom and ChatTo.
+	TaskFrom protocol.TaskStatus `json:"task_from_status,omitempty"`
+	TaskTo   protocol.TaskStatus `json:"task_to_status,omitempty"`
+	ChatFrom protocol.ChatStatus `json:"chat_from_status,omitempty"`
+	ChatTo   protocol.ChatStatus `json:"chat_to_status,omitempty"`
 	// Summary is one human sentence ("The user stopped nginx on host-1 via a Syre terminal").
 	Summary  string `json:"summary"`
 	MetaJSON string `json:"meta_json,omitempty"`

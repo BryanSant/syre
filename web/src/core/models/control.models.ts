@@ -43,8 +43,12 @@ export interface FleetEvent {
   worker_id?: string;
   task_id?: string;
   chat_id?: string;
-  from_status?: string;
-  to_status?: string;
+  /** A task's status event: its transition. */
+  task_from_status?: TaskStatus;
+  task_to_status?: TaskStatus;
+  /** A chat's status event: its transition. */
+  chat_from_status?: ChatStatus;
+  chat_to_status?: ChatStatus;
   summary: string;
   meta_json?: string;
 }

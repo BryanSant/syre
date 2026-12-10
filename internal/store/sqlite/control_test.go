@@ -42,9 +42,11 @@ func TestFleetEventsHoldsRequestsAndDrain(t *testing.T) {
 
 	user := store.Cause{Actor: store.ActorUser, Source: store.SourceTerminal, Confidence: store.ConfidenceHigh, CommandID: "cmd-1"}
 	for i, e := range []store.FleetEvent{
-		{Kind: store.EventKindStatus, Action: "task", Cause: store.Cause{Actor: store.ActorAgent, Confidence: store.ConfidenceHigh}, WorkerID: "w1", FromStatus: "running", ToStatus: "completed", Summary: "done"},
+		{Kind: store.EventKindStatus, Action: "task", Cause: store.Cause{Actor: store.ActorAgent, Confidence: store.ConfidenceHigh}, WorkerID: "w1", TaskFrom: protocol.TaskStatusRunning, TaskTo: protocol.TaskStatusCompleted, Summary: "done"},
 		{Kind: store.EventKindAction, Action: "command", Cause: user, WorkerID: "w1", Summary: "stopped nginx"},
-		{Kind: store.EventKindStatus, Action: "task", Cause: store.Cause{Actor: store.ActorSystem}, WorkerID: "w1", ToStatus: "failed", Summary: "lost"},
+		{Kind: store.EventKindStatus, Action: "task", Cause: store.Cause{Actor: store.ActorSystem}, WorkerID: "w1", TaskTo: protocol.TaskStatusFailed, Summary: "lost"},
+		{Kind: store.EventKindStatus, Action: "chat", Cause: store.Cause{Actor: store.ActorAgent}, ChatID: "c1", ChatFrom: protocol.ChatStatusIdle, ChatTo: protocol.ChatStatusWorking, Summary: "turn"},
+		{Kind: store.EventKindStatus, Action: "chat", Cause: store.Cause{Actor: store.ActorSystem}, ChatID: "c1", ChatFrom: protocol.ChatStatusWorking, ChatTo: protocol.ChatStatusCanceled, Summary: "stopped"},
 	} {
 		if id, err := st.AppendFleetEvent(ctx, e); err != nil || id != int64(i+1) {
 			t.Fatalf("append %d: %d %v", i, id, err)
@@ -53,10 +55,13 @@ func TestFleetEventsHoldsRequestsAndDrain(t *testing.T) {
 	all, _ := st.ListFleetEvents(ctx, store.FleetEventFilter{})
 	notable, _ := st.ListFleetEvents(ctx, store.FleetEventFilter{Notable: true})
 	users, _ := st.ListFleetEvents(ctx, store.FleetEventFilter{Actor: store.ActorUser})
-	if len(all) != 3 || len(notable) != 2 || len(users) != 1 || users[0].Cause != user {
+	if len(all) != 5 || len(notable) != 3 || len(users) != 1 || users[0].Cause != user {
 		t.Fatalf("events: all %d notable %d users %+v", len(all), len(notable), users)
 	}
-	if max, _ := st.MaxFleetEventID(ctx); max != 3 {
+	if notable[0].ChatTo != protocol.ChatStatusCanceled || notable[0].ChatFrom != protocol.ChatStatusWorking || notable[0].TaskTo != "" {
+		t.Fatalf("newest notable event %+v, want the canceled chat", notable[0])
+	}
+	if max, _ := st.MaxFleetEventID(ctx); max != 5 {
 		t.Fatalf("max id %d", max)
 	}
 

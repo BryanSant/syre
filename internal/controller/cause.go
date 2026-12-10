@@ -98,7 +98,7 @@ func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from proto
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindStatus, Action: "task", Cause: causedBy,
 		WorkerID: t.WorkerID, TaskID: t.ID, ChatID: t.ParentChatID,
-		FromStatus: string(from), ToStatus: string(t.Status), Summary: msg,
+		TaskFrom: from, TaskTo: t.Status, Summary: msg,
 	})
 	h.pushTaskTransition(t, from)
 }
@@ -107,7 +107,7 @@ func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from proto
 func (h *Hub) recordChatTransition(ctx context.Context, cs store.ChatSession, from protocol.ChatStatus, causedBy store.Cause) {
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindStatus, Action: "chat", Cause: causedBy,
-		WorkerID: cs.WorkerID, ChatID: cs.ID, FromStatus: string(from), ToStatus: string(cs.Status),
+		WorkerID: cs.WorkerID, ChatID: cs.ID, ChatFrom: from, ChatTo: cs.Status,
 		Summary: fmt.Sprintf("Chat %s (%s) %s → %s by %s", cs.SID, cs.Title, statusLabel(string(from)), statusLabel(string(cs.Status)), cause.DescribeActor(causedBy)),
 	})
 	h.pushChatTransition(cs, from)

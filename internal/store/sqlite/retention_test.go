@@ -249,11 +249,11 @@ func TestCompactFleetTiers(t *testing.T) {
 	}
 	sys := store.Cause{Actor: store.ActorSystem}
 	usr := store.Cause{Actor: store.ActorUser}
-	add("recent routine", 10, store.FleetEvent{Kind: store.EventKindStatus, ToStatus: "running", Cause: sys})
-	add("old routine", 100, store.FleetEvent{Kind: store.EventKindStatus, ToStatus: "running", Cause: sys})
+	add("recent routine", 10, store.FleetEvent{Kind: store.EventKindStatus, TaskTo: protocol.TaskStatusRunning, Cause: sys})
+	add("old routine", 100, store.FleetEvent{Kind: store.EventKindStatus, TaskTo: protocol.TaskStatusRunning, Cause: sys})
 	add("old notice", 100, store.FleetEvent{Kind: store.EventKindNotice, Cause: sys})
 	add("old user action", 100, store.FleetEvent{Kind: store.EventKindAction, Action: "cancel", Cause: usr})
-	add("old failure", 100, store.FleetEvent{Kind: store.EventKindStatus, ToStatus: "failed", Cause: sys})
+	add("old failure", 100, store.FleetEvent{Kind: store.EventKindStatus, TaskTo: protocol.TaskStatusFailed, Cause: sys})
 	add("ancient user action", 400, store.FleetEvent{Kind: store.EventKindAction, Action: "cancel", Cause: usr})
 	add("old event of running task", 100, store.FleetEvent{Kind: store.EventKindStatus, TaskID: running, Cause: sys})
 	add("ancient event of pinned chat", 400, store.FleetEvent{Kind: store.EventKindStatus, ChatID: pinnedChat, Cause: sys})

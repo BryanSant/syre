@@ -94,7 +94,7 @@ var ChatEventKeepKinds = []string{
 
 // FleetEventKeepSQL is the SQL condition (over fleet_events columns) of the timeline
 // events kept after the full period: human actions and failures.
-const FleetEventKeepSQL = `(actor_kind = 'user' OR kind = 'veto' OR to_status = 'failed')`
+const FleetEventKeepSQL = `(actor_kind = 'user' OR kind = 'veto' OR task_to_status = 'failed' OR chat_to_status = 'failed')`
 
 // Compaction steps, run in this order by a pass.
 const (

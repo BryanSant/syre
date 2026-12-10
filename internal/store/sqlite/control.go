@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -94,11 +95,11 @@ func (s *SQLiteStore) AppendFleetEvent(ctx context.Context, e store.FleetEvent) 
 	}
 	res, err := s.exec(ctx, `
 		INSERT INTO fleet_events (created_at, kind, action, actor_kind, actor_source, actor_id, confidence,
-			request_id, command_id, hold_id, worker_id, task_id, chat_id, from_status, to_status, summary, meta_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			request_id, command_id, hold_id, worker_id, task_id, chat_id, task_from_status, task_to_status, chat_from_status, chat_to_status, summary, meta_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, FormatTime(e.CreatedAt), e.Kind, e.Action, e.Cause.Actor, e.Cause.Source, e.Cause.ActorID, e.Cause.Confidence,
 		e.Cause.RequestID, e.Cause.CommandID, e.Cause.HoldID, e.WorkerID, e.TaskID, e.ChatID,
-		e.FromStatus, e.ToStatus, e.Summary, e.MetaJSON)
+		e.TaskFrom, e.TaskTo, e.ChatFrom, e.ChatTo, e.Summary, e.MetaJSON)
 	if err != nil {
 		return 0, err
 	}
@@ -139,8 +140,10 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 	if f.Notable {
 		// Routine transitions (turns starting and ending, placement) are not notable unless
 		// a user caused them or the work failed.
-		add("(kind != ? OR actor_kind = ? OR to_status IN ('failed', 'canceled', 'suspended'))",
-			store.EventKindStatus, store.ActorUser)
+		add("(kind != ? OR actor_kind = ? OR task_to_status IN (?, ?, ?) OR chat_to_status IN (?, ?, ?))",
+			store.EventKindStatus, store.ActorUser,
+			protocol.TaskStatusFailed, protocol.TaskStatusCanceled, protocol.TaskStatusSuspended,
+			protocol.ChatStatusFailed, protocol.ChatStatusCanceled, protocol.ChatStatusSuspended)
 	}
 	if !f.Since.IsZero() {
 		add("created_at >= ?", FormatTime(f.Since))
@@ -152,7 +155,7 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 		add("id < ?", f.BeforeID)
 	}
 	q := `SELECT id, created_at, kind, action, actor_kind, actor_source, actor_id, confidence,
-		request_id, command_id, hold_id, worker_id, task_id, chat_id, from_status, to_status, summary, meta_json
+		request_id, command_id, hold_id, worker_id, task_id, chat_id, task_from_status, task_to_status, chat_from_status, chat_to_status, summary, meta_json
 		FROM fleet_events`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
@@ -174,7 +177,7 @@ func (s *SQLiteStore) ListFleetEvents(ctx context.Context, f store.FleetEventFil
 		var ts string
 		if err := rows.Scan(&e.ID, &ts, &e.Kind, &e.Action, &e.Cause.Actor, &e.Cause.Source, &e.Cause.ActorID, &e.Cause.Confidence,
 			&e.Cause.RequestID, &e.Cause.CommandID, &e.Cause.HoldID, &e.WorkerID, &e.TaskID, &e.ChatID,
-			&e.FromStatus, &e.ToStatus, &e.Summary, &e.MetaJSON); err != nil {
+			&e.TaskFrom, &e.TaskTo, &e.ChatFrom, &e.ChatTo, &e.Summary, &e.MetaJSON); err != nil {
 			return nil, err
 		}
 		e.CreatedAt = ParseTime(ts)

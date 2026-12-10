@@ -263,7 +263,7 @@ func TestDirectiveSuspendResumeOnPause(t *testing.T) {
 	var susCause store.Cause
 	waitFor(t, 3*time.Second, "suspend transition recorded", func() bool {
 		for _, e := range taskEvents(t, th.st, task.ID) {
-			if e.ToStatus == string(protocol.TaskStatusSuspended) {
+			if e.TaskTo == protocol.TaskStatusSuspended {
 				susCause = e.Cause
 				return true
 			}

@@ -829,8 +829,10 @@ CREATE TABLE fleet_events (
     worker_id    TEXT NOT NULL DEFAULT '',
     task_id      TEXT NOT NULL DEFAULT '',
     chat_id      TEXT NOT NULL DEFAULT '',
-    from_status  TEXT NOT NULL DEFAULT '',
-    to_status    TEXT NOT NULL DEFAULT '',
+    task_from_status TEXT NOT NULL DEFAULT '', -- protocol.TaskStatus (a task's status event)
+    task_to_status   TEXT NOT NULL DEFAULT '',
+    chat_from_status TEXT NOT NULL DEFAULT '', -- protocol.ChatStatus (a chat's status event)
+    chat_to_status   TEXT NOT NULL DEFAULT '',
     summary      TEXT NOT NULL DEFAULT '',
     meta_json    TEXT NOT NULL DEFAULT ''
 );

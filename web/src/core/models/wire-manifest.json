@@ -19884,16 +19884,20 @@
       "cause": {
         "type": "store.Cause"
       },
+      "chat_from_status": {
+        "type": "protocol.ChatStatus",
+        "optional": true
+      },
       "chat_id": {
         "type": "string",
         "optional": true
       },
+      "chat_to_status": {
+        "type": "protocol.ChatStatus",
+        "optional": true
+      },
       "created_at": {
         "type": "time.Time"
-      },
-      "from_status": {
-        "type": "string",
-        "optional": true
       },
       "id": {
         "type": "int64"
@@ -19908,12 +19912,16 @@
       "summary": {
         "type": "string"
       },
+      "task_from_status": {
+        "type": "protocol.TaskStatus",
+        "optional": true
+      },
       "task_id": {
         "type": "string",
         "optional": true
       },
-      "to_status": {
-        "type": "string",
+      "task_to_status": {
+        "type": "protocol.TaskStatus",
         "optional": true
       },
       "worker_id": {

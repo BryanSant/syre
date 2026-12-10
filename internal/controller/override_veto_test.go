@@ -96,7 +96,7 @@ func waitChatTransition(t *testing.T, st store.Store, chatID string, mark int64,
 	waitFor(t, 3*time.Second, "chat "+string(status), func() bool {
 		evs, _ := st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindStatus, ChatID: chatID, AfterID: mark})
 		for _, e := range evs {
-			if e.ToStatus == string(status) {
+			if e.ChatTo == status {
 				return true
 			}
 		}
