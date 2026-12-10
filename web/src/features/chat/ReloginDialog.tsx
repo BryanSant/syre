@@ -400,7 +400,7 @@ export function ReloginDialog() {
                 </div>
                 <p class="fs-13 text-[var(--sy-text-secondary)] m-0 leading-relaxed">
                   {isAdd()
-                    ? `Sign in to authorize ${req().label} and save it to your Subscriptions.`
+                    ? `Sign in to authorize ${req().label} and save it to your agents.`
                     : `Sign in again to renew ${req().label}'s login. Once connected, new chats and runs use it, and the sessions running on it get it in place.`}
                 </p>
               </div>
@@ -757,7 +757,7 @@ export function ReloginDialog() {
                   <div>
                     <div class="fs-13.5 font-semibold">{req().label} is connected</div>
                     <div class="fs-12 text-[var(--sy-text-secondary)]">
-                      Saved to Subscriptions. Closing…
+                      Saved to Agents. Closing…
                     </div>
                   </div>
                 </div>
@@ -783,12 +783,12 @@ export function ReloginDialog() {
                   >
                     You can also replace this subscription&apos;s login in{' '}
                     <a
-                      href="/subscriptions"
+                      href="/agents"
                       class="font-medium text-[var(--sy-blue)]"
                       data-testid="relogin-subscriptions-link"
                       onClick={cancel}
                     >
-                      Subscriptions
+                      Agents
                     </a>
                     , or import an active login from a connected machine.
                   </p>

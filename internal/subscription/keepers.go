@@ -211,8 +211,9 @@ func decodeAccount(rec store.AgentAccountRecord) (protocol.AgentAccount, bool) {
 
 // FleetAccounts lists every subscription as an account: its keeper's last report,
 // under the subscription's own name, or (never probed yet) its login state unknown. An
-// expired subscription reads as signed out; the first subscription of each agent is its
-// default.
+// expired subscription reads as signed out. They are in the person's order
+// (store.Subscription.Position), the first subscription of each agent is its default,
+// and a subscription's own default model and effort are its account's.
 func (s *Service) FleetAccounts(ctx context.Context) []protocol.AgentAccount {
 	subs, err := s.st.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
@@ -226,9 +227,6 @@ func (s *Service) FleetAccounts(ctx context.Context) []protocol.AgentAccount {
 			}
 		}
 	}
-	slices.SortStableFunc(subs, func(a, b store.Subscription) int {
-		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Name, b.Name))
-	})
 	seenAgent := map[string]bool{}
 	out := make([]protocol.AgentAccount, 0, len(subs))
 	for _, p := range subs {
@@ -243,9 +241,32 @@ func (s *Service) FleetAccounts(ctx context.Context) []protocol.AgentAccount {
 		a.IsDefault = !seenAgent[p.Provider]
 		seenAgent[p.Provider] = true
 		applySubscriptionAuth(&a, p)
+		applySubscriptionDefaults(&a, p)
 		out = append(out, a)
 	}
 	return out
+}
+
+// applySubscriptionDefaults makes the subscription's own default model and effort the
+// account's, when the account's CLI has them (a model the CLI no longer lists, or an
+// effort the model does not take, leaves the agent's own default).
+func applySubscriptionDefaults(a *protocol.AgentAccount, p store.Subscription) {
+	if p.DefaultModel == "" {
+		return
+	}
+	at := slices.IndexFunc(a.Models, func(m protocol.AgentModel) bool { return m.ID == p.DefaultModel })
+	if at < 0 {
+		return
+	}
+	a.DefaultModel = p.DefaultModel
+	// The list is the keeper's report, shared with every reader: change a copy.
+	a.Models = slices.Clone(a.Models)
+	for i := range a.Models {
+		a.Models[i].IsDefault = i == at
+	}
+	if p.DefaultEffort != "" && slices.ContainsFunc(a.Models[at].Efforts, func(e protocol.AgentEffort) bool { return e.ID == p.DefaultEffort }) {
+		a.Models[at].DefaultEffort = p.DefaultEffort
+	}
 }
 
 // applySubscriptionAuth overlays what the subscription itself knows of its sign-in on

@@ -290,11 +290,11 @@ func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true), out, tired)
 	b := cs.dialBrowser(t)
 
-	// Logged out: auth error pointing at Subscriptions, nothing sent to the worker.
+	// Logged out: auth error pointing at Agents, nothing sent to the worker.
 	chat := cs.createChat(t, map[string]any{"account_id": "claude2"})
 	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: chat.ID, Content: "hi"})
 	ev := expectChatEvent(t, b, protocol.EventError)
-	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindAuth || !strings.Contains(ev.Error.Message, "Subscriptions") {
+	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindAuth || !strings.Contains(ev.Error.Message, "Agents") {
 		t.Fatalf("logged-out refusal: %+v", ev.Error)
 	}
 	if got := w.drain(protocol.MsgAgentChatOpen, 300*time.Millisecond); len(got) != 0 {
@@ -805,11 +805,23 @@ func TestDefaultAgentTargetSelection(t *testing.T) {
 	cs.connectAgentWorker(t, "w-a", "alpha", grok)
 	cs.connectAgentWorker(t, "w-b", "beta", codexOut, claudeAccount("claude", true))
 
-	// No worker on the hub's machine: the first worker with a logged-in claude.
-	if wid, a, ok := cs.h.defaultAgentTarget(ctx); !ok || wid != "w-b" || a.ID != "claude" {
-		t.Fatalf("got %s/%s %v, want w-b/claude", wid, a.ID, ok)
+	// No worker on the hub's machine: the first signed-in account in the person's order,
+	// on the machine that has it.
+	if wid, a, ok := cs.h.defaultAgentTarget(ctx); !ok || wid != "w-a" || a.ID != "grok" {
+		t.Fatalf("got %s/%s %v, want w-a/grok", wid, a.ID, ok)
 	}
-	// A worker on the hub's own machine wins even without claude.
+	var order []string
+	for _, a := range cs.h.subscriptions.FleetAccounts(ctx) {
+		order = append(order, a.ID)
+	}
+	slices.Sort(order) // claude, codex, grok
+	if err := cs.h.subscriptions.Reorder(ctx, order); err != nil {
+		t.Fatalf("reorder %v: %v", order, err)
+	}
+	if wid, a, ok := cs.h.defaultAgentTarget(ctx); !ok || wid != "w-b" || a.ID != "claude" {
+		t.Fatalf("claude first: got %s/%s %v, want w-b/claude", wid, a.ID, ok)
+	}
+	// A worker on the hub's own machine wins with what it has.
 	cs.h.hostname = func() string { return "alpha" }
 	if wid, a, ok := cs.h.defaultAgentTarget(ctx); !ok || wid != "w-a" || a.ID != "grok" {
 		t.Fatalf("got %s/%s %v, want w-a/grok", wid, a.ID, ok)
@@ -903,7 +915,7 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 	reportKept(t, cs.h, w, "w1", accts...)
 
 	code, raw := cs.api(t, http.MethodPost, "/api/tasks", map[string]any{"agent": "claude", "account_id": "claude2", "repo_path": "/tmp", "prompt": "x"})
-	if code != http.StatusBadRequest || !strings.Contains(string(raw), "signed out") || !strings.Contains(string(raw), "Subscriptions") {
+	if code != http.StatusBadRequest || !strings.Contains(string(raw), "signed out") || !strings.Contains(string(raw), "Agents") {
 		t.Fatalf("logged-out dispatch: %d %s", code, raw)
 	}
 	code, raw = cs.api(t, http.MethodPost, "/api/tasks", map[string]any{

@@ -1779,6 +1779,28 @@ export class ApiClientService {
     return this.request(`/api/subscriptions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(req) });
   }
 
+  /** Puts the subscriptions in the order of ids (every one, once). */
+  reorderSubscriptions(ids: string[]): Promise<{ subscriptions: SubscriptionMeta[] }> {
+    return this.request('/api/subscriptions/order', { method: 'PUT', body: JSON.stringify({ ids }) });
+  }
+
+  /** Names the subscription the Orchestrator runs on ('' for none). */
+  setOrchestratorSubscription(id: string): Promise<{ subscriptions: SubscriptionMeta[] }> {
+    return this.request('/api/subscriptions/orchestrator', { method: 'PUT', body: JSON.stringify({ id }) });
+  }
+
+  /** The agents a person set aside. */
+  inactiveAgents(): Promise<{ agents: string[] }> {
+    return this.request('/api/agents/inactive');
+  }
+
+  setAgentActive(agent: string, active: boolean): Promise<{ agents: string[] }> {
+    return this.request(`/api/agents/${encodeURIComponent(agent)}/active`, {
+      method: 'PUT',
+      body: JSON.stringify({ active }),
+    });
+  }
+
   deleteSubscription(id: string): Promise<{ deleted: boolean }> {
     return this.request(`/api/subscriptions/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }

@@ -13,7 +13,7 @@ describe('sid-links (Solid router framework-agnostic)', () => {
   });
 
   it('never treats app top-level paths as short IDs', () => {
-    for (const appPath of ['work', 'plan', 'ship', 'fleet', 'subscriptions', 'observe', 'inbox', 'updates', 'settings']) {
+    for (const appPath of ['work', 'plan', 'ship', 'fleet', 'agents', 'observe', 'inbox', 'updates', 'settings']) {
       expect(isSidSegment(appPath)).toBe(false);
     }
     expect(isSidSegment('t7qk3m')).toBe(true);

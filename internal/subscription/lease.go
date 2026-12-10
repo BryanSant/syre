@@ -23,7 +23,7 @@ const defaultCredentialCooldown = 30 * time.Minute
 // errNoSubscription says an agent has no subscription: there is nothing else to run it
 // with.
 func errNoSubscription(agent string) error {
-	return fmt.Errorf("no %s subscription: add one in Subscriptions", AgentName(agent))
+	return fmt.Errorf("no %s subscription: add one in Agents", AgentName(agent))
 }
 
 // AcquireLease leases a subscription for a task run: requested when set, else the
@@ -121,8 +121,9 @@ func (s *Service) leaseCandidates(ctx context.Context, provider, requested strin
 
 // pickCandidates is the agent's subscriptions an automatic lease may take: the active
 // ones with a free slot (when takeSlot), else the cooling-down one whose cooldown ends
-// first; healthy (not imminently expiring non-refreshable) first, then least-loaded,
-// then oldest updated_at, then name.
+// first; healthy (not imminently expiring non-refreshable) first, then in the person's
+// order (Position): work moves to the next subscription only when the one before it
+// cannot take it.
 func (s *Service) pickCandidates(ctx context.Context, provider string, takeSlot bool) ([]store.Subscription, error) {
 	all, err := s.st.ListSubscriptions(ctx, store.SubscriptionFilter{Provider: provider})
 	if err != nil {
@@ -172,13 +173,7 @@ func (s *Service) pickCandidates(ctx context.Context, provider string, takeSlot 
 		if c := cmp.Compare(expiringSoon(a), expiringSoon(b)); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a.ActiveSlots, b.ActiveSlots); c != 0 {
-			return c
-		}
-		if c := a.UpdatedAt.Compare(b.UpdatedAt); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Name, b.Name)
+		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.Name, b.Name))
 	})
 	return candidates, nil
 }

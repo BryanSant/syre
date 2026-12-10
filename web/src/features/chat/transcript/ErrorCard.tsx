@@ -187,8 +187,8 @@ export function ErrorCard(props: ErrorCardProps) {
           fallback={
             <p class="fs-11.5 text-[var(--sy-text-secondary)]">
               Add a subscription in{' '}
-              <a href="/subscriptions" class="text-[var(--sy-blue)]" data-testid="error-subscriptions-link">
-                Subscriptions
+              <a href="/agents" class="text-[var(--sy-blue)]" data-testid="error-agents-link">
+                Agents
               </a>
               .
             </p>
@@ -200,8 +200,8 @@ export function ErrorCard(props: ErrorCardProps) {
               fallback={
                 <p class="fs-11.5 text-[var(--sy-text-secondary)]">
                   Update your API key in{' '}
-                  <a href="/subscriptions" class="text-[var(--sy-blue)]" data-testid="error-subscriptions-link">
-                    Subscriptions
+                  <a href="/agents" class="text-[var(--sy-blue)]" data-testid="error-agents-link">
+                    Agents
                   </a>
                   .
                 </p>

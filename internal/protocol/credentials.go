@@ -82,8 +82,18 @@ type SubscriptionMeta struct {
 	CooldownReason     string             `json:"cooldown_reason,omitempty"`
 	MaxConcurrentSlots int                `json:"max_concurrent_slots"`
 	ActiveSlots        int                `json:"active_slots"`
-	CreatedAt          time.Time          `json:"created_at"`
-	UpdatedAt          time.Time          `json:"updated_at"`
+	// Position is the subscription's place in the person's order (the list is in it):
+	// new work uses the first that can take it and moves down as each is used up.
+	Position int `json:"position"`
+	// DefaultModel and DefaultEffort are what work on the subscription runs with when
+	// nothing names a model ("" = the agent's own default).
+	DefaultModel  string `json:"default_model,omitempty"`
+	DefaultEffort string `json:"default_effort,omitempty"`
+	// Orchestrator: the Orchestrator runs on this subscription, with its default model
+	// and effort. At most one subscription has it.
+	Orchestrator bool      `json:"orchestrator,omitzero"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // Subscription harvest & onboarding callback messages (worker <-> hub).

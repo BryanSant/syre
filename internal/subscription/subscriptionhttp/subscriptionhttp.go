@@ -55,6 +55,10 @@ func New(svc *subscription.Service) *Handler {
 		{"GET /api/subscriptions", h.list},
 		{"POST /api/subscriptions", h.create},
 		{"POST /api/subscriptions/import-from-machine", h.importFromMachine},
+		{"PUT /api/subscriptions/order", h.reorder},
+		{"PUT /api/subscriptions/orchestrator", h.setOrchestrator},
+		{"GET /api/agents/inactive", h.inactiveAgents},
+		{"PUT /api/agents/{agent}/active", h.setAgentActive},
 		{"GET /api/subscriptions/{id}", h.get},
 		{"PATCH /api/subscriptions/{id}", h.update},
 		{"DELETE /api/subscriptions/{id}", h.delete},
@@ -114,6 +118,59 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"subscriptions": metas})
+}
+
+// reorder serves PUT /api/subscriptions/order {ids}: every subscription once, in the
+// order work uses them; a list from a view that is out of date is a 409.
+func (h *Handler) reorder(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := h.svc.Reorder(r.Context(), body.IDs); err != nil {
+		writeError(w, err, subscriptionNotFound)
+		return
+	}
+	h.list(w, r)
+}
+
+// setOrchestrator serves PUT /api/subscriptions/orchestrator {id}: the subscription the
+// Orchestrator runs on ("" for none).
+func (h *Handler) setOrchestrator(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID string `json:"id"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := h.svc.SetOrchestrator(r.Context(), body.ID); err != nil {
+		writeError(w, err, subscriptionNotFound)
+		return
+	}
+	h.list(w, r)
+}
+
+// inactiveAgents serves GET /api/agents/inactive: the agents set aside.
+func (h *Handler) inactiveAgents(w http.ResponseWriter, r *http.Request) {
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"agents": h.svc.InactiveAgents(r.Context())})
+}
+
+// setAgentActive serves PUT /api/agents/{agent}/active {active}.
+func (h *Handler) setAgentActive(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Active bool `json:"active"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	agents, err := h.svc.SetAgentActive(r.Context(), r.PathValue("agent"), body.Active)
+	if err != nil {
+		hubapi.WriteDomainError(w, err)
+		return
+	}
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"agents": agents})
 }
 
 // get serves GET /api/subscriptions/{id}.

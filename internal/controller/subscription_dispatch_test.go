@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -49,13 +50,34 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 		t.Fatalf("worker lease leaked refreshToken")
 	}
 
-	// Lease #2 picks the OTHER subscription (least-loaded first: 0 slots < 1 slot).
-	lease2, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t2")
-	if err != nil || lease2 == nil {
-		t.Fatalf("AcquireLease #2 = (%v, %v)", lease2, err)
+	// The person's order decides: the first subscription takes work while it has a free
+	// slot, and only then does the next one.
+	if lease1.SubscriptionID != p1.ID {
+		t.Fatalf("lease #1 took %s, want the first subscription %s", lease1.SubscriptionID, p1.ID)
 	}
-	if lease2.SubscriptionID == lease1.SubscriptionID {
-		t.Fatalf("expected least-loaded sibling subscription, both leases picked %s", lease1.SubscriptionID)
+	lease2, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t2")
+	if err != nil || lease2 == nil || lease2.SubscriptionID != p1.ID {
+		t.Fatalf("AcquireLease #2 = (%v, %v), want the first subscription again", lease2, err)
+	}
+	lease2b, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t2b")
+	if err != nil || lease2b == nil || lease2b.SubscriptionID != p2.ID {
+		t.Fatalf("AcquireLease with the first full = (%v, %v), want the next subscription %s", lease2b, err, p2.ID)
+	}
+	srv.hub.subscriptions.ReleaseLease(ctx, "task:t2b")
+	// Reordered, the other one is first.
+	if err := srv.hub.subscriptions.Reorder(ctx, []string{p2.ID, p1.ID}); err != nil {
+		t.Fatal(err)
+	}
+	srv.hub.subscriptions.ReleaseLease(ctx, "task:t2")
+	if l, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t2c"); err != nil || l.SubscriptionID != p2.ID {
+		t.Fatalf("after the reorder = (%v, %v), want %s", l, err, p2.ID)
+	}
+	srv.hub.subscriptions.ReleaseLease(ctx, "task:t2c")
+	if err := srv.hub.subscriptions.Reorder(ctx, []string{p1.ID}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a reorder that leaves one out = %v, want a conflict", err)
+	}
+	if err := srv.hub.subscriptions.Reorder(ctx, []string{p1.ID, p2.ID}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Simulate 429 rate limit on task:t1 -> marks lease1's subscription cooling_down and reports healthy sibling.
@@ -69,12 +91,11 @@ func TestSubscriptionLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 		t.Fatalf("expected cooling_down with CooldownUntil, got %+v", failedSub)
 	}
 
-	// Requeued task:t3 immediately leases the healthy sibling (lease2's subscription).
+	// Requeued task:t3 immediately leases the next subscription in the order.
 	lease3, err := srv.hub.subscriptions.AcquireLease(ctx, "claude", "", "task:t3")
-	if err != nil || lease3 == nil || lease3.SubscriptionID != lease2.SubscriptionID {
-		t.Fatalf("expected failover lease onto %s, got (%v, %v)", lease2.SubscriptionID, lease3, err)
+	if err != nil || lease3 == nil || lease3.SubscriptionID != p2.ID {
+		t.Fatalf("expected failover lease onto %s, got (%v, %v)", p2.ID, lease3, err)
 	}
-	srv.hub.subscriptions.ReleaseLease(ctx, "task:t2")
 	srv.hub.subscriptions.ReleaseLease(ctx, "task:t3")
 
 	// set_policy provider.disable targeting claude-work disables it; ending the directive restores it.

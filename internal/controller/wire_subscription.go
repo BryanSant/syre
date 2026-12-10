@@ -37,21 +37,22 @@ type subscriptionPart struct {
 // the sign-in and harvest messages and the link hooks.
 func (p *subscriptionPart) init(h *Hub) {
 	p.subscriptions = subscription.New(subscription.Deps{
-		Store:               h.store,
-		Box:                 func() *secrets.Box { return p.secretBox },
-		Links:               hubLinks{h.dispatch},
-		Machines:            subscriptionMachines{h},
-		Updates:             browserUpdates{h},
-		Audit:               subscriptionAudit{h},
-		Timeline:            hubTimeline{h},
-		Background:          hubBackground{h},
-		Policy:              subscriptionPolicy{h},
-		Push:                subscriptionPush{h},
-		OnAccountsChanged:   h.broadcastAccounts,
-		OnSubscriptionAdded: func(ctx context.Context) { h.agentUpdates.ReconcileFleet(ctx) },
-		XAIBase:             func() string { return p.xaiBase },
-		XAIHTTP:             func() *http.Client { return p.xaiHTTP },
-		Logger:              h.logger,
+		Store:                 h.store,
+		Box:                   func() *secrets.Box { return p.secretBox },
+		Links:                 hubLinks{h.dispatch},
+		Machines:              subscriptionMachines{h},
+		Updates:               browserUpdates{h},
+		Audit:                 subscriptionAudit{h},
+		Timeline:              hubTimeline{h},
+		Background:            hubBackground{h},
+		Policy:                subscriptionPolicy{h},
+		Push:                  subscriptionPush{h},
+		OnAccountsChanged:     h.broadcastAccounts,
+		OnOrchestratorChanged: h.moveOrchestratorToItsSubscription,
+		OnSubscriptionAdded:   func(ctx context.Context) { h.agentUpdates.ReconcileFleet(ctx) },
+		XAIBase:               func() string { return p.xaiBase },
+		XAIHTTP:               func() *http.Client { return p.xaiHTTP },
+		Logger:                h.logger,
 	})
 	p.subscriptions.ResetActiveSlots(h.ctx)
 	p.subscriptions.Register(h.dispatch)

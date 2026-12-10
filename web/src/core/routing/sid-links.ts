@@ -150,7 +150,7 @@ export function sidUrl(sid: string, origin = typeof location === 'undefined' ? '
  * The app's own top-level paths, which are never short links: `observe` reads as an override
  * request ID (`o` + `bserve`), and the view must open, not a redirect for an ID nobody has.
  */
-const APP_PATHS: ReadonlySet<string> = new Set(['work', 'plan', 'ship', 'fleet', 'subscriptions', 'observe', 'inbox', 'updates', 'settings', 'pair', 'approve']);
+const APP_PATHS: ReadonlySet<string> = new Set(['work', 'plan', 'ship', 'fleet', 'agents', 'observe', 'inbox', 'updates', 'settings', 'pair', 'approve']);
 
 /** Reports whether a single top-level path segment is a recognized short ID (or issue ID-slug). */
 export function isSidSegment(segment: string): boolean {

@@ -1,0 +1,125 @@
+package subscription
+
+import (
+	"context"
+	"encoding/json/v2"
+	"slices"
+	"strings"
+
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
+)
+
+// The roster is the person's arrangement of the fleet's agents: the order work uses the
+// subscriptions in, the subscription the Orchestrator runs on, and the agents that are
+// installed but set aside.
+const (
+	// orchestratorSetting holds the id of the subscription the Orchestrator runs on.
+	orchestratorSetting = "orchestrator_subscription_id"
+	// inactiveAgentsSetting holds the agents a person set aside, as a JSON list.
+	inactiveAgentsSetting = "inactive_agents"
+)
+
+// Reorder puts the subscriptions in the order of ids (every one, once) and tells the
+// browsers: new work uses the first that can take it.
+func (s *Service) Reorder(ctx context.Context, ids []string) error {
+	if err := s.st.ReorderSubscriptions(ctx, ids); err != nil {
+		return err
+	}
+	s.BroadcastChanged(ctx)
+	return nil
+}
+
+// OrchestratorSubscription is the id of the subscription the Orchestrator runs on, ""
+// when none is named (or the one named is gone).
+func (s *Service) OrchestratorSubscription(ctx context.Context) string {
+	id, _, err := s.st.GetSetting(ctx, orchestratorSetting)
+	if err != nil || id == "" {
+		return ""
+	}
+	if _, err := s.st.GetSubscription(ctx, id); err != nil {
+		return ""
+	}
+	return id
+}
+
+// SetOrchestrator names subscription id as the one the Orchestrator runs on ("" names
+// none) and tells the browsers. There is one setting, so at most one has it.
+func (s *Service) SetOrchestrator(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	if id != "" {
+		p, err := s.st.GetSubscription(ctx, id)
+		if err != nil {
+			return err
+		}
+		id = p.ID
+	}
+	if err := s.st.SetSettings(ctx, map[string]string{orchestratorSetting: id}); err != nil {
+		return err
+	}
+	s.BroadcastChanged(ctx)
+	s.orchestratorChanged(ctx)
+	return nil
+}
+
+// InactiveAgents lists the agents a person set aside, sorted: installed agents with no
+// subscription that are no longer offered (the footer leaves them out).
+func (s *Service) InactiveAgents(ctx context.Context) []string {
+	raw, _, err := s.st.GetSetting(ctx, inactiveAgentsSetting)
+	if err != nil || raw == "" {
+		return []string{}
+	}
+	var agents []string
+	if json.Unmarshal([]byte(raw), &agents) != nil {
+		return []string{}
+	}
+	return agents
+}
+
+// SetAgentActive sets agent aside (active false) or offers it again, and tells the
+// browsers.
+func (s *Service) SetAgentActive(ctx context.Context, agent string, active bool) ([]string, error) {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	if !isValidProvider(agent) {
+		return nil, invalid("unknown agent: " + agent)
+	}
+	agents := slices.DeleteFunc(s.InactiveAgents(ctx), func(a string) bool { return a == agent })
+	if !active {
+		agents = append(agents, agent)
+		slices.Sort(agents)
+	}
+	raw, err := json.Marshal(agents)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.st.SetSettings(ctx, map[string]string{inactiveAgentsSetting: string(raw)}); err != nil {
+		return nil, err
+	}
+	s.BroadcastChanged(ctx)
+	return agents, nil
+}
+
+// metas is subs as browsers see them, the Orchestrator's marked.
+func (s *Service) metas(ctx context.Context, subs []store.Subscription) []protocol.SubscriptionMeta {
+	crowned := s.OrchestratorSubscription(ctx)
+	out := make([]protocol.SubscriptionMeta, 0, len(subs))
+	for _, p := range subs {
+		m := toMeta(p)
+		m.Orchestrator = crowned != "" && p.ID == crowned
+		out = append(out, m)
+	}
+	return out
+}
+
+// meta is p as browsers see it.
+func (s *Service) meta(ctx context.Context, p store.Subscription) protocol.SubscriptionMeta {
+	return s.metas(ctx, []store.Subscription{p})[0]
+}
+
+// orchestratorChanged tells the hub the Orchestrator's subscription or its defaults
+// changed.
+func (s *Service) orchestratorChanged(ctx context.Context) {
+	if s.onCrown != nil {
+		s.onCrown(ctx)
+	}
+}

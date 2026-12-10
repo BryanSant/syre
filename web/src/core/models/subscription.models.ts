@@ -60,6 +60,13 @@ export interface SubscriptionMeta {
   cooldown_reason?: string;
   max_concurrent_slots: number;
   active_slots: number;
+  /** Its place in the person's order (the list is in it): work uses the first that can take it. */
+  position: number;
+  /** What work on it runs with when nothing names a model (absent: the agent's own default). */
+  default_model?: string;
+  default_effort?: string;
+  /** The Orchestrator runs on this one. At most one has it. */
+  orchestrator?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -79,6 +86,9 @@ export interface UpdateSubscriptionRequest {
   status?: SubscriptionStatus;
   clear_cooldown?: boolean;
   max_concurrent_slots?: number;
+  /** '' clears it (the agent's own default). */
+  default_model?: string;
+  default_effort?: string;
   /** Replaces the sign-in with a long-lived token or an API key. */
   secret?: string;
   expires_at?: string;

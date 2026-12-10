@@ -24,7 +24,7 @@ func TestRoutesAndErrors(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	h := New(subscription.New(subscription.Deps{Store: st}))
-	if len(h.Routes()) != 16 {
+	if len(h.Routes()) != 20 {
 		t.Fatalf("routes: %d", len(h.Routes()))
 	}
 	for _, r := range h.Routes() {

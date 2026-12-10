@@ -183,7 +183,7 @@ model's help; only a login that can't be renewed comes back to the user.
   within 2 hours dispatch prefers a sibling that isn't close to expiry, and a push says the sign-in expires soon (once per
   12 hours per subscription; "expired" once the time has passed).
 - **Handing it to the user.** The footer alert, the chat's auth error card and the
-  Subscriptions view's Reconnect button open the sign-in dialog (`ReloginDialog`), which runs
+  Agents view's Sign in button open the sign-in dialog (`ReloginDialog`), which runs
   the agent's own login flow on a machine (device code, paste-back code, or browser link,
   driven by `internal/worker/login/flows/`) and closes once the account reports signed in.
   Nothing retries a login on its own: every attempt is the user's.
@@ -199,7 +199,12 @@ and usable on every machine with its CLI installed.
 - **Shared usage:** a chat on any other machine that sees usage sends `agent.usage.observed`; the hub forwards it to the keeper as `agent.usage.shared`, which takes it as a rider.
 - **Sign-in:** always subscription sign-in, per subscription (provider + subscription name); the harvested login replaces the subscription's bundle, keepers get the new lease, and the account turns healthy everywhere.
 - **Detection (`internal/subscription/detect.go`):** every machine that connects is asked for the sign-ins of each agent CLI it has; one the fleet doesn't hold yet becomes a subscription named `<agent> · <account>` (section 7).
-- **Web:** the top-level **Subscriptions** view (`/subscriptions`, next to Fleet) lists them with their keeper, status and slots, and holds every action: **Add agent**, sign in, API key, import from a machine, edit and remove.
+- **Web:** the top-level **Agents** view (`/agents`, next to Fleet) lists them with their keeper, status and slots, and holds every action: **Add agent**, sign in, token or API key, import from a machine, edit and remove.
+- **The roster (`internal/subscription/roster.go`):** the Agents view is also where a person arranges the agents, and the hub enforces the arrangement.
+  - **Order.** A subscription has a `position`; the list is in it and a person drags it (`PUT /api/subscriptions/order {ids}`, every subscription once). A lease takes the first subscription of the agent that can take the work, and the next only when the one before is full, used up, signed out or off. With no agent named, a chat or task uses the first agent in the order.
+  - **Model and effort.** `default_model` and `default_effort` on a subscription (`PATCH /api/subscriptions/{id}`) become its account's defaults, so every chat and run on it starts with them; a model its CLI does not list is ignored.
+  - **The Orchestrator's.** One subscription can be crowned (`PUT /api/subscriptions/orchestrator {id}`, setting `orchestrator_subscription_id`): the Orchestrator runs on it with its model and effort, the live Orchestrator chat moves when the crown or those defaults change, and the routing policy's `orchestrate` stage decides only when no subscription is crowned or the crowned one cannot be used.
+  - **Active.** Off is status `disabled`: kept, never leased, and out of the footer. An installed agent with no subscription can be turned off too (`PUT /api/agents/{agent}/active`, setting `inactive_agents`): nothing is placed on it and the footer leaves it out.
 
 ---
 

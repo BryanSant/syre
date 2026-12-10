@@ -15072,6 +15072,14 @@
       "created_at": {
         "type": "time.Time"
       },
+      "default_effort": {
+        "type": "string",
+        "optional": true
+      },
+      "default_model": {
+        "type": "string",
+        "optional": true
+      },
       "expires_at": {
         "type": "*time.Time",
         "optional": true
@@ -15088,6 +15096,13 @@
       },
       "name": {
         "type": "string"
+      },
+      "orchestrator": {
+        "type": "bool",
+        "optional": true
+      },
+      "position": {
+        "type": "int"
       },
       "provider": {
         "type": "string"
@@ -21616,6 +21631,14 @@
       "created_at": {
         "type": "time.Time"
       },
+      "default_effort": {
+        "type": "string",
+        "optional": true
+      },
+      "default_model": {
+        "type": "string",
+        "optional": true
+      },
       "expires_at": {
         "type": "*time.Time",
         "optional": true
@@ -21628,6 +21651,9 @@
       },
       "name": {
         "type": "string"
+      },
+      "position": {
+        "type": "int"
       },
       "provider": {
         "type": "string"
@@ -22448,6 +22474,14 @@
       },
       "cooldown_until": {
         "type": "*time.Time",
+        "optional": true
+      },
+      "default_effort": {
+        "type": "*string",
+        "optional": true
+      },
+      "default_model": {
+        "type": "*string",
         "optional": true
       },
       "expires_at": {

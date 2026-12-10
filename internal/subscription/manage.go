@@ -48,11 +48,7 @@ func (s *Service) Subscriptions(ctx context.Context, f store.SubscriptionFilter)
 	if err != nil {
 		return nil, err
 	}
-	metas := make([]protocol.SubscriptionMeta, 0, len(subs))
-	for _, p := range subs {
-		metas = append(metas, toMeta(p))
-	}
-	return metas, nil
+	return s.metas(ctx, subs), nil
 }
 
 // Subscription is subscription id's metadata.
@@ -61,7 +57,7 @@ func (s *Service) Subscription(ctx context.Context, id string) (protocol.Subscri
 	if err != nil {
 		return protocol.SubscriptionMeta{}, err
 	}
-	return toMeta(p), nil
+	return s.meta(ctx, p), nil
 }
 
 // CreateSubscriptionRequest is a new subscription: a secret (a long-lived token or an
@@ -144,7 +140,7 @@ func (s *Service) CreateSubscription(ctx context.Context, req CreateSubscription
 	}
 	s.BroadcastChanged(ctx)
 	s.onAdded(ctx)
-	return toMeta(created), nil
+	return s.meta(ctx, created), nil
 }
 
 // UpdateSubscriptionRequest changes the fields of a subscription that are set.
@@ -155,6 +151,10 @@ type UpdateSubscriptionRequest struct {
 	ClearCooldown      bool                         `json:"clear_cooldown,omitempty"`
 	CooldownReason     *string                      `json:"cooldown_reason,omitempty"`
 	MaxConcurrentSlots *int                         `json:"max_concurrent_slots,omitempty"`
+	// DefaultModel and DefaultEffort are what work on the subscription runs with when
+	// nothing names a model ("" = the agent's own default).
+	DefaultModel  *string `json:"default_model,omitempty"`
+	DefaultEffort *string `json:"default_effort,omitempty"`
 	// Secret replaces the subscription's sign-in with a long-lived token or an API key.
 	Secret    *string                    `json:"secret,omitempty"`
 	Bundle    *protocol.CredentialBundle `json:"bundle,omitempty"`
@@ -217,7 +217,10 @@ func (s *Service) UpdateSubscription(ctx context.Context, id string, req UpdateS
 		return protocol.SubscriptionMeta{}, err
 	}
 	s.BroadcastChanged(ctx)
-	return toMeta(updated), nil
+	if req.DefaultModel != nil || req.DefaultEffort != nil || req.Status != nil {
+		s.orchestratorChanged(ctx)
+	}
+	return s.meta(ctx, updated), nil
 }
 
 // apply writes the update onto p, the row as it is now: name and status when set
@@ -250,6 +253,15 @@ func (req UpdateSubscriptionRequest) apply(p *store.Subscription, name string, s
 	}
 	if req.MaxConcurrentSlots != nil {
 		p.MaxConcurrentSlots = *req.MaxConcurrentSlots
+	}
+	if req.DefaultModel != nil {
+		p.DefaultModel = strings.TrimSpace(*req.DefaultModel)
+		if p.DefaultModel == "" {
+			p.DefaultEffort = ""
+		}
+	}
+	if req.DefaultEffort != nil && p.DefaultModel != "" {
+		p.DefaultEffort = strings.TrimSpace(*req.DefaultEffort)
 	}
 	if req.ExpiresAt != nil {
 		t := req.ExpiresAt.UTC()
@@ -337,7 +349,7 @@ func (s *Service) ImportFromMachine(ctx context.Context, req ImportSubscriptionR
 		if err != nil {
 			return protocol.SubscriptionMeta{}, err
 		}
-		return toMeta(saved), nil
+		return s.meta(ctx, saved), nil
 	case <-time.After(harvestTimeout):
 		return protocol.SubscriptionMeta{}, ErrHarvestTimeout
 	case <-ctx.Done():

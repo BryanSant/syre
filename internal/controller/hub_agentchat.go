@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -877,7 +878,7 @@ func (e errAccountLoggedOut) Error() string {
 	if label == "" {
 		label = e.account.ID
 	}
-	return fmt.Sprintf("subscription %q is signed out; sign it in again from the footer or Subscriptions", label)
+	return fmt.Sprintf("subscription %q is signed out; sign it in again from the footer or Agents", label)
 }
 
 // checkAccountLoggedIn refuses work for an account the worker reports as logged out.
@@ -911,10 +912,8 @@ func bestAccount(accts []protocol.AgentAccount) (protocol.AgentAccount, bool) {
 }
 
 func bestAccountTiered(accts []protocol.AgentAccount) (protocol.AgentAccount, bool) {
+	// accts are in the person's order: the first signed-in one, else the first.
 	tiers := []func(protocol.AgentAccount) bool{
-		func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.Agent == "claude" && a.IsDefault },
-		func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.Agent == "claude" },
-		func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.IsDefault },
 		protocol.AgentAccount.LoggedIn,
 		func(protocol.AgentAccount) bool { return true },
 	}
@@ -930,9 +929,8 @@ func bestAccountTiered(accts []protocol.AgentAccount) (protocol.AgentAccount, bo
 
 // defaultAgentTarget picks the worker and account for a new chat (and the default
 // orchestrator): the hub's own machine if a connected worker runs there and has a
-// usable chat account; otherwise the first connected worker with a logged-in
-// claude; then the first with any logged-in chat-capable account; then any
-// chat-capable account whose login state is unknown.
+// usable chat account; otherwise the first account in the person's order that is signed
+// in on a connected worker; then any chat-capable account whose login state is unknown.
 func (h *Hub) defaultAgentTarget(ctx context.Context) (string, protocol.AgentAccount, bool) {
 	workers, err := h.store.ListWorkers(ctx)
 	if err != nil {
@@ -973,15 +971,16 @@ func (h *Hub) defaultAgentTarget(ctx context.Context) (string, protocol.AgentAcc
 			}
 		}
 		tiers := []func(protocol.AgentAccount) bool{
-			func(a protocol.AgentAccount) bool { return a.LoggedIn() && a.Agent == "claude" },
 			protocol.AgentAccount.LoggedIn,
 			func(protocol.AgentAccount) bool { return true },
 		}
 		for _, tier := range tiers {
-			for _, c := range cands {
-				sel := filterAccounts(c.accts, func(a protocol.AgentAccount) bool { return usable(a) && tier(a) })
-				if a, ok := bestAccountTiered(sel); ok {
-					return c.w.ID, a, true
+			for _, f := range idx.Reported {
+				for _, c := range cands {
+					at := slices.IndexFunc(c.accts, func(a protocol.AgentAccount) bool { return a.ID == f.ID })
+					if at >= 0 && usable(c.accts[at]) && tier(c.accts[at]) {
+						return c.w.ID, c.accts[at], true
+					}
 				}
 			}
 		}
@@ -1489,7 +1488,7 @@ func (h *Hub) checkChatAccount(ctx context.Context, cs store.ChatSession) (*prot
 		}
 		return nil, h.refuseChatSend(ctx, cs.ID, protocol.AgentChatError{
 			Kind:    protocol.ErrKindAuth,
-			Message: fmt.Sprintf("%s is signed out: sign it in again from the footer or Subscriptions.", label),
+			Message: fmt.Sprintf("%s is signed out: sign it in again from the footer or Agents.", label),
 		})
 	}
 	if !a.ChatSupported {

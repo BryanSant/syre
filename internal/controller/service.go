@@ -126,8 +126,6 @@ type SessionDefaultsResult struct {
 	AvailableAgents []string `json:"available_agents"`
 }
 
-var preferredAgentOrder = []string{"agy", "claude", "codex", "grok", "mock"}
-
 func isLocalhostWorker(w store.Worker, localHostname string) bool {
 	name := strings.ToLower(strings.TrimSpace(w.Name))
 	hg := strings.ToLower(strings.TrimSpace(w.HostGroup))
@@ -177,6 +175,11 @@ func (s *FleetService) ResolveSessionDefaults(ctx context.Context, reqMachine, r
 	}
 
 	d := &sessionDefaults{saved: saved, res: SessionDefaultsResult{AvailableAgents: []string{}}}
+	if s.hub != nil {
+		for _, a := range s.hub.subscriptions.FleetAccounts(ctx) {
+			d.order = append(d.order, a.Agent)
+		}
+	}
 	d.machine(pool, reqMachine)
 	// Collect non-shell coding agents available on the resolved machine.
 	if d.chosen != nil {
@@ -194,7 +197,9 @@ func (s *FleetService) ResolveSessionDefaults(ctx context.Context, reqMachine, r
 // sessionDefaults is one ResolveSessionDefaults call: the saved settings, the machine
 // chosen, and the result as each cascade fills it.
 type sessionDefaults struct {
-	saved  map[string]string
+	saved map[string]string
+	// order is the agents in the person's order of subscriptions: the first-run guess.
+	order  []string
 	chosen *store.Worker
 	res    SessionDefaultsResult
 }
@@ -262,7 +267,7 @@ func (d *sessionDefaults) agent(reqAgent string) {
 		res.AgentSource = "last_used"
 		return
 	}
-	for _, pref := range preferredAgentOrder {
+	for _, pref := range d.order {
 		if chosen != nil && workerHasAgent(*chosen, pref) {
 			res.Agent = pref
 			res.AgentSource = "guess"

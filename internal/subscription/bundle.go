@@ -65,6 +65,9 @@ func toMeta(p store.Subscription) protocol.SubscriptionMeta {
 		CooldownReason:     p.CooldownReason,
 		MaxConcurrentSlots: p.MaxConcurrentSlots,
 		ActiveSlots:        p.ActiveSlots,
+		Position:           p.Position,
+		DefaultModel:       p.DefaultModel,
+		DefaultEffort:      p.DefaultEffort,
 		CreatedAt:          p.CreatedAt,
 		UpdatedAt:          p.UpdatedAt,
 	}
@@ -123,11 +126,7 @@ func (s *Service) BroadcastChanged(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	metas := make([]protocol.SubscriptionMeta, 0, len(subs))
-	for _, p := range subs {
-		metas = append(metas, toMeta(p))
-	}
-	s.updates.Broadcast(protocol.FleetKindSubscriptions, metas)
+	s.updates.Broadcast(protocol.FleetKindSubscriptions, s.metas(ctx, subs))
 	s.onAccounts(ctx)
 	s.AssignKeepersSoon()
 }

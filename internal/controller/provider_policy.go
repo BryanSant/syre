@@ -77,6 +77,18 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (routing.ProviderIndex, err
 		key := strings.ToLower(d.Target)
 		idx.Agents[key] = routing.PreferDirective(idx.Agents[key], d)
 	}
+	// An agent a person set aside is out of the roster: nothing is placed on it.
+	for _, agent := range h.subscriptions.InactiveAgents(ctx) {
+		if _, exists := idx.Agents[agent]; !exists {
+			idx.Agents[agent] = store.Directive{
+				Kind:       store.DirectiveProviderDisable,
+				Target:     agent,
+				Provenance: store.ProvenanceUser,
+				Reason:     "set aside in Agents",
+				Params:     store.DirectiveParams{Scope: store.DirectiveScopeAgent},
+			}
+		}
+	}
 	for _, a := range h.subscriptions.FleetAccounts(ctx) {
 		idx.Reported = append(idx.Reported, a)
 		if _, exists := idx.Accounts[a.ID]; exists {
@@ -178,7 +190,8 @@ func filterProviderWorkers(workers []store.Worker, agent string, idx routing.Pro
 	return out
 }
 
-// pickAllowedAgent chooses an installed agent placement has not disabled.
+// pickAllowedAgent chooses an installed agent placement has not disabled: the first in
+// the person's order of subscriptions (idx.Reported), then any other the machine has.
 // Agents with non-exhausted accounts are preferred over usage-held agents.
 func pickAllowedAgent(w store.Worker, idx routing.ProviderIndex) string {
 	for _, allowHeld := range []bool{false, true} {
@@ -193,9 +206,9 @@ func pickAllowedAgent(w store.Worker, idx routing.ProviderIndex) string {
 			}
 			return true
 		}
-		for _, pref := range preferredAgentOrder {
-			if slices.Contains(w.Agents, pref) && allowed(pref) {
-				return pref
+		for _, acct := range idx.Reported {
+			if slices.Contains(w.Agents, acct.Agent) && allowed(acct.Agent) {
+				return acct.Agent
 			}
 		}
 		for _, a := range w.Agents {

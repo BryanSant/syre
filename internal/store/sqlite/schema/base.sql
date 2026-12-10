@@ -1314,6 +1314,13 @@ CREATE TABLE subscriptions (
     cooldown_reason TEXT NOT NULL DEFAULT '',
     max_concurrent_slots INTEGER NOT NULL DEFAULT 2,
     active_slots INTEGER NOT NULL DEFAULT 0,
+    -- position is the subscription's place in the person's order, lowest first: new work
+    -- uses the first one that can take it, and moves down the list as each is used up.
+    position INTEGER NOT NULL DEFAULT 0,
+    -- default_model and default_effort are what work on the subscription runs with when
+    -- nothing names a model ('' = the agent's own default).
+    default_model TEXT NOT NULL DEFAULT '',
+    default_effort TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     -- version counts writes of the row: every UPDATE of subscriptions adds one, and

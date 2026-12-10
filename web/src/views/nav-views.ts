@@ -1,5 +1,5 @@
 export interface NavViewDef {
-  id: 'work' | 'plan' | 'ship' | 'fleet' | 'subscriptions' | 'observe';
+  id: 'work' | 'plan' | 'ship' | 'fleet' | 'agents' | 'observe';
   key: string;
   label: string;
   icon: string;
@@ -10,6 +10,6 @@ export const VIEWS: ReadonlyArray<NavViewDef> = [
   { id: 'plan', key: '2', label: 'Plan', icon: 'nav-plan' },
   { id: 'ship', key: '3', label: 'Ship', icon: 'nav-ship' },
   { id: 'fleet', key: '4', label: 'Fleet', icon: 'nav-fleet' },
-  { id: 'subscriptions', key: '5', label: 'Subscriptions', icon: 'nav-subscriptions' },
+  { id: 'agents', key: '5', label: 'Agents', icon: 'nav-agents' },
   { id: 'observe', key: '6', label: 'Observe', icon: 'nav-observe' },
 ];

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,7 @@ func TestSubscriptionsDetectedOnConnect(t *testing.T) {
 		for _, p := range ps {
 			out = append(out, p.Name)
 		}
+		slices.Sort(out) // the list is in the person's order: detection order here
 		return out
 	}
 	has := func(want ...string) func() bool {

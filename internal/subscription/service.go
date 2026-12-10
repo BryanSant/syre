@@ -37,6 +37,7 @@ type Store interface {
 	CreateSubscription(ctx context.Context, p store.Subscription) (store.Subscription, error)
 	UpdateSubscription(ctx context.Context, p store.Subscription) error
 	DeleteSubscription(ctx context.Context, id string) error
+	ReorderSubscriptions(ctx context.Context, ids []string) error
 	RecoverExpiredSubscriptionCooldowns(ctx context.Context, now time.Time) (int64, error)
 	AcquireSubscriptionSlot(ctx context.Context, id string) (bool, error)
 	ReleaseSubscriptionSlot(ctx context.Context, id string) error
@@ -145,6 +146,9 @@ type Deps struct {
 	// OnSubscriptionAdded runs after a subscription is created (the fleet's agent CLIs
 	// follow the subscriptions).
 	OnSubscriptionAdded func(ctx context.Context)
+	// OnOrchestratorChanged runs after the subscription the Orchestrator runs on, or
+	// that subscription's default model or effort, changed.
+	OnOrchestratorChanged func(ctx context.Context)
 	// XAIBase and XAIHTTP override the xAI Management API's base URL and client (tests;
 	// "" and nil: the real ones).
 	XAIBase func() string
@@ -166,6 +170,7 @@ type Service struct {
 	push       Push
 	onAccounts func(ctx context.Context)
 	onAdded    func(ctx context.Context)
+	onCrown    func(ctx context.Context)
 	xaiBase    func() string
 	xaiHTTP    func() *http.Client
 	logger     *slog.Logger
@@ -204,6 +209,7 @@ func New(d Deps) *Service {
 		push:           d.Push,
 		onAccounts:     d.OnAccountsChanged,
 		onAdded:        d.OnSubscriptionAdded,
+		onCrown:        d.OnOrchestratorChanged,
 		xaiBase:        d.XAIBase,
 		xaiHTTP:        d.XAIHTTP,
 		logger:         d.Logger,

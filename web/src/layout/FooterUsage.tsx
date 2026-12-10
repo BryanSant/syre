@@ -1,3 +1,4 @@
+import { agentsOutOfTheFooter } from '../views/agents/agents-logic';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../core/app-context';
 import type { AgentRateLimit, FleetAccount } from '../core/models/agent-chat.models';
@@ -282,7 +283,9 @@ export function FooterUsage(props: FooterUsageProps) {
   } | null>(null);
   /** Every subscription, its agent most used first (SYR-EJN4F); the popover lists them so. */
   const rows = createMemo<FooterAccountRow[]>(() => {
-    const list = app.agentAccounts.accounts();
+    // A subscription turned off in Agents is out of the footer.
+    const off = app.subscriptions.offIds();
+    const list = app.agentAccounts.accounts().filter((a) => !off.has(a.id));
     const rank = agentRanks(
       list.map((a) => a.agent),
       app.agentUse.counts(),
@@ -300,15 +303,15 @@ export function FooterUsage(props: FooterUsageProps) {
   });
 
   /** The agents any machine has installed (excluding the plain shell driver). */
-  const installed = createMemo(
-    () =>
-      new Set(
-        app.fleet
-          .workers()
-          .flatMap((w) => w.agents ?? [])
-          .filter((a) => a && a !== 'shell'),
-      ),
-  );
+  const installed = createMemo(() => {
+    const out = agentsOutOfTheFooter(app.subscriptions.inactiveAgents(), app.subscriptions.list());
+    return new Set(
+      app.fleet
+        .workers()
+        .flatMap((w) => w.agents ?? [])
+        .filter((a) => a && a !== 'shell' && !out.has(a)),
+    );
+  });
 
   const entries = createMemo(() => footerEntries(rows(), installed(), app.agentUse.counts()));
   const overflow = createMemo(() => overflowChips(entries().length));
@@ -497,12 +500,12 @@ export function FooterUsage(props: FooterUsageProps) {
           <span class="fs-12.5 font-semibold text-[var(--sy-text)]">Usage</span>
           <span class="flex items-center gap-1">
             <a
-              href="/subscriptions"
+              href="/agents"
               class="sy-btn sy-btn-sm"
-              data-testid="footer-usage-subscriptions"
+              data-testid="footer-usage-agents"
               onClick={() => setOpen(false)}
             >
-              Subscriptions
+              Agents
             </a>
             <button
               type="button"

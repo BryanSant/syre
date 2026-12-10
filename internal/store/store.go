@@ -1273,6 +1273,9 @@ type Store interface {
 	ListSubscriptions(ctx context.Context, f SubscriptionFilter) ([]Subscription, error)
 	UpdateSubscription(ctx context.Context, p Subscription) error
 	DeleteSubscription(ctx context.Context, id string) error
+	// ReorderSubscriptions puts the subscriptions in the order of ids, which names
+	// every one exactly once (else ErrConflict).
+	ReorderSubscriptions(ctx context.Context, ids []string) error
 	AcquireSubscriptionSlot(ctx context.Context, id string) (bool, error)
 	ReleaseSubscriptionSlot(ctx context.Context, id string) error
 	ResetAllSubscriptionActiveSlots(ctx context.Context) error

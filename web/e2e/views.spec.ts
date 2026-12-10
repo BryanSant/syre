@@ -127,7 +127,7 @@ test.describe('Mode UI (desktop)', () => {
       ['Plan', '2'],
       ['Ship', '3'],
       ['Fleet', '4'],
-      ['Subscriptions', '5'],
+      ['Agents', '5'],
       ['Observe', '6'],
     ].entries()) {
       await expect(links.nth(i)).toHaveAccessibleName(label);
@@ -160,7 +160,7 @@ test.describe('Mode UI (desktop)', () => {
       ['2', 'plan'],
       ['3', 'ship'],
       ['4', 'fleet'],
-      ['5', 'subscriptions'],
+      ['5', 'agents'],
       ['6', 'observe'],
       ['1', 'work'],
     ]) {

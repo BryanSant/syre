@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -228,5 +229,72 @@ func TestUpdateSubscriptionInOneClockTickIsRefused(t *testing.T) {
 	stored, _ := st.GetSubscription(ctx, p.ID)
 	if stored.Name != "first" || stored.CooldownReason != "" || stored.ActiveSlots != 1 {
 		t.Fatalf("stored = %q %q slots=%d; want the first write and the slot only", stored.Name, stored.CooldownReason, stored.ActiveSlots)
+	}
+}
+
+// A new subscription goes last, the list is in the person's order, and a reorder names
+// every subscription exactly once.
+func TestSubscriptionsOrder(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	var ids []string
+	for _, name := range []string{"zeta", "alpha", "mid"} {
+		p, err := st.CreateSubscription(ctx, store.Subscription{
+			ID: store.NewSubscriptionID(), Name: name, Provider: "claude",
+			AuthType: protocol.SubscriptionAuthAPIKey, EncryptedPayload: "enc:v2:x",
+			DefaultModel: "opus", DefaultEffort: "high",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Position != len(ids)+1 {
+			t.Fatalf("%s position = %d, want %d", name, p.Position, len(ids)+1)
+		}
+		ids = append(ids, p.ID)
+	}
+	order := func() []string {
+		t.Helper()
+		list, err := st.ListSubscriptions(ctx, store.SubscriptionFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range list {
+			if p.DefaultModel != "opus" || p.DefaultEffort != "high" {
+				t.Fatalf("defaults of %s = %q %q", p.Name, p.DefaultModel, p.DefaultEffort)
+			}
+			out = append(out, p.Name)
+		}
+		return out
+	}
+	if got := order(); !slices.Equal(got, []string{"zeta", "alpha", "mid"}) {
+		t.Fatalf("order = %v, want the order they were added in", got)
+	}
+	if err := st.ReorderSubscriptions(ctx, []string{ids[2], ids[0], ids[1]}); err != nil {
+		t.Fatal(err)
+	}
+	if got := order(); !slices.Equal(got, []string{"mid", "zeta", "alpha"}) {
+		t.Fatalf("order after the reorder = %v", got)
+	}
+	for name, bad := range map[string][]string{
+		"one left out": {ids[0], ids[1]},
+		"one twice":    {ids[0], ids[0], ids[1]},
+		"an unknown":   {ids[0], ids[1], "nope"},
+	} {
+		if err := st.ReorderSubscriptions(ctx, bad); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("%s: %v, want a conflict", name, err)
+		}
+	}
+	if got := order(); !slices.Equal(got, []string{"mid", "zeta", "alpha"}) {
+		t.Fatalf("a refused reorder changed the order: %v", got)
+	}
+	// The default model and effort are kept by an update.
+	p, _ := st.GetSubscription(ctx, ids[0])
+	p.DefaultModel, p.DefaultEffort = "", ""
+	if err := st.UpdateSubscription(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetSubscription(ctx, ids[0]); got.DefaultModel != "" || got.Position != 2 {
+		t.Fatalf("after the update: %+v", got)
 	}
 }

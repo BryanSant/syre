@@ -42,16 +42,20 @@ func (s *SQLiteStore) CreateSubscription(ctx context.Context, p store.Subscripti
 	if p.RefreshSupported {
 		refreshInt = 1
 	}
-	_, err := s.exec(ctx, `
+	err := s.queryRow(ctx, `
 		INSERT INTO subscriptions (
 			id, name, provider, auth_type, encrypted_payload,
 			expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
-			max_concurrent_slots, active_slots, created_at, updated_at, version
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+			max_concurrent_slots, active_slots, created_at, updated_at, version,
+			position, default_model, default_effort
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
+			(SELECT COALESCE(MAX(position), 0) + 1 FROM subscriptions), ?, ?)
+		RETURNING position`,
 		p.ID, p.Name, p.Provider, p.AuthType, p.EncryptedPayload,
 		expAt, refreshInt, p.Status, coolAt, p.CooldownReason,
 		p.MaxConcurrentSlots, p.ActiveSlots, FormatTime(p.CreatedAt), FormatTime(p.UpdatedAt),
-	)
+		p.DefaultModel, p.DefaultEffort,
+	).Scan(&p.Position)
 	if err != nil {
 		if IsUnique(err) {
 			return store.Subscription{}, fmt.Errorf("subscription %q already exists: %w", p.Name, store.ErrConflict)
@@ -72,6 +76,7 @@ func scanSubscription(row interface{ Scan(...any) error }) (store.Subscription, 
 		&p.ID, &p.Name, &p.Provider, &p.AuthType, &p.EncryptedPayload,
 		&expAt, &refreshInt, &p.Status, &coolAt, &p.CooldownReason,
 		&p.MaxConcurrentSlots, &p.ActiveSlots, &createdAt, &updAt, &p.Version,
+		&p.Position, &p.DefaultModel, &p.DefaultEffort,
 	)
 	if err != nil {
 		return store.Subscription{}, err
@@ -88,7 +93,8 @@ func (s *SQLiteStore) GetSubscription(ctx context.Context, idOrName string) (sto
 	row := s.queryRow(ctx, `
 		SELECT id, name, provider, auth_type, encrypted_payload,
 		       expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
-		       max_concurrent_slots, active_slots, created_at, updated_at, version
+		       max_concurrent_slots, active_slots, created_at, updated_at, version,
+		       position, default_model, default_effort
 		FROM subscriptions
 		WHERE id = ? OR name = ?
 		LIMIT 1`, idOrName, idOrName)
@@ -118,12 +124,13 @@ func (s *SQLiteStore) ListSubscriptions(ctx context.Context, f store.Subscriptio
 	q := `
 		SELECT id, name, provider, auth_type, encrypted_payload,
 		       expires_at, refresh_supported, status, cooldown_until, cooldown_reason,
-		       max_concurrent_slots, active_slots, created_at, updated_at, version
+		       max_concurrent_slots, active_slots, created_at, updated_at, version,
+		       position, default_model, default_effort
 		FROM subscriptions`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += " ORDER BY provider ASC, name ASC"
+	q += " ORDER BY position ASC, created_at ASC, name ASC"
 
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {
@@ -170,12 +177,13 @@ func (s *SQLiteStore) updateSubscriptionAt(ctx context.Context, p store.Subscrip
 			name = ?, provider = ?, auth_type = ?, encrypted_payload = ?,
 			expires_at = ?, refresh_supported = ?, status = ?,
 			cooldown_until = ?, cooldown_reason = ?,
-			max_concurrent_slots = ?, updated_at = ?, version = version + 1
+			max_concurrent_slots = ?, default_model = ?, default_effort = ?,
+			updated_at = ?, version = version + 1
 		WHERE id = ? AND version = ?`,
 		p.Name, p.Provider, p.AuthType, p.EncryptedPayload,
 		expAt, refreshInt, p.Status,
 		coolAt, p.CooldownReason,
-		p.MaxConcurrentSlots, FormatTime(p.UpdatedAt),
+		p.MaxConcurrentSlots, p.DefaultModel, p.DefaultEffort, FormatTime(p.UpdatedAt),
 		p.ID, p.Version,
 	)
 	if err != nil {
@@ -195,6 +203,39 @@ func (s *SQLiteStore) updateSubscriptionAt(ctx context.Context, p store.Subscrip
 		return store.ErrNotFound
 	}
 	return fmt.Errorf("update subscription %q: %w", p.ID, store.ErrStale)
+}
+
+// ReorderSubscriptions puts the subscriptions in the order of ids, which must name every
+// subscription exactly once (else store.ErrConflict: the list was made from a view that
+// is out of date).
+func (s *SQLiteStore) ReorderSubscriptions(ctx context.Context, ids []string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("reorder subscriptions: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var total int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions`).Scan(&total); err != nil {
+		return fmt.Errorf("reorder subscriptions: %w", err)
+	}
+	if total != len(ids) {
+		return fmt.Errorf("reorder subscriptions: %d named, %d exist: %w", len(ids), total, store.ErrConflict)
+	}
+	for i, id := range ids {
+		// Negative while the rows move, so one named twice is caught: its second update
+		// finds no row still at a place that is not negative.
+		res, err := tx.ExecContext(ctx, `UPDATE subscriptions SET position = ?, version = version + 1 WHERE id = ? AND position >= 0`, -(i + 1), id)
+		if err != nil {
+			return fmt.Errorf("reorder subscriptions: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return fmt.Errorf("reorder subscriptions: %q is not a subscription, or is named twice: %w", id, store.ErrConflict)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE subscriptions SET position = -position`); err != nil {
+		return fmt.Errorf("reorder subscriptions: %w", err)
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) DeleteSubscription(ctx context.Context, id string) error {

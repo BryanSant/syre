@@ -379,6 +379,7 @@ export function ChatView(props: ChatViewProps) {
     const account = pickDefaultAccount(list, {
       accountId: last.workerId === workerId ? last.accountId : settings.default_account_id,
       agent: settings.default_agent,
+      off: app.subscriptions.offIds(),
     });
     const base: ComposerSelection = {
       ...emptySelection(),
@@ -1239,7 +1240,7 @@ export function ChatView(props: ChatViewProps) {
               </h2>
               <p class="max-w-md fs-13 text-[var(--sy-text-secondary)] mb-6">
                 Chat with your{' '}
-                <a href="/subscriptions" class="text-[var(--sy-blue)]">
+                <a href="/agents" class="text-[var(--sy-blue)]">
                   subscriptions
                 </a>{' '}
                 on any machine with the agent installed. No API key needed.

@@ -33,8 +33,16 @@ type Subscription struct {
 	CooldownReason     string                        `json:"cooldown_reason,omitempty"`
 	MaxConcurrentSlots int                           `json:"max_concurrent_slots"`
 	ActiveSlots        int                           `json:"active_slots"`
-	CreatedAt          time.Time                     `json:"created_at"`
-	UpdatedAt          time.Time                     `json:"updated_at"`
+	// Position is the subscription's place in the person's order, lowest first
+	// (ListSubscriptions returns that order). CreateSubscription puts a new one last;
+	// only ReorderSubscriptions changes it.
+	Position int `json:"position"`
+	// DefaultModel and DefaultEffort are what work on the subscription runs with when
+	// nothing names a model ("" = the agent's own default).
+	DefaultModel  string    `json:"default_model,omitempty"`
+	DefaultEffort string    `json:"default_effort,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 	// Version counts the row's writes. UpdateSubscription writes only over the
 	// version it was given (else ErrStale) and advances it.
 	Version int64 `json:"-"`

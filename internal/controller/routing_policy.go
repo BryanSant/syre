@@ -399,6 +399,9 @@ func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) 
 			tk = &loaded
 		}
 	}
+	if cs.FleetTools && h.orchestratorSubscription(ctx, cs) {
+		return
+	}
 	stage := ""
 	switch {
 	case cs.FleetTools:
@@ -433,4 +436,55 @@ func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) 
 	if cs.Effort == "" {
 		cs.Effort = res.Decision.Selected.Effort
 	}
+}
+
+// orchestratorSubscription puts an Orchestrator chat on the subscription a person named
+// for it (Agents: the crown), with that subscription's default model and effort; false
+// when none is named or the one named cannot be used now (signed out, set aside, used
+// up), which leaves the chat to the routing policy and the person's order.
+func (h *Hub) orchestratorSubscription(ctx context.Context, cs *store.ChatSession) bool {
+	id := h.subscriptions.OrchestratorSubscription(ctx)
+	if id == "" {
+		return false
+	}
+	idx, err := h.loadProviderIndex(ctx)
+	if err != nil || idx.AccountDisabled(id) {
+		return false
+	}
+	at := slices.IndexFunc(idx.Reported, func(a protocol.AgentAccount) bool { return a.ID == id })
+	if at < 0 || idx.AgentBlocked(idx.Reported[at].Agent) {
+		return false
+	}
+	a := idx.Reported[at]
+	if !strings.EqualFold(cs.Agent, a.Agent) {
+		cs.AgentSessionID = ""
+	}
+	cs.Model, cs.Effort = "", ""
+	applyAccountDefaults(cs, a)
+	return true
+}
+
+// moveOrchestratorToItsSubscription puts the live Orchestrator chat on the subscription
+// named for it, when that changed (a new crown, or new defaults on the crowned one).
+func (h *Hub) moveOrchestratorToItsSubscription(ctx context.Context) {
+	cs, ok := h.orchestratorChat(ctx)
+	if !ok {
+		return
+	}
+	before := cs
+	if !h.orchestratorSubscription(ctx, &cs) {
+		return
+	}
+	if cs.WorkerID != "" && !h.workerCanRun(ctx, cs.WorkerID, cs.Agent, cs.AccountID) {
+		cs.WorkerID = ""
+		h.resolveChatTarget(ctx, &cs)
+	}
+	if cs.Agent == before.Agent && cs.AccountID == before.AccountID && cs.Model == before.Model && cs.Effort == before.Effort && cs.WorkerID == before.WorkerID {
+		return
+	}
+	if err := h.store.UpdateChatSession(ctx, cs); err != nil {
+		h.logger.Warn("move the Orchestrator to its subscription", "chat", cs.ID, "error", err)
+		return
+	}
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 }

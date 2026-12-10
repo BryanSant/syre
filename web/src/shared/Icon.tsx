@@ -655,17 +655,41 @@ const ICONS: Record<string, IconDef> = {
       { kind: 'path', d: 'M11.5 7.25h5M11.5 16.75h5' },
     ],
   },
-  'nav-subscriptions': {
+  'nav-agents': {
     viewBox: '0 0 24 24',
     stroke: 'currentColor',
     strokeWidth: '1.6',
     strokeLinecap: 'round',
     strokeLinejoin: 'round',
     shapes: [
-      { kind: 'rect', x: '3.5', y: '5', width: '17', height: '14', rx: '2' },
-      { kind: 'circle', cx: '8.75', cy: '10.5', r: '2' },
-      { kind: 'path', d: 'M5.75 16c.6-1.4 1.7-2.1 3-2.1s2.4.7 3 2.1' },
-      { kind: 'path', d: 'M14 10h3.5M14 13.5h3.5' },
+      { kind: 'rect', x: '4.5', y: '8', width: '15', height: '11.5', rx: '2.5' },
+      { kind: 'path', d: 'M12 8V4.75' },
+      { kind: 'circle', cx: '12', cy: '3.75', r: '1', fill: 'currentColor', stroke: 'none' },
+      { kind: 'circle', cx: '9', cy: '12.75', r: '1.1', fill: 'currentColor', stroke: 'none' },
+      { kind: 'circle', cx: '15', cy: '12.75', r: '1.1', fill: 'currentColor', stroke: 'none' },
+      { kind: 'path', d: 'M9.5 16.25h5M2.5 12.5v3M21.5 12.5v3' },
+    ],
+  },
+  crown: {
+    viewBox: '0 0 24 24',
+    stroke: 'currentColor',
+    strokeWidth: '1.6',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    shapes: [
+      { kind: 'path', d: 'M4 8.5l3.75 3.5L12 6l4.25 6L20 8.5l-1.5 9h-13z' },
+      { kind: 'path', d: 'M5.5 20h13' },
+    ],
+  },
+  grip: {
+    viewBox: '0 0 24 24',
+    shapes: [
+      { kind: 'circle', cx: '9', cy: '6', r: '1.5', fill: 'currentColor', stroke: 'none' },
+      { kind: 'circle', cx: '15', cy: '6', r: '1.5', fill: 'currentColor', stroke: 'none' },
+      { kind: 'circle', cx: '9', cy: '12', r: '1.5', fill: 'currentColor', stroke: 'none' },
+      { kind: 'circle', cx: '15', cy: '12', r: '1.5', fill: 'currentColor', stroke: 'none' },
+      { kind: 'circle', cx: '9', cy: '18', r: '1.5', fill: 'currentColor', stroke: 'none' },
+      { kind: 'circle', cx: '15', cy: '18', r: '1.5', fill: 'currentColor', stroke: 'none' },
     ],
   },
   'nav-observe': {

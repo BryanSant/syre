@@ -98,7 +98,7 @@ export function SessionDispatchModal(props: SessionDispatchModalProps) {
 
   function seed(sel: ComposerSelection, list: AgentAccount[]): ComposerSelection {
     if (list.length === 0) return sel;
-    const picked = pickDefaultAccount(list, { agent: preferredAgent });
+    const picked = pickDefaultAccount(list, { agent: preferredAgent, off: app.subscriptions.offIds() });
     const withModel = findModel(picked, preferredModel)
       ? { ...sel, model: preferredModel }
       : sel;

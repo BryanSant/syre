@@ -23,7 +23,7 @@ function defaultCurrentUrl(): string {
 export type ReloginMode = 'reauth' | 'add';
 
 /**
- * What the footer alert / chip / Subscriptions view asks the shell to show (the sign-in
+ * What the footer alert / chip / Agents view asks the shell to show (the sign-in
  * dialog): a subscription to sign in or reconnect. Its id is the credential
  * profile's (empty when creating a new profile), its label the profile's name, and its
  * provider the agent CLI.

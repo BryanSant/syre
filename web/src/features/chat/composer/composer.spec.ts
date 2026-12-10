@@ -103,10 +103,15 @@ describe('composer logic', () => {
     expect(pickDefaultAccount([claude2Account()])?.id).toBe('claude2');
   });
 
-  it('prefers Claude over an alphabetically earlier agent when nothing was chosen', () => {
-    // Seen live: a new chat defaulted to Antigravity ("agy" sorts first).
+  it('follows the person’s order when nothing was chosen, and skips accounts turned off', () => {
+    // The list arrives in the order set in Agents: the first healthy one is the default.
     const agy = { ...grokAccount(), id: 'agy', agent: 'agy', label: 'Antigravity' };
-    expect(pickDefaultAccount([agy, grokAccount(), claudeAccount()])?.id).toBe('claude');
+    expect(pickDefaultAccount([grokAccount(), agy, claudeAccount()])?.id).toBe('grok');
+    expect(pickDefaultAccount([codexLoggedOut(), claudeAccount(), agy])?.id).toBe('claude');
+    expect(pickDefaultAccount([grokAccount(), claudeAccount()], { off: new Set(['grok']) })?.id).toBe('claude');
+    expect(pickDefaultAccount([grokAccount(), claudeAccount()], { accountId: 'grok', off: new Set(['grok']) })?.id).toBe(
+      'claude',
+    );
   });
 
   it('formats the trigger and tones full access amber', () => {

@@ -9,9 +9,11 @@ import {
   SUBSCRIPTION_PROVIDERS,
   authTypeLabel,
   expiryText,
+  isSubscriptionProvider,
 } from '../../core/models/subscription.models';
 import { Icon } from '../../shared/Icon';
 import { UsageRing } from '../../shared/UsageRing';
+import { agentsWithoutSubscription, moveTo } from './agents-logic';
 
 function statusLabel(status: SubscriptionStatus): string {
   switch (status) {
@@ -22,7 +24,7 @@ function statusLabel(status: SubscriptionStatus): string {
     case 'expired':
       return 'Signed out';
     case 'disabled':
-      return 'Paused';
+      return 'Off';
   }
 }
 
@@ -39,7 +41,7 @@ function statusClass(status: SubscriptionStatus): string {
   }
 }
 
-function agentLabel(provider: SubscriptionProviderId): string {
+function agentLabel(provider: string): string {
   return SUBSCRIPTION_PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
 }
 
@@ -48,11 +50,13 @@ function errorText(err: unknown): string {
 }
 
 /**
- * The Subscriptions view: the fleet's agent accounts, each one signed in once and shared by
- * every machine with its CLI. Syre adds the sign-ins it finds on connecting machines; here a
- * person adds more (Add agent: the wizard), edits, pauses and removes them.
+ * The Agents view: every agent the fleet can run. First the subscriptions (an agent account
+ * signed in once and shared by every machine with its CLI, or an API key), in the order work
+ * uses them: a person drags them into place, crowns the one the Orchestrator runs on, picks
+ * each one's model and effort, and turns one off without removing it. Then the agents that
+ * are installed with no subscription, which can be set up or turned off.
  */
-export function SubscriptionsView() {
+export function AgentsView() {
   const app = useApp();
 
   const [errorMsg, setErrorMsg] = createSignal<string | null>(null);
@@ -71,11 +75,49 @@ export function SubscriptionsView() {
     return out;
   });
 
-  const rows = createMemo(() =>
-    [...app.subscriptions.list()].sort(
-      (a, b) => a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name),
-    ),
+  /** The subscriptions, in the person's order (the hub's list is in it). */
+  const rows = createMemo(() => app.subscriptions.list());
+
+  /** The installed agents no subscription is for (none until the subscriptions are known). */
+  const bare = createMemo(() =>
+    app.subscriptions.loaded()
+      ? agentsWithoutSubscription(
+          app.fleet.workers().flatMap((w) => w.agents ?? []),
+          rows(),
+        )
+      : [],
   );
+  const inactive = createMemo(() => new Set(app.subscriptions.inactiveAgents()));
+
+  /** The row being dragged, and the row it is over. */
+  const [dragging, setDragging] = createSignal<string | null>(null);
+  const [over, setOver] = createSignal<string | null>(null);
+
+  function place(id: string, to: number): void {
+    const ids = rows().map((p) => p.id);
+    const next = moveTo(ids, ids.indexOf(id), to);
+    if (next.join() === ids.join()) return;
+    void act(() => app.subscriptions.reorder(next));
+  }
+
+  function drop(onto: string): void {
+    const id = dragging();
+    setDragging(null);
+    setOver(null);
+    if (!id || id === onto) return;
+    place(
+      id,
+      rows().findIndex((p) => p.id === onto),
+    );
+  }
+
+  /** Arrow keys on the handle move the row one place. */
+  function nudge(e: KeyboardEvent, id: string): void {
+    const delta = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!delta) return;
+    e.preventDefault();
+    place(id, rows().findIndex((p) => p.id === id) + delta);
+  }
 
   onSettled(() => {
     void app.subscriptions.refresh();
@@ -160,25 +202,27 @@ export function SubscriptionsView() {
   }
 
   return (
-    <div class="block h-full overflow-y-auto" data-testid="subscriptions-view">
+    <div class="block h-full overflow-y-auto" data-testid="agents-view">
       <div class="px-4 py-3 flex flex-col gap-3 max-w-[1100px]">
         <div class="flex flex-wrap items-center gap-2.5">
           <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">
-            Subscriptions · {rows().length}
+            Agents · {rows().length + bare().length}
           </h2>
           <span class="flex-1" />
           <button
             type="button"
             class="sy-btn sy-btn-primary fs-12"
-            data-testid="subscriptions-add-agent"
+            data-testid="agents-add-agent"
             onClick={() => app.subscriptions.openAddAgent()}
           >
             <Icon name="plus" size={12} />
             Add agent
           </button>
         </div>
-        <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="subscriptions-lead">
-          Syre finds the agents signed in on your machines and adds them here. Add more any time.
+        <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]" data-testid="agents-lead">
+          Syre finds the agents on your machines and adds them here. Work uses the first one in the list that can
+          take it and moves down as each is used up: drag to set the order. The crown marks the one the
+          Orchestrator runs on.
         </p>
 
         <Show when={errorMsg()}>
@@ -195,12 +239,12 @@ export function SubscriptionsView() {
         <Show
           when={rows().length > 0}
           fallback={
-            <p class="m-0 py-6 fs-12.5 text-[var(--sy-text-muted)]" data-testid="subscriptions-empty">
-              No subscriptions yet. Connect a machine with an agent signed in, or add one with Add agent.
+            <p class="m-0 py-6 fs-12.5 text-[var(--sy-text-muted)]" data-testid="agents-empty">
+              No agent is signed in yet. Connect a machine with an agent signed in, or add one with Add agent.
             </p>
           }
         >
-          <ul class="m-0 p-0 list-none flex flex-col gap-1.5" data-testid="subscriptions-list">
+          <ul class="m-0 p-0 list-none flex flex-col gap-1.5" data-testid="agents-list">
             <For each={rows()} keyed={(p) => p.id}>
               {(p) => {
                 const account = () => accountsById()[p().id];
@@ -209,13 +253,76 @@ export function SubscriptionsView() {
                   return a ? accountHealth(a) : 'unknown';
                 };
                 const usage = () => usageText(account());
+                const on = () => p().status !== 'disabled';
+                const models = () => account()?.models ?? [];
+                const efforts = () => models().find((m) => m.id === p().default_model)?.efforts ?? [];
                 return (
                   <li
-                    class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] shadow-[inset_0_0_0_1px_var(--sy-border-subtle)] px-3.5 py-2.5"
+                    class={[
+                      'rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-2.5',
+                      over() === p().id && dragging() !== p().id
+                        ? 'shadow-[inset_0_0_0_2px_var(--sy-blue)]'
+                        : 'shadow-[inset_0_0_0_1px_var(--sy-border-subtle)]',
+                      dragging() === p().id ? 'opacity-50' : '',
+                    ]}
                     data-subscription={p().id}
+                    data-testid="agent-row"
+                    onDragOver={(e) => {
+                      if (!dragging()) return;
+                      e.preventDefault();
+                      setOver(p().id);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      drop(p().id);
+                    }}
                   >
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <div class="flex items-center gap-2 min-w-[220px] flex-1">
+                      <div class={['flex items-center gap-2 min-w-[260px] flex-1', on() ? '' : 'opacity-60']}>
+                        <button
+                          type="button"
+                          class="sy-icon-btn sy-icon-btn-sm cursor-grab text-[var(--sy-text-muted)]"
+                          draggable="true"
+                          aria-label={`Move ${p().name}: drag, or press the up and down arrows`}
+                          title="Drag to change the order"
+                          data-testid="agent-move"
+                          onDragStart={(e) => {
+                            setDragging(p().id);
+                            if (e.dataTransfer) {
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', p().id);
+                              const row = e.currentTarget.closest('li');
+                              if (row) e.dataTransfer.setDragImage(row, 12, 12);
+                            }
+                          }}
+                          onDragEnd={() => {
+                            setDragging(null);
+                            setOver(null);
+                          }}
+                          onKeyDown={(e) => nudge(e, p().id)}
+                        >
+                          <Icon name="grip" size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={p().orchestrator ? 'true' : 'false'}
+                          aria-label={`Run the Orchestrator on ${p().name}`}
+                          title={
+                            p().orchestrator
+                              ? 'The Orchestrator runs on this one. Click to let Syre choose.'
+                              : 'Run the Orchestrator on this one'
+                          }
+                          class={[
+                            'sy-icon-btn sy-icon-btn-sm',
+                            p().orchestrator ? 'text-[var(--sy-amber)]' : 'text-[var(--sy-text-muted)] opacity-50',
+                          ]}
+                          data-testid="agent-crown"
+                          disabled={!on() && !p().orchestrator}
+                          onClick={() => void act(() => app.subscriptions.crown(p().orchestrator ? '' : p().id))}
+                        >
+                          <Icon name="crown" size={15} />
+                        </button>
                         <Icon name={p().provider} size={16} />
                         <div class="min-w-0">
                           <div class="truncate fs-13 font-medium text-[var(--sy-text)]">{p().name}</div>
@@ -274,7 +381,68 @@ export function SubscriptionsView() {
                       <div class="fs-11.5 text-[var(--sy-text-muted)] w-[90px]">
                         {p().active_slots}/{p().max_concurrent_slots} running
                       </div>
+                      <div class="flex items-center gap-1.5">
+                        <select
+                          class="sy-field fs-12 w-[170px]"
+                          aria-label={`Model for ${p().name}`}
+                          data-testid="agent-model"
+                          disabled={models().length === 0}
+                          onChange={(e) => {
+                            const model = e.currentTarget.value;
+                            void act(() =>
+                              app.subscriptions.update(p().id, { default_model: model, default_effort: '' }),
+                            );
+                          }}
+                        >
+                          <option value="" selected={!p().default_model}>
+                            Agent's default model
+                          </option>
+                          <For each={models()} keyed={(m) => m.id}>
+                            {(m) => (
+                              <option value={m().id} selected={m().id === p().default_model}>
+                                {m().display_name || m().id}
+                              </option>
+                            )}
+                          </For>
+                        </select>
+                        <select
+                          class="sy-field fs-12 w-[130px]"
+                          aria-label={`Effort for ${p().name}`}
+                          data-testid="agent-effort"
+                          disabled={efforts().length === 0}
+                          onChange={(e) => {
+                            const effort = e.currentTarget.value;
+                            void act(() => app.subscriptions.update(p().id, { default_effort: effort }));
+                          }}
+                        >
+                          <option value="" selected={!p().default_effort}>
+                            Default effort
+                          </option>
+                          <For each={efforts()} keyed={(ef) => ef.id}>
+                            {(ef) => (
+                              <option value={ef().id} selected={ef().id === p().default_effort}>
+                                {ef().label || ef().id}
+                              </option>
+                            )}
+                          </For>
+                        </select>
+                      </div>
                       <div class="flex items-center gap-1.5 ml-auto">
+                        <label class="inline-flex items-center gap-1.5 fs-11.5 text-[var(--sy-text-secondary)] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            data-testid="agent-active"
+                            aria-label={`${p().name} is active`}
+                            checked={on()}
+                            aria-checked={on() ? 'true' : 'false'}
+                            onChange={(e) => {
+                              const next = e.currentTarget.checked;
+                              void act(() => app.subscriptions.update(p().id, { status: next ? 'active' : 'disabled' }));
+                            }}
+                          />
+                          Active
+                        </label>
                         <Show when={p().auth_type === 'oauth_bundle'}>
                           <button
                             type="button"
@@ -296,19 +464,6 @@ export function SubscriptionsView() {
                             Clear cooldown
                           </button>
                         </Show>
-                        <button
-                          type="button"
-                          class="sy-btn sy-btn-sm sy-btn-soft fs-11"
-                          onClick={() =>
-                            void act(() =>
-                              app.subscriptions.update(p().id, {
-                                status: p().status === 'disabled' ? 'active' : 'disabled',
-                              }),
-                            )
-                          }
-                        >
-                          {p().status === 'disabled' ? 'Resume' : 'Pause'}
-                        </button>
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm sy-btn-soft fs-11"
@@ -391,9 +546,63 @@ export function SubscriptionsView() {
             </For>
           </ul>
         </Show>
+
+        <Show when={bare().length > 0}>
+          <h3 class="m-0 mt-2 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">
+            Installed, no subscription · {bare().length}
+          </h3>
+          <ul class="m-0 p-0 list-none flex flex-col gap-1.5" data-testid="agents-installed">
+            <For each={bare()} keyed={(a) => a}>
+              {(a) => (
+                <li
+                  class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] shadow-[inset_0_0_0_1px_var(--sy-border-subtle)] px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2"
+                  data-agent={a()}
+                  data-testid="agent-installed-row"
+                >
+                  <div class={['flex items-center gap-2 min-w-[220px] flex-1', inactive().has(a()) ? 'opacity-60' : '']}>
+                    <Icon name={a()} size={16} />
+                    <div class="min-w-0">
+                      <div class="truncate fs-13 font-medium text-[var(--sy-text)]">{agentLabel(a())}</div>
+                      <div class="fs-11.5 text-[var(--sy-text-muted)]">
+                        {inactive().has(a()) ? 'Off: Syre does not use it' : 'Installed, not signed in through Syre'}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 ml-auto">
+                    <label class="inline-flex items-center gap-1.5 fs-11.5 text-[var(--sy-text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        data-testid="agent-installed-active"
+                        aria-label={`${agentLabel(a())} is active`}
+                        checked={!inactive().has(a())}
+                        aria-checked={!inactive().has(a()) ? 'true' : 'false'}
+                        onChange={(e) => {
+                          const next = e.currentTarget.checked;
+                          void act(() => app.subscriptions.setAgentActive(a(), next));
+                        }}
+                      />
+                      Active
+                    </label>
+                    <Show when={isSubscriptionProvider(a())}>
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm sy-btn-soft fs-11"
+                        data-testid="agent-installed-setup"
+                        onClick={() => app.subscriptions.openAddAgent(a() as SubscriptionProviderId)}
+                      >
+                        Set up
+                      </button>
+                    </Show>
+                  </div>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
       </div>
     </div>
   );
 }
 
-export default SubscriptionsView;
+export default AgentsView;

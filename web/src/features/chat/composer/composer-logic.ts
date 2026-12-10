@@ -1,7 +1,6 @@
 /** Pure selection logic for the composer pickers (driven by AgentAccount capabilities). */
 import { AgentAccount, AgentApprovalMode, AgentEffort, AgentModel, ApprovalIcon, ApprovalMode } from '../../../core/models/agent-chat.models';
 import { accountHealth } from '../../../core/models/agent-usage';
-import { PREFERRED_AGENTS } from '../../../core/state/fleet.store';
 
 export interface ComposerSelection {
   workerId: string;
@@ -120,12 +119,16 @@ export function filterModels(models: AgentModel[], query: string): AgentModel[] 
   });
 }
 
-/** Picks the account a new chat starts with. */
+/**
+ * Picks the account a new chat starts with: the one asked for, else the first healthy one
+ * in the list, which is in the person's order (Agents). Accounts turned off there (off)
+ * are never picked.
+ */
 export function pickDefaultAccount(
   accounts: AgentAccount[],
-  prefs: { accountId?: string; agent?: string } = {},
+  prefs: { accountId?: string; agent?: string; off?: ReadonlySet<string> } = {},
 ): AgentAccount | null {
-  const usable = accounts.filter((a) => a.chat_supported !== false);
+  const usable = accounts.filter((a) => a.chat_supported !== false && !prefs.off?.has(a.id));
   const healthy = (a: AgentAccount) => accountHealth(a) !== 'logged_out' && accountHealth(a) !== 'exhausted';
   if (prefs.accountId) {
     const a = usable.find((x) => x.id === prefs.accountId);
@@ -136,15 +139,7 @@ export function pickDefaultAccount(
     const a = ofAgent.find((x) => x.is_default && healthy(x)) ?? ofAgent.find(healthy) ?? ofAgent[0];
     if (a) return a;
   }
-  // No saved preference: prefer the most capable chat agents first (not alphabetical,
-  // which picked Antigravity over Claude), then any healthy account.
-  const ranked = [...usable].sort((a, b) => agentRank(a.agent) - agentRank(b.agent));
-  return ranked.find((a) => a.is_default && healthy(a)) ?? ranked.find(healthy) ?? ranked[0] ?? null;
-}
-
-function agentRank(agent: string | undefined): number {
-  const i = PREFERRED_AGENTS.indexOf((agent ?? '').toLowerCase());
-  return i < 0 ? PREFERRED_AGENTS.length : i;
+  return usable.find(healthy) ?? usable[0] ?? null;
 }
 
 export type ApprovalTone = 'default' | 'amber';
