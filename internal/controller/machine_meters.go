@@ -190,13 +190,16 @@ func diskMeter(in meterInputs) fleetapi.ResourceMeter {
 }
 
 // splitMeter sets rm's usage: agents of it when known (State ok), else all of it as
-// other (State unsplit).
+// other (State unsplit). The agents' share is sampled apart from the machine's total, so
+// on a busy machine it can read higher than the total it is part of: it is then all of
+// the usage, and other is never negative.
 func splitMeter(rm *fleetapi.ResourceMeter, used float64, agents *float64) {
 	if agents == nil {
 		rm.State, rm.Other = fleetapi.MeterUnsplit, used
 		return
 	}
-	rm.State, rm.Agents, rm.Other = fleetapi.MeterOK, *agents, used-*agents
+	a := clampTo(*agents, used)
+	rm.State, rm.Agents, rm.Other = fleetapi.MeterOK, a, used-a
 }
 
 // limitMeter sets rm's limit, room and fullness from the rules (the tightest sets the

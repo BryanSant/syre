@@ -271,3 +271,18 @@ func TestMemHoldHeadroomInvertsMemPressure(t *testing.T) {
 		}
 	}
 }
+
+// The agents' CPU is sampled apart from the machine's: on a busy machine it can read
+// higher than the total it is part of. The meter's parts stay within the usage and none
+// is negative (a negative part crashed the page that draws the meter).
+func TestMetersAgentsAboveTheMachinesUsage(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	w := meterBox(t, cs, "linux", protocol.MachinePolicy{})
+	setMetrics(cs, &protocol.WorkerMetrics{CPUPercent: 25, LoadAvg: 1, MemTotalMB: 32768, MemUsedMB: 4000,
+		Load: &protocol.MachineLoad{AgentCPUPercent: 900}})
+	cpu := cs.h.machineMeters(context.Background(), w).CPU
+	if cpu.Agents != 4 || cpu.Other != 0 || cpu.Agents+cpu.Other > cpu.Total {
+		t.Fatalf("cpu meter: %+v, want agents 4 (all of the 25%% of 16 threads in use), other 0", cpu)
+	}
+}

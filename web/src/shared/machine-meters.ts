@@ -49,6 +49,11 @@ export function usedPercent(m: ResourceMeter | undefined): number | null {
   return Math.min(100, Math.round(((m.agents + m.other) / m.total) * 100));
 }
 
+/** A meter part's amount: v within 0..room (0 when it is not a number). */
+function part(v: number, room: number): number {
+  return Number.isFinite(v) ? Math.min(Math.max(0, v), Math.max(0, room)) : 0;
+}
+
 /** The free part: what is left after the usage and what is held back. */
 function freeAmount(m: ResourceMeter): number {
   return Math.max(0, m.total - m.agents - m.other - m.held_back);
@@ -61,16 +66,20 @@ function freeAmount(m: ResourceMeter): number {
  */
 export function meterCells(m: ResourceMeter | undefined): MeterCell[] {
   if (!hasData(m)) return [];
-  const used = m.agents + m.other;
-  const held = Math.min(m.held_back, Math.max(0, m.total - used));
+  // The parts never add up to more than the total, and none is negative: whatever the
+  // numbers, the meter draws exactly its cells.
+  const agents = part(m.agents, m.total);
+  const other = part(m.other, m.total - agents);
+  const used = agents + other;
+  const held = part(m.held_back, m.total - used);
   const parts: { kind: MeterCell; v: number }[] =
     m.state === 'unsplit'
       ? [{ kind: 'used', v: used }]
       : [
-          { kind: 'agents', v: m.agents },
-          { kind: 'other', v: m.other },
+          { kind: 'agents', v: agents },
+          { kind: 'other', v: other },
         ];
-  parts.push({ kind: 'free', v: Math.max(0, m.total - used - held) }, { kind: 'held', v: held });
+  parts.push({ kind: 'free', v: m.total - used - held }, { kind: 'held', v: held });
   const exact = parts.map((p) => (p.v / m.total) * METER_CELLS);
   const counts = exact.map((x) => Math.floor(x));
   let left = METER_CELLS - counts.reduce((a, b) => a + b, 0);

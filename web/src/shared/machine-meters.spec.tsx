@@ -82,6 +82,22 @@ describe('machine meter logic', () => {
     expect(meterBrief('cpu', cpu)).toBe('CPU 50% used, 4.8 threads free for work');
   });
 
+  it('draws exactly its cells whatever the numbers: a negative, oversized or missing part', () => {
+    // Agents sampled above the machine's usage made "other" negative, and the page threw
+    // "Invalid array length".
+    const cases: Partial<ResourceMeter>[] = [
+      { agents: 6, other: -2 },
+      { agents: 40, other: 10 },
+      { agents: 2, other: 2, held_back: 99 },
+      { agents: Number.NaN, other: 3 },
+      { agents: 0, other: 0, held_back: -5 },
+    ];
+    for (const c of cases) {
+      expect(meterCells({ ...cpu, ...c }), JSON.stringify(c)).toHaveLength(METER_CELLS);
+    }
+    expect(meterCells({ ...cpu, agents: 6, other: -2 }).filter((c) => c === 'other')).toHaveLength(0);
+  });
+
   it('says what is not known, never zeros', () => {
     const none: ResourceMeter = { state: 'no_data', unit: 'mb', total: 0, agents: 0, other: 0, held_back: 0, room: 0 };
     expect(meterCells(none)).toEqual([]);
