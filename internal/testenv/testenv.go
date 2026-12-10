@@ -5,8 +5,11 @@ package testenv
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -18,12 +21,12 @@ import (
 // tree or the developer's ~/.syre, never read the developer's CLI credentials, and never
 // find (and install, restarting it) the developer's real syred. It returns m's exit code.
 func Main(m *testing.M) int {
-	dir, err := os.MkdirTemp("", "syre-test-state-")
+	dir, err := StateDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "create test state dir:", err)
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
+	defer RemoveAll(dir)
 	// Tests that fake HOME must not find the developer's XDG directories instead.
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"} {
 		os.Unsetenv(k)
@@ -48,4 +51,64 @@ func Main(m *testing.M) int {
 		os.Setenv(k, v)
 	}
 	return m.Run()
+}
+
+// StateDir creates a test binary's throwaway state directory, after pinning the go
+// command's module and build caches to the developer's own: a test that fakes HOME
+// inside the state directory and runs go (go list, go build) must not download the
+// whole module graph into a fresh, read-only module cache there.
+func StateDir() (string, error) {
+	if err := pinGoCaches(); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "syre-test-state-")
+	if err != nil {
+		return "", fmt.Errorf("create test state dir: %w", err)
+	}
+	return dir, nil
+}
+
+// pinGoCaches sets GOMODCACHE and GOCACHE to where the go command finds them for the
+// real HOME. With no go command on PATH there is nothing to pin.
+func pinGoCaches() error {
+	if os.Getenv("GOMODCACHE") != "" && os.Getenv("GOCACHE") != "" {
+		return nil
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		return nil //nolint:nilerr // no go command: no test runs one, so no cache to pin
+	}
+	out, err := exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
+	if err != nil {
+		return fmt.Errorf("read go caches: %w", err)
+	}
+	var env struct{ GOMODCACHE, GOCACHE string }
+	if err := json.Unmarshal(out, &env); err != nil {
+		return fmt.Errorf("read go caches: %w", err)
+	}
+	for k, v := range map[string]string{"GOMODCACHE": env.GOMODCACHE, "GOCACHE": env.GOCACHE} {
+		if v != "" {
+			os.Setenv(k, v)
+		}
+	}
+	return nil
+}
+
+// RemoveAll removes a test state directory, read-only entries included (a module
+// cache, or a checkout's packed objects), which os.RemoveAll alone cannot empty.
+func RemoveAll(dir string) {
+	// A walk error only means fewer entries to make writable: os.RemoveAll reports
+	// whatever then stays.
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, _ error) error {
+		switch {
+		case d == nil:
+		case d.IsDir():
+			_ = os.Chmod(path, 0o700)
+		case d.Type().IsRegular():
+			_ = os.Chmod(path, 0o600)
+		}
+		return nil
+	})
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintln(os.Stderr, "remove test state dir:", err)
+	}
 }

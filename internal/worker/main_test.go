@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/hubkey"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/testenv"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/observe"
 )
@@ -21,9 +22,9 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv(probeHelperEnv); mode != "" {
 		os.Exit(runProbeHelper(mode))
 	}
-	dir, err := os.MkdirTemp("", "syre-test-state-")
+	dir, err := testenv.StateDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "create test state dir:", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	// Tests that fake HOME must not find the developer's XDG directories instead.
@@ -78,6 +79,6 @@ func TestMain(m *testing.M) {
 		return func(context.Context, string) (bool, error) { return false, nil }
 	}
 	code := m.Run()
-	os.RemoveAll(dir)
+	testenv.RemoveAll(dir)
 	os.Exit(code)
 }

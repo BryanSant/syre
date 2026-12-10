@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
+	"github.com/BryanSant/syre/internal/testenv"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -64,9 +65,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	dir, err := os.MkdirTemp("", "syre-test-state-")
+	dir, err := testenv.StateDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "create test state dir:", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	os.Setenv("SYRE_STATE_DIR", dir)
@@ -117,6 +118,6 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	code = reportLeaksAtExit(code)
-	os.RemoveAll(dir)
+	testenv.RemoveAll(dir)
 	os.Exit(code)
 }
