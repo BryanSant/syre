@@ -714,12 +714,13 @@ func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env proto
 	}
 	h.syncUsageDirectives(ctx, kept)
 	h.storeCapabilityQuotas(ctx, wc.id, kept)
-	// The prepaid balance comes from xAI over the network: read it off this path.
-	go func() {
-		if h.subscriptions.RefreshXAIBalances(h.ctx, kept) {
-			h.broadcastAccounts(h.ctx)
+	// The prepaid balance comes from xAI over the network: read it off this path, on the
+	// hub's background group (it reads the database).
+	h.goBackground(func(ctx context.Context) {
+		if h.subscriptions.RefreshXAIBalances(ctx, kept) {
+			h.broadcastAccounts(ctx)
 		}
-	}()
+	})
 	h.broadcastAccounts(ctx)
 }
 

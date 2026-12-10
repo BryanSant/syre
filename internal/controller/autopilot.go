@@ -223,10 +223,11 @@ func (h *Hub) broadcastAutopilotUpdate(context.Context) {
 		h.autopilot.mu.Lock()
 		h.autopilot.broadcastDue = false
 		h.autopilot.mu.Unlock()
-		if h.ctx.Err() != nil {
-			return
-		}
-		h.broadcastFleetUpdate(protocol.FleetKindAutopilot, h.AutopilotState(h.ctx))
+		// AutopilotState reads the database: on the hub's background group, which the
+		// shutdown waits for before it closes it.
+		h.goBackground(func(ctx context.Context) {
+			h.broadcastFleetUpdate(protocol.FleetKindAutopilot, h.AutopilotState(ctx))
+		})
 	})
 }
 
