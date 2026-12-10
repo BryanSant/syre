@@ -105,7 +105,7 @@ test.describe('Background jobs of an observed session', () => {
     );
 
     await page.goto('/work');
-    await expect(page.getByTestId('connection-dot')).toBeVisible();
+    await expect(page.getByTestId('connection-mark')).toBeVisible();
     sock.push('fleet.update', {
       kind: 'task',
       task: {

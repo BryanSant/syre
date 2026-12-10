@@ -15,25 +15,36 @@ import { Tooltip } from '../../shared/Tooltip';
 const MAX_TOOLTIP_JOBS = 5;
 
 /**
- * The status bar along the bottom of every mode: connection dot, per-machine load with
+ * The status bar along the bottom of every mode: connection mark, per-machine load with
  * rich hover tooltip (share, meters, active jobs), and provider usage.
  */
 export function FleetStrip() {
   const app = useApp();
 
-  /** Green when the hub is connected and a machine is online. */
+  /**
+   * The connection to the hub: a joined link when the socket is up (dim while no machine
+   * is online), a broken one in amber when it is not.
+   */
   const connection = createMemo(() => {
     const s = app.socket.state();
     if (s !== 'connected') {
       return {
-        ok: false,
+        linked: false,
+        tone: 'text-[var(--sy-amber)]',
         label: s === 'connecting' ? 'Connecting to the hub…' : 'Not connected to the hub',
       };
     }
     const n = app.ui.onlineCount();
-    if (n === 0) return { ok: false, label: 'Connected to the hub; no machine online' };
+    if (n === 0) {
+      return {
+        linked: true,
+        tone: 'text-[var(--sy-text-muted)]',
+        label: 'Connected to the hub; no machine online',
+      };
+    }
     return {
-      ok: true,
+      linked: true,
+      tone: 'text-[var(--sy-text-secondary)]',
       label: `Connected to the hub; ${n} machine${n === 1 ? '' : 's'} online`,
     };
   });
@@ -91,20 +102,13 @@ export function FleetStrip() {
       >
         <Tooltip text={connection().label}>
           <span
-            class="inline-flex items-center justify-center w-3 h-4"
+            class={['inline-flex items-center justify-center w-4 h-4', connection().tone]}
             role="img"
             aria-label={connection().label}
-            data-testid="connection-dot"
+            data-testid="connection-mark"
+            data-linked={connection().linked ? 'true' : 'false'}
           >
-            <span
-              class={[
-                'h-2 w-2 rounded-full',
-                {
-                  'bg-[var(--sy-green)]': connection().ok,
-                  'bg-[var(--sy-text-muted)]': !connection().ok,
-                },
-              ]}
-            />
+            <Icon name={connection().linked ? 'connected' : 'disconnected'} size={14} />
           </span>
         </Tooltip>
 

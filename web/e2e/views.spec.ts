@@ -139,7 +139,7 @@ test.describe('Mode UI (desktop)', () => {
     const stripBox = (await page.getByTestId('fleet-strip').boundingBox())!;
     expect(stripBox.x).toBeLessThanOrEqual(navBox.x);
     expect(Math.abs(stripBox.y - (navBox.y + navBox.height))).toBeLessThanOrEqual(1);
-    await expect(page.getByTestId('connection-dot')).toBeVisible();
+    await expect(page.getByTestId('connection-mark')).toBeVisible();
     await expect(nav.locator('[data-view="work"]')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('fleet-state')).toHaveText('FLEET: RUNNING');
     await expect(page.getByTestId('pause-everything')).toBeVisible();

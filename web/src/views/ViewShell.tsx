@@ -124,7 +124,7 @@ export function ViewShell(props: ViewShellProps) {
   const showBanner = createMemo(() => !pathname().startsWith('/work') && !app.ui.firstRun());
   const counts = () => app.work.counts();
   const total = createMemo(() => app.fleet.workers().length);
-  const healthy = createMemo(() => app.socket.state() === 'connected' && app.ui.onlineCount() > 0);
+  const linked = createMemo(() => app.socket.state() === 'connected');
 
   const fleetState = createMemo(() => {
     const p = app.control.pause();
@@ -203,17 +203,20 @@ export function ViewShell(props: ViewShellProps) {
             <Show when={!app.host.isDesktopApp || showTitleBarBrand()}>
               <img src="/logo.svg" width={22} height={22} alt="" />
             </Show>
-            {/* Below md the status bar is hidden, so the connection dot stays here. */}
+            {/* Below md the status bar is hidden, so the connection mark stays here. */}
             <span
               class={[
-                'md:hidden h-2 w-2 rounded-full',
+                'md:hidden inline-flex',
                 {
-                  'bg-[var(--sy-green)]': healthy(),
-                  'bg-[var(--sy-text-muted)]': !healthy(),
+                  'text-[var(--sy-text-secondary)]': linked() && app.ui.onlineCount() > 0,
+                  'text-[var(--sy-text-muted)]': linked() && app.ui.onlineCount() === 0,
+                  'text-[var(--sy-amber)]': !linked(),
                 },
               ]}
               aria-hidden="true"
-            />
+            >
+              <Icon name={linked() ? 'connected' : 'disconnected'} size={14} />
+            </span>
           </a>
           <Show when={showTitleBarBrand()}>
             <span

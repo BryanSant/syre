@@ -581,6 +581,32 @@ const ICONS: Record<string, IconDef> = {
       { kind: 'path', d: 'M1 1h10.4v10.4H1zm11.6 0H23v10.4H12.6zM1 12.6h10.4V23H1zm11.6 0H23V23H12.6z' },
     ],
   },
+  // The connection to the hub: two chain links joined, and the two halves pulled apart
+  // with the break marked.
+  connected: {
+    stroke: 'currentColor',
+    strokeWidth: '1.4',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    shapes: [
+      {
+        kind: 'path',
+        d: 'M6.7 8.7a3.3 3.3 0 0 0 5 .3l2-2A3.3 3.3 0 0 0 9 2.3L7.9 3.4M9.3 7.3a3.3 3.3 0 0 0-5-.3l-2 2A3.3 3.3 0 0 0 7 13.7l1.1-1.1',
+      },
+    ],
+  },
+  disconnected: {
+    stroke: 'currentColor',
+    strokeWidth: '1.4',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    shapes: [
+      {
+        kind: 'path',
+        d: 'M12.5 8.2 13.7 7A3.3 3.3 0 0 0 9 2.3L7.8 3.5M3.5 7.8 2.3 9A3.3 3.3 0 0 0 7 13.7l1.2-1.2M5.3 1.3v2M1.3 5.3h2M10.7 12.7v2M12.7 10.7h2',
+      },
+    ],
+  },
   // Tux, drawn to the edges of the box like the other two marks: head, flippers out to the
   // sides, two feet, and the belly, eyes and beak cut out so it reads at 12px.
   'os-linux': {
