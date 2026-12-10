@@ -71,6 +71,18 @@ export interface SubscriptionMeta {
   updated_at: string;
 }
 
+/** The arrangement of the fleet's agents (Roster in Go). */
+export interface AgentRoster {
+  /** The agents a person set aside. */
+  inactive: string[];
+  /** Every agent Syre runs, ranked: by the person's recent use, then by how widely each is used. */
+  order: string[];
+  /** Evidence of use decided at least one place in order. */
+  by_use: boolean;
+  /** A person put the subscriptions in an order of their own; the hub leaves it alone. */
+  arranged: boolean;
+}
+
 export interface CreateSubscriptionRequest {
   name: string;
   provider: SubscriptionProviderId;

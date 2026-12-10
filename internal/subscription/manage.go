@@ -139,6 +139,7 @@ func (s *Service) CreateSubscription(ctx context.Context, req CreateSubscription
 		return protocol.SubscriptionMeta{}, err
 	}
 	s.BroadcastChanged(ctx)
+	s.OrderByUse(ctx)
 	s.onAdded(ctx)
 	return s.meta(ctx, created), nil
 }

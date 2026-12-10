@@ -84,6 +84,7 @@ export function AgentsView() {
       ? agentsWithoutSubscription(
           app.fleet.workers().flatMap((w) => w.agents ?? []),
           rows(),
+          app.subscriptions.roster().order,
         )
       : [],
   );
@@ -224,6 +225,13 @@ export function AgentsView() {
           take it and moves down as each is used up: drag to set the order. The crown marks the one the
           Orchestrator runs on.
         </p>
+        <Show when={!app.subscriptions.roster().arranged && rows().length > 1}>
+          <p class="m-0 fs-12 text-[var(--sy-text-muted)]" data-testid="agents-order-source">
+            {app.subscriptions.roster().by_use
+              ? 'Ordered by which agents you used most on your machines in the last 30 days. Drag one and the order is yours.'
+              : 'No record of which agents you use was found on your machines, so the most widely used come first. Drag one and the order is yours.'}
+          </p>
+        </Show>
 
         <Show when={errorMsg()}>
           {(err) => (

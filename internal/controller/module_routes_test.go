@@ -37,7 +37,7 @@ func TestCorePackageRoutesAndAuth(t *testing.T) {
 		"POST /api/subscriptions/import-from-machine",
 		"PUT /api/subscriptions/order",
 		"PUT /api/subscriptions/orchestrator",
-		"GET /api/agents/inactive",
+		"GET /api/agents/roster",
 		"PUT /api/agents/x/active",
 		"GET /api/subscriptions/x",
 		"PATCH /api/subscriptions/x",

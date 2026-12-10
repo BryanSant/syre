@@ -5,6 +5,7 @@ import type {
   UpsertAgentProfileRequest,
 } from '../models/agent-profile.models';
 import type {
+  AgentRoster,
   CreateSubscriptionRequest,
   SubscriptionMeta,
   ImportSubscriptionRequest,
@@ -1789,12 +1790,12 @@ export class ApiClientService {
     return this.request('/api/subscriptions/orchestrator', { method: 'PUT', body: JSON.stringify({ id }) });
   }
 
-  /** The agents a person set aside. */
-  inactiveAgents(): Promise<{ agents: string[] }> {
-    return this.request('/api/agents/inactive');
+  /** The arrangement of the fleet's agents. */
+  agentRoster(): Promise<AgentRoster> {
+    return this.request('/api/agents/roster');
   }
 
-  setAgentActive(agent: string, active: boolean): Promise<{ agents: string[] }> {
+  setAgentActive(agent: string, active: boolean): Promise<AgentRoster> {
     return this.request(`/api/agents/${encodeURIComponent(agent)}/active`, {
       method: 'PUT',
       body: JSON.stringify({ active }),

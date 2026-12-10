@@ -7,6 +7,10 @@
 //	GET    /api/subscriptions/{id}                      one
 //	PATCH  /api/subscriptions/{id}                      change one (subscription.UpdateSubscriptionRequest)
 //	DELETE /api/subscriptions/{id}                      delete one
+//	PUT    /api/subscriptions/order                     {ids}: the person's order, every subscription once
+//	PUT    /api/subscriptions/orchestrator              {id}: the one the Orchestrator runs on ("" for none)
+//	GET    /api/agents/roster                           the agents set aside, their ranking, whose order it is
+//	PUT    /api/agents/{agent}/active                   {active}: set an agent aside or offer it again
 //	PUT    /api/agents/accounts/xai-management-key      {account_id, team_id, management_key} (write-only)
 //	DELETE /api/agents/accounts/xai-management-key?account_id=
 //	GET    /api/agent-profiles                          the agent profiles
@@ -57,7 +61,7 @@ func New(svc *subscription.Service) *Handler {
 		{"POST /api/subscriptions/import-from-machine", h.importFromMachine},
 		{"PUT /api/subscriptions/order", h.reorder},
 		{"PUT /api/subscriptions/orchestrator", h.setOrchestrator},
-		{"GET /api/agents/inactive", h.inactiveAgents},
+		{"GET /api/agents/roster", h.roster},
 		{"PUT /api/agents/{agent}/active", h.setAgentActive},
 		{"GET /api/subscriptions/{id}", h.get},
 		{"PATCH /api/subscriptions/{id}", h.update},
@@ -152,12 +156,14 @@ func (h *Handler) setOrchestrator(w http.ResponseWriter, r *http.Request) {
 	h.list(w, r)
 }
 
-// inactiveAgents serves GET /api/agents/inactive: the agents set aside.
-func (h *Handler) inactiveAgents(w http.ResponseWriter, r *http.Request) {
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"agents": h.svc.InactiveAgents(r.Context())})
+// roster serves GET /api/agents/roster: the agents set aside, the agents' order and
+// whether a person arranged the subscriptions (subscription.Roster).
+func (h *Handler) roster(w http.ResponseWriter, r *http.Request) {
+	hubapi.WriteJSON(w, http.StatusOK, h.svc.Roster(r.Context()))
 }
 
-// setAgentActive serves PUT /api/agents/{agent}/active {active}.
+// setAgentActive serves PUT /api/agents/{agent}/active {active}; it answers with the
+// roster.
 func (h *Handler) setAgentActive(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Active bool `json:"active"`
@@ -165,12 +171,11 @@ func (h *Handler) setAgentActive(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	agents, err := h.svc.SetAgentActive(r.Context(), r.PathValue("agent"), body.Active)
-	if err != nil {
+	if _, err := h.svc.SetAgentActive(r.Context(), r.PathValue("agent"), body.Active); err != nil {
 		hubapi.WriteDomainError(w, err)
 		return
 	}
-	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"agents": agents})
+	hubapi.WriteJSON(w, http.StatusOK, h.svc.Roster(r.Context()))
 }
 
 // get serves GET /api/subscriptions/{id}.

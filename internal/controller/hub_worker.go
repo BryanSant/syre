@@ -733,6 +733,9 @@ func (h *Hub) onWorkerFacts(ctx context.Context, wc *workerConn, env protocol.En
 	if err := h.store.UpdateWorkerFacts(ctx, wc.id, string(b), time.Now().UTC()); err != nil {
 		return
 	}
+	// The facts carry the machine's evidence of agent use: the subscriptions follow
+	// it until a person arranges them.
+	h.subscriptions.OrderByUse(ctx)
 	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
 		view := toWorkerView(w, h.slotUse(ctx)[wc.id], h.WorkerMetrics(wc.id))
 		facts := p.Facts

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -21,9 +22,13 @@ const (
 )
 
 // Reorder puts the subscriptions in the order of ids (every one, once) and tells the
-// browsers: new work uses the first that can take it.
+// browsers: new work uses the first that can take it. The order is the person's from
+// then on: the hub no longer orders them by use (OrderByUse).
 func (s *Service) Reorder(ctx context.Context, ids []string) error {
 	if err := s.st.ReorderSubscriptions(ctx, ids); err != nil {
+		return err
+	}
+	if err := s.st.SetSettings(ctx, map[string]string{arrangedSetting: "1"}); err != nil {
 		return err
 	}
 	s.BroadcastChanged(ctx)
@@ -74,6 +79,26 @@ func (s *Service) InactiveAgents(ctx context.Context) []string {
 		return []string{}
 	}
 	return agents
+}
+
+// Roster is the arrangement of the fleet's agents as a page shows it.
+type Roster struct {
+	// Inactive are the agents a person set aside, sorted.
+	Inactive []string `json:"inactive"`
+	// Order ranks every agent Syre runs, first to last: by the person's recent use where
+	// the machines hold a record of it, then by how widely each is used (AgentOrder).
+	Order []string `json:"order"`
+	// ByUse: evidence of use decided at least one place in Order.
+	ByUse bool `json:"by_use"`
+	// Arranged: a person put the subscriptions in an order of their own, which the hub
+	// then leaves alone.
+	Arranged bool `json:"arranged"`
+}
+
+// Roster reads the arrangement of the fleet's agents.
+func (s *Service) Roster(ctx context.Context) Roster {
+	order, byUse := s.AgentOrder(ctx, providers.All())
+	return Roster{Inactive: s.InactiveAgents(ctx), Order: order, ByUse: byUse, Arranged: s.Arranged(ctx)}
 }
 
 // SetAgentActive sets agent aside (active false) or offers it again, and tells the

@@ -1,5 +1,6 @@
 import { createSignal, type Accessor, type Setter } from 'solid-js';
 import type {
+  AgentRoster,
   CreateSubscriptionRequest,
   SubscriptionMeta,
   ImportSubscriptionRequest,
@@ -19,9 +20,9 @@ export class SubscriptionsStore {
   /** Whether the list has been fetched once (first run waits for it). */
   readonly loaded: Accessor<boolean>;
   private readonly setLoaded: Setter<boolean>;
-  /** The agents a person set aside: installed, but out of the roster and the footer. */
-  readonly inactiveAgents: Accessor<string[]>;
-  private readonly setInactiveAgents: Setter<string[]>;
+  /** The arrangement of the agents: those set aside, their ranking, and whose order it is. */
+  readonly roster: Accessor<AgentRoster>;
+  private readonly setRoster: Setter<AgentRoster>;
   /** Whether the Add Agent wizard is open. */
   readonly addAgentOpen: Accessor<boolean>;
   private readonly setAddAgentOpen: Setter<boolean>;
@@ -42,9 +43,9 @@ export class SubscriptionsStore {
     const [loaded, setLoaded] = createSignal(false);
     this.loaded = loaded;
     this.setLoaded = setLoaded;
-    const [inactiveAgents, setInactiveAgents] = createSignal<string[]>([]);
-    this.inactiveAgents = inactiveAgents;
-    this.setInactiveAgents = setInactiveAgents;
+    const [roster, setRoster] = createSignal<AgentRoster>({ inactive: [], order: [], by_use: false, arranged: false });
+    this.roster = roster;
+    this.setRoster = setRoster;
     const [addAgentOpen, setAddAgentOpen] = createSignal(false);
     this.addAgentOpen = addAgentOpen;
     this.setAddAgentOpen = setAddAgentOpen;
@@ -70,9 +71,9 @@ export class SubscriptionsStore {
     this.setLoading(true);
     this.setError(null);
     try {
-      const [res, inactive] = await Promise.all([this.api.listSubscriptions(), this.api.inactiveAgents()]);
+      const [res, roster] = await Promise.all([this.api.listSubscriptions(), this.api.agentRoster()]);
       this.setList(res.subscriptions ?? []);
-      this.setInactiveAgents(inactive.agents ?? []);
+      this.applyRoster(roster);
       this.setLoaded(true);
     } catch (err) {
       this.setError(err instanceof Error ? err.message : String(err));
@@ -81,12 +82,21 @@ export class SubscriptionsStore {
     }
   }
 
-  /** The hub's list after a change; the set-aside agents change with it, so they are read again. */
+  /** The agents a person set aside: installed, but out of the roster and the footer. */
+  inactiveAgents(): string[] {
+    return this.roster().inactive;
+  }
+
+  private applyRoster(r: AgentRoster): void {
+    this.setRoster({ inactive: r.inactive ?? [], order: r.order ?? [], by_use: !!r.by_use, arranged: !!r.arranged });
+  }
+
+  /** The hub's list after a change; the roster changes with it, so it is read again. */
   applySnapshot(list: SubscriptionMeta[]): void {
     this.setList(list ?? []);
     void this.api
-      .inactiveAgents()
-      .then((res) => this.setInactiveAgents(res.agents ?? []))
+      .agentRoster()
+      .then((r) => this.applyRoster(r))
       .catch(() => undefined);
   }
 
@@ -100,6 +110,8 @@ export class SubscriptionsStore {
     try {
       const res = await this.api.reorderSubscriptions(ids);
       this.setList(res.subscriptions ?? []);
+      // The order is the person's now: the hub no longer orders by use.
+      this.setRoster((r) => ({ ...r, arranged: true }));
     } catch (err) {
       await this.refresh();
       throw err;
@@ -123,8 +135,7 @@ export class SubscriptionsStore {
 
   /** Sets an agent aside, or offers it again. */
   async setAgentActive(agent: string, active: boolean): Promise<void> {
-    const res = await this.api.setAgentActive(agent, active);
-    this.setInactiveAgents(res.agents ?? []);
+    this.applyRoster(await this.api.setAgentActive(agent, active));
   }
 
   async create(req: CreateSubscriptionRequest): Promise<SubscriptionMeta> {

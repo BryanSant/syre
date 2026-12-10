@@ -288,6 +288,11 @@ export interface HomeFolder {
 }
 
 export interface MachineFacts {
+  /**
+   * The machine's evidence of which agents its person uses: per agent, the days in the
+   * last 30 on which a session of its own was written, and how many sessions.
+   */
+  agent_use?: { agent: string; days: string[]; sessions: number }[];
   gpus?: MachineGPU[];
   os_name?: string;
   os_version?: string;

@@ -37,7 +37,7 @@ function setup(list: SubscriptionMeta[], inactive: string[] = []) {
   const app = createAppContainer({ hostWindow: null });
   app.fleet.upsertWorker(box);
   vi.spyOn(app.api, 'listSubscriptions').mockResolvedValue({ subscriptions: list });
-  vi.spyOn(app.api, 'inactiveAgents').mockResolvedValue({ agents: inactive });
+  vi.spyOn(app.api, 'agentRoster').mockResolvedValue({ inactive, order: ['claude', 'pi', 'kiro'], by_use: true, arranged: false });
   app.agentAccounts.apply([
     {
       id: 'one',
@@ -71,8 +71,11 @@ describe('AgentsView', () => {
       .mockResolvedValue({ subscriptions: [list[1]!, list[0]!, list[2]!] });
 
     fireEvent.keyDown(screen.getAllByTestId('agent-move')[0]!, { key: 'ArrowDown' });
+    // Until a person moves one, the view says what the order is from.
+    expect(screen.getByTestId('agents-order-source')).toHaveTextContent('Ordered by which agents you used most');
     await waitFor(() => expect(reorder).toHaveBeenCalledWith(['two', 'one', 'three']));
     await waitFor(() => expect(names()).toEqual(['two', 'one', 'three']));
+    await waitFor(() => expect(screen.queryByTestId('agents-order-source')).toBeNull());
 
     // The first cannot move up: nothing is sent.
     reorder.mockClear();
@@ -150,16 +153,18 @@ describe('AgentsView', () => {
     const { app, view } = setup([sub('one', 'claude', 1), sub('three', 'grok', 2)], ['kiro']);
     await waitFor(() => expect(names()).toEqual(['one', 'three']));
     const rows = await screen.findAllByTestId('agent-installed-row');
-    expect(rows.map((r) => r.getAttribute('data-agent'))).toEqual(['kiro', 'pi']);
+    expect(rows.map((r) => r.getAttribute('data-agent'))).toEqual(['pi', 'kiro']);
     await waitFor(() =>
-      expect((within(rows[0]!).getByTestId('agent-installed-active') as HTMLInputElement).checked).toBe(false),
+      expect((within(rows[1]!).getByTestId('agent-installed-active') as HTMLInputElement).checked).toBe(false),
     );
-    const pi = within(rows[1]!).getByTestId('agent-installed-active') as HTMLInputElement;
+    const pi = within(rows[0]!).getByTestId('agent-installed-active') as HTMLInputElement;
     expect(pi.checked).toBe(true);
-    const set = vi.spyOn(app.api, 'setAgentActive').mockResolvedValue({ agents: ['kiro', 'pi'] });
+    const set = vi
+      .spyOn(app.api, 'setAgentActive')
+      .mockResolvedValue({ inactive: ['kiro', 'pi'], order: ['claude', 'pi', 'kiro'], by_use: true, arranged: false });
     fireEvent.click(pi);
     await waitFor(() => expect(set).toHaveBeenCalledWith('pi', false));
-    await waitFor(() => expect(within(rows[1]!).getByText('Off: Syre does not use it')).toBeInTheDocument());
+    await waitFor(() => expect(within(rows[0]!).getByText('Off: Syre does not use it')).toBeInTheDocument());
     view.unmount();
     app.dispose();
   });

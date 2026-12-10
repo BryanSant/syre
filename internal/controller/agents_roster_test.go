@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/subscription"
 )
 
 // The Orchestrator runs on the subscription crowned for it, with that subscription's
@@ -145,7 +148,7 @@ func TestInactiveAgentIsOutOfTheRoster(t *testing.T) {
 		t.Helper()
 		code, raw := cs.api(t, http.MethodPut, "/api/agents/"+agent+"/active", map[string]any{"active": active})
 		var out struct {
-			Agents []string `json:"agents"`
+			Agents []string `json:"inactive"`
 		}
 		if err := json.Unmarshal(raw, &out); code != want || (want == http.StatusOK && err != nil) {
 			t.Fatalf("set %s active=%v: %d %s", agent, active, code, raw)
@@ -162,9 +165,13 @@ func TestInactiveAgentIsOutOfTheRoster(t *testing.T) {
 	if err != nil || !idx.AgentBlocked("pi") || idx.AgentBlocked("claude") {
 		t.Fatalf("pi blocked=%v claude blocked=%v err=%v", idx.AgentBlocked("pi"), idx.AgentBlocked("claude"), err)
 	}
-	code, raw := cs.api(t, http.MethodGet, "/api/agents/inactive", nil)
-	if code != http.StatusOK || string(raw) == "" {
-		t.Fatalf("list: %d %s", code, raw)
+	code, raw := cs.api(t, http.MethodGet, "/api/agents/roster", nil)
+	var roster subscription.Roster
+	if err := json.Unmarshal(raw, &roster); err != nil || code != http.StatusOK {
+		t.Fatalf("roster: %d %s", code, raw)
+	}
+	if !slices.Equal(roster.Inactive, []string{"opencode", "pi"}) || len(roster.Order) != 9 || roster.Order[0] != "claude" || roster.ByUse || roster.Arranged {
+		t.Fatalf("roster: %+v", roster)
 	}
 	if got := set("pi", true, http.StatusOK); len(got) != 1 || got[0] != "opencode" {
 		t.Fatalf("inactive after turning pi on = %v", got)
@@ -173,4 +180,72 @@ func TestInactiveAgentIsOutOfTheRoster(t *testing.T) {
 		t.Fatal("pi is still blocked")
 	}
 	set("not-an-agent", false, http.StatusBadRequest)
+}
+
+// Until a person arranges them, the subscriptions follow the machines' evidence of which
+// agents are used; after a person's own reorder the hub leaves the order alone.
+func TestSubscriptionsFollowUseUntilAPersonArrangesThem(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+	grok := protocol.AgentAccount{ID: "grok", Agent: "grok", ChatSupported: true, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
+	codex := protocol.AgentAccount{ID: "codex", Agent: "codex", ChatSupported: true, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}}
+	cs.connectAgentWorker(t, "w1", "box", grok, claudeAccount("claude", true), codex, claudeAccount("claude2", false))
+	order := func() []string {
+		t.Helper()
+		var out []string
+		for _, a := range cs.h.subscriptions.FleetAccounts(ctx) {
+			if a.Agent != "mock" {
+				out = append(out, a.ID)
+			}
+		}
+		return out
+	}
+	report := func(use ...protocol.AgentUse) {
+		t.Helper()
+		b, err := json.Marshal(protocol.MachineFacts{AgentUse: use})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.st.UpdateWorkerFacts(ctx, "w1", string(b), time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		cs.h.subscriptions.OrderByUse(ctx)
+	}
+
+	// No evidence: how widely each agent is used; one agent's subscriptions stay in the
+	// order they were added.
+	report()
+	if got := order(); !slices.Equal(got, []string{"claude", "claude2", "codex", "grok"}) {
+		t.Fatalf("with no evidence: %v", got)
+	}
+	// Evidence comes first.
+	report(
+		protocol.AgentUse{Agent: "grok", Days: []string{"2026-12-01", "2026-12-02", "2026-12-03"}, Sessions: 4},
+		protocol.AgentUse{Agent: "codex", Days: []string{"2026-12-01", "2026-12-02"}, Sessions: 90},
+	)
+	if got := order(); !slices.Equal(got, []string{"grok", "codex", "claude", "claude2"}) {
+		t.Fatalf("by use: %v", got)
+	}
+	if r := cs.h.subscriptions.Roster(ctx); !r.ByUse || r.Arranged || r.Order[0] != "grok" || r.Order[1] != "codex" || r.Order[2] != "claude" {
+		t.Fatalf("roster: %+v", r)
+	}
+
+	// A person's own order stays, whatever the machines report later.
+	var all []string
+	for _, a := range cs.h.subscriptions.FleetAccounts(ctx) {
+		all = append(all, a.ID)
+	}
+	slices.Sort(all)
+	if code, raw := cs.api(t, http.MethodPut, "/api/subscriptions/order", map[string]any{"ids": all}); code != http.StatusOK {
+		t.Fatalf("reorder: %d %s", code, raw)
+	}
+	mine := order()
+	report(protocol.AgentUse{Agent: "codex", Days: []string{"2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"}, Sessions: 9})
+	if got := order(); !slices.Equal(got, mine) {
+		t.Fatalf("the hub reordered a person's arrangement: %v, was %v", got, mine)
+	}
+	if r := cs.h.subscriptions.Roster(ctx); !r.Arranged {
+		t.Fatalf("roster: %+v", r)
+	}
 }

@@ -82,6 +82,8 @@ func (d *Daemon) collectFacts() protocol.MachineFacts {
 	declared := protocol.MachineFacts{Tools: map[string]string{}}
 	var checkouts []protocol.ReportedCheckout
 	var homeFolders, workspaceRoots []protocol.HomeFolder
+	var agentUse []protocol.AgentUse
+	wg.Go(func() { agentUse = d.agentUse(ctx) })
 	wg.Go(func() { p.ProbeFacts(ctx, &f) })
 	wg.Go(func() { runDeclaredProbes(ctx, d.cfg.Probes, &declared) })
 	wg.Go(func() { checkouts = d.collectCheckouts(ctx, false) })
@@ -114,6 +116,7 @@ func (d *Daemon) collectFacts() protocol.MachineFacts {
 	if len(f.WorkspaceRoots) == 0 {
 		f.WorkspaceRoots = workspaceRoots
 	}
+	f.AgentUse = agentUse
 	d.annotateLocalFacts(&f)
 	return f
 }

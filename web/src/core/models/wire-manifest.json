@@ -10671,6 +10671,17 @@
         "type": "[]protocol.AgentRateLimit"
       }
     },
+    "protocol.AgentUse": {
+      "agent": {
+        "type": "string"
+      },
+      "days": {
+        "type": "[]string"
+      },
+      "sessions": {
+        "type": "int"
+      }
+    },
     "protocol.ArtifactFetchRequest": {
       "base": {
         "type": "string",
@@ -13003,6 +13014,10 @@
       }
     },
     "protocol.MachineFacts": {
+      "agent_use": {
+        "type": "[]protocol.AgentUse",
+        "optional": true
+      },
       "auth_ready": {
         "type": "map[string]bool",
         "optional": true
@@ -22461,6 +22476,20 @@
       "skills": {
         "type": "[]protocol.AgentProfileSkill",
         "optional": true
+      }
+    },
+    "subscription.Roster": {
+      "arranged": {
+        "type": "bool"
+      },
+      "by_use": {
+        "type": "bool"
+      },
+      "inactive": {
+        "type": "[]string"
+      },
+      "order": {
+        "type": "[]string"
       }
     },
     "subscription.UpdateSubscriptionRequest": {

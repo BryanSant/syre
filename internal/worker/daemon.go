@@ -69,7 +69,12 @@ type Daemon struct {
 
 	// lastFacts caches the most recent machine facts so a reconnect can send
 	// worker.hello immediately instead of re-running every probe first.
-	factsMu            sync.Mutex
+	factsMu sync.Mutex
+	// agentUse is the last survey of the agents' session stores (agentUse), taken at
+	// most every agentUseEvery: it lists every transcript on the machine.
+	agentUseMu         sync.Mutex
+	agentUseAt         time.Time
+	agentUseLast       []protocol.AgentUse
 	lastFacts          *protocol.MachineFacts
 	factsRun           chan struct{} // closed when the refresh in flight ends (nil: none); factsMu
 	cachedCheckouts    []protocol.ReportedCheckout

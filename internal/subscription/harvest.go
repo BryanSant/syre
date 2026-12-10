@@ -122,6 +122,7 @@ func (s *Service) SaveHarvested(ctx context.Context, name, provider string, c pr
 		return store.Subscription{}, err
 	}
 	s.BroadcastChanged(ctx)
+	s.OrderByUse(ctx)
 	s.onAdded(ctx)
 	return created, nil
 }

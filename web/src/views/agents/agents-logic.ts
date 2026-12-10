@@ -9,13 +9,24 @@ export function moveTo(ids: readonly string[], from: number, to: number): string
   return out;
 }
 
-/** The installed agents no subscription is for, by name: listed under the subscriptions. */
+/**
+ * The installed agents no subscription is for, listed under the subscriptions in the
+ * hub's ranking (order: by the person's use, then by how widely each is used); one the
+ * ranking does not name comes last, by name.
+ */
 export function agentsWithoutSubscription(
   installed: Iterable<string>,
   subscriptions: readonly SubscriptionMeta[],
+  order: readonly string[] = [],
 ): string[] {
   const have = new Set<string>(subscriptions.map((p) => p.provider));
-  return [...new Set(installed)].filter((a) => a && a !== 'shell' && !have.has(a)).sort();
+  const rank = (a: string) => {
+    const i = order.indexOf(a);
+    return i < 0 ? order.length : i;
+  };
+  return [...new Set(installed)]
+    .filter((a) => a && a !== 'shell' && !have.has(a))
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
 /**

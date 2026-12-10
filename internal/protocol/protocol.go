@@ -335,6 +335,18 @@ const (
 )
 
 // MachineFacts captures cached OS, hardware, virtualization, filesystem, and safe tool/auth readiness facts.
+// AgentUseWindowDays is how far back a machine looks for agent sessions.
+const AgentUseWindowDays = 30
+
+// AgentUse is one agent's use on a machine within AgentUseWindowDays: Days are the
+// local dates ("2026-12-09", sorted) on which a session of it was written, and Sessions
+// how many sessions were.
+type AgentUse struct {
+	Agent    string   `json:"agent"`
+	Days     []string `json:"days"`
+	Sessions int      `json:"sessions"`
+}
+
 // HomeFolder is a folder under the user's home: Path is home-relative with "/" between
 // parts ("src", "source/repos"), on every OS.
 type HomeFolder struct {
@@ -380,6 +392,11 @@ type MachineFacts struct {
 	// WorkspaceRoots are inferred workspace root candidates under the user's home (probed at
 	// shallow depth 1-2, skipping vendor/hidden/OS dirs) with their discovered git repo counts.
 	WorkspaceRoots []HomeFolder `json:"workspace_roots,omitempty"`
+	// AgentUse is the evidence of which agents the person uses on this machine: for each
+	// agent with sessions of its own in the last AgentUseWindowDays days, the days it was
+	// used and how many sessions. Sessions Syre itself ran are left out. The hub orders a
+	// fleet's agents by it until a person arranges them (subscription.Service.OrderByUse).
+	AgentUse []AgentUse `json:"agent_use,omitempty"`
 	// WorkdirRoot is the resolved base directory under which Syre's checkouts
 	// (<workdir_root>/.syre/checkouts/<sid>/<repo name>) are provisioned on this worker.
 	WorkdirRoot string `json:"workdir_root,omitempty"`

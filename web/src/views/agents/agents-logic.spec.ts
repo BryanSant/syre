@@ -24,6 +24,10 @@ describe('agentsWithoutSubscription', () => {
       'kiro',
       'pi',
     ]);
+    // In the hub's ranking, when it gives one; an agent it does not name comes last.
+    expect(
+      agentsWithoutSubscription(['kiro', 'zed', 'opencode', 'pi'], [], ['claude', 'pi', 'opencode', 'kiro']),
+    ).toEqual(['pi', 'opencode', 'kiro', 'zed']);
   });
 });
 
