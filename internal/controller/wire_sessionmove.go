@@ -2,18 +2,15 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/fleetapi"
-	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/hubchat"
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/sessionmove"
+	"github.com/BryanSant/syre/internal/sessionmove/sessionmovehttp"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -67,50 +64,10 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req sess
 	return s.hub.sessionMoves.Migrate(ctx, t, req)
 }
 
-// handleMigrateTask is POST /api/tasks/{id}/migrate.
-func (s *Server) handleMigrateTask(w http.ResponseWriter, r *http.Request) {
-	var req sessionmove.MigrateRequest
-	if !hubapi.DecodeJSON(w, r, &req) {
-		return
-	}
-	res, err := s.service.MigrateTask(r.Context(), r.PathValue("id"), req)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		hubapi.WriteJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
-	case errors.Is(err, sessionmove.ErrMigrateRefused):
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-	case err != nil:
-		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "result": res})
-	default:
-		hubapi.WriteJSON(w, http.StatusOK, res)
-	}
-}
-
-// handleSwitchChatMachine is POST /api/chats/{id}/switch-machine.
-func (s *Server) handleSwitchChatMachine(w http.ResponseWriter, r *http.Request) {
-	var req sessionmove.SwitchRequest
-	if !hubapi.DecodeJSON(w, r, &req) {
-		return
-	}
-	res, err := s.hub.sessionMoves.Switch(r.Context(), r.PathValue("id"), req)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		hubapi.WriteJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
-	case errors.Is(err, sessionmove.ErrSwitchRefused):
-		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-	case errors.Is(err, sessionmove.ErrSwitchConflict):
-		hubapi.WriteJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
-	case err != nil:
-		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-	default:
-		hubapi.WriteJSON(w, http.StatusOK, res)
-	}
-}
-
-// registerSessionMoveRoutes registers the session move routes: task migration and chat machine switches.
+// registerSessionMoveRoutes mounts sessionmovehttp: task migration and chat machine
+// switches (every route a person's).
 func (s *Server) registerSessionMoveRoutes() {
-	s.mux.Handle("POST /api/tasks/{id}/migrate", s.requireBrowserAuth(s.byRef(ids.Task, s.handleMigrateTask)))
-	s.mux.Handle("POST /api/chats/{id}/switch-machine", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSwitchChatMachine)))
+	s.mountModule(sessionmovehttp.New(s.hub.sessionMoves, s.service, s.store))
 }
 
 // sessionMoveMachines resolves a machine ref for session moves.
