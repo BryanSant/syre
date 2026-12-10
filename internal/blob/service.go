@@ -89,11 +89,20 @@ type Deps struct {
 	Downloads DownloadScope
 	// Referrers name the blobs the collector keeps.
 	Referrers []Referrer
-	// Lifetime bounds background work (a blob still being written when an upload ends).
-	Lifetime context.Context
-	Logger   *slog.Logger
+	// Background runs the work an upload or a download does off the link's read loop
+	// (the store writing a blob, checking it when the upload ends, a download's
+	// streaming) on the hub's lifetime: the hub's shutdown cancels it and waits for it.
+	Background Background
+	Logger     *slog.Logger
 	// Now is the clock of Keep (nil: time.Now).
 	Now func() time.Time
+}
+
+// Background runs work on the hub's lifetime.
+type Background interface {
+	// Go runs fn on a goroutine the hub waits for, with the hub's lifetime context; it
+	// reports false (and does not run fn) once the hub is shutting down.
+	Go(fn func(ctx context.Context)) bool
 }
 
 // Service is the blob domain's contract.
@@ -104,7 +113,7 @@ type Service struct {
 	scope     UploadScope
 	downloads DownloadScope
 	referrers []Referrer
-	lifetime  context.Context
+	bg        Background
 	logger    *slog.Logger
 	now       func() time.Time
 	// idle ends an upload no chunk or close arrived for in this long (uploadIdle).
@@ -129,7 +138,7 @@ type Service struct {
 // ends.
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, max: d.MaxSize, fleet: d.Fleet, scope: d.Scope, downloads: d.Downloads, referrers: d.Referrers,
-		lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()), logger: cmp.Or(d.Logger, slog.Default()), now: d.Now,
+		bg: d.Background, logger: cmp.Or(d.Logger, slog.Default()), now: d.Now,
 		idle: uploadIdle, uploads: map[string]*upload{}, gets: map[string]*download{}, recent: map[Digest]time.Time{}}
 	if s.now == nil {
 		s.now = time.Now

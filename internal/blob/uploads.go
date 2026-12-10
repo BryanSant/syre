@@ -100,7 +100,10 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 	if !dup && open < uploadsPerLink {
 		s.uploads[p.ID] = u
 		u.idle = time.AfterFunc(s.idle, func() {
-			s.fail(s.lifetime, u, fmt.Sprintf("nothing arrived for the upload in %s", s.idle))
+			why := fmt.Sprintf("nothing arrived for the upload in %s", s.idle)
+			if !s.bg.Go(func(ctx context.Context) { s.fail(ctx, u, why) }) {
+				s.drop(u, errShuttingDown)
+			}
 		})
 	}
 	s.mu.Unlock()
@@ -112,8 +115,12 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 		refuse("this machine already has %d uploads open", open)
 		return
 	}
-	go func() {
-		_, err := s.store.Put(s.lifetime, dg, p.Size, pr)
+	started := s.bg.Go(func(ctx context.Context) {
+		// The hub's shutdown ends a Put still waiting for chunks: no ctx unblocks a read
+		// of the pipe, closing it does.
+		stop := context.AfterFunc(ctx, func() { pr.CloseWithError(errShuttingDown) })
+		defer stop()
+		_, err := s.store.Put(ctx, dg, p.Size, pr)
 		if err == nil {
 			err = errPutEnded
 		}
@@ -122,12 +129,28 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 			err = nil
 		}
 		u.result <- err
-	}()
+	})
+	if !started {
+		s.drop(u, errShuttingDown)
+		refuse("%v", errShuttingDown)
+		return
+	}
 	answer(protocol.BlobPutReady{})
 }
 
-// errPutEnded closes an upload's pipe once the store finished reading it.
-var errPutEnded = errors.New("the blob is stored")
+var (
+	// errPutEnded closes an upload's pipe once the store finished reading it.
+	errPutEnded = errors.New("the blob is stored")
+	// errShuttingDown ends an upload the hub's shutdown overtook.
+	errShuttingDown = errors.New("the hub is shutting down")
+)
+
+// drop ends an upload without telling the machine (its stall timer retries it).
+func (s *Service) drop(u *upload, why error) {
+	if s.take(u.link, u.id) != nil {
+		u.pw.CloseWithError(why)
+	}
+}
 
 // onChunk writes one chunk of an open upload into the store and acks it.
 func (s *Service) onChunk(ctx context.Context, from fleet.Link, raw []byte) {
@@ -166,7 +189,7 @@ func (s *Service) onChunk(ctx context.Context, from fleet.Link, raw []byte) {
 
 // onPutClose finishes an upload: the store checks the bytes against the digest and the
 // machine is told the outcome.
-func (s *Service) onPutClose(_ context.Context, from fleet.Link, env protocol.Envelope) {
+func (s *Service) onPutClose(ctx context.Context, from fleet.Link, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[protocol.BlobPutClose](env)
 	if err != nil {
 		return
@@ -178,11 +201,11 @@ func (s *Service) onPutClose(_ context.Context, from fleet.Link, env protocol.En
 	if p.Chunks != u.seq || p.Bytes != u.bytes {
 		why := fmt.Sprintf("the hub received %d chunks of %d bytes, not %d of %d", u.seq, u.bytes, p.Chunks, p.Bytes)
 		u.pw.CloseWithError(errors.New(why))
-		s.answer(from, protocol.BlobPutDone{ID: u.id, Error: why})
+		s.answer(ctx, from, protocol.BlobPutDone{ID: u.id, Error: why})
 		return
 	}
 	// The store checks the digest and fsyncs: off the link's read loop.
-	go func() {
+	started := s.bg.Go(func(ctx context.Context) {
 		var err error
 		if !u.stored {
 			_ = u.pw.Close() // a PipeWriter's Close returns nil
@@ -195,8 +218,11 @@ func (s *Service) onPutClose(_ context.Context, from fleet.Link, env protocol.En
 		} else {
 			s.Keep(u.digest)
 		}
-		s.answer(from, done)
-	}()
+		s.answer(ctx, from, done)
+	})
+	if !started {
+		u.pw.CloseWithError(errShuttingDown) // the machine's stall timer retries it
+	}
 }
 
 // onPutAbort drops an upload the machine gave up on.
@@ -212,8 +238,8 @@ func (s *Service) onPutAbort(_ context.Context, from fleet.Link, env protocol.En
 
 // answer tells the machine how an upload ended, waiting a while for room on its link (a
 // lost answer would leave syred waiting for it).
-func (s *Service) answer(to fleet.Link, done protocol.BlobPutDone) {
-	ctx, cancel := context.WithTimeout(s.lifetime, ackTimeout)
+func (s *Service) answer(ctx context.Context, to fleet.Link, done protocol.BlobPutDone) {
+	ctx, cancel := context.WithTimeout(ctx, ackTimeout)
 	defer cancel()
 	if err := s.fleet.Reply(ctx, to, protocol.MsgBlobPutDone, done); err != nil {
 		// syred stops waiting at its stall timer and retries the upload.

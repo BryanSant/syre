@@ -371,7 +371,7 @@ func (c *composition) buildStorage() error {
 	var err error
 	c.blobs = blob.New(blob.Deps{
 		Store: c.disk, MaxSize: c.cc.maxBlob, Fleet: c.h.dispatch, Scope: uploadScopes{c.pipes, c.snaps, c.h.sessionMoves.SessionFiles()},
-		Downloads: downloadScopes{c.deploys, c.git, c.snaps, c.h.sessionMoves.SessionFiles(), c.epics}, Referrers: []blob.Referrer{c.pipes, c.pins, c.h.sessionMoves.SessionFiles(), c.epics}, Lifetime: c.h.ctx, Logger: c.h.logger,
+		Downloads: downloadScopes{c.deploys, c.git, c.snaps, c.h.sessionMoves.SessionFiles(), c.epics}, Referrers: []blob.Referrer{c.pipes, c.pins, c.h.sessionMoves.SessionFiles(), c.epics}, Background: hubBackground{c.h}, Logger: c.h.logger,
 	})
 	if c.disk != nil {
 		if c.reg, err = registry.New(registry.Deps{

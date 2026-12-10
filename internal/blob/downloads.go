@@ -76,7 +76,7 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 		refuse("%s is not in the hub's blob store", dg)
 		return
 	}
-	dctx, cancel := context.WithCancel(s.lifetime)
+	dctx, cancel := context.WithCancel(context.Background()) // ended by endGet, the link, or the hub's shutdown
 	dl := &download{id: p.ID, link: from, digest: dg, cancel: cancel, acked: make(chan uint64, 1)}
 	s.mu.Lock()
 	open := 0
@@ -105,18 +105,27 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 		_ = rc.Close() // opened for reading only: closing it cannot lose data
 		return
 	}
-	go s.stream(dctx, dl, rc)
+	started := s.bg.Go(func(hub context.Context) {
+		stop := context.AfterFunc(hub, cancel)
+		defer stop()
+		s.stream(hub, dctx, dl, rc)
+	})
+	if !started {
+		s.endGet(dl)
+		_ = rc.Close() // opened for reading only: closing it cannot lose data
+	}
 }
 
 // stream sends a blob's bytes in data frames, keeping at most downloadWindow unacked,
-// then blob.get.done.
-func (s *Service) stream(ctx context.Context, dl *download, rc io.ReadCloser) {
+// then blob.get.done. ctx ends the download; hub is the hub's lifetime, which bounds
+// telling the machine how it ended.
+func (s *Service) stream(hub, ctx context.Context, dl *download, rc io.ReadCloser) {
 	defer func() { _ = rc.Close() }() // opened for reading only: closing it cannot lose data
 	defer s.endGet(dl)
 	done := protocol.BlobGetDone{ID: dl.id}
 	finish := func(errMsg string) {
 		done.Error = errMsg
-		rctx, cancel := context.WithTimeout(s.lifetime, ackTimeout)
+		rctx, cancel := context.WithTimeout(hub, ackTimeout)
 		defer cancel()
 		// A lost answer only makes the machine wait out its stall timer and ask again.
 		_ = s.fleet.Reply(rctx, dl.link, protocol.MsgBlobGetDone, done)
