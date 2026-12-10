@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/secrets"
 )
 
@@ -107,7 +108,7 @@ func pinGoCaches() error {
 	if _, err := exec.LookPath("go"); err != nil {
 		return nil //nolint:nilerr // no go command: no test runs one, so no cache to pin
 	}
-	out, err := exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
+	out, err := executil.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
 	if err != nil {
 		return fmt.Errorf("read go caches: %w", err)
 	}
